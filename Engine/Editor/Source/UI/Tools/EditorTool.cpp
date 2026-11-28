@@ -991,6 +991,14 @@ namespace Lumina
             }
         }
 
+        // Under a captured cursor ImGui hovers nothing, so a left click reads as a click on the void and drops focus mid-gesture.
+        // Focus moved to a real window (a popup, a modal, a shortcut) is left alone.
+        if (CameraState.bWasLooking && !bViewportFocused && !ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow))
+        {
+            ImGui::SetWindowFocus();
+            bViewportFocused = true;
+        }
+
         if (bViewportHovered)
         {
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
