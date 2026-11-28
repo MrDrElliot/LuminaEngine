@@ -100,6 +100,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Orbit", DisplayName = "Invert Orbit Y")
         bool bInvertOrbitY = false;
 
+        /** Fraction of the view distance each wheel notch zooms in orbit mode and orthographic views. */
+        PROPERTY(Editable, Category = "Orbit", ClampMin = 0.01f, ClampMax = 0.5f)
+        float ZoomStep = 0.1f;
+        
         /** Pan distance per pixel, as a fraction of the distance to the pivot. */
         PROPERTY(Editable, Category = "Pan", ClampMin = 0.0001f, ClampMax = 0.02f)
         float PanSensitivity = 0.002f;
@@ -115,10 +119,6 @@ namespace Lumina
         /** Pan with the middle mouse button in free mode as well as orbit mode. Left+Right drag pans in both either way. */
         PROPERTY(Editable, Category = "Pan")
         bool bMiddleMousePanInFreeMode = true;
-
-        /** Fraction of the view distance each wheel notch zooms in orbit mode and orthographic views. */
-        PROPERTY(Editable, Category = "Zoom", ClampMin = 0.01f, ClampMax = 0.5f)
-        float ZoomStep = 0.1f;
 
         /** Scales every tool's base fly speed. */
         PROPERTY(Editable, Category = "Movement", ClampMin = 0.05f, ClampMax = 20.0f)
