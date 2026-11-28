@@ -73,6 +73,82 @@ namespace Lumina
         float CameraPreviewScale = 0.6f;
     };
 
+    // Which editor camera modes a pan chord works in.
+    REFLECT()
+    enum class EViewportPanModes : uint8
+    {
+        Nowhere,
+        Orbit,
+        Free,
+        Both,
+    };
+
+    // Viewport camera mouse and movement feel, shared by every tool with an editor camera (world, prefab, mesh, ...).
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Viewport Camera", Category = "Editor")
+    class CViewportCameraSettings : public CDeveloperSettings
+    {
+        GENERATED_BODY()
+    public:
+
+        /** Degrees the free camera turns per mouse count while looking with the right mouse button. */
+        PROPERTY(Editable, Category = "Look", ClampMin = 0.01f, ClampMax = 1.0f)
+        float LookSensitivity = 0.1f;
+
+        /** Pixels the pointer must travel with the right button held before it becomes mouse look rather than a context-menu click. */
+        PROPERTY(Editable, Category = "Look", ClampMin = 1.0f, ClampMax = 14.0f)
+        float LookArmThreshold = 4.0f;
+
+        /** Degrees the camera tumbles per pixel when orbiting (Alt+LMB, or the right button in orbit mode). */
+        PROPERTY(Editable, Category = "Orbit", ClampMin = 0.05f, ClampMax = 2.0f)
+        float OrbitSensitivity = 0.4f;
+
+        /** Flip horizontal mouse movement when orbiting. */
+        PROPERTY(Editable, Category = "Orbit", DisplayName = "Invert Orbit X")
+        bool bInvertOrbitX = false;
+
+        /** Flip vertical mouse movement when orbiting. */
+        PROPERTY(Editable, Category = "Orbit", DisplayName = "Invert Orbit Y")
+        bool bInvertOrbitY = false;
+
+        /** Fraction of the view distance each wheel notch zooms in orbit mode and orthographic views. */
+        PROPERTY(Editable, Category = "Orbit", ClampMin = 0.01f, ClampMax = 0.5f)
+        float ZoomStep = 0.1f;
+        
+        /** Pan distance per pixel, as a fraction of the distance to the pivot. */
+        PROPERTY(Editable, Category = "Pan", ClampMin = 0.0001f, ClampMax = 0.02f)
+        float PanSensitivity = 0.002f;
+
+        /** Flip horizontal mouse movement when panning. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan X")
+        bool bInvertPanX = false;
+
+        /** Flip vertical mouse movement when panning. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan Y")
+        bool bInvertPanY = false;
+
+        /** Camera modes in which dragging with the middle mouse button pans. */
+        PROPERTY(Editable, Segmented, Category = "Pan", DisplayName = "Middle Mouse Pans")
+        EViewportPanModes MiddleMousePans = EViewportPanModes::Both;
+
+        /** Camera modes in which holding the right mouse button, then pressing the left, pans. Elsewhere the left press is ignored and the right button keeps looking. */
+        PROPERTY(Editable, Segmented, Category = "Pan", DisplayName = "RMB + LMB Pans")
+        EViewportPanModes RightLeftMousePans = EViewportPanModes::Both;
+
+        // Whether a chord set to Modes pans in the current camera mode, orbit when bOrbitMode is true and free otherwise.
+        static bool PansIn(EViewportPanModes Modes, bool bOrbitMode)
+        {
+            return Modes == EViewportPanModes::Both || Modes == (bOrbitMode ? EViewportPanModes::Orbit : EViewportPanModes::Free);
+        }
+
+        /** Scales every tool's base fly speed. */
+        PROPERTY(Editable, Category = "Movement", ClampMin = 0.05f, ClampMax = 20.0f)
+        float FlySpeedMultiplier = 1.0f;
+
+        /** Fly speed multiplier while Shift is held. */
+        PROPERTY(Editable, Category = "Movement", ClampMin = 1.0f, ClampMax = 100.0f)
+        float FastMoveMultiplier = 10.0f;
+    };
+
     // Viewport ground grid, shared by every tool that draws one (world, prefab, mesh, ...).
     REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Viewport Grid", Category = "Editor")
     class CViewportGridSettings : public CDeveloperSettings
@@ -520,7 +596,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Layout", ClampMin = 32.0f, ClampMax = 256.0f)
         float TileSize = 86.0f;
 
-        PROPERTY(Editable, Category = "Layout")
+        PROPERTY(Editable, Segmented, Category = "Layout")
         EContentBrowserSortMode SortMode = EContentBrowserSortMode::Name;
 
         PROPERTY(Editable, Category = "Layout")

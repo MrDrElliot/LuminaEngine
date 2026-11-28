@@ -71,6 +71,7 @@ namespace Lumina::Reflection
     X(Units,                Value,  Editor,    "Unit suffix appended to a numeric property's displayed value.") \
     X(Color,                Flag,   Editor,    "Draws the numeric vector as a color swatch and picker.") \
     X(NoDrag,               Flag,   Editor,    "Disables click-drag editing on a numeric property.") \
+    X(Segmented,            Flag,   Editor,    "Draws an enum property as a segmented control, one segment per value, instead of a dropdown. Enums of more than six values and bitmask enums keep the dropdown.") \
     X(Multiline,            Flag,   Editor,    "Draws a string property as a multi-line text box.") \
     X(FilePath,             Flag,   Editor,    "Draws a string property with a file browse button.") \
     X(RawJson,              Flag,   Editor,    "Marks a string property in an agent tool's parameters as carrying any JSON value, which the tool server encodes as text before the struct is read.") \

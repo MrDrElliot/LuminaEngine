@@ -61,11 +61,6 @@ namespace Lumina::EditorToolInternal
     TConsoleVar<float> CVarSkeletonJointDist("Editor.Debug.SkeletonJointDist", 20.0f, "Max camera distance (meters) at which joint spheres and axes are drawn.");
     TConsoleVar<float> CVarSkeletonShapeDist("Editor.Debug.SkeletonShapeDist", 75.0f, "Max camera distance (meters) at which bones keep their octahedral shape instead of collapsing to a line.");
 
-    // Under ImGui's 15px tap threshold, so a gesture can never both arm the camera and read as a tap.
-    constexpr float RightLookArmThresholdPixels = 4.0f;
-
-    constexpr float FlyLookDegreesPerCount = 0.1f;
-
     // How far along Normal a mesh's origin sits when its bounds just touch a surface facing Normal.
     float RestingOffset(const SAABB& Bounds, const FVector3& Normal)
     {
@@ -996,6 +991,14 @@ namespace Lumina
             }
         }
 
+        // Under a captured cursor ImGui hovers nothing, so a left click reads as a click on the void and drops focus mid-gesture.
+        // Focus moved to a real window (a popup, a modal, a shortcut) is left alone.
+        if (CameraState.bWasLooking && !bViewportFocused && !ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow))
+        {
+            ImGui::SetWindowFocus();
+            bViewportFocused = true;
+        }
+
         if (bViewportHovered)
         {
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
@@ -1776,6 +1779,12 @@ namespace Lumina
         const bool bAllowInput = bViewportFocused && !IO.WantTextInput;
 
         const FInputContext& Raw = FInputViewportRegistry::Get().GetRawInput();
+        const CViewportCameraSettings* CameraSettings = GetDefault<CViewportCameraSettings>();
+
+        const float PanSignX       = CameraSettings->bInvertPanX ? -1.0f : 1.0f;
+        const float PanSignY       = CameraSettings->bInvertPanY ? -1.0f : 1.0f;
+        const float OrbitYawSign   = CameraSettings->bInvertOrbitX ? -1.0f : 1.0f;
+        const float OrbitPitchSign = CameraSettings->bInvertOrbitY ? -1.0f : 1.0f;
 
         // The wheel needs a stricter gate than the buttons.
         const bool bWheelOverViewport = bViewportHovered
@@ -1787,6 +1796,7 @@ namespace Lumina
         const bool bAltDown   = IO.KeyAlt;
         const bool bLeftDown  = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonLeft);
         const bool bRightDown = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonRight);
+        const bool bMiddleDown = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonMiddle);
 
         // Latched out until release, so adding Alt mid-gizmo-drag cannot also start a camera gesture.
         if (bLeftDown && !CameraState.bLeftMouseDownPrev)
@@ -1814,21 +1824,23 @@ namespace Lumina
                                   || ImGui::IsKeyDown(ImGuiKey_S) || ImGui::IsKeyDown(ImGuiKey_D)
                                   || ImGui::IsKeyDown(ImGuiKey_Q) || ImGui::IsKeyDown(ImGuiKey_E);
 
-            CameraState.bRightLookArmed = CameraState.RightLookTravel >= EditorToolInternal::RightLookArmThresholdPixels
+            // Clamped under ImGui's 15px tap threshold, so a gesture can never both arm the camera and read as a tap.
+            CameraState.bRightLookArmed = CameraState.RightLookTravel >= CameraSettings->LookArmThreshold
                                        || bFlyKeyDown
                                        || WheelDelta != 0.0;
         }
 
-        // Both buttons held must pan only, never pan and look at once.
+        // Each pan chord is enabled per camera mode in the settings. Both buttons held must pan only, never pan and look at once.
+        const bool bOrbitMode     = CameraState.Mode == EEditorCameraMode::Orbit;
         const bool bLeftGesture   = bLeftDown && !CameraState.bLeftGestureBlocked;
-        const bool bWantPanDrag   = bLeftGesture && bRightDown;
-        const bool bWantOrbitDrag = bLeftGesture && bAltDown && !bWantPanDrag;
-        // LMB+RMB pan is never a tap, so it engages immediately; RMB alone waits to arm.
+        const bool bMiddlePan     = bMiddleDown && CViewportCameraSettings::PansIn(CameraSettings->MiddleMousePans, bOrbitMode);
+        const bool bRightLeftPan  = bLeftGesture && bRightDown && CViewportCameraSettings::PansIn(CameraSettings->RightLeftMousePans, bOrbitMode);
+        const bool bWantPanDrag   = bRightLeftPan || bMiddlePan;
+        // Not under a held RMB, so with RMB + LMB panning off, Alt+LMB during a look is ignored rather than tumbling on top of it.
+        const bool bWantOrbitDrag = bLeftGesture && bAltDown && !bRightDown && !bWantPanDrag;
+        // A pan is never a tap, so it engages immediately; RMB alone waits to arm.
         const bool bWantLook      = bRightDown && CameraState.bRightLookArmed && !bWantPanDrag;
-        const bool bWantPan       = bAllowInput
-                                 && CameraState.Mode == EEditorCameraMode::Orbit
-                                 && Raw.IsMouseButtonDown(EMouseKey::ButtonMiddle);
-        const bool bWantsCaptured = bWantLook || bWantPan || bWantPanDrag || bWantOrbitDrag;
+        const bool bWantsCaptured = bWantLook || bWantPanDrag || bWantOrbitDrag;
 
         CameraState.bLeftDragGesture = bWantPanDrag || bWantOrbitDrag;
 
@@ -1900,7 +1912,7 @@ namespace Lumina
 
         // Fly look turns by plain yaw and pitch, the one motion the renderer can run ahead with.
         const bool bFlyLook = CameraState.Mode == EEditorCameraMode::Free && bWantLook && !CameraState.bFocusInterp;
-        World->GetComponent<SCameraComponent>(EditorEntity).MouseLookDegreesPerCount = bFlyLook ? EditorToolInternal::FlyLookDegreesPerCount : 0.0f;
+        World->GetComponent<SCameraComponent>(EditorEntity).MouseLookDegreesPerCount = bFlyLook ? CameraSettings->LookSensitivity : 0.0f;
 
         if (CameraState.Mode == EEditorCameraMode::Free)
         {
@@ -1912,7 +1924,7 @@ namespace Lumina
             // Nothing to fly into under a parallel projection, so the wheel drives zoom distance instead.
             if (CameraState.bOrthographic && WheelDelta != 0.0)
             {
-                const float Zoom = 0.1f * CameraState.OrthoFreeDistance;
+                const float Zoom = CameraSettings->ZoomStep * CameraState.OrthoFreeDistance;
                 CameraState.OrthoFreeDistance = Math::Max(
                     CameraState.OrthoFreeDistance - static_cast<float>(WheelDelta) * Zoom, 0.05f);
             }
@@ -1947,12 +1959,12 @@ namespace Lumina
                 const FVector3 Offset = Transform.GetLocalLocation() - CameraState.FreeOrbitPivot;
                 const float Distance  = Math::Max(Math::Length(Offset), 0.05f);
 
-                // Spherical form and 0.4 sensitivity match ApplyOrbitTransform so both modes tumble identically.
+                // Spherical form and shared sensitivity match ApplyOrbitTransform so both modes tumble identically.
                 float Yaw   = Math::Degrees(std::atan2(Offset.x, Offset.z));
                 float Pitch = Math::Degrees(std::asin(Math::Clamp(Offset.y / Distance, -1.0f, 1.0f)));
 
-                Yaw   -= static_cast<float>(Raw.GetMouseDeltaX() * 0.4);
-                Pitch += static_cast<float>(Raw.GetMouseDeltaY() * 0.4);
+                Yaw   -= static_cast<float>(Raw.GetMouseDeltaX()) * CameraSettings->OrbitSensitivity * OrbitYawSign;
+                Pitch += static_cast<float>(Raw.GetMouseDeltaY()) * CameraSettings->OrbitSensitivity * OrbitPitchSign;
                 // Clamp the accumulated elevation, not the per-frame delta, so the camera can't flip past vertical.
                 Pitch = Math::Clamp(Pitch, -89.0f, 89.0f);
 
@@ -1970,10 +1982,10 @@ namespace Lumina
                 return;
             }
 
-            float Speed = CameraState.Speed;
+            float Speed = CameraState.Speed * CameraSettings->FlySpeedMultiplier;
             if (ImGui::GetIO().KeyShift)
             {
-                Speed *= 10.0f;
+                Speed *= CameraSettings->FastMoveMultiplier;
             }
 
             // Q and E rise along world vertical, since the camera's up makes a pitched view slide forward.
@@ -2011,9 +2023,9 @@ namespace Lumina
                     PanReference = CameraState.FreeOrbitDistance;
                 }
 
-                const float PanScale = PanReference * 0.002f;
-                const FVector3 PanDelta = (Up * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale)
-                                        + (Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale);
+                const float PanScale = PanReference * CameraSettings->PanSensitivity;
+                const FVector3 PanDelta = (Up * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * PanSignY)
+                                        + (Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * PanSignX);
                 Transform.AddLocalLocation(PanDelta);
 
                 if (CameraState.bFreeOrbitPivotValid)
@@ -2026,7 +2038,7 @@ namespace Lumina
             if (bWantLook)
             {
                 const FVector2 MouseDelta((float)Raw.GetMouseDeltaX(), (float)Raw.GetMouseDeltaY());
-                Transform.SetLocalRotation(AddMouseLook(Transform.GetLocalRotation(), MouseDelta * EditorToolInternal::FlyLookDegreesPerCount));
+                Transform.SetLocalRotation(AddMouseLook(Transform.GetLocalRotation(), MouseDelta * CameraSettings->LookSensitivity));
 
                 // In ortho the wheel is already spoken for as zoom, above.
                 if (!CameraState.bOrthographic)
@@ -2044,25 +2056,25 @@ namespace Lumina
                 // Alt+LMB drives the same yaw/pitch as RMB, so the tumble is identical in both modes.
                 if (bWantLook || bWantOrbitDrag)
                 {
-                    CameraState.OrbitYaw   -= static_cast<float>(Raw.GetMouseDeltaX() * 0.4);
-                    CameraState.OrbitPitch += static_cast<float>(Raw.GetMouseDeltaY() * 0.4);
+                    CameraState.OrbitYaw   -= static_cast<float>(Raw.GetMouseDeltaX()) * CameraSettings->OrbitSensitivity * OrbitYawSign;
+                    CameraState.OrbitPitch += static_cast<float>(Raw.GetMouseDeltaY()) * CameraSettings->OrbitSensitivity * OrbitPitchSign;
                     CameraState.OrbitPitch = Math::Clamp(CameraState.OrbitPitch, -89.0f, 89.0f);
                 }
 
                 // LMB+RMB pans the orbit target exactly like MMB does.
-                if (bWantPan || bWantPanDrag)
+                if (bWantPanDrag)
                 {
-                    const float PanScale = CameraState.OrbitDistance * 0.002f;
+                    const float PanScale = CameraState.OrbitDistance * CameraSettings->PanSensitivity;
                     const FVector3 Right = Transform.GetLocalRight();
                     const FVector3 Up    = Transform.GetLocalUp();
-                    CameraState.OrbitTarget += Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale;
-                    CameraState.OrbitTarget += Up    * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale;
+                    CameraState.OrbitTarget += Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * PanSignX;
+                    CameraState.OrbitTarget += Up    * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * PanSignY;
                 }
 
                 const double WheelZ = WheelDelta;
                 if (WheelZ != 0.0)
                 {
-                    const float Zoom = 0.1f * CameraState.OrbitDistance;
+                    const float Zoom = CameraSettings->ZoomStep * CameraState.OrbitDistance;
                     CameraState.OrbitDistance -= static_cast<float>(WheelZ) * Zoom;
                     CameraState.OrbitDistance = Math::Max(CameraState.OrbitDistance, 0.05f);
                 }
