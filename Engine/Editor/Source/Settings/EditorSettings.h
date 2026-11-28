@@ -73,6 +73,62 @@ namespace Lumina
         float CameraPreviewScale = 0.6f;
     };
 
+    // Viewport camera mouse and movement feel, shared by every tool with an editor camera (world, prefab, mesh, ...).
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Viewport Camera", Category = "Editor")
+    class CViewportCameraSettings : public CDeveloperSettings
+    {
+        GENERATED_BODY()
+    public:
+
+        /** Degrees the free camera turns per mouse count while looking with the right mouse button. */
+        PROPERTY(Editable, Category = "Look", ClampMin = 0.01f, ClampMax = 1.0f)
+        float LookSensitivity = 0.1f;
+
+        /** Pixels the pointer must travel with the right button held before it becomes mouse look rather than a context-menu click. */
+        PROPERTY(Editable, Category = "Look", ClampMin = 1.0f, ClampMax = 14.0f)
+        float LookArmThreshold = 4.0f;
+
+        /** Degrees the camera tumbles per pixel when orbiting (Alt+LMB, or the right button in orbit mode). */
+        PROPERTY(Editable, Category = "Orbit", ClampMin = 0.05f, ClampMax = 2.0f)
+        float OrbitSensitivity = 0.4f;
+
+        /** Flip horizontal mouse movement when orbiting. */
+        PROPERTY(Editable, Category = "Orbit", DisplayName = "Invert Orbit X")
+        bool bInvertOrbitX = false;
+
+        /** Flip vertical mouse movement when orbiting. */
+        PROPERTY(Editable, Category = "Orbit", DisplayName = "Invert Orbit Y")
+        bool bInvertOrbitY = false;
+
+        /** Pan distance per pixel, as a fraction of the distance to the pivot. */
+        PROPERTY(Editable, Category = "Pan", ClampMin = 0.0001f, ClampMax = 0.02f)
+        float PanSensitivity = 0.002f;
+
+        /** Flip horizontal mouse movement when panning. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan X")
+        bool bInvertPanX = false;
+
+        /** Flip vertical mouse movement when panning. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan Y")
+        bool bInvertPanY = false;
+
+        /** Pan with the middle mouse button in free mode as well as orbit mode. Left+Right drag pans in both either way. */
+        PROPERTY(Editable, Category = "Pan")
+        bool bMiddleMousePanInFreeMode = true;
+
+        /** Fraction of the view distance each wheel notch zooms in orbit mode and orthographic views. */
+        PROPERTY(Editable, Category = "Zoom", ClampMin = 0.01f, ClampMax = 0.5f)
+        float ZoomStep = 0.1f;
+
+        /** Scales every tool's base fly speed. */
+        PROPERTY(Editable, Category = "Movement", ClampMin = 0.05f, ClampMax = 20.0f)
+        float FlySpeedMultiplier = 1.0f;
+
+        /** Fly speed multiplier while Shift is held. */
+        PROPERTY(Editable, Category = "Movement", ClampMin = 1.0f, ClampMax = 100.0f)
+        float FastMoveMultiplier = 10.0f;
+    };
+
     // Viewport ground grid, shared by every tool that draws one (world, prefab, mesh, ...).
     REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Viewport Grid", Category = "Editor")
     class CViewportGridSettings : public CDeveloperSettings
