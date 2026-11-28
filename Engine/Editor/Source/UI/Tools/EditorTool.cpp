@@ -1830,12 +1830,13 @@ namespace Lumina
                                        || WheelDelta != 0.0;
         }
 
-        // Both buttons held must pan only, never pan and look at once. MMB pans in orbit mode, and in free mode when enabled.
+        // Pan input is the same in both modes, each chord toggled in the settings. Both buttons held must pan only, never pan and look at once.
         const bool bLeftGesture   = bLeftDown && !CameraState.bLeftGestureBlocked;
-        const bool bMiddlePan     = bMiddleDown
-                                 && (CameraState.Mode == EEditorCameraMode::Orbit || CameraSettings->bMiddleMousePanInFreeMode);
-        const bool bWantPanDrag   = (bLeftGesture && bRightDown) || bMiddlePan;
-        const bool bWantOrbitDrag = bLeftGesture && bAltDown && !bWantPanDrag;
+        const bool bMiddlePan     = bMiddleDown && CameraSettings->bMiddleMouseButtonPans;
+        const bool bRightLeftPan  = bLeftGesture && bRightDown && CameraSettings->bRightLeftMouseButtonPans;
+        const bool bWantPanDrag   = bRightLeftPan || bMiddlePan;
+        // Not under a held RMB, so with RMB + LMB panning off, Alt+LMB during a look is ignored rather than tumbling on top of it.
+        const bool bWantOrbitDrag = bLeftGesture && bAltDown && !bRightDown && !bWantPanDrag;
         // A pan is never a tap, so it engages immediately; RMB alone waits to arm.
         const bool bWantLook      = bRightDown && CameraState.bRightLookArmed && !bWantPanDrag;
         const bool bWantsCaptured = bWantLook || bWantPanDrag || bWantOrbitDrag;

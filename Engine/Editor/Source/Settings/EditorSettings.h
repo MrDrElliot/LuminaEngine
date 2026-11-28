@@ -116,9 +116,13 @@ namespace Lumina
         PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan Y")
         bool bInvertPanY = false;
 
-        /** Pan with the middle mouse button in free mode as well as orbit mode. Left+Right drag pans in both either way. */
-        PROPERTY(Editable, Category = "Pan")
-        bool bMiddleMousePanInFreeMode = true;
+        /** Dragging with the middle mouse button pans, in free and orbit mode. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "Middle Mouse Button Pans")
+        bool bMiddleMouseButtonPans = true;
+
+        /** Holding the right mouse button, then pressing the left, pans in free and orbit mode. Off, the left press is ignored and the right button keeps looking. */
+        PROPERTY(Editable, Category = "Pan", DisplayName = "RMB + LMB Pans")
+        bool bRightLeftMouseButtonPans = true;
 
         /** Scales every tool's base fly speed. */
         PROPERTY(Editable, Category = "Movement", ClampMin = 0.05f, ClampMax = 20.0f)
