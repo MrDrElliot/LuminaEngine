@@ -19,7 +19,6 @@ namespace Lumina
             {
                 SetTransform(InRegistry.EmplaceOrReplace<STransformComponent>(Entity));
                 InRegistry.EmplaceOrReplace<SNameComponent>(Entity, EntityName);
-                ECS::Utils::MarkTransformDirty(InRegistry, Entity);
             };
 
             if (ECS::FCommandBus::ShouldDefer())

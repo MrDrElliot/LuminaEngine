@@ -125,7 +125,7 @@ namespace Lumina::SaveGame
             TVector<FComponentEntry> Entries;
             for (ECS::FSparseSet* Set : Registry.GetActiveStorages())
             {
-                if (Set->IsEmpty())
+                if (Set->IsEmpty() || Set->GetTypeInfo().bDerived)
                 {
                     continue;
                 }

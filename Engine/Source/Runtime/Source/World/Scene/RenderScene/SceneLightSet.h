@@ -19,7 +19,7 @@ namespace Lumina
     struct SPointLightComponent;
     struct SSpotLightComponent;
     struct SAreaLightComponent;
-    struct STransformComponent;
+    struct SGlobalTransformComponent;
 
     enum class ESceneLightKind : uint8
     {
@@ -76,9 +76,9 @@ namespace Lumina
         NODISCARD bool HasContactShadowLights() const { return NumContact != 0; }
 
         // A switched-off light keeps its slot at zero radius, which every view's cull skips.
-        static FLight MakePointLight(const SPointLightComponent& Light, const STransformComponent& Transform);
-        static FLight MakeSpotLight(const SSpotLightComponent& Light, const STransformComponent& Transform);
-        static FLight MakeAreaLight(const SAreaLightComponent& Light, const STransformComponent& Transform);
+        static FLight MakePointLight(const SPointLightComponent& Light, const SGlobalTransformComponent& Transform);
+        static FLight MakeSpotLight(const SSpotLightComponent& Light, const SGlobalTransformComponent& Transform);
+        static FLight MakeAreaLight(const SAreaLightComponent& Light, const SGlobalTransformComponent& Transform);
 
     private:
 

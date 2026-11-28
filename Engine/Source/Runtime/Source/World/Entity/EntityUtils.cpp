@@ -3,7 +3,6 @@
 #include "Memory/Memcpy.h"
 #include "EntityUtils.h"
 #include "Components/CharacterComponent.h"
-#include "Components/DirtyComponent.h"
 #include "Components/EditorComponent.h"
 #include "Components/EntityGuidComponent.h"
 #include "Components/EntityTags.h"
@@ -263,7 +262,7 @@ namespace Lumina::ECS::Utils
             for (Lumina::ECS::FSparseSet* SetPtr : Registry.GetActiveStorages())
             {
                 ECS::FSparseSet& Set = *SetPtr;
-                if (Set.IsEmpty())
+                if (Set.IsEmpty() || Set.GetTypeInfo().bDerived)
                 {
                     continue;
                 }
@@ -658,8 +657,6 @@ namespace Lumina::ECS::Utils
                     continue;
                 }
 
-                MarkTransformDirty(Registry, NewEntity);
-
                 int64 PostEntityPos = Ar.Tell();
                 int64 ActualBytesRead = PostEntityPos - PreEntityPos;
 
@@ -789,8 +786,6 @@ namespace Lumina::ECS::Utils
             return;
         }
 
-        STransformComponent& ChildTransform = Registry.Get<STransformComponent>(Child);
-
         if (Registry.GetHierarchy().GetParent(Child) == Parent)
         {
             return;
@@ -799,9 +794,9 @@ namespace Lumina::ECS::Utils
         FTransform NewLocalTransform;
         if (bPreserveWorld)
         {
-            const FTransform ChildWorld = ChildTransform.ComputeWorldTransform();
+            const FTransform ChildWorld = ComputeWorldTransform(Registry, Child);
             NewLocalTransform = Parent != ECS::NullEntity
-                ? ChildWorld.GetRelativeTo(Registry.Get<ECS::Read<STransformComponent>>(Parent).ComputeWorldTransform())
+                ? ChildWorld.GetRelativeTo(ECS::Utils::ComputeWorldTransform(Registry, Parent))
                 : ChildWorld;
         }
 
@@ -826,12 +821,7 @@ namespace Lumina::ECS::Utils
 
         if (bPreserveWorld)
         {
-            ChildTransform.SetLocalTransform(NewLocalTransform); // marks the transform dirty
-        }
-        else
-        {
-            // Keep the replicated local; recompose world under the new parent next resolve.
-            MarkTransformDirty(Registry, Child);
+            Registry.Get<STransformComponent>(Child).SetLocalTransform(NewLocalTransform);
         }
 
         // An attachment change may have to reach clients, which is the netcode's business.
@@ -879,22 +869,10 @@ namespace Lumina::ECS::Utils
             return;
         }
 
-        // Snapshot the world transform while the parent chain is intact; see SetEntityWorldTransform.
-        FTransform WorldSnapshot;
-        bool bHasTransform = false;
-        if (const STransformComponent* TransformComponent = Registry.TryGet<ECS::Read<STransformComponent>>(Child))
-        {
-            WorldSnapshot = TransformComponent->ComputeWorldTransform();
-            bHasTransform = true;
-        }
-
+        // Read while the parent chain is intact, so the detached entity keeps its world placement.
+        const FTransform World = ComputeWorldTransform(Registry, Child);
         Registry.DetachFromParent(Child);
-
-        // Bake the snapshot back as local so the detached entity keeps its world placement.
-        if (bHasTransform)
-        {
-            SetEntityWorldTransform(Registry, Child, WorldSnapshot);
-        }
+        SetEntityWorldTransform(Registry, Child, World);
     }
 
     bool HasComponent(ECS::FRegistry& Registry, ECS::FEntity Entity, const CStruct* Type)
@@ -903,18 +881,22 @@ namespace Lumina::ECS::Utils
         return Ops != nullptr && Ops->Has(Registry, Entity) != 0;
     }
     
-    // The propagation's own state, behind the part the header lets a component read inline.
-    struct CACHE_ALIGN FTransformPropagationState : FTransformPropagation
+    struct CACHE_ALIGN FTransformPropagationState
     {
-        FMutex ResolveGuard;
+        // Stamps newer than this tick have not been carried down the hierarchy yet.
+        std::atomic<uint32> PropagatedTick{ 0 };
+
+        // Rows from before this state existed may carry any tick, so the first pass visits every row rather than the changed ones.
+        std::atomic<bool> bPropagateAll{ true };
+
+        FMutex Guard;
 
         // Preorder slots of the changed hierarchical rows, one list per worker, then the subtree ranges that cover them.
         TVector<TVector<uint32>>      HierBySlot;
         TVector<uint32>               HierScratch;
         TVector<uint32>               RangeStarts;
         TVector<uint8>                SlotMarks;
-        TVector<STransformComponent*> SlotTransforms;
-        TVector<uint32>               SlotRows;
+        TVector<SGlobalTransformComponent*> SlotTransforms;
 
         FTransformPropagationState()
         {
@@ -927,10 +909,16 @@ namespace Lumina::ECS::Utils
         // Rows per scan job, so a quiet pool of a few thousand transforms stays on the calling thread.
         constexpr uint32 kPropagateScanChunk = 16384;
 
-        // The rebind inside re-derives bIsFlat, both ways.
-        void OnHierarchyChanged(FTransformPropagationState*, ECS::FRegistry& Registry, ECS::FEntity Entity)
+        // A changed root row copies its local into its global, so a busy pass splits finer than a count-only scan.
+        constexpr uint32 kPropagateStoreChunk = 2048;
+
+        // Below this many changed rows a pass stays on the calling thread, since waiting on busy workers costs more than the copies.
+        constexpr uint32 kPropagateSerialRows = 1024;
+
+        // A new parent moves the child in world space while its local stays put.
+        void OnHierarchyChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            MarkTransformDirty(Registry, Entity);
+            Registry.MarkChangedRaw(ECS::GetComponentTypeID<STransformComponent>(), Entity);
         }
 
         const FTransformPropagationState* FindPropagationState(const ECS::FRegistry& Registry)
@@ -948,37 +936,20 @@ namespace Lumina::ECS::Utils
 
             FTransformPropagationState& State = *Registry.Ctx().Emplace<TUniquePtr<FTransformPropagationState>>(MakeUnique<FTransformPropagationState>());
             State.PropagatedTick.store(ECS::FSparseSet::AdvanceChangeTick(), std::memory_order_release);
-            Registry.OnHierarchyChanged().Connect<&OnHierarchyChanged>(&State);
-
-            // A load links children before this state exists, so they raised no signal and would keep a never-propagated world transform.
-            const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
-            if (Hierarchy.NumLinked() != 0)
-            {
-                Hierarchy.EnsureOrder();
-                for (ECS::FEntity Linked : Hierarchy.GetOrder())
-                {
-                    OnHierarchyChanged(&State, Registry, Linked);
-                }
-            }
+            Registry.OnHierarchyChanged().Connect<&OnHierarchyChanged>();
             return &State;
         }
-    }
-
-    FTransformPropagation* EnsureTransformPropagation(ECS::FRegistry& Registry)
-    {
-        return EnsurePropagationState(Registry);
-    }
-
-    bool IsEntityTransformFlat(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        return !Registry.GetHierarchy().IsLinked(Entity);
     }
 
     bool HasUnpropagatedTransforms(const ECS::FRegistry& Registry)
     {
         const FTransformPropagationState* State = FindPropagationState(Registry);
         const ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
-        return State != nullptr && Pool != nullptr && Pool->HasAnyChangeSince(State->PropagatedTick.load(std::memory_order_acquire));
+        if (Pool == nullptr || Pool->IsEmpty())
+        {
+            return false;
+        }
+        return State == nullptr || State->bPropagateAll.load(std::memory_order_acquire) || Pool->HasAnyChangeSince(State->PropagatedTick.load(std::memory_order_acquire));
     }
 
     void CollectChangedSince(const ECS::FSparseSet& Pool, uint32 Since, TVector<ECS::FEntity>& Out)
@@ -1030,10 +1001,18 @@ namespace Lumina::ECS::Utils
         const ECS::FSparseSet& Pool = *XFormStorage.GetSet();
         const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
 
+        // A root's world is its local, which is current even between propagations.
+        const ECS::FEntity RootParent = Hierarchy.GetParent(Entity);
+        if (RootParent == ECS::NullEntity || !Registry.IsValid(RootParent) || !XFormStorage.Contains(RootParent))
+        {
+            return XFormStorage.Read(Entity).LocalTransform;
+        }
+
         // With no propagation yet, no parented world transform was ever written, so the whole chain is composed.
         const FTransformPropagationState* State = FindPropagationState(Registry);
         const uint32 Propagated = State != nullptr ? State->PropagatedTick.load(std::memory_order_acquire) : 0u;
-        const auto IsStale = [&](ECS::FEntity Link) { return State == nullptr || Pool.HasChangedSince(Link, Propagated); };
+        const bool bNothingPropagated = State == nullptr || State->bPropagateAll.load(std::memory_order_acquire);
+        const auto IsStale = [&](ECS::FEntity Link) { return bNothingPropagated || Pool.HasChangedSince(Link, Propagated); };
 
         // Everything above the highest ancestor stamped since the last propagation still has a current world, so the walk stops being needed there.
         TInlineVector<ECS::FEntity, 64> Chain;
@@ -1056,15 +1035,23 @@ namespace Lumina::ECS::Utils
             Current = Parent;
         }
 
+        const auto Globals = Registry.FindStorage<SGlobalTransformComponent>();
         if (TopmostStale < 0)
         {
-            return XFormStorage.Read(Entity).GetWorldTransform();
+            if (const SGlobalTransformComponent* Global = Globals ? Globals.TryRead(Entity) : nullptr)
+            {
+                return Global->Transform;
+            }
+            TopmostStale = Chain.Num() - 1;
         }
 
         FTransform World = XFormStorage.Read(Chain[TopmostStale]).LocalTransform;
         if (TopmostStale + 1 < Chain.Num())
         {
-            World = XFormStorage.Read(Chain[TopmostStale + 1]).GetWorldTransform() * World;
+            if (const SGlobalTransformComponent* Above = Globals ? Globals.TryRead(Chain[TopmostStale + 1]) : nullptr)
+            {
+                World = Above->Transform * World;
+            }
         }
         for (int32 i = TopmostStale - 1; i >= 0; --i)
         {
@@ -1075,10 +1062,47 @@ namespace Lumina::ECS::Utils
 
     namespace
     {
-        void PropagateChangedSince(ECS::FRegistry& Registry, FTransformPropagationState& State, uint32 Since, uint32 Now)
+        void PropagateChangedSince(ECS::FRegistry& Registry, FTransformPropagationState& State, uint32 Since, uint32 Now, bool bAll)
         {
             auto TransformStorage = Registry.GetStorage<STransformComponent>();
             ECS::FSparseSet& Pool = *TransformStorage.GetSet();
+            auto GlobalStorage = Registry.GetStorage<SGlobalTransformComponent>();
+            ECS::FSparseSet& GlobalPool = *GlobalStorage.GetSet();
+
+            // Both pools fill together through Requires, so the global row usually sits at the local row's index and the sparse probe is skipped.
+            const auto GlobalRowOf = [&](ECS::FEntity Entity, uint32 LocalRow) -> uint32
+            {
+                return LocalRow < (uint32)GlobalPool.GetDenseSize() && GlobalPool.GetDenseData()[LocalRow] == Entity ? LocalRow : GlobalPool.FindLiveDense(Entity);
+            };
+
+            // Like Bevy's set_if_neq, a world transform that comes out the same leaves its row unstamped, so readers of Changed skip it.
+            std::atomic<bool> bAnyStamped{ false };
+            const auto StoreGlobal = [&](uint32 GlobalRow, const FTransform& World) -> bool
+            {
+                FTransform& Stored = GlobalStorage.GetAtDense(GlobalRow).Transform;
+                if (World == Stored)
+                {
+                    return false;
+                }
+                Stored = World;
+                GlobalPool.SetChangeTickAt(GlobalRow, Now);
+                return true;
+            };
+            // Read before written, so the flag is stored once and the workers do not pass its cache line between them.
+            const auto NoteJobStamped = [&](bool bStamped)
+            {
+                if (bStamped && !bAnyStamped.load(std::memory_order_relaxed))
+                {
+                    bAnyStamped.store(true, std::memory_order_relaxed);
+                }
+            };
+            const auto NoteStamps = [&]
+            {
+                if (bAnyStamped.load(std::memory_order_relaxed))
+                {
+                    GlobalPool.NoteStampTick(Now);
+                }
+            };
 
             const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
             const bool bAnyHierarchy = Hierarchy.NumLinked() != 0;
@@ -1092,7 +1116,7 @@ namespace Lumina::ECS::Utils
                 Slot.Reset();
             }
 
-            // Bevy's mark step. A changed flat row is already current, since its world is its local, so only hierarchy rows seed a subtree.
+            // Bevy's mark step. A changed root's world is its local, so it is stored here and only hierarchy rows seed a subtree.
             const uint32 NumRows = Pool.GetDenseSize();
             auto ScanChunk = [&](const Jobs::FRange& Chunk)
             {
@@ -1100,7 +1124,8 @@ namespace Lumina::ECS::Utils
                 if (Worker >= static_cast<uint32>(State.HierBySlot.Num())) { Worker = 0; }
                 TVector<uint32>& WorkerSlots = State.HierBySlot[Worker];
 
-                Pool.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32 Row)
+                bool bStamped = false;
+                const auto Visit = [&](ECS::FEntity Entity, uint32 Row)
                 {
                     const uint32 OrderSlot = bAnyHierarchy ? Hierarchy.GetSlotOfLive(Entity) : ECS::FHierarchy::NoSlot;
                     if (OrderSlot != ECS::FHierarchy::NoSlot)
@@ -1108,20 +1133,34 @@ namespace Lumina::ECS::Utils
                         WorkerSlots.Add(OrderSlot);
                         return;
                     }
-                    // A cleared bIsFlat outlives the link it described until the next bind, and reads WorldTransform until then.
-                    STransformComponent& Transform = TransformStorage.GetAtDense(Row);
-                    if (!Transform.bIsFlat)
+                    if (const uint32 GlobalRow = GlobalRowOf(Entity, Row); GlobalRow != ECS::FSparseSet::InvalidDenseIndex)
                     {
-                        Transform.WorldTransform = Transform.LocalTransform;
+                        bStamped |= StoreGlobal(GlobalRow, TransformStorage.GetAtDense(Row).LocalTransform);
                     }
-                }, Chunk.Start, Chunk.End);
+                };
+                if (!bAll)
+                {
+                    Pool.ForEachChangedSince(Since, Visit, Chunk.Start, Chunk.End);
+                }
+                else
+                {
+                    const ECS::FEntity* Rows = Pool.GetDenseData();
+                    for (uint32 Row = Chunk.Start; Row < Chunk.End; ++Row)
+                    {
+                        if (!Rows[Row].IsTombstone())
+                        {
+                            Visit(Rows[Row], Row);
+                        }
+                    }
+                }
+                NoteJobStamped(bStamped);
             };
 
             LUMINA_PROFILE_VALUE("Transform/Rows", NumRows);
-            if (NumRows > kPropagateScanChunk)
+            if (bAll ? NumRows > kPropagateSerialRows : Pool.HasMoreChangesSince(Since, kPropagateSerialRows))
             {
                 LUMINA_PROFILE_SECTION("ScanChanged");
-                Jobs::ParallelFor(NumRows, ScanChunk, kPropagateScanChunk);
+                Jobs::ParallelFor(NumRows, ScanChunk, kPropagateStoreChunk);
             }
             else
             {
@@ -1146,6 +1185,7 @@ namespace Lumina::ECS::Utils
 
             if (DirtySlots.IsEmpty())
             {
+                NoteStamps();
                 return;
             }
 
@@ -1199,67 +1239,55 @@ namespace Lumina::ECS::Utils
                 }
             }
 
-            TVector<STransformComponent*>& SlotTransforms = State.SlotTransforms;
+            TVector<SGlobalTransformComponent*>& SlotTransforms = State.SlotTransforms;
             if (SlotTransforms.Num() < Order.Num())
             {
                 SlotTransforms.SetNum(Order.Num());
             }
 
-            // Like Bevy's set_if_neq, a world transform that comes out the same leaves its row unstamped, so readers of Changed skip it.
-            auto ResolveRange = [&](uint32 RangeIndex)
+            auto PropagateRange = [&](uint32 RangeIndex)
             {
                 const uint32 Begin = RangeStarts[RangeIndex];
                 const uint32 End   = Begin + SubtreeSizes[Begin];
 
                 // Every parent inside the range was written earlier in this walk, so only the head looks outside it.
                 const uint32 HeadParent = ParentSlots[Begin];
-                const STransformComponent* HeadParentTransform = HeadParent != ECS::FHierarchy::NoSlot ? TransformStorage.TryRead(Order[HeadParent]) : nullptr;
+                const SGlobalTransformComponent* HeadParentGlobal = HeadParent != ECS::FHierarchy::NoSlot ? GlobalStorage.TryRead(Order[HeadParent]) : nullptr;
 
+                bool bStamped = false;
                 for (uint32 Slot = Begin; Slot < End; ++Slot)
                 {
-                    const uint32 Row = Pool.FindLiveDense(Order[Slot]);
-                    STransformComponent* T = Row != ECS::FSparseSet::InvalidDenseIndex ? &TransformStorage.GetAtDense(Row) : nullptr;
-                    SlotTransforms[Slot] = T;
-                    if (T == nullptr)
+                    const ECS::FEntity Entity = Order[Slot];
+                    const uint32 Row = Pool.FindLiveDense(Entity);
+                    const uint32 GlobalRow = Row != ECS::FSparseSet::InvalidDenseIndex ? GlobalRowOf(Entity, Row) : ECS::FSparseSet::InvalidDenseIndex;
+                    SlotTransforms[Slot] = GlobalRow != ECS::FSparseSet::InvalidDenseIndex ? &GlobalStorage.GetAtDense(GlobalRow) : nullptr;
+                    if (SlotTransforms[Slot] == nullptr)
                     {
                         continue;
                     }
 
-                    const FTransform* ParentWorld = nullptr;
-                    if (Slot == Begin)
-                    {
-                        ParentWorld = HeadParentTransform != nullptr ? &HeadParentTransform->GetWorldTransform() : nullptr;
-                    }
-                    else if (const STransformComponent* InRange = SlotTransforms[ParentSlots[Slot]])
-                    {
-                        ParentWorld = &InRange->WorldTransform;
-                    }
-
-                    const FTransform World = ParentWorld != nullptr ? *ParentWorld * T->LocalTransform : T->LocalTransform;
-                    if (!(World == T->WorldTransform))
-                    {
-                        T->WorldTransform = World;
-                        Pool.SetChangeTickAt(Row, Now);
-                    }
+                    const SGlobalTransformComponent* Parent = Slot == Begin ? HeadParentGlobal : SlotTransforms[ParentSlots[Slot]];
+                    const FTransform& Local = TransformStorage.GetAtDense(Row).LocalTransform;
+                    bStamped |= StoreGlobal(GlobalRow, Parent != nullptr ? Parent->Transform * Local : Local);
                 }
+                NoteJobStamped(bStamped);
             };
-
-            Pool.NoteStampTick(Now);
 
             LUMINA_PROFILE_VALUE("Transform/Ranges", RangeStarts.Num());
             LUMINA_PROFILE_VALUE("Transform/RangeEntities", RangeTotal);
             if (RangeTotal > 1000 && RangeStarts.Num() > 1)
             {
-                LUMINA_PROFILE_SECTION("ResolveRanges");
-                Jobs::ParallelFor((uint32)RangeStarts.Num(), [&](uint32 RangeIndex) { ResolveRange(RangeIndex); });
+                LUMINA_PROFILE_SECTION("PropagateRanges");
+                Jobs::ParallelFor((uint32)RangeStarts.Num(), [&](uint32 RangeIndex) { PropagateRange(RangeIndex); });
             }
             else
             {
                 for (uint32 RangeIndex = 0; RangeIndex < (uint32)RangeStarts.Num(); ++RangeIndex)
                 {
-                    ResolveRange(RangeIndex);
+                    PropagateRange(RangeIndex);
                 }
             }
+            NoteStamps();
         }
     }
 
@@ -1270,44 +1298,22 @@ namespace Lumina::ECS::Utils
         ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");
 
         FTransformPropagationState& State = *EnsurePropagationState(Registry);
-        FScopeLock ResolveLock(State.ResolveGuard);
+        FScopeLock Lock(State.Guard);
 
         auto TransformStorage = Registry.GetStorage<STransformComponent>();
         ECS::FSparseSet& Pool = *TransformStorage.GetSet();
         const uint32 Since = State.PropagatedTick.load(std::memory_order_relaxed);
-        if (!Pool.HasAnyChangeSince(Since))
+        const bool bAll = State.bPropagateAll.load(std::memory_order_relaxed);
+        if (!bAll && !Pool.HasAnyChangeSince(Since))
         {
             return;
         }
 
         // Every write before this call stamped at most Now, and the world transforms written below stamp Now, so the next pass sees neither again.
         const uint32 Now = ECS::FSparseSet::AdvanceChangeTick();
-        PropagateChangedSince(Registry, State, Since, Now);
+        PropagateChangedSince(Registry, State, Since, Now, bAll);
         State.PropagatedTick.store(Now, std::memory_order_release);
-    }
-
-    // --- Entity transform accessors ---
-
-    FQuat GetEntityRotation(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        auto* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        return Transform ? Transform->ComputeWorldTransform().GetRotation() : FQuat{};
-    }
-
-    FVector3 GetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        auto* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        return Transform ? Transform->ComputeWorldTransform().GetScale() : FVector3{};
-    }
-
-    void SetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Scale)
-    {
-        if (const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
-        {
-            FTransform NewLocal = Transform->LocalTransform;
-            NewLocal.SetScale(Scale);
-            SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
-        }
+        State.bPropagateAll.store(false, std::memory_order_release);
     }
 
     namespace
@@ -1481,39 +1487,15 @@ namespace Lumina::ECS::Utils
         ForEachEntityRefOnEntity(Registry, Entity, Visit);
     }
 
-    void SetEntityWorldRotation(ECS::FRegistry& Registry, ECS::FEntity Entity, const FQuat& WorldRotation)
+    FTransform WorldToLocal(const ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& World)
     {
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Transform == nullptr)
-        {
-            return;
-        }
-
-        FQuat LocalRotation = WorldRotation;
-        if (const ECS::FEntity ParentEntity = Registry.GetHierarchy().GetParent(Entity); ParentEntity != ECS::NullEntity)
-        {
-            if (const STransformComponent* Parent = Registry.TryGet<ECS::Read<STransformComponent>>(ParentEntity))
-            {
-                LocalRotation = Parent->ComputeWorldTransform().InverseTransformRotation(WorldRotation);
-            }
-        }
-
-        FTransform NewLocal = Transform->LocalTransform;
-        NewLocal.SetRotation(LocalRotation);
-        SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
+        const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
+        return Parent != ECS::NullEntity && Registry.HasAll<STransformComponent>(Parent) ? World.GetRelativeTo(ComputeWorldTransform(Registry, Parent)) : World;
     }
 
     void SetEntityWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform)
     {
-        FTransform NewLocal = WorldTransform;
-        if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity); Parent != ECS::NullEntity)
-        {
-            if (const STransformComponent* ParentTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Parent))
-            {
-                NewLocal = WorldTransform.GetRelativeTo(ParentTransform->ComputeWorldTransform());
-            }
-        }
-        SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
+        SetEntityLocalTransformIfChanged(Registry, Entity, WorldToLocal(Registry, Entity, WorldTransform));
     }
 
     bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform)
@@ -1549,24 +1531,6 @@ namespace Lumina::ECS::Utils
         {
             const FString EntitySeed = Seed.IsEmpty() ? FString() : Format("{}/{}", Seed, Entity.GetIndex());
             Registry.Emplace<SEntityGuidComponent>(Entity).Guid = NewStableID(EntitySeed.View());
-        }
-    }
-
-    void SetEntityBodyType(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        Registry.EmplaceOrReplace<FNeedsPhysicsBodyUpdate>(Entity);
-    }
-
-    void MarkTransformDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        // Before the stamp, since a state created after it would start past the stamp and miss it.
-        EnsurePropagationState(Registry);
-
-        // Mutable access is the change, as with any other write.
-        if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
-        {
-            // A bit-copied component points at its source registry and that entity.
-            Transform->Bind(Registry, Entity);
         }
     }
 }

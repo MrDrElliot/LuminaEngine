@@ -39,7 +39,6 @@
 #include "Entity/Components/SkeletalMeshComponent.h"
 #include "Entity/Components/SocketAttachmentComponent.h"
 #include "Entity/Components/DestructibleComponent.h"
-#include "Entity/Components/DirtyComponent.h"
 #include "Entity/Components/EditorComponent.h"
 #include "Entity/Components/LifetimeComponent.h"
 #include "Entity/Components/ParticleSystemComponent.h"
@@ -618,7 +617,6 @@ namespace Lumina
             StartupPendingSystems();
         }
 
-        EntityRegistry.GetSignals<STransformComponent>().OnConstruct    .Connect<&ThisClass::OnTransformComponentConstruct>(this);
         EntityRegistry.GetSignals<SDecalComponent>().OnConstruct        .Connect<&ThisClass::OnDecalComponentConstruct>(this);
 
         // Loaded, duplicated and startup-spawned decals arrived before the hook, and SpawnTime is not serialized.
@@ -638,11 +636,8 @@ namespace Lumina
         ++EntityRegistry.Ctx().GetOrEmplace<FRenderRescanRequest>().Generation;
         WorldInternal::TrackRenderedComponentChanges(EntityRegistry);
 
-        // A mutable walk, so every transform also counts as changed for the first propagation and every reader.
-        EntityRegistry.View<STransformComponent>().ForEach([&](ECS::FEntity Entity, STransformComponent& TransformComponent)
-        {
-            TransformComponent.Bind(EntityRegistry, Entity);
-        });
+        // Every transform counts as changed for the first propagation and every reader.
+        EntityRegistry.View<STransformComponent>().ForEach([](STransformComponent&) {});
 
         if (WorldType == EWorldType::Game || WorldType == EWorldType::Simulation)
         {
@@ -819,8 +814,8 @@ namespace Lumina
             }
         }
 
-        // The frame's one propagation, owned here so a world with no renderer still settles, since physics syncs bodies from local transforms.
-        if ((Stage == EUpdateStage::FrameEnd || Stage == EUpdateStage::Paused) && ECS::Utils::HasUnpropagatedTransforms(EntityRegistry))
+        // After every stage, as Bevy propagates after each schedule that moves things, so a later stage reads current global transforms.
+        if (ECS::Utils::HasUnpropagatedTransforms(EntityRegistry))
         {
             ECS::Utils::PropagateTransforms(EntityRegistry);
         }
@@ -1055,7 +1050,7 @@ namespace Lumina
             return false;
         }
 
-        FTransform OwnerTransform = EntityRegistry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
+        FTransform OwnerTransform = ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity);
 
         FVector3 InheritedVelocity(0.0f);
         FVector3 InheritedSpin(0.0f);
@@ -1167,7 +1162,6 @@ namespace Lumina
                 PieceTransform.SetScale(OwnerScale);
 
                 const ECS::FEntity Fragment = ConstructEntity("Fragment", PieceTransform);
-                ECS::Utils::MarkTransformDirty(EntityRegistry, Fragment);
 
                 SStaticMeshComponent& FragmentMesh = EntityRegistry.Emplace<SStaticMeshComponent>(Fragment);
                 FragmentMesh.SetStaticMesh(PieceMesh);
@@ -1213,7 +1207,6 @@ namespace Lumina
                 FragmentTransform.SetScale(FragScale);
 
                 const ECS::FEntity Fragment = ConstructEntity("Fragment", FragmentTransform);
-                ECS::Utils::MarkTransformDirty(EntityRegistry, Fragment);
 
                 SStaticMeshComponent& FragmentMeshComp = EntityRegistry.Emplace<SStaticMeshComponent>(Fragment);
                 FragmentMeshComp.SetStaticMesh(GridMesh);
@@ -1303,9 +1296,6 @@ namespace Lumina
                     CopiedStorages.Add(&Storage);
                 }
             }
-
-            // Rebind, since a bit-copy carries the source's self-references.
-            ECS::Utils::MarkTransformDirty(EntityRegistry, NewEntity);
 
             // Remove auto-emplaced default first; emplace_or_replace would fire on_update (no-op), not on_construct.
             if (const SRigidBodyComponent* SourceBody = EntityRegistry.TryGet<SRigidBodyComponent>(Source))
@@ -1422,79 +1412,66 @@ namespace Lumina
 
     FTransform CWorld::GetEntityTransform(ECS::FEntity Entity)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "GetEntityTransform");
-        return Transform != nullptr ? Transform->ComputeWorldTransform() : FTransform();
+        return HasScriptTransform(Entity, "GetEntityTransform") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity) : FTransform();
     }
 
-    // Scripts reach these by handle and can race teardown, so a missing transform is a no-op rather than a fatal assert. Read only, so a setter stamps only once it knows the value differs.
-    const STransformComponent* CWorld::FindScriptTransform(ECS::FEntity Entity, const char* Caller)
+    // Scripts reach these by handle and can race teardown, so a missing transform is a no-op rather than a fatal assert.
+    bool CWorld::HasScriptTransform(ECS::FEntity Entity, const char* Caller)
     {
         EntityScripts::CheckParallelAccess(Entity, Caller);
-        const STransformComponent* Transform = EntityRegistry.IsValid(Entity) ? EntityRegistry.TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
-        if (Transform == nullptr)
+        if (EntityRegistry.IsValid(Entity) && EntityRegistry.HasAll<STransformComponent>(Entity))
         {
-            LOG_WARN("CWorld::{} on entity {} with no transform, which was likely destroyed already.", Caller, Entity.GetPacked());
+            return true;
         }
-        return Transform;
+        LOG_WARN("CWorld::{} on entity {} with no transform, which was likely destroyed already.", Caller, Entity.GetPacked());
+        return false;
     }
 
     FVector3 CWorld::GetEntityLocation(ECS::FEntity Entity)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "GetEntityLocation");
-        return Transform != nullptr ? Transform->ComputeWorldTransform().GetLocation() : FVector3(0.0f);
+        return HasScriptTransform(Entity, "GetEntityLocation") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetLocation() : FVector3(0.0f);
     }
 
     FQuat CWorld::GetEntityRotation(ECS::FEntity Entity)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "GetEntityRotation");
-        return Transform != nullptr ? Transform->ComputeWorldTransform().GetRotation() : FQuat(1.0f, 0.0f, 0.0f, 0.0f);
+        return HasScriptTransform(Entity, "GetEntityRotation") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetRotation() : FQuat(1.0f, 0.0f, 0.0f, 0.0f);
     }
 
     FVector3 CWorld::GetEntityScale(ECS::FEntity Entity)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "GetEntityScale");
-        return Transform != nullptr ? Transform->ComputeWorldTransform().GetScale() : FVector3(1.0f);
+        return HasScriptTransform(Entity, "GetEntityScale") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetScale() : FVector3(1.0f);
+    }
+
+    // SetEntityWorldTransform writes only a changed value, so an unchanged one re-syncs nothing downstream.
+    template<typename TEdit>
+    void CWorld::EditScriptTransform(ECS::FEntity Entity, const char* Caller, TEdit&& Edit)
+    {
+        if (HasScriptTransform(Entity, Caller))
+        {
+            FTransform World = ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity);
+            Edit(World);
+            ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entity, World);
+        }
     }
 
     void CWorld::SetEntityLocation(ECS::FEntity Entity, FVector3 Location)
     {
-        // An unchanged write is skipped, since marking it dirty would re-sync the entity downstream for nothing.
-        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocation");
-        if (Transform != nullptr && Transform->ComputeWorldTransform().GetLocation() != Location)
-        {
-            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocation(Location);
-        }
+        EditScriptTransform(Entity, "SetEntityLocation", [&](FTransform& World) { World.SetLocation(Location); });
     }
 
     void CWorld::SetEntityRotation(ECS::FEntity Entity, FQuat Rotation)
     {
-        if (FindScriptTransform(Entity, "SetEntityRotation") != nullptr)
-        {
-            ECS::Utils::SetEntityWorldRotation(EntityRegistry, Entity, Rotation);
-        }
+        EditScriptTransform(Entity, "SetEntityRotation", [&](FTransform& World) { World.SetRotation(Rotation); });
     }
 
     void CWorld::SetEntityScale(ECS::FEntity Entity, FVector3 Scale)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityScale");
-        if (Transform != nullptr && Transform->ComputeWorldTransform().GetScale() != Scale)
-        {
-            EntityRegistry.Get<STransformComponent>(Entity).SetWorldScale(Scale);
-        }
+        EditScriptTransform(Entity, "SetEntityScale", [&](FTransform& World) { World.SetScale(Scale); });
     }
 
     void CWorld::SetEntityLocationAndRotation(ECS::FEntity Entity, FVector3 Location, FQuat Rotation)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocationAndRotation");
-        if (Transform == nullptr)
-        {
-            return;
-        }
-        const FTransform Current = Transform->ComputeWorldTransform();
-        if (Current.GetLocation() != Location || !(Current.GetRotation() == Rotation))
-        {
-            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocationAndRotation(Location, Rotation);
-        }
+        EditScriptTransform(Entity, "SetEntityLocationAndRotation", [&](FTransform& World) { World.SetLocation(Location); World.SetRotation(Rotation); });
     }
 
     void CWorld::SetEntityTransforms(const ECS::FEntity* Entities, int32 EntityCount, const FTransform* Transforms, int32 TransformCount)
@@ -1515,16 +1492,8 @@ namespace Lumina
 
     FVector3 CWorld::TranslateEntity(ECS::FEntity Entity, FVector3 Translation)
     {
-        const STransformComponent* Transform = FindScriptTransform(Entity, "TranslateEntity");
-        if (Transform == nullptr)
-        {
-            return FVector3(0.0f);
-        }
-        const FVector3 Moved = Transform->ComputeWorldTransform().GetLocation() + Translation;
-        if (Translation != FVector3(0.0f))
-        {
-            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocation(Moved);
-        }
+        FVector3 Moved(0.0f);
+        EditScriptTransform(Entity, "TranslateEntity", [&](FTransform& World) { Moved = World.GetLocation() + Translation; World.SetLocation(Moved); });
         return Moved;
     }
 
@@ -1788,12 +1757,6 @@ namespace Lumina
         {
             Decal.SpawnTime = (float)GetTimeSinceWorldCreation();
         }
-    }
-
-    void CWorld::OnTransformComponentConstruct(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        // Binds, resets the copied guards and re-derives bIsFlat before marking, since nothing orders this with the hierarchy.
-        ECS::Utils::MarkTransformDirty(Registry, Entity);
     }
 
     void CWorld::OnWidgetComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -2660,7 +2623,6 @@ namespace Lumina
             return;
         }
         EntityRegistry.Emplace<STransformComponent>(Entity, NewTransform);
-        ECS::Utils::MarkTransformDirty(EntityRegistry, Entity);
     }
 
     // Owned by RunSegment's frame, which outlives every task SyncWait runs over it.

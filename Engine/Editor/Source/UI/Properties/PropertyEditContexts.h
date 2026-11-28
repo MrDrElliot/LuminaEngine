@@ -3,6 +3,7 @@
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Memory/SmartPtr.h"
+#include "World/ECS/Entity.h"
 
 namespace Lumina
 {
@@ -46,6 +47,12 @@ namespace Lumina
         static FName ContextKey() { return "World"; }
 
         CWorld* World = nullptr;
+
+        // The entity whose components are drawn, or null while several are edited at once.
+        ECS::FEntity Entity = ECS::NullEntity;
+
+        // Whether an entity's transform row shows and edits its world pose instead of its local one.
+        bool bShowGlobalTransform = false;
     };
 
     // Brokers the eyedropper handshake between a property widget and the viewport that services it.

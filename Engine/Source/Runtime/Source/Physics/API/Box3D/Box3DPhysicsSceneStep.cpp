@@ -25,7 +25,7 @@
 
 namespace Lumina::Physics
 {
-    // Matches the transform resolve's own fan-out point, below which a job costs more than the work.
+    // Matches the propagation's own range fan-out point, below which a job costs more than the work.
     static constexpr uint32 InterpParallelThreshold = 1000;
 
     // Marks in a drained move's slot, for a slot made by this drain and for a body gameplay places itself.
@@ -167,7 +167,7 @@ namespace Lumina::Physics
                 continue;
             }
 
-            const FTransform BodyPose = Registry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
+            const FTransform BodyPose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
             const FVector3 TargetLocation = BodyPose.GetLocation();
             const FQuat TargetRotation = BodyPose.GetRotation();
             if (!Box3DUtils::IsSafePose(TargetLocation, TargetRotation))
@@ -701,12 +701,12 @@ namespace Lumina::Physics
     {
         LUMINA_PROFILE_SCOPE();
 
-        // A moved ancestor reaches its bodied descendants only once the propagation stamps them.
+        // The global pool, since a body moves with its ancestors too, and those moves reach it only once the propagation stamps it.
         ECS::Utils::PropagateTransforms(Registry);
 
         const uint32 Since = BodySyncCursor.Advance();
 
-        const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+        const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<SGlobalTransformComponent>());
         if (Transforms == nullptr || !Transforms->HasAnyChangeSince(Since))
         {
             return;
@@ -785,7 +785,7 @@ namespace Lumina::Physics
             FQuat    Rotation = bSimulated ? Current
                                            : FQuat(InterpStaging.LerpQw[i], InterpStaging.LerpQx[i], InterpStaging.LerpQy[i], InterpStaging.LerpQz[i]);
 
-            const ECS::FEntity Parent = Transform.bIsFlat ? ECS::NullEntity : Hierarchy.GetParent(Entity);
+            const ECS::FEntity Parent = Hierarchy.GetParent(Entity);
             if (!Parent.IsNull() && Registry.IsValid(Parent))
             {
                 const FTransform ParentWorld = ECS::Utils::ComputeWorldTransform(Registry, Parent);
@@ -798,7 +798,7 @@ namespace Lumina::Physics
             {
                 return;
             }
-            TransformStorage.Get(Entity).SetFromPhysics(Location, Rotation);
+            TransformStorage.Get(Entity).SetLocalLocationAndRotation(Location, Rotation);
         };
 
         // A static or kinematic body under a simulated one rides along, while a simulated descendant keeps its own motion.
@@ -877,7 +877,7 @@ namespace Lumina::Physics
             }
             else if (Flag != EInterpFlag::Skip && IsWritable(Entity))
             {
-                if (TransformStorage.Read(Entity).bIsFlat)
+                if (!Hierarchy.IsLinked(Entity))
                 {
                     WritePose(i);
                 }

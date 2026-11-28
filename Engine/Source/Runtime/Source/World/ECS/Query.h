@@ -211,6 +211,14 @@ namespace Lumina::ECS
             return Pool != nullptr && Pool->HasAnyChangeSince(Since);
         }
 
+        // For a helper that reads only components this query names, such as ECS::Utils::ComputeWorldTransform over the two transform components.
+        template<typename... Cs>
+        NODISCARD const FRegistry& RegistryFor() const
+        {
+            static_assert(((GrantOf<Cs> != 0) && ...), "RegistryFor reaches only the components this query names");
+            return BoundRegistry();
+        }
+
         template<typename C>
         NODISCARD auto& Get(FEntity Entity) const
         {

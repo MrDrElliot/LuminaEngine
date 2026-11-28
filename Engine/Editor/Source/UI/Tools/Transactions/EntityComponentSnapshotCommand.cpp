@@ -172,9 +172,6 @@ namespace Lumina
         FMemoryReader Reader(In);
         FObjectProxyArchiver Ar(Reader, true);
 
-        // Same reason FEntityTransformCommand re-tags, a restored local transform needs a resolve.
-        const bool bTransformRestored = (Type == STransformComponent::StaticStruct());
-
         // Loading over the live list drops its scripts, so they detach first like a prefab refresh does.
         const bool bScriptsRestored = (Type == SEntityScriptComponent::StaticStruct());
 
@@ -212,11 +209,6 @@ namespace Lumina
 
                     // The write above is a raw store, so the registry signal has to be raised by hand.
                     Ops->Patch(Registry, Entity);
-
-                    if (bTransformRestored)
-                    {
-                        ECS::Utils::MarkTransformDirty(Registry, Entity);
-                    }
 
                     if (Index < Overrides.Num())
                     {

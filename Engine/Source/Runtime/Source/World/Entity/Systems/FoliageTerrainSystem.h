@@ -25,7 +25,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Terrains;
+        ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Terrains;
         ECS::TQuery<ECS::Write<STerrainComponent>, ECS::Allow<SDisabledTag>> TerrainResets;
         ECS::TQuery<ECS::Write<SFoliageComponent>, ECS::Allow<SDisabledTag>> FoliageSets;
     };

@@ -23,12 +23,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindFrameTestTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     // A world driven through the same physics calls a frame makes, with the world's own pre-step hook installed.
     struct FPhysicsFrameWorld
     {
@@ -45,7 +39,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindFrameTestTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();
@@ -85,7 +78,6 @@ namespace
         void SpawnFloor(float HalfExtent = 20.0f)
         {
             const ECS::FEntity Floor = Spawn(FVector3(0.0f, -0.5f, 0.0f));
-            Registry().Emplace<SRigidBodyComponent>(Floor).BodyType = EBodyType::Static;
             Registry().Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(HalfExtent, 0.5f, HalfExtent);
         }
 
@@ -314,7 +306,6 @@ namespace
     }
 }
 
-// Run with GTEST_ALSO_RUN_DISABLED_TESTS=1, and LUMINA_PHYSICS_BENCH_WAIT holds that many seconds before measuring so a Tracy capture can attach.
 namespace
 {
     bool RayHitsEntity(FPhysicsFrameWorld& W, const FVector3& Start, const FVector3& End, ECS::FEntity Entity)
@@ -368,6 +359,7 @@ TEST(PhysicsFrame, ABodyBuiltForADisabledEntityStartsOutOfTheWorld)
     EXPECT_LT(W.WorldLocation(Ball).y, 2.0f);
 }
 
+// Run with GTEST_ALSO_RUN_DISABLED_TESTS=1, and LUMINA_PHYSICS_BENCH_WAIT holds that many seconds before measuring so a Tracy capture can attach.
 TEST(PhysicsFrameBench, DISABLED_FrameCostAndSmoothness)
 {
     FPhysicsFrameWorld W;

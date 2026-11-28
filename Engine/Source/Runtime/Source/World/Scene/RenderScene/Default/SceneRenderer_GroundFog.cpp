@@ -161,7 +161,7 @@ namespace Lumina
 
         const FVector3 Camera = ExtractFrame->ViewVolume.GetViewPosition();
         const float    Time   = Frame.SceneGlobalData.Time;
-        const ECS::TComponentStorage<STransformComponent> Transforms = Registry.GetStorage<STransformComponent>();
+        const ECS::TComponentStorage<SGlobalTransformComponent> Transforms = Registry.GetStorage<SGlobalTransformComponent>();
 
         const SGroundFogComponent* Driver = nullptr;
         float DriverBase     = 0.0f;
@@ -173,7 +173,7 @@ namespace Lumina
             {
                 return;
             }
-            const STransformComponent* Transform = Transforms.TryRead(Entity);
+            const SGlobalTransformComponent* Transform = Transforms.TryRead(Entity);
             if (Transform == nullptr)
             {
                 return;
@@ -185,8 +185,8 @@ namespace Lumina
             }
 
             const FVector2 Extent(Math::Max(Fog.Extent.x, 0.5f), Math::Max(Fog.Extent.y, 0.5f));
-            const FMatrix4 WorldToLayer = Math::Inverse(Math::Scale(Transform->GetWorldMatrix(), FVector3(Extent.x, 1.0f, Extent.y)));
-            const float    Base         = Transform->GetWorldLocation().y;
+            const FMatrix4 WorldToLayer = Math::Inverse(Math::Scale(Transform->GetMatrix(), FVector3(Extent.x, 1.0f, Extent.y)));
+            const float    Base         = Transform->GetLocation().y;
             const float    ViewDistance = Math::Max(Fog.ViewDistance, 1.0f);
 
             FGPUGroundFogLayer Layer;

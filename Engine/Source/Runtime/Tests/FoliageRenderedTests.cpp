@@ -21,7 +21,7 @@ TEST(FoliageRendered, UnrenderedFoliageLeavesTheSceneAndKeepsItsVersion)
     Foliage.Instances.SetNum(3);
 
     FScenePrimitiveSet Scene;
-    Scene.Reset(&Registry);
+    Scene.Reset();
     Scene.Sync(*World);
     ASSERT_EQ(Scene.GetFoliageInstanceCount(), 3u);
 
@@ -37,5 +37,5 @@ TEST(FoliageRendered, UnrenderedFoliageLeavesTheSceneAndKeepsItsVersion)
     EXPECT_EQ(Scene.GetFoliageInstanceCount(), 3u);
     EXPECT_EQ(Foliage.InstancesVersion, Version);
 
-    Scene.Shutdown(Registry);
+    Scene.Reset();
 }

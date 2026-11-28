@@ -31,6 +31,7 @@ namespace Lumina
         /** Component types skipped by the cross-registry copy pass. */
         bool IsNonReplicatedStorage(uint32 ID)
         {
+            if (ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived) return true;
             // Editor-only state must not leak between worlds and prefabs.
             if (ID == ECS::GetComponentTypeID<FSelectedInEditorComponent>()) return true;
             if (ID == ECS::GetComponentTypeID<FHideInSceneOutliner>()) return true;
@@ -376,20 +377,6 @@ namespace Lumina
             ForEachOwnInstanceNode(Registry, Root, Add);
             return Map;
         }
-
-        // Otherwise freshly spawned entities render at a stale position for one frame.
-        void MarkSubtreeTransformsDirty(ECS::FRegistry& Registry, ECS::FEntity Root)
-        {
-            if (!Registry.IsValid(Root))
-            {
-                return;
-            }
-            ECS::Utils::MarkTransformDirty(Registry, Root);
-            Registry.GetHierarchy().ForEachDescendant(Root, [&](ECS::FEntity Desc)
-            {
-                ECS::Utils::MarkTransformDirty(Registry, Desc);
-            });
-        }
     }
 
     bool CPrefab::IsInstanceTrackingComponent(uint32 ID)
@@ -564,14 +551,6 @@ namespace Lumina
         {
             ECS::Utils::RemapEntityReferences(Dest, DestE, OutMap, /*bClearUnmapped*/ true);
         }
-        
-        for (auto& [SrcE, DestE] : OutMap)
-        {
-            if (STransformComponent* DestTransform = Dest.TryGet<STransformComponent>(DestE))
-            {
-                DestTransform->Bind(Dest, DestE);
-            }
-        }
     }
 
     ECS::FEntity CPrefab::Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform, ECS::FEntity Parent)
@@ -667,8 +646,6 @@ namespace Lumina
             {
                 ECS::Utils::ReparentEntity(WorldRegistry, WorldRoot, Parent);
             }
-            
-            MarkSubtreeTransformsDirty(WorldRegistry, WorldRoot);
         }
 
         return WorldRoot;
@@ -1215,9 +1192,6 @@ namespace Lumina
         }
 
         WorldRegistry.Get<SPrefabInstanceComponent>(InstanceRoot).AppliedRevision = Revision;
-
-        // Newly added entities + reparented ones need their world matrices recomputed.
-        MarkSubtreeTransformsDirty(WorldRegistry, InstanceRoot);
     }
 
     void CPrefab::RefreshStaleInstances(CWorld* World)
@@ -1548,9 +1522,10 @@ namespace Lumina
         }
 
         // The delta records it separately by StableID, so it is never diffed as component data.
+        // A derived component follows the components it is computed from, so a delta never strips or carries it on its own.
         bool IsStructuralStorage(uint32 ID)
         {
-            return ID == ECS::GetComponentTypeID<SPrefabComponent>();
+            return ID == ECS::GetComponentTypeID<SPrefabComponent>() || ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived;
         }
 
         void RemapAllHandles(ECS::FRegistry& Registry, const THashMap<ECS::FEntity, ECS::FEntity>& Map)

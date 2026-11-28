@@ -18,7 +18,7 @@ namespace Lumina
     // Every pool a sync reads, resolved once per Sync rather than once per entity.
     struct FScenePrimitiveSet::FSyncPools
     {
-        ECS::TComponentStorage<STransformComponent>     Transform    = {};
+        ECS::TComponentStorage<SGlobalTransformComponent>     Transform    = {};
         ECS::TComponentStorage<SStaticMeshComponent>    StaticMesh   = {};
         ECS::TComponentStorage<SSkeletalMeshComponent>  SkeletalMesh = {};
         ECS::TComponentStorage<SDynamicMeshComponent>   DynamicMesh  = {};
@@ -30,7 +30,7 @@ namespace Lumina
         FMeshResolveQueue*                              ResolveQueue = nullptr;
 
         explicit FSyncPools(ECS::FRegistry& Registry)
-            : Transform(Registry.GetStorage<STransformComponent>())
+            : Transform(Registry.GetStorage<SGlobalTransformComponent>())
             , StaticMesh(Registry.GetStorage<SStaticMeshComponent>())
             , SkeletalMesh(Registry.GetStorage<SSkeletalMeshComponent>())
             , DynamicMesh(Registry.GetStorage<SDynamicMeshComponent>())

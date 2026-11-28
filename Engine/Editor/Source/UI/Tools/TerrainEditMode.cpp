@@ -716,8 +716,7 @@ namespace Lumina
         }
 
         // The renderer centers on the entity transform, so sculpting needs that origin to match.
-        const STransformComponent& TerrainTransform = World->GetComponent<STransformComponent>(TerrainEntity);
-        const FVector3 TerrainOrigin = TerrainTransform.ComputeWorldTransform().GetLocation();
+        const FVector3 TerrainOrigin = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), TerrainEntity).GetLocation();
 
         if (BrushUI::HandleBrushKeys(Brush.Radius, kMaxRadius, Brush.Strength))
         {
@@ -862,7 +861,7 @@ namespace Lumina
 
         const ECS::FEntity TerrainEntity = FindPreferredTerrain(World);
         const STerrainComponent* Terrain = TerrainEntity != ECS::NullEntity ? World->TryGetComponent<STerrainComponent>(TerrainEntity) : nullptr;
-        const FVector3 TerrainOrigin     = Terrain != nullptr ? World->GetComponent<STransformComponent>(TerrainEntity).ComputeWorldTransform().GetLocation() : FVector3(0.0f);
+        const FVector3 TerrainOrigin     = Terrain != nullptr ? ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), TerrainEntity).GetLocation() : FVector3(0.0f);
         auto OnGround = [&](FVector3& P)
         {
             if (Terrain != nullptr)

@@ -207,9 +207,8 @@ namespace Lumina::Physics
         return MeshCache.FindChecked(Key);
     }
 
-    bool FBox3DPhysicsScene::BuildCompoundShapes(const SCompoundColliderComponent& Comp, const STransformComponent& Transform, TVector<FPendingShape>& OutShapes)
+    bool FBox3DPhysicsScene::BuildCompoundShapes(const SCompoundColliderComponent& Comp, const FVector3& Scale, TVector<FPendingShape>& OutShapes)
     {
-        const FVector3 Scale = Transform.ComputeWorldTransform().GetScale();
         const float UniformScale = Math::Max(Scale.x, Math::Max(Scale.y, Scale.z));
 
         for (const SCompoundSubShape& Child : Comp.Shapes)

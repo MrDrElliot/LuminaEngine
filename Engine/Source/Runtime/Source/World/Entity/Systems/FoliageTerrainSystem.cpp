@@ -37,7 +37,7 @@ namespace Lumina
         FTerrainDirty Dirties[8];
         int32 NumTerrains = 0;
 
-        Terrains.ForEach([&](ECS::FEntity Entity, const STerrainComponent& Terrain, const STransformComponent& Transform)
+        Terrains.ForEach([&](ECS::FEntity Entity, const STerrainComponent& Terrain, const SGlobalTransformComponent& Transform)
         {
             const FIntVector2 Min = Terrain.CPUState.FoliageDirtyMin;
             const FIntVector2 Max = Terrain.CPUState.FoliageDirtyMax;
@@ -49,7 +49,7 @@ namespace Lumina
             FTerrainDirty& D = Dirties[NumTerrains++];
             D.Entity  = Entity;
             D.Terrain = &Terrain;
-            D.Origin  = Transform.ComputeWorldTransform().GetLocation();
+            D.Origin  = Transform.Get().GetLocation();
 
             if (Terrain.Resolution > 1)
             {

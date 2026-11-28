@@ -139,14 +139,14 @@ namespace Lumina
         {
             return false;
         }
-        const STransformComponent* Transform = Stamp != nullptr ? Pools.Transform->TryRead(Entity) : nullptr;
+        const SGlobalTransformComponent* Transform = Stamp != nullptr ? Pools.Transform->TryRead(Entity) : nullptr;
         if (Transform == nullptr)
         {
             StreamTarget.Slots[Record] = kNoStreamSlot;
             return true;
         }
 
-        WriteStreamRecord(*Stamp, Record, Transform->GetWorldMatrix());
+        WriteStreamRecord(*Stamp, Record, Transform->GetMatrix());
         // Zero is no frame, so a record cleared by a wrapped counter never reads as continuing.
         Bucket.Continuing += (Stamp->MoveFrame != 0u && Stamp->MoveFrame + 1u == StreamFrame) ? 1u : 0u;
         Stamp->MoveFrame = StreamFrame;

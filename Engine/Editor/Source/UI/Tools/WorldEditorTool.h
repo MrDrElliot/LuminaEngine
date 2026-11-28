@@ -172,7 +172,7 @@ namespace Lumina
         // Undo is blocked during play, since its transactions target the editor's source world.
         bool AllowsUndoRedo() const override;
 
-        void OnSelectionChanged() override { bDetailsDirty = true; bSelectionTransformRefreshPending = true; }
+        void OnSelectionChanged() override { bDetailsDirty = true; }
         CPackage* GetScenePackage() const override;
         NODISCARD bool SupportsSceneFolders() const override { return true; }
         void DrawOutlinerWorldSelector() override;

@@ -16,6 +16,8 @@ public partial class CEntityScript
     private FEntity CachedEntity = FEntity.Null;
     private CWorld? CachedWorld;
     private TComponentRef<STransformComponent> CachedTransform;
+    private TComponentRef<STransformComponent> CachedReadTransform;
+    private TComponentRef<SGlobalTransformComponent> CachedGlobalTransform;
 
     public FEntity Entity
     {
@@ -106,11 +108,24 @@ public partial class CEntityScript
     {
         get
         {
-            if (!CachedTransform.IsValid)
+            if (!CachedReadTransform.IsValid)
             {
-                CachedTransform = World.TryGetComponent<STransformComponent>(Entity).GetValueOrDefault();
+                CachedReadTransform = World.TryReadComponentRef<STransformComponent>(Entity);
             }
-            return ref CachedTransform.Read();
+            return ref CachedReadTransform.Read();
+        }
+    }
+
+    // Bevy's GlobalTransform, the world pose from the last propagation; World.GetEntityTransform is exact between propagations.
+    public ref readonly SGlobalTransformComponent GlobalTransform
+    {
+        get
+        {
+            if (!CachedGlobalTransform.IsValid)
+            {
+                CachedGlobalTransform = World.TryReadComponentRef<SGlobalTransformComponent>(Entity);
+            }
+            return ref CachedGlobalTransform.Read();
         }
     }
 
@@ -148,6 +163,8 @@ public partial class CEntityScript
         CachedEntity = FEntity.Null;
         CachedWorld = null;
         CachedTransform = default;
+        CachedReadTransform = default;
+        CachedGlobalTransform = default;
         ListenForInputBindings();
     }
 

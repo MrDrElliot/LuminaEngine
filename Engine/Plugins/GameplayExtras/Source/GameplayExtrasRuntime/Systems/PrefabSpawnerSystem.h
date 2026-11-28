@@ -21,6 +21,6 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SPrefabSpawnerComponent>, ECS::Read<STransformComponent>> Spawners;
+        ECS::TQuery<ECS::Write<SPrefabSpawnerComponent>, ECS::Read<SGlobalTransformComponent>, ECS::With<STransformComponent>> Spawners;
     };
 }

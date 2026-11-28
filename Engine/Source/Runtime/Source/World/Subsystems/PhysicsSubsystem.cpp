@@ -100,15 +100,15 @@ namespace Lumina
 
         float Nearest = Length;
         bool  bHit = false;
-        World->GetEntityRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<STransformComponent>>().ForEach(
-            [&](ECS::FEntity Entity, const STerrainColliderComponent&, const STerrainComponent& Terrain, const STransformComponent& Transform)
+        World->GetEntityRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity Entity, const STerrainColliderComponent&, const STerrainComponent& Terrain, const SGlobalTransformComponent& Transform)
         {
             const FTerrainStore* Store = Terrain.GetStore();
             if (Entity == IgnoreEntity || Store == nullptr || (!bEveryTerrain && !CTerrainCollisionSystem::StreamsCollision(Store->GetResolution())))
             {
                 return;
             }
-            const FVector3 Origin = Transform.GetWorldLocation();
+            const FVector3 Origin = Transform.GetLocation();
             FVector3 Point;
             if (!FTerrainSculptSystem::Raycast(Terrain, Origin, Start, Dir, Point, Nearest))
             {

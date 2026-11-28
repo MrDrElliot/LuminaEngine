@@ -15,12 +15,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindWeatherTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     // A still pond at height zero and one bare interactor with a single contact sphere to move through it.
     struct FPondWorld
     {
@@ -39,7 +33,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindWeatherTransform>();
 
             Pond = R.Create();
             R.Emplace<STransformComponent>(Pond);

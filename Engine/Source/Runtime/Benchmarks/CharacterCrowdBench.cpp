@@ -136,7 +136,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&FCrowdWorld::BindTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();
@@ -278,7 +277,7 @@ namespace
         FVector3 SimulatedPosition(ECS::FEntity Entity) const
         {
             const SCharacterPhysicsComponent& Physics = Registry().Get<SCharacterPhysicsComponent>(Entity);
-            return Physics.Character ? Physics.Character->Position : Registry().Get<STransformComponent>(Entity).GetLocalLocation();
+            return Physics.Character ? Physics.Character->Position : Registry().Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation();
         }
 
         void BeginMeasure()
@@ -357,12 +356,6 @@ namespace
 
     private:
 
-        static void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-            Transform.Bind(Registry, Entity);
-        }
-
         static constexpr float kPillarHalf = 0.6f;
         static constexpr float kPillarSpacing = 14.0f;
 
@@ -387,7 +380,6 @@ namespace
             ECS::FRegistry& R = Registry();
             const ECS::FEntity Floor = R.Create();
             R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
-            R.Emplace<SRigidBodyComponent>(Floor).BodyType = EBodyType::Static;
             R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(Side, 1.0f, Side);
         }
 
@@ -445,7 +437,6 @@ namespace
                     }
                     const ECS::FEntity Pillar = R.Create();
                     R.Emplace<STransformComponent>(Pillar).SetLocalLocation(FVector3(PX, GroundHeight(PX, PZ) + 1.0f, PZ));
-                    R.Emplace<SRigidBodyComponent>(Pillar).BodyType = EBodyType::Static;
                     R.Emplace<SBoxColliderComponent>(Pillar).HalfExtent = FVector3(kPillarHalf, 2.5f, kPillarHalf);
                     Pillars.Add(FVector3(PX, 0.0f, PZ));
                 }

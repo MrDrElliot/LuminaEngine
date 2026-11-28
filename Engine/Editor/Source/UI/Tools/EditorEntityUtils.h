@@ -41,7 +41,6 @@ namespace Lumina::EditorEntityUtils
 
     /** Decompose a world matrix into the entity's local transform (parent-aware); writes
      *  via the transform setters so the dirty flag is raised. Safe with no parent. */
-    void ApplyWorldMatrixToTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FMatrix4& WorldMatrix);
 
     /** Relabels a renamed entity's outliner row, keeping its type icon and rebuilding its tooltip on next hover. */
     void RenameOutlinerRow(FTreeNodeDisplay& Display, FStringView NewName);

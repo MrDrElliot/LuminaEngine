@@ -166,9 +166,9 @@ namespace Lumina
 
         Prim.CaptureFilterMask = CaptureFilterMasks.FindRef(Prim.Entity);
 
-        if (const STransformComponent* Transform = Pools.Transform->TryRead(Prim.Entity))
+        if (const SGlobalTransformComponent* Transform = Pools.Transform->TryRead(Prim.Entity))
         {
-            RebuildWorldBounds(Work.Index, Transform->GetWorldMatrix());
+            RebuildWorldBounds(Work.Index, Transform->GetMatrix());
         }
     }
 
@@ -365,9 +365,9 @@ namespace Lumina
             {
                 return;
             }
-            if (const STransformComponent* Transform = Pools.Transform->TryRead(Primitives[Work.Index].Entity))
+            if (const SGlobalTransformComponent* Transform = Pools.Transform->TryRead(Primitives[Work.Index].Entity))
             {
-                RefreshInstances(Work.Index, Transform->GetWorldMatrix(), Sink);
+                RefreshInstances(Work.Index, Transform->GetMatrix(), Sink);
             }
         };
 
@@ -463,14 +463,7 @@ namespace Lumina
         bResolveTableChanged = false;
     }
 
-    void FScenePrimitiveSet::Reset(ECS::FRegistry* Registry)
-    {
-        ClearScene();
-        PendingMarks.Reset();
-        bRescanRequested = Registry != nullptr;
-    }
-
-    void FScenePrimitiveSet::Shutdown(ECS::FRegistry& Registry)
+    void FScenePrimitiveSet::Reset()
     {
         ClearScene();
         PendingMarks.Reset();
@@ -872,12 +865,12 @@ namespace Lumina
             return;
         }
 
-        const STransformComponent* Transform = Pools.Transform->TryRead(Entity);
+        const SGlobalTransformComponent* Transform = Pools.Transform->TryRead(Entity);
         if (Transform == nullptr)
         {
             return;
         }
-        const FMatrix4 Matrix = Transform->GetWorldMatrix();
+        const FMatrix4 Matrix = Transform->GetMatrix();
 
         for (uint32 s = 0; s < kLinkedSources; ++s)
         {

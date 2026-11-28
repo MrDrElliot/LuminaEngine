@@ -353,7 +353,7 @@ namespace Lumina
 
         MeshEntity = World->ConstructEntity("MeshEntity");
         World->EmplaceComponent<SStaticMeshComponent>(MeshEntity).SetStaticMesh(StaticMesh);
-        STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
+        const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
 
         float FloorY = MeshTransform.GetLocalLocation().y + StaticMesh->GetAABB().Min.y;
         CreateFloorPlane(FloorY);
@@ -375,11 +375,10 @@ namespace Lumina
         }
 
         SStaticMeshComponent& StaticMeshComponent = World->GetComponent<SStaticMeshComponent>(MeshEntity);
-        STransformComponent&  Transform           = World->GetComponent<STransformComponent>(MeshEntity);
 
         if (bShowAABB && IsValid(StaticMeshComponent.StaticMesh.Get()))
         {
-            SAABB AABB = StaticMeshComponent.StaticMesh->GetAABB().ToWorld(Transform.ComputeWorldTransform().GetMatrix());
+            SAABB AABB = StaticMeshComponent.StaticMesh->GetAABB().ToWorld(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix());
             World->GetDebugInterface()->DrawBox(AABB.GetCenter(), AABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Green);
         }
 
@@ -412,7 +411,7 @@ namespace Lumina
                     SAABB SurfaceAABB;
                     SurfaceAABB.Min = Lo;
                     SurfaceAABB.Max = Hi;
-                    SurfaceAABB     = SurfaceAABB.ToWorld(Transform.ComputeWorldTransform().GetMatrix());
+                    SurfaceAABB     = SurfaceAABB.ToWorld(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix());
                     World->GetDebugInterface()->DrawBox(SurfaceAABB.GetCenter(), SurfaceAABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Yellow, 2.0f);
                 }
             }
@@ -422,7 +421,7 @@ namespace Lumina
 
         if (IsValid(StaticMeshComponent.StaticMesh.Get()) && !StaticMeshComponent.StaticMesh->Sockets.IsEmpty())
         {
-            const FMatrix4 EntityMatrix = Transform.ComputeWorldTransform().GetMatrix();
+            const FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
             constexpr float AxisLength = 0.18f;
 
             for (const SMeshSocket& Socket : StaticMeshComponent.StaticMesh->Sockets)

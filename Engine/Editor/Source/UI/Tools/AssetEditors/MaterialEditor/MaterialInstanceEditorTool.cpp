@@ -61,7 +61,7 @@ namespace Lumina
         SStaticMeshComponent& StaticMeshComponent = World->EmplaceComponent<SStaticMeshComponent>(MeshEntity);
         StaticMeshComponent.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());
 
-        const STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
+        const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
         SetOrbitTarget(MeshTransform.GetLocalLocation(), 2.0f);
         SetCameraMode(EEditorCameraMode::Orbit);
 

@@ -26,7 +26,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<SLagCompensationComponent>, ECS::Read<STransformComponent>> Hitboxes;
+        ECS::TQuery<ECS::Read<SLagCompensationComponent>, ECS::Read<SGlobalTransformComponent>> Hitboxes;
         TResMut<FLagCompensationHistory> History;
     };
 

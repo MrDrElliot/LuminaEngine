@@ -29,7 +29,7 @@ namespace LuminaScriptTickBench
         for (uint32 i = 0; i < kEntities; ++i)
         {
             const ECS::FEntity Entity = Registry.Create();
-            Registry.Emplace<STransformComponent>(Entity).Bind(Registry, Entity);
+            Registry.Emplace<STransformComponent>(Entity);
             EntityScripts::Attach(Registry, Entity, CEntityScriptTest::StaticClass());
         }
 
@@ -53,7 +53,7 @@ namespace LuminaScriptTickBench
             NanosPerOp(PreStart, PreEnd, (size_t)kEntities * kFrames), NanosPerOp(PreEnd, PostEnd, (size_t)kEntities * kFrames));
     }
 
-    void RunMoverWrites(bool bPublish)
+    void RunMoverWrites(bool bCollect)
     {
         ECS::FRegistry Registry{};
         TVector<ECS::FEntity> Entities;
@@ -61,17 +61,17 @@ namespace LuminaScriptTickBench
         for (uint32 i = 0; i < kEntities; ++i)
         {
             const ECS::FEntity Entity = Registry.Create();
-            Registry.Emplace<STransformComponent>(Entity).Bind(Registry, Entity);
+            Registry.Emplace<STransformComponent>(Entity);
             Entities.Add(Entity);
         }
 
         ECS::FChangeCursor Cursor;
         auto Storage = Registry.GetStorage<STransformComponent>();
-        TVector<ECS::FEntity> Drained;
+        TVector<ECS::FEntity> Changed;
 
         double LocationNs = 0.0;
         double YawNs = 0.0;
-        double DrainNs = 0.0;
+        double CollectNs = 0.0;
         for (int32 Frame = 0; Frame < kFrames; ++Frame)
         {
             const uint64 Start = PlatformTime::Cycles();
@@ -86,23 +86,23 @@ namespace LuminaScriptTickBench
             }
             const uint64 YawEnd = PlatformTime::Cycles();
 
-            if (bPublish)
+            if (bCollect)
             {
-                ECS::Utils::CollectChangedSince(*Storage.GetSet(), Cursor.Advance(), Drained);
+                ECS::Utils::CollectChangedSince(*Storage.GetSet(), Cursor.Advance(), Changed);
             }
             ECS::Utils::PropagateTransforms(Registry);
-            const uint64 DrainEnd = PlatformTime::Cycles();
+            const uint64 CollectEnd = PlatformTime::Cycles();
 
             LocationNs += NanosPerOp(Start, LocationEnd, kEntities);
             YawNs      += NanosPerOp(LocationEnd, YawEnd, kEntities);
-            DrainNs    += NanosPerOp(YawEnd, DrainEnd, kEntities);
+            CollectNs    += NanosPerOp(YawEnd, CollectEnd, kEntities);
         }
 
-        std::printf("\n  %u movers (publish %d): SetLocalLocation %6.2f ns   AddYaw %6.2f ns   drain %6.2f ns (drained %d)\n", kEntities, (int)bPublish,
-            LocationNs / kFrames, YawNs / kFrames, DrainNs / kFrames, Drained.Num());
+        std::printf("\n  %u movers (collect %d): SetLocalLocation %6.2f ns   AddYaw %6.2f ns   collect+propagate %6.2f ns (changed %d)\n", kEntities, (int)bCollect,
+            LocationNs / kFrames, YawNs / kFrames, CollectNs / kFrames, Changed.Num());
     }
 
-    // What the bench's Mover asks of the engine per entity, with and without the render scene's moved channel.
+    // What the bench's Mover asks of the engine per entity, with and without a reader collecting the changed transforms.
     TEST(ScriptTickBench, MoverWrites)
     {
         RunMoverWrites(false);

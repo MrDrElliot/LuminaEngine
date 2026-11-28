@@ -525,7 +525,7 @@ namespace Lumina
                 continue;
             }
 
-            if (const STransformComponent* Transform = World->TryGetComponent<STransformComponent>(Entity))
+            if (const STransformComponent* Transform = World->TryGetComponent<ECS::Read<STransformComponent>>(Entity))
             {
                 FAutoKeyPose& Pose = AutoKeyWatch[i];
                 Pose.Entity = Entity;
@@ -555,7 +555,7 @@ namespace Lumina
                 continue;
             }
 
-            const STransformComponent* Transform = World->TryGetComponent<STransformComponent>(Entity);
+            const STransformComponent* Transform = World->TryGetComponent<ECS::Read<STransformComponent>>(Entity);
             if (Transform == nullptr)
             {
                 continue;
@@ -2036,7 +2036,7 @@ namespace Lumina
             return;
         }
 
-        const STransformComponent* Transform = World->TryGetComponent<STransformComponent>(Entity);
+        const STransformComponent* Transform = World->TryGetComponent<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return;
@@ -2067,9 +2067,9 @@ namespace Lumina
         auto View = World->View<FEditorComponent, ECS::Read<STransformComponent>>();
         for (ECS::FEntity Entity : View)
         {
-            const STransformComponent& Transform = View.Get<ECS::Read<STransformComponent>>(Entity);
-            OutLocation = Transform.ComputeWorldTransform().GetLocation();
-            OutRotation = Math::Degrees(Math::YawFirstEulerAngles(Transform.ComputeWorldTransform().GetRotation()));
+            const FTransform CameraWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+            OutLocation = CameraWorld.GetLocation();
+            OutRotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
             return true;
         }
 

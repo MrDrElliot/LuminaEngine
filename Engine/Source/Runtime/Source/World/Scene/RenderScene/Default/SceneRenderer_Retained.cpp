@@ -16,32 +16,32 @@ namespace Lumina
 
         ScenePrimitives.SetForegroundView(ExtractFrame->ViewVolume, ExtractFrame->ViewLayers);
 
-        ++TransformStreamSerial;
         {
             LUMINA_PROFILE_SECTION("Collect Changed Transforms");
             const uint32 Since = TransformCursor.Advance();
             MovedTransformScratch.Reset();
-            if (const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>()))
+            if (const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<SGlobalTransformComponent>()))
             {
                 ECS::Utils::CollectChangedSince(*Transforms, Since, MovedTransformScratch);
             }
         }
-        ScenePrimitives.SetTransformStream(ReserveTransformStream(TransformStreamSerial, (uint32)MovedTransformScratch.Num()));
+        ScenePrimitives.SetTransformStream(ReserveTransformStream((uint32)MovedTransformScratch.Num()));
         ScenePrimitives.Sync(*World, TSpan<const ECS::FEntity>(MovedTransformScratch.GetData(), MovedTransformScratch.Num()));
 
         PublishRetainedUpload();
         LaunchInstanceBlockBounds();
     }
 
-    FTransformStreamTarget FDefaultSceneRenderer::ReserveTransformStream(uint64 Serial, uint32 NumMoved)
+    FTransformStreamTarget FDefaultSceneRenderer::ReserveTransformStream(uint32 NumMoved)
     {
-        if (NumMoved == 0u || TryRender() == nullptr)
+        const FRenderManager* RenderManager = TryRender();
+        if (NumMoved == 0u || RenderManager == nullptr)
         {
             return {};
         }
 
-        // Its last frame is at least kFramesInFlight extracts old, whose fence the loop already waited on.
-        TransformStreamSlot = (uint32)(Serial % kTransformStreamSlices);
+        // The slot this frame renders into, whose last GPU use the loop's frame fence already waited out.
+        TransformStreamSlot = RenderManager->GetCurrentFrameIndex();
         FSceneBuffer& Stream = TransformStreamRing[TransformStreamSlot];
 
         constexpr uint64 BytesPerMove = sizeof(FTransformStreamRecord) + sizeof(uint32);
@@ -50,7 +50,7 @@ namespace Lumina
         {
             const uint64 Bytes = Stream.SlackedBytes(Needed);
             // A small CPU-visible aperture without ReBAR cannot spare it, so those moves take the CPU path.
-            if (Bytes > RHI::GetCPUWriteSliceCap(kTransformStreamSlices))
+            if (Bytes > RHI::GetCPUWriteSliceCap(RHI::kFramesInFlight))
             {
                 return {};
             }

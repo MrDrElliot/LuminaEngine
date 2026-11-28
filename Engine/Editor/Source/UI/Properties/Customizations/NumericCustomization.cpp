@@ -11,6 +11,11 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/ImGuiXNumeric.h"
+#include "Tools/UI/ImGui/EditorColors.h"
+#include "UI/Properties/PropertyEditContexts.h"
+#include "World/World.h"
+#include "World/Entity/EntityUtils.h"
+#include "World/Entity/Components/TransformComponent.h"
 
 namespace Lumina
 {
@@ -33,8 +38,24 @@ namespace Lumina
             if (ImGui::IsItemDeactivatedAfterEdit())    Op = EPropertyChangeOp::Finished;
         }
 
-        // Clicking an axis tag zeroes that component, and UniformLock adds a trailing toggle to the row.
-        EPropertyChangeOp DrawAxisRow(const char* ID, const char* Icon, const ImVec4& IconColor, const char* Tooltip, float* Values, float Speed, bool& bResetClicked, float ResetValue = 0.0f, const char* Format = "%.3f", bool* UniformLock = nullptr)
+        bool IsSamePose(const FTransform& A, const FTransform& B)
+        {
+            return Math::IsNearlyEqual(A.GetLocation(), B.GetLocation()) && Math::IsSameRotation(A.GetRotation(), B.GetRotation())
+                && Math::IsNearlyEqual(A.GetScale(), B.GetScale());
+        }
+
+        // A two-state icon in the slot every axis row reserves after its fields, drawn with the accent color while on.
+        struct FAxisRowToggle
+        {
+            bool* Value = nullptr;
+            const char* OnIcon = "";
+            const char* OffIcon = "";
+            const char* OnTooltip = "";
+            const char* OffTooltip = "";
+        };
+
+        // Clicking an axis tag zeroes that component, and Toggle fills the trailing slot.
+        EPropertyChangeOp DrawAxisRow(const char* ID, const char* Icon, const ImVec4& IconColor, const char* Tooltip, float* Values, float Speed, bool& bResetClicked, float ResetValue = 0.0f, const char* Format = "%.3f", const FAxisRowToggle* Toggle = nullptr)
         {
             EPropertyChangeOp Op = EPropertyChangeOp::None;
             const ImGuiStyle& Style = ImGui::GetStyle();
@@ -94,18 +115,18 @@ namespace Lumina
                 ImGui::PopID();
             }
 
-            if (UniformLock != nullptr)
+            if (Toggle != nullptr && Toggle->Value != nullptr)
             {
+                bool& bOn = *Toggle->Value;
                 ImGui::SameLine(0.0f, Style.ItemInnerSpacing.x);
-                if (ImGui::Button(*UniformLock ? LE_ICON_LOCK : LE_ICON_LOCK_OPEN_VARIANT, ImVec2(LineHeight, LineHeight)))
+                const ImColor ToggleColor = bOn ? ImColor(EditorColors::Accent()) : ImColor(EditorColors::TextPrimary());
+                if (ImGuiX::IconButton(bOn ? Toggle->OnIcon : Toggle->OffIcon, "##Toggle", ToggleColor, ImVec2(LineHeight, LineHeight), true))
                 {
-                    *UniformLock = !*UniformLock;
+                    bOn = !bOn;
                 }
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 {
-                    ImGui::SetTooltip("%s", *UniformLock
-                        ? "Uniform: dragging one axis scales the others by the same ratio."
-                        : "Non-uniform: each axis is independent.");
+                    ImGui::SetTooltip("%s", bOn ? Toggle->OnTooltip : Toggle->OffTooltip);
                 }
             }
 
@@ -357,10 +378,37 @@ namespace Lumina
             }
         };
 
+        // Only an entity's own STransformComponent has a world pose to show, which its container pointer proves.
+        FWorldEditContext* WorldCtx = Args.Context.Get<FWorldEditContext>();
+        const ECS::FRegistry* Registry = WorldCtx != nullptr && WorldCtx->World != nullptr && !WorldCtx->Entity.IsNull() ? &WorldCtx->World->GetEntityRegistry() : nullptr;
+        const bool bHasWorldPose = Registry != nullptr && Registry->IsValid(WorldCtx->Entity)
+            && static_cast<const void*>(Registry->TryGet<STransformComponent>(WorldCtx->Entity)) == Property->ContainerPtr;
+        GlobalRegistry = bHasWorldPose ? Registry : nullptr;
+        GlobalEntity = bHasWorldPose ? WorldCtx->Entity : ECS::NullEntity;
+
+        const bool bShowGlobal = bHasWorldPose && WorldCtx->bShowGlobalTransform;
+        if (bShowGlobal)
+        {
+            // Refreshed only when the entity moved, so a value being dragged keeps the digits the user sees.
+            const FTransform World = ECS::Utils::ComputeWorldTransform(*Registry, GlobalEntity);
+            if (!bDisplayIsGlobal || !IsSamePose(World, ShownWorld))
+            {
+                DisplayValue = ShownWorld = World;
+            }
+        }
+        else if (bDisplayIsGlobal)
+        {
+            DisplayValue = CachedValue;
+        }
+        bDisplayIsGlobal = bShowGlobal;
+
+        const FAxisRowToggle SpaceToggle{ bHasWorldPose ? &WorldCtx->bShowGlobalTransform : nullptr, LE_ICON_EARTH, LE_ICON_AXIS_ARROW,
+            "World: showing and editing the pose in world space.", "Local: showing and editing the pose relative to the parent." };
+
         bool bReset = false;
         // The SIMD transform has no scalar member to point at, so edit scalar buffers and write back.
         FVector3 Translation = DisplayValue.GetLocation();
-        Merge(DrawAxisRow("T", LE_ICON_AXIS_ARROW, ImVec4(0.40f, 0.70f, 1.0f, 1.0f), "Translation (Location)", Math::ValuePtr(Translation), 0.01f * MouseAdaptiveDragScale(), bReset, 0.0f, "%.3f m"));
+        Merge(DrawAxisRow("T", LE_ICON_AXIS_ARROW, ImVec4(0.40f, 0.70f, 1.0f, 1.0f), "Translation (Location)", Math::ValuePtr(Translation), 0.01f * MouseAdaptiveDragScale(), bReset, 0.0f, "%.3f m", &SpaceToggle));
         DisplayValue.SetLocation(Translation);
 
         const FQuat CurrentRotation = DisplayValue.GetRotation();
@@ -385,8 +433,10 @@ namespace Lumina
         FVector3 ScaleVec = DisplayValue.GetScale();
         const FVector3 PrevScale = ScaleVec;
         bool bScaleReset = false;
+        const FAxisRowToggle UniformToggle{ &bUniformScale, LE_ICON_LOCK, LE_ICON_LOCK_OPEN_VARIANT,
+            "Uniform: dragging one axis scales the others by the same ratio.", "Non-uniform: each axis is independent." };
         const EPropertyChangeOp ScaleOp = DrawAxisRow("S", LE_ICON_ARROW_TOP_RIGHT_BOTTOM_LEFT, ImVec4(1.0f, 0.70f, 0.40f, 1.0f),
-            "Scale (multiplier)", Math::ValuePtr(ScaleVec), 0.01f * MouseAdaptiveDragScale(), bScaleReset, 1.0f, "%.3f\xc3\x97", &bUniformScale);
+            "Scale (multiplier)", Math::ValuePtr(ScaleVec), 0.01f * MouseAdaptiveDragScale(), bScaleReset, 1.0f, "%.3f\xc3\x97", &UniformToggle);
 
         if (bUniformScale)
         {
@@ -443,7 +493,15 @@ namespace Lumina
 
     void FTransformPropertyCustomization::UpdatePropertyValue(const TSharedPtr<FPropertyHandle>& Property)
     {
-        CachedValue = DisplayValue;
+        if (bDisplayIsGlobal && GlobalRegistry != nullptr)
+        {
+            ShownWorld = DisplayValue;
+            CachedValue = ECS::Utils::WorldToLocal(*GlobalRegistry, GlobalEntity, DisplayValue);
+        }
+        else
+        {
+            CachedValue = DisplayValue;
+        }
         Property->SetValue(CachedValue);
     }
 
@@ -451,10 +509,11 @@ namespace Lumina
     {
         FTransform ActualValue;
         Property->GetValue(&ActualValue);
-        
+
         if (CachedValue != ActualValue)
         {
             CachedValue = DisplayValue = ActualValue;
+            bDisplayIsGlobal = false;
         }
     }
 }

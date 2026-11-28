@@ -16,21 +16,6 @@ namespace
         STransformComponent::StaticStruct();
         return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
-
-    void BindTransformLikeAWorld(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        ECS::Utils::MarkTransformDirty(Registry, Entity);
-    }
-
-    // A bare world skips InitializeWorld, so its transforms are bound by hand the way the world's construct hook binds them.
-    CWorld* NewBoundWorld()
-    {
-        CWorld* World = NewWorld();
-        World->GetEntityRegistry().GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransformLikeAWorld>();
-        return World;
-    }
 }
 
 TEST(WorldApi, SetEntityTransformAddsATransformWhenMissing)
@@ -63,7 +48,7 @@ TEST(WorldApi, SetEntityTransformKeepsTheExistingComponent)
 
 TEST(WorldApi, EntitySettersWriteWorldSpaceUnderAParent)
 {
-    CWorld* World = NewBoundWorld();
+    CWorld* World = NewWorld();
     const ECS::FEntity Parent = World->ConstructEntity("Parent");
     const ECS::FEntity Child = World->ConstructEntity("Child");
     World->SetEntityLocation(Parent, FVector3(10.0f, 0.0f, 0.0f));
@@ -77,25 +62,9 @@ TEST(WorldApi, EntitySettersWriteWorldSpaceUnderAParent)
     EXPECT_NEAR(World->TryGetComponent<STransformComponent>(Child)->GetLocalLocation().x, -10.0f, 1e-4f) << "the child's own location is relative to its parent";
 }
 
-TEST(WorldApi, ComponentWorldSettersLandInWorldSpace)
-{
-    CWorld* World = NewBoundWorld();
-    const ECS::FEntity Parent = World->ConstructEntity("Parent");
-    const ECS::FEntity Child = World->ConstructEntity("Child");
-    World->TryGetComponent<STransformComponent>(Parent)->SetLocalLocation(FVector3(0.0f, 0.0f, 5.0f));
-    ECS::Utils::ReparentEntity(World->GetEntityRegistry(), Child, Parent, false);
-
-    STransformComponent* Transform = World->TryGetComponent<STransformComponent>(Child);
-    Transform->SetWorldLocation(FVector3(1.0f, 0.0f, 0.0f));
-
-    EXPECT_NEAR(Transform->ComputeWorldTransform().GetLocation().x, 1.0f, 1e-4f);
-    EXPECT_NEAR(Transform->ComputeWorldTransform().GetLocation().z, 0.0f, 1e-4f);
-    EXPECT_NEAR(Transform->GetLocalLocation().z, -5.0f, 1e-4f);
-}
-
 TEST(WorldApi, AddPitchClampsWhereThePitchEnds)
 {
-    CWorld* World = NewBoundWorld();
+    CWorld* World = NewWorld();
     STransformComponent* Transform = World->TryGetComponent<STransformComponent>(World->ConstructEntity("Looker"));
     const auto PitchOf = [Transform] { return -Math::Degrees(Math::Asin(Transform->GetLocalForward().y)); };
 

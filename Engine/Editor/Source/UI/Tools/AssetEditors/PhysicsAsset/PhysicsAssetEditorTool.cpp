@@ -415,10 +415,9 @@ namespace Lumina
         Skeleton->ComputeBindPoseSkinningMatrices(MeshComponent.BoneTransforms);
         MeshComponent.bRenderBonesDirty = true;
 
-        STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
-        const FQuat LookAt = Math::FindLookAtRotation(MeshTransform.ComputeWorldTransform().GetLocation() + FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());
+        const FQuat LookAt = Math::FindLookAtRotation(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetLocation() + FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());
         EditorTransform.SetLocalRotation(LookAt);
     }
 
@@ -524,7 +523,7 @@ namespace Lumina
         FMatrix4 EntityMatrix = FMatrix4(1.0f);
         if (MeshEntity != ECS::NullEntity)
         {
-            EntityMatrix = World->GetComponent<STransformComponent>(MeshEntity).ComputeWorldTransform().GetMatrix();
+            EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
         }
 
         BoneWorldTransforms.SetNum(Resource->GetNumBones());
@@ -676,7 +675,7 @@ namespace Lumina
 
     float FPhysicsAssetEditorTool::GetPreviewScale()
     {
-        return MeshEntity != ECS::NullEntity ? World->GetComponent<STransformComponent>(MeshEntity).GetWorldMaxScale() : 1.0f;
+        return MeshEntity != ECS::NullEntity ? World->GetEntityRegistry().Get<ECS::Read<SGlobalTransformComponent>>(MeshEntity).GetMaxScale() : 1.0f;
     }
 
     void FPhysicsAssetEditorTool::DrawConstraints()
@@ -1401,7 +1400,7 @@ namespace Lumina
 
         if (FloorBodyEntity != ECS::NullEntity)
         {
-            const STransformComponent& FloorTransform = World->GetComponent<STransformComponent>(FloorBodyEntity);
+            const STransformComponent& FloorTransform = World->GetComponent<ECS::Read<STransformComponent>>(FloorBodyEntity);
             if (const SBoxColliderComponent* FloorBox = World->TryGetComponent<SBoxColliderComponent>(FloorBodyEntity))
             {
                 World->GetDebugInterface()->DrawBox(FloorTransform.GetLocalLocation(), FloorBox->HalfExtent, FloorTransform.GetLocalRotation(),
@@ -1433,7 +1432,7 @@ namespace Lumina
             return;
         }
 
-        const FMatrix4 EntityMatrix = World->GetComponent<STransformComponent>(MeshEntity).ComputeWorldTransform().GetMatrix();
+        const FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
 
         for (int32 i = 0; i < Resource->GetNumBones(); ++i)
         {

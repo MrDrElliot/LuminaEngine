@@ -17,6 +17,8 @@ namespace Lumina
 {
 	class CObject;
 	class CStruct;
+	struct STransformComponent;
+	struct SGlobalTransformComponent;
 }
 
 namespace Lumina::ECS::Utils
@@ -62,6 +64,22 @@ namespace Lumina::ECS::Utils
 	// The current world transform composed from the nearest ancestor that has not moved, writing nothing, so any thread may call it.
 	RUNTIME_API FTransform ComputeWorldTransform(const ECS::FRegistry& Registry, ECS::FEntity Entity);
 
+	// The local transform that places Entity at World under its parent's current world transform.
+	RUNTIME_API FTransform WorldToLocal(const ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& World);
+
+	// Bevy's TransformHelper, for a system whose query names both transform components.
+	template<typename TQuery> requires requires (const TQuery& Q) { Q.template RegistryFor<>(); }
+	FTransform ComputeWorldTransform(const TQuery& Query, ECS::FEntity Entity)
+	{
+		return ComputeWorldTransform(Query.template RegistryFor<STransformComponent, SGlobalTransformComponent>(), Entity);
+	}
+
+	template<typename TQuery> requires requires (const TQuery& Q) { Q.template RegistryFor<>(); }
+	FTransform WorldToLocal(const TQuery& Query, ECS::FEntity Entity, const FTransform& World)
+	{
+		return WorldToLocal(Query.template RegistryFor<STransformComponent, SGlobalTransformComponent>(), Entity, World);
+	}
+
 	// Bevy's propagate step. Pulls every transform stamped since the last pass from the change ticks and recomposes the subtrees under them.
 	RUNTIME_API void PropagateTransforms(ECS::FRegistry& Registry);
 
@@ -71,30 +89,8 @@ namespace Lumina::ECS::Utils
 	// Every live entity of Pool stamped after Since, once each, gathered across workers for a large pool. A reader keeps its own Since, as a Bevy system keeps its last run.
 	RUNTIME_API void CollectChangedSince(const ECS::FSparseSet& Pool, uint32 Since, TVector<ECS::FEntity>& Out);
 
-	// Shared by every transform of a registry and read inline, so a world read knows without a lookup whether a propagation is owed.
-	struct FTransformPropagation
-	{
-		// Stamps newer than this tick have not been carried down the hierarchy yet.
-		std::atomic<uint32> PropagatedTick{ 0 };
-	};
-
-	RUNTIME_API FTransformPropagation* EnsureTransformPropagation(ECS::FRegistry& Registry);
-
-	// The exact test the propagation uses for its flat path, so STransformComponent::bIsFlat never disagrees with it.
-	RUNTIME_API bool IsEntityTransformFlat(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
-	// For a load, a raw store into LocalTransform or a bit-copied component, none of which went through mutable access. Game thread only.
-	RUNTIME_API void MarkTransformDirty(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
-	RUNTIME_API FQuat    GetEntityRotation(ECS::FRegistry& Registry, ECS::FEntity Entity);
-	RUNTIME_API FVector3 GetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity);
-	RUNTIME_API void     SetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Scale);
-
-	// The single world to local conversion, since writing WorldTransform directly is discarded at the next resolve.
+	// The single world to local conversion, since only propagation writes the global transform.
 	RUNTIME_API void SetEntityWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform);
-
-	// Rotates in world space against the parent's current world rotation, computed without a lock so parallel writers of disjoint entities may call it.
-	RUNTIME_API void SetEntityWorldRotation(ECS::FRegistry& Registry, ECS::FEntity Entity, const FQuat& WorldRotation);
 
 	// Bevy's set_if_neq for a transform. Writes, and so stamps, only when the value differs, and reports whether it did.
 	RUNTIME_API bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform);

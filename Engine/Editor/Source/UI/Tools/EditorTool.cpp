@@ -1542,11 +1542,10 @@ namespace Lumina
             return;
         }
 
-        const STransformComponent& EntityTransform = World->GetComponent<STransformComponent>(Entity);
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
         // Resolve to world space, local would mis-frame any entity parented under another.
-        const FVector3 EntityWorldLocation = EntityTransform.ComputeWorldTransform().GetLocation();
+        const FVector3 EntityWorldLocation = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity).GetLocation();
         const float FocusDistance = (CameraState.Mode == EEditorCameraMode::Orbit) ? CameraState.OrbitDistance : 10.0f;
 
         // So a later Alt and left tumble picks a pivot at the distance the user last framed something at.
@@ -1580,8 +1579,7 @@ namespace Lumina
         if (Mode == EEditorCameraMode::Orbit && HasWorld() && EditorEntity != ECS::NullEntity
             && World->IsValidEntity(EditorEntity))
         {
-            const STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-            const FVector3 Position = Transform.GetLocalLocation();
+            const FVector3 Position = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocalLocation();
             const FVector3 Offset   = Position - CameraState.OrbitTarget;
             const float Distance = Math::Length(Offset);
 
@@ -1637,7 +1635,7 @@ namespace Lumina
             && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity)
             && World->HasComponent<STransformComponent>(EditorEntity))
         {
-            const FVector3 Location = World->GetComponent<STransformComponent>(EditorEntity).GetLocalLocation();
+            const FVector3 Location = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocalLocation();
             const float Distance = Math::Distance(Location, CameraState.LastFocusPoint);
             if (Distance > 0.1f)
             {
@@ -2697,14 +2695,14 @@ namespace Lumina
         // Static and skeletal both, since an animation drop has to hit a character to mean anything.
         auto TraceMeshView = [&](auto View)
         {
-            for (auto&& [Entity, Mesh, Transform] : View.Each())
+            for (auto&& [Entity, Mesh, Global] : View.Each())
             {
                 if (Mesh.CachedLocalRadius <= 0.0f || Algo::Contains(Ignored, Entity))
                 {
                     continue;
                 }
 
-                const FTransform& WorldXform = Transform.ComputeWorldTransform();
+                const FTransform& WorldXform = Global.Get();
                 const FVector3    Scale      = WorldXform.GetScale();
                 const FVector3    Center     = WorldXform.TransformPosition(Mesh.CachedLocalCenter);
                 const float    Radius = Mesh.CachedLocalRadius * Math::Max(Scale.x, Math::Max(Scale.y, Scale.z));
@@ -2734,8 +2732,8 @@ namespace Lumina
             }
         };
 
-        TraceMeshView(Registry.View<ECS::Read<SStaticMeshComponent>, ECS::Read<STransformComponent>>());
-        TraceMeshView(Registry.View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<STransformComponent>>());
+        TraceMeshView(Registry.View<ECS::Read<SStaticMeshComponent>, ECS::Read<SGlobalTransformComponent>>());
+        TraceMeshView(Registry.View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<SGlobalTransformComponent>>());
 
         if (bHit)
         {

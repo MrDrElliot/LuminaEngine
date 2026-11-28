@@ -89,7 +89,7 @@ namespace Lumina::MCP
 
             const ECS::FEntity Camera = World->GetCamera()->GetActiveCameraEntity();
             const STransformComponent* Transform = Camera != ECS::NullEntity && World->IsValidEntity(Camera)
-                ? World->TryGetComponent<STransformComponent>(Camera) : nullptr;
+                ? World->TryGetComponent<ECS::Read<STransformComponent>>(Camera) : nullptr;
             const SCameraComponent* CameraComponent = Transform != nullptr ? World->TryGetComponent<SCameraComponent>(Camera) : nullptr;
             if (CameraComponent == nullptr)
             {
@@ -100,7 +100,7 @@ namespace Lumina::MCP
             // Where the view meets the ground, or a fixed distance ahead when it looks at the sky.
             constexpr float FallbackDistance = 40.0f;
             constexpr float TraceDistance = 2000.0f;
-            const FVector3 Eye = Transform->ComputeWorldTransform().GetLocation();
+            const FVector3 Eye = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Camera).GetLocation();
             const FVector3 Forward = CameraComponent->GetForwardVector();
             const SRayResult Hit = World->GetPhysics()->Raycast(Eye, Eye + Forward * TraceDistance, ECS::NullEntity);
             const FVector3 Target = Hit.bHit ? Hit.Location : Eye + Forward * FallbackDistance;
@@ -182,12 +182,12 @@ namespace Lumina::MCP
         {
             const ECS::FEntity Camera = World->GetCamera()->GetActiveCameraEntity();
             const STransformComponent* Transform = Camera != ECS::NullEntity && World->IsValidEntity(Camera)
-                ? World->TryGetComponent<STransformComponent>(Camera) : nullptr;
+                ? World->TryGetComponent<ECS::Read<STransformComponent>>(Camera) : nullptr;
             if (Transform == nullptr)
             {
                 return {};
             }
-            const FVector3 Eye = Transform->ComputeWorldTransform().GetLocation();
+            const FVector3 Eye = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Camera).GetLocation();
             return FVector2(Eye.x, Eye.z);
         }
 

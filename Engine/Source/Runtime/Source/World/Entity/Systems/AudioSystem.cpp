@@ -62,7 +62,7 @@ namespace Lumina
 					GroupVoices.Add(FGroupVoice{ Entity, &Current });
 				}
 
-				const STransformComponent* Xform = Current.bEnabled ? Transforms.template TryGet<STransformComponent>(Entity) : nullptr;
+				const SGlobalTransformComponent* Xform = Current.bEnabled ? Transforms.template TryGet<SGlobalTransformComponent>(Entity) : nullptr;
 				Volume.SetIfChanged(&SAudioVolumeComponent::InsideWeight, Xform != nullptr ? Current.ListenerWeight(*Xform, Listener) : 0.0f);
 				Volume.SetIfChanged(&SAudioVolumeComponent::bListenerInside, Current.InsideWeight > 0.0f);
 				if (!Current.bListenerInside)
@@ -231,12 +231,12 @@ namespace Lumina
 					return;
 				}
 
-				const STransformComponent& Transform = Transforms.Get<STransformComponent>(Ears);
-				const FVector3 Position = Transform.ComputeWorldTransform().GetLocation();
+				const SGlobalTransformComponent& Transform = Transforms.Get<SGlobalTransformComponent>(Ears);
+				const FVector3 Position = Transform.Get().GetLocation();
 
 				const FVector3 Velocity = Kinematics.GetVelocity(Ears);
 
-				Audio::Context().UpdateListener(Index, Position, Transform.ComputeWorldTransform().GetRotation(),
+				Audio::Context().UpdateListener(Index, Position, Transform.Get().GetRotation(),
 					Listener.bApplyDoppler ? Velocity : FVector3(0.0f));
 
 				if (!bHasListener || Index == 0)
@@ -269,10 +269,10 @@ namespace Lumina
 		const FSignificanceState& Significance = *SignificanceState;
 
 		{
-			Sources.ForEach([&](ECS::FEntity Entity, ECS::TMut<SAudioSourceComponent> Source, const STransformComponent& Transform)
+			Sources.ForEach([&](ECS::FEntity Entity, ECS::TMut<SAudioSourceComponent> Source, const SGlobalTransformComponent& Transform)
 			{
 				const SAudioSourceComponent& Audio = Source.Get();
-				const FVector3 Position = Transform.ComputeWorldTransform().GetLocation();
+				const FVector3 Position = Transform.Get().GetLocation();
 				Source.SetIfChanged(&SAudioSourceComponent::LastPosition, Position);
 
 				// The mixer may have retired the voice (one-shot ended, evicted by a higher priority).
@@ -414,8 +414,8 @@ namespace Lumina
 				{
 					if (Audio.bSpatialized && Transforms.Contains(Entity))
 					{
-						const STransformComponent& Transform = Transforms.Get<STransformComponent>(Entity);
-						Audio::Context().SetPosition(Audio.ActiveHandle, Transform.ComputeWorldTransform().GetLocation());
+						const SGlobalTransformComponent& Transform = Transforms.Get<SGlobalTransformComponent>(Entity);
+						Audio::Context().SetPosition(Audio.ActiveHandle, Transform.Get().GetLocation());
 					}
 
 					if (Audio.bVolumeDirty)

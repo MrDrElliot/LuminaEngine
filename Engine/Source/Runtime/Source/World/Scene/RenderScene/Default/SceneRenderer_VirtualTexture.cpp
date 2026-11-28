@@ -155,15 +155,15 @@ namespace Lumina
         }
 
         THashMap<ECS::FEntity, FVector2> Positions;
-        Registry.View<SVirtualTextureWriterComponent, ECS::Read<STransformComponent>>().ForEach(
-            [&](ECS::FEntity Entity, const SVirtualTextureWriterComponent& Writer, const STransformComponent& Transform)
+        Registry.View<SVirtualTextureWriterComponent, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity Entity, const SVirtualTextureWriterComponent& Writer, const SGlobalTransformComponent& Transform)
         {
             FFrameData::FVirtualTextureExtract* Out = Writer.bEnabled ? Acquire(Writer.Texture.Get()) : nullptr;
             if (Out == nullptr)
             {
                 return;
             }
-            const FVector3 Position = Transform.GetWorldLocation() + Writer.Offset;
+            const FVector3 Position = Transform.GetLocation() + Writer.Offset;
             const FVector2 Here(Position.x, Position.z);
             const FVector2* Last = VirtualTextureWriterPositions.Find(Entity);
             const FVector2  From = Last != nullptr && Math::Length(Here - *Last) <= kWriterTeleportDistance ? *Last : Here;

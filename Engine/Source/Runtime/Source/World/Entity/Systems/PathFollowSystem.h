@@ -56,7 +56,7 @@ namespace Lumina
         };
 
         ECS::TQuery<ECS::Write<SPathFollowComponent>,
-            ECS::Read<STransformComponent>,
+            ECS::Read<SGlobalTransformComponent>,
             ECS::Optional<ECS::Write<SVehicleComponent>>,
             ECS::Optional<ECS::Write<SRVOAgentComponent>>,
             ECS::Optional<ECS::Write<SCharacterControllerComponent>>,
@@ -65,7 +65,7 @@ namespace Lumina
         ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SDisabledTag>> NavMeshes;
 
         // A lookup only, for the transform of a follower's target entity.
-        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
 
         TRes<FSignificanceState> SignificanceState;
 

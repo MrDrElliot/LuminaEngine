@@ -145,15 +145,15 @@ namespace Lumina
         }
         Bodies.Reset();
         ECS::FRegistry& Registry = Context.GetRegistry();
-        Registry.View<SCharacterPhysicsComponent, ECS::Read<STransformComponent>>().ForEach([&](ECS::FEntity, const SCharacterPhysicsComponent&, const STransformComponent& Transform)
+        Registry.View<SCharacterPhysicsComponent, ECS::Read<SGlobalTransformComponent>>().ForEach([&](ECS::FEntity, const SCharacterPhysicsComponent&, const SGlobalTransformComponent& Transform)
         {
-            Bodies.Add(Transform.GetWorldLocation());
+            Bodies.Add(Transform.GetLocation());
         });
-        Registry.View<SRigidBodyComponent, ECS::Read<STransformComponent>>().ForEach([&](ECS::FEntity, const SRigidBodyComponent& Body, const STransformComponent& Transform)
+        Registry.View<SRigidBodyComponent, ECS::Read<SGlobalTransformComponent>>().ForEach([&](ECS::FEntity, const SRigidBodyComponent& Body, const SGlobalTransformComponent& Transform)
         {
             if (Body.BodyType != EBodyType::Static)
             {
-                Bodies.Add(Transform.GetWorldLocation());
+                Bodies.Add(Transform.GetLocation());
             }
         });
     }
@@ -341,8 +341,8 @@ namespace Lumina
         GatherSources(Context, bAnyStreams);
 
         TVector<ECS::FEntity> Live;
-        Context.GetRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<STransformComponent>>().ForEach(
-            [&](ECS::FEntity Entity, const STerrainColliderComponent& Collider, STerrainComponent& Terrain, const STransformComponent& Transform)
+        Context.GetRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity Entity, const STerrainColliderComponent& Collider, STerrainComponent& Terrain, const SGlobalTransformComponent& Transform)
         {
             if (Terrain.Store == nullptr || Terrain.Resolution < 2)
             {
@@ -356,7 +356,7 @@ namespace Lumina
             Layout.Spacing    = Terrain.TileWorldSize / float(Layout.Resolution - 1);
             Layout.MaxHeight  = Terrain.MaxHeight;
             // Terrain collides axis aligned and unscaled, centered on its entity like it draws.
-            Layout.Corner     = Transform.GetWorldLocation() - FVector3(Terrain.TileWorldSize * 0.5f, 0.0f, Terrain.TileWorldSize * 0.5f);
+            Layout.Corner     = Transform.GetLocation() - FVector3(Terrain.TileWorldSize * 0.5f, 0.0f, Terrain.TileWorldSize * 0.5f);
 
             FTerrainCollision& State = Terrains.FindOrAdd(Entity);
             if (!(State.Layout == Layout))

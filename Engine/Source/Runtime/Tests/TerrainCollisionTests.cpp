@@ -18,12 +18,6 @@ namespace LuminaTerrainCollisionTests
 {
     using namespace Lumina;
 
-    void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     // A tilted plane, which every triangle split reproduces exactly, so a hit anywhere can be checked.
     float PlaneHeight(int32 X, int32 Z, int32 Resolution)
     {
@@ -48,7 +42,6 @@ namespace LuminaTerrainCollisionTests
             RegisterPendingTypes();
             World = NewObject<CWorld>(nullptr, FName("TerrainCollisionTestWorld"), FGuid::New(), OF_Transient);
             Registry().Ctx().Emplace<CWorld*>(World.Get());
-            Registry().GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();
@@ -194,7 +187,6 @@ namespace LuminaTerrainCollisionTests
         EXPECT_FALSE(W.GroundAt(Far.x, Far.z).IsSet());
 
         W.Registry().Get<STransformComponent>(Mover).SetLocalLocation(Far);
-        ECS::Utils::MarkTransformDirty(W.Registry(), Mover);
         // Long enough for the patches left behind to be given back.
         W.Settle(200);
 

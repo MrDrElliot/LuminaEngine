@@ -145,7 +145,7 @@ namespace Lumina
         }
 
         TVector<ECS::FEntity> Live;
-        for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<STransformComponent>>())
+        for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<SGlobalTransformComponent>>())
         {
             if (!World->HasComponent<SDisabledTag>(Entity))
             {
@@ -212,10 +212,10 @@ namespace Lumina
         // Every terrain the forest overlaps, since a coarse backdrop around the playable one carries the plants beyond it.
         const float ForestHalf = Forest.Extent * 0.5f;
         TVector<FTerrainTrack> Tracks;
-        for (ECS::FEntity Entity : World.View<STerrainComponent, ECS::Read<STransformComponent>>())
+        for (ECS::FEntity Entity : World.View<STerrainComponent, ECS::Read<SGlobalTransformComponent>>())
         {
-            const STerrainComponent& Terrain = World.GetComponent<STerrainComponent>(Entity);
-            const FVector3 Origin = World.GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation();
+            const STerrainComponent& Terrain = World.GetComponent<ECS::Read<STerrainComponent>>(Entity);
+            const FVector3 Origin = World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetLocation();
             const float Reach = Terrain.TileWorldSize * 0.5f + ForestHalf;
             if (Math::Abs(Center.x - Origin.x) > Reach || Math::Abs(Center.z - Origin.z) > Reach)
             {
@@ -346,7 +346,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         using namespace ForestSystemInternal;
 
-        const FVector3 Center = World.GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation();
+        const FVector3 Center = World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetLocation();
         RefreshState(World, Forest, Center, bWritten, State);
         if (State.Rules->Species.IsEmpty())
         {

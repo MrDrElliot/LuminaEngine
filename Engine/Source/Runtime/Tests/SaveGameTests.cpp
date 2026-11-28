@@ -26,12 +26,6 @@ namespace LuminaSaveGameTests
 {
     using namespace Lumina;
 
-    void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     struct FLevel
     {
         CWorld*        World = nullptr;
@@ -65,7 +59,6 @@ namespace LuminaSaveGameTests
         // One name for every load, since a save game keys a world's state by its level name.
         Level.World = NewObject<CWorld>(nullptr, FName("SaveGameTestLevel"), FGuid::New(), OF_Transient);
         ECS::FRegistry& R = Level.Registry();
-        R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransform>();
 
         // What InitializeWorld gives a real world, so scripts find it and the save events reach them.
         R.Ctx().Emplace<CWorld*>(Level.World);
@@ -336,7 +329,6 @@ TEST(SaveGame, ARespawnedComponentThatNoLongerExistsWarnsAndTheRestOfTheRecordSt
     RegisterPendingTypes();
     CWorld* World = NewObject<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTest"), FGuid::New(), OF_Transient);
     ECS::FRegistry& R = World->GetEntityRegistry();
-    R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransform>();
 
     const ECS::FEntity Orphan = Spawn(R, "Orphan");
     R.Emplace<SSaveGameComponent>(Orphan);
@@ -362,7 +354,6 @@ TEST(SaveGame, ARespawnedComponentThatNoLongerExistsWarnsAndTheRestOfTheRecordSt
 
     CWorld* Fresh = NewObject<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTestFresh"), FGuid::New(), OF_Transient);
     ECS::FRegistry& FR = Fresh->GetEntityRegistry();
-    FR.GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransform>();
 
     Logging::ClearLogQueue();
     ASSERT_TRUE(Restore(FR, Bytes));

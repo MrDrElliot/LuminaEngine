@@ -85,7 +85,7 @@ namespace Lumina
 		float GetCurrentGain() const { return Gain; }
 
 		// How far inside the listener stands, as a 0 to 1 weight that reaches one at BlendDistance deep.
-		float ListenerWeight(const struct STransformComponent& Transform, const FVector3& Listener) const;
+		float ListenerWeight(const struct SGlobalTransformComponent& Transform, const FVector3& Listener) const;
 
 		void StopVoice();
 	};

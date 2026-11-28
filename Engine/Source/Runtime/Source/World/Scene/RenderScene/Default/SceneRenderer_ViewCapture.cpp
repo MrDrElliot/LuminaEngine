@@ -38,7 +38,7 @@ namespace Lumina
         };
         static_assert(sizeof(FViewCaptureResolveArgs) == 48, "FViewCaptureResolveArgs must match ViewCaptureResolve.slang.");
 
-        FViewVolume MakeCaptureVolume(const SViewCaptureComponent& Capture, const STransformComponent& Transform, const FUIntVector2& Size)
+        FViewVolume MakeCaptureVolume(const SViewCaptureComponent& Capture, const SGlobalTransformComponent& Transform, const FUIntVector2& Size)
         {
             const float Aspect = (float)Size.x / (float)Math::Max(Size.y, 1u);
             const float Near   = Math::Max(Capture.NearPlane, 0.001f);
@@ -49,7 +49,7 @@ namespace Lumina
             {
                 Volume.SetOrthographic(Math::Max(Capture.OrthoWidth, 0.01f), Aspect);
             }
-            const FTransform& World = Transform.GetWorldTransform();
+            const FTransform& World = Transform.Get();
             Volume.SetView(World.GetLocation(), World.TransformDirection(FViewVolume::ForwardAxis), World.TransformDirection(FViewVolume::UpAxis));
             return Volume;
         }
@@ -92,10 +92,10 @@ namespace Lumina
             return Settings;
         }
 
-        uint64 HashCaptureInputs(const SViewCaptureComponent& Capture, const STransformComponent& Transform, const FUIntVector2& Size)
+        uint64 HashCaptureInputs(const SViewCaptureComponent& Capture, const SGlobalTransformComponent& Transform, const FUIntVector2& Size)
         {
             // The transform's own lanes, padding included, change exactly when its matrix would.
-            const FTransform& World = Transform.GetWorldTransform();
+            const FTransform& World = Transform.Get();
             uint64 Hash = HashBytes(&World, sizeof(World));
             Hash = CombineHash(Hash, GetTypeHash(Size.x) ^ (GetTypeHash(Size.y) << 1));
             Hash = CombineHash(Hash, GetTypeHash((uint64)(uintptr_t)Capture.Target.Get()));
@@ -174,8 +174,8 @@ namespace Lumina
             return Bit;
         };
 
-        auto CapturesView = Registry.View<ECS::Read<SViewCaptureComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>>();
-        CapturesView.ForEach([&](ECS::FEntity Entity, const SViewCaptureComponent& Capture, const STransformComponent& Transform)
+        auto CapturesView = Registry.View<ECS::Read<SViewCaptureComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
+        CapturesView.ForEach([&](ECS::FEntity Entity, const SViewCaptureComponent& Capture, const SGlobalTransformComponent& Transform)
         {
             FViewCaptureState& State = ViewCaptureStates.FindOrAdd(Entity);
             State.LastSeenSerial = ExtractSerial;
@@ -197,9 +197,9 @@ namespace Lumina
             for (ECS::FEntity Member : Members)
             {
                 bDrawsTerrain = bDrawsTerrain || Registry.TryGet<STerrainComponent>(Member) != nullptr;
-                if (const STransformComponent* MemberTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Member))
+                if (const SGlobalTransformComponent* MemberTransform = Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Member))
                 {
-                    const FMatrix4 MemberWorld = MemberTransform->GetWorldMatrix();
+                    const FMatrix4 MemberWorld = MemberTransform->GetMatrix();
                     ChangeHash = CombineHash(ChangeHash, HashBytes(&MemberWorld, sizeof(MemberWorld)));
                 }
             }

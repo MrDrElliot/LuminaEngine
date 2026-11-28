@@ -20,10 +20,10 @@ namespace Lumina
             }
 
             ECS::FRegistry& Registry = World->GetEntityRegistry();
-            auto View = Registry.View<ECS::Read<STerrainComponent>, ECS::Read<STransformComponent>>();
+            auto View = Registry.View<ECS::Read<STerrainComponent>, ECS::Read<SGlobalTransformComponent>>();
             for (auto [Entity, Terrain, Transform] : View.Each())
             {
-                const FVector3 Origin = Transform.GetWorldLocation();
+                const FVector3 Origin = Transform.GetLocation();
                 float Height = 0.0f;
                 if (FTerrainSculptSystem::SampleHeight(Terrain, Origin, X, Z, Height))
                 {

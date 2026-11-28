@@ -88,6 +88,9 @@ namespace Lumina::ECS
         // The pool keeps change ticks from creation.
         bool bAlwaysTrackChanges = false;
 
+        // See FComponentTraitDefaults::Derived.
+        bool bDerived = false;
+
         // The components an insert of this one also inserts, from the type's Requires; null for none.
         const FRequiredComponent* (*GetRequired)(uint32& OutCount) = nullptr;
 
@@ -384,6 +387,9 @@ namespace Lumina::ECS
 
         // Change ticks from the pool's creation, for a component every frame's readers ask Changed of, rather than from the first query that does.
         static constexpr bool AlwaysTrackChanges = false;
+
+        // Recomputed from other components, so a save, a prefab capture or an override diff leaves it out.
+        static constexpr bool Derived = false;
     };
 
     template<typename T>
@@ -409,6 +415,19 @@ namespace Lumina::ECS
         else
         {
             return FComponentTraitDefaults::AlwaysTrackChanges;
+        }
+    }
+
+    template<typename T>
+    NODISCARD consteval bool ReadDerived()
+    {
+        if constexpr (requires { { T::Derived } -> std::convertible_to<bool>; })
+        {
+            return T::Derived;
+        }
+        else
+        {
+            return FComponentTraitDefaults::Derived;
         }
     }
 
@@ -529,6 +548,7 @@ namespace Lumina::ECS
         static constexpr uint32 PageSize = ReadPageSize<T>();
         static constexpr bool bReachesOtherEntities = ReadReachesOtherEntities<T>();
         static constexpr bool bAlwaysTrackChanges = ReadAlwaysTrackChanges<T>();
+        static constexpr bool bDerived = ReadDerived<T>();
         static constexpr bool bHasRequired = requires { typename T::Requires; };
 
         // Paged by default, so a held reference survives an emplace into the same pool mid-iteration.
@@ -576,6 +596,7 @@ namespace Lumina::ECS
         Info.bEmpty    = TComponentTraits<T>::bEmpty;
         Info.PageSize  = TComponentTraits<T>::PageSize;
         Info.bAlwaysTrackChanges = TComponentTraits<T>::bAlwaysTrackChanges;
+        Info.bDerived = TComponentTraits<T>::bDerived;
         Info.GetRequired = ReadRequired<T>();
 
         Info.bTriviallyRelocatable  = std::is_trivially_copyable_v<T> || TIsTriviallyRelocatable_V<T>;

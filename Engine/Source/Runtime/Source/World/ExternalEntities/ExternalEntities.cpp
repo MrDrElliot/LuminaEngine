@@ -7,7 +7,6 @@
 #include "FileSystem/FileSystem.h"
 #include "Paths/Paths.h"
 #include "World/Entity/EntityUtils.h"
-#include "World/Entity/Components/DirtyComponent.h"
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Subsystems/WorldSettings.h"
@@ -377,9 +376,7 @@ namespace Lumina
                     Registry.Destroy(File.Self);
                     Files.Pop();
                     Unread.Add(Guid);
-                    continue;
                 }
-                ECS::Utils::MarkTransformDirty(Registry, File.Self);
             }
 
             ResolveEntityReferences(Registry, Files);

@@ -353,11 +353,10 @@ namespace Lumina::SkeletonDebugDraw
 
     namespace
     {
-        // Reading a world transform can resolve a dirty chain, which mutates, so this stays serial.
         template <typename TFunc>
         void ForEachVisibleSkeleton(CWorld* World, const FDebugDrawState* State, const FOptions& Options, TFunc&& Callback)
         {
-            auto View = World->View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<STransformComponent>>();
+            auto View = World->View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<SGlobalTransformComponent>>();
 
             for (ECS::FEntity Entity : View)
             {
@@ -380,7 +379,7 @@ namespace Lumina::SkeletonDebugDraw
                 }
 
                 FSkeletonJob Job;
-                Job.MeshWorld = View.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform().GetMatrix();
+                Job.MeshWorld = View.Get<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix();
                 Job.Skeleton  = Skeleton;
                 Job.Pose      = ((int32)Mesh.BoneTransforms.Num() == Skeleton->GetNumBones()) ? &Mesh.BoneTransforms : nullptr;
 

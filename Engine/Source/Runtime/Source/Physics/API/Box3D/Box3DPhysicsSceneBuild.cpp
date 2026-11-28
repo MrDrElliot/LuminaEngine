@@ -95,8 +95,7 @@ namespace Lumina::Physics
             return EBodyBuildStatus::AlreadyExists;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Transform == nullptr)
+        if (!Registry.HasAll<STransformComponent>(Entity))
         {
             return EBodyBuildStatus::Defer;
         }
@@ -109,7 +108,7 @@ namespace Lumina::Physics
         const CPhysicsMaterial* ResolvedMaterial = nullptr;
 
         // A body lives in world space, so a parented entity is placed and sized by its world transform.
-        const FTransform BodyPose = Transform->ComputeWorldTransform();
+        const FTransform BodyPose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         const FVector3 Scale = BodyPose.GetScale();
         const float UniformScale = Math::Max(Scale.x, Math::Max(Scale.y, Scale.z));
         if (!Box3DUtils::IsSafePose(BodyPose.GetLocation(), BodyPose.GetRotation()) || !Box3DUtils::IsWithin(Scale, Box3DUtils::MaxSafeCoordinate))
@@ -225,7 +224,7 @@ namespace Lumina::Physics
             bColliderIsTrigger = CompC->bIsTrigger;
             ResolvedMaterial = CompC->PhysicsMaterial.Get();
 
-            if (!BuildCompoundShapes(*CompC, *Transform, Out.Shapes))
+            if (!BuildCompoundShapes(*CompC, Scale, Out.Shapes))
             {
                 LOG_ERROR("Failed to create CompoundCollider shape for Entity: {}", (Entity).Value);
                 return EBodyBuildStatus::Error;

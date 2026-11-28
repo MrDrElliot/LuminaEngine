@@ -13,12 +13,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindHierarchyTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     // A bare world with a physics scene, for bodies that sit under a parent.
     struct FPhysicsHierarchyWorld
     {
@@ -37,7 +31,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindHierarchyTransform>();
 
             // The engine starts physics at boot, and the test harness does not.
             if (Physics::GetPhysicsContext() == nullptr)

@@ -95,7 +95,6 @@ namespace
             World = NewObject<CWorld>(nullptr, FName("RigidBodyBenchWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
-            Registry().GetSignals<STransformComponent>().OnConstruct.Connect<&FBodyWorld::BindTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();
@@ -126,7 +125,6 @@ namespace
 
             const ECS::FEntity Ground = R.Create();
             R.Emplace<STransformComponent>(Ground).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
-            R.Emplace<SRigidBodyComponent>(Ground).BodyType = EBodyType::Static;
             R.Emplace<SBoxColliderComponent>(Ground).HalfExtent = FVector3(TowersPerRow * kTowerPitch + 50.0f, 1.0f, TowersPerRow * kTowerPitch + 50.0f);
 
             for (int32 Tower = 0; Tower < Towers; ++Tower)
@@ -173,7 +171,6 @@ namespace
             {
                 const ECS::FEntity Floor = R.Create();
                 R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
-                R.Emplace<SRigidBodyComponent>(Floor).BodyType = EBodyType::Static;
                 R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(PerRow * Spacing, 1.0f, PerRow * Spacing);
             }
 
@@ -241,12 +238,6 @@ namespace
         TVector<FVector3> CityBlast;
 
     private:
-
-        static void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-            Transform.Bind(Registry, Entity);
-        }
 
         TStrongObjectPtr<CWorld> WorldOwner;
     };

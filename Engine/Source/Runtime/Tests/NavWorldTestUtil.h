@@ -21,12 +21,6 @@
 
 namespace Lumina::NavTest
 {
-    inline void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     inline ECS::FEntity SpawnBox(ECS::FRegistry& Registry, const FVector3& Location, const FVector3& Half)
     {
         const ECS::FEntity Entity = Registry.Create();
@@ -91,8 +85,6 @@ namespace Lumina::NavTest
             RegisterPendingTypes();
             World = NewObject<CWorld>(nullptr, FName("NavTestWorld"), FGuid::New(), OF_Transient);
             ECS::FRegistry& R = Registry();
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransform>();
-
             const float Slab = Math::Min(GroundSlab, Size);
             const int32 Slabs = bTerrain ? 0 : Math::Max(1, (int32)(Size / Slab));
             for (int32 Z = 0; Z < Slabs; ++Z)

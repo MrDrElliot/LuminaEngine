@@ -57,7 +57,6 @@ namespace Lumina
             }
         }
 
-        // Caller must flush dirty transforms before calling from a parallel body.
         template<typename TTransforms>
         bool ResolveGoal(const SSystemContext& Context, const TTransforms& Transforms, SPathFollowComponent& Comp, FVector3& OutGoal)
         {
@@ -69,9 +68,9 @@ namespace Lumina
                     Comp.TargetEntity = ECS::NullEntity;
                     return false;
                 }
-                if (const STransformComponent* T = Transforms.template TryGet<STransformComponent>(Comp.TargetEntity))
+                if (const SGlobalTransformComponent* T = Transforms.template TryGet<SGlobalTransformComponent>(Comp.TargetEntity))
                 {
-                    Comp.TargetLocation = T->GetWorldLocation();
+                    Comp.TargetLocation = T->GetLocation();
                 }
             }
             OutGoal = Comp.TargetLocation;
@@ -186,7 +185,7 @@ namespace Lumina
         const FSignificanceState* Scores = &SignificanceState.Get();
 
         // Everything up to the repath decision. False when the follower is already settled for this tick.
-        const auto Prepare = [&](ECS::FEntity Entity, SPathFollowComponent& Comp, const STransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance, FVector3& OutGoal, FVector3& OutAgentPos, bool& bOutNeedRepath) -> bool
+        const auto Prepare = [&](ECS::FEntity Entity, SPathFollowComponent& Comp, const SGlobalTransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance, FVector3& OutGoal, FVector3& OutAgentPos, bool& bOutNeedRepath) -> bool
         {
             FNavMesh* const NavMesh = MeshForAgent(AgentMeshes, Comp.NavAgent);
 
@@ -215,7 +214,7 @@ namespace Lumina
                 return false;
             }
 
-            const FVector3 AgentPos = Xform.GetWorldLocation();
+            const FVector3 AgentPos = Xform.GetLocation();
 
             const bool bMovedTarget = Math::Length(Goal - Comp.PathSourceTarget) > Comp.RepathDistance;
             const float RepathInterval = Significance::ScaleInterval(Scores, Entity, Comp.RepathInterval);
@@ -248,7 +247,7 @@ namespace Lumina
         };
 
         // The path query when one is owed, then the corner walk and the steering it produces.
-        const auto Follow = [&](SPathFollowComponent& Comp, const STransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance,
+        const auto Follow = [&](SPathFollowComponent& Comp, const SGlobalTransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance,
             SCharacterControllerComponent* Controller, const SCharacterMovementComponent* Movement, const FVector3& Goal, const FVector3& AgentPos, bool bNeedRepath)
         {
             FNavMesh* const NavMesh = MeshForAgent(AgentMeshes, Comp.NavAgent);
@@ -377,7 +376,7 @@ namespace Lumina
                 {
                     const FVector3 Final = Comp.PathCorners[Comp.CornerCount - 1] - AgentPos;
                     const float GoalDistance = Comp.bPathTruncated ? FLT_MAX : Math::Length(FVector3(Final.x, 0.0f, Final.z));
-                    PathFollowSystemInternal::DriveVehicle(Comp, *Vehicle, Xform.GetWorldTransform().GetForward(), Flat / Len, GoalDistance, DeltaTime);
+                    PathFollowSystemInternal::DriveVehicle(Comp, *Vehicle, Xform.Get().GetForward(), Flat / Len, GoalDistance, DeltaTime);
                 }
                 // An avoidance agent consumes the desired velocity instead, and drives the controller itself.
                 else if (Avoidance != nullptr)
@@ -425,7 +424,7 @@ namespace Lumina
         }
 
         // A path query costs as much as hundreds of plain followers, so queries are set aside rather than run inside a chunk.
-        Followers.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SPathFollowComponent> CompMut, const STransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance,
+        Followers.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SPathFollowComponent> CompMut, const SGlobalTransformComponent& Xform, SVehicleComponent* Vehicle, SRVOAgentComponent* Avoidance,
             SCharacterControllerComponent* Controller, const SCharacterMovementComponent* Movement)
         {
             SPathFollowComponent& Comp = CompMut.GetMut();
@@ -471,7 +470,7 @@ namespace Lumina
                 // Still owed a path, it walks the corners it has, and one without any waits where it stands.
                 if (i < Served || Comp.CornerCount > 0)
                 {
-                    Follow(Comp, Followers.Get<STransformComponent>(Request.Entity),
+                    Follow(Comp, Followers.Get<SGlobalTransformComponent>(Request.Entity),
                         Followers.TryGet<SVehicleComponent>(Request.Entity),
                         Followers.TryGet<SRVOAgentComponent>(Request.Entity),
                         Followers.TryGet<SCharacterControllerComponent>(Request.Entity),

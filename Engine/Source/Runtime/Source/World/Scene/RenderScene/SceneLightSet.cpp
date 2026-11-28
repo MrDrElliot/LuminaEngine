@@ -43,18 +43,18 @@ namespace Lumina
             }
         }
 
-        FLight MakeRecord(const SPointLightComponent& Light, const STransformComponent& Transform) { return FSceneLightSet::MakePointLight(Light, Transform); }
-        FLight MakeRecord(const SSpotLightComponent& Light, const STransformComponent& Transform)  { return FSceneLightSet::MakeSpotLight(Light, Transform); }
-        FLight MakeRecord(const SAreaLightComponent& Light, const STransformComponent& Transform)  { return FSceneLightSet::MakeAreaLight(Light, Transform); }
+        FLight MakeRecord(const SPointLightComponent& Light, const SGlobalTransformComponent& Transform) { return FSceneLightSet::MakePointLight(Light, Transform); }
+        FLight MakeRecord(const SSpotLightComponent& Light, const SGlobalTransformComponent& Transform)  { return FSceneLightSet::MakeSpotLight(Light, Transform); }
+        FLight MakeRecord(const SAreaLightComponent& Light, const SGlobalTransformComponent& Transform)  { return FSceneLightSet::MakeAreaLight(Light, Transform); }
     }
 
     using namespace SceneLightSetInternal;
 
-    FLight FSceneLightSet::MakePointLight(const SPointLightComponent& Light, const STransformComponent& Transform)
+    FLight FSceneLightSet::MakePointLight(const SPointLightComponent& Light, const SGlobalTransformComponent& Transform)
     {
         FLight Record          = {};
         Record.Flags           = ELightFlags::Point;
-        Record.Position        = Transform.GetWorldLocation();
+        Record.Position        = Transform.GetLocation();
         Record.Radius          = Light.Intensity > 0.0f ? Light.Attenuation : 0.0f;
         Record.Falloff         = Light.Falloff;
         Record.Color           = PackColor(FVector4(Light.LightColor, 1.0));
@@ -71,13 +71,13 @@ namespace Lumina
         return Record;
     }
 
-    FLight FSceneLightSet::MakeSpotLight(const SSpotLightComponent& Light, const STransformComponent& Transform)
+    FLight FSceneLightSet::MakeSpotLight(const SSpotLightComponent& Light, const SGlobalTransformComponent& Transform)
     {
-        const FVector3 Forward = Transform.ComputeWorldTransform().TransformDirection(FViewVolume::ForwardAxis);
+        const FVector3 Forward = Transform.Get().TransformDirection(FViewVolume::ForwardAxis);
 
         FLight Record          = {};
         Record.Flags           = ELightFlags::Spot;
-        Record.Position        = Transform.GetWorldLocation();
+        Record.Position        = Transform.GetLocation();
         Record.Direction       = Math::Normalize(-Forward);
         Record.Radius          = Light.Intensity > 0.0f ? Light.Attenuation : 0.0f;
         Record.Falloff         = Light.Falloff;
@@ -96,14 +96,14 @@ namespace Lumina
         return Record;
     }
 
-    FLight FSceneLightSet::MakeAreaLight(const SAreaLightComponent& Light, const STransformComponent& Transform)
+    FLight FSceneLightSet::MakeAreaLight(const SAreaLightComponent& Light, const SGlobalTransformComponent& Transform)
     {
-        const FTransform World  = Transform.ComputeWorldTransform();
+        const FTransform World  = Transform.Get();
         const FVector2 HalfSize = FVector2(Math::Max(Light.Width, 0.01f), Math::Max(Light.Height, 0.01f)) * 0.5f;
 
         FLight Record          = {};
         Record.Flags           = ELightFlags::Area;
-        Record.Position        = Transform.GetWorldLocation();
+        Record.Position        = Transform.GetLocation();
         Record.Direction       = -Math::Normalize(World.TransformDirection(FViewVolume::ForwardAxis));
         // Padded by the half diagonal, so the cull sphere still covers the reach past the rectangle's corners.
         Record.Radius          = Light.Intensity > 0.0f ? Math::Max(Light.Attenuation, 0.01f) + Math::Length(HalfSize) : 0.0f;
@@ -211,7 +211,7 @@ namespace Lumina
             });
 
             // A light whose transform was stamped since the last sync, by its own move or by the propagation carrying an ancestor's.
-            const ECS::FSparseSet* Transforms = Registry->FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+            const ECS::FSparseSet* Transforms = Registry->FindStorage(ECS::GetComponentTypeID<SGlobalTransformComponent>());
             if (Transforms != nullptr && Transforms->HasAnyChangeSince(Since))
             {
                 for (uint32 Slot = 0; Slot < (uint32)Slots.Num(); ++Slot)
@@ -305,7 +305,7 @@ namespace Lumina
 
         const bool bPresent = Registry->IsValid(Entity) && !Registry->IsDisabled(Entity)
             && WithComponentType(Kind, [&]<typename T>(T*) { return Registry->GetStorage<T>().Contains(Entity); })
-            && Registry->GetStorage<STransformComponent>().Contains(Entity);
+            && Registry->GetStorage<SGlobalTransformComponent>().Contains(Entity);
         if (!bPresent)
         {
             if (Found != nullptr)
@@ -322,7 +322,7 @@ namespace Lumina
     void FSceneLightSet::Rebuild(uint32 Slot)
     {
         FSlot& Info = Slots[Slot];
-        const STransformComponent* Transform = Registry->GetStorage<STransformComponent>().TryGetUntracked(Info.Entity);
+        const SGlobalTransformComponent* Transform = Registry->GetStorage<SGlobalTransformComponent>().TryGetUntracked(Info.Entity);
         if (Transform == nullptr)
         {
             return;

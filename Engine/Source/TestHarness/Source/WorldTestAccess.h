@@ -15,7 +15,12 @@ namespace Lumina
     // What a test needs from a world's internals to run systems by hand, kept out of CWorld's public surface.
     struct FWorldTestAccess
     {
-        static const SSystemContext& SystemContext(const CWorld& World) { return World.SystemContext; }
+        // A system run by hand starts the way a stage does, after the transforms written before it are propagated.
+        static const SSystemContext& SystemContext(CWorld& World)
+        {
+            ECS::Utils::PropagateTransforms(World.EntityRegistry);
+            return World.SystemContext;
+        }
         static void RebuildSystemSchedule(CWorld& World) { World.RebuildSystemSchedule(); }
         static void TickFixedUpdate(CWorld& World, double FrameDeltaSeconds) { World.TickFixedUpdate(FrameDeltaSeconds); }
 
@@ -55,6 +60,7 @@ namespace Lumina
 
         static void TickStage(CWorld& World, EUpdateStage Stage, double DeltaSeconds)
         {
+            ECS::Utils::PropagateTransforms(World.EntityRegistry);
             World.SystemContext.UpdateStage   = Stage;
             World.SystemContext.DeltaTime     = DeltaSeconds;
             World.SystemContext.RealDeltaTime = DeltaSeconds;

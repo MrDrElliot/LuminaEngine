@@ -22,7 +22,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SRagdollComponent>, ECS::Read<SSkeletalMeshComponent>, ECS::Read<STransformComponent>> Ragdolls;
+        ECS::TQuery<ECS::Write<SRagdollComponent>, ECS::Read<SSkeletalMeshComponent>, ECS::Read<SGlobalTransformComponent>> Ragdolls;
         ECS::TQuery<ECS::Write<SSkeletalMeshComponent>> PoseTargets;
     };
 }

@@ -142,12 +142,12 @@ namespace Lumina
                 {
                     continue;
                 }
-                const STransformComponent* Xf = PerceiverQuery.template TryGet<STransformComponent>(E);
+                const SGlobalTransformComponent* Xf = PerceiverQuery.template TryGet<SGlobalTransformComponent>(E);
                 if (Xf == nullptr)
                 {
                     continue;
                 }
-                const FVector3 Ear = Xf->GetWorldLocation() + Comp->EyeOffset;
+                const FVector3 Ear = Xf->GetLocation() + Comp->EyeOffset;
                 const float Radius = Comp->HearingRadius * (Stim.Strength > 0.0f ? Stim.Strength : 1.0f);
                 if (Math::Length(Stim.Location - Ear) > Radius)
                 {
@@ -212,24 +212,22 @@ namespace Lumina
 
         const float DeltaTime = Context.GetDeltaTime();
 
-        // The scheduler resolves dirty transforms before every batch, and the body never mutates one.
-
         FPerceptionWorldState& State = *PerceptionState;
         Physics::IPhysicsQueries* Scene = Context.GetPhysics();
 
         State.SourceGrid.Sources.Reset();
-        Sources.ForEach([&](ECS::FEntity Src, const SAIStimuliSourceComponent& S, const STransformComponent& Xf)
+        Sources.ForEach([&](ECS::FEntity Src, const SAIStimuliSourceComponent& S, const SGlobalTransformComponent& Xf)
         {
             FPerceptionSource PS;
             PS.Entity = Src;
-            PS.AimPoint = Xf.GetWorldLocation() + S.SightTargetOffset;
+            PS.AimPoint = Xf.GetLocation() + S.SightTargetOffset;
             PS.AffiliationTags = &S.AffiliationTags;
             PS.RegisteredSenses = (uint8)S.RegisteredSenses;
             State.SourceGrid.Sources.Add(PS);
         });
 
         float MaxSightRange = 1.0f;
-        Perceivers.ForEach([&](const SPerceptionComponent& C, const STransformComponent&)
+        Perceivers.ForEach([&](const SPerceptionComponent& C, const SGlobalTransformComponent&)
         {
             MaxSightRange = Math::Max(LoseSightRange(C), MaxSightRange);
         });
@@ -246,12 +244,12 @@ namespace Lumina
 
         // Read-only for the whole parallel body, so the workers share it without synchronizing.
         const FSignificanceState& Significance = *SignificanceState;
-        Perceivers.ParallelForEach([&](ECS::FEntity E, ECS::TMut<SPerceptionComponent> CompMut, const STransformComponent& Xform)
+        Perceivers.ParallelForEach([&](ECS::FEntity E, ECS::TMut<SPerceptionComponent> CompMut, const SGlobalTransformComponent& Xform)
         {
             SPerceptionComponent& Comp = CompMut.GetMut();
-            const FVector3 Loc = Xform.GetWorldLocation();
+            const FVector3 Loc = Xform.GetLocation();
             const FVector3 Eye = Loc + Comp.EyeOffset;
-            const FVector3 Forward = Xform.GetWorldTransform().GetForward();
+            const FVector3 Forward = Xform.Get().GetForward();
             Comp.LastEyeLocation = Eye;
 
             if (bDebugAll || Comp.bDrawDebug)
@@ -341,7 +339,7 @@ namespace Lumina
             Perceivers.CompleteRun();
         }
 
-        Perceivers.ForEach([&](ECS::FEntity E, ECS::TMut<SPerceptionComponent> CompMut, const STransformComponent&)
+        Perceivers.ForEach([&](ECS::FEntity E, ECS::TMut<SPerceptionComponent> CompMut, const SGlobalTransformComponent&)
         {
             SPerceptionComponent& Comp = CompMut.GetMut();
             for (int32 i = 0; i < Comp.PerceivedCount; )

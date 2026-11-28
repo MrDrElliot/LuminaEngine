@@ -67,7 +67,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         const bool bDataMayHaveChanged = PoolMayHaveChanged(Registry, ECS::GetComponentTypeID<SSplineComponent>(), SplinePoolWatch);
 
-        auto SplineView = Registry.View<ECS::Read<SSplineComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>>();
+        auto SplineView = Registry.View<ECS::Read<SSplineComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [this, &Frame, SplineView, bDataMayHaveChanged]
         {
             ExtractSplines(Frame, SplineView, bDataMayHaveChanged);
@@ -87,7 +87,7 @@ namespace Lumina
         Points.Reset();
         Samples.Reset();
 
-        SplineView.ForEach([&](ECS::FEntity Entity, const SSplineComponent& Spline, const STransformComponent& Transform)
+        SplineView.ForEach([&](ECS::FEntity Entity, const SSplineComponent& Spline, const SGlobalTransformComponent& Transform)
         {
             // The opt-in is the whole point, since pure authoring data must cost no upload.
             if (!Spline.bSendToGPU || Spline.Points.IsEmpty())
@@ -100,10 +100,10 @@ namespace Lumina
 
             // A pool nothing wrote cannot hold new points, so only a possible write pays for hashing them.
             const uint64 DataKey = (bDataMayHaveChanged || !Cache.bValid) ? SplineDataKey(Spline) : Cache.DataKey;
-            const uint64 Key     = HashExtractValue(Transform.GetWorldTransform(), DataKey);
+            const uint64 Key     = HashExtractValue(Transform.Get(), DataKey);
             if (!Cache.bValid || Cache.Key != Key)
             {
-                BuildSplineCache(Cache, Entity, Spline, Transform.GetWorldMatrix());
+                BuildSplineCache(Cache, Entity, Spline, Transform.GetMatrix());
                 Cache.Key    = Key;
                 Cache.bValid = true;
             }
@@ -203,12 +203,12 @@ namespace Lumina
 
         ProbeSortScratch.Reset();
 
-        auto ProbeView = Registry.View<ECS::Read<SReflectionProbeComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>>();
+        auto ProbeView = Registry.View<ECS::Read<SReflectionProbeComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
 
         bool  bChanged = false;
         int32 Visited  = 0;
         const EReflectionQuality Quality = GetDefault<CRendererSettings>()->ReflectionQuality;
-        ProbeView.ForEach([&](ECS::FEntity Entity, const SReflectionProbeComponent& Probe, const STransformComponent& Transform)
+        ProbeView.ForEach([&](ECS::FEntity Entity, const SReflectionProbeComponent& Probe, const SGlobalTransformComponent& Transform)
         {
             if (!Probe.bEnabled)
             {
@@ -225,7 +225,7 @@ namespace Lumina
             Cache.SeenSerial = ExtractSerial;
 
             // Computed rather than cached, since probes extract before this frame's transforms resolve.
-            const FTransform WorldTransform = Transform.ComputeWorldTransform();
+            const FTransform WorldTransform = Transform.Get();
             const uint64     Key   = ProbeInputKey(Probe, WorldTransform, Quality);
             if (!Cache.bValid || Cache.Key != Key)
             {

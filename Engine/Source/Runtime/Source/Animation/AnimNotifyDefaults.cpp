@@ -26,13 +26,13 @@ namespace Lumina
                 return true;
             }
 
-            const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+            const SGlobalTransformComponent* Transform = Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity);
             if (Transform == nullptr)
             {
                 return false;
             }
 
-            OutTransform = Transform->ComputeWorldTransform();
+            OutTransform = ECS::Utils::ComputeWorldTransform(Registry, Entity);
             return true;
         }
 

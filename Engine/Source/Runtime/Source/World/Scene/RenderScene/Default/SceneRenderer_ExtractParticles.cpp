@@ -12,9 +12,9 @@ namespace Lumina
         }
 
         // Rigid, so the axes stay unit length and the entity's scale moves into the extent.
-        FParticleShapeGPU MakeParticleShape(const STransformComponent& Transform, EParticleShapeType Shape, const FVector3& Extent)
+        FParticleShapeGPU MakeParticleShape(const SGlobalTransformComponent& Transform, EParticleShapeType Shape, const FVector3& Extent)
         {
-            const FTransform& World = Transform.GetWorldTransform();
+            const FTransform& World = Transform.Get();
             const FVector3 Scale = World.GetScale();
 
             // Scaled then normalized, so a negative scale flips its axis the way the matrix column does.
@@ -59,7 +59,7 @@ namespace Lumina
     void FDefaultSceneRenderer::ScheduleParticleExtract(ECS::FRegistry& Registry, FFrameData& Frame)
     {
         LUMINA_PROFILE_SCOPE();
-        auto Transforms      = Registry.GetStorage<STransformComponent>();
+        auto Transforms      = Registry.GetStorage<SGlobalTransformComponent>();
         auto AttractorView   = Registry.View<ECS::Read<SParticleAttractorComponent>, ECS::Without<SDisabledTag>>();
         auto ColliderView    = Registry.View<ECS::Read<SParticleColliderComponent>, ECS::Without<SDisabledTag>>();
         auto ParticleAllView = Registry.View<ECS::Read<SParticleSystemComponent>>();
@@ -122,7 +122,7 @@ namespace Lumina
                 const FParticleSystemWork& Work = ParticleSystemWork[Index];
                 if (Work.Asset >= 0)
                 {
-                    FillParticleSystemExtracts(Frame, Work, Transforms.Read(Work.Entity).GetWorldMatrix());
+                    FillParticleSystemExtracts(Frame, Work, Transforms.Read(Work.Entity).GetMatrix());
                 }
             }
         }, ParticleSystemGrain);

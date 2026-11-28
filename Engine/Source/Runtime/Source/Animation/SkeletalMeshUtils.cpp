@@ -172,13 +172,13 @@ namespace Lumina::SkeletalUtils
             return false;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+        const SGlobalTransformComponent* Transform = Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return false;
         }
 
-        OutTransform = Transform->ComputeWorldTransform().GetMatrix() * ComponentTransform;
+        OutTransform = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetMatrix() * ComponentTransform;
         return true;
     }
 
@@ -190,7 +190,7 @@ namespace Lumina::SkeletalUtils
         }
 
         const SSkeletalMeshComponent* Mesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+        const SGlobalTransformComponent* Transform = Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity);
         if (Mesh == nullptr || Transform == nullptr)
         {
             return Constants::kIndexNone;
@@ -203,7 +203,7 @@ namespace Lumina::SkeletalUtils
         }
 
         // Compared in component space, one inverse instead of a matrix multiply per bone.
-        const FMatrix4 WorldToComponent = Math::Inverse(Transform->ComputeWorldTransform().GetMatrix());
+        const FMatrix4 WorldToComponent = Math::Inverse(ECS::Utils::ComputeWorldTransform(Registry, Entity).GetMatrix());
         const FVector3 LocalPoint = FVector3(WorldToComponent * FVector4(WorldPoint, 1.0f));
 
         const bool bLivePose = Mesh->BoneTransforms.Num() == Skeleton->GetNumBones();

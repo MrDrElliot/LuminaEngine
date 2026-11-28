@@ -111,8 +111,7 @@ namespace Lumina::NetGraph
                     }
                     else
                     {
-                        // A flat entity never writes WorldTransform, so the raw field would freeze at its spawn pose.
-                        const FTransform& World = T.GetWorldTransform();
+                        const FTransform World = ECS::Utils::ComputeWorldTransform(Registry, E);
                         Pos   = World.GetLocation();
                         Rot   = World.GetRotation();
                         Scale = World.GetScale();
@@ -149,7 +148,7 @@ namespace Lumina::NetGraph
 
                     L.Guid.Add(Net.NetGUID.Value);
                     L.Pos.Add(Pos);                       // LOCAL -> wire
-                    L.WorldPos.Add(T.GetWorldLocation()); // WORLD -> grid/relevancy (== local for roots)
+                    L.WorldPos.Add(bNetParent ? ECS::Utils::ComputeWorldTransform(Registry, E).GetLocation() : Pos);
                     L.Rot.Add(QRot);
                     L.Scale.Add(QScale);
                     L.OwnerConn.Add(Net.OwningConnectionId);

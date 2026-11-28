@@ -114,10 +114,9 @@ namespace Lumina
         PreviewMesh->Skeleton->ComputeBindPoseSkinningMatrices(MeshComponent.BoneTransforms);
         MeshComponent.bRenderBonesDirty = true;
 
-        STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
-        const FQuat LookAt = Math::FindLookAtRotation(MeshTransform.ComputeWorldTransform().GetLocation() + FVector3(0.0f, 0.9f, 0.0f), EditorTransform.GetLocalLocation());
+        const FQuat LookAt = Math::FindLookAtRotation(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetLocation() + FVector3(0.0f, 0.9f, 0.0f), EditorTransform.GetLocalLocation());
         EditorTransform.SetLocalRotation(LookAt);
     }
 

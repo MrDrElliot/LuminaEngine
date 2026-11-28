@@ -20,7 +20,7 @@ namespace Lumina
     enum class EPrimitiveDirty : uint32
     {
         None                = 0,
-        // World matrix moved: refresh the transform and the world cull sphere. Nothing else.
+        // A world matrix move refreshes the transform and the world cull sphere and nothing else.
         Transform           = 1u << 0,
         Data                = 1u << 1,
         // SDisabledTag added or removed.

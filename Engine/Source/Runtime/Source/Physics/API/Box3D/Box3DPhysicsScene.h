@@ -31,7 +31,6 @@ namespace Lumina
     struct SDefaultWorldSettings;
     struct SRagdollComponent;
     struct SRagdollLocomotionComponent;
-    struct STransformComponent;
     struct SMeshCollision;
     struct SMeshColliderComponent;
     class CMesh;
@@ -440,7 +439,7 @@ namespace Lumina::Physics
         const b3HullData* GetOrCreateMeshHull(const CMesh* Mesh);
         const b3MeshData* GetOrCreateTriangleMesh(const CMesh* Mesh);
 
-        bool BuildCompoundShapes(const SCompoundColliderComponent& Comp, const STransformComponent& Transform, TVector<FPendingShape>& OutShapes);
+        bool BuildCompoundShapes(const SCompoundColliderComponent& Comp, const FVector3& Scale, TVector<FPendingShape>& OutShapes);
         bool BuildMeshCollision(const SMeshCollision& Collision, const FVector3& Scale, FRigidBodyBuildResult& Out);
 
         // Geometry held by live bodies, built for each body alone rather than drawn from a shared cache.

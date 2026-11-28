@@ -220,7 +220,7 @@ namespace Lumina
         const FVector3 Camera     = bHasCamera ? View.ViewVolume.GetViewPosition() : FVector3(0.0f);
 
         TInlineVector<FWaterSurfaceSource, kMaxWaterBodies> Waters;
-        WaterSources.ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water, const STransformComponent& Transform)
+        WaterSources.ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water, const SGlobalTransformComponent& Transform)
         {
             if (!Water.bInteractive)
             {
@@ -231,13 +231,13 @@ namespace Lumina
                 LOG_WARN_ONCE("CWeatherInteractionSystem: more than {} interactive water bodies in one update, entity {} and later are dropped.", kMaxWaterBodies, Entity.Value);
                 return;
             }
-            Waters.Emplace(&Water, Math::Inverse(WaterToWorld(Water, Transform.ComputeWorldTransform().GetMatrix())), Transform.ComputeWorldTransform().GetLocation().y);
+            Waters.Emplace(&Water, Math::Inverse(WaterToWorld(Water, Transform.Get().GetMatrix())), Transform.Get().GetLocation().y);
         });
 
         Physics::IPhysicsQueries* Physics = Context.GetPhysics();
         const ECS::FHierarchy& Hierarchy = Context.GetHierarchy();
 
-        Interactors.ForEach([&](ECS::FEntity Entity, ECS::TMut<SWeatherInteractorComponent> InteractorMut, const STransformComponent& Transform)
+        Interactors.ForEach([&](ECS::FEntity Entity, ECS::TMut<SWeatherInteractorComponent> InteractorMut, const SGlobalTransformComponent& Transform)
         {
             if (!InteractorMut.Get().bEnabled)
             {
@@ -258,7 +258,7 @@ namespace Lumina
                 ResolveContacts(Entity, Interactor, Skeletal, Skeleton, Static);
             }
 
-            const FTransform World     = Transform.ComputeWorldTransform();
+            const FTransform World     = Transform.Get();
             const FVector3   WorldScale = Math::Abs(World.GetScale());
             const float      Scale     = Math::Max(Math::Max(WorldScale.x, WorldScale.y), WorldScale.z);
             const FVector3   Root      = World.GetLocation();
@@ -407,7 +407,7 @@ namespace Lumina
             {
                 Interactor.ExposureCountdown = kExposureIntervalFrames - 1u + (Entity.Value % 3u);
                 SRayCastSettings Cover = Ray;
-                Cover.Start = Transform.ComputeWorldTransform().GetLocation() + FVector3(0.0f, 1.5f * Scale, 0.0f);
+                Cover.Start = Transform.Get().GetLocation() + FVector3(0.0f, 1.5f * Scale, 0.0f);
                 Cover.End   = Cover.Start - FallDirection * kExposureRayLength;
                 const TOptional<SRayResult> Roof = Physics->CastRay(Cover);
                 Interactor.RainExposure = Roof.IsSet() && Roof->bHit ? 0.0f : 1.0f;

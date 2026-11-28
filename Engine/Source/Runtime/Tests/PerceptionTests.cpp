@@ -14,12 +14,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindPerceptionTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     // A bare world with a physics scene for the sight ray, one guard at the origin and one target to move around it.
     struct FSightWorld
     {
@@ -40,7 +34,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindPerceptionTransform>();
             // The engine starts physics at boot, and the test harness does not, so the sight ray needs it started here.
             if (Physics::GetPhysicsContext() == nullptr)
             {
@@ -74,7 +67,7 @@ namespace
 
         FVector3 Forward() const
         {
-            return Registry().Get<ECS::Read<STransformComponent>>(Guard).GetWorldTransform().GetForward();
+            return Registry().Get<ECS::Read<SGlobalTransformComponent>>(Guard).Get().GetForward();
         }
 
         void PlaceTarget(const FVector3& Location)

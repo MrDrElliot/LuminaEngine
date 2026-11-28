@@ -1095,6 +1095,7 @@ namespace Lumina
             SocketCtx = FSocketEditContext();
             BuildSocketPickerData(Entity, SocketCtx);
             WorldCtx.World = World.Get();
+            WorldCtx.Entity = SelectedEntities.Num() > 1 ? ECS::NullEntity : Entity;
 
             // Lets a parameter picker on a component list the graph that entity actually runs.
             const SAnimationGraphComponent* AnimGraph = GetSceneRegistry().TryGet<SAnimationGraphComponent>(Entity);
@@ -1361,9 +1362,6 @@ namespace Lumina
             return;
         }
 
-        // Fires on every op, not just the commit, so scrubbing a transform field tracks live in the viewport.
-        const bool bTransformEdited = Event.OuterType == STransformComponent::StaticStruct();
-
         // Null for script-defined structs, which carry no compile-time struct ops.
         FStructOps* PeerOps = Event.OuterType->GetStructOps();
 
@@ -1405,12 +1403,6 @@ namespace Lumina
             }
 
             Registry.MarkChangedRaw(WantOps->GetTypeID(), Entity);
-
-            // The same bypass as the focus instance, since the copy above is a raw property store.
-            if (bTransformEdited)
-            {
-                ECS::Utils::MarkTransformDirty(Registry, Entity);
-            }
 
             // A back-to-prefab edit leaves zero divergent leaves, which clears the override record.
             CPrefab::RecaptureComponentOverrides(Registry, Entity, Event.OuterType);
@@ -3416,7 +3408,7 @@ namespace Lumina
             ImGui::PopStyleColor();
             ImGui::SameLine();
             ImGuiX::TextTooltip("Translation (Location)");
-            FVector3 CameraLocation = CameraTransform.ComputeWorldTransform().GetLocation();
+            FVector3 CameraLocation = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), EditorEntity).GetLocation();
             if (ImGui::DragFloat3("T", Math::ValuePtr(CameraLocation), 0.01f))
             {
                 CameraTransform.SetLocalLocation(CameraLocation);
@@ -3687,8 +3679,7 @@ namespace Lumina
 
         // A non-active camera has no resolved ViewVolume, so the view is built from its transform.
         const SCameraComponent& Camera = Registry.Get<SCameraComponent>(Selected);
-        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Selected);
-        const FTransform World  = Transform.ComputeWorldTransform();
+        const FTransform World  = ECS::Utils::ComputeWorldTransform(Registry, Selected);
         const FVector3 Position = World.GetLocation();
         const FVector3 Forward  = World.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
         const FVector3 Up       = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));

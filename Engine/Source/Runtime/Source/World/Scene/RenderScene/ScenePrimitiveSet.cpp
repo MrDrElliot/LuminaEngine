@@ -1628,12 +1628,12 @@ namespace Lumina
             }
             ++i;
 
-            const STransformComponent* Transform = Pools.Transform->TryRead(Primitives[Index].Entity);
+            const SGlobalTransformComponent* Transform = Pools.Transform->TryRead(Primitives[Index].Entity);
             if (Transform == nullptr)
             {
                 continue;
             }
-            const FMatrix4 Matrix = Transform->GetWorldMatrix();
+            const FMatrix4 Matrix = Transform->GetMatrix();
             const FVector4 Sphere = RebuildWorldBounds(Index, Matrix);
             if (bFull)
             {

@@ -84,7 +84,7 @@ namespace Lumina
             const ECS::FEntity  Entity = State.Entities[i];
             SRVOAgentComponent& Agent  = AvoiderView.Get<ECS::Write<SRVOAgentComponent>>(Entity);
 
-            const FVector3 Position = AvoiderView.Get<ECS::Read<STransformComponent>>(Entity).GetWorldLocation();
+            const FVector3 Position = AvoiderView.Get<ECS::Read<SGlobalTransformComponent>>(Entity).GetLocation();
 
             float CharacterRadius = 0.5f;
             if (const SCharacterPhysicsComponent* Character = Avoiders.TryGet<SCharacterPhysicsComponent>(Entity))
@@ -211,7 +211,7 @@ namespace Lumina
 
         const auto DrawAgentDebug = [&](int32 i, const SRVOAgentComponent& Agent)
         {
-            const FVector3 Base = AvoiderView.Get<ECS::Read<STransformComponent>>(State.Entities[i]).GetWorldLocation() + GDebugLift;
+            const FVector3 Base = AvoiderView.Get<ECS::Read<SGlobalTransformComponent>>(State.Entities[i]).GetLocation() + GDebugLift;
 
             Context.DrawDebugLine(Base,
                 Base + FVector3(Agents.PrefVelX[i], 0.0f, Agents.PrefVelZ[i]) * 0.5f,

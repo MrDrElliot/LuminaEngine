@@ -82,7 +82,7 @@ namespace Lumina
         ECS::TQuery<ECS::Read<SPathFollowComponent>> PathFollowConsumers;
         ECS::TQuery<ECS::Read<SPerceptionComponent>> PerceptionConsumers;
         ECS::TQuery<ECS::Read<SRVOAgentComponent>> AvoidanceConsumers;
-        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
         ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticMeshes;
         ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalMeshes;
         ECS::TQuery<ECS::Read<SDynamicMeshComponent>, ECS::Allow<SDisabledTag>> DynamicMeshes;

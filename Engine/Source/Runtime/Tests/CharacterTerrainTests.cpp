@@ -23,12 +23,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindTerrainTestTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     using FHeightFn = float (*)(float X, float Z);
 
     // A world with one terrain and the real character path, stepped the way an engine frame steps it.
@@ -55,7 +49,6 @@ namespace
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
-            R.GetSignals<STransformComponent>().OnConstruct.Connect<&BindTerrainTestTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();
@@ -326,7 +319,6 @@ TEST(CharacterTerrain, StepsFromTerrainOntoAStaticBoxAndBack)
     ECS::FRegistry& R = W.Registry();
     const ECS::FEntity Slab = R.Create();
     R.Emplace<STransformComponent>(Slab).SetLocalLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
-    R.Emplace<SRigidBodyComponent>(Slab).BodyType = EBodyType::Static;
     R.Emplace<SBoxColliderComponent>(Slab).HalfExtent = FVector3(4.0f, 0.5f, 4.0f);
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
@@ -382,12 +374,10 @@ TEST(CharacterTerrain, StepsFromABoxFloorOntoAStaticBox)
     ECS::FRegistry& R = W.Registry();
     const ECS::FEntity Floor = R.Create();
     R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, 1.5f, 0.0f));
-    R.Emplace<SRigidBodyComponent>(Floor).BodyType = EBodyType::Static;
     R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
 
     const ECS::FEntity Slab = R.Create();
     R.Emplace<STransformComponent>(Slab).SetLocalLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
-    R.Emplace<SRigidBodyComponent>(Slab).BodyType = EBodyType::Static;
     R.Emplace<SBoxColliderComponent>(Slab).HalfExtent = FVector3(4.0f, 0.5f, 4.0f);
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
@@ -400,6 +390,25 @@ TEST(CharacterTerrain, StepsFromABoxFloorOntoAStaticBox)
     const FVector3 OnSlab = W.Location(Character);
     std::printf("[box slab] at x %.2f y %.2f\n", OnSlab.x, OnSlab.y);
     EXPECT_GT(OnSlab.x, 7.0f) << "the character could not step from box ground onto the slab";
+}
+
+TEST(CharacterTerrain, AParentedCharacterStartsAtItsWorldPose)
+{
+    FTerrainWorld W;
+    ECS::FRegistry& R = W.Registry();
+    const ECS::FEntity Floor = R.Create();
+    R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, 1.5f, 0.0f));
+    R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
+
+    const ECS::FEntity Parent = R.Create();
+    R.Emplace<STransformComponent>(Parent).SetLocalLocation(FVector3(20.0f, 0.0f, 0.0f));
+    const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
+    R.AttachChild(Character, Parent);
+
+    for (int32 i = 0; i < 60; ++i) { W.Frame(kDt); }
+    const FVector3 Landed = W.Location(Character);
+    EXPECT_LT(Landed.y, 4.0f) << "the character never simulated, so the check below proves nothing";
+    EXPECT_NEAR(Landed.x, 20.0f, 0.5f) << "the proxy started at the local offset instead of the world pose";
 }
 
 TEST(CharacterTerrain, CollisionFollowsAHeightmapEdit)

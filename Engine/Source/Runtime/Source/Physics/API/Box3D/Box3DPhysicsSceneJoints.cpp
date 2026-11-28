@@ -505,7 +505,7 @@ namespace Lumina::Physics
             return false;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+        const SGlobalTransformComponent* Transform = Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return false;
@@ -521,7 +521,7 @@ namespace Lumina::Physics
         Desc.Type = Component->Type;
         Desc.BodyA = TargetEntity;
         Desc.BodyB = Entity;
-        const FTransform JointPose = Transform->ComputeWorldTransform();
+        const FTransform JointPose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         Desc.Anchor = JointPose.GetLocation() + Component->PivotOffset;
         Desc.Axis = JointPose.TransformDirection(Component->Axis);
         Desc.AnchorB = Desc.Anchor;

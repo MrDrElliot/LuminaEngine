@@ -44,13 +44,13 @@ namespace Lumina
 
             // Re-resolved per entity, since an earlier spawn may have moved or removed these components.
             const SPrefabSpawnerComponent* SpawnComponent = Spawners.TryGet<SPrefabSpawnerComponent>(Entity);
-            const STransformComponent* Transform = Spawners.TryGet<STransformComponent>(Entity);
+            const SGlobalTransformComponent* Transform = Spawners.TryGet<SGlobalTransformComponent>(Entity);
             if (SpawnComponent == nullptr || Transform == nullptr || !SpawnComponent->bSpawnOnStartup)
             {
                 continue;
             }
 
-            SpawnComponent->Spawn(Context.GetWorld(), Transform->ComputeWorldTransform());
+            SpawnComponent->Spawn(Context.GetWorld(), Transform->Get());
         }
     }
 
@@ -63,7 +63,7 @@ namespace Lumina
 
         const float DeltaTime = Context.GetDeltaTime();
 
-        Spawners.ForEach([&](ECS::FEntity Entity, ECS::TMut<SPrefabSpawnerComponent> SpawnComponentMut, const STransformComponent& Transform)
+        Spawners.ForEach([&](ECS::FEntity Entity, ECS::TMut<SPrefabSpawnerComponent> SpawnComponentMut, const SGlobalTransformComponent& Transform)
         {
             const SPrefabSpawnerComponent& Current = SpawnComponentMut.Get();
             if (Current.SpawnTimeRange.x <= 0.0f)
@@ -91,7 +91,7 @@ namespace Lumina
             const float Remainder = SpawnComponent.TimeUntilNextSpawn;
             SpawnComponent.TimeUntilNextSpawn = Math::Max(PrefabSpawnerSystemInternal::DrawSpawnInterval(SpawnComponent.SpawnTimeRange) + Remainder, 0.0001f);
 
-            Context.Defer([Entity, At = Transform.ComputeWorldTransform()](const SExclusiveContext& X)
+            Context.Defer([Entity, At = Transform.Get()](const SExclusiveContext& X)
             {
                 ECS::FRegistry& Registry = X.GetRegistry();
                 if (const SPrefabSpawnerComponent* Live = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SPrefabSpawnerComponent>>(Entity) : nullptr)

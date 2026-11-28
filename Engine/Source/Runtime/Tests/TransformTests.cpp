@@ -141,11 +141,11 @@ TEST(TransformTests, PointHelpersMatchTheMatrixAndInvert)
 TEST(TransformTests, ComponentWrappersMatchTheTransformHelpers)
 {
     using namespace Lumina;
-    STransformComponent Component;
-    Component.LocalTransform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
-    Component.LocalTransform.SetRotation(Math::Normalize(FQuat(0.6f, -0.2f, 0.5f, 0.1f)));
-    Component.LocalTransform.SetScale(FVector3(1.5f, 2.0f, 0.5f));
-    const FTransform& World = Component.GetWorldTransform();
+    SGlobalTransformComponent Component;
+    Component.Transform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
+    Component.Transform.SetRotation(Math::Normalize(FQuat(0.6f, -0.2f, 0.5f, 0.1f)));
+    Component.Transform.SetScale(FVector3(1.5f, 2.0f, 0.5f));
+    const FTransform& World = Component.Get();
 
     const FVector3 P(0.5f, -2.0f, 4.0f);
     EXPECT_EQ(Component.TransformPosition(P), World.TransformPosition(P));
@@ -154,6 +154,6 @@ TEST(TransformTests, ComponentWrappersMatchTheTransformHelpers)
     EXPECT_EQ(Component.InverseTransformPosition(P), World.InverseTransformPosition(P));
     EXPECT_EQ(Component.InverseTransformVector(P), World.InverseTransformVector(P));
     EXPECT_EQ(Component.InverseTransformDirection(P), World.InverseTransformDirection(P));
-    EXPECT_EQ(Component.GetWorldForward(), World.GetForward());
+    EXPECT_EQ(Component.GetForward(), World.GetForward());
     EXPECT_TRUE(Math::IsSameRotation(Component.InverseTransformRotation(Component.TransformRotation(FQuat::Identity())), FQuat::Identity(), 1e-6f));
 }

@@ -223,15 +223,15 @@ namespace Lumina
         TVector<FCandidate> Candidates;
 
         const FVector3 Camera = ExtractFrame->ViewVolume.GetViewPosition();
-        Registry.View<ECS::Read<SWindBlockerComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
-            [&](const SWindBlockerComponent& Blocker, const STransformComponent& Transform)
+        Registry.View<ECS::Read<SWindBlockerComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
+            [&](const SWindBlockerComponent& Blocker, const SGlobalTransformComponent& Transform)
         {
             if (!Blocker.bEnabled || Blocker.Strength <= 0.0f)
             {
                 return;
             }
 
-            const FTransform& World = Transform.GetWorldTransform();
+            const FTransform& World = Transform.Get();
             const FVector3 Location = World.GetLocation();
             const FVector3 Half     = Math::Abs(Blocker.Extent * World.GetScale());
             const FVector3 AxisX    = World.TransformDirection(FVector3(1.0f, 0.0f, 0.0f));
@@ -411,7 +411,7 @@ namespace Lumina
             return;
         }
 
-        const ECS::TComponentStorage<STransformComponent> Transforms = Registry.GetStorage<STransformComponent>();
+        const ECS::TComponentStorage<SGlobalTransformComponent> Transforms = Registry.GetStorage<SGlobalTransformComponent>();
         Registry.View<ECS::Read<SWaterComponent>, ECS::Without<SDisabledTag>>().ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water)
         {
             if (static_cast<uint32>(Out.WaterBodies.Num()) >= kMaxWeatherWaterBodies)
@@ -419,13 +419,13 @@ namespace Lumina
                 LOG_WARN_ONCE("ExtractWeatherInteraction: more than {} water bodies in the scene, the rest are dropped and will not ripple or foam, reduce the number of water volumes to avoid this.", kMaxWeatherWaterBodies);
                 return;
             }
-            const STransformComponent& Transform = Transforms.Read(Entity);
-            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.ComputeWorldTransform().GetMatrix()));
+            const SGlobalTransformComponent& Transform = Transforms.Read(Entity);
+            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.Get().GetMatrix()));
 
             FWeatherWaterBodyGPU& Body = Out.WaterBodies.EmplaceGetRef();
             Body.WorldToWaterX = MatrixRow(WorldToWater, 0);
             Body.WorldToWaterZ = MatrixRow(WorldToWater, 2);
-            Body.Params        = FVector4(Transform.ComputeWorldTransform().GetLocation().y,
+            Body.Params        = FVector4(Transform.Get().GetLocation().y,
                                           Water.bInteractive ? Water.InteractionRippleScale : 0.0f,
                                           Water.bInteractive ? Water.InteractionFoamScale : 0.0f,
                                           Water.RainRippleScale);

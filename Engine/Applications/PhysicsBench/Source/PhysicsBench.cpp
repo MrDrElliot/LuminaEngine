@@ -198,8 +198,7 @@ namespace PhysicsBench
         for (uint32 Index = 0; Index < BodyCount; ++Index)
         {
             const ECS::FEntity Entity = Registry.Create();
-            STransformComponent& Transform = Registry.Emplace<STransformComponent>(Entity);
-            Transform.Bind(Registry, Entity);
+            Registry.Emplace<STransformComponent>(Entity);
             Entities.Add(Entity);
         }
 
@@ -211,7 +210,7 @@ namespace PhysicsBench
             const float Wave = (float)(Index % 128) * 0.01f;
 
             STransformComponent& Transform = TransformStorage.Get(Entity);
-            Transform.SetFromPhysics(FVector3(Wave, Wave + 1.0f, Wave), FQuat::Identity());
+            Transform.SetLocalLocationAndRotation(FVector3(Wave, Wave + 1.0f, Wave), FQuat::Identity());
         };
 
         constexpr uint32 Passes = 20;

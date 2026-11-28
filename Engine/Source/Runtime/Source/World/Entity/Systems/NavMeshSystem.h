@@ -46,11 +46,11 @@ namespace Lumina
         struct FSourceQueries
         {
             template<typename T, typename... TBeside>
-            using TSource = ECS::TQuery<ECS::Read<T>, ECS::Read<STransformComponent>, ECS::Optional<ECS::Read<TBeside>>...>;
+            using TSource = ECS::TQuery<ECS::Read<T>, ECS::Read<SGlobalTransformComponent>, ECS::Optional<ECS::Read<TBeside>>...>;
 
             // Terrain collision lives in static body groups, which a disabled terrain keeps, so its source stays too.
             template<typename T, typename... TBeside>
-            using TStaticGroupSource = ECS::TQuery<ECS::Read<T>, ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>, ECS::Optional<ECS::Read<TBeside>>...>;
+            using TStaticGroupSource = ECS::TQuery<ECS::Read<T>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>, ECS::Optional<ECS::Read<TBeside>>...>;
 
             TSource<SBoxColliderComponent>                                  Boxes;
             TSource<SSphereColliderComponent>                               Spheres;
@@ -72,12 +72,12 @@ namespace Lumina
             ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Allow<SDisabledTag>>               Terrains;
 
             // Declares the read; a source asks the pool's change ticks whether it moved.
-            ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>>             Transforms;
+            ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>>             Transforms;
         };
 
     private:
 
-        ECS::TQuery<ECS::Write<SNavMeshComponent>, ECS::Optional<ECS::Read<STransformComponent>>, ECS::Allow<SDisabledTag>> Volumes;
+        ECS::TQuery<ECS::Write<SNavMeshComponent>, ECS::Optional<ECS::Read<SGlobalTransformComponent>>, ECS::Allow<SDisabledTag>> Volumes;
         FSourceQueries                             SourceQueries;
         TRes<FSignificanceState>                   SignificanceState;
         TUniquePtr<FNavSourceTracker>              Tracker;

@@ -574,7 +574,7 @@ namespace Lumina::ECS
         swap(NamedStorages, Other.NamedStorages);
         ElementOps::SwapElements(LastChangeTickCheck, Other.LastChangeTickCheck);
         Context.Swap(Other.Context);
-        // Its listener is the transform dirty state held in Context, which would otherwise stop hearing about reparents.
+        // Its listener is the transform propagation state held in Context, which would otherwise stop hearing about reparents.
         ElementOps::SwapElements(HierarchyChanged, Other.HierarchyChanged);
         ElementOps::SwapElements(Hierarchy, Other.Hierarchy);
 

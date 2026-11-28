@@ -605,7 +605,6 @@ namespace Lumina
             Net.NetGUID            = SNetGUID{ Guid };
             Net.OwningConnectionId = Owner;
             State.GuidTable.Register(Net.NetGUID, Entity);
-            ECS::Utils::MarkTransformDirty(Registry, Entity);
             // Now that this entity's NetGUID is registered, reparent any children that were waiting on it.
             Net::DrainPendingAttach(Registry, State, Guid, Entity);
 
@@ -648,8 +647,6 @@ namespace Lumina
             }
             if (Registry.IsValid(Entity))
             {
-                ECS::Utils::MarkTransformDirty(Registry, Entity);
-
                 SNetReplicatedEvent Replicated;
                 Replicated.Entity = Entity;
                 ECS::SendEventIfRead(State.Events, Replicated);
@@ -792,7 +789,6 @@ namespace Lumina
 
             Registry.Remove<SNetworkComponent, FRepTransform, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,
                             FNetPredictionServer, FNetCharacterDrive, SNetProxyTag, SNetDrivenTransformTag>(Entity);
-            ECS::Utils::MarkTransformDirty(Registry, Entity);
 
             SNetEntityTornOffEvent TornOff;
             TornOff.Entity = Entity;

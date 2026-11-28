@@ -566,13 +566,13 @@ namespace Lumina::MCP
 
             const ECS::FEntity Camera = World->GetCamera()->GetActiveCameraEntity();
             const STransformComponent* Transform = Camera != ECS::NullEntity && World->IsValidEntity(Camera)
-                ? World->TryGetComponent<STransformComponent>(Camera) : nullptr;
+                ? World->TryGetComponent<ECS::Read<STransformComponent>>(Camera) : nullptr;
             if (Transform == nullptr)
             {
                 return Agent::FToolResult::Error("The world has no live camera.");
             }
 
-            const FTransform CameraWorld = Transform->ComputeWorldTransform();
+            const FTransform CameraWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Camera);
             const FVector3 Location = CameraWorld.GetLocation();
             const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
             FVector3 Forward = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, -1.0f));
@@ -1130,7 +1130,7 @@ namespace Lumina::MCP
                 const ECS::FEntity Entity = Targets[i];
                 const FVector3 Origin = In.Origin.Num() == 3
                     ? FVector3(In.Origin[0], In.Origin[1], In.Origin[2])
-                    : Registry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform().GetLocation();
+                    : ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
                 if (World->FractureEntity(Entity, Origin, In.Strength))
                 {
                     ++Out.Fractured;

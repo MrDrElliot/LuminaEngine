@@ -254,7 +254,7 @@ namespace Lumina
 
         LUMINA_PROFILE_SECTION("Prepare Terrain Extract");
 
-        auto Transforms     = Registry.GetStorage<STransformComponent>();
+        auto Transforms     = Registry.GetStorage<SGlobalTransformComponent>();
         auto GrassStorage   = Registry.GetStorage<SGrassComponent>();
         auto TerrainAllView = Registry.View<ECS::Read<STerrainComponent>>();
         auto TerrainView    = Registry.View<ECS::Write<STerrainComponent>, ECS::Without<SDisabledTag>>();
@@ -300,7 +300,7 @@ namespace Lumina
         TerrainPageStreamer.Prune(Frame.Extracts.LiveTerrainEntities);
         for (FTerrainExtract& Item : Frame.Extracts.TerrainExtracts)
         {
-            Item.WorldMatrix = Transforms.Read(Item.Entity).GetWorldMatrix();
+            Item.WorldMatrix = Transforms.Read(Item.Entity).GetMatrix();
             PrepareTerrainExtract(TerrainView.template Get<STerrainComponent>(Item.Entity), View, TerrainPageStreamer, Item);
         }
         TerrainPageStreamer.Commit();

@@ -273,7 +273,7 @@ namespace Lumina::MCP
 
                     FTerrainSculptDab Dab;
                     Dab.Mode          = Modes[ModeIndex];
-                    Dab.TerrainOrigin = World->GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation();
+                    Dab.TerrainOrigin = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity).GetLocation();
                     Dab.WorldPosition = FVector3(In.X, Dab.TerrainOrigin.y, In.Z);
                     Dab.Radius        = Math::Max(In.Radius, 1.0f);
                     Dab.Strength      = Math::Saturate(In.Strength);

@@ -177,7 +177,7 @@ namespace Lumina
     void FDefaultSceneRenderer::ScheduleFogExtract(ECS::FRegistry& Registry, FFrameData& Frame)
     {
         LUMINA_PROFILE_SCOPE();
-        auto Transforms    = Registry.GetStorage<STransformComponent>();
+        auto Transforms    = Registry.GetStorage<SGlobalTransformComponent>();
         auto CloudView     = Registry.View<ECS::Read<SCloudComponent>, ECS::Without<SDisabledTag>>();
         auto FogView       = Registry.View<ECS::Read<SExponentialHeightFogComponent>, ECS::Without<SDisabledTag>>();
         auto FogVolumeView = Registry.View<ECS::Read<SLocalFogVolumeComponent>, ECS::Without<SDisabledTag>>();
@@ -219,9 +219,9 @@ namespace Lumina
             const float FogDensity = FogContrastThreshold / Math::Max(Fog.FogVisibilityDistance, 1.0f);
 
             float BaseHeight = Fog.FogBaseHeight;
-            if (const STransformComponent* Transform = Transforms.TryRead(Entity))
+            if (const SGlobalTransformComponent* Transform = Transforms.TryRead(Entity))
             {
-                BaseHeight += Transform->GetWorldLocation().y;
+                BaseHeight += Transform->GetLocation().y;
             }
 
             FExponentialHeightFogParams& P = Frame.Volumetrics.FogParams;
@@ -294,7 +294,7 @@ namespace Lumina
             const float Density = FogContrastThreshold / Math::Max(Volume.VisibilityDistance, 1.0f);
 
             FGPUFogVolume& Item = Frame.Volumetrics.FogVolumes.EmplaceGetRef();
-            Item.WorldToVolume = Math::Inverse(Math::Scale(Transforms.Read(Entity).GetWorldMatrix(), Extent));
+            Item.WorldToVolume = Math::Inverse(Math::Scale(Transforms.Read(Entity).GetMatrix(), Extent));
             Item.Albedo        = FVector4(Volume.Albedo, Density);
             Item.Emissive      = FVector4(Volume.EmissiveColor * Math::Max(Volume.EmissiveIntensity, 0.0f), 0.0f);
             Item.Params        = FVector4(Volume.bSphere ? 1.0f : 0.0f,

@@ -40,9 +40,9 @@ namespace Lumina
 
         // Each worker claims its own slots, so the frame fills in parallel and is sorted by entity afterward.
         std::atomic<int32> Next{ 0 };
-        Hitboxes.ParallelForEach([&](ECS::FEntity Entity, const SLagCompensationComponent& Hitbox, const STransformComponent& Transform)
+        Hitboxes.ParallelForEach([&](ECS::FEntity Entity, const SLagCompensationComponent& Hitbox, const SGlobalTransformComponent& Transform)
         {
-            const FTransform World = Transform.ComputeWorldTransform();
+            const FTransform World = Transform.Get();
             const FVector3 Up      = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
             const FVector3 Scale   = World.GetScale();
             const FVector3 Center  = World.TransformPosition(Hitbox.Center);

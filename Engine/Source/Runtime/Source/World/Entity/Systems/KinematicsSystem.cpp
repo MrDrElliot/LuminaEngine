@@ -53,7 +53,7 @@ namespace Lumina
         // An entity in two consumer pools is differenced once, since the second visit sees this pass's stamp.
         const auto Track = [&](ECS::FEntity Entity, bool bCaptureWorld)
         {
-            const STransformComponent* Xform = Transforms.TryGet<STransformComponent>(Entity);
+            const SGlobalTransformComponent* Xform = Transforms.TryGet<SGlobalTransformComponent>(Entity);
             if (Xform == nullptr)
             {
                 return;
@@ -73,9 +73,9 @@ namespace Lumina
             Entry.bHasWorld = bCaptureWorld;
             if (bCaptureWorld)
             {
-                Entry.World = Xform->ComputeWorldTransform();
+                Entry.World = ECS::Utils::ComputeWorldTransform(Transforms, Entity);
             }
-            const FVector3 Location = bCaptureWorld ? Entry.World.GetLocation() : Xform->GetWorldLocation();
+            const FVector3 Location = bCaptureWorld ? Entry.World.GetLocation() : Xform->GetLocation();
             const FVector3 Velocity = (Entry.bHasPrevious && InvDelta > 0.0f)
                 ? (Location - Entry.PreviousLocation) * InvDelta
                 : FVector3(0.0f);
@@ -116,7 +116,7 @@ namespace Lumina
         if (Physics::IPhysicsQueries* PhysicsQueries = Context.GetPhysics())
         {
             // The world is not stepping before physics, so its body reads are safe from every worker at once.
-            Bodies.ParallelForEach([&](ECS::FEntity Entity, const SRigidBodyComponent&, const STransformComponent&)
+            Bodies.ParallelForEach([&](ECS::FEntity Entity, const SRigidBodyComponent&, const SGlobalTransformComponent&)
             {
                 // Most bodies have no consumer, and the stamp check is far cheaper than the scene's status lookup.
                 if (Cache.Find(Entity) != nullptr && PhysicsQueries->GetBodyStatus(Entity) == Physics::EPhysicsBodyStatus::Ready)
@@ -127,7 +127,7 @@ namespace Lumina
         }
 
         // Last, because a character mover owns its velocity outright and CAnimationSystem preferred it.
-        Movers.ParallelForEach([&](ECS::FEntity Entity, const SCharacterMovementComponent& Movement, const STransformComponent&)
+        Movers.ParallelForEach([&](ECS::FEntity Entity, const SCharacterMovementComponent& Movement, const SGlobalTransformComponent&)
         {
             Refine(Entity, Movement.Velocity);
         }, kKinematicsParallelGrain);

@@ -40,7 +40,7 @@ namespace Lumina::EditorEntityUtils
 
     bool DefaultDuplicateFilter(const ECS::FComponentTypeInfo& Type)
     {
-        // CWorld::DuplicateEntity rebuilds parent links and re-emits the dirty flag itself.
+        // CWorld::DuplicateEntity rebuilds parent links itself.
         const uint32 Hash = Type.TypeID;
         return !(Hash == ECS::GetComponentTypeID<FSelectedInEditorComponent>()
               || Hash == ECS::GetComponentTypeID<FCopiedTag>()
@@ -88,34 +88,6 @@ namespace Lumina::EditorEntityUtils
         InOutMode = (InOutMode == ImGuizmo::WORLD) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
     }
 
-    void ApplyWorldMatrixToTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FMatrix4& WorldMatrix)
-    {
-        if (!Registry.IsValid(Entity))
-        {
-            return;
-        }
-
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
-        if (Transform == nullptr)
-        {
-            return;
-        }
-
-        // One decompose of the gizmo's matrix, then an exact per-component change of space instead of a matrix inverse.
-        FTransform Local(WorldMatrix);
-        if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity); Parent != ECS::NullEntity)
-        {
-            if (const STransformComponent* ParentTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Parent))
-            {
-                Local = Local.GetRelativeTo(ParentTransform->ComputeWorldTransform());
-            }
-        }
-
-        Transform->SetLocalLocation(Local.GetLocation());
-        Transform->SetLocalRotation(Local.GetRotation());
-        Transform->SetLocalScale(Local.GetScale());
-    }
-
     void RenameOutlinerRow(FTreeNodeDisplay& Display, FStringView NewName)
     {
         const int32 IconEnd = Display.DisplayName.Find(' ');
@@ -132,9 +104,6 @@ namespace Lumina::EditorEntityUtils
             return false;
         }
 
-        // A lazy resolve propagates to the whole subtree, making a per-descendant call quadratic.
-        ECS::Utils::PropagateTransforms(Registry);
-
         FVector3 Min(FLT_MAX);
         FVector3 Max(-FLT_MAX);
         bool bAny = false;
@@ -146,13 +115,12 @@ namespace Lumina::EditorEntityUtils
                 return;
             }
 
-            const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(E);
-            if (Transform == nullptr)
+            if (!Registry.HasAll<STransformComponent>(E))
             {
                 return;
             }
 
-            const FMatrix4 WorldMatrix = Transform->ComputeWorldTransform().GetMatrix();
+            const FMatrix4 WorldMatrix = ECS::Utils::ComputeWorldTransform(Registry, E).GetMatrix();
 
             if (const SStaticMeshComponent* Mesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(E))
             {
@@ -178,7 +146,7 @@ namespace Lumina::EditorEntityUtils
                 }
             }
 
-            const FVector3 Loc = Transform->ComputeWorldTransform().GetLocation();
+            const FVector3 Loc = ECS::Utils::ComputeWorldTransform(Registry, E).GetLocation();
             Min = Math::Min(Min, Loc);
             Max = Math::Max(Max, Loc);
             bAny = true;
@@ -207,14 +175,14 @@ namespace Lumina::EditorEntityUtils
             return false;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Transform == nullptr)
+        if (!Registry.HasAll<STransformComponent>(Entity))
         {
             return false;
         }
 
-        OutRotation = Transform->ComputeWorldTransform().GetRotation();
-        const FVector3 WorldScale = Transform->ComputeWorldTransform().GetScale();
+        const FTransform World = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+        OutRotation = World.GetRotation();
+        const FVector3 WorldScale = World.GetScale();
 
         // Each contributor scales on its own basis, so they are unioned in the entity's rotated frame.
         auto VMin = [](const FVector3& A, const FVector3& B) { return FVector3(Math::Min(A.x, B.x), Math::Min(A.y, B.y), Math::Min(A.z, B.z)); };
@@ -283,13 +251,13 @@ namespace Lumina::EditorEntityUtils
             const FVector3 LocalCenter = (Min + Max) * 0.5f;
             const FVector3 LocalHalf   = (Max - Min) * 0.5f;
 
-            OutCenter      = Transform->ComputeWorldTransform().GetLocation() + (OutRotation * LocalCenter);
+            OutCenter      = World.GetLocation() + (OutRotation * LocalCenter);
             OutHalfExtents = LocalHalf * Padding;
         }
         else
         {
             // With no mesh or text bounds, a unit box scaled by the transform stands in.
-            OutCenter      = Transform->ComputeWorldTransform().GetLocation();
+            OutCenter      = World.GetLocation();
             OutHalfExtents = WorldScale;
         }
 

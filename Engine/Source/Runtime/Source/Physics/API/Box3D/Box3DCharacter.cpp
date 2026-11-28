@@ -357,16 +357,17 @@ namespace Lumina::Physics
             return;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Transform == nullptr)
+        if (!Registry.HasAll<STransformComponent>(Entity))
         {
             return;
         }
 
+        // In world space like a body, since the write-back converts the proxy's pose into the parent's space.
+        const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         TSharedPtr<FPhysicsCharacterHandle> Handle = MakeShared<FPhysicsCharacterHandle>();
         Handle->WorldId = WorldId;
-        Handle->Position = Transform->GetLocalLocation();
-        Handle->Rotation = Transform->GetLocalRotation();
+        Handle->Position = Pose.GetLocation();
+        Handle->Rotation = Pose.GetRotation();
         ApplyCharacterSettings(*Handle, *Component, Registry.TryGet<SCharacterMovementComponent>(Entity));
 
         Handle->SpawnPosition = Handle->Position;
@@ -1185,17 +1186,17 @@ namespace Lumina::Physics
         SCharacterMovementComponent& Movement, float FixedDt)
     {
         FPhysicsCharacterHandle& Character = *Physics.Character;
-        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Transform == nullptr)
+        if (!Registry.HasAll<STransformComponent>(Entity))
         {
             return;
         }
 
         // The velocity is derived, so footsteps and animation on a mirrored character still see it move.
-        const FVector3 Target = Transform->GetLocalLocation();
+        const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+        const FVector3 Target = Pose.GetLocation();
         Movement.Velocity = FixedDt > 0.0f ? (Target - Character.Position) / FixedDt : FVector3(0.0f);
         Character.Position = Target;
-        Character.Rotation = Transform->GetLocalRotation();
+        Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
         Character.bAwaitingGround = false;
         Physics.LastBodyPosition = Character.Position;

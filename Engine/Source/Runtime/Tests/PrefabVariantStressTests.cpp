@@ -237,20 +237,10 @@ namespace
         return {};
     }
 
-    void BindTransformLikeAWorld(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        ECS::Utils::MarkTransformDirty(Registry, Entity);
-    }
-
-    // A bare world skips InitializeWorld, so its transforms are bound the way the world's construct hook binds them.
     CWorld* MakeWorld()
     {
         RegisterPendingTypes();
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-        World->GetEntityRegistry().GetSignals<STransformComponent>().OnConstruct.Connect<&BindTransformLikeAWorld>();
-        return World;
+        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     // What the end of a frame does, so a later refresh reads current world matrices.

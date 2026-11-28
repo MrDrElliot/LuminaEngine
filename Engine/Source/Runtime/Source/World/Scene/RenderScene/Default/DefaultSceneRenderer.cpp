@@ -56,7 +56,7 @@ namespace Lumina
         {
             ECS::FRegistry& Registry = World->GetEntityRegistry();
 
-            ScenePrimitives.Reset(&Registry);
+            ScenePrimitives.Reset();
             LightSet.Attach(Registry);
         }
     }
@@ -220,8 +220,7 @@ namespace Lumina
 
         if (World != nullptr)
         {
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-            ScenePrimitives.Shutdown(Registry);
+            ScenePrimitives.Reset();
             LightSet.Detach();
         }
 

@@ -17,6 +17,16 @@ public unsafe partial class CWorld
         return Pointer == IntPtr.Zero ? null : new TComponentRef<T>(Pointer, World, Entity.Id, Epoch);
     }
 
+    // TryGetComponent for a caller that only reads through the reference, so fetching it stamps nothing.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal TComponentRef<T> TryReadComponentRef<T>(FEntity Entity) where T : struct, IComponent<T>
+    {
+        uint* Epoch = null;
+        ulong World = WorldHandle;
+        IntPtr Pointer = Native.GetComponentRead(World, Entity.Id, ComponentOps<T>.Token, &Epoch);
+        return Pointer == IntPtr.Zero ? default : new TComponentRef<T>(Pointer, World, Entity.Id, Epoch);
+    }
+
     // In place like FRegistry::Get, so the ref is only good until the next structural change to this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref T GetComponent<T>(FEntity Entity) where T : struct, IComponent<T>

@@ -764,9 +764,6 @@ TEST_F(PhysicsSceneLifecycle, OverlapReturnsACompoundBodyOnlyOnce)
 
 TEST_F(PhysicsSceneLifecycle, CompoundCylinderSubShapeBuildsACylinderHullNotABoxHull)
 {
-    const ECS::FEntity Entity = Registry->Create();
-    STransformComponent& Transform = Registry->Emplace<STransformComponent>(Entity);
-
     SCompoundColliderComponent Compound;
     SCompoundSubShape& Child = Compound.Shapes.AddDefaultedGetRef();
     Child.Type = ECompoundShapeType::Cylinder;
@@ -774,7 +771,7 @@ TEST_F(PhysicsSceneLifecycle, CompoundCylinderSubShapeBuildsACylinderHullNotABox
     Child.HalfHeight = 0.6f;
 
     TVector<Physics::FPendingShape> Shapes;
-    ASSERT_TRUE(Scene->BuildCompoundShapes(Compound, Transform, Shapes));
+    ASSERT_TRUE(Scene->BuildCompoundShapes(Compound, FVector3(1.0f), Shapes));
     ASSERT_EQ(Shapes.Num(), 1);
 
     EXPECT_EQ(Shapes[0].Hull, Scene->GetOrCreateCylinderHull(Child.Radius, Child.HalfHeight))

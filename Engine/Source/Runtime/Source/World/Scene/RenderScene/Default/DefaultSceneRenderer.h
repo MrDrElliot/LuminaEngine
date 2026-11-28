@@ -62,7 +62,7 @@ namespace Lumina
     struct SFoliageType;
     struct FFoliageBakedInstance;
     struct SSkeletalMeshComponent;
-    struct STransformComponent;
+    struct SGlobalTransformComponent;
     struct STerrainComponent;
     struct SDecalComponent;
     struct SSplineComponent;
@@ -1574,9 +1574,9 @@ namespace Lumina
         void ProcessLightChunk(uint32 Chunk, const auto& Transforms, const auto& Points, const auto& Spots, const auto& Areas);
         void GatherLightIcons(ECS::FRegistry& Registry);
         void CommitLightBatches(uint32 FirstLocalLight);
-        void ProcessPointLight(uint32 Slot, const SPointLightComponent& PointLight, const STransformComponent& TransformComponent, FLightBatch& Batch);
-        void ProcessSpotLight(uint32 Slot, const SSpotLightComponent& SpotLight, const STransformComponent& TransformComponent, FLightBatch& Batch);
-        void ProcessAreaLight(uint32 Slot, const SAreaLightComponent& AreaLight, const STransformComponent& TransformComponent, FLightBatch& Batch);
+        void ProcessPointLight(uint32 Slot, const SPointLightComponent& PointLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch);
+        void ProcessSpotLight(uint32 Slot, const SSpotLightComponent& SpotLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch);
+        void ProcessAreaLight(uint32 Slot, const SAreaLightComponent& AreaLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch);
         void ProcessDirectionalLight(const SDirectionalLightComponent& DirectionalLight, const FSkyLightInputs& Sky);
         // Places the sun's virtual shadow levels around the camera and decides which of them lost their cached pages.
         void ProcessVirtualSunShadow(const SDirectionalLightComponent& DirectionalLight, const FVector3& LightDir, const FVector3& ShadowUp,
@@ -2074,13 +2074,9 @@ namespace Lumina
         TArray<FSceneBuffer, RHI::kFramesInFlight> SkinWorkEntryRing = MakeSceneRing<RHI::kFramesInFlight>("Skinning.WorkEntry", 1.5f);
         TArray<FSceneBuffer, RHI::kFramesInFlight> SkinDispatchArgsRing = MakeSceneRing<RHI::kFramesInFlight>("Cull.SkinDispatchArgs", 1.0f);
         TArray<FSceneBuffer, RHI::kFramesInFlight> MeshletCullDispatchArgsRing = MakeSceneRing<RHI::kFramesInFlight>("Cull.MeshletCullDispatchArgs", 1.0f);
-        // One slice more than frames in flight, since movers fill the next frame's slice before that frame waits on its fence.
-        static constexpr uint32 kTransformStreamSlices = RHI::kFramesInFlight + 1;
-        // CPU-written per frame, the moved transforms the movers and the extract stream for the GPU to scatter.
-        TArray<FSceneBuffer, kTransformStreamSlices> TransformStreamRing = MakeSceneRing<kTransformStreamSlices>("Scene.TransformStream", 1.25f);
-        uint32                                       TransformStreamSlot = 0;
-        // Counts extracts, which picks each frame's slice so a slice is reused only after its frame's fence.
-        uint64                                       TransformStreamSerial = 0;
+        // The moved transforms each extract writes for the GPU to scatter, after the loop waited on that frame slot's fence.
+        TArray<FSceneBuffer, RHI::kFramesInFlight> TransformStreamRing = MakeSceneRing<RHI::kFramesInFlight>("Scene.TransformStream", 1.25f);
+        uint32                                     TransformStreamSlot = 0;
         TArray<FSceneBuffer, RHI::kFramesInFlight> InstanceViewRangeRing = MakeSceneRing<RHI::kFramesInFlight>("Cull.InstanceViewRanges", 1.25f);
         TArray<FSceneBuffer, RHI::kFramesInFlight> TotalsRing = MakeSceneRing<RHI::kFramesInFlight>("Cull.Totals", 1.0f);
         TArray<bool, RHI::kFramesInFlight>                                  TotalsZeroed = {};
@@ -2219,7 +2215,7 @@ namespace Lumina
         void PublishRetainedUpload();
 
         // Room for this many moved records in this frame slot's stream, or an empty target when it cannot be had.
-        FTransformStreamTarget ReserveTransformStream(uint64 Serial, uint32 NumMoved);
+        FTransformStreamTarget ReserveTransformStream(uint32 NumMoved);
         void ScatterTransformStream(RHI::FCmdListH CL, const FFrameData::FGeometry::FRetainedUpload& Upload);
 
         std::atomic<uint32>                                 RetainedDeviceCapacity{0};

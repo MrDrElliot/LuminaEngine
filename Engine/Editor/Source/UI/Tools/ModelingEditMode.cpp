@@ -168,7 +168,7 @@ namespace Lumina
             FVector3 TerrainOrigin(0.0f);
             if (const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
             {
-                TerrainOrigin = Transform->ComputeWorldTransform().GetLocation();
+                TerrainOrigin = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
             }
 
             FVector3 Hit;
@@ -185,14 +185,14 @@ namespace Lumina
         }
 
         // Blockout shapes are traced as their own oriented boxes, which is what makes stacking land flush.
-        for (auto&& [Entity, Shape, Transform] : Registry.View<ECS::Read<SBlockoutComponent>, ECS::Read<STransformComponent>>().Each())
+        for (auto&& [Entity, Shape, Global] : Registry.View<ECS::Read<SBlockoutComponent>, ECS::Read<SGlobalTransformComponent>>().Each())
         {
             FVector3 LocalMin, LocalMax;
             BlockoutMesh::GetLocalBounds(Shape, LocalMin, LocalMax);
 
             // A camera sitting inside a shape reports distance zero, which would win every trace.
             float Distance = 0.0f;
-            if (RaycastLocalBox(RayOrigin, RayDir, Transform.ComputeWorldTransform().GetMatrix(), LocalMin, LocalMax, Distance)
+            if (RaycastLocalBox(RayOrigin, RayDir, Global.GetMatrix(), LocalMin, LocalMax, Distance)
                 && Distance > kMinimumTraceDistance && Distance < BestDistance)
             {
                 BestDistance = Distance;

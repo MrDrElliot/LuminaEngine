@@ -129,12 +129,6 @@ namespace Lumina::SceneOps
             Registry->MarkChangedRaw(ComponentOps->GetTypeID(), Entity);
         }
 
-        // A raw store leaves none of the flags the transform setters would have raised.
-        if (Event.OuterType == STransformComponent::StaticStruct())
-        {
-            ECS::Utils::MarkTransformDirty(*Registry, Entity);
-        }
-
         CPrefab::RecaptureComponentOverrides(*Registry, Entity, Event.OuterType);
     }
 

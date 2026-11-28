@@ -29,10 +29,10 @@ namespace Lumina
             return World != nullptr ? World->TryGetComponent<TAccess>(Entity) : nullptr;
         }
 
-        // The scheduler resolved dirty transforms before the batch, so the cached location is current.
-        const STransformComponent* TransformOf(const FStateTreeExecutionContext& Context, ECS::FEntity Entity)
+        // The world pose from the last propagation, which runs after every stage.
+        const SGlobalTransformComponent* TransformOf(const FStateTreeExecutionContext& Context, ECS::FEntity Entity)
         {
-            return ComponentOf<ECS::Read<STransformComponent>>(Context, Entity);
+            return ComponentOf<ECS::Read<SGlobalTransformComponent>>(Context, Entity);
         }
 
         // Location stands in for a null entity, and a target entity without a transform resolves to nothing.
@@ -43,8 +43,8 @@ namespace Lumina
                 OutTarget = Location;
                 return true;
             }
-            const STransformComponent* Transform = TransformOf(Context, Entity);
-            OutTarget = Transform != nullptr ? Transform->GetWorldLocation() : Location;
+            const SGlobalTransformComponent* Transform = TransformOf(Context, Entity);
+            OutTarget = Transform != nullptr ? Transform->GetLocation() : Location;
             return Transform != nullptr;
         }
 
@@ -139,19 +139,19 @@ namespace Lumina
     EStateTreeRunStatus SStateTreeLookAtTask::Tick(FStateTreeExecutionContext& Context) const
     {
         const SStateTreeLookAtTaskData& Look = Context.GetInstanceData<SStateTreeLookAtTaskData>();
-        const STransformComponent* Self = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
+        const SGlobalTransformComponent* Self = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
         FVector3 Target;
         if (Self == nullptr || !StateTreeLibraryInternal::ResolveTarget(Context, Look.TargetEntity, Look.TargetLocation, Target))
         {
             return EStateTreeRunStatus::Failed;
         }
-        const FVector3 ToTarget = Math::Flat(Target - Self->GetWorldLocation());
+        const FVector3 ToTarget = Math::Flat(Target - Self->GetLocation());
         if (Math::Length(ToTarget) < 1e-3f)
         {
             return EStateTreeRunStatus::Succeeded;
         }
 
-        const float Current = Math::YawDegrees(Self->GetWorldTransform().GetForward());
+        const float Current = Math::YawDegrees(Self->Get().GetForward());
         const float Desired = Math::YawDegrees(ToTarget);
         const float Yaw = Math::MoveTowardsAngleDegrees(Current, Desired, Look.TurnRate > 0.0f ? Look.TurnRate * Context.GetDeltaTime() : 360.0f);
         if (Yaw != Current)
@@ -269,10 +269,10 @@ namespace Lumina
     bool SStateTreeDistanceCondition::TestCondition(FStateTreeExecutionContext& Context) const
     {
         const SStateTreeDistanceConditionData& Distance = Context.GetInstanceData<SStateTreeDistanceConditionData>();
-        const STransformComponent* Self = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
+        const SGlobalTransformComponent* Self = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
         FVector3 Target;
         return Self != nullptr && StateTreeLibraryInternal::ResolveTarget(Context, Distance.TargetEntity, Distance.TargetLocation, Target)
-            && Math::Length(Target - Self->GetWorldLocation()) <= Distance.Radius;
+            && Math::Length(Target - Self->GetLocation()) <= Distance.Radius;
     }
 
     bool SStateTreePerceptionSensedCondition::TestCondition(FStateTreeExecutionContext& Context) const
@@ -334,12 +334,12 @@ namespace Lumina
     void SStateTreeSelfInfoEvaluator::Tick(FStateTreeExecutionContext& Context) const
     {
         SStateTreeSelfInfoEvaluatorData& Out = Context.GetInstanceData<SStateTreeSelfInfoEvaluatorData>();
-        const STransformComponent* Transform = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
+        const SGlobalTransformComponent* Transform = StateTreeLibraryInternal::TransformOf(Context, Context.GetOwner());
         if (Transform == nullptr)
         {
             return;
         }
-        const FVector3 Location = Transform->GetWorldLocation();
+        const FVector3 Location = Transform->GetLocation();
         Out.Velocity = Context.GetDeltaTime() > 0.0f ? (Location - Out.Location) / Context.GetDeltaTime() : FVector3(0.0f);
         Out.Location = Location;
     }

@@ -6,9 +6,9 @@
 
 namespace Lumina
 {
-	float SAudioVolumeComponent::ListenerWeight(const STransformComponent& Transform, const FVector3& Listener) const
+	float SAudioVolumeComponent::ListenerWeight(const SGlobalTransformComponent& Transform, const FVector3& Listener) const
 	{
-		const FTransform World = Transform.ComputeWorldTransform();
+		const FTransform World = Transform.Get();
 		const FVector3 Local = World.InverseTransformPosition(Listener);
 		const FVector3 Scale = Math::Abs(World.GetScale());
 

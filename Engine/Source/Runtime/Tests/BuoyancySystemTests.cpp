@@ -18,12 +18,6 @@ using namespace Lumina;
 
 namespace
 {
-    void BindBuoyancyTestTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-    }
-
     struct FBuoyancyTestWorld
     {
         CWorld*                    World  = nullptr;
@@ -39,7 +33,6 @@ namespace
             World = NewObject<CWorld>(nullptr, FName("BuoyancySystemTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
-            Registry().GetSignals<STransformComponent>().OnConstruct.Connect<&BindBuoyancyTestTransform>();
             if (Physics::GetPhysicsContext() == nullptr)
             {
                 Physics::Initialize();

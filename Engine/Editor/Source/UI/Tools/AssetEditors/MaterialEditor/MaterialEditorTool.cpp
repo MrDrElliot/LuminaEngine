@@ -176,7 +176,7 @@ namespace Lumina
         ParticleEntity = World->ConstructEntity("ParticlePreview");
         World->EmplaceComponent<SParticleSystemComponent>(ParticleEntity);
 
-        const STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
+        const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
 
         LightFunctionSpotEntity = World->ConstructEntity("LightFunctionPreview");
         SSpotLightComponent& Spot = World->EmplaceComponent<SSpotLightComponent>(LightFunctionSpotEntity);

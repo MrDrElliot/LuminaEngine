@@ -364,7 +364,7 @@ namespace Lumina
         FUNCTION()
         void SetEntityTag(ECS::FEntity Entity, const FName& Tag);
 
-        //~ Transforms, read and written in world space like the component's World accessors.
+        //~ Transforms, read and written in world space.
 
         FUNCTION()
         FTransform GetEntityTransform(ECS::FEntity Entity);
@@ -471,7 +471,7 @@ namespace Lumina
         template<typename T, typename TFunc>
         T& PatchComponent(ECS::FEntity Entity, TFunc&& Func);
 
-        template<typename T> requires (!std::is_empty_v<T>)
+        template<typename T> requires (!std::is_empty_v<ECS::TBareComponent<T>>)
         NODISCARD auto& GetComponent(this auto& Self, ECS::FEntity Entity);
 
         template<typename T>
@@ -821,13 +821,16 @@ namespace Lumina
 
         //~ Registry signal handlers, connected in InitializeWorld.
 
-        void OnTransformComponentConstruct(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnDecalComponentConstruct(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnCSharpScriptComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnWidgetComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
         // Logs Caller when Entity has no transform, for the script-facing transform setters.
-        const STransformComponent* FindScriptTransform(ECS::FEntity Entity, const char* Caller);
+        bool HasScriptTransform(ECS::FEntity Entity, const char* Caller);
+
+        // Rewrites the parts of the current world pose that Edit touches and keeps the rest, once HasScriptTransform passes.
+        template<typename TEdit>
+        void EditScriptTransform(ECS::FEntity Entity, const char* Caller, TEdit&& Edit);
 
         // A world serialized before InitializeWorld still holds its entities in RegistryPending.
         ECS::FRegistry& GetAuthoredRegistry() { return EntityRegistry.NumEntities() != 0 ? EntityRegistry : RegistryPending; }

@@ -83,7 +83,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         using namespace SceneRendererExtractLightsInternal;
 
-        auto Transforms      = Registry.GetStorage<STransformComponent>();
+        auto Transforms      = Registry.GetStorage<SGlobalTransformComponent>();
         auto Points          = Registry.GetStorage<SPointLightComponent>();
         auto Spots           = Registry.GetStorage<SSpotLightComponent>();
         auto Areas           = Registry.GetStorage<SAreaLightComponent>();
@@ -161,7 +161,7 @@ namespace Lumina
         {
             if (bRecordLightIcons)
             {
-                DirectionalLightIcons.Emplace(Entity, Transforms.Read(Entity).GetWorldLocation(), Light.Color);
+                DirectionalLightIcons.Emplace(Entity, Transforms.Read(Entity).GetLocation(), Light.Color);
             }
             if (Sun == nullptr && Math::Dot(Light.Direction, Light.Direction) > 0.0001f)
             {
@@ -183,14 +183,14 @@ namespace Lumina
             return;
         }
 
-        auto Transforms = Registry.GetStorage<STransformComponent>();
+        auto Transforms = Registry.GetStorage<SGlobalTransformComponent>();
         auto Gather = [&]<typename T>(ESceneLightKind Kind, T*)
         {
             Registry.View<ECS::Read<T>, ECS::Without<SDisabledTag>>().ForEach([&](ECS::FEntity Entity, const T& Light)
             {
-                if (const STransformComponent* Transform = Transforms.TryGetUntracked(Entity))
+                if (const SGlobalTransformComponent* Transform = Transforms.TryGetUntracked(Entity))
                 {
-                    LocalLightIcons[(uint32)Kind].Emplace(Entity, Transform->GetWorldLocation(), Light.LightColor);
+                    LocalLightIcons[(uint32)Kind].Emplace(Entity, Transform->GetLocation(), Light.LightColor);
                 }
             });
         };
@@ -213,7 +213,7 @@ namespace Lumina
         for (uint32 Index = Begin; Index < End; ++Index)
         {
             const FSceneLightSet::FCPULight& Light = CPULights[Index];
-            const STransformComponent* Transform = Transforms.TryGetUntracked(Light.Entity);
+            const SGlobalTransformComponent* Transform = Transforms.TryGetUntracked(Light.Entity);
             if (Transform == nullptr)
             {
                 continue;
@@ -476,9 +476,9 @@ namespace Lumina
         }
     }
 
-    void FDefaultSceneRenderer::ProcessPointLight(uint32 Slot, const SPointLightComponent& PointLight, const STransformComponent& TransformComponent, FLightBatch& Batch)
+    void FDefaultSceneRenderer::ProcessPointLight(uint32 Slot, const SPointLightComponent& PointLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch)
     {
-        const FVector3 Position = TransformComponent.GetWorldLocation();
+        const FVector3 Position = TransformComponent.GetLocation();
 
         // A switched-off light adds nothing to the image, so it should not take a slot or a cluster test either.
         if (PointLight.Intensity <= 0.0f || !IsLightOnDrawnLayer(PointLight.RenderLayers))
@@ -541,9 +541,9 @@ namespace Lumina
         Batch.Lights[Batch.NumLights++] = Light;
     }
 
-    void FDefaultSceneRenderer::ProcessSpotLight(uint32 Slot, const SSpotLightComponent& SpotLight, const STransformComponent& TransformComponent, FLightBatch& Batch)
+    void FDefaultSceneRenderer::ProcessSpotLight(uint32 Slot, const SSpotLightComponent& SpotLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch)
     {
-        const FVector3 Position = TransformComponent.GetWorldLocation();
+        const FVector3 Position = TransformComponent.GetLocation();
 
         if (SpotLight.Intensity <= 0.0f || !IsLightOnDrawnLayer(SpotLight.RenderLayers))
         {
@@ -566,7 +566,7 @@ namespace Lumina
 
         const uint32 Lights = Batch.NumLights;
 
-        const FTransform LightWorld = TransformComponent.ComputeWorldTransform();
+        const FTransform LightWorld = TransformComponent.Get();
         FVector3 UpdatedForward    = LightWorld.TransformDirection(FViewVolume::ForwardAxis);
         FVector3 UpdatedUp         = LightWorld.TransformDirection(FViewVolume::UpAxis);
 
@@ -614,9 +614,9 @@ namespace Lumina
         Batch.Lights[Batch.NumLights++] = Light;
     }
 
-    void FDefaultSceneRenderer::ProcessAreaLight(uint32 Slot, const SAreaLightComponent& AreaLight, const STransformComponent& TransformComponent, FLightBatch& Batch)
+    void FDefaultSceneRenderer::ProcessAreaLight(uint32 Slot, const SAreaLightComponent& AreaLight, const SGlobalTransformComponent& TransformComponent, FLightBatch& Batch)
     {
-        const FVector3 Position = TransformComponent.GetWorldLocation();
+        const FVector3 Position = TransformComponent.GetLocation();
 
         if (AreaLight.Intensity <= 0.0f || !IsLightOnDrawnLayer(AreaLight.RenderLayers))
         {
@@ -640,7 +640,7 @@ namespace Lumina
         }
 
         const uint32   Lights        = Batch.NumLights;
-        const FVector3 Forward       = Math::Normalize(TransformComponent.ComputeWorldTransform().TransformDirection(FViewVolume::ForwardAxis));
+        const FVector3 Forward       = Math::Normalize(TransformComponent.Get().TransformDirection(FViewVolume::ForwardAxis));
         const FLight   Light         = FSceneLightSet::MakeAreaLight(AreaLight, TransformComponent);
 
         if (AreaLight.bCastShadows && bInCamera)

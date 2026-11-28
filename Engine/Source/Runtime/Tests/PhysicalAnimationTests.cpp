@@ -103,7 +103,6 @@ namespace
 
             const ECS::FEntity Ground = Registry->Create();
             Registry->Emplace<STransformComponent>(Ground).SetLocalLocation(FVector3(0.0f, -0.5f, 0.0f));
-            Registry->Emplace<SRigidBodyComponent>(Ground).BodyType = EBodyType::Static;
             Registry->Emplace<SBoxColliderComponent>(Ground).HalfExtent = FVector3(100.0f, 0.5f, 100.0f);
 
             for (int32 Index = 0; Index < (int32)std::size(kMannequinBones); ++Index)
@@ -463,7 +462,7 @@ TEST_F(PhysicalAnimation, ScaledRagdollRestsOnShapesTheSizeOfItsMesh)
     Desc.Asset                = Asset;
     Desc.Skeleton             = &Skeleton;
     Desc.ComponentBoneGlobals = &BindGlobals;
-    Desc.EntityToWorld        = Transform.ComputeWorldTransform().GetMatrix();
+    Desc.EntityToWorld        = ECS::Utils::ComputeWorldTransform(*Registry, Owner).GetMatrix();
     TSharedPtr<FPhysicsRagdollHandle> Handle = Scene->CreateRagdoll(Desc);
     ASSERT_TRUE(Handle);
     Limp.Ragdoll = Handle;

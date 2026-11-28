@@ -85,9 +85,9 @@ namespace Lumina
         ECS::TQuery<ECS::Read<SAudioListenerComponent>> ListenerConsumers;
         ECS::TQuery<ECS::Read<SCameraComponent>> CameraConsumers;
         ECS::TQuery<ECS::Write<SVelocityComponent>> Velocities;
-        ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Read<STransformComponent>> Bodies;
-        ECS::TQuery<ECS::Read<SCharacterMovementComponent>, ECS::Read<STransformComponent>> Movers;
-        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Read<SGlobalTransformComponent>> Bodies;
+        ECS::TQuery<ECS::Read<SCharacterMovementComponent>, ECS::Read<SGlobalTransformComponent>> Movers;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
         TResMut<FKinematicsState> State;
     };
 

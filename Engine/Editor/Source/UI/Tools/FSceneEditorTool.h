@@ -381,9 +381,6 @@ namespace Lumina
         // A prefab refresh rewrites an instance's components and replaces the baselines its reset-to-prefab points into.
         uint32                                  DetailsPrefabGeneration = 0;
 
-        // Armed by a selection change and consumed by the next tick, rather than resolving transforms every frame.
-        bool                                    bSelectionTransformRefreshPending = false;
-
         FPropertyEditContext                    PropertyContext;
         FAnimGraphEditContext                   AnimGraphCtx;
         FSocketEditContext                      SocketCtx;

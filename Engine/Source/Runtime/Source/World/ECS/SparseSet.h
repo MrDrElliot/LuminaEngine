@@ -5,6 +5,8 @@
 #include "Signal.h"
 #include "Containers/Vector.h"
 #include "Memory/Memory.h"
+#include "Core/Math/SIMD/VInt8.h"
+#include <bit>
 
 namespace Lumina::ECS
 {
@@ -282,7 +284,32 @@ namespace Lumina::ECS
             const uint32* Ticks = ChangeTicks.GetData();
             const FEntity* Rows = Dense.GetData();
             const uint32 NumRows = End < static_cast<uint32>(Dense.Num()) ? End : static_cast<uint32>(Dense.Num());
-            for (uint32 Row = Begin; Row < NumRows; ++Row)
+            uint32 Row = Begin;
+            for (; Row + SIMD::VInt8::Width <= NumRows; Row += SIMD::VInt8::Width)
+            {
+                uint32 Lanes = NewerTickLanes(Ticks + Row, Since);
+                // A block that all changed walks in order, cheaper than peeling one lane bit at a time.
+                if (Lanes == kAllTickLanes)
+                {
+                    for (uint32 Lane = Row; Lane < Row + SIMD::VInt8::Width; ++Lane)
+                    {
+                        if (!Rows[Lane].IsTombstone())
+                        {
+                            Func(Rows[Lane], Lane);
+                        }
+                    }
+                    continue;
+                }
+                for (; Lanes != 0; Lanes &= Lanes - 1)
+                {
+                    const uint32 Lane = Row + static_cast<uint32>(std::countr_zero(Lanes));
+                    if (!Rows[Lane].IsTombstone())
+                    {
+                        Func(Rows[Lane], Lane);
+                    }
+                }
+            }
+            for (; Row < NumRows; ++Row)
             {
                 if (IsNewerTick(Ticks[Row], Since) && !Rows[Row].IsTombstone())
                 {
@@ -291,8 +318,44 @@ namespace Lumina::ECS
             }
         }
 
+        // Whether more than Limit rows were stamped after Since, destroyed ones included, stopping once that is known.
+        NODISCARD bool HasMoreChangesSince(uint32 Since, uint32 Limit) const
+        {
+            Since = ClampSince(Since);
+            if (!HasAnyChangeSince(Since))
+            {
+                return false;
+            }
+            const uint32* Ticks = ChangeTicks.GetData();
+            const uint32 NumRows = static_cast<uint32>(Dense.Num());
+            uint32 Count = 0;
+            uint32 Row = 0;
+            for (; Row + SIMD::VInt8::Width <= NumRows; Row += SIMD::VInt8::Width)
+            {
+                Count += static_cast<uint32>(std::popcount(NewerTickLanes(Ticks + Row, Since)));
+                if (Count > Limit)
+                {
+                    return true;
+                }
+            }
+            for (; Row < NumRows; ++Row)
+            {
+                Count += IsNewerTick(Ticks[Row], Since) ? 1u : 0u;
+            }
+            return Count > Limit;
+        }
+
         // Exact while both ticks are within 2^31 of now, which CheckChangeTicks and ClampSince keep true.
         NODISCARD static constexpr bool IsNewerTick(uint32 Stamp, uint32 Since) { return static_cast<int32>(Stamp - Since) > 0; }
+
+        static constexpr uint32 kAllTickLanes = (1u << SIMD::VInt8::Width) - 1u;
+
+        // IsNewerTick over eight consecutive ticks, one bit per lane.
+        NODISCARD static FORCEINLINE uint32 NewerTickLanes(const uint32* Ticks, uint32 Since)
+        {
+            const SIMD::VInt8 Age = SIMD::VInt8::Load(reinterpret_cast<const int32*>(Ticks)) - SIMD::VInt8::Broadcast(static_cast<int32>(Since));
+            return static_cast<uint32>(SIMD::MoveMask(SIMD::CmpGt(Age, SIMD::VInt8::Zero())));
+        }
 
         // Bevy's clamp on a tick older than MAX_CHANGE_AGE, so a long-idle reader or row still orders against the present.
         NODISCARD static constexpr uint32 ClampChangeTick(uint32 Tick, uint32 Now) { return Now - Tick > kMaxChangeAge ? Now - kMaxChangeAge : Tick; }

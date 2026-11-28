@@ -32,8 +32,7 @@ namespace
             Clock().bNetworked = true;
 
             Proxy = Registry().Create();
-            // Bound by hand, since a world whose systems never started has no construct hook to do it.
-            Registry().Emplace<STransformComponent>(Proxy).Bind(Registry(), Proxy);
+            Registry().Emplace<STransformComponent>(Proxy);
             Registry().Emplace<SNetworkComponent>(Proxy).LocalRole = Role;
             Registry().Emplace<FRepTransform>(Proxy).Ring.Push(0.0, ProxyLocation, FQuat(1.0f, 0.0f, 0.0f, 0.0f));
             MovedCursor.Advance();

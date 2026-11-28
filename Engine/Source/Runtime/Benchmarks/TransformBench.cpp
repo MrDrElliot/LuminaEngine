@@ -3,7 +3,6 @@
 #include "Platform/Time/PlatformTime.h"
 #include "TaskSystem/TaskSystem.h"
 #include "World/Entity/EntityUtils.h"
-#include "World/Entity/Components/DirtyComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include <cstdio>
 
@@ -23,16 +22,16 @@ namespace
         for (uint32 i = 0; i < Count; ++i)
         {
             const ECS::FEntity E = Registry.Create();
-            Registry.Emplace<STransformComponent>(E).Bind(Registry, E);
+            Registry.Emplace<STransformComponent>(E);
             Out.Add(E);
         }
     }
 
-    // Children of one root, so every setter takes the hierarchical QueueDirtyTransform path.
+    // Children of one root, so every move recomposes a subtree.
     void MakeHierarchical(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Out, uint32 Count)
     {
         const ECS::FEntity Root = Registry.Create();
-        Registry.Emplace<STransformComponent>(Root).Bind(Registry, Root);
+        Registry.Emplace<STransformComponent>(Root);
 
         Out.Reserve(Count);
         for (uint32 i = 0; i < Count; ++i)
@@ -40,11 +39,8 @@ namespace
             const ECS::FEntity E = Registry.Create();
             Registry.Emplace<STransformComponent>(E);
             Registry.AttachChild(E, Root);
-            Registry.Get<STransformComponent>(E).Bind(Registry, E);
             Out.Add(E);
         }
-
-        Registry.Get<STransformComponent>(Root).Bind(Registry, Root);
     }
 
     struct FPhaseTiming
@@ -249,51 +245,6 @@ TEST(TransformBench, DISABLED_ParallelFlatSetters)
     SUCCEED();
 }
 
-// Isolates what MarkDirty adds on the flat path, which is dominated by the World = Local copy.
-TEST(TransformBench, DISABLED_FlatWorldCopyCost)
-{
-    constexpr uint32 Count  = 100000;
-    constexpr int32  Frames = 40;
-
-    ECS::FRegistry Registry{};
-    TVector<ECS::FEntity> Entities;
-    MakeFlat(Registry, Entities, Count);
-
-    auto Storage = Registry.GetStorage<STransformComponent>();
-
-    double LocalOnly = 0.0;
-    for (int32 Frame = 0; Frame < Frames; ++Frame)
-    {
-        const auto Start = Lumina::PlatformTime::Cycles();
-        for (ECS::FEntity E : Entities)
-        {
-            Storage.Get(E).LocalTransform.SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
-        }
-        LocalOnly += (Lumina::PlatformTime::ToSeconds(Lumina::PlatformTime::Cycles() - Start) * 1e9);
-    }
-
-    double FullSetter = 0.0;
-    for (int32 Frame = 0; Frame < Frames; ++Frame)
-    {
-        const auto Start = Lumina::PlatformTime::Cycles();
-        for (ECS::FEntity E : Entities)
-        {
-            Storage.Get(E).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
-        }
-        FullSetter += (Lumina::PlatformTime::ToSeconds(Lumina::PlatformTime::Cycles() - Start) * 1e9);
-        ECS::Utils::PropagateTransforms(Registry);
-    }
-
-    const double Ops = (double)(Frames * (int32)Count);
-    std::printf("\n  flat setter breakdown (%u x %d):  local only %5.2f   full %5.2f   MarkDirty %5.2f ns/op\n",
-                Count, Frames, LocalOnly / Ops, FullSetter / Ops, (FullSetter - LocalOnly) / Ops);
-    std::printf("  sizeof=%zu  offsetof Local=%zu World=%zu (line 2 starts at 64)\n\n",
-                sizeof(STransformComponent),
-                offsetof(STransformComponent, LocalTransform),
-                offsetof(STransformComponent, WorldTransform));
-    SUCCEED();
-}
-
 namespace
 {
     // Capsule-like roots, each carrying a mesh, two pieces of gear and a light, with an item socketed under the mesh.
@@ -311,7 +262,6 @@ namespace
                 const ECS::FEntity Child = Registry.Create();
                 Registry.Emplace<STransformComponent>(Child).LocalTransform.SetLocation(FVector3(0.0f, (float)c, 0.0f));
                 Registry.AttachChild(Child, Root);
-                Registry.Get<STransformComponent>(Child).Bind(Registry, Child);
                 if (c == 0)
                 {
                     Mesh = Child;
@@ -322,10 +272,8 @@ namespace
                 const ECS::FEntity Item = Registry.Create();
                 Registry.Emplace<STransformComponent>(Item).LocalTransform.SetLocation(FVector3(0.5f, 1.0f, 0.0f));
                 Registry.AttachChild(Item, Mesh);
-                Registry.Get<STransformComponent>(Item).Bind(Registry, Item);
             }
 
-            Registry.Get<STransformComponent>(Root).Bind(Registry, Root);
             Roots.Add(Root);
         }
     }
@@ -344,10 +292,8 @@ namespace
                 const ECS::FEntity Child = Registry.Create();
                 Registry.Emplace<STransformComponent>(Child).LocalTransform.SetLocation(FVector3(1.0f, 0.0f, 0.0f));
                 Registry.AttachChild(Child, Parent);
-                Registry.Get<STransformComponent>(Child).Bind(Registry, Child);
                 Parent = Child;
             }
-            Registry.Get<STransformComponent>(Root).Bind(Registry, Root);
             Roots.Add(Root);
         }
     }
@@ -498,7 +444,6 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
             Registry.AttachChild(Child, Root);
             Roots.Add(Root);
         }
-        Registry.View<STransformComponent>().ForEach([&](ECS::FEntity E, STransformComponent& T) { T.Bind(Registry, E); });
         auto Storage = Registry.GetStorage<STransformComponent>();
         ECS::Utils::PropagateTransforms(Registry);
 
@@ -517,109 +462,6 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
             Count / 2, Count, Parallel.MoveMs, Parallel.ResolveMs);
         std::printf("  %u roots with a child each (%u total), serial    move %.3f ms  propagate %.3f ms\n",
             Count / 2, Count, Serial.MoveMs, Serial.ResolveMs);
-    }
-    std::fflush(stdout);
-    SUCCEED();
-}
-
-// The same work over the 128-byte component pool and over a 48-byte FTransform array, which is all a split would change.
-TEST(TransformBench, DISABLED_ComponentStrideVsPlainTransform)
-{
-    constexpr int32 Frames = 15;
-    std::printf("\n  sizeof(STransformComponent) %zu, sizeof(FTransform) %zu\n", sizeof(STransformComponent), sizeof(FTransform));
-
-    for (uint32 Count : { 100'000u, 500'000u, 1'000'000u })
-    {
-        ECS::FRegistry Registry{};
-        TVector<ECS::FEntity> Entities;
-        MakeFlat(Registry, Entities, Count);
-        auto Storage = Registry.GetStorage<STransformComponent>();
-        const uint32 Dense = (uint32)Storage.GetDenseSize();
-
-        TVector<FTransform> Plain((size_t)Count);
-        for (uint32 i = 0; i < Count; ++i)
-        {
-            Plain[i].SetLocation(FVector3((float)i, 1.0f, 2.0f));
-            Storage.GetAtDense(i).LocalTransform.SetLocation(FVector3((float)i, 1.0f, 2.0f));
-        }
-
-        auto Best = [&](auto&& Body)
-        {
-            double Ms = 1e30;
-            for (int32 Frame = 0; Frame < Frames; ++Frame)
-            {
-                PlatformTime::FStopwatch Watch;
-                Body((float)Frame);
-                Ms = Math::Min(Ms, Watch.ElapsedMilliseconds());
-            }
-            return Ms;
-        };
-
-        struct alignas(64) FPadded128 { FTransform Local; FTransform World; uint8 Rest[32]; };
-        static_assert(sizeof(FPadded128) == 128);
-        TVector<FPadded128> Padded((size_t)Count);
-        for (uint32 i = 0; i < Count; ++i)
-        {
-            Padded[i].World.SetLocation(FVector3((float)i, 1.0f, 2.0f));
-        }
-
-        SIMD::VFloat4 Sink = SIMD::VFloat4::Zero();
-
-        // A raw 128-byte stride with no accessor, so the stride and the accessor costs separate.
-        const double ReadPadded = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (const FPadded128& P : Padded) Sum += P.World.Location; Sink += Sum; });
-
-        // An extract pass on every worker copying locations out, the bandwidth-bound shape real passes have.
-        TVector<SIMD::VFloat4> Extracted((size_t)Count);
-        const double ParComponent = Best([&](float) { Jobs::ParallelFor(Dense, [&](uint32 i) { Extracted[i] = Storage.GetAtDense(i).GetWorldTransform().Location; }, 4096); });
-        const double ParPadded    = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Padded[i].World.Location; }, 4096); });
-        const double ParPlain     = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Plain[i].Location; }, 4096); });
-
-        // Extracts walk another component's view and look the transform up by entity, so the order is scattered.
-        TVector<uint32> Order((size_t)Count);
-        for (uint32 i = 0; i < Count; ++i)
-        {
-            Order[i] = i;
-        }
-        uint64 Rng = 0x9E3779B97F4A7C15ull;
-        for (uint32 i = Count - 1; i > 0; --i)
-        {
-            Rng = Rng * 6364136223846793005ull + 1442695040888963407ull;
-            const uint32 j = (uint32)((Rng >> 33) % (i + 1));
-            const uint32 Tmp = Order[i]; Order[i] = Order[j]; Order[j] = Tmp;
-        }
-        const double ScatterComponent = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Storage.Read(Entities[Order[i]]).GetWorldTransform().Location; }, 4096); });
-        const double ScatterPadded    = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Padded[Order[i]].World.Location; }, 4096); });
-        const double ScatterPlain     = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Plain[Order[i]].Location; }, 4096); });
-
-        // A cull or extract pass that only reads where each entity is.
-        const double ReadComponent = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (uint32 i = 0; i < Dense; ++i) Sum += Storage.GetAtDense(i).GetWorldTransform().Location; Sink += Sum; });
-        const double ReadPlain     = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (const FTransform& T : Plain) Sum += T.Location; Sink += Sum; });
-
-        // A render pass that needs every lane of the pose to build a matrix.
-        FMatrix4 MatrixSink(0.0f);
-        const double MatrixComponent = Best([&](float) { for (uint32 i = 0; i < Dense; ++i) { const FMatrix4 M = Storage.GetAtDense(i).GetWorldTransform().GetMatrix(); MatrixSink[3] += M[3]; } });
-        const double MatrixPlain     = Best([&](float) { for (const FTransform& T : Plain) { const FMatrix4 M = T.GetMatrix(); MatrixSink[3] += M[3]; } });
-
-        // Raw writes with no setter logic, so only the stride differs.
-        const double WriteComponent = Best([&](float X) { for (uint32 i = 0; i < Dense; ++i) Storage.GetAtDense(i).LocalTransform.SetLocation(FVector3(X, 0.0f, 0.0f)); });
-        const double WritePlain     = Best([&](float X) { for (FTransform& T : Plain) T.SetLocation(FVector3(X, 0.0f, 0.0f)); });
-
-        // The real setter, which adds the flat publish and dirty bookkeeping on top of the stride.
-        const double Setter = Best([&](float X) { for (uint32 i = 0; i < Dense; ++i) Storage.GetAtDense(i).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); });
-        ECS::Utils::PropagateTransforms(Registry);
-
-        const double N = (double)Count;
-        std::printf("  %7u entities (%5.1f MB pool, %5.1f MB plain)\n", Count, N * sizeof(STransformComponent) / 1048576.0, N * sizeof(FTransform) / 1048576.0);
-        std::printf("    read location   component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", ReadComponent, ReadComponent * 1e6 / N, ReadPlain, ReadPlain * 1e6 / N, ReadComponent / ReadPlain);
-        std::printf("    build matrix    component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", MatrixComponent, MatrixComponent * 1e6 / N, MatrixPlain, MatrixPlain * 1e6 / N, MatrixComponent / MatrixPlain);
-        std::printf("    write location  component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", WriteComponent, WriteComponent * 1e6 / N, WritePlain, WritePlain * 1e6 / N, WriteComponent / WritePlain);
-        std::printf("    setter          component %6.3f ms (%5.2f ns)\n", Setter, Setter * 1e6 / N);
-        std::printf("    read raw 128 B  padded    %6.3f ms (%5.2f ns)\n", ReadPadded, ReadPadded * 1e6 / N);
-        std::printf("    parallel copy   component %6.3f ms  padded %6.3f ms  plain %6.3f ms  %.2fx\n", ParComponent, ParPadded, ParPlain, ParComponent / ParPlain);
-        std::printf("    scattered get   component %6.3f ms  padded %6.3f ms  plain %6.3f ms  %.2fx\n", ScatterComponent, ScatterPadded, ScatterPlain, ScatterComponent / ScatterPlain);
-        alignas(16) float Out[4];
-        (Sink + SIMD::VFloat4(MatrixSink[3].x)).StoreAligned(Out);
-        std::printf("    (sink %g)\n", Out[0]);
     }
     std::fflush(stdout);
     SUCCEED();

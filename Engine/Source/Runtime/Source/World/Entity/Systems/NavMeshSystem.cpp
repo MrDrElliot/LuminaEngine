@@ -153,11 +153,11 @@ namespace Lumina
             // Modifiers are authored, not baked, so they draw from their components rather than the navmesh.
             if (CVarNavDebugModifiers.GetValue())
             {
-                Queries.Modifiers.ForEach([&](const SNavModifierComponent& Modifier, const STransformComponent& Xform)
+                Queries.Modifiers.ForEach([&](const SNavModifierComponent& Modifier, const SGlobalTransformComponent& Xform)
                 {
                     if (!Modifier.bEnabled) return;
 
-                    const FTransform& WT = Xform.ComputeWorldTransform();
+                    const FTransform& WT = Xform.Get();
                     const FVector3 Scale = WT.GetScale();
                     const FVector3 Center = WT.TransformPosition(Modifier.Offset);
                     const FVector3 Half(Modifier.Extents.x * std::fabs(Scale.x), Modifier.Extents.y * std::fabs(Scale.y), Modifier.Extents.z * std::fabs(Scale.z));
@@ -329,11 +329,11 @@ namespace Lumina
         }
 
         // Matches body placement so nav geometry overlaps physics exactly.
-        FORCEINLINE FMatrix4 ColliderToWorld(const STransformComponent& X, const FVector3& TransOffset, const FVector3& EulerOffset)
+        FORCEINLINE FMatrix4 ColliderToWorld(const SGlobalTransformComponent& X, const FVector3& TransOffset, const FVector3& EulerOffset)
         {
             const FMatrix4 LocalOffset = Math::Translate(FMatrix4(1.0f), TransOffset)
                                         * Math::ToMatrix4(FQuat(EulerOffset));
-            return X.ComputeWorldTransform().GetMatrix() * LocalOffset;
+            return X.GetMatrix() * LocalOffset;
         }
 
         FORCEINLINE void EmitTri(FGatherAccumulator& Acc, const FVector3& BakeMin, const FVector3& BakeMax, const FVector3& A, const FVector3& B, const FVector3& C)
@@ -1150,7 +1150,7 @@ namespace Lumina
             if (Only != nullptr)
             {
                 const TComponent* Component = Query.template TryGet<TComponent>(*Only);
-                const STransformComponent* Transform = Component != nullptr ? Query.template TryGet<STransformComponent>(*Only) : nullptr;
+                const SGlobalTransformComponent* Transform = Component != nullptr ? Query.template TryGet<SGlobalTransformComponent>(*Only) : nullptr;
                 if (Transform != nullptr)
                 {
                     Emit(*Only, *Component, *Transform, Query.template TryGet<TBeside>(*Only)...);
@@ -1158,7 +1158,7 @@ namespace Lumina
                 return;
             }
 
-            Query.ForEach([&](ECS::FEntity E, const TComponent& Component, const STransformComponent& Transform, const TBeside*... Beside)
+            Query.ForEach([&](ECS::FEntity E, const TComponent& Component, const SGlobalTransformComponent& Transform, const TBeside*... Beside)
             {
                 Emit(E, Component, Transform, Beside...);
             });
@@ -1191,7 +1191,7 @@ namespace Lumina
                 return Body != nullptr && Body->BodyType == EBodyType::Dynamic;
             };
 
-            ForEachNavSource<SBoxColliderComponent>(Queries.Boxes, Only, [&](ECS::FEntity E, const SBoxColliderComponent& Box, const STransformComponent& X)
+            ForEachNavSource<SBoxColliderComponent>(Queries.Boxes, Only, [&](ECS::FEntity E, const SBoxColliderComponent& Box, const SGlobalTransformComponent& X)
             {
                 if (!Box.bAffectsNavigation || IsSimulated(E)) return;
                 FNavSourceEntry Entry;
@@ -1205,7 +1205,7 @@ namespace Lumina
                 Out.Add(Move(Entry));
             });
 
-            ForEachNavSource<SSphereColliderComponent>(Queries.Spheres, Only, [&](ECS::FEntity E, const SSphereColliderComponent& Sphere, const STransformComponent& X)
+            ForEachNavSource<SSphereColliderComponent>(Queries.Spheres, Only, [&](ECS::FEntity E, const SSphereColliderComponent& Sphere, const SGlobalTransformComponent& X)
             {
                 if (!Sphere.bAffectsNavigation || IsSimulated(E)) return;
                 FNavSourceEntry Entry;
@@ -1251,7 +1251,7 @@ namespace Lumina
                 });
             }
 
-            ForEachNavSource<SMeshColliderComponent, SStaticMeshComponent>(Queries.MeshColliders, Only, [&](ECS::FEntity E, const SMeshColliderComponent& MC, const STransformComponent& X, const SStaticMeshComponent* Fallback)
+            ForEachNavSource<SMeshColliderComponent, SStaticMeshComponent>(Queries.MeshColliders, Only, [&](ECS::FEntity E, const SMeshColliderComponent& MC, const SGlobalTransformComponent& X, const SStaticMeshComponent* Fallback)
             {
                 if (!MC.bAffectsNavigation) return;
                 CStaticMesh* Mesh = ResolveMeshColliderAsset(MC, Fallback);
@@ -1294,14 +1294,14 @@ namespace Lumina
             });
 
             // Fingerprinted on the shape, which the record holds, so a freed address cannot come back as the same id.
-            ForEachNavSource<SDynamicMeshColliderComponent>(Queries.DynamicMeshColliders, Only, [&](ECS::FEntity E, const SDynamicMeshColliderComponent& DMC, const STransformComponent& X)
+            ForEachNavSource<SDynamicMeshColliderComponent>(Queries.DynamicMeshColliders, Only, [&](ECS::FEntity E, const SDynamicMeshColliderComponent& DMC, const SGlobalTransformComponent& X)
             {
                 if (!DMC.bAffectsNavigation || !DMC.Shape || (DMC.Shape->bConvex && IsSimulated(E))) return;
                 FNavSourceEntry Entry;
                 Entry.Key = PackSourceKey(E, ENavColliderType::DynamicMesh);
                 Entry.ContentId = (uint64)(uintptr_t)DMC.Shape.Get();
                 Entry.Prim.Type = ENavColliderType::DynamicMesh;
-                Entry.Prim.World = X.ComputeWorldTransform().GetMatrix();
+                Entry.Prim.World = X.GetMatrix();
                 Entry.Prim.CollisionShape = DMC.Shape;
                 const FVector3& Mn = DMC.Shape->LocalMin;
                 const FVector3& Mx = DMC.Shape->LocalMax;
@@ -1313,7 +1313,7 @@ namespace Lumina
                 Out.Add(Move(Entry));
             });
 
-            ForEachNavSource<SCapsuleColliderComponent>(Queries.Capsules, Only, [&](ECS::FEntity E, const SCapsuleColliderComponent& Cap, const STransformComponent& X)
+            ForEachNavSource<SCapsuleColliderComponent>(Queries.Capsules, Only, [&](ECS::FEntity E, const SCapsuleColliderComponent& Cap, const SGlobalTransformComponent& X)
             {
                 if (!Cap.bAffectsNavigation) return;
                 FNavSourceEntry Entry;
@@ -1325,7 +1325,7 @@ namespace Lumina
                 Out.Add(Move(Entry));
             });
 
-            ForEachNavSource<SCylinderColliderComponent>(Queries.Cylinders, Only, [&](ECS::FEntity E, const SCylinderColliderComponent& Cyl, const STransformComponent& X)
+            ForEachNavSource<SCylinderColliderComponent>(Queries.Cylinders, Only, [&](ECS::FEntity E, const SCylinderColliderComponent& Cyl, const SGlobalTransformComponent& X)
             {
                 if (!Cyl.bAffectsNavigation || IsSimulated(E)) return;
                 FNavSourceEntry Entry;
@@ -1338,13 +1338,13 @@ namespace Lumina
             });
 
             // Character capsules are opt-in, since agents should not normally carve the navmesh.
-            ForEachNavSource<SCharacterPhysicsComponent>(Queries.Characters, Only, [&](ECS::FEntity E, const SCharacterPhysicsComponent& Cap, const STransformComponent& X)
+            ForEachNavSource<SCharacterPhysicsComponent>(Queries.Characters, Only, [&](ECS::FEntity E, const SCharacterPhysicsComponent& Cap, const SGlobalTransformComponent& X)
             {
                 if (!Cap.bAffectsNavigation) return;
                 FNavSourceEntry Entry;
                 Entry.Key = PackSourceKey(E, ENavColliderType::CharacterCapsule);
                 Entry.Prim.Type = ENavColliderType::CharacterCapsule;
-                FMatrix4 CapsuleWorld = X.ComputeWorldTransform().GetMatrix();
+                FMatrix4 CapsuleWorld = X.GetMatrix();
                 CapsuleWorld[3] = CapsuleWorld * FVector4(Cap.TranslationOffset.x, Cap.TranslationOffset.y, Cap.TranslationOffset.z, 1.0f);
                 Entry.Prim.World = CapsuleWorld;
                 Entry.Prim.Shape = FVector3(Cap.Radius, Cap.HalfHeight, 0.0f);
@@ -1353,11 +1353,11 @@ namespace Lumina
             });
 
             // A compound body is several primitives under one transform, so each child is its own source.
-            ForEachNavSource<SCompoundColliderComponent>(Queries.Compounds, Only, [&](ECS::FEntity E, const SCompoundColliderComponent& Compound, const STransformComponent& X)
+            ForEachNavSource<SCompoundColliderComponent>(Queries.Compounds, Only, [&](ECS::FEntity E, const SCompoundColliderComponent& Compound, const SGlobalTransformComponent& X)
             {
                 if (!Compound.bAffectsNavigation || IsSimulated(E)) return;
 
-                const FMatrix4 BodyWorld = X.ComputeWorldTransform().GetMatrix();
+                const FMatrix4 BodyWorld = X.GetMatrix();
                 for (int32 i = 0; i < Compound.Shapes.Num(); ++i)
                 {
                     const SCompoundSubShape& Child = Compound.Shapes[i];
@@ -1410,7 +1410,7 @@ namespace Lumina
             });
 
             // Area modifiers carry no triangles; the bake stamps their footprint onto the voxelized surface.
-            ForEachNavSource<SNavModifierComponent>(Queries.Modifiers, Only, [&](ECS::FEntity E, const SNavModifierComponent& Modifier, const STransformComponent& X)
+            ForEachNavSource<SNavModifierComponent>(Queries.Modifiers, Only, [&](ECS::FEntity E, const SNavModifierComponent& Modifier, const SGlobalTransformComponent& X)
             {
                 if (!Modifier.bEnabled) return;
                 if (Modifier.Extents.x <= 0.0f || Modifier.Extents.y <= 0.0f || Modifier.Extents.z <= 0.0f) return;
@@ -1418,7 +1418,7 @@ namespace Lumina
                 FNavSourceEntry Entry;
                 Entry.Key = PackSourceKey(E, ENavColliderType::AreaVolume, (uint32)Modifier.Area);
                 Entry.Prim.Type = ENavColliderType::AreaVolume;
-                Entry.Prim.World = X.ComputeWorldTransform().GetMatrix() * Math::Translate(FMatrix4(1.0f), Modifier.Offset);
+                Entry.Prim.World = X.GetMatrix() * Math::Translate(FMatrix4(1.0f), Modifier.Offset);
 
                 FVector3 LocalCorners[8];
                 BuildBoxCorners(Modifier.Extents, LocalCorners);
@@ -1440,14 +1440,14 @@ namespace Lumina
             });
 
             // Off-mesh links are stitched in by the bake; each endpoint has to land on walkable surface.
-            ForEachNavSource<SNavLinkComponent>(Queries.Links, Only, [&](ECS::FEntity E, const SNavLinkComponent& LinkComp, const STransformComponent& X)
+            ForEachNavSource<SNavLinkComponent>(Queries.Links, Only, [&](ECS::FEntity E, const SNavLinkComponent& LinkComp, const SGlobalTransformComponent& X)
             {
                 if (!LinkComp.bEnabled) return;
 
                 FNavSourceEntry Entry;
                 Entry.Key = PackSourceKey(E, ENavColliderType::OffMeshLink, PackLinkSubIndex(LinkComp));
                 Entry.Prim.Type = ENavColliderType::OffMeshLink;
-                Entry.Prim.World = X.ComputeWorldTransform().GetMatrix();
+                Entry.Prim.World = X.GetMatrix();
 
                 auto Link = MakeShared<FNavOffMeshLink>();
                 Link->Start = FVector3(Entry.Prim.World * FVector4(LinkComp.Start, 1.0f));
@@ -1466,7 +1466,7 @@ namespace Lumina
             });
 
             // Terrain heightfield needs both the collider and the source component.
-            ForEachNavSource<STerrainColliderComponent, STerrainComponent>(Queries.TerrainColliders, Only, [&](ECS::FEntity E, const STerrainColliderComponent& TC, const STransformComponent& X, const STerrainComponent* Terrain)
+            ForEachNavSource<STerrainColliderComponent, STerrainComponent>(Queries.TerrainColliders, Only, [&](ECS::FEntity E, const STerrainColliderComponent& TC, const SGlobalTransformComponent& X, const STerrainComponent* Terrain)
             {
                 if (!TC.bAffectsNavigation) return;
                 if (!Terrain || Terrain->GetStore() == nullptr) return;
@@ -1475,7 +1475,7 @@ namespace Lumina
                 Entry.ContentId = Terrain->CPUState.HeightmapVersion;
                 Entry.Prim.Type = ENavColliderType::Terrain;
                 // Terrain draws and collides axis aligned and unscaled, so its navmesh takes only the entity's position.
-                Entry.Prim.World = Math::Translate(FMatrix4(1.0f), FVector3(X.ComputeWorldTransform().GetMatrix()[3]));
+                Entry.Prim.World = Math::Translate(FMatrix4(1.0f), FVector3(X.GetMatrix()[3]));
                 const float Half = Terrain->TileWorldSize * 0.5f;
                 const FVector3 Corners[8] = {
                     {-Half, 0.0f, -Half}, { Half, 0.0f, -Half}, { Half, 0.0f,  Half}, {-Half, 0.0f,  Half},
@@ -1852,11 +1852,11 @@ namespace Lumina
                 FScopeLock Lock(Sources.PendingLock);
                 swap(Work, Sources.Pending);
             }
-            if (Queries.Transforms.HasAnyChangeSince<STransformComponent>(MovedSince))
+            if (Queries.Transforms.HasAnyChangeSince<SGlobalTransformComponent>(MovedSince))
             {
                 for (const auto& [Owner, Keys] : Sources.KeysOfEntity)
                 {
-                    if (Queries.Transforms.HasChangedSince<STransformComponent>(Owner, MovedSince))
+                    if (Queries.Transforms.HasChangedSince<SGlobalTransformComponent>(Owner, MovedSince))
                     {
                         Work.Add(Owner);
                     }
@@ -1997,7 +1997,7 @@ namespace Lumina
         }
 
         void TickComponent(const SSystemContext& Context, CNavMeshSystem::FSourceQueries& Queries, const FSignificanceState& SignificanceState,
-                           SNavMeshComponent& Comp, const STransformComponent* Transform, FNavSourceTracker& Sources)
+                           SNavMeshComponent& Comp, const SGlobalTransformComponent* Transform, FNavSourceTracker& Sources)
         {
             // Held until the mesh can take them, so a change made while it baked or hydrated still rebakes its tiles.
             if (Comp.bDynamicRebuild && !Sources.Changes.IsEmpty())
@@ -2016,7 +2016,7 @@ namespace Lumina
             // Scale always mirrors, location only in the editor, since runtime keeps the serialized Center.
             if (Transform)
             {
-                const FTransform& WT = Transform->ComputeWorldTransform();
+                const FTransform& WT = Transform->Get();
                 const FVector3 WS = WT.GetScale();
                 Comp.Runtime.WorldScale = FVector3(std::fabs(WS.x), std::fabs(WS.y), std::fabs(WS.z));
                 if (Context.GetWorldType() == EWorldType::Editor)
@@ -2588,9 +2588,9 @@ namespace Lumina
         void OnNavMeshConstructed(ECS::FRegistry& Reg, ECS::FEntity Entity)
         {
             SNavMeshComponent& Nav = Reg.Get<ECS::Write<SNavMeshComponent>>(Entity);
-            if (auto* Xform = Reg.TryGet<ECS::Read<STransformComponent>>(Entity))
+            if (Reg.HasAll<STransformComponent>(Entity))
             {
-                Nav.Center = Xform->ComputeWorldTransform().GetLocation();
+                Nav.Center = ECS::Utils::ComputeWorldTransform(Reg, Entity).GetLocation();
             }
         }
 
@@ -2623,7 +2623,7 @@ namespace Lumina
 
         NavMeshSystemInternal::UpdateSources(Context, SourceQueries, *Tracker, !Volumes.IsEmpty());
 
-        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const STransformComponent* Transform)
+        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const SGlobalTransformComponent* Transform)
         {
             SNavMeshComponent& Comp = CompMut.GetMut();
             NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, Comp, Transform, *Tracker);
@@ -2647,7 +2647,7 @@ namespace Lumina
                 Sources.Counts[0], Sources.Counts[1], Sources.Counts[2], Sources.Counts[3]);
         }
 
-        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const STransformComponent* Transform)
+        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const SGlobalTransformComponent* Transform)
         {
             SNavMeshComponent& Comp = CompMut.GetMut();
             NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, Comp, Transform, Sources);
@@ -2657,7 +2657,7 @@ namespace Lumina
     void CNavMeshSystem::OnTeardown(const SExclusiveContext& Context)
     {
         LUMINA_PROFILE_SCOPE();
-        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const STransformComponent*)
+        Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const SGlobalTransformComponent*)
         {
             SNavMeshComponent& Comp = CompMut.GetMut();
             if (Comp.Runtime.ActiveBake)

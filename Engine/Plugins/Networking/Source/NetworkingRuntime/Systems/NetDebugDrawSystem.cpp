@@ -138,10 +138,10 @@ namespace Lumina
             for (const auto& [Guid, Entry] : View.Relevant)
             {
                 const ECS::FEntity Entity = Net->GuidTable.Find(SNetGUID{ Guid });
-                const STransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
+                const SGlobalTransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity) : nullptr;
                 if (Transform != nullptr)
                 {
-                    Draw->DrawPoint(Transform->GetWorldLocation(), 0.5f, kTierColors[static_cast<int32>(Entry.Tier) & 3], 2.0f, -1.0f, false);
+                    Draw->DrawPoint(Transform->GetLocation(), 0.5f, kTierColors[static_cast<int32>(Entry.Tier) & 3], 2.0f, -1.0f, false);
                     ++Held;
                 }
             }
@@ -192,8 +192,8 @@ namespace Lumina
         int32 Proxies = 0;
         int32 Extrapolating = 0;
         double DelaySum = 0.0;
-        Registry.View<SNetworkComponent, FRepTransform, ECS::Read<STransformComponent>>().ForEach(
-            [&](ECS::FEntity, const SNetworkComponent& Net, const FRepTransform& Rep, const STransformComponent& Transform)
+        Registry.View<SNetworkComponent, FRepTransform, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity, const SNetworkComponent& Net, const FRepTransform& Rep, const SGlobalTransformComponent& Transform)
         {
             if (Net.LocalRole != ENetRole::SimulatedProxy || Rep.Ring.Count == 0)
             {
@@ -206,7 +206,7 @@ namespace Lumina
             const bool bExtrapolating = RenderTime > Newest.Time;
 
             // The rendered pose trails the newest sample by the interpolation delay, red once it runs past it.
-            const FVector3 Rendered = Transform.GetWorldLocation();
+            const FVector3 Rendered = Transform.GetLocation();
             const FVector4 Color = bExtrapolating ? kExtrapolateColor : kSampleColor;
             for (int32 Index = 0; Index < Rep.Ring.Count; ++Index)
             {

@@ -223,10 +223,7 @@ namespace Lumina
         void Sync(CWorld& World, TSpan<const ECS::FEntity> Moved = {});
 
         // Drops every primitive and re-arms a full rescan.
-        void Reset(ECS::FRegistry* Registry);
-
-        // Drops every primitive, for a renderer going away.
-        void Shutdown(ECS::FRegistry& Registry);
+        void Reset();
 
         // Remaps Foreground-layer instances for this camera, or draws them in place when it has no foreground. Call before Sync.
         void SetForegroundView(const FViewVolume& View, const FViewLayerSettings& Layers);

@@ -94,7 +94,7 @@ namespace Lumina
             return;
         }
 
-        STransformComponent& MeshTransform = World->GetComponent<STransformComponent>(MeshEntity);
+        const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
         FQuat Rotation = Math::FindLookAtRotation(MeshTransform.GetLocalLocation() + FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());

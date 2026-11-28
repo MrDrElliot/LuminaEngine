@@ -2,7 +2,6 @@
 #include "PersistentEntities.h"
 
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
-#include "Components/DirtyComponent.h"
 #include "Components/PersistentComponent.h"
 #include "Components/TagComponent.h"
 #include "Components/TransformComponent.h"
@@ -163,7 +162,6 @@ namespace Lumina
         for (const auto& [Staged, Entity] : Arrived)
         {
             ArrivedSet.Add(Entity);
-            ECS::Utils::MarkTransformDirty(Registry, Entity);
         }
 
         for (FCarriedScript& Carried : Scripts)

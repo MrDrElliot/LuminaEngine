@@ -31,7 +31,7 @@ namespace Lumina
         return EntityRegistry.Patch<T>(Entity, Forward<TFunc>(Func));
     }
 
-    template<typename T> requires (!std::is_empty_v<T>)
+    template<typename T> requires (!std::is_empty_v<ECS::TBareComponent<T>>)
     auto& CWorld::GetComponent(this auto& Self, ECS::FEntity Entity)
     {
         return Self.EntityRegistry.template Get<T>(Entity);

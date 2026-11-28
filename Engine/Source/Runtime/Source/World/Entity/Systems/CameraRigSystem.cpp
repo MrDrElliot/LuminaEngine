@@ -53,9 +53,9 @@ namespace Lumina
         }
 
         // A settled rig leaves the transform unstamped so Changed<STransformComponent> readers skip it.
-        static void ApplyWorldPose(ECS::TMut<STransformComponent> XformMut, const FVector3& Location, const FQuat& Rotation)
+        template<typename TTransforms>
+        void ApplyWorldPose(const TTransforms& Transforms, ECS::FEntity Entity, ECS::TMut<STransformComponent> XformMut, const FTransform& Current, const FVector3& Location, const FQuat& Rotation)
         {
-            const FTransform Current = XformMut.Get().ComputeWorldTransform();
             if (Math::IsNearlyEqual(Current.GetLocation(), Location) && Math::IsSameRotation(Current.GetRotation(), Rotation))
             {
                 return;
@@ -65,7 +65,7 @@ namespace Lumina
             World.SetLocation(Location);
             World.SetRotation(Rotation);
             World.SetScale(Current.GetScale());
-            XformMut.GetMut().SetWorldTransform(World);
+            XformMut.GetMut().SetLocalTransform(ECS::Utils::WorldToLocal(Transforms, Entity, World));
         }
     }
 
@@ -77,24 +77,24 @@ namespace Lumina
         Physics::IPhysicsQueries* PhysicsQueries = Context.GetPhysics();
 
         //~ Follow eases toward Target + Offset, optionally facing the target.
-        Followers.ForEach([&](ECS::TMut<SCameraFollowComponent> FollowMut, ECS::TMut<STransformComponent> XformMut)
+        Followers.ForEach([&](ECS::FEntity Entity, ECS::TMut<SCameraFollowComponent> FollowMut, ECS::TMut<STransformComponent> XformMut)
         {
-            const STransformComponent* TargetXform = Targets.TryGet<STransformComponent>(FollowMut.Get().Target);
-            if (TargetXform == nullptr)
+            const ECS::FEntity Target = FollowMut.Get().Target;
+            if (!Targets.Contains(Target))
             {
                 return;
             }
 
-            const STransformComponent& Xform = XformMut.Get();
             SCameraFollowComponent& Follow = FollowMut.GetMut();
-            const FTransform TargetWorld = TargetXform->ComputeWorldTransform();
+            const FTransform TargetWorld = ECS::Utils::ComputeWorldTransform(Targets, Target);
             const FVector3 TargetPos = TargetWorld.GetLocation();
 
             const FVector3 DesiredPos = Follow.bWorldSpaceOffset
                 ? TargetPos + Follow.Offset
                 : TargetPos + TargetWorld.TransformDirection(Follow.Offset);
 
-            FQuat DesiredRot = Xform.ComputeWorldTransform().GetRotation();
+            const FTransform Own = ECS::Utils::ComputeWorldTransform(Targets, Entity);
+            FQuat DesiredRot = Own.GetRotation();
             if (Follow.bLookAtTarget)
             {
                 const FVector3 LookPoint = TargetPos + Follow.LookAtOffset;
@@ -129,29 +129,29 @@ namespace Lumina
                 }
             }
 
-            ApplyWorldPose(XformMut, Follow.CurrentPosition, Follow.CurrentRotation);
+            ApplyWorldPose(Targets, Entity, XformMut, Own, Follow.CurrentPosition, Follow.CurrentRotation);
         });
 
         //~ Spring arm places the camera a collision-shortened distance behind the pivot.
         SpringArms.ForEach([&](ECS::FEntity Entity, ECS::TMut<SSpringArmComponent> ArmMut, ECS::TMut<STransformComponent> XformMut)
         {
-            const STransformComponent& Xform = XformMut.Get();
             SSpringArmComponent& Arm = ArmMut.GetMut();
             const ECS::FEntity Target = Arm.Target;
-            const STransformComponent* TargetXform = Targets.TryGet<STransformComponent>(Target);
-            const bool bHasTarget = TargetXform != nullptr;
+            const bool bHasTarget = Targets.Contains(Target);
+            const FTransform Own = ECS::Utils::ComputeWorldTransform(Targets, Entity);
 
             FVector3 PivotBase;
             FQuat ControlRot;
             if (bHasTarget)
             {
-                PivotBase  = TargetXform->ComputeWorldTransform().GetLocation();
-                ControlRot = Arm.bUseControlRotation ? Xform.ComputeWorldTransform().GetRotation() : TargetXform->ComputeWorldTransform().GetRotation();
+                const FTransform TargetWorld = ECS::Utils::ComputeWorldTransform(Targets, Target);
+                PivotBase  = TargetWorld.GetLocation();
+                ControlRot = Arm.bUseControlRotation ? Own.GetRotation() : TargetWorld.GetRotation();
             }
             else
             {
-                PivotBase  = Xform.ComputeWorldTransform().GetLocation();
-                ControlRot = Xform.ComputeWorldTransform().GetRotation();
+                PivotBase  = Own.GetLocation();
+                ControlRot = Own.GetRotation();
             }
 
             const FVector3 Pivot = PivotBase + Arm.TargetOffset;
@@ -201,7 +201,7 @@ namespace Lumina
             }
 
             const FVector3 FinalPos = Arm.CurrentPivot + Back * Arm.CurrentArmLength + SocketWorld;
-            ApplyWorldPose(XformMut, FinalPos, ControlRot);
+            ApplyWorldPose(Targets, Entity, XformMut, Own, FinalPos, ControlRot);
         });
     }
 }
