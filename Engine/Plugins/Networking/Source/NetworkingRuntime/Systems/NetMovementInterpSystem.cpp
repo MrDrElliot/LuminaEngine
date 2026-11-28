@@ -94,7 +94,8 @@ namespace Lumina
             {
                 return;
             }
-            Transform->SetLocalLocationAndRotation(Pos, Rot);
+            Transform->SetLocalLocation(Pos);
+            Transform->SetLocalRotation(Rot);
             Transform->SetLocalScale(Scale);
         }, 16u);
     }

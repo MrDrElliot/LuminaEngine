@@ -22,6 +22,7 @@
 #include "World/Subsystems/WorldSettings.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
 {
@@ -798,7 +799,9 @@ namespace Lumina::Physics
             {
                 return;
             }
-            TransformStorage.Get(Entity).SetLocalLocationAndRotation(Location, Rotation);
+            FTransform& Local = TransformStorage.Get(Entity).LocalTransform;
+            Local.SetLocation(Location);
+            Local.SetRotation(Rotation);
         };
 
         // A static or kinematic body under a simulated one rides along, while a simulated descendant keeps its own motion.

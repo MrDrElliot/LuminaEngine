@@ -26,6 +26,7 @@
 #include "Platform/Time/PlatformTime.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
+#include "World/Entity/Components/Component.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Core/Object/ManagedInstance.h"
 #include "Scripting/EntityScript.h"

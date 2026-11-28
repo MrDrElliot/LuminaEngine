@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "AudioSystem.h"
 #include "CameraSystem.h"
+#include "TransformPropagationSystem.h"
 #include "Assets/AssetTypes/Audio/AudioStream.h"
 #include "Audio/AudioGlobals.h"
 #include "Audio/AudioSettings.h"
@@ -15,7 +16,7 @@ namespace Lumina
         QueuesNoCommands();
 
         RequireUpdate(EUpdateStage::FrameEnd);
-        RunsAfter<CCameraSystem>();
+        RunsAfter<CCameraSystem, CTransformPropagationSystem>();
         ExcludeFromHasWork(Transforms);
     }
 
@@ -232,11 +233,11 @@ namespace Lumina
 				}
 
 				const SGlobalTransformComponent& Transform = Transforms.Get<SGlobalTransformComponent>(Ears);
-				const FVector3 Position = Transform.Get().GetLocation();
+				const FVector3 Position = Transform.Transform.GetLocation();
 
 				const FVector3 Velocity = Kinematics.GetVelocity(Ears);
 
-				Audio::Context().UpdateListener(Index, Position, Transform.Get().GetRotation(),
+				Audio::Context().UpdateListener(Index, Position, Transform.Transform.GetRotation(),
 					Listener.bApplyDoppler ? Velocity : FVector3(0.0f));
 
 				if (!bHasListener || Index == 0)
@@ -272,7 +273,7 @@ namespace Lumina
 			Sources.ForEach([&](ECS::FEntity Entity, ECS::TMut<SAudioSourceComponent> Source, const SGlobalTransformComponent& Transform)
 			{
 				const SAudioSourceComponent& Audio = Source.Get();
-				const FVector3 Position = Transform.Get().GetLocation();
+				const FVector3 Position = Transform.Transform.GetLocation();
 				Source.SetIfChanged(&SAudioSourceComponent::LastPosition, Position);
 
 				// The mixer may have retired the voice (one-shot ended, evicted by a higher priority).
@@ -415,7 +416,7 @@ namespace Lumina
 					if (Audio.bSpatialized && Transforms.Contains(Entity))
 					{
 						const SGlobalTransformComponent& Transform = Transforms.Get<SGlobalTransformComponent>(Entity);
-						Audio::Context().SetPosition(Audio.ActiveHandle, Transform.Get().GetLocation());
+						Audio::Context().SetPosition(Audio.ActiveHandle, Transform.Transform.GetLocation());
 					}
 
 					if (Audio.bVolumeDirty)

@@ -542,7 +542,29 @@ namespace Lumina::ECS
         {
             if constexpr (TComponentTraits<T>::bHasRequired)
             {
-                InsertRequired(GetComponentTypeID<T>(), Entity);
+                T::Requires::ForEachEntry([&](auto Tag)
+                {
+                    using TEntry = typename decltype(Tag)::type;
+                    using C = typename TEntry::Component;
+                    if constexpr (!std::is_same_v<C, T>)
+                    {
+                        const TComponentStorage<C> Storage = AssureStorage<C>();
+                        if (Storage.Contains(Entity))
+                        {
+                            return;
+                        }
+                        if constexpr (CDataComponent<C>)
+                        {
+                            TEntry::Initialize(Storage.Emplace(Entity));
+                        }
+                        else
+                        {
+                            Storage.Emplace(Entity);
+                        }
+                        InsertRequiredOf<C>(Entity);
+                        Storage.GetSet()->Signals.OnConstruct.Broadcast(*this, Entity);
+                    }
+                });
             }
         }
 

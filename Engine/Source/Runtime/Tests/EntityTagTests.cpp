@@ -38,7 +38,7 @@ TEST(EntityTags, SetTagListsOnce)
     ECS::Utils::SetEntityTag(Registry, Entity, FName("Boss"));
     EXPECT_EQ(TagsOf(Registry, Entity), TVector<FName>{ FName("Boss") }) << "setting replaces rather than adds";
 
-    ECS::Utils::ClearEntityTag(Registry, Entity);
+    ECS::Utils::SetEntityTag(Registry, Entity, FName());
     EXPECT_TRUE(TagsOf(Registry, Entity).IsEmpty());
 }
 
@@ -79,7 +79,7 @@ TEST(EntityTags, CopyKeepsEveryTag)
     CPrefab::CopyRegistry(Source, Dest, Map);
 
     const ECS::FEntity Copy = Map[Entity];
-    EXPECT_TRUE(ECS::Utils::EntityHasTag(FName("Enemy"), Dest, Copy));
-    EXPECT_TRUE(ECS::Utils::EntityHasTag(FName("Flying"), Dest, Copy));
+    EXPECT_TRUE(ECS::Utils::EntityHasTag(Dest, Copy, FName("Enemy")));
+    EXPECT_TRUE(ECS::Utils::EntityHasTag(Dest, Copy, FName("Flying")));
     EXPECT_EQ(TagsOf(Dest, Copy).Num(), 2);
 }

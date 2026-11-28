@@ -20,6 +20,7 @@
 #include "World/Entity/Components/TerrainComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
 {

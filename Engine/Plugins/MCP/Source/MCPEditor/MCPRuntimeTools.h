@@ -403,6 +403,10 @@ namespace Lumina
         PROPERTY()
         float Ms = 0.0f;
 
+        // From the frame's first timestamp on any queue, so gaps between passes read as idle time.
+        PROPERTY()
+        float StartMs = 0.0f;
+
         // Time not covered by a child pass, so a large value on a parent marks work with no finer marker.
         PROPERTY()
         float SelfMs = 0.0f;
@@ -439,6 +443,10 @@ namespace Lumina
         // Async compute time that ran while graphics was also busy.
         PROPERTY()
         float AsyncOverlapMs = 0.0f;
+
+        // Graphics idle since the previous frame's last graphics work, negative when that frame was not resolved.
+        PROPERTY()
+        float GraphicsIdleBeforeMs = -1.0f;
 
         PROPERTY()
         TVector<SGpuPassTime> Passes;

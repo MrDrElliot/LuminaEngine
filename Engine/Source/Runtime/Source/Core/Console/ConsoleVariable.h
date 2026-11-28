@@ -1,27 +1,26 @@
 ﻿#pragma once
 #include "Core/Templates/NumericLimits.h"
 #include <cmath>
-#include <limits>
 #include "Containers/HashTable.h"
-#include "Core/Assertions/Assert.h"
-#include "Containers/Name.h"
 #include "Containers/String.h"
+#include "Containers/Vector.h"
+#include "Core/Assertions/Assert.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "Core/Templates/Optional.h"
 #include "Core/Variant/Variant.h"
 #include "Core/Json/Json.h"
+#include "Memory/SmartPtr.h"
 
 namespace Lumina
 {
-    
-    using CVarValueType = TVariant<int32, float, bool, FStringView>;
+    using CVarValueType = TVariant<int32, float, bool, FString>;
 
     template<typename T, typename Variant>
     struct IsVariantMember;
-    
+
     template<typename T, typename... Types>
-    struct IsVariantMember<T, TVariant<Types...>>  : std::disjunction<std::is_same<T, Types>...> {};
-    
+    struct IsVariantMember<T, TVariant<Types...>> : std::disjunction<std::is_same<T, Types>...> {};
+
     template<typename T>
     concept ValidConsoleVarType = IsVariantMember<T, CVarValueType>::value;
 
@@ -31,9 +30,10 @@ namespace Lumina
         requires(std::is_same_v<T, int32>)
         TOptional<T> ParseValue(FStringView Str)
         {
+            const FString Terminated(Str);
             char* End = nullptr;
-            long long Value = std::strtoll(Str.GetData(), &End, 10);
-            if (End != Str.GetData() && Value >= TNumericLimits<T>::Min() && Value <= TNumericLimits<T>::Max())
+            const long long Value = std::strtoll(*Terminated, &End, 10);
+            if (End != *Terminated && Value >= TNumericLimits<T>::Min() && Value <= TNumericLimits<T>::Max())
             {
                 return static_cast<T>(Value);
             }
@@ -44,9 +44,10 @@ namespace Lumina
         requires(std::is_floating_point_v<T>)
         TOptional<T> ParseValue(FStringView Str)
         {
+            const FString Terminated(Str);
             char* End = nullptr;
-            const T Value = static_cast<T>(std::strtod(Str.GetData(), &End));
-            if (End != Str.GetData() && std::isfinite(Value))
+            const T Value = static_cast<T>(std::strtod(*Terminated, &End));
+            if (End != *Terminated && std::isfinite(Value))
             {
                 return Value;
             }
@@ -69,28 +70,23 @@ namespace Lumina
         }
 
         template<typename T>
-        requires(std::is_same_v<T, FStringView> || std::is_convertible_v<T, FStringView>)
+        requires(std::is_same_v<T, FString>)
         TOptional<T> ParseValue(FStringView Str)
         {
-            return Str;
+            return FString(Str);
         }
+
+        RUNTIME_API FString FormatValue(const CVarValueType& Value);
     }
 
+    // Names and hints are views, so a variable registered from code keeps its literals and one the registry owns keeps its own copies.
     struct RUNTIME_API FConsoleVariable
     {
-        FStringView Name;
-        FStringView Hint;
-        CVarValueType* ValuePtr;
+        FStringView   Name;
+        FStringView   Hint;
+        CVarValueType Value;
         CVarValueType DefaultValue;
-        void (*OnChange)(const CVarValueType&);
-
-        FConsoleVariable(FStringView InName, FStringView InHint, CVarValueType* InPtr, const CVarValueType& InDefault, void (*InCallback)(const CVarValueType&) = nullptr)
-            : Name(InName)
-            , Hint(InHint)
-            , ValuePtr(InPtr)
-            , DefaultValue(InDefault)
-            , OnChange(InCallback)
-        {}
+        void        (*OnChange)(const CVarValueType&) = nullptr;
     };
 
     struct RUNTIME_API FConsoleCommand
@@ -137,15 +133,22 @@ namespace Lumina
     {
     public:
 
-        using FConsoleContainer = TInlineHashMap<FStringView, FConsoleVariable, 100>;
+        using FConsoleContainer = TInlineHashMap<FStringView, FConsoleVariable*, 100>;
         using FCommandContainer = TInlineHashMap<FStringView, FConsoleCommand, 100>;
-
 
         static FConsoleRegistry& Get() noexcept;
 
+        FConsoleRegistry() = default;
+        FConsoleRegistry(const FConsoleRegistry&) = delete;
+        FConsoleRegistry& operator=(const FConsoleRegistry&) = delete;
 
-        void Register(FConsoleVariable&& Var) noexcept;
+        // The variable must outlive its registration, and a name taken by another variable keeps the first one.
+        void Register(FConsoleVariable& Var) noexcept;
+        void Unregister(FConsoleVariable& Var) noexcept;
         void RegisterCommand(FConsoleCommand&& Cmd) noexcept;
+
+        // A variable the registry owns, for callers such as scripts with no storage of their own. Null when the name holds another type.
+        FConsoleVariable* FindOrAdd(FStringView Name, const CVarValueType& DefaultValue, FStringView Hint);
 
         FConsoleVariable* Find(FStringView Name);
         FConsoleCommand* FindCommand(FStringView Name);
@@ -164,27 +167,19 @@ namespace Lumina
         const T* TryGetAs(FStringView Name)
         {
             FConsoleVariable* ConsoleVar = Find(Name);
-            return ConsoleVar != nullptr ? Containers::GetIf<T>(ConsoleVar->ValuePtr) : nullptr;
+            return ConsoleVar != nullptr ? Containers::GetIf<T>(&ConsoleVar->Value) : nullptr;
         }
 
-        /** Sets a variable and runs its OnChange, so a set from code behaves like one typed at the console. */
+        // Runs OnChange, so a set from code behaves like one typed at the console.
         template<ValidConsoleVarType T>
         bool SetAs(FStringView Name, const T& Value)
         {
             FConsoleVariable* ConsoleVar = Find(Name);
-            if (ConsoleVar == nullptr)
-            {
-                return false;
-            }
-
-            ConsoleVar->ValuePtr->Emplace<T>(Value);
-
-            if (ConsoleVar->OnChange != nullptr)
-            {
-                ConsoleVar->OnChange(*(ConsoleVar->ValuePtr));
-            }
-            return true;
+            return ConsoleVar != nullptr && Set(*ConsoleVar, CVarValueType(Value));
         }
+
+        // Refuses a value of another type than the variable holds.
+        static bool Set(FConsoleVariable& Var, CVarValueType Value);
 
         const FConsoleContainer& GetAll() const;
         const FCommandContainer& GetAllCommands() const;
@@ -202,7 +197,7 @@ namespace Lumina
         void SaveToConfig();
         void LoadFromConfig();
 
-        // Writes the numeric and bool variables that differ from their defaults, keeping entries for names not registered yet.
+        // Writes the variables that differ from their defaults, keeping entries for names not registered yet.
         bool SaveToFile(FStringView Path);
         bool LoadFromFile(FStringView Path);
 
@@ -210,51 +205,57 @@ namespace Lumina
 
     private:
 
+        struct FOwnedVariable
+        {
+            FString          Name;
+            FString          Hint;
+            FConsoleVariable Variable;
+        };
+
         FConsoleContainer ConsoleVariables;
         FCommandContainer ConsoleCommands;
+        TVector<TUniquePtr<FOwnedVariable>> OwnedVariables;
         FJsonValue LoadedConfig;
     };
 
-
-    
     template<ValidConsoleVarType T>
     class TConsoleVar
     {
     public:
-        
-        static void DefaultCallback(const CVarValueType&) {}
-        
-        TConsoleVar(FStringView Name, T DefaultValue, FStringView Hint, void(*InCallback)(const CVarValueType&) = DefaultCallback) noexcept
-            : Storage(DefaultValue)
+
+        TConsoleVar(FStringView Name, T DefaultValue, FStringView Hint, void(*InOnChange)(const CVarValueType&) = nullptr) noexcept
+            : Variable{ Name, Hint, CVarValueType(DefaultValue), CVarValueType(Move(DefaultValue)), InOnChange }
         {
-            FConsoleVariable Var(Name, Hint, &Storage, Storage, InCallback);
-            FConsoleRegistry::Get().Register(Move(Var));
+            FConsoleRegistry::Get().Register(Variable);
         }
 
-
-        T GetValue() const
+        ~TConsoleVar()
         {
-            return Containers::Get<T>(Storage);
+            FConsoleRegistry::Get().Unregister(Variable);
         }
 
+        TConsoleVar(const TConsoleVar&) = delete;
+        TConsoleVar& operator=(const TConsoleVar&) = delete;
+
+        const T& GetValue() const
+        {
+            return Containers::Get<T>(Variable.Value);
+        }
+
+        // Writes without running OnChange, for a variable code counts down itself.
         T* GetValuePtr()
         {
-            return Containers::GetIf<T>(&Storage);
-        }
-
-        const T* GetValuePtr() const
-        {
-            return Containers::GetIf<T>(&Storage);
+            return Containers::GetIf<T>(&Variable.Value);
         }
 
         explicit operator bool() const
         {
             return GetValue();
         }
-        
+
     private:
 
-        CVarValueType Storage;
+        FConsoleVariable Variable;
     };
 
     class FAutoConsoleCommand

@@ -15,6 +15,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/CameraSystem.h"
 #include "World/Entity/Systems/SystemSingletons.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

@@ -22,11 +22,10 @@ public class RmlUi : LuminaThirdPartyModuleRules
         PrivateDefinitions.Add("RMLUI_VERSION=\"6.3\"");
         PrivateDefinitions.Add("RMLUI_FONT_ENGINE_FREETYPE");
 
-        // RmlUi ships its own zones for layout, styling and parsing, which a capture otherwise shows as one opaque update.
-        if (LuminaFeatures.IsActive(Target, LuminaFeatures.Tracy))
+        // RMLUI_TRACY_PROFILING comes from the opt-in RmlUiProfiling feature, since its per-element zones cost more than the UI they time.
+        if (LuminaFeatures.IsActive(Target, LuminaFeatures.Tracy) && LuminaFeatures.IsActive(Target, LuminaFeatures.RmlUiProfiling))
         {
             PrivateDependencyModuleNames.Add("Tracy");
-            PrivateDefinitions.Add("RMLUI_TRACY_PROFILING");
         }
 
         // Vendored and trimmed to Core plus Debugger.

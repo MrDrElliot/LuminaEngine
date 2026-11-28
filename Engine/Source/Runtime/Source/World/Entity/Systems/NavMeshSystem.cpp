@@ -38,6 +38,7 @@
 #include "World/WorldTypes.h"
 #include "Log/Log.h"
 #include "Renderer/MeshQuantization.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -157,7 +158,7 @@ namespace Lumina
                 {
                     if (!Modifier.bEnabled) return;
 
-                    const FTransform& WT = Xform.Get();
+                    const FTransform& WT = Xform.Transform;
                     const FVector3 Scale = WT.GetScale();
                     const FVector3 Center = WT.TransformPosition(Modifier.Offset);
                     const FVector3 Half(Modifier.Extents.x * std::fabs(Scale.x), Modifier.Extents.y * std::fabs(Scale.y), Modifier.Extents.z * std::fabs(Scale.z));
@@ -2016,7 +2017,7 @@ namespace Lumina
             // Scale always mirrors, location only in the editor, since runtime keeps the serialized Center.
             if (Transform)
             {
-                const FTransform& WT = Transform->Get();
+                const FTransform& WT = Transform->Transform;
                 const FVector3 WS = WT.GetScale();
                 Comp.Runtime.WorldScale = FVector3(std::fabs(WS.x), std::fabs(WS.y), std::fabs(WS.z));
                 if (Context.GetWorldType() == EWorldType::Editor)

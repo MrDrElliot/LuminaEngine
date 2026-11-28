@@ -219,6 +219,14 @@ namespace Lumina::ECS
             return BoundRegistry();
         }
 
+        // The same for a helper that writes, such as ECS::Utils::PropagateTransforms into the global transforms.
+        template<typename... Cs>
+        NODISCARD FRegistry& WriteRegistryFor() const
+        {
+            static_assert(((GrantOf<Cs> == 2) && ...), "WriteRegistryFor reaches only the components this query names as Write");
+            return BoundRegistry();
+        }
+
         template<typename C>
         NODISCARD auto& Get(FEntity Entity) const
         {

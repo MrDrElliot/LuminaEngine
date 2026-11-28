@@ -1083,6 +1083,40 @@ namespace Lumina
         
         void RenderCaptureView(RHI::FCmdListH CL);
 
+        //~ The primary view's frame, recorded segment by segment so the queue plumbing stays out of the pass lists.
+
+        // What RenderView threads from one segment to the next, rebuilt every frame.
+        struct FFrameSegments
+        {
+            RHI::FCmdListH      CL;
+            RHI::FCmdListH      CullCL;
+            RHI::FCmdListH      ComputeCL;
+            // Held until the overlap has recorded, so the staging fills run under the whole recording rather than its head.
+            RHI::FCmdListH      GeometryCL;
+            RHI::FSemaphoreInfo AsyncComputeWait = {};
+            // Released by graphics before the compute segment, then by compute back to graphics before shading.
+            TInlineVector<RHI::FTextureH, 4> ToCompute;
+            TInlineVector<RHI::FTextureH, 4> ToGraphics;
+            bool bAsyncCompute         = false;
+            bool bCullOnCompute        = false;
+            // Captures and probe bakes draw the scene again past the upscale, and a callback there may read anything.
+            bool bLateSceneReaders     = false;
+            bool bShadingWaitSubmitted = false;
+            bool bGTAOPrefiltered      = false;
+        };
+
+        FFrameSegments BeginFrameSegments(const FFrameData& Frame);
+        void RenderGeometrySegment(FFrameSegments& Segments);
+        void BeginComputeSegment(FFrameSegments& Segments);
+        void RenderComputeSegment(FFrameSegments& Segments);
+        void BeginOverlapSegment(FFrameSegments& Segments);
+        void RenderOverlapSegment(FFrameSegments& Segments);
+        void BeginShadingSegment(FFrameSegments& Segments);
+        void RenderShadingSegment(FFrameSegments& Segments);
+        void BeginPostSegment(FFrameSegments& Segments);
+        void RenderPostSegment(FFrameSegments& Segments);
+        void SubmitFrameSegments(FFrameSegments& Segments);
+
         //~ Render callbacks, which run on the primary view only.
 
         FRenderContext MakeRenderContext(RHI::FCmdListH CL, ERenderStage Stage);

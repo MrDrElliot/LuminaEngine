@@ -50,7 +50,7 @@ namespace Lumina
                 continue;
             }
 
-            SpawnComponent->Spawn(Context.GetWorld(), Transform->Get());
+            SpawnComponent->Spawn(Context.GetWorld(), Transform->Transform);
         }
     }
 
@@ -91,7 +91,7 @@ namespace Lumina
             const float Remainder = SpawnComponent.TimeUntilNextSpawn;
             SpawnComponent.TimeUntilNextSpawn = Math::Max(PrefabSpawnerSystemInternal::DrawSpawnInterval(SpawnComponent.SpawnTimeRange) + Remainder, 0.0001f);
 
-            Context.Defer([Entity, At = Transform.Get()](const SExclusiveContext& X)
+            Context.Defer([Entity, At = Transform.Transform](const SExclusiveContext& X)
             {
                 ECS::FRegistry& Registry = X.GetRegistry();
                 if (const SPrefabSpawnerComponent* Live = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SPrefabSpawnerComponent>>(Entity) : nullptr)

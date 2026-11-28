@@ -11,6 +11,7 @@
 #include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 #include <immintrin.h>
 
 namespace Lumina
@@ -24,6 +25,7 @@ namespace Lumina
         ECS::TComponentStorage<SDynamicMeshComponent>   DynamicMesh  = {};
         ECS::TComponentStorage<SFoliageComponent>       Foliage      = {};
         const ECS::FSparseSet*                          Disabled     = nullptr;
+        const ECS::FSparseSet*                          Hidden       = nullptr;
         const ECS::FSparseSet*                          Sources[kLinkedSources] = {};
 
         FMeshResolveCache*                              ResolveCache = &FMeshResolveCache::Get();
@@ -36,12 +38,16 @@ namespace Lumina
             , DynamicMesh(Registry.GetStorage<SDynamicMeshComponent>())
             , Foliage(Registry.GetStorage<SFoliageComponent>())
             , Disabled(Registry.GetStorage<SDisabledTag>().GetSet())
+            , Hidden(Registry.GetStorage<SInheritedHiddenTag>().GetSet())
             , ResolveQueue(FMeshResolveQueue::Find(Registry))
         {
             Sources[(uint32)EPrimitiveSource::StaticMesh]   = StaticMesh.GetSet();
             Sources[(uint32)EPrimitiveSource::DynamicMesh]  = DynamicMesh.GetSet();
             Sources[(uint32)EPrimitiveSource::SkeletalMesh] = SkeletalMesh.GetSet();
         }
+
+        // Disabled entities and the ones inherited visibility hides draw nothing.
+        bool IsHidden(ECS::FEntity Entity) const { return Disabled->Contains(Entity) || Hidden->Contains(Entity); }
     };
 
     namespace ScenePrimitiveSetInternal

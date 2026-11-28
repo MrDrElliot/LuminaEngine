@@ -9,9 +9,12 @@
 #include "Core/Object/ObjectCore.h"
 #include "GUID/GUID.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 
@@ -503,4 +506,53 @@ TEST(PrefabInstances, SpawnLoadedPrefabPlacesAndParentsTheRoot)
     EXPECT_FLOAT_EQ(Location.z, 5.0f);
 
     EXPECT_EQ(World->GetSpawner()->SpawnLoadedPrefab(nullptr), ECS::NullEntity);
+}
+
+// An instance keeps its own placement, its children compose under it, and nothing derived lands in the prefab's override ledger.
+TEST(PrefabInstances, TransformsComposeAcrossInstantiateAndRefresh)
+{
+    CWorld* World = MakeWorld();
+    CPrefab* Prefab = MakePrefab();
+    const ECS::FEntity PrefabRoot = AddNode(Prefab->Registry, "root");
+    const ECS::FEntity PrefabChild = AddNode(Prefab->Registry, "child");
+    Prefab->Registry.Get<STransformComponent>(PrefabChild).SetLocalLocation(FVector3(0.0f, 2.0f, 0.0f));
+    ECS::Utils::ReparentEntity(Prefab->Registry, PrefabChild, PrefabRoot, false);
+    Prefab->Registry.Emplace<SVisibilityComponent>(PrefabRoot).Visibility = EVisibility::Hidden;
+
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Root = Prefab->Instantiate(World, FTransform(FVector3(10.0f, 0.0f, 0.0f)));
+    const ECS::FEntity Child = Registry.GetHierarchy().GetFirstChild(Root);
+    ASSERT_TRUE(Registry.IsValid(Child));
+
+    const auto ExpectPlaced = [&](const char* When)
+    {
+        ECS::Utils::PropagateTransforms(Registry);
+        ECS::Utils::PropagateVisibility(Registry);
+        EXPECT_TRUE(Math::IsNearlyEqual(Registry.Get<ECS::Read<SGlobalTransformComponent>>(Child).GetLocation(), FVector3(10.0f, 2.0f, 0.0f))) << When;
+        EXPECT_TRUE(Registry.HasAll<SInheritedHiddenTag>(Child)) << When << ", the hidden prefab root hides the instance's subtree";
+        const SPrefabOverrideComponent* Ledger = Registry.TryGet<ECS::Read<SPrefabOverrideComponent>>(Root);
+        EXPECT_TRUE(Ledger == nullptr || (Ledger->PropertyOverrides.IsEmpty() && Ledger->AddedComponents.IsEmpty())) << When << ", the derived components are not instance edits";
+    };
+    ExpectPlaced("after instantiating");
+
+    Prefab->RefreshInstance(World, Root);
+    ExpectPlaced("after a refresh");
+}
+
+// The body a collider requires came with the instance's own addition, so a refresh must not strip it as a stranger.
+TEST(PrefabInstances, AnInstanceAddedColliderKeepsItsRequiredBody)
+{
+    CWorld* World = MakeWorld();
+    CPrefab* Prefab = MakePrefab();
+    AddNode(Prefab->Registry, "root");
+
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Root = Prefab->Instantiate(World);
+    Registry.Emplace<SBoxColliderComponent>(Root);
+    CPrefab::NoteComponentAdded(Registry, Root, SBoxColliderComponent::StaticStruct());
+    ASSERT_TRUE(Registry.HasAll<SRigidBodyComponent>(Root));
+
+    Prefab->RefreshInstance(World, Root);
+    EXPECT_TRUE(Registry.HasAll<SBoxColliderComponent>(Root));
+    EXPECT_TRUE(Registry.HasAll<SRigidBodyComponent>(Root)) << "a refresh stripped the body the collider requires";
 }

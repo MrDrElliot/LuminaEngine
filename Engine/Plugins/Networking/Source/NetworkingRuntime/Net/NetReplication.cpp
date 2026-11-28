@@ -23,6 +23,7 @@
 #include "Scripting/EntityScript.h"
 #include "Scripting/ScriptableObject.h"
 #include "Scripting/ScriptNet.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

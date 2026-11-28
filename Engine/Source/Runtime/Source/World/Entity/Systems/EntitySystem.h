@@ -9,6 +9,7 @@
 #include "Containers/FunctionRef.h"
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
+#include "Core/Object/Class.h"
 #include "Core/Object/Object.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
@@ -171,6 +172,10 @@ namespace Lumina
         // Every run condition and then HasWork, which the world asks on the main thread as each stage starts.
         NODISCARD bool ShouldRun(const SSystemContext& Context);
 
+        // Stamped by the world, which keeps a segment of systems this cheap on the calling thread.
+        uint64 GetLastUpdateCycles() const { return LastUpdateCycles; }
+        void SetLastUpdateCycles(uint64 Cycles) { LastUpdateCycles = Cycles; }
+
     protected:
 
         CWorld* GetOwningWorld() const { return OwningWorld; }
@@ -191,6 +196,7 @@ namespace Lumina
         TVector<FRunCondition> Conditions;
         TVector<FSystemSetConfig> SetConfigs;
         uint32 LastRunTick = 0;
+        uint64 LastUpdateCycles = 0;
 
         struct FRegisteredParam
         {

@@ -23,6 +23,7 @@
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "Log/Log.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

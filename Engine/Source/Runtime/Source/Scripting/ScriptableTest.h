@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Containers/Name.h"
+#include "Core/Object/Class.h"
 #include "Core/Object/Object.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Templates/Optional.h"

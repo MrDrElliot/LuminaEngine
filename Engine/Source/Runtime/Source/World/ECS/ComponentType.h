@@ -682,12 +682,16 @@ namespace Lumina::ECS
         template<typename T>
         struct TEntry
         {
+            using Component = T;
+            static void Initialize(T&) {}
             static FRequiredComponent Make() { return { GetComponentTypeID<T>(), nullptr }; }
         };
 
         template<typename T, void (*Init)(T&)>
         struct TEntry<TRequireWith<T, Init>>
         {
+            using Component = T;
+            static void Initialize(T& Value) { Init(Value); }
             static void Apply(void* Value) { Init(*static_cast<T*>(Value)); }
             static FRequiredComponent Make() { return { GetComponentTypeID<T>(), &Apply }; }
         };
@@ -703,5 +707,9 @@ namespace Lumina::ECS
             OutCount = sizeof...(Ts);
             return Entries;
         }
+
+        // The same list at compile time, so a typed emplace inserts each through its own storage.
+        template<typename TFunc>
+        static void ForEachEntry(TFunc&& Func) { (Func(std::type_identity<RequireInternal::TEntry<Ts>>{}), ...); }
     };
 }

@@ -5,6 +5,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include <cstdio>
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 
@@ -201,7 +202,7 @@ TEST(TransformBench, DISABLED_HierarchicalWithChangedCollect)
         ECS::Utils::PropagateTransforms(Registry);
         const auto ResolveEnd = Lumina::PlatformTime::Cycles();
 
-        ECS::Utils::CollectChangedSince(*Storage.GetSet(), Cursor.Advance(), Changed);
+        Storage.GetSet()->CollectChangedSince(Cursor.Advance(), Changed);
         const auto CollectEnd = Lumina::PlatformTime::Cycles();
 
         SetTotal     += (Lumina::PlatformTime::ToSeconds(SetEnd - SetStart) * 1e9);

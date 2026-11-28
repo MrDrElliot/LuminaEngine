@@ -79,6 +79,7 @@
 #include "UI/Widgets/ComponentPicker.h"
 #include "UI/Widgets/EntityScriptPicker.h"
 #include "World/Entity/Systems/SystemAccess.h"
+#include "World/Entity/TransformUtils.h"
 
 
 namespace Lumina
@@ -473,7 +474,7 @@ namespace Lumina
                 if (ImGui::MenuItem(LE_ICON_ARROW_UP_BOLD " Unparent"))
                 {
                     BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::RemoveFromParent(Registry, Data.Entity);
+                    ECS::Utils::ReparentEntity(Registry, Data.Entity, ECS::NullEntity);
                     EndTransaction("Unparent");
                     ReparentEntityInOutliner(Data.Entity);
                 }
@@ -1631,14 +1632,14 @@ namespace Lumina
                 ECS::FEntity PivotEntity = PivotEntityForGizmo;
 
                 // Padded AABB so the gizmo stays visible when the pivot is just outside the frustum but handles aren't.
-                const FVector3 PivotWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PivotEntity).GetLocation();
+                const FVector3 PivotWorld = World->GetEntityTransform(PivotEntity).GetLocation();
                 const SAABB PivotBounds(PivotWorld - FVector3(1.0f), PivotWorld + FVector3(1.0f));
                 const bool bPivotVisible = CameraComponent.GetViewVolume().GetFrustum().IsInside(PivotBounds);
 
                 // Mid-drag stays drawn so ImGuizmo's release fires; otherwise bImGuizmoUsedOnce sticks and IsOver() blocks clicks.
                 if (bPivotVisible || bImGuizmoUsedOnce)
                 {
-                    FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PivotEntity).GetMatrix();
+                    FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
 
                     float* SnapValues = nullptr;
                     float SnapArray[3] = {};
@@ -1874,11 +1875,11 @@ namespace Lumina
                         }
                         else
                         {
-                            FVector3 PivotPosition = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PivotEntity).GetLocation();
+                            FVector3 PivotPosition = World->GetEntityTransform(PivotEntity).GetLocation();
 
                             SelectionView.ForEach([&](ECS::FEntity Entity, STransformComponent& Transform)
                             {
-                                const FTransform CurrentWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+                                const FTransform CurrentWorld = World->GetEntityTransform(Entity);
                                 FTransform DesiredWorld = CurrentWorld;
 
                                 switch (GuizmoOp)
@@ -1975,7 +1976,7 @@ namespace Lumina
                         {
                             AnchorWorld = bVertexSnapApplied
                                 ? VertexSnapAnchorWorld
-                                : FVector3(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PivotEntity).GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f));
+                                : FVector3(World->GetEntityTransform(PivotEntity).GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f));
                             bHaveAnchor = true;
                         }
                         else if (bPreviewAnchorValid)
@@ -2364,7 +2365,7 @@ namespace Lumina
                     if (ImGui::MenuItem("Unparent"))
                     {
                         BeginRelationshipTransaction({ LastSelected });
-                        ECS::Utils::RemoveFromParent(Registry, LastSelected);
+                        ECS::Utils::ReparentEntity(Registry, LastSelected, ECS::NullEntity);
                         EndTransaction("Unparent");
                         ReparentEntityInOutliner(LastSelected);
                         ImGui::CloseCurrentPopup();
@@ -3061,7 +3062,7 @@ namespace Lumina
             {
                 if (OriginalParents[i] == ECS::NullEntity)
                 {
-                    ECS::Utils::RemoveFromParent(WorkingRegistry, Roots[i]);
+                    ECS::Utils::ReparentEntity(WorkingRegistry, Roots[i], ECS::NullEntity);
                 }
                 else
                 {
@@ -3475,7 +3476,7 @@ namespace Lumina
             if (PossessedCameraEntity != ECS::NullEntity && World->IsValidEntity(PossessedCameraEntity)
                 && World->HasComponent<STransformComponent>(PossessedCameraEntity))
             {
-                CameraPose = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PossessedCameraEntity);
+                CameraPose = World->GetEntityTransform(PossessedCameraEntity);
                 bHasPose = true;
             }
 
@@ -4092,7 +4093,7 @@ namespace Lumina
             // Use ProxyEditorEntity (captured at PIE entry); EditorEntity may be null if Travel swapped worlds mid-PIE.
             if (ProxyEditorEntity != ECS::NullEntity && ProxyWorld->GetEntityRegistry().IsValid(ProxyEditorEntity))
             {
-                SavedCameraTransform = ECS::Utils::ComputeWorldTransform(ProxyWorld->GetEntityRegistry(), ProxyEditorEntity);
+                SavedCameraTransform = ProxyWorld->GetEntityTransform(ProxyEditorEntity);
                 SavedCamera = ProxyWorld->GetEntityRegistry().Get<SCameraComponent>(ProxyEditorEntity);
                 bHasSavedCamera = true;
 
@@ -4163,7 +4164,7 @@ namespace Lumina
 
             ExitActiveMode();
 
-            FTransform TransformCopy = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), EditorEntity);
+            FTransform TransformCopy = World->GetEntityTransform(EditorEntity);
             SCameraComponent CameraCopy = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
 
             World->SetActive(false);
@@ -4218,7 +4219,7 @@ namespace Lumina
             bDetailsDirty = true;
             bSimulatingWorld = false;
 
-            FTransform TransformCopy = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), EditorEntity);
+            FTransform TransformCopy = World->GetEntityTransform(EditorEntity);
             SCameraComponent CameraCopy = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
 
             if (EditorEntity != ECS::NullEntity && World->GetEntityRegistry().IsValid(EditorEntity))
@@ -4933,7 +4934,7 @@ namespace Lumina
         FVector3 Median(0.0f);
         for (ECS::FEntity Entity : Targets)
         {
-            Median += ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+            Median += World->GetEntityTransform(Entity).GetLocation();
         }
         Median /= static_cast<float>(Targets.Num());
 
@@ -5079,7 +5080,7 @@ namespace Lumina
             return;
         }
 
-        const FTransform ViewTransform = ECS::Utils::ComputeWorldTransform(Registry, EditorEntity);
+        const FTransform ViewTransform = World->GetEntityTransform(EditorEntity);
 
         TVector<ECS::FEntity> Targets;
         Targets.Reserve(GetSelectedEntities().Num());
@@ -5101,14 +5102,14 @@ namespace Lumina
 
         for (ECS::FEntity Entity : Targets)
         {
-            FTransform Desired = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+            FTransform Desired = World->GetEntityTransform(Entity);
             Desired.SetRotation(ViewTransform.GetRotation());
             if (!bRotationOnly)
             {
                 Desired.SetLocation(ViewTransform.GetLocation());
             }
 
-            ECS::Utils::SetEntityWorldTransform(Registry, Entity, Desired);
+            World->SetEntityTransform(Entity, Desired);
         }
 
         EndTransaction(bRotationOnly ? "Align Rotation with View" : "Align Transform with View");
@@ -5133,7 +5134,7 @@ namespace Lumina
             return;
         }
 
-        const FTransform Target = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+        const FTransform Target = World->GetEntityTransform(Entity);
 
         // Orbit derives the camera from yaw/pitch/distance, so it would overwrite an aligned placement.
         SetCameraMode(EEditorCameraMode::Free);
@@ -5199,7 +5200,7 @@ namespace Lumina
 
         for (ECS::FEntity Entity : Targets)
         {
-            FTransform NewWorld = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+            FTransform NewWorld = World->GetEntityTransform(Entity);
             const FVector3 Origin = NewWorld.GetLocation() + FVector3(0.0f, 0.5f, 0.0f);
 
             float BestT = FLT_MAX;
@@ -5226,7 +5227,7 @@ namespace Lumina
             FVector3 NewLoc = NewWorld.GetLocation();
             NewLoc.y = NewY;
             NewWorld.SetLocation(NewLoc);
-            ECS::Utils::SetEntityWorldTransform(Registry, Entity, NewWorld);
+            World->SetEntityTransform(Entity, NewWorld);
 
             bAnyMoved = true;
         }
@@ -5266,7 +5267,7 @@ namespace Lumina
                 continue;
             }
 
-            const FVector3 Loc = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+            const FVector3 Loc = World->GetEntityTransform(Entity).GetLocation();
             Min = Math::Min(Min, Loc);
             Max = Math::Max(Max, Loc);
             bAny = true;
@@ -5305,7 +5306,7 @@ namespace Lumina
             return;
         }
 
-        CopiedTransform = ECS::Utils::ComputeWorldTransform(Registry, Entity);
+        CopiedTransform = World->GetEntityTransform(Entity);
         bHasCopiedTransform = true;
     }
 
@@ -5338,7 +5339,7 @@ namespace Lumina
 
         for (ECS::FEntity Entity : Targets)
         {
-            ECS::Utils::SetEntityWorldTransform(Registry, Entity, CopiedTransform);
+            World->SetEntityTransform(Entity, CopiedTransform);
         }
 
         EndTransaction("Paste Transform");
@@ -5357,7 +5358,7 @@ namespace Lumina
             return;
         }
 
-        CameraBookmarks[Slot] = ECS::Utils::ComputeWorldTransform(Registry, EditorEntity);
+        CameraBookmarks[Slot] = World->GetEntityTransform(EditorEntity);
         bCameraBookmarkSet[Slot] = true;
     }
 
@@ -5467,7 +5468,7 @@ namespace Lumina
 
         for (ECS::FEntity Entity : View)
         {
-            const FVector3 WorldPos = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+            const FVector3 WorldPos = World->GetEntityTransform(Entity).GetLocation();
             if (!Frustum.IsInside(WorldPos))
             {
                 continue;
@@ -5501,7 +5502,7 @@ namespace Lumina
         for (const FCandidate& C : Candidates)
         {
             const SNameComponent* NameComp = Registry.TryGet<SNameComponent>(C.Entity);
-            const FVector3 P = ECS::Utils::ComputeWorldTransform(Registry, C.Entity).GetLocation();
+            const FVector3 P = World->GetEntityTransform(C.Entity).GetLocation();
 
             char Line0[96];
             char Line1[96];
@@ -5597,7 +5598,7 @@ namespace Lumina
 
         for (ECS::FEntity Entity : SelView)
         {
-            const FVector3 WorldPos = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+            const FVector3 WorldPos = World->GetEntityTransform(Entity).GetLocation();
 
             FVector4 Clip = ViewProj * FVector4(WorldPos, 1.0f);
 

@@ -8,6 +8,7 @@
 #include "World/Entity/Components/PersistentComponent.h"
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

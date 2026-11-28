@@ -67,7 +67,7 @@ namespace
 
         FVector3 Forward() const
         {
-            return Registry().Get<ECS::Read<SGlobalTransformComponent>>(Guard).Get().GetForward();
+            return Registry().Get<ECS::Read<SGlobalTransformComponent>>(Guard).Transform.GetForward();
         }
 
         void PlaceTarget(const FVector3& Location)

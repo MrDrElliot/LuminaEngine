@@ -30,6 +30,8 @@ public static class LuminaFeatures
 
     public const string DebugAllocator = "DebugAllocator";
 
+    public const string HotPatch = "HotPatch";
+
     public static bool IsActive(TargetInfo Target, string Feature)
     {
         switch (Target.Options.GetMode(Feature))
@@ -86,6 +88,8 @@ public static class LuminaFeatures
 
             // Replaces rpmalloc with a slow checking allocator, so only an explicit -DebugAllocator=on builds it.
             DebugAllocator => false,
+
+            HotPatch => bNonShipping,
 
             _ => false,
         };

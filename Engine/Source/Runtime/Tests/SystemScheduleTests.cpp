@@ -14,6 +14,10 @@
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/EntitySystem.h"
+#include "World/Entity/Systems/AudioSystem.h"
+#include "World/Entity/Systems/KinematicsSystem.h"
+#include "World/Entity/Systems/MovementComponentSystem.h"
+#include "World/Entity/Systems/TransformPropagationSystem.h"
 #include "World/Entity/Systems/SystemContext.h"
 #include "World/World.h"
 #include "WorldTestAccess.h"
@@ -520,4 +524,27 @@ TEST(SystemSchedule, ASetsConditionGatesEveryMember)
     FWorldTestAccess::TickStage(*World, EUpdateStage::PrePhysics, 1.0 / 60.0);
     EXPECT_EQ(System->UpdateCount, Before + 1);
     CEntitySystemTest::bAllowCreation = false;
+}
+
+// A writer of local transforms runs before the stage's propagation without naming it, while a reader runs after it only by asking.
+TEST(SystemSchedule, TransformWritersPrecedePropagationAndReadersFollowIt)
+{
+    RegisterPendingTypes();
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    const auto Make = [&](CClass* Class)
+    {
+        CEntitySystem* System = NewObject<CEntitySystem>(Class);
+        System->SetOwningWorld(World);
+        System->ConfigureSystem();
+        return System;
+    };
+    CEntitySystem* Propagation = Make(CTransformPropagationSystem::StaticClass());
+    CEntitySystem* Writer      = Make(CMovementComponentSystem::StaticClass());
+    CEntitySystem* Reader      = Make(CKinematicsSystem::StaticClass());
+    CEntitySystem* Listener    = Make(CAudioSystem::StaticClass());
+
+    EXPECT_TRUE(SystemSchedule::DeclaresOrder(Writer, Propagation));
+    EXPECT_FALSE(SystemSchedule::DeclaresOrder(Propagation, Writer));
+    EXPECT_FALSE(SystemSchedule::DeclaresOrder(Propagation, Reader)) << "an unasked reader keeps its declared order, which a forced one could turn into a cycle";
+    EXPECT_TRUE(SystemSchedule::DeclaresOrder(Propagation, Listener));
 }

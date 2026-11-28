@@ -13,6 +13,7 @@
 #include "World/Entity/Components/WaterComponent.h"
 #include "World/Entity/Systems/BuoyancySystem.h"
 #include "WorldTestAccess.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

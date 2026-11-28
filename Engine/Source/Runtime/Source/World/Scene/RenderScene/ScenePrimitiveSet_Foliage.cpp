@@ -91,7 +91,7 @@ namespace Lumina
 
         // Untracked, since releasing the bake's render cache is bookkeeping no reader should see as an edit.
         SFoliageComponent* Foliage = Registry.IsValid(Entity) ? Pools.Foliage->TryGetUntracked(Entity) : nullptr;
-        if (Foliage == nullptr || !Foliage->bRendered || Pools.Disabled->Contains(Entity))
+        if (Foliage == nullptr || !Foliage->bRendered || Pools.IsHidden(Entity))
         {
             RemoveFoliageEntity(Entity);
             return;

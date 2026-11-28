@@ -268,7 +268,7 @@ namespace Lumina
                 {
                     continue;
                 }
-                const FTransform Transform = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+                const FTransform Transform = World->GetEntityTransform(Entity);
                 const FPieceWire& Wire = PieceWires[i];
                 const FVector4 Color = PieceColor(i);
                 for (int32 e = 0; e + 1 < Wire.Edges.Num(); e += 2)

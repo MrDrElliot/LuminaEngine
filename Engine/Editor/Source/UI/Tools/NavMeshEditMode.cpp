@@ -61,7 +61,7 @@ namespace Lumina
                 continue;
             }
 
-            const FTransform WT = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+            const FTransform WT = World->GetEntityTransform(Entity);
             const FVector3 Scale = WT.GetScale();
             const FVector3 Center = WT.TransformPosition(Modifier.Offset);
             const FVector3 Half(Modifier.Extents.x * Math::Abs(Scale.x), Modifier.Extents.y * Math::Abs(Scale.y), Modifier.Extents.z * Math::Abs(Scale.z));
@@ -77,7 +77,7 @@ namespace Lumina
                 continue;
             }
 
-            const FTransform LinkWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+            const FTransform LinkWorld = World->GetEntityTransform(Entity);
             const FVector3 Start = LinkWorld.TransformPosition(Link.Start);
             const FVector3 End   = LinkWorld.TransformPosition(Link.End);
             World->GetDebugInterface()->DrawSphere(Start, Link.Radius, kLinkColor, 12, 1.5f, true, -1.0f);

@@ -8,6 +8,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

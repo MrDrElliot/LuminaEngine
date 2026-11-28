@@ -11,20 +11,34 @@ namespace Lumina
 {
     namespace
     {
+        // Applied in place, since a saved value has the type it was written with and a mismatch keeps the default.
         bool ApplySavedValue(FConsoleVariable& ConsoleVar, const FJsonValue& Saved)
         {
             return Visit([&]<typename T0>(T0& Value) -> bool
             {
-                if constexpr (std::is_same_v<std::decay_t<T0>, FStringView>)
-                {
-                    return false;
-                }
-                else
-                {
-                    return Saved.TryGet(Value);
-                }
-            }, *ConsoleVar.ValuePtr);
+                return Saved.TryGet(Value);
+            }, ConsoleVar.Value);
         }
+    }
+
+    FString ConsoleHelpers::FormatValue(const CVarValueType& Value)
+    {
+        return Visit([]<typename T0>(const T0& Held) -> FString
+        {
+            using T = std::decay_t<T0>;
+            if constexpr (std::is_same_v<T, bool>)
+            {
+                return Held ? "true" : "false";
+            }
+            else if constexpr (std::is_same_v<T, FString>)
+            {
+                return Held;
+            }
+            else
+            {
+                return FString(Format("{}", Held));
+            }
+        }, Value);
     }
 
     FConsoleRegistry& FConsoleRegistry::Get() noexcept
@@ -33,37 +47,75 @@ namespace Lumina
         return Instance;
     }
 
-    void FConsoleRegistry::Register(FConsoleVariable&& Var) noexcept
+    void FConsoleRegistry::Register(FConsoleVariable& Var) noexcept
     {
-        FStringView VarName = Var.Name.GetData();
-        if (!ConsoleVariables.TryAdd(VarName, Move(Var)) || !LoadedConfig.IsObject())
+        if (!ConsoleVariables.TryAdd(Var.Name, &Var) || !LoadedConfig.IsObject())
         {
             return;
         }
 
         // OnChange is skipped since nothing has read the variable yet and its module may still be running static initializers.
-        if (const FJsonValue* Member = LoadedConfig.Find(VarName))
+        if (const FJsonValue* Member = LoadedConfig.Find(Var.Name))
         {
-            ApplySavedValue(*Find(VarName), *Member);
+            ApplySavedValue(Var, *Member);
+        }
+    }
+
+    void FConsoleRegistry::Unregister(FConsoleVariable& Var) noexcept
+    {
+        FConsoleVariable** Registered = ConsoleVariables.Find(Var.Name);
+        if (Registered != nullptr && *Registered == &Var)
+        {
+            ConsoleVariables.Remove(Var.Name);
         }
     }
 
     void FConsoleRegistry::RegisterCommand(FConsoleCommand&& Cmd) noexcept
     {
-        FStringView CmdName = Cmd.Name.GetData();
+        FStringView CmdName = Cmd.Name;
         ConsoleCommands.TryAdd(CmdName, Move(Cmd));
+    }
+
+    FConsoleVariable* FConsoleRegistry::FindOrAdd(FStringView Name, const CVarValueType& DefaultValue, FStringView Hint)
+    {
+        if (FConsoleVariable* Existing = Find(Name))
+        {
+            return Existing->Value.GetIndex() == DefaultValue.GetIndex() ? Existing : nullptr;
+        }
+
+        OwnedVariables.Emplace(MakeUnique<FOwnedVariable>());
+        const TUniquePtr<FOwnedVariable>& Owned = OwnedVariables.Last();
+        Owned->Name = Name;
+        Owned->Hint = Hint;
+        Owned->Variable = FConsoleVariable{ Owned->Name.View(), Owned->Hint.View(), DefaultValue, DefaultValue, nullptr };
+        Register(Owned->Variable);
+        return &Owned->Variable;
     }
 
     FConsoleVariable* FConsoleRegistry::Find(FStringView Name)
     {
-        auto It = ConsoleVariables.Find(Name);
-        return It != nullptr ? &(*It) : nullptr;
+        FConsoleVariable** Registered = ConsoleVariables.Find(Name);
+        return Registered != nullptr ? *Registered : nullptr;
     }
 
     FConsoleCommand* FConsoleRegistry::FindCommand(FStringView Name)
     {
-        auto It = ConsoleCommands.Find(Name);
-        return It != nullptr ? &(*It) : nullptr;
+        return ConsoleCommands.Find(Name);
+    }
+
+    bool FConsoleRegistry::Set(FConsoleVariable& Var, CVarValueType Value)
+    {
+        if (Value.GetIndex() != Var.Value.GetIndex())
+        {
+            return false;
+        }
+
+        Var.Value = Move(Value);
+        if (Var.OnChange != nullptr)
+        {
+            Var.OnChange(Var.Value);
+        }
+        return true;
     }
 
     const FConsoleRegistry::FConsoleContainer& FConsoleRegistry::GetAll() const
@@ -112,7 +164,7 @@ namespace Lumina
             LOG_INFO("> {}", Line);
         }
 
-        Result.Name = FStringView(Name.GetData(), Name.Len());
+        Result.Name = FString(Name);
 
         if (FindCommand(Name) != nullptr)
         {
@@ -125,7 +177,8 @@ namespace Lumina
             return Result;
         }
 
-        if (Find(Name) == nullptr)
+        FConsoleVariable* ConsoleVar = Find(Name);
+        if (ConsoleVar == nullptr)
         {
             if (bEchoToLog)
             {
@@ -142,12 +195,11 @@ namespace Lumina
                 LOG_WARN("Failed to set '{}' to '{}'", Name, Value);
             }
             Result.Kind = EConsoleLineResult::RejectedValue;
-            Result.Value = FStringView(Value.GetData(), Value.Len());
+            Result.Value = FString(Value);
             return Result;
         }
 
-        const TOptional<FString> Current = GetValueAsString(Name);
-        Result.Value = Current.IsSet() ? *Current : FString("<unprintable>");
+        Result.Value = ConsoleHelpers::FormatValue(ConsoleVar->Value);
         Result.Kind = Value.IsEmpty() ? EConsoleLineResult::ReadVariable : EConsoleLineResult::SetVariable;
         if (Result.Kind == EConsoleLineResult::SetVariable)
         {
@@ -168,77 +220,22 @@ namespace Lumina
             return false;
         }
 
-        bool bSuccess = Visit([&]<typename T0>(T0&&) -> bool
+        return Visit([&]<typename T0>(const T0&) -> bool
         {
             using T = std::decay_t<T0>;
-            
-            TOptional<T> ParsedValue = ConsoleHelpers::ParseValue<T>(StrValue);
-            if (ParsedValue.IsSet())
-            {
-                *(ConsoleVar->ValuePtr) = *ParsedValue;
-                return true;
-            }
-            
-            return false;
-        }, *(ConsoleVar->ValuePtr));
-
-        if (bSuccess && ConsoleVar->OnChange)
-        {
-            ConsoleVar->OnChange(*(ConsoleVar->ValuePtr));
-        }
-
-        return bSuccess;
+            TOptional<T> Parsed = ConsoleHelpers::ParseValue<T>(StrValue);
+            return Parsed.IsSet() && Set(*ConsoleVar, CVarValueType(Move(*Parsed)));
+        }, ConsoleVar->Value);
     }
-    
+
     TOptional<FString> FConsoleRegistry::GetValueAsString(FStringView VariableName)
     {
-        FConsoleVariable* ConsoleVar = Find(VariableName);
+        const FConsoleVariable* ConsoleVar = Find(VariableName);
         if (ConsoleVar == nullptr)
         {
             return NullOpt;
         }
-
-        FString Result;
-
-        bool bSuccess = Visit([&]<typename T0>(T0&& Value) -> bool
-        {
-            using T = std::decay_t<T0>;
-
-            if constexpr (std::is_same_v<T, int>)
-            {
-                Result = FString(Format("{}", Value));
-            }
-            else if constexpr (std::is_same_v<T, float>)
-            {
-                Result = FString(Format("{}", Value));
-            }
-            else if constexpr (std::is_same_v<T, double>)
-            {
-                Result = FString(Format("{}", Value));
-            }
-            else if constexpr (std::is_same_v<T, bool>)
-            {
-                Result = Value ? "true" : "false";
-            }
-            else if constexpr (std::is_same_v<T, FString>)
-            {
-                Result = Value;
-            }
-            else
-            {
-                // Unsupported type
-                return false;
-            }
-
-            return true;
-        }, *(ConsoleVar->ValuePtr));
-
-        if (!bSuccess)
-        {
-            return NullOpt;
-        }
-
-        return Result;
+        return ConsoleHelpers::FormatValue(ConsoleVar->Value);
     }
 
     void FConsoleRegistry::SaveToConfig()
@@ -267,8 +264,7 @@ namespace Lumina
 
         for (const auto& [Name, Var] : ConsoleVariables)
         {
-            // String variables hold a view into storage they do not own, so they are not persisted.
-            if (*Var.ValuePtr == Var.DefaultValue || Containers::GetIf<FStringView>(Var.ValuePtr) != nullptr)
+            if (Var->Value == Var->DefaultValue)
             {
                 Saved.Remove(Name);
                 continue;
@@ -276,11 +272,8 @@ namespace Lumina
 
             Visit([&]<typename T0>(const T0& Value)
             {
-                if constexpr (!std::is_same_v<std::decay_t<T0>, FStringView>)
-                {
-                    Saved.Set(Name, FJsonValue(Value));
-                }
-            }, *Var.ValuePtr);
+                Saved.Set(Name, FJsonValue(Value));
+            }, Var->Value);
         }
 
         Text = Saved.ToString(4);
@@ -314,11 +307,11 @@ namespace Lumina
             FConsoleVariable* ConsoleVar = Find(Member.Key.View());
             if (ConsoleVar != nullptr && ApplySavedValue(*ConsoleVar, Member.Value) && ConsoleVar->OnChange != nullptr)
             {
-                ConsoleVar->OnChange(*ConsoleVar->ValuePtr);
+                ConsoleVar->OnChange(ConsoleVar->Value);
             }
         }
 
-        // Plugin modules register their variables after this, so their saved values wait here for Register.
+        // Plugin modules and scripts register their variables after this, so their saved values wait here for Register.
         LoadedConfig = Move(Saved);
         return true;
     }

@@ -262,7 +262,7 @@ namespace Lumina
             return;
         }
 
-        const FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
+        const FMatrix4 EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
         OutTransforms.SetNum(SkeletonResource->GetNumBones());
 
         // A playing clip leaves skinning matrices here, and skinning times the global bind is the posed bone.
@@ -977,7 +977,7 @@ namespace Lumina
 
         AdvancePreviewClip((float)UpdateContext.GetDeltaTime());
 
-        const FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
+        const FMatrix4 EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
 
         if (bShowAABB)
         {

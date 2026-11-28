@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 
 namespace Lumina
 {
@@ -14,7 +15,7 @@ namespace Lumina
         // Rigid, so the axes stay unit length and the entity's scale moves into the extent.
         FParticleShapeGPU MakeParticleShape(const SGlobalTransformComponent& Transform, EParticleShapeType Shape, const FVector3& Extent)
         {
-            const FTransform& World = Transform.Get();
+            const FTransform& World = Transform.Transform;
             const FVector3 Scale = World.GetScale();
 
             // Scaled then normalized, so a negative scale flips its axis the way the matrix column does.
@@ -63,7 +64,7 @@ namespace Lumina
         auto AttractorView   = Registry.View<ECS::Read<SParticleAttractorComponent>, ECS::Without<SDisabledTag>>();
         auto ColliderView    = Registry.View<ECS::Read<SParticleColliderComponent>, ECS::Without<SDisabledTag>>();
         auto ParticleAllView = Registry.View<ECS::Read<SParticleSystemComponent>>();
-        auto ParticleView    = Registry.View<ECS::Write<SParticleSystemComponent>, ECS::Without<SDisabledTag>>();
+        auto ParticleView    = Registry.View<ECS::Write<SParticleSystemComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [=, this, &Frame]() -> Jobs::TTask<void>
         {

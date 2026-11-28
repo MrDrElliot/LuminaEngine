@@ -85,11 +85,28 @@ namespace Lumina
                 }
             }
 
-            const FFixedString Preview = *Enum->GetNameAtValue(CachedValue);
-            const int32 Picked = ImGuiX::SearchableCombo("##enum", *Preview, (int32)EnumCount, CurrentIndex, [Enum](int32 Index)
+            // Past six values the segments get too narrow to read, so a Segmented enum that grows falls back to the dropdown.
+            constexpr int64 MaxSegments = 6;
+            int32 Picked = CurrentIndex;
+            if (Property->Property->HasEditorFlag(EPropertyEditorFlags::Segmented) && EnumCount >= 1 && EnumCount <= MaxSegments)
             {
-                return FFixedString(*Enum->GetNameAtIndex(Index));
-            }, LE_ICON_RHOMBUS_OUTLINE);
+                FName Names[MaxSegments];
+                const char* Labels[MaxSegments];
+                for (int64 i = 0; i < EnumCount; ++i)
+                {
+                    Names[i] = Enum->GetNameAtIndex(i);
+                    Labels[i] = *Names[i];
+                }
+                ImGuiX::SegmentedControl("##enum", &Picked, Labels, (int32)EnumCount, ImGui::GetContentRegionAvail().x);
+            }
+            else
+            {
+                const FFixedString Preview = *Enum->GetNameAtValue(CachedValue);
+                Picked = ImGuiX::SearchableCombo("##enum", *Preview, (int32)EnumCount, CurrentIndex, [Enum](int32 Index)
+                {
+                    return FFixedString(*Enum->GetNameAtIndex(Index));
+                }, LE_ICON_RHOMBUS_OUTLINE);
+            }
 
             if (Picked != Constants::kIndexNone && Picked != CurrentIndex)
             {

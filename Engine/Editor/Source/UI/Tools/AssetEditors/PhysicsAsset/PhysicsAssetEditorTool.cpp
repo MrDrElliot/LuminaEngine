@@ -417,7 +417,7 @@ namespace Lumina
 
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
-        const FQuat LookAt = Math::FindLookAtRotation(ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetLocation() + FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());
+        const FQuat LookAt = Math::FindLookAtRotation(World->GetEntityTransform(MeshEntity).GetLocation() + FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());
         EditorTransform.SetLocalRotation(LookAt);
     }
 
@@ -523,7 +523,7 @@ namespace Lumina
         FMatrix4 EntityMatrix = FMatrix4(1.0f);
         if (MeshEntity != ECS::NullEntity)
         {
-            EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
+            EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
         }
 
         BoneWorldTransforms.SetNum(Resource->GetNumBones());
@@ -1432,7 +1432,7 @@ namespace Lumina
             return;
         }
 
-        const FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), MeshEntity).GetMatrix();
+        const FMatrix4 EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
 
         for (int32 i = 0; i < Resource->GetNumBones(); ++i)
         {

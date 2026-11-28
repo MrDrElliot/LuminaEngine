@@ -4,6 +4,7 @@
 #include "World/Scene/RenderScene/SunShadowMath.h"
 
 #include <bit>
+#include "World/Entity/Components/VisibilityComponent.h"
 
 namespace Lumina
 {
@@ -87,7 +88,7 @@ namespace Lumina
         auto Points          = Registry.GetStorage<SPointLightComponent>();
         auto Spots           = Registry.GetStorage<SSpotLightComponent>();
         auto Areas           = Registry.GetStorage<SAreaLightComponent>();
-        auto DirectionalView = Registry.View<ECS::Read<SDirectionalLightComponent>, ECS::Without<SDisabledTag>>();
+        auto DirectionalView = Registry.View<ECS::Read<SDirectionalLightComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
         #if USING(WITH_EDITOR)
         bRecordLightIcons = !World->IsGameWorld();
@@ -566,7 +567,7 @@ namespace Lumina
 
         const uint32 Lights = Batch.NumLights;
 
-        const FTransform LightWorld = TransformComponent.Get();
+        const FTransform LightWorld = TransformComponent.Transform;
         FVector3 UpdatedForward    = LightWorld.TransformDirection(FViewVolume::ForwardAxis);
         FVector3 UpdatedUp         = LightWorld.TransformDirection(FViewVolume::UpAxis);
 
@@ -640,7 +641,7 @@ namespace Lumina
         }
 
         const uint32   Lights        = Batch.NumLights;
-        const FVector3 Forward       = Math::Normalize(TransformComponent.Get().TransformDirection(FViewVolume::ForwardAxis));
+        const FVector3 Forward       = Math::Normalize(TransformComponent.Transform.TransformDirection(FViewVolume::ForwardAxis));
         const FLight   Light         = FSceneLightSet::MakeAreaLight(AreaLight, TransformComponent);
 
         if (AreaLight.bCastShadows && bInCamera)

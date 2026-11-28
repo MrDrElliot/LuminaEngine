@@ -318,6 +318,9 @@ namespace Lumina::ECS
             }
         }
 
+        // Every live row stamped after Since, once each and in dense order, gathered across workers for a large pool. A reader keeps its own Since, as a Bevy system keeps its last run.
+        RUNTIME_API void CollectChangedSince(uint32 Since, TVector<FEntity>& Out) const;
+
         // Whether more than Limit rows were stamped after Since, destroyed ones included, stopping once that is known.
         NODISCARD bool HasMoreChangesSince(uint32 Since, uint32 Limit) const
         {

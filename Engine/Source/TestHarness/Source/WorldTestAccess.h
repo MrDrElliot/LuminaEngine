@@ -9,6 +9,7 @@
 #include "World/Entity/Systems/EntitySystem.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

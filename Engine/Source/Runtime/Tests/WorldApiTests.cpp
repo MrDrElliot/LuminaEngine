@@ -6,6 +6,7 @@
 #include "World/Subsystems/MessageSubsystem.h"
 #include "World/World.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

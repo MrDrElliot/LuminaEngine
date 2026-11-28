@@ -464,7 +464,7 @@ namespace Lumina
         TConsoleVar<bool> CVarAsyncCompute(
             "r.AsyncCompute",
             true,
-            "Run the GTAO trace and aerial perspective on the async compute queue, overlapping the shadow raster.");
+            "Run the GTAO trace on the async compute queue, overlapping the shadow raster.");
 
         // Clockwise front faces because the projection bakes the Y-flip, and the caller sets the scene root since it is per-list too.
         RHI::FCmdListH OpenSceneCommandList(RHI::EQueueType Queue)
@@ -545,442 +545,17 @@ namespace Lumina
         }
 #endif
 
-        RHI::FCmdListH CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-
-        const bool bAsyncCompute = IsAsyncComputeEnabled();
-        const bool bCullOnCompute = bAsyncCompute && ShouldCullOnCompute(Frame);
-        bVirtualShadowsThisFrame = false;
-        RHI::FSemaphoreInfo AsyncComputeWait = {};
-        bool bShadingWaitSubmitted = false;
-
-        // Captures and probe bakes draw the scene again past the upscale, and a callback there may read anything.
-        const bool bLateSceneReaders = !Frame.Views.CaptureViews.IsEmpty() || Frame.ReflectionProbes.BakingProbe >= 0
-                                    || HasRenderCallbacks(ERenderStage::AfterPostProcess) || HasRenderCallbacks(ERenderStage::Overlay);
-
-        RHI::FCmdListH CullCL = CL;
-        if (bCullOnCompute)
-        {
-            LUMINA_PROFILE_SECTION("Async Compute Handoff");
-            CullCL = OpenSceneCommandList(RHI::EQueueType::Compute);
-            RHI::CmdBeginMarker(CullCL, "RenderView Frame Cull");
-        }
-
-        BeginFrameScratch(CullCL, Frame);
-        GrassCursorCursor = 0;
-        
-        {
-            RHI::CmdBeginMarker(CL, "RenderView Geometry");
-
-            {
-                // World-space widget RTs rasterize before the scene's widget pass samples them.
-                SCENE_GPU_SCOPE(CL, "RmlUi Widgets");
-                RmlUi::RenderWorldWidgets(World, CL);
-            }
-
-            ResetPass_Render(CL);
-
-            {
-                SCENE_GPU_SCOPE(CullCL, "Compile Draw Commands");
-                CompileDrawCommands_Render(CullCL);
-            }
-
-            if (bCullOnCompute)
-            {
-                LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                RHI::CmdEndMarker(CullCL);
-                RHI::CmdSetSceneRoot(CL, SceneBindings);
-            }
-
-            PrepareSceneColorForCallbacks(CL);
-            RunRenderCallbacks(CL, ERenderStage::FrameStart);
-
-            AtmosphereLUTPass(CL);
-            {
-                // On graphics, since the sky pass below reads the same LUTs before the compute queue is waited on.
-                SCENE_GPU_SCOPE(CL, "Aerial Perspective");
-                AerialPerspectivePass(CL);
-            }
-            SkyCubeCapturePass(CL);
-            TexturePaintPass(CL);
-            TerrainUpdatePass(CL);
-            VirtualTexturePass(CL);
-            TerrainCullPass(CL);
-
-            {
-                SkinningPass(CL);
-
-                {
-                    SCENE_GPU_SCOPE(CL, "VisBuffer Early");
-                    VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ true, ECullPhase::Early);
-                }
-                // Merged before the pyramid, so the late cull occludes against what compute drew as well.
-                VisBufferComputeRasterPass(CL, /*bLate*/ false);
-
-                // Before the pyramid, so custom geometry occludes the late cull like terrain does.
-                CallbackDepthPass(CL);
-                
-                if (!FrameSettings.bFreezeCulling)
-                {
-                    SCENE_GPU_SCOPE(CL, "Depth Pyramid (Mid)");
-                    DepthPyramidPass(CL);
-                }
-                
-                MeshletCullPass(CL, EMeshletSlice::Late);
-
-                {
-                    SCENE_GPU_SCOPE(CL, "VisBuffer Late");
-                    VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ false, ECullPhase::Late);
-                }
-                VisBufferComputeRasterPass(CL, /*bLate*/ true);
-
-                CustomDepthStencilPass(CL);
-
-                // Shadow levels cull only now, against the pages the finished depth asks for, and ahead of GTAO so it cannot starve them.
-                if (bVirtualShadowsThisFrame)
-                {
-                    {
-                        SCENE_GPU_SCOPE(CL, "Virtual Shadow Pages");
-                        VirtualShadowPagePass(CL);
-                    }
-                    SCENE_GPU_SCOPE(CL, "Shadow Meshlet Cull");
-                    MeshletCullPass(CL, EMeshletSlice::Late, /*bShadowPhase*/ true);
-                }
-                #if !defined(LE_SHIPPING)
-                RenderStatsPass(CL);
-                #endif
-                CopyCullTotalsForReadback(CL);
-
-                // GTAO's prefilter is the last reader of depth before shading, so compute only ever needs GTAO's own working depth.
-                const bool bGTAOPrefiltered = GTAOPass(CL, EGTAOStage::Prefilter);
-
-                // On graphics before the working depth goes to compute, and long before the lighting reads it.
-                if (bGTAOPrefiltered && IsScreenSpaceGITraced())
-                {
-                    SCENE_GPU_SCOPE(CL, "Screen Space GI");
-                    ScreenSpaceGIPass(CL);
-                }
-                else
-                {
-                    // A skipped frame, such as a camera cut, leaves the accumulation describing a view that is gone.
-                    CurrentView->bScreenSpaceGIAccumValid = false;
-                }
-                const FSceneImage& GTAOWorkingDepth = GetNamedImage(ENamedImage::GTAOWorkingDepth);
-
-                RHI::FCmdListH ComputeCL = CL;
-                RHI::FCmdListH GeometryCL = {};
-                if (bAsyncCompute)
-                {
-                    LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                    if (bGTAOPrefiltered)
-                    {
-                        RHI::CmdReleaseTexture(CL, GTAOWorkingDepth.Texture, RHI::EQueueType::Compute);
-                    }
-                    RHI::CmdEndMarker(CL);
-
-                    // Held until the overlap has recorded, so the staging fills run under the whole recording rather than its head.
-                    GeometryCL = CL;
-
-                    ComputeCL = OpenSceneCommandList(RHI::EQueueType::Compute);
-                    RHI::CmdSetSceneRoot(ComputeCL, SceneBindings);
-                    RHI::CmdBeginMarker(ComputeCL, "RenderView Async Compute");
-                    if (bGTAOPrefiltered)
-                    {
-                        RHI::CmdAcquireTexture(ComputeCL, GTAOWorkingDepth.Texture, RHI::EQueueType::Graphics);
-                    }
-                }
-
-                const bool bGTAOWritten = bGTAOPrefiltered && GTAOPass(ComputeCL, EGTAOStage::Trace);
-
-                // Only what graphics reads goes back; GTAO's scratch images stay on compute and are rewritten each frame.
-                TInlineVector<RHI::FTextureH, 3> ComputeOutputs;
-                if (bGTAOWritten)
-                {
-                    ComputeOutputs.Add(GetNamedImage(ENamedImage::GTAOBlur).Texture);
-                }
-
-                if (bAsyncCompute)
-                {
-                    LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                    for (RHI::FTextureH Texture : ComputeOutputs)
-                    {
-                        RHI::CmdReleaseTexture(ComputeCL, Texture, RHI::EQueueType::Graphics);
-                    }
-                    RHI::CmdEndMarker(ComputeCL);
-
-                    CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-                    RHI::CmdSetSceneRoot(CL, SceneBindings);
-                    RHI::CmdBeginMarker(CL, "RenderView Overlap");
-                }
-
-                // Nothing up to the lighting reads AO, and the light grid is built here because the fog below needs it before the wait.
-                {
-                    SCENE_GPU_SCOPE(CL, "Light Cull");
-                    LightCullPass(CL);
-                }
-
-                PointShadowPass(CL);
-                SpotShadowPass(CL);
-                VirtualShadowRasterPass(CL);
-
-                WeatherOcclusionPass(CL);
-                WeatherInteractionPass(CL);
-                GroundFogObstaclePass(CL);
-                GroundFogSimPass(CL);
-
-                LightFunctionPass(CL);
-
-                WorldDistanceFieldPass(CL);
-                SunFarShadowPass(CL);
-
-                IrradianceConvolutionPass(CL);
-                PrefilterEnvMapPass(CL);
-                DecalPass(CL);
-
-                // Shares the cloud noise volume with the clouds below, so both stay on the queue that baked it.
-                CloudShadowMapPass(CL);
-
-                {
-                    SCENE_GPU_SCOPE(CL, "Environment");
-                    EnvironmentPass(CL);
-                }
-
-                // Camera-only base for terrain and sky; the material pass then overwrites its own pixels.
-                if (IsVelocityWanted())
-                {
-                    SCENE_GPU_SCOPE(CL, "Velocity");
-                    VelocityPass(CL);
-                }
-
-                VisBufferClassifyPass(CL);
-                MaterialGBufferPass(CL);
-                SunContactShadowPass(CL);
-                // After the GBuffer for its smooth normals, which depth alone would facet.
-                DistanceFieldAOPass(CL);
-                VolumetricCloudPass(CL);
-                FroxelInjectPass(CL);
-                FroxelIntegratePass(CL);
-                FogShaftPass(CL);
-                GroundFogMarchPass(CL);
-
-                // Here rather than at the end, since nothing later reads the past and the next frame's cull may rewrite the present after this.
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
-                    RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
-                SnapshotMotionState(CL);
-
-                RHI::CmdEndMarker(CL);
-
-                // Its own submission, since the wait on the compute queue belongs only to the work that reads its outputs.
-                if (bAsyncCompute)
-                {
-                    LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                    // The retained re-send and its staging fills have to land before the first segment runs.
-                    WaitDeferredStageFills();
-
-                    // The cull waits for last frame's readers of what it rewrites, and the geometry waits for the cull.
-                    RHI::FSemaphoreInfo CullWait = {};
-                    if (bCullOnCompute)
-                    {
-                        const RHI::FSemaphoreInfo Gate = { RHI::GetQueueTimeline(RHI::EQueueType::Graphics), FrameCullGateValue };
-                        const uint64 CullValue = RHI::Submit(RHI::EQueueType::Compute, TSpan<const RHI::FCmdListH>{&CullCL, 1},
-                                                             FrameCullGateValue != 0 ? TSpan<const RHI::FSemaphoreInfo>{&Gate, 1}
-                                                                                     : TSpan<const RHI::FSemaphoreInfo>{});
-                        CullWait = { RHI::GetQueueTimeline(RHI::EQueueType::Compute), CullValue };
-                    }
-
-                    const uint64 GeometryValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&GeometryCL, 1},
-                                                             bCullOnCompute ? TSpan<const RHI::FSemaphoreInfo>{&CullWait, 1}
-                                                                            : TSpan<const RHI::FSemaphoreInfo>{});
-                    AsyncComputeWait = { RHI::GetQueueTimeline(RHI::EQueueType::Graphics), GeometryValue };
-                    const uint64 ComputeValue = RHI::Submit(RHI::EQueueType::Compute, TSpan<const RHI::FCmdListH>{&ComputeCL, 1},
-                                                            TSpan<const RHI::FSemaphoreInfo>{&AsyncComputeWait, 1});
-                    AsyncComputeWait = { RHI::GetQueueTimeline(RHI::EQueueType::Compute), ComputeValue };
-
-                    RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1});
-                    CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-                    RHI::CmdSetSceneRoot(CL, SceneBindings);
-                }
-                RHI::CmdBeginMarker(CL, "RenderView Shading");
-                if (bAsyncCompute)
-                {
-                    LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                    for (RHI::FTextureH Texture : ComputeOutputs)
-                    {
-                        RHI::CmdAcquireTexture(CL, Texture, RHI::EQueueType::Compute);
-                    }
-                }
-
-                {
-                    DeferredLightingPass(CL);
-
-                    #if USING(WITH_EDITOR)
-                    PickerResolvePass(CL);
-                    #endif
-                    #if !defined(LE_SHIPPING)
-                    SceneDebugViewPass(CL);
-                    #endif
-                }
-
-                #if !defined(LE_SHIPPING)
-                VelocityDebugPass(CL);
-                #endif
-
-                RunRenderCallbacks(CL, ERenderStage::AfterOpaque);
-                
-                ScreenSpaceReflectionsPass(CL);
-
-                // Lit opaque color before the atmosphere fogs it, which is what next frame's indirect diffuse bounces.
-                if (WantsScreenSpaceGI(*CurrentView))
-                {
-                    SCENE_GPU_SCOPE(CL, "Screen Space GI History");
-                    CaptureScreenSpaceGIHistory(CL);
-                }
-
-                // Before translucency, which fogs itself in BasePixelPass; this sees only opaque depth.
-                {
-                    SCENE_GPU_SCOPE(CL, "Atmosphere Composite");
-                    AtmosphereCompositePass(CL);
-                }
-
-                // After the composite, which would take water with nothing beneath it for sky; the water hazes itself.
-                WaterPass(CL);
-                TransparentPass(CL);
-                OITResolvePass(CL);
-                UnorderedTranslucentPass(CL);
-                BatchedTriangleDraw(CL);
-
-                {
-                    SCENE_GPU_SCOPE(CL, "Batched Lines");
-                    BatchedLineDraw(CL);
-                }
-
-                ParticleSimulatePass(CL);
-                ParticleSortPass(CL);
-                ParticleRenderPass(CL);
-
-                WeatherDrawPass(CL);
-                ReleaseIdleWeatherResources();
-                ReleaseIdleGroundFogResources();
-
-                {
-                    SCENE_GPU_SCOPE(CL, "Billboards");
-                    BillboardPass(CL);
-                }
-
-                SpritePass(CL);
-
-                // World-space text, pre-tone-map into HDR + Picker (one MRT pass), like billboards.
-                {
-                    SCENE_GPU_SCOPE(CL, "Text");
-                    TextPass(CL);
-                }
-
-                #if USING(WITH_EDITOR)
-                WidgetPickerPass(CL);
-                // After the last picker RT write; readback happens lazily in GetEntityAtPixel.
-                IssuePickerReadback(CL);
-                #endif
-
-                RunRenderCallbacks(CL, ERenderStage::AfterTranslucency);
-
-                UnderwaterPass(CL);
-                DepthOfFieldPass(CL);
-                BloomPass(CL);
-                AutoExposurePass(CL);
-
-                // The next frame's compute cull starts here, beside the upscale, unless something after it renders the scene again or it culls on graphics.
-                if (bCullOnCompute && !bLateSceneReaders)
-                {
-                    LUMINA_PROFILE_SECTION("Async Compute Handoff");
-                    RHI::CmdEndMarker(CL);
-                    WaitDeferredStageFills();
-                    FrameCullGateValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1},
-                                                     TSpan<const RHI::FSemaphoreInfo>{&AsyncComputeWait, 1});
-                    bShadingWaitSubmitted = true;
-                    CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-                    RHI::CmdSetSceneRoot(CL, SceneBindings);
-                    RHI::CmdBeginMarker(CL, "RenderView Post");
-                }
-
-                // After exposure, which an upscaler such as DLSS reads, and before anything runs at display resolution.
-                if (IsUpscalingView(*CurrentView))
-                {
-                    SCENE_GPU_SCOPE(CL, "Upscale");
-                    UpscalePass(CL);
-                }
-
-                {
-                    SCENE_GPU_SCOPE(CL, "Tone Mapping");
-                    ToneMappingPass(CL);
-                }
-
-                PostProcessMaterialPass(CL);
-
-                RunRenderCallbacks(CL, ERenderStage::AfterPostProcess);
-
-                if (IsSMAAEnabledFor(*CurrentView))
-                {
-                    SCENE_GPU_SCOPE(CL, "SMAA");
-                    SMAAEdgeDetectionPass(CL);
-                    SMAABlendWeightPass(CL);
-                    SMAANeighborhoodBlendPass(CL);
-                }
-
-                // Before the outline and the widgets, which own the resolved output and must not be blended.
-                if (IsSMAAT2xEnabled())
-                {
-                    SCENE_GPU_SCOPE(CL, "Temporal Resolve");
-                    TemporalResolvePass(CL);
-                }
-
-                #if USING(WITH_EDITOR)
-                // After the temporal resolve, since its lines are anti-aliased analytically and jitter would only blur them.
-                {
-                    SCENE_GPU_SCOPE(CL, "Editor Grid");
-                    EditorGridPass(CL);
-                }
-
-                // After SMAA so the neighborhood blend cannot smear the outline, before Widgets so UI wins.
-                SelectionOutlinePass(CL);
-                #endif
-
-                RunRenderCallbacks(CL, ERenderStage::Overlay);
-
-                WidgetPass(CL);
-
-                #if !defined(LE_SHIPPING)
-                DebugTextPass(CL);
-                #endif
-
-                RenderViewCaptures(CL);
-
-                ReflectionProbeBakePass(CL);
-            }
-
-            {
-                // Screen-space world UI composites onto the primary display-referred output.
-                SCENE_GPU_SCOPE(CL, "RmlUi World UI");
-                RmlUi::RenderWorldUI(World, CL);
-            }
-
-            Barriers::RasterToRead(CL);
-
-            RHI::CmdEndMarker(CL);
-        }
-
-        // After every material lane has run, so the accumulated mask is this frame's complete demand.
-        CollectStreamingFeedback(CL);
-
-        WaitDeferredStageFills();
-        const bool bWaitCompute = bAsyncCompute && !bShadingWaitSubmitted;
-        const uint64 FinalValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1},
-                    bWaitCompute ? TSpan<const RHI::FSemaphoreInfo>{&AsyncComputeWait, 1} : TSpan<const RHI::FSemaphoreInfo>{});
-
-        if (!bShadingWaitSubmitted)
-        {
-            FrameCullGateValue = FinalValue;
-        }
+        FFrameSegments Segments = BeginFrameSegments(Frame);
+        RenderGeometrySegment(Segments);
+        BeginComputeSegment(Segments);
+        RenderComputeSegment(Segments);
+        BeginOverlapSegment(Segments);
+        RenderOverlapSegment(Segments);
+        BeginShadingSegment(Segments);
+        RenderShadingSegment(Segments);
+        BeginPostSegment(Segments);
+        RenderPostSegment(Segments);
+        SubmitFrameSegments(Segments);
 
         if (FramesComposited == 0)
         {
@@ -990,6 +565,484 @@ namespace Lumina
         ++FramesComposited;
 
         RenderFrame = nullptr;
+    }
+
+    FDefaultSceneRenderer::FFrameSegments FDefaultSceneRenderer::BeginFrameSegments(const FFrameData& Frame)
+    {
+        FFrameSegments Segments;
+        Segments.CL                = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        Segments.bAsyncCompute     = IsAsyncComputeEnabled();
+        Segments.bCullOnCompute    = Segments.bAsyncCompute && ShouldCullOnCompute(Frame);
+        Segments.bLateSceneReaders = !Frame.Views.CaptureViews.IsEmpty() || Frame.ReflectionProbes.BakingProbe >= 0
+                                  || HasRenderCallbacks(ERenderStage::AfterPostProcess) || HasRenderCallbacks(ERenderStage::Overlay);
+        bVirtualShadowsThisFrame = false;
+
+        Segments.CullCL = Segments.CL;
+        if (Segments.bCullOnCompute)
+        {
+            LUMINA_PROFILE_SECTION("Async Compute Handoff");
+            Segments.CullCL = OpenSceneCommandList(RHI::EQueueType::Compute);
+            RHI::CmdBeginMarker(Segments.CullCL, "RenderView Frame Cull");
+        }
+
+        BeginFrameScratch(Segments.CullCL, Frame);
+        GrassCursorCursor = 0;
+        return Segments;
+    }
+
+    void FDefaultSceneRenderer::RenderGeometrySegment(FFrameSegments& Segments)
+    {
+        RHI::FCmdListH  CL             = Segments.CL;
+        RHI::FCmdListH  CullCL         = Segments.CullCL;
+        const bool      bCullOnCompute = Segments.bCullOnCompute;
+
+        RHI::CmdBeginMarker(CL, "RenderView Geometry");
+
+        {
+            // World-space widget RTs rasterize before the scene's widget pass samples them.
+            SCENE_GPU_SCOPE(CL, "RmlUi Widgets");
+            RmlUi::RenderWorldWidgets(World, CL);
+        }
+
+        ResetPass_Render(CL);
+
+        {
+            SCENE_GPU_SCOPE(CullCL, "Compile Draw Commands");
+            CompileDrawCommands_Render(CullCL);
+        }
+
+        if (bCullOnCompute)
+        {
+            LUMINA_PROFILE_SECTION("Async Compute Handoff");
+            RHI::CmdEndMarker(CullCL);
+            RHI::CmdSetSceneRoot(CL, SceneBindings);
+        }
+
+        PrepareSceneColorForCallbacks(CL);
+        RunRenderCallbacks(CL, ERenderStage::FrameStart);
+
+        AtmosphereLUTPass(CL);
+        {
+            // On graphics, since the sky pass below reads the same LUTs before the compute queue is waited on.
+            SCENE_GPU_SCOPE(CL, "Aerial Perspective");
+            AerialPerspectivePass(CL);
+        }
+        SkyCubeCapturePass(CL);
+        TexturePaintPass(CL);
+        TerrainUpdatePass(CL);
+        VirtualTexturePass(CL);
+        TerrainCullPass(CL);
+
+
+        SkinningPass(CL);
+
+        {
+            SCENE_GPU_SCOPE(CL, "VisBuffer Early");
+            VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ true, ECullPhase::Early);
+        }
+        // Merged before the pyramid, so the late cull occludes against what compute drew as well.
+        VisBufferComputeRasterPass(CL, /*bLate*/ false);
+
+        // Before the pyramid, so custom geometry occludes the late cull like terrain does.
+        CallbackDepthPass(CL);
+
+        if (!FrameSettings.bFreezeCulling)
+        {
+            SCENE_GPU_SCOPE(CL, "Depth Pyramid (Mid)");
+            DepthPyramidPass(CL);
+        }
+
+        MeshletCullPass(CL, EMeshletSlice::Late);
+
+        {
+            SCENE_GPU_SCOPE(CL, "VisBuffer Late");
+            VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ false, ECullPhase::Late);
+        }
+        VisBufferComputeRasterPass(CL, /*bLate*/ true);
+
+        CustomDepthStencilPass(CL);
+
+        // Shadow levels cull only now, against the pages the finished depth asks for, and ahead of GTAO so it cannot starve them.
+        if (bVirtualShadowsThisFrame)
+        {
+            {
+                SCENE_GPU_SCOPE(CL, "Virtual Shadow Pages");
+                VirtualShadowPagePass(CL);
+            }
+            SCENE_GPU_SCOPE(CL, "Shadow Meshlet Cull");
+            MeshletCullPass(CL, EMeshletSlice::Late, /*bShadowPhase*/ true);
+        }
+        #if !defined(LE_SHIPPING)
+        RenderStatsPass(CL);
+        #endif
+        CopyCullTotalsForReadback(CL);
+
+        // GTAO's prefilter is the last reader of depth before shading, so compute only ever needs GTAO's own working depth.
+        Segments.bGTAOPrefiltered = GTAOPass(CL, EGTAOStage::Prefilter);
+        if (Segments.bGTAOPrefiltered)
+        {
+            Segments.ToCompute.Add(GetNamedImage(ENamedImage::GTAOWorkingDepth).Texture);
+        }
+
+        // On graphics before the working depth goes to compute, and long before the lighting reads it.
+        if (Segments.bGTAOPrefiltered && IsScreenSpaceGITraced())
+        {
+            SCENE_GPU_SCOPE(CL, "Screen Space GI");
+            ScreenSpaceGIPass(CL);
+        }
+        else
+        {
+            // A skipped frame, such as a camera cut, leaves the accumulation describing a view that is gone.
+            CurrentView->bScreenSpaceGIAccumValid = false;
+        }
+    }
+
+    void FDefaultSceneRenderer::BeginComputeSegment(FFrameSegments& Segments)
+    {
+        Segments.ComputeCL = Segments.CL;
+        if (!Segments.bAsyncCompute)
+        {
+            return;
+        }
+
+        LUMINA_PROFILE_SECTION("Async Compute Handoff");
+        for (RHI::FTextureH Texture : Segments.ToCompute)
+        {
+            RHI::CmdReleaseTexture(Segments.CL, Texture, RHI::EQueueType::Compute);
+        }
+        RHI::CmdEndMarker(Segments.CL);
+        Segments.GeometryCL = Segments.CL;
+
+        Segments.ComputeCL = OpenSceneCommandList(RHI::EQueueType::Compute);
+        RHI::CmdSetSceneRoot(Segments.ComputeCL, SceneBindings);
+        RHI::CmdBeginMarker(Segments.ComputeCL, "RenderView Async Compute");
+        for (RHI::FTextureH Texture : Segments.ToCompute)
+        {
+            RHI::CmdAcquireTexture(Segments.ComputeCL, Texture, RHI::EQueueType::Graphics);
+        }
+    }
+
+    void FDefaultSceneRenderer::RenderComputeSegment(FFrameSegments& Segments)
+    {
+        // Only what graphics reads goes back; GTAO's scratch images stay on compute and are rewritten each frame.
+        if (Segments.bGTAOPrefiltered && GTAOPass(Segments.ComputeCL, EGTAOStage::Trace))
+        {
+            Segments.ToGraphics.Add(GetNamedImage(ENamedImage::GTAOBlur).Texture);
+        }
+    }
+
+    void FDefaultSceneRenderer::BeginOverlapSegment(FFrameSegments& Segments)
+    {
+        if (!Segments.bAsyncCompute)
+        {
+            return;
+        }
+
+        LUMINA_PROFILE_SECTION("Async Compute Handoff");
+        for (RHI::FTextureH Texture : Segments.ToGraphics)
+        {
+            RHI::CmdReleaseTexture(Segments.ComputeCL, Texture, RHI::EQueueType::Graphics);
+        }
+        RHI::CmdEndMarker(Segments.ComputeCL);
+
+        Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+        RHI::CmdBeginMarker(Segments.CL, "RenderView Overlap");
+    }
+
+    void FDefaultSceneRenderer::RenderOverlapSegment(FFrameSegments& Segments)
+    {
+        RHI::FCmdListH CL = Segments.CL;
+
+        // Nothing up to the lighting reads AO, and the light grid is built here because the fog below needs it before the wait.
+        {
+            SCENE_GPU_SCOPE(CL, "Light Cull");
+            LightCullPass(CL);
+        }
+
+        PointShadowPass(CL);
+        SpotShadowPass(CL);
+        VirtualShadowRasterPass(CL);
+
+        WeatherOcclusionPass(CL);
+        WeatherInteractionPass(CL);
+        GroundFogObstaclePass(CL);
+        GroundFogSimPass(CL);
+
+        LightFunctionPass(CL);
+
+        WorldDistanceFieldPass(CL);
+        SunFarShadowPass(CL);
+
+        IrradianceConvolutionPass(CL);
+        PrefilterEnvMapPass(CL);
+        DecalPass(CL);
+
+        // Shares the cloud noise volume with the clouds below, so both stay on the queue that baked it.
+        CloudShadowMapPass(CL);
+
+        {
+            SCENE_GPU_SCOPE(CL, "Environment");
+            EnvironmentPass(CL);
+        }
+
+        // Camera-only base for terrain and sky; the material pass then overwrites its own pixels.
+        if (IsVelocityWanted())
+        {
+            SCENE_GPU_SCOPE(CL, "Velocity");
+            VelocityPass(CL);
+        }
+
+        VisBufferClassifyPass(CL);
+        MaterialGBufferPass(CL);
+        SunContactShadowPass(CL);
+        // After the GBuffer for its smooth normals, which depth alone would facet.
+        DistanceFieldAOPass(CL);
+        VolumetricCloudPass(CL);
+        FroxelInjectPass(CL);
+        FroxelIntegratePass(CL);
+        FogShaftPass(CL);
+        GroundFogMarchPass(CL);
+
+        // Here rather than at the end, since nothing later reads the past and the next frame's cull may rewrite the present after this.
+        RHI::CmdBarrier(CL,
+            RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
+            RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute,
+            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        SnapshotMotionState(CL);
+    }
+
+    void FDefaultSceneRenderer::BeginShadingSegment(FFrameSegments& Segments)
+    {
+        RHI::CmdEndMarker(Segments.CL);
+
+        // Its own submission, since the wait on the compute queue belongs only to the work that reads its outputs.
+        if (Segments.bAsyncCompute)
+        {
+            LUMINA_PROFILE_SECTION("Async Compute Handoff");
+            // The retained re-send and its staging fills have to land before the first segment runs.
+            WaitDeferredStageFills();
+
+            // The cull waits for last frame's readers of what it rewrites, and the geometry waits for the cull.
+            RHI::FSemaphoreInfo CullWait = {};
+            if (Segments.bCullOnCompute)
+            {
+                const RHI::FSemaphoreInfo Gate = { RHI::GetQueueTimeline(RHI::EQueueType::Graphics), FrameCullGateValue };
+                const uint64 CullValue = RHI::Submit(RHI::EQueueType::Compute, TSpan<const RHI::FCmdListH>{&Segments.CullCL, 1},
+                                                     FrameCullGateValue != 0 ? TSpan<const RHI::FSemaphoreInfo>{&Gate, 1}
+                                                                             : TSpan<const RHI::FSemaphoreInfo>{});
+                CullWait = { RHI::GetQueueTimeline(RHI::EQueueType::Compute), CullValue };
+            }
+
+            const uint64 GeometryValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.GeometryCL, 1},
+                                                     Segments.bCullOnCompute ? TSpan<const RHI::FSemaphoreInfo>{&CullWait, 1}
+                                                                             : TSpan<const RHI::FSemaphoreInfo>{});
+            Segments.AsyncComputeWait = { RHI::GetQueueTimeline(RHI::EQueueType::Graphics), GeometryValue };
+            const uint64 ComputeValue = RHI::Submit(RHI::EQueueType::Compute, TSpan<const RHI::FCmdListH>{&Segments.ComputeCL, 1},
+                                                    TSpan<const RHI::FSemaphoreInfo>{&Segments.AsyncComputeWait, 1});
+            Segments.AsyncComputeWait = { RHI::GetQueueTimeline(RHI::EQueueType::Compute), ComputeValue };
+
+            RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1});
+            Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+            RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+        }
+
+        RHI::CmdBeginMarker(Segments.CL, "RenderView Shading");
+        if (Segments.bAsyncCompute)
+        {
+            LUMINA_PROFILE_SECTION("Async Compute Handoff");
+            for (RHI::FTextureH Texture : Segments.ToGraphics)
+            {
+                RHI::CmdAcquireTexture(Segments.CL, Texture, RHI::EQueueType::Compute);
+            }
+        }
+    }
+
+    void FDefaultSceneRenderer::RenderShadingSegment(FFrameSegments& Segments)
+    {
+        RHI::FCmdListH CL = Segments.CL;
+
+        {
+            DeferredLightingPass(CL);
+
+            #if USING(WITH_EDITOR)
+            PickerResolvePass(CL);
+            #endif
+            #if !defined(LE_SHIPPING)
+            SceneDebugViewPass(CL);
+            #endif
+        }
+
+        #if !defined(LE_SHIPPING)
+        VelocityDebugPass(CL);
+        #endif
+
+        RunRenderCallbacks(CL, ERenderStage::AfterOpaque);
+
+        ScreenSpaceReflectionsPass(CL);
+
+        // Lit opaque color before the atmosphere fogs it, which is what next frame's indirect diffuse bounces.
+        if (WantsScreenSpaceGI(*CurrentView))
+        {
+            SCENE_GPU_SCOPE(CL, "Screen Space GI History");
+            CaptureScreenSpaceGIHistory(CL);
+        }
+
+        // Before translucency, which fogs itself in BasePixelPass; this sees only opaque depth.
+        {
+            SCENE_GPU_SCOPE(CL, "Atmosphere Composite");
+            AtmosphereCompositePass(CL);
+        }
+
+        // After the composite, which would take water with nothing beneath it for sky; the water hazes itself.
+        WaterPass(CL);
+        TransparentPass(CL);
+        OITResolvePass(CL);
+        UnorderedTranslucentPass(CL);
+        BatchedTriangleDraw(CL);
+
+        {
+            SCENE_GPU_SCOPE(CL, "Batched Lines");
+            BatchedLineDraw(CL);
+        }
+
+        ParticleSimulatePass(CL);
+        ParticleSortPass(CL);
+        ParticleRenderPass(CL);
+
+        WeatherDrawPass(CL);
+        ReleaseIdleWeatherResources();
+        ReleaseIdleGroundFogResources();
+
+        {
+            SCENE_GPU_SCOPE(CL, "Billboards");
+            BillboardPass(CL);
+        }
+
+        SpritePass(CL);
+
+        // World-space text, pre-tone-map into HDR + Picker (one MRT pass), like billboards.
+        {
+            SCENE_GPU_SCOPE(CL, "Text");
+            TextPass(CL);
+        }
+
+        #if USING(WITH_EDITOR)
+        WidgetPickerPass(CL);
+        // After the last picker RT write; readback happens lazily in GetEntityAtPixel.
+        IssuePickerReadback(CL);
+        #endif
+
+        RunRenderCallbacks(CL, ERenderStage::AfterTranslucency);
+
+        UnderwaterPass(CL);
+        DepthOfFieldPass(CL);
+        BloomPass(CL);
+        AutoExposurePass(CL);
+    }
+
+    // The next frame's compute cull starts here, beside the upscale, unless something after it renders the scene again or it culls on graphics.
+    void FDefaultSceneRenderer::BeginPostSegment(FFrameSegments& Segments)
+    {
+        if (!Segments.bCullOnCompute || Segments.bLateSceneReaders)
+        {
+            return;
+        }
+
+        LUMINA_PROFILE_SECTION("Async Compute Handoff");
+        RHI::CmdEndMarker(Segments.CL);
+        WaitDeferredStageFills();
+        FrameCullGateValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1},
+                                         TSpan<const RHI::FSemaphoreInfo>{&Segments.AsyncComputeWait, 1});
+        Segments.bShadingWaitSubmitted = true;
+        Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+        RHI::CmdBeginMarker(Segments.CL, "RenderView Post");
+    }
+
+    void FDefaultSceneRenderer::RenderPostSegment(FFrameSegments& Segments)
+    {
+        RHI::FCmdListH CL = Segments.CL;
+
+        // After exposure, which an upscaler such as DLSS reads, and before anything runs at display resolution.
+        if (IsUpscalingView(*CurrentView))
+        {
+            SCENE_GPU_SCOPE(CL, "Upscale");
+            UpscalePass(CL);
+        }
+
+        {
+            SCENE_GPU_SCOPE(CL, "Tone Mapping");
+            ToneMappingPass(CL);
+        }
+
+        PostProcessMaterialPass(CL);
+
+        RunRenderCallbacks(CL, ERenderStage::AfterPostProcess);
+
+        if (IsSMAAEnabledFor(*CurrentView))
+        {
+            SCENE_GPU_SCOPE(CL, "SMAA");
+            SMAAEdgeDetectionPass(CL);
+            SMAABlendWeightPass(CL);
+            SMAANeighborhoodBlendPass(CL);
+        }
+
+        // Before the outline and the widgets, which own the resolved output and must not be blended.
+        if (IsSMAAT2xEnabled())
+        {
+            SCENE_GPU_SCOPE(CL, "Temporal Resolve");
+            TemporalResolvePass(CL);
+        }
+
+        #if USING(WITH_EDITOR)
+        // After the temporal resolve, since its lines are anti-aliased analytically and jitter would only blur them.
+        {
+            SCENE_GPU_SCOPE(CL, "Editor Grid");
+            EditorGridPass(CL);
+        }
+
+        // After SMAA so the neighborhood blend cannot smear the outline, before Widgets so UI wins.
+        SelectionOutlinePass(CL);
+        #endif
+
+        RunRenderCallbacks(CL, ERenderStage::Overlay);
+
+        WidgetPass(CL);
+
+        #if !defined(LE_SHIPPING)
+        DebugTextPass(CL);
+        #endif
+
+        RenderViewCaptures(CL);
+
+        ReflectionProbeBakePass(CL);
+
+        {
+            // Screen-space world UI composites onto the primary display-referred output.
+            SCENE_GPU_SCOPE(CL, "RmlUi World UI");
+            RmlUi::RenderWorldUI(World, CL);
+        }
+
+        Barriers::RasterToRead(CL);
+    }
+
+    void FDefaultSceneRenderer::SubmitFrameSegments(FFrameSegments& Segments)
+    {
+        RHI::CmdEndMarker(Segments.CL);
+
+        // After every material lane has run, so the accumulated mask is this frame's complete demand.
+        CollectStreamingFeedback(Segments.CL);
+
+        WaitDeferredStageFills();
+        const bool bWaitCompute = Segments.bAsyncCompute && !Segments.bShadingWaitSubmitted;
+        const uint64 FinalValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1},
+                    bWaitCompute ? TSpan<const RHI::FSemaphoreInfo>{&Segments.AsyncComputeWait, 1} : TSpan<const RHI::FSemaphoreInfo>{});
+
+        if (!Segments.bShadingWaitSubmitted)
+        {
+            FrameCullGateValue = FinalValue;
+        }
     }
 
     FSceneGlobalData FDefaultSceneRenderer::MakeSecondaryViewGlobals(const FSceneGlobalData& ViewGlobals)

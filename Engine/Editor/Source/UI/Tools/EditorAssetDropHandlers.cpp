@@ -41,6 +41,7 @@
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WeatherComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

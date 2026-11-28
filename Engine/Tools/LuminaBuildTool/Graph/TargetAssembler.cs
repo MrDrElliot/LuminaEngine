@@ -464,6 +464,7 @@ public sealed class TargetAssembler
             TargetRules.bLinkTimeCodeGeneration.ToString(),
             TargetRules.Pgo.ToString(),
             TargetRules.ForceInlineHint.ToString(),
+            TargetRules.bHotPatchable.ToString(),
             TargetRules.bUseUnityBuild.ToString(),
             TargetRules.UnityBuildBytesPerFile.ToString(),
             TargetRules.MinFilesForUnityBuild.ToString(),

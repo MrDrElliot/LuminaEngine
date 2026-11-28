@@ -354,6 +354,12 @@ namespace Lumina
         Latest.AsyncOverlapMs = (double)IntersectionLength(RootIntervals[(uint32)RHI::EQueueType::Graphics],
                                                             RootIntervals[(uint32)RHI::EQueueType::Compute]) * ToMs;
         Latest.TotalMs = (double)(FrameEnd - Origin) * ToMs;
+
+        const TVector<FInterval>& Graphics = RootIntervals[(uint32)RHI::EQueueType::Graphics];
+        const bool bFollowsResolved = !Graphics.IsEmpty() && LastGraphicsEnd != 0 && Slot.FrameNumber == LastFrameNumber + 1;
+        Latest.GraphicsIdleBeforeMs = bFollowsResolved && Graphics[0].Begin >= LastGraphicsEnd ? (double)(Graphics[0].Begin - LastGraphicsEnd) * ToMs : -1.0;
+        LastGraphicsEnd = Graphics.IsEmpty() ? 0 : Graphics.Last().End;
+        LastFrameNumber = Slot.FrameNumber;
         bHasResolvedFrame = true;
 
         FrameTimeHistory.Add((float)Latest.TotalMs);

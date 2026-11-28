@@ -231,7 +231,7 @@ namespace Lumina
                 return;
             }
 
-            const FTransform& World = Transform.Get();
+            const FTransform& World = Transform.Transform;
             const FVector3 Location = World.GetLocation();
             const FVector3 Half     = Math::Abs(Blocker.Extent * World.GetScale());
             const FVector3 AxisX    = World.TransformDirection(FVector3(1.0f, 0.0f, 0.0f));
@@ -420,12 +420,12 @@ namespace Lumina
                 return;
             }
             const SGlobalTransformComponent& Transform = Transforms.Read(Entity);
-            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.Get().GetMatrix()));
+            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.Transform.GetMatrix()));
 
             FWeatherWaterBodyGPU& Body = Out.WaterBodies.EmplaceGetRef();
             Body.WorldToWaterX = MatrixRow(WorldToWater, 0);
             Body.WorldToWaterZ = MatrixRow(WorldToWater, 2);
-            Body.Params        = FVector4(Transform.Get().GetLocation().y,
+            Body.Params        = FVector4(Transform.Transform.GetLocation().y,
                                           Water.bInteractive ? Water.InteractionRippleScale : 0.0f,
                                           Water.bInteractive ? Water.InteractionFoamScale : 0.0f,
                                           Water.RainRippleScale);

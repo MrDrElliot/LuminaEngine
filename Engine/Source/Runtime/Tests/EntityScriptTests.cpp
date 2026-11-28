@@ -34,6 +34,7 @@
 #include "World/Entity/Components/InputComponent.h"
 #include <chrono>
 #include <cstdio>
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

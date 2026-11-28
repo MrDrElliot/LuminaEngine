@@ -28,6 +28,7 @@
 #include "World/Entity/Systems/TerrainCollisionSystem.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "WorldTestAccess.h"
+#include "World/Entity/TransformUtils.h"
 
 // Run with ./LuminaBuild.bat Test Runtime -Benchmarks -Filter="CharacterCrowdBench.*", where LUMINA_CROWD_COUNTS and LUMINA_CROWD_SCENARIOS narrow the sweep.
 

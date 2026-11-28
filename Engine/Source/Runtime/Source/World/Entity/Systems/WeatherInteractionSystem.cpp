@@ -231,7 +231,7 @@ namespace Lumina
                 LOG_WARN_ONCE("CWeatherInteractionSystem: more than {} interactive water bodies in one update, entity {} and later are dropped.", kMaxWaterBodies, Entity.Value);
                 return;
             }
-            Waters.Emplace(&Water, Math::Inverse(WaterToWorld(Water, Transform.Get().GetMatrix())), Transform.Get().GetLocation().y);
+            Waters.Emplace(&Water, Math::Inverse(WaterToWorld(Water, Transform.Transform.GetMatrix())), Transform.Transform.GetLocation().y);
         });
 
         Physics::IPhysicsQueries* Physics = Context.GetPhysics();
@@ -258,7 +258,7 @@ namespace Lumina
                 ResolveContacts(Entity, Interactor, Skeletal, Skeleton, Static);
             }
 
-            const FTransform World     = Transform.Get();
+            const FTransform World     = Transform.Transform;
             const FVector3   WorldScale = Math::Abs(World.GetScale());
             const float      Scale     = Math::Max(Math::Max(WorldScale.x, WorldScale.y), WorldScale.z);
             const FVector3   Root      = World.GetLocation();
@@ -407,7 +407,7 @@ namespace Lumina
             {
                 Interactor.ExposureCountdown = kExposureIntervalFrames - 1u + (Entity.Value % 3u);
                 SRayCastSettings Cover = Ray;
-                Cover.Start = Transform.Get().GetLocation() + FVector3(0.0f, 1.5f * Scale, 0.0f);
+                Cover.Start = Transform.Transform.GetLocation() + FVector3(0.0f, 1.5f * Scale, 0.0f);
                 Cover.End   = Cover.Start - FallDirection * kExposureRayLength;
                 const TOptional<SRayResult> Roof = Physics->CastRay(Cover);
                 Interactor.RainExposure = Roof.IsSet() && Roof->bHit ? 0.0f : 1.0f;

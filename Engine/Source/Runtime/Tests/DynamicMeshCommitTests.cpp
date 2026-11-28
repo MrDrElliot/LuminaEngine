@@ -1,9 +1,6 @@
 #include "gtest/gtest.h"
 
-#include <algorithm>
-#include <chrono>
 #include <cmath>
-#include <cstdio>
 
 #include "Renderer/MeshData.h"
 #include "Tools/Import/ImportHelpers.h"
@@ -42,64 +39,6 @@ namespace
         }
         return Data;
     }
-
-    struct FStageTimes
-    {
-        double BuildMs = 0.0;
-        double MeshletsMs = 0.0;
-    };
-
-    FStageTimes TimeCommit(uint32 Sides, uint32 Rings, const FMeshBuildOptions& Options, int32 Repeats)
-    {
-        TVector<double> Build;
-        TVector<double> Meshlets;
-        for (int32 Run = 0; Run < Repeats; ++Run)
-        {
-            FDynamicMeshBuildData Data = MakeTrunk(Sides, Rings);
-            const auto T0 = std::chrono::high_resolution_clock::now();
-            TUniquePtr<FMeshResource> Resource = BuildMeshResource(Data, Options);
-            const auto T1 = std::chrono::high_resolution_clock::now();
-            Import::Mesh::GenerateMeshlets(*Resource);
-            const auto T2 = std::chrono::high_resolution_clock::now();
-            Build.Add(std::chrono::duration<double, std::milli>(T1 - T0).count());
-            Meshlets.Add(std::chrono::duration<double, std::milli>(T2 - T1).count());
-        }
-        std::sort(Build.begin(), Build.end());
-        std::sort(Meshlets.begin(), Meshlets.end());
-        return { Build[Build.Num() / 2], Meshlets[Meshlets.Num() / 2] };
-    }
-}
-
-// Run with --gtest_also_run_disabled_tests to see where a dynamic mesh commit spends its CPU time.
-TEST(DynamicMeshCommitBench, DISABLED_StageCosts)
-{
-    struct FCase { const char* Name; bool bTangents; bool bOptimize; bool bFast; bool bHierarchy; };
-    const FCase Cases[] =
-    {
-        { "component defaults", true,  true,  true,  false },
-        { "no tangents",        false, true,  true,  false },
-        { "no meshlet optimize", true, false, true,  false },
-        { "neither",            false, false, true,  false },
-        { "full meshlet build", true,  true,  false, false },
-    };
-    const uint32 Sizes[][2] = { { 32, 64 }, { 48, 200 }, { 64, 512 } };
-
-    for (const auto& Size : Sizes)
-    {
-        const uint32 Triangles = Size[0] * Size[1] * 2;
-        for (const FCase& Case : Cases)
-        {
-            FMeshBuildOptions Options;
-            Options.bGenerateTangents = Case.bTangents;
-            Options.bOptimizeMeshlets = Case.bOptimize;
-            Options.bFastMeshletBuild = Case.bFast;
-            Options.bLODHierarchy = Case.bHierarchy;
-            const FStageTimes T = TimeCommit(Size[0], Size[1], Options, 7);
-            std::printf("[bench] %6u tris  %-20s build %7.3f ms  meshlets %7.3f ms  total %7.3f ms\n",
-                Triangles, Case.Name, T.BuildMs, T.MeshletsMs, T.BuildMs + T.MeshletsMs);
-        }
-    }
-    SUCCEED();
 }
 
 // Large enough to take the chunked scan build and the parallel pack, which must still tile every triangle exactly once.

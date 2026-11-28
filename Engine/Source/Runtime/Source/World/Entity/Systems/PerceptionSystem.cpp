@@ -249,7 +249,7 @@ namespace Lumina
             SPerceptionComponent& Comp = CompMut.GetMut();
             const FVector3 Loc = Xform.GetLocation();
             const FVector3 Eye = Loc + Comp.EyeOffset;
-            const FVector3 Forward = Xform.Get().GetForward();
+            const FVector3 Forward = Xform.Transform.GetForward();
             Comp.LastEyeLocation = Eye;
 
             if (bDebugAll || Comp.bDrawDebug)

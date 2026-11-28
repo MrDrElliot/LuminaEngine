@@ -18,6 +18,7 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/WorldSettings.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

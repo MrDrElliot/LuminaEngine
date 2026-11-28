@@ -24,6 +24,7 @@
 #include "Core/Delegates/CoreDelegates.h"
 #include "Core/Engine/Engine.h"
 #include "Memory/MemoryTracking.h"
+#include "Platform/Time/PlatformTime.h"
 #include "TaskSystem/TaskSystem.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectIterator.h"
@@ -64,6 +65,8 @@
 #include "Entity/Components/SceneFolderComponent.h"
 #include "Entity/Systems/SystemSingletons.h"
 #include "Entity/Systems/CameraSystem.h"
+#include "Entity/Systems/TransformPropagationSystem.h"
+#include "Entity/Components/VisibilityComponent.h"
 #include "Entity/Components/TagComponent.h"
 #include "Entity/Events/WorldEvents.h"
 #include "Physics/Physics.h"
@@ -102,6 +105,7 @@
 #include "World/Entity/Components/Sprite3DComponent.h"
 #include "World/Entity/Components/TextComponent.h"
 #include "World/Entity/Components/WaterComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -819,6 +823,7 @@ namespace Lumina
         {
             ECS::Utils::PropagateTransforms(EntityRegistry);
         }
+        ECS::Utils::PropagateVisibility(EntityRegistry);
 
         if (Stage == EUpdateStage::FrameEnd || Stage == EUpdateStage::Paused)
         {
@@ -1351,14 +1356,9 @@ namespace Lumina
         return New;
     }
 
-    void CWorld::SetParent(ECS::FEntity Child, ECS::FEntity Parent)
+    void CWorld::SetParent(ECS::FEntity Child, ECS::FEntity Parent, bool bKeepWorldTransform)
     {
-        ECS::Utils::ReparentEntity(EntityRegistry, Child, Parent, /*bPreserveWorld*/ true);
-    }
-
-    void CWorld::DetachFromParent(ECS::FEntity Entity)
-    {
-        ECS::Utils::ReparentEntity(EntityRegistry, Entity, ECS::NullEntity, /*bPreserveWorld*/ true);
+        ECS::Utils::ReparentEntity(EntityRegistry, Child, Parent, bKeepWorldTransform);
     }
 
     ECS::FEntity CWorld::GetParent(ECS::FEntity Entity)
@@ -1410,68 +1410,55 @@ namespace Lumina
         EntityRegistry.Destroy(Entity);
     }
 
-    FTransform CWorld::GetEntityTransform(ECS::FEntity Entity)
+    // Identity for an entity with no transform, since ComputeWorldTransform finds nothing to compose.
+    FTransform CWorld::GetEntityTransform(ECS::FEntity Entity) const
     {
-        return HasScriptTransform(Entity, "GetEntityTransform") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity) : FTransform();
+        EntityScripts::CheckParallelAccess(Entity, "GetEntityTransform");
+        return ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity);
     }
 
-    // Scripts reach these by handle and can race teardown, so a missing transform is a no-op rather than a fatal assert.
-    bool CWorld::HasScriptTransform(ECS::FEntity Entity, const char* Caller)
+    FVector3 CWorld::GetEntityLocation(ECS::FEntity Entity) const
     {
-        EntityScripts::CheckParallelAccess(Entity, Caller);
-        if (EntityRegistry.IsValid(Entity) && EntityRegistry.HasAll<STransformComponent>(Entity))
-        {
-            return true;
-        }
-        LOG_WARN("CWorld::{} on entity {} with no transform, which was likely destroyed already.", Caller, Entity.GetPacked());
-        return false;
+        return GetEntityTransform(Entity).GetLocation();
     }
 
-    FVector3 CWorld::GetEntityLocation(ECS::FEntity Entity)
+    FQuat CWorld::GetEntityRotation(ECS::FEntity Entity) const
     {
-        return HasScriptTransform(Entity, "GetEntityLocation") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetLocation() : FVector3(0.0f);
+        return GetEntityTransform(Entity).GetRotation();
     }
 
-    FQuat CWorld::GetEntityRotation(ECS::FEntity Entity)
+    FVector3 CWorld::GetEntityScale(ECS::FEntity Entity) const
     {
-        return HasScriptTransform(Entity, "GetEntityRotation") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetRotation() : FQuat(1.0f, 0.0f, 0.0f, 0.0f);
-    }
-
-    FVector3 CWorld::GetEntityScale(ECS::FEntity Entity)
-    {
-        return HasScriptTransform(Entity, "GetEntityScale") ? ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity).GetScale() : FVector3(1.0f);
-    }
-
-    // SetEntityWorldTransform writes only a changed value, so an unchanged one re-syncs nothing downstream.
-    template<typename TEdit>
-    void CWorld::EditScriptTransform(ECS::FEntity Entity, const char* Caller, TEdit&& Edit)
-    {
-        if (HasScriptTransform(Entity, Caller))
-        {
-            FTransform World = ECS::Utils::ComputeWorldTransform(EntityRegistry, Entity);
-            Edit(World);
-            ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entity, World);
-        }
+        return GetEntityTransform(Entity).GetScale();
     }
 
     void CWorld::SetEntityLocation(ECS::FEntity Entity, FVector3 Location)
     {
-        EditScriptTransform(Entity, "SetEntityLocation", [&](FTransform& World) { World.SetLocation(Location); });
+        FTransform World = GetEntityTransform(Entity);
+        World.SetLocation(Location);
+        SetEntityTransform(Entity, World);
     }
 
     void CWorld::SetEntityRotation(ECS::FEntity Entity, FQuat Rotation)
     {
-        EditScriptTransform(Entity, "SetEntityRotation", [&](FTransform& World) { World.SetRotation(Rotation); });
+        FTransform World = GetEntityTransform(Entity);
+        World.SetRotation(Rotation);
+        SetEntityTransform(Entity, World);
     }
 
     void CWorld::SetEntityScale(ECS::FEntity Entity, FVector3 Scale)
     {
-        EditScriptTransform(Entity, "SetEntityScale", [&](FTransform& World) { World.SetScale(Scale); });
+        FTransform World = GetEntityTransform(Entity);
+        World.SetScale(Scale);
+        SetEntityTransform(Entity, World);
     }
 
     void CWorld::SetEntityLocationAndRotation(ECS::FEntity Entity, FVector3 Location, FQuat Rotation)
     {
-        EditScriptTransform(Entity, "SetEntityLocationAndRotation", [&](FTransform& World) { World.SetLocation(Location); World.SetRotation(Rotation); });
+        FTransform World = GetEntityTransform(Entity);
+        World.SetLocation(Location);
+        World.SetRotation(Rotation);
+        SetEntityTransform(Entity, World);
     }
 
     void CWorld::SetEntityTransforms(const ECS::FEntity* Entities, int32 EntityCount, const FTransform* Transforms, int32 TransformCount)
@@ -1492,8 +1479,8 @@ namespace Lumina
 
     FVector3 CWorld::TranslateEntity(ECS::FEntity Entity, FVector3 Translation)
     {
-        FVector3 Moved(0.0f);
-        EditScriptTransform(Entity, "TranslateEntity", [&](FTransform& World) { Moved = World.GetLocation() + Translation; World.SetLocation(Moved); });
+        const FVector3 Moved = GetEntityLocation(Entity) + Translation;
+        SetEntityLocation(Entity, Moved);
         return Moved;
     }
 
@@ -1564,12 +1551,7 @@ namespace Lumina
 
     bool CWorld::EntityHasTag(ECS::FEntity Entity, const FName& Tag)
     {
-        if (const ECS::FSparseSet* Storage = EntityRegistry.FindNamedStorage(ECS::GetComponentTypeID<STagComponent>(), Tag))
-        {
-            return Storage->Contains(Entity);
-        }
-        
-        return false;
+        return ECS::Utils::EntityHasTag(EntityRegistry, Entity, Tag);
     }
 
     void CWorld::SetEntityTag(ECS::FEntity Entity, const FName& Tag)
@@ -1858,6 +1840,12 @@ namespace Lumina
 
     bool SystemSchedule::DeclaresOrder(const CEntitySystem* First, const CEntitySystem* Second, TSpan<const FSystemSetConfig* const> SetConfigs)
     {
+        // Read off declared access, so a writer never has to name the propagation; a reader that needs current world poses runs after it by name.
+        if (Second->IsA<CTransformPropagationSystem>() && Algo::Contains(First->GetAccess().Writes, (uint32)ECS::GetComponentTypeID<STransformComponent>()))
+        {
+            return true;
+        }
+
         const auto NamesFirst  = [First](FName Name) { return IsSystemNamed(First, Name); };
         const auto NamesSecond = [Second](FName Name) { return IsSystemNamed(Second, Name); };
         if (Algo::AnyOf(Second->GetRunsAfter(), NamesFirst) || Algo::AnyOf(First->GetRunsBefore(), NamesSecond))
@@ -2612,6 +2600,7 @@ namespace Lumina
 
     void CWorld::SetEntityTransform(ECS::FEntity Entity, const FTransform& NewTransform)
     {
+        EntityScripts::CheckParallelAccess(Entity, "SetEntityTransform");
         if (!EntityRegistry.IsValid(Entity))
         {
             return;
@@ -2622,7 +2611,42 @@ namespace Lumina
             ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entity, NewTransform);
             return;
         }
-        EntityRegistry.Emplace<STransformComponent>(Entity, NewTransform);
+        EntityScripts::CheckParallelStructureChange("SetEntityTransform");
+        EntityRegistry.Emplace<STransformComponent>(Entity, ECS::Utils::WorldToLocal(EntityRegistry, Entity, NewTransform));
+    }
+
+    void CWorld::SetEntityVisibility(ECS::FEntity Entity, EVisibility Visibility)
+    {
+        EntityScripts::CheckParallelAccess(Entity, "SetEntityVisibility");
+        if (!EntityRegistry.IsValid(Entity))
+        {
+            return;
+        }
+
+        if (const SVisibilityComponent* Current = EntityRegistry.TryGet<ECS::Read<SVisibilityComponent>>(Entity))
+        {
+            if (Current->Visibility != Visibility)
+            {
+                EntityRegistry.Get<SVisibilityComponent>(Entity).Visibility = Visibility;
+            }
+            return;
+        }
+        EntityScripts::CheckParallelStructureChange("SetEntityVisibility");
+        EntityRegistry.Emplace<SVisibilityComponent>(Entity).Visibility = Visibility;
+    }
+
+    bool CWorld::IsEntityVisible(ECS::FEntity Entity)
+    {
+        const ECS::FHierarchy& Hierarchy = EntityRegistry.GetHierarchy();
+        for (ECS::FEntity Current = Entity; Current != ECS::NullEntity && EntityRegistry.IsValid(Current); Current = Hierarchy.GetParent(Current))
+        {
+            const SVisibilityComponent* Setting = EntityRegistry.TryGet<ECS::Read<SVisibilityComponent>>(Current);
+            if (Setting != nullptr && Setting->Visibility != EVisibility::Inherited)
+            {
+                return Setting->Visibility == EVisibility::Visible;
+            }
+        }
+        return true;
     }
 
     // Owned by RunSegment's frame, which outlives every task SyncWait runs over it.
@@ -2675,9 +2699,23 @@ namespace Lumina
         // A system that declared its access shares the segment, so its structural changes wait for the segment to end.
         const ECS::FCommandBus::FDeferScope Defer(!Access.bExclusive, Index);
         const FSystemAccess* Outer = SetExecutingSystemAccess(&Access);
+        const uint64 Start = PlatformTime::Cycles();
         System->OnUpdate(Context);
         System->CompleteParamRuns();
+        System->SetLastUpdateCycles(PlatformTime::Cycles() - Start);
         SetExecutingSystemAccess(Outer);
+    }
+
+    // Waking workers for a segment of tiny systems costs more CPU than the systems themselves.
+    bool CWorld::IsSegmentCheaperInline(const FStageSchedule& Stage, const FSystemSegment& Segment)
+    {
+        constexpr double kInlineSegmentMicros = 50.0;
+        uint64 LastCycles = 0;
+        for (uint16 Index : Segment.Members)
+        {
+            LastCycles += Stage.Systems[Index]->GetLastUpdateCycles();
+        }
+        return PlatformTime::ToMicroseconds(LastCycles) < kInlineSegmentMicros;
     }
 
     void CWorld::RunSegment(const FStageSchedule& Stage, const FSystemSegment& Segment, SSystemContext& Context)
@@ -2732,9 +2770,13 @@ namespace Lumina
 
         for (const FSystemSegment& Segment : SystemSegments[(uint32)StageId])
         {
-            if (Segment.Members.Num() == 1)
+            // Members are listed after everything they wait on, so walking them in order honors the segment's edges.
+            if (Segment.Members.Num() == 1 || IsSegmentCheaperInline(Stage, Segment))
             {
-                RunScheduledSystem(Stage, Segment.Members[0], Context);
+                for (uint16 Index : Segment.Members)
+                {
+                    RunScheduledSystem(Stage, Index, Context);
+                }
             }
             else
             {
@@ -2770,10 +2812,12 @@ namespace Lumina
         const int32 Steps = Math::Min(MaxSteps, (int32)(FixedUpdateAccumulator / FixedDt));
         if (Steps <= 0)
         {
+            ECS::Utils::EaseInterpolatedTransforms(EntityRegistry, FixedUpdateAccumulator / FixedDt);
             return;
         }
 
         FixedUpdateAccumulator -= (float)Steps * FixedDt;
+        ECS::Utils::RestoreInterpolatedTransforms(EntityRegistry);
 
         const EUpdateStage OuterStage = SystemContext.UpdateStage;
         const double OuterDeltaTime   = SystemContext.DeltaTime;
@@ -2788,7 +2832,15 @@ namespace Lumina
             FixedUpdateTime += FixedDt;
             SystemContext.Time = FixedUpdateTime;
             TickSystems(SystemContext);
+            ECS::Utils::RecordInterpolatedTransforms(EntityRegistry);
+
+            // After every step, as after every stage, so the next step reads current global transforms.
+            if (ECS::Utils::HasUnpropagatedTransforms(EntityRegistry))
+            {
+                ECS::Utils::PropagateTransforms(EntityRegistry);
+            }
         }
+        ECS::Utils::EaseInterpolatedTransforms(EntityRegistry, FixedUpdateAccumulator / FixedDt);
 
         SystemContext.UpdateStage   = OuterStage;
         SystemContext.DeltaTime     = OuterDeltaTime;

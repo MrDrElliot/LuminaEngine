@@ -17,7 +17,7 @@ namespace Lumina
                 if constexpr (std::is_same_v<T, bool>)         return "bool";
                 else if constexpr (std::is_same_v<T, int32>)   return "int";
                 else if constexpr (std::is_same_v<T, float>)   return "float";
-                else if constexpr (std::is_same_v<T, FStringView>) return "string";
+                else if constexpr (std::is_same_v<T, FString>)  return "string";
                 else                                             return "?";
             }, Value);
         }
@@ -30,7 +30,7 @@ namespace Lumina
                 if constexpr (std::is_same_v<T, bool>)         return ImVec4(0.55f, 0.85f, 0.55f, 1.0f);
                 else if constexpr (std::is_same_v<T, int32>)   return ImVec4(0.55f, 0.75f, 1.00f, 1.0f);
                 else if constexpr (std::is_same_v<T, float>)   return ImVec4(1.00f, 0.80f, 0.45f, 1.0f);
-                else if constexpr (std::is_same_v<T, FStringView>) return ImVec4(0.90f, 0.65f, 0.95f, 1.0f);
+                else if constexpr (std::is_same_v<T, FString>)  return ImVec4(0.90f, 0.65f, 0.95f, 1.0f);
                 else                                             return ImVec4(0.7f, 0.7f, 0.7f, 1.0f);
             }, Value);
         }
@@ -112,13 +112,13 @@ namespace Lumina
         FConsoleRegistry& Registry = FConsoleRegistry::Get();
         const FConsoleRegistry::FConsoleContainer& Container = Registry.GetAll();
 
-        TVector<const FConsoleVariable*> Visible;
+        TVector<FConsoleVariable*> Visible;
         Visible.Reserve(Container.Num());
         for (const auto& [Name, Var] : Container)
         {
-            if (PassesFilter(Var.Name, Var.Hint))
+            if (PassesFilter(Var->Name, Var->Hint))
             {
-                Visible.Add(&Var);
+                Visible.Add(Var);
             }
         }
 
@@ -147,7 +147,7 @@ namespace Lumina
         ImGui::TableSetupColumn("Description", ImGuiTableColumnFlags_WidthStretch, 0.40f);
         ImGui::TableHeadersRow();
 
-        for (const FConsoleVariable* Var : Visible)
+        for (FConsoleVariable* Var : Visible)
         {
             ImGui::TableNextRow();
             ImGui::PushID(Var->Name.GetData());
@@ -158,70 +158,45 @@ namespace Lumina
 
             ImGui::TableSetColumnIndex(1);
             ImGui::AlignTextToFramePadding();
-            ImGui::TextColored(TypeColor(*Var->ValuePtr), "%s", TypeLabel(*Var->ValuePtr));
+            ImGui::TextColored(TypeColor(Var->Value), "%s", TypeLabel(Var->Value));
 
             ImGui::TableSetColumnIndex(2);
             ImGui::SetNextItemWidth(-1);
 
-            Visit([&]<typename T0>(T0& Value)
+            Visit([&]<typename T0>(const T0& Value)
             {
                 using T = std::decay_t<T0>;
 
+                T Edit = Value;
+                bool bEdited = false;
                 if constexpr (std::is_same_v<T, bool>)
                 {
-                    bool Edit = Value;
-                    if (ImGui::Checkbox("##Val", &Edit))
-                    {
-                        Registry.SetValueFromString(Var->Name, Edit ? "true" : "false");
-                    }
+                    bEdited = ImGui::Checkbox("##Val", &Edit);
                 }
                 else if constexpr (std::is_same_v<T, int32>)
                 {
-                    int32 Edit = Value;
-                    if (ImGui::DragInt("##Val", &Edit))
-                    {
-                        Registry.SetValueFromString(Var->Name, *Format("{}", Edit));
-                    }
+                    bEdited = ImGui::DragInt("##Val", &Edit);
                 }
                 else if constexpr (std::is_same_v<T, float>)
                 {
-                    float Edit = Value;
-                    if (ImGui::DragFloat("##Val", &Edit, 0.1f, 0.0f, 0.0f, "%.3f"))
-                    {
-                        Registry.SetValueFromString(Var->Name, *Format("{}", Edit));
-                    }
+                    bEdited = ImGui::DragFloat("##Val", &Edit, 0.1f, 0.0f, 0.0f, "%.3f");
                 }
-                else if constexpr (std::is_same_v<T, FStringView>)
+                else
                 {
                     // ImGui keeps the in-progress text itself and writes it back only on Enter.
-                    FString Edit(Value);
-                    if (ImGuiX::InputText("##Val", Edit, ImGuiInputTextFlags_EnterReturnsTrue))
-                    {
-                        Registry.SetValueFromString(Var->Name, Edit);
-                    }
+                    bEdited = ImGuiX::InputText("##Val", Edit, ImGuiInputTextFlags_EnterReturnsTrue);
                 }
-            }, *Var->ValuePtr);
+
+                if (bEdited)
+                {
+                    FConsoleRegistry::Set(*Var, CVarValueType(Move(Edit)));
+                }
+            }, Var->Value);
 
             ImGui::TableSetColumnIndex(3);
-            if (!(*Var->ValuePtr == Var->DefaultValue) && ImGui::Button("Reset", ImVec2(-FLT_MIN, 0.0f)))
+            if (!(Var->Value == Var->DefaultValue) && ImGui::Button("Reset", ImVec2(-FLT_MIN, 0.0f)))
             {
-                Visit([&]<typename T0>(const T0& DefaultValue)
-                {
-                    using T = std::decay_t<T0>;
-
-                    if constexpr (std::is_same_v<T, bool>)
-                    {
-                        Registry.SetValueFromString(Var->Name, DefaultValue ? "true" : "false");
-                    }
-                    else if constexpr (std::is_same_v<T, int32> || std::is_same_v<T, float>)
-                    {
-                        Registry.SetValueFromString(Var->Name, *Format("{}", DefaultValue));
-                    }
-                    else if constexpr (std::is_same_v<T, FStringView>)
-                    {
-                        Registry.SetValueFromString(Var->Name, DefaultValue);
-                    }
-                }, Var->DefaultValue);
+                FConsoleRegistry::Set(*Var, Var->DefaultValue);
             }
 
             ImGui::TableSetColumnIndex(4);

@@ -68,6 +68,7 @@
 #include "World/Entity/Components/TerrainComponent.h"
 #include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -2497,7 +2498,7 @@ namespace Lumina
             // Folders only hold unparented entities, so filing one detaches it from its entity parent.
             if (Registry.GetHierarchy().GetParent(Entity) != ECS::NullEntity)
             {
-                ECS::Utils::RemoveFromParent(Registry, Entity);
+                ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity);
             }
 
             if (Folders != nullptr)
@@ -3408,7 +3409,7 @@ namespace Lumina
             ImGui::PopStyleColor();
             ImGui::SameLine();
             ImGuiX::TextTooltip("Translation (Location)");
-            FVector3 CameraLocation = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), EditorEntity).GetLocation();
+            FVector3 CameraLocation = World->GetEntityTransform(EditorEntity).GetLocation();
             if (ImGui::DragFloat3("T", Math::ValuePtr(CameraLocation), 0.01f))
             {
                 CameraTransform.SetLocalLocation(CameraLocation);
@@ -3679,10 +3680,10 @@ namespace Lumina
 
         // A non-active camera has no resolved ViewVolume, so the view is built from its transform.
         const SCameraComponent& Camera = Registry.Get<SCameraComponent>(Selected);
-        const FTransform World  = ECS::Utils::ComputeWorldTransform(Registry, Selected);
-        const FVector3 Position = World.GetLocation();
-        const FVector3 Forward  = World.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
-        const FVector3 Up       = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
+        const FTransform CameraWorld = World->GetEntityTransform(Selected);
+        const FVector3 Position = CameraWorld.GetLocation();
+        const FVector3 Forward  = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
+        const FVector3 Up       = CameraWorld.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
 
         // ViewVolume only tracks the property for the active camera, so a selected one would be stale.
         FViewVolume View(Camera.FOV, (float)CameraPreviewWidth / (float)CameraPreviewHeight);
@@ -4187,7 +4188,7 @@ namespace Lumina
             const bool bEnter = ImGuiX::InputText("##Tag", TextModalBuffer, ImGuiInputTextFlags_EnterReturnsTrue);
 
             const FName Tag = TextModalBuffer.IsEmpty() ? FName() : FName(*TextModalBuffer);
-            const bool bExists = !Tag.IsNone() && ECS::Utils::EntityHasTag(Tag, Registry, Entity);
+            const bool bExists = !Tag.IsNone() && ECS::Utils::EntityHasTag(Registry, Entity, Tag);
             if (bExists)
             {
                 ImGui::TextColored(EditorColors::Warning(), "The entity already carries this tag.");

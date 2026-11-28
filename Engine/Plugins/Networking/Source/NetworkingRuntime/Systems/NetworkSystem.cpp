@@ -516,7 +516,7 @@ namespace Lumina
             }
             else if (Registry.IsValid(Spawn.StandIn))
             {
-                ECS::Utils::DestroyEntity(Registry, Spawn.StandIn);
+                Registry.Destroy(Spawn.StandIn);
             }
             ECS::SendEventIfRead(State.Events, Resolved);
         }
@@ -535,7 +535,7 @@ namespace Lumina
                 Refused.Key     = It->Key;
                 if (Registry.IsValid(It->Value.StandIn))
                 {
-                    ECS::Utils::DestroyEntity(Registry, It->Value.StandIn);
+                    Registry.Destroy(It->Value.StandIn);
                 }
                 ECS::SendEventIfRead(State.Events, Refused);
                 It = State.PredictedSpawns.Remove(It);
@@ -580,13 +580,14 @@ namespace Lumina
             }
             if (Reader.HasError())
             {
-                ECS::Utils::DestroyEntity(Registry, Entity);
+                Registry.Destroy(Entity);
                 return;
             }
 
             if (STransformComponent* T = Registry.TryGet<ECS::Write<STransformComponent>>(Entity))
             {
-                T->SetLocalLocationAndRotation(QPos.ToVector(), QRot.ToQuat());
+                T->SetLocalLocation(QPos.ToVector());
+                T->SetLocalRotation(QRot.ToQuat());
                 T->SetLocalScale(QScale.ToVector(NetQuantize::ScaleQuantum));
             }
 
@@ -700,9 +701,9 @@ namespace Lumina
 
                 if (const FNetStandIn* StandIn = Registry.TryGet<ECS::Read<FNetStandIn>>(Entity); StandIn != nullptr && Registry.IsValid(StandIn->Entity))
                 {
-                    ECS::Utils::DestroyEntity(Registry, StandIn->Entity);
+                    Registry.Destroy(StandIn->Entity);
                 }
-                ECS::Utils::DestroyEntity(Registry, Entity);
+                Registry.Destroy(Entity);
             }
         }
         

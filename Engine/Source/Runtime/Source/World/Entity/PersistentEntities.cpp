@@ -12,6 +12,7 @@
 #include "UI/UIScript.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

@@ -10,6 +10,7 @@
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 
 namespace Lumina
 {
@@ -73,7 +74,7 @@ namespace Lumina
 
     FLight FSceneLightSet::MakeSpotLight(const SSpotLightComponent& Light, const SGlobalTransformComponent& Transform)
     {
-        const FVector3 Forward = Transform.Get().TransformDirection(FViewVolume::ForwardAxis);
+        const FVector3 Forward = Transform.Transform.TransformDirection(FViewVolume::ForwardAxis);
 
         FLight Record          = {};
         Record.Flags           = ELightFlags::Spot;
@@ -98,7 +99,7 @@ namespace Lumina
 
     FLight FSceneLightSet::MakeAreaLight(const SAreaLightComponent& Light, const SGlobalTransformComponent& Transform)
     {
-        const FTransform World  = Transform.Get();
+        const FTransform World  = Transform.Transform;
         const FVector2 HalfSize = FVector2(Math::Max(Light.Width, 0.01f), Math::Max(Light.Height, 0.01f)) * 0.5f;
 
         FLight Record          = {};
@@ -170,12 +171,15 @@ namespace Lumina
         const uint32 Since = Cursor.Advance();
 
         // A sync that skipped frames may have missed removals that already rotated out.
-        const ECS::FSparseSet* Disabling = Registry->FindDisablingStorage();
+        const ECS::FSparseSet* const Hiding[] = { Registry->FindDisablingStorage(), Registry->FindStorage(ECS::GetComponentTypeID<SInheritedHiddenTag>()) };
         ForEachKind([&](ESceneLightKind Kind)
         {
             WithComponentType(Kind, [&]<typename T>(T*) { bRescan |= Registry->GetStorage<T>().GetSet()->HasDroppedRemovalsSince(Since); });
         });
-        bRescan |= Disabling != nullptr && Disabling->HasDroppedRemovalsSince(Since);
+        for (const ECS::FSparseSet* Pool : Hiding)
+        {
+            bRescan |= Pool != nullptr && Pool->HasDroppedRemovalsSince(Since);
+        }
 
         if (bRescan)
         {
@@ -192,12 +196,15 @@ namespace Lumina
                 });
             });
 
-            // Bevy's Added and RemovedComponents of the disabling component, so a light leaves and returns with its entity.
-            if (Disabling != nullptr)
+            // Bevy's Added and RemovedComponents of the disabling and hidden tags, so a light leaves and returns with its entity.
+            const auto RefreshEveryKind = [&](ECS::FEntity Entity) { ForEachKind([&](ESceneLightKind Kind) { Refresh(Entity, Kind); }); };
+            for (const ECS::FSparseSet* Pool : Hiding)
             {
-                const auto RefreshEveryKind = [&](ECS::FEntity Entity) { ForEachKind([&](ESceneLightKind Kind) { Refresh(Entity, Kind); }); };
-                Disabling->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { RefreshEveryKind(Entity); });
-                Disabling->ForEachRemovedSince(Since, RefreshEveryKind);
+                if (Pool != nullptr)
+                {
+                    Pool->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { RefreshEveryKind(Entity); });
+                    Pool->ForEachRemovedSince(Since, RefreshEveryKind);
+                }
             }
 
             ForEachKind([&](ESceneLightKind Kind)
@@ -303,7 +310,7 @@ namespace Lumina
         const uint64  Key   = MakeKey(Entity, Kind);
         const uint32* Found = SlotOf.Find(Key);
 
-        const bool bPresent = Registry->IsValid(Entity) && !Registry->IsDisabled(Entity)
+        const bool bPresent = Registry->IsValid(Entity) && !Registry->IsDisabled(Entity) && !Registry->HasAll<SInheritedHiddenTag>(Entity)
             && WithComponentType(Kind, [&]<typename T>(T*) { return Registry->GetStorage<T>().Contains(Entity); })
             && Registry->GetStorage<SGlobalTransformComponent>().Contains(Entity);
         if (!bPresent)

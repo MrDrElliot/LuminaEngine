@@ -59,11 +59,7 @@ namespace Lumina
                 Move.bForward = Move.Alpha == 0.0f;
             }
 
-            FTransform Pose;
-            Pose.SetLocation(Math::Mix(Move.Start.GetLocation(), Move.End.GetLocation(), Move.Alpha));
-            Pose.SetRotation(Math::Slerp(Move.Start.GetRotation(), Move.End.GetRotation(), Move.Alpha));
-            Pose.SetScale(Math::Mix(Move.Start.GetScale(), Move.End.GetScale(), Move.Alpha));
-            Transform.SetLocalTransform(Pose);
+            Transform.SetLocalTransform(FTransform::Blend(Move.Start, Move.End, Move.Alpha));
         }, 256);
 
         Oscillators.ParallelForEach([&](ECS::TMut<SSineWaveMovementComponent> WaveMut, ECS::TMut<STransformComponent> TransformMut)

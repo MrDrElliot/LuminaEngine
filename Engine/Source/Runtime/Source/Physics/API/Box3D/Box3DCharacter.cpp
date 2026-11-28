@@ -19,6 +19,7 @@
 #include "World/World.h"
 #include "World/Entity/Systems/SystemSingletons.h"
 #include "World/Subsystems/WorldSettings.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
 {

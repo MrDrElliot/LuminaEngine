@@ -2,6 +2,7 @@
 #include "SparseSet.h"
 
 #include "Core/Assertions/Assert.h"
+#include "TaskSystem/TaskSystem.h"
 
 namespace Lumina::ECS
 {
@@ -896,5 +897,50 @@ namespace Lumina::ECS
 
         FreeDenseHead = InvalidDenseIndex;
         LiveCount = Dense.Num();
+    }
+
+    namespace
+    {
+        // Rows per collect job, so a quiet pool of a few thousand rows stays on the calling thread.
+        constexpr uint32 kCollectChunk = 16384;
+    }
+
+    void FSparseSet::CollectChangedSince(uint32 Since, TVector<FEntity>& Out) const
+    {
+        Out.Reset();
+        if (!HasAnyChangeSince(Since))
+        {
+            return;
+        }
+
+        const uint32 NumRows   = GetDenseSize();
+        const uint32 NumChunks = (NumRows + kCollectChunk - 1u) / kCollectChunk;
+        if (NumChunks <= 1u || !Jobs::IsRuntimeRunning())
+        {
+            ForEachChangedSince(Since, [&](FEntity Entity, uint32) { Out.Add(Entity); });
+            return;
+        }
+
+        // Counted, then written at each chunk's offset, so the workers share no list and the result keeps dense order.
+        TVector<uint32> Offsets;
+        Offsets.Init(0u, (int32)NumChunks + 1);
+        const auto ChunkEnd = [&](uint32 Chunk) { return Math::Min(NumRows, (Chunk + 1u) * kCollectChunk); };
+        Jobs::ParallelFor(NumChunks, [&](uint32 Chunk)
+        {
+            uint32 Count = 0;
+            ForEachChangedSince(Since, [&](FEntity, uint32) { ++Count; }, Chunk * kCollectChunk, ChunkEnd(Chunk));
+            Offsets[(int32)Chunk + 1] = Count;
+        }, 1);
+        for (uint32 Chunk = 0; Chunk < NumChunks; ++Chunk)
+        {
+            Offsets[(int32)Chunk + 1] += Offsets[(int32)Chunk];
+        }
+
+        Out.SetNum((int32)Offsets.Last());
+        Jobs::ParallelFor(NumChunks, [&](uint32 Chunk)
+        {
+            FEntity* Write = Out.GetData() + Offsets[(int32)Chunk];
+            ForEachChangedSince(Since, [&](FEntity Entity, uint32) { *Write++ = Entity; }, Chunk * kCollectChunk, ChunkEnd(Chunk));
+        }, 1);
     }
 }

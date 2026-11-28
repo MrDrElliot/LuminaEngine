@@ -1,6 +1,9 @@
 ﻿#include "Core/Math/Transform.h"
 #include "Core/Math/SIMD/VQuat1.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/TransformInterpolationComponent.h"
+#include "World/ECS/Registry.h"
+#include "World/Entity/TransformUtils.h"
 #include <gtest/gtest.h>
 
 TEST(TransformTests, DefaultTransformIsIdentity)
@@ -145,7 +148,7 @@ TEST(TransformTests, ComponentWrappersMatchTheTransformHelpers)
     Component.Transform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
     Component.Transform.SetRotation(Math::Normalize(FQuat(0.6f, -0.2f, 0.5f, 0.1f)));
     Component.Transform.SetScale(FVector3(1.5f, 2.0f, 0.5f));
-    const FTransform& World = Component.Get();
+    const FTransform& World = Component.Transform;
 
     const FVector3 P(0.5f, -2.0f, 4.0f);
     EXPECT_EQ(Component.TransformPosition(P), World.TransformPosition(P));
@@ -156,4 +159,50 @@ TEST(TransformTests, ComponentWrappersMatchTheTransformHelpers)
     EXPECT_EQ(Component.InverseTransformDirection(P), World.InverseTransformDirection(P));
     EXPECT_EQ(Component.GetForward(), World.GetForward());
     EXPECT_TRUE(Math::IsSameRotation(Component.InverseTransformRotation(Component.TransformRotation(FQuat::Identity())), FQuat::Identity(), 1e-6f));
+}
+
+// Bevy's transform interpolation, eased between the last two fixed poses and restored before the next steps.
+TEST(TransformInterpolation, EasesBetweenFixedPosesAndRestoresTheLastOne)
+{
+    using namespace Lumina;
+    ECS::FRegistry Registry{};
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<STransformComponent>(Entity);
+    Registry.Emplace<STransformInterpolationComponent>(Entity);
+    ECS::Utils::RecordInterpolatedTransforms(Registry);
+
+    // What a FixedUpdate step moving the entity leaves behind.
+    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(4.0f, 0.0f, 0.0f));
+    ECS::Utils::RecordInterpolatedTransforms(Registry);
+
+    ECS::Utils::EaseInterpolatedTransforms(Registry, 0.25f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 1.0f);
+
+    ECS::Utils::RestoreInterpolatedTransforms(Registry);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 4.0f);
+}
+
+// A write since the last ease is a teleport, so the restore leaves it and the easing starts over from there.
+TEST(TransformInterpolation, AWriteBetweenFramesIsATeleport)
+{
+    using namespace Lumina;
+    ECS::FRegistry Registry{};
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<STransformComponent>(Entity);
+    Registry.Emplace<STransformInterpolationComponent>(Entity);
+    ECS::Utils::RecordInterpolatedTransforms(Registry);
+    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(4.0f, 0.0f, 0.0f));
+    ECS::Utils::RecordInterpolatedTransforms(Registry);
+    ECS::Utils::EaseInterpolatedTransforms(Registry, 0.5f);
+
+    // A later stage's propagation moves the clock on before gameplay places the entity.
+    ECS::Utils::PropagateTransforms(Registry);
+    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(-9.0f, 0.0f, 0.0f));
+
+    ECS::Utils::RestoreInterpolatedTransforms(Registry);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, -9.0f);
+
+    ECS::Utils::RecordInterpolatedTransforms(Registry);
+    ECS::Utils::EaseInterpolatedTransforms(Registry, 0.5f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, -9.0f) << "the easing must restart from the teleport, not blend across it";
 }

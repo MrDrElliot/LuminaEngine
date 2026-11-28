@@ -11,6 +11,7 @@
 #include "World/World.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/ParticleSystemComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

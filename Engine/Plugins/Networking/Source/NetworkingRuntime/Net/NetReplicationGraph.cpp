@@ -11,6 +11,7 @@
 #include "World/Net/NetGUID.h"
 #include "Net/NetReplication.h"
 #include "World/Subsystems/WorldSettings.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::NetGraph
 {

@@ -207,6 +207,7 @@ public static class Program
               -RadeonGpuDetective=<mode> auto | on | off  (AMD crash analysis)
               -VerboseLogging=<mode>    auto | on | off
               -ForceInlineHint=<mode>   auto | on | off   (off lets the optimizer decide)
+              -HotPatch=<mode>          auto | on | off   (patchable images for runtime code reloading)
 
             Package options (output in Saved/Packages unless -Output is given):
               -Configuration=<name>     Development (default) or Shipping

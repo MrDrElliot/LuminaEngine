@@ -6,6 +6,7 @@
 #include "World/World.h"
 #include "World/Entity/Systems/CameraRigSystem.h"
 #include "WorldTestAccess.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

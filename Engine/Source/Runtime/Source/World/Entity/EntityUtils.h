@@ -4,12 +4,10 @@
 
 #include "Containers/Invoke.h"
 #include "Containers/FunctionRef.h"
-#include <atomic>
 #include "Components/Component.h"
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
-#include "Core/Math/TransformFwd.h"
 #include "Core/Serialization/Archiver.h"
 
 
@@ -17,8 +15,6 @@ namespace Lumina
 {
 	class CObject;
 	class CStruct;
-	struct STransformComponent;
-	struct SGlobalTransformComponent;
 }
 
 namespace Lumina::ECS::Utils
@@ -47,13 +43,7 @@ namespace Lumina::ECS::Utils
 	// A write skips every entity ShouldWrite refuses.
 	RUNTIME_API bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry, bool (*ShouldWrite)(const ECS::FRegistry&, ECS::FEntity) = nullptr);
 
-	// Queries and plain links live on Registry.GetHierarchy() and Registry.AttachChild; these also keep the world transform.
-	RUNTIME_API void ReparentEntity(ECS::FRegistry& Registry, ECS::FEntity Child, ECS::FEntity Parent, bool bPreserveWorld = true);
-	RUNTIME_API void RemoveFromParent(ECS::FRegistry& Registry, ECS::FEntity Child);
-
-	RUNTIME_API void DestroyEntity(ECS::FRegistry& Registry, ECS::FEntity Entity);
 	RUNTIME_API void DestroyEntityHierarchy(ECS::FRegistry& Registry, ECS::FEntity Entity);
-	RUNTIME_API void DetachImmediateChildren(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
 	// A new id for a prefab node or an authored entity, the same every time for the same Seed.
 	NODISCARD RUNTIME_API FName NewStableID(FStringView Seed = {});
@@ -61,41 +51,7 @@ namespace Lumina::ECS::Utils
 	// Gives each entity without an SEntityGuidComponent one, derived from Seed and its index when Seed is set.
 	RUNTIME_API void AssignMissingEntityGuids(ECS::FRegistry& Registry, FStringView Seed = {});
 
-	// The current world transform composed from the nearest ancestor that has not moved, writing nothing, so any thread may call it.
-	RUNTIME_API FTransform ComputeWorldTransform(const ECS::FRegistry& Registry, ECS::FEntity Entity);
-
-	// The local transform that places Entity at World under its parent's current world transform.
-	RUNTIME_API FTransform WorldToLocal(const ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& World);
-
-	// Bevy's TransformHelper, for a system whose query names both transform components.
-	template<typename TQuery> requires requires (const TQuery& Q) { Q.template RegistryFor<>(); }
-	FTransform ComputeWorldTransform(const TQuery& Query, ECS::FEntity Entity)
-	{
-		return ComputeWorldTransform(Query.template RegistryFor<STransformComponent, SGlobalTransformComponent>(), Entity);
-	}
-
-	template<typename TQuery> requires requires (const TQuery& Q) { Q.template RegistryFor<>(); }
-	FTransform WorldToLocal(const TQuery& Query, ECS::FEntity Entity, const FTransform& World)
-	{
-		return WorldToLocal(Query.template RegistryFor<STransformComponent, SGlobalTransformComponent>(), Entity, World);
-	}
-
-	// Bevy's propagate step. Pulls every transform stamped since the last pass from the change ticks and recomposes the subtrees under them.
-	RUNTIME_API void PropagateTransforms(ECS::FRegistry& Registry);
-
-	// True when a transform was stamped since the last propagation, read from the pool's newest stamp, so a propagation point can skip.
-	RUNTIME_API bool HasUnpropagatedTransforms(const ECS::FRegistry& Registry);
-
-	// Every live entity of Pool stamped after Since, once each, gathered across workers for a large pool. A reader keeps its own Since, as a Bevy system keeps its last run.
-	RUNTIME_API void CollectChangedSince(const ECS::FSparseSet& Pool, uint32 Since, TVector<ECS::FEntity>& Out);
-
-	// The single world to local conversion, since only propagation writes the global transform.
-	RUNTIME_API void SetEntityWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform);
-
-	// Bevy's set_if_neq for a transform. Writes, and so stamps, only when the value differs, and reports whether it did.
-	RUNTIME_API bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform);
-
-	RUNTIME_API bool EntityHasTag(const FName& Tag, ECS::FRegistry& Registry, ECS::FEntity Entity);
+	NODISCARD RUNTIME_API bool EntityHasTag(const ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& Tag);
 
 	// A tag lives only in its own per-tag storage, so this walks those and never the unnamed one.
 	RUNTIME_API void ForEachEntityTag(const ECS::FRegistry& Registry, ECS::FEntity Entity, TFunctionRef<void(const FName&)> Func);
@@ -106,10 +62,9 @@ namespace Lumina::ECS::Utils
 	// Replaces every tag the entity carries with Tag, or clears them all for None.
 	RUNTIME_API void SetEntityTag(ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& Tag);
 
-	RUNTIME_API void ClearEntityTag(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
 	// Moves tags a copy or a replicated spawn left in the unnamed storage into their per-tag storages.
 	RUNTIME_API void RebuildTagStorages(ECS::FRegistry& Registry);
+
 	RUNTIME_API bool HasComponent(ECS::FRegistry& Registry, ECS::FEntity Entity, const CStruct* Type);
 
 	// Remaps every reflected entity field through Map, leaving hierarchy links alone. Unmapped ids stay unless bClearUnmapped.
@@ -124,18 +79,15 @@ namespace Lumina::ECS::Utils
 	requires(std::is_invocable_v<TFunc, void*, ECS::FSparseSet&, CStruct*>)
 	void ForEachComponent(ECS::FRegistry& Registry, ECS::FEntity Entity, TFunc&& Func)
 	{
-		for (Lumina::ECS::FSparseSet* StoragePtr : Registry.GetActiveStorages())
+		for (ECS::FSparseSet* Storage : Registry.GetActiveStorages())
 		{
-		    const Lumina::ECS::FComponentTypeID ID = StoragePtr->GetTypeInfo().TypeID;
-		    Lumina::ECS::FSparseSet& Storage = *StoragePtr;
-			if (Storage.Contains(Entity))
+			if (Storage->Contains(Entity))
 			{
-				if (CStruct* Struct = FindComponentStructByTypeId(ID))
+				if (CStruct* Struct = FindComponentStructByTypeId(Storage->GetTypeInfo().TypeID))
 				{
-					Invoke(Func, Storage.GetRaw(Entity), Storage, Struct);
+					Invoke(Func, Storage->GetRaw(Entity), *Storage, Struct);
 				}
 			}
 		}
 	}
-
 }

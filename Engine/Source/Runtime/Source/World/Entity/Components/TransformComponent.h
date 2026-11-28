@@ -1,8 +1,7 @@
 #pragma once
 
-#include "Core/Math/Math.h"
 #include "Core/Math/Transform.h"
-#include "World/Entity/EntityUtils.h"
+#include "World/ECS/ComponentType.h"
 #include "TransformComponent.generated.h"
 
 namespace Lumina
@@ -20,8 +19,6 @@ namespace Lumina
 
         // Recomputed from STransformComponent and the hierarchy, so saves, prefabs and their override diffs leave it out.
         static constexpr bool Derived = true;
-
-        NODISCARD FORCEINLINE const FTransform& Get() const { return Transform; }
 
         FUNCTION()
         FVector3 GetLocation() const { return Transform.GetLocation(); }
@@ -45,13 +42,8 @@ namespace Lumina
         FUNCTION()
         FVector3 GetUp() const { return Transform.GetUp(); }
 
-        // The largest world scale axis, which is what physics sizes a sphere, capsule or cylinder by.
         FUNCTION()
-        float GetMaxScale() const
-        {
-            const FVector3 S = Transform.GetScale();
-            return Math::Max(S.x, Math::Max(S.y, S.z));
-        }
+        float GetMaxScale() const { return Transform.GetMaxScale(); }
 
         FUNCTION()
         FVector3 TransformPosition(const FVector3& LocalPoint) const { return Transform.TransformPosition(LocalPoint); }
@@ -95,9 +87,7 @@ namespace Lumina
         using Requires = ECS::TRequires<SGlobalTransformComponent>;
 
         STransformComponent() = default;
-        explicit STransformComponent(const FTransform& InTransform)
-            : LocalTransform(InTransform)
-        {}
+        explicit STransformComponent(const FTransform& InTransform) : LocalTransform(InTransform) {}
 
         FUNCTION()
         FVector3 GetLocalLocation() const { return LocalTransform.GetLocation(); }
@@ -106,96 +96,47 @@ namespace Lumina
         FQuat GetLocalRotation() const { return LocalTransform.GetRotation(); }
 
         FUNCTION()
-        FVector3 GetLocalScale()    const { return LocalTransform.GetScale(); }
+        FVector3 GetLocalScale() const { return LocalTransform.GetScale(); }
 
         FUNCTION()
-        FVector3 GetLocalRotationAsEuler() const
-        {
-            return Math::Degrees(Math::EulerAngles(LocalTransform.GetRotation()));
-        }
-
-        FUNCTION()
-        void SetLocalLocation(const FVector3& InLocation)
-        {
-            LocalTransform.SetLocation(InLocation);
-        }
-
-        // Both at once, for a caller placing an entity.
-        void SetLocalLocationAndRotation(const FVector3& InLocation, const FQuat& InRotation)
-        {
-            LocalTransform.SetLocation(InLocation);
-            LocalTransform.SetRotation(InRotation);
-        }
-
-        FUNCTION()
-        void AddLocalLocation(const FVector3& Delta)
-        {
-            LocalTransform.Translate(Delta);
-        }
-
-        FUNCTION()
-        void SetLocalRotation(const FQuat& InRotation)
-        {
-            LocalTransform.SetRotation(InRotation);
-        }
-
-        FUNCTION()
-        void SetLocalRotationFromEuler(const FVector3& EulerDegrees)
-        {
-            LocalTransform.SetRotationFromEuler(EulerDegrees);
-        }
-
-        FUNCTION()
-        void AddLocalRotationFromEuler(const FVector3& EulerDegrees)
-        {
-            LocalTransform.Rotate(EulerDegrees);
-        }
-
-        FUNCTION()
-        void AddYaw(float Degrees)
-        {
-            LocalTransform.AddYawRadians(Math::Radians(Degrees));
-        }
-
-        // Clamps the pitch it ends at, measured nose down from the horizon the way a positive Degrees turns it.
-        FUNCTION()
-        void AddPitch(float Degrees, float ClampMin = -89.9f, float ClampMax = 89.9f)
-        {
-            const float Current = -Math::Degrees(Math::Asin(Math::Clamp(LocalTransform.GetForward().y, -1.0f, 1.0f)));
-            const float Target = Math::Clamp(Current + Degrees, ClampMin, ClampMax);
-            LocalTransform.AddPitchRadians(Math::Radians(Target - Current));
-        }
-
-        FUNCTION()
-        void SetLocalScale(const FVector3& InScale)
-        {
-            LocalTransform.SetScale(InScale);
-        }
-
-        FUNCTION()
-        void SetLocalTransform(const FTransform& InTransform)
-        {
-            LocalTransform = InTransform;
-        }
+        FVector3 GetLocalRotationAsEuler() const { return LocalTransform.GetRotationAsEuler(); }
 
         // Relative to the parent, like every Local getter.
         FUNCTION()
-        FVector3 GetLocalForward() const
-        {
-            return LocalTransform.GetForward();
-        }
+        FVector3 GetLocalForward() const { return LocalTransform.GetForward(); }
 
         FUNCTION()
-        FVector3 GetLocalRight() const
-        {
-            return LocalTransform.GetRight();
-        }
+        FVector3 GetLocalRight() const { return LocalTransform.GetRight(); }
 
         FUNCTION()
-        FVector3 GetLocalUp() const
-        {
-            return LocalTransform.GetUp();
-        }
+        FVector3 GetLocalUp() const { return LocalTransform.GetUp(); }
+
+        FUNCTION()
+        void SetLocalLocation(const FVector3& InLocation) { LocalTransform.SetLocation(InLocation); }
+
+        FUNCTION()
+        void SetLocalRotation(const FQuat& InRotation) { LocalTransform.SetRotation(InRotation); }
+
+        FUNCTION()
+        void SetLocalRotationFromEuler(const FVector3& EulerDegrees) { LocalTransform.SetRotationFromEuler(EulerDegrees); }
+
+        FUNCTION()
+        void SetLocalScale(const FVector3& InScale) { LocalTransform.SetScale(InScale); }
+
+        FUNCTION()
+        void SetLocalTransform(const FTransform& InTransform) { LocalTransform = InTransform; }
+
+        FUNCTION()
+        void AddLocalLocation(const FVector3& Delta) { LocalTransform.Translate(Delta); }
+
+        FUNCTION()
+        void AddLocalRotationFromEuler(const FVector3& EulerDegrees) { LocalTransform.Rotate(EulerDegrees); }
+
+        FUNCTION()
+        void AddYaw(float Degrees) { LocalTransform.AddYawRadians(Math::Radians(Degrees)); }
+
+        FUNCTION()
+        void AddPitch(float Degrees, float ClampMin = -89.9f, float ClampMax = 89.9f) { LocalTransform.AddClampedPitch(Degrees, ClampMin, ClampMax); }
 
         PROPERTY(Editable, Category = "Transform")
         FTransform LocalTransform;

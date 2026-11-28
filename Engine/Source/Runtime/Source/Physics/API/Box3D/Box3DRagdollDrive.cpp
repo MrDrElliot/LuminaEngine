@@ -12,6 +12,7 @@
 #include "World/Entity/Components/RagdollComponent.h"
 #include "World/Entity/Components/RagdollLocomotionComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
 {

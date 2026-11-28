@@ -50,6 +50,9 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
     const uint   FirstBin    = bValid ? LightZBin(Depth - PositionRadius.w) : 0xFFFFFFFFu;
     const uint   LastBin     = bValid ? LightZBin(Depth + PositionRadius.w) : 0u;
 
+    // Only lanes holding a light can claim a bin or a tile, so the wave walks just those.
+    const uint4 ValidMask = WaveActiveBallot(bValid);
+
     // A light around the camera spans over a thousand of the dense near bins, so the lanes split the wave's range rather than walk it in turn.
     const uint WaveFirstBin = WaveActiveMin(FirstBin);
     const uint WaveLastBin  = WaveActiveMax(LastBin);
@@ -59,15 +62,21 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
         const uint ZBin    = Base + WaveGetLaneIndex();
         uint       Lowest  = 0xFFFFFFFFu;
         uint       Highest = 0u;
-        for (uint Other = 0u; Other < Lanes; ++Other)
+        for (uint MaskWord = 0u; MaskWord < 2u; ++MaskWord)
         {
-            const uint OtherFirst  = WaveReadLaneAt(FirstBin, Other);
-            const uint OtherLast   = WaveReadLaneAt(LastBin, Other);
-            const uint OtherSorted = WaveReadLaneAt(Sorted, Other);
-            if (ZBin >= OtherFirst && ZBin <= OtherLast)
+            uint Pending = ValidMask[MaskWord];
+            while (Pending != 0u)
             {
-                Lowest  = min(Lowest, OtherSorted);
-                Highest = max(Highest, OtherSorted);
+                const uint Other = MaskWord * 32u + firstbitlow(Pending);
+                Pending &= Pending - 1u;
+                const uint OtherFirst  = WaveReadLaneAt(FirstBin, Other);
+                const uint OtherLast   = WaveReadLaneAt(LastBin, Other);
+                const uint OtherSorted = WaveReadLaneAt(Sorted, Other);
+                if (ZBin >= OtherFirst && ZBin <= OtherLast)
+                {
+                    Lowest  = min(Lowest, OtherSorted);
+                    Highest = max(Highest, OtherSorted);
+                }
             }
         }
         if (ZBin <= WaveLastBin && Lowest <= Highest)
@@ -77,16 +86,45 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
         }
     }
 
-    if (!bValid)
+    const uint  MaskWords = LightGridWord(LIGHT_GRID_MASK_WORDS);
+    const uint  GridX     = max(Scene().GridSize.x, 1u);
+    const uint4 Rect      = bValid ? SphereTileRect(ViewCenter, Depth, PositionRadius.w, ViewForward) : uint4(1u, 1u, 0u, 0u);
+    const uint  RectW     = Rect.z + 1u - Rect.x;
+    const uint  NumTiles  = bValid ? RectW * (Rect.w + 1u - Rect.y) : 0u;
+
+    // A light wider than the wave would leave every other lane waiting on its tiles, so the wave shares those out instead.
+    const bool  bWide    = NumTiles > Lanes;
+    const uint4 WideMask = WaveActiveBallot(bWide);
+    for (uint MaskWord = 0u; MaskWord < 2u; ++MaskWord)
+    {
+        uint Pending = WideMask[MaskWord];
+        while (Pending != 0u)
+        {
+            const uint  Owner      = MaskWord * 32u + firstbitlow(Pending);
+            Pending &= Pending - 1u;
+            const uint4 OwnerRect  = WaveReadLaneAt(Rect, Owner);
+            const uint  OwnerW     = WaveReadLaneAt(RectW, Owner);
+            const uint  OwnerTiles = WaveReadLaneAt(NumTiles, Owner);
+            const uint  OwnerWord  = WaveReadLaneAt(Sorted, Owner) >> 5u;
+            const uint  OwnerBit   = 1u << (WaveReadLaneAt(Sorted, Owner) & 31u);
+            for (uint Item = WaveGetLaneIndex(); Item < OwnerTiles; Item += Lanes)
+            {
+                const uint Index = (OwnerRect.x + Item % OwnerW + (OwnerRect.y + Item / OwnerW) * GridX) * MaskWords + OwnerWord;
+                if (LightTileMasks().Contains(Index))
+                {
+                    InterlockedOr(LightTileMasks().At(Index)[0], OwnerBit);
+                }
+            }
+        }
+    }
+
+    if (!bValid || bWide)
     {
         return;
     }
 
-    const uint  MaskWords = LightGridWord(LIGHT_GRID_MASK_WORDS);
-    const uint  Word      = Sorted >> 5u;
-    const uint  Bit       = 1u << (Sorted & 31u);
-    const uint  GridX     = max(Scene().GridSize.x, 1u);
-    const uint4 Rect      = SphereTileRect(ViewCenter, Depth, PositionRadius.w, ViewForward);
+    const uint Word = Sorted >> 5u;
+    const uint Bit  = 1u << (Sorted & 31u);
     for (uint TileY = Rect.y; TileY <= Rect.w; ++TileY)
     {
         for (uint TileX = Rect.x; TileX <= Rect.z; ++TileX)

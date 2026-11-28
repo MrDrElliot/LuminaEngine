@@ -97,7 +97,7 @@ TEST(NetSpawnLifetime, ALocallyDestroyedEntityRespawnsAfterTheServerDespawnsIt)
     const ECS::FEntity First = Client.Mapped();
     ASSERT_TRUE(Client.Registry.IsValid(First));
 
-    ECS::Utils::DestroyEntity(Client.Registry, First);
+    Client.Registry.Destroy(First);
     EXPECT_EQ(Client.Mapped(), ECS::NullEntity);
 
     Client.ReceiveDespawn();
@@ -138,7 +138,7 @@ TEST(NetSpawnLifetime, DestroyingAnEntityLeavesAnotherEntitysMappingAlone)
     Client.ReceiveSpawn();
     const ECS::FEntity Live = Client.Mapped();
 
-    ECS::Utils::DestroyEntity(Client.Registry, Client.CreateNetworked(SpawnedGuid));
+    Client.Registry.Destroy(Client.CreateNetworked(SpawnedGuid));
 
     EXPECT_EQ(Client.Mapped(), Live);
 }
@@ -149,7 +149,7 @@ TEST(NetSpawnLifetime, ADestroyedChildDropsItsPendingAttach)
     const ECS::FEntity Child = Client.CreateNetworked(SpawnedGuid + 1);
     Client.State->PendingAttach[static_cast<uint32>(Child.Value)] = SpawnedGuid;
 
-    ECS::Utils::DestroyEntity(Client.Registry, Child);
+    Client.Registry.Destroy(Child);
 
     EXPECT_FALSE(Client.State->PendingAttach.Contains(static_cast<uint32>(Child.Value)));
 }

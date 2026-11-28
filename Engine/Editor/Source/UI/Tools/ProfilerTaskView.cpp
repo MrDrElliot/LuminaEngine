@@ -48,9 +48,9 @@ namespace Lumina
 
     void FProfilerEditorTool::DrawTasks()
     {
-        FConsoleVariable* CVar = FConsoleRegistry::Get().Find("task.Profiler.Enabled");
-        bool bEnabled = (CVar != nullptr) ? Containers::Get<bool>(*CVar->ValuePtr) : false;
-        if (ImGui::Checkbox("Record spans (task.Profiler.Enabled)", &bEnabled) && CVar != nullptr)
+        const bool* bRecording = FConsoleRegistry::Get().TryGetAs<bool>("task.Profiler.Enabled");
+        bool bEnabled = bRecording != nullptr && *bRecording;
+        if (ImGui::Checkbox("Record spans (task.Profiler.Enabled)", &bEnabled) && bRecording != nullptr)
         {
             FConsoleRegistry::Get().SetAs<bool>("task.Profiler.Enabled", bEnabled);
         }

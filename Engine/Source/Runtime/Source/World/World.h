@@ -19,6 +19,7 @@
 #include "World/ECS/Registry.h"
 #include "World/ExternalEntities/ExternalEntities.h"
 #include "World/Entity/Components/CameraComponent.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 #include "World/Entity/Systems/EntitySystem.h"
 #include "World/Entity/Systems/SystemContext.h"
 #include "World/Scene/RenderScene/RenderScene.h"
@@ -367,20 +368,20 @@ namespace Lumina
         //~ Transforms, read and written in world space.
 
         FUNCTION()
-        FTransform GetEntityTransform(ECS::FEntity Entity);
+        FTransform GetEntityTransform(ECS::FEntity Entity) const;
 
         // Gives the entity a transform component when it has none.
         FUNCTION()
         void SetEntityTransform(ECS::FEntity Entity, const FTransform& NewTransform);
 
         FUNCTION()
-        FVector3 GetEntityLocation(ECS::FEntity Entity);
+        FVector3 GetEntityLocation(ECS::FEntity Entity) const;
 
         FUNCTION()
-        FQuat GetEntityRotation(ECS::FEntity Entity);
+        FQuat GetEntityRotation(ECS::FEntity Entity) const;
 
         FUNCTION()
-        FVector3 GetEntityScale(ECS::FEntity Entity);
+        FVector3 GetEntityScale(ECS::FEntity Entity) const;
 
         FUNCTION()
         void SetEntityLocation(ECS::FEntity Entity, FVector3 Location);
@@ -402,14 +403,21 @@ namespace Lumina
         FUNCTION()
         void SetEntityTransforms(const ECS::FEntity* Entities, int32 EntityCount, const FTransform* Transforms, int32 TransformCount);
 
+        //~ Visibility, inherited down the hierarchy.
+
+        // Gives the entity an SVisibilityComponent when it has none.
+        FUNCTION()
+        void SetEntityVisibility(ECS::FEntity Entity, EVisibility Visibility);
+
+        // Exact between propagations, resolved from the nearest ancestor that does not inherit.
+        FUNCTION()
+        bool IsEntityVisible(ECS::FEntity Entity);
+
         //~ Hierarchy.
 
-        // A null Parent detaches to the world root. The world transform is kept.
+        // A null Parent detaches to the world root. Without bKeepWorldTransform the local is kept, so the child lands relative to its new parent.
         FUNCTION()
-        void SetParent(ECS::FEntity Child, ECS::FEntity Parent);
-
-        FUNCTION()
-        void DetachFromParent(ECS::FEntity Entity);
+        void SetParent(ECS::FEntity Child, ECS::FEntity Parent, bool bKeepWorldTransform = true);
 
         FUNCTION()
         ECS::FEntity GetParent(ECS::FEntity Entity);
@@ -797,6 +805,7 @@ namespace Lumina
         // Runs the FixedUpdate stage 0..MaxPhysicsSteps times at 1/PhysicsHz, from this world's own accumulator.
         void TickFixedUpdate(double FrameDeltaSeconds);
 
+        static bool IsSegmentCheaperInline(const FStageSchedule& Stage, const FSystemSegment& Segment);
         void RunScheduledSystem(const FStageSchedule& Stage, uint16 Index, SSystemContext& Context);
         void RunSegment(const FStageSchedule& Stage, const FSystemSegment& Segment, SSystemContext& Context);
 
@@ -824,13 +833,6 @@ namespace Lumina
         void OnDecalComponentConstruct(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnCSharpScriptComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnWidgetComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
-        // Logs Caller when Entity has no transform, for the script-facing transform setters.
-        bool HasScriptTransform(ECS::FEntity Entity, const char* Caller);
-
-        // Rewrites the parts of the current world pose that Edit touches and keeps the rest, once HasScriptTransform passes.
-        template<typename TEdit>
-        void EditScriptTransform(ECS::FEntity Entity, const char* Caller, TEdit&& Edit);
 
         // A world serialized before InitializeWorld still holds its entities in RegistryPending.
         ECS::FRegistry& GetAuthoredRegistry() { return EntityRegistry.NumEntities() != 0 ? EntityRegistry : RegistryPending; }

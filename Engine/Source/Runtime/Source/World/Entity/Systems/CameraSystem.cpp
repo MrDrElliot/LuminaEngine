@@ -11,6 +11,7 @@
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/PostProcessComponent.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

@@ -9,6 +9,7 @@
 #include "World/World.h"
 #include "Core/Object/ObjectCore.h"
 #include "LogCountTestHelpers.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 
@@ -708,18 +709,18 @@ TEST(ECSTests, ChangedTransformsAreReadAgainstEachReadersOwnCursor)
     ECS::FChangeCursor Physics;
     const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
     TVector<ECS::FEntity> Seen;
-    ECS::Utils::CollectChangedSince(Pool, Renderer.Advance(), Seen);
-    ECS::Utils::CollectChangedSince(Pool, Physics.Advance(), Seen);
+    Pool.CollectChangedSince(Renderer.Advance(), Seen);
+    Pool.CollectChangedSince(Physics.Advance(), Seen);
 
     Registry.Get<STransformComponent>(Moved).SetLocalLocation(FVector3(1.0f, 0.0f, 0.0f));
 
-    ECS::Utils::CollectChangedSince(Pool, Renderer.Advance(), Seen);
+    Pool.CollectChangedSince(Renderer.Advance(), Seen);
     ASSERT_EQ(Seen.Num(), 1);
     EXPECT_EQ(Seen[0], Moved);
-    ECS::Utils::CollectChangedSince(Pool, Renderer.Advance(), Seen);
+    Pool.CollectChangedSince(Renderer.Advance(), Seen);
     EXPECT_TRUE(Seen.IsEmpty()) << "a reader never sees a stamp twice";
 
-    ECS::Utils::CollectChangedSince(Pool, Physics.Advance(), Seen);
+    Pool.CollectChangedSince(Physics.Advance(), Seen);
     ASSERT_EQ(Seen.Num(), 1) << "another reader still sees it once";
     EXPECT_EQ(Seen[0], Moved);
 }
@@ -734,17 +735,17 @@ TEST(ECSTests, OnlyMutableTransformAccessCountsAsAChange)
     ECS::FChangeCursor Cursor;
     const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
     TVector<ECS::FEntity> Seen;
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
 
     (void)Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity).GetLocation();
     (void)Registry.GetStorage<STransformComponent>().Read(Entity).GetLocalLocation();
     (void)std::as_const(Registry).Get<STransformComponent>(Entity).GetLocalLocation();
     Registry.View<ECS::Read<STransformComponent>>().ForEach([](ECS::FEntity, const STransformComponent&) {});
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
     EXPECT_TRUE(Seen.IsEmpty());
 
     Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(2.0f, 0.0f, 0.0f));
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
     EXPECT_EQ(Seen.Num(), 1);
 }
 
@@ -763,13 +764,13 @@ TEST(ECSTests, PropagationStampsOnlyTheWorldTransformsThatChanged)
     const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<SGlobalTransformComponent>());
     const ECS::FSparseSet& Locals = *Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
     TVector<ECS::FEntity> Seen;
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
 
     // The child never moved itself, so its local stays unstamped and only the propagation stamps its global transform.
     const uint32 BeforeMove = ECS::FSparseSet::GetChangeTick();
     Registry.Get<STransformComponent>(Root).SetLocalLocation(FVector3(5.0f, 0.0f, 0.0f));
     ECS::Utils::PropagateTransforms(Registry);
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
     EXPECT_TRUE(Algo::Contains(Seen, Root));
     EXPECT_TRUE(Algo::Contains(Seen, Child));
     EXPECT_FALSE(Locals.HasChangedSince(Child, BeforeMove));
@@ -778,7 +779,7 @@ TEST(ECSTests, PropagationStampsOnlyTheWorldTransformsThatChanged)
     ECS::Utils::PropagateTransforms(Registry);
     EXPECT_FALSE(ECS::Utils::SetEntityLocalTransformIfChanged(Registry, Root, Registry.Get<ECS::Read<STransformComponent>>(Root).LocalTransform));
     ECS::Utils::PropagateTransforms(Registry);
-    ECS::Utils::CollectChangedSince(Pool, Cursor.Advance(), Seen);
+    Pool.CollectChangedSince(Cursor.Advance(), Seen);
     EXPECT_TRUE(Seen.IsEmpty());
     EXPECT_FALSE(ECS::Utils::HasUnpropagatedTransforms(Registry));
 }

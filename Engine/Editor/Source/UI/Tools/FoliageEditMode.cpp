@@ -58,7 +58,7 @@ namespace Lumina
         for (ECS::FEntity Entity : World->View<STerrainComponent, ECS::Read<STransformComponent>>())
         {
             const STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Entity);
-            Ground.Add({ &Terrain, ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity).GetLocation(), Terrain.TileWorldSize / (float)Math::Max(Terrain.Resolution - 1, 1) });
+            Ground.Add({ &Terrain, World->GetEntityTransform(Entity).GetLocation(), Terrain.TileWorldSize / (float)Math::Max(Terrain.Resolution - 1, 1) });
         }
         Algo::Sort(Ground, [](const FGround& A, const FGround& B) { return A.Spacing < B.Spacing; });
         return Ground;
@@ -105,7 +105,7 @@ namespace Lumina
         FTarget First;
         for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<STransformComponent>>())
         {
-            FTarget Target{ &World->GetComponent<SForestComponent>(Entity), ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity).GetLocation() };
+            FTarget Target{ &World->GetComponent<SForestComponent>(Entity), World->GetEntityTransform(Entity).GetLocation() };
             const float Half = Target.Forest->Extent * 0.5f;
             if (Math::Abs(Near.x - Target.Center.x) <= Half && Math::Abs(Near.z - Target.Center.z) <= Half)
             {

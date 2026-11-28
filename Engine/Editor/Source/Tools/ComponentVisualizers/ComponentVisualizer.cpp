@@ -1272,7 +1272,7 @@ namespace Lumina
             return;
         }
 
-        const FTransform LocalToWorld = Transform.Get();
+        const FTransform LocalToWorld = Transform.Transform;
         auto ToWorld = [&](const FVector3& Local) { return LocalToWorld.TransformPosition(Local); };
 
         const FVector4 CurveColor(1.0f, 0.55f, 0.15f, 1.0f);
@@ -1364,7 +1364,7 @@ namespace Lumina
 
         const SWindBlockerComponent& Blocker = Registry.Get<SWindBlockerComponent>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
-        const FVector3 Half  = Math::Abs(Blocker.Extent * Transform.Get().GetScale());
+        const FVector3 Half  = Math::Abs(Blocker.Extent * Transform.Transform.GetScale());
         const FVector4 Color = Blocker.bEnabled ? kWindBlockerColor : kWindBlockerColor * 0.4f;
         PDI->DrawBox(Transform.GetLocation(), Half, Transform.GetRotation(), Color, 1.0f, true);
 
@@ -1385,7 +1385,7 @@ namespace Lumina
     {
         const SAudioVolumeComponent& Volume = Registry.Get<SAudioVolumeComponent>(Entity);
         const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
-        const FVector3 Scale = Math::Abs(Transform.Get().GetScale());
+        const FVector3 Scale = Math::Abs(Transform.Transform.GetScale());
         const FVector4 Color = Volume.bListenerInside ? kAudioActive : kAudioFlat;
 
         if (Volume.Shape == EAudioVolumeShape::Sphere)
@@ -1644,7 +1644,7 @@ namespace Lumina
             return;
         }
 
-        const FTransform LocalToWorld = Transform.Get();
+        const FTransform LocalToWorld = Transform.Transform;
 
         auto ToWorld = [&](const FVector3& Local) { return LocalToWorld.TransformPosition(Local); };
         auto ToLocal = [&](const FVector3& World) { return LocalToWorld.InverseTransformPosition(World); };

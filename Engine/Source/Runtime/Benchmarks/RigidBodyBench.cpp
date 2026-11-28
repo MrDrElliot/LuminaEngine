@@ -18,6 +18,7 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/WorldSettings.h"
+#include "World/Entity/TransformUtils.h"
 
 // Run with ./LuminaBuild.bat Test Runtime -Benchmarks -Filter="RigidBodyBench.*", where LUMINA_RB_COUNTS, LUMINA_RB_SCENARIOS and LUMINA_RB_FPS narrow the sweep.
 

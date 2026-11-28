@@ -18,6 +18,7 @@
 #include "WorldTestAccess.h"
 
 #include <thread>
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

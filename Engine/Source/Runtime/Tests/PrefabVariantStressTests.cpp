@@ -13,6 +13,7 @@
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 

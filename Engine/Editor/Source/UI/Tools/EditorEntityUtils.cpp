@@ -20,6 +20,7 @@
 #include "Tools/FontManager/FontManager.h"
 #include <cfloat>
 #include "Containers/StringFormat.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::EditorEntityUtils
 {

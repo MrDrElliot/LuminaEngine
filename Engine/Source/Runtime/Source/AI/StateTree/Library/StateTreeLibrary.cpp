@@ -151,7 +151,7 @@ namespace Lumina
             return EStateTreeRunStatus::Succeeded;
         }
 
-        const float Current = Math::YawDegrees(Self->Get().GetForward());
+        const float Current = Math::YawDegrees(Self->Transform.GetForward());
         const float Desired = Math::YawDegrees(ToTarget);
         const float Yaw = Math::MoveTowardsAngleDegrees(Current, Desired, Look.TurnRate > 0.0f ? Look.TurnRate * Context.GetDeltaTime() : 360.0f);
         if (Yaw != Current)

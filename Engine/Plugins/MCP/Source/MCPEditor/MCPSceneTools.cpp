@@ -26,6 +26,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::MCP
 {
@@ -572,7 +573,7 @@ namespace Lumina::MCP
                 return Agent::FToolResult::Error("The world has no live camera.");
             }
 
-            const FTransform CameraWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Camera);
+            const FTransform CameraWorld = World->GetEntityTransform(Camera);
             const FVector3 Location = CameraWorld.GetLocation();
             const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
             FVector3 Forward = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, -1.0f));
@@ -1130,7 +1131,7 @@ namespace Lumina::MCP
                 const ECS::FEntity Entity = Targets[i];
                 const FVector3 Origin = In.Origin.Num() == 3
                     ? FVector3(In.Origin[0], In.Origin[1], In.Origin[2])
-                    : ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+                    : World->GetEntityTransform(Entity).GetLocation();
                 if (World->FractureEntity(Entity, Origin, In.Strength))
                 {
                     ++Out.Fractured;

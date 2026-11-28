@@ -8,6 +8,7 @@
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
 
@@ -84,7 +85,7 @@ TEST(TransformSpaceCustomization, TheWorldViewShowsAndWritesTheComposedPose)
     // The details panel patches the component after the write, which is what stamps the row.
     ECS::FRegistry& Registry = Fixture.World->GetEntityRegistry();
     Registry.PatchRaw(ECS::GetComponentTypeID<STransformComponent>(), Fixture.Child);
-    EXPECT_TRUE(Math::IsNearlyEqual(ECS::Utils::ComputeWorldTransform(Registry, Fixture.Child).GetLocation(), FVector3(12.0f, 4.0f, 1.0f), 1e-4f));
+    EXPECT_TRUE(Math::IsNearlyEqual(Fixture.World->GetEntityTransform(Fixture.Child).GetLocation(), FVector3(12.0f, 4.0f, 1.0f), 1e-4f));
     EXPECT_TRUE(Math::IsNearlyEqual(Registry.TryGet<ECS::Read<STransformComponent>>(Fixture.Child)->GetLocalScale(), FVector3(1.0f), 1e-4f));
 
     // Back in local, the row shows what the edit stored rather than the world pose.

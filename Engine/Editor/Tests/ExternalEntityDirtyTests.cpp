@@ -377,13 +377,13 @@ TEST_F(ExternalEntityDirty, TagAndScriptEditsMarkOnlyTheEditedEntity)
     {
         Tool->RunTransacted("Add Tag", [&] { Registry.NamedStorage<STagComponent>(Tag).Emplace(Tagged).Tag = Tag; }, { Tagged });
     }, { GuidOf(Tagged) });
-    EXPECT_TRUE(ECS::Utils::EntityHasTag(Tag, Registry, Tagged));
+    EXPECT_TRUE(ECS::Utils::EntityHasTag(Registry, Tagged, Tag));
 
     ExpectEveryPassMarks([&]
     {
         Tool->RunTransacted("Remove Tag", [&] { Registry.NamedStorage<STagComponent>(Tag).RemoveEntity(Tagged); }, { Tagged });
     }, { GuidOf(Tagged) });
-    EXPECT_FALSE(ECS::Utils::EntityHasTag(Tag, Registry, Tagged));
+    EXPECT_FALSE(ECS::Utils::EntityHasTag(Registry, Tagged, Tag));
 
     // The same record entity.set_property makes for a script property.
     ExpectEveryPassMarks([&]

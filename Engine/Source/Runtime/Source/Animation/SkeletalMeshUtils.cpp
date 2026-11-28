@@ -21,6 +21,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Scene/RenderScene/SceneRenderTypes.h"
 #include "Renderer/SkeletonResource.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::SkeletalUtils
 {

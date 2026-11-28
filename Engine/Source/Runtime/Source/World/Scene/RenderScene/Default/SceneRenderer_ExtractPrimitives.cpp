@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
+#include "World/Entity/Components/VisibilityComponent.h"
 
 namespace Lumina
 {
@@ -40,10 +41,10 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         auto Transforms   = Registry.GetStorage<SGlobalTransformComponent>();
         auto TriangleView = Registry.View<FTriangleBatcherComponent>();
-        auto WidgetView   = Registry.View<ECS::Write<SWidgetComponent>, ECS::Without<SDisabledTag>>();
-        auto TextView     = Registry.View<ECS::Read<STextComponent>, ECS::Without<SDisabledTag>>();
-        auto SpriteView   = Registry.View<ECS::Read<SSprite3DComponent>, ECS::Without<SDisabledTag>>();
-        auto DecalView    = Registry.View<ECS::Read<SDecalComponent>, ECS::Without<SDisabledTag>>();
+        auto WidgetView   = Registry.View<ECS::Write<SWidgetComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto TextView     = Registry.View<ECS::Read<STextComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto SpriteView   = Registry.View<ECS::Read<SSprite3DComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto DecalView    = Registry.View<ECS::Read<SDecalComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
         auto WaterView    = Registry.View<ECS::Read<SWaterComponent>, ECS::Without<SDisabledTag>>();
 
         const bool bTextMayHaveChanged  = PoolMayHaveChanged(Registry, ECS::GetComponentTypeID<STextComponent>(), TextPoolWatch);
@@ -753,7 +754,7 @@ namespace Lumina
             }
 
             // Transforms carry no change ticks, so the cheap key is checked every frame and only the inverse is cached.
-            const FTransform& WorldTransform = Transforms.Read(Entity).Get();
+            const FTransform& WorldTransform = Transforms.Read(Entity).Transform;
             const uint64      Key            = DecalBoxKey(WorldTransform, Decal.Size);
             if (!Cache.bValid || Cache.Key != Key)
             {

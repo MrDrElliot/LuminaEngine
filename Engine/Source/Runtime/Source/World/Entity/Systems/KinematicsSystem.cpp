@@ -11,6 +11,7 @@
 #include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/VelocityComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

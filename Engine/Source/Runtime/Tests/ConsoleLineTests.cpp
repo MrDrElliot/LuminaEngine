@@ -98,3 +98,71 @@ TEST(ConsoleConfig, SetFromCodeDoesNotTouchSavedFile)
         EXPECT_EQ(After, Before);
     }
 }
+
+TEST(ConsoleRegistry, StringVariableKeepsItsValueAfterTheTypedTextIsGone)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    ASSERT_NE(Registry.FindOrAdd("Test.Console.Label", CVarValueType(FString("start")), "A string the registry owns"), nullptr);
+    {
+        FString Typed = "typed then freed";
+        ASSERT_TRUE(Registry.SetValueFromString("Test.Console.Label", Typed));
+    }
+    EXPECT_EQ(Registry.GetAs<FString>("Test.Console.Label"), FString("typed then freed"));
+    EXPECT_EQ(Registry.GetValueAsString("Test.Console.Label"), TOptional<FString>(FString("typed then freed")));
+}
+
+TEST(ConsoleRegistry, FindOrAddKeepsTheExistingVariableAndRefusesAnotherType)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    FConsoleVariable* First = Registry.FindOrAdd("Test.Console.Owned", CVarValueType(3), "An int the registry owns");
+    ASSERT_NE(First, nullptr);
+    ASSERT_TRUE(Registry.SetAs<int32>("Test.Console.Owned", 9));
+
+    EXPECT_EQ(Registry.FindOrAdd("Test.Console.Owned", CVarValueType(5), ""), First);
+    EXPECT_EQ(Registry.GetAs<int32>("Test.Console.Owned"), 9);
+    EXPECT_EQ(Registry.FindOrAdd("Test.Console.Owned", CVarValueType(1.0f), ""), nullptr);
+}
+
+TEST(ConsoleRegistry, SetRefusesAnotherTypeAndRunsOnChange)
+{
+    // OnChange takes no context, so it counts into a second variable.
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    ASSERT_NE(Registry.FindOrAdd("Test.Console.ChangeCount", CVarValueType(0), ""), nullptr);
+    ASSERT_TRUE(Registry.SetAs<int32>("Test.Console.ChangeCount", 0));
+    TConsoleVar<float> Scoped("Test.Console.Scoped", 1.0f, "Registered for this test only", [](const CVarValueType&)
+    {
+        FConsoleRegistry& Console = FConsoleRegistry::Get();
+        Console.SetAs<int32>("Test.Console.ChangeCount", Console.GetAs<int32>("Test.Console.ChangeCount") + 1);
+    });
+
+    EXPECT_FALSE(Registry.SetAs<int32>("Test.Console.Scoped", 4));
+    EXPECT_EQ(Registry.GetAs<int32>("Test.Console.ChangeCount"), 0);
+    ASSERT_TRUE(Registry.SetAs<float>("Test.Console.Scoped", 2.5f));
+    EXPECT_EQ(Registry.GetAs<int32>("Test.Console.ChangeCount"), 1);
+    EXPECT_EQ(Scoped.GetValue(), 2.5f);
+}
+
+TEST(ConsoleRegistry, VariableLeavesTheRegistryWithItsOwner)
+{
+    {
+        TConsoleVar<bool> Scoped("Test.Console.Temporary", true, "Registered for this test only");
+        EXPECT_NE(FConsoleRegistry::Get().Find("Test.Console.Temporary"), nullptr);
+    }
+    EXPECT_EQ(FConsoleRegistry::Get().Find("Test.Console.Temporary"), nullptr);
+}
+
+TEST(ConsoleConfig, StringValueIsSavedAndRestored)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    ASSERT_NE(Registry.FindOrAdd("Test.Console.SavedLabel", CVarValueType(FString("default")), ""), nullptr);
+    const FString Path = Filesystem::GetTempDirectory() + Format("/LuminaConsoleConfigTest_{}.json", FGuid::New());
+
+    ASSERT_TRUE(Registry.SetAs<FString>("Test.Console.SavedLabel", FString("saved")));
+    ASSERT_TRUE(Registry.SaveToFile(Path));
+    ASSERT_TRUE(Registry.SetAs<FString>("Test.Console.SavedLabel", FString("default")));
+    ASSERT_TRUE(Registry.LoadFromFile(Path));
+    EXPECT_EQ(Registry.GetAs<FString>("Test.Console.SavedLabel"), FString("saved"));
+
+    Registry.SetAs<FString>("Test.Console.SavedLabel", FString("default"));
+    Filesystem::RemoveFile(Path);
+}

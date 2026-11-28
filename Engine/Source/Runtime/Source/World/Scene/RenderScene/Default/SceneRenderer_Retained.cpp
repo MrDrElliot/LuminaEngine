@@ -22,7 +22,7 @@ namespace Lumina
             MovedTransformScratch.Reset();
             if (const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<SGlobalTransformComponent>()))
             {
-                ECS::Utils::CollectChangedSince(*Transforms, Since, MovedTransformScratch);
+                Transforms->CollectChangedSince(Since, MovedTransformScratch);
             }
         }
         ScenePrimitives.SetTransformStream(ReserveTransformStream((uint32)MovedTransformScratch.Num()));

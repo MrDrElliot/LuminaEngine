@@ -13,6 +13,7 @@
 
 #include <cstdio>
 #include <thread>
+#include "World/Entity/TransformUtils.h"
 
 namespace LuminaTerrainCollisionTests
 {

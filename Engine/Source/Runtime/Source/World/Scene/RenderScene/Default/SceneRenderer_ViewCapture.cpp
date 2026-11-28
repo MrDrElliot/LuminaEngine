@@ -49,7 +49,7 @@ namespace Lumina
             {
                 Volume.SetOrthographic(Math::Max(Capture.OrthoWidth, 0.01f), Aspect);
             }
-            const FTransform& World = Transform.Get();
+            const FTransform& World = Transform.Transform;
             Volume.SetView(World.GetLocation(), World.TransformDirection(FViewVolume::ForwardAxis), World.TransformDirection(FViewVolume::UpAxis));
             return Volume;
         }
@@ -95,7 +95,7 @@ namespace Lumina
         uint64 HashCaptureInputs(const SViewCaptureComponent& Capture, const SGlobalTransformComponent& Transform, const FUIntVector2& Size)
         {
             // The transform's own lanes, padding included, change exactly when its matrix would.
-            const FTransform& World = Transform.Get();
+            const FTransform& World = Transform.Transform;
             uint64 Hash = HashBytes(&World, sizeof(World));
             Hash = CombineHash(Hash, GetTypeHash(Size.x) ^ (GetTypeHash(Size.y) << 1));
             Hash = CombineHash(Hash, GetTypeHash((uint64)(uintptr_t)Capture.Target.Get()));

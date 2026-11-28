@@ -36,6 +36,7 @@
 #include "World/World.h"
 #include "Containers/StringFormat.h"
 #include "Scripting/EntityScript.h"
+#include "World/Entity/TransformUtils.h"
 
 
 namespace Lumina
@@ -147,7 +148,7 @@ namespace Lumina
                 if (ImGui::MenuItem("Unparent"))
                 {
                     BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::RemoveFromParent(Registry, Data.Entity);
+                    ECS::Utils::ReparentEntity(Registry, Data.Entity, ECS::NullEntity);
                     EndTransaction("Unparent");
                     OutlinerListView.MarkTreeDirty();
                 }
@@ -1099,7 +1100,7 @@ namespace Lumina
                 return;
             }
 
-            FMatrix4 EntityMatrix = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), PivotEntity).GetMatrix();
+            FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
             FMatrix4 PreManipulate = EntityMatrix;
 
             float* SnapValues = nullptr;
@@ -1173,7 +1174,7 @@ namespace Lumina
                 Math::Decompose(DeltaWorld, DeltaScale, DeltaRotation, DeltaTranslation, DeltaSkew, DeltaPersp);
 
                 // The pivot itself is driven directly with the manipulator's full output.
-                ECS::Utils::SetEntityWorldTransform(Registry, PivotEntity, FTransform(EntityMatrix));
+                World->SetEntityTransform(PivotEntity, FTransform(EntityMatrix));
 
                 // The prefab editor has no locked instances, so the only filter is valid and not the pivot.
                 const FVector3 PivotPreLocation = FVector3(PreManipulate[3]);
@@ -1188,7 +1189,7 @@ namespace Lumina
                         continue;
                     }
 
-                    const FMatrix4 OtherWorld = ECS::Utils::ComputeWorldTransform(Registry, Other).GetMatrix();
+                    const FMatrix4 OtherWorld = World->GetEntityTransform(Other).GetMatrix();
                     FMatrix4 NewWorld = OtherWorld;
 
                     switch (GuizmoOp)
@@ -1221,7 +1222,7 @@ namespace Lumina
                     default: break;
                     }
 
-                    ECS::Utils::SetEntityWorldTransform(Registry, Other, FTransform(NewWorld));
+                    World->SetEntityTransform(Other, FTransform(NewWorld));
                 }
 
                 Asset->GetPackage()->MarkDirty();

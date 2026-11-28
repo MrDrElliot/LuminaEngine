@@ -34,7 +34,7 @@ namespace Lumina
     static_assert(std::size(PropertyFlagNames) == std::size(PropertyFlagValues));
 
     // Hints only the editor reads, each named exactly as the PROPERTY specifier that sets it.
-#define LUMINA_PROPERTY_EDITOR_FLAGS(X)     X(Color) X(NoDrag) X(Multiline) X(FilePath) X(RawJson) X(NoReorder) X(NoResize) X(DefaultCollapsed) X(EditConditionHides) X(RequiresRecook)
+#define LUMINA_PROPERTY_EDITOR_FLAGS(X)     X(Color) X(NoDrag) X(Multiline) X(FilePath) X(RawJson) X(NoReorder) X(NoResize) X(DefaultCollapsed) X(EditConditionHides) X(RequiresRecook) X(Segmented)
 
     namespace PropertyEditorFlagBit
     {

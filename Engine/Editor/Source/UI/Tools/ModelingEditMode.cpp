@@ -168,7 +168,7 @@ namespace Lumina
             FVector3 TerrainOrigin(0.0f);
             if (const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
             {
-                TerrainOrigin = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetLocation();
+                TerrainOrigin = World->GetEntityTransform(Entity).GetLocation();
             }
 
             FVector3 Hit;

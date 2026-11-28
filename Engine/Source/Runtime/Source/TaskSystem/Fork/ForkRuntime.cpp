@@ -126,6 +126,8 @@ namespace Lumina::Jobs
             alignas(64) std::atomic<uint32> Sleepers{0};
             alignas(64) std::atomic<uint32> Searching{0};
             alignas(64) std::atomic<uint64> ExternalSlotsFree{0};
+            // Slots at or past this were never claimed, so their deques are empty and thieves skip them.
+            std::atomic<uint32> SlotsInUse{0};
             std::atomic<bool> bStopping{false};
 
             FSpinLock StackLock;
@@ -255,6 +257,10 @@ namespace Lumina::Jobs
                     Context.SlotIndex = GRuntime->NumWorkers + Bit;
                     Context.Slot = &GRuntime->Slots[Context.SlotIndex];
                     Context.bOwnsExternalSlot = true;
+                    uint32 InUse = GRuntime->SlotsInUse.load(std::memory_order_relaxed);
+                    while (InUse <= Context.SlotIndex && !GRuntime->SlotsInUse.compare_exchange_weak(InUse, Context.SlotIndex + 1, std::memory_order_seq_cst))
+                    {
+                    }
                     return true;
                 }
             }
@@ -327,11 +333,16 @@ namespace Lumina::Jobs
         FFrame* StealFrom(const FContext& Context, uint32 Band)
         {
             const uint32 Self = Context.SlotIndex;
+            const uint32 InUse = GRuntime->SlotsInUse.load(std::memory_order_relaxed);
             if (Context.bWorker)
             {
                 const uint16* Order = GRuntime->StealOrder[Self];
                 for (uint32 Index = 0; Index + 1 < GRuntime->NumSlots; ++Index)
                 {
+                    if (Order[Index] >= InUse)
+                    {
+                        continue;
+                    }
                     FDeque& Victim = GRuntime->Slots[Order[Index]].Bands[Band];
                     if (!Victim.LooksEmpty())
                     {
@@ -346,7 +357,7 @@ namespace Lumina::Jobs
             for (uint32 Index = 0; Index < GRuntime->NumSlots; ++Index)
             {
                 const uint32 VictimIndex = (Self + 1 + Index) % GRuntime->NumSlots;
-                if (VictimIndex == Self)
+                if (VictimIndex == Self || VictimIndex >= InUse)
                 {
                     continue;
                 }
@@ -398,13 +409,14 @@ namespace Lumina::Jobs
 
         bool AnyWorkVisible()
         {
+            const uint32 InUse = GRuntime->SlotsInUse.load(std::memory_order_relaxed);
             for (uint32 Band = 0; Band < kNumJobPriorities; ++Band)
             {
                 if (GRuntime->Injected[Band].Count.load(std::memory_order_relaxed) != 0)
                 {
                     return true;
                 }
-                for (uint32 Slot = 0; Slot < GRuntime->NumSlots; ++Slot)
+                for (uint32 Slot = 0; Slot < InUse; ++Slot)
                 {
                     if (!GRuntime->Slots[Slot].Bands[Band].LooksEmpty())
                     {
@@ -834,6 +846,7 @@ namespace Lumina::Jobs
         GRuntime->NumExternal = Math::Min(RequestedExternal, kMaxThreadSlots - 1);
         GRuntime->NumWorkers  = Math::Min(RequestedWorkers, kMaxThreadSlots - GRuntime->NumExternal);
         GRuntime->NumSlots    = GRuntime->NumWorkers + GRuntime->NumExternal;
+        GRuntime->SlotsInUse.store(GRuntime->NumWorkers, std::memory_order_relaxed);
         if (GRuntime->NumWorkers != RequestedWorkers || GRuntime->NumExternal != RequestedExternal)
         {
             LOG_WARN("Jobs: {} workers and {} external threads exceed {} thread slots; clamped to {} and {}.",

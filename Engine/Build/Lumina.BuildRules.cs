@@ -32,6 +32,7 @@ public abstract class LuminaTargetRules : TargetRules
         bDebugSymbols = Target.Configuration != BuildConfiguration.Shipping;
         bLinkTimeCodeGeneration = Target.Configuration == BuildConfiguration.Shipping;
         bIncrementalLinking = Target.Configuration != BuildConfiguration.Shipping;
+        bHotPatchable = LuminaFeatures.IsActive(Target, LuminaFeatures.HotPatch);
 
         // Nobody measures performance in Debug, and forcing these there costs build time and step-through.
         ForceInlineHint = Target.Options.GetMode(LuminaFeatures.ForceInlineHint) switch

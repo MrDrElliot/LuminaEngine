@@ -453,9 +453,12 @@ namespace Lumina
         // The history averages successive noise patterns, so they step every traced frame whether or not a temporal upscaler runs.
         PC.NoiseIndex               = CurrentView->ScreenSpaceGIFrameIndex % 64u;
 
-        DispatchCompute(CL, TraceCS, PC,
-            RenderUtils::GetGroupCount(PC.OutputSize[0], 8u),
-            RenderUtils::GetGroupCount(PC.OutputSize[1], 8u), 1);
+        {
+            SCENE_GPU_SCOPE(CL, "SSGI Trace");
+            DispatchCompute(CL, TraceCS, PC,
+                RenderUtils::GetGroupCount(PC.OutputSize[0], 8u),
+                RenderUtils::GetGroupCount(PC.OutputSize[1], 8u), 1);
+        }
         RHI::Barriers::ComputeToCompute(CL);
 
         struct FTemporalConstants
@@ -487,9 +490,12 @@ namespace Lumina
         TemporalPC.DepthScale            = DepthScale;
         TemporalPC.bHistoryValid         = CurrentView->bScreenSpaceGIAccumValid ? 1u : 0u;
 
-        DispatchCompute(CL, TemporalCS, TemporalPC,
-            RenderUtils::GetGroupCount(PC.OutputSize[0], 8u),
-            RenderUtils::GetGroupCount(PC.OutputSize[1], 8u), 1);
+        {
+            SCENE_GPU_SCOPE(CL, "SSGI Temporal");
+            DispatchCompute(CL, TemporalCS, TemporalPC,
+                RenderUtils::GetGroupCount(PC.OutputSize[0], 8u),
+                RenderUtils::GetGroupCount(PC.OutputSize[1], 8u), 1);
+        }
         RHI::Barriers::ComputeToCompute(CL);
 
         CurrentView->ScreenSpaceGIFrameIndex  += 1u;
@@ -516,6 +522,7 @@ namespace Lumina
         // Across from the accumulation into the blur target, then down into the trace, which the history never reads back.
         for (const bool bVertical : { false, true })
         {
+            SCENE_GPU_SCOPE(CL, "SSGI Blur");
             BlurPC.Direction[0] = bVertical ? 0 : 1;
             BlurPC.Direction[1] = bVertical ? 1 : 0;
             BlurPC.SourceIndex  = (uint32)(bVertical ? BlurSlot : AccumOutSlot);
@@ -527,6 +534,7 @@ namespace Lumina
             RHI::Barriers::ComputeToCompute(CL);
         }
 
+        SCENE_GPU_SCOPE(CL, "SSGI Upsample");
         BilateralUpsample(CL, UpsampleCS, Trace, GetNamedImage(ENamedImage::ScreenSpaceGI), WorkingDepth, DepthScale, /*bRawHalfDepth*/ false);
     }
 

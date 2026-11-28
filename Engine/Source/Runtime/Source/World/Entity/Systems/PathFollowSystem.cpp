@@ -376,7 +376,7 @@ namespace Lumina
                 {
                     const FVector3 Final = Comp.PathCorners[Comp.CornerCount - 1] - AgentPos;
                     const float GoalDistance = Comp.bPathTruncated ? FLT_MAX : Math::Length(FVector3(Final.x, 0.0f, Final.z));
-                    PathFollowSystemInternal::DriveVehicle(Comp, *Vehicle, Xform.Get().GetForward(), Flat / Len, GoalDistance, DeltaTime);
+                    PathFollowSystemInternal::DriveVehicle(Comp, *Vehicle, Xform.Transform.GetForward(), Flat / Len, GoalDistance, DeltaTime);
                 }
                 // An avoidance agent consumes the desired velocity instead, and drives the controller itself.
                 else if (Avoidance != nullptr)

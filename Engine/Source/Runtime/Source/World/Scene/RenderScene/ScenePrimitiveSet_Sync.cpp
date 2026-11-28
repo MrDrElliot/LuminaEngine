@@ -119,7 +119,7 @@ namespace Lumina
                 continue;
             }
 
-            const bool bShouldExist = Registry.IsValid(Entity) && !Pools.Disabled->Contains(Entity)
+            const bool bShouldExist = Registry.IsValid(Entity) && !Pools.IsHidden(Entity)
                                    && Pools.Sources[Source]->Contains(Entity) && Pools.Transform->Contains(Entity);
             if (!bShouldExist)
             {
@@ -481,7 +481,7 @@ namespace Lumina
             {
                 return;
             }
-            ECS::Utils::CollectChangedSince(*Pool, Since, ChangedScratch);
+            Pool->CollectChangedSince(Since, ChangedScratch);
             for (ECS::FEntity Entity : ChangedScratch)
             {
                 DrainScratch.Add({ Entity, Source, EPrimitiveDirty::Data | EPrimitiveDirty::Membership });
@@ -493,12 +493,16 @@ namespace Lumina
         Collect.template operator()<SSkeletalMeshComponent>(EPrimitiveSource::SkeletalMesh);
         Collect.template operator()<SFoliageComponent>(EPrimitiveSource::Foliage);
 
-        // Bevy's Added and RemovedComponents of the disabling component, since the sync drops whatever an entity should no longer draw.
-        if (const ECS::FSparseSet* Disabling = Registry.FindDisablingStorage(); Disabling != nullptr && Disabling->IsTrackingChanges())
+        // Bevy's Added and RemovedComponents of the disabling and hidden tags, since the sync drops whatever an entity should no longer draw.
+        const auto MarkVisibility = [&](ECS::FEntity Entity) { DrainScratch.Add({ Entity, EPrimitiveSource::AnySource, EPrimitiveDirty::Visibility | EPrimitiveDirty::Membership }); };
+        const ECS::FSparseSet* const HidingPools[] = { Registry.FindDisablingStorage(), Registry.FindStorage(ECS::GetComponentTypeID<SInheritedHiddenTag>()) };
+        for (const ECS::FSparseSet* Hiding : HidingPools)
         {
-            const auto MarkVisibility = [&](ECS::FEntity Entity) { DrainScratch.Add({ Entity, EPrimitiveSource::AnySource, EPrimitiveDirty::Visibility | EPrimitiveDirty::Membership }); };
-            Disabling->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { MarkVisibility(Entity); });
-            Disabling->ForEachRemovedSince(Since, MarkVisibility);
+            if (Hiding != nullptr && Hiding->IsTrackingChanges())
+            {
+                Hiding->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { MarkVisibility(Entity); });
+                Hiding->ForEachRemovedSince(Since, MarkVisibility);
+            }
         }
 
         DrainScratch.Append(PendingMarks);
@@ -519,7 +523,8 @@ namespace Lumina
             || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SDynamicMeshComponent>()))
             || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SSkeletalMeshComponent>()))
             || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SFoliageComponent>()))
-            || Pending(Registry.FindDisablingStorage());
+            || Pending(Registry.FindDisablingStorage())
+            || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SInheritedHiddenTag>()));
     }
 
     bool FScenePrimitiveSet::MissedRemovals(const ECS::FRegistry& Registry, uint32 Since) const
@@ -529,7 +534,8 @@ namespace Lumina
             || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SDynamicMeshComponent>()))
             || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SSkeletalMeshComponent>()))
             || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SFoliageComponent>()))
-            || Missed(Registry.FindDisablingStorage());
+            || Missed(Registry.FindDisablingStorage())
+            || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SInheritedHiddenTag>()));
     }
 
     void FScenePrimitiveSet::FullRescan(ECS::FRegistry& Registry)

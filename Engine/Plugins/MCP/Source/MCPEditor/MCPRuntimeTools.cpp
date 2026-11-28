@@ -335,11 +335,13 @@ namespace Lumina::MCP
             Out.GraphicsMs     = (float)Frame.QueueBusyMs[(uint32)RHI::EQueueType::Graphics];
             Out.AsyncComputeMs = (float)Frame.QueueBusyMs[(uint32)RHI::EQueueType::Compute];
             Out.AsyncOverlapMs = (float)Frame.AsyncOverlapMs;
+            Out.GraphicsIdleBeforeMs = (float)Frame.GraphicsIdleBeforeMs;
             for (const FGPUProfileScope& Scope : Frame.Scopes)
             {
                 SGpuPassTime& Pass = Out.Passes.EmplaceGetRef();
                 Pass.Name  = *Scope.Name;
                 Pass.Ms     = (float)Scope.DurationMs();
+                Pass.StartMs = (float)Scope.StartMs;
                 Pass.SelfMs = (float)Scope.SelfMs;
                 Pass.Depth  = Scope.Depth;
                 Pass.Queue  = GPUProfileQueueName(Scope.Queue);
@@ -351,8 +353,8 @@ namespace Lumina::MCP
             Algo::Sort(Out.Passes, [](const SGpuPassTime& A, const SGpuPassTime& B) { return A.Ms > B.Ms; });
             Out.Passes.SetNum(Math::Min(Out.Passes.Num(), Math::Max(In.Top, 1)));
 
-            FString Summary = Lumina::Format("GPU {:.2f} ms, graphics {:.2f} ms, async compute {:.2f} ms with {:.2f} ms overlapped.",
-                Out.TotalMs, Out.GraphicsMs, Out.AsyncComputeMs, Out.AsyncOverlapMs);
+            FString Summary = Lumina::Format("GPU {:.2f} ms, graphics {:.2f} ms after {:.2f} ms idle, async compute {:.2f} ms with {:.2f} ms overlapped.",
+                Out.TotalMs, Out.GraphicsMs, Out.GraphicsIdleBeforeMs, Out.AsyncComputeMs, Out.AsyncOverlapMs);
             for (const SGpuPassTime& Pass : Out.Passes)
             {
                 const bool bGraphics = Pass.Queue == GPUProfileQueueName(RHI::EQueueType::Graphics);

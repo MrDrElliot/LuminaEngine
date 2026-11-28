@@ -380,6 +380,13 @@ public sealed class MsvcToolchain : IToolchain
             (false, false) => "/MT",
         });
 
+        Arguments.Add("/Gy");
+
+        if (Target.Rules.bHotPatchable)
+        {
+            Arguments.Add("/Gw");
+        }
+
         switch (Target.Info.Configuration)
         {
             case BuildConfiguration.Debug:
@@ -395,7 +402,6 @@ public sealed class MsvcToolchain : IToolchain
             case BuildConfiguration.Shipping:
                 Arguments.Add("/O2");
                 Arguments.Add("/Ob3");
-                Arguments.Add("/Gy");
 
                 if (Target.Rules.bLinkTimeCodeGeneration)
                 {
@@ -731,6 +737,11 @@ public sealed class MsvcToolchain : IToolchain
             Arguments.Add(Target.Rules.bIncrementalLinking ? "/INCREMENTAL" : "/INCREMENTAL:NO");
             Arguments.Add("/OPT:NOREF");
             Arguments.Add("/OPT:NOICF");
+        }
+
+        if (Target.Rules.bHotPatchable)
+        {
+            Arguments.Add("/FUNCTIONPADMIN");
         }
 
         AddProfileGuidedArguments(Target, Module, Arguments);

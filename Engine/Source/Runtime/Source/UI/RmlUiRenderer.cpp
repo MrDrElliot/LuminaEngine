@@ -775,7 +775,9 @@ namespace Lumina
         UploadPendingTextures();
 
         // Outside the UI render pass, since each brush opens its own pass before the UI samples it.
+        RHI::CmdBeginMarker(CL, "RmlUi Brushes");
         RenderMaterialBrushes();
+        RHI::CmdEndMarker(CL);
 
         if (DrawCalls.IsEmpty() || !RHI::IsValid(CurrentTarget))
         {

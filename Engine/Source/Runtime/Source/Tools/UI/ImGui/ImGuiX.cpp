@@ -385,6 +385,157 @@ namespace Lumina::ImGuiX
         return Pressed;
     }
 
+    bool SegmentedControl(const char* Label, int32* Index, const char* const Items[], int32 Count, float Width)
+    {
+        if (Count <= 0 || ImGui::GetCurrentWindow()->SkipItems)
+        {
+            return false;
+        }
+
+        const ImGuiStyle& Style = ImGui::GetStyle();
+        const float Height = ImGui::GetFrameHeight();
+        const char* LabelEnd = ImGui::FindRenderedTextEnd(Label);
+        const float LabelWidth = LabelEnd != Label ? Style.ItemInnerSpacing.x + ImGui::CalcTextSize(Label, LabelEnd).x : 0.0f;
+
+        // A segment never shrinks below a square, so the control stays clickable in a narrow column.
+        const float TrackWidth = ImMax(Width > 0.0f ? Width : ImGui::CalcItemWidth(), Height * float(Count));
+        const float SegmentWidth = TrackWidth / float(Count);
+
+        const ImVec2 Position = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton(Label, ImVec2(TrackWidth + LabelWidth, Height));
+        const ImGuiID Id = ImGui::GetItemID();
+
+        const bool bValid = *Index >= 0 && *Index < Count;
+        const int32 Current = bValid ? *Index : Constants::kIndexNone;
+        const float MouseX = ImGui::GetIO().MousePos.x;
+        auto SegmentUnderMouse = [&]()
+        {
+            return ImClamp(int32((MouseX - Position.x) / SegmentWidth), 0, Count - 1);
+        };
+
+        const bool bHovered = ImGui::IsItemHovered();
+        const bool bOverTrack = bHovered && MouseX < Position.x + TrackWidth;
+        const int32 HoveredSegment = bOverTrack ? SegmentUnderMouse() : Constants::kIndexNone;
+
+        int32 Picked = Current;
+
+        // Held, the pick follows the pointer, so a press picks and a drag slides; past either end it clamps.
+        if (ImGui::IsItemActive() && ImGui::IsMouseDown(ImGuiMouseButton_Left))
+        {
+            Picked = SegmentUnderMouse();
+        }
+
+        // Owning the arrows while focused keeps keyboard navigation from moving focus off the control instead.
+        if (ImGui::IsItemFocused())
+        {
+            ImGui::SetKeyOwner(ImGuiKey_LeftArrow, Id);
+            ImGui::SetKeyOwner(ImGuiKey_RightArrow, Id);
+            if (ImGui::IsKeyPressed(ImGuiKey_LeftArrow, ImGuiInputFlags_Repeat, Id))
+            {
+                Picked = Current == Constants::kIndexNone ? 0 : ImMax(Current - 1, 0);
+            }
+            if (ImGui::IsKeyPressed(ImGuiKey_RightArrow, ImGuiInputFlags_Repeat, Id))
+            {
+                Picked = Current == Constants::kIndexNone ? 0 : ImMin(Current + 1, Count - 1);
+            }
+        }
+
+        const bool bChanged = Picked != Constants::kIndexNone && Picked != Current;
+        if (bChanged)
+        {
+            *Index = Picked;
+            ImGui::MarkItemEdited(Id);
+        }
+
+        // Eased toward the pick at the same speed at any frame rate; a fresh or unset control starts on it.
+        float* Slide = ImGui::GetStateStorage()->GetFloatRef(Id, -1.0f);
+        if (Picked == Constants::kIndexNone)
+        {
+            *Slide = -1.0f;
+        }
+        else if (*Slide < 0.0f)
+        {
+            *Slide = float(Picked);
+        }
+        else
+        {
+            *Slide = ImLerp(*Slide, float(Picked), 1.0f - std::exp(-20.0f * ImGui::GetIO().DeltaTime));
+            if (ImFabs(*Slide - float(Picked)) < 0.001f)
+            {
+                *Slide = float(Picked);
+            }
+        }
+
+        if (bOverTrack)
+        {
+            ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
+        }
+
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        const ImVec2 TrackMin = Position;
+        const ImVec2 TrackMax(Position.x + TrackWidth, Position.y + Height);
+        const float Inset = ImMax(2.0f, Height * 0.1f);
+        const float TrackRounding = Height * 0.5f;
+        const float PillRounding = (Height - Inset * 2.0f) * 0.5f;
+
+        DrawList->AddRectFilled(TrackMin, TrackMax, ImGui::GetColorU32(bHovered ? ImGuiCol_FrameBgHovered : ImGuiCol_FrameBg), TrackRounding);
+
+        if (HoveredSegment != Constants::kIndexNone && HoveredSegment != Picked && !ImGui::IsItemActive())
+        {
+            const float X0 = TrackMin.x + SegmentWidth * float(HoveredSegment);
+            DrawList->AddRectFilled(ImVec2(X0 + Inset, TrackMin.y + Inset), ImVec2(X0 + SegmentWidth - Inset, TrackMax.y - Inset),
+                ImGui::GetColorU32(ImGuiCol_FrameBgActive), PillRounding);
+        }
+
+        // Dividers only between two unpicked segments, since the pill already separates its neighbors.
+        for (int32 Boundary = 1; Boundary < Count; ++Boundary)
+        {
+            if (Picked != Constants::kIndexNone && (Boundary == Picked || Boundary == Picked + 1))
+            {
+                continue;
+            }
+            const float X = ImFloor(TrackMin.x + SegmentWidth * float(Boundary));
+            DrawList->AddLine(ImVec2(X, TrackMin.y + Height * 0.25f), ImVec2(X, TrackMax.y - Height * 0.25f), ImGui::GetColorU32(ImGuiCol_Border));
+        }
+
+        if (*Slide >= 0.0f)
+        {
+            const float X0 = TrackMin.x + SegmentWidth * *Slide;
+            const ImGuiCol PillColor = ImGui::IsItemActive() || bHovered ? ImGuiCol_SliderGrabActive : ImGuiCol_SliderGrab;
+            DrawList->AddRectFilled(ImVec2(X0 + Inset, TrackMin.y + Inset), ImVec2(X0 + SegmentWidth - Inset, TrackMax.y - Inset),
+                ImGui::GetColorU32(PillColor), PillRounding);
+        }
+
+        DrawList->AddRect(TrackMin, TrackMax, ImGui::GetColorU32(ImGuiCol_Border), TrackRounding);
+
+        for (int32 Segment = 0; Segment < Count; ++Segment)
+        {
+            const ImVec2 SegmentMin(TrackMin.x + SegmentWidth * float(Segment) + Inset * 2.0f, TrackMin.y);
+            const ImVec2 SegmentMax(TrackMin.x + SegmentWidth * float(Segment + 1) - Inset * 2.0f, TrackMax.y);
+            const ImRect Clip(SegmentMin, SegmentMax);
+
+            const bool bEmphasized = Segment == Picked || Segment == HoveredSegment;
+            ImGui::PushStyleColor(ImGuiCol_Text, ImGui::GetColorU32(bEmphasized ? ImGuiCol_Text : ImGuiCol_TextDisabled));
+            ImGui::RenderTextClipped(SegmentMin, SegmentMax, Items[Segment], nullptr, nullptr, ImVec2(0.5f, 0.5f), &Clip);
+            ImGui::PopStyleColor();
+
+            // A clipped name is still readable on hover.
+            if (Segment == HoveredSegment && ImGui::CalcTextSize(Items[Segment]).x > SegmentMax.x - SegmentMin.x)
+            {
+                ImGui::SetTooltip("%s", Items[Segment]);
+            }
+        }
+
+        if (LabelWidth > 0.0f)
+        {
+            DrawList->AddText(ImVec2(TrackMax.x + Style.ItemInnerSpacing.x, Position.y + (Height - ImGui::GetFontSize()) * 0.5f),
+                ImGui::GetColorU32(ImGuiCol_Text), Label, LabelEnd);
+        }
+
+        ImGui::RenderNavCursor(ImRect(TrackMin, TrackMax), Id);
+        return bChanged;
+    }
+
     ImVec2 CenteredIconPos(const char* Icon, const ImVec2& Min, const ImVec2& Max)
     {
         const ImVec2 Size = ImGui::CalcTextSize(Icon);

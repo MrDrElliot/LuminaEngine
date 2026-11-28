@@ -17,6 +17,7 @@
 #include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "Renderer/SkeletonResource.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -120,7 +121,7 @@ namespace Lumina
                         Globals[i] = (*Source)[i] * AnimPose::GetBindGlobalMatrix(Skeleton, i);
                     }
 
-                    Context.Defer([Entity, Skeleton, Globals = Move(Globals), EntityToWorld = Transform.Get().GetMatrix()](const SExclusiveContext& Exclusive)
+                    Context.Defer([Entity, Skeleton, Globals = Move(Globals), EntityToWorld = Transform.Transform.GetMatrix()](const SExclusiveContext& Exclusive)
                     {
                         Physics::IPhysicsScene* Scene = Exclusive.GetPhysicsScene();
                         ECS::FRegistry& Registry = Exclusive.GetRegistry();
@@ -191,14 +192,14 @@ namespace Lumina
                     FTransform World;
                     World.SetLocation(RootPos);
                     World.SetRotation(RootRot);
-                    World.SetScale(Transform.Get().GetScale());
+                    World.SetScale(Transform.Transform.GetScale());
                     Context.Defer([Entity, World](const SExclusiveContext& Exclusive) { ECS::Utils::SetEntityWorldTransform(Exclusive.GetRegistry(), Entity, World); });
 
                     WorldToEntity = Math::Inverse(AnimPose::ComposeTRS(RootPos, RootRot, World.GetScale()));
                 }
                 else
                 {
-                    WorldToEntity = Math::Inverse(Transform.Get().GetMatrix());
+                    WorldToEntity = Math::Inverse(Transform.Transform.GetMatrix());
                 }
 
                 PhysicsQueries->ReadRagdollPose(*Ragdoll.Ragdoll, WorldToEntity, Skeleton, Mesh.BoneTransforms);

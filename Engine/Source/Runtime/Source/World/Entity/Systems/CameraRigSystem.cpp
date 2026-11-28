@@ -9,6 +9,7 @@
 #include "World/Entity/Components/SpringArmComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {

@@ -1,5 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
+#include "World/Entity/Components/VisibilityComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -385,6 +387,7 @@ namespace Lumina
     void FDefaultSceneRenderer::PrepareRetainedScene(ECS::FRegistry& Registry)
     {
         ECS::Utils::PropagateTransforms(Registry);
+        ECS::Utils::PropagateVisibility(Registry);
         FMeshResolveQueue& ResolveQueue = FMeshResolveQueue::Ensure(Registry);
         ResolveQueue.CollectChanges(Registry);
         ResolveDynamicMeshMaterials(Registry);

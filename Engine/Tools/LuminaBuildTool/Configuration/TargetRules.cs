@@ -237,6 +237,8 @@ public abstract class TargetRules
 
     public bool bIncrementalLinking { get; set; } = true;
 
+    public bool bHotPatchable { get; set; }
+
     /// <summary>C++ language standard passed to the toolchain.</summary>
     public string CppStandard { get; set; } = "c++latest";
 

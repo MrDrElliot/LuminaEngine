@@ -2067,7 +2067,7 @@ namespace Lumina
         auto View = World->View<FEditorComponent, ECS::Read<STransformComponent>>();
         for (ECS::FEntity Entity : View)
         {
-            const FTransform CameraWorld = ECS::Utils::ComputeWorldTransform(World->GetEntityRegistry(), Entity);
+            const FTransform CameraWorld = World->GetEntityTransform(Entity);
             OutLocation = CameraWorld.GetLocation();
             OutRotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
             return true;
