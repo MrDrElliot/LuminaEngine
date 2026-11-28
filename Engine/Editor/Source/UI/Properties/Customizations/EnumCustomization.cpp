@@ -85,6 +85,29 @@ namespace Lumina
                 }
             }
 
+            // Past six values the segments get too narrow to read, so a Segmented enum that grows falls back to the dropdown.
+            constexpr int64 MaxSegments = 6;
+            if (Property->Property->HasEditorFlag(EPropertyEditorFlags::Segmented) && EnumCount >= 1 && EnumCount <= MaxSegments)
+            {
+                FName Names[MaxSegments];
+                const char* Labels[MaxSegments];
+                for (int64 i = 0; i < EnumCount; ++i)
+                {
+                    Names[i] = Enum->GetNameAtIndex(i);
+                    Labels[i] = *Names[i];
+                }
+
+                int32 Picked = CurrentIndex;
+                if (ImGuiX::SegmentedControl("##enum", &Picked, Labels, (int32)EnumCount, ImGui::GetContentRegionAvail().x))
+                {
+                    CachedValue = (int64)Enum->GetValueAtIndex(Picked);
+                    bWasChanged = true;
+                }
+
+                ImGui::PopItemWidth();
+                return EditSession.Advance(bWasChanged, false);
+            }
+
             const FFixedString Preview = *Enum->GetNameAtValue(CachedValue);
             const int32 Picked = ImGuiX::SearchableCombo("##enum", *Preview, (int32)EnumCount, CurrentIndex, [Enum](int32 Index)
             {

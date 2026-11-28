@@ -152,6 +152,12 @@ namespace Lumina::ImGuiX
     RUNTIME_API bool SelectAllCheckbox(const char* Label, uint32 NumChecked, uint32 NumTotal, bool& bOutCheckAll);
     RUNTIME_API bool ToggleSwitch(const char* Label, bool* Value);
 
+    // One rounded track split into Count equal segments, with a highlight that slides to the picked one.
+    // Click or drag across it to pick, and Left/Right step while it has keyboard focus. Width 0 takes the item width,
+    // and a label left of "##" draws after the track like ToggleSwitch. An *Index outside [0, Count) shows no highlight
+    // until something is picked. Returns true on the frame the pick changes.
+    RUNTIME_API bool SegmentedControl(const char* Label, int32* Index, const char* const Items[], int32 Count, float Width = 0.0f);
+
     // Top-left position that centers a lone icon glyph in a rectangle: on its advance across, and on its ink vertically.
     RUNTIME_API ImVec2 CenteredIconPos(const char* Icon, const ImVec2& Min, const ImVec2& Max);
 
