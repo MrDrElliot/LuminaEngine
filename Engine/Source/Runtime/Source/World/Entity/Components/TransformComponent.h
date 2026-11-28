@@ -15,7 +15,7 @@ namespace Lumina
 {
     struct FPropertyChangedEvent;
 
-    // Gameplay writes Local, relative to the parent. GetWorld* reads what the last propagation wrote, and ComputeWorldTransform walks the chain for the current value.
+    // Gameplay writes Local, relative to the parent. As in Bevy, mutable access is the change, and PropagateTransforms carries it into WorldTransform.
     REFLECT(Component, HideInComponentList, ScriptFastCalls)
     struct RUNTIME_API CACHE_ALIGN STransformComponent
     {
@@ -25,6 +25,9 @@ namespace Lumina
 
         // World reads and writes walk the parent chain, so a query filter never proves two transform writers apart.
         static constexpr bool ReachesOtherEntities = true;
+
+        // Every renderer, physics and navigation sync asks which transforms changed since it last looked.
+        static constexpr bool AlwaysTrackChanges = true;
     
         STransformComponent() = default;
         explicit STransformComponent(const FTransform& InTransform)
@@ -51,50 +54,43 @@ namespace Lumina
         void SetLocalLocation(const FVector3& InLocation)
         {
             LocalTransform.SetLocation(InLocation);
-            MarkDirty();
         }
 
-        // Both at once, so a caller placing an entity marks it dirty once rather than twice.
+        // Both at once, for a caller placing an entity.
         void SetLocalLocationAndRotation(const FVector3& InLocation, const FQuat& InRotation)
         {
             LocalTransform.SetLocation(InLocation);
             LocalTransform.SetRotation(InRotation);
-            MarkDirty();
         }
 
         FUNCTION()
         void AddLocalLocation(const FVector3& Delta)
         {
             LocalTransform.Translate(Delta);
-            MarkDirty();
         }
 
         FUNCTION()
         void SetLocalRotation(const FQuat& InRotation)
         {
             LocalTransform.SetRotation(InRotation);
-            MarkDirty();
         }
 
         FUNCTION()
         void SetLocalRotationFromEuler(const FVector3& EulerDegrees)
         {
             LocalTransform.SetRotationFromEuler(EulerDegrees);
-            MarkDirty();
         }
 
         FUNCTION()
         void AddLocalRotationFromEuler(const FVector3& EulerDegrees)
         {
             LocalTransform.Rotate(EulerDegrees);
-            MarkDirty();
         }
 
         FUNCTION()
         void AddYaw(float Degrees)
         {
             LocalTransform.AddYawRadians(Math::Radians(Degrees));
-            MarkDirty();
         }
 
         // Clamps the pitch it ends at, measured nose down from the horizon the way a positive Degrees turns it.
@@ -104,14 +100,12 @@ namespace Lumina
             const float Current = -Math::Degrees(Math::Asin(Math::Clamp(LocalTransform.GetForward().y, -1.0f, 1.0f)));
             const float Target = Math::Clamp(Current + Degrees, ClampMin, ClampMax);
             LocalTransform.AddPitchRadians(Math::Radians(Target - Current));
-            MarkDirty();
         }
 
         FUNCTION()
         void SetLocalScale(const FVector3& InScale)
         {
             LocalTransform.SetScale(InScale);
-            MarkDirty();
         }
 
         // What the last propagation wrote, a frame behind for a child whose ancestor moved since. A flat entity's is its local transform.
@@ -133,6 +127,42 @@ namespace Lumina
         FUNCTION()
         FMatrix4 GetWorldMatrix() const { return GetWorldTransform().GetMatrix(); }
 
+        FUNCTION()
+        FVector3 GetWorldForward() const { return GetWorldTransform().GetForward(); }
+
+        FUNCTION()
+        FVector3 GetWorldRight() const { return GetWorldTransform().GetRight(); }
+
+        FUNCTION()
+        FVector3 GetWorldUp() const { return GetWorldTransform().GetUp(); }
+
+        // A point in this entity's space to world space, from the propagated pose like every World getter.
+        FUNCTION()
+        FVector3 TransformPosition(const FVector3& LocalPoint) const { return GetWorldTransform().TransformPosition(LocalPoint); }
+
+        // Scaled and rotated but not moved, for offsets and extents.
+        FUNCTION()
+        FVector3 TransformVector(const FVector3& LocalVector) const { return GetWorldTransform().TransformVector(LocalVector); }
+
+        // Rotated only, so a unit direction stays unit.
+        FUNCTION()
+        FVector3 TransformDirection(const FVector3& LocalDirection) const { return GetWorldTransform().TransformDirection(LocalDirection); }
+
+        FUNCTION()
+        FQuat TransformRotation(const FQuat& LocalRotation) const { return GetWorldTransform().TransformRotation(LocalRotation); }
+
+        FUNCTION()
+        FVector3 InverseTransformPosition(const FVector3& WorldPoint) const { return GetWorldTransform().InverseTransformPosition(WorldPoint); }
+
+        FUNCTION()
+        FVector3 InverseTransformVector(const FVector3& WorldVector) const { return GetWorldTransform().InverseTransformVector(WorldVector); }
+
+        FUNCTION()
+        FVector3 InverseTransformDirection(const FVector3& WorldDirection) const { return GetWorldTransform().InverseTransformDirection(WorldDirection); }
+
+        FUNCTION()
+        FQuat InverseTransformRotation(const FQuat& WorldRotation) const { return GetWorldTransform().InverseTransformRotation(WorldRotation); }
+
         // The largest world scale axis, which is what physics sizes a sphere, capsule or cylinder by.
         float GetWorldMaxScale() const
         {
@@ -150,8 +180,9 @@ namespace Lumina
                 return LocalTransform;
             }
 
-            // Nothing has moved since the last propagation in the common case, so the propagated value is exact.
-            if (DirtyState != nullptr && !DirtyState->bAnyDirty.load(std::memory_order_acquire))
+            // Nothing was stamped since the last propagation in the common case, so the propagated value is exact.
+            const ECS::FSparseSet* Pool = Registry->FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+            if (Propagation != nullptr && Pool != nullptr && !Pool->HasAnyChangeSince(Propagation->PropagatedTick.load(std::memory_order_acquire)))
             {
                 return WorldTransform;
             }
@@ -212,15 +243,14 @@ namespace Lumina
         void SetLocalTransform(const FTransform& InTransform)
         {
             LocalTransform = InTransform;
-            MarkDirty();
         }
 
-        // A property editor stores into LocalTransform's bytes directly, so no setter runs to raise the dirty signal.
+        // A property editor stores into LocalTransform's bytes directly, which no mutable access saw.
         void PostEditChange(const FPropertyChangedEvent& Event)
         {
-            if (DirtyState != nullptr)
+            if (Registry != nullptr)
             {
-                MarkDirty();
+                ECS::Utils::MarkTransformDirty(*Registry, Entity);
             }
         }
     
@@ -249,31 +279,18 @@ namespace Lumina
         {
             Registry = &InRegistry;
             Entity = InEntity;
-            DirtyState = ECS::Utils::EnsureTransformDirtyGate(InRegistry);
+            Propagation = ECS::Utils::EnsureTransformPropagation(InRegistry);
 
             // Re-derived because a bit-copied flag describes the source entity's hierarchy.
             bIsFlat = ECS::Utils::IsEntityTransformFlat(InRegistry, InEntity);
         }
         
-        // The simulated pose coming back from the solver. The body is already there, so it is not re-queued.
+        // The simulated pose coming back from the solver.
         void SetFromPhysics(const FVector3& Location, const FQuat& Rotation)
         {
             LocalTransform.SetLocation(Location);
             LocalTransform.SetRotation(Rotation);
-            MarkMoved(false);
         }
-
-        // A parented pose written in parallel, true when the caller owes the entity to QueueDirtyTransforms.
-        NODISCARD bool SetFromPhysicsUnqueued(const FVector3& Location, const FQuat& Rotation)
-        {
-            LocalTransform.SetLocation(Location);
-            LocalTransform.SetRotation(Rotation);
-            const bool bQueue = !bWorldDirty;
-            bWorldDirty = true;
-            return bQueue && DirtyState != nullptr;
-        }
-
-        ECS::Utils::FTransformDirtyGate* GetDirtyGate() const { return DirtyState; }
 
     public:
 
@@ -284,79 +301,14 @@ namespace Lumina
         // Never read directly; a flat entity leaves it stale. See GetWorldTransform.
         FTransform WorldTransform;
 
-        // Do not move the fields below onto LocalTransform's cache line; measured at +7ns/setter if you do.
-
-        // Set by setters, cleared by the resolver. Component-local so writes are ParallelFor-safe.
-        mutable bool bWorldDirty = false;
-
-        // Maintained on the game thread by the physics on_construct/on_destroy hooks.
-        bool bHasPhysicsBody = false;
-        void SetHasPhysicsBody(bool bInHasBody) { bHasPhysicsBody = bInHasBody; }
-
-        // Dedup guard for the DirtyBodies queue
-        mutable bool bBodyDirtyQueued = false;
-
-        // Cached "not linked in the registry hierarchy", which lets a setter resolve itself. Only true is a claim.
+        // Cached "not linked in the registry hierarchy", which makes the world transform the local one. Only true is a claim.
         bool bIsFlat = false;
 
-        // Publish-once-per-frame guard for the flat path
-        mutable uint32 LastPublishEpoch = 0;
-
-        // Clear both dirty guards without touching the queues. 
-        void ResetDirtyState()
-        {
-            bWorldDirty      = false;
-            bBodyDirtyQueued = false;
-            LastPublishEpoch = 0;
-        }
-
     private:
-        
-        void MarkDirty()
-        {
-            // An entity in a hierarchy may carry bodied descendants, which have to follow it.
-            MarkMoved((bHasPhysicsBody || !bIsFlat) && !bBodyDirtyQueued);
-        }
 
-        void MarkMoved(bool bQueueBody)
-        {
-            // Flat fast path, since deferring world = local to the resolve cost more than doing it here.
-            if (bIsFlat)
-            {
-                // Writes no world transform, since GetWorldTransform derives it from LocalTransform while bIsFlat holds.
-                const uint32 Epoch   = (DirtyState != nullptr)
-                                     ? DirtyState->PublishEpoch.load(std::memory_order_relaxed) : 0u;
-                const bool bPublish  = (LastPublishEpoch != Epoch);
-                LastPublishEpoch     = Epoch;
-                bBodyDirtyQueued    |= bQueueBody;
-
-                // Offered on every move, not just the first of the frame, so a writer keeps the latest pose.
-                const bool bTaken = ECS::Utils::TakeFlatMove(DirtyState, Entity, LocalTransform);
-
-                // Nothing is owed, so bWorldDirty and the dirty signal both stay down and the next propagation can skip.
-                if (bPublish || bQueueBody)
-                {
-                    ECS::Utils::PublishFlatMove(DirtyState, Entity, bPublish, bQueueBody, bTaken);
-                }
-                return;
-            }
-
-            const bool bQueueTransform = !bWorldDirty;
-
-            if (!bQueueTransform && !bQueueBody)
-            {
-                return;
-            }
-
-            bWorldDirty       = true;
-            bBodyDirtyQueued |= bQueueBody;
-
-            ECS::Utils::QueueDirtyTransform(DirtyState, Entity, bQueueTransform, bQueueBody);
-        }
-
-        ECS::FRegistry*                 Registry = nullptr;
-        ECS::FEntity                     Entity   = ECS::NullEntity;
-        ECS::Utils::FTransformDirtyGate* DirtyState = nullptr;
+        ECS::FRegistry*                          Registry    = nullptr;
+        ECS::FEntity                             Entity      = ECS::NullEntity;
+        const ECS::Utils::FTransformPropagation* Propagation = nullptr;
     };
 
     // CACHE_ALIGN stops the parallel resolve false-sharing, and the size is quantized to 64 so only a cut across a boundary helps (next is 128 to 64).

@@ -4,6 +4,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/RenderLayers.h"
+#include "World/Entity/Components/TransformComponent.h"
 #include "LightComponent.generated.h"
 
 namespace Lumina
@@ -12,6 +13,9 @@ namespace Lumina
     struct RUNTIME_API SPointLightComponent
     {
         GENERATED_BODY()
+
+        // A local light is placed by its transform, so inserting one inserts that too.
+        using Requires = ECS::TRequires<STransformComponent>;
 
         // RGB color of the light emission.
         PROPERTY(Editable, Color, Category = "Light")
@@ -70,6 +74,8 @@ namespace Lumina
     struct RUNTIME_API SSpotLightComponent
     {
         GENERATED_BODY()
+
+        using Requires = ECS::TRequires<STransformComponent>;
 
         // RGB color of the light emission.
         PROPERTY(Editable, Color, Category = "Light")
@@ -137,6 +143,8 @@ namespace Lumina
     struct RUNTIME_API SAreaLightComponent
     {
         GENERATED_BODY()
+
+        using Requires = ECS::TRequires<STransformComponent>;
 
         PROPERTY(Editable, Color, Category = "Light")
         FVector3 LightColor = FVector3(1.0f);

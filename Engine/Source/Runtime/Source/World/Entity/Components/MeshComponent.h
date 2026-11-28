@@ -6,6 +6,7 @@
 #include "Renderer/CustomPrimitiveData.h"
 #include "Renderer/RenderLayers.h"
 #include "Containers/Vector.h"
+#include "World/Entity/Components/TransformComponent.h"
 #include "World/Scene/RenderScene/MeshResolveCache.h"
 #include "Lumina.h"
 #include "MeshComponent.generated.h"
@@ -26,6 +27,12 @@ namespace Lumina
     struct RUNTIME_API SMeshComponent
     {
         GENERATED_BODY()
+
+        // The renderer reads Added, Changed and removals of every mesh pool against its own cursor, as Bevy's extraction does.
+        static constexpr bool AlwaysTrackChanges = true;
+
+        // Nothing draws without a place in the world, as Bevy's Mesh3d requires Transform.
+        using Requires = ECS::TRequires<STransformComponent>;
 
         // Grouped first so a culled entity never touches the second cache line. Keep new fields out of this block.
 
@@ -118,8 +125,6 @@ namespace Lumina
         // FMeshResolveCache::GetEpoch() at the last resolve.
         uint32  CachedResolveEpoch = 0;
 
-        mutable FMeshResolveBinding ResolveBinding;
-
         FUNCTION()
         void SetMaterialAtSlot(CMaterialInterface* Material, uint32 Slot)
         {
@@ -132,15 +137,11 @@ namespace Lumina
             InvalidateRenderResolve();
         }
 
-        // The retained scene never sees a raw C++ field write, so C++ calls this after one; editor and C# writes call it themselves.
+        // Forces a full re-resolve; the renderer learns of the write itself from the mutable access that made it, as Bevy's Changed does.
         FUNCTION()
         void MarkRenderStateDirty() { InvalidateRenderResolve(); }
 
-        // Any thread. Stales this component's resolve and queues its entity for the next resolve pass.
         void InvalidateRenderResolve();
-
-        // Any thread. Queues the entity without touching the cached resolve, for a reader that holds the component const.
-        void QueueRenderResolve() const { ResolveBinding.Enqueue(); }
 
         #if USING(WITH_EDITOR)
         void PostEditChange(const FPropertyChangedEvent& Event) { InvalidateRenderResolve(); }

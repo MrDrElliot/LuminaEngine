@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "EntitySystem.h"
 #include "StampedEntityCache.h"
 #include "Core/Object/ObjectMacros.h"
@@ -36,8 +38,8 @@ namespace Lumina
     private:
 
         // A shape only needs a look when it was written, added or loaded, or when a collider arrived after its build.
-        using FChangedShapes = ECS::TQuery<ECS::Read<SBlockoutComponent>, ECS::Read<SDynamicMeshComponent>, ECS::Changed<SBlockoutComponent>>;
-        using FNewColliders  = ECS::TQuery<ECS::Read<SBlockoutComponent>, ECS::Read<SDynamicMeshComponent>, ECS::Added<SDynamicMeshColliderComponent>>;
+        using FChangedShapes = ECS::TQuery<ECS::Read<SBlockoutComponent>, ECS::Read<SDynamicMeshComponent>, ECS::Changed<SBlockoutComponent>, ECS::Allow<SDisabledTag>>;
+        using FNewColliders  = ECS::TQuery<ECS::Read<SBlockoutComponent>, ECS::Read<SDynamicMeshComponent>, ECS::Added<SDynamicMeshColliderComponent>, ECS::Allow<SDisabledTag>>;
 
         // Fills DirtyScratch, ColliderScratch and MaterialScratch from ChangedShapes and NewColliders, with no rebuild side effects.
         void GatherDirty();
@@ -47,8 +49,8 @@ namespace Lumina
 
         FChangedShapes ChangedShapes;
         FNewColliders  NewColliders;
-        ECS::TQuery<ECS::Write<SBlockoutComponent>, ECS::Write<SDynamicMeshComponent>> Builds;
-        ECS::TQuery<ECS::Write<SDynamicMeshColliderComponent>> Colliders;
+        ECS::TQuery<ECS::Write<SBlockoutComponent>, ECS::Write<SDynamicMeshComponent>, ECS::Allow<SDisabledTag>> Builds;
+        ECS::TQuery<ECS::Write<SDynamicMeshColliderComponent>, ECS::Allow<SDisabledTag>> Colliders;
         TVector<ECS::FEntity> DirtyScratch;
         TVector<ECS::FEntity> ColliderScratch;
         TVector<ECS::FEntity> MaterialScratch;

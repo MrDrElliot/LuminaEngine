@@ -1850,11 +1850,7 @@ namespace Lumina
                 const float UpLength = Math::Length(WorldUpRaw);
                 const FVector3 WorldUp = UpLength > 1e-5f ? WorldUpRaw / UpLength : FVector3(0.0f, 1.0f, 0.0f);
 
-                const FQuat InverseRotation = SceneContext != nullptr
-                    ? Math::Conjugate(SceneContext->WorldRotation)
-                    : FQuat::Identity();
-
-                const FVector3 ComponentUp = InverseRotation * WorldUp;
+                const FVector3 ComponentUp = SceneContext != nullptr ? SceneContext->World.InverseTransformDirection(WorldUp) : WorldUp;
 
                 FVector3 Offset(0.0f);
                 FVector3 Normal = ComponentUp;
@@ -1870,8 +1866,7 @@ namespace Lumina
                     const FMatrix4 FootGlobal = (*SceneContext->BoneTransforms)[FootIdx] *
                         Math::Inverse(Skeleton->GetBone(FootIdx).InvBindMatrix);
 
-                    const FVector3 FootWorld = SceneContext->WorldLocation +
-                        SceneContext->WorldRotation * (FVector3(FootGlobal[3]) * SceneContext->WorldScale);
+                    const FVector3 FootWorld = SceneContext->World.TransformPosition(FVector3(FootGlobal[3]));
 
                     SRayCastSettings Ray;
                     Ray.Start     = FootWorld + WorldUp * TraceUp;
@@ -1882,11 +1877,11 @@ namespace Lumina
                     if (const TOptional<SRayResult> Hit = SceneContext->Scene->CastRay(Ray))
                     {
                         // Measured from the root plane, not the foot, so a swinging foot keeps its animated lift.
-                        const float GroundHeight = Math::Dot(Hit->Location - SceneContext->WorldLocation, WorldUp) + SoleHeight;
+                        const float GroundHeight = Math::Dot(Hit->Location - SceneContext->World.GetLocation(), WorldUp) + SoleHeight;
                         const FVector3 WorldOffset = WorldUp * Math::Clamp(GroundHeight, -MaxOffset, MaxOffset);
 
-                        Offset = (InverseRotation * WorldOffset) / SceneContext->WorldScale;
-                        Normal = Math::Normalize(InverseRotation * Hit->Normal);
+                        Offset = SceneContext->World.InverseTransformVector(WorldOffset);
+                        Normal = Math::Normalize(SceneContext->World.InverseTransformDirection(Hit->Normal));
                     }
                 }
 
@@ -1925,7 +1920,7 @@ namespace Lumina
                     const FVector3 Forward = ForwardRaw / ForwardLength;
 
                     // Measured in component space, so the angle is the character's own, not the world's.
-                    const FVector3 Local = Math::Conjugate(SceneContext->WorldRotation) * SceneContext->Velocity;
+                    const FVector3 Local = SceneContext->World.InverseTransformDirection(SceneContext->Velocity);
                     const FVector3 Planar = Local - Axis * Math::Dot(Local, Axis);
 
                     // Standing still has no direction to face, and noise would spin the hips.

@@ -155,7 +155,7 @@ namespace Lumina
         }
 
         THashMap<ECS::FEntity, FVector2> Positions;
-        Registry.View<SVirtualTextureWriterComponent, STransformComponent>().ForEach(
+        Registry.View<SVirtualTextureWriterComponent, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity Entity, const SVirtualTextureWriterComponent& Writer, const STransformComponent& Transform)
         {
             FFrameData::FVirtualTextureExtract* Out = Writer.bEnabled ? Acquire(Writer.Texture.Get()) : nullptr;

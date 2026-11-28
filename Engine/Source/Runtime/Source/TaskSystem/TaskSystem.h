@@ -1,6 +1,8 @@
 #pragma once
 
 #include "TaskSystem/Fork/ForkRuntime.h"
+#include "Core/Math/SIMD/ArrayOps.h"
+#include "Memory/Memcpy.h"
 
 #include <iterator>
 #include <type_traits>
@@ -118,6 +120,17 @@ namespace Lumina::Jobs
         }
         Mask.SetNum(Num);
         ParallelFor(Num, [&](uint32 Index) { Mask[Index] = Keep(Items[Index]) ? 1 : 0; }, 1024);
+
+        // A branchy pack mispredicts on an unpatterned mask, so 4-byte items copy whole and compact by lane permutes.
+        using FItem = std::remove_cvref_t<decltype(Items[0])>;
+        using FMaskByte = std::remove_cvref_t<decltype(Mask[0])>;
+        if constexpr (sizeof(FItem) == 4 && std::is_trivially_copyable_v<FItem> && sizeof(FMaskByte) == 1)
+        {
+            Out.SetNumUninitialized(Num);
+            Memory::Memcpy(Out.GetData(), Items.GetData(), (size_t)Num * sizeof(FItem));
+            Out.SetNum(SIMD::CompactKept32(Out.GetData(), reinterpret_cast<const uint8*>(Mask.GetData()), (int32)Num));
+            return;
+        }
         for (uint32 Index = 0; Index < Num; ++Index)
         {
             if (Mask[Index] != 0)

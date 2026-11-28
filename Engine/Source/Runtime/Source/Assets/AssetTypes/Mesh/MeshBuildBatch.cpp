@@ -18,12 +18,13 @@ namespace Lumina
         void FinishDynamicMeshes(ECS::FRegistry& Registry)
         {
             TVector<SDynamicMeshComponent*> Pending;
-            auto View = Registry.View<SDynamicMeshComponent>();
-            for (ECS::FEntity Entity : View)
+            const ECS::TComponentStorage<SDynamicMeshComponent> Storage = Registry.FindStorage<SDynamicMeshComponent>();
+            for (ECS::FEntity Entity : Registry.View<const SDynamicMeshComponent>())
             {
-                SDynamicMeshComponent& Mesh = View.Get<SDynamicMeshComponent>(Entity);
-                if (Mesh.bCommitPending)
+                // Read first and written untracked, since the commit republishes render data that the resolve pass polls by version.
+                if (Storage.Read(Entity).bCommitPending)
                 {
+                    SDynamicMeshComponent& Mesh = Storage.GetUntracked(Entity);
                     Mesh.bCommitPending = false;
                     Pending.Add(&Mesh);
                 }

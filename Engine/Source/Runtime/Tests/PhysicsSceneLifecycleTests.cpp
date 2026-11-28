@@ -74,7 +74,6 @@ namespace
         {
             const ECS::FEntity Floor = Registry->Create();
             Registry->Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, -0.5f, 0.0f));
-            Registry->Emplace<SRigidBodyComponent>(Floor).BodyType = EBodyType::Static;
             Registry->Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(20.0f, 0.5f, 20.0f);
         }
 
@@ -1372,4 +1371,17 @@ TEST_F(PhysicsSceneLifecycle, DestroyBodyLeavesEntityBodiesAlone)
     Scene->Update(Dt);
     EXPECT_EQ(Scene->GetBodyCount(), 1u);
     EXPECT_TRUE(Scene->CastRay(Ray()).IsSet());
+}
+
+TEST_F(PhysicsSceneLifecycle, ALoneColliderBuildsAStaticBodyThatHoldsStill)
+{
+    const ECS::FEntity Ledge = Registry->Create();
+    Registry->Emplace<STransformComponent>(Ledge).SetLocalLocation(FVector3(0.0f, 5.0f, 0.0f));
+    Registry->Emplace<SBoxColliderComponent>(Ledge).HalfExtent = FVector3(2.0f, 0.25f, 2.0f);
+    for (int32 Step = 0; Step < 30; ++Step)
+    {
+        Scene->Update(Dt);
+    }
+    EXPECT_EQ(Scene->GetBodyCount(), 1u);
+    EXPECT_NEAR(Scene->GetBodyPosition(Ledge).y, 5.0f, 1e-4f) << "level geometry does not fall";
 }

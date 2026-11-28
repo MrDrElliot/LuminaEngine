@@ -4,9 +4,9 @@
 #include "Containers/Span.h"
 #include "Containers/Vector.h"
 #include "Core/LuminaMacros.h"
-#include "Core/Threading/Mutex.h"
 #include "Platform/GenericPlatform.h"
 #include "World/ECS/Entity.h"
+#include "World/ECS/SparseSet.h"
 #include "World/Scene/RenderScene/SceneRenderTypes.h"
 
 namespace Lumina
@@ -56,7 +56,7 @@ namespace Lumina
         ~FSceneLightSet();
         LE_NO_COPYMOVE(FSceneLightSet);
 
-        // Hooks the registry's light signals and its moved transforms, and starts with a full rescan.
+        // Tracks the light pools and starts with a full rescan; everything after is read from ticks and removal logs.
         void Attach(ECS::FRegistry& InRegistry);
         void Detach();
 
@@ -91,7 +91,6 @@ namespace Lumina
             bool            bDirty    = false;
         };
 
-        void OnMembershipChanged(ECS::FRegistry& InRegistry, ECS::FEntity Entity);
         void RescanAll();
         void ScanEdits(ESceneLightKind Kind, uint32 Since);
         void Refresh(ECS::FEntity Entity, ESceneLightKind Kind);
@@ -112,13 +111,8 @@ namespace Lumina
         THashMap<uint64, uint32>     SlotOf;
         TVector<uint32>              Dirty;
         TVector<FCPULight>           CPULights;
-        // Signals can fire off the game thread, so they only queue the entity for the next sync.
-        TMutex<TVector<ECS::FEntity>> Pending;
-        TVector<ECS::FEntity>        PendingScratch;
-        TVector<ECS::FEntity>        MovedScratch;
         uint64                       Epochs[(uint32)ESceneLightKind::Num] = {};
-        uint32                       LastTick       = 0;
-        uint32                       MovedConsumer  = Constants::kIndexNoneU32;
+        ECS::FChangeCursor           Cursor;
         uint32                       Capacity       = 0;
         uint32                       NumLive        = 0;
         uint32                       NumVolumetric  = 0;

@@ -1326,6 +1326,41 @@ internal static unsafe class InteropTestHooks
         }
         return Sum;
     }
+
+    // Keeps a transform reference across calls, as an entity script keeps its own.
+    private sealed class KeptTransform(Lumina.CWorld InWorld, FEntity InEntity)
+    {
+        public readonly Lumina.CWorld World = InWorld;
+        public readonly FEntity Entity = InEntity;
+        public readonly TComponentRef<STransformComponent> Ref = InWorld.TryGetComponent<STransformComponent>(InEntity)!.Value;
+    }
+
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static IntPtr Test_ComponentReadsBind(IntPtr World, uint Entity)
+        => GCHandle.ToIntPtr(GCHandle.Alloc(new KeptTransform(new Lumina.CWorld(World), new FEntity(Entity))));
+
+    // Mode 0 reads through the world, 1 reads through the kept reference, 2 writes through it.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static float Test_ComponentReadsRun(IntPtr Handle, int Mode)
+    {
+        KeptTransform Kept = (KeptTransform)GCHandle.FromIntPtr(Handle).Target!;
+        switch (Mode)
+        {
+            case 0:
+                return Kept.World.ReadComponent<STransformComponent>(Kept.Entity).LocalTransform.Location.Y;
+            case 1:
+                return Kept.Ref.Read().LocalTransform.Location.Y;
+            default:
+                Kept.Ref.Get().LocalTransform.Location.Y += 1.0f;
+                return Kept.Ref.Read().LocalTransform.Location.Y;
+        }
+    }
+
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static void Test_ComponentReadsRelease(IntPtr Handle) => GCHandle.FromIntPtr(Handle).Free();
 }
 
 // A script event with no native counterpart, laid out from C# alone and padded so its alignment is not four.

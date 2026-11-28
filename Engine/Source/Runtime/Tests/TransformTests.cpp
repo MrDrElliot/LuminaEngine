@@ -1,5 +1,6 @@
 ﻿#include "Core/Math/Transform.h"
 #include "Core/Math/SIMD/VQuat1.h"
+#include "World/Entity/Components/TransformComponent.h"
 #include <gtest/gtest.h>
 
 TEST(TransformTests, DefaultTransformIsIdentity)
@@ -99,4 +100,60 @@ TEST(SIMDQuat, MatchesScalarQuat)
             }
         }
     }
+}
+
+// The point helpers agree with the matrix and with each other's inverses under rotation and non-uniform scale.
+TEST(TransformTests, PointHelpersMatchTheMatrixAndInvert)
+{
+    using namespace Lumina;
+    FTransform T;
+    T.SetLocation(FVector3(3.0f, -2.0f, 7.5f));
+    T.SetRotation(Math::Normalize(FQuat(0.8f, 0.3f, -0.4f, 0.2f)));
+    T.SetScale(FVector3(2.0f, 0.5f, 1.5f));
+    const FMatrix4 M = T.GetMatrix();
+
+    for (const FVector3& P : { FVector3(1.0f, 2.0f, 3.0f), FVector3(-4.0f, 0.25f, 9.0f), FVector3(0.0f) })
+    {
+        const FVector3 ViaMatrix = FVector3(M * FVector4(P, 1.0f));
+        const FVector3 Position = T.TransformPosition(P);
+        EXPECT_NEAR(Math::Length(Position - ViaMatrix), 0.0f, 1e-4f);
+        EXPECT_NEAR(Math::Length(T.TransformVector(P) - FVector3(M * FVector4(P, 0.0f))), 0.0f, 1e-4f);
+        EXPECT_NEAR(Math::Length(T.TransformDirection(P) - Math::Rotate(T.GetRotation(), P)), 0.0f, 1e-4f);
+
+        EXPECT_NEAR(Math::Length(T.InverseTransformPosition(Position) - P), 0.0f, 1e-4f);
+        EXPECT_NEAR(Math::Length(T.InverseTransformVector(T.TransformVector(P)) - P), 0.0f, 1e-4f);
+        EXPECT_NEAR(Math::Length(T.InverseTransformDirection(T.TransformDirection(P)) - P), 0.0f, 1e-4f);
+    }
+
+    FTransform Parent;
+    Parent.SetLocation(FVector3(-1.0f, 4.0f, 2.0f));
+    Parent.SetRotation(Math::Normalize(FQuat(0.5f, -0.5f, 0.5f, 0.5f)));
+    Parent.SetScale(FVector3(3.0f, 0.75f, 1.25f));
+    const FTransform Relative = T.GetRelativeTo(Parent);
+    const FTransform Back = Parent * Relative;
+    EXPECT_NEAR(Math::Length(Back.GetLocation() - T.GetLocation()), 0.0f, 1e-4f);
+    EXPECT_NEAR(Math::Length(Back.GetScale() - T.GetScale()), 0.0f, 1e-5f);
+    EXPECT_TRUE(Math::IsSameRotation(Back.GetRotation(), T.GetRotation(), 1e-5f));
+    EXPECT_TRUE(Math::IsSameRotation(Parent.TransformRotation(Parent.InverseTransformRotation(T.GetRotation())), T.GetRotation(), 1e-5f));
+}
+
+// The component's world-space wrappers read the same pose the FTransform helpers do.
+TEST(TransformTests, ComponentWrappersMatchTheTransformHelpers)
+{
+    using namespace Lumina;
+    STransformComponent Component;
+    Component.LocalTransform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
+    Component.LocalTransform.SetRotation(Math::Normalize(FQuat(0.6f, -0.2f, 0.5f, 0.1f)));
+    Component.LocalTransform.SetScale(FVector3(1.5f, 2.0f, 0.5f));
+    const FTransform& World = Component.GetWorldTransform();
+
+    const FVector3 P(0.5f, -2.0f, 4.0f);
+    EXPECT_EQ(Component.TransformPosition(P), World.TransformPosition(P));
+    EXPECT_EQ(Component.TransformVector(P), World.TransformVector(P));
+    EXPECT_EQ(Component.TransformDirection(P), World.TransformDirection(P));
+    EXPECT_EQ(Component.InverseTransformPosition(P), World.InverseTransformPosition(P));
+    EXPECT_EQ(Component.InverseTransformVector(P), World.InverseTransformVector(P));
+    EXPECT_EQ(Component.InverseTransformDirection(P), World.InverseTransformDirection(P));
+    EXPECT_EQ(Component.GetWorldForward(), World.GetForward());
+    EXPECT_TRUE(Math::IsSameRotation(Component.InverseTransformRotation(Component.TransformRotation(FQuat::Identity())), FQuat::Identity(), 1e-6f));
 }

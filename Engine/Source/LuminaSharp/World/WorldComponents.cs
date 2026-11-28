@@ -29,6 +29,18 @@ public unsafe partial class CWorld
         return ref Unsafe.AsRef<T>((void*)Pointer);
     }
 
+    // GetComponent for reading, which does not stamp a tracked pool, as FRegistry::Get<ECS::Read<T>> does.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ref readonly T ReadComponent<T>(FEntity Entity) where T : struct, IComponent<T>
+    {
+        IntPtr Pointer = Native.GetComponentRead(WorldHandle, Entity.Id, ComponentOps<T>.Token, null);
+        if (Pointer == IntPtr.Zero)
+        {
+            ThrowMissingComponent(Entity, T.NativeName);
+        }
+        return ref Unsafe.AsRef<T>((void*)Pointer);
+    }
+
     [System.Diagnostics.CodeAnalysis.DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowMissingComponent(FEntity Entity, string Component)

@@ -14,7 +14,6 @@
 #include "Networking/INetworkRuntime.h"
 #include "Components/TagComponent.h"
 #include "Components/TransformComponent.h"
-#include "Systems/MovedTransforms.h"
 #include "Systems/SystemAccess.h"
 #include "Systems/SystemResources.h"
 #include "Core/Assertions/Assert.h"
@@ -800,18 +799,10 @@ namespace Lumina::ECS::Utils
         FTransform NewLocalTransform;
         if (bPreserveWorld)
         {
-            const FMatrix4 ChildWorldMatrix  = ChildTransform.ComputeWorldTransform().GetMatrix();
-            const FMatrix4 ParentWorldMatrix = (Parent != ECS::NullEntity)
-                ? Registry.Get<STransformComponent>(Parent).ComputeWorldTransform().GetMatrix() : FMatrix4(1.0f);
-            const FMatrix4 NewLocalMatrix = Math::Inverse(ParentWorldMatrix) * ChildWorldMatrix;
-
-            FVector3 Translation, Scale, Skew;
-            FQuat    Rotation;
-            FVector4 Perspective;
-            Math::Decompose(NewLocalMatrix, Scale, Rotation, Translation, Skew, Perspective);
-            NewLocalTransform.SetLocation(Translation);
-            NewLocalTransform.SetRotation(Rotation);
-            NewLocalTransform.SetScale(Scale);
+            const FTransform ChildWorld = ChildTransform.ComputeWorldTransform();
+            NewLocalTransform = Parent != ECS::NullEntity
+                ? ChildWorld.GetRelativeTo(Registry.Get<ECS::Read<STransformComponent>>(Parent).ComputeWorldTransform())
+                : ChildWorld;
         }
 
         // RemoveFromParent bakes the world into the local, which would undo a caller asking to keep its local.
@@ -891,7 +882,7 @@ namespace Lumina::ECS::Utils
         // Snapshot the world transform while the parent chain is intact; see SetEntityWorldTransform.
         FTransform WorldSnapshot;
         bool bHasTransform = false;
-        if (STransformComponent* TransformComponent = Registry.TryGet<STransformComponent>(Child))
+        if (const STransformComponent* TransformComponent = Registry.TryGet<ECS::Read<STransformComponent>>(Child))
         {
             WorldSnapshot = TransformComponent->ComputeWorldTransform();
             bHasTransform = true;
@@ -912,249 +903,70 @@ namespace Lumina::ECS::Utils
         return Ops != nullptr && Ops->Has(Registry, Entity) != 0;
     }
     
-    // bAnyDirty comes from the base, which lives in the header so a component can read it inline.
-    struct CACHE_ALIGN FTransformDirtyState : FTransformDirtyGate
+    // The propagation's own state, behind the part the header lets a component read inline.
+    struct CACHE_ALIGN FTransformPropagationState : FTransformPropagation
     {
-        // The lock-free queue lets setters on any thread enqueue and stay SuppressGCTransition-safe.
-        using FDirtyQueue = TConcurrentQueue<ECS::FEntity>;
+        FMutex ResolveGuard;
 
-        FDirtyQueue       DirtyTransforms;     // entities whose local transform changed (drained at resolve)
-        FDirtyQueue       DirtyBodies;         // setter-moved entities to re-sync to physics (drained pre-sync)
-        FMutex       ResolveGuard;        // one resolver writes WorldTransform at a time
-
-        // Resolve scratch reused across calls; HierBySlot lets the hierarchical filter parallelize.
-        TVector<ECS::FEntity>     DrainScratch;
-        TVector<TVector<uint32>>  HierBySlot;
-
-        // Preorder slots of the dirty hierarchical entities, then the subtree ranges that cover them.
+        // Preorder slots of the changed hierarchical rows, one list per worker, then the subtree ranges that cover them.
+        TVector<TVector<uint32>>      HierBySlot;
         TVector<uint32>               HierScratch;
         TVector<uint32>               RangeStarts;
         TVector<uint8>                SlotMarks;
         TVector<STransformComponent*> SlotTransforms;
+        TVector<uint32>               SlotRows;
 
-        // Published moved-transform channel, one copy per consumer and off while none has opted in; duplicates are fine.
-        struct alignas(64) FMovedSlot
+        FTransformPropagationState()
         {
-            FMutex                Lock;
-            TVector<ECS::FEntity> Items;
-        };
-
-        // One buffer per thread slot, since thousands of concurrent enqueues from a parallel pose overflow the ring into its spill lock.
-        struct FMovedConsumer
-        {
-            TVector<TUniquePtr<FMovedSlot>> Slots;
-            FDirtyQueue                     Overflow;
-
-            // A filtered consumer records only the entities whose bit it set, written only while no system writes transforms.
-            bool            bFiltered = false;
-            TVector<uint64> Interest;
-
-            FORCEINLINE bool Wants(ECS::FEntity Entity) const
-            {
-                if (!bFiltered)
-                {
-                    return true;
-                }
-                const uint32 Index = Entity.GetIndex();
-                const int32 Word  = Index >> 6;
-                return Word < Interest.Num() && ((Interest[Word] >> (Index & 63u)) & 1u) != 0;
-            }
-        };
-
-        // Never freed once made, so a worker publishing while a consumer leaves still writes into live memory.
-        TUniquePtr<FMovedConsumer> MovedConsumers[kMaxMovedTransformConsumers];
-        std::atomic<uint32>        MovedConsumerMask{ 0 };
-        uint32                     NumMovedSlots = 0;
-        bool                       bWarnedMovedConsumersFull = false;
-
-        static void AppendTo(FMovedConsumer& Consumer, uint32 Slot, uint32 NumSlots, const ECS::FEntity* Entities, size_t Count)
-        {
-            if (Slot < NumSlots)
-            {
-                FMovedSlot& Moved = *Consumer.Slots[Slot];
-                TScopeLock<FMutex> Guard(Moved.Lock);
-                Moved.Items.Append(Entities, IntCastChecked<int32>(Count));
-            }
-            else
-            {
-                Consumer.Overflow.EnqueueBulk(Entities, IntCastChecked<uint32>(Count));
-            }
-        }
-
-        FORCEINLINE void PublishMoved(ECS::FEntity Entity, uint32 SkipConsumer = Constants::kIndexNoneU32)
-        {
-            PublishMovedBulk(&Entity, 1, SkipConsumer);
-        }
-
-        void PublishMovedBulk(const ECS::FEntity* Entities, size_t Count, uint32 SkipConsumer = Constants::kIndexNoneU32)
-        {
-            uint32 Mask = MovedConsumerMask.load(std::memory_order_acquire);
-            if (SkipConsumer < kMaxMovedTransformConsumers)
-            {
-                Mask &= ~(1u << SkipConsumer);
-            }
-            if (Mask == 0 || Count == 0)
-            {
-                return;
-            }
-
-            const uint32 Slot = Jobs::IsRuntimeRunning() ? Jobs::GetThreadSlot() : Constants::kIndexNoneU32;
-            for (uint32 Bits = Mask; Bits != 0; Bits &= Bits - 1)
-            {
-                FMovedConsumer& Consumer = *MovedConsumers[(uint32)Math::CountTrailingZeros64(Bits)];
-                if (!Consumer.bFiltered)
-                {
-                    AppendTo(Consumer, Slot, NumMovedSlots, Entities, Count);
-                    continue;
-                }
-
-                // Gathered on the stack, so a batch the consumer ignores takes no lock at all.
-                ECS::FEntity Wanted[256];
-                size_t NumWanted = 0;
-                for (size_t Index = 0; Index < Count; ++Index)
-                {
-                    if (!Consumer.Wants(Entities[Index]))
-                    {
-                        continue;
-                    }
-                    Wanted[NumWanted++] = Entities[Index];
-                    if (NumWanted == std::size(Wanted))
-                    {
-                        AppendTo(Consumer, Slot, NumMovedSlots, Wanted, NumWanted);
-                        NumWanted = 0;
-                    }
-                }
-                if (NumWanted != 0)
-                {
-                    AppendTo(Consumer, Slot, NumMovedSlots, Wanted, NumWanted);
-                }
-            }
-        }
-
-        void SetMovedInterest(uint32 Index, ECS::FEntity Entity, bool bInterested)
-        {
-            if (Index >= kMaxMovedTransformConsumers || !MovedConsumers[Index] || !MovedConsumers[Index]->bFiltered)
-            {
-                return;
-            }
-            TVector<uint64>& Interest = MovedConsumers[Index]->Interest;
-            const uint32 EntityIndex = Entity.GetIndex();
-            const int32 Word = EntityIndex >> 6;
-            if (Word >= Interest.Num())
-            {
-                if (!bInterested)
-                {
-                    return;
-                }
-                Interest.SetNum(Word + 1, 0);
-            }
-            const uint64 Bit = 1ull << (EntityIndex & 63u);
-            Interest[Word] = bInterested ? (Interest[Word] | Bit) : (Interest[Word] & ~Bit);
-        }
-
-        uint32 AddMovedConsumer(bool bFiltered)
-        {
-            for (uint32 Index = 0; Index < kMaxMovedTransformConsumers; ++Index)
-            {
-                if ((MovedConsumerMask.load(std::memory_order_relaxed) & (1u << Index)) != 0)
-                {
-                    continue;
-                }
-                if (!MovedConsumers[Index])
-                {
-                    MovedConsumers[Index] = MakeUnique<FMovedConsumer>();
-                    MovedConsumers[Index]->Slots.Reserve(NumMovedSlots);
-                    for (uint32 Slot = 0; Slot < NumMovedSlots; ++Slot)
-                    {
-                        MovedConsumers[Index]->Slots.Add(MakeUnique<FMovedSlot>());
-                    }
-                }
-                MovedConsumers[Index]->bFiltered = bFiltered;
-                MovedConsumers[Index]->Interest.Reset();
-                MovedConsumerMask.fetch_or(1u << Index, std::memory_order_release);
-                return Index;
-            }
-            if (!bWarnedMovedConsumersFull)
-            {
-                bWarnedMovedConsumersFull = true;
-                LOG_WARN("[ECS] All {} moved-transform consumer slots are taken, so a new FMovedTransforms or render scene is refused and never sees moved entities.", kMaxMovedTransformConsumers);
-            }
-            return Constants::kIndexNoneU32;
-        }
-
-        void DrainMovedConsumer(uint32 Index, TVector<ECS::FEntity>& Out)
-        {
-            if (Index >= kMaxMovedTransformConsumers || !MovedConsumers[Index])
-            {
-                return;
-            }
-            FMovedConsumer& Consumer = *MovedConsumers[Index];
-            for (TUniquePtr<FMovedSlot>& Slot : Consumer.Slots)
-            {
-                TScopeLock<FMutex> Guard(Slot->Lock);
-                Out.Append(Slot->Items);
-                Slot->Items.Reset();
-            }
-
-            ECS::FEntity Batch[256];
-            size_t Count;
-            while ((Count = Consumer.Overflow.DequeueBulk(Batch, 256)) != 0)
-            {
-                Out.Append(Batch, IntCastChecked<int32>(Count));
-            }
-        }
-
-        void RemoveMovedConsumer(uint32 Index)
-        {
-            if (Index >= kMaxMovedTransformConsumers)
-            {
-                return;
-            }
-            MovedConsumerMask.fetch_and(~(1u << Index), std::memory_order_acq_rel);
-            TVector<ECS::FEntity> Discard;
-            DrainMovedConsumer(Index, Discard);
-        }
-
-        FTransformDirtyState()
-        {
-            const uint32 Slots = Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 1;
-            HierBySlot.SetNum(Slots);
-            NumMovedSlots = Slots;
+            HierBySlot.SetNum(Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 1);
         }
     };
-    
-    // The rebind inside re-derives bIsFlat, both ways.
-    static void OnHierarchyChanged(FTransformDirtyState*, ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        MarkTransformDirty(Registry, Entity);
-    }
 
-    FTransformDirtyState* EnsureTransformDirtyState(ECS::FRegistry& Registry)
+    namespace
     {
-        if (TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>())
+        // Rows per scan job, so a quiet pool of a few thousand transforms stays on the calling thread.
+        constexpr uint32 kPropagateScanChunk = 16384;
+
+        // The rebind inside re-derives bIsFlat, both ways.
+        void OnHierarchyChanged(FTransformPropagationState*, ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            return Holder->get();
+            MarkTransformDirty(Registry, Entity);
         }
 
-        FTransformDirtyState& State = *Registry.Ctx().Emplace<TUniquePtr<FTransformDirtyState>>(MakeUnique<FTransformDirtyState>());
-        Registry.OnHierarchyChanged().Connect<&OnHierarchyChanged>(&State);
-
-        // A load links children before this state exists, so they raised no signal and would keep a never-resolved world transform.
-        const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
-        if (Hierarchy.NumLinked() != 0)
+        const FTransformPropagationState* FindPropagationState(const ECS::FRegistry& Registry)
         {
-            Hierarchy.EnsureOrder();
-            for (ECS::FEntity Linked : Hierarchy.GetOrder())
+            const TUniquePtr<FTransformPropagationState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformPropagationState>>();
+            return Holder != nullptr ? Holder->get() : nullptr;
+        }
+
+        FTransformPropagationState* EnsurePropagationState(ECS::FRegistry& Registry)
+        {
+            if (TUniquePtr<FTransformPropagationState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformPropagationState>>())
             {
-                OnHierarchyChanged(&State, Registry, Linked);
+                return Holder->get();
             }
+
+            FTransformPropagationState& State = *Registry.Ctx().Emplace<TUniquePtr<FTransformPropagationState>>(MakeUnique<FTransformPropagationState>());
+            State.PropagatedTick.store(ECS::FSparseSet::AdvanceChangeTick(), std::memory_order_release);
+            Registry.OnHierarchyChanged().Connect<&OnHierarchyChanged>(&State);
+
+            // A load links children before this state exists, so they raised no signal and would keep a never-propagated world transform.
+            const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
+            if (Hierarchy.NumLinked() != 0)
+            {
+                Hierarchy.EnsureOrder();
+                for (ECS::FEntity Linked : Hierarchy.GetOrder())
+                {
+                    OnHierarchyChanged(&State, Registry, Linked);
+                }
+            }
+            return &State;
         }
-        return &State;
     }
 
-    FTransformDirtyGate* EnsureTransformDirtyGate(ECS::FRegistry& Registry)
+    FTransformPropagation* EnsureTransformPropagation(ECS::FRegistry& Registry)
     {
-        return EnsureTransformDirtyState(Registry);
+        return EnsurePropagationState(Registry);
     }
 
     bool IsEntityTransformFlat(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -1162,134 +974,50 @@ namespace Lumina::ECS::Utils
         return !Registry.GetHierarchy().IsLinked(Entity);
     }
 
-    bool SetFlatMoveWriter(ECS::FRegistry& Registry, const FFlatMoveWriter* Writer)
+    bool HasUnpropagatedTransforms(const ECS::FRegistry& Registry)
     {
-        FTransformDirtyState* State = EnsureTransformDirtyState(Registry);
-        const FFlatMoveWriter* Expected = nullptr;
-        return State->FlatMoveWriter.compare_exchange_strong(Expected, Writer, std::memory_order_acq_rel) || Expected == Writer;
+        const FTransformPropagationState* State = FindPropagationState(Registry);
+        const ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+        return State != nullptr && Pool != nullptr && Pool->HasAnyChangeSince(State->PropagatedTick.load(std::memory_order_acquire));
     }
 
-    void ClearFlatMoveWriter(ECS::FRegistry& Registry, const FFlatMoveWriter* Writer)
+    void CollectChangedSince(const ECS::FSparseSet& Pool, uint32 Since, TVector<ECS::FEntity>& Out)
     {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        if (Holder != nullptr && Holder->get() != nullptr)
-        {
-            const FFlatMoveWriter* Expected = Writer;
-            (*Holder)->FlatMoveWriter.compare_exchange_strong(Expected, nullptr, std::memory_order_acq_rel);
-        }
-    }
-
-    void PublishFlatMove(FTransformDirtyGate* Gate, ECS::FEntity Entity, bool bPublish, bool bQueueBody, bool bTaken)
-    {
-        if (Gate == nullptr)
+        Out.Reset();
+        if (!Pool.HasAnyChangeSince(Since))
         {
             return;
         }
 
-        // Single, non-virtual base, so the gate IS the state seen through the part the header knows.
-        FTransformDirtyState* State = static_cast<FTransformDirtyState*>(Gate);
-
-        if (bQueueBody)
+        const uint32 NumRows   = Pool.GetDenseSize();
+        const uint32 NumChunks = (NumRows + kPropagateScanChunk - 1u) / kPropagateScanChunk;
+        if (NumChunks <= 1u || !Jobs::IsRuntimeRunning())
         {
-            State->DirtyBodies.Enqueue(Entity);
-        }
-
-        if (bPublish)
-        {
-            const FFlatMoveWriter* Writer = bTaken ? State->FlatMoveWriter.load(std::memory_order_relaxed) : nullptr;
-            State->PublishMoved(Entity, Writer != nullptr ? Writer->Consumer : Constants::kIndexNoneU32);
-        }
-    }
-
-    void QueueDirtyTransform(FTransformDirtyGate* Gate, ECS::FEntity Entity, bool bQueueTransform, bool bQueueBody)
-    {
-        if (Gate == nullptr)
-        {
+            Pool.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { Out.Add(Entity); });
             return;
         }
 
-        FTransformDirtyState* State = static_cast<FTransformDirtyState*>(Gate);
-
-        if (bQueueTransform)
+        // Counted, then written at each chunk's offset, so the workers share no list and the result keeps dense order.
+        TVector<uint32> Offsets;
+        Offsets.Init(0u, (int32)NumChunks + 1);
+        const auto ChunkEnd = [&](uint32 Chunk) { return Math::Min(NumRows, (Chunk + 1u) * kPropagateScanChunk); };
+        Jobs::ParallelFor(NumChunks, [&](uint32 Chunk)
         {
-            State->DirtyTransforms.Enqueue(Entity);
-        }
-        if (bQueueBody)
+            uint32 Count = 0;
+            Pool.ForEachChangedSince(Since, [&](ECS::FEntity, uint32) { ++Count; }, Chunk * kPropagateScanChunk, ChunkEnd(Chunk));
+            Offsets[(int32)Chunk + 1] = Count;
+        }, 1);
+        for (uint32 Chunk = 0; Chunk < NumChunks; ++Chunk)
         {
-            State->DirtyBodies.Enqueue(Entity);
-        }
-        // Read before writing, since parallel writers storing to one line every call serialize on it.
-        if (!State->bAnyDirty.load(std::memory_order_relaxed))
-        {
-            State->bAnyDirty.store(true, std::memory_order_relaxed);
-        }
-    }
-
-    void QueueDirtyTransforms(FTransformDirtyGate* Gate, const ECS::FEntity* Entities, uint32 Count)
-    {
-        if (Gate == nullptr || Count == 0)
-        {
-            return;
+            Offsets[(int32)Chunk + 1] += Offsets[(int32)Chunk];
         }
 
-        FTransformDirtyState* State = static_cast<FTransformDirtyState*>(Gate);
-        State->DirtyTransforms.EnqueueBulk(Entities, Count);
-        if (!State->bAnyDirty.load(std::memory_order_relaxed))
+        Out.SetNum((int32)Offsets.Last());
+        Jobs::ParallelFor(NumChunks, [&](uint32 Chunk)
         {
-            State->bAnyDirty.store(true, std::memory_order_relaxed);
-        }
-    }
-
-    void FlushDirtyPhysicsBodies(ECS::FRegistry& Registry)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        FTransformDirtyState* State = Holder ? Holder->get() : nullptr;
-        if (State == nullptr)
-        {
-            return;   // no dirty state yet -> no setter has moved anything, so no body to re-sync
-        }
-
-        // Single-threaded at the physics boundary; the emplace is the batched dirty-body mark.
-        ECS::FEntity Batch[128];
-        std::size_t Count;
-        while ((Count = State->DirtyBodies.DequeueBulk(Batch, 128)) != 0)
-        {
-            for (std::size_t i = 0; i < Count; ++i)
-            {
-                const ECS::FEntity E = Batch[i];
-                if (!Registry.IsValid(E))
-                {
-                    continue;
-                }
-
-                // Release the enqueue guard as the entry is consumed, so a setter after this drain re-queues.
-                if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(E))
-                {
-                    Transform->bBodyDirtyQueued = false;
-                }
-
-                if (Registry.HasAny<SRigidBodyComponent, SCharacterPhysicsComponent>(E))
-                {
-                    Registry.EmplaceOrReplace<FNeedsPhysicsBodyUpdate>(E);
-                }
-
-                // Bodies are placed in world space, so moving an entity carries every bodied descendant with it.
-                Registry.GetHierarchy().ForEachDescendant(E, [&Registry](ECS::FEntity Descendant)
-                {
-                    if (Registry.HasAny<SRigidBodyComponent, SCharacterPhysicsComponent>(Descendant))
-                    {
-                        Registry.EmplaceOrReplace<FNeedsPhysicsBodyUpdate>(Descendant);
-                    }
-                });
-            }
-        }
-    }
-
-    bool AnyTransformsDirty(ECS::FRegistry& Registry)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        FTransformDirtyState* State = Holder ? Holder->get() : nullptr;
-        return State != nullptr && State->bAnyDirty.load(std::memory_order_acquire);
+            ECS::FEntity* Write = Out.GetData() + Offsets[(int32)Chunk];
+            Pool.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { *Write++ = Entity; }, Chunk * kPropagateScanChunk, ChunkEnd(Chunk));
+        }, 1);
     }
 
     FTransform ComputeWorldTransform(const ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -1299,18 +1027,24 @@ namespace Lumina::ECS::Utils
         {
             return FTransform();
         }
+        const ECS::FSparseSet& Pool = *XFormStorage.GetSet();
         const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
 
-        // Everything above the highest ancestor that moved still has a current cached world, so the walk stops being needed there.
+        // With no propagation yet, no parented world transform was ever written, so the whole chain is composed.
+        const FTransformPropagationState* State = FindPropagationState(Registry);
+        const uint32 Propagated = State != nullptr ? State->PropagatedTick.load(std::memory_order_acquire) : 0u;
+        const auto IsStale = [&](ECS::FEntity Link) { return State == nullptr || Pool.HasChangedSince(Link, Propagated); };
+
+        // Everything above the highest ancestor stamped since the last propagation still has a current world, so the walk stops being needed there.
         TInlineVector<ECS::FEntity, 64> Chain;
-        int32 TopmostDirty = -1;
+        int32 TopmostStale = -1;
 
         ECS::FEntity Current = Entity;
         while (Current != ECS::NullEntity)
         {
-            if (XFormStorage.Contains(Current) && XFormStorage.Get(Current).bWorldDirty)
+            if (IsStale(Current))
             {
-                TopmostDirty = Chain.Num();
+                TopmostStale = Chain.Num();
             }
             Chain.Add(Current);
 
@@ -1322,341 +1056,257 @@ namespace Lumina::ECS::Utils
             Current = Parent;
         }
 
-        if (TopmostDirty < 0)
+        if (TopmostStale < 0)
         {
-            return XFormStorage.Get(Entity).GetWorldTransform();
+            return XFormStorage.Read(Entity).GetWorldTransform();
         }
 
-        FTransform World = XFormStorage.Get(Chain[TopmostDirty]).LocalTransform;
-        if (TopmostDirty + 1 < Chain.Num())
+        FTransform World = XFormStorage.Read(Chain[TopmostStale]).LocalTransform;
+        if (TopmostStale + 1 < Chain.Num())
         {
-            World = XFormStorage.Get(Chain[TopmostDirty + 1]).GetWorldTransform() * World;
+            World = XFormStorage.Read(Chain[TopmostStale + 1]).GetWorldTransform() * World;
         }
-        for (int32 i = TopmostDirty - 1; i >= 0; --i)
+        for (int32 i = TopmostStale - 1; i >= 0; --i)
         {
-            World = World * XFormStorage.Get(Chain[i]).LocalTransform;
+            World = World * XFormStorage.Read(Chain[i]).LocalTransform;
         }
         return World;
     }
 
-    uint32 AddMovedTransformConsumer(ECS::FRegistry& Registry, bool bFiltered)
+    namespace
     {
-        return EnsureTransformDirtyState(Registry)->AddMovedConsumer(bFiltered);
-    }
-
-    void SetMovedTransformInterest(ECS::FRegistry& Registry, uint32 Consumer, ECS::FEntity Entity, bool bInterested)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        if (Holder != nullptr && Holder->get() != nullptr)
+        void PropagateChangedSince(ECS::FRegistry& Registry, FTransformPropagationState& State, uint32 Since, uint32 Now)
         {
-            (*Holder)->SetMovedInterest(Consumer, Entity, bInterested);
+            auto TransformStorage = Registry.GetStorage<STransformComponent>();
+            ECS::FSparseSet& Pool = *TransformStorage.GetSet();
+
+            const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
+            const bool bAnyHierarchy = Hierarchy.NumLinked() != 0;
+            if (bAnyHierarchy)
+            {
+                Hierarchy.EnsureOrder();
+            }
+
+            for (TVector<uint32>& Slot : State.HierBySlot)
+            {
+                Slot.Reset();
+            }
+
+            // Bevy's mark step. A changed flat row is already current, since its world is its local, so only hierarchy rows seed a subtree.
+            const uint32 NumRows = Pool.GetDenseSize();
+            auto ScanChunk = [&](const Jobs::FRange& Chunk)
+            {
+                uint32 Worker = Jobs::GetThreadSlot();
+                if (Worker >= static_cast<uint32>(State.HierBySlot.Num())) { Worker = 0; }
+                TVector<uint32>& WorkerSlots = State.HierBySlot[Worker];
+
+                Pool.ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32 Row)
+                {
+                    const uint32 OrderSlot = bAnyHierarchy ? Hierarchy.GetSlotOfLive(Entity) : ECS::FHierarchy::NoSlot;
+                    if (OrderSlot != ECS::FHierarchy::NoSlot)
+                    {
+                        WorkerSlots.Add(OrderSlot);
+                        return;
+                    }
+                    // A cleared bIsFlat outlives the link it described until the next bind, and reads WorldTransform until then.
+                    STransformComponent& Transform = TransformStorage.GetAtDense(Row);
+                    if (!Transform.bIsFlat)
+                    {
+                        Transform.WorldTransform = Transform.LocalTransform;
+                    }
+                }, Chunk.Start, Chunk.End);
+            };
+
+            LUMINA_PROFILE_VALUE("Transform/Rows", NumRows);
+            if (NumRows > kPropagateScanChunk)
+            {
+                LUMINA_PROFILE_SECTION("ScanChanged");
+                Jobs::ParallelFor(NumRows, ScanChunk, kPropagateScanChunk);
+            }
+            else
+            {
+                ScanChunk(Jobs::FRange{ 0, NumRows, 0 });
+            }
+
+            TVector<uint32>& DirtySlots = State.HierScratch;
+            DirtySlots.Reset();
+            {
+                size_t Total = 0;
+                for (const TVector<uint32>& Slot : State.HierBySlot)
+                {
+                    Total += Slot.Num();
+                }
+
+                DirtySlots.Reserve(IntCastChecked<int32>(Total));
+                for (const TVector<uint32>& Slot : State.HierBySlot)
+                {
+                    DirtySlots.Append(Slot);
+                }
+            }
+
+            if (DirtySlots.IsEmpty())
+            {
+                return;
+            }
+
+            const TVector<ECS::FEntity>& Order = Hierarchy.GetOrder();
+            const TVector<uint32>& SubtreeSizes = Hierarchy.GetSubtreeSizes();
+            const TVector<uint32>& ParentSlots  = Hierarchy.GetParentSlots();
+
+            // Ascending slots make a changed descendant of a changed ancestor fall inside the ancestor's range.
+            TVector<uint32>& RangeStarts = State.RangeStarts;
+            RangeStarts.Reset();
+            uint32 RangeTotal = 0;
+
+            constexpr size_t SortedDirtyRatio = 16;
+            if (DirtySlots.Num() * SortedDirtyRatio < static_cast<size_t>(Order.Num()))
+            {
+                Algo::Sort(DirtySlots);
+
+                uint32 CoveredEnd = 0;
+                for (const uint32 Slot : DirtySlots)
+                {
+                    if (Slot < CoveredEnd)
+                    {
+                        continue;
+                    }
+                    RangeStarts.Add(Slot);
+                    CoveredEnd = Slot + SubtreeSizes[Slot];
+                    RangeTotal += SubtreeSizes[Slot];
+                }
+            }
+            else
+            {
+                // Most of the tree changed, so one pass over a mark per slot beats sorting the slots.
+                TVector<uint8>& Marks = State.SlotMarks;
+                Marks.Init(0, Order.Num());
+                for (const uint32 Slot : DirtySlots)
+                {
+                    Marks[Slot] = 1;
+                }
+
+                const uint32 NumSlots = (uint32)Order.Num();
+                for (uint32 Slot = 0; Slot < NumSlots;)
+                {
+                    if (Marks[Slot] == 0)
+                    {
+                        ++Slot;
+                        continue;
+                    }
+                    RangeStarts.Add(Slot);
+                    RangeTotal += SubtreeSizes[Slot];
+                    Slot += SubtreeSizes[Slot];
+                }
+            }
+
+            TVector<STransformComponent*>& SlotTransforms = State.SlotTransforms;
+            if (SlotTransforms.Num() < Order.Num())
+            {
+                SlotTransforms.SetNum(Order.Num());
+            }
+
+            // Like Bevy's set_if_neq, a world transform that comes out the same leaves its row unstamped, so readers of Changed skip it.
+            auto ResolveRange = [&](uint32 RangeIndex)
+            {
+                const uint32 Begin = RangeStarts[RangeIndex];
+                const uint32 End   = Begin + SubtreeSizes[Begin];
+
+                // Every parent inside the range was written earlier in this walk, so only the head looks outside it.
+                const uint32 HeadParent = ParentSlots[Begin];
+                const STransformComponent* HeadParentTransform = HeadParent != ECS::FHierarchy::NoSlot ? TransformStorage.TryRead(Order[HeadParent]) : nullptr;
+
+                for (uint32 Slot = Begin; Slot < End; ++Slot)
+                {
+                    const uint32 Row = Pool.FindLiveDense(Order[Slot]);
+                    STransformComponent* T = Row != ECS::FSparseSet::InvalidDenseIndex ? &TransformStorage.GetAtDense(Row) : nullptr;
+                    SlotTransforms[Slot] = T;
+                    if (T == nullptr)
+                    {
+                        continue;
+                    }
+
+                    const FTransform* ParentWorld = nullptr;
+                    if (Slot == Begin)
+                    {
+                        ParentWorld = HeadParentTransform != nullptr ? &HeadParentTransform->GetWorldTransform() : nullptr;
+                    }
+                    else if (const STransformComponent* InRange = SlotTransforms[ParentSlots[Slot]])
+                    {
+                        ParentWorld = &InRange->WorldTransform;
+                    }
+
+                    const FTransform World = ParentWorld != nullptr ? *ParentWorld * T->LocalTransform : T->LocalTransform;
+                    if (!(World == T->WorldTransform))
+                    {
+                        T->WorldTransform = World;
+                        Pool.SetChangeTickAt(Row, Now);
+                    }
+                }
+            };
+
+            Pool.NoteStampTick(Now);
+
+            LUMINA_PROFILE_VALUE("Transform/Ranges", RangeStarts.Num());
+            LUMINA_PROFILE_VALUE("Transform/RangeEntities", RangeTotal);
+            if (RangeTotal > 1000 && RangeStarts.Num() > 1)
+            {
+                LUMINA_PROFILE_SECTION("ResolveRanges");
+                Jobs::ParallelFor((uint32)RangeStarts.Num(), [&](uint32 RangeIndex) { ResolveRange(RangeIndex); });
+            }
+            else
+            {
+                for (uint32 RangeIndex = 0; RangeIndex < (uint32)RangeStarts.Num(); ++RangeIndex)
+                {
+                    ResolveRange(RangeIndex);
+                }
+            }
         }
     }
 
-    void RemoveMovedTransformConsumer(ECS::FRegistry& Registry, uint32 Consumer)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        if (Holder != nullptr && Holder->get() != nullptr)
-        {
-            (*Holder)->RemoveMovedConsumer(Consumer);
-        }
-    }
-
-    void PublishMovedTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        if (Holder != nullptr && Holder->get() != nullptr)
-        {
-            (*Holder)->PublishMoved(Entity);
-        }
-    }
-
-    bool DrainMovedTransforms(ECS::FRegistry& Registry, uint32 Consumer, TVector<ECS::FEntity>& Out)
-    {
-        TUniquePtr<FTransformDirtyState>* Holder = Registry.Ctx().Find<TUniquePtr<FTransformDirtyState>>();
-        FTransformDirtyState* State = Holder ? Holder->get() : nullptr;
-        if (State == nullptr)
-        {
-            return false;
-        }
-
-        const int32 Before = Out.Num();
-        State->DrainMovedConsumer(Consumer, Out);
-
-        // Bumping the epoch opens the next publish window, so no clearing pass over drained entities.
-        State->PublishEpoch.fetch_add(1, std::memory_order_relaxed);
-
-        return Out.Num() != Before;
-    }
-
-    void ResolveAllDirtyTransforms(ECS::FRegistry& Registry)
+    void PropagateTransforms(ECS::FRegistry& Registry)
     {
         LUMINA_PROFILE_SCOPE();
 
         ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");
 
-        FTransformDirtyState& DirtyState = *EnsureTransformDirtyState(Registry);
-        FScopeLock ResolveLock(DirtyState.ResolveGuard);   // one resolver writes WorldTransform at a time
+        FTransformPropagationState& State = *EnsurePropagationState(Registry);
+        FScopeLock ResolveLock(State.ResolveGuard);
 
         auto TransformStorage = Registry.GetStorage<STransformComponent>();
-        const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
-
-        if (!DirtyState.bAnyDirty.load(std::memory_order_acquire))
+        ECS::FSparseSet& Pool = *TransformStorage.GetSet();
+        const uint32 Since = State.PropagatedTick.load(std::memory_order_relaxed);
+        if (!Pool.HasAnyChangeSince(Since))
         {
             return;
         }
 
-        // The raw drain is serial and cheap; the per-entity filter and flat resolve run in parallel.
-        TVector<ECS::FEntity>& Raw = DirtyState.DrainScratch;
-        Raw.Reset();
-        {
-            ECS::FEntity Batch[256];
-            std::size_t Count;
-            while ((Count = DirtyState.DirtyTransforms.DequeueBulk(Batch, 256)) != 0)
-            {
-                Raw.Append(Batch, IntCastChecked<int32>(Count));
-            }
-        }
-
-        DirtyState.bAnyDirty.store(false, std::memory_order_release);
-
-        if (Raw.IsEmpty())
-        {
-            return;
-        }
-
-        const bool bAnyHierarchy = Hierarchy.NumLinked() != 0;
-        if (bAnyHierarchy)
-        {
-            Hierarchy.EnsureOrder();
-        }
-
-        for (TVector<uint32>& Slot : DirtyState.HierBySlot)
-        {
-            Slot.Reset();
-        }
-
-        auto FilterChunk = [&](const Jobs::FRange& Chunk)
-        {
-            uint32 Worker = Jobs::GetThreadSlot();
-            if (Worker >= static_cast<uint32>(DirtyState.HierBySlot.Num())) { Worker = 0; }
-            TVector<uint32>& WorkerSlots = DirtyState.HierBySlot[Worker];
-
-            constexpr uint32 MovedBatch = 128;
-            ECS::FEntity Moved[MovedBatch];
-            uint32 NumMoved = 0;
-
-            for (uint32 Index = Chunk.Start; Index < Chunk.End; ++Index)
-            {
-                const ECS::FEntity E = Raw[Index];
-                STransformComponent* T = TransformStorage.TryGet(E);
-                if (T == nullptr || !T->bWorldDirty)
-                {
-                    continue;
-                }
-
-                // An entity outside the preorder has no parent to compose with, whatever its flat bit says.
-                if (const uint32 OrderSlot = bAnyHierarchy ? Hierarchy.GetSlotOfLive(E) : ECS::FHierarchy::NoSlot; OrderSlot != ECS::FHierarchy::NoSlot)
-                {
-                    WorkerSlots.Add(OrderSlot);
-                    continue;
-                }
-                T->WorldTransform = T->LocalTransform;
-                T->bWorldDirty    = false;
-
-                Moved[NumMoved++] = E;
-                if (NumMoved == MovedBatch)
-                {
-                    DirtyState.PublishMovedBulk(Moved, NumMoved);
-                    NumMoved = 0;
-                }
-            }
-            DirtyState.PublishMovedBulk(Moved, NumMoved);
-        };
-
-        LUMINA_PROFILE_VALUE("Transform/Dirty", Raw.Num());
-        if (Raw.Num() > 1000)
-        {
-            LUMINA_PROFILE_SECTION("FilterDirty");
-            Jobs::ParallelFor((uint32)Raw.Num(), FilterChunk);
-        }
-        else
-        {
-            FilterChunk(Jobs::FRange{ 0, (uint32)Raw.Num(), 0 });
-        }
-
-        TVector<uint32>& DirtySlots = DirtyState.HierScratch;
-        DirtySlots.Reset();
-        {
-            size_t Total = 0;
-            for (const TVector<uint32>& Slot : DirtyState.HierBySlot)
-            {
-                Total += Slot.Num();
-            }
-
-            DirtySlots.Reserve(IntCastChecked<int32>(Total));
-            for (const TVector<uint32>& Slot : DirtyState.HierBySlot)
-            {
-                DirtySlots.Append(Slot);
-            }
-        }
-
-        if (DirtySlots.IsEmpty())
-        {
-            return;
-        }
-
-        const TVector<ECS::FEntity>& Order = Hierarchy.GetOrder();
-        const TVector<uint32>& SubtreeSizes = Hierarchy.GetSubtreeSizes();
-        const TVector<uint32>& ParentSlots  = Hierarchy.GetParentSlots();
-
-        // Ascending slots make a dirty descendant of a dirty ancestor fall inside the ancestor's range.
-        TVector<uint32>& RangeStarts = DirtyState.RangeStarts;
-        RangeStarts.Reset();
-        uint32 RangeTotal = 0;
-
-        constexpr size_t SortedDirtyRatio = 16;
-        if (DirtySlots.Num() * SortedDirtyRatio < static_cast<size_t>(Order.Num()))
-        {
-            Algo::Sort(DirtySlots);
-
-            uint32 CoveredEnd = 0;
-            for (const uint32 Slot : DirtySlots)
-            {
-                if (Slot < CoveredEnd)
-                {
-                    continue;
-                }
-                RangeStarts.Add(Slot);
-                CoveredEnd = Slot + SubtreeSizes[Slot];
-                RangeTotal += SubtreeSizes[Slot];
-            }
-        }
-        else
-        {
-            // Most of the tree is dirty, so one pass over a mark per slot beats sorting the slots.
-            TVector<uint8>& Marks = DirtyState.SlotMarks;
-            Marks.Init(0, Order.Num());
-            for (const uint32 Slot : DirtySlots)
-            {
-                Marks[Slot] = 1;
-            }
-
-            const uint32 NumSlots = (uint32)Order.Num();
-            for (uint32 Slot = 0; Slot < NumSlots;)
-            {
-                if (Marks[Slot] == 0)
-                {
-                    ++Slot;
-                    continue;
-                }
-                RangeStarts.Add(Slot);
-                RangeTotal += SubtreeSizes[Slot];
-                Slot += SubtreeSizes[Slot];
-            }
-        }
-
-        TVector<STransformComponent*>& SlotTransforms = DirtyState.SlotTransforms;
-        if (SlotTransforms.Num() < Order.Num())
-        {
-            SlotTransforms.SetNum(Order.Num());
-        }
-
-        auto ResolveRange = [&](uint32 RangeIndex)
-        {
-            const uint32 Begin = RangeStarts[RangeIndex];
-            const uint32 End   = Begin + SubtreeSizes[Begin];
-
-            // Every parent inside the range was written earlier in this walk, so only the head looks outside it.
-            const uint32 HeadParent = ParentSlots[Begin];
-            const STransformComponent* HeadParentTransform = HeadParent != ECS::FHierarchy::NoSlot ? TransformStorage.TryGet(Order[HeadParent]) : nullptr;
-
-            for (uint32 Slot = Begin; Slot < End; ++Slot)
-            {
-                const ECS::FEntity Entity = Order[Slot];
-                STransformComponent* T = TransformStorage.TryGet(Entity);
-                SlotTransforms[Slot] = T;
-                if (T == nullptr)
-                {
-                    continue;
-                }
-
-                const FTransform* ParentWorld = nullptr;
-                if (Slot == Begin)
-                {
-                    ParentWorld = HeadParentTransform != nullptr ? &HeadParentTransform->GetWorldTransform() : nullptr;
-                }
-                else if (const STransformComponent* InRange = SlotTransforms[ParentSlots[Slot]])
-                {
-                    ParentWorld = &InRange->WorldTransform;
-                }
-
-                T->WorldTransform = ParentWorld != nullptr ? *ParentWorld * T->LocalTransform : T->LocalTransform;
-                T->bWorldDirty    = false;
-            }
-        };
-
-        // Ranges are contiguous runs of the preorder, so a chunk publishes them in batches rather than one lock each.
-        auto ResolveRangeChunk = [&](const Jobs::FRange& Chunk)
-        {
-            constexpr uint32 MovedBatch = 128;
-            ECS::FEntity Moved[MovedBatch];
-            uint32 NumMoved = 0;
-
-            for (uint32 RangeIndex = Chunk.Start; RangeIndex < Chunk.End; ++RangeIndex)
-            {
-                ResolveRange(RangeIndex);
-
-                const uint32 Begin = RangeStarts[RangeIndex];
-                const uint32 Count = SubtreeSizes[Begin];
-                if (NumMoved + Count > MovedBatch)
-                {
-                    DirtyState.PublishMovedBulk(Moved, NumMoved);
-                    NumMoved = 0;
-                }
-                if (Count > MovedBatch)
-                {
-                    DirtyState.PublishMovedBulk(&Order[Begin], Count);
-                    continue;
-                }
-                Memory::Memcpy(Moved + NumMoved, &Order[Begin], Count * sizeof(*Moved));
-                NumMoved += Count;
-            }
-            DirtyState.PublishMovedBulk(Moved, NumMoved);
-        };
-
-        LUMINA_PROFILE_VALUE("Transform/Ranges", RangeStarts.Num());
-        LUMINA_PROFILE_VALUE("Transform/RangeEntities", RangeTotal);
-        if (RangeTotal > 1000 && RangeStarts.Num() > 1)
-        {
-            LUMINA_PROFILE_SECTION("ResolveRanges");
-            Jobs::ParallelFor((uint32)RangeStarts.Num(), ResolveRangeChunk);
-        }
-        else
-        {
-            ResolveRangeChunk(Jobs::FRange{ 0, (uint32)RangeStarts.Num(), 0 });
-        }
+        // Every write before this call stamped at most Now, and the world transforms written below stamp Now, so the next pass sees neither again.
+        const uint32 Now = ECS::FSparseSet::AdvanceChangeTick();
+        PropagateChangedSince(Registry, State, Since, Now);
+        State.PropagatedTick.store(Now, std::memory_order_release);
     }
 
     // --- Entity transform accessors ---
 
     FQuat GetEntityRotation(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        auto* Transform = Registry.TryGet<STransformComponent>(Entity);
+        auto* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         return Transform ? Transform->ComputeWorldTransform().GetRotation() : FQuat{};
     }
 
     FVector3 GetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        auto* Transform = Registry.TryGet<STransformComponent>(Entity);
+        auto* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         return Transform ? Transform->ComputeWorldTransform().GetScale() : FVector3{};
     }
 
     void SetEntityScale(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Scale)
     {
-        if (auto* Transform = Registry.TryGet<STransformComponent>(Entity))
+        if (const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
         {
-            Transform->SetLocalScale(Scale);
+            FTransform NewLocal = Transform->LocalTransform;
+            NewLocal.SetScale(Scale);
+            SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
         }
     }
 
@@ -1833,9 +1483,7 @@ namespace Lumina::ECS::Utils
 
     void SetEntityWorldRotation(ECS::FRegistry& Registry, ECS::FEntity Entity, const FQuat& WorldRotation)
     {
-        ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");
-
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return;
@@ -1844,58 +1492,42 @@ namespace Lumina::ECS::Utils
         FQuat LocalRotation = WorldRotation;
         if (const ECS::FEntity ParentEntity = Registry.GetHierarchy().GetParent(Entity); ParentEntity != ECS::NullEntity)
         {
-            if (const STransformComponent* Parent = Registry.TryGet<STransformComponent>(ParentEntity))
+            if (const STransformComponent* Parent = Registry.TryGet<ECS::Read<STransformComponent>>(ParentEntity))
             {
-                LocalRotation = Math::Normalize(Math::Inverse(Parent->ComputeWorldTransform().GetRotation()) * WorldRotation);
+                LocalRotation = Parent->ComputeWorldTransform().InverseTransformRotation(WorldRotation);
             }
         }
 
-        if (Transform->LocalTransform.GetRotation() == LocalRotation && !Transform->bHasPhysicsBody)
-        {
-            return;
-        }
         FTransform NewLocal = Transform->LocalTransform;
         NewLocal.SetRotation(LocalRotation);
-        Transform->SetLocalTransform(NewLocal);
+        SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
     }
 
     void SetEntityWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform)
     {
-        ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");
-
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
-        if (Transform == nullptr)
-        {
-            return;
-        }
-
-        FMatrix4 ParentWorldMatrix(1.0f);
+        FTransform NewLocal = WorldTransform;
         if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity); Parent != ECS::NullEntity)
         {
-            if (const STransformComponent* ParentTransform = Registry.TryGet<STransformComponent>(Parent))
+            if (const STransformComponent* ParentTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Parent))
             {
-                ParentWorldMatrix = ParentTransform->ComputeWorldTransform().GetMatrix();
+                NewLocal = WorldTransform.GetRelativeTo(ParentTransform->ComputeWorldTransform());
             }
         }
+        SetEntityLocalTransformIfChanged(Registry, Entity, NewLocal);
+    }
 
-        FMatrix4 LocalMatrix = Math::Inverse(ParentWorldMatrix) * WorldTransform.GetMatrix();
+    bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform)
+    {
+        ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");
 
-        FVector3 Translation, Scale, Skew;
-        FQuat Rotation;
-        FVector4 Perspective;
-        Math::Decompose(LocalMatrix, Scale, Rotation, Translation, Skew, Perspective);
-
-        FTransform NewLocal;
-        NewLocal.SetLocation(Translation);
-        NewLocal.SetRotation(Rotation);
-        NewLocal.SetScale(Scale);
-
-        // Gameplay that re-asserts a pose every frame would otherwise re-sync the entity and its subtree each time.
-        if (NewLocal == Transform->LocalTransform && !Transform->bHasPhysicsBody)
+        // Read first, so gameplay re-asserting a pose every frame never stamps the entity and its subtree as moved.
+        const STransformComponent* Current = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+        if (Current == nullptr || Current->LocalTransform == LocalTransform)
         {
-            return;
+            return false;
         }
-        Transform->SetLocalTransform(NewLocal);
+        Registry.Get<STransformComponent>(Entity).SetLocalTransform(LocalTransform);
+        return true;
     }
 
     void DestroyEntity(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -1927,81 +1559,14 @@ namespace Lumina::ECS::Utils
 
     void MarkTransformDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
-        if (Transform == nullptr)
+        // Before the stamp, since a state created after it would start past the stamp and miss it.
+        EnsurePropagationState(Registry);
+
+        // Mutable access is the change, as with any other write.
+        if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
         {
-            return;
+            // A bit-copied component points at its source registry and that entity.
+            Transform->Bind(Registry, Entity);
         }
-
-        // A bit-copied component points at its source registry and carries that entity's guards, which would swallow the mark.
-        Transform->Bind(Registry, Entity);
-        Transform->ResetDirtyState();
-
-        FTransformDirtyState& State = *EnsureTransformDirtyState(Registry);
-        Transform->bWorldDirty = true;
-        State.DirtyTransforms.Enqueue(Entity);
-        if (Registry.HasAny<SRigidBodyComponent, SCharacterPhysicsComponent>(Entity))
-        {
-            Transform->bBodyDirtyQueued = true;
-            State.DirtyBodies.Enqueue(Entity);
-        }
-        State.bAnyDirty.store(true, std::memory_order_release);
-    }
-}
-
-namespace Lumina
-{
-    FMovedTransforms::FMovedTransforms(EMovedTransforms InMode)
-        : Mode(InMode)
-    {
-        RegisterSystemParam(this, GetOps());
-    }
-
-    void FMovedTransforms::Watch(ECS::FEntity Entity, bool bWatch)
-    {
-        if (Registry != nullptr)
-        {
-            ECS::Utils::SetMovedTransformInterest(*Registry, Consumer, Entity, bWatch);
-        }
-    }
-
-    bool FMovedTransforms::Drain(TVector<ECS::FEntity>& Out)
-    {
-        return Registry != nullptr && ECS::Utils::DrainMovedTransforms(*Registry, Consumer, Out);
-    }
-
-    void FMovedTransforms::Release()
-    {
-        if (Registry != nullptr)
-        {
-            ECS::Utils::RemoveMovedTransformConsumer(*Registry, Consumer);
-            Registry = nullptr;
-            Consumer = Constants::kIndexNoneU32;
-        }
-    }
-
-    const FSystemParamOps& FMovedTransforms::GetOps()
-    {
-        static const FSystemParamOps Ops
-        {
-            .Bind = [](void* Param, CWorld& World)
-            {
-                FMovedTransforms& Moved = *static_cast<FMovedTransforms*>(Param);
-                ECS::FRegistry& Bound = GetSystemRegistry(World);
-                if (Moved.Registry == &Bound)
-                {
-                    return;
-                }
-                Moved.Release();
-                Moved.Consumer = ECS::Utils::AddMovedTransformConsumer(Bound, Moved.Mode == EMovedTransforms::Watched);
-                Moved.Registry = Moved.Consumer != Constants::kIndexNoneU32 ? &Bound : nullptr;
-            },
-            .Declare = [](const void*, FSystemAccess& Access)
-            {
-                DeclareParamRead(Access, static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true);
-            },
-            .Unbind = [](void* Param) { static_cast<FMovedTransforms*>(Param)->Release(); },
-        };
-        return Ops;
     }
 }

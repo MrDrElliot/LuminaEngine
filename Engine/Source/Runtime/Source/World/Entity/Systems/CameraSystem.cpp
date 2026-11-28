@@ -243,8 +243,7 @@ namespace Lumina
             float Outside = 0.0f;
             if (!Volume.bInfiniteExtent)
             {
-                const FMatrix4 InvWorld = Math::Inverse(VolXform.ComputeWorldTransform().GetMatrix());
-                const FVector3 LocalCam = FVector3(InvWorld * FVector4(CameraWorldPos, 1.0f));
+                const FVector3 LocalCam = VolXform.ComputeWorldTransform().InverseTransformPosition(CameraWorldPos);
                 const FVector3 D = Math::Abs(LocalCam) - Volume.BoxExtent;
                 Outside = Math::Max(D.x, Math::Max(D.y, D.z));
 

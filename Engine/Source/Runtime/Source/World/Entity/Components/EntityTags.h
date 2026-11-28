@@ -10,6 +10,9 @@ namespace Lumina
     struct RUNTIME_API SDisabledTag
     {
         GENERATED_BODY()
+
+        // Readers pick up disabling and enabling from its added ticks and removal log.
+        static constexpr bool AlwaysTrackChanges = true;
     };
 
     // Present suppresses this entity's scripts while the entity itself stays active.

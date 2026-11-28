@@ -48,21 +48,14 @@ namespace Lumina
     {
         LUMINA_PROFILE_SECTION("Sync/Apply/Moved");
 
-        // Movers whose move-time records were thrown away go round again with the rest.
-        if (!MoveReplay.IsEmpty())
-        {
-            MoveReplay.Append(Moved);
-            Moved = TSpan<const ECS::FEntity>(MoveReplay.GetData(), MoveReplay.Num());
-        }
-        const bool bReplayed = !MoveReplay.IsEmpty();
-
         const uint32 Count = (uint32)Moved.Num();
         const uint32 NumSlots = Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 0u;
         const bool bStream = Count >= ScenePrimitiveSetInternal::kMinStreamedMoves && NumSlots > 1 && StreamCount + Count <= StreamTarget.Capacity
                           && StreamTarget.Records != nullptr && StreamTarget.Slots != nullptr;
+        uint32 Continuing = 0;
         if (bStream)
         {
-            StreamMovedTransforms(Pools, Moved);
+            Continuing = StreamMovedTransforms(Pools, Moved);
         }
         else if (Count > 0)
         {
@@ -73,14 +66,11 @@ namespace Lumina
             // The catch-up reads this frame's claims, so a frame the movers covered alone still opens a pass.
             BeginMovedClaims();
         }
-        MoveReplay.Reset();
 
         ScenePrimitiveSetStreamInternal::SortUniqueBlocks(StreamedBlocks, StreamedBlockBits);
 
-        // The movers count each entity once, but the drained list can repeat one, so only a frame they streamed alone can trust the count.
-        const bool bNoneStopped = bStreamListsExact && ContinuingStreams == StreamedLastFrame.Count;
-        bStreamListsExact = !bStream && !bReplayed;
-        ContinuingStreams = 0;
+        // The changed list holds each entity once, so the movers that streamed again count exactly.
+        const bool bNoneStopped = Continuing == StreamedLastFrame.Count;
         CatchUpStoppedStreams(Pools, MovedClaimStamp, bNoneStopped);
     }
 
@@ -149,7 +139,7 @@ namespace Lumina
         {
             return false;
         }
-        const STransformComponent* Transform = Stamp != nullptr ? Pools.Transform->TryGet(Entity) : nullptr;
+        const STransformComponent* Transform = Stamp != nullptr ? Pools.Transform->TryRead(Entity) : nullptr;
         if (Transform == nullptr)
         {
             StreamTarget.Slots[Record] = kNoStreamSlot;
@@ -157,8 +147,9 @@ namespace Lumina
         }
 
         WriteStreamRecord(*Stamp, Record, Transform->GetWorldMatrix());
-        Stamp->MoveFrame  = StreamFrame;
-        Stamp->MoveRecord = Record;
+        // Zero is no frame, so a record cleared by a wrapped counter never reads as continuing.
+        Bucket.Continuing += (Stamp->MoveFrame != 0u && Stamp->MoveFrame + 1u == StreamFrame) ? 1u : 0u;
+        Stamp->MoveFrame = StreamFrame;
         Bucket.Streamed.Add(Entity);
         ScenePrimitiveSetStreamInternal::AddStreamedBlocks(Bucket.StreamedBlocks, Stamp->StreamSlot, Stamp->StreamSpan);
         return true;
@@ -259,199 +250,9 @@ namespace Lumina
         // Zero is never a frame, so a wrapped counter clears the records rather than matching an old stamp.
         if (++StreamFrame == 0u)
         {
-            EntityRecords.ForEach([](FEntityRecord& Record)
-            {
-                Record.MoveFrame  = 0u;
-                Record.MoveRecord = kNoStreamSlot;
-            });
+            EntityRecords.ForEach([](FEntityRecord& Record) { Record.MoveFrame = 0u; });
             StreamFrame = 1u;
         }
-        bStreamFrameOpen = true;
-    }
-
-    void FScenePrimitiveSet::ArmMoveStream(ECS::FRegistry& Registry, const FTransformStreamTarget& Target, uint32 InMovedConsumer)
-    {
-        DisarmMoveStream(Registry);
-        StreamTarget = Target;
-        if (Target.Records == nullptr || Target.Slots == nullptr || Target.Capacity == 0 || !Jobs::IsRuntimeRunning())
-        {
-            return;
-        }
-
-        if (static_cast<uint32>(MoveLanes.Num()) < Jobs::GetNumThreadSlots())
-        {
-            MoveLanes.SetNum(Jobs::GetNumThreadSlots());
-        }
-        OpenStreamFrame();
-        MoveStreamNext.store(0u, std::memory_order_relaxed);
-
-        MoveWriter.Write    = &FScenePrimitiveSet::WriteFlatMove;
-        MoveWriter.Context  = this;
-        MoveWriter.Consumer = InMovedConsumer;
-        bMoveStreamArmed = ECS::Utils::SetFlatMoveWriter(Registry, &MoveWriter);
-    }
-
-    void FScenePrimitiveSet::DisarmMoveStream(ECS::FRegistry& Registry)
-    {
-        if (!bMoveStreamArmed)
-        {
-            return;
-        }
-        ECS::Utils::ClearFlatMoveWriter(Registry, &MoveWriter);
-        bMoveStreamArmed = false;
-        for (FMoveStreamLane& Lane : MoveLanes)
-        {
-            Lane.Next = Lane.End = 0;
-            Lane.Streamed.Reset();
-            Lane.Blocks.Reset();
-            Lane.Rewrites.Reset();
-        }
-        StreamTarget = {};
-    }
-
-    bool FScenePrimitiveSet::WriteFlatMove(void* Context, ECS::FEntity Entity, const FTransform& World)
-    {
-        return static_cast<FScenePrimitiveSet*>(Context)->WriteMove(Entity, World);
-    }
-
-    // Runs on job threads while systems move entities; the record pages are only grown inside Sync, so they hold still here.
-    bool FScenePrimitiveSet::WriteMove(ECS::FEntity Entity, const FTransform& World)
-    {
-        const uint32 LaneIndex = Jobs::GetThreadSlot();
-        if (LaneIndex >= (uint32)MoveLanes.Num())
-        {
-            return false;
-        }
-        FEntityRecord* Stamp = EntityRecords.Find(Entity);
-        if (Stamp == nullptr || Stamp->Entity != Entity.Value)
-        {
-            return true;
-        }
-        FMoveStreamLane& Lane = MoveLanes[LaneIndex];
-
-        if (Stamp->MoveFrame == StreamFrame)
-        {
-            if ((Stamp->MoveRecord & kMoveRewriteQueued) == 0u)
-            {
-                Stamp->MoveRecord |= kMoveRewriteQueued;
-                Lane.Rewrites.Add(Entity);
-            }
-            return true;
-        }
-
-        if (FindStreamRecord(Entity)->StreamSlot == kNoStreamSlot)
-        {
-            return false;
-        }
-
-        if (Lane.Next == Lane.End)
-        {
-            const uint32 Begin = MoveStreamNext.fetch_add(kMoveStreamChunk, std::memory_order_relaxed);
-            if (Begin >= StreamTarget.Capacity)
-            {
-                return false;
-            }
-            Lane.Next = Begin;
-            Lane.End  = Math::Min(Begin + kMoveStreamChunk, StreamTarget.Capacity);
-        }
-        // No fence, since the locked operation that ends every job flushes a worker's write-combining buffers.
-        const uint32 Record = Lane.Next++;
-        WriteStreamRecord(*Stamp, Record, World.GetMatrix());
-
-        // Zero is no frame, so a record cleared by a wrapped counter never reads as continuing.
-        Lane.Continuing += (Stamp->MoveFrame != 0u && Stamp->MoveFrame + 1u == StreamFrame) ? 1u : 0u;
-        Stamp->MoveFrame  = StreamFrame;
-        Stamp->MoveRecord = Record;
-        Lane.Streamed.Add(Entity);
-        ScenePrimitiveSetStreamInternal::AddStreamedBlocks(Lane.Blocks, Stamp->StreamSlot, Stamp->StreamSpan);
-        return true;
-    }
-
-    uint32 FScenePrimitiveSet::SealMoveStream(ECS::FRegistry& Registry)
-    {
-        if (!bMoveStreamArmed)
-        {
-            return 0u;
-        }
-
-        LUMINA_PROFILE_SECTION("Sync/Seal Move Stream");
-        ECS::Utils::ClearFlatMoveWriter(Registry, &MoveWriter);
-        bMoveStreamArmed = false;
-
-        const uint32 Used = Math::Min(MoveStreamNext.load(std::memory_order_relaxed), StreamTarget.Capacity);
-        bool bRewrites = false;
-        for (FMoveStreamLane& Lane : MoveLanes)
-        {
-            ContinuingStreams += Lane.Continuing;
-            Lane.Continuing = 0;
-            // The rest of the lane's last chunk was claimed but never written.
-            for (uint32 Record = Lane.Next; Record < Lane.End; ++Record)
-            {
-                StreamTarget.Slots[Record] = kNoStreamSlot;
-            }
-            Lane.Next = Lane.End = 0;
-
-            StreamedThisFrame.Take(Lane.Streamed);
-            StreamedBlocks.Append(Lane.Blocks);
-            Lane.Blocks.Reset();
-            bRewrites |= !Lane.Rewrites.IsEmpty();
-        }
-
-        if (bRewrites)
-        {
-            const FSyncPools Pools(Registry);
-            for (FMoveStreamLane& Lane : MoveLanes)
-            {
-                for (ECS::FEntity Entity : Lane.Rewrites)
-                {
-                    FEntityRecord& Stamp = *EntityRecords.Find(Entity);
-                    Stamp.MoveRecord &= ~kMoveRewriteQueued;
-                    const STransformComponent* Transform = Pools.Transform->TryGet(Entity);
-                    if (Transform != nullptr && Stamp.MoveRecord < Used)
-                    {
-                        WriteStreamRecord(Stamp, Stamp.MoveRecord, Transform->GetWorldMatrix());
-                    }
-                }
-                Lane.Rewrites.Reset();
-            }
-        }
-        _mm_sfence();
-
-        if (!bDiscardMoveStream)
-        {
-            return Used;
-        }
-
-        // Records past the frame's count never reach the GPU, so dropping them only needs their movers replayed.
-        bDiscardMoveStream = false;
-        bStreamListsExact  = false;
-        MoveReplay.Reset();
-        for (uint32 List = 0; List < StreamedThisFrame.Used; ++List)
-        {
-            MoveReplay.Append(StreamedThisFrame.Lists[List]);
-        }
-        for (ECS::FEntity Entity : MoveReplay)
-        {
-            EntityRecords.Find(Entity)->MoveRecord = kNoStreamSlot;
-        }
-        StreamedThisFrame.Clear();
-        StreamedBlocks.Reset();
-        return 0u;
-    }
-
-    void FScenePrimitiveSet::KillMoveRecord(ECS::FEntity Entity)
-    {
-        FEntityRecord* Stamp = EntityRecords.Find(Entity);
-        if (Stamp == nullptr || Stamp->MoveFrame != StreamFrame)
-        {
-            return;
-        }
-        const uint32 Record = Stamp->MoveRecord & ~kMoveRewriteQueued;
-        if (Record < StreamTarget.Capacity && StreamTarget.Slots != nullptr)
-        {
-            StreamTarget.Slots[Record] = kNoStreamSlot;
-        }
-        Stamp->MoveRecord = kNoStreamSlot;
     }
 
     void FScenePrimitiveSet::InvalidateStreamCache(ECS::FEntity Entity)
@@ -481,7 +282,7 @@ namespace Lumina
         }
     }
 
-    void FScenePrimitiveSet::StreamMovedTransforms(const FSyncPools& Pools, TSpan<const ECS::FEntity> Moved)
+    uint32 FScenePrimitiveSet::StreamMovedTransforms(const FSyncPools& Pools, TSpan<const ECS::FEntity> Moved)
     {
         LUMINA_PROFILE_SECTION("Sync/Apply/Stream");
 
@@ -495,6 +296,7 @@ namespace Lumina
         {
             Bucket.Streamed.Reset();
             Bucket.StreamedBlocks.Reset();
+            Bucket.Continuing = 0;
         }
 
         // Record i belongs to Moved[i], so a duplicate mover streams twice harmlessly and only the CPU path claims, since a locked exchange drains write-combining.
@@ -528,13 +330,16 @@ namespace Lumina
 
         MergeParallelDirtySlots();
 
+        uint32 Continuing = 0;
         for (FDirtySlotBucket& Bucket : ParallelDirtySlots)
         {
             StreamedThisFrame.Take(Bucket.Streamed);
             StreamedBlocks.Append(Bucket.StreamedBlocks);
+            Continuing += Bucket.Continuing;
         }
 
         StreamCount = Base + Count;
+        return Continuing;
     }
 
     void FScenePrimitiveSet::CatchUpStoppedStreams(const FSyncPools& Pools, uint32 MovedStamp, bool bNoneStopped)
@@ -584,9 +389,6 @@ namespace Lumina
 
     void FScenePrimitiveSet::ResetStreamState()
     {
-        MoveReplay.Reset();
-        ContinuingStreams = 0;
-        bStreamListsExact = false;
         InvalidateAllStreamCache();
         StreamedLastFrame.Clear();
         StreamedThisFrame.Clear();

@@ -173,7 +173,7 @@ namespace Lumina
             {
                 return;
             }
-            const STransformComponent* Transform = Transforms.TryGet(Entity);
+            const STransformComponent* Transform = Transforms.TryRead(Entity);
             if (Transform == nullptr)
             {
                 return;

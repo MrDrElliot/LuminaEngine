@@ -26,7 +26,7 @@ namespace Lumina
                 return true;
             }
 
-            STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+            const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
             if (Transform == nullptr)
             {
                 return false;
@@ -46,7 +46,7 @@ namespace Lumina
                 return false;
             }
 
-            OutPoint = Placement.GetLocation() + Placement.GetRotation() * Offset;
+            OutPoint = Placement.GetLocation() + Placement.TransformDirection(Offset);
             return true;
         }
     }

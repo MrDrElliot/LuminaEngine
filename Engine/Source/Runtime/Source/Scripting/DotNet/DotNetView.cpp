@@ -167,10 +167,11 @@ namespace Lumina::DotNetViewInternal
         const uint32* Ticks = (AddedMask & 1u) != 0 ? First->GetAddedTickData() : First->GetChangeTickData();
         const ECS::FEntity* Dense = First->GetDenseData();
         const int32 Size = static_cast<int32>(First->GetDenseSize());
+        const uint32 TickSince = First->ClampSince(Since);
         for (int32 Index = 0; Index < Size; ++Index)
         {
             const ECS::FEntity Entity = Dense[Index];
-            if (Entity.IsTombstone() || (Ticks != nullptr && !ECS::FSparseSet::IsNewerTick(Ticks[Index], Since)))
+            if (Entity.IsTombstone() || (Ticks != nullptr && !ECS::FSparseSet::IsNewerTick(Ticks[Index], TickSince)))
             {
                 continue;
             }

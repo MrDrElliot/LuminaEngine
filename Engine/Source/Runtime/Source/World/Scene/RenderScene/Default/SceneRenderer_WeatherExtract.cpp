@@ -231,12 +231,12 @@ namespace Lumina
                 return;
             }
 
-            const FVector3 Location = Transform.GetWorldLocation();
-            const FQuat    Rotation = Transform.GetWorldRotation();
-            const FVector3 Half     = Math::Abs(Blocker.Extent * Transform.GetWorldScale());
-            const FVector3 AxisX    = Rotation * FVector3(1.0f, 0.0f, 0.0f);
-            const FVector3 AxisY    = Rotation * FVector3(0.0f, 1.0f, 0.0f);
-            const FVector3 AxisZ    = Rotation * FVector3(0.0f, 0.0f, 1.0f);
+            const FTransform& World = Transform.GetWorldTransform();
+            const FVector3 Location = World.GetLocation();
+            const FVector3 Half     = Math::Abs(Blocker.Extent * World.GetScale());
+            const FVector3 AxisX    = World.TransformDirection(FVector3(1.0f, 0.0f, 0.0f));
+            const FVector3 AxisY    = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
+            const FVector3 AxisZ    = World.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
 
             FCandidate& Candidate = Candidates.EmplaceGetRef();
             Candidate.Box.WorldToBoxX = FVector4(AxisX, -Math::Dot(AxisX, Location));
@@ -419,7 +419,7 @@ namespace Lumina
                 LOG_WARN_ONCE("ExtractWeatherInteraction: more than {} water bodies in the scene, the rest are dropped and will not ripple or foam, reduce the number of water volumes to avoid this.", kMaxWeatherWaterBodies);
                 return;
             }
-            const STransformComponent& Transform = Transforms.Get(Entity);
+            const STransformComponent& Transform = Transforms.Read(Entity);
             const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.ComputeWorldTransform().GetMatrix()));
 
             FWeatherWaterBodyGPU& Body = Out.WaterBodies.EmplaceGetRef();

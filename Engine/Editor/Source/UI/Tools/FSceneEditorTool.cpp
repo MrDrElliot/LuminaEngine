@@ -1129,7 +1129,7 @@ namespace Lumina
             return;
         }
 
-        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<SSkeletalMeshComponent>(Parent))
+        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Parent))
         {
             if (CSkeleton* Skeleton = SkeletalUtils::GetSkeletonAsset(*SkeletalMesh))
             {
@@ -1142,7 +1142,7 @@ namespace Lumina
                 Out.Skeleton = Skeleton->GetSkeletonResource();
             }
         }
-        else if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<SStaticMeshComponent>(Parent))
+        else if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Parent))
         {
             if (StaticMesh->StaticMesh.IsValid())
             {
@@ -3687,13 +3687,11 @@ namespace Lumina
 
         // A non-active camera has no resolved ViewVolume, so the view is built from its transform.
         const SCameraComponent& Camera = Registry.Get<SCameraComponent>(Selected);
-        STransformComponent& Transform = Registry.Get<STransformComponent>(Selected);
-        (void)Transform.ComputeWorldTransform().GetMatrix();   // ensure the world transform is current
-
-        const FVector3 Position = Transform.ComputeWorldTransform().GetLocation();
-        const FQuat Rotation = Transform.ComputeWorldTransform().GetRotation();
-        const FVector3 Forward  = Rotation * FVector3(0.0f, 0.0f, 1.0f);
-        const FVector3 Up       = Rotation * FVector3(0.0f, 1.0f, 0.0f);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Selected);
+        const FTransform World  = Transform.ComputeWorldTransform();
+        const FVector3 Position = World.GetLocation();
+        const FVector3 Forward  = World.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
+        const FVector3 Up       = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
 
         // ViewVolume only tracks the property for the active camera, so a selected one would be stale.
         FViewVolume View(Camera.FOV, (float)CameraPreviewWidth / (float)CameraPreviewHeight);
@@ -3954,7 +3952,7 @@ namespace Lumina
             }
             else if (!VisualizerBindingScratch.IsEmpty())
             {
-                ECS::Utils::ResolveAllDirtyTransforms(Registry);
+                ECS::Utils::PropagateTransforms(Registry);
 
                 auto DrawFor = [&](ECS::FEntity Entity)
                 {
@@ -4022,7 +4020,7 @@ namespace Lumina
         ExpandVisualizerEntities(DrawList);
 
         ECS::FRegistry& Registry = GetSceneRegistry();
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
 
         Jobs::ParallelFor((uint32)DrawList.Num(), [&](uint32 Index)
         {

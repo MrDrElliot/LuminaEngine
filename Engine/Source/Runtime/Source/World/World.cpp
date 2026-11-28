@@ -142,52 +142,6 @@ namespace Lumina
 
     namespace
     {
-        template <typename TComponent> constexpr EPrimitiveSource PrimitiveSourceFor();
-        template <> constexpr EPrimitiveSource PrimitiveSourceFor<SStaticMeshComponent>()   { return EPrimitiveSource::StaticMesh; }
-        template <> constexpr EPrimitiveSource PrimitiveSourceFor<SDynamicMeshComponent>()  { return EPrimitiveSource::DynamicMesh; }
-        template <> constexpr EPrimitiveSource PrimitiveSourceFor<SSkeletalMeshComponent>() { return EPrimitiveSource::SkeletalMesh; }
-
-        // Both are needed, since one fixes the shared resolve and the other this entity's state.
-        template <typename TComponent>
-        void MarkMeshResolveDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            Registry.Get<TComponent>(Entity).InvalidateRenderResolve();
-            FRenderDirtyTracker::Ensure(Registry).Mark(Entity, PrimitiveSourceFor<TComponent>(),
-                                                       EPrimitiveDirty::Data | EPrimitiveDirty::Membership);
-        }
-
-        // The resolve stamp is irrelevant now; only the render scene needs telling.
-        template <typename TComponent>
-        void MarkMeshRemoved(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            FRenderDirtyTracker::Ensure(Registry).Mark(Entity, PrimitiveSourceFor<TComponent>(),
-                                                       EPrimitiveDirty::Membership);
-        }
-
-        void MarkFoliageResolveDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            for (SFoliageType& Type : Registry.Get<SFoliageComponent>(Entity).Types)
-            {
-                Type.CachedEntryState = MESH_RESOLVE_STATE_STALE;
-            }
-            FRenderDirtyTracker::Ensure(Registry).Mark(Entity, EPrimitiveSource::Foliage,
-                                                       EPrimitiveDirty::Data | EPrimitiveDirty::Membership);
-        }
-
-        void MarkFoliageRemoved(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            FRenderDirtyTracker::Ensure(Registry).Mark(Entity, EPrimitiveSource::Foliage, EPrimitiveDirty::Membership);
-        }
-
-        // The sync pass drops the sources the entity does not actually have.
-        void MarkRenderVisibilityDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            FRenderDirtyTracker::Ensure(Registry).MarkAllSources(Entity, EPrimitiveDirty::Visibility | EPrimitiveDirty::Membership);
-        }
-    }
-
-    namespace
-    {
         bool NetIsServerMode(ENetMode Mode)
         {
             return Mode == ENetMode::ListenServer || Mode == ENetMode::DedicatedServer;
@@ -374,6 +328,7 @@ namespace Lumina
         , TriangleBatcherComponent(nullptr)
     {
         DebugInterface.World = this;
+        ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
         RenderTargetPaintQueue.Initialize(kRenderTargetPaintQueueCapacity);
         VirtualTextureStampQueue.Initialize(kVirtualTextureStampQueueCapacity);
     }
@@ -674,37 +629,19 @@ namespace Lumina
         EntityRegistry.GetSignals<SEntityScriptComponent>().OnDestroy   .Connect<&ThisClass::OnCSharpScriptComponentDestroyed>(this);
         EntityRegistry.OnEntityDestroyed()                              .Connect<&ThisClass::OnCSharpScriptComponentDestroyed>(this);
         EntityRegistry.GetSignals<SWidgetComponent>().OnDestroy         .Connect<&ThisClass::OnWidgetComponentDestroyed>(this);
-        EntityRegistry.GetSignals<SStaticMeshComponent>().OnConstruct   .Connect<&MarkMeshResolveDirty<SStaticMeshComponent>>();
-        EntityRegistry.GetSignals<SStaticMeshComponent>().OnUpdate      .Connect<&MarkMeshResolveDirty<SStaticMeshComponent>>();
-        EntityRegistry.GetSignals<SStaticMeshComponent>().OnDestroy     .Connect<&MarkMeshRemoved<SStaticMeshComponent>>();
-        EntityRegistry.GetSignals<SDynamicMeshComponent>().OnConstruct  .Connect<&MarkMeshResolveDirty<SDynamicMeshComponent>>();
-        EntityRegistry.GetSignals<SDynamicMeshComponent>().OnUpdate     .Connect<&MarkMeshResolveDirty<SDynamicMeshComponent>>();
-        EntityRegistry.GetSignals<SDynamicMeshComponent>().OnDestroy    .Connect<&MarkMeshRemoved<SDynamicMeshComponent>>();
-        EntityRegistry.GetSignals<SSkeletalMeshComponent>().OnConstruct .Connect<&MarkMeshResolveDirty<SSkeletalMeshComponent>>();
-        EntityRegistry.GetSignals<SSkeletalMeshComponent>().OnUpdate    .Connect<&MarkMeshResolveDirty<SSkeletalMeshComponent>>();
-        EntityRegistry.GetSignals<SSkeletalMeshComponent>().OnDestroy   .Connect<&MarkMeshRemoved<SSkeletalMeshComponent>>();
-        EntityRegistry.GetSignals<SFoliageComponent>().OnConstruct      .Connect<&MarkFoliageResolveDirty>();
-        EntityRegistry.GetSignals<SFoliageComponent>().OnUpdate         .Connect<&MarkFoliageResolveDirty>();
-        EntityRegistry.GetSignals<SFoliageComponent>().OnDestroy        .Connect<&MarkFoliageRemoved>();
-        EntityRegistry.GetSignals<SDisabledTag>().OnConstruct           .Connect<&MarkRenderVisibilityDirty>();
-        EntityRegistry.GetSignals<SDisabledTag>().OnDestroy             .Connect<&MarkRenderVisibilityDirty>();
 
         // A queue swapped in with the loaded registry predates this world's hooks, so it sweeps once; a new one starts with a sweep anyway.
         if (FMeshResolveQueue* ResolveQueue = FMeshResolveQueue::Find(EntityRegistry))
         {
             ResolveQueue->RequestFullSweep();
         }
-        FRenderDirtyTracker::Ensure(EntityRegistry).RequestFullRescan();
+        ++EntityRegistry.Ctx().GetOrEmplace<FRenderRescanRequest>().Generation;
         WorldInternal::TrackRenderedComponentChanges(EntityRegistry);
 
-        ECS::Utils::FTransformDirtyGate* DirtyState = ECS::Utils::EnsureTransformDirtyGate(EntityRegistry);
-        auto TransformView = EntityRegistry.View<STransformComponent>();
-        TransformView.ForEach([&](ECS::FEntity Entity, STransformComponent& TransformComponent)
+        // A mutable walk, so every transform also counts as changed for the first propagation and every reader.
+        EntityRegistry.View<STransformComponent>().ForEach([&](ECS::FEntity Entity, STransformComponent& TransformComponent)
         {
-            TransformComponent.Registry = &EntityRegistry;
-            TransformComponent.Entity = Entity;
-            TransformComponent.DirtyState = DirtyState;
-            TransformComponent.bIsFlat = ECS::Utils::IsEntityTransformFlat(EntityRegistry, Entity);
+            TransformComponent.Bind(EntityRegistry, Entity);
         });
 
         if (WorldType == EWorldType::Game || WorldType == EWorldType::Simulation)
@@ -802,6 +739,7 @@ namespace Lumina
         FCoreDelegates::Get().PostWorldUnload.Broadcast();
     }
 
+
     void CWorld::Update(const FUpdateContext& Context)
     {
         LUMINA_PROFILE_SCOPE();
@@ -882,9 +820,15 @@ namespace Lumina
         }
 
         // The frame's one propagation, owned here so a world with no renderer still settles, since physics syncs bodies from local transforms.
-        if ((Stage == EUpdateStage::FrameEnd || Stage == EUpdateStage::Paused) && ECS::Utils::AnyTransformsDirty(EntityRegistry))
+        if ((Stage == EUpdateStage::FrameEnd || Stage == EUpdateStage::Paused) && ECS::Utils::HasUnpropagatedTransforms(EntityRegistry))
         {
-            ECS::Utils::ResolveAllDirtyTransforms(EntityRegistry);
+            ECS::Utils::PropagateTransforms(EntityRegistry);
+        }
+
+        if (Stage == EUpdateStage::FrameEnd || Stage == EUpdateStage::Paused)
+        {
+            EntityRegistry.CheckChangeTicks();
+            EntityRegistry.RotateRemovals();
         }
     }
 
@@ -1018,6 +962,70 @@ namespace Lumina
         });
     }
 
+    CGeometryCollection* CWorld::FindOrGenerateFracture(CStaticMesh* Mesh, const SDestructibleComponent& Destructible, ECS::FEntity Entity, const FVector3& LocalImpact)
+    {
+        // A few variants per mesh keep a row of identical props from breaking identically, while the cache still serves a whole city.
+        constexpr uint32 kVariants = 3;
+        constexpr float  kImpactCells = 3.0f;
+        constexpr int32  kMaxCachedFractures = 48;
+
+        const uint32 Variant = Entity.GetIndex() % kVariants;
+        const bool bFocused = Destructible.Pattern != EFracturePattern::Uniform;
+        const SAABB Bounds = Mesh->GetAABB();
+        const FVector3 Normalized = Math::Clamp((LocalImpact - Bounds.Min) / Math::Max(Bounds.GetSize(), FVector3(1e-4f)), FVector3(0.0f), FVector3(0.999f));
+        const FIntVector3 Cell = bFocused ? FIntVector3(Normalized * kImpactCells) : FIntVector3(1);
+        const int32 Pieces = Math::Clamp(Destructible.FragmentCount, 2, 512);
+
+        uint64 Key = (uint64)Pieces | ((uint64)Variant << 16) | ((uint64)Destructible.Pattern << 24);
+        Key |= ((uint64)Cell.x << 32) | ((uint64)Cell.y << 40) | ((uint64)Cell.z << 48);
+
+        for (const FFractureCacheEntry& Entry : FractureCache)
+        {
+            if (Entry.Mesh == Mesh && Entry.Key == Key && Entry.GeometryVersion == Mesh->GetGeometryVersion())
+            {
+                return Entry.Collection.Get();
+            }
+        }
+
+        FFractureSettings Settings;
+        Settings.NumPieces   = Pieces;
+        Settings.Seed        = (Variant + 1u) * 2654435761u;
+        Settings.Pattern     = Destructible.Pattern;
+        Settings.ImpactPoint = (FVector3(Cell) + 0.5f) / kImpactCells;
+
+        if (FractureCache.Num() >= kMaxCachedFractures)
+        {
+            FractureCache.RemoveAt(0);
+        }
+        FFractureCacheEntry& Entry = FractureCache.EmplaceGetRef();
+        Entry.Mesh = Mesh;
+        Entry.GeometryVersion = Mesh->GetGeometryVersion();
+        Entry.Key = Key;
+        Entry.Collection = CGeometryCollection::GenerateFromMesh(Mesh, Settings);
+        return Entry.Collection.Get();
+    }
+
+    void CWorld::TrackFragment(ECS::FEntity Fragment)
+    {
+        const uint32 Budget = GetDefaultWorldSettings().MaxLiveFragments;
+        if (Budget == 0)
+        {
+            return;
+        }
+
+        // Expired fragments still hold their place in line, and popping them first costs nothing.
+        LiveFragments.PushLast(Fragment);
+        while ((uint32)LiveFragments.Num() > Budget)
+        {
+            const ECS::FEntity Oldest = LiveFragments.First();
+            LiveFragments.PopFirst();
+            if (EntityRegistry.IsValid(Oldest) && EntityRegistry.TryGet<SFragmentComponent>(Oldest) != nullptr)
+            {
+                DestroyEntity(Oldest);
+            }
+        }
+    }
+
     bool CWorld::FractureEntity(ECS::FEntity Entity, FVector3 Origin, float Strength)
     {
         LUMINA_PROFILE_SCOPE();
@@ -1034,7 +1042,7 @@ namespace Lumina
         }
 
         // Resolve the mesh to shatter, taking an explicit override before the entity's own mesh.
-        SStaticMeshComponent* MeshComp = EntityRegistry.TryGet<SStaticMeshComponent>(Entity);
+        const SStaticMeshComponent* MeshComp = EntityRegistry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity);
         CStaticMesh* SourceMesh = Destructible->FragmentMesh.Get();
         if (SourceMesh == nullptr && MeshComp != nullptr)
         {
@@ -1047,23 +1055,21 @@ namespace Lumina
             return false;
         }
 
-        FTransform OwnerTransform = EntityRegistry.Get<STransformComponent>(Entity).ComputeWorldTransform();
-        
+        FTransform OwnerTransform = EntityRegistry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
+
         FVector3 InheritedVelocity(0.0f);
-        if (PhysicsScene)
+        FVector3 InheritedSpin(0.0f);
+        if (PhysicsScene && EntityRegistry.TryGet<SRigidBodyComponent>(Entity) != nullptr
+            && PhysicsScene->GetBodyStatus(Entity) == Physics::EPhysicsBodyStatus::Ready)
         {
-            if (EntityRegistry.TryGet<SRigidBodyComponent>(Entity) != nullptr)
-            {
-                if (PhysicsScene->GetBodyStatus(Entity) == Physics::EPhysicsBodyStatus::Ready)
-                {
-                    OwnerTransform.SetLocation(PhysicsScene->GetBodyPosition(Entity));
-                    OwnerTransform.SetRotation(PhysicsScene->GetBodyRotation(Entity));
-                    InheritedVelocity       = PhysicsScene->GetLinearVelocity(Entity);
-                }
-            }
+            OwnerTransform.SetLocation(PhysicsScene->GetBodyPosition(Entity));
+            OwnerTransform.SetRotation(PhysicsScene->GetBodyRotation(Entity));
+            InheritedVelocity = PhysicsScene->GetLinearVelocity(Entity);
+            InheritedSpin     = PhysicsScene->GetAngularVelocity(Entity);
         }
 
         const FVector3 OwnerScale = OwnerTransform.GetScale();
+        const FVector3 OwnerCenter = OwnerTransform.GetLocation();
 
         const float LaunchSpeed = Strength > 0.0f ? Strength : Destructible->ExplosionStrength;
         const float SpinSpeed   = Destructible->SpinStrength;
@@ -1075,7 +1081,7 @@ namespace Lumina
             return static_cast<float>(V) / static_cast<float>(0xFFFFFFFFU);
         };
 
-        // Inherited momentum + an outward blast (radial from Origin) + random spin on a fresh body.
+        // Inherited momentum and spin, an outward blast radial from Origin, and random spin on a fresh body.
         auto LaunchBody = [&](ECS::FEntity Fragment, const FVector3& WorldCenter, uint32 Seed)
         {
             if (!PhysicsScene)
@@ -1089,40 +1095,24 @@ namespace Lumina
                 : Math::Normalize(FVector3(Hash01(Seed) - 0.5f, Hash01(Seed + 1) + 0.25f, Hash01(Seed + 2) - 0.5f));
 
             const float SpeedJitter = 0.7f + 0.6f * Hash01(Seed + 3);
-            const FVector3 LaunchVelocity = InheritedVelocity
+            const FVector3 LaunchVelocity = InheritedVelocity + Math::Cross(InheritedSpin, WorldCenter - OwnerCenter)
                 + Direction * (LaunchSpeed * SpeedJitter)
                 + FVector3(0.0f, LaunchSpeed * 0.2f, 0.0f);
             PhysicsScene->SetLinearVelocity(Fragment, LaunchVelocity);
 
-            if (SpinSpeed > 0.0f)
-            {
-                const FVector3 Spin(Hash01(Seed + 4) - 0.5f, Hash01(Seed + 5) - 0.5f, Hash01(Seed + 6) - 0.5f);
-                PhysicsScene->SetAngularVelocity(Fragment, Spin * (2.0f * SpinSpeed));
-            }
+            const FVector3 Spin(Hash01(Seed + 4) - 0.5f, Hash01(Seed + 5) - 0.5f, Hash01(Seed + 6) - 0.5f);
+            PhysicsScene->SetAngularVelocity(Fragment, InheritedSpin + Spin * (2.0f * SpinSpeed));
         };
 
         int32 Spawned = 0;
 
-        // An assigned collection if present, else a convex Voronoi fracture from the mesh bounds.
-        const FFractureData* CollectionData = nullptr;
-        if (CGeometryCollection* Collection = Destructible->Collection.Get())
+        CGeometryCollection* Collection = Destructible->Collection.Get();
+        if (Collection == nullptr || Collection->GetNumPieces() == 0)
         {
-            if (Collection->GetNumPieces() > 0)
-            {
-                CollectionData = &Collection->GetFractureData();
-            }
+            const FVector3 LocalImpact = Math::Rotate(Math::Inverse(OwnerTransform.GetRotation()), Origin - OwnerCenter) / Math::Max(Math::Abs(OwnerScale), FVector3(1e-4f));
+            Collection = FindOrGenerateFracture(SourceMesh, *Destructible, Entity, LocalImpact);
         }
-
-        TVector<FFracturePiece> GeneratedPieces;
-        if (CollectionData == nullptr)
-        {
-            FFractureSettings Settings;
-            Settings.NumPieces = Destructible->FragmentCount;
-            Settings.Seed      = (Entity).Value * 2654435761U + 1u;
-            Fracture::GenerateConvexFracture(SourceMesh, Settings, GeneratedPieces);
-        }
-
-        const TVector<FFracturePiece>& Pieces = CollectionData ? CollectionData->Pieces : GeneratedPieces;
+        const int32 NumPieces = Collection != nullptr ? Collection->GetNumPieces() : 0;
 
         // Cap fragments at physics body headroom, since overflowing the body arrays trips a hard assert.
         uint32 MaxFragments = 0xFFFFFFFFu;
@@ -1133,9 +1123,7 @@ namespace Lumina
             const uint32 Headroom  = MaxBodies - Used;
             MaxFragments = Headroom > 16 ? Headroom - 16 : 0;
 
-            const uint32 Desired = Pieces.IsEmpty()
-                ? (uint32)Math::Clamp(Destructible->FragmentCount, 2, 512)
-                : (uint32)Pieces.Num();
+            const uint32 Desired = NumPieces == 0 ? (uint32)Math::Clamp(Destructible->FragmentCount, 2, 512) : (uint32)NumPieces;
             if (Desired > MaxFragments)
             {
                 LOG_WARN("FractureEntity: clamped {} fragments to {} (physics body headroom {}/{}). Raise World Settings > Physics > MaxPhysicsBodies.",
@@ -1143,40 +1131,47 @@ namespace Lumina
             }
         }
 
-        if (!Pieces.IsEmpty())
+        if (NumPieces > 0)
         {
-            const TVector<TStrongObjectPtr<CMaterialInterface>>& PieceMaterials =
-                (CollectionData && !Destructible->Collection->Materials.IsEmpty())
-                    ? Destructible->Collection->Materials
-                    : SourceMesh->Materials;
+            const TVector<TStrongObjectPtr<CStaticMesh>>& PieceMeshes = Collection->GetPieceMeshes();
 
-            // Pre-baked collections cache piece meshes; the Voronoi path builds each one inline.
-            const TVector<TStrongObjectPtr<CStaticMesh>>* CachedMeshes =
-                CollectionData ? &Destructible->Collection->GetPieceMeshes() : nullptr;
-
-            for (int32 PieceIndex = 0; PieceIndex < Pieces.Num() && (uint32)Spawned < MaxFragments; ++PieceIndex)
+            // Piece slots line up with the source's, so the entity's overrides carry over, with the interior one after them.
+            TVector<TStrongObjectPtr<CMaterialInterface>> Overrides;
+            if (MeshComp != nullptr)
             {
-                const FFracturePiece& Piece = Pieces[PieceIndex];
+                Overrides = MeshComp->MaterialOverrides;
+            }
+            if (Destructible->InteriorMaterial.IsValid())
+            {
+                const uint32 Slot = Collection->GetFractureData().InteriorMaterialSlot;
+                if ((uint32)Overrides.Num() <= Slot)
+                {
+                    Overrides.SetNum(Slot + 1);
+                }
+                Overrides[Slot] = Destructible->InteriorMaterial;
+            }
 
-                CStaticMesh* PieceMesh = CachedMeshes
-                    ? (PieceIndex < CachedMeshes->Num() ? (*CachedMeshes)[PieceIndex].Get() : nullptr)
-                    : Fracture::BuildPieceMesh(Piece, PieceMaterials, "GCPiece");
+            for (int32 PieceIndex = 0; PieceIndex < NumPieces && (uint32)Spawned < MaxFragments; ++PieceIndex)
+            {
+                CStaticMesh* PieceMesh = PieceIndex < PieceMeshes.Num() ? PieceMeshes[PieceIndex].Get() : nullptr;
                 if (PieceMesh == nullptr)
                 {
                     continue;
                 }
 
-                // BuildPieceMesh recenters to the piece centroid, so place the entity at that world position.
-                const FVector3 WorldCenter = OwnerTransform.GetLocation() + OwnerTransform.GetRotation() * (OwnerTransform.GetScale() * Piece.Center);
+                // Piece meshes are centered on the piece's center of mass, so the entity goes where that center sat.
+                const FVector3 WorldCenter = OwnerTransform.TransformPosition(Collection->GetPiece(PieceIndex).Center);
                 FTransform PieceTransform;
                 PieceTransform.SetLocation(WorldCenter);
                 PieceTransform.SetRotation(OwnerTransform.GetRotation());
-                PieceTransform.SetScale(OwnerTransform.GetScale());
+                PieceTransform.SetScale(OwnerScale);
 
                 const ECS::FEntity Fragment = ConstructEntity("Fragment", PieceTransform);
                 ECS::Utils::MarkTransformDirty(EntityRegistry, Fragment);
 
-                EntityRegistry.Emplace<SStaticMeshComponent>(Fragment).SetStaticMesh(PieceMesh);
+                SStaticMeshComponent& FragmentMesh = EntityRegistry.Emplace<SStaticMeshComponent>(Fragment);
+                FragmentMesh.SetStaticMesh(PieceMesh);
+                FragmentMesh.MaterialOverrides = Overrides;
 
                 SMeshColliderComponent ColliderDesc;
                 ColliderDesc.Mesh    = PieceMesh;
@@ -1185,8 +1180,9 @@ namespace Lumina
 
                 EntityRegistry.Emplace<SLifetimeComponent>(Fragment).Lifetime = Destructible->FragmentLifetime;
                 EntityRegistry.Emplace<SFragmentComponent>(Fragment).Source   = (Entity).Value;
-                
+
                 LaunchBody(Fragment, WorldCenter, (Fragment).Value + static_cast<uint32>(Spawned));
+                TrackFragment(Fragment);
 
                 ++Spawned;
             }
@@ -1209,7 +1205,7 @@ namespace Lumina
             for (int32 xi = 0; xi < Dims && Spawned < Target && (uint32)Spawned < MaxFragments; ++xi)
             {
                 const FVector3 CellLocalCenter = LocalBounds.Min + (FVector3(xi, yi, zi) + 0.5f) * LocalCell;
-                const FVector3 CellWorldCenter = OwnerTransform.GetLocation() + OwnerTransform.GetRotation() * (OwnerScale * CellLocalCenter);
+                const FVector3 CellWorldCenter = OwnerTransform.TransformPosition(CellLocalCenter);
 
                 FTransform FragmentTransform;
                 FragmentTransform.SetLocation(CellWorldCenter - OwnerTransform.GetRotation() * (FragScale * LocalCenter));
@@ -1234,6 +1230,7 @@ namespace Lumina
                 EntityRegistry.Emplace<SFragmentComponent>(Fragment).Source   = (Entity).Value;
 
                 LaunchBody(Fragment, CellWorldCenter, (Fragment).Value + static_cast<uint32>(Spawned));
+                TrackFragment(Fragment);
 
                 ++Spawned;
             }
@@ -1308,13 +1305,7 @@ namespace Lumina
             }
 
             // Rebind, since a bit-copy carries the source's self-references.
-            if (STransformComponent* NewTransform = EntityRegistry.TryGet<STransformComponent>(NewEntity))
-            {
-                NewTransform->Bind(EntityRegistry, NewEntity);
-                // The duplicate is in neither queue, so a copied dirty guard would suppress its enqueues.
-                NewTransform->ResetDirtyState();
-                ECS::Utils::MarkTransformDirty(EntityRegistry, NewEntity);
-            }
+            ECS::Utils::MarkTransformDirty(EntityRegistry, NewEntity);
 
             // Remove auto-emplaced default first; emplace_or_replace would fire on_update (no-op), not on_construct.
             if (const SRigidBodyComponent* SourceBody = EntityRegistry.TryGet<SRigidBodyComponent>(Source))
@@ -1435,11 +1426,11 @@ namespace Lumina
         return Transform != nullptr ? Transform->ComputeWorldTransform() : FTransform();
     }
 
-    // Scripts reach these by handle and can race teardown, so a missing transform is a no-op rather than a fatal assert.
-    STransformComponent* CWorld::FindScriptTransform(ECS::FEntity Entity, const char* Caller)
+    // Scripts reach these by handle and can race teardown, so a missing transform is a no-op rather than a fatal assert. Read only, so a setter stamps only once it knows the value differs.
+    const STransformComponent* CWorld::FindScriptTransform(ECS::FEntity Entity, const char* Caller)
     {
         EntityScripts::CheckParallelAccess(Entity, Caller);
-        STransformComponent* Transform = EntityRegistry.IsValid(Entity) ? EntityRegistry.TryGet<STransformComponent>(Entity) : nullptr;
+        const STransformComponent* Transform = EntityRegistry.IsValid(Entity) ? EntityRegistry.TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
         if (Transform == nullptr)
         {
             LOG_WARN("CWorld::{} on entity {} with no transform, which was likely destroyed already.", Caller, Entity.GetPacked());
@@ -1468,34 +1459,33 @@ namespace Lumina
     void CWorld::SetEntityLocation(ECS::FEntity Entity, FVector3 Location)
     {
         // An unchanged write is skipped, since marking it dirty would re-sync the entity downstream for nothing.
-        STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocation");
+        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocation");
         if (Transform != nullptr && Transform->ComputeWorldTransform().GetLocation() != Location)
         {
-            Transform->SetWorldLocation(Location);
+            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocation(Location);
         }
     }
 
     void CWorld::SetEntityRotation(ECS::FEntity Entity, FQuat Rotation)
     {
-        STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityRotation");
-        if (Transform != nullptr && !(Transform->ComputeWorldTransform().GetRotation() == Rotation))
+        if (FindScriptTransform(Entity, "SetEntityRotation") != nullptr)
         {
-            Transform->SetWorldRotation(Rotation);
+            ECS::Utils::SetEntityWorldRotation(EntityRegistry, Entity, Rotation);
         }
     }
 
     void CWorld::SetEntityScale(ECS::FEntity Entity, FVector3 Scale)
     {
-        STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityScale");
+        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityScale");
         if (Transform != nullptr && Transform->ComputeWorldTransform().GetScale() != Scale)
         {
-            Transform->SetWorldScale(Scale);
+            EntityRegistry.Get<STransformComponent>(Entity).SetWorldScale(Scale);
         }
     }
 
     void CWorld::SetEntityLocationAndRotation(ECS::FEntity Entity, FVector3 Location, FQuat Rotation)
     {
-        STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocationAndRotation");
+        const STransformComponent* Transform = FindScriptTransform(Entity, "SetEntityLocationAndRotation");
         if (Transform == nullptr)
         {
             return;
@@ -1503,7 +1493,7 @@ namespace Lumina
         const FTransform Current = Transform->ComputeWorldTransform();
         if (Current.GetLocation() != Location || !(Current.GetRotation() == Rotation))
         {
-            Transform->SetWorldLocationAndRotation(Location, Rotation);
+            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocationAndRotation(Location, Rotation);
         }
     }
 
@@ -1519,22 +1509,22 @@ namespace Lumina
         const int32 Count = Math::Min(EntityCount, TransformCount);
         for (int32 Index = 0; Index < Count; ++Index)
         {
-            if (STransformComponent* Transform = EntityRegistry.TryGet<STransformComponent>(Entities[Index]))
-            {
-                Transform->SetWorldTransform(Transforms[Index]);
-            }
+            ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entities[Index], Transforms[Index]);
         }
     }
 
     FVector3 CWorld::TranslateEntity(ECS::FEntity Entity, FVector3 Translation)
     {
-        STransformComponent* Transform = FindScriptTransform(Entity, "TranslateEntity");
+        const STransformComponent* Transform = FindScriptTransform(Entity, "TranslateEntity");
         if (Transform == nullptr)
         {
             return FVector3(0.0f);
         }
         const FVector3 Moved = Transform->ComputeWorldTransform().GetLocation() + Translation;
-        Transform->SetWorldLocation(Moved);
+        if (Translation != FVector3(0.0f))
+        {
+            EntityRegistry.Get<STransformComponent>(Entity).SetWorldLocation(Moved);
+        }
         return Moved;
     }
 
@@ -1903,13 +1893,26 @@ namespace Lumina
         }
     }
 
-    bool SystemSchedule::DeclaresOrder(const CEntitySystem* First, const CEntitySystem* Second)
+    bool SystemSchedule::DeclaresOrder(const CEntitySystem* First, const CEntitySystem* Second, TSpan<const FSystemSetConfig* const> SetConfigs)
     {
-        return Algo::AnyOf(Second->GetRunsAfter(), [First](FName Name) { return IsSystemNamed(First, Name); })
-            || Algo::AnyOf(First->GetRunsBefore(), [Second](FName Name) { return IsSystemNamed(Second, Name); });
+        const auto NamesFirst  = [First](FName Name) { return IsSystemNamed(First, Name); };
+        const auto NamesSecond = [Second](FName Name) { return IsSystemNamed(Second, Name); };
+        if (Algo::AnyOf(Second->GetRunsAfter(), NamesFirst) || Algo::AnyOf(First->GetRunsBefore(), NamesSecond))
+        {
+            return true;
+        }
+        for (const FSystemSetConfig* Config : SetConfigs)
+        {
+            if ((IsSystemNamed(Second, Config->Set) && Algo::AnyOf(Config->RunsAfter, NamesFirst))
+                || (IsSystemNamed(First, Config->Set) && Algo::AnyOf(Config->RunsBefore, NamesSecond)))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
-    CWorld::FStageSchedule SystemSchedule::OrderStage(const TVector<CEntitySystem*>& Systems, EUpdateStage Stage)
+    CWorld::FStageSchedule SystemSchedule::OrderStage(const TVector<CEntitySystem*>& Systems, EUpdateStage Stage, TSpan<const FSystemSetConfig* const> SetConfigs)
     {
         const int32 Count = Systems.Num();
 
@@ -1920,7 +1923,7 @@ namespace Lumina
         {
             for (uint16 Second = 0; Second < (uint16)Count; ++Second)
             {
-                if (First != Second && DeclaresOrder(Systems[First], Systems[Second]))
+                if (First != Second && DeclaresOrder(Systems[First], Systems[Second], SetConfigs))
                 {
                     Successors[First].Add(Second);
                     Predecessors[Second].Add(First);
@@ -2239,8 +2242,34 @@ namespace Lumina
             }));
     }
 
+    bool CWorld::PassesSetConditions(const CEntitySystem& System) const
+    {
+        const FRunConditionContext Context{ EntityRegistry, System.GetLastRunTick() };
+        for (const FSystemSetConfig* Config : SetConfigs)
+        {
+            if (!Config->Conditions.IsEmpty() && Algo::Contains(System.GetSets(), Config->Set)
+                && !Algo::AllOf(Config->Conditions, [&Context](const FRunCondition& Condition) { return Condition(Context); }))
+            {
+                return false;
+            }
+        }
+        return true;
+    }
+
     void CWorld::RebuildSystemSchedule()
     {
+        SetConfigs.Reset();
+        for (const TStrongObjectPtr<CEntitySystem>& System : Systems)
+        {
+            if (System != nullptr)
+            {
+                for (const FSystemSetConfig& Config : System->GetSetConfigs())
+                {
+                    SetConfigs.Add(&Config);
+                }
+            }
+        }
+
         TVector<CEntitySystem*> InStage[(int32)EUpdateStage::Max];
         for (const TStrongObjectPtr<CEntitySystem>& System : Systems)
         {
@@ -2269,7 +2298,7 @@ namespace Lumina
 
         for (uint8 i = 0; i < (uint8)EUpdateStage::Max; ++i)
         {
-            StageSchedules[i] = SystemSchedule::OrderStage(InStage[i], (EUpdateStage)i);
+            StageSchedules[i] = SystemSchedule::OrderStage(InStage[i], (EUpdateStage)i, SetConfigs);
 
             #if !defined(LE_SHIPPING)
             const FStageSchedule& Stage = StageSchedules[i];
@@ -2348,7 +2377,7 @@ namespace Lumina
                 Entry.Order      = Index;
                 for (const CEntitySystem* Other : Stage.Systems)
                 {
-                    if (Other != System && SystemSchedule::DeclaresOrder(Other, System))
+                    if (Other != System && SystemSchedule::DeclaresOrder(Other, System, SetConfigs))
                     {
                         Entry.RunsAfter.Add(Other->GetClass()->GetName());
                     }
@@ -2625,9 +2654,9 @@ namespace Lumina
             return;
         }
 
-        if (STransformComponent* Transform = EntityRegistry.TryGet<STransformComponent>(Entity))
+        if (EntityRegistry.HasAll<STransformComponent>(Entity))
         {
-            Transform->SetWorldTransform(NewTransform);
+            ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entity, NewTransform);
             return;
         }
         EntityRegistry.Emplace<STransformComponent>(Entity, NewTransform);
@@ -2685,6 +2714,7 @@ namespace Lumina
         const ECS::FCommandBus::FDeferScope Defer(!Access.bExclusive, Index);
         const FSystemAccess* Outer = SetExecutingSystemAccess(&Access);
         System->OnUpdate(Context);
+        System->CompleteParamRuns();
         SetExecutingSystemAccess(Outer);
     }
 
@@ -2729,7 +2759,7 @@ namespace Lumina
         WithWork.SetNum(Stage.Systems.Num(), 0);
         for (int32 Index = 0; Index < Stage.Systems.Num(); ++Index)
         {
-            const uint8 bHasWork = Stage.Systems[Index]->HasWork(Context) ? 1 : 0;
+            const uint8 bHasWork = PassesSetConditions(*Stage.Systems[Index]) && Stage.Systems[Index]->ShouldRun(Context) ? 1 : 0;
             bWorkChanged |= WithWork[Index] != bHasWork;
             WithWork[Index] = bHasWork;
         }

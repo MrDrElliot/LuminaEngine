@@ -17,7 +17,6 @@ namespace
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     // A bare world with a physics scene, for bodies that sit under a parent.
@@ -75,10 +74,10 @@ namespace
         {
             for (int32 i = 0; i < Frames; ++i)
             {
-                ECS::Utils::ResolveAllDirtyTransforms(Registry());
+                ECS::Utils::PropagateTransforms(Registry());
                 Scene().Update(1.0 / 60.0);
                 Scene().DispatchPendingEvents();
-                ECS::Utils::ResolveAllDirtyTransforms(Registry());
+                ECS::Utils::PropagateTransforms(Registry());
             }
         }
 

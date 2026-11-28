@@ -87,12 +87,12 @@ namespace Lumina
 
             const STransformComponent& Xform = XformMut.Get();
             SCameraFollowComponent& Follow = FollowMut.GetMut();
-            const FVector3 TargetPos = TargetXform->ComputeWorldTransform().GetLocation();
-            const FQuat TargetRot = TargetXform->ComputeWorldTransform().GetRotation();
+            const FTransform TargetWorld = TargetXform->ComputeWorldTransform();
+            const FVector3 TargetPos = TargetWorld.GetLocation();
 
             const FVector3 DesiredPos = Follow.bWorldSpaceOffset
                 ? TargetPos + Follow.Offset
-                : TargetPos + TargetRot * Follow.Offset;
+                : TargetPos + TargetWorld.TransformDirection(Follow.Offset);
 
             FQuat DesiredRot = Xform.ComputeWorldTransform().GetRotation();
             if (Follow.bLookAtTarget)

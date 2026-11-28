@@ -20,7 +20,7 @@ namespace
     {
         TStrongObjectPtr<CWorld> World;
         ECS::FEntity             Proxy;
-        uint32                   MovedConsumer = Constants::kIndexNoneU32;
+        mutable ECS::FChangeCursor MovedCursor;
 
         explicit FInterpWorld(ENetRole Role = ENetRole::SimulatedProxy)
         {
@@ -36,7 +36,7 @@ namespace
             Registry().Emplace<STransformComponent>(Proxy).Bind(Registry(), Proxy);
             Registry().Emplace<SNetworkComponent>(Proxy).LocalRole = Role;
             Registry().Emplace<FRepTransform>(Proxy).Ring.Push(0.0, ProxyLocation, FQuat(1.0f, 0.0f, 0.0f, 0.0f));
-            MovedConsumer = ECS::Utils::AddMovedTransformConsumer(Registry());
+            MovedCursor.Advance();
         }
 
         ECS::FRegistry& Registry() const { return World->GetEntityRegistry(); }
@@ -48,12 +48,10 @@ namespace
             return Clock().ServerPlaybackTime;
         }
 
-        FVector3 ProxyLocalLocation() const { return Registry().Get<STransformComponent>(Proxy).GetLocalLocation(); }
+        FVector3 ProxyLocalLocation() const { return Registry().Get<ECS::Read<STransformComponent>>(Proxy).GetLocalLocation(); }
         bool ProxyMoved() const
         {
-            TVector<ECS::FEntity> Moved;
-            ECS::Utils::DrainMovedTransforms(Registry(), MovedConsumer, Moved);
-            return Algo::Contains(Moved, Proxy);
+            return Registry().GetStorage<STransformComponent>().GetSet()->HasChangedSince(Proxy, MovedCursor.Advance());
         }
     };
 }

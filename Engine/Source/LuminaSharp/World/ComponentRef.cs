@@ -31,6 +31,10 @@ public readonly unsafe struct TComponentRef<T> : IEquatable<TComponentRef<T>> wh
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref T Get() => ref Unsafe.AsRef<T>((void*)Tracked.Address);
 
+    // The component for reading, which does not stamp it as changed the way Get does, as ECS::Read<T> does in C++.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public ref readonly T Read() => ref Unsafe.AsRef<T>((void*)Tracked.ReadAddress);
+
     // The tracked reference to a component already reached in place, such as the ref GetOrEmplaceComponent returns.
     public static TComponentRef<T> Of(ref T Component) => FromPointer((nint)Unsafe.AsPointer(ref Component));
 

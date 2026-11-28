@@ -43,9 +43,9 @@ namespace Lumina
         Hitboxes.ParallelForEach([&](ECS::FEntity Entity, const SLagCompensationComponent& Hitbox, const STransformComponent& Transform)
         {
             const FTransform World = Transform.ComputeWorldTransform();
-            const FVector3 Up      = World.GetRotation() * FVector3(0.0f, 1.0f, 0.0f);
+            const FVector3 Up      = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
             const FVector3 Scale   = World.GetScale();
-            const FVector3 Center  = World.GetLocation() + World.GetRotation() * (Hitbox.Center * Scale);
+            const FVector3 Center  = World.TransformPosition(Hitbox.Center);
             const float    Along   = Hitbox.HalfHeight * Scale.y;
 
             FLagCompensationSample& Sample = Frame.Samples[Next.fetch_add(1, std::memory_order_relaxed)];

@@ -13,6 +13,9 @@ namespace Lumina::ECS
     template<typename... Ts>
     struct TExclude {};
 
+    // Names the exclude slot a system query binds to the registered disabling pool, so it is never a component of its own.
+    struct FDefaultQueryFilter {};
+
     // Typed multi-component iteration. The pack drives which storages it holds, nothing else.
     template<typename TFilterList, typename... TInclude>
     class TView;
@@ -378,10 +381,17 @@ namespace Lumina::ECS
                 }
             }
 
-            // A write handle needs its row's dense slot, which only the indexed walk carries.
+            // A write handle needs its row's dense slot, which only the indexed walk carries, and so does a bare mutable include that stamps.
             if constexpr (bIsDirectScan && !bHandleAt<0>)
             {
-                ForEachDirect(Move(Func));
+                if (StampMask == 0)
+                {
+                    ForEachDirect(Move(Func));
+                }
+                else
+                {
+                    ForEachFiltered(Move(Func));
+                }
             }
             else
             {
@@ -419,6 +429,7 @@ namespace Lumina::ECS
             uint32 SeenGeneration = Generation->load(std::memory_order_relaxed);
             auto Cursors = MakeWalkCursors(std::index_sequence_for<TInclude...>{});
             FFilterProbes Probes = MakeFilterProbes();
+            const bool bProbeFilters = FilterCount > 0 && !FiltersAreInert();
 
             // Backward, so removing the current entity only pulls an already visited one into its slot.
             for (int32 Index = Last; Index-- > Begin;)
@@ -437,12 +448,9 @@ namespace Lumina::ECS
                     Probes = MakeFilterProbes();
                 }
 
-                if constexpr (FilterCount > 0)
+                if (bProbeFilters && Probes.Rejects(Entity))
                 {
-                    if (Probes.Rejects(Entity))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 // One lookup per pool, reused for the callback argument, so membership is never tested twice.
@@ -491,7 +499,7 @@ namespace Lumina::ECS
             }
 
             // A packed single pool has nothing to filter and no holes, so the walk is just the array.
-            constexpr bool bUnfiltered = (IncludeCount == 1 && FilterCount == 0);
+            const bool bUnfiltered = IncludeCount == 1 && (FilterCount == 0 || FiltersAreInert());
             if (bUnfiltered && !Driver->HasTombstones())
             {
                 for (int32 Index = DenseSize; Index-- > 0;)
@@ -580,18 +588,16 @@ namespace Lumina::ECS
             const uint8* DriverPackedBlock = Driver->GetPackedBlock();
             const int32 Last = End < Group->Num ? End : Group->Num;
             const FFilterProbes Probes = MakeFilterProbes();
+            const bool bProbeFilters = FilterCount > 0 && !FiltersAreInert();
             const auto Bases = Apply([](const auto&... Storage) { return TTuple<decltype(GroupBase(Storage))...>(GroupBase(Storage)...); }, Includes);
             uint32 TickSink = 0;
 
             for (int32 Index = Last; Index-- > Begin;)
             {
                 const FEntity Entity = DenseData[Index];
-                if constexpr (FilterCount > 0)
+                if (bProbeFilters && Probes.Rejects(Entity))
                 {
-                    if (Probes.Rejects(Entity))
-                    {
-                        continue;
-                    }
+                    continue;
                 }
 
                 InvokeGrouped(Func, Entity, Bases, Index, TickSink, std::index_sequence_for<TInclude...>{});
@@ -698,6 +704,19 @@ namespace Lumina::ECS
             }
         }
 
+        // No With and every excluded pool missing or empty, so no entity can be rejected and a walk may skip the probes.
+        NODISCARD FORCEINLINE bool FiltersAreInert() const
+        {
+            for (size_t Index = 0; Index < FilterCount; ++Index)
+            {
+                if (bRequiredAt[Index] || (Filters[Index] != nullptr && Filters[Index]->Num() != 0))
+                {
+                    return false;
+                }
+            }
+            return true;
+        }
+
         NODISCARD FORCEINLINE bool FailsFilters(FEntity Entity) const
         {
             if constexpr (FilterCount == 0)
@@ -749,6 +768,11 @@ namespace Lumina::ECS
             }
             else
             {
+                // A bare mutable include hands out a plain reference that may be written, so it counts as a change the way Bevy's Mut does.
+                if constexpr (!std::is_const_v<TViewType<TIncludeAt<Slot>>>)
+                {
+                    StampAt<Slot>(DenseIndex);
+                }
                 return TTuple<TViewType<TIncludeAt<Slot>>&>(Value);
             }
         }
@@ -780,6 +804,13 @@ namespace Lumina::ECS
             }
             else
             {
+                if constexpr (!std::is_const_v<TViewType<TIncludeAt<Slot>>>)
+                {
+                    if (Cursor.Ticks != nullptr && Stamp != 0)
+                    {
+                        std::atomic_ref<uint32>(Cursor.Ticks[DenseIndex]).store(Stamp, std::memory_order_relaxed);
+                    }
+                }
                 return TTuple<TViewType<TIncludeAt<Slot>>&>(Cursor.At(DenseIndex));
             }
         }
@@ -860,7 +891,7 @@ namespace Lumina::ECS
         template<typename TFunc>
         FORCEINLINE void ForEachDirectScan(TFunc Func) const
         {
-            if constexpr (FilterCount == 0)
+            if (FilterCount == 0 || FiltersAreInert())
             {
                 Lumina::Get<0>(Includes).ForEachDense(Move(Func));
             }
@@ -1065,7 +1096,7 @@ namespace Lumina::ECS
             using Type = typename TSelect<TPredicate, typename TAppendIf<TList, T, TPredicate<T>::value>::Type, Ts...>::Type;
         };
 
-        template<typename T> struct TIncludePredicate    { static constexpr bool value = !bIsFilterTerm<T> && !bIsMembershipTerm<T> && !bIsOptionalTerm<T>; };
+        template<typename T> struct TIncludePredicate    { static constexpr bool value = !bIsFilterTerm<T> && !bIsMembershipTerm<T> && !bIsOptionalTerm<T> && !bIsAllowTerm<T>; };
         template<typename T> struct TMembershipPredicate { static constexpr bool value = bIsMembershipTerm<T>; };
 
         // Without<T> filters as a plain T, With<T> keeps its wrapper so the view knows to require it.
@@ -1096,6 +1127,45 @@ namespace Lumina::ECS
                 return Result;
             }
         };
+
+        template<typename TIncludes, typename TMemberships, bool bDefaultFiltered>
+        struct TQueryBuild;
+
+        // An Allow term only names a disabling component, so its query walks the plain view and the default slot is left out.
+        template<typename TIncludes, typename TMemberships>
+        struct TQueryBuild<TIncludes, TMemberships, false> : TBuild<TIncludes, TMemberships>
+        {
+            using FPlain = TBuild<TIncludes, TMemberships>;
+
+            template<typename TRegistry>
+            static typename FPlain::Type Assure(TRegistry& Registry, const FSparseSet*) { return FPlain::Assure(Registry); }
+
+            template<typename TRegistry>
+            static typename FPlain::Type Find(const TRegistry& Registry, const FSparseSet*) { return FPlain::Find(Registry); }
+        };
+
+        // A system query's view, with one more exclude slot that walks as cheaply as a written Without and holds whatever pool the query skips.
+        template<typename... TIncludes, typename... TMemberships>
+        struct TQueryBuild<TTypeList<TIncludes...>, TTypeList<TMemberships...>, true>
+        {
+            using Type = TView<TExclude<typename TFilterSpelling<TMemberships>::Type..., FDefaultQueryFilter>, TViewInclude<TIncludes>...>;
+
+            template<typename TRegistry>
+            static Type Assure(TRegistry& Registry, const FSparseSet* DefaultFiltered)
+            {
+                Type Result(Registry.template AssureStorage<TBareComponent<TIncludes>>()...);
+                Result.BindFilters(Registry.template AssureStorage<typename TMemberships::Component>().GetSet()..., DefaultFiltered);
+                return Result;
+            }
+
+            template<typename TRegistry>
+            static Type Find(const TRegistry& Registry, const FSparseSet* DefaultFiltered)
+            {
+                Type Result(Registry.template FindStorage<TBareComponent<TIncludes>>()...);
+                Result.BindFilters(Registry.template FindStorage<typename TMemberships::Component>().GetSet()..., DefaultFiltered);
+                return Result;
+            }
+        };
     }
 
     // Splits view terms into includes (T, const T, Read<T>, Write<T>) and With<T>/Without<T> membership filters; Changed and Added are left to TQuery.
@@ -1103,6 +1173,14 @@ namespace Lumina::ECS
     struct TViewOfTerms : ViewTermInternal::TBuild<
         typename ViewTermInternal::TSelect<ViewTermInternal::TIncludePredicate, TTypeList<>, TTerms...>::Type,
         typename ViewTermInternal::TSelect<ViewTermInternal::TMembershipPredicate, TTypeList<>, TTerms...>::Type>
+    {
+    };
+
+    template<typename... TTerms>
+    struct TQueryViewOfTerms : ViewTermInternal::TQueryBuild<
+        typename ViewTermInternal::TSelect<ViewTermInternal::TIncludePredicate, TTypeList<>, TTerms...>::Type,
+        typename ViewTermInternal::TSelect<ViewTermInternal::TMembershipPredicate, TTypeList<>, TTerms...>::Type,
+        !(bIsAllowTerm<TTerms> || ...)>
     {
     };
 

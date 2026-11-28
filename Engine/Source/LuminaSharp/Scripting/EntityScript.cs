@@ -101,6 +101,19 @@ public partial class CEntityScript
         }
     }
 
+    // Transform for a script that only reads it, so its entity is not counted as moved every frame.
+    public ref readonly STransformComponent ReadTransform
+    {
+        get
+        {
+            if (!CachedTransform.IsValid)
+            {
+                CachedTransform = World.TryGetComponent<STransformComponent>(Entity).GetValueOrDefault();
+            }
+            return ref CachedTransform.Read();
+        }
+    }
+
     // The world subsystem of type T, which is where shared gameplay state belongs.
     protected T? GetSubsystem<T>() where T : NativeObject => World.GetSubsystem<T>();
 

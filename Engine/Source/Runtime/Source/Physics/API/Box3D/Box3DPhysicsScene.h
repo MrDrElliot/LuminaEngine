@@ -317,7 +317,12 @@ namespace Lumina::Physics
         void FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
             SCharacterMovementComponent& Movement, float FixedDt);
         void BuildInterpolatedTransforms(float Alpha);
+        // Writes the interpolated poses inside a window that QueueMovedBodies never reads back.
         void ApplyInterpolatedTransforms(bool bCarriersOnly);
+        void WriteInterpolatedTransforms(ECS::FRegistry& Registry, bool bCarriersOnly);
+
+        // Marks every body whose transform changed since physics last looked, the way a Bevy system reads Changed against its last run.
+        void QueueMovedBodies(ECS::FRegistry& Registry);
 
         EPhysicsBodyStatus GetBodyStatus(ECS::FEntity Entity) const override;
         bool TryGetBodyState(ECS::FEntity Entity, FPhysicsBodyState& Out) const override;
@@ -350,6 +355,12 @@ namespace Lumina::Physics
         void OnRigidBodyComponentUpdated(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnRigidBodyComponentConstructed(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnRigidBodyComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
+
+        // Disabling or enabling an entity takes its bodies out of the world or puts them back, applied with the other pending body work.
+        void OnEntityDisablingChanged(ECS::FRegistry& Registry, ECS::FEntity Entity);
+        void ApplyPendingEnableChanges(ECS::FRegistry& Registry);
+        void ApplyEntityEnabled(ECS::FRegistry& Registry, ECS::FEntity Entity, bool bEnabled);
+        void ApplyCharacterEnabled(FPhysicsCharacterHandle& Character, bool bEnabled);
         void OnColliderComponentAdded(ECS::FRegistry& Registry, ECS::FEntity Entity);
         void OnColliderComponentRemoved(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
@@ -647,6 +658,7 @@ namespace Lumina::Physics
         TVector<ECS::FEntity> PendingRigidBodies;
         TVector<ECS::FEntity> PendingCharacters;
         TVector<ECS::FEntity> PendingCharacterUpdates;
+        TVector<ECS::FEntity> PendingEnableChanges;
         TVector<SCharacterCrouchEvent> CrouchEvents;
 
         // A rebuilt body's motion, carried from the body it replaces so a runtime resize does not stop it dead.
@@ -727,8 +739,12 @@ namespace Lumina::Physics
         TVector<FVector4>                       AwakeBodyReach;
 
         FPhysicsUpdateTimings                   LastUpdateTimings;
-        // Roots each worker moved, queued in bulk once the parallel write-back is done.
-        TVector<TVector<ECS::FEntity>>          InterpQueuedRoots;
+        // Per move event of the last drain, its body record and its staging slot.
+        TVector<FBodyRecord*>                   DrainRecords;
+        TVector<uint32>                         DrainSlots;
+        // Where physics last read transforms, moved past its own writes.
+        ECS::FChangeCursor                      BodySyncCursor;
+        TVector<ECS::FEntity>                   MovedBodyScratch;
         // Smoothed wall time of one fixed step, which decides how many steps a frame can afford.
         double                                  AverageStepSeconds = 0.0;
 
@@ -827,9 +843,14 @@ namespace Lumina::Physics
                 CurrQx.Emplace(); CurrQy.Emplace(); CurrQz.Emplace(); CurrQw.Emplace();
             }
 
-            void Resize(size_t Count)
+            // Every slot past the old count is written by the caller, so the pose arrays grow without zeroing.
+            void GrowForOverwrite(size_t Count)
             {
-                Truncate(Count);
+                const int32 N = IntCastChecked<int32>(Count);
+                Entities.SetNum(N); Flags.SetNumUninitialized(N);
+                PrevPos.SetNumUninitialized(N); CurrPos.SetNumUninitialized(N);
+                PrevQx.SetNumUninitialized(N); PrevQy.SetNumUninitialized(N); PrevQz.SetNumUninitialized(N); PrevQw.SetNumUninitialized(N);
+                CurrQx.SetNumUninitialized(N); CurrQy.SetNumUninitialized(N); CurrQz.SetNumUninitialized(N); CurrQw.SetNumUninitialized(N);
             }
 
             void EnsureLerpCapacity()

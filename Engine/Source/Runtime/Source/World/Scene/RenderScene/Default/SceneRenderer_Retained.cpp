@@ -17,38 +17,20 @@ namespace Lumina
         ScenePrimitives.SetForegroundView(ExtractFrame->ViewVolume, ExtractFrame->ViewLayers);
 
         ++TransformStreamSerial;
-        MovedTransformScratch.Reset();
         {
-            LUMINA_PROFILE_SECTION("Drain Moved Transforms");
-            ECS::Utils::DrainMovedTransforms(Registry, MovedTransformConsumer, MovedTransformScratch);
+            LUMINA_PROFILE_SECTION("Collect Changed Transforms");
+            const uint32 Since = TransformCursor.Advance();
+            MovedTransformScratch.Reset();
+            if (const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>()))
+            {
+                ECS::Utils::CollectChangedSince(*Transforms, Since, MovedTransformScratch);
+            }
         }
-        // An armed stream already holds what the movers wrote, and takes the drained rest after it.
-        if (!ScenePrimitives.IsMoveStreamArmed())
-        {
-            ScenePrimitives.SetTransformStream(ReserveTransformStream(TransformStreamSerial, (uint32)MovedTransformScratch.Num()));
-        }
+        ScenePrimitives.SetTransformStream(ReserveTransformStream(TransformStreamSerial, (uint32)MovedTransformScratch.Num()));
         ScenePrimitives.Sync(*World, TSpan<const ECS::FEntity>(MovedTransformScratch.GetData(), MovedTransformScratch.Num()));
 
         PublishRetainedUpload();
-        ArmTransformStream(Registry);
         LaunchInstanceBlockBounds();
-    }
-
-    void FDefaultSceneRenderer::ArmTransformStream(ECS::FRegistry& Registry)
-    {
-        // Below this many movers a frame, the drained list costs less than a slice of write-combined memory per renderer.
-        constexpr uint32 kMinArmedMoves = 1024;
-
-        const uint32 Moved = ScenePrimitives.GetMoveTimeRecords() + (uint32)MovedTransformScratch.Num();
-        const FTransformStreamTarget Target = Moved >= kMinArmedMoves
-            ? ReserveTransformStream(TransformStreamSerial + 1, Moved + Moved / 4u)
-            : FTransformStreamTarget{};
-        if (Target.Records == nullptr)
-        {
-            ScenePrimitives.SetTransformStream({});
-            return;
-        }
-        ScenePrimitives.ArmMoveStream(Registry, Target, MovedTransformConsumer);
     }
 
     FTransformStreamTarget FDefaultSceneRenderer::ReserveTransformStream(uint64 Serial, uint32 NumMoved)

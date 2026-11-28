@@ -562,7 +562,7 @@ namespace Lumina
                 const FScenePrimitive& Prim = LayoutPrims[Index];
 
                 // Its own slice is left untouched, so it ages out while the leader's serves both.
-                const SFollowerPoseComponent* Follower = FollowerStorage.TryGet(Prim.Entity);
+                const SFollowerPoseComponent* Follower = FollowerStorage.TryRead(Prim.Entity);
                 if (Follower != nullptr && Follower->bSharesLeaderPose)
                 {
                     BoneSliceByPrimitive[Index] = kNoBoneSlice;
@@ -658,7 +658,8 @@ namespace Lumina
         for (const uint32 Leader : UngatheredLeaderScratch)
         {
             FScenePrimitive& Tracked = MutablePrims[Leader];
-            if (SSkeletalMeshComponent* LeaderMesh = SkeletalStorage.TryGet(Tracked.Entity))
+            // Visibility and LOD stamps are runtime bookkeeping, so the extract writes them without reading as a Changed mesh.
+            if (SSkeletalMeshComponent* LeaderMesh = SkeletalStorage.TryGetUntracked(Tracked.Entity))
             {
                 PackPoseIntoSlice(Tracked, *LeaderMesh, BoneSliceByPrimitive[Leader],
                                   ExtractFrame->Geometry.BonesData, LeaderPoseUploadRanges);
@@ -706,7 +707,7 @@ namespace Lumina
             }
 
             const FScenePrimitive& Prim = Prims[i];
-            SSkeletalMeshComponent* MeshComponent = SkeletalStorage.TryGet(Prim.Entity);
+            SSkeletalMeshComponent* MeshComponent = SkeletalStorage.TryGetUntracked(Prim.Entity);
             if (MeshComponent == nullptr)
             {
                 continue;

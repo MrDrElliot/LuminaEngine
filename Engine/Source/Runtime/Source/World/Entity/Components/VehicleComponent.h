@@ -4,6 +4,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Object/ObjectMacros.h"
 #include "World/ECS/Entity.h"
+#include "World/Entity/Components/PhysicsComponent.h"
 #include "VehicleComponent.generated.h"
 
 namespace Lumina
@@ -83,6 +84,8 @@ namespace Lumina
     struct RUNTIME_API SVehicleComponent
     {
         GENERATED_BODY()
+
+        using Requires = ECS::TRequires<SRigidBodyComponent>;
 
         // Only the first 16 wheels are simulated and posed, and any more are dropped with a warning.
         PROPERTY(Editable, Category = "Vehicle")

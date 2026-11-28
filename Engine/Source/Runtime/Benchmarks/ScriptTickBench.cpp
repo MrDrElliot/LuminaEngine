@@ -65,7 +65,7 @@ namespace LuminaScriptTickBench
             Entities.Add(Entity);
         }
 
-        const uint32 Consumer = bPublish ? ECS::Utils::AddMovedTransformConsumer(Registry) : Constants::kIndexNoneU32;
+        ECS::FChangeCursor Cursor;
         auto Storage = Registry.GetStorage<STransformComponent>();
         TVector<ECS::FEntity> Drained;
 
@@ -86,9 +86,11 @@ namespace LuminaScriptTickBench
             }
             const uint64 YawEnd = PlatformTime::Cycles();
 
-            Drained.Reset();
-            ECS::Utils::DrainMovedTransforms(Registry, Consumer, Drained);
-            ECS::Utils::ResolveAllDirtyTransforms(Registry);
+            if (bPublish)
+            {
+                ECS::Utils::CollectChangedSince(*Storage.GetSet(), Cursor.Advance(), Drained);
+            }
+            ECS::Utils::PropagateTransforms(Registry);
             const uint64 DrainEnd = PlatformTime::Cycles();
 
             LocationNs += NanosPerOp(Start, LocationEnd, kEntities);

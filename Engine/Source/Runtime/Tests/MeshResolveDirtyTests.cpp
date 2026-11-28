@@ -14,10 +14,22 @@ using namespace Lumina;
 
 namespace MeshResolveDirtyTestsInternal
 {
-    // A fresh queue starts with a sweep pending, which every test here clears so it sees only its own events.
+    // One renderer frame around the resolve passes, which here only take what was queued.
+    TVector<ECS::FEntity> TakeDirty(ECS::FRegistry& Registry, FMeshResolveQueue& Queue, EMeshResolveSource Source)
+    {
+        Queue.CollectChanges(Registry);
+        Queue.BeginFrame();
+        TVector<ECS::FEntity> Out;
+        Queue.TakeDirty(Source, Out);
+        Queue.EndFrame();
+        return Out;
+    }
+
+    // A fresh queue starts with a sweep pending, which every test here clears so it sees only its own edits.
     FMeshResolveQueue& MakeSettledQueue(ECS::FRegistry& Registry)
     {
         FMeshResolveQueue& Queue = FMeshResolveQueue::Ensure(Registry);
+        Queue.CollectChanges(Registry);
         Queue.BeginFrame();
         for (uint32 Source = 0; Source < (uint32)EMeshResolveSource::Num; ++Source)
         {
@@ -25,94 +37,50 @@ namespace MeshResolveDirtyTestsInternal
             TVector<ECS::FEntity> Discard;
             Queue.TakeDirty((EMeshResolveSource)Source, Discard);
         }
+        Queue.EndFrame();
         return Queue;
-    }
-
-    TVector<ECS::FEntity> TakeDirty(FMeshResolveQueue& Queue, EMeshResolveSource Source)
-    {
-        Queue.BeginFrame();
-        TVector<ECS::FEntity> Out;
-        Queue.TakeDirty(Source, Out);
-        return Out;
     }
 }
 
 using namespace MeshResolveDirtyTestsInternal;
 
-TEST(MeshResolveDirty, ConstructBindsTheComponentAndQueuesItOnce)
+TEST(MeshResolveDirty, AnEditReachesTheQueueThroughItsChangeTick)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
 
     const ECS::FEntity Entity = Registry.Create();
-    SStaticMeshComponent& Component = Registry.Emplace<SStaticMeshComponent>(Entity);
-
-    EXPECT_TRUE(Component.ResolveBinding.IsBound());
-    EXPECT_EQ(Component.ResolveBinding.Entity, Entity);
-    EXPECT_EQ(Component.CachedEntryState, MESH_RESOLVE_STATE_STALE);
-
-    Component.MarkRenderStateDirty();
-    Component.MarkRenderStateDirty();
-
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
-    ASSERT_EQ(Dirty.Num(), 1);
+    Registry.Emplace<SStaticMeshComponent>(Entity);
+    TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
+    ASSERT_EQ(Dirty.Num(), 1) << "an added component is new to the renderer";
     EXPECT_EQ(Dirty[0], Entity);
+
+    Registry.Get<SStaticMeshComponent>(Entity).bCastShadow = false;
+    Registry.Get<SStaticMeshComponent>(Entity).bReceiveDecals = false;
+    Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
+    ASSERT_EQ(Dirty.Num(), 1) << "mutable access is the change, once per frame however often it happens";
+    EXPECT_EQ(Dirty[0], Entity);
+
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty());
 }
 
-TEST(MeshResolveDirty, AWriteAfterThePassReadsTheComponentQueuesAgain)
+TEST(MeshResolveDirty, ReadsAndCopiesQueueNothing)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
 
     const ECS::FEntity Entity = Registry.Create();
-    SSkeletalMeshComponent& Component = Registry.Emplace<SSkeletalMeshComponent>(Entity);
-    EXPECT_EQ(TakeDirty(Queue, EMeshResolveSource::SkeletalMesh).Num(), 1);
+    Registry.Emplace<SStaticMeshComponent>(Entity);
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
 
-    Component.ResolveBinding.ClearQueued();
-    Component.SetSkeletalMesh(nullptr);
-
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::SkeletalMesh);
-    ASSERT_EQ(Dirty.Num(), 1);
-    EXPECT_EQ(Dirty[0], Entity);
-}
-
-TEST(MeshResolveDirty, ACopyIsUnboundAndQueuesNothing)
-{
-    ECS::FRegistry Registry;
-    FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
-
-    const ECS::FEntity Entity = Registry.Create();
-    Registry.Emplace<SStaticMeshComponent>(Entity).ResolveBinding.ClearQueued();
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
-
-    SStaticMeshComponent Copy = Registry.Get<SStaticMeshComponent>(Entity);
-    EXPECT_FALSE(Copy.ResolveBinding.IsBound());
-
+    EXPECT_TRUE(Registry.Get<ECS::Read<SStaticMeshComponent>>(Entity).bCastShadow);
+    SStaticMeshComponent Copy = Registry.Get<ECS::Read<SStaticMeshComponent>>(Entity);
     Copy.MarkRenderStateDirty();
     EXPECT_EQ(Copy.CachedEntryState, MESH_RESOLVE_STATE_STALE);
-    EXPECT_TRUE(TakeDirty(Queue, EMeshResolveSource::StaticMesh).IsEmpty());
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty()) << "a copy belongs to no entity, and a read is no edit";
 }
 
-TEST(MeshResolveDirty, AssigningIntoAPooledComponentKeepsItsEntity)
-{
-    ECS::FRegistry Registry;
-    FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
-
-    const ECS::FEntity Entity = Registry.Create();
-    SStaticMeshComponent& Component = Registry.Emplace<SStaticMeshComponent>(Entity);
-    Component.ResolveBinding.ClearQueued();
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
-
-    Component = SStaticMeshComponent{};
-    EXPECT_EQ(Component.ResolveBinding.Entity, Entity);
-
-    Component.MarkRenderStateDirty();
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
-    ASSERT_EQ(Dirty.Num(), 1);
-    EXPECT_EQ(Dirty[0], Entity);
-}
-
-TEST(MeshResolveDirty, SwapAndPopRelocationKeepsTheMovedComponentsEntity)
+TEST(MeshResolveDirty, SwapAndPopRelocationKeepsTheMovedComponentsTicks)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
@@ -121,45 +89,55 @@ TEST(MeshResolveDirty, SwapAndPopRelocationKeepsTheMovedComponentsEntity)
     for (ECS::FEntity& Entity : Entities)
     {
         Entity = Registry.Create();
-        Registry.Emplace<SStaticMeshComponent>(Entity).ResolveBinding.ClearQueued();
+        Registry.Emplace<SStaticMeshComponent>(Entity);
     }
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
 
     Registry.Remove<SStaticMeshComponent>(Entities[0]);
+    Registry.Get<SStaticMeshComponent>(Entities[2]).SetStaticMesh(nullptr);
 
-    SStaticMeshComponent& Moved = Registry.Get<SStaticMeshComponent>(Entities[2]);
-    EXPECT_EQ(Moved.ResolveBinding.Entity, Entities[2]);
-
-    Moved.MarkRenderStateDirty();
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    const TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entities[2]);
 }
 
-TEST(MeshResolveDirty, ReplacingAComponentRebindsAndQueuesIt)
+TEST(MeshResolveDirty, ReplacingAComponentQueuesIt)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
 
     const ECS::FEntity Entity = Registry.Create();
-    Registry.Emplace<SStaticMeshComponent>(Entity).ResolveBinding.ClearQueued();
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    Registry.Emplace<SSkeletalMeshComponent>(Entity);
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::SkeletalMesh);
 
-    const SStaticMeshComponent Source{};
-    SStaticMeshComponent& Replaced = Registry.EmplaceOrReplace<SStaticMeshComponent>(Entity, Source);
-    EXPECT_TRUE(Replaced.ResolveBinding.IsBound());
+    const SSkeletalMeshComponent Source{};
+    Registry.EmplaceOrReplace<SSkeletalMeshComponent>(Entity, Source);
 
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    const TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::SkeletalMesh);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entity);
+}
+
+TEST(MeshResolveDirty, WhatThePassStampsIsNotReadBack)
+{
+    ECS::FRegistry Registry;
+    FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
+
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SStaticMeshComponent>(Entity);
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
+
+    Queue.CollectChanges(Registry);
+    Registry.MarkChangedRaw(ECS::GetComponentTypeID<SStaticMeshComponent>(), Entity);
+    Queue.EndFrame();
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty()) << "a stamp between collect and end is the pass's own";
 }
 
 TEST(MeshResolveDirty, ComponentsThatPredateTheQueueAreSwept)
 {
     ECS::FRegistry Registry;
     const ECS::FEntity Entity = Registry.Create();
-    SStaticMeshComponent& Component = Registry.Emplace<SStaticMeshComponent>(Entity);
-    EXPECT_FALSE(Component.ResolveBinding.IsBound());
+    Registry.Emplace<SStaticMeshComponent>(Entity);
 
     FMeshResolveQueue& Queue = FMeshResolveQueue::Ensure(Registry);
     Queue.BeginFrame();
@@ -181,7 +159,7 @@ TEST(MeshResolveDirty, AWakeReachesOnlyTheWatchersOfItsKey)
     Queue.Watch(B, EMeshResolveSource::StaticMesh, TSpan<const uint64>(&KeyB, 1));
 
     Queue.Wake(KeyA);
-    TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], A);
 
@@ -190,10 +168,10 @@ TEST(MeshResolveDirty, AWakeReachesOnlyTheWatchersOfItsKey)
     EXPECT_TRUE(Queue.IsWatching(A, EMeshResolveSource::StaticMesh, KeyB));
 
     Queue.Wake(KeyA);
-    EXPECT_TRUE(TakeDirty(Queue, EMeshResolveSource::StaticMesh).IsEmpty());
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty());
 
     Queue.Wake(KeyB);
-    Dirty = TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
     EXPECT_EQ(Dirty.Num(), 2);
     EXPECT_TRUE(Dirty.Contains(A));
     EXPECT_TRUE(Dirty.Contains(B));
@@ -215,7 +193,7 @@ TEST(MeshResolveDirty, AnEntityWatchesManyKeysPerSource)
     }
 
     Queue.Wake(Keys[2]);
-    EXPECT_EQ(TakeDirty(Queue, EMeshResolveSource::Foliage).Num(), 1);
+    EXPECT_EQ(TakeDirty(Registry, Queue, EMeshResolveSource::Foliage).Num(), 1);
 
     Queue.Watch(Entity, EMeshResolveSource::Foliage, {});
     for (uint64 Key : Keys)
@@ -231,16 +209,17 @@ TEST(MeshResolveDirty, RemovingTheComponentStopsItsWatch)
 
     const ECS::FEntity Entity = Registry.Create();
     Registry.Emplace<SStaticMeshComponent>(Entity);
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh);
 
     const uint64 Key = FMeshResolveQueue::HandleKey(3);
     Queue.Watch(Entity, EMeshResolveSource::StaticMesh, TSpan<const uint64>(&Key, 1));
 
     Registry.Remove<SStaticMeshComponent>(Entity);
-    EXPECT_FALSE(Queue.IsWatching(Entity, EMeshResolveSource::StaticMesh, Key));
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty());
+    EXPECT_FALSE(Queue.IsWatching(Entity, EMeshResolveSource::StaticMesh, Key)) << "the removal log drops the watch";
 
     Queue.Wake(Key);
-    EXPECT_TRUE(TakeDirty(Queue, EMeshResolveSource::StaticMesh).IsEmpty());
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty());
 }
 
 TEST(MeshResolveDirty, AnInvalidatedMaterialWakesItsReadersInEveryRegistry)
@@ -262,8 +241,8 @@ TEST(MeshResolveDirty, AnInvalidatedMaterialWakesItsReadersInEveryRegistry)
     FMeshResolveCache::InvalidateDependency(&Material);
     EXPECT_NE(FMeshResolveCache::GetPendingGeneration(), PendingBefore);
 
-    const TVector<ECS::FEntity> FirstDirty = TakeDirty(FirstQueue, EMeshResolveSource::DynamicMesh);
-    const TVector<ECS::FEntity> SecondDirty = TakeDirty(SecondQueue, EMeshResolveSource::DynamicMesh);
+    const TVector<ECS::FEntity> FirstDirty = TakeDirty(First, FirstQueue, EMeshResolveSource::DynamicMesh);
+    const TVector<ECS::FEntity> SecondDirty = TakeDirty(Second, SecondQueue, EMeshResolveSource::DynamicMesh);
     ASSERT_EQ(FirstDirty.Num(), 1);
     ASSERT_EQ(SecondDirty.Num(), 1);
     EXPECT_EQ(FirstDirty[0], InFirst);
@@ -291,26 +270,22 @@ TEST(MeshResolveDirty, AnEpochBumpSweepsEveryRegistry)
     }
 }
 
-TEST(MeshResolveDirty, MarkingFoliageStalesItsTypesAndQueuesTheEntity)
+TEST(MeshResolveDirty, AFoliageEditQueuesTheEntity)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
 
     const ECS::FEntity Entity = Registry.Create();
-    SFoliageComponent& Foliage = Registry.Emplace<SFoliageComponent>(Entity);
-    Foliage.Types.AddDefaulted();
-    (void)TakeDirty(Queue, EMeshResolveSource::Foliage);
+    Registry.Emplace<SFoliageComponent>(Entity).Types.AddDefaulted();
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::Foliage);
 
-    Foliage.Types[0].CachedEntryState = MESH_RESOLVE_STATE_NO_MESH;
-    FMeshResolveQueue::MarkFoliageDirty(Registry, Entity);
-
-    EXPECT_EQ(Foliage.Types[0].CachedEntryState, MESH_RESOLVE_STATE_STALE);
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::Foliage);
+    Registry.Get<SFoliageComponent>(Entity).Types[0].bReceiveShadow = false;
+    const TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::Foliage);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entity);
 }
 
-TEST(MeshResolveDirty, DynamicMeshesQueueUnderTheirOwnSource)
+TEST(MeshResolveDirty, DynamicMeshesQueueUnderTheirOwnSourceAndPublishedDataIsPolled)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
@@ -318,13 +293,23 @@ TEST(MeshResolveDirty, DynamicMeshesQueueUnderTheirOwnSource)
     const ECS::FEntity Entity = Registry.Create();
     Registry.Emplace<SDynamicMeshComponent>(Entity);
 
-    EXPECT_TRUE(TakeDirty(Queue, EMeshResolveSource::StaticMesh).IsEmpty());
-    const TVector<ECS::FEntity> Dirty = TakeDirty(Queue, EMeshResolveSource::DynamicMesh);
+    EXPECT_TRUE(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).IsEmpty());
+    TVector<ECS::FEntity> Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::DynamicMesh);
+    ASSERT_EQ(Dirty.Num(), 1);
+    EXPECT_EQ(Dirty[0], Entity);
+
+    SDynamicMeshComponent& Component = Registry.Get<ECS::Write<SDynamicMeshComponent>>(Entity);
+    Component.ResolvedRenderDataVersion = Component.LoadRenderDataVersion();
+    (void)TakeDirty(Registry, Queue, EMeshResolveSource::DynamicMesh);
+
+    // A build that finishes elsewhere has no entity to stamp, only a version ahead of the one resolved.
+    Component.PublishRenderData(nullptr);
+    Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::DynamicMesh);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entity);
 }
 
-TEST(MeshResolveDirty, WritesFromManyThreadsAreAllQueued)
+TEST(MeshResolveDirty, RendererRequestsFromManyThreadsAreAllQueuedOnce)
 {
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = MakeSettledQueue(Registry);
@@ -335,30 +320,18 @@ TEST(MeshResolveDirty, WritesFromManyThreadsAreAllQueued)
     TVector<ECS::FEntity> Entities;
     for (int32 i = 0; i < kThreads * kPerThread; ++i)
     {
-        const ECS::FEntity Entity = Registry.Create();
-        Registry.Emplace<SStaticMeshComponent>(Entity);
-        Entities.Add(Entity);
+        Entities.Add(Registry.Create());
     }
-
-    TVector<SStaticMeshComponent*> Components;
-    for (ECS::FEntity Entity : Entities)
-    {
-        SStaticMeshComponent& Component = Registry.Get<SStaticMeshComponent>(Entity);
-        Component.ResolveBinding.ClearQueued();
-        Components.Add(&Component);
-    }
-    (void)TakeDirty(Queue, EMeshResolveSource::StaticMesh);
 
     TVector<std::thread> Workers;
     for (int32 t = 0; t < kThreads; ++t)
     {
-        Workers.Emplace([&Components, t]()
+        Workers.Emplace([&Queue, &Entities, t]()
         {
             for (int32 i = 0; i < kPerThread; ++i)
             {
-                SStaticMeshComponent& Component = *Components[t * kPerThread + i];
-                Component.QueueRenderResolve();
-                Component.QueueRenderResolve();
+                Queue.Enqueue(Entities[t * kPerThread + i], EMeshResolveSource::StaticMesh);
+                Queue.Enqueue(Entities[t * kPerThread + i], EMeshResolveSource::StaticMesh);
             }
         });
     }
@@ -367,5 +340,5 @@ TEST(MeshResolveDirty, WritesFromManyThreadsAreAllQueued)
         Worker.join();
     }
 
-    EXPECT_EQ(TakeDirty(Queue, EMeshResolveSource::StaticMesh).Num(), kThreads * kPerThread);
+    EXPECT_EQ(TakeDirty(Registry, Queue, EMeshResolveSource::StaticMesh).Num(), kThreads * kPerThread);
 }

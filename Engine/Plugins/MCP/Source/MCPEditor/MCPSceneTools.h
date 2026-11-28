@@ -574,6 +574,37 @@ namespace Lumina
         TVector<FString> Skipped;
     };
 
+    REFLECT()
+    struct MCPEDITOR_API SFractureEntitiesParams
+    {
+        GENERATED_BODY()
+
+        // Entities with a destructible component in the running game world.
+        PROPERTY()
+        TVector<FString> Entities;
+
+        // Blast center [x,y,z], or each entity's own location when empty.
+        PROPERTY()
+        TVector<float> Origin;
+
+        // Launch speed in m/s, or the component's own when 0.
+        PROPERTY()
+        float Strength = 0.0f;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SFractureEntitiesResult
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        int32 Fractured = 0;
+
+        // Ids that named nothing, or entities that did not break.
+        PROPERTY()
+        TVector<FString> Skipped;
+    };
+
     namespace MCP
     {
         inline constexpr float GNoGroundHeight = -100000.0f;

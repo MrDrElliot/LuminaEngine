@@ -384,9 +384,12 @@ namespace Lumina
 
     void FDefaultSceneRenderer::PrepareRetainedScene(ECS::FRegistry& Registry)
     {
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
-        ResolveDynamicMeshMaterials(Registry, FRenderDirtyTracker::Ensure(Registry));
+        ECS::Utils::PropagateTransforms(Registry);
+        FMeshResolveQueue& ResolveQueue = FMeshResolveQueue::Ensure(Registry);
+        ResolveQueue.CollectChanges(Registry);
+        ResolveDynamicMeshMaterials(Registry);
         ResolveDirtyMeshComponents();
+        ResolveQueue.EndFrame();
         SyncScenePrimitives();
     }
 

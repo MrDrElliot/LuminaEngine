@@ -10,6 +10,7 @@
 #include "Core/Object/Package/Package.h"
 #include "Renderer/MeshData.h"
 #include "Renderer/Vertex.h"
+#include "Renderer/VertexOps.h"
 #include "Tools/Import/ImportHelpers.h"
 #include <cfloat>
 #include "TaskSystem/TaskSystem.h"
@@ -195,7 +196,6 @@ namespace Lumina
     void SDynamicMeshComponent::PublishRenderData(TSharedPtr<FDynamicMeshRenderData> NewData)
     {
         StoreRenderData(Move(NewData));
-        QueueRenderResolve();
     }
 
     SAABB SDynamicMeshComponent::GetAABB() const
@@ -422,10 +422,7 @@ namespace Lumina
 
             Jobs::ParallelFor((uint32)VertexCount, [=](const Jobs::FRange& Range)
             {
-                for (uint32 i = Range.Start; i < Range.End; ++i)
-                {
-                    OutNormals[i] = PackNormal(InNormals[i]);
-                }
+                VertexOps::PackNormals(InNormals + Range.Start, OutNormals + Range.Start, Range.End - Range.Start);
 
                 if (InUVs != nullptr)
                 {

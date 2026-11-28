@@ -24,6 +24,9 @@ namespace Lumina
 
         // True when the member learned of access it must declare, which the world applies before the next update stage.
         bool (*NeedsRedeclare)(const void* Param)                 = nullptr;
+
+        // After every run of the owning system, so a member reading changes measures them from the system's last run, as Bevy's last_run does.
+        void (*CompleteRun)(void* Param)                          = nullptr;
     };
 
     // Called from a member's constructor; it registers only while that member is being built as part of a system.

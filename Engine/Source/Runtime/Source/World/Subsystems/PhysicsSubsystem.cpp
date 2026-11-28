@@ -100,7 +100,7 @@ namespace Lumina
 
         float Nearest = Length;
         bool  bHit = false;
-        World->GetEntityRegistry().View<STerrainColliderComponent, STerrainComponent, STransformComponent>().ForEach(
+        World->GetEntityRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity Entity, const STerrainColliderComponent&, const STerrainComponent& Terrain, const STransformComponent& Transform)
         {
             const FTerrainStore* Store = Terrain.GetStore();

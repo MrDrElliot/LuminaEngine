@@ -73,6 +73,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Physics")
         uint32 MaxPhysicsBodies = 65536;
 
+        // Fragments alive at once across every fracture, removing the oldest past it, and 0 for no limit.
+        PROPERTY(Editable, Category = "Physics")
+        uint32 MaxLiveFragments = 0;
+
         /** Contact constraints the solver pre-allocates. Raise it if dense contact piles start interpenetrating. */
         PROPERTY(Editable, Category = "Physics")
         uint32 MaxPhysicsContactConstraints = 131072;

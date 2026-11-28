@@ -161,7 +161,7 @@ namespace Lumina
         {
             if (bRecordLightIcons)
             {
-                DirectionalLightIcons.Emplace(Entity, Transforms.Get(Entity).GetWorldLocation(), Light.Color);
+                DirectionalLightIcons.Emplace(Entity, Transforms.Read(Entity).GetWorldLocation(), Light.Color);
             }
             if (Sun == nullptr && Math::Dot(Light.Direction, Light.Direction) > 0.0001f)
             {
@@ -566,9 +566,9 @@ namespace Lumina
 
         const uint32 Lights = Batch.NumLights;
 
-        const FQuat WorldRotation = TransformComponent.ComputeWorldTransform().GetRotation();
-        FVector3 UpdatedForward    = WorldRotation * FViewVolume::ForwardAxis;
-        FVector3 UpdatedUp         = WorldRotation * FViewVolume::UpAxis;
+        const FTransform LightWorld = TransformComponent.ComputeWorldTransform();
+        FVector3 UpdatedForward    = LightWorld.TransformDirection(FViewVolume::ForwardAxis);
+        FVector3 UpdatedUp         = LightWorld.TransformDirection(FViewVolume::UpAxis);
 
         const float  OuterDegrees = SpotLight.OuterConeAngle;
         const FLight Light        = FSceneLightSet::MakeSpotLight(SpotLight, TransformComponent);
@@ -640,8 +640,7 @@ namespace Lumina
         }
 
         const uint32   Lights        = Batch.NumLights;
-        const FQuat    WorldRotation = TransformComponent.ComputeWorldTransform().GetRotation();
-        const FVector3 Forward       = Math::Normalize(WorldRotation * FViewVolume::ForwardAxis);
+        const FVector3 Forward       = Math::Normalize(TransformComponent.ComputeWorldTransform().TransformDirection(FViewVolume::ForwardAxis));
         const FLight   Light         = FSceneLightSet::MakeAreaLight(AreaLight, TransformComponent);
 
         if (AreaLight.bCastShadows && bInCamera)

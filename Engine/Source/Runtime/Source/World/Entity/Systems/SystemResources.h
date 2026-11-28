@@ -3,6 +3,7 @@
 #include "World/ECS/Registry.h"
 #include "World/Entity/Systems/ResourceRegistry.h"
 #include "World/Entity/Systems/SystemParam.h"
+#include "World/Entity/Systems/RunCondition.h"
 
 #include <type_traits>
 
@@ -31,6 +32,28 @@ namespace Lumina::Meta
     }
 }
 
+namespace Lumina::RunConditions
+{
+    // Bevy's resource_changed, resource_added and resource_exists, for CEntitySystem::RunIf.
+    template<ECS::CResource T>
+    FRunCondition ResourceChanged()
+    {
+        return [](const FRunConditionContext& Context) { return Context.Registry.Ctx().template HasChangedSince<T>(Context.LastRun); };
+    }
+
+    template<ECS::CResource T>
+    FRunCondition ResourceAdded()
+    {
+        return [](const FRunConditionContext& Context) { return Context.Registry.Ctx().template HasAddedSince<T>(Context.LastRun); };
+    }
+
+    template<ECS::CResource T>
+    FRunCondition ResourceExists()
+    {
+        return [](const FRunConditionContext& Context) { return Context.Registry.Ctx().template Contains<T>(); };
+    }
+}
+
 namespace Lumina
 {
     // A system member reading the world's T, created on the main thread when the system is set up.
@@ -45,9 +68,14 @@ namespace Lumina
         NODISCARD const T& operator*() const { return Get(); }
         NODISCARD const T* operator->() const { return &Get(); }
 
+        // Bevy's Res::is_changed and is_added, against the end of this system's last run.
+        NODISCARD bool IsChanged() const { return Registry->Ctx().template HasChangedSince<T>(LastRunTick); }
+        NODISCARD bool IsAdded() const { return Registry->Ctx().template HasAddedSince<T>(LastRunTick); }
+
     private:
 
         ECS::FRegistry* Registry = nullptr;
+        uint32 LastRunTick = 0;
 
         static const FSystemParamOps& GetOps()
         {
@@ -60,6 +88,7 @@ namespace Lumina
                     static_cast<TRes*>(Param)->Registry = &Bound;
                 },
                 .Declare = [](const void*, FSystemAccess& Access) { DeclareParamRead(Access, static_cast<uint32>(ECS::GetComponentTypeID<T>()), false); },
+                .CompleteRun = [](void* Param) { static_cast<TRes*>(Param)->LastRunTick = ECS::FSparseSet::AdvanceChangeTick(); },
             };
             return Ops;
         }
@@ -73,13 +102,35 @@ namespace Lumina
 
         TResMut() { RegisterSystemParam(this, GetOps()); }
 
-        NODISCARD T& Get() const { return Registry->Ctx().template Get<T>(); }
+        // Bevy's ResMut, where mutable access is the change and Read is the plain Deref that is not.
+        NODISCARD T& Get() const
+        {
+            Registry->Ctx().template MarkChanged<T>();
+            return Registry->Ctx().template Get<T>();
+        }
         NODISCARD T& operator*() const { return Get(); }
         NODISCARD T* operator->() const { return &Get(); }
+        NODISCARD const T& Read() const { return std::as_const(*Registry).Ctx().template Get<T>(); }
+
+        // Bevy's set_if_neq, which leaves Changed quiet when the value is already what it would write.
+        template<typename TValue>
+        bool SetIfChanged(TValue T::* Field, const std::type_identity_t<TValue>& Value) const
+        {
+            if (Read().*Field == Value)
+            {
+                return false;
+            }
+            Get().*Field = Value;
+            return true;
+        }
+
+        NODISCARD bool IsChanged() const { return Registry->Ctx().template HasChangedSince<T>(LastRunTick); }
+        NODISCARD bool IsAdded() const { return Registry->Ctx().template HasAddedSince<T>(LastRunTick); }
 
     private:
 
         ECS::FRegistry* Registry = nullptr;
+        uint32 LastRunTick = 0;
 
         static const FSystemParamOps& GetOps()
         {
@@ -92,6 +143,7 @@ namespace Lumina
                     static_cast<TResMut*>(Param)->Registry = &Bound;
                 },
                 .Declare = [](const void*, FSystemAccess& Access) { DeclareParamWrite(Access, static_cast<uint32>(ECS::GetComponentTypeID<T>()), false); },
+                .CompleteRun = [](void* Param) { static_cast<TResMut*>(Param)->LastRunTick = ECS::FSparseSet::AdvanceChangeTick(); },
             };
             return Ops;
         }

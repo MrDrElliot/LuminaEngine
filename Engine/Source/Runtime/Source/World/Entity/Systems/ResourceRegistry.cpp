@@ -118,6 +118,44 @@ LUMINA_DOTNET_EXPORT(void*, FindResource)(uint64 World, const void* Type)
     return (Bound != nullptr && Resource != nullptr) ? Resource->Find(Bound->GetEntityRegistry()) : nullptr;
 }
 
+// Bevy's ResMut stamp for a C# TResMut, which writes through the address it was handed.
+LUMINA_DOTNET_EXPORT(void, MarkResourceChanged)(uint64 World, const void* Type)
+{
+    Lumina::CWorld* Bound = reinterpret_cast<Lumina::CWorld*>(World);
+    const auto* Resource = static_cast<const Lumina::ECS::FResourceType*>(Type);
+    if (Bound != nullptr && Resource != nullptr)
+    {
+        Bound->GetEntityRegistry().Ctx().MarkChangedRaw(static_cast<Lumina::ECS::FComponentTypeID>(Resource->TypeId));
+    }
+}
+
+// Res::is_changed, or is_added when bAdded, for a C# resource field against the tick its system last finished at.
+LUMINA_DOTNET_EXPORT(int, ResourceChangedSince)(uint64 World, const void* Type, Lumina::uint32 Since, int bAdded)
+{
+    Lumina::CWorld* Bound = reinterpret_cast<Lumina::CWorld*>(World);
+    const auto* Resource = static_cast<const Lumina::ECS::FResourceType*>(Type);
+    if (Bound == nullptr || Resource == nullptr)
+    {
+        return 0;
+    }
+    const Lumina::ECS::FRegistryContext& Context = Bound->GetEntityRegistry().Ctx();
+    const auto TypeID = static_cast<Lumina::ECS::FComponentTypeID>(Resource->TypeId);
+    return (bAdded != 0 ? Context.HasAddedSinceRaw(TypeID, Since) : Context.HasChangedSinceRaw(TypeID, Since)) ? 1 : 0;
+}
+
+LUMINA_DOTNET_EXPORT(Lumina::uint32, GetChangeTick)()
+{
+    return Lumina::ECS::FSparseSet::GetChangeTick();
+}
+
+// Both ticks clamped to the present, as Bevy's is_newer_than does, since a C# resource's own ticks are never swept.
+LUMINA_DOTNET_EXPORT(int, IsChangeTickNewer)(Lumina::uint32 Stamp, Lumina::uint32 Since)
+{
+    using Lumina::ECS::FSparseSet;
+    const Lumina::uint32 Now = FSparseSet::GetChangeTick();
+    return FSparseSet::IsNewerTick(FSparseSet::ClampChangeTick(Stamp, Now), FSparseSet::ClampChangeTick(Since, Now)) ? 1 : 0;
+}
+
 LUMINA_DOTNET_EXPORT(Lumina::uint32, GetNamedAccessToken)(const char* Name, int Len)
 {
     if (Name == nullptr || Len <= 0)
@@ -131,5 +169,9 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(FindResourceType),
     LUMINA_DOTNET_SIG(GetOrEmplaceResource),
     LUMINA_DOTNET_SIG(FindResource),
+    LUMINA_DOTNET_SIG(MarkResourceChanged),
+    LUMINA_DOTNET_SIG(ResourceChangedSince),
+    LUMINA_DOTNET_SIG(GetChangeTick),
+    LUMINA_DOTNET_SIG(IsChangeTickNewer),
     LUMINA_DOTNET_SIG(GetNamedAccessToken)
 );

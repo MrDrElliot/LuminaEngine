@@ -33,10 +33,10 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<SWaterComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>> WaterSources;
-        ECS::TQuery<ECS::Write<SWeatherInteractorComponent>, ECS::Read<STransformComponent>, ECS::Without<SDisabledTag>> Interactors;
-        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>> SkeletalMeshes;
-        ECS::TQuery<ECS::Read<SStaticMeshComponent>> StaticMeshes;
+        ECS::TQuery<ECS::Read<SWaterComponent>, ECS::Read<STransformComponent>> WaterSources;
+        ECS::TQuery<ECS::Write<SWeatherInteractorComponent>, ECS::Read<STransformComponent>> Interactors;
+        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalMeshes;
+        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticMeshes;
         TResMut<FWeatherInteractionState> InteractionState;
         TRes<SWeatherState> WeatherState;
         TRes<FResolvedSceneView> ResolvedView;

@@ -192,7 +192,7 @@ namespace Lumina
         int32 Proxies = 0;
         int32 Extrapolating = 0;
         double DelaySum = 0.0;
-        Registry.View<SNetworkComponent, FRepTransform, STransformComponent>().ForEach(
+        Registry.View<SNetworkComponent, FRepTransform, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity, const SNetworkComponent& Net, const FRepTransform& Rep, const STransformComponent& Transform)
         {
             if (Net.LocalRole != ENetRole::SimulatedProxy || Rep.Ring.Count == 0)

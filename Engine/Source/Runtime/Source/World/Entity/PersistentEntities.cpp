@@ -57,7 +57,7 @@ namespace Lumina
         {
             if (Registry.Get<SPersistentComponent>(Arrival).bTakePlacement)
             {
-                const STransformComponent* PlacedTransform = Registry.TryGet<STransformComponent>(Placed);
+                const STransformComponent* PlacedTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Placed);
                 STransformComponent* ArrivalTransform = Registry.TryGet<STransformComponent>(Arrival);
                 if (PlacedTransform != nullptr && ArrivalTransform != nullptr)
                 {

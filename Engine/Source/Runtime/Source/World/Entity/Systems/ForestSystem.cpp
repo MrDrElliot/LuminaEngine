@@ -145,7 +145,7 @@ namespace Lumina
         }
 
         TVector<ECS::FEntity> Live;
-        for (ECS::FEntity Entity : World->View<SForestComponent, STransformComponent>())
+        for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<STransformComponent>>())
         {
             if (!World->HasComponent<SDisabledTag>(Entity))
             {
@@ -212,7 +212,7 @@ namespace Lumina
         // Every terrain the forest overlaps, since a coarse backdrop around the playable one carries the plants beyond it.
         const float ForestHalf = Forest.Extent * 0.5f;
         TVector<FTerrainTrack> Tracks;
-        for (ECS::FEntity Entity : World.View<STerrainComponent, STransformComponent>())
+        for (ECS::FEntity Entity : World.View<STerrainComponent, ECS::Read<STransformComponent>>())
         {
             const STerrainComponent& Terrain = World.GetComponent<STerrainComponent>(Entity);
             const FVector3 Origin = World.GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation();
@@ -525,7 +525,7 @@ namespace Lumina
             {
                 return true;
             }
-            if (const SFoliageComponent* Foliage = World.TryGetComponent<SFoliageComponent>(Tile.Entity))
+            if (const SFoliageComponent* Foliage = World.TryGetComponent<const SFoliageComponent>(Tile.Entity))
             {
                 return Foliage->BakedVersion == Foliage->InstancesVersion && !Foliage->bBakeIncomplete
                     && Algo::AllOf(Foliage->Types, [](const SFoliageType& Type) { return Type.ResolveHandle != Constants::kIndexNoneU32; });
@@ -557,7 +557,7 @@ namespace Lumina
             {
                 continue;
             }
-            if (const SFoliageComponent* Foliage = World.TryGetComponent<SFoliageComponent>(Tile.Entity))
+            if (const SFoliageComponent* Foliage = World.TryGetComponent<const SFoliageComponent>(Tile.Entity))
             {
                 ++Tiles;
                 Plants += Foliage->Instances.Num();

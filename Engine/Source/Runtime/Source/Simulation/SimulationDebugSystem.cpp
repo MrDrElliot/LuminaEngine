@@ -62,7 +62,7 @@ namespace Lumina
         // Orange on the frame a rollback rewrote them, red once the peers disagree.
         const FVector4 Marker = Sim->HasDesynced() ? FVector4(1.0f, 0.15f, 0.15f, 1.0f)
                               : bRolledBack ? FVector4(1.0f, 0.55f, 0.1f, 1.0f) : FVector4(0.3f, 0.9f, 1.0f, 1.0f);
-        Context.GetRegistry().View<SSimEntity, STransformComponent>().ForEach([&](ECS::FEntity, const SSimEntity&, const STransformComponent& Transform)
+        Context.GetRegistry().View<SSimEntity, ECS::Read<STransformComponent>>().ForEach([&](ECS::FEntity, const SSimEntity&, const STransformComponent& Transform)
         {
             Draw->DrawPoint(Transform.GetWorldLocation(), 0.25f, Marker, 2.0f, -1.0f, false);
         });

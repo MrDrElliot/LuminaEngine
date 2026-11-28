@@ -505,7 +505,7 @@ namespace Lumina::Physics
             return false;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return false;
@@ -523,7 +523,7 @@ namespace Lumina::Physics
         Desc.BodyB = Entity;
         const FTransform JointPose = Transform->ComputeWorldTransform();
         Desc.Anchor = JointPose.GetLocation() + Component->PivotOffset;
-        Desc.Axis = Math::Rotate(JointPose.GetRotation(), Component->Axis);
+        Desc.Axis = JointPose.TransformDirection(Component->Axis);
         Desc.AnchorB = Desc.Anchor;
         const bool bAngularLimits = Desc.Type == EPhysicsConstraintType::Hinge;
         Desc.MinLimit = bAngularLimits ? Math::Radians(Component->LowerLimit) : Component->LowerLimit;

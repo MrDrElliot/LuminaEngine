@@ -49,8 +49,8 @@ namespace Lumina
             {
                 Volume.SetOrthographic(Math::Max(Capture.OrthoWidth, 0.01f), Aspect);
             }
-            const FQuat Rotation = Transform.GetWorldRotation();
-            Volume.SetView(Transform.GetWorldLocation(), Rotation * FViewVolume::ForwardAxis, Rotation * FViewVolume::UpAxis);
+            const FTransform& World = Transform.GetWorldTransform();
+            Volume.SetView(World.GetLocation(), World.TransformDirection(FViewVolume::ForwardAxis), World.TransformDirection(FViewVolume::UpAxis));
             return Volume;
         }
 
@@ -94,7 +94,8 @@ namespace Lumina
 
         uint64 HashCaptureInputs(const SViewCaptureComponent& Capture, const STransformComponent& Transform, const FUIntVector2& Size)
         {
-            const FMatrix4 World = Transform.GetWorldMatrix();
+            // The transform's own lanes, padding included, change exactly when its matrix would.
+            const FTransform& World = Transform.GetWorldTransform();
             uint64 Hash = HashBytes(&World, sizeof(World));
             Hash = CombineHash(Hash, GetTypeHash(Size.x) ^ (GetTypeHash(Size.y) << 1));
             Hash = CombineHash(Hash, GetTypeHash((uint64)(uintptr_t)Capture.Target.Get()));
@@ -196,7 +197,7 @@ namespace Lumina
             for (ECS::FEntity Member : Members)
             {
                 bDrawsTerrain = bDrawsTerrain || Registry.TryGet<STerrainComponent>(Member) != nullptr;
-                if (const STransformComponent* MemberTransform = Registry.TryGet<STransformComponent>(Member))
+                if (const STransformComponent* MemberTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Member))
                 {
                     const FMatrix4 MemberWorld = MemberTransform->GetWorldMatrix();
                     ChangeHash = CombineHash(ChangeHash, HashBytes(&MemberWorld, sizeof(MemberWorld)));
@@ -253,7 +254,7 @@ namespace Lumina
         });
 
         ViewCaptureStates.RemoveAll([this](const auto& Pair) { return Pair.Value.LastSeenSerial != ExtractSerial; });
-        ScenePrimitives.SetCaptureFilterMasks(Move(FilterMasks), Registry);
+        ScenePrimitives.SetCaptureFilterMasks(Move(FilterMasks));
         ReleaseIdleCaptureViews();
 
         LUMINA_PROFILE_VALUE("ViewCapture/Captures", NumCaptures);

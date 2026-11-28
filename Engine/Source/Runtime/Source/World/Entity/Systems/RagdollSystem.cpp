@@ -178,7 +178,7 @@ namespace Lumina
                     return;
                 }
 
-                SSkeletalMeshComponent& Mesh = PoseTargets.Get<SSkeletalMeshComponent>(Entity);
+                SSkeletalMeshComponent& Mesh = *PoseTargets.TryGetUntracked<SSkeletalMeshComponent>(Entity);
 
                 // Optionally follow the ragdoll root so culling bounds track it, and read bones back there, unless the root follows the entity instead.
                 const bool bRootFollowsEntity = Ragdoll.State == ERagdollState::Powered && Ragdoll.RootDrive == ERagdollRootDrive::FollowEntity;

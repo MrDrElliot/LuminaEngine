@@ -22,7 +22,6 @@ namespace LuminaTerrainCollisionTests
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     // A tilted plane, which every triangle split reproduces exactly, so a hit anywhere can be checked.
@@ -107,7 +106,7 @@ namespace LuminaTerrainCollisionTests
 
         void Step()
         {
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             System->OnExclusiveUpdate(Context());
             Scene().Update(1.0 / 60.0);
             World->FlushCommands();
@@ -289,7 +288,7 @@ namespace LuminaTerrainCollisionTests
     {
         FTerrainCollisionWorld W(false);
         W.SpawnTerrain(513);
-        ECS::Utils::ResolveAllDirtyTransforms(W.Registry());
+        ECS::Utils::PropagateTransforms(W.Registry());
         const FVector3 At = W.SampleWorld(100, 400) + FVector3(0.5f, 0.0f, 0.5f);
         const float Ground = W.World->GetPhysics()->GetGroundHeight(FVector3(At.x, 500.0f, At.z), 1000.0f, ECS::NullEntity, -1.0f);
         EXPECT_NEAR(Ground, W.Expected(100.5f, 400.5f), kQuantization);

@@ -101,23 +101,19 @@ namespace Lumina::EditorEntityUtils
             return;
         }
 
-        FMatrix4 LocalMatrix = WorldMatrix;
+        // One decompose of the gizmo's matrix, then an exact per-component change of space instead of a matrix inverse.
+        FTransform Local(WorldMatrix);
         if (const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity); Parent != ECS::NullEntity)
         {
-            if (STransformComponent* ParentTransform = Registry.TryGet<STransformComponent>(Parent))
+            if (const STransformComponent* ParentTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Parent))
             {
-                LocalMatrix = Math::Inverse(ParentTransform->ComputeWorldTransform().GetMatrix()) * WorldMatrix;
+                Local = Local.GetRelativeTo(ParentTransform->ComputeWorldTransform());
             }
         }
 
-        FVector3 LocalLocation, LocalScale, LocalSkew;
-        FQuat LocalRotation;
-        FVector4 LocalPersp;
-        Math::Decompose(LocalMatrix, LocalScale, LocalRotation, LocalLocation, LocalSkew, LocalPersp);
-
-        Transform->SetLocalLocation(LocalLocation);
-        Transform->SetLocalRotation(LocalRotation);
-        Transform->SetLocalScale(LocalScale);
+        Transform->SetLocalLocation(Local.GetLocation());
+        Transform->SetLocalRotation(Local.GetRotation());
+        Transform->SetLocalScale(Local.GetScale());
     }
 
     void RenameOutlinerRow(FTreeNodeDisplay& Display, FStringView NewName)
@@ -137,7 +133,7 @@ namespace Lumina::EditorEntityUtils
         }
 
         // A lazy resolve propagates to the whole subtree, making a per-descendant call quadratic.
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
 
         FVector3 Min(FLT_MAX);
         FVector3 Max(-FLT_MAX);
@@ -150,7 +146,7 @@ namespace Lumina::EditorEntityUtils
                 return;
             }
 
-            const STransformComponent* Transform = Registry.TryGet<STransformComponent>(E);
+            const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(E);
             if (Transform == nullptr)
             {
                 return;
@@ -158,7 +154,7 @@ namespace Lumina::EditorEntityUtils
 
             const FMatrix4 WorldMatrix = Transform->ComputeWorldTransform().GetMatrix();
 
-            if (const SStaticMeshComponent* Mesh = Registry.TryGet<SStaticMeshComponent>(E))
+            if (const SStaticMeshComponent* Mesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(E))
             {
                 if (Mesh->StaticMesh)
                 {
@@ -170,7 +166,7 @@ namespace Lumina::EditorEntityUtils
                 }
             }
 
-            if (const SSkeletalMeshComponent* Skinned = Registry.TryGet<SSkeletalMeshComponent>(E))
+            if (const SSkeletalMeshComponent* Skinned = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(E))
             {
                 if (Skinned->SkeletalMesh)
                 {
@@ -211,7 +207,7 @@ namespace Lumina::EditorEntityUtils
             return false;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return false;
@@ -235,8 +231,8 @@ namespace Lumina::EditorEntityUtils
         };
 
         // A renderable mesh contributes its local-space AABB scaled by the transform.
-        const SStaticMeshComponent*   Mesh    = Registry.TryGet<SStaticMeshComponent>(Entity);
-        const SSkeletalMeshComponent* Skinned = Registry.TryGet<SSkeletalMeshComponent>(Entity);
+        const SStaticMeshComponent*   Mesh    = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity);
+        const SSkeletalMeshComponent* Skinned = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
         if (Mesh && Mesh->StaticMesh)
         {
             const SAABB Local = Mesh->GetAABB();

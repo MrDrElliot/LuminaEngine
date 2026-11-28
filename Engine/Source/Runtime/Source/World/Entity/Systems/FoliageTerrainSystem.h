@@ -1,11 +1,12 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "EntitySystem.h"
 #include "Core/Object/ObjectMacros.h"
 #include "World/Entity/Components/FoliageComponent.h"
 #include "World/Entity/Components/TerrainComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
-#include "World/Scene/RenderScene/RenderDirtyTracker.h"
 #include "FoliageTerrainSystem.generated.h"
 
 namespace Lumina
@@ -24,9 +25,8 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<STransformComponent>> Terrains;
-        ECS::TQuery<ECS::Write<STerrainComponent>> TerrainResets;
-        ECS::TQuery<ECS::Write<SFoliageComponent>> FoliageSets;
-        TRes<FRenderDirtyTracker> DirtyTracker;
+        ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Terrains;
+        ECS::TQuery<ECS::Write<STerrainComponent>, ECS::Allow<SDisabledTag>> TerrainResets;
+        ECS::TQuery<ECS::Write<SFoliageComponent>, ECS::Allow<SDisabledTag>> FoliageSets;
     };
 }

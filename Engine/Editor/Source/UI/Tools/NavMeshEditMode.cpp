@@ -52,7 +52,7 @@ namespace Lumina
         }
 
         // Authoring aids, so a volume or link is visible while it is being placed rather than only after a bake.
-        auto ModifierView = World->View<SNavModifierComponent, STransformComponent>();
+        auto ModifierView = World->View<SNavModifierComponent, ECS::Read<STransformComponent>>();
         for (ECS::FEntity Entity : ModifierView)
         {
             const SNavModifierComponent& Modifier = ModifierView.Get<SNavModifierComponent>(Entity);
@@ -61,14 +61,14 @@ namespace Lumina
                 continue;
             }
 
-            const FTransform& WT = ModifierView.Get<STransformComponent>(Entity).ComputeWorldTransform();
+            const FTransform& WT = ModifierView.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
             const FVector3 Scale = WT.GetScale();
-            const FVector3 Center = WT.GetLocation() + Math::Rotate(WT.GetRotation(), Modifier.Offset * Scale);
+            const FVector3 Center = WT.TransformPosition(Modifier.Offset);
             const FVector3 Half(Modifier.Extents.x * Math::Abs(Scale.x), Modifier.Extents.y * Math::Abs(Scale.y), Modifier.Extents.z * Math::Abs(Scale.z));
             World->GetDebugInterface()->DrawBox(Center, Half, WT.GetRotation(), ModifierColor(Modifier.Area), 1.5f, true, -1.0f);
         }
 
-        auto LinkView = World->View<SNavLinkComponent, STransformComponent>();
+        auto LinkView = World->View<SNavLinkComponent, ECS::Read<STransformComponent>>();
         for (ECS::FEntity Entity : LinkView)
         {
             const SNavLinkComponent& Link = LinkView.Get<SNavLinkComponent>(Entity);
@@ -77,9 +77,9 @@ namespace Lumina
                 continue;
             }
 
-            const FMatrix4 World4 = LinkView.Get<STransformComponent>(Entity).ComputeWorldTransform().GetMatrix();
-            const FVector3 Start = FVector3(World4 * FVector4(Link.Start, 1.0f));
-            const FVector3 End   = FVector3(World4 * FVector4(Link.End,   1.0f));
+            const FTransform LinkWorld = LinkView.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
+            const FVector3 Start = LinkWorld.TransformPosition(Link.Start);
+            const FVector3 End   = LinkWorld.TransformPosition(Link.End);
             World->GetDebugInterface()->DrawSphere(Start, Link.Radius, kLinkColor, 12, 1.5f, true, -1.0f);
             World->GetDebugInterface()->DrawSphere(End,   Link.Radius, kLinkColor, 12, 1.5f, true, -1.0f);
 

@@ -27,6 +27,7 @@ namespace Lumina
         const ECS::FSparseSet*                          Sources[kLinkedSources] = {};
 
         FMeshResolveCache*                              ResolveCache = &FMeshResolveCache::Get();
+        FMeshResolveQueue*                              ResolveQueue = nullptr;
 
         explicit FSyncPools(ECS::FRegistry& Registry)
             : Transform(Registry.GetStorage<STransformComponent>())
@@ -35,6 +36,7 @@ namespace Lumina
             , DynamicMesh(Registry.GetStorage<SDynamicMeshComponent>())
             , Foliage(Registry.GetStorage<SFoliageComponent>())
             , Disabled(Registry.GetStorage<SDisabledTag>().GetSet())
+            , ResolveQueue(FMeshResolveQueue::Find(Registry))
         {
             Sources[(uint32)EPrimitiveSource::StaticMesh]   = StaticMesh.GetSet();
             Sources[(uint32)EPrimitiveSource::DynamicMesh]  = DynamicMesh.GetSet();

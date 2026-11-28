@@ -69,7 +69,7 @@ namespace Lumina
                 }
 
                 const CStaticMesh* Mesh = Type.Mesh.Get();
-                if (Mesh == nullptr || Mesh->HasAnyFlag(OF_NeedsLoad) || Mesh->GetMeshResource().MeshletData.IsEmpty())
+                if (Mesh == nullptr || Mesh->HasAnyFlag(OF_NeedsLoad) || !Mesh->HasPublishedMeshlets())
                 {
                     bSourcesReady = false;
                     continue;

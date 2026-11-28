@@ -232,7 +232,7 @@ internal unsafe struct ViewCursor : IDisposable
                 continue;
             }
             bool bWrite = (Header->WriteMask & (1u << i)) != 0;
-            nint Found = bWrite ? Native.GetComponent(Header->World, EntityId, Token) : Native.GetComponentRead(Header->World, EntityId, Token);
+            nint Found = bWrite ? Native.GetComponent(Header->World, EntityId, Token) : Native.GetComponentRead(Header->World, EntityId, Token, null);
             if (Found == 0)
             {
                 return false;

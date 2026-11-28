@@ -5,6 +5,7 @@
 #include "Scripting/ScriptableTest.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Systems/EntitySystem.h"
+#include "World/World.h"
 
 using namespace Lumina;
 
@@ -64,4 +65,61 @@ TEST(SystemParams, AQueryBuiltOutsideTheSystemNeverJoinsIt)
     System->ConfigureSystem();
 
     EXPECT_FALSE(Algo::Contains(System->GetAccess().Writes, IdOf<SDisabledTag>()));
+}
+
+// Bevy's Res and ResMut change detection, measured from the end of the system's last run.
+TEST(SystemParams, AResourceReportsChangesSinceTheSystemsLastRun)
+{
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    TStrongObjectPtr<CSystemParamTest> System(NewObject<CSystemParamTest>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    System->SetOwningWorld(World.Get());
+    System->ConfigureSystem();
+
+    EXPECT_TRUE(System->State.IsAdded()) << "binding creates the resource, which is new to the first run";
+    System->CompleteParamRuns();
+    EXPECT_FALSE(System->State.IsAdded());
+    EXPECT_FALSE(System->State.IsChanged());
+
+    EXPECT_EQ(System->State.Read().Value, 0);
+    EXPECT_FALSE(System->State.SetIfChanged(&FSystemParamTestState::Value, 0));
+    EXPECT_FALSE(System->State.IsChanged()) << "a read, or a write of the value already there, is no change";
+
+    System->State->Value = 3;
+    EXPECT_TRUE(System->State.IsChanged());
+    System->CompleteParamRuns();
+    EXPECT_FALSE(System->State.IsChanged()) << "the next run does not see its own last write";
+
+    World->GetEntityRegistry().Ctx().MarkChanged<FSystemParamTestState>();
+    EXPECT_TRUE(System->State.IsChanged()) << "a raw writer outside any system stamps by hand";
+}
+
+TEST(SystemParams, RunIfGatesTheSystemOnEveryCondition)
+{
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    TStrongObjectPtr<CEntitySystemTest> System(NewObject<CEntitySystemTest>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    System->SetOwningWorld(World.Get());
+    System->ConfigureSystem();
+    World->GetEntityRegistry().Ctx().Emplace<FSystemParamTestState>();
+
+    const SSystemContext Context;
+    EXPECT_TRUE(System->ShouldRun(Context)) << "no condition leaves only HasWork";
+
+    System->RunIf(RunConditions::ResourceChanged<FSystemParamTestState>());
+    EXPECT_TRUE(System->ShouldRun(Context)) << "a resource made since the last run counts as changed";
+    System->CompleteParamRuns();
+    EXPECT_FALSE(System->ShouldRun(Context));
+    EXPECT_FALSE(System->ShouldRun(Context)) << "asking twice without a run changes nothing";
+
+    World->GetEntityRegistry().Ctx().MarkChanged<FSystemParamTestState>();
+    EXPECT_TRUE(System->ShouldRun(Context));
+
+    const FRunConditionContext Probe{ World->GetEntityRegistry(), 0 };
+    const FRunCondition Yes = [](const FRunConditionContext&) { return true; };
+    const FRunCondition No  = [](const FRunConditionContext&) { return false; };
+    EXPECT_FALSE(RunConditions::Not(Yes)(Probe));
+    EXPECT_FALSE(RunConditions::And(Yes, No)(Probe));
+    EXPECT_TRUE(RunConditions::Or(No, Yes)(Probe));
+    EXPECT_TRUE(RunConditions::ResourceExists<FSystemParamTestState>()(Probe));
 }

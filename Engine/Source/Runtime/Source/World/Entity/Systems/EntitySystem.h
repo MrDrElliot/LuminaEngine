@@ -4,6 +4,8 @@
 
 #include "SystemContext.h"
 #include "SystemAccess.h"
+#include "RunCondition.h"
+#include "Scripting/ScriptCallback.h"
 #include "Containers/FunctionRef.h"
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
@@ -17,6 +19,19 @@ namespace Lumina
 {
     class CSaveGame;
     class CWorld;
+
+    // Bevy's configure_sets, the order and conditions a set gives every system that joins it. Any system may configure any set, and the world merges them.
+    struct FSystemSetConfig
+    {
+        FName                  Set;
+        TVector<FName>         RunsAfter;
+        TVector<FName>         RunsBefore;
+        TVector<FRunCondition> Conditions;
+
+        FSystemSetConfig& After(FName System) { RunsAfter.Add(System); return *this; }
+        FSystemSetConfig& Before(FName System) { RunsBefore.Add(System); return *this; }
+        FSystemSetConfig& RunIf(FRunCondition Condition) { Conditions.Add(Move(Condition)); return *this; }
+    };
 
     // One stage-scheduled worker over a world's component store, instanced once per world.
     REFLECT(Scriptable)
@@ -84,6 +99,32 @@ namespace Lumina
         FUNCTION()
         void QueuesNoCommands();
 
+        // Bevy's run_if, asked with HasWork as each stage starts; every condition must pass, and a skipped run leaves the last run where it was.
+        void RunIf(FRunCondition Condition);
+
+        // Orders and gates every member of Set, which this system need not join. Cleared with the rest of this system's declarations when it is configured again.
+        FSystemSetConfig& ConfigureSet(FName Set);
+        const TVector<FSystemSetConfig>& GetSetConfigs() const { return SetConfigs; }
+        uint32 GetLastRunTick() const { return LastRunTick; }
+
+        // RunIf for C#, whose closure answers nonzero to run and is handed this system's last run tick.
+        FUNCTION(ScriptInternal)
+        void RunIfScript(SScriptCallback Condition);
+
+        // ConfigureSet for C#, one clause per call.
+        FUNCTION(ScriptInternal)
+        void SetRunsAfter(FName Set, FName System);
+
+        FUNCTION(ScriptInternal)
+        void SetRunsBefore(FName Set, FName System);
+
+        FUNCTION(ScriptInternal)
+        void SetRunIfScript(FName Set, SScriptCallback Condition);
+
+        // The world a C# run condition reads its resources from, taken while Configure runs.
+        FUNCTION(ScriptInternal)
+        uint64 GetOwningWorldHandle() const { return reinterpret_cast<uint64>(OwningWorld); }
+
         template<typename... Ts>
         void RunsAfter() { (RunsAfterSystem(Ts::StaticClass()->GetName()), ...); }
 
@@ -124,6 +165,12 @@ namespace Lumina
         bool HasStarted() const { return bStarted; }
         void MarkStarted() { bStarted = true; }
 
+        // The world calls this after OnUpdate, so every member that keeps a last run measures from the end of this one.
+        void CompleteParamRuns();
+
+        // Every run condition and then HasWork, which the world asks on the main thread as each stage starts.
+        NODISCARD bool ShouldRun(const SSystemContext& Context);
+
     protected:
 
         CWorld* GetOwningWorld() const { return OwningWorld; }
@@ -140,6 +187,10 @@ namespace Lumina
         friend RUNTIME_API void RegisterSystemParam(void* Param, const FSystemParamOps& Ops);
 
         void ExcludeParamFromHasWork(const void* Param);
+
+        TVector<FRunCondition> Conditions;
+        TVector<FSystemSetConfig> SetConfigs;
+        uint32 LastRunTick = 0;
 
         struct FRegisteredParam
         {

@@ -16,11 +16,24 @@ namespace Lumina
 
         RequireUpdate(EUpdateStage::FrameEnd);
         RunsAfter<CCameraSystem>();
-        ExcludeFromHasWork(AllSources, Transforms);
+        ExcludeFromHasWork(Transforms);
     }
 
 	namespace AudioSystemInternal
 	{
+		// Rearming clears bReady, so a play-on-ready source starts again once its entity is enabled.
+		template<typename TSource>
+		void StopSource(TSource& Audio, bool bRearm)
+		{
+			if (Audio.bPlaying && Audio.ActiveHandle.IsValid())
+			{
+				Audio::Context().StopSound(Audio.ActiveHandle);
+			}
+			Audio.ActiveHandle = SAudioHandle::Invalid();
+			Audio.bPlaying = false;
+			Audio.bReady = Audio.bReady && !bRearm;
+		}
+
 		struct FVolumeGroupWinner
 		{
 			FName        Group;
@@ -167,18 +180,10 @@ namespace Lumina
 			return;
 		}
 
-		// Stop all sounds owned by audio source components in this world.
-		auto StopOwnedSound = [](auto Audio)
-		{
-			if (Audio.Get().bPlaying && Audio.Get().ActiveHandle.IsValid())
-			{
-				Audio::Context().StopSound(Audio.Get().ActiveHandle);
-				Audio->ActiveHandle = SAudioHandle::Invalid();
-				Audio->bPlaying = false;
-			}
-		};
-		AllSources.ForEach(StopOwnedSound);
-		ProceduralSources.ForEach(StopOwnedSound);
+		// Through the registry, which skips nobody, so a disabled entity's voice stops with the rest.
+		ECS::FRegistry& Registry = Context.GetRegistry();
+		Registry.View<SAudioSourceComponent>().ForEach([](SAudioSourceComponent& Audio) { AudioSystemInternal::StopSource(Audio, false); });
+		Registry.View<SProceduralAudioComponent>().ForEach([](SProceduralAudioComponent& Audio) { AudioSystemInternal::StopSource(Audio, false); });
 
 		Volumes.ForEach([](ECS::TMut<SAudioVolumeComponent> Volume)
 		{
@@ -201,6 +206,9 @@ namespace Lumina
 		{
 			return;
 		}
+
+		NewlyDisabledSources.ForEach([](ECS::TMut<SAudioSourceComponent> Source) { StopSource(Source.GetMut(), true); });
+		NewlyDisabledProcedural.ForEach([](ECS::TMut<SProceduralAudioComponent> Source) { StopSource(Source.GetMut(), true); });
 
 		const CAudioSettings* Settings = GetDefault<CAudioSettings>();
 		const float DeltaTime = Context.GetDeltaTime();

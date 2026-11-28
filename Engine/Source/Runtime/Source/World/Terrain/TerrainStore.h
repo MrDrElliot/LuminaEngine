@@ -123,6 +123,10 @@ namespace Lumina
         // Holds samples, which includes a tile starting on the map's last sample, since its neighbors read that sample.
         bool   HasTileData(int32 Depth, int32 X, int32 Y) const;
         FTileRef GetTile(uint32 Node) const;
+
+        // Copies each row a tile span at a time, with DataOf giving a tile's samples or null for zeros.
+        template<typename T, typename TDataOf>
+        void ReadRect(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, T* Out, TDataOf&& DataOf) const;
         FTileRef DecodeTile(uint32 Node) const;
         void   PublishTile(uint32 Node, FTileRef Tile, bool bDirty);
         void   TrimCache(int64 Budget) const;

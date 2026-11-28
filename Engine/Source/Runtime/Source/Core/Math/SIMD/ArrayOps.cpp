@@ -2,9 +2,71 @@
 
 #include "SIMDConfig.h"
 #include "VFloat8.h"
+#include "VInt8.h"
+#include "Memory/Memcpy.h"
 
 namespace Lumina::SIMD
 {
+    namespace
+    {
+        // For each 8-bit keep mask, the kept lanes in order as 4-bit fields, so one broadcast and shift yields the permute.
+        struct FCompactTable
+        {
+            uint32 Lanes[256];
+
+            constexpr FCompactTable() : Lanes{}
+            {
+                for (uint32 Mask = 0; Mask < 256; ++Mask)
+                {
+                    uint32 Packed = 0;
+                    uint32 Slot = 0;
+                    for (uint32 Lane = 0; Lane < 8; ++Lane)
+                    {
+                        if ((Mask >> Lane) & 1u)
+                        {
+                            Packed |= Lane << (4u * Slot++);
+                        }
+                    }
+                    Lanes[Mask] = Packed;
+                }
+            }
+        };
+        constexpr FCompactTable kCompactTable;
+    }
+
+    int32 CompactKept32(void* Data, const uint8* KeepMask, int32 Count)
+    {
+        // Moved as float bits and never read as numbers, so any 4-byte element passes through unchanged.
+        float* Elements = static_cast<float*>(Data);
+        const VInt8 FieldShifts(0, 4, 8, 12, 16, 20, 24, 28);
+        const VInt8 FieldMask = VInt8::Broadcast(0xF);
+
+        int32 Kept = 0;
+        int32 i = 0;
+        for (; i + 8 <= Count; i += 8)
+        {
+            uint64 Bytes;
+            Memory::Memcpy(&Bytes, KeepMask + i, sizeof(Bytes));
+            const __m128i Dropped = _mm_cmpeq_epi8(_mm_cvtsi64_si128((int64)Bytes), _mm_setzero_si128());
+            const uint32 Mask = ~(uint32)_mm_movemask_epi8(Dropped) & 0xFFu;
+
+            // The store can run up to 8 lanes past Kept, which never passes i + 8 since Kept <= i.
+            const VInt8 Lanes = And(ShiftRightLogical(VInt8::Broadcast((int32)kCompactTable.Lanes[Mask]), FieldShifts), FieldMask);
+            Permute(VFloat8::Load(Elements + i), Lanes).Store(Elements + Kept);
+            Kept += (int32)_mm_popcnt_u32(Mask);
+        }
+
+        uint32* Words = static_cast<uint32*>(Data);
+        for (; i < Count; ++i)
+        {
+            if (KeepMask[i] != 0)
+            {
+                Words[Kept++] = Words[i];
+            }
+        }
+        return Kept;
+    }
+
     void LerpArray(float* Out, const float* A, const float* B, int32 Count, float Alpha)
     {
         const VFloat8 VAlpha    = VFloat8::Broadcast(Alpha);

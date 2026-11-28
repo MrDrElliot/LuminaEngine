@@ -62,104 +62,28 @@ namespace Lumina::ECS::Utils
 	// The current world transform composed from the nearest ancestor that has not moved, writing nothing, so any thread may call it.
 	RUNTIME_API FTransform ComputeWorldTransform(const ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-	// The frame's propagation, which drains the dirty queue so the cost follows what moved, and fans out across workers for large sets.
-	RUNTIME_API void ResolveAllDirtyTransforms(ECS::FRegistry& Registry);
+	// Bevy's propagate step. Pulls every transform stamped since the last pass from the change ticks and recomposes the subtrees under them.
+	RUNTIME_API void PropagateTransforms(ECS::FRegistry& Registry);
 
-	// True if any hierarchical transform moved since the last propagation, one relaxed load, so a propagation point can skip when nothing did.
-	RUNTIME_API bool AnyTransformsDirty(ECS::FRegistry& Registry);
+	// True when a transform was stamped since the last propagation, read from the pool's newest stamp, so a propagation point can skip.
+	RUNTIME_API bool HasUnpropagatedTransforms(const ECS::FRegistry& Registry);
 
-	/**
-	 * The one piece of the dirty state that has to be readable INLINE: the gate every world read checks
-	 * to decide whether a resolve is owed.
-	 *
-	 * It lives in the header, and FTransformDirtyState derives from it, so STransformComponent can answer
-	 * "is anything dirty?" with a load through a pointer it already cached at Bind. Reading it through the
-	 * opaque state instead meant every GetWorld* re-derived the state from the registry context first --
-	 * a type-keyed hash lookup, per call, to discover that nothing had moved.
-	 */
-	// Takes a flat entity's move as it happens, while its transform is still hot, for a consumer that would otherwise re-read every mover after the drain.
-	struct FFlatMoveWriter
+	// Every live entity of Pool stamped after Since, once each, gathered across workers for a large pool. A reader keeps its own Since, as a Bevy system keeps its last run.
+	RUNTIME_API void CollectChangedSince(const ECS::FSparseSet& Pool, uint32 Since, TVector<ECS::FEntity>& Out);
+
+	// Shared by every transform of a registry and read inline, so a world read knows without a lookup whether a propagation is owed.
+	struct FTransformPropagation
 	{
-		// False hands the move to the consumer's moved list as usual.
-		bool (*Write)(void* Context, ECS::FEntity Entity, const FTransform& World) = nullptr;
-		void*  Context  = nullptr;
-
-		// The moved list this writer stands in for, which a taken move then skips.
-		uint32 Consumer = Constants::kIndexNoneU32;
+		// Stamps newer than this tick have not been carried down the hierarchy yet.
+		std::atomic<uint32> PropagatedTick{ 0 };
 	};
 
-	struct FTransformDirtyGate
-	{
-		std::atomic<bool> bAnyDirty{ true };
+	RUNTIME_API FTransformPropagation* EnsureTransformPropagation(ECS::FRegistry& Registry);
 
-		// Set and cleared only between frames, while no system writes transforms.
-		std::atomic<const FFlatMoveWriter*> FlatMoveWriter{ nullptr };
-
-		/**
-		 * Bumped once per drain of the moved channel (i.e. once a frame). A flat setter publishes only when
-		 * its component's stamp differs, so an entity written several times in a frame -- SetLocation then
-		 * SetRotation then SetScale is the ordinary case -- enqueues once instead of once per call.
-		 *
-		 * A stamp rather than a flag because a flag would need clearing, and the only place to clear it is a
-		 * pass over the drained entities: one random-access component lookup each, which costs more for the
-		 * write-once entities than the duplicates it saves. Starts at 1 so a zero-initialized component never
-		 * matches on its first write.
-		 */
-		std::atomic<uint32> PublishEpoch{ 1 };
-	};
-
-	// Derives from FTransformDirtyGate, single and non-virtual, so the two pointers are interchangeable.
-	struct FTransformDirtyState;
-	RUNTIME_API FTransformDirtyState* EnsureTransformDirtyState(ECS::FRegistry& Registry);
-
-	// The same object seen as its gate, for callers that only have the forward declaration.
-	RUNTIME_API FTransformDirtyGate* EnsureTransformDirtyGate(ECS::FRegistry& Registry);
-
-	// The exact test the resolve uses for its flat path, so STransformComponent::bIsFlat never disagrees with it.
+	// The exact test the propagation uses for its flat path, so STransformComponent::bIsFlat never disagrees with it.
 	RUNTIME_API bool IsEntityTransformFlat(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-	// A flat setter already made world equal local, so this only records the move and queues a bodied entity's physics re-sync, and a move the gate's writer took skips that writer's consumer.
-	RUNTIME_API void PublishFlatMove(FTransformDirtyGate* Gate, ECS::FEntity Entity, bool bPublish, bool bQueueBody, bool bTaken);
-
-	// Offers a flat move to the gate's writer, reporting whether it took it.
-	FORCEINLINE bool TakeFlatMove(const FTransformDirtyGate* Gate, ECS::FEntity Entity, const FTransform& World)
-	{
-		const FFlatMoveWriter* Writer = Gate != nullptr ? Gate->FlatMoveWriter.load(std::memory_order_acquire) : nullptr;
-		return Writer != nullptr && Writer->Write(Writer->Context, Entity, World);
-	}
-
-	// Installs a writer for the registry's flat moves, false when another holds the gate. Only while no system writes transforms.
-	RUNTIME_API bool SetFlatMoveWriter(ECS::FRegistry& Registry, const FFlatMoveWriter* Writer);
-
-	// Removes the writer if it is still the installed one.
-	RUNTIME_API void ClearFlatMoveWriter(ECS::FRegistry& Registry, const FFlatMoveWriter* Writer);
-
-	// Lock-free from any thread. The resolve and body queues are deduped by the caller's own guards, and bodiless entities pass bQueueBody false.
-	RUNTIME_API void QueueDirtyTransform(FTransformDirtyGate* Gate, ECS::FEntity Entity, bool bQueueTransform, bool bQueueBody);
-
-	// One queue lock for a batch a parallel writer gathered, since an enqueue per entity from many threads contends on the queue.
-	RUNTIME_API void QueueDirtyTransforms(FTransformDirtyGate* Gate, const ECS::FEntity* Entities, uint32 Count);
-
-
-	inline constexpr uint32 kMaxMovedTransformConsumers = 4;
-
-	// A filtered consumer records only the entities it marks with SetMovedTransformInterest, so a world of moving props costs it nothing.
-	RUNTIME_API uint32 AddMovedTransformConsumer(ECS::FRegistry& Registry, bool bFiltered = false);
-
-	// Whether a filtered consumer records this entity's moves. Only while no system writes transforms, since publishers read it unlocked.
-	RUNTIME_API void SetMovedTransformInterest(ECS::FRegistry& Registry, uint32 Consumer, ECS::FEntity Entity, bool bInterested);
-	RUNTIME_API void RemoveMovedTransformConsumer(ECS::FRegistry& Registry, uint32 Consumer);
-
-	// Appends every entity moved since this consumer last drained, false when none. Only while no system writes transforms, since a setter racing the epoch bump loses its publish.
-	RUNTIME_API bool DrainMovedTransforms(ECS::FRegistry& Registry, uint32 Consumer, TVector<ECS::FEntity>& Out);
-
-	// Reports an entity whose drawn pose changed while its transform did not.
-	RUNTIME_API void PublishMovedTransform(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
-	// Call once at the physics boundary, just before the body sync consumes the tags.
-	RUNTIME_API void FlushDirtyPhysicsBodies(ECS::FRegistry& Registry);
-
-	// For a load, a raw store into LocalTransform or a bit-copied component, which raised none of a setter's signals. Game thread only.
+	// For a load, a raw store into LocalTransform or a bit-copied component, none of which went through mutable access. Game thread only.
 	RUNTIME_API void MarkTransformDirty(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
 	RUNTIME_API FQuat    GetEntityRotation(ECS::FRegistry& Registry, ECS::FEntity Entity);
@@ -171,6 +95,9 @@ namespace Lumina::ECS::Utils
 
 	// Rotates in world space against the parent's current world rotation, computed without a lock so parallel writers of disjoint entities may call it.
 	RUNTIME_API void SetEntityWorldRotation(ECS::FRegistry& Registry, ECS::FEntity Entity, const FQuat& WorldRotation);
+
+	// Bevy's set_if_neq for a transform. Writes, and so stamps, only when the value differs, and reports whether it did.
+	RUNTIME_API bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform);
 
 	RUNTIME_API bool EntityHasTag(const FName& Tag, ECS::FRegistry& Registry, ECS::FEntity Entity);
 

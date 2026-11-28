@@ -277,6 +277,7 @@ namespace Lumina::Physics
             {
                 return;
             }
+            bEnabled = bEnabled && !Character.bEntityDisabled;
             if (bEnabled)
             {
                 if (Box3DUtils::IsSafePose(Character.Position, Character.Rotation))
@@ -356,7 +357,7 @@ namespace Lumina::Physics
             return;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return;
@@ -408,6 +409,16 @@ namespace Lumina::Physics
         Component->Character = Move(Handle);
         Component->LastBodyPosition = Component->Character->Position;
         Component->LastBodyRotation = Component->Character->Rotation;
+        if (Registry.IsDisabled(Entity))
+        {
+            ApplyCharacterEnabled(*Component->Character, false);
+        }
+    }
+
+    void FBox3DPhysicsScene::ApplyCharacterEnabled(FPhysicsCharacterHandle& Character, bool bEnabled)
+    {
+        Character.bEntityDisabled = !bEnabled;
+        SetProxyEnabled(Character, bEnabled);
     }
 
     void FBox3DPhysicsScene::OnCharacterComponentUpdated(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -599,7 +610,7 @@ namespace Lumina::Physics
             SCharacterMovementComponent* Movement = Entity.IsTombstone() ? nullptr : MovementStorage.TryGet(Entity);
             SCharacterPhysicsComponent* Physics = Movement != nullptr ? &PhysicsStorage.GetAtDense(Dense) : nullptr;
             CharacterPrepMovements[Dense] = Movement;
-            CharacterPrepStates[Dense] = Physics != nullptr && Physics->Character
+            CharacterPrepStates[Dense] = Physics != nullptr && Physics->Character && !Physics->Character->bEntityDisabled
                 ? PrepareCharacter(Registry, Entity, *Physics, *Movement, FixedDt, false)
                 : ECharacterPrep::Skip;
         };
@@ -1174,7 +1185,7 @@ namespace Lumina::Physics
         SCharacterMovementComponent& Movement, float FixedDt)
     {
         FPhysicsCharacterHandle& Character = *Physics.Character;
-        const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return;

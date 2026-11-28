@@ -145,11 +145,11 @@ namespace Lumina
         }
         Bodies.Reset();
         ECS::FRegistry& Registry = Context.GetRegistry();
-        Registry.View<SCharacterPhysicsComponent, STransformComponent>().ForEach([&](ECS::FEntity, const SCharacterPhysicsComponent&, const STransformComponent& Transform)
+        Registry.View<SCharacterPhysicsComponent, ECS::Read<STransformComponent>>().ForEach([&](ECS::FEntity, const SCharacterPhysicsComponent&, const STransformComponent& Transform)
         {
             Bodies.Add(Transform.GetWorldLocation());
         });
-        Registry.View<SRigidBodyComponent, STransformComponent>().ForEach([&](ECS::FEntity, const SRigidBodyComponent& Body, const STransformComponent& Transform)
+        Registry.View<SRigidBodyComponent, ECS::Read<STransformComponent>>().ForEach([&](ECS::FEntity, const SRigidBodyComponent& Body, const STransformComponent& Transform)
         {
             if (Body.BodyType != EBodyType::Static)
             {
@@ -341,7 +341,7 @@ namespace Lumina
         GatherSources(Context, bAnyStreams);
 
         TVector<ECS::FEntity> Live;
-        Context.GetRegistry().View<STerrainColliderComponent, STerrainComponent, STransformComponent>().ForEach(
+        Context.GetRegistry().View<STerrainColliderComponent, STerrainComponent, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity Entity, const STerrainColliderComponent& Collider, STerrainComponent& Terrain, const STransformComponent& Transform)
         {
             if (Terrain.Store == nullptr || Terrain.Resolution < 2)

@@ -139,9 +139,11 @@ namespace Lumina
             return Queue != nullptr && Queue->NumUnread(Param.Cursor) != 0;
         }
 
+        // A C# resource field reads LastRunTick for IsChanged, which the run's end moves on as the C++ params do theirs.
         const FSystemParamOps GManagedBoundOps
         {
-            .Bind = [](void* Param, CWorld& World) { static_cast<FManagedSystemParam*>(Param)->World = &World; },
+            .Bind        = [](void* Param, CWorld& World) { static_cast<FManagedSystemParam*>(Param)->World = &World; },
+            .CompleteRun = [](void* Param) { static_cast<FManagedSystemParam*>(Param)->LastRunTick = ECS::FSparseSet::AdvanceChangeTick(); },
         };
 
         const FSystemParamOps GManagedWorkOps
@@ -287,6 +289,79 @@ namespace Lumina
         return !bAnySay;
     }
 
+    void CEntitySystem::RunIf(FRunCondition Condition)
+    {
+        Conditions.Add(Move(Condition));
+    }
+
+    FSystemSetConfig& CEntitySystem::ConfigureSet(FName Set)
+    {
+        FSystemSetConfig& Config = SetConfigs.EmplaceGetRef();
+        Config.Set = Set;
+        return Config;
+    }
+
+    namespace
+    {
+        FRunCondition ScriptCondition(SScriptCallback Condition)
+        {
+            // Shared, so the copyable condition releases the closure's handle once its last copy goes.
+            const TSharedPtr<FScriptCallbackOwner> Owner = MakeShared<FScriptCallbackOwner>(Condition);
+            return [Owner](const FRunConditionContext& Context)
+            {
+                return Scripting::InvokeScriptCallbackRepeating(Owner->Callback, Context.LastRun) != 0;
+            };
+        }
+    }
+
+    void CEntitySystem::RunIfScript(SScriptCallback Condition)
+    {
+        RunIf(ScriptCondition(Condition));
+    }
+
+    void CEntitySystem::SetRunsAfter(FName Set, FName System)
+    {
+        ConfigureSet(Set).After(System);
+    }
+
+    void CEntitySystem::SetRunsBefore(FName Set, FName System)
+    {
+        ConfigureSet(Set).Before(System);
+    }
+
+    void CEntitySystem::SetRunIfScript(FName Set, SScriptCallback Condition)
+    {
+        ConfigureSet(Set).RunIf(ScriptCondition(Condition));
+    }
+
+    bool CEntitySystem::ShouldRun(const SSystemContext& Context)
+    {
+        if (OwningWorld != nullptr && !Conditions.IsEmpty())
+        {
+            const FRunConditionContext ConditionContext{ OwningWorld->GetEntityRegistry(), LastRunTick };
+            for (const FRunCondition& Condition : Conditions)
+            {
+                if (!Condition(ConditionContext))
+                {
+                    return false;
+                }
+            }
+        }
+        return HasWork(Context);
+    }
+
+    void CEntitySystem::CompleteParamRuns()
+    {
+        LastRunTick = ECS::FSparseSet::AdvanceChangeTick();
+        for (const FRegisteredParam& Registered : Params)
+        {
+            if (Registered.Ops->CompleteRun != nullptr)
+            {
+                Registered.Ops->CompleteRun(Registered.Param);
+            }
+        }
+    }
+
     void CEntitySystem::ExcludeParamFromHasWork(const void* Param)
     {
         for (FRegisteredParam& Registered : Params)
@@ -429,6 +504,8 @@ namespace Lumina
         After.Reset();
         Before.Reset();
         Sets.Reset();
+        Conditions.Reset();
+        SetConfigs.Reset();
         Access = FSystemAccess();
         Access.bExclusive = bExclusiveClass;
 

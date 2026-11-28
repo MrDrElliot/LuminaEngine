@@ -84,12 +84,12 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SSimpleAnimationComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SDisabledTag>, ECS::Without<SFollowerPoseComponent>> SimpleAnimators;
-        ECS::TQuery<ECS::Write<SAnimationGraphComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SDisabledTag>, ECS::Without<SFollowerPoseComponent>> GraphAnimators;
-        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>, ECS::Without<SDisabledTag>> Meshes;
-        ECS::TQuery<ECS::Write<SFollowerPoseComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SDisabledTag>> Followers;
-        ECS::TQuery<ECS::Read<SFollowerPoseComponent>> PoseLinks;
-        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>> LeaderMeshes;
+        ECS::TQuery<ECS::Write<SSimpleAnimationComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SFollowerPoseComponent>> SimpleAnimators;
+        ECS::TQuery<ECS::Write<SAnimationGraphComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SFollowerPoseComponent>> GraphAnimators;
+        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>> Meshes;
+        ECS::TQuery<ECS::Write<SFollowerPoseComponent>, ECS::Write<SSkeletalMeshComponent>> Followers;
+        ECS::TQuery<ECS::Read<SFollowerPoseComponent>, ECS::Allow<SDisabledTag>> PoseLinks;
+        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> LeaderMeshes;
         TRes<FKinematicsState> KinematicsState;
         TRes<SWorldSettingsState> WorldSettings;
         ECS::TEventWriter<SAnimMontageStartedEvent> MontageStarted;

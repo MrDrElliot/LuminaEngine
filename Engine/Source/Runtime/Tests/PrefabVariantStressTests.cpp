@@ -91,7 +91,7 @@ namespace
         {
             FNodeState& S = Out[ID];
             S.Parent = ParentIDOf(Registry, E);
-            if (const STransformComponent* T = Registry.TryGet<STransformComponent>(E))
+            if (const STransformComponent* T = Registry.TryGet<ECS::Read<STransformComponent>>(E))
             {
                 S.bTransform = true;
                 S.Location = T->GetLocalLocation();
@@ -160,7 +160,7 @@ namespace
     {
         for (auto& [ID, E] : Index(Registry))
         {
-            const STransformComponent* T = Registry.TryGet<STransformComponent>(E);
+            const STransformComponent* T = Registry.TryGet<ECS::Read<STransformComponent>>(E);
             if (T == nullptr)
             {
                 return std::string(*ID) + " has no transform";
@@ -210,7 +210,7 @@ namespace
             const FName Parent = IDOf(World.GetHierarchy().GetParent(E));
             const FName WantParent = W.Parent.IsNone() ? RootID : W.Parent;
             if (Parent != WantParent) return N + " instance parent " + *WantParent + " became " + *Parent;
-            const STransformComponent* T = World.TryGet<STransformComponent>(E);
+            const STransformComponent* T = World.TryGet<ECS::Read<STransformComponent>>(E);
             if (T == nullptr) return N + " instance has no transform";
             if (!Near(T->GetLocalLocation(), W.Location))
             {
@@ -241,7 +241,6 @@ namespace
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
         ECS::Utils::MarkTransformDirty(Registry, Entity);
     }
 
@@ -257,7 +256,7 @@ namespace
     // What the end of a frame does, so a later refresh reads current world matrices.
     void EndFrame(CWorld* World)
     {
-        ECS::Utils::ResolveAllDirtyTransforms(World->GetEntityRegistry());
+        ECS::Utils::PropagateTransforms(World->GetEntityRegistry());
     }
 
     CPrefab* MakeParent()
@@ -468,7 +467,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
         THashMap<FName, FVector3> Out;
         W.View<SPrefabInstanceComponent>().ForEach([&](ECS::FEntity E, const SPrefabInstanceComponent& Inst)
         {
-            if (const STransformComponent* T = W.TryGet<STransformComponent>(E))
+            if (const STransformComponent* T = W.TryGet<ECS::Read<STransformComponent>>(E))
             {
                 Out[Inst.StableID] = T->GetLocalLocation();
             }
@@ -522,7 +521,7 @@ TEST(PrefabVariantStress, ParentEditReachesVariantInstances)
         if (Inst.StableID == FName("leg"))
         {
             bSawLeg = true;
-            EXPECT_TRUE(Near(W.Get<STransformComponent>(E).GetLocalLocation(), FVector3(0.0f, -6.0f, 0.0f))) << "the moved leg follows into the instance";
+            EXPECT_TRUE(Near(W.Get<ECS::Read<STransformComponent>>(E).GetLocalLocation(), FVector3(0.0f, -6.0f, 0.0f))) << "the moved leg follows into the instance";
         }
         if (Inst.StableID == FName("hand"))
         {

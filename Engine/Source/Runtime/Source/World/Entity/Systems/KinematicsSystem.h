@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "World/ECS/Registry.h"
 
 #include "EntitySystem.h"
@@ -85,7 +87,7 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SVelocityComponent>> Velocities;
         ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Read<STransformComponent>> Bodies;
         ECS::TQuery<ECS::Read<SCharacterMovementComponent>, ECS::Read<STransformComponent>> Movers;
-        ECS::TQuery<ECS::Read<STransformComponent>> Transforms;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
         TResMut<FKinematicsState> State;
     };
 

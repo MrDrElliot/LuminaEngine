@@ -95,7 +95,7 @@ namespace Lumina::NetGraph
                         continue;
                     }
 
-                    STransformComponent& T = TformStorage.Get(E);
+                    const STransformComponent& T = TformStorage.Read(E);
 
                     // Must match the parent-NetGUID gate in WriteEntityComponents.
                     const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(E);

@@ -153,6 +153,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool AlwaysTrackChanges = true;
+
         PROPERTY(Editable, Category = "Foliage")
         TVector<SFoliageType> Types;
 

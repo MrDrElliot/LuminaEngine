@@ -98,204 +98,6 @@ namespace Lumina
         }
     }
 
-    //~ Dirty tracker
-
-    struct FRenderDirtyTracker::FImpl
-    {
-        using FQueue = TConcurrentQueue<uint64>;
-
-        struct FConsumer
-        {
-            FQueue              Entries;
-            FQueue              InstanceEdits;
-            std::atomic<bool>   bAnyDirty{ false };
-            std::atomic<bool>   bFullRescan{ true };
-        };
-
-        // Never freed once made, so a mark racing a consumer's removal still writes into live memory.
-        TUniquePtr<FConsumer> Consumers[kMaxConsumers];
-
-        static void Discard(FQueue& Queue)
-        {
-            uint64 Batch[256];
-            while (Queue.DequeueBulk(Batch, 256) != 0)
-            {
-            }
-        }
-    };
-
-    FRenderDirtyTracker::FRenderDirtyTracker()
-        : Impl(Memory::New<FImpl>())
-    {}
-
-    FRenderDirtyTracker::~FRenderDirtyTracker()
-    {
-        Memory::Delete(Impl);
-    }
-
-    FRenderDirtyTracker* FRenderDirtyTracker::Find(ECS::FRegistry& Registry)
-    {
-        return Registry.Ctx().Find<FRenderDirtyTracker>();
-    }
-
-    FRenderDirtyTracker& FRenderDirtyTracker::Ensure(ECS::FRegistry& Registry)
-    {
-        return Registry.Ctx().GetOrEmplace<FRenderDirtyTracker>();
-    }
-
-    uint32 FRenderDirtyTracker::AddConsumer()
-    {
-        for (uint32 Index = 0; Index < kMaxConsumers; ++Index)
-        {
-            if ((ConsumerMask.load(std::memory_order_relaxed) & (1u << Index)) != 0)
-            {
-                continue;
-            }
-            if (!Impl->Consumers[Index])
-            {
-                Impl->Consumers[Index] = MakeUnique<FImpl::FConsumer>();
-            }
-            FImpl::FConsumer& Consumer = *Impl->Consumers[Index];
-            FImpl::Discard(Consumer.Entries);
-            FImpl::Discard(Consumer.InstanceEdits);
-            Consumer.bAnyDirty.store(false, std::memory_order_relaxed);
-            Consumer.bFullRescan.store(true, std::memory_order_relaxed);
-            ConsumerMask.fetch_or(1u << Index, std::memory_order_release);
-            return Index;
-        }
-        LOG_ERROR("RenderDirtyTracker: all {} consumers of this registry are taken, so the next render scene rescans every frame.", kMaxConsumers);
-        return Constants::kIndexNoneU32;
-    }
-
-    void FRenderDirtyTracker::RemoveConsumer(uint32 Consumer)
-    {
-        if (Consumer >= kMaxConsumers || !Impl->Consumers[Consumer])
-        {
-            return;
-        }
-        ConsumerMask.fetch_and(~(1u << Consumer), std::memory_order_acq_rel);
-        FImpl::Discard(Impl->Consumers[Consumer]->Entries);
-        FImpl::Discard(Impl->Consumers[Consumer]->InstanceEdits);
-    }
-
-    void FRenderDirtyTracker::Mark(ECS::FEntity Entity, EPrimitiveSource Source, EPrimitiveDirty Flags) const
-    {
-        if (Entity == ECS::NullEntity || Flags == EPrimitiveDirty::None)
-        {
-            return;
-        }
-        const uint64 Packed = ScenePrimitiveSetInternal::PackDirty(Entity, Source, Flags);
-        for (uint32 Bits = ConsumerMask.load(std::memory_order_acquire); Bits != 0; Bits &= Bits - 1u)
-        {
-            FImpl::FConsumer& Consumer = *Impl->Consumers[Math::CountTrailingZeros64(Bits)];
-            Consumer.Entries.Enqueue(Packed);
-            Consumer.bAnyDirty.store(true, std::memory_order_release);
-        }
-    }
-
-    void FRenderDirtyTracker::MarkAllSources(ECS::FEntity Entity, EPrimitiveDirty Flags) const
-    {
-        Mark(Entity, EPrimitiveSource::AnySource, Flags);
-    }
-
-    void FRenderDirtyTracker::MarkInstanceVisibility(ECS::FEntity Entity, uint32 Instance) const
-    {
-        if (Entity == ECS::NullEntity)
-        {
-            return;
-        }
-        const uint64 Packed = (uint64)Entity.Value | ((uint64)Instance << 32);
-        for (uint32 Bits = ConsumerMask.load(std::memory_order_acquire); Bits != 0; Bits &= Bits - 1u)
-        {
-            FImpl::FConsumer& Consumer = *Impl->Consumers[Math::CountTrailingZeros64(Bits)];
-            Consumer.InstanceEdits.Enqueue(Packed);
-            Consumer.bAnyDirty.store(true, std::memory_order_release);
-        }
-    }
-
-    bool FRenderDirtyTracker::HasPending(uint32 Consumer) const
-    {
-        if (Consumer >= kMaxConsumers || !Impl->Consumers[Consumer])
-        {
-            return true;
-        }
-        const FImpl::FConsumer& State = *Impl->Consumers[Consumer];
-        return State.bAnyDirty.load(std::memory_order_acquire) || State.bFullRescan.load(std::memory_order_relaxed);
-    }
-
-    bool FRenderDirtyTracker::Drain(uint32 Consumer, TVector<FEntry>& Out)
-    {
-        if (Consumer >= kMaxConsumers || !Impl->Consumers[Consumer])
-        {
-            return false;
-        }
-        FImpl::FConsumer& State = *Impl->Consumers[Consumer];
-
-        // Cleared before the queue is read, acquiring the mark that raised it, so a mark landing during the drain raises it again for next frame.
-        (void)State.bAnyDirty.exchange(false, std::memory_order_acq_rel);
-
-        const int32 Before = Out.Num();
-        uint64 Batch[256];
-        std::size_t Count;
-        while ((Count = State.Entries.DequeueBulk(Batch, 256)) != 0)
-        {
-            for (std::size_t i = 0; i < Count; ++i)
-            {
-                const uint64 Packed = Batch[i];
-                FEntry& Entry = Out.EmplaceGetRef();
-                Entry.Entity = (ECS::FEntity)(uint32)(Packed & 0xFFFFFFFFull);
-                Entry.Source = (EPrimitiveSource)((Packed >> 32) & 0xFFull);
-                Entry.Flags  = (EPrimitiveDirty)((Packed >> 40) & 0xFFull);
-            }
-        }
-        return Out.Num() != Before;
-    }
-
-    bool FRenderDirtyTracker::DrainInstanceEdits(uint32 Consumer, TVector<FInstanceEdit>& Out)
-    {
-        if (Consumer >= kMaxConsumers || !Impl->Consumers[Consumer])
-        {
-            return false;
-        }
-
-        const int32 Before = Out.Num();
-        uint64 Batch[256];
-        std::size_t Count;
-        while ((Count = Impl->Consumers[Consumer]->InstanceEdits.DequeueBulk(Batch, 256)) != 0)
-        {
-            for (std::size_t i = 0; i < Count; ++i)
-            {
-                Out.Emplace((ECS::FEntity)(uint32)(Batch[i] & 0xFFFFFFFFull), (uint32)(Batch[i] >> 32));
-            }
-        }
-        return Out.Num() != Before;
-    }
-
-    void FRenderDirtyTracker::RequestFullRescan()
-    {
-        for (uint32 Bits = ConsumerMask.load(std::memory_order_acquire); Bits != 0; Bits &= Bits - 1u)
-        {
-            RequestFullRescan((uint32)Math::CountTrailingZeros64(Bits));
-        }
-    }
-
-    void FRenderDirtyTracker::RequestFullRescan(uint32 Consumer)
-    {
-        if (Consumer < kMaxConsumers && Impl->Consumers[Consumer])
-        {
-            Impl->Consumers[Consumer]->bFullRescan.store(true, std::memory_order_relaxed);
-        }
-    }
-
-    bool FRenderDirtyTracker::ConsumeFullRescan(uint32 Consumer)
-    {
-        if (Consumer >= kMaxConsumers || !Impl->Consumers[Consumer])
-        {
-            return true;
-        }
-        return Impl->Consumers[Consumer]->bFullRescan.exchange(false, std::memory_order_relaxed);
-    }
-
     //~ Batch registry
 
     uint32 FSceneBatchRegistry::FindOrAddBatch(const FResolvedSurface& Surface)
@@ -501,7 +303,6 @@ namespace Lumina
             {
                 Link = Constants::kIndexNoneU32;
             }
-            SetMovedInterest(Entity, true);
         }
         Record.Links[(uint32)Source] = Index;
     }
@@ -526,40 +327,11 @@ namespace Lumina
         }
         Record->Entity           = Constants::kIndexNoneU32;
         Record->StreamGeneration = 0u;
-        SetMovedInterest(Entity, false);
-    }
-
-    void FScenePrimitiveSet::SetMovedInterest(ECS::FEntity Entity, bool bInterested)
-    {
-        if (BoundRegistry != nullptr && MovedConsumer != Constants::kIndexNoneU32)
-        {
-            ECS::Utils::SetMovedTransformInterest(*BoundRegistry, MovedConsumer, Entity, bInterested);
-        }
     }
 
     void FScenePrimitiveSet::ResetEntityRecords()
     {
-        EntityRecords.ForEach([this](const FEntityRecord& Record)
-        {
-            if (Record.Entity != Constants::kIndexNoneU32)
-            {
-                SetMovedInterest((ECS::FEntity)Record.Entity, false);
-            }
-        });
         EntityRecords.Reset();
-    }
-
-    void FScenePrimitiveSet::SetMovedTransformConsumer(ECS::FRegistry& Registry, uint32 Consumer)
-    {
-        BoundRegistry = &Registry;
-        MovedConsumer = Consumer;
-        EntityRecords.ForEach([this](const FEntityRecord& Record)
-        {
-            if (Record.Entity != Constants::kIndexNoneU32)
-            {
-                SetMovedInterest((ECS::FEntity)Record.Entity, true);
-            }
-        });
     }
 
     //~ Primitives
@@ -1820,7 +1592,6 @@ namespace Lumina
         if (bToggled)
         {
             InvalidateAllStreamCache();
-            bDiscardMoveStream = bMoveStreamArmed;
         }
 
         bForegroundActive     = bActive;
@@ -1857,7 +1628,7 @@ namespace Lumina
             }
             ++i;
 
-            const STransformComponent* Transform = Pools.Transform->TryGet(Primitives[Index].Entity);
+            const STransformComponent* Transform = Pools.Transform->TryRead(Primitives[Index].Entity);
             if (Transform == nullptr)
             {
                 continue;

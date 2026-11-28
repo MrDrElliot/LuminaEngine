@@ -65,6 +65,8 @@ namespace
     constexpr float kDenseSpacing = 1.0f;
     constexpr int32 kDenseBlock   = 32;
 
+    int32 EnvInt(const char* Name, int32 Default);
+
     struct FRandom
     {
         uint64 State;
@@ -208,7 +210,7 @@ namespace
                     continue;
                 }
 
-                const FVector3 Position = R.Get<STransformComponent>(Agent.Entity).GetLocalLocation();
+                const FVector3 Position = R.Get<ECS::Read<STransformComponent>>(Agent.Entity).GetLocalLocation();
                 FVector3 Direction;
                 if (Agent.Activity == EActivity::Seek)
                 {
@@ -250,11 +252,11 @@ namespace
         {
             ECS::FRegistry& R = Registry();
             PlatformTime::FStopwatch Watch;
-            ECS::Utils::ResolveAllDirtyTransforms(R);
+            ECS::Utils::PropagateTransforms(R);
             Collision->OnExclusiveUpdate(Context());
             Scene->Update(Dt);
             Scene->DispatchPendingEvents();
-            ECS::Utils::ResolveAllDirtyTransforms(R);
+            ECS::Utils::PropagateTransforms(R);
             World->FlushCommands();
             World->GetEvents().Advance();
             return Watch.ElapsedMilliseconds();
@@ -359,7 +361,6 @@ namespace
         {
             STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
             Transform.Bind(Registry, Entity);
-            Transform.ResetDirtyState();
         }
 
         static constexpr float kPillarHalf = 0.6f;
@@ -479,6 +480,14 @@ namespace
             Agents.Reserve(Count);
             const char* IdleEnv = std::getenv("LUMINA_CROWD_IDLE");
             const int32 IdlePercent = IdleEnv != nullptr ? std::atoi(IdleEnv) : -1;
+            // LUMINA_CROWD_CHILDREN hangs that many entities under each character, and LUMINA_CROWD_GROUPED=1 puts every character under one folder.
+            const int32 ChildrenPerCharacter = EnvInt("LUMINA_CROWD_CHILDREN", 0);
+            ECS::FEntity Group = ECS::NullEntity;
+            if (EnvInt("LUMINA_CROWD_GROUPED", 0) != 0)
+            {
+                Group = R.Create();
+                R.Emplace<STransformComponent>(Group);
+            }
             for (int32 i = 0; i < Count; ++i)
             {
                 const int32 Col = i % PerRow;
@@ -507,6 +516,16 @@ namespace
                 Movement.SprintSpeed = kSprintSpeed;
                 Movement.bOrientRotationToMovement = true;
                 R.Emplace<SCharacterControllerComponent>(Entity);
+                if (!Group.IsNull())
+                {
+                    ECS::Utils::ReparentEntity(R, Entity, Group, false);
+                }
+                for (int32 Child = 0; Child < ChildrenPerCharacter; ++Child)
+                {
+                    const ECS::FEntity Part = R.Create();
+                    R.Emplace<STransformComponent>(Part).SetLocalLocation(FVector3(0.0f, 0.2f * (float)Child, 0.0f));
+                    ECS::Utils::ReparentEntity(R, Part, Entity, false);
+                }
 
                 FAgent& Agent = Agents.EmplaceGetRef();
                 Agent.Entity = Entity;

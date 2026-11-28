@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "TerrainStore.h"
 #include "Containers/Algorithm.h"
+#include "Memory/Memcpy.h"
 #include "Core/Templates/NumericLimits.h"
 #include "TaskSystem/TaskSystem.h"
 #include "zstd.h"
@@ -90,6 +91,37 @@ namespace Lumina
         FORCEINLINE int32 TileOf(int32 Sample, int32 Side)
         {
             return Math::Min(Sample >> GTerrainTileShift, Side - 1);
+        }
+
+        // Out[i] averages each byte channel of the 2x2 fine weights under it, rounding half up like (Sum + 2) / 4.
+        void AverageWeightQuads(const uint32* Row0, const uint32* Row1, uint32* Out, int32 Count)
+        {
+            int32 i = 0;
+            for (; i + 2 <= Count; i += 2)
+            {
+                // Four fine words per row widen to 16-bit channels, and each 64-bit lane is one word, so pairing lanes sums each 2x2.
+                const __m256i Rows = _mm256_add_epi16(_mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(Row0 + 2 * i))),
+                                                      _mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(Row1 + 2 * i))));
+                const __m256i Paired = _mm256_permute4x64_epi64(Rows, _MM_SHUFFLE(3, 1, 2, 0));
+                const __m128i Sum = _mm_add_epi16(_mm256_castsi256_si128(Paired), _mm256_extracti128_si256(Paired, 1));
+                const __m128i Rounded = _mm_srli_epi16(_mm_add_epi16(Sum, _mm_set1_epi16(2)), 2);
+                _mm_storel_epi64(reinterpret_cast<__m128i*>(Out + i), _mm_packus_epi16(Rounded, Rounded));
+            }
+            for (; i < Count; ++i)
+            {
+                const uint32 Quad[4] = { Row0[2 * i], Row0[2 * i + 1], Row1[2 * i], Row1[2 * i + 1] };
+                uint32 Packed = 0u;
+                for (uint32 Shift = 0; Shift < 32u; Shift += 8u)
+                {
+                    uint32 Sum = 0u;
+                    for (uint32 Sample : Quad)
+                    {
+                        Sum += (Sample >> Shift) & 0xFFu;
+                    }
+                    Packed |= ((Sum + 2u) / 4u) << Shift;
+                }
+                Out[i] = Packed;
+            }
         }
 
         // Tiles touching grid samples [Lo, Hi], including the one before whose shared far edge is Lo.
@@ -257,7 +289,8 @@ namespace Lumina
         }
     }
 
-    void FTerrainStore::ReadHeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, float* Out) const
+    template<typename T, typename TDataOf>
+    void FTerrainStore::ReadRect(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, T* Out, TDataOf&& DataOf) const
     {
         const int32 Depth   = PageDepth - Mip;
         const int32 Side    = 1 << Depth;
@@ -268,47 +301,55 @@ namespace Lumina
         {
             const int32 GY = Math::Clamp(Min.y + Y, 0, MipLast);
             const int32 TY = TileOf(GY, Side);
-            for (int32 X = 0; X < Size.x; ++X)
+            const int32 RowStart = (GY - (TY << GTerrainTileShift)) * GTerrainTileEdge;
+            T* Row = Out + (SIZE_T)Y * Size.x;
+
+            int32 X = 0;
+            while (X < Size.x)
             {
-                const int32  GX   = Math::Clamp(Min.x + X, 0, MipLast);
-                const int32  TX   = TileOf(GX, Side);
+                const int32 Raw = Min.x + X;
+                const int32 GX  = Math::Clamp(Raw, 0, MipLast);
+                const int32 TX  = TileOf(GX, Side);
+
+                // Samples off either side of the map all clamp to the same edge sample, and inside it a run lasts to the tile's last owned sample.
+                const bool bClamped = Raw < 0 || Raw > MipLast;
+                const int32 LastOwned = TX == Side - 1 ? MipLast : Math::Min(((TX + 1) << GTerrainTileShift) - 1, MipLast);
+                const int32 RunEnd = Raw < 0 ? Math::Min(Size.x, -Min.x) : (Raw > MipLast ? Size.x : Math::Min(Size.x, LastOwned - Min.x + 1));
+
                 const uint32 Node = NodeIndex(Depth, TX, TY);
                 if (Node != LastNode)
                 {
                     Tile     = GetTile(Node);
                     LastNode = Node;
                 }
-                const int32 Local = (GY - (TY << GTerrainTileShift)) * GTerrainTileEdge + (GX - (TX << GTerrainTileShift));
-                Out[Y * Size.x + X] = Tile != nullptr ? Tile->Heights[Local] : 0.0f;
+                const T* Samples = Tile != nullptr ? DataOf(*Tile) : nullptr;
+                const T* Source  = Samples != nullptr ? Samples + RowStart + (GX - (TX << GTerrainTileShift)) : nullptr;
+                const int32 Count = RunEnd - X;
+                if (Source != nullptr && !bClamped)
+                {
+                    Memory::Memcpy(Row + X, Source, (SIZE_T)Count * sizeof(T));
+                }
+                else
+                {
+                    const T Value = Source != nullptr ? *Source : T(0);
+                    for (int32 i = X; i < RunEnd; ++i)
+                    {
+                        Row[i] = Value;
+                    }
+                }
+                X = RunEnd;
             }
         }
     }
 
+    void FTerrainStore::ReadHeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, float* Out) const
+    {
+        ReadRect(Mip, Min, Size, Out, [](const FTile& Tile) { return Tile.Heights.GetData(); });
+    }
+
     void FTerrainStore::ReadWeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, uint32* Out) const
     {
-        const int32 Depth   = PageDepth - Mip;
-        const int32 Side    = 1 << Depth;
-        const int32 MipLast = GetMipLast(Mip);
-        uint32   LastNode = ~0u;
-        FTileRef Tile;
-        for (int32 Y = 0; Y < Size.y; ++Y)
-        {
-            const int32 GY = Math::Clamp(Min.y + Y, 0, MipLast);
-            const int32 TY = TileOf(GY, Side);
-            for (int32 X = 0; X < Size.x; ++X)
-            {
-                const int32  GX   = Math::Clamp(Min.x + X, 0, MipLast);
-                const int32  TX   = TileOf(GX, Side);
-                const uint32 Node = NodeIndex(Depth, TX, TY);
-                if (Node != LastNode)
-                {
-                    Tile     = GetTile(Node);
-                    LastNode = Node;
-                }
-                const int32 Local = (GY - (TY << GTerrainTileShift)) * GTerrainTileEdge + (GX - (TX << GTerrainTileShift));
-                Out[Y * Size.x + X] = Tile != nullptr && !Tile->Weights.IsEmpty() ? Tile->Weights[Local] : 0u;
-            }
-        }
+        ReadRect(Mip, Min, Size, Out, [](const FTile& Tile) { return Tile.Weights.IsEmpty() ? nullptr : Tile.Weights.GetData(); });
     }
 
     float FTerrainStore::GetHeight(int32 X, int32 Y) const
@@ -355,26 +396,14 @@ namespace Lumina
 
         for (int32 TY = 0; TY < GTerrainTileEdge; ++TY)
         {
+            const int32 FineRow = (TY * 2) * kFine;
             for (int32 TX = 0; TX < GTerrainTileEdge; ++TX)
             {
-                const int32 Fine = (TY * 2) * kFine + TX * 2;
-                Tile->Heights[TY * GTerrainTileEdge + TX] = FineHeights[Fine];
-                if (bPainted)
-                {
-                    const uint32 Quad[4] = { FineWeights[Fine], FineWeights[Fine + 1], FineWeights[Fine + kFine], FineWeights[Fine + kFine + 1] };
-                    uint32 Packed = 0u;
-                    for (int32 Channel = 0; Channel < 4; ++Channel)
-                    {
-                        const uint32 Shift = uint32(Channel) * 8u;
-                        uint32 Sum = 0u;
-                        for (uint32 Sample : Quad)
-                        {
-                            Sum += (Sample >> Shift) & 0xFFu;
-                        }
-                        Packed |= ((Sum + 2u) / 4u) << Shift;
-                    }
-                    Tile->Weights[TY * GTerrainTileEdge + TX] = Packed;
-                }
+                Tile->Heights[TY * GTerrainTileEdge + TX] = FineHeights[FineRow + TX * 2];
+            }
+            if (bPainted)
+            {
+                AverageWeightQuads(&FineWeights[FineRow], &FineWeights[FineRow + kFine], &Tile->Weights[TY * GTerrainTileEdge], GTerrainTileEdge);
             }
         }
         return Tile;

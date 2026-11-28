@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "World/ECS/Registry.h"
 #include "Box3DPhysicsScene.h"
+#include "World/Entity/Components/EntityTags.h"
 
 #include "Box3DCharacterHandle.h"
 #include "Box3DRagdollHandle.h"
@@ -27,6 +28,10 @@ namespace Lumina::Physics
     // Matches the transform resolve's own fan-out point, below which a job costs more than the work.
     static constexpr uint32 InterpParallelThreshold = 1000;
 
+    // Marks in a drained move's slot, for a slot made by this drain and for a body gameplay places itself.
+    static constexpr uint32 kDrainNewSlot = 1u << 31;
+    static constexpr uint32 kDrainAuthoredKinematic = ~kDrainNewSlot;
+
     // Wall time catching up may spend in a frame, in fixed steps of simulated time.
     static constexpr double kCatchUpBudgetSteps = 2.0;
 
@@ -43,8 +48,6 @@ namespace Lumina::Physics
         {
             OnCharacterComponentConstructed(Registry, EntityID);
         });
-
-        Registry.View<SRigidBodyComponent, STransformComponent>().ForEach([](SRigidBodyComponent&, STransformComponent& T) { T.SetHasPhysicsBody(true); });
 
         SynchronizeBodies();
 
@@ -66,6 +69,9 @@ namespace Lumina::Physics
 
         Registry.GetSignals<SPhysicsConstraintComponent>().OnConstruct.Connect<&FBox3DPhysicsScene::OnConstraintComponentConstructed>(this);
         Registry.GetSignals<SPhysicsConstraintComponent>().OnDestroy.Connect<&FBox3DPhysicsScene::OnConstraintComponentDestroyed>(this);
+
+        Registry.GetSignals<SDisabledTag>().OnConstruct.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SDisabledTag>().OnDestroy.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
 
         Registry.View<SPhysicsConstraintComponent>().ForEach([&](ECS::FEntity E, SPhysicsConstraintComponent& C)
         {
@@ -96,6 +102,8 @@ namespace Lumina::Physics
 
         Registry.GetSignals<SPhysicsConstraintComponent>().OnConstruct.Disconnect<&FBox3DPhysicsScene::OnConstraintComponentConstructed>(this);
         Registry.GetSignals<SPhysicsConstraintComponent>().OnDestroy.Disconnect<&FBox3DPhysicsScene::OnConstraintComponentDestroyed>(this);
+        Registry.GetSignals<SDisabledTag>().OnConstruct.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SDisabledTag>().OnDestroy.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
 
         Registry.View<SRigidBodyComponent>().ForEach([&](ECS::FEntity EntityID, SRigidBodyComponent&)
         {
@@ -122,6 +130,7 @@ namespace Lumina::Physics
         BodyCommandScratch.Reset();
         PendingRigidBodies.Reset();
         PendingCharacters.Reset();
+        PendingEnableChanges.Reset();
         PendingConstraintCreations.Reset();
         DestroyAllStaticBodyGroups();
         DestroyAllCreatedBodies();
@@ -132,7 +141,7 @@ namespace Lumina::Physics
         LUMINA_PROFILE_SCOPE();
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        ECS::Utils::FlushDirtyPhysicsBodies(Registry);
+        QueueMovedBodies(Registry);
 
         auto BodySyncView = Registry.View<SRigidBodyComponent, FNeedsPhysicsBodyUpdate>();
 
@@ -158,7 +167,7 @@ namespace Lumina::Physics
                 continue;
             }
 
-            const FTransform BodyPose = Registry.Get<STransformComponent>(Entity).ComputeWorldTransform();
+            const FTransform BodyPose = Registry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform();
             const FVector3 TargetLocation = BodyPose.GetLocation();
             const FQuat TargetRotation = BodyPose.GetRotation();
             if (!Box3DUtils::IsSafePose(TargetLocation, TargetRotation))
@@ -317,28 +326,46 @@ namespace Lumina::Physics
 
         DropCharacterInterpSlots();
 
+        const uint32 MoveCount = (uint32)Events.moveCount;
+        DrainRecords.SetNumUninitialized(MoveCount);
+        DrainSlots.SetNumUninitialized(MoveCount);
+
+        // The event carries the user data, so resolving the record costs no body lookup, and it exists only while the rigid body component does.
+        const auto FindRecord = [&](uint32 i)
+        {
+            const b3BodyMoveEvent& Event = Events.moveEvents[i];
+            FBodyRecord* Found = RigidBodies.Find(UnpackEntity(Event.userData));
+            DrainRecords[i] = Found != nullptr && Found->Handle == UnpackHandle(Event.userData) ? Found : nullptr;
+        };
+        // Character proxies move too but have no record, so a crowd's misses are found inline in the serial pass where they cost nothing.
+        const bool bParallelFind = MoveCount > InterpParallelThreshold && RigidBodies.Num() > InterpParallelThreshold;
+        if (bParallelFind)
+        {
+            Jobs::ParallelFor(MoveCount, FindRecord);
+        }
+
         const float KillHeight = World->GetDefaultWorldSettings().WorldKillHeight;
         const bool bTrackReach = CharacterLODRangeSq > 0.0f;
         AwakeBodyReach.Reset();
 
-        for (int32 i = 0; i < Events.moveCount; ++i)
+        // Handle bookkeeping and slot assignment stay serial, and the pose writes below fan out once every slot is known.
+        uint32 NextSlot = (uint32)InterpStaging.Entities.Num();
+        uint32 RecordedMoves = 0;
+        for (uint32 i = 0; i < MoveCount; ++i)
         {
-            const b3BodyMoveEvent& Event = Events.moveEvents[i];
-
-            // The event carries the user data, so resolving the entity costs no body lookup.
-            const ECS::FEntity Entity = UnpackEntity(Event.userData);
-            const uint32 Handle = UnpackHandle(Event.userData);
-
-            // One lookup per event, since every field below lives on this record, which exists only while the rigid body component does.
-            FBodyRecord* Found = RigidBodies.Find(Entity);
-            if (Found == nullptr || Found->Handle != Handle)
+            if (!bParallelFind)
+            {
+                FindRecord(i);
+            }
+            if (DrainRecords[i] == nullptr)
             {
                 continue;
             }
-            FBodyRecord& Record = *Found;
+            ++RecordedMoves;
 
-            const FVector3 NewPosition = Box3DUtils::FromB3Vec3(Event.transform.p);
-            const FQuat NewRotation = Box3DUtils::FromB3Quat(Event.transform.q);
+            const b3BodyMoveEvent& Event = Events.moveEvents[i];
+            const ECS::FEntity Entity = UnpackEntity(Event.userData);
+            const uint32 Handle = UnpackHandle(Event.userData);
 
             // Two steps of travel past its bounds, since characters near it are only made exact for the step after.
             if (bTrackReach && !Event.fellAsleep)
@@ -367,33 +394,64 @@ namespace Lumina::Physics
             // Gameplay already put its transform where it should draw, and the step only chased that placement.
             if (Handle < static_cast<uint32>(BodyAuthoredKinematic.Num()) && BodyAuthoredKinematic[Handle] != 0)
             {
-                Record.LastBodyPosition = NewPosition;
-                Record.LastBodyRotation = NewRotation;
+                DrainSlots[i] = kDrainAuthoredKinematic;
                 continue;
             }
 
-            const uint32 Slot = StageInterpSlot(Handle, Record.LastBodyPosition, Record.LastBodyRotation);
-
-            if (bStageForInterp)
+            if (Handle >= static_cast<uint32>(BodyStagingSlot.Num()))
             {
-                InterpStaging.PrevPos[Slot] = Record.LastBodyPosition;
-                InterpStaging.PrevQx[Slot] = Record.LastBodyRotation.x;
-                InterpStaging.PrevQy[Slot] = Record.LastBodyRotation.y;
-                InterpStaging.PrevQz[Slot] = Record.LastBodyRotation.z;
-                InterpStaging.PrevQw[Slot] = Record.LastBodyRotation.w;
+                BodyStagingSlot.SetNum(Handle + 1, InvalidBodyHandle);
+            }
+            uint32 Slot = BodyStagingSlot[Handle];
+            if (Slot == InvalidBodyHandle)
+            {
+                Slot = NextSlot++;
+                BodyStagingSlot[Handle] = Slot;
+                StagedBodyHandles.Add(Handle);
+                Slot |= kDrainNewSlot;
+            }
+            DrainSlots[i] = Slot;
+        }
+        InterpStaging.GrowForOverwrite(NextSlot);
+
+        // A new slot blends from the record's last pose, as does every slot on the step the frame blends across.
+        const auto WriteMove = [&](uint32 i)
+        {
+            FBodyRecord* Record = DrainRecords[i];
+            if (Record == nullptr)
+            {
+                return;
             }
 
-            InterpStaging.Entities[Slot] = Entity;
-            InterpStaging.CurrPos[Slot] = NewPosition;
-            InterpStaging.CurrQx[Slot] = NewRotation.x;
-            InterpStaging.CurrQy[Slot] = NewRotation.y;
-            InterpStaging.CurrQz[Slot] = NewRotation.z;
-            InterpStaging.CurrQw[Slot] = NewRotation.w;
-            InterpStaging.Flags[Slot] = NewPosition.y < KillHeight ? EInterpFlag::BelowKill : EInterpFlag::Interpolate;
+            const b3BodyMoveEvent& Event = Events.moveEvents[i];
+            const FVector3 NewPosition = Box3DUtils::FromB3Vec3(Event.transform.p);
+            const FQuat NewRotation = Box3DUtils::FromB3Quat(Event.transform.q);
 
-            Record.LastBodyPosition = NewPosition;
-            Record.LastBodyRotation = NewRotation;
-        }
+            if (DrainSlots[i] != kDrainAuthoredKinematic)
+            {
+                const uint32 Slot = DrainSlots[i] & ~kDrainNewSlot;
+                if (bStageForInterp || (DrainSlots[i] & kDrainNewSlot) != 0)
+                {
+                    InterpStaging.PrevPos[Slot] = Record->LastBodyPosition;
+                    InterpStaging.PrevQx[Slot] = Record->LastBodyRotation.x;
+                    InterpStaging.PrevQy[Slot] = Record->LastBodyRotation.y;
+                    InterpStaging.PrevQz[Slot] = Record->LastBodyRotation.z;
+                    InterpStaging.PrevQw[Slot] = Record->LastBodyRotation.w;
+                }
+
+                InterpStaging.Entities[Slot] = UnpackEntity(Event.userData);
+                InterpStaging.CurrPos[Slot] = NewPosition;
+                InterpStaging.CurrQx[Slot] = NewRotation.x;
+                InterpStaging.CurrQy[Slot] = NewRotation.y;
+                InterpStaging.CurrQz[Slot] = NewRotation.z;
+                InterpStaging.CurrQw[Slot] = NewRotation.w;
+                InterpStaging.Flags[Slot] = NewPosition.y < KillHeight ? EInterpFlag::BelowKill : EInterpFlag::Interpolate;
+            }
+
+            Record->LastBodyPosition = NewPosition;
+            Record->LastBodyRotation = NewRotation;
+        };
+        Jobs::ParallelForOrSerial(MoveCount, RecordedMoves > InterpParallelThreshold ? InterpParallelThreshold : UINT32_MAX, WriteMove);
     }
 
     void FBox3DPhysicsScene::ResetInterpStaging()
@@ -526,7 +584,7 @@ namespace Lumina::Physics
         auto CharacterStorage = Registry.GetStorage<SCharacterPhysicsComponent>();
         const uint32 Base = InterpBodySlots;
         const uint32 NumCharacters = (uint32)CharacterStorage.GetDenseSize();
-        InterpStaging.Resize((size_t)Base + NumCharacters);
+        InterpStaging.GrowForOverwrite((size_t)Base + NumCharacters);
         const ECS::FEntity* CharacterEntities = CharacterStorage.GetDenseData();
 
         // One slot per dense entry, filled in parallel, with holes and unbuilt characters left as Skip.
@@ -639,21 +697,69 @@ namespace Lumina::Physics
     }
 
     // Writes the blend into the transform itself, so cameras, attachments and scripts see one pose and the body keeps the simulated one.
+    void FBox3DPhysicsScene::QueueMovedBodies(ECS::FRegistry& Registry)
+    {
+        LUMINA_PROFILE_SCOPE();
+
+        // A moved ancestor reaches its bodied descendants only once the propagation stamps them.
+        ECS::Utils::PropagateTransforms(Registry);
+
+        const uint32 Since = BodySyncCursor.Advance();
+
+        const ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+        if (Transforms == nullptr || !Transforms->HasAnyChangeSince(Since))
+        {
+            return;
+        }
+
+        MovedBodyScratch.Reset();
+        const auto Collect = [&]<typename TBody>(TBody*)
+        {
+            const ECS::FSparseSet* Bodies = Registry.FindStorage(ECS::GetComponentTypeID<TBody>());
+            if (Bodies == nullptr)
+            {
+                return;
+            }
+            const ECS::FEntity* Dense = Bodies->GetDenseData();
+            for (int32 Row = 0; Row < Bodies->GetDenseSize(); ++Row)
+            {
+                if (!Dense[Row].IsTombstone() && Transforms->HasChangedSince(Dense[Row], Since))
+                {
+                    MovedBodyScratch.Add(Dense[Row]);
+                }
+            }
+        };
+        Collect((SRigidBodyComponent*)nullptr);
+        Collect((SCharacterPhysicsComponent*)nullptr);
+
+        for (ECS::FEntity Entity : MovedBodyScratch)
+        {
+            Registry.EmplaceOrReplace<FNeedsPhysicsBodyUpdate>(Entity);
+        }
+    }
+
     void FBox3DPhysicsScene::ApplyInterpolatedTransforms(bool bCarriersOnly)
     {
         LUMINA_PROFILE_SCOPE();
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-        const uint32 Count = (uint32)InterpStaging.Entities.Num();
-        if (Count == 0)
+        if (InterpStaging.Entities.IsEmpty())
         {
             return;
         }
 
-        auto TransformStorage = Registry.GetStorage<STransformComponent>();
+        QueueMovedBodies(Registry);
+        WriteInterpolatedTransforms(Registry, bCarriersOnly);
 
-        ECS::Utils::FlushDirtyPhysicsBodies(Registry);
+        // The poses just written, and what the propagation carries from them, fall behind the cursor, so the next QueueMovedBodies does not read them back.
+        ECS::Utils::PropagateTransforms(Registry);
+        BodySyncCursor.Advance();
+    }
+
+    void FBox3DPhysicsScene::WriteInterpolatedTransforms(ECS::FRegistry& Registry, bool bCarriersOnly)
+    {
+        const uint32 Count = (uint32)InterpStaging.Entities.Num();
+        auto TransformStorage = Registry.GetStorage<STransformComponent>();
 
         const auto PendingTeleport = Registry.GetStorage<FNeedsPhysicsBodyUpdate>();
         const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
@@ -664,11 +770,11 @@ namespace Lumina::Physics
             return Registry.IsValid(Entity) && TransformStorage.Contains(Entity) && !PendingTeleport.Contains(Entity);
         };
 
-        // The body pose is world space, so a parented entity takes it relative to where its parent now is. True when a deferred queue entry is owed.
-        auto WritePose = [&](uint32 i, bool bDeferQueue)
+        // The body pose is world space, so a parented entity takes it relative to where its parent now is.
+        auto WritePose = [&](uint32 i)
         {
             const ECS::FEntity Entity = InterpStaging.Entities[i];
-            STransformComponent& Transform = TransformStorage.Get(Entity);
+            const STransformComponent& Transform = TransformStorage.Read(Entity);
 
             const FQuat Previous(InterpStaging.PrevQw[i], InterpStaging.PrevQx[i], InterpStaging.PrevQy[i], InterpStaging.PrevQz[i]);
             const FQuat Current(InterpStaging.CurrQw[i], InterpStaging.CurrQx[i], InterpStaging.CurrQy[i], InterpStaging.CurrQz[i]);
@@ -683,22 +789,16 @@ namespace Lumina::Physics
             if (!Parent.IsNull() && Registry.IsValid(Parent))
             {
                 const FTransform ParentWorld = ECS::Utils::ComputeWorldTransform(Registry, Parent);
-                const FQuat ToParent = Math::Inverse(ParentWorld.GetRotation());
-                Location = Math::Rotate(ToParent, Location - ParentWorld.GetLocation()) / ParentWorld.GetScale();
-                Rotation = Math::Normalize(ToParent * Rotation);
+                Location = ParentWorld.InverseTransformPosition(Location);
+                Rotation = ParentWorld.InverseTransformRotation(Rotation);
             }
 
-            // A resting body or idle character would otherwise mark itself and its whole hierarchy moved every frame.
-            if (bResting && Transform.LocalTransform.GetLocation() == Location && Transform.LocalTransform.GetRotation() == Rotation)
+            // Like Bevy's set_if_neq, so a resting body or idle character never stamps itself and its hierarchy as moved.
+            if (Transform.LocalTransform.GetLocation() == Location && Transform.LocalTransform.GetRotation() == Rotation)
             {
-                return false;
+                return;
             }
-            if (bDeferQueue)
-            {
-                return Transform.SetFromPhysicsUnqueued(Location, Rotation);
-            }
-            Transform.SetFromPhysics(Location, Rotation);
-            return false;
+            TransformStorage.Get(Entity).SetFromPhysics(Location, Rotation);
         };
 
         // A static or kinematic body under a simulated one rides along, while a simulated descendant keeps its own motion.
@@ -730,7 +830,7 @@ namespace Lumina::Physics
         };
         auto WriteWithRiders = [&](uint32 i)
         {
-            WritePose(i, false);
+            WritePose(i);
             return MarkRiders(i);
         };
 
@@ -746,22 +846,26 @@ namespace Lumina::Physics
             return;
         }
 
-        enum : uint8 { kInterpSkip = 0, kInterpParented = 1, kInterpKill = 2, kInterpRootCarrier = 3 };
+        enum : uint8 { kInterpSkip = 0, kInterpParented = 1, kInterpKill = 2, kInterpCarrier = 3 };
+
+        // No ancestor with a body or character is written in this pass, so a group or folder parent holds still while workers read it.
+        const auto CharacterStorage = Registry.GetStorage<SCharacterPhysicsComponent>();
+        const auto HasStillAncestors = [&](ECS::FEntity Entity)
+        {
+            for (ECS::FEntity Ancestor = Hierarchy.GetParent(Entity); !Ancestor.IsNull(); Ancestor = Hierarchy.GetParent(Ancestor))
+            {
+                if (BodyStorage.Contains(Ancestor) || CharacterStorage.Contains(Ancestor))
+                {
+                    return false;
+                }
+            }
+            return true;
+        };
         InterpCategory.SetNum(Count);
         std::atomic<uint32> KillCount{0};
 
-        const uint32 ThreadSlots = Math::Max(Jobs::GetNumThreadSlots(), 1u);
-        if ((uint32)InterpQueuedRoots.Num() < ThreadSlots)
-        {
-            InterpQueuedRoots.SetNum(ThreadSlots);
-        }
-        for (TVector<ECS::FEntity>& Roots : InterpQueuedRoots)
-        {
-            Roots.Reset();
-        }
-
         // A flat entity is nobody's parent, so its pose is written as it is sorted, while a kill is structural and waits for the serial pass.
-        const auto WriteFlat = [&](uint32 i, uint32 Thread)
+        const auto WriteFlat = [&](uint32 i)
         {
             const EInterpFlag Flag = InterpStaging.Flags[i];
             const ECS::FEntity Entity = InterpStaging.Entities[i];
@@ -773,18 +877,15 @@ namespace Lumina::Physics
             }
             else if (Flag != EInterpFlag::Skip && IsWritable(Entity))
             {
-                if (TransformStorage.Get(Entity).bIsFlat)
+                if (TransformStorage.Read(Entity).bIsFlat)
                 {
-                    WritePose(i, false);
+                    WritePose(i);
                 }
-                else if (Hierarchy.GetParent(Entity).IsNull())
+                else if (HasStillAncestors(Entity))
                 {
-                    // A root's pose needs no other entity's, so only marking a rider below it, which is structural, waits for the serial pass.
-                    if (WritePose(i, true))
-                    {
-                        InterpQueuedRoots[Thread].Add(Entity);
-                    }
-                    Category = CarriesRider(Entity) ? kInterpRootCarrier : kInterpSkip;
+                    // Its pose needs no other written entity's, so only marking a rider below it, which is structural, waits for the serial pass.
+                    WritePose(i);
+                    Category = CarriesRider(Entity) ? kInterpCarrier : kInterpSkip;
                 }
                 else
                 {
@@ -801,15 +902,7 @@ namespace Lumina::Physics
         {
             for (uint32 i = 0; i < Count; ++i)
             {
-                WriteFlat(i, 0);
-            }
-        }
-
-        for (const TVector<ECS::FEntity>& Roots : InterpQueuedRoots)
-        {
-            if (!Roots.IsEmpty())
-            {
-                ECS::Utils::QueueDirtyTransforms(TransformStorage.Get(Roots[0]).GetDirtyGate(), Roots.GetData(), (uint32)Roots.Num());
+                WriteFlat(i);
             }
         }
 
@@ -832,7 +925,7 @@ namespace Lumina::Physics
             {
                 InterpAppliedParented.Add(i);
             }
-            else if (InterpCategory[i] == kInterpRootCarrier && Registry.IsValid(InterpStaging.Entities[i]) && MarkRiders(i))
+            else if (InterpCategory[i] == kInterpCarrier && Registry.IsValid(InterpStaging.Entities[i]) && MarkRiders(i))
             {
                 InterpCarrierSlots.Add(i);
             }

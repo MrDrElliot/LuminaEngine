@@ -1753,6 +1753,48 @@ TEST_F(FFrameMarshalTest, ScriptsReadAndSendThroughTheWorldEventQueues)
     EXPECT_DOUBLE_EQ(ScaleSum, 0.5) << "the script event's stride and alignment must match its C# layout";
 }
 
+// A script that only reads a transform must not count it as moved, or every scripted entity propagates and resyncs each frame.
+TEST_F(FFrameMarshalTest, ScriptReadsLeaveTheChangeTickAlone)
+{
+    using FBindFn    = void*(*)(void*, uint32);
+    using FRunFn     = float(*)(void*, int32);
+    using FReleaseFn = void(*)(void*);
+    auto* Bind    = (FBindFn)DotNet::ResolveManagedExport("Test_ComponentReadsBind");
+    auto* Run     = (FRunFn)DotNet::ResolveManagedExport("Test_ComponentReadsRun");
+    auto* Release = (FReleaseFn)DotNet::ResolveManagedExport("Test_ComponentReadsRelease");
+    ASSERT_NE(Bind, nullptr);
+    ASSERT_NE(Run, nullptr);
+    ASSERT_NE(Release, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ScriptReadWorld"), FGuid::New(), OF_Transient));
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<STransformComponent>(Entity).SetLocalLocation(FVector3(0.0f, 2.0f, 0.0f));
+    ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+    ASSERT_NE(Pool, nullptr);
+    ASSERT_TRUE(Pool->IsTrackingChanges());
+
+    void* Kept = Bind(World.Get(), (uint32)Entity);
+    const auto NextFrame = [&]
+    {
+        const uint32 LastRun = ECS::FSparseSet::GetChangeTick();
+        Pool->ExpireEscapedPointers();
+        ECS::FComponentTypeRegistry::Get().AdvanceChangeTick();
+        return LastRun;
+    };
+
+    uint32 Since = NextFrame();
+    EXPECT_FLOAT_EQ(Run(Kept, 0), 2.0f);
+    EXPECT_FLOAT_EQ(Run(Kept, 1), 2.0f);
+    EXPECT_FALSE(Pool->HasChangedSince(Entity, Since)) << "reading through the world or a kept reference left the row alone";
+
+    Since = NextFrame();
+    EXPECT_FLOAT_EQ(Run(Kept, 2), 3.0f);
+    EXPECT_TRUE(Pool->HasChangedSince(Entity, Since)) << "a write through the kept reference still stamps after the pool's pointers expired";
+    Release(Kept);
+}
+
 // Rows removed mid-loop are skipped, rows added mid-loop are not visited, and later rows still read live memory after the pool grows.
 TEST_F(FFrameMarshalTest, ScriptViewSurvivesMidLoopStructuralChanges)
 {
@@ -1857,7 +1899,7 @@ TEST_F(FFrameMarshalTest, ScriptSpawnsALoadedPrefab)
     const ECS::FEntity Root(Spawn(World.Get(), Prefab.Get(), (uint32)Holder));
     ASSERT_TRUE(Registry.IsValid(Root));
     EXPECT_EQ(Registry.GetHierarchy().GetParent(Root), Holder);
-    EXPECT_FLOAT_EQ(Registry.Get<STransformComponent>(Root).GetLocalLocation().y, 4.0f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Root).GetLocalLocation().y, 4.0f);
 }
 
 // The generic lookup hands a C++ subsystem back as its own type, not as the base wrapper the binding returns.
@@ -1906,7 +1948,7 @@ TEST_F(FFrameMarshalTest, ScriptTweenBuilderDrivesEveryStepKind)
         Manager.Tick(0.1f);
     }
     Read(Value, &Finished, &Loops);
-    EXPECT_NEAR(Registry.Get<STransformComponent>(Entity).GetLocalLocation().x, 3.0f, 1e-3f);
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 3.0f, 1e-3f);
     EXPECT_NEAR(Value[1], 2.0f, 1e-3f);
 
     for (int32 i = 0; i < 2; ++i)
@@ -1922,9 +1964,9 @@ TEST_F(FFrameMarshalTest, ScriptTweenBuilderDrivesEveryStepKind)
     Read(Value, &Finished, &Loops);
     EXPECT_EQ(Loops, 1);
     EXPECT_EQ(Finished, 1);
-    EXPECT_NEAR(Registry.Get<STransformComponent>(Entity).GetLocalLocation().x, 0.0f, 1e-3f) << "the yoyo pass brings it home";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 0.0f, 1e-3f) << "the yoyo pass brings it home";
     EXPECT_NEAR(Registry.Get<SBuoyancyComponent>(Entity).Buoyancy, 2.0f, 1e-3f);
-    EXPECT_NEAR(Registry.Get<STransformComponent>(Entity).GetLocalScale().x, 1.0f, 1e-3f) << "the punch settles";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalScale().x, 1.0f, 1e-3f) << "the punch settles";
     EXPECT_NEAR(Value[2], 0.0f, 1e-3f);
 }
 

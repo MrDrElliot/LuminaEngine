@@ -14,14 +14,15 @@ namespace Lumina
         // Rigid, so the axes stay unit length and the entity's scale moves into the extent.
         FParticleShapeGPU MakeParticleShape(const STransformComponent& Transform, EParticleShapeType Shape, const FVector3& Extent)
         {
-            const FMatrix4 World = Transform.GetWorldMatrix();
-            const FVector3 Scale = Transform.GetWorldScale();
+            const FTransform& World = Transform.GetWorldTransform();
+            const FVector3 Scale = World.GetScale();
 
+            // Scaled then normalized, so a negative scale flips its axis the way the matrix column does.
             FParticleShapeGPU Out;
-            Out.Center = FVector4(FVector3(World[3]), (float)Shape);
-            Out.AxisX  = FVector4(Math::Normalize(FVector3(World[0])), 0.0f);
-            Out.AxisY  = FVector4(Math::Normalize(FVector3(World[1])), 0.0f);
-            Out.AxisZ  = FVector4(Math::Normalize(FVector3(World[2])), 0.0f);
+            Out.Center = FVector4(World.GetLocation(), (float)Shape);
+            Out.AxisX  = FVector4(Math::Normalize(World.TransformVector(FVector3(1.0f, 0.0f, 0.0f))), 0.0f);
+            Out.AxisY  = FVector4(Math::Normalize(World.TransformVector(FVector3(0.0f, 1.0f, 0.0f))), 0.0f);
+            Out.AxisZ  = FVector4(Math::Normalize(World.TransformVector(FVector3(0.0f, 0.0f, 1.0f))), 0.0f);
             Out.Extent = Shape == EParticleShapeType::Sphere
                 ? FVector4(Extent.x * Math::Max(Math::Max(Scale.x, Scale.y), Scale.z), 0.0f, 0.0f, 0.0f)
                 : FVector4(Extent * Scale, 0.0f);
@@ -92,7 +93,7 @@ namespace Lumina
         {
             if (Attractor.bEnabled && Attractor.Strength != 0.0f)
             {
-                FParticleShapeGPU& Shape = Frame.Extracts.ParticleAttractors.EmplaceGetRef(MakeParticleShape(Transforms.Get(Entity), Attractor.Shape, Attractor.Extent));
+                FParticleShapeGPU& Shape = Frame.Extracts.ParticleAttractors.EmplaceGetRef(MakeParticleShape(Transforms.Read(Entity), Attractor.Shape, Attractor.Extent));
                 Shape.Params = FVector4(Attractor.Strength, Attractor.Attenuation, Attractor.Directionality, 0.0f);
             }
         });
@@ -102,7 +103,7 @@ namespace Lumina
         {
             if (Collider.bEnabled)
             {
-                Frame.Extracts.ParticleColliders.Add(MakeParticleShape(Transforms.Get(Entity), Collider.Shape, Collider.Extent));
+                Frame.Extracts.ParticleColliders.Add(MakeParticleShape(Transforms.Read(Entity), Collider.Shape, Collider.Extent));
             }
         });
     }
@@ -121,7 +122,7 @@ namespace Lumina
                 const FParticleSystemWork& Work = ParticleSystemWork[Index];
                 if (Work.Asset >= 0)
                 {
-                    FillParticleSystemExtracts(Frame, Work, Transforms.Get(Work.Entity).GetWorldMatrix());
+                    FillParticleSystemExtracts(Frame, Work, Transforms.Read(Work.Entity).GetWorldMatrix());
                 }
             }
         }, ParticleSystemGrain);

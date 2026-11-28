@@ -76,7 +76,8 @@ namespace Lumina
             {
                 return;
             }
-            SFoliageComponent& Foliage = FoliageMut.GetMut();
+            // Stamped below only when an instance really moved, so a still field never reads as Changed.
+            SFoliageComponent& Foliage = FoliageMut.BypassChangeDetection();
 
             // Each instance reads the shared terrains and writes only its own Position.y.
             std::atomic<bool> bMovedAny{ false };
@@ -129,8 +130,7 @@ namespace Lumina
             if (bMovedAny.load(std::memory_order_relaxed))
             {
                 Foliage.MarkInstancesChanged();
-
-                DirtyTracker->Mark(Entity, EPrimitiveSource::Foliage, EPrimitiveDirty::Data);
+                (void)FoliageMut.GetMut();
             }
         });
 

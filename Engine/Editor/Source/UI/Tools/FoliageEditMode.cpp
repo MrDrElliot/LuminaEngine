@@ -55,7 +55,7 @@ namespace Lumina
     TVector<FFoliageEditMode::FGround> FFoliageEditMode::GatherGround(CWorld* World)
     {
         TVector<FGround> Ground;
-        for (ECS::FEntity Entity : World->View<STerrainComponent, STransformComponent>())
+        for (ECS::FEntity Entity : World->View<STerrainComponent, ECS::Read<STransformComponent>>())
         {
             const STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Entity);
             Ground.Add({ &Terrain, World->GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation(), Terrain.TileWorldSize / (float)Math::Max(Terrain.Resolution - 1, 1) });
@@ -103,7 +103,7 @@ namespace Lumina
     FFoliageEditMode::FTarget FFoliageEditMode::FindForest(CWorld* World, const FVector3& Near)
     {
         FTarget First;
-        for (ECS::FEntity Entity : World->View<SForestComponent, STransformComponent>())
+        for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<STransformComponent>>())
         {
             FTarget Target{ &World->GetComponent<SForestComponent>(Entity), World->GetComponent<STransformComponent>(Entity).ComputeWorldTransform().GetLocation() };
             const float Half = Target.Forest->Extent * 0.5f;

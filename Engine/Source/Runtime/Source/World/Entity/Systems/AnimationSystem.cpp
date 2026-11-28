@@ -130,7 +130,7 @@ namespace Lumina
             {
                 for (const auto& [LeaderEntity, Demand] : Slot)
                 {
-                    SSkeletalMeshComponent* Leader = Meshes.template TryGet<SSkeletalMeshComponent>(LeaderEntity);
+                    SSkeletalMeshComponent* Leader = Meshes.template TryGetUntracked<SSkeletalMeshComponent>(LeaderEntity);
                     if (Leader == nullptr)
                     {
                         continue;
@@ -886,9 +886,7 @@ namespace Lumina
 
                 SceneContext.Scene          = SystemContext.GetPhysics();
                 SceneContext.BoneTransforms = &Mesh.BoneTransforms;
-                SceneContext.WorldLocation  = World.GetLocation();
-                SceneContext.WorldScale     = World.GetScale();
-                SceneContext.WorldRotation  = World.GetRotation();
+                SceneContext.World          = World;
                 SceneContext.SelfEntity     = Entity;
 
                 // A mesh parented under its character has no body; the capsule it must not trace is the parent's.
@@ -1203,7 +1201,8 @@ namespace Lumina
         {
             SimpleAnimators.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SSimpleAnimationComponent> AnimMut, ECS::TMut<SSkeletalMeshComponent> MeshMut)
             {
-                SSkeletalMeshComponent& Mesh = MeshMut.GetMut();
+                // Pose and LOD state is runtime bookkeeping with its own upload path, so it never reads as a Changed mesh.
+                SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
                 SSimpleAnimationComponent& Anim = AnimMut.GetMut();
                 UpdateSimple(Anim, Mesh, Entity, DeltaTime, Now);
                 if (bFuseExecute && !GraphView.Contains(Entity))
@@ -1232,7 +1231,7 @@ namespace Lumina
         {
             GraphAnimators.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SAnimationGraphComponent> AnimGraphMut, ECS::TMut<SSkeletalMeshComponent> MeshMut)
             {
-                SSkeletalMeshComponent& Mesh = MeshMut.GetMut();
+                SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
                 SAnimationGraphComponent& AnimGraph = AnimGraphMut.GetMut();
                 UpdateGraph(Context, Entity, AnimGraph, Mesh, DeltaTime, Now, SharedKinematics, *this, *WorldSettings);
                 SendMontageEvents(MontageStarted, MontageBlendingOut, MontageEnded, Entity, AnimGraph.Montages);
@@ -1262,7 +1261,7 @@ namespace Lumina
         // Each mesh has at most one recipe, so no entity is touched twice by the execute pass.
         Meshes.ParallelForEach([&](ECS::FEntity, ECS::TMut<SSkeletalMeshComponent> MeshMut)
         {
-            SSkeletalMeshComponent& Mesh = MeshMut.GetMut();
+            SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
             ExecuteMeshRecipe(Mesh);
         }, 16);
 
@@ -1277,7 +1276,7 @@ namespace Lumina
                     return;
                 }
 
-                SSkeletalMeshComponent& Mesh = MeshMut.GetMut();
+                SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
                 SFollowerPoseComponent& Follower = FollowerMut.GetMut();
                 Follower.bSharesLeaderPose = false;
 
@@ -1287,7 +1286,7 @@ namespace Lumina
                     return;
                 }
 
-                const SSkeletalMeshComponent* LeaderMesh = LeaderMeshes.TryGet<SSkeletalMeshComponent>(LeaderEntity);
+                const SSkeletalMeshComponent* LeaderMesh = LeaderMeshes.TryGetUntracked<SSkeletalMeshComponent>(LeaderEntity);
                 if (LeaderMesh == nullptr || LeaderMesh->BoneTransforms.IsEmpty())
                 {
                     return;

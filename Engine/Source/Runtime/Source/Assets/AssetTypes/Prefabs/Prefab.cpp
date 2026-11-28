@@ -570,7 +570,6 @@ namespace Lumina
             if (STransformComponent* DestTransform = Dest.TryGet<STransformComponent>(DestE))
             {
                 DestTransform->Bind(Dest, DestE);
-                DestTransform->ResetDirtyState();
             }
         }
     }
@@ -678,7 +677,7 @@ namespace Lumina
     void CPrefab::CapturePreCommitState()
     {
         ClearPreCommitState();
-        Registry.View<SPrefabComponent, STransformComponent>().ForEach(
+        Registry.View<SPrefabComponent, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity, const SPrefabComponent& Node, const STransformComponent& Transform)
         {
             PreCommitTransforms[Node.StableID] = Transform.LocalTransform;
@@ -775,8 +774,8 @@ namespace Lumina
             {
                 continue;
             }
-            const STransformComponent* Authored = Registry.TryGet<STransformComponent>(*PrefabIt);
-            const STransformComponent* Placed = WorldRegistry.TryGet<STransformComponent>(WorldE);
+            const STransformComponent* Authored = Registry.TryGet<ECS::Read<STransformComponent>>(*PrefabIt);
+            const STransformComponent* Placed = WorldRegistry.TryGet<ECS::Read<STransformComponent>>(WorldE);
             if (Authored == nullptr || Placed == nullptr)
             {
                 continue;

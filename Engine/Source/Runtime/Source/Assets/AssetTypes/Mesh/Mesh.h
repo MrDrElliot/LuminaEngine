@@ -75,6 +75,10 @@ namespace Lumina
         FORCEINLINE FMeshResource& GetMeshResource() const { return *MeshResources.get(); }
         FORCEINLINE const FMeshResource* TryGetMeshResource() const { return MeshResources.get(); }
 
+        // A mesh made at runtime has no published resource until its upload lands, which readers must not dereference.
+        FORCEINLINE bool HasPublishedMeshlets() const { return MeshResources != nullptr && !MeshResources->MeshletData.IsEmpty(); }
+        FORCEINLINE const FMeshResource* TryGetNewestMeshResource() const { return PendingMeshResources ? PendingMeshResources.get() : MeshResources.get(); }
+
         // The staged resource while one waits to publish, so an edit builds on the newest geometry.
         FORCEINLINE const FMeshResource& GetNewestMeshResource() const { return PendingMeshResources ? *PendingMeshResources : *MeshResources; }
 

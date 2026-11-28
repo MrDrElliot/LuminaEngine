@@ -80,14 +80,6 @@ namespace Lumina
             return 0.0f;
         }
 
-        float MaxAxisScale(const FMatrix4& Matrix)
-        {
-            const float X = Math::Length(FVector3(Matrix * FVector4(1.0f, 0.0f, 0.0f, 0.0f)));
-            const float Y = Math::Length(FVector3(Matrix * FVector4(0.0f, 1.0f, 0.0f, 0.0f)));
-            const float Z = Math::Length(FVector3(Matrix * FVector4(0.0f, 0.0f, 1.0f, 0.0f)));
-            return Math::Max(Math::Max(X, Y), Z);
-        }
-
         void AddResolved(SWeatherInteractorComponent& Interactor, int32 BoneIndex, const FVector3& Offset, float Radius)
         {
             FWeatherContactRuntime& Contact = Interactor.Runtime.EmplaceGetRef();
@@ -266,10 +258,14 @@ namespace Lumina
                 ResolveContacts(Entity, Interactor, Skeletal, Skeleton, Static);
             }
 
-            const FMatrix4 EntityWorld = Transform.ComputeWorldTransform().GetMatrix();
-            const float    Scale       = MaxAxisScale(EntityWorld);
-            const float    RootY       = Transform.ComputeWorldTransform().GetLocation().y;
-            const bool     bNearCamera = !bHasCamera || Math::Distance(Transform.ComputeWorldTransform().GetLocation(), Camera) < kMaxContactDistance;
+            const FTransform World     = Transform.ComputeWorldTransform();
+            const FVector3   WorldScale = Math::Abs(World.GetScale());
+            const float      Scale     = Math::Max(Math::Max(WorldScale.x, WorldScale.y), WorldScale.z);
+            const FVector3   Root      = World.GetLocation();
+            const float      RootY     = Root.y;
+            const bool       bNearCamera = !bHasCamera || Math::Distance(Root, Camera) < kMaxContactDistance;
+            // Only a bone contact composes with a bone matrix, so the entity matrix is built just for skeletons.
+            const FMatrix4   EntityWorld = Skeleton != nullptr ? World.GetMatrix() : FMatrix4::Identity();
 
             // The ray from a foot must pass through the body carrying it, so its own entity and every ancestor are ignored.
             SRayCastSettings Ray;
@@ -283,12 +279,10 @@ namespace Lumina
 
             for (FWeatherContactRuntime& Contact : Interactor.Runtime)
             {
-                FMatrix4 ContactWorld = EntityWorld;
-                if (Contact.BoneIndex != Constants::kIndexNone && Skeleton != nullptr && Contact.BoneIndex < Skeleton->GetNumBones())
-                {
-                    ContactWorld = EntityWorld * BoneComponentMatrix(*Skeletal, *Skeleton, Contact.BoneIndex);
-                }
-                const FVector3 Position = FVector3(ContactWorld * FVector4(Contact.Offset, 1.0f));
+                const bool bOnBone = Contact.BoneIndex != Constants::kIndexNone && Skeleton != nullptr && Contact.BoneIndex < Skeleton->GetNumBones();
+                const FVector3 Position = bOnBone
+                    ? FVector3((EntityWorld * BoneComponentMatrix(*Skeletal, *Skeleton, Contact.BoneIndex)) * FVector4(Contact.Offset, 1.0f))
+                    : World.TransformPosition(Contact.Offset);
                 const float    Radius   = Contact.Radius * Scale;
 
                 if (!Contact.bHasPrev || Math::Distance(Position, Contact.PrevPosition) > kTeleportDistance)

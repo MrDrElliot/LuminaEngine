@@ -300,7 +300,7 @@ namespace Lumina
         TerrainPageStreamer.Prune(Frame.Extracts.LiveTerrainEntities);
         for (FTerrainExtract& Item : Frame.Extracts.TerrainExtracts)
         {
-            Item.WorldMatrix = Transforms.Get(Item.Entity).GetWorldMatrix();
+            Item.WorldMatrix = Transforms.Read(Item.Entity).GetWorldMatrix();
             PrepareTerrainExtract(TerrainView.template Get<STerrainComponent>(Item.Entity), View, TerrainPageStreamer, Item);
         }
         TerrainPageStreamer.Commit();

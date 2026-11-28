@@ -20,8 +20,7 @@ namespace
     void BindTransformLikeAWorld(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
+        Transform.Bind(Registry, Entity);
         ECS::Utils::MarkTransformDirty(Registry, Entity);
     }
 

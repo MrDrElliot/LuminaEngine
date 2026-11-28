@@ -8,6 +8,7 @@
 #include "Animation/TaskSystem/AnimTask.h"
 #include "Animation/TaskSystem/AnimTaskRecord.h"
 #include "Containers/Vector.h"
+#include "Core/Math/Transform.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Serialization/Archiver.h"
@@ -248,9 +249,7 @@ namespace Lumina
         // Last update's skinning matrices, since this update's pose is what the graph is still building.
         const TVector<FMatrix4>* BoneTransforms = nullptr;
 
-        FVector3 WorldLocation = FVector3(0.0f);
-        FVector3 WorldScale    = FVector3(1.0f);
-        FQuat    WorldRotation = FQuat::Identity();
+        FTransform World;
 
         // Ignored by every trace, so a foot never lands on the character it belongs to.
         ECS::FEntity SelfEntity = ECS::NullEntity;

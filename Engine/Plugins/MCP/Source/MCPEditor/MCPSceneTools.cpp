@@ -572,9 +572,10 @@ namespace Lumina::MCP
                 return Agent::FToolResult::Error("The world has no live camera.");
             }
 
-            const FVector3 Location = Transform->ComputeWorldTransform().GetLocation();
-            const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(Transform->ComputeWorldTransform().GetRotation()));
-            FVector3 Forward = Transform->ComputeWorldTransform().GetRotation() * FVector3(0.0f, 0.0f, -1.0f);
+            const FTransform CameraWorld = Transform->ComputeWorldTransform();
+            const FVector3 Location = CameraWorld.GetLocation();
+            const FVector3 Rotation = Math::Degrees(Math::YawFirstEulerAngles(CameraWorld.GetRotation()));
+            FVector3 Forward = CameraWorld.TransformDirection(FVector3(0.0f, 0.0f, -1.0f));
             Out.FOV = 90.0f;
             if (const SCameraComponent* Component = World->TryGetComponent<SCameraComponent>(Camera))
             {
@@ -1107,6 +1108,50 @@ namespace Lumina::MCP
                 Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
                 [](const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out) { return EntityDestroy(In, Out); });
         }
+
+        Agent::FToolResult EntityFracture(const SFractureEntitiesParams& In, SFractureEntitiesResult& Out)
+        {
+            if (!In.Origin.IsEmpty() && In.Origin.Num() != 3)
+            {
+                return Agent::FToolResult::Error("Origin is [x,y,z], or empty for each entity's own location.");
+            }
+
+            // Fragments are physics bodies, so only a simulating world can break anything.
+            CWorld* World = FindGameWorld();
+            if (World == nullptr)
+            {
+                return Agent::FToolResult::Error("Fracture needs a running game, so start play first.");
+            }
+
+            ECS::FRegistry& Registry = World->GetEntityRegistry();
+            const TVector<ECS::FEntity> Targets = ResolveSceneEntities(Registry, In.Entities, Out.Skipped);
+            for (int32 i = 0; i < Targets.Num(); ++i)
+            {
+                const ECS::FEntity Entity = Targets[i];
+                const FVector3 Origin = In.Origin.Num() == 3
+                    ? FVector3(In.Origin[0], In.Origin[1], In.Origin[2])
+                    : Registry.Get<ECS::Read<STransformComponent>>(Entity).ComputeWorldTransform().GetLocation();
+                if (World->FractureEntity(Entity, Origin, In.Strength))
+                {
+                    ++Out.Fractured;
+                }
+                else
+                {
+                    Out.Skipped.Add(Lumina::Format("{}", Entity.Value));
+                }
+            }
+
+            return Agent::FToolResult::Ok(Lumina::Format("Fractured {} of {} entit{}.", Out.Fractured, Targets.Num(), Targets.Num() == 1 ? "y" : "ies"));
+        }
+
+        void RegisterEntityFracture(FStringView Owner)
+        {
+            Agent::FToolRegistry::Get().Register<SFractureEntitiesParams, SFractureEntitiesResult>(
+                Owner, "entity.fracture",
+                "Break destructible entities in the running game into physics fragments, as World.FractureEntity does.",
+                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
+                [](const SFractureEntitiesParams& In, SFractureEntitiesResult& Out) { return EntityFracture(In, Out); });
+        }
     }
 
     using namespace MCPSceneToolsInternal;
@@ -1210,5 +1255,6 @@ namespace Lumina::MCP
         RegisterEntityDuplicate(Owner);
         RegisterEntitySetParent(Owner);
         RegisterEntityDestroy(Owner);
+        RegisterEntityFracture(Owner);
     }
 }

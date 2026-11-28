@@ -160,7 +160,7 @@ TEST(NetPropertyDelivery, AResendRemovesComponentsTheEntityLost)
     {
         WireIndex = Scene.ServerState.ReplTypes.ByIndex[Index].Struct == SProjectileComponent::StaticStruct() ? static_cast<uint32>(Index) : WireIndex;
     }
-    Scene.Server.Emplace<FComponentRepState>(Scene.Source).RemovedWireIndices.Add(WireIndex);
+    Scene.Server.GetOrEmplace<FComponentRepState>(Scene.Source).RemovedWireIndices.Add(WireIndex);
 
     Scene.Deliver(Scene.NextPacket());
     EXPECT_FALSE(Scene.Client.HasAll<SProjectileComponent>(Scene.Mirror()));

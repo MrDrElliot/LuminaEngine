@@ -5,6 +5,11 @@
 
 #include "Containers/Algorithm.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/LightComponent.h"
+#include "World/Entity/Components/PhysicsComponent.h"
+#include "World/Entity/Components/StaticMeshComponent.h"
+#include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/VehicleComponent.h"
 #include "World/Entity/Systems/SystemAccess.h"
 
 using namespace Lumina;
@@ -564,4 +569,275 @@ TEST(ECSChangeTracking, RuntimeViewDrivesByDenseSlots)
     int32 Visited = 0;
     View.ForEach([&](ECS::FEntity) { ++Visited; });
     EXPECT_EQ(Visited, 2);
+}
+
+namespace ECSChangeTrackingTestsInternal
+{
+    // What a world's frame end does every frame, compressed to one check interval of ticks per call.
+    void RunCheckInterval(ECS::FRegistry& Registry)
+    {
+        ECS::FComponentTypeRegistry::Get().AdvanceChangeTick(ECS::kChangeTickCheckInterval);
+        Registry.CheckChangeTicks();
+    }
+}
+
+TEST(ECSChangeTracking, AnUntouchedRowNeverReadsAsChangedPastHalfTheTickRange)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FChangeTrackedValue>(Entity);
+
+    ECS::FChangeCursor Cursor;
+    Cursor.Advance();
+    const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<FChangeTrackedValue>());
+    for (int32 Interval = 0; Interval < 12; ++Interval)
+    {
+        RunCheckInterval(Registry);
+        const uint32 Since = Cursor.Advance();
+        int32 Visited = 0;
+        Pool.ForEachChangedSince(Since, [&](ECS::FEntity, uint32) { ++Visited; });
+        ASSERT_FALSE(Pool.HasChangedSince(Entity, Since)) << "after " << Interval + 1 << " check intervals";
+        ASSERT_FALSE(Pool.HasAnyChangeSince(Since));
+        ASSERT_EQ(Visited, 0);
+    }
+}
+
+TEST(ECSChangeTracking, AReaderIdlePastTheMaxAgeStillSeesNewStamps)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FChangeTrackedValue>(Entity);
+
+    ECS::FChangeCursor Cursor;
+    Cursor.Advance();
+    for (int32 Interval = 0; Interval < 12; ++Interval)
+    {
+        RunCheckInterval(Registry);
+    }
+    Registry.Get<FChangeTrackedValue>(Entity).Value = 1;
+
+    const uint32 Since = Cursor.Advance();
+    EXPECT_TRUE(HasChangedSince<FChangeTrackedValue>(Registry, Entity, Since));
+    EXPECT_EQ(ChangedSince(Registry, Since).Num(), 1);
+    EXPECT_FALSE(HasChangedSince<FChangeTrackedValue>(Registry, Entity, Cursor.Advance()));
+}
+
+namespace ECSChangeTrackingTestsInternal
+{
+    TVector<ECS::FEntity> RemovedSince(const ECS::FRegistry& Registry, uint32 Since)
+    {
+        TVector<ECS::FEntity> Removed;
+        Registry.FindStorage(ECS::GetComponentTypeID<FChangeTrackedValue>())->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { Removed.Add(Entity); });
+        return Removed;
+    }
+}
+
+TEST(ECSChangeTracking, RemovalsReachEachReaderAgainstItsOwnCursor)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FEntity Kept = Registry.Create();
+    const ECS::FEntity Lost = Registry.Create();
+    Registry.Emplace<FChangeTrackedValue>(Kept);
+    Registry.Emplace<FChangeTrackedValue>(Lost);
+
+    ECS::FChangeCursor Early;
+    ECS::FChangeCursor Late;
+    Early.Advance();
+    Late.Advance();
+
+    Registry.Remove<FChangeTrackedValue>(Lost);
+    const TVector<ECS::FEntity> SeenEarly = RemovedSince(Registry, Early.Advance());
+    ASSERT_EQ(SeenEarly.Num(), 1);
+    EXPECT_EQ(SeenEarly[0], Lost);
+    EXPECT_TRUE(RemovedSince(Registry, Early.Advance()).IsEmpty()) << "a reader sees a removal once";
+    EXPECT_EQ(RemovedSince(Registry, Late.Advance()).Num(), 1) << "another reader still sees it";
+}
+
+TEST(ECSChangeTracking, RemovalsLastThroughTheFrameAfterTheirOwn)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FChangeTrackedValue>(Entity);
+    ECS::FChangeCursor Cursor;
+    Cursor.Advance();
+
+    Registry.Destroy(Entity);
+    Registry.RotateRemovals();
+    EXPECT_EQ(RemovedSince(Registry, Cursor.LastRun).Num(), 1) << "still there one frame end later";
+    Registry.RotateRemovals();
+    EXPECT_TRUE(RemovedSince(Registry, Cursor.LastRun).IsEmpty()) << "gone after the second";
+    EXPECT_TRUE(Registry.FindStorage(ECS::GetComponentTypeID<FChangeTrackedValue>())->HasDroppedRemovalsSince(Cursor.LastRun)) << "and a reader that slept through it can tell";
+}
+
+TEST(ECSChangeTracking, ClearingAPoolReportsEveryRemovedEntity)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    for (int32 Index = 0; Index < 3; ++Index)
+    {
+        Registry.Emplace<FChangeTrackedValue>(Registry.Create());
+    }
+    ECS::FChangeCursor Cursor;
+    Cursor.Advance();
+    Registry.ClearComponent<FChangeTrackedValue>();
+    EXPECT_EQ(RemovedSince(Registry, Cursor.Advance()).Num(), 3);
+}
+
+TEST(ECSChangeTracking, BareMutableWalksStampEveryRowTheyHandOut)
+{
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FEntity A = Registry.Create();
+    const ECS::FEntity B = Registry.Create();
+    Registry.Emplace<FChangeTrackedValue>(A);
+    Registry.Emplace<FChangeTrackedValue>(B);
+    Registry.Emplace<FChangeTrackedOther>(B);
+
+    uint32 Since = Registry.AdvanceChangeTick();
+    Registry.View<FChangeTrackedValue>().ForEach([](FChangeTrackedValue& Value) { Value.Value = 3; });
+    EXPECT_EQ(ChangedSince(Registry, Since).Num(), 2) << "a plain reference may be written, so it counts as a change";
+
+    Since = Registry.AdvanceChangeTick();
+    Registry.View<FChangeTrackedValue>(ECS::TExclude<FChangeTrackedOther>{}).ForEach([](FChangeTrackedValue&) {});
+    const TVector<ECS::FEntity> Filtered = ChangedSince(Registry, Since);
+    ASSERT_EQ(Filtered.Num(), 1);
+    EXPECT_EQ(Filtered[0], A) << "only the rows the walk handed out";
+
+    Since = Registry.AdvanceChangeTick();
+    for (auto [Entity, Value] : Registry.View<FChangeTrackedValue>().Each())
+    {
+        (void)Value;
+    }
+    EXPECT_EQ(ChangedSince(Registry, Since).Num(), 2) << "the iterator hands out the same plain references";
+}
+
+TEST(ECSChangeTracking, APoolMadePastHalfTheTickRangeStartsQuiet)
+{
+    ECS::FComponentTypeRegistry::Get().AdvanceChangeTick(1u << 31);
+    ECS::FChangeCursor Cursor;
+    Cursor.Advance();
+    ECS::FComponentTypeRegistry::Get().AdvanceChangeTick(5);
+
+    ECS::FRegistry Registry;
+    Registry.TrackChanges<FChangeTrackedValue>();
+    const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<FChangeTrackedValue>());
+    const uint32 Since = Cursor.Advance();
+    EXPECT_FALSE(Pool.HasDroppedRemovalsSince(Since)) << "a reader that ran before the pool existed missed nothing";
+    int32 Visited = 0;
+    Pool.ForEachChangedSince(Since, [&](ECS::FEntity, uint32) { ++Visited; });
+    EXPECT_EQ(Visited, 0);
+    EXPECT_FALSE(Pool.HasAnyChangeSince(Cursor.Advance())) << "and its summary settles once read past";
+}
+
+namespace ECSChangeTrackingTestsInternal
+{
+    struct FRequiredLeaf
+    {
+        int32 Value = 7;
+    };
+
+    struct FRequiredMiddle
+    {
+        using Requires = ECS::TRequires<FRequiredLeaf>;
+        int32 Value = 0;
+    };
+
+    struct FRequiringRoot
+    {
+        using Requires = ECS::TRequires<FRequiredMiddle>;
+        int32 Value = 0;
+    };
+
+    void NoteLeafAtConstruct(bool& bSawLeaf, ECS::FRegistry& Registry, ECS::FEntity Entity) { bSawLeaf = Registry.HasAll<FRequiredLeaf>(Entity); }
+
+    void MakeLeafFortyTwo(FRequiredLeaf& Leaf) { Leaf.Value = 42; }
+
+    struct FRequiringWithValue
+    {
+        using Requires = ECS::TRequires<ECS::TRequireWith<FRequiredLeaf, &MakeLeafFortyTwo>>;
+        int32 Value = 0;
+    };
+
+    void NoteLeafValueAtConstruct(int32& Seen, ECS::FRegistry& Registry, ECS::FEntity Entity) { Seen = Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value; }
+}
+
+TEST(ECSRequiredComponents, AnInsertBringsItsRequirementsTransitivelyBeforeItsHooksRun)
+{
+    ECS::FRegistry Registry;
+    bool bSawLeafAtConstruct = false;
+    Registry.GetSignals<FRequiringRoot>().OnConstruct.Connect<&NoteLeafAtConstruct>(&bSawLeafAtConstruct);
+
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FRequiringRoot>(Entity);
+    EXPECT_TRUE(Registry.HasAll<FRequiredMiddle>(Entity));
+    EXPECT_TRUE(Registry.HasAll<FRequiredLeaf>(Entity)) << "requirements are transitive";
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 7) << "inserted default constructed";
+    EXPECT_TRUE(bSawLeafAtConstruct) << "the requiring component's hook already sees them";
+}
+
+TEST(ECSRequiredComponents, AnExistingRequirementIsLeftAsItIs)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FRequiredLeaf>(Entity).Value = 1;
+    Registry.Emplace<FRequiredMiddle>(Entity).Value = 5;
+    Registry.EmplaceOrReplace<FRequiringRoot>(Entity);
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredMiddle>>(Entity).Value, 5);
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 1);
+
+    const ECS::FEntity Raw = Registry.Create();
+    (void)Registry.GetOrEmplaceRaw(ECS::GetComponentTypeID<FRequiringRoot>(), Raw);
+    EXPECT_TRUE(Registry.HasAll<FRequiredLeaf>(Raw)) << "the type-erased insert a loader or script uses requires the same";
+}
+
+TEST(ECSRequiredComponents, ARequirementWithAValueIsBuiltWithItBeforeAnyoneHearsOfIt)
+{
+    ECS::FRegistry Registry;
+    int32 SeenAtConstruct = 0;
+    Registry.GetSignals<FRequiredLeaf>().OnConstruct.Connect<&NoteLeafValueAtConstruct>(&SeenAtConstruct);
+
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FRequiringWithValue>(Entity);
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 42);
+    EXPECT_EQ(SeenAtConstruct, 42) << "the leaf's own hook sees the value, not the default";
+
+    const ECS::FEntity Kept = Registry.Create();
+    Registry.Emplace<FRequiredLeaf>(Kept).Value = 3;
+    Registry.Emplace<FRequiringWithValue>(Kept);
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Kept).Value, 3) << "a requirement already there keeps its value";
+}
+
+TEST(ECSRequiredComponents, ALoneColliderIsStaticLevelGeometry)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Wall = Registry.Create();
+    Registry.Emplace<SBoxColliderComponent>(Wall);
+    const SRigidBodyComponent& WallBody = Registry.Get<ECS::Read<SRigidBodyComponent>>(Wall);
+    EXPECT_EQ(WallBody.BodyType, EBodyType::Static);
+    EXPECT_EQ(WallBody.CollisionProfile.Layer, ECollisionProfiles::Static);
+
+    const ECS::FEntity Crate = Registry.Create();
+    Registry.Emplace<SRigidBodyComponent>(Crate);
+    Registry.Emplace<SBoxColliderComponent>(Crate);
+    EXPECT_EQ(Registry.Get<ECS::Read<SRigidBodyComponent>>(Crate).BodyType, EBodyType::Dynamic) << "a body added first keeps its type";
+
+    const ECS::FEntity Car = Registry.Create();
+    Registry.Emplace<SVehicleComponent>(Car);
+    EXPECT_EQ(Registry.Get<ECS::Read<SRigidBodyComponent>>(Car).BodyType, EBodyType::Dynamic) << "a vehicle still brings a dynamic body";
+}
+
+TEST(ECSRequiredComponents, MeshesAndLocalLightsBringTheirTransform)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Mesh = Registry.Create();
+    Registry.Emplace<SStaticMeshComponent>(Mesh);
+    EXPECT_TRUE(Registry.HasAll<STransformComponent>(Mesh));
+
+    const ECS::FEntity Light = Registry.Create();
+    Registry.Emplace<SPointLightComponent>(Light);
+    EXPECT_TRUE(Registry.HasAll<STransformComponent>(Light));
 }

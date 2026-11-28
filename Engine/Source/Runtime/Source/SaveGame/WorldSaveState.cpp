@@ -586,12 +586,13 @@ namespace Lumina::SaveGame
                     }
 
                     const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
-                    STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+                    const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
                     bool bTransform = Marker != nullptr && Marker->bSaveTransform && Transform != nullptr;
                     Ar << bTransform;
                     if (bTransform)
                     {
-                        SerializeTransform(Ar, Transform->LocalTransform);
+                        FTransform Local = Transform->LocalTransform;
+                        SerializeTransform(Ar, Local);
                     }
                     WriteSaveGameBlocks(Ar, Registry, Entity, SaveGameComponents, ESaveGameProperties::SaveGame);
                 });

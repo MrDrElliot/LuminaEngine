@@ -6,6 +6,7 @@
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Containers/Algorithm.h"
 #include "Renderer/RHIUpload.h"
+#include "World/Entity/EntityUtils.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -30,26 +31,25 @@ namespace Lumina
         }
     }
 
-    void FScenePrimitiveSet::SetCaptureFilterMasks(THashMap<ECS::FEntity, uint32>&& Masks, ECS::FRegistry& Registry)
+    void FScenePrimitiveSet::SetCaptureFilterMasks(THashMap<ECS::FEntity, uint32>&& Masks)
     {
         if (Masks.IsEmpty() && CaptureFilterMasks.IsEmpty())
         {
             return;
         }
 
-        const FRenderDirtyTracker& Tracker = FRenderDirtyTracker::Ensure(Registry);
         for (const auto& Pair : CaptureFilterMasks)
         {
             if (Masks.FindRef(Pair.Key) != Pair.Value)
             {
-                Tracker.MarkAllSources(Pair.Key, EPrimitiveDirty::Data);
+                PendingMarks.Add({ Pair.Key, EPrimitiveSource::AnySource, EPrimitiveDirty::Data });
             }
         }
         for (const auto& Pair : Masks)
         {
             if (!CaptureFilterMasks.Contains(Pair.Key))
             {
-                Tracker.MarkAllSources(Pair.Key, EPrimitiveDirty::Data);
+                PendingMarks.Add({ Pair.Key, EPrimitiveSource::AnySource, EPrimitiveDirty::Data });
             }
         }
         CaptureFilterMasks = Move(Masks);
@@ -57,7 +57,7 @@ namespace Lumina
 
     //~ Primitive sync
 
-    void FScenePrimitiveSet::SyncPrimitives(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FRenderDirtyTracker::FEntry> Requests)
+    void FScenePrimitiveSet::SyncPrimitives(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FPrimitiveChange> Requests)
     {
         if (Requests.IsEmpty())
         {
@@ -67,7 +67,7 @@ namespace Lumina
 
         ClassifyPrimitiveSyncs(Registry, Pools, Requests);
 
-        for (const FRenderDirtyTracker::FEntry& Move : PrimitiveMoveScratch)
+        for (const FPrimitiveChange& Move : PrimitiveMoveScratch)
         {
             ApplyEntityTransform(Pools, Move.Entity, (uint8)(1u << (uint32)Move.Source), nullptr);
         }
@@ -95,20 +95,19 @@ namespace Lumina
     }
 
     // Removals and adds settle the primitive table first, since a swap-remove moves the indices the later phases work on.
-    void FScenePrimitiveSet::ClassifyPrimitiveSyncs(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FRenderDirtyTracker::FEntry> Requests)
+    void FScenePrimitiveSet::ClassifyPrimitiveSyncs(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FPrimitiveChange> Requests)
     {
         PrimitiveSyncWork.Reset();
         PrimitiveMoveScratch.Reset();
 
         for (int32 r = 0; r < Requests.Num(); ++r)
         {
-            const FRenderDirtyTracker::FEntry& Request = Requests[r];
+            const FPrimitiveChange& Request = Requests[r];
             const ECS::FEntity Entity = Request.Entity;
             const uint32       Source = (uint32)Request.Source;
             DEBUG_ASSERT(Source < kLinkedSources);
 
             InvalidateStreamCache(Entity);
-            KillMoveRecord(Entity);
 
             const uint32 Index = FindLinked(Entity, Request.Source);
             if (Request.Flags == EPrimitiveDirty::Transform)
@@ -140,7 +139,7 @@ namespace Lumina
 
         for (FPrimitiveSyncWork& Work : PrimitiveSyncWork)
         {
-            const FRenderDirtyTracker::FEntry& Request = Requests[(int32)Work.Request];
+            const FPrimitiveChange& Request = Requests[(int32)Work.Request];
             Work.Index = FindLinked(Request.Entity, Request.Source);
         }
     }
@@ -167,7 +166,7 @@ namespace Lumina
 
         Prim.CaptureFilterMask = CaptureFilterMasks.FindRef(Prim.Entity);
 
-        if (const STransformComponent* Transform = Pools.Transform->TryGet(Prim.Entity))
+        if (const STransformComponent* Transform = Pools.Transform->TryRead(Prim.Entity))
         {
             RebuildWorldBounds(Work.Index, Transform->GetWorldMatrix());
         }
@@ -181,9 +180,18 @@ namespace Lumina
         const SMeshComponent* Base = nullptr;
         const void*           LiveMesh = nullptr;
 
+        // Any thread, since the read runs on workers; the resolve pass picks the entity up next frame.
+        const auto RequestResolve = [&Pools, &Prim]
+        {
+            if (Pools.ResolveQueue != nullptr)
+            {
+                Pools.ResolveQueue->Enqueue(Prim.Entity, Prim.Source == EPrimitiveSource::StaticMesh ? EMeshResolveSource::StaticMesh : EMeshResolveSource::SkeletalMesh);
+            }
+        };
+
         if (Prim.Source == EPrimitiveSource::StaticMesh)
         {
-            const SStaticMeshComponent* Component = Pools.StaticMesh->TryGet(Prim.Entity);
+            const SStaticMeshComponent* Component = Pools.StaticMesh->TryRead(Prim.Entity);
             if (Component == nullptr)
             {
                 return false;
@@ -194,7 +202,7 @@ namespace Lumina
         }
         else
         {
-            const SSkeletalMeshComponent* Component = Pools.SkeletalMesh->TryGet(Prim.Entity);
+            const SSkeletalMeshComponent* Component = Pools.SkeletalMesh->TryRead(Prim.Entity);
             if (Component == nullptr)
             {
                 return false;
@@ -231,7 +239,7 @@ namespace Lumina
         {
             if (LiveMesh != nullptr)
             {
-                Base->QueueRenderResolve();
+                RequestResolve();
             }
             return true;
         }
@@ -239,7 +247,7 @@ namespace Lumina
         FMeshResolveCache& Cache = *Pools.ResolveCache;
         if (!Cache.IsValidHandle(Prim.ResolveHandle))
         {
-            Base->QueueRenderResolve();
+            RequestResolve();
             return true;
         }
 
@@ -257,7 +265,8 @@ namespace Lumina
         FScenePrimitive&    Prim = Primitives[Work.Index];
         FPrimitiveCullData& Cull = CullData[Work.Index];
 
-        SDynamicMeshComponent* Component = Pools.DynamicMesh->TryGet(Prim.Entity);
+        // Untracked, since the synced version and the upload request are bookkeeping, not an edit.
+        SDynamicMeshComponent* Component = Pools.DynamicMesh->TryGetUntracked(Prim.Entity);
         if (Component == nullptr)
         {
             return false;
@@ -356,7 +365,7 @@ namespace Lumina
             {
                 return;
             }
-            if (const STransformComponent* Transform = Pools.Transform->TryGet(Primitives[Work.Index].Entity))
+            if (const STransformComponent* Transform = Pools.Transform->TryRead(Primitives[Work.Index].Entity))
             {
                 RefreshInstances(Work.Index, Transform->GetWorldMatrix(), Sink);
             }
@@ -454,43 +463,80 @@ namespace Lumina
         bResolveTableChanged = false;
     }
 
-    FRenderDirtyTracker& FScenePrimitiveSet::AttachDirtyConsumer(ECS::FRegistry& Registry)
-    {
-        BoundRegistry = &Registry;
-        FRenderDirtyTracker& Tracker = FRenderDirtyTracker::Ensure(Registry);
-        if (DirtyConsumer == Constants::kIndexNoneU32)
-        {
-            DirtyConsumer = Tracker.AddConsumer();
-        }
-        return Tracker;
-    }
-
     void FScenePrimitiveSet::Reset(ECS::FRegistry* Registry)
     {
-        if (Registry == nullptr)
-        {
-            ClearScene();
-            return;
-        }
-
-        DisarmMoveStream(*Registry);
-        FRenderDirtyTracker& Tracker = AttachDirtyConsumer(*Registry);
         ClearScene();
-        Tracker.RequestFullRescan(DirtyConsumer);
+        PendingMarks.Reset();
+        bRescanRequested = Registry != nullptr;
     }
 
     void FScenePrimitiveSet::Shutdown(ECS::FRegistry& Registry)
     {
-        BoundRegistry = &Registry;
-        DisarmMoveStream(Registry);
         ClearScene();
+        PendingMarks.Reset();
+        bRescanRequested = true;
+    }
 
-        if (FRenderDirtyTracker* Tracker = FRenderDirtyTracker::Find(Registry))
+    void FScenePrimitiveSet::CollectChanges(ECS::FRegistry& Registry, uint32 Since)
+    {
+        LUMINA_PROFILE_SCOPE();
+
+        const auto Collect = [&]<typename TComponent>(EPrimitiveSource Source)
         {
-            Tracker->RemoveConsumer(DirtyConsumer);
+            const ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<TComponent>());
+            if (Pool == nullptr || !Pool->IsTrackingChanges())
+            {
+                return;
+            }
+            ECS::Utils::CollectChangedSince(*Pool, Since, ChangedScratch);
+            for (ECS::FEntity Entity : ChangedScratch)
+            {
+                DrainScratch.Add({ Entity, Source, EPrimitiveDirty::Data | EPrimitiveDirty::Membership });
+            }
+            Pool->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { DrainScratch.Add({ Entity, Source, EPrimitiveDirty::Membership }); });
+        };
+        Collect.template operator()<SStaticMeshComponent>(EPrimitiveSource::StaticMesh);
+        Collect.template operator()<SDynamicMeshComponent>(EPrimitiveSource::DynamicMesh);
+        Collect.template operator()<SSkeletalMeshComponent>(EPrimitiveSource::SkeletalMesh);
+        Collect.template operator()<SFoliageComponent>(EPrimitiveSource::Foliage);
+
+        // Bevy's Added and RemovedComponents of the disabling component, since the sync drops whatever an entity should no longer draw.
+        if (const ECS::FSparseSet* Disabling = Registry.FindDisablingStorage(); Disabling != nullptr && Disabling->IsTrackingChanges())
+        {
+            const auto MarkVisibility = [&](ECS::FEntity Entity) { DrainScratch.Add({ Entity, EPrimitiveSource::AnySource, EPrimitiveDirty::Visibility | EPrimitiveDirty::Membership }); };
+            Disabling->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { MarkVisibility(Entity); });
+            Disabling->ForEachRemovedSince(Since, MarkVisibility);
         }
-        DirtyConsumer = Constants::kIndexNoneU32;
-        MovedConsumer = Constants::kIndexNoneU32;
+
+        DrainScratch.Append(PendingMarks);
+        PendingMarks.Reset();
+    }
+
+    bool FScenePrimitiveSet::HasPendingChanges(const ECS::FRegistry& Registry, uint32 Since) const
+    {
+        if (!PendingMarks.IsEmpty())
+        {
+            return true;
+        }
+        const auto Pending = [&](const ECS::FSparseSet* Pool)
+        {
+            return Pool != nullptr && (Pool->HasAnyChangeSince(Since) || Pool->HasRemovalsSince(Since));
+        };
+        return Pending(Registry.FindStorage(ECS::GetComponentTypeID<SStaticMeshComponent>()))
+            || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SDynamicMeshComponent>()))
+            || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SSkeletalMeshComponent>()))
+            || Pending(Registry.FindStorage(ECS::GetComponentTypeID<SFoliageComponent>()))
+            || Pending(Registry.FindDisablingStorage());
+    }
+
+    bool FScenePrimitiveSet::MissedRemovals(const ECS::FRegistry& Registry, uint32 Since) const
+    {
+        const auto Missed = [&](const ECS::FSparseSet* Pool) { return Pool != nullptr && Pool->HasDroppedRemovalsSince(Since); };
+        return Missed(Registry.FindStorage(ECS::GetComponentTypeID<SStaticMeshComponent>()))
+            || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SDynamicMeshComponent>()))
+            || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SSkeletalMeshComponent>()))
+            || Missed(Registry.FindStorage(ECS::GetComponentTypeID<SFoliageComponent>()))
+            || Missed(Registry.FindDisablingStorage());
     }
 
     void FScenePrimitiveSet::FullRescan(ECS::FRegistry& Registry)
@@ -529,7 +575,7 @@ namespace Lumina
         {
             PrimitiveSyncScratch.Add({ Entity, EPrimitiveSource::SkeletalMesh, EPrimitiveDirty::All });
         }
-        SyncPrimitives(Registry, Pools, TSpan<const FRenderDirtyTracker::FEntry>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
+        SyncPrimitives(Registry, Pools, TSpan<const FPrimitiveChange>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
 
         for (ECS::FEntity Entity : Registry.View<SFoliageComponent>())
         {
@@ -538,23 +584,23 @@ namespace Lumina
         FlushFoliageReleases();
     }
 
-    void FScenePrimitiveSet::PollUnhookedSources(ECS::FRegistry& Registry, FRenderDirtyTracker& Tracker)
+    void FScenePrimitiveSet::PollUnhookedSources(ECS::FRegistry& Registry)
     {
-        PollSkeletalBoneRanges(Registry, Tracker);
-        PollDynamicMeshUploads(Tracker);
+        PollSkeletalBoneRanges(Registry);
+        PollDynamicMeshUploads();
     }
 
-    void FScenePrimitiveSet::PollDynamicMeshUploads(FRenderDirtyTracker& Tracker)
+    void FScenePrimitiveSet::PollDynamicMeshUploads()
     {
         for (ECS::FEntity Entity : DynamicMeshesAwaitingUpload)
         {
-            Tracker.Mark(Entity, EPrimitiveSource::DynamicMesh, EPrimitiveDirty::Data);
+            PendingMarks.Add({ Entity, EPrimitiveSource::DynamicMesh, EPrimitiveDirty::Data });
         }
         DynamicMeshesAwaitingUpload.Reset();
     }
 
     // A skeleton finishing its load marks nothing dirty, so a primitive that synced mid-load stays boneless.
-    void FScenePrimitiveSet::PollSkeletalBoneRanges(ECS::FRegistry& Registry, FRenderDirtyTracker& Tracker)
+    void FScenePrimitiveSet::PollSkeletalBoneRanges(ECS::FRegistry& Registry)
     {
         if (BonelessSkinnedCount == 0u)
         {
@@ -573,7 +619,7 @@ namespace Lumina
                 continue;
             }
 
-            const SSkeletalMeshComponent* Component = Storage->TryGet(Prim.Entity);
+            const SSkeletalMeshComponent* Component = Storage->TryRead(Prim.Entity);
             if (Component == nullptr)
             {
                 continue;
@@ -586,7 +632,7 @@ namespace Lumina
 
             if (SkelRes != nullptr && SkelRes->GetNumBones() > 0)
             {
-                Tracker.Mark(Prim.Entity, EPrimitiveSource::SkeletalMesh, EPrimitiveDirty::Data);
+                PendingMarks.Add({ Prim.Entity, EPrimitiveSource::SkeletalMesh, EPrimitiveDirty::Data });
             }
         }
     }
@@ -643,7 +689,7 @@ namespace Lumina
             }
         };
 
-        for (const FRenderDirtyTracker::FEntry& Entry : DrainScratch)
+        for (const FPrimitiveChange& Entry : DrainScratch)
         {
             FCoalescedEntity& Record = CoalescedRecordFor(Entry.Entity);
             if (Entry.Source == EPrimitiveSource::AnySource)
@@ -784,7 +830,7 @@ namespace Lumina
                 }
             }
         }
-        SyncPrimitives(Registry, Pools, TSpan<const FRenderDirtyTracker::FEntry>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
+        SyncPrimitives(Registry, Pools, TSpan<const FPrimitiveChange>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
 
         for (uint32 RecordIndex : StructuralRecords)
         {
@@ -826,7 +872,7 @@ namespace Lumina
             return;
         }
 
-        const STransformComponent* Transform = Pools.Transform->TryGet(Entity);
+        const STransformComponent* Transform = Pools.Transform->TryRead(Entity);
         if (Transform == nullptr)
         {
             return;
@@ -991,7 +1037,7 @@ namespace Lumina
                 PrimitiveSyncScratch.Add({ KeyEntity(Target), KeySource(Target), EPrimitiveDirty::Data });
             }
         }
-        SyncPrimitives(Registry, Pools, TSpan<const FRenderDirtyTracker::FEntry>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
+        SyncPrimitives(Registry, Pools, TSpan<const FPrimitiveChange>(PrimitiveSyncScratch.GetData(), PrimitiveSyncScratch.Num()));
 
         for (uint64 Target : RetryScratch)
         {
@@ -1005,43 +1051,42 @@ namespace Lumina
 
     void FScenePrimitiveSet::Sync(CWorld& World, TSpan<const ECS::FEntity> Moved)
     {
-        ECS::FRegistry&      Registry = World.GetEntityRegistry();
-        FRenderDirtyTracker& Tracker  = AttachDirtyConsumer(Registry);
+        ECS::FRegistry& Registry = World.GetEntityRegistry();
 
         SyncStats = FSyncStats{};
         StreamedBlocks.Reset();
-        StreamCount = SealMoveStream(Registry);
-        MoveTimeRecords = StreamCount;
-        if (!bStreamFrameOpen)
-        {
-            OpenStreamFrame();
-        }
-        bStreamFrameOpen = false;
+        StreamCount = 0;
+        OpenStreamFrame();
 
         {
             LUMINA_PROFILE_SECTION("Sync/Poll");
-            PollUnhookedSources(Registry, Tracker);
+            PollUnhookedSources(Registry);
         }
 
-        if (!Tracker.HasPending(DirtyConsumer) && !bResolveTableChanged && Moved.IsEmpty() && StreamedLastFrame.IsEmpty() && StreamedThisFrame.IsEmpty()
-            && MoveReplay.IsEmpty() && PendingForegroundRefresh == EForegroundRefresh::None)
+        // Read at LastRun and advanced on every way out, so everything stamped from here on, this sync's own writes included, is past the cursor.
+        const uint32 Since = ChangeCursor.LastRun;
+        if (const FRenderRescanRequest* Request = Registry.Ctx().Find<FRenderRescanRequest>(); Request != nullptr && Request->Generation != SeenRescanGeneration)
         {
+            SeenRescanGeneration = Request->Generation;
+            bRescanRequested = true;
+        }
+
+        if (!bRescanRequested && !HasPendingChanges(Registry, Since) && !bResolveTableChanged && Moved.IsEmpty() && StreamedLastFrame.IsEmpty() && StreamedThisFrame.IsEmpty()
+            && PendingForegroundRefresh == EForegroundRefresh::None)
+        {
+            ChangeCursor.Advance();
             return;
         }
 
         LUMINA_PROFILE_SCOPE();
 
-        if (Tracker.ConsumeFullRescan(DirtyConsumer))
+        if (bRescanRequested || MissedRemovals(Registry, Since))
         {
-            // Drain and discard, since the rescan supersedes every queued entry.
-            DrainScratch.Reset();
-            Tracker.Drain(DirtyConsumer, DrainScratch);
-            DrainScratch.Reset();
-            InstanceEditScratch.Reset();
-            Tracker.DrainInstanceEdits(DirtyConsumer, InstanceEditScratch);
-            InstanceEditScratch.Reset();
+            bRescanRequested = false;
+            PendingMarks.Reset();
             FullRescan(Registry);
             PublishSyncStats();
+            ChangeCursor.Advance();
             return;
         }
 
@@ -1051,7 +1096,7 @@ namespace Lumina
         {
             LUMINA_PROFILE_SECTION("Sync/Drain");
             DrainScratch.Reset();
-            Tracker.Drain(DirtyConsumer, DrainScratch);
+            CollectChanges(Registry, Since);
         }
         SyncStats.DrainEntries = (uint32)(DrainScratch.Num() + Moved.Num());
 
@@ -1063,7 +1108,6 @@ namespace Lumina
 
             PartitionDrain();
             ApplyStructuralRecords(Registry, Pools);
-            ApplyFoliageInstanceEdits(Pools, Tracker);
             ApplyTransformRecords(Pools);
             ApplyMovedTransforms(Pools, Moved);
         }
@@ -1074,6 +1118,7 @@ namespace Lumina
         }
 
         PublishSyncStats();
+        ChangeCursor.Advance();
     }
 
     void FScenePrimitiveSet::PublishSyncStats() const

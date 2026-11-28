@@ -17,8 +17,7 @@ namespace
     void BindPerceptionTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
+        Transform.Bind(Registry, Entity);
     }
 
     // A bare world with a physics scene for the sight ray, one guard at the origin and one target to move around it.
@@ -75,7 +74,7 @@ namespace
 
         FVector3 Forward() const
         {
-            return Registry().Get<STransformComponent>(Guard).GetWorldTransform().GetForward();
+            return Registry().Get<ECS::Read<STransformComponent>>(Guard).GetWorldTransform().GetForward();
         }
 
         void PlaceTarget(const FVector3& Location)

@@ -34,9 +34,17 @@ namespace Lumina::ECS
         WriteEpoch.store(FComponentTypeRegistry::Get().AcquireWriteEpochBase(), std::memory_order_relaxed);
         LayoutEpoch = FComponentTypeRegistry::Get().AcquireLayoutEpochSlot();
         LayoutGeneration = FComponentTypeRegistry::Get().GetLayoutGeneration();
+        ChangeClock = FComponentTypeRegistry::Get().GetChangeClock();
+        // From the present, so a pool made after the clock passed 2^31 never reads its empty summary as a recent stamp.
+        const uint32 BeforeCreation = ChangeClock->load(std::memory_order_relaxed) - 1u;
+        LastStampTick.store(BeforeCreation, std::memory_order_relaxed);
         if (TypeInfo.bRuntimeLayout)
         {
             FComponentTypeRegistry::Get().TrackPool(this);
+        }
+        if (TypeInfo.bAlwaysTrackChanges)
+        {
+            TrackChanges();
         }
     }
 
@@ -258,13 +266,6 @@ namespace Lumina::ECS
         NoteStampTick(Tick);
     }
 
-    void FSparseSet::StampChange(uint32 DenseIndex)
-    {
-        const uint32 Tick = GetChangeTick();
-        SetChangeTickAt(DenseIndex, Tick);
-        NoteStampTick(Tick);
-    }
-
     void FSparseSet::StampEntity(FEntity Entity)
     {
         if (bTrackChanges && Contains(Entity))
@@ -282,6 +283,38 @@ namespace Lumina::ECS
         {
             std::atomic_ref<uint32>(Ticks[Index]).store(Tick, std::memory_order_relaxed);
         }
+    }
+
+    void FSparseSet::CheckChangeTicks(uint32 Now)
+    {
+        if (!bTrackChanges)
+        {
+            return;
+        }
+        for (TVector<uint32>* Ticks : { &ChangeTicks, &AddedTicks })
+        {
+            for (uint32& Tick : *Ticks)
+            {
+                Tick = ClampChangeTick(Tick, Now);
+            }
+        }
+        LastStampTick.store(ClampChangeTick(LastStampTick.load(std::memory_order_relaxed), Now), std::memory_order_relaxed);
+        for (FRemoval& Removal : Removals)
+        {
+            Removal.Tick = ClampChangeTick(Removal.Tick, Now);
+        }
+        DroppedRemovalTick = ClampChangeTick(DroppedRemovalTick, Now);
+    }
+
+    void FSparseSet::RotateRemovals()
+    {
+        if (RemovalsBeforeThisFrame > 0)
+        {
+            DroppedRemovalTick = Removals[RemovalsBeforeThisFrame - 1].Tick;
+            bDroppedRemovals = true;
+            Removals.RemoveAt(0, RemovalsBeforeThisFrame);
+        }
+        RemovalsBeforeThisFrame = Removals.Num();
     }
 
     void FSparseSet::ExpireEscapedPointers()
@@ -461,6 +494,7 @@ namespace Lumina::ECS
                 const uint32 Tick = GetChangeTick();
                 ChangeTicks[static_cast<int32>(DenseIndex)] = Tick;
                 AddedTicks[static_cast<int32>(DenseIndex)] = Tick;
+                NoteStampTick(Tick);
             }
         }
         else
@@ -478,6 +512,7 @@ namespace Lumina::ECS
                 const uint32 Tick = GetChangeTick();
                 ChangeTicks.Add(Tick);
                 AddedTicks.Add(Tick);
+                NoteStampTick(Tick);
                 if (ChangeTicks.GetData() != PreviousTicks)
                 {
                     BumpLayoutEpoch();
@@ -628,6 +663,11 @@ namespace Lumina::ECS
             return false;
         }
 
+        if (bTrackChanges)
+        {
+            Removals.Add({ Entity, ChangeClock->load(std::memory_order_relaxed) });
+        }
+
         BumpLayoutEpoch();
         BumpWriteEpoch();
 
@@ -757,6 +797,17 @@ namespace Lumina::ECS
     {
         BumpLayoutEpoch();
         BumpWriteEpoch();
+        if (bTrackChanges)
+        {
+            const uint32 Tick = ChangeClock->load(std::memory_order_relaxed);
+            for (FEntity Entity : Dense)
+            {
+                if (!Entity.IsTombstone())
+                {
+                    Removals.Add({ Entity, Tick });
+                }
+            }
+        }
         DestroyLiveElements();
 
         for (FEntity* Page : SparsePages)

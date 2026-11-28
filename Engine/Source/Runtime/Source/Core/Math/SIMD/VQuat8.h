@@ -1,5 +1,6 @@
 #pragma once
-#include "VFloat8.h"
+#include "VFloat8Trig.h"
+#include "Core/Math/Quat/Quat.h"
 
 // 8 quaternions as one VFloat8 per component, loaded from SoA pose streams with no transpose.
 
@@ -26,6 +27,73 @@ namespace Lumina::SIMD
         Q.Y.Store(Y);
         Q.Z.Store(Z);
         Q.W.Store(W);
+    }
+
+    // AoS -> SoA for 8 consecutive FQuats, a 4x4 transpose per 128-bit half that leaves lanes in 0 2 4 6 1 3 5 7 order for one permute.
+    [[nodiscard]] FORCEINLINE VQuat8 LoadQuat8(const FQuat* P)
+    {
+        const __m256 Q01 = _mm256_loadu_ps(&P[0].x);
+        const __m256 Q23 = _mm256_loadu_ps(&P[2].x);
+        const __m256 Q45 = _mm256_loadu_ps(&P[4].x);
+        const __m256 Q67 = _mm256_loadu_ps(&P[6].x);
+
+        const __m256 XY0 = _mm256_unpacklo_ps(Q01, Q23);
+        const __m256 ZW0 = _mm256_unpackhi_ps(Q01, Q23);
+        const __m256 XY1 = _mm256_unpacklo_ps(Q45, Q67);
+        const __m256 ZW1 = _mm256_unpackhi_ps(Q45, Q67);
+
+        const __m256i Order = _mm256_setr_epi32(0, 4, 1, 5, 2, 6, 3, 7);
+        return {
+            _mm256_permutevar8x32_ps(_mm256_shuffle_ps(XY0, XY1, _MM_SHUFFLE(1, 0, 1, 0)), Order),
+            _mm256_permutevar8x32_ps(_mm256_shuffle_ps(XY0, XY1, _MM_SHUFFLE(3, 2, 3, 2)), Order),
+            _mm256_permutevar8x32_ps(_mm256_shuffle_ps(ZW0, ZW1, _MM_SHUFFLE(1, 0, 1, 0)), Order),
+            _mm256_permutevar8x32_ps(_mm256_shuffle_ps(ZW0, ZW1, _MM_SHUFFLE(3, 2, 3, 2)), Order),
+        };
+    }
+
+    // The inverse of LoadQuat8, undoing the permute first and then each half's transpose.
+    FORCEINLINE void StoreQuat8(FQuat* P, const VQuat8& Q)
+    {
+        const __m256i Order = _mm256_setr_epi32(0, 2, 4, 6, 1, 3, 5, 7);
+        const __m256 X = _mm256_permutevar8x32_ps(Q.X.V, Order);
+        const __m256 Y = _mm256_permutevar8x32_ps(Q.Y.V, Order);
+        const __m256 Z = _mm256_permutevar8x32_ps(Q.Z.V, Order);
+        const __m256 W = _mm256_permutevar8x32_ps(Q.W.V, Order);
+
+        const __m256 XY0 = _mm256_unpacklo_ps(X, Y);
+        const __m256 XY1 = _mm256_unpackhi_ps(X, Y);
+        const __m256 ZW0 = _mm256_unpacklo_ps(Z, W);
+        const __m256 ZW1 = _mm256_unpackhi_ps(Z, W);
+
+        _mm256_storeu_ps(&P[0].x, _mm256_shuffle_ps(XY0, ZW0, _MM_SHUFFLE(1, 0, 1, 0)));
+        _mm256_storeu_ps(&P[2].x, _mm256_shuffle_ps(XY0, ZW0, _MM_SHUFFLE(3, 2, 3, 2)));
+        _mm256_storeu_ps(&P[4].x, _mm256_shuffle_ps(XY1, ZW1, _MM_SHUFFLE(1, 0, 1, 0)));
+        _mm256_storeu_ps(&P[6].x, _mm256_shuffle_ps(XY1, ZW1, _MM_SHUFFLE(3, 2, 3, 2)));
+    }
+
+    // Math::EulerAngles on 8 lanes, as pitch, yaw and roll radians.
+    FORCEINLINE void EulerAngles(const VQuat8& Q, VFloat8& OutPitch, VFloat8& OutYaw, VFloat8& OutRoll)
+    {
+        const VFloat8 Two = VFloat8::Broadcast(2.0f);
+        const VFloat8 WW = Q.W * Q.W;
+        const VFloat8 XX = Q.X * Q.X;
+        const VFloat8 YY = Q.Y * Q.Y;
+        const VFloat8 ZZ = Q.Z * Q.Z;
+        OutPitch = Atan2(Two * MulAdd(Q.Y, Q.Z, Q.W * Q.X), WW - XX - YY + ZZ);
+        const VFloat8 SinYaw = VFloat8::Broadcast(-2.0f) * (Q.X * Q.Z - Q.W * Q.Y);
+        OutYaw = Asin(Min(Max(SinYaw, VFloat8::Broadcast(-1.0f)), VFloat8::Broadcast(1.0f)));
+        OutRoll = Atan2(Two * MulAdd(Q.X, Q.Y, Q.W * Q.Z), WW + XX - YY - ZZ);
+    }
+
+    // Math::YawFirstEulerAngles on 8 lanes, as pitch, yaw and roll radians.
+    FORCEINLINE void YawFirstEulerAngles(const VQuat8& Q, VFloat8& OutPitch, VFloat8& OutYaw, VFloat8& OutRoll)
+    {
+        const VFloat8 One = VFloat8::Broadcast(1.0f);
+        const VFloat8 Two = VFloat8::Broadcast(2.0f);
+        const VFloat8 SinPitch = Two * (Q.W * Q.X - Q.Y * Q.Z);
+        OutPitch = Asin(Min(Max(SinPitch, -One), One));
+        OutYaw = Atan2(Two * MulAdd(Q.X, Q.Z, Q.W * Q.Y), One - Two * MulAdd(Q.X, Q.X, Q.Y * Q.Y));
+        OutRoll = Atan2(Two * MulAdd(Q.X, Q.Y, Q.W * Q.Z), One - Two * MulAdd(Q.X, Q.X, Q.Z * Q.Z));
     }
 
     [[nodiscard]] FORCEINLINE VFloat8 Dot(const VQuat8& A, const VQuat8& B)

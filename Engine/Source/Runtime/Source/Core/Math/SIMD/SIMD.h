@@ -7,5 +7,7 @@
 #include "PackHalf.h"
 #include "VFloat4.h"
 #include "VFloat8.h"
+#include "VFloat8Trig.h"
+#include "VInt8.h"
 #include "VQuat4.h"
 #include "VQuat8.h"

@@ -47,13 +47,13 @@ namespace Lumina::Physics::CollisionGen
                 return nullptr;
             }
 
-            const FMeshResource& Resource = Mesh->GetMeshResource();
-            if (Resource.MeshletData.IsEmpty() || Resource.bSkinnedMesh)
+            const FMeshResource* Resource = Mesh->TryGetMeshResource();
+            if (Resource == nullptr || Resource->MeshletData.IsEmpty() || Resource->bSkinnedMesh)
             {
                 return nullptr;
             }
 
-            return &Resource;
+            return Resource;
         }
     }
 
@@ -76,13 +76,14 @@ namespace Lumina::Physics::CollisionGen
 
     bool GatherMeshGeometry(const CStaticMesh* Mesh, TVector<FVector3>& OutPositions, TVector<uint32>& OutIndices)
     {
-        if (Mesh == nullptr)
+        const FMeshResource* Resource = Mesh != nullptr ? Mesh->TryGetMeshResource() : nullptr;
+        if (Resource == nullptr)
         {
             OutPositions.Reset();
             OutIndices.Reset();
             return false;
         }
-        return GatherResourceGeometry(Mesh->GetMeshResource(), OutPositions, OutIndices);
+        return GatherResourceGeometry(*Resource, OutPositions, OutIndices);
     }
 
     bool BuildFallbackColliderTriangles(const FMeshResource& Resource, bool bConvex, TVector<FVector3>& OutVertices, TVector<uint32>& OutIndices)

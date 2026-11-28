@@ -22,7 +22,6 @@ namespace
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     struct FBuoyancyTestWorld
@@ -86,10 +85,10 @@ namespace
         // Steps physics once, which readies freshly spawned bodies and runs their queued commands.
         void StepPhysics(double Dt)
         {
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             Scene().Update(Dt);
             Scene().DispatchPendingEvents();
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
         }
     };
 

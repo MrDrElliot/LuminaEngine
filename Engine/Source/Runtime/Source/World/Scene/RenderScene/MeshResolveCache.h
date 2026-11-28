@@ -129,27 +129,26 @@ namespace Lumina
     {
     public:
 
-        // Game thread. Creates the queue in the registry context and hooks the mesh component signals.
+        // Game thread. Creates the queue in the registry context.
         static FMeshResolveQueue& Ensure(ECS::FRegistry& Registry);
         static FMeshResolveQueue* Find(ECS::FRegistry& Registry);
 
-        // Game thread. A foliage component has no binding of its own, so its writers name the entity.
-        static void MarkFoliageDirty(ECS::FRegistry& Registry, ECS::FEntity Entity);
-
         static constexpr uint64 HandleKey(uint32 Handle) { return (uint64)Handle | (1ull << 63); }
         static uint64 DependencyKey(const void* Asset) { return (uint64)(uintptr_t)Asset; }
-
-        // Any thread. Components name their queue by slot, so the binding fits in the bytes a pointer would take.
-        static FMeshResolveQueue* FromSlot(uint8 InSlot) { return Slots[InSlot].load(std::memory_order_acquire); }
-        uint8 GetSlot() const { return Slot; }
 
         FMeshResolveQueue();
         ~FMeshResolveQueue();
         LE_NO_COPYMOVE(FMeshResolveQueue);
 
-        // Any thread.
+        // Any thread, for the renderer's own requests; a component edit reaches the queue through its change tick instead.
         void Enqueue(ECS::FEntity Entity, EMeshResolveSource Source);
         void RequestFullSweep();
+
+        // Game thread, once before the resolve passes. Queues every mesh component changed since EndFrame, as Bevy's Changed does, and drops the watches of removed ones.
+        void CollectChanges(ECS::FRegistry& Registry);
+
+        // Game thread, after the passes, so what they stamped is not read back as an edit.
+        void EndFrame();
 
         // Game thread. Applies the cache's invalidations, latches sweep requests and sorts the queued entities by source.
         void BeginFrame();
@@ -172,59 +171,9 @@ namespace Lumina
 
     private:
 
-        static constexpr uint32 kMaxQueues = 255;
-
         struct FImpl;
         FImpl* Impl = nullptr;
-
-        // 0 means no slot was free, which leaves components unbound and makes every frame a sweep instead.
-        uint8 Slot = 0;
-
-        static std::atomic<FMeshResolveQueue*> Slots[kMaxQueues + 1];
     };
-
-    // Ties a mesh component to the queue of the registry holding it. A copy lives somewhere else, so it starts unbound.
-    struct FMeshResolveBinding
-    {
-        FMeshResolveBinding() = default;
-        FMeshResolveBinding(const FMeshResolveBinding&) {}
-        FMeshResolveBinding(FMeshResolveBinding&&) = default;
-        FMeshResolveBinding& operator = (const FMeshResolveBinding&) { return *this; }
-        FMeshResolveBinding& operator = (FMeshResolveBinding&&) { return *this; }
-
-        void Bind(const FMeshResolveQueue& Queue, ECS::FEntity InEntity, EMeshResolveSource InSource)
-        {
-            Entity    = InEntity;
-            QueueSlot = Queue.GetSlot();
-            Source    = InSource;
-            ClearQueued();
-        }
-
-        // Any thread. Queues the entity once until the resolve pass reads the component.
-        void Enqueue()
-        {
-            if (QueueSlot == 0u || std::atomic_ref<uint8>(bQueued).exchange(1u, std::memory_order_acq_rel) != 0u)
-            {
-                return;
-            }
-            if (FMeshResolveQueue* Queue = FMeshResolveQueue::FromSlot(QueueSlot))
-            {
-                Queue->Enqueue(Entity, Source);
-            }
-        }
-
-        // A read-modify-write, so a write that found the flag still set is visible to the pass that clears it.
-        void ClearQueued() { (void)std::atomic_ref<uint8>(bQueued).exchange(0u, std::memory_order_acq_rel); }
-
-        bool IsQueued() const { return std::atomic_ref<uint8>(const_cast<uint8&>(bQueued)).load(std::memory_order_acquire) != 0u; }
-        bool IsBound() const { return QueueSlot != 0u; }
-
-        ECS::FEntity        Entity = ECS::NullEntity;
-        uint8               QueueSlot = 0;
-        EMeshResolveSource  Source = EMeshResolveSource::StaticMesh;
-        uint8               bQueued = 0;
-    };
-    static_assert(sizeof(FMeshResolveBinding) == 8, "the binding rides in every mesh component; keep it one word.");
 
     // Resolves the material/geometry data the mesh gather needs, once per change instead of per frame.
     class RUNTIME_API FMeshResolveCache

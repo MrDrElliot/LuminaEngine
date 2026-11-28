@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "World/ECS/Registry.h"
 
 #include "EntitySystem.h"
@@ -80,10 +82,10 @@ namespace Lumina
         ECS::TQuery<ECS::Read<SPathFollowComponent>> PathFollowConsumers;
         ECS::TQuery<ECS::Read<SPerceptionComponent>> PerceptionConsumers;
         ECS::TQuery<ECS::Read<SRVOAgentComponent>> AvoidanceConsumers;
-        ECS::TQuery<ECS::Read<STransformComponent>> Transforms;
-        ECS::TQuery<ECS::Read<SStaticMeshComponent>> StaticMeshes;
-        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>> SkeletalMeshes;
-        ECS::TQuery<ECS::Read<SDynamicMeshComponent>> DynamicMeshes;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticMeshes;
+        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalMeshes;
+        ECS::TQuery<ECS::Read<SDynamicMeshComponent>, ECS::Allow<SDisabledTag>> DynamicMeshes;
         TRes<FResolvedSceneView> ResolvedView;
         TResMut<FSignificanceState> State;
     };

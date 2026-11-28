@@ -1476,7 +1476,7 @@ namespace Lumina
         // Serial pre-pass so the parallel gather is pure reads; O(queued components).
         void ResolveDirtyMeshComponents();
 
-        void ResolveDynamicMeshMaterials(ECS::FRegistry& Registry, FRenderDirtyTracker& Tracker);
+        void ResolveDynamicMeshMaterials(ECS::FRegistry& Registry);
 
         // Reused by the resolve pass for one source's queued entities and one component's watch keys; keep capacity.
         TVector<ECS::FEntity> ResolveDirtyScratch;
@@ -2220,8 +2220,6 @@ namespace Lumina
 
         // Room for this many moved records in this frame slot's stream, or an empty target when it cannot be had.
         FTransformStreamTarget ReserveTransformStream(uint64 Serial, uint32 NumMoved);
-        // Opens the next frame's slice to the movers, when this frame moved enough to be worth it.
-        void ArmTransformStream(ECS::FRegistry& Registry);
         void ScatterTransformStream(RHI::FCmdListH CL, const FFrameData::FGeometry::FRetainedUpload& Upload);
 
         std::atomic<uint32>                                 RetainedDeviceCapacity{0};
@@ -2667,8 +2665,9 @@ namespace Lumina
         FSceneBuffer                            RetainedLightLayerBuffer = FSceneBuffer("Lights.RetainedLayers", kSceneBufferGrowth);
         // A reallocated set holds garbage in slots nothing uploaded yet, so it is zeroed before the next upload.
         bool                                    bRetainedLightsFresh = true;
+        // The transforms changed since the last sync, read against the cursor the way a Bevy system reads Changed against its last run.
         TVector<ECS::FEntity>                   MovedTransformScratch;
-        uint32                                  MovedTransformConsumer = Constants::kIndexNoneU32;
+        ECS::FChangeCursor                      TransformCursor;
         TVector<uint64>                         DirtySlotBits;
 
         // Merge scratch, sized by draw slots (not by entities). Members so capacity survives frames.

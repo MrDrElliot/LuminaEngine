@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
+#include "World/ECS/Query.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/EntityTags.h"
 #include "Platform/Time/PlatformTime.h"
 #include "TaskSystem/TaskSystem.h"
 #include <cstdio>
@@ -185,4 +187,59 @@ TEST(ECSGroupBench, DISABLED_AddRemoveChurn)
         const double Grouped = TimeChurn(Count, true);
         std::printf("[ECSGroupBench] churn %7d entities: ungrouped %.2f ns/op, grouped %.2f ns/op\n", Count, Plain, Grouped);
     }
+}
+
+namespace ECSGroupBenchInternal
+{
+    template<typename TQueryType>
+    double TimeQueryWalk(ECS::FRegistry& Registry, int32 Count, int32 Passes)
+    {
+        TQueryType Query;
+        float Sum = 0.0f;
+        double Best = 1e30;
+        for (int32 Pass = 0; Pass < Passes; ++Pass)
+        {
+            const uint64 Start = PlatformTime::Cycles();
+            Query.ForEach(Registry, [&](const FBenchP& P) { Sum += P.X; });
+            const double Ns = NanosPer(Start, PlatformTime::Cycles(), Count);
+            Best = Ns < Best ? Ns : Best;
+        }
+        EXPECT_GE(Sum, 0.0f);
+        return Best;
+    }
+}
+
+// What the default disabled slot costs a single-include walk, against the same query opted out with Allow.
+TEST(ECSGroupBench, DISABLED_DefaultDisabledFilterCost)
+{
+    using namespace ECSGroupBenchInternal;
+    ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+    constexpr int32 Count = 1000000;
+    using FDefault = ECS::TQuery<ECS::Read<FBenchP>>;
+    using FAllowing = ECS::TQuery<ECS::Read<FBenchP>, ECS::Allow<SDisabledTag>>;
+
+    ECS::FRegistry Registry;
+    TVector<ECS::FEntity> Entities;
+    for (int32 Index = 0; Index < Count; ++Index)
+    {
+        Entities.Add(Registry.Create());
+        Registry.Emplace<FBenchP>(Entities.Last());
+    }
+
+    const auto Report = [&](const char* Case)
+    {
+        const double Allowing = TimeQueryWalk<FAllowing>(Registry, Count, 20);
+        const double Default = TimeQueryWalk<FDefault>(Registry, Count, 20);
+        printf("[DefaultFilter] %-22s allow %.3f ns  default %.3f ns  (%+.1f%%)\n", Case, Allowing, Default, (Default / Allowing - 1.0) * 100.0);
+    };
+
+    Report("no disabled pool");
+    Registry.Emplace<SDisabledTag>(Entities[0]);
+    Registry.Remove<SDisabledTag>(Entities[0]);
+    Report("empty disabled pool");
+    for (int32 Index = 0; Index < Count; Index += 100)
+    {
+        Registry.Emplace<SDisabledTag>(Entities[Index]);
+    }
+    Report("1% disabled");
 }

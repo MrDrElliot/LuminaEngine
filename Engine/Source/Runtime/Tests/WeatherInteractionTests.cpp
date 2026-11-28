@@ -18,8 +18,7 @@ namespace
     void BindWeatherTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
+        Transform.Bind(Registry, Entity);
     }
 
     // A still pond at height zero and one bare interactor with a single contact sphere to move through it.

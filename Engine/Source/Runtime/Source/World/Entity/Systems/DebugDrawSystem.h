@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "EntitySystem.h"
 #include "SystemResources.h"
 #include "SystemSingletons.h"
@@ -89,7 +91,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<SCameraComponent>> Cameras;
+        ECS::TQuery<ECS::Read<SCameraComponent>, ECS::Allow<SDisabledTag>> Cameras;
         TResMut<FDebugDrawState> DrawState;
         TRes<FResolvedSceneView> ResolvedView;
         TRes<SCameraGlobalState> CameraState;

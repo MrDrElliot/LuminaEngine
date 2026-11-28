@@ -64,6 +64,8 @@ namespace Lumina
 
         // Off for a character far from everything that needs it, which leaves rigid bodies and queries out there blind to it.
         bool        bProxyEnabled = true;
+        // The entity is disabled, so the character neither steps nor keeps its proxy in the world whatever its distance.
+        bool        bEntityDisabled = false;
         // Fixed steps the last move spanned and steps held since, which interpolation spreads the move across.
         uint8       LODInterval = 1;
         uint8       LODStepsHeld = 0;

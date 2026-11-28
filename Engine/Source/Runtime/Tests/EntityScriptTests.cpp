@@ -653,7 +653,7 @@ TEST(EntityScriptUnification, AStructuralChangeMidPassHandsTheRestToTheSerialPat
 
 #if !defined(LE_SHIPPING)
 extern "C" void* LuminaSharp_GetComponent(uint64 World, uint32 Entity, const void* Ops);
-extern "C" const void* LuminaSharp_GetComponentRead(uint64 World, uint32 Entity, const void* Ops);
+extern "C" const void* LuminaSharp_GetComponentRead(uint64 World, uint32 Entity, const void* Ops, const uint32** OutEpoch);
 
 namespace
 {
@@ -700,7 +700,7 @@ TEST(EntityScriptUnification, AParallelScriptTouchingOnlyItsOwnEntityIsNotReport
     EXPECT_EQ(CountPromiseReports([](CParallelEntityScriptTest& Script, void*)
     {
         LuminaSharp_GetComponent(0, Script.GetOwningEntity().GetPacked(), nullptr);
-        LuminaSharp_GetComponentRead(0, Script.GetOwningEntity().GetPacked(), nullptr);
+        LuminaSharp_GetComponentRead(0, Script.GetOwningEntity().GetPacked(), nullptr, nullptr);
     }, "ParallelUpdate"), 0);
 }
 
@@ -708,7 +708,7 @@ TEST(EntityScriptUnification, AParallelScriptReadingAnotherEntityIsReportedOnce)
 {
     EXPECT_EQ(CountPromiseReports([](CParallelEntityScriptTest&, void* Context)
     {
-        LuminaSharp_GetComponentRead(0, static_cast<FPromiseTest*>(Context)->Bystander.GetPacked(), nullptr);
+        LuminaSharp_GetComponentRead(0, static_cast<FPromiseTest*>(Context)->Bystander.GetPacked(), nullptr, nullptr);
     }, "GetComponentRead"), 1);
 }
 
@@ -925,7 +925,7 @@ TEST(EntityScriptUnification, AnUnchangedWorldReusesItsParallelClaim)
     {
         Script->UpdateHook = [](CParallelEntityScriptTest&, void*)
         {
-            LuminaSharp_GetComponentRead(0, ECS::NullEntity.GetPacked(), nullptr);
+            LuminaSharp_GetComponentRead(0, ECS::NullEntity.GetPacked(), nullptr, nullptr);
         };
     }
 

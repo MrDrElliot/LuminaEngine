@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "EntitySystem.h"
 #include "Core/Object/ObjectMacros.h"
 #include "World/Entity/Components/BuoyancyComponent.h"

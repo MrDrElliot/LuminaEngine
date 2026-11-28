@@ -2,6 +2,7 @@
 #include <gtest/gtest.h>
 
 #include "World/ECS/Query.h"
+#include "World/Entity/Components/EntityTags.h"
 
 using namespace Lumina;
 
@@ -24,9 +25,9 @@ namespace ECSQueryTestsInternal
     using FActive = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Without<FQueryDisabled>>;
     using FMoving = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::With<FQueryVelocity>, ECS::Without<FQueryDisabled>>;
 
-    static_assert(std::is_same_v<FMovers::FView, ECS::TView<ECS::TExclude<>, ECS::Write<FQueryPosition>, const FQueryVelocity>>);
-    static_assert(std::is_same_v<FActive::FView, ECS::TView<ECS::TExclude<FQueryDisabled>, const FQueryPosition>>);
-    static_assert(std::is_same_v<FMoving::FView, ECS::TView<ECS::TExclude<ECS::With<FQueryVelocity>, FQueryDisabled>, const FQueryPosition>>);
+    static_assert(std::is_same_v<FMovers::FView, ECS::TView<ECS::TExclude<ECS::FDefaultQueryFilter>, ECS::Write<FQueryPosition>, const FQueryVelocity>>);
+    static_assert(std::is_same_v<FActive::FView, ECS::TView<ECS::TExclude<FQueryDisabled, ECS::FDefaultQueryFilter>, const FQueryPosition>>);
+    static_assert(std::is_same_v<FMoving::FView, ECS::TView<ECS::TExclude<ECS::With<FQueryVelocity>, FQueryDisabled, ECS::FDefaultQueryFilter>, const FQueryPosition>>);
 
     ECS::FEntity Spawn(ECS::FRegistry& Registry, int32 Velocity)
     {
@@ -182,7 +183,7 @@ TEST(ECSQuery, OptionalHandsOverAPointerWithoutChangingMembership)
     Registry.Emplace<FQueryPosition>(Still);
 
     using FOptionalMovers = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Optional<FQueryVelocity>>;
-    static_assert(std::is_same_v<FOptionalMovers::FView, ECS::TView<ECS::TExclude<>, const FQueryPosition>>, "an optional term never joins the view");
+    static_assert(std::is_same_v<FOptionalMovers::FView, ECS::TView<ECS::TExclude<ECS::FDefaultQueryFilter>, const FQueryPosition>>, "an optional term never joins the view");
 
     FOptionalMovers Query;
     int32 Present = 0;
@@ -334,4 +335,77 @@ TEST(ECSQuery, ViewLookupsRejectEntitiesOutsideTheView)
     const auto Joined = Registry.View<FQueryPosition, const FQueryVelocity>();
     EXPECT_EQ(Joined.TryGet<FQueryPosition>(Still), nullptr);
     EXPECT_EQ(Joined.Get<FQueryVelocity>(Moving).Value, 2);
+}
+
+namespace ECSQueryTestsInternal
+{
+    // A disabled mover beside an enabled one, with SDisabledTag registered the way every world registers it.
+    struct FDisabledFixture
+    {
+        ECS::FRegistry Registry;
+        ECS::FEntity   Enabled;
+        ECS::FEntity   Disabled;
+
+        FDisabledFixture()
+        {
+            ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+            Enabled  = Spawn(Registry, 1);
+            Disabled = Spawn(Registry, 2);
+            Registry.Emplace<SDisabledTag>(Disabled);
+        }
+
+        template<typename TQueryType>
+        TVector<ECS::FEntity> Walk()
+        {
+            TQueryType Query;
+            TVector<ECS::FEntity> Visited;
+            Query.ForEach(Registry, [&](ECS::FEntity Entity, const FQueryPosition&) { Visited.Add(Entity); });
+            return Visited;
+        }
+    };
+}
+
+TEST(ECSQuery, SystemQueriesSkipDisabledEntitiesByDefault)
+{
+    FDisabledFixture Fixture;
+    using FPlain = ECS::TQuery<ECS::Read<FQueryPosition>>;
+
+    const TVector<ECS::FEntity> Visited = Fixture.Walk<FPlain>();
+    ASSERT_EQ(Visited.Num(), 1);
+    EXPECT_EQ(Visited[0], Fixture.Enabled);
+
+    FPlain Query;
+    EXPECT_TRUE(Query.View(Fixture.Registry).Contains(Fixture.Enabled));
+    EXPECT_FALSE(Query.View(Fixture.Registry).Contains(Fixture.Disabled));
+    EXPECT_EQ(Query.Collect(Fixture.Registry).Num(), 1);
+
+    using FChangedMovers = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Changed<FQueryPosition>>;
+    EXPECT_EQ(Fixture.Walk<FChangedMovers>().Num(), 1) << "the filtered walk skips them too";
+
+    EXPECT_TRUE(Fixture.Registry.View<const FQueryPosition>().Contains(Fixture.Disabled)) << "a registry view stays unfiltered, for the editor and serialization";
+}
+
+TEST(ECSQuery, NamingTheDisablingComponentOptsOutOfTheDefault)
+{
+    FDisabledFixture Fixture;
+
+    using FAllowing = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Allow<SDisabledTag>>;
+    using FOnlyDisabled = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::With<SDisabledTag>>;
+    using FExplicit = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Without<SDisabledTag>>;
+
+    EXPECT_EQ(Fixture.Walk<FAllowing>().Num(), 2) << "Allow walks enabled and disabled alike";
+
+    const TVector<ECS::FEntity> OnlyDisabled = Fixture.Walk<FOnlyDisabled>();
+    ASSERT_EQ(OnlyDisabled.Num(), 1);
+    EXPECT_EQ(OnlyDisabled[0], Fixture.Disabled);
+
+    EXPECT_EQ(Fixture.Walk<FExplicit>().Num(), 1);
+}
+
+TEST(ECSQuery, ReEnablingAnEntityReturnsItToTheQuery)
+{
+    FDisabledFixture Fixture;
+    using FPlain = ECS::TQuery<ECS::Read<FQueryPosition>>;
+    Fixture.Registry.Remove<SDisabledTag>(Fixture.Disabled);
+    EXPECT_EQ(Fixture.Walk<FPlain>().Num(), 2);
 }

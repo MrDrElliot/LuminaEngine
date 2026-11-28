@@ -36,7 +36,7 @@ namespace Lumina
         {
             const ECS::FEntity Entity = Entities[i];
             const STransformComponent* Transform =
-                Registry.IsValid(Entity) ? Registry.TryGet<STransformComponent>(Entity) : nullptr;
+                Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
             if (Transform != nullptr)
             {
                 Out[i] = Transform->LocalTransform;

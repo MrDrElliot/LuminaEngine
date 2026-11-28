@@ -7,7 +7,6 @@
 #include "Renderer/Vertex.h"
 #include "Renderer/ViewVolume.h"
 #include "World/ECS/Registry.h"
-#include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
@@ -74,7 +73,7 @@ namespace Lumina
 
     FLight FSceneLightSet::MakeSpotLight(const SSpotLightComponent& Light, const STransformComponent& Transform)
     {
-        const FVector3 Forward = Transform.ComputeWorldTransform().GetRotation() * FViewVolume::ForwardAxis;
+        const FVector3 Forward = Transform.ComputeWorldTransform().TransformDirection(FViewVolume::ForwardAxis);
 
         FLight Record          = {};
         Record.Flags           = ELightFlags::Spot;
@@ -99,13 +98,13 @@ namespace Lumina
 
     FLight FSceneLightSet::MakeAreaLight(const SAreaLightComponent& Light, const STransformComponent& Transform)
     {
-        const FQuat    Rotation = Transform.ComputeWorldTransform().GetRotation();
+        const FTransform World  = Transform.ComputeWorldTransform();
         const FVector2 HalfSize = FVector2(Math::Max(Light.Width, 0.01f), Math::Max(Light.Height, 0.01f)) * 0.5f;
 
         FLight Record          = {};
         Record.Flags           = ELightFlags::Area;
         Record.Position        = Transform.GetWorldLocation();
-        Record.Direction       = -Math::Normalize(Rotation * FViewVolume::ForwardAxis);
+        Record.Direction       = -Math::Normalize(World.TransformDirection(FViewVolume::ForwardAxis));
         // Padded by the half diagonal, so the cull sphere still covers the reach past the rectangle's corners.
         Record.Radius          = Light.Intensity > 0.0f ? Math::Max(Light.Attenuation, 0.01f) + Math::Length(HalfSize) : 0.0f;
         Record.Falloff         = Light.Falloff;
@@ -113,7 +112,7 @@ namespace Lumina
         Record.Intensity       = Light.Intensity;
         Record.Angles          = HalfSize;
         Record.ShadowDataIndex = Constants::kIndexNone;
-        Record.VolumetricScatteringRadius = std::bit_cast<float>(PackNormal(Math::Normalize(Rotation * FViewVolume::RightAxis)));
+        Record.VolumetricScatteringRadius = std::bit_cast<float>(PackNormal(Math::Normalize(World.TransformDirection(FViewVolume::RightAxis))));
         if (Light.bVolumetric)
         {
             Record.Flags               |= ELightFlags::Volumetric;
@@ -134,38 +133,16 @@ namespace Lumina
         Detach();
         Registry = &InRegistry;
 
-        Registry->GetSignals<SPointLightComponent>().OnConstruct.Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SPointLightComponent>().OnDestroy  .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SSpotLightComponent>().OnConstruct .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SSpotLightComponent>().OnDestroy   .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SAreaLightComponent>().OnConstruct .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SAreaLightComponent>().OnDestroy   .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SDisabledTag>().OnConstruct        .Connect<&FSceneLightSet::OnMembershipChanged>(this);
-        Registry->GetSignals<SDisabledTag>().OnDestroy          .Connect<&FSceneLightSet::OnMembershipChanged>(this);
+        // Tracked, so adds, removals and disabling all reach Sync as ticks and removal logs read against its cursor.
+        ForEachKind([&](ESceneLightKind Kind) { WithComponentType(Kind, [&]<typename T>(T*) { Registry->TrackChanges<T>(); }); });
+        Registry->TrackChanges<SDisabledTag>();
 
-        MovedConsumer = ECS::Utils::AddMovedTransformConsumer(*Registry, true);
         bRescan = true;
     }
 
     void FSceneLightSet::Detach()
     {
-        if (Registry != nullptr)
-        {
-            Registry->GetSignals<SPointLightComponent>().OnConstruct.DisconnectPayload(this);
-            Registry->GetSignals<SPointLightComponent>().OnDestroy  .DisconnectPayload(this);
-            Registry->GetSignals<SSpotLightComponent>().OnConstruct .DisconnectPayload(this);
-            Registry->GetSignals<SSpotLightComponent>().OnDestroy   .DisconnectPayload(this);
-            Registry->GetSignals<SAreaLightComponent>().OnConstruct .DisconnectPayload(this);
-            Registry->GetSignals<SAreaLightComponent>().OnDestroy   .DisconnectPayload(this);
-            Registry->GetSignals<SDisabledTag>().OnConstruct        .DisconnectPayload(this);
-            Registry->GetSignals<SDisabledTag>().OnDestroy          .DisconnectPayload(this);
-            if (MovedConsumer != Constants::kIndexNoneU32)
-            {
-                ECS::Utils::RemoveMovedTransformConsumer(*Registry, MovedConsumer);
-            }
-        }
         Registry      = nullptr;
-        MovedConsumer = Constants::kIndexNoneU32;
         Records.Reset();
         Layers.Reset();
         Sent.Reset();
@@ -174,17 +151,11 @@ namespace Lumina
         SlotOf.Reset();
         Dirty.Reset();
         CPULights.Reset();
-        Pending.Lock()->Reset();
         Capacity      = 0;
         NumLive       = 0;
         NumVolumetric = 0;
         NumContact    = 0;
         bRescan       = true;
-    }
-
-    void FSceneLightSet::OnMembershipChanged(ECS::FRegistry& InRegistry, ECS::FEntity Entity)
-    {
-        Pending.Lock()->Add(Entity);
     }
 
     void FSceneLightSet::Sync()
@@ -196,14 +167,15 @@ namespace Lumina
         }
 
         // Writes after this tick stamp newer, so the next sync sees them however they landed.
-        const uint32 Since = LastTick;
-        LastTick = ECS::FSparseSet::AdvanceChangeTick();
+        const uint32 Since = Cursor.Advance();
 
+        // A sync that skipped frames may have missed removals that already rotated out.
+        const ECS::FSparseSet* Disabling = Registry->FindDisablingStorage();
+        ForEachKind([&](ESceneLightKind Kind)
         {
-            auto Guard = Pending.Lock();
-            PendingScratch = Move(*Guard);
-            Guard->Reset();
-        }
+            WithComponentType(Kind, [&]<typename T>(T*) { bRescan |= Registry->GetStorage<T>().GetSet()->HasDroppedRemovalsSince(Since); });
+        });
+        bRescan |= Disabling != nullptr && Disabling->HasDroppedRemovalsSince(Since);
 
         if (bRescan)
         {
@@ -212,9 +184,20 @@ namespace Lumina
         }
         else
         {
-            for (ECS::FEntity Entity : PendingScratch)
+            ForEachKind([&](ESceneLightKind Kind)
             {
-                ForEachKind([&](ESceneLightKind Kind) { Refresh(Entity, Kind); });
+                WithComponentType(Kind, [&]<typename T>(T*)
+                {
+                    Registry->GetStorage<T>().GetSet()->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { Refresh(Entity, Kind); });
+                });
+            });
+
+            // Bevy's Added and RemovedComponents of the disabling component, so a light leaves and returns with its entity.
+            if (Disabling != nullptr)
+            {
+                const auto RefreshEveryKind = [&](ECS::FEntity Entity) { ForEachKind([&](ESceneLightKind Kind) { Refresh(Entity, Kind); }); };
+                Disabling->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { RefreshEveryKind(Entity); });
+                Disabling->ForEachRemovedSince(Since, RefreshEveryKind);
             }
 
             ForEachKind([&](ESceneLightKind Kind)
@@ -227,17 +210,17 @@ namespace Lumina
                 }
             });
 
-            MovedScratch.Reset();
-            ECS::Utils::DrainMovedTransforms(*Registry, MovedConsumer, MovedScratch);
-            for (ECS::FEntity Entity : MovedScratch)
+            // A light whose transform was stamped since the last sync, by its own move or by the propagation carrying an ancestor's.
+            const ECS::FSparseSet* Transforms = Registry->FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+            if (Transforms != nullptr && Transforms->HasAnyChangeSince(Since))
             {
-                ForEachKind([&](ESceneLightKind Kind)
+                for (uint32 Slot = 0; Slot < (uint32)Slots.Num(); ++Slot)
                 {
-                    if (const uint32* Slot = SlotOf.Find(MakeKey(Entity, Kind)))
+                    if (Slots[Slot].bLive && Transforms->HasChangedSince(Slots[Slot].Entity, Since))
                     {
-                        Rebuild(*Slot);
+                        Rebuild(Slot);
                     }
-                });
+                }
             }
         }
 
@@ -303,9 +286,10 @@ namespace Lumina
             const ECS::FEntity* Dense = Set->GetDenseData();
             const uint32*       Ticks = Set->GetChangeTickData();
             const int32         Count = Set->GetDenseSize();
+            const uint32        TickSince = Set->ClampSince(Since);
             for (int32 Index = 0; Index < Count; ++Index)
             {
-                const bool bChanged = Ticks == nullptr || ECS::FSparseSet::IsNewerTick(Ticks[Index], Since);
+                const bool bChanged = Ticks == nullptr || ECS::FSparseSet::IsNewerTick(Ticks[Index], TickSince);
                 if (bChanged && !Dense[Index].IsNull() && Set->FindLiveDense(Dense[Index]) == (uint32)Index)
                 {
                     Refresh(Dense[Index], Kind);
@@ -319,7 +303,7 @@ namespace Lumina
         const uint64  Key   = MakeKey(Entity, Kind);
         const uint32* Found = SlotOf.Find(Key);
 
-        const bool bPresent = Registry->IsValid(Entity) && !Registry->GetStorage<SDisabledTag>().Contains(Entity)
+        const bool bPresent = Registry->IsValid(Entity) && !Registry->IsDisabled(Entity)
             && WithComponentType(Kind, [&]<typename T>(T*) { return Registry->GetStorage<T>().Contains(Entity); })
             && Registry->GetStorage<STransformComponent>().Contains(Entity);
         if (!bPresent)
@@ -389,7 +373,6 @@ namespace Lumina
         Info.bLive   = true;
         Records[Slot] = FLight{};
         SlotOf.TryAdd(MakeKey(Entity, Kind), Slot);
-        ECS::Utils::SetMovedTransformInterest(*Registry, MovedConsumer, Entity, true);
         ++NumLive;
         return Slot;
     }
@@ -400,13 +383,6 @@ namespace Lumina
         CountFlags(Records[Slot], -1);
         SetCPU(Slot, false);
         SlotOf.Remove(MakeKey(Info.Entity, Info.Kind));
-
-        bool bOtherKind = false;
-        ForEachKind([&](ESceneLightKind Kind) { bOtherKind |= SlotOf.Find(MakeKey(Info.Entity, Kind)) != nullptr; });
-        if (!bOtherKind)
-        {
-            ECS::Utils::SetMovedTransformInterest(*Registry, MovedConsumer, Info.Entity, false);
-        }
 
         // A zero radius is what every view's cull reads as an empty slot.
         Records[Slot] = FLight{};

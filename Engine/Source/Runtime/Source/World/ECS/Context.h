@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ComponentType.h"
+#include "SparseSet.h"
 #include "Memory/Construct.h"
 #include "Containers/Vector.h"
 #include "Core/Assertions/Assert.h"
@@ -57,7 +58,39 @@ namespace Lumina::ECS
 
             Entry.Info = &FComponentTypeRegistry::Get().GetInfo(TypeID);
             Entry.Data = Memory::Malloc(sizeof(T), alignof(T));
+            Entry.AddedTick = Entry.ChangeTick = FSparseSet::GetChangeTick();
             return *Memory::ConstructAt(static_cast<T*>(Entry.Data), Forward<TArgs>(Args)...);
+        }
+
+        // Bevy's resource ticks. A raw Get never stamps, so code outside a system param stamps its writes here.
+        template<typename T>
+        void MarkChanged() { MarkChangedRaw(GetComponentTypeID<T>()); }
+
+        void MarkChangedRaw(FComponentTypeID TypeID)
+        {
+            if (TypeID < Entries.Num() && Entries[TypeID].Data != nullptr)
+            {
+                Entries[TypeID].ChangeTick = FSparseSet::GetChangeTick();
+            }
+        }
+
+        template<typename T>
+        NODISCARD bool HasChangedSince(uint32 Since) const { return HasTickSince(GetComponentTypeID<T>(), Since, &FEntry::ChangeTick); }
+
+        template<typename T>
+        NODISCARD bool HasAddedSince(uint32 Since) const { return HasTickSince(GetComponentTypeID<T>(), Since, &FEntry::AddedTick); }
+
+        NODISCARD bool HasChangedSinceRaw(FComponentTypeID TypeID, uint32 Since) const { return HasTickSince(TypeID, Since, &FEntry::ChangeTick); }
+        NODISCARD bool HasAddedSinceRaw(FComponentTypeID TypeID, uint32 Since) const { return HasTickSince(TypeID, Since, &FEntry::AddedTick); }
+
+        // The context's part of FRegistry::CheckChangeTicks.
+        void CheckChangeTicks(uint32 Now)
+        {
+            for (FEntry& Entry : Entries)
+            {
+                Entry.AddedTick = FSparseSet::ClampChangeTick(Entry.AddedTick, Now);
+                Entry.ChangeTick = FSparseSet::ClampChangeTick(Entry.ChangeTick, Now);
+            }
         }
 
         template<typename T>
@@ -139,7 +172,19 @@ namespace Lumina::ECS
         {
             void* Data = nullptr;
             const FComponentTypeInfo* Info = nullptr;
+            uint32 AddedTick = 0;
+            uint32 ChangeTick = 0;
         };
+
+        NODISCARD bool HasTickSince(FComponentTypeID TypeID, uint32 Since, uint32 FEntry::* Tick) const
+        {
+            if (TypeID >= Entries.Num() || Entries[TypeID].Data == nullptr)
+            {
+                return false;
+            }
+            const uint32 Now = FSparseSet::GetChangeTick();
+            return FSparseSet::IsNewerTick(Entries[TypeID].*Tick, FSparseSet::ClampChangeTick(Since, Now));
+        }
 
         FEntry& AssureEntry(FComponentTypeID TypeID)
         {

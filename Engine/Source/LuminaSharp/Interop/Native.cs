@@ -114,11 +114,12 @@ public static unsafe partial class Native
 
     // A component type's ops token, resolved once per type and handed to every component call after.
     [NativeCall] public static partial IntPtr FindComponentOps(string TypeName);
+    [NativeCall] public static partial IntPtr FindDisablingComponentOps();
 
     // Pure reads with no managed re-entry, so they skip the GC transition.
     [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponent(ulong World, uint Entity, IntPtr Ops);
     [NativeCall(SuppressGCTransition = true)] public static partial int HasComponent(ulong World, uint Entity, IntPtr Ops);
-    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponentRead(ulong World, uint Entity, IntPtr Ops);
+    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponentRead(ulong World, uint Entity, IntPtr Ops, uint** OutEpoch);
     [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponentTracked(ulong World, uint Entity, IntPtr Ops, uint** OutEpoch);
 
     [NativeCall(EntryPoint = "LuminaSharp_TrackComponentPointer")]

@@ -7,6 +7,14 @@
 
 namespace Lumina::Box3DUtils
 {
+    // Box3D also caps a hull's edges, which a triangulated hull of more vertices than this can exceed, and then it builds nothing.
+    inline constexpr int32 MaxBuildableHullVertices = (B3_MAX_HULL_EDGES + 6) / 3;
+
+    FORCEINLINE b3HullData* CreateHull(const b3Vec3* Points, int32 Count)
+    {
+        return b3CreateHull(Points, Count, MaxBuildableHullVertices);
+    }
+
     RUNTIME_API b3Filter MakeShapeFilter(const SCollisionProfile& Profile, int32 GroupIndex = 0);
 
     // Shape user data carries the authored profile, since the broad-phase mask is widened for the callback.

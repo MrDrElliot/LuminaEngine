@@ -4,6 +4,7 @@
 #include "Assets/AssetTypes/Material/Material.h"
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
+#include "Containers/Algorithm.h"
 #include "Containers/ConcurrentQueue.h"
 #include "Core/Threading/Thread.h"
 #include "Log/Log.h"
@@ -69,49 +70,6 @@ namespace Lumina
             uint32 Heads[kNumSources];
         };
 
-        // Binds on every construct and replace, since a replaced value is a fresh copy that starts unbound.
-        template <typename TComponent, EMeshResolveSource Source>
-        void OnMeshComponentChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            FMeshResolveQueue* Queue = FMeshResolveQueue::Find(Registry);
-            TComponent* Component = Registry.TryGet<TComponent>(Entity);
-            if (Queue == nullptr || Component == nullptr)
-            {
-                return;
-            }
-            Component->ResolveBinding.Bind(*Queue, Entity, Source);
-            Component->InvalidateRenderResolve();
-        }
-
-        template <EMeshResolveSource Source>
-        void OnMeshComponentRemoved(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            if (FMeshResolveQueue* Queue = FMeshResolveQueue::Find(Registry))
-            {
-                Queue->Unwatch(Entity, Source);
-            }
-        }
-
-        void OnFoliageChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            FMeshResolveQueue::MarkFoliageDirty(Registry, Entity);
-        }
-
-        template <typename TComponent, auto OnChanged, auto OnRemoved>
-        void ConnectSignals(ECS::FRegistry& Registry)
-        {
-            ECS::FComponentSignals& Signals = Registry.GetSignals<TComponent>();
-
-            // Disconnected first, so a queue recreated in the same registry never hears an event twice.
-            Signals.OnConstruct.Disconnect<OnChanged>();
-            Signals.OnUpdate.Disconnect<OnChanged>();
-            Signals.OnDestroy.Disconnect<OnRemoved>();
-
-            Signals.OnConstruct.Connect<OnChanged>();
-            Signals.OnUpdate.Connect<OnChanged>();
-            Signals.OnDestroy.Connect<OnRemoved>();
-        }
-
         void AddDependency(FResolvedMesh& Out, const void* Dependency)
         {
             if (Dependency != nullptr)
@@ -126,6 +84,7 @@ namespace Lumina
         TConcurrentQueue<uint64>                                    Incoming;
         std::atomic<bool>                                           bAnyIncoming{ false };
         std::atomic<uint32>                                         FullSweepSources{ MeshResolveCacheInternal::kAllSources };
+        ECS::FChangeCursor                                          ChangeCursor;
         uint32                                                      SeenSweepGeneration = 0;
 
         TVector<ECS::FEntity>                                       Dirty[MeshResolveCacheInternal::kNumSources];
@@ -252,25 +211,10 @@ namespace Lumina
         }
     };
 
-    std::atomic<FMeshResolveQueue*> FMeshResolveQueue::Slots[FMeshResolveQueue::kMaxQueues + 1] = {};
-
     FMeshResolveQueue::FMeshResolveQueue()
         : Impl(Memory::New<FImpl>())
     {
         Impl->SeenSweepGeneration = FMeshResolveCache::GetFullSweepGeneration();
-
-        for (uint32 Candidate = 1; Candidate <= kMaxQueues && Slot == 0u; ++Candidate)
-        {
-            FMeshResolveQueue* Expected = nullptr;
-            if (Slots[Candidate].compare_exchange_strong(Expected, this, std::memory_order_acq_rel))
-            {
-                Slot = (uint8)Candidate;
-            }
-        }
-        if (Slot == 0u)
-        {
-            LOG_ERROR("MeshResolve: more than {} registries hold a resolve queue; this one re-checks every mesh component every frame.", kMaxQueues);
-        }
 
         // Get first, since it is what builds the singleton the liveness check reads.
         FMeshResolveCache& Cache = FMeshResolveCache::Get();
@@ -286,10 +230,6 @@ namespace Lumina
         if (FMeshResolveCache::IsAlive())
         {
             FMeshResolveCache::Get().UnregisterQueue(this);
-        }
-        if (Slot != 0u)
-        {
-            Slots[Slot].store(nullptr, std::memory_order_release);
         }
         Memory::Delete(Impl);
     }
@@ -307,37 +247,50 @@ namespace Lumina
             return *Existing;
         }
 
-        FMeshResolveQueue& Queue = *Registry.Ctx().Emplace<TUniquePtr<FMeshResolveQueue>>(MakeUnique<FMeshResolveQueue>());
-
-        using namespace MeshResolveCacheInternal;
-        ConnectSignals<SStaticMeshComponent,
-            &OnMeshComponentChanged<SStaticMeshComponent, EMeshResolveSource::StaticMesh>,
-            &OnMeshComponentRemoved<EMeshResolveSource::StaticMesh>>(Registry);
-        ConnectSignals<SSkeletalMeshComponent,
-            &OnMeshComponentChanged<SSkeletalMeshComponent, EMeshResolveSource::SkeletalMesh>,
-            &OnMeshComponentRemoved<EMeshResolveSource::SkeletalMesh>>(Registry);
-        ConnectSignals<SDynamicMeshComponent,
-            &OnMeshComponentChanged<SDynamicMeshComponent, EMeshResolveSource::DynamicMesh>,
-            &OnMeshComponentRemoved<EMeshResolveSource::DynamicMesh>>(Registry);
-        ConnectSignals<SFoliageComponent, &OnFoliageChanged, &OnMeshComponentRemoved<EMeshResolveSource::Foliage>>(Registry);
-
-        return Queue;
+        return *Registry.Ctx().Emplace<TUniquePtr<FMeshResolveQueue>>(MakeUnique<FMeshResolveQueue>());
     }
 
-    void FMeshResolveQueue::MarkFoliageDirty(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    void FMeshResolveQueue::CollectChanges(ECS::FRegistry& Registry)
     {
-        FMeshResolveQueue* Queue = Find(Registry);
-        SFoliageComponent* Foliage = Registry.TryGet<SFoliageComponent>(Entity);
-        if (Queue == nullptr || Foliage == nullptr)
+        const uint32 Since = Impl->ChangeCursor.LastRun;
+        const auto Collect = [&]<typename TComponent>(EMeshResolveSource Source)
         {
-            return;
-        }
+            const ECS::FSparseSet* Pool = Registry.FindStorage(ECS::GetComponentTypeID<TComponent>());
+            if (Pool == nullptr)
+            {
+                return;
+            }
+            // Removals that rotated out unread leave watches behind, so the source sweeps and the watches are rebuilt with it.
+            if (Pool->HasDroppedRemovalsSince(Since))
+            {
+                Impl->FullSweepSources.fetch_or(1u << (uint32)Source, std::memory_order_acq_rel);
+            }
+            Pool->ForEachChangedSince(Since, [&](ECS::FEntity Entity, uint32) { Impl->AddDirty((uint32)Source, Entity); });
+            Pool->ForEachRemovedSince(Since, [&](ECS::FEntity Entity) { Unwatch(Entity, Source); });
+        };
+        Collect.template operator()<SStaticMeshComponent>(EMeshResolveSource::StaticMesh);
+        Collect.template operator()<SSkeletalMeshComponent>(EMeshResolveSource::SkeletalMesh);
+        Collect.template operator()<SDynamicMeshComponent>(EMeshResolveSource::DynamicMesh);
+        Collect.template operator()<SFoliageComponent>(EMeshResolveSource::Foliage);
 
-        for (SFoliageType& Type : Foliage->Types)
+        // Render data is published from wherever the mesh was built, with no entity to stamp, so the few dynamic meshes are polled.
+        if (const ECS::TComponentStorage<SDynamicMeshComponent> Dynamic = Registry.FindStorage<SDynamicMeshComponent>())
         {
-            Type.CachedEntryState = MESH_RESOLVE_STATE_STALE;
+            const ECS::FEntity* Dense = Dynamic.GetDenseData();
+            for (uint32 Index = 0, Count = (uint32)Dynamic.GetDenseSize(); Index < Count; ++Index)
+            {
+                const SDynamicMeshComponent* Component = Dense[Index].IsTombstone() ? nullptr : Dynamic.TryRead(Dense[Index]);
+                if (Component != nullptr && Component->LoadRenderDataVersion() != Component->ResolvedRenderDataVersion)
+                {
+                    Impl->AddDirty((uint32)EMeshResolveSource::DynamicMesh, Dense[Index]);
+                }
+            }
         }
-        Queue->Enqueue(Entity, EMeshResolveSource::Foliage);
+    }
+
+    void FMeshResolveQueue::EndFrame()
+    {
+        Impl->ChangeCursor.Advance();
     }
 
     void FMeshResolveQueue::Enqueue(ECS::FEntity Entity, EMeshResolveSource Source)
@@ -365,7 +318,7 @@ namespace Lumina
             FMeshResolveCache::Get().ApplyPendingInvalidations();
         }
 
-        if (SweepGeneration != Impl->SeenSweepGeneration || Slot == 0u)
+        if (SweepGeneration != Impl->SeenSweepGeneration)
         {
             Impl->SeenSweepGeneration = SweepGeneration;
             RequestFullSweep();
@@ -380,10 +333,13 @@ namespace Lumina
         return (Impl->FullSweepSources.fetch_and(~Bit, std::memory_order_acq_rel) & Bit) != 0u;
     }
 
+    // Unique, since a change tick, a wake and a renderer request can all name the same entity in one frame.
     void FMeshResolveQueue::TakeDirty(EMeshResolveSource Source, TVector<ECS::FEntity>& Out)
     {
         Out.Reset();
         swap(Out, Impl->Dirty[(uint32)Source]);
+        Algo::Sort(Out);
+        Out.SetNum(static_cast<int32>(Algo::Unique(Out) - Out.begin()));
     }
 
     bool FMeshResolveQueue::HasDirty(EMeshResolveSource Source) const

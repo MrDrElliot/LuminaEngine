@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "EntitySystem.h"
 #include "Core/Object/ObjectMacros.h"
 #include "World/Entity/Components/FoliageComponent.h"
@@ -25,6 +27,6 @@ namespace Lumina
 
         void OnFoliageDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        ECS::TQuery<ECS::Read<SFoliageComponent>> FoliageSets;
+        ECS::TQuery<ECS::Read<SFoliageComponent>, ECS::Allow<SDisabledTag>> FoliageSets;
     };
 }

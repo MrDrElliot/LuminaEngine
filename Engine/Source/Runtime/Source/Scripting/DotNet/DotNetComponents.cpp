@@ -29,6 +29,14 @@ LUMINA_DOTNET_EXPORT(const void*, FindComponentOps)(const char* Name, int Len)
     return Lumina::FindComponentOps(Lumina::FStringView(Name, static_cast<size_t>(Len)));
 }
 
+// The token of the component a C# system query skips unless it names it, as ECS::TQuery does; null while none is registered.
+LUMINA_DOTNET_EXPORT(const void*, FindDisablingComponentOps)()
+{
+    const Lumina::ECS::FComponentTypeID TypeID = Lumina::ECS::FComponentTypeRegistry::Get().GetDisablingComponent();
+    const Lumina::CStruct* Struct = TypeID != Lumina::ECS::InvalidComponentTypeID ? Lumina::FindComponentStructByTypeId(TypeID) : nullptr;
+    return Struct != nullptr ? Struct->GetComponentOps() : nullptr;
+}
+
 namespace
 {
     // Inline down to the sparse probe, since this is the path every C# get takes.
@@ -66,12 +74,17 @@ LUMINA_DOTNET_EXPORT(void*, GetComponent)(uint64 World, uint32 Entity, const voi
     return Pool->GetRawForWrite(static_cast<Lumina::ECS::FEntity>(Entity));
 }
 
-// For read access, which neither stamps the row nor counts the pointer as escaped, since nothing is written through it.
-LUMINA_DOTNET_EXPORT(const void*, GetComponentRead)(uint64 World, uint32 Entity, const void* Ops)
+// For read access, which neither stamps the row nor counts the pointer as escaped, since nothing is written through it. OutEpoch may be null.
+LUMINA_DOTNET_EXPORT(const void*, GetComponentRead)(uint64 World, uint32 Entity, const void* Ops, const uint32** OutEpoch)
 {
     Lumina::EntityScripts::CheckParallelAccess(static_cast<Lumina::ECS::FEntity>(Entity), "GetComponentRead");
     const Lumina::ECS::FSparseSet* Pool = LmFindPool(World, Ops);
-    return Pool != nullptr ? Pool->GetRaw(static_cast<Lumina::ECS::FEntity>(Entity)) : nullptr;
+    const void* Component = Pool != nullptr ? Pool->GetRaw(static_cast<Lumina::ECS::FEntity>(Entity)) : nullptr;
+    if (OutEpoch != nullptr)
+    {
+        *OutEpoch = Component != nullptr ? Pool->GetLayoutEpoch() : nullptr;
+    }
+    return Component;
 }
 
 // Also hands back the pool's layout epoch, so the view can revalidate itself without crossing again.
@@ -255,6 +268,7 @@ LUMINA_DOTNET_EXPORT(void, RegistryPatch)(uint64 World, uint32 Entity, const voi
 
 LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(FindComponentOps),
+    LUMINA_DOTNET_SIG(FindDisablingComponentOps),
     LUMINA_DOTNET_SIG(GetComponent),
     LUMINA_DOTNET_SIG(GetComponentRead),
     LUMINA_DOTNET_SIG(GetComponentTracked),

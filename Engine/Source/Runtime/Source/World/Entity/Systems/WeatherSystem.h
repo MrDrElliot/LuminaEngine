@@ -27,7 +27,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<SWeatherComponent>, ECS::Without<SDisabledTag>> Weathers;
+        ECS::TQuery<ECS::Read<SWeatherComponent>> Weathers;
         TResMut<SWeatherState> WeatherState;
         const CWeatherPreset* ActivePreset = nullptr;
         bool                  bHasActivePreset = false;

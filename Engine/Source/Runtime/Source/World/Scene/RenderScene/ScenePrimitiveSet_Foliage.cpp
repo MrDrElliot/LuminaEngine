@@ -89,7 +89,8 @@ namespace Lumina
     {
         ++SyncStats.SyncFoliageCalls;
 
-        SFoliageComponent* Foliage = Registry.IsValid(Entity) ? Pools.Foliage->TryGet(Entity) : nullptr;
+        // Untracked, since releasing the bake's render cache is bookkeeping no reader should see as an edit.
+        SFoliageComponent* Foliage = Registry.IsValid(Entity) ? Pools.Foliage->TryGetUntracked(Entity) : nullptr;
         if (Foliage == nullptr || !Foliage->bRendered || Pools.Disabled->Contains(Entity))
         {
             RemoveFoliageEntity(Entity);
@@ -126,6 +127,8 @@ namespace Lumina
         {
             SyncImpostorPoints(State, *Foliage, Entity.Value);
         }
+
+        ApplyFoliageHiddenDiff(State, *Foliage, Baked != nullptr);
 
         // Every slot now holds its transform and bounds, so a second copy per instance is hundreds of megabytes in a large field.
         if (Baked != nullptr)
@@ -526,29 +529,26 @@ namespace Lumina
         }
     }
 
-    void FScenePrimitiveSet::ApplyFoliageInstanceEdits(const FSyncPools& Pools, FRenderDirtyTracker& Tracker)
+    void FScenePrimitiveSet::ApplyFoliageHiddenDiff(FFoliageEntityState& State, const SFoliageComponent& Foliage, bool bRebound)
     {
-        InstanceEditScratch.Reset();
-        if (!Tracker.DrainInstanceEdits(DirtyConsumer, InstanceEditScratch))
+        const uint32 Count = (uint32)State.Instances.Num();
+        if ((uint32)State.AppliedHidden.Num() != Count)
         {
-            return;
+            State.AppliedHidden.SetNum(Count, 0);
+            bRebound = true;
         }
 
-        // Edits arrive in runs per entity, so the lookups are paid once a run. An entity not bound yet reads the flags at its first bind.
-        ECS::FEntity               Entity  = ECS::NullEntity;
-        const FFoliageEntityState* State   = nullptr;
-        const SFoliageComponent*   Foliage = nullptr;
-        for (const FRenderDirtyTracker::FInstanceEdit& Edit : InstanceEditScratch)
+        // A rebind reads every flag as it binds, so only the record catches up; otherwise just the flags that moved are flipped.
+        for (uint32 Instance = 0; Instance < Count; ++Instance)
         {
-            if (Edit.Entity != Entity)
+            const uint8 bHidden = Foliage.IsInstanceHidden(Instance) ? 1 : 0;
+            if (State.AppliedHidden[Instance] != bHidden)
             {
-                Entity  = Edit.Entity;
-                State   = FoliageByEntity.Find(Entity);
-                Foliage = State != nullptr ? Pools.Foliage->TryGet(Entity) : nullptr;
-            }
-            if (Foliage != nullptr)
-            {
-                ApplyFoliageInstanceVisibility(*State, *Foliage, Edit.Instance);
+                State.AppliedHidden[Instance] = bHidden;
+                if (!bRebound)
+                {
+                    ApplyFoliageInstanceVisibility(State, Foliage, Instance);
+                }
             }
         }
     }
@@ -895,15 +895,27 @@ namespace Lumina
         }
         State.PointBatches = Move(PointBatches);
 
+        alignas(32) uint32 PackedRotations[8];
         for (uint32 i = 0; i < InstanceCount; ++i)
         {
             const SFoliageInstance& Instance = Foliage.Instances[i];
             const bool bPoint = Foliage.IsValidType(Instance.TypeIndex) && FoliageTypeScratch[Instance.TypeIndex].PointMemo != nullptr
                              && !Foliage.IsInstanceHidden(i);
 
+            // Rotations pack eight at a time, the plant's stride being too wide to load them in place.
+            if ((i & 7u) == 0u && i + 8u <= InstanceCount)
+            {
+                FQuat Rotations[8];
+                for (uint32 k = 0; k < 8u; ++k)
+                {
+                    Rotations[k] = Foliage.Instances[i + k].GetRotationQuat();
+                }
+                SceneCull::PackImpostorRotation8(SIMD::LoadQuat8(Rotations)).StoreAligned(reinterpret_cast<int32*>(PackedRotations));
+            }
+
             FImpostorPoint Point = {};
             Point.Position = Instance.Position;
-            Point.Rotation = PackImpostorRotation(Instance.GetRotationQuat());
+            Point.Rotation = i < (InstanceCount & ~7u) ? PackedRotations[i & 7u] : PackImpostorRotation(Instance.GetRotationQuat());
             Point.Scale    = Math::Max(Instance.Scale.x, Math::Max(Instance.Scale.y, Instance.Scale.z));
             Point.Type     = bPoint ? State.PointTypes.Base + (uint32)Instance.TypeIndex : IMPOSTOR_TYPE_NONE;
             ImpostorPointSet.SetPoint(State.Points.Base + i, Point);

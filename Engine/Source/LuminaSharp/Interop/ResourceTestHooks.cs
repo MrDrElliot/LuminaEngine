@@ -16,6 +16,10 @@ internal sealed class ResourceReaderTestSystem : CEntitySystem
     public TRes<SWorldSettingsState> Settings = new();
 
     public TRes<TestScore> Score = new();
+
+    public void GateOnScore() => RunIf(RunConditions.ResourceChanged<TestScore>());
+
+    public void GateSetOnScore() => ConfigureSet("ScoredSet").After("ScoreWriter").RunIf(RunConditions.ResourceChanged<TestScore>());
 }
 
 internal sealed class ResourceWriterTestSystem : CEntitySystem
@@ -66,6 +70,45 @@ internal static unsafe class ResourceTestHooks
             default:
                 return 0;
         }
+    }
+
+    // A reader's view of both its resources, native and managed, against its own last run.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ResourcesChanged(IntPtr Handle, int* OutChanged)
+    {
+        if (GCHandle.FromIntPtr(Handle).Target is not ResourceReaderTestSystem Reader)
+        {
+            return 0;
+        }
+        OutChanged[0] = Reader.Score.IsChanged ? 1 : 0;
+        OutChanged[1] = Reader.Settings.IsChanged ? 1 : 0;
+        OutChanged[2] = Reader.Score.IsAdded ? 1 : 0;
+        return 1;
+    }
+
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ResourcesGateOnScore(IntPtr Handle)
+    {
+        if (GCHandle.FromIntPtr(Handle).Target is not ResourceReaderTestSystem Reader)
+        {
+            return 0;
+        }
+        Reader.GateOnScore();
+        return 1;
+    }
+
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ResourcesGateSetOnScore(IntPtr Handle)
+    {
+        if (GCHandle.FromIntPtr(Handle).Target is not ResourceReaderTestSystem Reader)
+        {
+            return 0;
+        }
+        Reader.GateSetOnScore();
+        return 1;
     }
 
     [ManagedExport]

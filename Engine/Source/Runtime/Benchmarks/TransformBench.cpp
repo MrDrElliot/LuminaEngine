@@ -69,7 +69,7 @@ namespace
             }
             const auto SetEnd = Lumina::PlatformTime::Cycles();
 
-            ECS::Utils::ResolveAllDirtyTransforms(Registry);
+            ECS::Utils::PropagateTransforms(Registry);
             const auto ResolveEnd = Lumina::PlatformTime::Cycles();
 
             SetTotal     += (Lumina::PlatformTime::ToSeconds(SetEnd - SetStart) * 1e9);
@@ -135,7 +135,7 @@ TEST(TransformBench, DISABLED_RandomAccessComponentGet)
     {
         for (const ECS::FEntity E : Order)
         {
-            Sink += Registry.Get<STransformComponent>(E).LastPublishEpoch;
+            Sink += Registry.Get<ECS::Read<STransformComponent>>(E).GetLocalLocation().x;
         }
     }
     const uint64 End = PlatformTime::Cycles();
@@ -174,8 +174,8 @@ TEST(TransformBench, DISABLED_HierarchicalSetterFrameCost)
     SUCCEED();
 }
 
-// The render scene turns publishing on, so every resolved entity pays the moved channel too.
-TEST(TransformBench, DISABLED_HierarchicalWithPublishMoved)
+// The render scene reads every changed transform after the propagation, so a frame pays that collect too.
+TEST(TransformBench, DISABLED_HierarchicalWithChangedCollect)
 {
     constexpr uint32 Count  = 100000;
     constexpr int32  Frames = 20;
@@ -184,14 +184,14 @@ TEST(TransformBench, DISABLED_HierarchicalWithPublishMoved)
     TVector<ECS::FEntity> Entities;
     MakeHierarchical(Registry, Entities, Count);
 
-    const uint32 Consumer = ECS::Utils::AddMovedTransformConsumer(Registry);
+    ECS::FChangeCursor Cursor;
 
     double SetTotal = 0.0;
     double ResolveTotal = 0.0;
-    double DrainTotal = 0.0;
+    double CollectTotal = 0.0;
 
     auto Storage = Registry.GetStorage<STransformComponent>();
-    TVector<ECS::FEntity> Drained;
+    TVector<ECS::FEntity> Changed;
 
     for (int32 Frame = 0; Frame < Frames; ++Frame)
     {
@@ -202,21 +202,20 @@ TEST(TransformBench, DISABLED_HierarchicalWithPublishMoved)
         }
         const auto SetEnd = Lumina::PlatformTime::Cycles();
 
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
         const auto ResolveEnd = Lumina::PlatformTime::Cycles();
 
-        Drained.Reset();
-        ECS::Utils::DrainMovedTransforms(Registry, Consumer, Drained);
-        const auto DrainEnd = Lumina::PlatformTime::Cycles();
+        ECS::Utils::CollectChangedSince(*Storage.GetSet(), Cursor.Advance(), Changed);
+        const auto CollectEnd = Lumina::PlatformTime::Cycles();
 
         SetTotal     += (Lumina::PlatformTime::ToSeconds(SetEnd - SetStart) * 1e9);
         ResolveTotal += (Lumina::PlatformTime::ToSeconds(ResolveEnd - SetEnd) * 1e9);
-        DrainTotal   += (Lumina::PlatformTime::ToSeconds(DrainEnd - ResolveEnd) * 1e9);
+        CollectTotal += (Lumina::PlatformTime::ToSeconds(CollectEnd - ResolveEnd) * 1e9);
     }
 
     const double Ops = (double)(Frames * (int32)Count);
-    std::printf("\n  hier+publish %u x %d:  set %6.2f   resolve %6.2f   drain %6.2f ns/op\n",
-                Count, Frames, SetTotal / Ops, ResolveTotal / Ops, DrainTotal / Ops);
+    std::printf("\n  hier+collect %u x %d:  set %6.2f   resolve %6.2f   collect %6.2f ns/op\n",
+                Count, Frames, SetTotal / Ops, ResolveTotal / Ops, CollectTotal / Ops);
     SUCCEED();
 }
 
@@ -241,7 +240,7 @@ TEST(TransformBench, DISABLED_ParallelFlatSetters)
         }, 2048);
         const auto End = Lumina::PlatformTime::Cycles();
 
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
         Total += (Lumina::PlatformTime::ToSeconds(End - Start) * 1e9);
     }
 
@@ -282,7 +281,7 @@ TEST(TransformBench, DISABLED_FlatWorldCopyCost)
             Storage.Get(E).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
         }
         FullSetter += (Lumina::PlatformTime::ToSeconds(Lumina::PlatformTime::Cycles() - Start) * 1e9);
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
     }
 
     const double Ops = (double)(Frames * (int32)Count);
@@ -357,7 +356,7 @@ namespace
     double PropagateRootMoves(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Roots, int32 Frames)
     {
         auto Storage = Registry.GetStorage<STransformComponent>();
-        ECS::Utils::ResolveAllDirtyTransforms(Registry);
+        ECS::Utils::PropagateTransforms(Registry);
 
         double ResolveTotal = 0.0;
         for (int32 Frame = 0; Frame < Frames; ++Frame)
@@ -367,7 +366,7 @@ namespace
                 Storage.Get(Root).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
             }
             const auto Start = Lumina::PlatformTime::Cycles();
-            ECS::Utils::ResolveAllDirtyTransforms(Registry);
+            ECS::Utils::PropagateTransforms(Registry);
             ResolveTotal += Lumina::PlatformTime::ToSeconds(Lumina::PlatformTime::Cycles() - Start) * 1e9;
         }
         return ResolveTotal / (double)Frames;
@@ -418,5 +417,210 @@ TEST(TransformBench, DISABLED_DeepChainPropagation)
     const double FrameNs = PropagateRootMoves(Registry, Roots, Frames);
     std::printf("\n  chains %u x depth %u, %d frames:  propagate %8.1f us/frame  %6.2f ns/entity\n",
                 Count, Depth, Frames, FrameNs / 1000.0, FrameNs / (double)(Count * Depth));
+    SUCCEED();
+}
+
+namespace
+{
+    struct FMoveTiming
+    {
+        double MoveMs = 1e30;
+        double ResolveMs = 1e30;
+    };
+
+    // Fastest of Frames, since one pass carries scheduler noise; the move and the propagation are timed apart.
+    template<typename TMove>
+    FMoveTiming TimeMoves(ECS::FRegistry& Registry, int32 Frames, TMove&& Move)
+    {
+        FMoveTiming Best;
+        for (int32 Frame = 0; Frame < Frames; ++Frame)
+        {
+            PlatformTime::FStopwatch Watch;
+            Move((float)Frame);
+            Best.MoveMs = Math::Min(Best.MoveMs, Watch.ElapsedMilliseconds());
+            Watch.Restart();
+            ECS::Utils::PropagateTransforms(Registry);
+            Best.ResolveMs = Math::Min(Best.ResolveMs, Watch.ElapsedMilliseconds());
+        }
+        return Best;
+    }
+}
+
+// Every one of 500k transform-only entities moves each frame, through the pool the way a system iterates it.
+TEST(TransformBench, DISABLED_MoveHalfMillion)
+{
+    constexpr uint32 Count  = 500'000;
+    constexpr int32  Frames = 15;
+
+    {
+        TVector<FTransform> Raw((size_t)Count);
+        double Best = 1e30;
+        for (int32 Frame = 0; Frame < Frames; ++Frame)
+        {
+            PlatformTime::FStopwatch Watch;
+            for (FTransform& T : Raw)
+            {
+                T.SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
+            }
+            Best = Math::Min(Best, Watch.ElapsedMilliseconds());
+        }
+        std::printf("\n  plain array of %u FTransforms          write %.3f ms\n", Count, Best);
+    }
+
+    {
+        ECS::FRegistry Registry{};
+        TVector<ECS::FEntity> Entities;
+        MakeFlat(Registry, Entities, Count);
+        auto View = Registry.View<STransformComponent>();
+        auto Storage = Registry.GetStorage<STransformComponent>();
+
+        const FMoveTiming Serial = TimeMoves(Registry, Frames, [&](float X)
+        {
+            View.ForEach([X](STransformComponent& T) { T.SetLocalLocation(FVector3(X, 0.0f, 0.0f)); });
+        });
+        const FMoveTiming Parallel = TimeMoves(Registry, Frames, [&](float X)
+        {
+            Jobs::ParallelFor((uint32)Storage.GetDenseSize(), [&](uint32 Dense) { Storage.GetAtDense(Dense).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
+        });
+        std::printf("  %u flat entities, serial view        move %.3f ms  propagate %.3f ms\n", Count, Serial.MoveMs, Serial.ResolveMs);
+        std::printf("  %u flat entities, parallel pool      move %.3f ms  propagate %.3f ms\n", Count, Parallel.MoveMs, Parallel.ResolveMs);
+    }
+
+    {
+        ECS::FRegistry Registry{};
+        TVector<ECS::FEntity> Roots;
+        for (uint32 i = 0; i < Count / 2; ++i)
+        {
+            const ECS::FEntity Root = Registry.Create();
+            Registry.Emplace<STransformComponent>(Root);
+            const ECS::FEntity Child = Registry.Create();
+            Registry.Emplace<STransformComponent>(Child);
+            Registry.AttachChild(Child, Root);
+            Roots.Add(Root);
+        }
+        Registry.View<STransformComponent>().ForEach([&](ECS::FEntity E, STransformComponent& T) { T.Bind(Registry, E); });
+        auto Storage = Registry.GetStorage<STransformComponent>();
+        ECS::Utils::PropagateTransforms(Registry);
+
+        const FMoveTiming Parallel = TimeMoves(Registry, Frames, [&](float X)
+        {
+            Jobs::ParallelFor((uint32)Roots.Num(), [&](uint32 i) { Storage.Get(Roots[i]).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
+        });
+        const FMoveTiming Serial = TimeMoves(Registry, Frames, [&](float X)
+        {
+            for (ECS::FEntity Root : Roots)
+            {
+                Storage.Get(Root).SetLocalLocation(FVector3(X, 0.0f, 0.0f));
+            }
+        });
+        std::printf("  %u roots with a child each (%u total), parallel  move %.3f ms  propagate %.3f ms\n",
+            Count / 2, Count, Parallel.MoveMs, Parallel.ResolveMs);
+        std::printf("  %u roots with a child each (%u total), serial    move %.3f ms  propagate %.3f ms\n",
+            Count / 2, Count, Serial.MoveMs, Serial.ResolveMs);
+    }
+    std::fflush(stdout);
+    SUCCEED();
+}
+
+// The same work over the 128-byte component pool and over a 48-byte FTransform array, which is all a split would change.
+TEST(TransformBench, DISABLED_ComponentStrideVsPlainTransform)
+{
+    constexpr int32 Frames = 15;
+    std::printf("\n  sizeof(STransformComponent) %zu, sizeof(FTransform) %zu\n", sizeof(STransformComponent), sizeof(FTransform));
+
+    for (uint32 Count : { 100'000u, 500'000u, 1'000'000u })
+    {
+        ECS::FRegistry Registry{};
+        TVector<ECS::FEntity> Entities;
+        MakeFlat(Registry, Entities, Count);
+        auto Storage = Registry.GetStorage<STransformComponent>();
+        const uint32 Dense = (uint32)Storage.GetDenseSize();
+
+        TVector<FTransform> Plain((size_t)Count);
+        for (uint32 i = 0; i < Count; ++i)
+        {
+            Plain[i].SetLocation(FVector3((float)i, 1.0f, 2.0f));
+            Storage.GetAtDense(i).LocalTransform.SetLocation(FVector3((float)i, 1.0f, 2.0f));
+        }
+
+        auto Best = [&](auto&& Body)
+        {
+            double Ms = 1e30;
+            for (int32 Frame = 0; Frame < Frames; ++Frame)
+            {
+                PlatformTime::FStopwatch Watch;
+                Body((float)Frame);
+                Ms = Math::Min(Ms, Watch.ElapsedMilliseconds());
+            }
+            return Ms;
+        };
+
+        struct alignas(64) FPadded128 { FTransform Local; FTransform World; uint8 Rest[32]; };
+        static_assert(sizeof(FPadded128) == 128);
+        TVector<FPadded128> Padded((size_t)Count);
+        for (uint32 i = 0; i < Count; ++i)
+        {
+            Padded[i].World.SetLocation(FVector3((float)i, 1.0f, 2.0f));
+        }
+
+        SIMD::VFloat4 Sink = SIMD::VFloat4::Zero();
+
+        // A raw 128-byte stride with no accessor, so the stride and the accessor costs separate.
+        const double ReadPadded = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (const FPadded128& P : Padded) Sum += P.World.Location; Sink += Sum; });
+
+        // An extract pass on every worker copying locations out, the bandwidth-bound shape real passes have.
+        TVector<SIMD::VFloat4> Extracted((size_t)Count);
+        const double ParComponent = Best([&](float) { Jobs::ParallelFor(Dense, [&](uint32 i) { Extracted[i] = Storage.GetAtDense(i).GetWorldTransform().Location; }, 4096); });
+        const double ParPadded    = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Padded[i].World.Location; }, 4096); });
+        const double ParPlain     = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Plain[i].Location; }, 4096); });
+
+        // Extracts walk another component's view and look the transform up by entity, so the order is scattered.
+        TVector<uint32> Order((size_t)Count);
+        for (uint32 i = 0; i < Count; ++i)
+        {
+            Order[i] = i;
+        }
+        uint64 Rng = 0x9E3779B97F4A7C15ull;
+        for (uint32 i = Count - 1; i > 0; --i)
+        {
+            Rng = Rng * 6364136223846793005ull + 1442695040888963407ull;
+            const uint32 j = (uint32)((Rng >> 33) % (i + 1));
+            const uint32 Tmp = Order[i]; Order[i] = Order[j]; Order[j] = Tmp;
+        }
+        const double ScatterComponent = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Storage.Read(Entities[Order[i]]).GetWorldTransform().Location; }, 4096); });
+        const double ScatterPadded    = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Padded[Order[i]].World.Location; }, 4096); });
+        const double ScatterPlain     = Best([&](float) { Jobs::ParallelFor(Count, [&](uint32 i) { Extracted[i] = Plain[Order[i]].Location; }, 4096); });
+
+        // A cull or extract pass that only reads where each entity is.
+        const double ReadComponent = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (uint32 i = 0; i < Dense; ++i) Sum += Storage.GetAtDense(i).GetWorldTransform().Location; Sink += Sum; });
+        const double ReadPlain     = Best([&](float) { SIMD::VFloat4 Sum = SIMD::VFloat4::Zero(); for (const FTransform& T : Plain) Sum += T.Location; Sink += Sum; });
+
+        // A render pass that needs every lane of the pose to build a matrix.
+        FMatrix4 MatrixSink(0.0f);
+        const double MatrixComponent = Best([&](float) { for (uint32 i = 0; i < Dense; ++i) { const FMatrix4 M = Storage.GetAtDense(i).GetWorldTransform().GetMatrix(); MatrixSink[3] += M[3]; } });
+        const double MatrixPlain     = Best([&](float) { for (const FTransform& T : Plain) { const FMatrix4 M = T.GetMatrix(); MatrixSink[3] += M[3]; } });
+
+        // Raw writes with no setter logic, so only the stride differs.
+        const double WriteComponent = Best([&](float X) { for (uint32 i = 0; i < Dense; ++i) Storage.GetAtDense(i).LocalTransform.SetLocation(FVector3(X, 0.0f, 0.0f)); });
+        const double WritePlain     = Best([&](float X) { for (FTransform& T : Plain) T.SetLocation(FVector3(X, 0.0f, 0.0f)); });
+
+        // The real setter, which adds the flat publish and dirty bookkeeping on top of the stride.
+        const double Setter = Best([&](float X) { for (uint32 i = 0; i < Dense; ++i) Storage.GetAtDense(i).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); });
+        ECS::Utils::PropagateTransforms(Registry);
+
+        const double N = (double)Count;
+        std::printf("  %7u entities (%5.1f MB pool, %5.1f MB plain)\n", Count, N * sizeof(STransformComponent) / 1048576.0, N * sizeof(FTransform) / 1048576.0);
+        std::printf("    read location   component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", ReadComponent, ReadComponent * 1e6 / N, ReadPlain, ReadPlain * 1e6 / N, ReadComponent / ReadPlain);
+        std::printf("    build matrix    component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", MatrixComponent, MatrixComponent * 1e6 / N, MatrixPlain, MatrixPlain * 1e6 / N, MatrixComponent / MatrixPlain);
+        std::printf("    write location  component %6.3f ms (%5.2f ns)  plain %6.3f ms (%5.2f ns)  %.2fx\n", WriteComponent, WriteComponent * 1e6 / N, WritePlain, WritePlain * 1e6 / N, WriteComponent / WritePlain);
+        std::printf("    setter          component %6.3f ms (%5.2f ns)\n", Setter, Setter * 1e6 / N);
+        std::printf("    read raw 128 B  padded    %6.3f ms (%5.2f ns)\n", ReadPadded, ReadPadded * 1e6 / N);
+        std::printf("    parallel copy   component %6.3f ms  padded %6.3f ms  plain %6.3f ms  %.2fx\n", ParComponent, ParPadded, ParPlain, ParComponent / ParPlain);
+        std::printf("    scattered get   component %6.3f ms  padded %6.3f ms  plain %6.3f ms  %.2fx\n", ScatterComponent, ScatterPadded, ScatterPlain, ScatterComponent / ScatterPlain);
+        alignas(16) float Out[4];
+        (Sink + SIMD::VFloat4(MatrixSink[3].x)).StoreAligned(Out);
+        std::printf("    (sink %g)\n", Out[0]);
+    }
+    std::fflush(stdout);
     SUCCEED();
 }

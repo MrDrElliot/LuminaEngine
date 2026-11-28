@@ -152,7 +152,7 @@ namespace Lumina::SceneOps
         {
             return false;
         }
-        const SStaticMeshComponent* MeshComponent = Registry.TryGet<SStaticMeshComponent>(Entity);
+        const SStaticMeshComponent* MeshComponent = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity);
         return MeshComponent != nullptr && MeshComponent->StaticMesh.Get() != nullptr;
     }
 
@@ -161,14 +161,6 @@ namespace Lumina::SceneOps
         if (!CanAddMeshCollision(Registry, Entity))
         {
             return false;
-        }
-
-        // Before the collider, whose construction would otherwise add a body of the default, dynamic, type.
-        if (!Registry.HasAll<SRigidBodyComponent>(Entity))
-        {
-            SRigidBodyComponent Body;
-            Body.BodyType = EBodyType::Static;
-            Registry.Emplace<SRigidBodyComponent>(Entity, Body);
         }
 
         Registry.Emplace<SMeshColliderComponent>(Entity);

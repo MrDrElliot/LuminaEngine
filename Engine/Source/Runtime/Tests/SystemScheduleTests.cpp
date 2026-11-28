@@ -475,3 +475,49 @@ TEST(SystemSchedule, LookupOnlyQueriesDoNotGiveASystemWork)
 
     EntitySystems::DestroyAll(SSystemContext(), World->Systems);
 }
+
+// Bevy's configure_sets, where a set's order reaches every system that joins it.
+TEST(SystemSchedule, AConfiguredSetOrdersEveryMember)
+{
+    FScheduleSystems S;
+    ASSERT_TRUE(S.AllCreated());
+
+    const CWorld::FStageSchedule Unset = SystemSchedule::OrderStage({ S.Last, S.Reader }, EUpdateStage::PrePhysics);
+    ASSERT_LT(IndexOf(Unset, S.Last), IndexOf(Unset, S.Reader)) << "the name breaks the tie when nothing orders them";
+
+    S.Reader->JoinSet(FName("EarlySet"));
+    S.Last->JoinSet(FName("LateSet"));
+    S.Writer->ConfigureSet(FName("LateSet")).After(FName("EarlySet"));
+    const FSystemSetConfig* Configs[] = { &S.Writer->GetSetConfigs()[0] };
+    const TSpan<const FSystemSetConfig* const> SetConfigs(Configs, 1);
+
+    EXPECT_TRUE(SystemSchedule::DeclaresOrder(S.Reader, S.Last, SetConfigs));
+    EXPECT_FALSE(SystemSchedule::DeclaresOrder(S.Last, S.Reader, SetConfigs));
+    const CWorld::FStageSchedule Stage = SystemSchedule::OrderStage({ S.Last, S.Reader }, EUpdateStage::PrePhysics, SetConfigs);
+    EXPECT_LT(IndexOf(Stage, S.Reader), IndexOf(Stage, S.Last)) << "the late set waits on the early one though neither system names the other";
+}
+
+TEST(SystemSchedule, ASetsConditionGatesEveryMember)
+{
+    RegisterPendingTypes();
+    CEntitySystemTest::bAllowCreation = true;
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    const FName Kept[] = { CEntitySystemTest::StaticClass()->GetName() };
+    FWorldTestAccess::KeepOnlySystems(*World, Kept);
+    CEntitySystemTest* System = Cast<CEntitySystemTest>(EntitySystems::Find(World->Systems, CEntitySystemTest::StaticClass()));
+    ASSERT_NE(System, nullptr);
+
+    bool bOpen = false;
+    System->JoinSet(FName("GatedSet"));
+    System->ConfigureSet(FName("GatedSet")).RunIf([&bOpen](const FRunConditionContext&) { return bOpen; });
+    FWorldTestAccess::RebuildSystemSchedule(*World);
+
+    const int32 Before = System->UpdateCount;
+    FWorldTestAccess::TickStage(*World, EUpdateStage::PrePhysics, 1.0 / 60.0);
+    EXPECT_EQ(System->UpdateCount, Before) << "a closed set skips its member";
+
+    bOpen = true;
+    FWorldTestAccess::TickStage(*World, EUpdateStage::PrePhysics, 1.0 / 60.0);
+    EXPECT_EQ(System->UpdateCount, Before + 1);
+    CEntitySystemTest::bAllowCreation = false;
+}

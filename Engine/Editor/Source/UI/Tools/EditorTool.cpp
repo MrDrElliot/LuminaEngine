@@ -2676,7 +2676,7 @@ namespace Lumina
         for (auto&& [Entity, Terrain] : Registry.View<STerrainComponent>().Each())
         {
             FVector3 TerrainOrigin(0.0f);
-            if (const STransformComponent* TerrainTransform = Registry.TryGet<STransformComponent>(Entity))
+            if (const STransformComponent* TerrainTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
             {
                 TerrainOrigin = TerrainTransform->GetLocalLocation();
             }
@@ -2704,14 +2704,9 @@ namespace Lumina
                     continue;
                 }
 
-                // Composed from the transform's own basis, which is what VTransform exposes.
                 const FTransform& WorldXform = Transform.ComputeWorldTransform();
                 const FVector3    Scale      = WorldXform.GetScale();
-                const FVector3    Local      = Mesh.CachedLocalCenter;
-                const FVector3    Center     = WorldXform.GetLocation()
-                                             + WorldXform.GetRight()   * (Local.x * Scale.x)
-                                             + WorldXform.GetUp()      * (Local.y * Scale.y)
-                                             + WorldXform.GetForward() * (Local.z * Scale.z);
+                const FVector3    Center     = WorldXform.TransformPosition(Mesh.CachedLocalCenter);
                 const float    Radius = Mesh.CachedLocalRadius * Math::Max(Scale.x, Math::Max(Scale.y, Scale.z));
 
                 // Solves the ray-sphere quadratic for the nearer positive root.
@@ -2739,8 +2734,8 @@ namespace Lumina
             }
         };
 
-        TraceMeshView(Registry.View<SStaticMeshComponent, STransformComponent>());
-        TraceMeshView(Registry.View<SSkeletalMeshComponent, STransformComponent>());
+        TraceMeshView(Registry.View<ECS::Read<SStaticMeshComponent>, ECS::Read<STransformComponent>>());
+        TraceMeshView(Registry.View<ECS::Read<SSkeletalMeshComponent>, ECS::Read<STransformComponent>>());
 
         if (bHit)
         {

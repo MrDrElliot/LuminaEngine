@@ -3,6 +3,7 @@
 #include <atomic>
 
 #include "Containers/BoundedQueue.h"
+#include "Containers/Deque.h"
 #include "Containers/Tuple.h"
 #include "Containers/FunctionRef.h"
 #include "Containers/Span.h"
@@ -68,7 +69,10 @@ namespace Lumina
     struct FResolvedSceneView;
     struct FTriangleBatcherComponent;
     struct SDefaultWorldSettings;
+    struct SDestructibleComponent;
     struct SSceneFolderComponent;
+    class CGeometryCollection;
+    class CStaticMesh;
 
     // One debug text line, drained by the render scene each frame; stacked in the corner unless it has a Location.
     struct FDebugTextLine
@@ -823,7 +827,7 @@ namespace Lumina
         void OnWidgetComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
         // Logs Caller when Entity has no transform, for the script-facing transform setters.
-        STransformComponent* FindScriptTransform(ECS::FEntity Entity, const char* Caller);
+        const STransformComponent* FindScriptTransform(ECS::FEntity Entity, const char* Caller);
 
         // A world serialized before InitializeWorld still holds its entities in RegistryPending.
         ECS::FRegistry& GetAuthoredRegistry() { return EntityRegistry.NumEntities() != 0 ? EntityRegistry : RegistryPending; }
@@ -850,6 +854,24 @@ namespace Lumina
         TUniquePtr<IRenderScene>            RenderScene;
         FRenderCallbackList                 RenderCallbacks;
         TUniquePtr<Physics::IPhysicsScene>  PhysicsScene;
+
+        //~ Destruction.
+
+        // Pieces generated for a destructible with no collection, shared by every break of the same mesh, count, variant and impact cell.
+        struct FFractureCacheEntry
+        {
+            const CStaticMesh*                       Mesh = nullptr;
+            uint32                                   GeometryVersion = 0;
+            uint64                                   Key = 0;
+            TStrongObjectPtr<CGeometryCollection>    Collection;
+        };
+        TVector<FFractureCacheEntry>        FractureCache;
+
+        // Oldest first, so a world over its fragment budget removes what has been lying around longest.
+        TDeque<ECS::FEntity>                LiveFragments;
+
+        CGeometryCollection* FindOrGenerateFracture(CStaticMesh* Mesh, const SDestructibleComponent& Destructible, ECS::FEntity Entity, const FVector3& LocalImpact);
+        void TrackFragment(ECS::FEntity Fragment);
         TUniquePtr<FWorldUIContext>         UIContext;
         TUniquePtr<FSimulation>             Simulation;
 
@@ -857,6 +879,10 @@ namespace Lumina
 
         // Per stage, the dependency-ordered systems TickSystems runs.
         FStageSchedule          StageSchedules[(int32)EUpdateStage::Max];
+
+        // Every system's set configs, gathered when the schedule is built; each points into the system that declared it.
+        TVector<const FSystemSetConfig*> SetConfigs;
+        NODISCARD bool PassesSetConditions(const CEntitySystem& System) const;
 
         // Hashes of the stage, system pair and component of every ambiguity already warned about, so rebuilds only report new ones.
         THashSet<uint64>        ReportedAmbiguities;
@@ -930,11 +956,11 @@ namespace Lumina
     // The scheduling CWorld::TickSystems runs, as free functions so it can be tested without a world.
     namespace SystemSchedule
     {
-        // True when First's or Second's own declarations put First ahead of Second.
-        RUNTIME_API bool DeclaresOrder(const CEntitySystem* First, const CEntitySystem* Second);
+        // True when First's or Second's own declarations, or a set either joins, put First ahead of Second.
+        RUNTIME_API bool DeclaresOrder(const CEntitySystem* First, const CEntitySystem* Second, TSpan<const FSystemSetConfig* const> SetConfigs = {});
 
         // Declared dependencies first, then the earliest batch, the longest declared chain, shared over exclusive and the class name, so the order never depends on discovery.
-        RUNTIME_API CWorld::FStageSchedule OrderStage(const TVector<CEntitySystem*>& Systems, EUpdateStage Stage);
+        RUNTIME_API CWorld::FStageSchedule OrderStage(const TVector<CEntitySystem*>& Systems, EUpdateStage Stage, TSpan<const FSystemSetConfig* const> SetConfigs = {});
 
         // Whether Later must wait for a flush after Earlier rather than only for Earlier to finish: a declared order, an event it sends Later, or an exclusive side.
         RUNTIME_API bool NeedsFlushBetween(const FSystemAccess& Earlier, const FSystemAccess& Later, bool bDeclaredOrder);

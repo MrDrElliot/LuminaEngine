@@ -219,7 +219,7 @@ namespace Lumina
             const float FogDensity = FogContrastThreshold / Math::Max(Fog.FogVisibilityDistance, 1.0f);
 
             float BaseHeight = Fog.FogBaseHeight;
-            if (const STransformComponent* Transform = Transforms.TryGet(Entity))
+            if (const STransformComponent* Transform = Transforms.TryRead(Entity))
             {
                 BaseHeight += Transform->GetWorldLocation().y;
             }
@@ -294,7 +294,7 @@ namespace Lumina
             const float Density = FogContrastThreshold / Math::Max(Volume.VisibilityDistance, 1.0f);
 
             FGPUFogVolume& Item = Frame.Volumetrics.FogVolumes.EmplaceGetRef();
-            Item.WorldToVolume = Math::Inverse(Math::Scale(Transforms.Get(Entity).GetWorldMatrix(), Extent));
+            Item.WorldToVolume = Math::Inverse(Math::Scale(Transforms.Read(Entity).GetWorldMatrix(), Extent));
             Item.Albedo        = FVector4(Volume.Albedo, Density);
             Item.Emissive      = FVector4(Volume.EmissiveColor * Math::Max(Volume.EmissiveIntensity, 0.0f), 0.0f);
             Item.Params        = FVector4(Volume.bSphere ? 1.0f : 0.0f,

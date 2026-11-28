@@ -5,12 +5,13 @@
 
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
+#include "Assets/AssetTypes/GeometryCollection/GeometryCollection.h"
 #include "DestructibleComponent.generated.h"
 
 namespace Lumina
 {
     class CStaticMesh;
-    class CGeometryCollection;
+    class CMaterialInterface;
 
     // Marks an entity breakable so World.Fracture shatters it into physics chunks that inherit its motion.
     REFLECT(Component, Category = "Destruction")
@@ -18,9 +19,17 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        // Pre-baked fracture pieces, and null fractures on the fly from the source mesh bounds.
+        // Pre-baked fracture pieces, and null slices the entity's mesh at its first break and reuses those pieces after.
         PROPERTY(Editable, Category = "Destruction")
         TStrongObjectPtr<CGeometryCollection> Collection;
+
+        // Without a collection, Clustered and Radial pack small pieces around where the blast struck.
+        PROPERTY(Editable, Category = "Destruction")
+        EFracturePattern Pattern = EFracturePattern::Uniform;
+
+        // Drawn on cut faces in place of the collection's interior material.
+        PROPERTY(Editable, Category = "Destruction")
+        TStrongObjectPtr<CMaterialInterface> InteriorMaterial;
 
         /** Fallback only (no Collection, no Voronoi): mesh used for each grid chunk. Null = reuse the source mesh. */
         PROPERTY(Editable, Category = "Destruction")

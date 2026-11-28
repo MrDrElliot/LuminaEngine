@@ -4,12 +4,13 @@
 #include <box3d/collision.h>
 
 #include "Physics/CollisionGen.h"
+#include "Box3DUtils.h"
 
 namespace Lumina::Physics::CollisionGen
 {
     namespace
     {
-        // Box3D caps a hull at B3_MAX_HULL_VERTICES, so a denser point cloud comes back simplified.
+        // Box3D caps a hull's vertices and edges, so a denser point cloud comes back simplified.
         b3HullData* CreateHullFrom(const TVector<FVector3>& Points)
         {
             if (Points.Num() < 4)
@@ -24,7 +25,7 @@ namespace Lumina::Physics::CollisionGen
                 Input.Add(b3Vec3{ P.x, P.y, P.z });
             }
 
-            return b3CreateHull(Input.GetData(), Input.Num(), B3_MAX_HULL_VERTICES);
+            return Box3DUtils::CreateHull(Input.GetData(), Input.Num());
         }
 
         void CopyHullPoints(const b3HullData* Hull, TVector<FVector3>& Out)

@@ -14,6 +14,7 @@
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/CharacterComponent.h"
+#include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/WorldSettings.h"
@@ -26,7 +27,6 @@ namespace
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     // A world driven through the same physics calls a frame makes, with the world's own pre-step hook installed.
@@ -97,10 +97,10 @@ namespace
         // One engine frame of physics, from the step through the display write, and the frame-end propagation after it.
         void Frame(double Dt)
         {
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             Scene().Update(Dt);
             Scene().DispatchPendingEvents();
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             World->FlushCommands();
             World->GetEvents().Advance();
         }
@@ -121,7 +121,7 @@ TEST(PhysicsFrame, FixedStepCodeReadsTheSimulatedPose)
     W.Scene().SetPreStepCallback([&](float)
     {
         ++Reads;
-        EXPECT_NEAR(W.Registry().Get<STransformComponent>(Ball).GetLocalLocation().x, W.Scene().GetBodyPosition(Ball).x, 1e-5f)
+        EXPECT_NEAR(W.Registry().Get<ECS::Read<STransformComponent>>(Ball).GetLocalLocation().x, W.Scene().GetBodyPosition(Ball).x, 1e-5f)
             << "a fixed step reads where the body is, not the blended display pose";
     }, [] { return true; });
 
@@ -315,6 +315,59 @@ namespace
 }
 
 // Run with GTEST_ALSO_RUN_DISABLED_TESTS=1, and LUMINA_PHYSICS_BENCH_WAIT holds that many seconds before measuring so a Tracy capture can attach.
+namespace
+{
+    bool RayHitsEntity(FPhysicsFrameWorld& W, const FVector3& Start, const FVector3& End, ECS::FEntity Entity)
+    {
+        SRayCastSettings Settings;
+        Settings.Start = Start;
+        Settings.End = End;
+        const TOptional<SRayResult> Hit = W.Scene().CastRay(Settings);
+        return Hit.IsSet() && Hit->Entity == Entity.Value;
+    }
+
+    void RunFrames(FPhysicsFrameWorld& W, int32 Count)
+    {
+        for (int32 Frame = 0; Frame < Count; ++Frame)
+        {
+            W.Frame(kRenderDt);
+        }
+    }
+}
+
+// Bevy's Disabled takes an entity out of the physics world, so it neither moves nor blocks until it is enabled again.
+TEST(PhysicsFrame, ADisabledBodyLeavesTheWorldUntilItIsEnabled)
+{
+    FPhysicsFrameWorld W;
+    W.SpawnFloor();
+    const ECS::FEntity Ball = W.SpawnSphere(FVector3(0.0f, 3.0f, 0.0f), EBodyType::Dynamic, true);
+    W.Frame(0.0);
+    ASSERT_TRUE(RayHitsEntity(W, FVector3(0.0f, 10.0f, 0.0f), FVector3(0.0f, -1.0f, 0.0f), Ball));
+
+    W.Registry().Emplace<SDisabledTag>(Ball);
+    RunFrames(W, 60);
+    EXPECT_NEAR(W.WorldLocation(Ball).y, 3.0f, 1e-4f) << "a disabled body does not fall";
+    EXPECT_FALSE(RayHitsEntity(W, FVector3(0.0f, 10.0f, 0.0f), FVector3(0.0f, -1.0f, 0.0f), Ball)) << "a disabled body is not hit";
+
+    W.Registry().Remove<SDisabledTag>(Ball);
+    RunFrames(W, 60);
+    EXPECT_LT(W.WorldLocation(Ball).y, 2.0f) << "enabled again, it falls";
+}
+
+TEST(PhysicsFrame, ABodyBuiltForADisabledEntityStartsOutOfTheWorld)
+{
+    FPhysicsFrameWorld W;
+    W.SpawnFloor();
+    const ECS::FEntity Ball = W.SpawnSphere(FVector3(0.0f, 3.0f, 0.0f), EBodyType::Dynamic, true);
+    W.Registry().Emplace<SDisabledTag>(Ball);
+    RunFrames(W, 60);
+    EXPECT_NEAR(W.WorldLocation(Ball).y, 3.0f, 1e-4f);
+
+    W.Registry().Remove<SDisabledTag>(Ball);
+    RunFrames(W, 60);
+    EXPECT_LT(W.WorldLocation(Ball).y, 2.0f);
+}
+
 TEST(PhysicsFrameBench, DISABLED_FrameCostAndSmoothness)
 {
     FPhysicsFrameWorld W;
@@ -384,13 +437,13 @@ TEST(PhysicsFrameBench, DISABLED_FrameCostAndSmoothness)
         bReaders = (Frame / kModeBlock) % 2 == 1;
         // A render rate that wanders around 90 Hz, so the blend alpha never repeats a short cycle.
         const double Dt = kRenderDt * (1.0 + 0.25 * std::sin(0.37 * Frame));
-        ECS::Utils::ResolveAllDirtyTransforms(R);
+        ECS::Utils::PropagateTransforms(R);
         const auto T0 = std::chrono::high_resolution_clock::now();
         W.Scene().Update(Dt);
         const auto T1 = std::chrono::high_resolution_clock::now();
         W.Scene().DispatchPendingEvents();
         const auto T2 = std::chrono::high_resolution_clock::now();
-        ECS::Utils::ResolveAllDirtyTransforms(R);
+        ECS::Utils::PropagateTransforms(R);
         W.World->FlushCommands();
         W.World->GetEvents().Advance();
         UpdateUs[bReaders].Add(std::chrono::duration<double, std::micro>(T1 - T0).count());

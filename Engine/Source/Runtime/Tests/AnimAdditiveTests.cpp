@@ -424,3 +424,65 @@ TEST(AnimAdditiveSampling, SelfReferencingBaseFallsBackToTheRefPose)
     AnimPose::ApplyAdditivePose(Bind, Delta, 1.0f, &Skeleton, Result);
     ExpectAdditivePosesMatch(Result, Raw);
 }
+
+namespace
+{
+    // A branching skeleton, so parents sit both inside and outside the 8-bone blocks the mesh-space apply runs in.
+    void MakeAdditiveTestTree(FSkeletonResource& Skeleton, int32 Count)
+    {
+        for (int32 i = 0; i < Count; ++i)
+        {
+            FSkeletonResource::FBoneInfo Bone;
+            Bone.Name           = FName(Lumina::Format("Bone{}", i));
+            Bone.ParentIndex    = i == 0 ? Constants::kIndexNone : i - 1 - (i * 5) % Math::Min(i, 9);
+            Bone.InvBindMatrix  = FMatrix4::Identity();
+            Bone.LocalTransform = AnimPose::ComposeTRS(FVector3(0.0f, 0.25f, 0.0f), FQuat::Identity(), FVector3(1.0f));
+            Skeleton.BoneNameToIndex[Bone.Name] = Skeleton.Bones.Num();
+            Skeleton.Bones.Add(Bone);
+        }
+        Skeleton.BuildBindPoseCache();
+    }
+
+    // The per-bone formula the vectorized apply has to reproduce.
+    FPose ApplyMeshSpaceReference(const FPose& Base, const FPose& Delta, float Alpha, const FSkeletonResource& Skeleton, int32 Active)
+    {
+        FPose Out = Base;
+        TVector<FQuat> BaseComponent((size_t)Active);
+        TVector<FQuat> NewComponent((size_t)Active);
+        for (int32 i = 0; i < Active; ++i)
+        {
+            const int32 Parent = Skeleton.GetBone(i).ParentIndex;
+            BaseComponent[i] = Parent >= 0 ? BaseComponent[Parent] * Base.GetRotation(i) : Base.GetRotation(i);
+            FQuat Scaled = Delta.GetRotation(i);
+            if (Scaled.w < 0.0f)
+            {
+                Scaled = -Scaled;
+            }
+            NewComponent[i] = Math::Slerp(FQuat::Identity(), Scaled, Alpha) * BaseComponent[i];
+            const FQuat Local = Parent >= 0 ? Math::Conjugate(NewComponent[Parent]) * NewComponent[i] : NewComponent[i];
+            Out.SetTranslation(i, Base.GetTranslation(i) + Alpha * Delta.GetTranslation(i));
+            Out.SetRotation(i, Math::Normalize(Local));
+            Out.SetScale(i, Base.GetScale(i) * Math::Mix(FVector3(1.0f), Delta.GetScale(i), Alpha));
+        }
+        return Out;
+    }
+}
+
+// Full 8-bone blocks, a scalar tail and an aliased output with inactive tail bones must all match the per-bone formula.
+TEST(AnimAdditive, MeshSpaceApplyMatchesThePerBoneFormulaOnAWideSkeleton)
+{
+    FSkeletonResource Skeleton;
+    MakeAdditiveTestTree(Skeleton, 37);
+    const FPose Base   = MakeAdditiveTestPose(Skeleton, 0.4f);
+    const FPose Source = MakeAdditiveTestPose(Skeleton, 1.3f);
+
+    FPose Delta;
+    AnimPose::MakeAdditiveMeshSpace(Source, Base, &Skeleton, Delta);
+
+    for (int32 Active : { 37, 21 })
+    {
+        FPose Result = Base;
+        AnimPose::ApplyAdditiveMeshSpace(Result, Delta, 0.6f, &Skeleton, Result, Active);
+        ExpectAdditivePosesMatch(Result, ApplyMeshSpaceReference(Base, Delta, 0.6f, Skeleton, Active));
+    }
+}

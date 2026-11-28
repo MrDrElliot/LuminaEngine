@@ -1,11 +1,47 @@
 #pragma once
 
 #include "SceneRenderTypes.h"
+#include "Core/Math/SIMD/SIMD.h"
 
 #include <limits>
 
 namespace Lumina::SceneCull
 {
+    // PackImpostorRotation for 8 quaternions, bit-identical, with the same multiply then add order so nothing fuses differently.
+    inline SIMD::VInt8 PackImpostorRotation8(const SIMD::VQuat8& Q)
+    {
+        using namespace SIMD;
+        VInt8 Largest = VInt8::Zero();
+        VFloat8 Best = Abs(Q.X);
+        const VFloat8 Components[3] = { Q.Y, Q.Z, Q.W };
+        for (int32 i = 0; i < 3; ++i)
+        {
+            const VFloat8 Bigger = CmpGt(Abs(Components[i]), Best);
+            Largest = Select(AsInt(Bigger), VInt8::Broadcast(i + 1), Largest);
+            Best = Select(Bigger, Abs(Components[i]), Best);
+        }
+
+        const VInt8 One = VInt8::Broadcast(1);
+        const VInt8 Two = VInt8::Broadcast(2);
+        const VFloat8 IsX = AsFloat(CmpEq(Largest, VInt8::Zero()));
+        const VFloat8 IsY = AsFloat(CmpEq(Largest, One));
+        const VFloat8 IsZ = AsFloat(CmpEq(Largest, Two));
+        const VFloat8 LargestValue = Select(IsX, Q.X, Select(IsY, Q.Y, Select(IsZ, Q.Z, Q.W)));
+        const VFloat8 Sign = Select(CmpLt(LargestValue, VFloat8::Zero()), VFloat8::Broadcast(-1.0f), VFloat8::Broadcast(1.0f));
+
+        // The kept components in index order, skipping the largest.
+        const VFloat8 First  = Select(IsX, Q.Y, Q.X);
+        const VFloat8 Second = Select(Or(IsX, IsY), Q.Z, Q.Y);
+        const VFloat8 Third  = Select(AsFloat(CmpGt(Largest, Two)), Q.Z, Q.W);
+
+        const auto Quantize = [&](VFloat8 C)
+        {
+            const VFloat8 Unit = Min(Max((C * Sign) * VFloat8::Broadcast(0.70710678f) + VFloat8::Broadcast(0.5f), VFloat8::Zero()), VFloat8::Broadcast(1.0f));
+            return ToInt(Unit * VFloat8::Broadcast(1023.0f) + VFloat8::Broadcast(0.5f));
+        };
+        return Or(Or(ShiftLeft<30>(Largest), ShiftLeft<20>(Quantize(First))), Or(ShiftLeft<10>(Quantize(Second)), Quantize(Third)));
+    }
+
     // Conservative distance bounds of the active slots in [First, End), which the instance cull tests a whole block against.
     inline FInstanceBlockBounds ComputeInstanceBlockBounds(const FInstanceCullEntry* Entries, uint32 First, uint32 End, bool bAlwaysScan)
     {

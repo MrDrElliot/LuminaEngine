@@ -1191,7 +1191,7 @@ namespace Lumina
                     {
                         continue;
                     }
-                    STransformComponent* OtherTransform = Registry.TryGet<STransformComponent>(Other);
+                    const STransformComponent* OtherTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Other);
                     if (OtherTransform == nullptr)
                     {
                         continue;

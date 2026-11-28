@@ -22,8 +22,8 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SCameraFollowComponent>, ECS::Write<STransformComponent>, ECS::Without<SDisabledTag>, ECS::Without<SSpringArmComponent>> Followers;
-        ECS::TQuery<ECS::Write<SSpringArmComponent>, ECS::Write<STransformComponent>, ECS::Without<SDisabledTag>> SpringArms;
-        ECS::TQuery<ECS::Read<STransformComponent>> Targets;
+        ECS::TQuery<ECS::Write<SCameraFollowComponent>, ECS::Write<STransformComponent>, ECS::Without<SSpringArmComponent>> Followers;
+        ECS::TQuery<ECS::Write<SSpringArmComponent>, ECS::Write<STransformComponent>> SpringArms;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Allow<SDisabledTag>> Targets;
     };
 }

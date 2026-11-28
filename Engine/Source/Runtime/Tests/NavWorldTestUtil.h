@@ -25,7 +25,6 @@ namespace Lumina::NavTest
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     inline ECS::FEntity SpawnBox(ECS::FRegistry& Registry, const FVector3& Location, const FVector3& Half)

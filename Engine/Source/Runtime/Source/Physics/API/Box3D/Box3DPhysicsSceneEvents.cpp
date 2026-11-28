@@ -77,23 +77,29 @@ namespace Lumina::Physics
                 return false;
             }
 
-            const SRigidBodyComponent& Body = RigidStorage.Get(Entity);
+            const SRigidBodyComponent& Body = RigidStorage.Read(Entity);
             const TScriptDelegate<SCollisionEvent>& Delegate = bOverlap
                 ? (bAdded ? Body.OnOverlapBegin : Body.OnOverlapEnd)
                 : (bAdded ? Body.OnContactBegin : Body.OnContactEnd);
             return Delegate.IsBound();
         };
 
+        // An end event can name a shape destroyed this step, so that side resolves to no body instead of a recycled slot.
+        auto ResolvePair = [&](FContactRecord& Record, b3ShapeId ShapeA, b3ShapeId ShapeB)
+        {
+            const b3BodyId BodyA = b3Shape_IsValid(ShapeA) ? b3Shape_GetBody(ShapeA) : b3_nullBodyId;
+            const b3BodyId BodyB = b3Shape_IsValid(ShapeB) ? b3Shape_GetBody(ShapeB) : b3_nullBodyId;
+            Record.EntityA = EntityOfBody(BodyA);
+            Record.EntityB = EntityOfBody(BodyB);
+        };
+
+        // Only an event someone listens for pays for these lookups, since a collapse raises tens of thousands nobody reads.
         auto FillPair = [&](FContactRecord& Record, b3ShapeId ShapeA, b3ShapeId ShapeB)
         {
-            // An end event can name a shape destroyed this step, so that side resolves to no body instead of a recycled slot.
             const bool bValidA = b3Shape_IsValid(ShapeA);
             const bool bValidB = b3Shape_IsValid(ShapeB);
             const b3BodyId BodyA = bValidA ? b3Shape_GetBody(ShapeA) : b3_nullBodyId;
             const b3BodyId BodyB = bValidB ? b3Shape_GetBody(ShapeB) : b3_nullBodyId;
-
-            Record.EntityA = EntityOfBody(BodyA);
-            Record.EntityB = EntityOfBody(BodyB);
             Record.BodyIDA = HandleOfBody(BodyA);
             Record.BodyIDB = HandleOfBody(BodyB);
             Record.bSensorA = bValidA && b3Shape_IsSensor(ShapeA);
@@ -127,16 +133,17 @@ namespace Lumina::Physics
 
             FContactRecord Record{};
             Record.Type = EContactEventType::Added;
-            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
+            ResolvePair(Record, Event.shapeIdA, Event.shapeIdB);
 
             WakeRestingCharacter(Record.EntityA);
             WakeRestingCharacter(Record.EntityB);
 
-            const bool bOverlap = Record.bSensorA || Record.bSensorB;
-            if (!WantsContactEvents(Record.EntityA, true, bOverlap) && !WantsContactEvents(Record.EntityB, true, bOverlap))
+            // Box3D never pairs a sensor in a contact, so these are always touches.
+            if (!WantsContactEvents(Record.EntityA, true, false) && !WantsContactEvents(Record.EntityB, true, false))
             {
                 continue;
             }
+            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
 
             // The manifold is only fetched once a listener is known to exist, since it is a world lookup.
             const b3ContactData Data = b3Contact_GetData(Event.contactId);
@@ -168,13 +175,12 @@ namespace Lumina::Physics
 
             FContactRecord Record{};
             Record.Type = EContactEventType::Added;
-            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
-
-            const bool bOverlap = Record.bSensorA || Record.bSensorB;
-            if (!WantsContactEvents(Record.EntityA, true, bOverlap) && !WantsContactEvents(Record.EntityB, true, bOverlap))
+            ResolvePair(Record, Event.shapeIdA, Event.shapeIdB);
+            if (!WantsContactEvents(Record.EntityA, true, false) && !WantsContactEvents(Record.EntityB, true, false))
             {
                 continue;
             }
+            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
 
             Record.Point = Box3DUtils::FromB3Vec3(Event.point);
             Record.Normal = Box3DUtils::FromB3Vec3(Event.normal);
@@ -188,13 +194,12 @@ namespace Lumina::Physics
 
             FContactRecord Record{};
             Record.Type = EContactEventType::Removed;
-            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
-
-            const bool bOverlap = Record.bSensorA || Record.bSensorB;
-            if (!WantsContactEvents(Record.EntityA, false, bOverlap) && !WantsContactEvents(Record.EntityB, false, bOverlap))
+            ResolvePair(Record, Event.shapeIdA, Event.shapeIdB);
+            if (!WantsContactEvents(Record.EntityA, false, false) && !WantsContactEvents(Record.EntityB, false, false))
             {
                 continue;
             }
+            FillPair(Record, Event.shapeIdA, Event.shapeIdB);
 
             ContactDrainScratch.Add(Record);
         }
@@ -206,13 +211,13 @@ namespace Lumina::Physics
 
             FContactRecord Record{};
             Record.Type = Type;
-            FillPair(Record, SensorShape, VisitorShape);
-            Record.bSensorA = true;
-
+            ResolvePair(Record, SensorShape, VisitorShape);
             if (!WantsContactEvents(Record.EntityA, bAdded, true) && !WantsContactEvents(Record.EntityB, bAdded, true))
             {
                 return;
             }
+            FillPair(Record, SensorShape, VisitorShape);
+            Record.bSensorA = true;
 
             if (b3Shape_IsValid(SensorShape) && b3Shape_IsValid(VisitorShape))
             {
@@ -289,10 +294,6 @@ namespace Lumina::Physics
 
     void FBox3DPhysicsScene::OnRigidBodyComponentConstructed(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
-        {
-            Transform->SetHasPhysicsBody(true);
-        }
         FBodyRecord& Record = RigidBodies.FindOrAdd(Entity);
         Record.Revision = NextBindingRevision++;
         PendingRigidBodies.Add(Entity);
@@ -309,11 +310,6 @@ namespace Lumina::Physics
 
     void FBox3DPhysicsScene::OnRigidBodyComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        // Cleared here too, or a setter keeps queueing body re-syncs for an entity that no longer has a body.
-        if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
-        {
-            Transform->SetHasPhysicsBody(false);
-        }
         if (const FBodyRecord* Record = RigidBodies.Find(Entity))
         {
             if (Record->Handle != InvalidBodyHandle)
@@ -321,6 +317,51 @@ namespace Lumina::Physics
                 PendingBodyDestructions.Add(Record->Handle);
             }
             RigidBodies.Remove(Entity);
+        }
+    }
+
+    void FBox3DPhysicsScene::OnEntityDisablingChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        PendingEnableChanges.Add(Entity);
+    }
+
+    // Read at apply time, since the tag's destroy signal fires while the entity still holds it.
+    void FBox3DPhysicsScene::ApplyPendingEnableChanges(ECS::FRegistry& Registry)
+    {
+        for (ECS::FEntity Entity : PendingEnableChanges)
+        {
+            if (Registry.IsValid(Entity))
+            {
+                ApplyEntityEnabled(Registry, Entity, !Registry.IsDisabled(Entity));
+            }
+        }
+        PendingEnableChanges.Reset();
+    }
+
+    void FBox3DPhysicsScene::ApplyEntityEnabled(ECS::FRegistry& Registry, ECS::FEntity Entity, bool bEnabled)
+    {
+        const auto Toggle = [bEnabled](b3BodyId Body)
+        {
+            if (b3Body_IsValid(Body) && b3Body_IsEnabled(Body) != bEnabled)
+            {
+                bEnabled ? b3Body_Enable(Body) : b3Body_Disable(Body);
+            }
+        };
+
+        if (const FBodyRecord* Record = RigidBodies.Find(Entity); Record != nullptr && Record->Handle != InvalidBodyHandle)
+        {
+            Toggle(ResolveBody(Record->Handle));
+        }
+        if (const SCharacterPhysicsComponent* Physics = Registry.TryGet<ECS::Read<SCharacterPhysicsComponent>>(Entity); Physics != nullptr && Physics->Character)
+        {
+            ApplyCharacterEnabled(*Physics->Character, bEnabled);
+        }
+        for (const FOwnedRagdoll& Ragdoll : OwnedRagdolls)
+        {
+            if (Ragdoll.Owner == Entity && Ragdoll.Handle)
+            {
+                Algo::ForEach(Ragdoll.Handle->Bodies, Toggle);
+            }
         }
     }
 
@@ -408,6 +449,10 @@ namespace Lumina::Physics
             if (Registry.IsValid(Request.Description.Entity) && !Request.Handle->bPendingDestroy)
             {
                 CommitRagdoll(Request);
+                if (Registry.IsDisabled(Request.Description.Entity))
+                {
+                    ApplyEntityEnabled(Registry, Request.Description.Entity, false);
+                }
             }
         }
         PendingRagdolls.Reset();
@@ -515,6 +560,7 @@ namespace Lumina::Physics
             }
         }
         ApplyPendingCharacterUpdates(Registry);
+        ApplyPendingEnableChanges(Registry);
         SynchronizeBodyGroups();
         DrainPendingConstraints();
         SynchronizeConstraints();

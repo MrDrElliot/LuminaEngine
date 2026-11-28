@@ -179,7 +179,7 @@ TEST_F(FManagedChangeFilterTest, CSharpParallelWriteStampsOnlyMutatedRows)
     for (ECS::FEntity Entity : Entities)
     {
         const float Expected[4] = { 1.0f, 2.0f, 0.0f, 0.0f };
-        EXPECT_NEAR(Registry.Get<STransformComponent>(Entity).GetLocalLocation().x, Expected[(uint32)Entity % 4], 1e-4f);
+        EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, Expected[(uint32)Entity % 4], 1e-4f);
     }
 
     Release(Managed);

@@ -27,7 +27,6 @@ namespace
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
         Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
     }
 
     using FHeightFn = float (*)(float X, float Z);
@@ -175,11 +174,11 @@ namespace
 
         void Frame(double Dt)
         {
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             Collision->OnExclusiveUpdate(Context());
             Scene().Update(Dt);
             Scene().DispatchPendingEvents();
-            ECS::Utils::ResolveAllDirtyTransforms(Registry());
+            ECS::Utils::PropagateTransforms(Registry());
             World->FlushCommands();
             World->GetEvents().Advance();
         }

@@ -29,6 +29,5 @@ namespace Lumina
     {
         // This component's copy only; the shared entry goes through InvalidateDependency.
         CachedEntryState = MESH_RESOLVE_STATE_STALE;
-        ResolveBinding.Enqueue();
     }
 }

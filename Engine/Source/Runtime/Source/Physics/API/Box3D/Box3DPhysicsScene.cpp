@@ -125,15 +125,6 @@ namespace Lumina::Physics
         BodyHandles.Reserve(MaxBodies);
 
         ApplyWorldSettings(InitSettings);
-
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-        ForEachColliderType([&]<typename TCollider>() 
-        { 
-            Registry.GetSignals<TCollider>().OnConstruct.template Connect<&ECS::FRegistry::GetOrEmplace<SRigidBodyComponent>>(); 
-        });
-        
-        Registry.GetSignals<SVehicleComponent>().OnConstruct.Connect<&ECS::FRegistry::GetOrEmplace<SRigidBodyComponent>>();
     }
 
     FBox3DPhysicsScene::~FBox3DPhysicsScene()
@@ -141,11 +132,6 @@ namespace Lumina::Physics
         DestroyAllConstraints();
         DestroyAllStaticBodyGroups();
         DestroyAllCreatedBodies();
-
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-        ForEachColliderType([&]<typename TCollider>() { Registry.GetSignals<TCollider>().OnConstruct.template Disconnect<&ECS::FRegistry::GetOrEmplace<SRigidBodyComponent>>(); });
-        Registry.GetSignals<SVehicleComponent>().OnConstruct.Disconnect<&ECS::FRegistry::GetOrEmplace<SRigidBodyComponent>>();
 
         if (b3World_IsValid(WorldId))
         {

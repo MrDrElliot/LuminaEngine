@@ -171,9 +171,15 @@ namespace Lumina::ECS
         return ChangeClock.load(std::memory_order_relaxed);
     }
 
-    uint32 FComponentTypeRegistry::AdvanceChangeTick()
+    void FComponentTypeRegistry::RegisterDisablingComponent(FComponentTypeID TypeID)
     {
-        return ChangeClock.fetch_add(1, std::memory_order_relaxed);
+        const uint32 Previous = DisablingComponent.exchange(TypeID, std::memory_order_relaxed);
+        DEBUG_ASSERT(Previous == InvalidComponentTypeID || Previous == TypeID, "System queries skip the holders of one disabling component");
+    }
+
+    uint32 FComponentTypeRegistry::AdvanceChangeTick(uint32 Count)
+    {
+        return ChangeClock.fetch_add(Count, std::memory_order_relaxed);
     }
 
 
@@ -566,6 +572,7 @@ namespace Lumina::ECS
         swap(StoragesByTypeID, Other.StoragesByTypeID);
         swap(ActiveStorages, Other.ActiveStorages);
         swap(NamedStorages, Other.NamedStorages);
+        ElementOps::SwapElements(LastChangeTickCheck, Other.LastChangeTickCheck);
         Context.Swap(Other.Context);
         // Its listener is the transform dirty state held in Context, which would otherwise stop hearing about reparents.
         ElementOps::SwapElements(HierarchyChanged, Other.HierarchyChanged);
@@ -629,7 +636,7 @@ namespace Lumina::ECS
         return *StoragesByTypeID[TypeID];
     }
 
-    void* FRegistry::GetOrEmplaceRaw(FComponentTypeID TypeID, FEntity Entity)
+    void* FRegistry::GetOrEmplaceRaw(FComponentTypeID TypeID, FEntity Entity, FComponentInit Init)
     {
         FSparseSet& Storage = AssureStorage(TypeID);
         if (Storage.Contains(Entity))
@@ -637,6 +644,11 @@ namespace Lumina::ECS
             return Storage.GetRawForWrite(Entity);
         }
         void* Value = Storage.EmplaceDefaultRaw(Entity);
+        if (Init != nullptr && Value != nullptr)
+        {
+            Init(Value);
+        }
+        InsertRequired(TypeID, Entity);
         Storage.Signals.OnConstruct.Broadcast(*this, Entity);
         return Value;
     }
@@ -646,8 +658,31 @@ namespace Lumina::ECS
         FSparseSet& Storage = AssureStorage(TypeID);
         const bool bExisted = Storage.Contains(Entity);
         void* Value = Storage.EmplaceCopyRaw(Entity, Source);
+        if (!bExisted)
+        {
+            InsertRequired(TypeID, Entity);
+        }
         (bExisted ? Storage.Signals.OnUpdate : Storage.Signals.OnConstruct).Broadcast(*this, Entity);
         return Value;
+    }
+
+    void FRegistry::InsertRequired(FComponentTypeID TypeID, FEntity Entity)
+    {
+        const FComponentTypeInfo& Info = FComponentTypeRegistry::Get().GetInfo(TypeID);
+        if (Info.GetRequired == nullptr)
+        {
+            return;
+        }
+        uint32 Count = 0;
+        const FRequiredComponent* Required = Info.GetRequired(Count);
+        for (uint32 Index = 0; Index < Count; ++Index)
+        {
+            // Through GetOrEmplaceRaw, which inserts what the required component requires in turn.
+            if (Required[Index].TypeID != TypeID)
+            {
+                (void)GetOrEmplaceRaw(Required[Index].TypeID, Entity, Required[Index].Init);
+            }
+        }
     }
 
     bool FRegistry::RemoveRaw(FComponentTypeID TypeID, FEntity Entity)
@@ -685,6 +720,29 @@ namespace Lumina::ECS
         const uint32 Previous = FSparseSet::AdvanceChangeTick();
         ExpireEscapedPointers();
         return Previous;
+    }
+
+    void FRegistry::RotateRemovals()
+    {
+        for (FSparseSet* Storage : ActiveStorages)
+        {
+            Storage->RotateRemovals();
+        }
+    }
+
+    void FRegistry::CheckChangeTicks()
+    {
+        const uint32 Now = FSparseSet::GetChangeTick();
+        if (Now - LastChangeTickCheck < kChangeTickCheckInterval)
+        {
+            return;
+        }
+        LastChangeTickCheck = Now;
+        for (FSparseSet* Storage : ActiveStorages)
+        {
+            Storage->CheckChangeTicks(Now);
+        }
+        Context.CheckChangeTicks(Now);
     }
 
     void FRegistry::ExpireEscapedPointers()

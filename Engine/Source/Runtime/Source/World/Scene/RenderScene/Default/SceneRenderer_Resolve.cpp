@@ -12,7 +12,7 @@ namespace Lumina
         {
             FMeshResolveCache*              Cache;
             FMeshResolveQueue*              Queue;
-            FRenderDirtyTracker*            Tracker;
+            ECS::FRegistry*                 Registry;
             TVector<CMaterialInterface*>*   OverrideScratch;
             TVector<uint64>*                KeyScratch;
             uint32                          Epoch;
@@ -223,8 +223,6 @@ namespace Lumina
         {
             using FTraits = TMeshSourceTraits<TComponent>;
 
-            Component.ResolveBinding.Bind(*Context.Queue, Entity, FTraits::ResolveSource);
-
             CMesh* Mesh = FTraits::GetMesh(Component);
             const uint32 OverrideHash = HashOverrides(Component);
 
@@ -241,7 +239,8 @@ namespace Lumina
             {
                 return 0u;
             }
-            Context.Tracker->Mark(Entity, FTraits::PrimitiveSource, EPrimitiveDirty::Data);
+            // Every renderer's primitive set reads the stamp, as each one reads any other edit.
+            Context.Registry->MarkChangedRaw(ECS::GetComponentTypeID<TComponent>(), Entity);
             return 1u;
         }
 
@@ -298,7 +297,7 @@ namespace Lumina
             // Every instance of a changed type re-binds, and an incomplete bake retries on the same mark.
             if (Refreshed != 0)
             {
-                Context.Tracker->Mark(Entity, EPrimitiveSource::Foliage, EPrimitiveDirty::Data);
+                Context.Registry->MarkChangedRaw(ECS::GetComponentTypeID<SFoliageComponent>(), Entity);
             }
             return Refreshed;
         }
@@ -306,8 +305,6 @@ namespace Lumina
         // Dynamic meshes own no cache entry, so their materials are resolved per component and watched by material.
         uint32 RefreshDynamicMesh(FResolveContext& Context, ECS::FEntity Entity, SDynamicMeshComponent& Component)
         {
-            Component.ResolveBinding.Bind(*Context.Queue, Entity, EMeshResolveSource::DynamicMesh);
-
             // Stale is what InvalidateRenderResolve leaves, so a script or editor write to the shared fields reaches the scene.
             bool bChanged = Component.CachedEntryState == MESH_RESOLVE_STATE_STALE;
             Component.CachedEntryState = MESH_RESOLVE_STATE_NO_MESH;
@@ -340,7 +337,7 @@ namespace Lumina
             {
                 return 0u;
             }
-            Context.Tracker->Mark(Entity, EPrimitiveSource::DynamicMesh, EPrimitiveDirty::Data);
+            Context.Registry->MarkChangedRaw(ECS::GetComponentTypeID<SDynamicMeshComponent>(), Entity);
             return 1u;
         }
 
@@ -373,7 +370,8 @@ namespace Lumina
 
             for (ECS::FEntity Entity : DirtyScratch)
             {
-                if (TComponent* Component = Storage.TryGet(Entity))
+                // Untracked, since a pass that changes something stamps it explicitly and one that changes nothing should not read as an edit.
+                if (TComponent* Component = Storage.TryGetUntracked(Entity))
                 {
                     Refreshed += Refresh(Context, Entity, *Component);
                 }
@@ -425,7 +423,7 @@ namespace Lumina
             using FTraits = TMeshSourceTraits<TComponent>;
 
             // Waiting on the new mesh's upload is stale on purpose, and a queued one is next frame's work.
-            if (Component.bShowingPreviousMesh || Component.ResolveBinding.IsQueued())
+            if (Component.bShowingPreviousMesh)
             {
                 return false;
             }
@@ -441,17 +439,12 @@ namespace Lumina
 
         bool IsMissedDynamicResolve(const SDynamicMeshComponent& Component, const FDynamicMeshRenderData* Data)
         {
-            if (Component.ResolveBinding.IsQueued())
-            {
-                return false;
-            }
-
             return Component.LoadRenderDataVersion() != Component.ResolvedRenderDataVersion
                 || (Data != nullptr && Component.CachedMaterialHash != HashOverrides(Component));
         }
     }
 
-    void FDefaultSceneRenderer::ResolveDynamicMeshMaterials(ECS::FRegistry& Registry, FRenderDirtyTracker& Tracker)
+    void FDefaultSceneRenderer::ResolveDynamicMeshMaterials(ECS::FRegistry& Registry)
     {
         using namespace SceneRendererResolveInternal;
 
@@ -460,7 +453,7 @@ namespace Lumina
         FMeshResolveQueue& Queue = FMeshResolveQueue::Ensure(Registry);
         Queue.BeginFrame();
 
-        FResolveContext Context{ &FMeshResolveCache::Get(), &Queue, &Tracker, &ResolveOverrideScratch, &ResolveKeyScratch, FMeshResolveCache::GetEpoch() };
+        FResolveContext Context{ &FMeshResolveCache::Get(), &Queue, &Registry, &ResolveOverrideScratch, &ResolveKeyScratch, FMeshResolveCache::GetEpoch() };
 
         const uint32 Refreshed = ResolveSource<SDynamicMeshComponent>(Context, Registry, EMeshResolveSource::DynamicMesh, ResolveDirtyScratch,
             [](FResolveContext& InContext, ECS::FEntity Entity, SDynamicMeshComponent& Component)
@@ -482,7 +475,7 @@ namespace Lumina
         Queue.BeginFrame();
 
         FMeshResolveCache& Cache = FMeshResolveCache::Get();
-        FResolveContext Context{ &Cache, &Queue, &FRenderDirtyTracker::Ensure(Registry), &ResolveOverrideScratch, &ResolveKeyScratch, FMeshResolveCache::GetEpoch() };
+        FResolveContext Context{ &Cache, &Queue, &Registry, &ResolveOverrideScratch, &ResolveKeyScratch, FMeshResolveCache::GetEpoch() };
 
         const uint32 TableGenerationBefore = Cache.GetTableGeneration();
 
@@ -521,13 +514,15 @@ namespace Lumina
     void FDefaultSceneRenderer::SettleResolveWork(int32 MaxIterations)
     {
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        FRenderDirtyTracker& Tracker = FRenderDirtyTracker::Ensure(Registry);
+        FMeshResolveQueue& Queue = FMeshResolveQueue::Ensure(Registry);
 
         for (int32 Iteration = 0; Iteration < MaxIterations; ++Iteration)
         {
-            ResolveDynamicMeshMaterials(Registry, Tracker);
+            Queue.CollectChanges(Registry);
+            ResolveDynamicMeshMaterials(Registry);
             ResolveDirtyMeshComponents();
-            if (!FMeshResolveQueue::Ensure(Registry).HasPendingWork())
+            Queue.EndFrame();
+            if (!Queue.HasPendingWork())
             {
                 return;
             }
@@ -565,8 +560,8 @@ namespace Lumina
                 TComponent& Component = Storage.GetAtDense(i);
                 if (IsMissed(Entity, Component))
                 {
-                    Component.ResolveBinding.Bind(*Queue, Entity, Source);
                     Component.InvalidateRenderResolve();
+                    Queue->Enqueue(Entity, Source);
                 }
             }
 

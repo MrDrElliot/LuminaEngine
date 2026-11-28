@@ -215,3 +215,72 @@ TEST_F(FManagedResourceTest, CSharpResourceFieldsDeclareAndShareLiveValues)
     RunAt(4, Out);
     EXPECT_FLOAT_EQ(Registry.Ctx().Get<SWeatherState>().Wetness, 0.75f) << "a C# write lands in the native resource";
 }
+
+// Bevy's Res::is_changed and run_if from C#, both measured from the end of the system's last run.
+TEST_F(FManagedResourceTest, CSharpResourceFieldsAndRunConditionsSeeChangesSinceTheLastRun)
+{
+    using FChangedFn = int32(*)(void*, int32*);
+    using FGateFn    = int32(*)(void*);
+    auto* Changed = (FChangedFn)DotNet::ResolveManagedExport("Test_ResourcesChanged");
+    auto* Gate    = (FGateFn)DotNet::ResolveManagedExport("Test_ResourcesGateOnScore");
+    ASSERT_NE(Changed, nullptr);
+    ASSERT_NE(Gate, nullptr);
+
+    CWorld* World = MakeWorld("ManagedResourceChangeWorld");
+    MakeSystem(World, Reader);
+    MakeSystem(World, ScoreWriter);
+    CEntitySystemTest& ReaderSystem = *Systems[0];
+    ASSERT_EQ(Gate(Bound[0]), 1);
+
+    int32 Flags[3] = {};
+    const SSystemContext Context;
+    ASSERT_EQ(Changed(Bound[0], Flags), 1);
+    EXPECT_EQ(Flags[2], 1) << "a resource made at bind is new to the first run";
+    EXPECT_TRUE(ReaderSystem.ShouldRun(Context)) << "so the gated system runs once";
+
+    ReaderSystem.CompleteParamRuns();
+    ASSERT_EQ(Changed(Bound[0], Flags), 1);
+    EXPECT_EQ(Flags[0], 0);
+    EXPECT_EQ(Flags[1], 0);
+    EXPECT_FALSE(ReaderSystem.ShouldRun(Context)) << "nothing changed since that run";
+
+    float Out[2] = {};
+    RunAt(1, Out);
+    World->GetEntityRegistry().Ctx().MarkChanged<SWorldSettingsState>();
+    ASSERT_EQ(Changed(Bound[0], Flags), 1);
+    EXPECT_EQ(Flags[0], 1) << "a C# TResMut write reaches a C# reader";
+    EXPECT_EQ(Flags[1], 1) << "a native stamp reaches it too";
+    EXPECT_TRUE(ReaderSystem.ShouldRun(Context)) << "and opens the gate";
+
+    ReaderSystem.CompleteParamRuns();
+    ASSERT_EQ(Changed(Bound[0], Flags), 1);
+    EXPECT_EQ(Flags[0], 0);
+    EXPECT_FALSE(ReaderSystem.ShouldRun(Context));
+}
+
+TEST_F(FManagedResourceTest, ACSharpSetConfigOrdersAndGatesTheSetNatively)
+{
+    using FGateFn = int32(*)(void*);
+    auto* GateSet = (FGateFn)DotNet::ResolveManagedExport("Test_ResourcesGateSetOnScore");
+    ASSERT_NE(GateSet, nullptr);
+
+    CWorld* World = MakeWorld("ManagedSetConfigWorld");
+    MakeSystem(World, Reader);
+    MakeSystem(World, ScoreWriter);
+    CEntitySystemTest& ReaderSystem = *Systems[0];
+    ASSERT_EQ(GateSet(Bound[0]), 1);
+
+    const TVector<FSystemSetConfig>& Configs = ReaderSystem.GetSetConfigs();
+    ASSERT_EQ(Configs.Num(), 2) << "each clause is its own config, gathered by set when the schedule is built";
+    EXPECT_EQ(Configs[0].Set, FName("ScoredSet"));
+    ASSERT_EQ(Configs[0].RunsAfter.Num(), 1);
+    EXPECT_EQ(Configs[0].RunsAfter[0], FName("ScoreWriter"));
+    ASSERT_EQ(Configs[1].Conditions.Num(), 1);
+
+    const FRunConditionContext First{ World->GetEntityRegistry(), ReaderSystem.GetLastRunTick() };
+    EXPECT_TRUE(Configs[1].Conditions[0](First)) << "the score is new to a member that never ran";
+
+    ReaderSystem.CompleteParamRuns();
+    const FRunConditionContext Later{ World->GetEntityRegistry(), ReaderSystem.GetLastRunTick() };
+    EXPECT_FALSE(Configs[1].Conditions[0](Later));
+}

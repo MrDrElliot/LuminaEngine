@@ -143,13 +143,14 @@ namespace Lumina::Physics
         }
 
         TVector<b3Vec3> Positions;
-        if (!GatherMeshResourceGeometry(Mesh->GetMeshResource(), FVector3(1.0f), Positions, nullptr))
+        const FMeshResource* Resource = Mesh->TryGetMeshResource();
+        if (Resource == nullptr || !GatherMeshResourceGeometry(*Resource, FVector3(1.0f), Positions, nullptr))
         {
             return nullptr;
         }
 
-        // Box3D simplifies past B3_MAX_HULL_VERTICES, so a dense mesh comes back as a coarser hull.
-        b3HullData* Hull = b3CreateHull(Positions.GetData(), Positions.Num(), B3_MAX_HULL_VERTICES);
+        // Box3D simplifies past the buildable vertex count, so a dense mesh comes back as a coarser hull.
+        b3HullData* Hull = Box3DUtils::CreateHull(Positions.GetData(), Positions.Num());
         if (Hull == nullptr)
         {
             return nullptr;
@@ -178,7 +179,8 @@ namespace Lumina::Physics
         TVector<int32> Indices;
 
         // Scale rides on b3CreateMeshShape, so the cached geometry stays unit scale and is shared.
-        if (!GatherMeshResourceGeometry(Mesh->GetMeshResource(), FVector3(1.0f), Positions, &Indices) || Indices.IsEmpty())
+        const FMeshResource* Resource = Mesh->TryGetMeshResource();
+        if (Resource == nullptr || !GatherMeshResourceGeometry(*Resource, FVector3(1.0f), Positions, &Indices) || Indices.IsEmpty())
         {
             return nullptr;
         }
@@ -295,7 +297,7 @@ namespace Lumina::Physics
                     }
 
                     // A hull point set belongs to one asset, so there is nothing a shared cache could hit.
-                    if (b3HullData* Hull = b3CreateHull(Points.GetData(), Points.Num(), B3_MAX_HULL_VERTICES))
+                    if (b3HullData* Hull = Box3DUtils::CreateHull(Points.GetData(), Points.Num()))
                     {
                         Out.OwnedHulls.Emplace(Hull);
                         OutShapes.Add(MakeHullShape(Hull, Offset, Rotation));

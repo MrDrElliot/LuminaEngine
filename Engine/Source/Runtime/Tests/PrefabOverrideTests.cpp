@@ -497,7 +497,7 @@ TEST(PrefabInstances, SpawnLoadedPrefabPlacesAndParentsTheRoot)
     EXPECT_TRUE(Instance->bIsRoot);
     EXPECT_EQ(Registry.GetHierarchy().GetParent(Root), Holder);
 
-    const FVector3 Location = Registry.Get<STransformComponent>(Root).GetLocalLocation();
+    const FVector3 Location = Registry.Get<ECS::Read<STransformComponent>>(Root).GetLocalLocation();
     EXPECT_FLOAT_EQ(Location.x, 3.0f);
     EXPECT_FLOAT_EQ(Location.y, 4.0f);
     EXPECT_FLOAT_EQ(Location.z, 5.0f);

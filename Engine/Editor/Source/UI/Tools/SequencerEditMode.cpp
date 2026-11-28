@@ -2064,10 +2064,10 @@ namespace Lumina
             return false;
         }
 
-        auto View = World->View<FEditorComponent, STransformComponent>();
+        auto View = World->View<FEditorComponent, ECS::Read<STransformComponent>>();
         for (ECS::FEntity Entity : View)
         {
-            const STransformComponent& Transform = View.Get<STransformComponent>(Entity);
+            const STransformComponent& Transform = View.Get<ECS::Read<STransformComponent>>(Entity);
             OutLocation = Transform.ComputeWorldTransform().GetLocation();
             OutRotation = Math::Degrees(Math::YawFirstEulerAngles(Transform.ComputeWorldTransform().GetRotation()));
             return true;

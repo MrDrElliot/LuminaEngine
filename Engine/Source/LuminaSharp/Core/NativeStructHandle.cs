@@ -55,7 +55,7 @@ public readonly unsafe struct NativeRef : IEquatable<NativeRef>
     public bool IsValid
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => EpochSlot == null ? Base != 0 : (*EpochSlot == Epoch && Base != 0) || Resolve(EpochSlot, WorldHandle, EntityId, Ops, false) != 0;
+        get => EpochSlot == null ? Base != 0 : (*EpochSlot == Epoch && Base != 0) || Resolve(EpochSlot, WorldHandle, EntityId, Ops, false, false) != 0;
     }
 
     public bool IsTracked => EpochSlot != null;
@@ -67,19 +67,29 @@ public readonly unsafe struct NativeRef : IEquatable<NativeRef>
     public nint Address
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get
+        get => AddressFor(true);
+    }
+
+    // Address for a caller that only reads, which looks a moved component up again without stamping it as changed.
+    public nint ReadAddress
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => AddressFor(false);
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private nint AddressFor(bool bWrite)
+    {
+        if (EpochSlot == null)
         {
-            if (EpochSlot == null)
+            if (Base == 0)
             {
-                if (Base == 0)
-                {
-                    ThrowEmpty();
-                }
-                return Base + Offset;
+                ThrowEmpty();
             }
-            // A tracked reference to a component that was not there yet has no base, and looks again until one is.
-            return (*EpochSlot == Epoch && Base != 0 ? Base : Resolve(EpochSlot, WorldHandle, EntityId, Ops, true)) + Offset;
+            return Base + Offset;
         }
+        // A tracked reference to a component that was not there yet has no base, and looks again until one is.
+        return (*EpochSlot == Epoch && Base != 0 ? Base : Resolve(EpochSlot, WorldHandle, EntityId, Ops, true, bWrite)) + Offset;
     }
 
     // A member of the viewed memory, still tracked through the same pool.
@@ -91,13 +101,13 @@ public readonly unsafe struct NativeRef : IEquatable<NativeRef>
 
     // A handle kept past a pool move resolves again on every access, since a readonly copy cannot cache the new address. Static, so the fast path never takes the handle's address and the JIT can keep its fields in registers.
     [MethodImpl(MethodImplOptions.NoInlining)]
-    private static nint Resolve(uint* EpochSlot, ulong WorldHandle, uint EntityId, nint Ops, bool bThrow)
+    private static nint Resolve(uint* EpochSlot, ulong WorldHandle, uint EntityId, nint Ops, bool bThrow, bool bWrite)
     {
         nint Pointer = 0;
         if (*EpochSlot != DeadEpoch)
         {
             uint* Slot;
-            Pointer = Native.GetComponentTracked(WorldHandle, EntityId, Ops, &Slot);
+            Pointer = bWrite ? Native.GetComponentTracked(WorldHandle, EntityId, Ops, &Slot) : Native.GetComponentRead(WorldHandle, EntityId, Ops, &Slot);
         }
 
         if (Pointer == 0 && bThrow)

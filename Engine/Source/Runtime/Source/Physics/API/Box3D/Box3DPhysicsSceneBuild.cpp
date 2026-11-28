@@ -72,7 +72,7 @@ namespace Lumina::Physics
         {
             return Mesh;
         }
-        const SStaticMeshComponent* StaticMesh = Registry.TryGet<SStaticMeshComponent>(Entity);
+        const SStaticMeshComponent* StaticMesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity);
         return StaticMesh ? StaticMesh->StaticMesh.Get() : nullptr;
     }
 
@@ -95,7 +95,7 @@ namespace Lumina::Physics
             return EBodyBuildStatus::AlreadyExists;
         }
 
-        const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return EBodyBuildStatus::Defer;
@@ -239,12 +239,14 @@ namespace Lumina::Physics
             ResolvedMaterial = MC->PhysicsMaterial.Get();
 
             CStaticMesh* Mesh = ResolveColliderMesh(Registry, Entity, *MC);
-            if (Mesh == nullptr || Mesh->HasAnyFlag(OF_NeedsLoad) || Mesh->GetMeshResource().MeshletData.IsEmpty())
+            // Authored collision needs no render geometry, so a fracture piece builds the step it spawns.
+            const SMeshCollision* Collision = Mesh != nullptr ? Mesh->GetCollision() : nullptr;
+            if (Mesh == nullptr || Mesh->HasAnyFlag(OF_NeedsLoad) || (Collision == nullptr && !Mesh->HasPublishedMeshlets()))
             {
                 return EBodyBuildStatus::Defer;
             }
 
-            if (const SMeshCollision* Collision = Mesh->GetCollision())
+            if (Collision != nullptr)
             {
                 if (ResolvedMaterial == nullptr)
                 {
@@ -286,7 +288,7 @@ namespace Lumina::Physics
             }
             bMustBeStatic = CollisionGen::IsConcaveMeshCollider(*Mesh, MC->bConvex);
         }
-        else if (const SDynamicMeshColliderComponent* DMC = Registry.TryGet<SDynamicMeshColliderComponent>(Entity))
+        else if (const SDynamicMeshColliderComponent* DMC = Registry.TryGet<ECS::Read<SDynamicMeshColliderComponent>>(Entity))
         {
             bColliderIsTrigger = DMC->bIsTrigger;
             ResolvedMaterial = DMC->PhysicsMaterial.Get();
@@ -539,6 +541,10 @@ namespace Lumina::Physics
         StoreBodyMaterial(Handle, Build);
         AdoptBodyGeometry(Handle, Build);
 
+        if (World->GetEntityRegistry().IsDisabled(Entity))
+        {
+            b3Body_Disable(BodyId);
+        }
         return Handle;
     }
 
@@ -609,7 +615,7 @@ namespace Lumina::Physics
         Shape->bConvex = Cook.bConvex;
         if (Cook.bConvex)
         {
-            Shape->Hull.Reset(b3CreateHull(Points, (int32)VertexCount, B3_MAX_HULL_VERTICES));
+            Shape->Hull.Reset(Box3DUtils::CreateHull(Points, (int32)VertexCount));
         }
         else
         {

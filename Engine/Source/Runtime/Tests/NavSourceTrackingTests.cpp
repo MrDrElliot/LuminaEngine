@@ -184,6 +184,7 @@ static void ExpectConcaveShelfCarves(bool bMeshFromStaticMeshComponent)
     FTransform Transform;
     Transform.SetLocation(FVector3(-12.0f, 0.7f, 0.0f));
     Registry.Emplace<STransformComponent>(Entity, Transform);
+    ASSERT_EQ(Registry.Emplace<SRigidBodyComponent>(Entity).BodyType, EBodyType::Dynamic);
     SMeshColliderComponent& Collider = Registry.Emplace<SMeshColliderComponent>(Entity);
     if (bMeshFromStaticMeshComponent)
     {
@@ -193,7 +194,6 @@ static void ExpectConcaveShelfCarves(bool bMeshFromStaticMeshComponent)
     {
         Collider.Mesh = Shelf;
     }
-    ASSERT_EQ(Registry.Emplace<SRigidBodyComponent>(Entity).BodyType, EBodyType::Dynamic);
     World.Start();
     ASSERT_TRUE(World.WaitReady());
 
@@ -462,7 +462,7 @@ namespace
     bool RouteCrosses(const NavTest::FNavWorld& World, ECS::FEntity Agent, const FVector3& BoxMin, const FVector3& BoxMax)
     {
         const SPathFollowComponent& Follow = World.Registry().Get<SPathFollowComponent>(Agent);
-        FVector3 From = World.Registry().Get<STransformComponent>(Agent).GetWorldLocation();
+        FVector3 From = World.Registry().Get<ECS::Read<STransformComponent>>(Agent).GetWorldLocation();
         for (int32 i = Follow.CurrentCorner; i < Follow.CornerCount; ++i)
         {
             const FVector3 To = Follow.PathCorners[i];
@@ -651,7 +651,7 @@ static void ExpectTwoBlockGap(bool bConvex, bool bGapWalkable)
     SMeshColliderComponent& Collider = Registry.Emplace<SMeshColliderComponent>(Entity);
     Collider.Mesh = Blocks;
     Collider.bConvex = bConvex;
-    Registry.Emplace<SRigidBodyComponent>(Entity).BodyType = EBodyType::Static;
+    EXPECT_EQ(Registry.Get<ECS::Read<SRigidBodyComponent>>(Entity).BodyType, EBodyType::Static) << "a collider alone is static level geometry";
     World.Start();
     ASSERT_TRUE(World.WaitReady());
 

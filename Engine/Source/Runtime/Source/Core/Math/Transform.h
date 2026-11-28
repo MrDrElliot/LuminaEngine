@@ -115,6 +115,69 @@ namespace Lumina
         }
 
         bool operator!=(const VTransform& Other) const { return !(*this == Other); }
+
+        // Scale, then rotate, then translate, the same order operator* composes in.
+        [[nodiscard]] FORCEINLINE FVector3 TransformPosition(const FVector3& P) const
+        {
+            using namespace SIMD;
+            return ToVec3(QuatRotate(Rotation, Scale * ToSIMD(P)) + Location);
+        }
+
+        // A position without the translation, such as an offset or extent.
+        [[nodiscard]] FORCEINLINE FVector3 TransformVector(const FVector3& V) const
+        {
+            using namespace SIMD;
+            return ToVec3(QuatRotate(Rotation, Scale * ToSIMD(V)));
+        }
+
+        // Rotation alone, so a unit direction stays unit under non-uniform scale.
+        [[nodiscard]] FORCEINLINE FVector3 TransformDirection(const FVector3& D) const
+        {
+            return ToVec3(SIMD::QuatRotate(Rotation, ToSIMD(D)));
+        }
+
+        [[nodiscard]] FORCEINLINE FVector3 InverseTransformPosition(const FVector3& P) const
+        {
+            using namespace SIMD;
+            return ToVec3(QuatRotate(QuatConjugate(Rotation), ToSIMD(P) - Location) / Scale);
+        }
+
+        [[nodiscard]] FORCEINLINE FVector3 InverseTransformVector(const FVector3& V) const
+        {
+            using namespace SIMD;
+            return ToVec3(QuatRotate(QuatConjugate(Rotation), ToSIMD(V)) / Scale);
+        }
+
+        [[nodiscard]] FORCEINLINE FVector3 InverseTransformDirection(const FVector3& D) const
+        {
+            return ToVec3(SIMD::QuatRotate(SIMD::QuatConjugate(Rotation), ToSIMD(D)));
+        }
+
+        [[nodiscard]] FORCEINLINE FQuat TransformRotation(const FQuat& Q) const
+        {
+            FQuat Out;
+            SIMD::StoreQuat(Out, SIMD::QuatMul(Rotation, SIMD::LoadQuat(Q)));
+            return Out;
+        }
+
+        [[nodiscard]] FORCEINLINE FQuat InverseTransformRotation(const FQuat& Q) const
+        {
+            FQuat Out;
+            SIMD::StoreQuat(Out, SIMD::QuatNormalize(SIMD::QuatMul(SIMD::QuatConjugate(Rotation), SIMD::LoadQuat(Q))));
+            return Out;
+        }
+
+        // This transform in Parent's space, exact under non-uniform parent scale where Parent.Inverse() * this is not.
+        [[nodiscard]] FORCEINLINE VTransform GetRelativeTo(const VTransform& Parent) const
+        {
+            using namespace SIMD;
+            const VFloat4 ToParent = QuatConjugate(Parent.Rotation);
+            VTransform Relative;
+            Relative.Scale    = Scale / Parent.Scale;
+            Relative.Rotation = QuatNormalize(QuatMul(ToParent, Rotation));
+            Relative.Location = QuatRotate(ToParent, Location - Parent.Location) / Parent.Scale;
+            return Relative;
+        }
         
         RUNTIME_API bool Serialize(FArchive& Ar);
 
@@ -152,6 +215,8 @@ namespace Lumina
             using namespace SIMD;
             Rotation = QuatNormalize(QuatMul(QuatAngleAxis(Axis, Radians), Rotation));
         }
+
+        static FORCEINLINE SIMD::VFloat4 ToSIMD(const FVector3& V) { return SIMD::VFloat4(V.x, V.y, V.z, 0.0f); }
 
         static FVector3 ToVec3(SIMD::VFloat4 V)
         {

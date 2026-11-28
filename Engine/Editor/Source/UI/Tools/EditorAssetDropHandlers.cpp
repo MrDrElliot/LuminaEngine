@@ -270,7 +270,7 @@ namespace Lumina
             {
                 ECS::FRegistry& Registry = World->GetEntityRegistry();
                 ECS::FEntity Target = DropTarget;
-                if (!IsLiveEntity(Registry, Target) || Registry.TryGet<SStaticMeshComponent>(Target) == nullptr)
+                if (!IsLiveEntity(Registry, Target) || !Registry.HasAll<SStaticMeshComponent>(Target))
                 {
                     CStaticMesh* SourceMesh = Collection->SourceMesh.Get();
                     if (SourceMesh == nullptr)

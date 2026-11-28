@@ -46,7 +46,7 @@ TEST(ComponentRef, AttachAddsAndBindsBeforeOnAttach)
 
     EXPECT_TRUE(Script->bTransformAtAttach);
     EXPECT_TRUE(Registry.HasAll<STransformComponent>(Entity));
-    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<STransformComponent>(Entity));
+    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
     EXPECT_EQ(Script->Transform.GetEntity(), Entity);
 }
 
@@ -107,7 +107,7 @@ TEST(ComponentRef, FindsTheComponentAgainAfterThePoolChanges)
         Registry.Emplace<STransformComponent>(Registry.Create());
     }
 
-    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<STransformComponent>(Entity));
+    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
     EXPECT_EQ(Script->Transform->LocalTransform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
 }
 

@@ -681,7 +681,7 @@ namespace Lumina::Physics
     // Holds the root on the animated root under the entity, firmly enough to stand but loosely enough to be knocked about.
     void FBox3DPhysicsScene::FollowRagdollRoot(ECS::FEntity Owner, FPhysicsRagdollHandle& Ragdoll, const SRagdollComponent& Component)
     {
-        const STransformComponent* Transform = World->GetEntityRegistry().TryGet<STransformComponent>(Owner);
+        const STransformComponent* Transform = World->GetEntityRegistry().TryGet<ECS::Read<STransformComponent>>(Owner);
         const b3BodyId Root = Ragdoll.Bodies[0];
         if (Transform == nullptr || !b3Body_IsValid(Root))
         {

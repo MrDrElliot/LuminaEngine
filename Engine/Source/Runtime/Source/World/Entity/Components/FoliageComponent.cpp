@@ -133,18 +133,15 @@ namespace Lumina
         FMeshResolveCache::RequestFullSweep();
     }
 
+    // Stamped, since a caller may hold the component through any path, and the renderer reads the stamp as Bevy reads Changed.
     void MarkFoliageChanged(CWorld& World, ECS::FEntity Entity, SFoliageComponent& Foliage)
     {
         Foliage.MarkInstancesChanged();
-
-        ECS::FRegistry& Registry = World.GetEntityRegistry();
-
-        // A type owns its own mesh reference, so nothing else queues the resolve it needs.
-        FMeshResolveQueue::MarkFoliageDirty(Registry, Entity);
-
-        // Membership as well as Data, because painting changes the instance COUNT the set keys on.
-        FRenderDirtyTracker::Ensure(Registry).Mark(Entity, EPrimitiveSource::Foliage,
-                                                   EPrimitiveDirty::Data | EPrimitiveDirty::Membership);
+        for (SFoliageType& Type : Foliage.Types)
+        {
+            Type.CachedEntryState = MESH_RESOLVE_STATE_STALE;
+        }
+        World.GetEntityRegistry().MarkChangedRaw(ECS::GetComponentTypeID<SFoliageComponent>(), Entity);
     }
 
     void SetFoliageInstanceHidden(CWorld& World, ECS::FEntity Entity, SFoliageComponent& Foliage, uint32 Index, bool bHidden)
@@ -158,7 +155,7 @@ namespace Lumina
             Foliage.HiddenInstances.SetNum(Foliage.Instances.Num(), 0);
         }
         Foliage.HiddenInstances[Index] = bHidden ? 1 : 0;
-        FRenderDirtyTracker::Ensure(World.GetEntityRegistry()).MarkInstanceVisibility(Entity, Index);
+        World.GetEntityRegistry().MarkChangedRaw(ECS::GetComponentTypeID<SFoliageComponent>(), Entity);
     }
 
     void SetFoliageRendered(CWorld& World, ECS::FEntity Entity, SFoliageComponent& Foliage, bool bRendered)
@@ -168,7 +165,6 @@ namespace Lumina
             return;
         }
         Foliage.bRendered = bRendered;
-        FRenderDirtyTracker::Ensure(World.GetEntityRegistry()).Mark(Entity, EPrimitiveSource::Foliage,
-                                                                    EPrimitiveDirty::Data | EPrimitiveDirty::Membership);
+        World.GetEntityRegistry().MarkChangedRaw(ECS::GetComponentTypeID<SFoliageComponent>(), Entity);
     }
 }

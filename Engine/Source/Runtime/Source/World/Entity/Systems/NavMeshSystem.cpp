@@ -159,7 +159,7 @@ namespace Lumina
 
                     const FTransform& WT = Xform.ComputeWorldTransform();
                     const FVector3 Scale = WT.GetScale();
-                    const FVector3 Center = WT.GetLocation() + Math::Rotate(WT.GetRotation(), Modifier.Offset * Scale);
+                    const FVector3 Center = WT.TransformPosition(Modifier.Offset);
                     const FVector3 Half(Modifier.Extents.x * std::fabs(Scale.x), Modifier.Extents.y * std::fabs(Scale.y), Modifier.Extents.z * std::fabs(Scale.z));
                     Context.DrawDebugBox(Center, Half, WT.GetRotation(), NavAreaColor((uint8)Modifier.Area), 3.0f, -1.0f);
                 });
@@ -580,7 +580,8 @@ namespace Lumina
 
             const FNavMeshTriangles* Acquire(CStaticMesh* Mesh, bool bConvex)
             {
-                if (Mesh == nullptr || Mesh->GetMeshResource().bSkinnedMesh)
+                const FMeshResource* Resource = Mesh != nullptr ? Mesh->TryGetMeshResource() : nullptr;
+                if (Resource == nullptr || Resource->bSkinnedMesh)
                 {
                     return nullptr;
                 }
@@ -591,7 +592,7 @@ namespace Lumina
                     Entry = FNavMeshTriangles();
                     Entry.Mesh = Mesh;
                     Entry.GeometryVersion = Mesh->GetGeometryVersion();
-                    Entry.Triangles = BuildFallbackTriangles(Mesh->GetMeshResource(), bConvex, Entry.LocalMin, Entry.LocalMax);
+                    Entry.Triangles = BuildFallbackTriangles(*Resource, bConvex, Entry.LocalMin, Entry.LocalMax);
                 }
                 return Entry.Triangles != nullptr ? &Entry : nullptr;
             }
@@ -1059,7 +1060,8 @@ namespace Lumina
                 if (Mesh != nullptr)
                 {
                     Hash::HashCombine(Seed, Mesh->GetGeometryVersion());
-                    Hash::HashCombine(Seed, Mesh->GetMeshResource().MeshletData.MeshletTriangles.Num());
+                    const FMeshResource* Resource = Mesh->TryGetMeshResource();
+                    Hash::HashCombine(Seed, Resource != nullptr ? Resource->MeshletData.MeshletTriangles.Num() : 0);
                 }
             }
             return (uint64)Seed;
@@ -1142,8 +1144,8 @@ namespace Lumina
         }
 
         // Visits every source of one type, or only Only's; a null cache leaves foliage out for the change scan that diffs it per entity.
-        template<typename TComponent, typename... TBeside, typename FnEmit>
-        void ForEachNavSource(CNavMeshSystem::FSourceQueries::TSource<TComponent, TBeside...>& Query, const ECS::FEntity* Only, FnEmit&& Emit)
+        template<typename TComponent, typename... TBeside, typename TSourceQuery, typename FnEmit>
+        void ForEachNavSource(TSourceQuery& Query, const ECS::FEntity* Only, FnEmit&& Emit)
         {
             if (Only != nullptr)
             {
@@ -1249,12 +1251,13 @@ namespace Lumina
                 });
             }
 
-            ForEachNavSource(Queries.MeshColliders, Only, [&](ECS::FEntity E, const SMeshColliderComponent& MC, const STransformComponent& X, const SStaticMeshComponent* Fallback)
+            ForEachNavSource<SMeshColliderComponent, SStaticMeshComponent>(Queries.MeshColliders, Only, [&](ECS::FEntity E, const SMeshColliderComponent& MC, const STransformComponent& X, const SStaticMeshComponent* Fallback)
             {
                 if (!MC.bAffectsNavigation) return;
                 CStaticMesh* Mesh = ResolveMeshColliderAsset(MC, Fallback);
-                if (!Mesh || Mesh->GetMeshResource().bSkinnedMesh) return;
-                if (IsSimulated(E) && !Physics::CollisionGen::IsConcaveMeshCollider(*Mesh, MC.bConvex)) return;
+                if (!Mesh || (IsSimulated(E) && !Physics::CollisionGen::IsConcaveMeshCollider(*Mesh, MC.bConvex))) return;
+                const FMeshResource* Resource = Mesh->TryGetMeshResource();
+                if (Resource == nullptr || Resource->bSkinnedMesh) return;
 
                 // The mesh's simplified collision replaces its render triangles, as it does for the physics body.
                 if (const SMeshCollision* Collision = Mesh->GetCollision())
@@ -1463,7 +1466,7 @@ namespace Lumina
             });
 
             // Terrain heightfield needs both the collider and the source component.
-            ForEachNavSource(Queries.TerrainColliders, Only, [&](ECS::FEntity E, const STerrainColliderComponent& TC, const STransformComponent& X, const STerrainComponent* Terrain)
+            ForEachNavSource<STerrainColliderComponent, STerrainComponent>(Queries.TerrainColliders, Only, [&](ECS::FEntity E, const STerrainColliderComponent& TC, const STransformComponent& X, const STerrainComponent* Terrain)
             {
                 if (!TC.bAffectsNavigation) return;
                 if (!Terrain || Terrain->GetStore() == nullptr) return;
@@ -1522,7 +1525,8 @@ namespace Lumina
         THashSet<ECS::FEntity>                  Pending;
         THashSet<ECS::FEntity>                  WorkScratch;
 
-        TVector<ECS::FEntity>                   MovedScratch;
+        // Where the source owners' transforms were last read, so only a stamp since then counts as a move.
+        ECS::FChangeCursor                      TransformCursor;
         TVector<TVector<ECS::FEntity>>          PollBuckets;
         // Last version polled per dense slot of each pool, so an unchanged source costs no record lookup.
         TVector<FPolledVersion>                 PolledTerrain;
@@ -1573,7 +1577,7 @@ namespace Lumina
                 (WatchSourceComponent<TComponents>(Registry, Sources, bWatch), ...);
             }(ECS::TTypeList<SBoxColliderComponent, SSphereColliderComponent, SMeshColliderComponent, SCapsuleColliderComponent, SCylinderColliderComponent,
                 SCharacterPhysicsComponent, STerrainColliderComponent, STerrainComponent, SStaticMeshComponent, SDynamicMeshColliderComponent,
-                SCompoundColliderComponent, SNavModifierComponent, SNavLinkComponent, SFoliageComponent, SRigidBodyComponent>{});
+                SCompoundColliderComponent, SNavModifierComponent, SNavLinkComponent, SFoliageComponent, SRigidBodyComponent, SDisabledTag>{});
         }
 
         void AddSourceRecord(FNavSourceTracker& Sources, FNavSourceEntry&& Entry)
@@ -1628,7 +1632,6 @@ namespace Lumina
             {
                 const ECS::FEntity Owner = EntityOfSourceKey(Entry.Key);
                 Sources.KeysOfEntity[Owner].Add(Entry.Key);
-                Queries.Moved.Watch(Owner, true);
                 AddSourceRecord(Sources, Move(Entry));
             }
             RebuildSweepOrder(Sources);
@@ -1709,7 +1712,6 @@ namespace Lumina
                 {
                     Sources.KeysOfEntity.Remove(Entity);
                 }
-                Queries.Moved.Watch(Entity, false);
                 return;
             }
             if (KeysIt == nullptr)
@@ -1717,12 +1719,11 @@ namespace Lumina
                 Sources.SweepOrder.Add(Entity);
             }
             Sources.KeysOfEntity[Entity] = Move(Kept);
-            Queries.Moved.Watch(Entity, true);
         }
 
         // Spread over the workers since a streamed world carries tens of thousands, and only a version not seen last poll reaches IsStale.
         template<typename T, typename FnVersion, typename FnStale>
-        void QueueStaleSources(const ECS::TQuery<ECS::Read<T>>& Pool, FNavSourceTracker& Sources, TVector<FPolledVersion>& Polled, THashSet<ECS::FEntity>& Work,
+        void QueueStaleSources(const ECS::TQuery<ECS::Read<T>, ECS::Allow<SDisabledTag>>& Pool, FNavSourceTracker& Sources, TVector<FPolledVersion>& Polled, THashSet<ECS::FEntity>& Work,
                                FnVersion&& Version, FnStale&& IsStale)
         {
             const auto View = Pool.View();
@@ -1831,19 +1832,19 @@ namespace Lumina
                 // A world that never placed a volume has nothing to bake, so it skips seeding and only empties the signal queues.
                 if (!bHasVolumes)
                 {
-                    Sources.MovedScratch.Reset();
-                    Queries.Moved.Drain(Sources.MovedScratch);
+                    Sources.TransformCursor.Advance();
                     FScopeLock Lock(Sources.PendingLock);
                     Sources.Pending.Reset();
                     return;
                 }
+                // The seed reads every pose as it is now, so only a stamp after it is a move.
+                Sources.TransformCursor.Advance();
                 SeedSources(Queries, Sources);
                 return;
             }
 
             // Characters and projectiles move every frame, so only entities that already contribute a source are worth a look.
-            Sources.MovedScratch.Reset();
-            Queries.Moved.Drain(Sources.MovedScratch);
+            const uint32 MovedSince = Sources.TransformCursor.Advance();
 
             THashSet<ECS::FEntity>& Work = Sources.WorkScratch;
             Work.Reset();
@@ -1851,11 +1852,14 @@ namespace Lumina
                 FScopeLock Lock(Sources.PendingLock);
                 swap(Work, Sources.Pending);
             }
-            for (ECS::FEntity Moved : Sources.MovedScratch)
+            if (Queries.Transforms.HasAnyChangeSince<STransformComponent>(MovedSince))
             {
-                if (Sources.KeysOfEntity.Contains(Moved))
+                for (const auto& [Owner, Keys] : Sources.KeysOfEntity)
                 {
-                    Work.Add(Moved);
+                    if (Queries.Transforms.HasChangedSince<STransformComponent>(Owner, MovedSince))
+                    {
+                        Work.Add(Owner);
+                    }
                 }
             }
 

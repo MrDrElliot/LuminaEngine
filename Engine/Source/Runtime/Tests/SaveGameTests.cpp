@@ -29,8 +29,7 @@ namespace LuminaSaveGameTests
     void BindTransform(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-        Transform.Bind(Registry, Entity);
-        Transform.ResetDirtyState();
+        Transform.Bind(Registry, Entity);
     }
 
     struct FLevel
@@ -201,7 +200,7 @@ TEST(SaveGame, WorldRoundTripIntoAFreshLevel)
     EXPECT_EQ(Chest.Inventory->Next->Next.Get(), Chest.Inventory.Get());
 
     EXPECT_FALSE(R.IsValid(Loaded.Crate));
-    EXPECT_EQ(R.Get<STransformComponent>(Loaded.Statue).GetLocalLocation(), FVector3(4.0f, 5.0f, 6.0f));
+    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Loaded.Statue).GetLocalLocation(), FVector3(4.0f, 5.0f, 6.0f));
 
     CSaveGameTestScript* Wizard = WizardScript(Loaded);
     ASSERT_NE(Wizard, nullptr);
@@ -216,7 +215,7 @@ TEST(SaveGame, WorldRoundTripIntoAFreshLevel)
     const ECS::FEntity Pickup = Pickups[0];
     EXPECT_EQ(R.Get<SNameComponent>(Pickup).Name, FName("Pickup"));
     EXPECT_EQ(R.Get<SSaveGameTestComponent>(Pickup).Target, Loaded.Chest);
-    EXPECT_EQ(R.Get<STransformComponent>(Pickup).GetLocalLocation(), FVector3(9.0f, 0.0f, 0.0f));
+    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Pickup).GetLocalLocation(), FVector3(9.0f, 0.0f, 0.0f));
 
     const ECS::FEntity Gem = R.GetHierarchy().GetFirstChild(Pickup);
     ASSERT_FALSE(Gem.IsNull());
@@ -373,7 +372,7 @@ TEST(SaveGame, ARespawnedComponentThatNoLongerExistsWarnsAndTheRestOfTheRecordSt
     ASSERT_EQ(Pickups.Num(), 1);
     const ECS::FEntity Restored = Pickups[0];
     EXPECT_EQ(FR.Get<SNameComponent>(Restored).Name, FName("Orphan"));
-    EXPECT_NE(FR.TryGet<STransformComponent>(Restored), nullptr);
+    EXPECT_NE(FR.TryGet<ECS::Read<STransformComponent>>(Restored), nullptr);
     const SSaveGameTestComponent* Recreated = FR.TryGet<SSaveGameTestComponent>(Restored);
     ASSERT_NE(Recreated, nullptr);
     EXPECT_EQ(Recreated->Coins, 0) << "the coin count was in the corrupted dump, not the SaveGameOnly block that recreated the component";

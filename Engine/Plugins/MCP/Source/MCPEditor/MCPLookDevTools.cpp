@@ -351,7 +351,7 @@ namespace Lumina::MCP
             ECS::FRegistry& Registry = World->GetEntityRegistry();
             State.World = World;
 
-            World->View<SDirectionalLightComponent>().ForEach([&](ECS::FEntity Entity, SDirectionalLightComponent&)
+            World->View<ECS::Read<SDirectionalLightComponent>>().ForEach([&](ECS::FEntity Entity, const SDirectionalLightComponent&)
             {
                 if (!Registry.HasAll<SDisabledTag>(Entity))
                 {

@@ -73,7 +73,7 @@ namespace Lumina
 
         FVector3 WorldPointFromLocal(const STransformComponent& Transform, const FVector3& LocalOffset)
         {
-            return Transform.GetWorldLocation() + Transform.GetWorldRotation() * (LocalOffset * Transform.GetWorldScale());
+            return Transform.TransformPosition(LocalOffset);
         }
 
         struct FBoxFace
@@ -421,7 +421,7 @@ namespace Lumina
     void CComponentVisualizer_PointLight::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SPointLightComponent& PointLight = Registry.Get<ECS::Read<SPointLightComponent>>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         
         PDI->DrawSphere(Transform.GetWorldLocation(), PointLight.Attenuation, 
             FVector4(PointLight.LightColor, 1.0f), 32, 1.0f, true, 0.0f);
@@ -430,7 +430,7 @@ namespace Lumina
     void CComponentVisualizer_PointLight::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SPointLightComponent& Light = Context.Get<SPointLightComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Center = Transform.GetWorldLocation();
         const FVector4 Color(Light.LightColor, 1.0f);
@@ -466,7 +466,7 @@ namespace Lumina
     void CComponentVisualizer_AreaLight::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SAreaLightComponent& Light     = Registry.Get<ECS::Read<SAreaLightComponent>>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         const FQuat    Rotation = Transform.GetWorldRotation();
         const FVector3 Center   = Transform.GetWorldLocation();
         const FVector3 Right    = Rotation * FViewVolume::RightAxis * (Light.Width * 0.5f);
@@ -491,8 +491,8 @@ namespace Lumina
     void CComponentVisualizer_SpotLight::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SSpotLightComponent& SpotLight    = Registry.Get<ECS::Read<SSpotLightComponent>>(Entity);
-        const STransformComponent& Transform    = Registry.Get<STransformComponent>(Entity);
-        FVector3 Forward                       = Transform.GetWorldRotation() * FViewVolume::ForwardAxis;
+        const STransformComponent& Transform    = Registry.Get<ECS::Read<STransformComponent>>(Entity);
+        FVector3 Forward                       = Transform.TransformDirection(FViewVolume::ForwardAxis);
 
         // The cone opens along the transform forward, which is the direction it lights.
         PDI->DrawCone(Transform.GetWorldLocation(), Forward, Math::Radians(SpotLight.OuterConeAngle), SpotLight.Attenuation, FVector4(SpotLight.LightColor, 1.0f));
@@ -502,10 +502,10 @@ namespace Lumina
     void CComponentVisualizer_SpotLight::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SSpotLightComponent& Light = Context.Get<SSpotLightComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Apex = Transform.GetWorldLocation();
-        const FVector3 Forward = Transform.GetWorldRotation() * FViewVolume::ForwardAxis;
+        const FVector3 Forward = Transform.TransformDirection(FViewVolume::ForwardAxis);
         const FVector4 Color(Light.LightColor, 1.0f);
 
         FVector3 Side = Math::Cross(Forward, Context.View.DirectionToCamera(Apex));
@@ -580,7 +580,7 @@ namespace Lumina
     void CComponentVisualizer_DirectionalLight::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const auto& Light       = Registry.Get<ECS::Read<SDirectionalLightComponent>>(Entity);
-        const auto& Transform   = Registry.Get<STransformComponent>(Entity);
+        const auto& Transform   = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         
         PDI->DrawArrow(Transform.GetWorldLocation(), -Light.Direction, 1.5f, FColor::Yellow, 4.0f);
     }
@@ -594,7 +594,7 @@ namespace Lumina
     void CComponentVisualizer_SphereCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SSphereColliderComponent& Sphere = Registry.Get<SSphereColliderComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Center = WorldPointFromLocal(Transform, Sphere.TranslationOffset);
         PDI->DrawSphere(Center, Sphere.Radius * Transform.GetWorldMaxScale(), ColliderColor(Sphere.bIsTrigger), 8, 3.5f, true, 0.0f);
@@ -603,7 +603,7 @@ namespace Lumina
     void CComponentVisualizer_SphereCollider::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SSphereColliderComponent& Sphere = Context.Get<SSphereColliderComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const float Scale = Math::Max(Transform.GetWorldMaxScale(), 1e-4f);
         const FVector3 Center = WorldPointFromLocal(Transform, Sphere.TranslationOffset);
@@ -635,7 +635,7 @@ namespace Lumina
     void CComponentVisualizer_BoxCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SBoxColliderComponent& Box = Registry.Get<SBoxColliderComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Center  = WorldPointFromLocal(Transform, Box.TranslationOffset);
         const FQuat    WorldRot = Transform.GetWorldRotation() * FQuat(Box.RotationOffset);
@@ -645,7 +645,7 @@ namespace Lumina
     void CComponentVisualizer_BoxCollider::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SBoxColliderComponent& Box = Context.Get<SBoxColliderComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FQuat EntityRotation = Transform.GetWorldRotation();
         const FQuat LocalRotation = FQuat(Box.RotationOffset);
@@ -761,7 +761,7 @@ namespace Lumina
     void CComponentVisualizer_CapsuleCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SCapsuleColliderComponent& Capsule = Registry.Get<SCapsuleColliderComponent>(Entity);
-        const STransformComponent& Transform     = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform     = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         // DrawCapsule wants the two cylinder-axis endpoints (caps tangent there), Y-aligned in local space.
         const float Scale     = Transform.GetWorldMaxScale();
@@ -775,7 +775,7 @@ namespace Lumina
     void CComponentVisualizer_CapsuleCollider::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SCapsuleColliderComponent& Capsule = Context.Get<SCapsuleColliderComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const float Scale = Math::Max(Transform.GetWorldMaxScale(), 1e-4f);
         const FQuat EntityRotation = Transform.GetWorldRotation();
@@ -842,7 +842,7 @@ namespace Lumina
     void CComponentVisualizer_CylinderCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SCylinderColliderComponent& Cyl = Registry.Get<SCylinderColliderComponent>(Entity);
-        const STransformComponent& Transform  = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform  = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const float Scale     = Transform.GetWorldMaxScale();
         const FQuat WorldRot  = Transform.GetWorldRotation() * FQuat(Cyl.RotationOffset);
@@ -860,7 +860,7 @@ namespace Lumina
     void CComponentVisualizer_CharacterPhysics::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SCharacterPhysicsComponent& Character = Registry.Get<SCharacterPhysicsComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         // The mover's own capsule, unscaled and lowered while crouched, rather than the authored standing one.
         float HalfHeight = 0.0f;
@@ -882,7 +882,7 @@ namespace Lumina
     void CComponentVisualizer_RigidBody::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SRigidBodyComponent& Body      = Registry.Get<SRigidBodyComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         if (Math::Dot(Body.CenterOfMassOffset, Body.CenterOfMassOffset) <= 0.0f)
         {
@@ -902,7 +902,7 @@ namespace Lumina
 
     void CComponentVisualizer_Camera::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const auto& Transform   = Registry.Get<STransformComponent>(Entity);
+        const auto& Transform   = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         const auto& Camera      = Registry.Get<SCameraComponent>(Entity);
 
         // The cached ViewVolume only refreshes at runtime, so rebuild the view-projection from the transform.
@@ -928,7 +928,7 @@ namespace Lumina
     void CComponentVisualizer_Decal::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SDecalComponent& Decal         = Registry.Get<ECS::Read<SDecalComponent>>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Location  = Transform.GetWorldLocation();
         const FQuat    Rotation  = Transform.GetWorldRotation();
@@ -945,7 +945,7 @@ namespace Lumina
     void CComponentVisualizer_Decal::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SDecalComponent& Decal = Context.Get<SDecalComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Scale = Transform.GetWorldScale();
         const FVector3 Center = Transform.GetWorldLocation();
@@ -999,7 +999,7 @@ namespace Lumina
     void CComponentVisualizer_ReflectionProbe::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SReflectionProbeComponent& Probe = Registry.Get<ECS::Read<SReflectionProbeComponent>>(Entity);
-        const STransformComponent& Transform   = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform   = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Location = Transform.GetWorldLocation();
         const FQuat    Rotation = Transform.GetWorldRotation();
@@ -1062,7 +1062,7 @@ namespace Lumina
     void CComponentVisualizer_TaperedCapsuleCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const STaperedCapsuleColliderComponent& TC = Registry.Get<STaperedCapsuleColliderComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const float Scale     = Transform.GetWorldMaxScale();
         const FQuat WorldRot  = Transform.GetWorldRotation() * FQuat(TC.RotationOffset);
@@ -1086,7 +1086,7 @@ namespace Lumina
     void CComponentVisualizer_TaperedCylinderCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const STaperedCylinderColliderComponent& TC = Registry.Get<STaperedCylinderColliderComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const float Scale     = Transform.GetWorldMaxScale();
         const FQuat WorldRot  = Transform.GetWorldRotation() * FQuat(TC.RotationOffset);
@@ -1103,7 +1103,7 @@ namespace Lumina
     void CComponentVisualizer_PlaneCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SPlaneColliderComponent& Plane = Registry.Get<SPlaneColliderComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Center = Transform.GetWorldLocation();
         const FQuat    Rot    = Transform.GetWorldRotation();
@@ -1138,7 +1138,7 @@ namespace Lumina
     void CComponentVisualizer_CompoundCollider::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SCompoundColliderComponent& Comp = Registry.Get<SCompoundColliderComponent>(Entity);
-        const STransformComponent& Transform   = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform   = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 WorldLoc = Transform.GetWorldLocation();
         const FQuat    WorldRot = Transform.GetWorldRotation();
@@ -1179,7 +1179,7 @@ namespace Lumina
     void CComponentVisualizer_Conveyor::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SConveyorComponent& Conveyor   = Registry.Get<SConveyorComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         // SurfaceVelocity is world space; draw it as an arrow whose length scales (clamped) with speed.
         const FVector3 Center = Transform.GetWorldLocation();
@@ -1200,7 +1200,7 @@ namespace Lumina
     void CComponentVisualizer_PhysicsConstraint::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SPhysicsConstraintComponent& Con = Registry.Get<SPhysicsConstraintComponent>(Entity);
-        const STransformComponent& Transform   = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform   = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 WorldLoc = Transform.GetWorldLocation();
         const FQuat    WorldRot = Transform.GetWorldRotation();
@@ -1227,7 +1227,7 @@ namespace Lumina
         {
             const ECS::FEntity Target = Con.TargetEntity;
             const STransformComponent* TargetTransform =
-                Registry.IsValid(Target) ? Registry.TryGet<STransformComponent>(Target) : nullptr;
+                Registry.IsValid(Target) ? Registry.TryGet<ECS::Read<STransformComponent>>(Target) : nullptr;
             if (TargetTransform != nullptr)
             {
                 const FVector3 TargetLoc = TargetTransform->GetWorldLocation();
@@ -1244,11 +1244,11 @@ namespace Lumina
     void CComponentVisualizer_AIPerception::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SPerceptionComponent& Perception = Registry.Get<SPerceptionComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Location = Transform.GetWorldLocation();
         const FVector3 Eye      = Location + Perception.EyeOffset;
-        const FVector3 Forward  = Transform.GetWorldRotation() * FViewVolume::ForwardAxis;
+        const FVector3 Forward  = Transform.TransformDirection(FViewVolume::ForwardAxis);
 
         if (Perception.bSightEnabled)
         {
@@ -1270,15 +1270,15 @@ namespace Lumina
     void CComponentVisualizer_Spline::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SSplineComponent&    Spline    = Registry.Get<ECS::Read<SSplineComponent>>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         if (!Spline.bDrawDebug || Spline.Points.IsEmpty())
         {
             return;
         }
 
-        const FMatrix4 LocalToWorld = Transform.ComputeWorldTransform().GetMatrix();
-        auto ToWorld = [&](const FVector3& Local) { return FVector3(LocalToWorld * FVector4(Local, 1.0f)); };
+        const FTransform LocalToWorld = Transform.ComputeWorldTransform();
+        auto ToWorld = [&](const FVector3& Local) { return LocalToWorld.TransformPosition(Local); };
 
         const FVector4 CurveColor(1.0f, 0.55f, 0.15f, 1.0f);
         const FVector4 PointColor(1.0f, 0.85f, 0.30f, 1.0f);
@@ -1338,7 +1338,7 @@ namespace Lumina
     void CComponentVisualizer_AudioSource::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SAudioSourceComponent& Source = Registry.Get<SAudioSourceComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         DrawAudioAttenuation(PDI, Transform.GetWorldLocation(), Transform.GetWorldRotation(),
             Source.Attenuation.Resolve(), Source.bSpatialized, Source.bPlaying);
@@ -1347,7 +1347,7 @@ namespace Lumina
     void CComponentVisualizer_AudioSource::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SAudioSourceComponent& Source = Context.Get<SAudioSourceComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Center = Transform.GetWorldLocation();
 
@@ -1368,7 +1368,7 @@ namespace Lumina
         constexpr FVector4 kWindBlockerColor(0.55f, 0.85f, 1.0f, 1.0f);
 
         const SWindBlockerComponent& Blocker = Registry.Get<SWindBlockerComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         const FVector3 Half  = Math::Abs(Blocker.Extent * Transform.ComputeWorldTransform().GetScale());
         const FVector4 Color = Blocker.bEnabled ? kWindBlockerColor : kWindBlockerColor * 0.4f;
         PDI->DrawBox(Transform.GetWorldLocation(), Half, Transform.GetWorldRotation(), Color, 1.0f, true);
@@ -1389,7 +1389,7 @@ namespace Lumina
     void CComponentVisualizer_AudioVolume::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SAudioVolumeComponent& Volume = Registry.Get<SAudioVolumeComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
         const FVector3 Scale = Math::Abs(Transform.ComputeWorldTransform().GetScale());
         const FVector4 Color = Volume.bListenerInside ? kAudioActive : kAudioFlat;
 
@@ -1416,7 +1416,7 @@ namespace Lumina
     void CComponentVisualizer_AudioVolume::DrawVisualization(FComponentVisualizerContext& Context)
     {
         const SAudioVolumeComponent& Volume = Context.Get<SAudioVolumeComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
         const FString SoundName = Volume.Sound.IsValid() ? Volume.Sound->GetName().ToString() : FString("No Sound");
         LabelAudioEmitter(Context, Transform.GetWorldLocation(), *SoundName, Volume.Bus, Volume.Volume * Volume.Gain, false, Volume.bPlaying);
     }
@@ -1429,7 +1429,7 @@ namespace Lumina
     void CComponentVisualizer_ProceduralAudio::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
         const SProceduralAudioComponent& Source = Registry.Get<SProceduralAudioComponent>(Entity);
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         DrawAudioAttenuation(PDI, Transform.GetWorldLocation(), Transform.GetWorldRotation(),
             Source.Attenuation.Resolve(), Source.bSpatialized, Source.bPlaying);
@@ -1438,7 +1438,7 @@ namespace Lumina
     void CComponentVisualizer_ProceduralAudio::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SProceduralAudioComponent& Source = Context.Get<SProceduralAudioComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Center = Transform.GetWorldLocation();
 
@@ -1456,7 +1456,7 @@ namespace Lumina
 
     void CComponentVisualizer_AudioListener::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        const STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
+        const STransformComponent& Transform = Registry.Get<ECS::Read<STransformComponent>>(Entity);
 
         const FVector3 Location = Transform.GetWorldLocation();
         const FQuat    Rotation = Transform.GetWorldRotation();
@@ -1475,7 +1475,7 @@ namespace Lumina
     void CComponentVisualizer_AudioListener::DrawVisualization(FComponentVisualizerContext& Context)
     {
         const SAudioListenerComponent& Listener = Context.Get<SAudioListenerComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         const FVector3 Center = Transform.GetWorldLocation();
         const FVector3 Anchor = Center + Context.View.CameraUp * (Context.View.WorldPerPixelAt(Center) * 30.0f);
@@ -1642,18 +1642,17 @@ namespace Lumina
     void CComponentVisualizer_Spline::DrawVisualization(FComponentVisualizerContext& Context)
     {
         SSplineComponent& Spline = Context.Get<SSplineComponent>();
-        const STransformComponent& Transform = Context.Get<STransformComponent>();
+        const STransformComponent& Transform = Context.Get<ECS::Read<STransformComponent>>();
 
         if (!Spline.bDrawDebug)
         {
             return;
         }
 
-        const FMatrix4 LocalToWorld = Transform.ComputeWorldTransform().GetMatrix();
-        const FMatrix4 WorldToLocal = Math::Inverse(LocalToWorld);
+        const FTransform LocalToWorld = Transform.ComputeWorldTransform();
 
-        auto ToWorld = [&](const FVector3& Local) { return FVector3(LocalToWorld * FVector4(Local, 1.0f)); };
-        auto ToLocal = [&](const FVector3& World) { return FVector3(WorldToLocal * FVector4(World, 1.0f)); };
+        auto ToWorld = [&](const FVector3& Local) { return LocalToWorld.TransformPosition(Local); };
+        auto ToLocal = [&](const FVector3& World) { return LocalToWorld.InverseTransformPosition(World); };
 
         const int32 NumPoints = Spline.Points.Num();
 

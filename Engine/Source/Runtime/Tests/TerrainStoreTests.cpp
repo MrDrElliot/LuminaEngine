@@ -300,3 +300,75 @@ TEST(TerrainStore, ShortWeightDecompressIsRejectedNotKeptAsGarbage)
     Reopened = nullptr;
     Filesystem::RemoveFile(Path);
 }
+
+// Rects that start off the map, cross tile edges and run past the far side clamp each sample to the map like a single read.
+TEST(TerrainStore, OffsetRectsClampLikeSingleSamples)
+{
+    for (int32 Res : { 65, 200, 513 })
+    {
+        const TVector<float> Heights = MakeHeights(Res);
+        TSharedPtr<FTerrainStore> Store = FTerrainStore::CreateFromArrays(Res, Heights, {}, 0);
+        for (int32 Mip = 0; Mip <= Store->GetPageDepth(); ++Mip)
+        {
+            const int32 Last = Store->GetMipLast(Mip);
+            for (const FIntVector2 Min : { FIntVector2(-37, -5), FIntVector2(3, Last - 4), FIntVector2(Last / 2 - 9, -1) })
+            {
+                const FIntVector2 Size(Last + 51, 11);
+                TVector<float> Read(Size.x * Size.y);
+                Store->ReadHeights(Mip, Min, Size, Read.GetData());
+                for (int32 Y = 0; Y < Size.y; ++Y)
+                {
+                    for (int32 X = 0; X < Size.x; ++X)
+                    {
+                        const int32 GX = Math::Clamp(Min.x + X, 0, Last);
+                        const int32 GY = Math::Clamp(Min.y + Y, 0, Last);
+                        ASSERT_EQ(Read[Y * Size.x + X], Reference(Heights, Res, Mip, GX, GY)) << "res " << Res << " mip " << Mip << " at " << X << "," << Y;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Every coarse weight is the rounded per-channel mean of the 2x2 finer weights under it, which the vector average must reproduce exactly.
+TEST(TerrainStore, CoarseWeightsMatchTheScalarAverageExactly)
+{
+    constexpr int32 Res = 513;
+    constexpr int32 Layers = 4;
+    TVector<uint8> Weights((size_t)Res * Res * Layers);
+    uint32 Seed = 17u;
+    for (uint8& Weight : Weights)
+    {
+        Seed = Seed * 1664525u + 1013904223u;
+        Weight = (uint8)(Seed >> 24);
+    }
+    TSharedPtr<FTerrainStore> Store = FTerrainStore::CreateFromArrays(Res, MakeHeights(Res), Weights, Layers);
+    for (int32 Mip = 1; Mip <= Store->GetPageDepth(); ++Mip)
+    {
+        const int32 Side = Store->GetMipLast(Mip) + 1;
+        const int32 FineSide = Store->GetMipLast(Mip - 1) + 1;
+        TVector<uint32> Coarse((size_t)Side * Side);
+        TVector<uint32> Fine((size_t)FineSide * FineSide);
+        Store->ReadWeights(Mip, FIntVector2(0), FIntVector2(Side), Coarse.GetData());
+        Store->ReadWeights(Mip - 1, FIntVector2(0), FIntVector2(FineSide), Fine.GetData());
+        for (int32 Y = 0; Y < Side; ++Y)
+        {
+            for (int32 X = 0; X < Side; ++X)
+            {
+                auto At = [&](int32 FX, int32 FY) { return Fine[Math::Min(FY, FineSide - 1) * FineSide + Math::Min(FX, FineSide - 1)]; };
+                const uint32 Quad[4] = { At(2 * X, 2 * Y), At(2 * X + 1, 2 * Y), At(2 * X, 2 * Y + 1), At(2 * X + 1, 2 * Y + 1) };
+                uint32 Want = 0u;
+                for (uint32 Shift = 0; Shift < 32u; Shift += 8u)
+                {
+                    uint32 Sum = 0u;
+                    for (uint32 Sample : Quad)
+                    {
+                        Sum += (Sample >> Shift) & 0xFFu;
+                    }
+                    Want |= ((Sum + 2u) / 4u) << Shift;
+                }
+                ASSERT_EQ(Coarse[Y * Side + X], Want) << "mip " << Mip << " at " << X << "," << Y;
+            }
+        }
+    }
+}

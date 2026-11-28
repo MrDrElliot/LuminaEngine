@@ -388,7 +388,7 @@ namespace Lumina::MCP
 
                     const FName EntityName(In.Name.IsEmpty() ? "Foliage" : *In.Name);
                     TVector<ECS::FEntity> Stale;
-                    World->View<SFoliageComponent>().ForEach([&](ECS::FEntity Entity, SFoliageComponent&)
+                    World->View<ECS::Read<SFoliageComponent>>().ForEach([&](ECS::FEntity Entity, const SFoliageComponent&)
                     {
                         const SNameComponent* Name = World->TryGetComponent<SNameComponent>(Entity);
                         if (Name != nullptr && Name->Name == EntityName)

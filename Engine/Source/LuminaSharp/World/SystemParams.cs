@@ -118,6 +118,7 @@ public enum QueryArgKind
     Without,
     Changed,
     Added,
+    Allow,
 }
 
 // One argument of a TQuery, either a term the callback receives or a filter that only narrows the walk.
@@ -243,6 +244,14 @@ public readonly struct With<T> : IQueryFilter<With<T>> where T : struct, ICompon
     static string IQueryArg<With<T>>.ComponentName => T.NativeName;
 }
 
+// Walks entities carrying the disabling component T as well, like ECS::Allow, which every other query leaves out.
+public readonly struct Allow<T> : IQueryFilter<Allow<T>> where T : struct, IComponent<T>
+{
+    static IntPtr IQueryArg<Allow<T>>.Token => ComponentOps<T>.Token;
+    static QueryArgKind IQueryArg<Allow<T>>.Kind => QueryArgKind.Allow;
+    static string IQueryArg<Allow<T>>.ComponentName => T.NativeName;
+}
+
 // Keeps only entities whose T was written since the query's last full run, like ECS::Changed. T need not be a term, and reads as one.
 public readonly struct Changed<T> : IQueryFilter<Changed<T>> where T : struct, IComponent<T>
 {
@@ -348,6 +357,11 @@ public abstract unsafe class QueryParam : SystemParam
         }
 
         ExcludeTokens = TokensOf(QueryArgKind.Without);
+        IntPtr Disabling = Native.FindDisablingComponentOps();
+        if (Disabling != IntPtr.Zero && !Args.Any(Arg => Arg.Token == Disabling))
+        {
+            ExcludeTokens = [.. ExcludeTokens, Disabling];
+        }
         if (ExcludeTokens.Length > SystemParamBlock.MaxExcludes)
         {
             throw new InvalidOperationException($"Query field '{Field.Name}' excludes {ExcludeTokens.Length} components; at most {SystemParamBlock.MaxExcludes} are supported.");
@@ -458,7 +472,7 @@ public abstract unsafe class QueryParam : SystemParam
         {
             return false;
         }
-        nint Found = TTerm.IsWrite ? Native.GetComponent(World, Entity.Id, TTerm.Token) : Native.GetComponentRead(World, Entity.Id, TTerm.Token);
+        nint Found = TTerm.IsWrite ? Native.GetComponent(World, Entity.Id, TTerm.Token) : Native.GetComponentRead(World, Entity.Id, TTerm.Token, null);
         if (Found == 0 && Native.HasComponent(World, Entity.Id, TTerm.Token) == 0)
         {
             return false;
@@ -801,7 +815,7 @@ public abstract unsafe class QueryParam : SystemParam
     }
 }
 
-// A system field over every entity holding the named components, for example TQuery<Write<SVelocity>, Read<STransformComponent>, Without<SDisabledTag>>. Filters follow the terms and stay out of the callback.
+// A system field over every entity holding the named components, for example TQuery<Write<SVelocity>, Read<STransformComponent>, With<SPlayerTag>>. Filters follow the terms and stay out of the callback, and disabled entities are left out unless a term names SDisabledTag.
 public sealed class TQuery<T1> : QueryParam where T1 : struct, IQueryArg<T1>
 {
     private static readonly QueryArgInfo[] ArgList = { QueryArgInfo.Of<T1>() };

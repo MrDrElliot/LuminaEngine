@@ -6,6 +6,7 @@
 #include "Assets/AssetRegistry/AssetData.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Animation/Montage/AnimationMontage.h"
+#include "Assets/AssetTypes/GeometryCollection/GeometryCollection.h"
 #include "Assets/AssetTypes/Material/Material.h"
 #include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
@@ -294,6 +295,47 @@ namespace Lumina
             }
         }
 
+        void CreateGeometryCollectionFrom(const FAssetActionContext& Context)
+        {
+            CStaticMesh* Mesh = Cast<CStaticMesh>(LoadObject<CObject>(Context.Asset->AssetGUID));
+            if (Mesh == nullptr)
+            {
+                ImGuiX::Notifications::NotifyError("Could not load '{0}' to fracture it.", Context.Asset->Path);
+                return;
+            }
+
+            const FFixedString NewPath = MakeSiblingAssetPath(
+                FStringView(*Context.Asset->Path, Context.Asset->Path.Len()), "_Fractured");
+
+            const TStrongObjectPtr<CGeometryCollection> Collection(CFactory::CreateNewOf<CGeometryCollection>(NewPath));
+            if (!Collection)
+            {
+                ImGuiX::Notifications::NotifyError("Failed to create a geometry collection at '{0}'.", NewPath);
+                return;
+            }
+
+            Collection->SourceMesh = Mesh;
+            Collection->Rebuild();
+
+            if (!CPackage::SavePackage(Collection->GetPackage(), NewPath))
+            {
+                ImGuiX::Notifications::NotifyError("Failed to save '{0}'.", NewPath);
+                CFactory::DiscardNew(Collection.Get());
+                return;
+            }
+
+            FAssetRegistry::Get().AssetCreated(Collection.Get());
+            ImGuiX::Notifications::NotifySuccess("Created '{0}' with {1} pieces.", NewPath, Collection->GetNumPieces());
+
+            if (Context.ToolContext != nullptr)
+            {
+                if (const FAssetDataPtr NewData = FAssetRegistry::Get().GetAssetByPath(FStringView(*NewPath, NewPath.Len())))
+                {
+                    Context.ToolContext->OpenAssetEditor(NewData->AssetGUID);
+                }
+            }
+        }
+
         void BrowseToParentMaterial(const FAssetActionContext& Context)
         {
             CMaterialInstance* Instance = Cast<CMaterialInstance>(LoadObject<CObject>(Context.Asset->AssetGUID));
@@ -335,6 +377,12 @@ namespace Lumina
         {
             .Label   = LE_ICON_ANIMATION " Create Animation Montage",
             .Execute = &CreateMontageFrom,
+        });
+
+        Registry.RegisterAction(CStaticMesh::StaticClass(), FAssetAction
+        {
+            .Label   = LE_ICON_HAMMER " Create Geometry Collection",
+            .Execute = &CreateGeometryCollectionFrom,
         });
 
         // Answering whether it has a parent means loading it, and the menu redraws every frame.

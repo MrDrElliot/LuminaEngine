@@ -82,7 +82,7 @@ TEST(PersistentEntities, TheSameScriptInstanceAndChildrenArriveInTheNextWorld)
 
     const ECS::FEntity ArrivedChild = New.GetHierarchy().GetFirstChild(Arrival);
     EXPECT_NE(ArrivedChild, ECS::NullEntity);
-    EXPECT_EQ(New.Get<STransformComponent>(Arrival).LocalTransform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
+    EXPECT_EQ(New.Get<ECS::Read<STransformComponent>>(Arrival).LocalTransform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
     EXPECT_EQ(New.Get<SCameraFollowComponent>(Arrival).Target, ECS::NullEntity) << "a reference into the old level cannot survive it";
 }
 
@@ -106,7 +106,7 @@ TEST(PersistentEntities, AnArrivalReplacesThePlacedEntityWithItsTag)
     EXPECT_NE(Arrived[0], Placed);
     EXPECT_FALSE(New.IsValid(Placed));
     EXPECT_EQ(New.Get<SCameraFollowComponent>(Door).Target, Arrived[0]) << "the level's own references follow the replacement";
-    EXPECT_EQ(New.Get<STransformComponent>(Arrived[0]).LocalTransform.GetLocation(), FVector3(5.0f, 0.0f, 0.0f));
+    EXPECT_EQ(New.Get<ECS::Read<STransformComponent>>(Arrived[0]).LocalTransform.GetLocation(), FVector3(5.0f, 0.0f, 0.0f));
 }
 
 TEST(PersistentEntities, WithoutTakePlacementTheArrivalKeepsItsOwnTransform)
@@ -123,5 +123,5 @@ TEST(PersistentEntities, WithoutTakePlacementTheArrivalKeepsItsOwnTransform)
 
     const TVector<ECS::FEntity> Arrived = Heroes(To);
     ASSERT_EQ(Arrived.Num(), 1);
-    EXPECT_EQ(To->GetEntityRegistry().Get<STransformComponent>(Arrived[0]).LocalTransform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
+    EXPECT_EQ(To->GetEntityRegistry().Get<ECS::Read<STransformComponent>>(Arrived[0]).LocalTransform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
 }

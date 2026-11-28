@@ -168,7 +168,11 @@ namespace Lumina::ECS
             return Value;
         }
 
-        // Never stamps, for a reader or for a caller that stamps by itself.
+        // Const access, which never counts as a change, the way a Bevy &T reads.
+        NODISCARD FORCEINLINE const T& Read(FEntity Entity) const requires CDataComponent<T> { return GetUntracked(Entity); }
+        NODISCARD FORCEINLINE const T* TryRead(FEntity Entity) const requires CDataComponent<T> { return TryGetUntracked(Entity); }
+
+        // Never stamps, for a caller that stamps by itself.
         NODISCARD FORCEINLINE T& GetUntracked(FEntity Entity) const requires CDataComponent<T>
         {
             DEBUG_ASSERT(Set->Contains(Entity), "Get on a component the entity does not have");

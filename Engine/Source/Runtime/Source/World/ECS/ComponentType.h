@@ -33,6 +33,15 @@ namespace Lumina::ECS
 
     inline constexpr FComponentTypeID InvalidComponentTypeID = 0xFFFFu;
 
+    // Runs on a freshly defaulted value before anything hears it was constructed.
+    using FComponentInit = void (*)(void* Value);
+
+    struct FRequiredComponent
+    {
+        FComponentTypeID TypeID = InvalidComponentTypeID;
+        FComponentInit   Init   = nullptr;
+    };
+
     // Everything the type-erased side needs, resolved once at registration rather than through a meta call.
     struct FComponentTypeInfo
     {
@@ -75,6 +84,12 @@ namespace Lumina::ECS
 
         // A copy is a memcpy, which is what lets an event queue take a send in one block.
         bool bTriviallyCopyable = false;
+
+        // The pool keeps change ticks from creation.
+        bool bAlwaysTrackChanges = false;
+
+        // The components an insert of this one also inserts, from the type's Requires; null for none.
+        const FRequiredComponent* (*GetRequired)(uint32& OutCount) = nullptr;
 
         // Laid out at runtime from a C# type, so its pools are tracked and laid out again when the type is reshaped.
         bool bRuntimeLayout = false;
@@ -134,9 +149,14 @@ namespace Lumina::ECS
 
         // Moves whenever any pool's layout epoch does, so a walk over several pools learns that nothing moved from one compare.
         NODISCARD FORCEINLINE std::atomic<uint32>* GetLayoutGeneration() { return &LayoutGeneration; }
+        NODISCARD FORCEINLINE const std::atomic<uint32>* GetChangeClock() const { return &ChangeClock; }
 
         NODISCARD RUNTIME_API uint32 GetChangeTick() const;
-        RUNTIME_API uint32 AdvanceChangeTick();
+        RUNTIME_API uint32 AdvanceChangeTick(uint32 Count = 1);
+
+        // Bevy's register_disabling_component, naming the one component whose holders every system query skips unless it names it too.
+        RUNTIME_API void RegisterDisablingComponent(FComponentTypeID TypeID);
+        NODISCARD FORCEINLINE FComponentTypeID GetDisablingComponent() const { return static_cast<FComponentTypeID>(DisablingComponent.load(std::memory_order_relaxed)); }
 
     private:
 
@@ -160,6 +180,7 @@ namespace Lumina::ECS
         std::atomic<uint32> NextWriteEpochPool{ 1 };
         std::atomic<uint32> LayoutGeneration{ 1 };
         std::atomic<uint32> ChangeClock{ 1 };
+        std::atomic<uint32> DisablingComponent{ InvalidComponentTypeID };
     };
 
     template<typename T>
@@ -273,8 +294,17 @@ namespace Lumina::ECS
         using Spelling = T;
     };
 
+    // Bevy's Allow<T>, so a system query walks entities holding the disabling component T without filtering on it.
+    template<typename T>
+    struct Allow
+    {
+        using Component = T;
+    };
+
     template<typename T> inline constexpr bool bIsOptionalTerm              = false;
     template<typename T> inline constexpr bool bIsOptionalTerm<Optional<T>> = true;
+    template<typename T> inline constexpr bool bIsAllowTerm                 = false;
+    template<typename T> inline constexpr bool bIsAllowTerm<Allow<T>>       = true;
 
     template<typename T> inline constexpr bool bIsChangedTerm             = false;
     template<typename T> inline constexpr bool bIsChangedTerm<Changed<T>> = true;
@@ -296,7 +326,7 @@ namespace Lumina::ECS
     inline constexpr bool bIsFilterTerm = bIsChangedTerm<T> || bIsAddedTerm<T>;
 
     template<typename T>
-    inline constexpr bool bIsQueryTerm = bIsAccessWrapper<T> || bIsFilterTerm<T> || bIsMembershipTerm<T> || bIsOptionalTerm<T>;
+    inline constexpr bool bIsQueryTerm = bIsAccessWrapper<T> || bIsFilterTerm<T> || bIsMembershipTerm<T> || bIsOptionalTerm<T> || bIsAllowTerm<T>;
 
     // What a view include stores for each spelling: Read<T> is a const include, Write<T> and bare T are mutable ones.
     template<typename T> struct TAccessViewType           { using Type = T; };
@@ -351,7 +381,36 @@ namespace Lumina::ECS
 
         // A component whose methods read other entities (a transform reads its parents), so a filter cannot prove two systems apart on it.
         static constexpr bool ReachesOtherEntities = false;
+
+        // Change ticks from the pool's creation, for a component every frame's readers ask Changed of, rather than from the first query that does.
+        static constexpr bool AlwaysTrackChanges = false;
     };
+
+    template<typename T>
+    NODISCARD constexpr auto ReadRequired() -> const FRequiredComponent* (*)(uint32&)
+    {
+        if constexpr (requires { typename T::Requires; })
+        {
+            return &T::Requires::Get;
+        }
+        else
+        {
+            return nullptr;
+        }
+    }
+
+    template<typename T>
+    NODISCARD consteval bool ReadAlwaysTrackChanges()
+    {
+        if constexpr (requires { { T::AlwaysTrackChanges } -> std::convertible_to<bool>; })
+        {
+            return T::AlwaysTrackChanges;
+        }
+        else
+        {
+            return FComponentTraitDefaults::AlwaysTrackChanges;
+        }
+    }
 
     template<typename T>
     NODISCARD consteval bool ReadReachesOtherEntities()
@@ -469,6 +528,8 @@ namespace Lumina::ECS
         static constexpr EComponentLayout Layout = ReadLayout<T>();
         static constexpr uint32 PageSize = ReadPageSize<T>();
         static constexpr bool bReachesOtherEntities = ReadReachesOtherEntities<T>();
+        static constexpr bool bAlwaysTrackChanges = ReadAlwaysTrackChanges<T>();
+        static constexpr bool bHasRequired = requires { typename T::Requires; };
 
         // Paged by default, so a held reference survives an emplace into the same pool mid-iteration.
         static constexpr bool bPaged = !bEmpty &&
@@ -514,6 +575,8 @@ namespace Lumina::ECS
         Info.bPaged    = TComponentTraits<T>::bPaged;
         Info.bEmpty    = TComponentTraits<T>::bEmpty;
         Info.PageSize  = TComponentTraits<T>::PageSize;
+        Info.bAlwaysTrackChanges = TComponentTraits<T>::bAlwaysTrackChanges;
+        Info.GetRequired = ReadRequired<T>();
 
         Info.bTriviallyRelocatable  = std::is_trivially_copyable_v<T> || TIsTriviallyRelocatable_V<T>;
         Info.bTriviallyDestructible = std::is_trivially_destructible_v<T>;
@@ -588,4 +651,36 @@ namespace Lumina::ECS
         }
         return TypeID;
     }
+
+    // Bevy's #[require(T = value)], a required T inserted with Init applied instead of as its default.
+    template<typename T, void (*Init)(T&)>
+    struct TRequireWith {};
+
+    namespace RequireInternal
+    {
+        template<typename T>
+        struct TEntry
+        {
+            static FRequiredComponent Make() { return { GetComponentTypeID<T>(), nullptr }; }
+        };
+
+        template<typename T, void (*Init)(T&)>
+        struct TEntry<TRequireWith<T, Init>>
+        {
+            static void Apply(void* Value) { Init(*static_cast<T*>(Value)); }
+            static FRequiredComponent Make() { return { GetComponentTypeID<T>(), &Apply }; }
+        };
+    }
+
+    // Bevy's #[require], declared as using Requires = ECS::TRequires<A, B> on a component, so inserting it also inserts each listed one the entity lacks.
+    template<typename... Ts>
+    struct TRequires
+    {
+        static const FRequiredComponent* Get(uint32& OutCount)
+        {
+            static const FRequiredComponent Entries[] = { RequireInternal::TEntry<Ts>::Make()... };
+            OutCount = sizeof...(Ts);
+            return Entries;
+        }
+    };
 }

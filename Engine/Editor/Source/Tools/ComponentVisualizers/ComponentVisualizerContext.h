@@ -167,10 +167,10 @@ namespace Lumina
         NODISCARD ECS::FRegistry& GetRegistry() const { return *Registry; }
 
         template<typename T>
-        NODISCARD T& Get() const { return Registry->Get<T>(Entity); }
+        NODISCARD decltype(auto) Get() const { return Registry->Get<T>(Entity); }
 
         template<typename T>
-        NODISCARD T* TryGet() const { return Registry->TryGet<T>(Entity); }
+        NODISCARD auto* TryGet() const { return Registry->TryGet<T>(Entity); }
 
         template<typename T>
         NODISCARD bool Has() const { return Registry->HasAll<T>(Entity); }

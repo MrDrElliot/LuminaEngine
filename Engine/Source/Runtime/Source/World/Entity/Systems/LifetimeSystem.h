@@ -1,5 +1,7 @@
 #pragma once
 
+#include "World/Entity/Components/EntityTags.h"
+
 #include "World/ECS/Registry.h"
 
 #include "EntitySystem.h"
@@ -37,6 +39,6 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SLifetimeComponent>> Expiring;
+        ECS::TQuery<ECS::Write<SLifetimeComponent>, ECS::Allow<SDisabledTag>> Expiring;
     };
 }

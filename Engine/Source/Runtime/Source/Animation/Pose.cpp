@@ -568,17 +568,6 @@ namespace Lumina
                 Out[i] = Parent >= 0 ? Out[Parent] * Rotation : Rotation;
             }
         }
-
-        // Slerps identity -> Delta by Alpha along the shortest arc.
-        static FORCEINLINE FQuat ScaleDelta(const FQuat& Delta, float Alpha)
-        {
-            FQuat Scaled = Delta;
-            if (Scaled.w < 0.0f)
-            {
-                Scaled = -Scaled;
-            }
-            return Math::Slerp(FQuat::Identity(), Scaled, Alpha);
-        }
     }
 
     void AnimPose::MakeAdditiveMeshSpace(const FPose& Src, const FPose& Base, const FSkeletonResource* Skeleton, FPose& OutDelta, int32 NumActiveBones)
@@ -606,7 +595,29 @@ namespace Lumina
         Detail::ComputeComponentRotations(Src, Skeleton, SrcComponent.GetData(), Active);
         Detail::ComputeComponentRotations(Base, Skeleton, BaseComponent.GetData(), Active);
 
-        for (int32 i = 0; i < Active; ++i)
+        // Whole blocks only, since the component scratch holds just Active rotations.
+        const int32 VectorEnd = Active & ~7;
+        const SIMD::FQuatStreams DeltaRotations = OutDelta.Rotations();
+        const SIMD::VFloat8 Tiny = SIMD::VFloat8::Broadcast(1e-8f);
+        const float* SrcT[3] = { Src.Tx(), Src.Ty(), Src.Tz() };
+        const float* BaseT[3] = { Base.Tx(), Base.Ty(), Base.Tz() };
+        float* DeltaT[3] = { OutDelta.Tx(), OutDelta.Ty(), OutDelta.Tz() };
+        const float* SrcScale[3] = { Src.Sx(), Src.Sy(), Src.Sz() };
+        const float* BaseScale[3] = { Base.Sx(), Base.Sy(), Base.Sz() };
+        float* DeltaScale[3] = { OutDelta.Sx(), OutDelta.Sy(), OutDelta.Sz() };
+        for (int32 i = 0; i < VectorEnd; i += 8)
+        {
+            SIMD::StoreAt(DeltaRotations, i, SIMD::Mul(SIMD::LoadQuat8(&SrcComponent[i]), SIMD::Conjugate(SIMD::LoadQuat8(&BaseComponent[i]))));
+            for (int32 Axis = 0; Axis < 3; ++Axis)
+            {
+                (SIMD::VFloat8::Load(SrcT[Axis] + i) - SIMD::VFloat8::Load(BaseT[Axis] + i)).Store(DeltaT[Axis] + i);
+                const SIMD::VFloat8 S = SIMD::VFloat8::Load(SrcScale[Axis] + i);
+                const SIMD::VFloat8 B = SIMD::VFloat8::Load(BaseScale[Axis] + i);
+                SIMD::Select(SIMD::CmpGt(B, Tiny), S / B, S).Store(DeltaScale[Axis] + i);
+            }
+        }
+
+        for (int32 i = VectorEnd; i < Active; ++i)
         {
             const FVector3 SrcS  = Src.GetScale(i);
             const FVector3 BaseS = Base.GetScale(i);
@@ -715,13 +726,16 @@ namespace Lumina
         }
 
         const int32 Active = Detail::ResolveActiveBones(NumActiveBones, NumBones);
+        const int32 Padded = (Active + 7) & ~7;
 
         thread_local TVector<FQuat> BaseComponent;
         thread_local TVector<FQuat> NewComponent;
-        if (BaseComponent.Num() < Active)
+        thread_local TVector<int32> Parents;
+        if (BaseComponent.Num() < Padded)
         {
-            BaseComponent.SetNum(Active);
-            NewComponent.SetNum(Active);
+            BaseComponent.SetNum(Padded);
+            NewComponent.SetNum(Padded);
+            Parents.SetNum(Padded);
         }
 
         // Base rotations are consumed into BaseComponent before Out is written, so Out may alias Base.
@@ -729,12 +743,60 @@ namespace Lumina
         {
             const int32 Parent = Skeleton->GetBone(i).ParentIndex;
             const FQuat BaseRotation = Base.GetRotation(i);
-
             BaseComponent[i] = Parent >= 0 ? BaseComponent[Parent] * BaseRotation : BaseRotation;
-            NewComponent[i]  = Detail::ScaleDelta(Delta.GetRotation(i), Alpha) * BaseComponent[i];
+            Parents[i] = Parent;
+        }
+        for (int32 i = Active; i < Padded; ++i)
+        {
+            BaseComponent[i] = FQuat::Identity();
+            Parents[i] = -1;
+        }
 
+        // Each bone's scaled delta needs no other bone, so it runs 8 wide over the padded pose streams.
+        const SIMD::VFloat8 VAlpha = SIMD::VFloat8::Broadcast(Alpha);
+        const SIMD::VQuat8 Identity = SIMD::QuatIdentity8();
+        const SIMD::FConstQuatStreams DeltaRotations = Delta.Rotations();
+        for (int32 i = 0; i < Padded; i += 8)
+        {
+            const SIMD::VQuat8 Scaled = SIMD::SlerpShortest(Identity, SIMD::LoadAt(DeltaRotations, i), VAlpha);
+            SIMD::StoreQuat8(&NewComponent[i], SIMD::Mul(Scaled, SIMD::LoadQuat8(&BaseComponent[i])));
+        }
+
+        // Whole blocks only, since lanes past Active would land on tail bones that CopyPoseTail reads back from an aliased Base.
+        const int32 VectorEnd = Active & ~7;
+        const SIMD::FQuatStreams OutRotations = Out.Rotations();
+        const SIMD::VFloat8 One = SIMD::VFloat8::Broadcast(1.0f);
+        const float* NewFloats = &NewComponent[0].x;
+        const float* BaseT[3] = { Base.Tx(), Base.Ty(), Base.Tz() };
+        const float* DeltaT[3] = { Delta.Tx(), Delta.Ty(), Delta.Tz() };
+        float* OutT[3] = { Out.Tx(), Out.Ty(), Out.Tz() };
+        const float* BaseS[3] = { Base.Sx(), Base.Sy(), Base.Sz() };
+        const float* DeltaS[3] = { Delta.Sx(), Delta.Sy(), Delta.Sz() };
+        float* OutS[3] = { Out.Sx(), Out.Sy(), Out.Sz() };
+        for (int32 i = 0; i < VectorEnd; i += 8)
+        {
+            const __m256i Parent = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(&Parents[i]));
+            const __m256 HasParent = _mm256_castsi256_ps(_mm256_cmpgt_epi32(Parent, _mm256_set1_epi32(-1)));
+            const __m256i Offset = _mm256_slli_epi32(Parent, 2);
+            const SIMD::VQuat8 ParentComponent = {
+                _mm256_mask_i32gather_ps(Identity.X.V, NewFloats + 0, Offset, HasParent, 4),
+                _mm256_mask_i32gather_ps(Identity.Y.V, NewFloats + 1, Offset, HasParent, 4),
+                _mm256_mask_i32gather_ps(Identity.Z.V, NewFloats + 2, Offset, HasParent, 4),
+                _mm256_mask_i32gather_ps(Identity.W.V, NewFloats + 3, Offset, HasParent, 4),
+            };
+            SIMD::StoreAt(OutRotations, i, SIMD::Normalize(SIMD::Mul(SIMD::Conjugate(ParentComponent), SIMD::LoadQuat8(&NewComponent[i]))));
+
+            for (int32 Axis = 0; Axis < 3; ++Axis)
+            {
+                SIMD::MulAdd(SIMD::VFloat8::Load(DeltaT[Axis] + i), VAlpha, SIMD::VFloat8::Load(BaseT[Axis] + i)).Store(OutT[Axis] + i);
+                const SIMD::VFloat8 ScaleMix = SIMD::MulAdd(SIMD::VFloat8::Load(DeltaS[Axis] + i) - One, VAlpha, One);
+                (SIMD::VFloat8::Load(BaseS[Axis] + i) * ScaleMix).Store(OutS[Axis] + i);
+            }
+        }
+        for (int32 i = VectorEnd; i < Active; ++i)
+        {
+            const int32 Parent = Parents[i];
             const FQuat Local = Parent >= 0 ? Math::Conjugate(NewComponent[Parent]) * NewComponent[i] : NewComponent[i];
-
             Out.SetTranslation(i, Base.GetTranslation(i) + Alpha * Delta.GetTranslation(i));
             Out.SetRotation(i, Math::Normalize(Local));
             Out.SetScale(i, Base.GetScale(i) * Math::Mix(FVector3(1.0f), Delta.GetScale(i), Alpha));

@@ -13,7 +13,7 @@ namespace Lumina::ECS
 
         template<typename T> struct TFilterPredicate { static constexpr bool value = bIsFilterTerm<T>; };
 
-        template<typename T, bool bTerm = bIsFilterTerm<T> || bIsMembershipTerm<T> || bIsOptionalTerm<T>>
+        template<typename T, bool bTerm = bIsFilterTerm<T> || bIsMembershipTerm<T> || bIsOptionalTerm<T> || bIsAllowTerm<T>>
         struct TIsDataInclude { static constexpr bool value = CDataComponent<TBareComponent<T>>; };
         template<typename T> struct TIsDataInclude<T, true> { static constexpr bool value = false; };
 
@@ -97,6 +97,11 @@ namespace Lumina::ECS
         template<typename T, bool bMembership = bIsMembershipTerm<T>> struct TMembershipOf { using Component = TBareComponent<T>; };
         template<typename T> struct TMembershipOf<T, true> { using Component = typename T::Component; };
 
+        // The component any term names, so a query that mentions the disabling component in any way opts out of skipping it.
+        template<typename T, bool bWrapped = bIsFilterTerm<T> || bIsMembershipTerm<T> || bIsAllowTerm<T>> struct TNamedBy { using Component = TBareComponent<T>; };
+        template<typename T> struct TNamedBy<T, true> { using Component = typename T::Component; };
+        template<typename T> struct TNamedBy<Optional<T>, false> { using Component = TBareComponent<T>; };
+
         template<typename TFilter>
         NODISCARD FORCEINLINE bool PassesFilter(const FRegistry& Registry, FEntity Entity, uint32 Since)
         {
@@ -127,7 +132,7 @@ namespace Lumina::ECS
         using FFilters   = typename ViewTermInternal::TSelect<QueryInternal::TFilterPredicate, TTypeList<>, TTerms...>::Type;
         using FArgs      = typename ViewTermInternal::TSelect<QueryInternal::TArgPredicate, TTypeList<>, TTerms...>::Type;
         using FOptionals = typename ViewTermInternal::TSelect<QueryInternal::TOptionalPredicate, TTypeList<>, TTerms...>::Type;
-        using FViewMaker = TViewOfTerms<TTerms...>;
+        using FViewMaker = TQueryViewOfTerms<TTerms...>;
 
     public:
 
@@ -175,6 +180,37 @@ namespace Lumina::ECS
             }
         }
 
+        // Bevy's get_mut followed by bypass_change_detection, for runtime bookkeeping no Changed<C> reader should see.
+        template<typename C>
+        NODISCARD C* TryGetUntracked(FEntity Entity) const
+        {
+            static_assert(GrantOf<C> == 2, "TryGetUntracked writes, so the query must name C as Write");
+            if (!Matches(BoundRegistry(), Entity))
+            {
+                return nullptr;
+            }
+            const TComponentStorage<C> Storage = BoundRegistry().template FindStorage<C>();
+            return Storage ? Storage.TryGetUntracked(Entity) : nullptr;
+        }
+
+        // Bevy's Ref<C>::is_changed, against a tick the caller keeps, only for a component the query names.
+        template<typename C>
+        NODISCARD bool HasChangedSince(FEntity Entity, uint32 Since) const
+        {
+            static_assert(GrantOf<C> != 0, "HasChangedSince reaches only the components this query names");
+            const FSparseSet* Pool = BoundRegistry().FindStorage(GetComponentTypeID<C>());
+            return Pool != nullptr && Pool->HasChangedSince(Entity, Since);
+        }
+
+        // Whether any C was stamped since, from the pool's newest stamp, so a caller skips its per-entity checks.
+        template<typename C>
+        NODISCARD bool HasAnyChangeSince(uint32 Since) const
+        {
+            static_assert(GrantOf<C> != 0, "HasAnyChangeSince reaches only the components this query names");
+            const FSparseSet* Pool = BoundRegistry().FindStorage(GetComponentTypeID<C>());
+            return Pool != nullptr && Pool->HasAnyChangeSince(Since);
+        }
+
         template<typename C>
         NODISCARD auto& Get(FEntity Entity) const
         {
@@ -187,13 +223,19 @@ namespace Lumina::ECS
 
         NODISCARD FView View(FRegistry& Registry) const
         {
-            return FViewMaker::Assure(Registry);
+            return FViewMaker::Assure(Registry, FindDefaultFiltered(Registry));
         }
 
         // Never creates a pool, so HasWork can ask from any thread. Ignores the Changed and Added filters.
         NODISCARD bool IsEmpty(const FRegistry& Registry) const
         {
-            return FViewMaker::Find(Registry).IsEmpty();
+            return FViewMaker::Find(Registry, FindDefaultFiltered(Registry)).IsEmpty();
+        }
+
+        // Bevy's DefaultQueryFilters, the disabling pool this query skips unless one of its terms names that component.
+        NODISCARD static const FSparseSet* FindDefaultFiltered(const FRegistry& Registry)
+        {
+            return NamesComponent(FComponentTypeRegistry::Get().GetDisablingComponent()) ? nullptr : Registry.FindDisablingStorage();
         }
 
         template<typename TFunc>
@@ -309,10 +351,11 @@ namespace Lumina::ECS
             {
                 const uint32* Ticks  = QueryInternal::bIsAdded<FFirst> ? Pool->GetAddedTickData() : Pool->GetChangeTickData();
                 const FEntity* Dense = Pool->GetDenseData();
+                const uint32 TickSince = Pool->ClampSince(Since);
                 for (int32 Index = Pool->GetDenseSize(); Index-- > 0;)
                 {
                     const FEntity Entity = Dense[Index];
-                    if (Entity.IsTombstone() || (Ticks != nullptr && !FSparseSet::IsNewerTick(Ticks[Index], Since)))
+                    if (Entity.IsTombstone() || (Ticks != nullptr && !FSparseSet::IsNewerTick(Ticks[Index], TickSince)))
                     {
                         continue;
                     }
@@ -337,13 +380,19 @@ namespace Lumina::ECS
         // Holds every include and With, and no Without; Changed and Added only order the walk, so they never decide membership.
         NODISCARD static bool Matches(const FRegistry& Registry, FEntity Entity)
         {
-            return (TermMatches<TTerms>(Registry, Entity) && ...);
+            const FSparseSet* DefaultFiltered = FindDefaultFiltered(Registry);
+            return (TermMatches<TTerms>(Registry, Entity) && ...) && (DefaultFiltered == nullptr || !DefaultFiltered->Contains(Entity));
+        }
+
+        NODISCARD static bool NamesComponent(FComponentTypeID TypeID)
+        {
+            return ((GetComponentTypeID<typename QueryInternal::TNamedBy<TTerms>::Component>() == TypeID) || ...);
         }
 
         template<typename TTerm>
         NODISCARD static bool TermMatches(const FRegistry& Registry, FEntity Entity)
         {
-            if constexpr (QueryInternal::bIsFilter<TTerm> || bIsOptionalTerm<TTerm>)
+            if constexpr (QueryInternal::bIsFilter<TTerm> || bIsOptionalTerm<TTerm> || bIsAllowTerm<TTerm>)
             {
                 return true;
             }
@@ -358,17 +407,21 @@ namespace Lumina::ECS
         static int32 DeclareMembership(FSystemAccess& Access)
         {
             uint32 With[sizeof...(TTerms)] = {};
-            uint32 Without[sizeof...(TTerms)] = {};
+            uint32 Without[sizeof...(TTerms) + 1] = {};
             int32 NumWith = 0;
             int32 NumWithout = 0;
             ([&]
             {
-                if constexpr (!QueryInternal::bIsFilter<TTerms> && !bIsOptionalTerm<TTerms>)
+                if constexpr (!QueryInternal::bIsFilter<TTerms> && !bIsOptionalTerm<TTerms> && !bIsAllowTerm<TTerms>)
                 {
                     const uint32 Id = static_cast<uint32>(GetComponentTypeID<typename QueryInternal::TMembershipOf<TTerms>::Component>());
                     bIsWithoutTerm<TTerms> ? (void)(Without[NumWithout++] = Id) : (void)(With[NumWith++] = Id);
                 }
             }(), ...);
+            if (const FComponentTypeID Disabling = FComponentTypeRegistry::Get().GetDisablingComponent(); Disabling != InvalidComponentTypeID && !NamesComponent(Disabling))
+            {
+                Without[NumWithout++] = static_cast<uint32>(Disabling);
+            }
             return DeclareParamMembership(Access, With, NumWith, Without, NumWithout);
         }
 
@@ -376,7 +429,7 @@ namespace Lumina::ECS
         template<typename TTerm>
         static constexpr int32 ScopeOf(int32 QueryMembership)
         {
-            if constexpr (QueryInternal::bIsFilter<TTerm>)
+            if constexpr (QueryInternal::bIsFilter<TTerm> || bIsAllowTerm<TTerm>)
             {
                 return QueryMembership;
             }
@@ -406,7 +459,7 @@ namespace Lumina::ECS
             {
                 return std::is_same_v<typename TTerm::Component, C> ? 1 : 0;
             }
-            else if constexpr (bIsMembershipTerm<TTerm>)
+            else if constexpr (bIsMembershipTerm<TTerm> || bIsAllowTerm<TTerm>)
             {
                 return 0;
             }
@@ -430,6 +483,9 @@ namespace Lumina::ECS
             if constexpr (bIsOptionalTerm<TTerm>)
             {
                 DeclareTerm<typename TTerm::Spelling>(Access, Membership);
+            }
+            else if constexpr (bIsAllowTerm<TTerm>)
+            {
             }
             else if constexpr (bIsAccessWrapper<TTerm>)
             {

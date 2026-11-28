@@ -166,7 +166,7 @@ namespace Lumina
         for (auto&& [Entity, Terrain] : Registry.View<STerrainComponent>().Each())
         {
             FVector3 TerrainOrigin(0.0f);
-            if (const STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
+            if (const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
             {
                 TerrainOrigin = Transform->ComputeWorldTransform().GetLocation();
             }
@@ -185,7 +185,7 @@ namespace Lumina
         }
 
         // Blockout shapes are traced as their own oriented boxes, which is what makes stacking land flush.
-        for (auto&& [Entity, Shape, Transform] : Registry.View<SBlockoutComponent, STransformComponent>().Each())
+        for (auto&& [Entity, Shape, Transform] : Registry.View<ECS::Read<SBlockoutComponent>, ECS::Read<STransformComponent>>().Each())
         {
             FVector3 LocalMin, LocalMax;
             BlockoutMesh::GetLocalBounds(Shape, LocalMin, LocalMax);

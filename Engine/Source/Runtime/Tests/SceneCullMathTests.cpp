@@ -218,3 +218,31 @@ TEST(SceneCullMath, BlockHasDistanceFieldCasterNeedsEveryFlag)
     EXPECT_TRUE(SceneCull::BlockHasDistanceFieldCaster(Entries.GetData(), 0u, 64u));
     EXPECT_FALSE(SceneCull::BlockHasDistanceFieldCaster(Entries.GetData(), 41u, 64u));
 }
+
+// The 8-wide pack writes the same bits as the scalar one, including ties between components and negative largest ones.
+TEST(SceneCullMath, PackImpostorRotation8IsBitIdentical)
+{
+    std::mt19937 Rng(21);
+    std::uniform_real_distribution<float> Unit(-1.0f, 1.0f);
+    for (int32 Batch = 0; Batch < 512; ++Batch)
+    {
+        FQuat Quats[8];
+        for (int32 i = 0; i < 8; ++i)
+        {
+            Quats[i] = Math::Normalize(FQuat(Unit(Rng), Unit(Rng), Unit(Rng), Unit(Rng)));
+        }
+        if (Batch == 0)
+        {
+            Quats[0] = FQuat::Identity();
+            Quats[1] = Math::Normalize(FQuat(-1.0f, 0.0f, 0.0f, 0.0f));
+            Quats[2] = Math::Normalize(FQuat(0.5f, 0.5f, -0.5f, 0.5f));
+            Quats[3] = Math::Normalize(FQuat(0.0f, -0.7f, 0.7f, 0.0f));
+        }
+        alignas(32) int32 Packed[8];
+        SceneCull::PackImpostorRotation8(SIMD::LoadQuat8(Quats)).StoreAligned(Packed);
+        for (int32 i = 0; i < 8; ++i)
+        {
+            EXPECT_EQ((uint32)Packed[i], PackImpostorRotation(Quats[i])) << "batch " << Batch << " lane " << i;
+        }
+    }
+}

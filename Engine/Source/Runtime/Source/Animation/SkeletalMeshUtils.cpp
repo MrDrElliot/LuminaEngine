@@ -133,11 +133,11 @@ namespace Lumina::SkeletalUtils
             return false;
         }
 
-        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<SSkeletalMeshComponent>(Entity))
+        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity))
         {
             return GetSocketComponentTransform(*SkeletalMesh, SocketOrBone, OutTransform);
         }
-        if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<SStaticMeshComponent>(Entity))
+        if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity))
         {
             return GetStaticSocketTransform(*StaticMesh, SocketOrBone, OutTransform);
         }
@@ -151,13 +151,13 @@ namespace Lumina::SkeletalUtils
             return false;
         }
 
-        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<SSkeletalMeshComponent>(Entity))
+        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity))
         {
             int32 BoneIndex = Constants::kIndexNone;
             FMatrix4 SocketOffset;
             return ResolveSocket(*SkeletalMesh, SocketOrBone, BoneIndex, SocketOffset);
         }
-        if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<SStaticMeshComponent>(Entity))
+        if (const SStaticMeshComponent* StaticMesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity))
         {
             return StaticMesh->StaticMesh.IsValid() && StaticMesh->StaticMesh->FindSocket(SocketOrBone) != nullptr;
         }
@@ -172,7 +172,7 @@ namespace Lumina::SkeletalUtils
             return false;
         }
 
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Transform == nullptr)
         {
             return false;
@@ -189,8 +189,8 @@ namespace Lumina::SkeletalUtils
             return Constants::kIndexNone;
         }
 
-        const SSkeletalMeshComponent* Mesh = Registry.TryGet<SSkeletalMeshComponent>(Entity);
-        STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity);
+        const SSkeletalMeshComponent* Mesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
+        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
         if (Mesh == nullptr || Transform == nullptr)
         {
             return Constants::kIndexNone;

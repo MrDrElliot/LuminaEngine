@@ -33,7 +33,7 @@ namespace
     };
 }
 
-// The retained scene only re-reads a mesh component that reports a change, as an editor edit does.
+// A script write runs the component's write hook, which stales the resolve; the change tick that reaches the renderer comes from the access that wrote.
 TEST_F(FScriptComponentWriteTest, AScriptWriteInvalidatesTheMeshResolve)
 {
     // The harness registers reflected types on first touch, and the C# accessors resolve them by name.
@@ -43,27 +43,29 @@ TEST_F(FScriptComponentWriteTest, AScriptWriteInvalidatesTheMeshResolve)
     auto* Write = (FWriteComponentFn)DotNet::ResolveManagedExport("Test_WriteStaticMeshComponent");
     ASSERT_NE(Write, nullptr);
 
-    // Only a pooled component knows its entity, so the write is checked through the registry's resolve queue.
     ECS::FRegistry Registry;
     FMeshResolveQueue& Queue = FMeshResolveQueue::Ensure(Registry);
     const ECS::FEntity Entity = Registry.Create();
-    SStaticMeshComponent& Component = Registry.Emplace<SStaticMeshComponent>(Entity);
+    Registry.Emplace<SStaticMeshComponent>(Entity);
 
     TVector<ECS::FEntity> Dirty;
+    Queue.CollectChanges(Registry);
     Queue.BeginFrame();
     (void)Queue.ConsumeFullSweep(EMeshResolveSource::StaticMesh);
     Queue.TakeDirty(EMeshResolveSource::StaticMesh, Dirty);
-    Component.ResolveBinding.ClearQueued();
-    Component.CachedEntryState = 0;
+    Queue.EndFrame();
 
+    SStaticMeshComponent& Component = Registry.Get<ECS::Write<SStaticMeshComponent>>(Entity);
+    Component.CachedEntryState = 0;
     Write(&Component);
 
     EXPECT_FALSE(Component.bCastShadow);
     EXPECT_EQ(Component.CachedEntryState, MESH_RESOLVE_STATE_STALE);
-    EXPECT_TRUE(Component.ResolveBinding.IsQueued());
 
+    Queue.CollectChanges(Registry);
     Queue.BeginFrame();
     Queue.TakeDirty(EMeshResolveSource::StaticMesh, Dirty);
+    Queue.EndFrame();
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entity);
 }

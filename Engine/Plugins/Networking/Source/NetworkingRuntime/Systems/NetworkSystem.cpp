@@ -749,10 +749,11 @@ namespace Lumina
 
                 const ECS::FEntity* Dense = Pool->GetDenseData();
                 const uint32*       Ticks = Pool->GetChangeTickData();
+                const uint32        TickSince = Pool->ClampSince(Since);
                 for (int32 Index = 0; Index < Pool->GetDenseSize(); ++Index)
                 {
                     const ECS::FEntity Entity = Dense[Index];
-                    if (!Entity.IsTombstone() && ECS::FSparseSet::IsNewerTick(Ticks[Index], Since)
+                    if (!Entity.IsTombstone() && ECS::FSparseSet::IsNewerTick(Ticks[Index], TickSince)
                         && Networked->Contains(Entity))
                     {
                         Changed.Add(Entity);
@@ -1676,7 +1677,7 @@ namespace Lumina
                 }
                 FRepTransform& Rep = RepMut.GetMut();
                 SNetworkComponent& Net = NetMut.GetMut();
-                STransformComponent& T = TransformStorage.Get(Entity);
+                const STransformComponent& T = TransformStorage.Read(Entity);
 
                 bool bScale = false;
                 if (!PrepareTransformSend(Net, Rep, T.GetLocalLocation(), T.GetLocalRotation(), T.GetLocalScale(), DeltaTime, false, bScale))

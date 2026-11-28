@@ -56,9 +56,6 @@ namespace Lumina
         {
             ECS::FRegistry& Registry = World->GetEntityRegistry();
 
-            MovedTransformConsumer = ECS::Utils::AddMovedTransformConsumer(Registry, true);
-            ScenePrimitives.SetMovedTransformConsumer(Registry, MovedTransformConsumer);
-
             ScenePrimitives.Reset(&Registry);
             LightSet.Attach(Registry);
         }
@@ -224,11 +221,8 @@ namespace Lumina
         if (World != nullptr)
         {
             ECS::FRegistry& Registry = World->GetEntityRegistry();
-            // Before the consumer goes, so the interest the set raised is cleared on a consumer that still exists.
             ScenePrimitives.Shutdown(Registry);
             LightSet.Detach();
-            ECS::Utils::RemoveMovedTransformConsumer(Registry, MovedTransformConsumer);
-            MovedTransformConsumer = Constants::kIndexNoneU32;
         }
 
         RetireSceneImage(LightFunctionAtlas);
