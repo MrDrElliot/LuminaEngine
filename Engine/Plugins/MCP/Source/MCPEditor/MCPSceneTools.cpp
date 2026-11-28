@@ -1073,92 +1073,123 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPSceneToolsInternal;
-
     FString CSceneToolset::Find(const SFindEntitiesParams& In, SFindEntitiesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneFind(In, Out);
     }
 
     FString CSceneToolset::Select(const SSelectEntitiesParams& In, SSelectEntitiesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneSelect(In, Out);
     }
 
     FString CSceneToolset::ListSystems(const SListSystemsParams& In, SListSystemsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneListSystems(In, Out);
     }
 
     FString CSceneToolset::ListTags(const SListTagsParams& In, SListTagsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneListTags(In, Out);
     }
 
     FString CSceneToolset::ListComponentTypes(const SListComponentTypesParams& In, SListComponentTypesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneListComponentTypes(In, Out);
     }
 
     FString CSceneToolset::CreateEntity(const SCreateEntityParams& In, SCreateEntityResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneCreateEntity(In, Out);
     }
 
     FString CSceneToolset::GroundHeight(const SGroundHeightParams& In, SGroundHeightResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return SceneGroundHeight(In, Out);
     }
 
     FString CSceneToolset::Camera(const SSceneCameraParams& In, SSceneCameraResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return In.Action == ESceneCameraAction::Set ? SceneCameraSet(In, Out) : SceneCameraGet(In, Out);
     }
 
 
     FString CEntityToolset::Describe(const SDescribeEntityParams& In, SDescribeEntityResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityDescribe(In, Out);
     }
 
     FString CEntityToolset::Component(const SEntityComponentParams& In, SEntityComponentResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return In.Action == EEntityComponentAction::Remove ? EntityRemoveComponent(In, Out) : EntityAddComponent(In, Out);
     }
 
     FString CEntityToolset::Script(const SEntityScriptParams& In, SEntityScriptResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityEditScript(In, Out);
     }
 
     FString CEntityToolset::Tag(const SEntityTagParams& In, SEntityTagResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityEditTags(In, Out);
     }
 
     FString CEntityToolset::SetProperty(const SSetPropertyParams& In, SSetPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntitySetProperty(In, Out);
     }
 
     FString CEntityToolset::Duplicate(const SDuplicateEntityParams& In, SDuplicateEntityResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityDuplicate(In, Out);
     }
 
     FString CEntityToolset::SetParent(const SSetParentParams& In, SSetParentResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntitySetParent(In, Out);
     }
 
     FString CEntityToolset::Destroy(const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityDestroy(In, Out);
     }
 
     FString CEntityToolset::Fracture(const SFractureEntitiesParams& In, SFractureEntitiesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSceneToolsInternal;
         return EntityFracture(In, Out);
     }
 }

@@ -34,11 +34,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPToolsetToolsInternal;
-
     FString CDiscoveryToolset::ListToolsets(SListToolsetsResult& Result)
     {
+        using namespace MCP;
+        using namespace MCP::MCPToolsetToolsInternal;
         Agent::FToolRegistry::Get().ForEachTool([&Result](const Agent::FTool& Tool)
         {
             const FStringView Toolset = GetToolsetName(Tool.Name);
@@ -64,6 +63,8 @@ namespace Lumina
 
     FString CDiscoveryToolset::DescribeToolset(const FString& Toolset, const TVector<FString>& Tools, SDescribeToolsetResult& Result)
     {
+        using namespace MCP;
+        using namespace MCP::MCPToolsetToolsInternal;
         Agent::FToolRegistry::Get().ForEachTool([&](const Agent::FTool& Tool)
         {
             if (GetToolsetName(Tool.Name) != FStringView(Toolset) || !WantsTool(Tools, Tool.Name))

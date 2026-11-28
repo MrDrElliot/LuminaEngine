@@ -194,11 +194,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPAnimGraphToolsInternal;
-
     FString CAnimGraphToolset::ListNodeTypes(const SListAnimGraphNodeTypesParams& In, SListAnimGraphNodeTypesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Read, Target, Error))
@@ -234,6 +233,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::Describe(const SAnimGraphCanvasParams& In, SDescribeAnimGraphResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Read, Target, Error))
@@ -290,6 +291,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::Node(const SAnimGraphNodeParams& In, SAnimGraphNodeResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Write, Target, Error))
@@ -314,6 +317,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::Link(const SAnimGraphLinkParams& In)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Write, Target, Error))
@@ -345,6 +350,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::SetNodeProperty(const SSetAnimGraphNodePropertyParams& In, SAnimGraphPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Write, Target, Error))
@@ -371,6 +378,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::SetTransitionProperty(const SSetAnimGraphTransitionPropertyParams& In, SAnimGraphPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, In.GraphPath, EAnimGraphAccess::Write, Target, Error))
@@ -408,6 +417,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::Compile(const SCompileAnimGraphParams& In, SAnimGraphCompileResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         FAnimGraphTarget Target;
         FString Error;
         if (!ResolveAnimGraphCanvas(In.AnimGraph, {}, EAnimGraphAccess::Write, Target, Error))
@@ -455,6 +466,8 @@ namespace Lumina
 
     FString CAnimGraphToolset::Instance(const SAnimGraphInstanceParams& In, SAnimGraphInstanceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAnimGraphToolsInternal;
         return AnimGraphInstance(In, Out);
     }
 }

@@ -649,6 +649,15 @@ namespace Lumina
             }
         }
 
+        // Placed and parented first, so OnReady sees where the instance landed.
+        TVector<ECS::FEntity> Spawned;
+        Spawned.Reserve(Map.Num());
+        for (const auto& [SrcE, DestE] : Map)
+        {
+            Spawned.Add(DestE);
+        }
+        EntityScripts::AdoptSpawned(WorldRegistry, Spawned);
+
         return WorldRoot;
     }
 

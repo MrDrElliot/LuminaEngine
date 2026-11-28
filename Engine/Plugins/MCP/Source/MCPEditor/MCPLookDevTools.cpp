@@ -553,21 +553,24 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPLookDevToolsInternal;
-
     FString CLookDevToolset::BuildScene(const SLookDevBuildParams& In, SLookDevBuildResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPLookDevToolsInternal;
         return BuildLookDevScene(In, Out);
     }
 
     FString CLookDevToolset::Clear(const SPackageEmptyParams& In, SDestroyEntitiesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPLookDevToolsInternal;
         return ClearLookDevScene(In, Out);
     }
 
     FString CLookDevToolset::Capture(const SLookDevCaptureParams& In, SLookDevCaptureResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPLookDevToolsInternal;
         return CaptureLookDev(In, Out);
     }
 }

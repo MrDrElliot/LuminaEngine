@@ -144,21 +144,24 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPPrefabToolsInternal;
-
     FString CPrefabToolset::Instance(const SPrefabInstanceParams& In, SPrefabInstanceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         return PrefabEditInstance(In, Out);
     }
 
     FString CPrefabToolset::Create(const SCreatePrefabParams& In, SCreatePrefabResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         return In.VariantOf.IsEmpty() ? PrefabCreateFromEntities(In, Out) : PrefabCreateVariant(In, Out);
     }
 
     FString CPrefabToolset::List(const SListPrefabsParams& In, SListPrefabsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         const int32 Limit = In.Limit > 0 ? In.Limit : 50;
         const int32 Offset = In.Offset > 0 ? In.Offset : 0;
 
@@ -198,6 +201,8 @@ namespace Lumina
 
     FString CPrefabToolset::Describe(const SDescribePrefabParams& In, SDescribePrefabResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         CPrefab* Prefab = nullptr;
         FString Error;
         if (!Agent::ResolveAsset<CPrefab>(FStringView(In.Asset), Prefab, Error))
@@ -283,6 +288,8 @@ namespace Lumina
 
     FString CPrefabToolset::Spawn(const SSpawnPrefabParams& In, SSpawnPrefabResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         FString SceneError;
         ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
         if (ScenePtr == nullptr)
@@ -351,6 +358,8 @@ namespace Lumina
 
     FString CPrefabToolset::Capture(const SCapturePrefabParams& In, SCapturePrefabResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPrefabToolsInternal;
         FString SceneError;
         ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
         if (ScenePtr == nullptr)

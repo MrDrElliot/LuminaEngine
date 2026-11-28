@@ -19,6 +19,7 @@
 #include "UI/UIScript.h"
 #include "World/WorldContext.h"
 #include "Core/Engine/GameLibrary.h"
+#include "World/ECS/CommandBus.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "ScriptableObject.h"
@@ -913,12 +914,27 @@ namespace Lumina
             }
         };
 
-        // Gathers the entities owing a lifecycle callback, placed in the tree so they can be sorted.
+        // Gathers the entities owing a lifecycle callback, placed in the tree so they can be sorted. Only limits it to those entities.
         template <typename TPredicate>
-        void GatherPending(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Scratch, TVector<FTreePosition>& Out, TPredicate&& IsPending)
+        void GatherPending(ECS::FRegistry& Registry, const TVector<ECS::FEntity>* Only, TVector<ECS::FEntity>& Scratch, TVector<FTreePosition>& Out, TPredicate&& IsPending)
         {
             Out.Reset();
-            SnapshotScriptedEntities(Registry, Scratch);
+            if (Only == nullptr)
+            {
+                SnapshotScriptedEntities(Registry, Scratch);
+            }
+            else
+            {
+                // A callback may already have destroyed some of them, and a dead entity cannot be looked up.
+                Scratch.Reset();
+                for (const ECS::FEntity Entity : *Only)
+                {
+                    if (Registry.IsValid(Entity))
+                    {
+                        Scratch.Add(Entity);
+                    }
+                }
+            }
 
             const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
             bool bOrdered = false;
@@ -960,7 +976,7 @@ namespace Lumina
         }
 
         // Godot's order. Parents attach before their children, children ready before their parents, and every attach precedes every ready.
-        void DrainLifecycle(ECS::FRegistry& Registry, CWorld* World)
+        void DrainLifecycle(ECS::FRegistry& Registry, CWorld* World, const TVector<ECS::FEntity>* Only = nullptr)
         {
             TVector<ECS::FEntity>  Scratch;
             TVector<FTreePosition> Pending;
@@ -973,7 +989,7 @@ namespace Lumina
             {
                 bool bAnyWork = false;
 
-                GatherPending(Registry, Scratch, Pending, NeedsAttach);
+                GatherPending(Registry, Only, Scratch, Pending, NeedsAttach);
                 Algo::Sort(Pending.begin(), Pending.end(), [](const FTreePosition& A, const FTreePosition& B)
                 {
                     return A.Root != B.Root ? A.Root < B.Root : A.Slot < B.Slot;
@@ -992,7 +1008,7 @@ namespace Lumina
                     }
                 }
 
-                GatherPending(Registry, Scratch, Pending, NeedsReady);
+                GatherPending(Registry, Only, Scratch, Pending, NeedsReady);
                 Algo::Sort(Pending.begin(), Pending.end(), [](const FTreePosition& A, const FTreePosition& B)
                 {
                     if (A.Root != B.Root)
@@ -1027,7 +1043,7 @@ namespace Lumina
 
             if (Round == kMaxRounds)
             {
-                GatherPending(Registry, Scratch, Pending, [](const CEntityScript* Script) { return NeedsAttach(Script) || NeedsReady(Script); });
+                GatherPending(Registry, Only, Scratch, Pending, [](const CEntityScript* Script) { return NeedsAttach(Script) || NeedsReady(Script); });
                 if (!Pending.IsEmpty())
                 {
                     LOG_WARN_ONCE("Entity scripts spawned past the {} lifecycle rounds a frame allows, so the {} still pending run OnAttach or OnReady out of tree order or a frame late",
@@ -1380,6 +1396,21 @@ namespace Lumina
         {
             CheckParallelStructureChange("attaching, detaching or destroying a script");
             BumpStructureEpoch();
+        }
+
+        void AdoptSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned)
+        {
+            CWorld** WorldPtr = Registry.Ctx().Find<CWorld*>();
+            CWorld* World = WorldPtr != nullptr ? *WorldPtr : nullptr;
+
+            // Scripts run only in a world that plays, and a thread that cannot touch the world leaves them to the frame's drain.
+            const bool bPlays = World != nullptr && (World->GetWorldType() == EWorldType::Game || World->GetWorldType() == EWorldType::Simulation);
+            if (!bPlays || ECS::FCommandBus::ShouldDefer())
+            {
+                return;
+            }
+
+            DrainLifecycle(Registry, World, &Spawned);
         }
 
         void Tick(ECS::FRegistry& Registry, float DeltaTime, EScriptUpdatePhase Phase)

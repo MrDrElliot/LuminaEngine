@@ -1005,16 +1005,17 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPEditorSessionToolsInternal;
-
     FString CEditorToolset::History(const SEditorHistoryParams& In, SEditorHistoryResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return StepEditorHistory(In, Out);
     }
 
     FString CEditorToolset::Play(const SEditorPlayParams& In, SPlayState& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         if (!SessionOps::HasSceneEditor())
         {
             return GNoWorldEditorSession;
@@ -1034,6 +1035,8 @@ namespace Lumina
 
     FString CEditorToolset::Tabs(const SEditorTabsParams& In, SEditorTabsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         switch (In.Action)
         {
         case EEditorTabsAction::Focus:  return FocusEditorTab(In, Out);
@@ -1046,11 +1049,15 @@ namespace Lumina
 
     FString CEditorToolset::Tools(const SEditorToolsParams& In, SEditorToolsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return ControlEditorTools(In, Out);
     }
 
     FString CEditorToolset::Mode(const SEditorModeParams& In, SEditorModeResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         FString Error;
         if (!In.Mode.IsEmpty() && !SessionOps::SetEditorMode(FStringView(In.Mode), Error))
         {
@@ -1065,6 +1072,8 @@ namespace Lumina
 
     FString CEditorToolset::Open(const SEditorOpenParams& In, SEditorOpenResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         const int32 Set = (In.Asset.IsEmpty() ? 0 : 1) + (In.File.IsEmpty() ? 0 : 1) + (In.Level.IsEmpty() ? 0 : 1);
         if (Set != 1)
         {
@@ -1084,6 +1093,8 @@ namespace Lumina
 
     FString CEditorToolset::Input(const SEditorInputParams& In, SEditorInputResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         if (In.Kind != EEditorInputKind::Text && In.HoldMilliseconds > GMaxInputHoldMilliseconds)
         {
             return Lumina::Format("HoldMilliseconds has to be at most {}.", GMaxInputHoldMilliseconds);
@@ -1105,6 +1116,8 @@ namespace Lumina
 
     FString CEditorToolset::Graph(const SEditorGraphParams& In, SEditorGraphResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         switch (In.Action)
         {
         case EEditorGraphAction::Frame:   return FrameEditorGraph(In, Out);
@@ -1117,6 +1130,8 @@ namespace Lumina
 
     FString CEditorToolset::ContentBrowser(const SBrowseFolderParams& In, SBrowseFolderResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         FString Error;
         Out.bDone = SessionOps::BrowseContentFolder(FStringView(In.Folder), FStringView(In.Search), Error);
         if (!Out.bDone)
@@ -1128,26 +1143,36 @@ namespace Lumina
 
     FString CEditorToolset::ReloadScripts(const SScriptReloadParams& In, SScriptReloadResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return ReloadEditorScripts(In, Out);
     }
 
     FString CEditorToolset::SaveAll(const SSaveAllParams&, SSaveAllResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return SaveAllEditorPackages(Out);
     }
 
     FString CEditorToolset::Quit(const SQuitParams& In, SQuitResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return QuitEditor(In, Out);
     }
 
     FString CEditorToolset::Window(const SWindowParams& In, SWindowState& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return SetEditorWindow(In, Out);
     }
 
     FString CEditorToolset::Screenshot(const SScreenshotParams& In, SScreenshotResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         const int32 GateTimeout = Agent::FGameThreadGate::GetDefaultTimeoutMilliseconds();
         if (In.Source == "EditorUI")
         {
@@ -1165,11 +1190,15 @@ namespace Lumina
 
     FString CEditorToolset::LogTail(const SLogTailParams& In, SLogTailResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return TailEditorLog(In, Out);
     }
 
     FString CEditorToolset::ConsoleExec(const SConsoleExecParams& In, SConsoleExecResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPEditorSessionToolsInternal;
         return ExecEditorConsole(In, Out);
     }
 }

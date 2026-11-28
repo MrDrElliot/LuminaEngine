@@ -96,11 +96,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPStateTreeToolsInternal;
-
     FString CStateTreeToolset::Create(const SCreateStateTreeParams& In, SAssetInfo& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         FFixedString Path;
         FString Error;
         if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
@@ -125,6 +124,8 @@ namespace Lumina
 
     FString CStateTreeToolset::AddState(const SAddStateTreeStateParams& In, SStateTreeAddResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.StateTree), Tree, Error))
@@ -153,6 +154,8 @@ namespace Lumina
 
     FString CStateTreeToolset::AddNode(const SAddStateTreeNodeParams& In, SStateTreeAddResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.StateTree), Tree, Error))
@@ -231,6 +234,8 @@ namespace Lumina
 
     FString CStateTreeToolset::SetBinding(const SSetStateTreeBindingParams& In)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.StateTree), Tree, Error))
@@ -278,6 +283,8 @@ namespace Lumina
 
     FString CStateTreeToolset::AddTransition(const SAddStateTreeTransitionParams& In, SStateTreeAddResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.StateTree), Tree, Error))
@@ -299,6 +306,8 @@ namespace Lumina
 
     FString CStateTreeToolset::Compile(const SStateTreeRefParams& In, SStateTreeReport& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.StateTree), Tree, Error))
@@ -314,6 +323,8 @@ namespace Lumina
 
     FString CStateTreeToolset::Describe(const SStateTreeRefParams& In, SStateTreeReport& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         CStateTree* Tree = nullptr;
         FString Error;
         if (!Agent::ResolveAsset(FStringView(In.StateTree), Tree, Error))
@@ -328,6 +339,8 @@ namespace Lumina
 
     FString CStateTreeToolset::InstanceState(const SStateTreeInstanceParams& In, SStateTreeInstanceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStateTreeToolsInternal;
         FString Error;
         ECS::FRegistry* Registry = SessionOps::GetSceneRegistry(Error);
         ECS::FEntity Entity = ECS::NullEntity;

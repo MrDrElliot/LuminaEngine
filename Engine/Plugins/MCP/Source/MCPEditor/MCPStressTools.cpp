@@ -589,21 +589,24 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPStressToolsInternal;
-
     FString CStressToolset::Spawn(const SStressSpawnParams& In, SStressSpawnResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStressToolsInternal;
         return SpawnStress(In, Out);
     }
 
     FString CStressToolset::Clear(const SStressClearParams& In, SStressClearResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStressToolsInternal;
         return ClearStress(In, Out);
     }
 
     FString CStressToolset::Grid(const SStressGridParams& In, SStressGridResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPStressToolsInternal;
         return EditStressGrid(In, Out);
     }
 }

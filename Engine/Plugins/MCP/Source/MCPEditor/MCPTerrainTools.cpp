@@ -141,11 +141,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPTerrainToolsInternal;
-
     FString CTerrainToolset::Create(const SCreateTerrainParams& In, SCreateTerrainResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPTerrainToolsInternal;
         const bool bRawHeightmap = In.HeightmapPath.EndsWith(".r16") || In.HeightmapPath.EndsWith(".raw");
         if (!bRawHeightmap && !IsValidTerrainResolution(In.Resolution))
         {
@@ -221,6 +220,8 @@ namespace Lumina
 
     FString CTerrainToolset::Sculpt(const STerrainSculptParams& In, STerrainSculptResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPTerrainToolsInternal;
         // Ramp is left out, since it needs a drag from one point to another rather than a dab.
         constexpr ETerrainBrushMode Modes[] = { ETerrainBrushMode::Sculpt, ETerrainBrushMode::Smooth, ETerrainBrushMode::Flatten, ETerrainBrushMode::Noise,
                                                 ETerrainBrushMode::Erode, ETerrainBrushMode::Terrace, ETerrainBrushMode::Paint };
@@ -285,6 +286,8 @@ namespace Lumina
 
     FString CTerrainToolset::ImportFoliage(const SImportFoliageParams& In, SImportFoliageResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPTerrainToolsInternal;
         TVector<uint8> Bytes;
         if (!Filesystem::ReadFile(Bytes, FStringView(In.Path)))
         {

@@ -283,11 +283,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPAssetToolsInternal;
-
     FString CAssetsToolset::Search(const SSearchAssetsParams& In, SSearchAssetsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         const int32 Limit = In.Limit > 0 ? In.Limit : 50;
         const int32 Offset = In.Offset > 0 ? In.Offset : 0;
 
@@ -328,6 +327,8 @@ namespace Lumina
 
     FString CAssetsToolset::ListFolders(const SListFoldersParams& In, SListFoldersResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         FString Root = In.Under.IsEmpty() ? FString("/Game/Content") : In.Under;
         const int32 Depth = In.Depth > 0 ? In.Depth : 2;
 
@@ -400,6 +401,8 @@ namespace Lumina
 
     FString CAssetsToolset::CreateFolder(const SAssetPathParams& In, SPathOpResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         FString Error;
         if (!IsWellFormedAssetPath(In.Path, Error))
         {
@@ -429,6 +432,8 @@ namespace Lumina
 
     FString CAssetsToolset::Move(const SMoveAssetParams& In, SPathOpResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         if (In.DestinationFolder.IsEmpty() && In.NewName.IsEmpty())
         {
             return "Set DestinationFolder, NewName or both.";
@@ -486,6 +491,8 @@ namespace Lumina
 
     FString CAssetsToolset::Duplicate(const SAssetPathParams& In, SPathOpResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         FString Error;
         if (!IsWellFormedAssetPath(In.Path, Error))
         {
@@ -504,6 +511,8 @@ namespace Lumina
 
     FString CAssetsToolset::Save(const SAssetRefParams& In, SSaveAssetResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         CObject* Object = nullptr;
         FString Error;
         if (!Agent::ResolveAssetObject(FStringView(In.Asset), Object, Error))
@@ -523,6 +532,8 @@ namespace Lumina
 
     FString CAssetsToolset::Import(const SImportAssetsParams& In, SImportAssetsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         FString Error;
         if (!IsWellFormedAssetPath(In.DestinationFolder, Error))
         {
@@ -569,6 +580,8 @@ namespace Lumina
 
     FString CAssetsToolset::ListClasses(const SListAssetClassesParams& In, SListAssetClassesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         auto List = [&In, &Out](CClass* Class, CFactory* Factory)
         {
             SAssetClassInfo Info;
@@ -607,6 +620,8 @@ namespace Lumina
 
     FString CAssetsToolset::Create(const SCreateAssetParams& In, SAssetInfo& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         FString Error;
         CClass* Class = Agent::FindClassByName(FStringView(In.ClassName), nullptr, Error);
         if (Class == nullptr)
@@ -644,6 +659,8 @@ namespace Lumina
 
     FString CAssetsToolset::Describe(const SAssetRefParams& In, SDescribeAssetResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         CObject* Asset = nullptr;
         FString Error;
         if (!Agent::ResolveAssetObject(FStringView(In.Asset), Asset, Error))
@@ -676,6 +693,8 @@ namespace Lumina
 
     FString CAssetsToolset::SetProperty(const SSetAssetPropertyParams& In, SAssetPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         CObject* Asset = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Asset), Asset, Error))
@@ -706,6 +725,8 @@ namespace Lumina
 
     FString CAssetsToolset::Delete(const SDeleteAssetParams& In, SDeleteAssetResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPAssetToolsInternal;
         const TOptional<FGuid> Guid = Agent::ParseAssetGuid(FStringView(In.Asset));
         if (!Guid.IsSet())
         {

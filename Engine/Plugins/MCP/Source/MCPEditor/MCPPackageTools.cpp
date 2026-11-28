@@ -428,11 +428,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPPackageToolsInternal;
-
     FString CPackageToolset::Settings(const SPackageEmptyParams&, SPackageSettingsResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPackageToolsInternal;
         if (PackageProjectName().IsEmpty())
         {
             return "No project is open.";
@@ -458,6 +457,8 @@ namespace Lumina
 
     FString CPackageToolset::Build(const SPackageBuildParams& In, SPackageStatusResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPackageToolsInternal;
         FPackageSession& S = PackageSession();
         const EPackageStage Current = S.Stage.load();
         if (Current == EPackageStage::Cooking || Current == EPackageStage::Building)
@@ -583,6 +584,8 @@ namespace Lumina
 
     FString CPackageToolset::Status(const SPackageStatusParams& In, SPackageStatusResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPackageToolsInternal;
         FillPackageStatus(In, Out);
         if (Out.Stage == "Failed")
         {
@@ -597,6 +600,8 @@ namespace Lumina
 
     FString CPackageToolset::Run(const SPackageRunParams& In, SPackageRunResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPPackageToolsInternal;
         if (In.Action == EPackageRunAction::Launch)
         {
             return LaunchPackagedGame(In, Out);

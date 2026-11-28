@@ -86,11 +86,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPMaterialToolsInternal;
-
     FString CMaterialToolset::ListNodeTypes(const SListMaterialNodeTypesParams& In, SListMaterialNodeTypesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         for (CClass* Class : MaterialOps::GetPlaceableNodeTypes())
         {
             CEdGraphNode* CDO = Class->GetDefaultObject<CEdGraphNode>();
@@ -128,6 +127,8 @@ namespace Lumina
 
     FString CMaterialToolset::Describe(const SMaterialRefParams& In, SDescribeMaterialResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FMaterialTarget Target;
         FString Error;
         if (!ResolveMaterial(In.Material, Target, Error))
@@ -168,6 +169,8 @@ namespace Lumina
 
     FString CMaterialToolset::Create(const SCreateMaterialParams& In, SCreateMaterialResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FFixedString Path;
         FString Error;
         if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
@@ -209,6 +212,8 @@ namespace Lumina
 
     FString CMaterialToolset::Node(const SMaterialNodeParams& In, SMaterialNodeResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FMaterialTarget Target;
         FString Error;
         if (!ResolveMaterial(In.Material, Target, Error))
@@ -233,6 +238,8 @@ namespace Lumina
 
     FString CMaterialToolset::Link(const SMaterialLinkParams& In)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FMaterialTarget Target;
         FString Error;
         if (!ResolveMaterial(In.Material, Target, Error))
@@ -264,6 +271,8 @@ namespace Lumina
 
     FString CMaterialToolset::SetNodeProperty(const SSetMaterialNodePropertyParams& In, SMaterialPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FMaterialTarget Target;
         FString Error;
         if (!ResolveMaterial(In.Material, Target, Error))
@@ -301,6 +310,8 @@ namespace Lumina
 
     FString CMaterialToolset::Compile(const SMaterialRefParams& In, SCompileMaterialResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPMaterialToolsInternal;
         FMaterialTarget Target;
         FString Error;
         if (!ResolveMaterial(In.Material, Target, Error))

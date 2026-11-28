@@ -217,11 +217,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPDataTableToolsInternal;
-
     FString CDataTableToolset::Describe(const SDescribeDataTableParams& In, SDescribeDataTableResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPDataTableToolsInternal;
         CDataTable* Table = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Asset), Table, Error))
@@ -273,6 +272,8 @@ namespace Lumina
 
     FString CDataTableToolset::GetRow(const SGetRowParams& In, SGetRowResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPDataTableToolsInternal;
         FDataTableRowTarget Target;
         FString Error;
         if (!ResolveDataTableRow(In.Asset, In.Row, Target, Error))
@@ -296,6 +297,8 @@ namespace Lumina
 
     FString CDataTableToolset::SetRowProperty(const SSetRowPropertyParams& In, SRowPropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPDataTableToolsInternal;
         FDataTableRowTarget Target;
         FString Error;
         if (!ResolveDataTableRow(In.Asset, In.Row, Target, Error))
@@ -326,6 +329,8 @@ namespace Lumina
 
     FString CDataTableToolset::Row(const SDataTableRowParams& In, SDataTableRowResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPDataTableToolsInternal;
         switch (In.Action)
         {
             case EDataTableRowAction::Remove: return RemoveDataTableRow(In, Out);
@@ -336,6 +341,8 @@ namespace Lumina
 
     FString CDataTableToolset::Csv(const SDataTableCsvParams& In, SDataTableCsvResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPDataTableToolsInternal;
         CDataTable* Table = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Asset), Table, Error))

@@ -359,10 +359,9 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP::MCPEngineToolsetInternal;
-
     FString CEngineToolset::Status(FString& ProjectName, FString& ProjectPath, bool& bHasProject)
     {
+        using namespace MCP::MCPEngineToolsetInternal;
         if (Global::GEngine == nullptr)
         {
             return "The engine is not running.";
@@ -376,23 +375,27 @@ namespace Lumina
 
     FString CEngineToolset::Stats(const SEngineStatsParams& Params, SEngineStats& Result)
     {
+        using namespace MCP::MCPEngineToolsetInternal;
         FillEngineStats(Params, Result);
         return {};
     }
 
     FString CEngineToolset::GpuProfile(SGpuProfile& Result, int32 Top)
     {
+        using namespace MCP::MCPEngineToolsetInternal;
         return ProfileEngineGpu(Top, Result);
     }
 
     FString CEngineToolset::Memory(const SMemoryReportParams& Params, SMemoryReport& Result)
     {
+        using namespace MCP::MCPEngineToolsetInternal;
         FillEngineMemoryReport(Params, Result);
         return {};
     }
 
     FString CEngineToolset::Settings(const SEngineSettingsParams& Params, SEngineSettingsResult& Result)
     {
+        using namespace MCP::MCPEngineToolsetInternal;
         return Params.Action == EEngineSettingsAction::Set ? SetEngineSetting(Params, Result) : GetEngineSettings(Params, Result);
     }
 }

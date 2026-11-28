@@ -805,11 +805,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPSequenceToolsInternal;
-
     FString CSequenceToolset::Create(const SCreateSequenceParams& In, SCreateSequenceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         FFixedString Path;
         FString Error;
         if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
@@ -841,6 +840,8 @@ namespace Lumina
 
     FString CSequenceToolset::Save(const SSequenceRefParams& In, SCreateSequenceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
@@ -862,6 +863,8 @@ namespace Lumina
 
     FString CSequenceToolset::SetSettings(const SSequenceSettingsParams& In, SDescribeSequenceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
@@ -892,6 +895,8 @@ namespace Lumina
 
     FString CSequenceToolset::Describe(const SDescribeSequenceParams& In, SDescribeSequenceResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
@@ -939,6 +944,8 @@ namespace Lumina
 
     FString CSequenceToolset::TrackTypes(const SSequenceTrackTypesParams& In, SSequenceTrackTypesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         for (const FSequenceTrackType& Type : GSequenceTrackTypes)
         {
             SSequenceTrackTypeInfo Info;
@@ -960,16 +967,22 @@ namespace Lumina
 
     FString CSequenceToolset::Binding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         return In.Action == ESequenceBindingAction::Remove ? SequenceRemoveBinding(In, Out) : SequenceAddBinding(In, Out);
     }
 
     FString CSequenceToolset::Track(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         return In.Action == ESequenceTrackAction::Remove ? SequenceRemoveTrack(In, Out) : SequenceAddTrack(In, Out);
     }
 
     FString CSequenceToolset::SetTrackProperty(const SSetSequenceTrackPropertyParams& In, SSequencePropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
@@ -999,6 +1012,8 @@ namespace Lumina
 
     FString CSequenceToolset::SetKeys(const SSetSequenceKeysParams& In, SSetSequenceKeysResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
@@ -1106,6 +1121,8 @@ namespace Lumina
 
     FString CSequenceToolset::AddCameraCut(const SAddSequenceCameraCutParams& In, SSequenceIndexResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         int32 Camera = Constants::kIndexNone;
@@ -1125,6 +1142,8 @@ namespace Lumina
 
     FString CSequenceToolset::AddEvent(const SAddSequenceEventParams& In, SSequenceIndexResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         int32 Binding = Constants::kIndexNone;
@@ -1155,6 +1174,8 @@ namespace Lumina
 
     FString CSequenceToolset::AddAudio(const SAddSequenceAudioParams& In, SSequenceIndexResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         int32 Binding = Constants::kIndexNone;
@@ -1192,6 +1213,8 @@ namespace Lumina
 
     FString CSequenceToolset::Shot(const SSequenceShotParams& In, SSequenceShotResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         CSequence* Sequence = nullptr;
         FString Error;
         if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
@@ -1384,6 +1407,8 @@ namespace Lumina
 
     FString CSequenceToolset::Playback(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         switch (In.Action)
         {
             case ESequencePlaybackAction::Play:  return SequencePlay(In, Out);
@@ -1395,6 +1420,8 @@ namespace Lumina
 
     FString CMovieToolset::Render(const SMovieRenderParams& In, SMovieStatusResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPSequenceToolsInternal;
         switch (In.Action)
         {
             case EMovieRenderAction::Status: return MovieRenderStatus(Out);

@@ -41,7 +41,7 @@ namespace Lumina
         FUNCTION()
         virtual void OnAttach() {}
 
-        // Once, on the first tick after attach, when every script and component added the same frame exists.
+        // Once, when every script and component added with this one exists, which is before a prefab spawn returns or else on the first tick after attach.
         FUNCTION()
         virtual void OnReady() {}
 
@@ -186,6 +186,9 @@ namespace Lumina
     {
         /// Creates a script on Entity and runs OnAttach, OnReady waiting for the first tick so every sibling exists by then.
         RUNTIME_API CEntityScript* Attach(ECS::FRegistry& Registry, ECS::FEntity Entity, CClass* ScriptClass);
+
+        // Runs OnAttach and then OnReady on the scripts a spawn just created, in the drain's tree order, so the spawn hands back finished entities.
+        RUNTIME_API void AdoptSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned);
 
         // A detached copy of Source's values with no owner and no lifecycle, for script data held outside a world.
         RUNTIME_API CEntityScript* Clone(CEntityScript* Source);

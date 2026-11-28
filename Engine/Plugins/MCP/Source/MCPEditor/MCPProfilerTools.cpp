@@ -584,16 +584,17 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPProfilerToolsInternal;
-
     FString CProfilerToolset::Capture(const SProfilerCaptureParams& In, SProfilerCaptureResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPProfilerToolsInternal;
         return CaptureProfile(In, Out);
     }
 
     FString CProfilerToolset::Report(const SProfilerReportParams& In, SProfilerReportResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPProfilerToolsInternal;
         return In.Mode == EProfilerReportMode::Hitches
             ? FindProfilerHitches(In, Out.Hitches)
             : FinishProfilerCapture(In.Top, In.Filter, In.bSelfTime, Out.Zones);

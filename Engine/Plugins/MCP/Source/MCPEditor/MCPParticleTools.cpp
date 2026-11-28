@@ -643,11 +643,10 @@ namespace Lumina::MCP
 
 namespace Lumina
 {
-    using namespace MCP;
-    using namespace MCP::MCPParticleToolsInternal;
-
     FString CParticleToolset::ListModuleTypes(const SListParticleModuleTypesParams& In, SListParticleModuleTypesResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         for (CClass* Class : ParticleOps::GetModuleTypes())
         {
             CParticleModule* CDO = Class->GetDefaultObject<CParticleModule>();
@@ -683,6 +682,8 @@ namespace Lumina
 
     FString CParticleToolset::Describe(const SParticleSystemParams& In, SDescribeParticleSystemResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         FString Error;
@@ -731,6 +732,8 @@ namespace Lumina
 
     FString CParticleToolset::Create(const SCreateParticleSystemParams& In, SCreateParticleSystemResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         FFixedString Path;
         FString Error;
         if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
@@ -775,6 +778,8 @@ namespace Lumina
 
     FString CParticleToolset::Compile(const SParticleSystemParams& In, SCompileParticleSystemResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         FString Error;
@@ -814,11 +819,15 @@ namespace Lumina
 
     FString CParticleToolset::Emitter(const SParticleEmitterParams& In, SParticleEmitterResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         return EmitterTool(In, Out);
     }
 
     FString CParticleToolset::SetEmitterProperty(const SSetParticleEmitterPropertyParams& In, SParticlePropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         FString Error;
@@ -838,11 +847,15 @@ namespace Lumina
 
     FString CParticleToolset::Module(const SParticleModuleParams& In, SParticleModuleResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         return ModuleTool(In, Out);
     }
 
     FString CParticleToolset::SetModuleProperty(const SSetParticleModulePropertyParams& In, SParticlePropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         FString Error;
@@ -867,11 +880,15 @@ namespace Lumina
 
     FString CParticleToolset::UserParameter(const SParticleUserParameterParams& In, SParticleEditResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         return UserParameterTool(In, Out);
     }
 
     FString CParticleToolset::GraphDescribe(const SParticleGraphParams& In, SParticleGraphResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         CParticleNodeGraph* Graph = nullptr;
@@ -913,6 +930,8 @@ namespace Lumina
 
     FString CParticleToolset::GraphAddNode(const SAddParticleGraphNodeParams& In, SAddParticleGraphNodeResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         CParticleNodeGraph* Graph = nullptr;
@@ -943,6 +962,8 @@ namespace Lumina
 
     FString CParticleToolset::GraphConnect(const SConnectParticleGraphParams& In, SParticleEditResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         CParticleNodeGraph* Graph = nullptr;
@@ -980,6 +1001,8 @@ namespace Lumina
 
     FString CParticleToolset::GraphSetNodeProperty(const SSetParticleGraphNodePropertyParams& In, SParticlePropertyResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         TStrongObjectPtr<CParticleSystem> Held;
         CParticleSystem* System = nullptr;
         CParticleNodeGraph* Graph = nullptr;
@@ -1007,6 +1030,8 @@ namespace Lumina
 
     FString CParticleToolset::SetArray(const SSetParticleArrayParams& In, SParticleEditResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         SParticleSystemComponent* Component = nullptr;
         FString Error;
         if (!ResolveParticleComponent(In.Entity, Component, Error))
@@ -1020,6 +1045,8 @@ namespace Lumina
 
     FString CParticleToolset::SampleGrid(const SSampleParticleGridParams& In, SSampleParticleGridResult& Out)
     {
+        using namespace MCP;
+        using namespace MCP::MCPParticleToolsInternal;
         SParticleSystemComponent* Component = nullptr;
         FString Error;
         if (!ResolveParticleComponent(In.Entity, Component, Error))
