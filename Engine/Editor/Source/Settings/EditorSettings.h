@@ -73,6 +73,16 @@ namespace Lumina
         float CameraPreviewScale = 0.6f;
     };
 
+    // Which editor camera modes a pan chord works in.
+    REFLECT()
+    enum class EViewportPanModes : uint8
+    {
+        Nowhere,
+        Orbit,
+        Free,
+        Both,
+    };
+
     // Viewport camera mouse and movement feel, shared by every tool with an editor camera (world, prefab, mesh, ...).
     REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Viewport Camera", Category = "Editor")
     class CViewportCameraSettings : public CDeveloperSettings
@@ -116,13 +126,19 @@ namespace Lumina
         PROPERTY(Editable, Category = "Pan", DisplayName = "Invert Pan Y")
         bool bInvertPanY = false;
 
-        /** Dragging with the middle mouse button pans, in free and orbit mode. */
-        PROPERTY(Editable, Category = "Pan", DisplayName = "Middle Mouse Button Pans")
-        bool bMiddleMouseButtonPans = true;
+        /** Camera modes in which dragging with the middle mouse button pans. */
+        PROPERTY(Editable, Segmented, Category = "Pan", DisplayName = "Middle Mouse Pans")
+        EViewportPanModes MiddleMousePans = EViewportPanModes::Both;
 
-        /** Holding the right mouse button, then pressing the left, pans in free and orbit mode. Off, the left press is ignored and the right button keeps looking. */
-        PROPERTY(Editable, Category = "Pan", DisplayName = "RMB + LMB Pans")
-        bool bRightLeftMouseButtonPans = true;
+        /** Camera modes in which holding the right mouse button, then pressing the left, pans. Elsewhere the left press is ignored and the right button keeps looking. */
+        PROPERTY(Editable, Segmented, Category = "Pan", DisplayName = "RMB + LMB Pans")
+        EViewportPanModes RightLeftMousePans = EViewportPanModes::Both;
+
+        // Whether a chord set to Modes pans in the current camera mode, orbit when bOrbitMode is true and free otherwise.
+        static bool PansIn(EViewportPanModes Modes, bool bOrbitMode)
+        {
+            return Modes == EViewportPanModes::Both || Modes == (bOrbitMode ? EViewportPanModes::Orbit : EViewportPanModes::Free);
+        }
 
         /** Scales every tool's base fly speed. */
         PROPERTY(Editable, Category = "Movement", ClampMin = 0.05f, ClampMax = 20.0f)

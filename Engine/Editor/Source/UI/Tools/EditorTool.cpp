@@ -1830,10 +1830,11 @@ namespace Lumina
                                        || WheelDelta != 0.0;
         }
 
-        // Pan input is the same in both modes, each chord toggled in the settings. Both buttons held must pan only, never pan and look at once.
+        // Each pan chord is enabled per camera mode in the settings. Both buttons held must pan only, never pan and look at once.
+        const bool bOrbitMode     = CameraState.Mode == EEditorCameraMode::Orbit;
         const bool bLeftGesture   = bLeftDown && !CameraState.bLeftGestureBlocked;
-        const bool bMiddlePan     = bMiddleDown && CameraSettings->bMiddleMouseButtonPans;
-        const bool bRightLeftPan  = bLeftGesture && bRightDown && CameraSettings->bRightLeftMouseButtonPans;
+        const bool bMiddlePan     = bMiddleDown && CViewportCameraSettings::PansIn(CameraSettings->MiddleMousePans, bOrbitMode);
+        const bool bRightLeftPan  = bLeftGesture && bRightDown && CViewportCameraSettings::PansIn(CameraSettings->RightLeftMousePans, bOrbitMode);
         const bool bWantPanDrag   = bRightLeftPan || bMiddlePan;
         // Not under a held RMB, so with RMB + LMB panning off, Alt+LMB during a look is ignored rather than tumbling on top of it.
         const bool bWantOrbitDrag = bLeftGesture && bAltDown && !bRightDown && !bWantPanDrag;
