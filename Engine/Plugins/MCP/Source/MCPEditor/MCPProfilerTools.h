@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Agent/AgentTool.h"
 #include "Containers/HashTable.h"
 #include "Containers/String.h"
@@ -115,6 +116,10 @@ namespace Lumina
         // The saved trace, which the Tracy profiler opens for the full timeline.
         PROPERTY()
         FString CaptureFile;
+
+        // Why GPU pass timings are missing, empty when the GPU export worked.
+        PROPERTY()
+        FString GpuExportError;
 
         PROPERTY()
         int32 Frames = 0;
@@ -283,8 +288,23 @@ namespace Lumina
         MCPEDITOR_API void AddTracyEventLine(FStringView Line, FProfilerZoneEvents& Out);
 
         // Fills everything but CaptureFile, which the error messages name.
-        MCPEDITOR_API Agent::FToolResult AnalyzeProfilerHitches(FProfilerZoneEvents& Zones, const SProfilerReportParams& In, SProfilerHitchResult& Out);
-
-        void RegisterProfilerTools(FStringView Owner);
+        MCPEDITOR_API FString AnalyzeProfilerHitches(FProfilerZoneEvents& Zones, const SProfilerReportParams& In, SProfilerHitchResult& Out);
     }
+
+    // CPU profiler captures and their reports.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CProfilerToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // Record a Tracy capture of the running editor and report frame time and the costliest CPU zones and GPU passes per frame. Other calls wait while it records unless bWait is false.
+        FUNCTION(ReadOnly, AnyThread)
+        static FString Capture(const SProfilerCaptureParams& Params, SProfilerCaptureResult& Result);
+
+        // Zones waits for the capture profiler.capture started with bWait false and ranks its zones. Hitches breaks the long frames of a trace down by zone, on the game thread and the workers.
+        FUNCTION(ReadOnly, AnyThread)
+        static FString Report(const SProfilerReportParams& Params, SProfilerReportResult& Result);
+    };
 }

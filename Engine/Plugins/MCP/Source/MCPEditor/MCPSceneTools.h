@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Agent/AgentTool.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
@@ -609,8 +610,6 @@ namespace Lumina
     {
         inline constexpr float GNoGroundHeight = -100000.0f;
 
-        void RegisterSceneTools(FStringView Owner);
-
         // The scene registry a mutation may edit, or null with a reason when there is none or it is the one playing.
         ECS::FRegistry* GetEditableSceneRegistry(FString& OutError);
 
@@ -618,7 +617,7 @@ namespace Lumina
         CWorld* FindGameWorld();
 
         // scene.camera's Set, which moves the editor viewport camera; call on the game thread.
-        Agent::FToolResult SceneCameraSet(const SSceneCameraParams& In, SSceneCameraResult& Out);
+        FString SceneCameraSet(const SSceneCameraParams& In, SSceneCameraResult& Out);
 
         // The first surface under a point, in the game world when one runs, else the editor's; GNoGroundHeight over nothing.
         float GroundHeightAt(float X, float Z);
@@ -629,4 +628,90 @@ namespace Lumina
             return Ground > GNoGroundHeight ? Ground : 0.0f;
         }
     }
+
+    // The open world's entities, systems, tags, selection and camera.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CSceneToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // List entities in the open world with the id every other tool takes. Contains (name) and Tag filter and combine; Limit and Offset page.
+        FUNCTION(ReadOnly)
+        static FString Find(const SFindEntitiesParams& Params, SFindEntitiesResult& Result);
+
+        // Replace the targeted scene's selection with these entity ids, as clicking in the outliner does. An empty list clears it.
+        FUNCTION()
+        static FString Select(const SSelectEntitiesParams& Params, SSelectEntitiesResult& Result);
+
+        // List the world's entity systems, C++ and C#, with their stages and declared order, plus the batches the running schedule placed them in.
+        FUNCTION(ReadOnly)
+        static FString ListSystems(const SListSystemsParams& Params, SListSystemsResult& Result);
+
+        // List every tag in the open world with how many entities carry it.
+        FUNCTION(ReadOnly)
+        static FString ListTags(const SListTagsParams& Params, SListTagsResult& Result);
+
+        // List every component type that can be attached to an entity.
+        FUNCTION(ReadOnly)
+        static FString ListComponentTypes(const SListComponentTypesParams& Params, SListComponentTypesResult& Result);
+
+        // Create an entity in the open world, optionally attaching components to it.
+        FUNCTION()
+        static FString CreateEntity(const SCreateEntityParams& Params, SCreateEntityResult& Result);
+
+        // Report the height of the first surface under each [x,z] point, in the game world when one runs, else the editor's.
+        FUNCTION(ReadOnly)
+        static FString GroundHeight(const SGroundHeightParams& Params, SGroundHeightResult& Result);
+
+        // Get reports the live camera's view (game world when playing) with a key for sequence.shot. Set moves the editor viewport camera to Location, facing Target or Rotation.
+        FUNCTION()
+        static FString Camera(const SSceneCameraParams& Params, SSceneCameraResult& Result);
+    };
+
+    // One entity's components, scripts, tags, properties and place in the hierarchy.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CEntityToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // Report an entity's name, its components and their current values.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SDescribeEntityParams& Params, SDescribeEntityResult& Result);
+
+        // Add or Remove a component on an entity, as one undo step. Remove also detaches a script named as Component.
+        FUNCTION()
+        static FString Component(const SEntityComponentParams& Params, SEntityComponentResult& Result);
+
+        // Add or Remove a C# or C++ entity script class on an entity, as the inspector does. Remove detaches the first of that class.
+        FUNCTION()
+        static FString Script(const SEntityScriptParams& Params, SEntityScriptResult& Result);
+
+        // Add or Remove a tag on a batch of entities, as one undo step. An entity can carry several tags.
+        FUNCTION()
+        static FString Tag(const SEntityTagParams& Params, SEntityTagResult& Result);
+
+        // Set one field on one component or script of an entity, as one undo step.
+        FUNCTION()
+        static FString SetProperty(const SSetPropertyParams& Params, SSetPropertyResult& Result);
+
+        // Duplicate an entity with its components, scripts and children, as the editor's Duplicate does, as one undo step.
+        FUNCTION()
+        static FString Duplicate(const SDuplicateEntityParams& Params, SDuplicateEntityResult& Result);
+
+        // Parent an entity under another, or move it to the world root with an empty Parent, as one undo step.
+        FUNCTION()
+        static FString SetParent(const SSetParentParams& Params, SSetParentResult& Result);
+
+        // Destroy entities and their children, as one undo step.
+        FUNCTION()
+        static FString Destroy(const SDestroyEntitiesParams& Params, SDestroyEntitiesResult& Result);
+
+        // Break destructible entities in the running game into physics fragments, as World.FractureEntity does.
+        FUNCTION()
+        static FString Fracture(const SFractureEntitiesParams& Params, SFractureEntitiesResult& Result);
+    };
 }

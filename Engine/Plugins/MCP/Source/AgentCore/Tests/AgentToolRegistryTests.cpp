@@ -1,257 +1,148 @@
 #include <gtest/gtest.h>
 
+#include "Agent/AgentToolCall.h"
 #include "Agent/AgentToolRegistry.h"
-#include "World/Entity/Components/NameComponent.h"
+#include "AgentTestToolset.h"
 
 using namespace Lumina;
 using namespace Lumina::Agent;
 
 namespace AgentToolRegistryTestsInternal
 {
-    // The Tests module has reflection off, so params come from types the engine already reflects.
-    using FParams = SNameComponent;
-    using FResult = SNameComponent;
-
     constexpr const char* GOwner = "AgentToolRegistryTests";
 
-    // Every test shares the one registry, so each cleans up after itself rather than assuming it is empty.
-    struct FScopedOwner
+    // Every test shares the one registry, so each registers and cleans up its own toolsets.
+    class AgentToolRegistryTest : public testing::Test
     {
-        ~FScopedOwner() { FToolRegistry::Get().UnregisterOwner(GOwner); }
-    };
+    protected:
 
-    bool RegisterEcho(FStringView Name)
-    {
-        return FToolRegistry::Get().Register<FParams, FResult>(
-            GOwner, Name, "Copies the name through.",
-            EToolEffect::ReadOnly, EToolThread::Any,
-            [](const FParams& In, FResult& Out)
-            {
-                Out.Name = In.Name;
-                return FToolResult::Ok("copied");
-            });
-    }
-
-    FToolResult Call(FStringView Name, const FParams& In, FResult& Out)
-    {
-        FTool Tool;
-        if (!FToolRegistry::Get().TryGetTool(Name, Tool))
+        void SetUp() override
         {
-            return FToolResult::Error("not registered");
+            RegisterPendingTypes();
+            Registered = FToolRegistry::Get().RegisterToolset(GOwner, CAgentTestToolset::StaticClass());
         }
 
-        return Tool.Invoke(&In, &Out);
-    }
+        void TearDown() override { FToolRegistry::Get().UnregisterOwner(GOwner); }
+
+        static FTool Find(FStringView Name)
+        {
+            FTool Tool;
+            EXPECT_TRUE(FToolRegistry::Get().TryGetTool(Name, Tool)) << *FString(Name);
+            return Tool;
+        }
+
+        static FToolCallResult Run(FStringView Name, const char* Arguments)
+        {
+            FJsonValue Parsed;
+            EXPECT_TRUE(FJsonValue::Parse(Arguments, Parsed));
+            return CallTool(Find(Name), Move(Parsed));
+        }
+
+        int32 Registered = 0;
+    };
 }
 
 using namespace AgentToolRegistryTestsInternal;
 
-TEST(AgentToolRegistry, ARegisteredToolIsFoundAndCounted)
+TEST_F(AgentToolRegistryTest, EveryStaticFunctionReturningItsFailureBecomesASnakeCaseTool)
 {
-    FScopedOwner Cleanup;
+    EXPECT_EQ(Registered, 4);
+    EXPECT_TRUE(FToolRegistry::Get().Contains("agenttest.double_count"));
+    EXPECT_TRUE(FToolRegistry::Get().Contains("agenttest.repeat"));
+    EXPECT_FALSE(FToolRegistry::Get().Contains("agenttest.returns_nothing"));
+    EXPECT_FALSE(FToolRegistry::Get().Contains("agenttest.not_static"));
+}
+
+TEST_F(AgentToolRegistryTest, SpecifiersAndCommentsDescribeTheTool)
+{
+    const FTool Repeat = Find("agenttest.repeat");
+    EXPECT_EQ(Repeat.Description, "Repeats Text Times times.");
+    EXPECT_EQ(Repeat.Effect, EToolEffect::ReadOnly);
+    EXPECT_EQ(Repeat.Thread, EToolThread::Any);
+
+    const FTool Fail = Find("agenttest.fail");
+    EXPECT_EQ(Fail.Effect, EToolEffect::Mutating);
+    EXPECT_EQ(Fail.Thread, EToolThread::Any);
+
+    EXPECT_EQ(Find("agenttest.double_count").Thread, EToolThread::GameThread);
+    EXPECT_EQ(FToolRegistry::Get().GetToolsetDescription("agenttest"), "Tools the registry tests call.");
+}
+
+TEST_F(AgentToolRegistryTest, ALoneStructSideIsFlattenedAndPlainParametersStayApart)
+{
+    const FTool DoubleCount = Find("agenttest.double_count");
+    EXPECT_EQ(DoubleCount.ParamsType, SAgentTestParams::StaticStruct());
+    EXPECT_EQ(DoubleCount.ResultType, SAgentTestResult::StaticStruct());
+
+    const FTool Repeat = Find("agenttest.repeat");
+    EXPECT_EQ(Repeat.ParamsType, nullptr);
+    EXPECT_EQ(Repeat.ResultType, nullptr);
+
+    const FJsonValue Schema = GenerateArgumentsSchema(Repeat).Schema;
+    EXPECT_TRUE(Schema["properties"].Contains("Text"));
+    EXPECT_FALSE(Schema["properties"].Contains("Repeated")) << "an out parameter is not an argument";
+    EXPECT_EQ(Schema["properties"]["Times"]["default"].AsInt32(), 2);
+}
+
+TEST_F(AgentToolRegistryTest, AFlattenedToolReadsItsFieldsAndWritesItsResult)
+{
+    const FToolCallResult Call = Run("agenttest.double_count", R"({"Count":21,"Payload":{"A":1}})");
+    ASSERT_FALSE(Call.Failed()) << *Call.Failure;
+    EXPECT_EQ(Call.Structured["Doubled"].AsInt32(), 42);
+    EXPECT_EQ(Call.Structured["Payload"].AsString(), R"({"A":1})");
+
+    EXPECT_EQ(Run("agenttest.double_count", "{}").Structured["Doubled"].AsInt32(), 6) << "a struct field keeps its default";
+}
+
+TEST_F(AgentToolRegistryTest, PlainParametersTakeArgumentsAndDefaultsAndAnswerWithTheirOutputs)
+{
+    const FToolCallResult Defaulted = Run("agenttest.repeat", R"({"Text":"ab"})");
+    ASSERT_FALSE(Defaulted.Failed()) << *Defaulted.Failure;
+    EXPECT_EQ(Defaulted.Structured["Repeated"].AsString(), "abab");
+    EXPECT_EQ(Defaulted.Structured["Length"].AsInt32(), 4);
+
+    EXPECT_EQ(Run("agenttest.repeat", R"({"Text":"ab","Times":3})").Structured["Repeated"].AsString(), "ababab");
+}
+
+TEST_F(AgentToolRegistryTest, ARefusedArgumentNeverReachesTheTool)
+{
+    const FToolCallResult Call = Run("agenttest.repeat", R"({"Repeated":"x"})");
+    EXPECT_NE(Call.ArgumentError.Find("agenttest.repeat: 'Repeated' is not an argument"), Constants::kIndexNone) << *Call.ArgumentError;
+    EXPECT_TRUE(Call.Structured.IsNull());
+}
+
+TEST_F(AgentToolRegistryTest, AFailingOrThrowingToolReportsItselfWithoutAResult)
+{
+    const FToolCallResult Failed = Run("agenttest.fail", R"({"Reason":"no"})");
+    EXPECT_EQ(Failed.Failure, "no");
+    EXPECT_TRUE(Failed.Structured.IsNull());
+
+    const FToolCallResult Threw = Run("agenttest.throw", "{}");
+    EXPECT_EQ(Threw.Failure, "The tool failed: kaboom");
+}
+
+TEST_F(AgentToolRegistryTest, RegisteringAgainAddsNothingAndAllToolsetsSkipsKnownOnes)
+{
+    EXPECT_EQ(FToolRegistry::Get().RegisterToolset(GOwner, CAgentTestToolset::StaticClass()), 0);
 
     const int32 Before = FToolRegistry::Get().GetToolCount();
-    ASSERT_TRUE(RegisterEcho("test.echo"));
-
-    EXPECT_TRUE(FToolRegistry::Get().Contains("test.echo"));
-    EXPECT_EQ(FToolRegistry::Get().GetToolCount(), Before + 1);
+    FToolRegistry::Get().RegisterAllToolsets(GOwner);
+    EXPECT_EQ(FToolRegistry::Get().GetToolCount(), Before + 1) << "only the top-level toolset was new";
+    EXPECT_EQ(FToolRegistry::Get().RegisterAllToolsets(GOwner), 0);
 }
 
-TEST(AgentToolRegistry, TheHandlerReceivesTypedParamsAndFillsTypedResults)
+TEST_F(AgentToolRegistryTest, ATopLevelToolsetNamesItsToolsWithoutAPrefix)
 {
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.echo"));
-
-    FParams In;
-    In.Name = "Torch";
-
-    FResult Out;
-    const FToolResult Result = Call("test.echo", In, Out);
-
-    EXPECT_FALSE(Result.bIsError);
-    EXPECT_EQ(Result.Text, "copied");
-    EXPECT_EQ(Out.Name, FName("Torch"));
+    ASSERT_EQ(FToolRegistry::Get().RegisterToolset(GOwner, CAgentTopLevelTestToolset::StaticClass()), 1);
+    EXPECT_TRUE(Run("ping", "{}").Structured["bPong"].AsBool());
 }
 
-TEST(AgentToolRegistry, TheDescriptorCarriesTheReflectedTypesAndFlags)
+TEST_F(AgentToolRegistryTest, UnregisteringAnOwnerDropsItsToolsAndToolsets)
 {
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.echo"));
+    EXPECT_EQ(FToolRegistry::Get().UnregisterOwner(GOwner), 4);
+    EXPECT_FALSE(FToolRegistry::Get().Contains("agenttest.repeat"));
+    EXPECT_TRUE(FToolRegistry::Get().GetToolsetDescription("agenttest").IsEmpty());
 
-    FTool Tool;
-    ASSERT_TRUE(FToolRegistry::Get().TryGetTool("test.echo", Tool));
-
-    EXPECT_EQ(Tool.ParamsType, SNameComponent::StaticStruct());
-    EXPECT_EQ(Tool.ResultType, SNameComponent::StaticStruct());
-    EXPECT_EQ(Tool.Owner, GOwner);
-    EXPECT_EQ(Tool.Description, "Copies the name through.");
-    EXPECT_EQ(Tool.Effect, EToolEffect::ReadOnly);
-    EXPECT_EQ(Tool.Thread, EToolThread::Any);
-}
-
-// A tool with nothing structured to return still has to be callable.
-TEST(AgentToolRegistry, ATextOnlyToolHasNoResultType)
-{
-    FScopedOwner Cleanup;
-
-    ASSERT_TRUE(FToolRegistry::Get().Register<FParams>(
-        GOwner, "test.text_only", "Answers with text alone.",
-        EToolEffect::ReadOnly, EToolThread::Any,
-        [](const FParams& In)
-        {
-            return FToolResult::Ok(FString("saw ") + *In.Name.ToString());
-        }));
-
-    FTool Tool;
-    ASSERT_TRUE(FToolRegistry::Get().TryGetTool("test.text_only", Tool));
-    EXPECT_EQ(Tool.ResultType, nullptr);
-
-    FParams In;
-    In.Name = "Lamp";
-
-    const FToolResult Result = Tool.Invoke(&In, nullptr);
-    EXPECT_FALSE(Result.bIsError);
-    EXPECT_NE(Result.Text.Find("Lamp"), Constants::kIndexNone);
-}
-
-TEST(AgentToolRegistry, AFailingToolReportsItselfWithoutThrowing)
-{
-    FScopedOwner Cleanup;
-
-    ASSERT_TRUE(FToolRegistry::Get().Register<FParams>(
-        GOwner, "test.refuse", "Always refuses.",
-        EToolEffect::ReadOnly, EToolThread::Any,
-        [](const FParams&) { return FToolResult::Error("that entity does not exist"); }));
-
-    FTool Tool;
-    ASSERT_TRUE(FToolRegistry::Get().TryGetTool("test.refuse", Tool));
-
-    FParams In;
-    const FToolResult Result = Tool.Invoke(&In, nullptr);
-
-    EXPECT_TRUE(Result.bIsError);
-    EXPECT_EQ(Result.Text, "that entity does not exist");
-}
-
-// Two owners silently sharing a name would leave both believing they own it.
-TEST(AgentToolRegistry, ADuplicateNameIsRefusedRatherThanReplacing)
-{
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.echo"));
-
-    EXPECT_FALSE(RegisterEcho("test.echo"));
-    EXPECT_EQ(FToolRegistry::Get().GetToolCount() > 0, true);
-}
-
-TEST(AgentToolRegistry, AnEmptyNameIsRefused)
-{
-    FScopedOwner Cleanup;
-    EXPECT_FALSE(RegisterEcho(""));
-}
-
-TEST(AgentToolRegistry, ANullHandlerIsRefused)
-{
-    FScopedOwner Cleanup;
-
-    EXPECT_FALSE(FToolRegistry::Get().Register<FParams>(
-        GOwner, "test.null", "Has no body.",
-        EToolEffect::ReadOnly, EToolThread::Any,
-        TFunction<FToolResult(const FParams&)>()));
-
-    EXPECT_FALSE(FToolRegistry::Get().Contains("test.null"));
-}
-
-TEST(AgentToolRegistry, UnregisteringOneToolLeavesTheRest)
-{
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.Key"));
-    ASSERT_TRUE(RegisterEcho("test.Value"));
-
-    EXPECT_TRUE(FToolRegistry::Get().Unregister("test.Key"));
-    EXPECT_FALSE(FToolRegistry::Get().Unregister("test.Key"));
-    EXPECT_FALSE(FToolRegistry::Get().Contains("test.Key"));
-    EXPECT_TRUE(FToolRegistry::Get().Contains("test.Value"));
-}
-
-// Plugin unload and script reload lean on this, so an owner takes exactly its own tools away.
-TEST(AgentToolRegistry, UnregisteringAnOwnerDropsOnlyItsTools)
-{
-    FScopedOwner Cleanup;
-
-    ASSERT_TRUE(RegisterEcho("test.mine"));
-
-    ASSERT_TRUE(FToolRegistry::Get().Register<FParams>(
-        "SomeOtherOwner", "test.theirs", "Belongs to someone else.",
-        EToolEffect::ReadOnly, EToolThread::Any,
-        [](const FParams&) { return FToolResult::Ok("ok"); }));
-
-    EXPECT_EQ(FToolRegistry::Get().UnregisterOwner(GOwner), 1);
-    EXPECT_FALSE(FToolRegistry::Get().Contains("test.mine"));
-    EXPECT_TRUE(FToolRegistry::Get().Contains("test.theirs"));
-
-    EXPECT_EQ(FToolRegistry::Get().UnregisterOwner("SomeOtherOwner"), 1);
-}
-
-TEST(AgentToolRegistry, ForEachVisitsRegisteredTools)
-{
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.visited"));
-
-    bool bSaw = false;
-    FToolRegistry::Get().ForEachTool([&bSaw](const FTool& Tool)
-    {
-        bSaw = bSaw || Tool.Name == "test.visited";
-    });
-
-    EXPECT_TRUE(bSaw);
-}
-
-TEST(AgentToolRegistry, AMissingToolIsNotHandedBack)
-{
-    FTool Tool;
-    EXPECT_FALSE(FToolRegistry::Get().TryGetTool("test.nothing_here", Tool));
-    EXPECT_FALSE(FToolRegistry::Get().Contains("test.nothing_here"));
-}
-
-// The instance is what the transport fills from JSON, so it has to be live memory of the right shape.
-TEST(AgentToolRegistry, AStructInstanceConstructsAndDestroysItsType)
-{
-    FStructInstance Instance(SNameComponent::StaticStruct());
-
-    ASSERT_TRUE(Instance.IsValid());
-    EXPECT_EQ(Instance.GetType(), SNameComponent::StaticStruct());
-
-    SNameComponent* Typed = static_cast<SNameComponent*>(Instance.Get());
-    Typed->Name = "Constructed";
-    EXPECT_EQ(Typed->Name, FName("Constructed"));
-}
-
-TEST(AgentToolRegistry, AStructInstanceOfNothingIsInvalidRatherThanCrashing)
-{
-    FStructInstance Instance(nullptr);
-    EXPECT_FALSE(Instance.IsValid());
-    EXPECT_EQ(Instance.Get(), nullptr);
-}
-
-// An instance built blind from the descriptor is what tools/call actually does.
-TEST(AgentToolRegistry, AToolRunsAgainstInstancesBuiltFromItsDescriptor)
-{
-    FScopedOwner Cleanup;
-    ASSERT_TRUE(RegisterEcho("test.blind"));
-
-    FTool Tool;
-    ASSERT_TRUE(FToolRegistry::Get().TryGetTool("test.blind", Tool));
-
-    FStructInstance Params(Tool.ParamsType);
-    FStructInstance Result(Tool.ResultType);
-
-    ASSERT_TRUE(Params.IsValid());
-    ASSERT_TRUE(Result.IsValid());
-
-    static_cast<SNameComponent*>(Params.Get())->Name = "Blind";
-
-    const FToolResult Outcome = Tool.Invoke(Params.Get(), Result.Get());
-
-    EXPECT_FALSE(Outcome.bIsError);
-    EXPECT_EQ(static_cast<SNameComponent*>(Result.Get())->Name, FName("Blind"));
+    FTool Missing;
+    EXPECT_FALSE(FToolRegistry::Get().TryGetTool("agenttest.repeat", Missing));
 }

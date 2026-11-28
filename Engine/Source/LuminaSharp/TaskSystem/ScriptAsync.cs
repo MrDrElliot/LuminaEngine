@@ -18,7 +18,7 @@ public enum EScriptAsyncState
 // A frame cannot wait, so an async script function hands native a token it can poll instead of a result.
 internal static class ScriptAsync
 {
-    private static readonly ConcurrentDictionary<ulong, System.Threading.Tasks.Task> Running = new();
+    private static readonly ConcurrentDictionary<ulong, Task> Running = new();
 
     private static ulong NextToken;
 
@@ -26,20 +26,20 @@ internal static class ScriptAsync
 
     internal static bool IsFireAndForget(Type ReturnType)
     {
-        return ReturnType == typeof(System.Threading.Tasks.Task);
+        return ReturnType == typeof(Task);
     }
 
     // Named so the diagnostic can say which spelling to use instead of the one that cannot cross.
     internal static string? WhyUnsupported(Type ReturnType)
     {
-        if (ReturnType == typeof(System.Threading.Tasks.ValueTask))
+        if (ReturnType == typeof(ValueTask))
         {
             return "a ValueTask cannot be polled after it completes. Declare the function as async Task.";
         }
         if (ReturnType.IsGenericType)
         {
             Type Definition = ReturnType.GetGenericTypeDefinition();
-            if (Definition == typeof(System.Threading.Tasks.Task<>) || Definition == typeof(System.Threading.Tasks.ValueTask<>))
+            if (Definition == typeof(Task<>) || Definition == typeof(ValueTask<>))
             {
                 return "an async result has no frame slot to land in. Declare the function as async Task and "
                     + "report the result through an out parameter or a callback.";
@@ -50,7 +50,7 @@ internal static class ScriptAsync
 
     internal static ulong Track(object? Result)
     {
-        if (Result is not System.Threading.Tasks.Task Started)
+        if (Result is not Task Started)
         {
             return 0;
         }
@@ -62,7 +62,7 @@ internal static class ScriptAsync
 
     internal static EScriptAsyncState StateOf(ulong Token)
     {
-        if (!Running.TryGetValue(Token, out System.Threading.Tasks.Task? Started))
+        if (!Running.TryGetValue(Token, out Task? Started))
         {
             return EScriptAsyncState.Unknown;
         }
@@ -79,7 +79,7 @@ internal static class ScriptAsync
 
     internal static void Release(ulong Token)
     {
-        if (Running.TryRemove(Token, out System.Threading.Tasks.Task? Started) && Started.IsFaulted)
+        if (Running.TryRemove(Token, out Task? Started) && Started.IsFaulted)
         {
             Interop.LogException(Started.Exception!);
         }
@@ -94,7 +94,7 @@ internal static class ScriptAsync
             return;
         }
 
-        foreach (KeyValuePair<ulong, System.Threading.Tasks.Task> Pair in Running)
+        foreach (KeyValuePair<ulong, Task> Pair in Running)
         {
             if (Pair.Value.IsCompleted)
             {

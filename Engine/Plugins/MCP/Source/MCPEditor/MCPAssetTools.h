@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -339,8 +340,60 @@ namespace Lumina
         TVector<SAssetInfo> Referencers;
     };
 
-    namespace MCP
+    // Content browser assets and folders, imports, and reflected property edits.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CAssetsToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterAssetTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Find assets by name, path or class, and report the GUID that component fields take.
+        FUNCTION(ReadOnly)
+        static FString Search(const SSearchAssetsParams& Params, SSearchAssetsResult& Result);
+
+        // List content folders and how many assets each holds directly.
+        FUNCTION(ReadOnly)
+        static FString ListFolders(const SListFoldersParams& Params, SListFoldersResult& Result);
+
+        // Create a content folder under /Game/Content, including any missing folders above it.
+        FUNCTION()
+        static FString CreateFolder(const SAssetPathParams& Params, SPathOpResult& Result);
+
+        // Move an asset or folder into DestinationFolder, rename it to NewName, or both. References survive, since they resolve by GUID.
+        FUNCTION()
+        static FString Move(const SMoveAssetParams& Params, SPathOpResult& Result);
+
+        // Copy an asset beside itself as Name_Copy, as the Content Browser's Duplicate does, and save the copy.
+        FUNCTION()
+        static FString Duplicate(const SAssetPathParams& Params, SPathOpResult& Result);
+
+        // Write an asset's package to disk, so edits survive a restart.
+        FUNCTION()
+        static FString Save(const SAssetRefParams& Params, SSaveAssetResult& Result);
+
+        // Import a source file, or every importable file in a directory, into a content folder. Existing assets are skipped unless ReplaceExisting, so a rerun resumes an import that timed out.
+        FUNCTION()
+        static FString Import(const SImportAssetsParams& Params, SImportAssetsResult& Result);
+
+        // List every asset class assets.create can make.
+        FUNCTION(ReadOnly)
+        static FString ListClasses(const SListAssetClassesParams& Params, SListAssetClassesResult& Result);
+
+        // Create an empty asset of any creatable class and save it to disk.
+        FUNCTION()
+        static FString Create(const SCreateAssetParams& Params, SAssetInfo& Result);
+
+        // Report an asset's class, every reflected field, and what references it.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SAssetRefParams& Params, SDescribeAssetResult& Result);
+
+        // Set one field on an asset. Undoable only while the asset is open in an editor.
+        FUNCTION()
+        static FString SetProperty(const SSetAssetPropertyParams& Params, SAssetPropertyResult& Result);
+
+        // Delete an asset from disk. Not undoable. Refuses while other assets reference it unless bForce.
+        FUNCTION()
+        static FString Delete(const SDeleteAssetParams& Params, SDeleteAssetResult& Result);
+    };
 }

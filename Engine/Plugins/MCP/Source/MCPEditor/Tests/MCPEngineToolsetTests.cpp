@@ -1,5 +1,9 @@
-#include "MCPRuntimeTools.h"
+#include "MCPEngineToolset.h"
 #include "MCPToolTestUtil.h"
+#include "Agent/AgentToolCall.h"
+#include "Agent/AgentToolMarshal.h"
+#include "Containers/Algorithm.h"
+#include "Core/Reflection/Type/Function.h"
 #include "ScopedTempMountTestUtil.h"
 
 #include "Config/Config.h"
@@ -10,13 +14,13 @@
 using namespace Lumina;
 using namespace Lumina::MCP;
 
-namespace MCPRuntimeToolsTestsInternal
+namespace MCPEngineToolsetTestsInternal
 {
-    class MCPRuntimeToolsTest : public FRegisteredToolsTest
+    class MCPEngineToolsetTest : public FRegisteredToolsTest
     {
     protected:
 
-        MCPRuntimeToolsTest() : FRegisteredToolsTest("MCPRuntimeToolsTests", &RegisterRuntimeTools) {}
+        MCPEngineToolsetTest() : FRegisteredToolsTest("MCPEngineToolsetTests", &RegisterToolsets<CEngineToolset>) {}
 
         void SetUp() override
         {
@@ -53,13 +57,59 @@ namespace MCPRuntimeToolsTestsInternal
 
         FConfig Config;
         FConfig* PreviousConfig = nullptr;
-        TestUtil::FScopedTempMount Mount{ "/Config", "LuminaMCPRuntimeToolsTests" };
+        TestUtil::FScopedTempMount Mount{ "/Config", "LuminaMCPEngineToolsetTests" };
     };
 }
 
-using namespace MCPRuntimeToolsTestsInternal;
+using namespace MCPEngineToolsetTestsInternal;
 
-TEST_F(MCPRuntimeToolsTest, StatsReportsFrameWindowMemoryAndWorlds)
+TEST_F(MCPEngineToolsetTest, StaticFunctionsBecomeSnakeCaseToolsWithTheirSpecifiers)
+{
+    Agent::FTool GpuProfile;
+    ASSERT_TRUE(Agent::FToolRegistry::Get().TryGetTool("engine.gpu_profile", GpuProfile));
+    EXPECT_EQ(GpuProfile.Effect, Agent::EToolEffect::ReadOnly);
+    EXPECT_NE(GpuProfile.Description.Find("costliest GPU passes"), Constants::kIndexNone);
+
+    Agent::FTool Settings;
+    ASSERT_TRUE(Agent::FToolRegistry::Get().TryGetTool("engine.settings", Settings));
+    EXPECT_EQ(Settings.Effect, Agent::EToolEffect::Mutating);
+
+    EXPECT_FALSE(Agent::FToolRegistry::Get().GetToolsetDescription("engine").IsEmpty());
+}
+
+TEST_F(MCPEngineToolsetTest, ALoneStructArgumentIsFlattenedAndPlainParametersAreArguments)
+{
+    Agent::FTool Stats;
+    ASSERT_TRUE(Agent::FToolRegistry::Get().TryGetTool("engine.stats", Stats));
+    EXPECT_TRUE(Agent::GenerateArgumentsSchema(Stats).Schema["properties"].Contains("Worst"));
+
+    Agent::FTool Status;
+    ASSERT_TRUE(Agent::FToolRegistry::Get().TryGetTool("engine.status", Status));
+    const FJsonValue Schema = Agent::GenerateArgumentsSchema(Status).Schema;
+    EXPECT_TRUE(Schema["properties"].IsEmpty()) << *Schema.ToString();
+
+    const FJsonValue Refused = CallRaw("engine.status", R"({"ProjectName":"x"})");
+    EXPECT_NE(FString(Refused["error"]["message"].AsString()).Find("'ProjectName' is not an argument"), Constants::kIndexNone) << *Refused.ToString();
+}
+
+TEST_F(MCPEngineToolsetTest, ACppDefaultArgumentIsAdvertisedAndAppliedWhenLeftOut)
+{
+    Agent::FTool GpuProfile;
+    ASSERT_TRUE(Agent::FToolRegistry::Get().TryGetTool("engine.gpu_profile", GpuProfile));
+    EXPECT_EQ(Agent::GenerateArgumentsSchema(GpuProfile).Schema["properties"]["Top"]["default"].AsInt32(), 25);
+
+    FFunctionFrame Frame(*GpuProfile.Function);
+    ASSERT_TRUE(Agent::ReadFunctionArguments(FJsonValue::MakeObject(), *GpuProfile.Function, Frame.GetMemory()).IsValid());
+
+    FProperty* const* Top = Algo::FindIf(GpuProfile.Function->GetArguments(), [](FProperty* Property) { return Property->GetPropertyName() == FName("Top"); });
+    ASSERT_NE(Top, GpuProfile.Function->GetArguments().end());
+    EXPECT_EQ(*(*Top)->GetValuePtr<int32>(Frame.GetMemory()), 25);
+
+    ASSERT_TRUE(Agent::ReadFunctionArguments(FJsonValue::MakeObject({ { "Top", 3 } }), *GpuProfile.Function, Frame.GetMemory()).IsValid());
+    EXPECT_EQ(*(*Top)->GetValuePtr<int32>(Frame.GetMemory()), 3);
+}
+
+TEST_F(MCPEngineToolsetTest, StatsReportsFrameWindowMemoryAndWorlds)
 {
     const FJsonValue Stats = ExpectSucceeded("engine.stats", R"({"Worst":3})")["structuredContent"];
     for (const char* Field : { "Frames", "WindowSeconds", "MeanMs", "P99Ms", "MaxMs", "Over50Ms", "GpuUsageMB", "TrackedNativeMB" })
@@ -75,7 +125,7 @@ TEST_F(MCPRuntimeToolsTest, StatsReportsFrameWindowMemoryAndWorlds)
     EXPECT_TRUE(Stats["Worlds"].IsArray() || Stats["Worlds"].IsNull());
 }
 
-TEST_F(MCPRuntimeToolsTest, MemoryReportsProcessLedgerAndCategories)
+TEST_F(MCPEngineToolsetTest, MemoryReportsProcessLedgerAndCategories)
 {
     const FJsonValue Report = ExpectSucceeded("engine.memory", R"({"Top":4,"bCollectManaged":false})")["structuredContent"];
     EXPECT_GT(Report["ProcessMB"].AsInt32(), 0);
@@ -88,7 +138,7 @@ TEST_F(MCPRuntimeToolsTest, MemoryReportsProcessLedgerAndCategories)
     EXPECT_TRUE(Report["GpuHeaps"].IsArray() || Report["GpuHeaps"].IsNull());
 }
 
-TEST_F(MCPRuntimeToolsTest, SettingsGetListsClassesAndReadsOneByDisplayName)
+TEST_F(MCPEngineToolsetTest, SettingsGetListsClassesAndReadsOneByDisplayName)
 {
     const FJsonValue Listed = ExpectSucceeded("engine.settings", R"({})")["structuredContent"]["Classes"];
     bool bListed = false;
@@ -109,7 +159,7 @@ TEST_F(MCPRuntimeToolsTest, SettingsGetListsClassesAndReadsOneByDisplayName)
     EXPECT_EQ(Values["HeadlessTickRate"].AsInt32(-1), ProjectSettings()->HeadlessTickRate);
 }
 
-TEST_F(MCPRuntimeToolsTest, SettingsSetAppliesSavesAndRestores)
+TEST_F(MCPEngineToolsetTest, SettingsSetAppliesSavesAndRestores)
 {
     const int32 Original = ProjectSettings()->HeadlessTickRate;
     const int32 Changed = Original == 123 ? 124 : 123;
@@ -126,7 +176,7 @@ TEST_F(MCPRuntimeToolsTest, SettingsSetAppliesSavesAndRestores)
     EXPECT_EQ(SavedTickRate(), Original);
 }
 
-TEST_F(MCPRuntimeToolsTest, SettingsRefuseUnknownClassPathAndValue)
+TEST_F(MCPEngineToolsetTest, SettingsRefuseUnknownClassPathAndValue)
 {
     const int32 Original = ProjectSettings()->HeadlessTickRate;
 

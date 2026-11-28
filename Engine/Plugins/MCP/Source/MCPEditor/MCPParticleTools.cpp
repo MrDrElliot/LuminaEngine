@@ -348,12 +348,12 @@ namespace Lumina::MCP
             }
         }
 
-        Agent::FToolResult AddEmitter(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString AddEmitter(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             CParticleEmitter* Emitter = System->AddEmitter();
             if (Emitter == nullptr)
             {
-                return Agent::FToolResult::Error("The system refused to add an emitter.");
+                return "The system refused to add an emitter.";
             }
 
             if (!In.Name.IsEmpty())
@@ -370,95 +370,95 @@ namespace Lumina::MCP
             }
 
             MarkSystemDirty(System);
-            return Agent::FToolResult::Ok(Lumina::Format("Added emitter {} '{}'. Compile before it draws.", Out.Index, Out.Name));
+            return {};
         }
 
-        Agent::FToolResult AddEmitterAsset(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString AddEmitterAsset(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             CObject* Asset = nullptr;
             FString Error;
             if (!Agent::ResolveAssetObject(FStringView(In.Asset), Asset, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CParticleEmitter* Emitter = Cast<CParticleEmitter>(Asset);
             if (Emitter == nullptr || !Emitter->IsAsset())
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' is not a particle emitter asset.", In.Asset));
+                return Lumina::Format("'{}' is not a particle emitter asset.", In.Asset);
             }
 
             System->Emitters.Add(Emitter);
             Out.Index = System->Emitters.Num() - 1;
             Out.Name  = Emitter->EmitterName;
             MarkSystemDirty(System);
-            return Agent::FToolResult::Ok(Lumina::Format("Shared emitter asset '{}' as emitter {}.", *Emitter->GetName(), Out.Index));
+            return {};
         }
 
-        Agent::FToolResult RemoveEmitter(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString RemoveEmitter(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             if (!System->RemoveEmitter(System->Emitters[In.Emitter].Get()))
             {
-                return Agent::FToolResult::Error("That is the only emitter, and a system needs at least one.");
+                return "That is the only emitter, and a system needs at least one.";
             }
 
             Out.bSucceeded = true;
             MarkSystemDirty(System);
-            return Agent::FToolResult::Ok(Lumina::Format("Removed emitter {}.", In.Emitter));
+            return {};
         }
 
-        Agent::FToolResult MakeEmitterLocal(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString MakeEmitterLocal(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             if (System->Emitters[In.Emitter]->GetPackage() == System->GetPackage())
             {
-                return Agent::FToolResult::Error(Lumina::Format("Emitter {} already belongs to the system.", In.Emitter));
+                return Lumina::Format("Emitter {} already belongs to the system.", In.Emitter);
             }
 
             Out.bSucceeded = ParticleOps::MakeEmitterLocal(System, In.Emitter) != nullptr;
             MarkSystemDirty(System);
-            return Out.bSucceeded ? Agent::FToolResult::Ok(Lumina::Format("Emitter {} is now the system's own copy.", In.Emitter))
-                                  : Agent::FToolResult::Error("The copy failed.");
+            return Out.bSucceeded ? FString()
+                                  : FString("The copy failed.");
         }
 
-        Agent::FToolResult SaveEmitterAsAsset(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString SaveEmitterAsAsset(CParticleSystem* System, const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             FString Error;
             if (!IsWellFormedAssetPath(In.Path, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
             {
-                return Agent::FToolResult::Error("Assets belong under /Game/Content, since nothing scans for assets elsewhere.");
+                return "Assets belong under /Game/Content, since nothing scans for assets elsewhere.";
             }
 
             CParticleEmitter* Asset = ParticleOps::SaveEmitterAsAsset(System, In.Emitter, FStringView(*In.Path, In.Path.Len()));
             if (Asset == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("Could not save emitter {} to '{}'.", In.Emitter, In.Path));
+                return Lumina::Format("Could not save emitter {} to '{}'.", In.Emitter, In.Path);
             }
 
             Out.Guid = FString(*Asset->GetGUID().ToString());
             Out.Path = FString(*Asset->GetPackage()->GetPackagePath());
             MarkSystemDirty(System);
-            return Agent::FToolResult::Ok(Lumina::Format("Saved emitter {} as {}.", In.Emitter, Out.Path));
+            return {};
         }
 
-        Agent::FToolResult EmitterTool(const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+        FString EmitterTool(const SParticleEmitterParams& In, SParticleEmitterResult& Out)
         {
             TStrongObjectPtr<CParticleSystem> Held;
             CParticleSystem* System = nullptr;
             FString Error;
             if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             const bool bNeedsEmitter = In.Action != EParticleEmitterAction::Add && In.Action != EParticleEmitterAction::AddAsset;
             if (bNeedsEmitter && !CheckEmitter(System, In.Emitter, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             switch (In.Action)
@@ -469,27 +469,27 @@ namespace Lumina::MCP
                 case EParticleEmitterAction::MakeLocal:   return MakeEmitterLocal(System, In, Out);
                 case EParticleEmitterAction::SaveAsAsset: return SaveEmitterAsAsset(System, In, Out);
             }
-            return Agent::FToolResult::Error("Unknown emitter action.");
+            return "Unknown emitter action.";
         }
 
-        Agent::FToolResult AddModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
+        FString AddModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
         {
             FString Error;
             if (!CheckEmitter(System, In.Emitter, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CClass* ModuleClass = ParticleOps::ResolveModuleType(FStringView(In.ModuleType));
             if (ModuleClass == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("No particle module type is named '{}'. Use particle.list_module_types.", In.ModuleType));
+                return Lumina::Format("No particle module type is named '{}'. Use particle.list_module_types.", In.ModuleType);
             }
 
             CParticleModule* Module = ParticleOps::AddModule(System, In.Emitter, ModuleClass, In.Index);
             if (Module == nullptr)
             {
-                return Agent::FToolResult::Error("The emitter refused that module.");
+                return "The emitter refused that module.";
             }
 
             const EParticleModuleStage Stage = Module->GetStage();
@@ -505,53 +505,52 @@ namespace Lumina::MCP
             Out.Stage  = ParticleOps::StageName(Stage);
             Out.Values = EditableValues(Module->GetClass(), Module);
             MarkSystemDirty(System, In.Emitter);
-            return Agent::FToolResult::Ok(Lumina::Format("Added {} as {} module {} on '{}'. Compile before it takes effect.",
-                Module->GetDisplayName(), Out.Stage, Out.Index, EmitterName(System, In.Emitter)));
+            return {};
         }
 
-        Agent::FToolResult RemoveModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
+        FString RemoveModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
         {
             FString Error;
             EParticleModuleStage Stage;
             CParticleModule* Module = nullptr;
             if (!ResolveModule(System, In.Emitter, In.Stage, In.Index, Stage, Module, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             Out.bSucceeded = ParticleOps::RemoveModule(System, In.Emitter, Stage, In.Index);
             MarkSystemDirty(System, In.Emitter);
-            return Agent::FToolResult::Ok(Lumina::Format("Removed {} module {}. Compile before it takes effect.", In.Stage, In.Index));
+            return {};
         }
 
-        Agent::FToolResult MoveModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
+        FString MoveModule(CParticleSystem* System, const SParticleModuleParams& In, SParticleModuleResult& Out)
         {
             FString Error;
             EParticleModuleStage Stage;
             CParticleModule* Module = nullptr;
             if (!ResolveModule(System, In.Emitter, In.Stage, In.Index, Stage, Module, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             if (!ParticleOps::MoveModule(System, In.Emitter, Stage, In.Index, In.NewIndex))
             {
-                return Agent::FToolResult::Error(Lumina::Format("{} is not a position in that stack.", In.NewIndex));
+                return Lumina::Format("{} is not a position in that stack.", In.NewIndex);
             }
 
             Out.bSucceeded = true;
             MarkSystemDirty(System, In.Emitter);
-            return Agent::FToolResult::Ok(Lumina::Format("Moved {} module {} to {}. Compile before it takes effect.", In.Stage, In.Index, In.NewIndex));
+            return {};
         }
 
-        Agent::FToolResult ModuleTool(const SParticleModuleParams& In, SParticleModuleResult& Out)
+        FString ModuleTool(const SParticleModuleParams& In, SParticleModuleResult& Out)
         {
             TStrongObjectPtr<CParticleSystem> Held;
             CParticleSystem* System = nullptr;
             FString Error;
             if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             switch (In.Action)
@@ -560,21 +559,21 @@ namespace Lumina::MCP
                 case EParticleModuleAction::Remove: return RemoveModule(System, In, Out);
                 case EParticleModuleAction::Move:   return MoveModule(System, In, Out);
             }
-            return Agent::FToolResult::Error("Unknown module action.");
+            return "Unknown module action.";
         }
 
-        Agent::FToolResult SetUserParameter(CParticleSystem* System, const SParticleUserParameterParams& In, SParticleEditResult& Out)
+        FString SetUserParameter(CParticleSystem* System, const SParticleUserParameterParams& In, SParticleEditResult& Out)
         {
             if (In.Name.IsEmpty())
             {
-                return Agent::FToolResult::Error("A parameter needs a name.");
+                return "A parameter needs a name.";
             }
 
             SParticleParameter Param;
             Param.Name = FName(*In.Name);
             if (!ParseParameterType(In.Type, Param.Type))
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' is not a parameter type. Use Float, Int, Bool, Vec2, Vec3, Vec4 or Color.", In.Type));
+                return Lumina::Format("'{}' is not a parameter type. Use Float, Int, Bool, Vec2, Vec3, Vec4 or Color.", In.Type);
             }
 
             FJsonValue Value;
@@ -582,7 +581,7 @@ namespace Lumina::MCP
             const bool bParsed = FJsonValue::Parse(In.Value, Value);
             if (!bParsed || !ReadParameterValue(Value, Param, Error))
             {
-                return Agent::FToolResult::Error(!bParsed ? FString("Value is not JSON.") : Error);
+                return !bParsed ? FString("Value is not JSON.") : Error;
             }
 
             bool bReplaced = false;
@@ -602,10 +601,10 @@ namespace Lumina::MCP
 
             Out.bSucceeded = true;
             MarkSystemDirty(System);
-            return Agent::FToolResult::Ok(Lumina::Format("{} {} is {}.", In.Type, In.Name, ParameterValueJson(Param).ToString()));
+            return {};
         }
 
-        Agent::FToolResult RemoveUserParameter(CParticleSystem* System, const SParticleUserParameterParams& In, SParticleEditResult& Out)
+        FString RemoveUserParameter(CParticleSystem* System, const SParticleUserParameterParams& In, SParticleEditResult& Out)
         {
             const FName Name(*In.Name);
             for (int32 i = 0; i < System->UserParameters.Num(); ++i)
@@ -615,21 +614,21 @@ namespace Lumina::MCP
                     System->UserParameters.RemoveAt(i);
                     Out.bSucceeded = true;
                     MarkSystemDirty(System);
-                    return Agent::FToolResult::Ok(Lumina::Format("Removed {}.", In.Name));
+                    return {};
                 }
             }
 
-            return Agent::FToolResult::Error(Lumina::Format("There is no parameter named {}.", In.Name));
+            return Lumina::Format("There is no parameter named {}.", In.Name);
         }
 
-        Agent::FToolResult UserParameterTool(const SParticleUserParameterParams& In, SParticleEditResult& Out)
+        FString UserParameterTool(const SParticleUserParameterParams& In, SParticleEditResult& Out)
         {
             TStrongObjectPtr<CParticleSystem> Held;
             CParticleSystem* System = nullptr;
             FString Error;
             if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             switch (In.Action)
@@ -637,525 +636,407 @@ namespace Lumina::MCP
                 case EParticleUserParameterAction::Set:    return SetUserParameter(System, In, Out);
                 case EParticleUserParameterAction::Remove: return RemoveUserParameter(System, In, Out);
             }
-            return Agent::FToolResult::Error("Unknown user parameter action.");
-        }
-
-        void RegisterParticleListModuleTypes(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListParticleModuleTypesParams, SListParticleModuleTypesResult>(
-                Owner, "particle.list_module_types",
-                "List every module type that can go in an emitter's Spawn, Update, Grid or Target stack.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListParticleModuleTypesParams& In, SListParticleModuleTypesResult& Out)
-                {
-                    for (CClass* Class : ParticleOps::GetModuleTypes())
-                    {
-                        CParticleModule* CDO = Class->GetDefaultObject<CParticleModule>();
-                        SParticleModuleTypeInfo Info;
-                        Info.Name        = FString(*Class->GetName().ToString());
-                        Info.DisplayName = CDO->GetDisplayName();
-                        Info.Category    = CDO->GetCategory();
-                        Info.Stage       = ParticleOps::StageName(CDO->GetStage());
-                        Info.Description = CDO->GetTooltip();
-
-                        if (!ContainsText(FStringView(Info.Name), In.Contains)
-                            && !ContainsText(FStringView(Info.DisplayName), In.Contains)
-                            && !ContainsText(FStringView(Info.Category), In.Contains)
-                            && !ContainsText(FStringView(Info.Stage), In.Contains))
-                        {
-                            continue;
-                        }
-
-                        if (In.bIncludeSchema)
-                        {
-                            const Agent::FSchemaResult Schema = Agent::GenerateSchema(Class);
-                            if (Schema.IsValid())
-                            {
-                                Info.ParameterSchema = Schema.Schema.ToString();
-                            }
-                        }
-
-                        Out.Types.Add(Move(Info));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} particle module type(s).", Out.Types.Num()));
-                });
-        }
-
-        void RegisterParticleDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleSystemParams, SDescribeParticleSystemResult>(
-                Owner, "particle.describe",
-                "Report a particle system's user parameters, emitters, their settings and every module stack with each module's values.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SParticleSystemParams& In, SDescribeParticleSystemResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    FString Error;
-                    if (!ResolveSystem(In.System, EParticleAccess::Read, Held, System, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.Name = FString(*System->GetName().ToString());
-                    for (const SParticleParameter& Param : System->UserParameters)
-                    {
-                        SParticleUserParameterInfo Info;
-                        Info.Name  = FString(*Param.Name.ToString());
-                        Info.Type  = ParameterTypeNames[(int32)Param.Type];
-                        Info.Value = ParameterValueJson(Param).ToString();
-                        Out.UserParameters.Add(Move(Info));
-                    }
-
-                    for (int32 Index = 0; Index < System->Emitters.Num(); ++Index)
-                    {
-                        CParticleEmitter* Emitter = System->Emitters[Index].Get();
-                        if (Emitter == nullptr)
-                        {
-                            continue;
-                        }
-
-                        SParticleEmitterInfo Info;
-                        Info.Index       = Index;
-                        Info.Name        = Emitter->EmitterName;
-                        Info.bCompiled   = Emitter->HasCustomComputeShader();
-                        Info.SharedAsset = Emitter->GetPackage() != System->GetPackage() ? FString(*Emitter->GetPackage()->GetPackagePath()) : FString();
-                        Info.Settings    = EditableValues(Emitter->GetClass(), Emitter);
-                        for (const PropertyValidation::FPropertyError& Error : PropertyValidation::CollectErrors(Emitter->GetClass(), Emitter))
-                        {
-                            Info.Problems.Add(Lumina::Format("{}: {}", Error.Property->GetPropertyDisplayName(), Error.Reason));
-                        }
-                        CollectModules(System, Index, EParticleModuleStage::Spawn, Info.SpawnModules);
-                        CollectModules(System, Index, EParticleModuleStage::Update, Info.UpdateModules);
-                        CollectModules(System, Index, EParticleModuleStage::Grid, Info.GridModules);
-                        CollectModules(System, Index, EParticleModuleStage::Target, Info.TargetModules);
-                        Out.Emitters.Add(Move(Info));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("'{}' has {} emitter(s).", Out.Name, Out.Emitters.Num()));
-                });
-        }
-
-        void RegisterParticleCreate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SCreateParticleSystemParams, SCreateParticleSystemResult>(
-                Owner, "particle.create",
-                "Create a particle system asset with one emitter, compiled and saved so it can be placed right away.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateParticleSystemParams& In, SCreateParticleSystemResult& Out)
-                {
-                    FFixedString Path;
-                    FString Error;
-                    if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    // Held strongly, since the export table only watches it and a compile job releasing its ref would free it.
-                    const TStrongObjectPtr<CParticleSystem> System(CFactoryRegistry::Get().FindFactory(CParticleSystem::StaticClass())->TryCreateNew<CParticleSystem>(FStringView(*Path, Path.Len())));
-                    if (!System || System->Emitters.IsEmpty())
-                    {
-                        if (System)
-                        {
-                            CFactory::DiscardNew(System.Get());
-                        }
-                        return Agent::FToolResult::Error(Lumina::Format("Could not create a particle system at {}.", Path));
-                    }
-
-                    ParticleOps::FindOrCreateStack(System.Get(), 0);
-                    if (!In.bStarterStack)
-                    {
-                        ClearStacks(System.Get(), 0);
-                    }
-
-                    FParticleEmitterCompileOutput Compiled;
-                    if (In.bStarterStack)
-                    {
-                        ParticleOps::CompileEmitter(System.Get(), 0, Compiled);
-                    }
-
-                    if (!CPackage::SavePackage(System->GetPackage(), Path))
-                    {
-                        CFactory::DiscardNew(System.Get());
-                        return Agent::FToolResult::Error(Lumina::Format("Could not save {}.", Path));
-                    }
-
-                    FAssetRegistry::Get().AssetCreated(System.Get());
-                    Out.Path = FString(*Path);
-                    Out.Guid = FString(*System->GetGUID().ToString());
-                    return Agent::FToolResult::Ok(Lumina::Format("Created {}.", Out.Path));
-                });
-        }
-
-        void RegisterParticleCompile(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleSystemParams, SCompileParticleSystemResult>(
-                Owner, "particle.compile",
-                "Compile every emitter's module stacks into its shader and report what failed. Save with assets.save.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SParticleSystemParams& In, SCompileParticleSystemResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    FString Error;
-                    if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.bSucceeded = true;
-
-                    // Stopping at the first failure would leave the later emitters without a shader.
-                    for (int32 Index = 0; Index < System->Emitters.Num(); ++Index)
-                    {
-                        if (System->Emitters[Index] == nullptr)
-                        {
-                            continue;
-                        }
-
-                        FParticleEmitterCompileOutput Compiled;
-                        Out.bSucceeded &= ParticleOps::CompileEmitter(System, Index, Compiled);
-                        MarkSystemDirty(System, Index);
-                        const FString Prefix = EmitterName(System, Index) + ": ";
-                        for (const FString& Item : Compiled.Errors)
-                        {
-                            Out.Errors.Add(Prefix + Item);
-                        }
-                        for (const FString& Item : Compiled.Notes)
-                        {
-                            Out.Notes.Add(Prefix + Item);
-                        }
-                    }
-
-                    return Out.bSucceeded
-                        ? Agent::FToolResult::Ok(Lumina::Format("Compiled {} emitter(s).", System->Emitters.Num()))
-                        : Agent::FToolResult::Ok(Lumina::Format("{} error(s) while compiling.", Out.Errors.Num()));
-                });
-        }
-
-        void RegisterParticleEmitter(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleEmitterParams, SParticleEmitterResult>(
-                Owner, "particle.emitter",
-                "Edit a system's emitters: Add a new one, AddAsset to share an emitter asset, Remove one (never the last), "
-                "MakeLocal to copy a shared asset into the system, or SaveAsAsset to save one as a shared asset.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                &EmitterTool);
-        }
-
-        void RegisterParticleSetEmitterProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetParticleEmitterPropertyParams, SParticlePropertyResult>(
-                Owner, "particle.set_emitter_property",
-                "Set one emitter setting, such as SpawnRate, BurstCount, MaxParticles, Duration, bLooping, BlendMode or Material. Takes effect without a compile.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetParticleEmitterPropertyParams& In, SParticlePropertyResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    FString Error;
-                    if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error) || !CheckEmitter(System, In.Emitter, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!ApplyPropertyJson(System->Emitters[In.Emitter].Get(), In.Path, In.Value, true, Out, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    MarkSystemDirty(System, In.Emitter);
-                    return Agent::FToolResult::Ok(Lumina::Format("Emitter {} {} is now {}.", In.Emitter, In.Path, Out.Current));
-                });
-        }
-
-        void RegisterParticleModule(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleModuleParams, SParticleModuleResult>(
-                Owner, "particle.module",
-                "Add, Remove or Move a module in an emitter's stack. Add takes ModuleType, which picks the stage; Remove and Move "
-                "take Stage and Index. Modules run top to bottom. Compile afterwards.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                &ModuleTool);
-        }
-
-        void RegisterParticleSetModuleProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetParticleModulePropertyParams, SParticlePropertyResult>(
-                Owner, "particle.set_module_property",
-                "Set one module input, such as Color.Constant, or bind it to a user parameter via Color.ParameterName. "
-                "Applies live on a compiled emitter unless bNeedsCompile is true.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetParticleModulePropertyParams& In, SParticlePropertyResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    FString Error;
-                    EParticleModuleStage Stage;
-                    CParticleModule* Module = nullptr;
-                    if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error)
-                        || !ResolveModule(System, In.Emitter, In.Stage, In.Index, Stage, Module, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!ApplyPropertyJson(Module, In.Path, In.Value, false, Out, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    // An enum picks a code branch rather than a slot value, which only a recompile can change.
-                    Out.bNeedsCompile = !ParticleOps::RefreshModuleParams(System, In.Emitter);
-                    MarkSystemDirty(System, In.Emitter);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} module {} {} is now {}{}", In.Stage, In.Index, In.Path, Out.Current,
-                        Out.bNeedsCompile ? ". Compile before it takes effect." : ", live."));
-                });
-        }
-
-        void RegisterParticleUserParameter(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleUserParameterParams, SParticleEditResult>(
-                Owner, "particle.user_parameter",
-                "Set declares or changes a named system parameter; Remove deletes it, and inputs bound to it fall back to their constant. "
-                "Bind an input by setting its ParameterName with particle.set_module_property.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                &UserParameterTool);
-        }
-
-        void RegisterParticleGraphDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SParticleGraphParams, SParticleGraphResult>(
-                Owner, "particle.graph_describe",
-                "Report a Graph Module's nodes, pins and links, and every node type it can take.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SParticleGraphParams& In, SParticleGraphResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    CParticleNodeGraph* Graph = nullptr;
-                    FString Error;
-                    if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Read, Held, System, Graph, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    for (const TStrongObjectPtr<CEdGraphNode>& Node : Graph->Nodes)
-                    {
-                        SGraphNodeInfo& Info = Out.Nodes.EmplaceGetRef();
-                        Info.Id          = Node->GetNodeID();
-                        Info.Type        = FString(*Node->GetClass()->GetName().ToString());
-                        Info.DisplayName = FString(Node->GetNodeDisplayName());
-                        Info.X           = Node->GetNodeX();
-                        Info.Y           = Node->GetNodeY();
-                        Info.Values      = EditableValues(Node->GetClass(), Node.Get());
-                        CollectPins(Node.Get(), Info.Pins);
-                    }
-
-                    for (CClass* Class : NodeGraphOps::GetPlaceableNodeTypes(CParticleNodeGraph::StaticClass()))
-                    {
-                        TVector<FGraphNodeVariant> Variants;
-                        CEdGraphNode* CDO = Class->GetDefaultObject<CEdGraphNode>();
-                        CDO->GetVariants(Variants);
-                        if (Variants.IsEmpty())
-                        {
-                            Out.NodeTypes.Emplace(CDO->GetNodeDisplayName());
-                        }
-                        for (const FGraphNodeVariant& Variant : Variants)
-                        {
-                            Out.NodeTypes.Add(Variant.DisplayName);
-                        }
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} node(s), {} node type(s).", Out.Nodes.Num(), Out.NodeTypes.Num()));
-                });
-        }
-
-        void RegisterParticleGraphAddNode(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAddParticleGraphNodeParams, SAddParticleGraphNodeResult>(
-                Owner, "particle.graph_add_node",
-                "Add a node to a Graph Module and report its pins. Sinks such as Set Particle write once every sink has read its inputs, top to bottom.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAddParticleGraphNodeParams& In, SAddParticleGraphNodeResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    CParticleNodeGraph* Graph = nullptr;
-                    FString Error;
-                    if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CClass* NodeClass = nullptr;
-                    FName Variant;
-                    if (!ResolveGraphNodeType(FStringView(In.NodeType), NodeClass, Variant))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("'{}' is not a particle graph node. particle.graph_describe lists them.", In.NodeType));
-                    }
-
-                    CEdGraphNode* Node = NodeGraphOps::AddNode(Graph, NodeClass, In.X, In.Y, Variant);
-                    if (Node == nullptr)
-                    {
-                        return Agent::FToolResult::Error("The node could not be created.");
-                    }
-
-                    Out.Id = Node->GetNodeID();
-                    CollectPins(Node, Out.Pins);
-                    MarkSystemDirty(System, In.Emitter);
-                    return Agent::FToolResult::Ok(Lumina::Format("Added {} as node {}. Compile to run it.", Node->GetNodeDisplayName(), Out.Id));
-                });
-        }
-
-        void RegisterParticleGraphConnect(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SConnectParticleGraphParams, SParticleEditResult>(
-                Owner, "particle.graph_connect",
-                "Wire one node's output pin into another node's input pin in a Graph Module.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SConnectParticleGraphParams& In, SParticleEditResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    CParticleNodeGraph* Graph = nullptr;
-                    FString Error;
-                    if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CEdGraphNode* From = NodeGraphOps::FindNode(Graph, In.FromNode);
-                    CEdGraphNode* To   = NodeGraphOps::FindNode(Graph, In.ToNode);
-                    if (From == nullptr || To == nullptr)
-                    {
-                        return Agent::FToolResult::Error("Both nodes have to be in this graph.");
-                    }
-
-                    CEdNodeGraphPin* Output = NodeGraphOps::FindPin(From, FStringView(In.FromPin), ENodePinDirection::Output);
-                    CEdNodeGraphPin* Input  = NodeGraphOps::FindPin(To, FStringView(In.ToPin), ENodePinDirection::Input);
-                    if (Output == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("No output '{}'. It has {}.", In.FromPin, NodeGraphOps::DescribePinNames(From, ENodePinDirection::Output)));
-                    }
-                    if (Input == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("No input '{}'. It has {}.", In.ToPin, NodeGraphOps::DescribePinNames(To, ENodePinDirection::Input)));
-                    }
-                    if (!NodeGraphOps::ConnectPins(Graph, Output, Input, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    MarkSystemDirty(System, In.Emitter);
-                    return Agent::FToolResult::Ok("Connected. Compile to run it.");
-                });
-        }
-
-        void RegisterParticleGraphSetNodeProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetParticleGraphNodePropertyParams, SParticlePropertyResult>(
-                Owner, "particle.graph_set_node_property",
-                "Set one field on a Graph Module's node, such as a Parameter's Value.Constant or a grid node's Channel.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetParticleGraphNodePropertyParams& In, SParticlePropertyResult& Out)
-                {
-                    TStrongObjectPtr<CParticleSystem> Held;
-                    CParticleSystem* System = nullptr;
-                    CParticleNodeGraph* Graph = nullptr;
-                    FString Error;
-                    if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CEdGraphNode* Node = NodeGraphOps::FindNode(Graph, In.Node);
-                    if (Node == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("No node {} is in this graph.", In.Node));
-                    }
-
-                    if (!ApplyPropertyJson(Node, In.Path, In.Value, false, Out, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.bNeedsCompile = !ParticleOps::RefreshModuleParams(System, In.Emitter);
-                    MarkSystemDirty(System, In.Emitter);
-                    return Agent::FToolResult::Ok(Lumina::Format("Node {} {} is now {}{}", In.Node, In.Path, Out.Current,
-                        Out.bNeedsCompile ? ". Compile before it takes effect." : ", live."));
-                });
-        }
-
-        void RegisterParticleSetArray(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetParticleArrayParams, SParticleEditResult>(
-                Owner, "particle.set_array",
-                "Hand an entity's particle system a named array of float4 values, as a script's SetArray does, from the next frame on.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetParticleArrayParams& In, SParticleEditResult& Out)
-                {
-                    SParticleSystemComponent* Component = nullptr;
-                    FString Error;
-                    if (!ResolveParticleComponent(In.Entity, Component, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Component->SetArray(FName(*In.Name), In.Values);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} now holds {} value(s).", In.Name, In.Values.Num()));
-                });
-        }
-
-        void RegisterParticleSampleGrid(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSampleParticleGridParams, SSampleParticleGridResult>(
-                Owner, "particle.sample_grid",
-                "Read a grid channel at a world position from the CPU copy an emitter with Read Back Grid sends, as a script's SampleGrid does.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SSampleParticleGridParams& In, SSampleParticleGridResult& Out)
-                {
-                    SParticleSystemComponent* Component = nullptr;
-                    FString Error;
-                    if (!ResolveParticleComponent(In.Entity, Component, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    const auto Snapshot = Algo::FindIf(Component->GridSnapshots, [&](const FParticleGridSnapshot& Candidate) { return Candidate.EmitterIndex == In.Emitter; });
-                    Out.bHasSnapshot = Snapshot != Component->GridSnapshots.end();
-                    if (Out.bHasSnapshot)
-                    {
-                        for (const FName& Channel : Snapshot->ChannelNames)
-                        {
-                            Out.Channels.Emplace(*Channel.ToString());
-                        }
-                    }
-                    Out.Value = Component->SampleGrid(In.Emitter, FName(*In.Channel), In.Position);
-                    return Agent::FToolResult::Ok(Out.bHasSnapshot ? Lumina::Format("{} is {}.", In.Channel, Out.Value)
-                                                                   : FString("No grid copy has come back for that emitter yet."));
-                });
+            return "Unknown user parameter action.";
         }
     }
+}
 
-    using namespace MCPParticleToolsInternal;
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPParticleToolsInternal;
 
-    void RegisterParticleTools(FStringView Owner)
+    FString CParticleToolset::ListModuleTypes(const SListParticleModuleTypesParams& In, SListParticleModuleTypesResult& Out)
     {
-        RegisterParticleListModuleTypes(Owner);
-        RegisterParticleDescribe(Owner);
-        RegisterParticleCreate(Owner);
-        RegisterParticleCompile(Owner);
-        RegisterParticleEmitter(Owner);
-        RegisterParticleSetEmitterProperty(Owner);
-        RegisterParticleModule(Owner);
-        RegisterParticleSetModuleProperty(Owner);
-        RegisterParticleUserParameter(Owner);
-        RegisterParticleGraphDescribe(Owner);
-        RegisterParticleGraphAddNode(Owner);
-        RegisterParticleGraphConnect(Owner);
-        RegisterParticleGraphSetNodeProperty(Owner);
-        RegisterParticleSetArray(Owner);
-        RegisterParticleSampleGrid(Owner);
+        for (CClass* Class : ParticleOps::GetModuleTypes())
+        {
+            CParticleModule* CDO = Class->GetDefaultObject<CParticleModule>();
+            SParticleModuleTypeInfo Info;
+            Info.Name        = FString(*Class->GetName().ToString());
+            Info.DisplayName = CDO->GetDisplayName();
+            Info.Category    = CDO->GetCategory();
+            Info.Stage       = ParticleOps::StageName(CDO->GetStage());
+            Info.Description = CDO->GetTooltip();
+
+            if (!ContainsText(FStringView(Info.Name), In.Contains)
+                && !ContainsText(FStringView(Info.DisplayName), In.Contains)
+                && !ContainsText(FStringView(Info.Category), In.Contains)
+                && !ContainsText(FStringView(Info.Stage), In.Contains))
+            {
+                continue;
+            }
+
+            if (In.bIncludeSchema)
+            {
+                const Agent::FSchemaResult Schema = Agent::GenerateSchema(Class);
+                if (Schema.IsValid())
+                {
+                    Info.ParameterSchema = Schema.Schema.ToString();
+                }
+            }
+
+            Out.Types.Add(Move(Info));
+        }
+
+        return {};
+    }
+
+    FString CParticleToolset::Describe(const SParticleSystemParams& In, SDescribeParticleSystemResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        FString Error;
+        if (!ResolveSystem(In.System, EParticleAccess::Read, Held, System, Error))
+        {
+            return Error;
+        }
+
+        Out.Name = FString(*System->GetName().ToString());
+        for (const SParticleParameter& Param : System->UserParameters)
+        {
+            SParticleUserParameterInfo Info;
+            Info.Name  = FString(*Param.Name.ToString());
+            Info.Type  = ParameterTypeNames[(int32)Param.Type];
+            Info.Value = ParameterValueJson(Param).ToString();
+            Out.UserParameters.Add(Move(Info));
+        }
+
+        for (int32 Index = 0; Index < System->Emitters.Num(); ++Index)
+        {
+            CParticleEmitter* Emitter = System->Emitters[Index].Get();
+            if (Emitter == nullptr)
+            {
+                continue;
+            }
+
+            SParticleEmitterInfo Info;
+            Info.Index       = Index;
+            Info.Name        = Emitter->EmitterName;
+            Info.bCompiled   = Emitter->HasCustomComputeShader();
+            Info.SharedAsset = Emitter->GetPackage() != System->GetPackage() ? FString(*Emitter->GetPackage()->GetPackagePath()) : FString();
+            Info.Settings    = EditableValues(Emitter->GetClass(), Emitter);
+            for (const PropertyValidation::FPropertyError& Error : PropertyValidation::CollectErrors(Emitter->GetClass(), Emitter))
+            {
+                Info.Problems.Add(Lumina::Format("{}: {}", Error.Property->GetPropertyDisplayName(), Error.Reason));
+            }
+            CollectModules(System, Index, EParticleModuleStage::Spawn, Info.SpawnModules);
+            CollectModules(System, Index, EParticleModuleStage::Update, Info.UpdateModules);
+            CollectModules(System, Index, EParticleModuleStage::Grid, Info.GridModules);
+            CollectModules(System, Index, EParticleModuleStage::Target, Info.TargetModules);
+            Out.Emitters.Add(Move(Info));
+        }
+
+        return {};
+    }
+
+    FString CParticleToolset::Create(const SCreateParticleSystemParams& In, SCreateParticleSystemResult& Out)
+    {
+        FFixedString Path;
+        FString Error;
+        if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
+        {
+            return Error;
+        }
+
+        // Held strongly, since the export table only watches it and a compile job releasing its ref would free it.
+        const TStrongObjectPtr<CParticleSystem> System(CFactoryRegistry::Get().FindFactory(CParticleSystem::StaticClass())->TryCreateNew<CParticleSystem>(FStringView(*Path, Path.Len())));
+        if (!System || System->Emitters.IsEmpty())
+        {
+            if (System)
+            {
+                CFactory::DiscardNew(System.Get());
+            }
+            return Lumina::Format("Could not create a particle system at {}.", Path);
+        }
+
+        ParticleOps::FindOrCreateStack(System.Get(), 0);
+        if (!In.bStarterStack)
+        {
+            ClearStacks(System.Get(), 0);
+        }
+
+        FParticleEmitterCompileOutput Compiled;
+        if (In.bStarterStack)
+        {
+            ParticleOps::CompileEmitter(System.Get(), 0, Compiled);
+        }
+
+        if (!CPackage::SavePackage(System->GetPackage(), Path))
+        {
+            CFactory::DiscardNew(System.Get());
+            return Lumina::Format("Could not save {}.", Path);
+        }
+
+        FAssetRegistry::Get().AssetCreated(System.Get());
+        Out.Path = FString(*Path);
+        Out.Guid = FString(*System->GetGUID().ToString());
+        return {};
+    }
+
+    FString CParticleToolset::Compile(const SParticleSystemParams& In, SCompileParticleSystemResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        FString Error;
+        if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error))
+        {
+            return Error;
+        }
+
+        Out.bSucceeded = true;
+
+        // Stopping at the first failure would leave the later emitters without a shader.
+        for (int32 Index = 0; Index < System->Emitters.Num(); ++Index)
+        {
+            if (System->Emitters[Index] == nullptr)
+            {
+                continue;
+            }
+
+            FParticleEmitterCompileOutput Compiled;
+            Out.bSucceeded &= ParticleOps::CompileEmitter(System, Index, Compiled);
+            MarkSystemDirty(System, Index);
+            const FString Prefix = EmitterName(System, Index) + ": ";
+            for (const FString& Item : Compiled.Errors)
+            {
+                Out.Errors.Add(Prefix + Item);
+            }
+            for (const FString& Item : Compiled.Notes)
+            {
+                Out.Notes.Add(Prefix + Item);
+            }
+        }
+
+        return Out.bSucceeded
+            ? FString()
+            : FString();
+    }
+
+    FString CParticleToolset::Emitter(const SParticleEmitterParams& In, SParticleEmitterResult& Out)
+    {
+        return EmitterTool(In, Out);
+    }
+
+    FString CParticleToolset::SetEmitterProperty(const SSetParticleEmitterPropertyParams& In, SParticlePropertyResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        FString Error;
+        if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error) || !CheckEmitter(System, In.Emitter, Error))
+        {
+            return Error;
+        }
+
+        if (!ApplyPropertyJson(System->Emitters[In.Emitter].Get(), In.Path, In.Value, true, Out, Error))
+        {
+            return Error;
+        }
+
+        MarkSystemDirty(System, In.Emitter);
+        return {};
+    }
+
+    FString CParticleToolset::Module(const SParticleModuleParams& In, SParticleModuleResult& Out)
+    {
+        return ModuleTool(In, Out);
+    }
+
+    FString CParticleToolset::SetModuleProperty(const SSetParticleModulePropertyParams& In, SParticlePropertyResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        FString Error;
+        EParticleModuleStage Stage;
+        CParticleModule* Module = nullptr;
+        if (!ResolveSystem(In.System, EParticleAccess::Write, Held, System, Error)
+            || !ResolveModule(System, In.Emitter, In.Stage, In.Index, Stage, Module, Error))
+        {
+            return Error;
+        }
+
+        if (!ApplyPropertyJson(Module, In.Path, In.Value, false, Out, Error))
+        {
+            return Error;
+        }
+
+        // An enum picks a code branch rather than a slot value, which only a recompile can change.
+        Out.bNeedsCompile = !ParticleOps::RefreshModuleParams(System, In.Emitter);
+        MarkSystemDirty(System, In.Emitter);
+        return {};
+    }
+
+    FString CParticleToolset::UserParameter(const SParticleUserParameterParams& In, SParticleEditResult& Out)
+    {
+        return UserParameterTool(In, Out);
+    }
+
+    FString CParticleToolset::GraphDescribe(const SParticleGraphParams& In, SParticleGraphResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        CParticleNodeGraph* Graph = nullptr;
+        FString Error;
+        if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Read, Held, System, Graph, Error))
+        {
+            return Error;
+        }
+
+        for (const TStrongObjectPtr<CEdGraphNode>& Node : Graph->Nodes)
+        {
+            SGraphNodeInfo& Info = Out.Nodes.EmplaceGetRef();
+            Info.Id          = Node->GetNodeID();
+            Info.Type        = FString(*Node->GetClass()->GetName().ToString());
+            Info.DisplayName = FString(Node->GetNodeDisplayName());
+            Info.X           = Node->GetNodeX();
+            Info.Y           = Node->GetNodeY();
+            Info.Values      = EditableValues(Node->GetClass(), Node.Get());
+            CollectPins(Node.Get(), Info.Pins);
+        }
+
+        for (CClass* Class : NodeGraphOps::GetPlaceableNodeTypes(CParticleNodeGraph::StaticClass()))
+        {
+            TVector<FGraphNodeVariant> Variants;
+            CEdGraphNode* CDO = Class->GetDefaultObject<CEdGraphNode>();
+            CDO->GetVariants(Variants);
+            if (Variants.IsEmpty())
+            {
+                Out.NodeTypes.Emplace(CDO->GetNodeDisplayName());
+            }
+            for (const FGraphNodeVariant& Variant : Variants)
+            {
+                Out.NodeTypes.Add(Variant.DisplayName);
+            }
+        }
+
+        return {};
+    }
+
+    FString CParticleToolset::GraphAddNode(const SAddParticleGraphNodeParams& In, SAddParticleGraphNodeResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        CParticleNodeGraph* Graph = nullptr;
+        FString Error;
+        if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
+        {
+            return Error;
+        }
+
+        CClass* NodeClass = nullptr;
+        FName Variant;
+        if (!ResolveGraphNodeType(FStringView(In.NodeType), NodeClass, Variant))
+        {
+            return Lumina::Format("'{}' is not a particle graph node. particle.graph_describe lists them.", In.NodeType);
+        }
+
+        CEdGraphNode* Node = NodeGraphOps::AddNode(Graph, NodeClass, In.X, In.Y, Variant);
+        if (Node == nullptr)
+        {
+            return "The node could not be created.";
+        }
+
+        Out.Id = Node->GetNodeID();
+        CollectPins(Node, Out.Pins);
+        MarkSystemDirty(System, In.Emitter);
+        return {};
+    }
+
+    FString CParticleToolset::GraphConnect(const SConnectParticleGraphParams& In, SParticleEditResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        CParticleNodeGraph* Graph = nullptr;
+        FString Error;
+        if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
+        {
+            return Error;
+        }
+
+        CEdGraphNode* From = NodeGraphOps::FindNode(Graph, In.FromNode);
+        CEdGraphNode* To   = NodeGraphOps::FindNode(Graph, In.ToNode);
+        if (From == nullptr || To == nullptr)
+        {
+            return "Both nodes have to be in this graph.";
+        }
+
+        CEdNodeGraphPin* Output = NodeGraphOps::FindPin(From, FStringView(In.FromPin), ENodePinDirection::Output);
+        CEdNodeGraphPin* Input  = NodeGraphOps::FindPin(To, FStringView(In.ToPin), ENodePinDirection::Input);
+        if (Output == nullptr)
+        {
+            return Lumina::Format("No output '{}'. It has {}.", In.FromPin, NodeGraphOps::DescribePinNames(From, ENodePinDirection::Output));
+        }
+        if (Input == nullptr)
+        {
+            return Lumina::Format("No input '{}'. It has {}.", In.ToPin, NodeGraphOps::DescribePinNames(To, ENodePinDirection::Input));
+        }
+        if (!NodeGraphOps::ConnectPins(Graph, Output, Input, Error))
+        {
+            return Error;
+        }
+
+        MarkSystemDirty(System, In.Emitter);
+        return {};
+    }
+
+    FString CParticleToolset::GraphSetNodeProperty(const SSetParticleGraphNodePropertyParams& In, SParticlePropertyResult& Out)
+    {
+        TStrongObjectPtr<CParticleSystem> Held;
+        CParticleSystem* System = nullptr;
+        CParticleNodeGraph* Graph = nullptr;
+        FString Error;
+        if (!ResolveGraph(In.System, In.Emitter, In.Stage, In.Index, EParticleAccess::Write, Held, System, Graph, Error))
+        {
+            return Error;
+        }
+
+        CEdGraphNode* Node = NodeGraphOps::FindNode(Graph, In.Node);
+        if (Node == nullptr)
+        {
+            return Lumina::Format("No node {} is in this graph.", In.Node);
+        }
+
+        if (!ApplyPropertyJson(Node, In.Path, In.Value, false, Out, Error))
+        {
+            return Error;
+        }
+
+        Out.bNeedsCompile = !ParticleOps::RefreshModuleParams(System, In.Emitter);
+        MarkSystemDirty(System, In.Emitter);
+        return {};
+    }
+
+    FString CParticleToolset::SetArray(const SSetParticleArrayParams& In, SParticleEditResult& Out)
+    {
+        SParticleSystemComponent* Component = nullptr;
+        FString Error;
+        if (!ResolveParticleComponent(In.Entity, Component, Error))
+        {
+            return Error;
+        }
+
+        Component->SetArray(FName(*In.Name), In.Values);
+        return {};
+    }
+
+    FString CParticleToolset::SampleGrid(const SSampleParticleGridParams& In, SSampleParticleGridResult& Out)
+    {
+        SParticleSystemComponent* Component = nullptr;
+        FString Error;
+        if (!ResolveParticleComponent(In.Entity, Component, Error))
+        {
+            return Error;
+        }
+
+        const auto Snapshot = Algo::FindIf(Component->GridSnapshots, [&](const FParticleGridSnapshot& Candidate) { return Candidate.EmitterIndex == In.Emitter; });
+        Out.bHasSnapshot = Snapshot != Component->GridSnapshots.end();
+        if (Out.bHasSnapshot)
+        {
+            for (const FName& Channel : Snapshot->ChannelNames)
+            {
+                Out.Channels.Emplace(*Channel.ToString());
+            }
+        }
+        Out.Value = Component->SampleGrid(In.Emitter, FName(*In.Channel), In.Position);
+        return {};
     }
 }

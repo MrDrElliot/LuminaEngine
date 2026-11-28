@@ -3,6 +3,7 @@
 #include "Containers/String.h"
 #include "Core/Object/Class.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Core/Reflection/Type/Function.h"
 
 #include "Core/Json/Json.h"
 
@@ -33,4 +34,13 @@ namespace Lumina::Agent
 
     // Shrinks a written result for a model, dropping empty values, embedding RawJson strings as JSON and trimming float noise.
     AGENTCORE_API void CompactResult(CStruct* Type, FJsonValue& Out);
+
+    // The C++ default argument as JSON, null when it has none or one that is not a literal or an enum value.
+    AGENTCORE_API FJsonValue GetArgumentDefault(const FProperty& Argument);
+
+    // Fills a call frame from a JSON object keyed by argument name, refusing a key that names no argument.
+    AGENTCORE_API FMarshalResult ReadFunctionArguments(const FJsonValue& In, const FFunction& Function, void* Frame);
+
+    // The frame's out parameters as one compact JSON object keyed by parameter name.
+    AGENTCORE_API FMarshalResult WriteFunctionOutputs(const FFunction& Function, void* Frame, FJsonValue& Out);
 }

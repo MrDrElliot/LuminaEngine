@@ -955,6 +955,12 @@ namespace Lumina::Reflection::Visitor
 			FFieldInfo StoredInfo = Info;
 			StoredInfo.Type = Stored;
 
+			// A non-const lvalue reference is a slot the caller reads back, so it is an output rather than an argument.
+			if (Kind == CXType_LValueReference && !clang_isConstQualifiedType(clang_getNonReferenceType(Info.Type)))
+			{
+				StoredInfo.PropertyFlags |= EPropertyFlags::OutParam;
+			}
+
 			// Left as written the raw spelling would form a pointer to a reference.
 			StoredInfo.RawFieldType = StorageType;
 
@@ -978,6 +984,12 @@ namespace Lumina::Reflection::Visitor
 			Taken.back()->Outer = ParmsStruct;
 
 			FReflectedProperty* TopLevel = Taken.back().get();
+
+			// Kept as written, so a caller that fills the frame itself can apply what the C++ caller would get.
+			if (!Info.DefaultValue.empty())
+			{
+				TopLevel->Metadata.push_back({ "Default", ClangUtils::EscapeStringLiteral(Info.DefaultValue) });
+			}
 			for (auto& Entry : Taken)
 			{
 				Function.ParamEntries.push_back(std::move(Entry));

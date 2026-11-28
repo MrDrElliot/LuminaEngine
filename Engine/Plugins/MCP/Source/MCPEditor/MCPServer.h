@@ -2,6 +2,7 @@
 
 #include "Agent/AgentAssetResolve.h"
 #include "Containers/String.h"
+#include "Core/Delegates/Delegate.h"
 #include "Core/Http/HttpMessage.h"
 #include "Core/Http/HttpServer.h"
 #include "Core/JsonRpc/JsonRpc.h"
@@ -68,6 +69,9 @@ namespace Lumina::MCP
         FServerSettings Settings;
 
         TVector<TStrongObjectPtr<CObject>> KeptLoaded;
+
+        // A server started during boot runs before its plugins' types register, so toolsets are found again once they have.
+        FDelegateHandle PostEngineInitHandle;
     };
 
     // Keeps the asset through the running server, since an unheld one is freed when any short-lived ref drops, such as a compile job's.

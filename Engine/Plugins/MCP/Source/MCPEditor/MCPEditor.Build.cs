@@ -21,5 +21,8 @@ public class MCPEditor : LuminaModuleRules
         });
 
         TestDependencyModuleNames.AddRange(new[] { "AgentCore", "Editor" });
+
+        // The server tests register a toolset of their own, which only a reflected test suite can declare.
+        bEnableTestReflection = true;
     }
 }

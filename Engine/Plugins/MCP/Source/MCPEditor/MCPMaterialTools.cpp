@@ -59,159 +59,19 @@ namespace Lumina::MCP
             return true;
         }
 
-        void RegisterMaterialListNodeTypes(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListMaterialNodeTypesParams, SListMaterialNodeTypesResult>(
-                Owner, "material.list_node_types",
-                "List every node type that can be placed in a material graph.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListMaterialNodeTypesParams& In, SListMaterialNodeTypesResult& Out)
-                {
-                    for (CClass* Class : MaterialOps::GetPlaceableNodeTypes())
-                    {
-                        CEdGraphNode* CDO = Class->GetDefaultObject<CEdGraphNode>();
-                        if (CDO == nullptr)
-                        {
-                            continue;
-                        }
-
-                        SMaterialNodeTypeInfo Info;
-                        Info.Name        = FString(*Class->GetName().ToString());
-                        Info.DisplayName = FString(CDO->GetNodeDisplayName());
-                        Info.Category    = FString(*CDO->GetNodeCategory());
-                        Info.Description = FString(CDO->GetNodeTooltip());
-
-                        if (!ContainsText(FStringView(Info.Name), In.Contains)
-                            && !ContainsText(FStringView(Info.Category), In.Contains))
-                        {
-                            continue;
-                        }
-
-                        if (In.bIncludeSchema)
-                        {
-                            const Agent::FSchemaResult Schema = Agent::GenerateSchema(Class);
-                            if (Schema.IsValid())
-                            {
-                                Info.ParameterSchema = Schema.Schema.ToString();
-                            }
-                        }
-
-                        Out.Types.Add(Move(Info));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} material node type(s).", Out.Types.Num()));
-                });
-        }
-
-        void RegisterMaterialDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMaterialRefParams, SDescribeMaterialResult>(
-                Owner, "material.describe",
-                "Report a material's graph, meaning every node, its pins and what they connect to.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SMaterialRefParams& In, SDescribeMaterialResult& Out)
-                {
-                    FMaterialTarget Target;
-                    FString Error;
-                    if (!ResolveMaterial(In.Material, Target, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.Name = FString(*Target.Asset->GetName().ToString());
-                    Out.bReadyForRender = Target.Material != nullptr && Target.Material->IsReadyForRender();
-
-                    for (const TStrongObjectPtr<CEdGraphNode>& Node : Target.Graph->Nodes)
-                    {
-                        if (!Node.IsValid())
-                        {
-                            continue;
-                        }
-
-                        SGraphNodeInfo Info;
-                        Info.Id          = Node->GetNodeID();
-                        Info.Type        = FString(*Node->GetClass()->GetName().ToString());
-                        Info.DisplayName = FString(Node->GetNodeDisplayName());
-                        Info.X           = Node->GetNodeX();
-                        Info.Y           = Node->GetNodeY();
-
-                        CollectPins(Node.Get(), Info.Pins);
-
-                        FJsonValue Values;
-                        if (Agent::WriteStruct(Node->GetClass(), Node.Get(), Values).IsValid())
-                        {
-                            Info.Values = Values.ToString();
-                        }
-
-                        Out.Nodes.Add(Move(Info));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("'{}' has {} node(s).",
-                        Out.Name, Out.Nodes.Num()));
-                });
-        }
-
-        void RegisterMaterialCreate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SCreateMaterialParams, SCreateMaterialResult>(
-                Owner, "material.create",
-                "Create a material asset with an empty graph, ready for nodes.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateMaterialParams& In, SCreateMaterialResult& Out)
-                {
-                    FFixedString Path;
-                    FString Error;
-                    if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    const TStrongObjectPtr<CMaterial> Material(CFactory::CreateNewOf<CMaterial>(FStringView(*Path, Path.Len())));
-                    if (!Material)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Could not create a material at {}.", Path));
-                    }
-
-                    CMaterialNodeGraph* Graph = MaterialOps::FindOrCreateGraph(Material.Get());
-                    if (Graph == nullptr)
-                    {
-                        CFactory::DiscardNew(Material.Get());
-                        return Agent::FToolResult::Error("The material was created without a graph.");
-                    }
-
-                    if (!CPackage::SavePackage(Material->GetPackage(), Path))
-                    {
-                        CFactory::DiscardNew(Material.Get());
-                        return Agent::FToolResult::Error(Lumina::Format("Could not save {}.", Path));
-                    }
-
-                    FAssetRegistry::Get().AssetCreated(Material.Get());
-
-                    Out.Path = FString(*Path);
-                    Out.Guid = FString(*Material->GetGUID().ToString());
-
-                    if (CEdGraphNode* Output = MaterialOps::FindOutputNode(Graph))
-                    {
-                        Out.OutputNode = Output->GetNodeID();
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Created {}.", Out.Path));
-                });
-        }
-
-        Agent::FToolResult AddMaterialNode(const SMaterialNodeParams& In, const FMaterialTarget& Target, SMaterialNodeResult& Out)
+        FString AddMaterialNode(const SMaterialNodeParams& In, const FMaterialTarget& Target, SMaterialNodeResult& Out)
         {
             CClass* NodeClass = MaterialOps::ResolveNodeType(FStringView(In.NodeType));
             if (NodeClass == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format(
-                    "No material node type is named '{}'. Use material.list_node_types.", In.NodeType));
+                return Lumina::Format(
+                    "No material node type is named '{}'. Use material.list_node_types.", In.NodeType);
             }
 
             CEdGraphNode* Node = NodeGraphOps::AddNode(Target.Graph, NodeClass, In.X, In.Y);
             if (Node == nullptr)
             {
-                return Agent::FToolResult::Error("The graph refused to create that node.");
+                return "The graph refused to create that node.";
             }
 
             Out.Id = Node->GetNodeID();
@@ -219,192 +79,269 @@ namespace Lumina::MCP
 
             MarkAssetDirty(Target.Asset);
 
-            return Agent::FToolResult::Ok(Lumina::Format("Added {} as node {}.", In.NodeType, Out.Id));
-        }
-
-        void RegisterMaterialNode(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMaterialNodeParams, SMaterialNodeResult>(
-                Owner, "material.node",
-                "Add or remove a material graph node. Add returns the node's id and pins; X grows right and Y down, "
-                "so place a node left of the node it feeds. Remove clears its links. Undoable while the graph is open.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SMaterialNodeParams& In, SMaterialNodeResult& Out)
-                {
-                    FMaterialTarget Target;
-                    FString Error;
-                    if (!ResolveMaterial(In.Material, Target, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (In.Action == EMaterialNodeAction::Add)
-                    {
-                        return AddMaterialNode(In, Target, Out);
-                    }
-
-                    if (!RemoveGraphNode(Target.Graph, In.Node, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    MarkAssetDirty(Target.Asset);
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Removed node {}.", In.Node));
-                });
-        }
-
-        void RegisterMaterialLink(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMaterialLinkParams>(
-                Owner, "material.link",
-                "Connect wires FromNode.FromPin (an output) into ToNode.ToPin (an input). "
-                "Disconnect clears every link on Node.Pin.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SMaterialLinkParams& In)
-                {
-                    FMaterialTarget Target;
-                    FString Error;
-                    if (!ResolveMaterial(In.Material, Target, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (In.Action == EMaterialLinkAction::Connect)
-                    {
-                        if (!ConnectGraphPins(Target.Graph, In.FromNode, In.FromPin, In.ToNode, In.ToPin, Error))
-                        {
-                            return Agent::FToolResult::Error(Error);
-                        }
-
-                        MarkAssetDirty(Target.Asset);
-
-                        return Agent::FToolResult::Ok(Lumina::Format("Connected {}.{} to {}.{}.",
-                            In.FromNode, In.FromPin, In.ToNode, In.ToPin));
-                    }
-
-                    if (!DisconnectGraphPin(Target.Graph, In.Node, In.Pin, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    MarkAssetDirty(Target.Asset);
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Disconnected {}.{}.", In.Node, In.Pin));
-                });
-        }
-
-        void RegisterMaterialSetNodeProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetMaterialNodePropertyParams, SMaterialPropertyResult>(
-                Owner, "material.set_node_property",
-                "Set one field on one node, such as a constant's value or a parameter name.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetMaterialNodePropertyParams& In, SMaterialPropertyResult& Out)
-                {
-                    FMaterialTarget Target;
-                    FString Error;
-                    if (!ResolveMaterial(In.Material, Target, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CEdGraphNode* Node = NodeGraphOps::FindNode(Target.Graph, In.Node);
-                    if (Node == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("No node {} is in this graph.", In.Node));
-                    }
-
-                    FJsonValue Value;
-                    if (!FJsonValue::Parse(In.Value, Value))
-                    {
-                        return Agent::FToolResult::Error(
-                            "Value is not JSON. Strings need quotes, so a quoted name rather than a bare word.");
-                    }
-
-                    const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
-                        Node->GetClass(), Node, Node, FStringView(In.Path), Value, "Set Material Node Property (agent)");
-                    if (!Edit.IsValid())
-                    {
-                        return Agent::FToolResult::Error(Edit.Error);
-                    }
-
-                    NodeGraphOps::NotifyNodeValuesChanged(Target.Graph);
-                    Out.Previous = Edit.Previous;
-                    Out.Current  = Edit.Current;
-
-                    MarkAssetDirty(Target.Asset);
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Node {} {} is now {}.",
-                        In.Node, In.Path, Out.Current));
-                });
-        }
-
-        void RegisterMaterialCompile(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMaterialRefParams, SCompileMaterialResult>(
-                Owner, "material.compile",
-                "Compile a material's graph into its shaders and report what the graph got wrong.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SMaterialRefParams& In, SCompileMaterialResult& Out)
-                {
-                    FMaterialTarget Target;
-                    FString Error;
-                    if (!ResolveMaterial(In.Material, Target, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (Target.Material == nullptr)
-                    {
-                        return Agent::FToolResult::Error("A material function compiles inline; compile a material that calls it.");
-                    }
-
-                    const FMaterialGraphCompileResult Result =
-                        CompileMaterialGraph(Target.Material, Target.Graph);
-
-                    Out.bSucceeded = Result.bSuccess;
-
-                    for (const EdNodeGraph::FError& Item : Result.Errors)
-                    {
-                        Out.Errors.Add(Lumina::Format("{} {}", Item.Name, Item.Description));
-                    }
-
-                    for (const EdNodeGraph::FError& Item : Result.Warnings)
-                    {
-                        Out.Warnings.Add(Lumina::Format("{} {}", Item.Name, Item.Description));
-                    }
-
-                    MarkAssetDirty(Target.Asset);
-
-                    if (!Result.bSuccess)
-                    {
-                        // A failed call carries no structured result, so every error has to ride in the text.
-                        FString Listed;
-                        for (const FString& Line : Out.Errors)
-                        {
-                            Listed += "\n- " + Line;
-                        }
-                        return Agent::FToolResult::Error(Lumina::Format("Compile failed with {} error(s).{}",
-                            Out.Errors.Num(), Listed));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Compiled with {} warning(s).",
-                        Out.Warnings.Num()));
-                });
+            return {};
         }
     }
+}
 
-    using namespace MCPMaterialToolsInternal;
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPMaterialToolsInternal;
 
-    void RegisterMaterialTools(FStringView Owner)
+    FString CMaterialToolset::ListNodeTypes(const SListMaterialNodeTypesParams& In, SListMaterialNodeTypesResult& Out)
     {
-        RegisterMaterialListNodeTypes(Owner);
-        RegisterMaterialDescribe(Owner);
-        RegisterMaterialCreate(Owner);
-        RegisterMaterialNode(Owner);
-        RegisterMaterialLink(Owner);
-        RegisterMaterialSetNodeProperty(Owner);
-        RegisterMaterialCompile(Owner);
+        for (CClass* Class : MaterialOps::GetPlaceableNodeTypes())
+        {
+            CEdGraphNode* CDO = Class->GetDefaultObject<CEdGraphNode>();
+            if (CDO == nullptr)
+            {
+                continue;
+            }
+
+            SMaterialNodeTypeInfo Info;
+            Info.Name        = FString(*Class->GetName().ToString());
+            Info.DisplayName = FString(CDO->GetNodeDisplayName());
+            Info.Category    = FString(*CDO->GetNodeCategory());
+            Info.Description = FString(CDO->GetNodeTooltip());
+
+            if (!ContainsText(FStringView(Info.Name), In.Contains)
+                && !ContainsText(FStringView(Info.Category), In.Contains))
+            {
+                continue;
+            }
+
+            if (In.bIncludeSchema)
+            {
+                const Agent::FSchemaResult Schema = Agent::GenerateSchema(Class);
+                if (Schema.IsValid())
+                {
+                    Info.ParameterSchema = Schema.Schema.ToString();
+                }
+            }
+
+            Out.Types.Add(Move(Info));
+        }
+
+        return {};
+    }
+
+    FString CMaterialToolset::Describe(const SMaterialRefParams& In, SDescribeMaterialResult& Out)
+    {
+        FMaterialTarget Target;
+        FString Error;
+        if (!ResolveMaterial(In.Material, Target, Error))
+        {
+            return Error;
+        }
+
+        Out.Name = FString(*Target.Asset->GetName().ToString());
+        Out.bReadyForRender = Target.Material != nullptr && Target.Material->IsReadyForRender();
+
+        for (const TStrongObjectPtr<CEdGraphNode>& Node : Target.Graph->Nodes)
+        {
+            if (!Node.IsValid())
+            {
+                continue;
+            }
+
+            SGraphNodeInfo Info;
+            Info.Id          = Node->GetNodeID();
+            Info.Type        = FString(*Node->GetClass()->GetName().ToString());
+            Info.DisplayName = FString(Node->GetNodeDisplayName());
+            Info.X           = Node->GetNodeX();
+            Info.Y           = Node->GetNodeY();
+
+            CollectPins(Node.Get(), Info.Pins);
+
+            FJsonValue Values;
+            if (Agent::WriteStruct(Node->GetClass(), Node.Get(), Values).IsValid())
+            {
+                Info.Values = Values.ToString();
+            }
+
+            Out.Nodes.Add(Move(Info));
+        }
+
+        return {};
+    }
+
+    FString CMaterialToolset::Create(const SCreateMaterialParams& In, SCreateMaterialResult& Out)
+    {
+        FFixedString Path;
+        FString Error;
+        if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
+        {
+            return Error;
+        }
+
+        const TStrongObjectPtr<CMaterial> Material(CFactory::CreateNewOf<CMaterial>(FStringView(*Path, Path.Len())));
+        if (!Material)
+        {
+            return Lumina::Format("Could not create a material at {}.", Path);
+        }
+
+        CMaterialNodeGraph* Graph = MaterialOps::FindOrCreateGraph(Material.Get());
+        if (Graph == nullptr)
+        {
+            CFactory::DiscardNew(Material.Get());
+            return "The material was created without a graph.";
+        }
+
+        if (!CPackage::SavePackage(Material->GetPackage(), Path))
+        {
+            CFactory::DiscardNew(Material.Get());
+            return Lumina::Format("Could not save {}.", Path);
+        }
+
+        FAssetRegistry::Get().AssetCreated(Material.Get());
+
+        Out.Path = FString(*Path);
+        Out.Guid = FString(*Material->GetGUID().ToString());
+
+        if (CEdGraphNode* Output = MaterialOps::FindOutputNode(Graph))
+        {
+            Out.OutputNode = Output->GetNodeID();
+        }
+
+        return {};
+    }
+
+    FString CMaterialToolset::Node(const SMaterialNodeParams& In, SMaterialNodeResult& Out)
+    {
+        FMaterialTarget Target;
+        FString Error;
+        if (!ResolveMaterial(In.Material, Target, Error))
+        {
+            return Error;
+        }
+
+        if (In.Action == EMaterialNodeAction::Add)
+        {
+            return AddMaterialNode(In, Target, Out);
+        }
+
+        if (!RemoveGraphNode(Target.Graph, In.Node, Error))
+        {
+            return Error;
+        }
+
+        MarkAssetDirty(Target.Asset);
+
+        return {};
+    }
+
+    FString CMaterialToolset::Link(const SMaterialLinkParams& In)
+    {
+        FMaterialTarget Target;
+        FString Error;
+        if (!ResolveMaterial(In.Material, Target, Error))
+        {
+            return Error;
+        }
+
+        if (In.Action == EMaterialLinkAction::Connect)
+        {
+            if (!ConnectGraphPins(Target.Graph, In.FromNode, In.FromPin, In.ToNode, In.ToPin, Error))
+            {
+                return Error;
+            }
+
+            MarkAssetDirty(Target.Asset);
+
+            return {};
+        }
+
+        if (!DisconnectGraphPin(Target.Graph, In.Node, In.Pin, Error))
+        {
+            return Error;
+        }
+
+        MarkAssetDirty(Target.Asset);
+
+        return {};
+    }
+
+    FString CMaterialToolset::SetNodeProperty(const SSetMaterialNodePropertyParams& In, SMaterialPropertyResult& Out)
+    {
+        FMaterialTarget Target;
+        FString Error;
+        if (!ResolveMaterial(In.Material, Target, Error))
+        {
+            return Error;
+        }
+
+        CEdGraphNode* Node = NodeGraphOps::FindNode(Target.Graph, In.Node);
+        if (Node == nullptr)
+        {
+            return Lumina::Format("No node {} is in this graph.", In.Node);
+        }
+
+        FJsonValue Value;
+        if (!FJsonValue::Parse(In.Value, Value))
+        {
+            return "Value is not JSON. Strings need quotes, so a quoted name rather than a bare word.";
+        }
+
+        const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
+            Node->GetClass(), Node, Node, FStringView(In.Path), Value, "Set Material Node Property (agent)");
+        if (!Edit.IsValid())
+        {
+            return Edit.Error;
+        }
+
+        NodeGraphOps::NotifyNodeValuesChanged(Target.Graph);
+        Out.Previous = Edit.Previous;
+        Out.Current  = Edit.Current;
+
+        MarkAssetDirty(Target.Asset);
+
+        return {};
+    }
+
+    FString CMaterialToolset::Compile(const SMaterialRefParams& In, SCompileMaterialResult& Out)
+    {
+        FMaterialTarget Target;
+        FString Error;
+        if (!ResolveMaterial(In.Material, Target, Error))
+        {
+            return Error;
+        }
+
+        if (Target.Material == nullptr)
+        {
+            return "A material function compiles inline; compile a material that calls it.";
+        }
+
+        const FMaterialGraphCompileResult Result =
+            CompileMaterialGraph(Target.Material, Target.Graph);
+
+        Out.bSucceeded = Result.bSuccess;
+
+        for (const EdNodeGraph::FError& Item : Result.Errors)
+        {
+            Out.Errors.Add(Lumina::Format("{} {}", Item.Name, Item.Description));
+        }
+
+        for (const EdNodeGraph::FError& Item : Result.Warnings)
+        {
+            Out.Warnings.Add(Lumina::Format("{} {}", Item.Name, Item.Description));
+        }
+
+        MarkAssetDirty(Target.Asset);
+
+        if (!Result.bSuccess)
+        {
+            // A failed call carries no structured result, so every error has to ride in the text.
+            FString Listed;
+            for (const FString& Line : Out.Errors)
+            {
+                Listed += "\n- " + Line;
+            }
+            return Lumina::Format("Compile failed with {} error(s).{}",
+                Out.Errors.Num(), Listed);
+        }
+
+        return {};
     }
 }

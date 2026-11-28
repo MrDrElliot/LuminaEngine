@@ -98,7 +98,7 @@ public static class GameTask
         }
     }
 
-    private static System.Threading.Tasks.Task Schedule(CancellationToken Token, Func<Lumina.CWorld, SScriptCallback, ulong> Start)
+    private static Task Schedule(CancellationToken Token, Func<Lumina.CWorld, SScriptCallback, ulong> Start)
     {
         if (!Engine.InWorld)
         {
@@ -126,22 +126,22 @@ public static class GameTask
     }
 
     // Counts unpaused frames only, like the native Coro::Ticks.
-    public static System.Threading.Tasks.Task Ticks(int Count, CancellationToken Token = default)
+    public static Task Ticks(int Count, CancellationToken Token = default)
         => Schedule(Token, (World, Done) => World.Timers.WaitTicks(Count, Done));
 
-    public static System.Threading.Tasks.Task NextFrame(CancellationToken Token = default) => Ticks(1, Token);
+    public static Task NextFrame(CancellationToken Token = default) => Ticks(1, Token);
 
-    public static System.Threading.Tasks.Task Seconds(double Duration, ECoroutineClock Clock = ECoroutineClock.World, CancellationToken Token = default)
+    public static Task Seconds(double Duration, ECoroutineClock Clock = ECoroutineClock.World, CancellationToken Token = default)
         => Schedule(Token, (World, Done) => World.Timers.WaitSeconds(Duration, Clock, Done));
 
-    public static System.Threading.Tasks.Task DelaySeconds(float Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.World, Token);
+    public static Task DelaySeconds(float Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.World, Token);
 
-    public static System.Threading.Tasks.Task UnpausedSeconds(double Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.Unpaused, Token);
+    public static Task UnpausedSeconds(double Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.Unpaused, Token);
 
-    public static System.Threading.Tasks.Task RealSeconds(double Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.Real, Token);
+    public static Task RealSeconds(double Duration, CancellationToken Token = default) => Seconds(Duration, ECoroutineClock.Real, Token);
 
     // Checked at once and then once a frame, resuming on the first true.
-    public static async System.Threading.Tasks.Task Until(Func<bool> Predicate, CancellationToken Token = default)
+    public static async Task Until(Func<bool> Predicate, CancellationToken Token = default)
     {
         while (!Predicate())
         {
@@ -150,24 +150,24 @@ public static class GameTask
     }
 
     // Starts every racer on one shared token, returns the first to end and cancels the rest through that token.
-    public static async System.Threading.Tasks.Task<int> Race(CancellationToken Token, params Func<CancellationToken, System.Threading.Tasks.Task>[] Racers)
+    public static async Task<int> Race(CancellationToken Token, params Func<CancellationToken, Task>[] Racers)
     {
         if (!Token.CanBeCanceled && Engine.ActiveScript is { } Owner)
         {
             Token = Owner.LifetimeToken;
         }
         using CancellationTokenSource Losers = CancellationTokenSource.CreateLinkedTokenSource(Token);
-        System.Threading.Tasks.Task[] Running = new System.Threading.Tasks.Task[Racers.Length];
+        Task[] Running = new Task[Racers.Length];
         for (int Index = 0; Index < Racers.Length; ++Index)
         {
             Running[Index] = Racers[Index](Losers.Token);
         }
-        System.Threading.Tasks.Task Winner = await System.Threading.Tasks.Task.WhenAny(Running);
+        Task Winner = await Task.WhenAny(Running);
         Losers.Cancel();
         return Array.IndexOf(Running, Winner);
     }
 
-    public static System.Threading.Tasks.Task<int> Race(params Func<CancellationToken, System.Threading.Tasks.Task>[] Racers) => Race(default, Racers);
+    public static Task<int> Race(params Func<CancellationToken, Task>[] Racers) => Race(default, Racers);
 
     // Continues on a thread pool thread until MoveToGameThread, so nothing after it may touch the world.
     public static ThreadPoolSwitch MoveToTask() => default;
@@ -175,7 +175,7 @@ public static class GameTask
     public static GameThreadSwitch MoveToGameThread() => default;
 
     // Resumes once everything the handle asked for has loaded, which is what awaiting an FAssetHandle does.
-    public static System.Threading.Tasks.Task<FAssetHandle> WhenReady(FAssetHandle Handle, CancellationToken Token = default)
+    public static Task<FAssetHandle> WhenReady(FAssetHandle Handle, CancellationToken Token = default)
     {
         FPending<FAssetHandle> Pending = new(Engine.InWorld ? Engine.World : null);
         Pending.CancelOn(Token);
@@ -184,26 +184,26 @@ public static class GameTask
     }
 
     // The loaded handle, which keeps what it loaded resident until disposed. Invalid when the path resolves to nothing.
-    public static System.Threading.Tasks.Task<FAssetHandle> LoadAsync(string Path, string Bundle = "", CancellationToken Token = default)
+    public static Task<FAssetHandle> LoadAsync(string Path, string Bundle = "", CancellationToken Token = default)
         => WhenReady(FAssetManager.Load(Path, Bundle), Token);
 
-    public static System.Threading.Tasks.Task<FAssetHandle> LoadByNameAsync(string Group, string Name, string Bundle = "", CancellationToken Token = default)
+    public static Task<FAssetHandle> LoadByNameAsync(string Group, string Name, string Bundle = "", CancellationToken Token = default)
         => WhenReady(FAssetManager.LoadByName(Group, Name, Bundle), Token);
 
-    public static System.Threading.Tasks.Task<FAssetHandle> LoadGroupAsync(string Group, string Bundle = "", CancellationToken Token = default)
+    public static Task<FAssetHandle> LoadGroupAsync(string Group, string Bundle = "", CancellationToken Token = default)
         => WhenReady(FAssetManager.LoadGroup(Group, Bundle), Token);
 
     // Loads without blocking and resumes on the game thread with the object, or null when it failed or is not a T.
-    public static async System.Threading.Tasks.Task<T?> LoadObjectAsync<T>(string Path, CancellationToken Token = default) where T : NativeObject
+    public static async Task<T?> LoadObjectAsync<T>(string Path, CancellationToken Token = default) where T : NativeObject
     {
         using FAssetHandle Handle = FAssetManager.Load(Path);
         return (await WhenReady(Handle, Token)).Get<T>();
     }
 
-    public static System.Threading.Tasks.Task<T?> LoadObjectAsync<T>(FSoftObjectPath Path, CancellationToken Token = default) where T : NativeObject
+    public static Task<T?> LoadObjectAsync<T>(FSoftObjectPath Path, CancellationToken Token = default) where T : NativeObject
         => LoadObjectAsync<T>(Path.GetPath(), Token);
 
-    public static System.Threading.Tasks.Task<T?> LoadObjectAsync<T>(TSoftObjectPtr<T> Object, CancellationToken Token = default) where T : NativeObject
+    public static Task<T?> LoadObjectAsync<T>(TSoftObjectPtr<T> Object, CancellationToken Token = default) where T : NativeObject
         => LoadObjectAsync<T>(Object.GetPath(), Token);
 
     public readonly struct ThreadPoolSwitch : ICriticalNotifyCompletion

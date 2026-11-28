@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -245,8 +246,36 @@ namespace Lumina
         bool bDone = false;
     };
 
-    namespace MCP
+    // Prefab assets, their contents, placed instances and captures.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CPrefabToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterPrefabTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Resync a placed instance from its prefab, or Detach it from the prefab, as the outliner's menu does.
+        FUNCTION()
+        static FString Instance(const SPrefabInstanceParams& Params, SPrefabInstanceResult& Result);
+
+        // Save world entities as a new prefab (this selects them). With VariantOf set, instead create a variant saved beside that prefab.
+        FUNCTION()
+        static FString Create(const SCreatePrefabParams& Params, SCreatePrefabResult& Result);
+
+        // List prefab assets, with the GUID prefab.spawn takes.
+        FUNCTION(ReadOnly)
+        static FString List(const SListPrefabsParams& Params, SListPrefabsResult& Result);
+
+        // Report what a prefab contains, meaning its root entities, their components and any parent variant.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SDescribePrefabParams& Params, SDescribePrefabResult& Result);
+
+        // Place an instance of a prefab in the open world, as one undo step.
+        FUNCTION()
+        static FString Spawn(const SSpawnPrefabParams& Params, SSpawnPrefabResult& Result);
+
+        // Overwrite a prefab with a placed instance's entities, save it and refresh other instances. Edit a prefab by changing an instance and then capturing it.
+        FUNCTION()
+        static FString Capture(const SCapturePrefabParams& Params, SCapturePrefabResult& Result);
+    };
 }

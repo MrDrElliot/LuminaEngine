@@ -18,7 +18,7 @@ namespace MCPStateTreeToolsTestsInternal
     {
     protected:
 
-        MCPStateTreeToolsTest() : FRegisteredToolsTest("MCPStateTreeToolsTests", &RegisterStateTreeTools) {}
+        MCPStateTreeToolsTest() : FRegisteredToolsTest("MCPStateTreeToolsTests", &RegisterToolsets<CStateTreeToolset>) {}
 
         void SetUp() override
         {
@@ -64,11 +64,8 @@ namespace MCPStateTreeToolsTestsInternal
         }
 
         // Calls the tool directly, since the MCP JSON-RPC envelope quotes an unparsable RawJson field rather than leaving it broken.
-        Agent::FToolResult AddNodeDirect(const char* Type, const char* Name, const char* State, const char* Properties)
+        FString AddNodeDirect(const char* Type, const char* Name, const char* State, const char* Properties)
         {
-            Agent::FTool Tool;
-            EXPECT_TRUE(Agent::FToolRegistry::Get().TryGetTool("statetree.add_node", Tool));
-
             SAddStateTreeNodeParams Params;
             Params.StateTree = Guid;
             Params.Type = Type;
@@ -77,7 +74,7 @@ namespace MCPStateTreeToolsTestsInternal
             Params.Properties = Properties;
 
             SStateTreeAddResult Result;
-            return Tool.Invoke(&Params, &Result);
+            return CStateTreeToolset::AddNode(Params, Result);
         }
 
         TestUtil::FScopedTempMount Mount{ "/Game", "LuminaMCPStateTreeToolsTests" };
@@ -195,9 +192,8 @@ TEST_F(MCPStateTreeToolsTest, AddNodeRefusesMalformedProperties)
 {
     Edit("statetree.add_state", R"("State":{"Name":"Idle"})");
 
-    const Agent::FToolResult Result = AddNodeDirect("SStateTreeTestTask", "Wait", "Idle", "not json");
-    EXPECT_TRUE(Result.bIsError);
-    EXPECT_NE(Result.Text.Find("not JSON"), Constants::kIndexNone) << *Result.Text;
+    const FString Failure = AddNodeDirect("SStateTreeTestTask", "Wait", "Idle", "not json");
+    EXPECT_NE(Failure.Find("not JSON"), Constants::kIndexNone) << *Failure;
     EXPECT_EQ(Tree->States[0].Tasks.Num(), 0);
 }
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -400,8 +401,44 @@ namespace Lumina
         TVector<SAnimGraphInstanceValue> Parameters;
     };
 
-    namespace MCP
+    // Animation graph assets, their canvases, nodes, links and compiled instances.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CAnimGraphToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterAnimGraphTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // List the node types one animation graph canvas accepts; blend trees and state canvases differ.
+        FUNCTION(ReadOnly)
+        static FString ListNodeTypes(const SListAnimGraphNodeTypesParams& Params, SListAnimGraphNodeTypesResult& Result);
+
+        // Report one animation graph canvas, with every node's pins, links and field values, and on a state machine canvas every transition.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SAnimGraphCanvasParams& Params, SDescribeAnimGraphResult& Result);
+
+        // Add or remove a node on one animation graph canvas. Add returns the node's id and pins; X grows right and Y down. Remove takes its links, transitions and any canvas it owns.
+        FUNCTION()
+        static FString Node(const SAnimGraphNodeParams& Params, SAnimGraphNodeResult& Result);
+
+        // Connect wires an output pin into an input pin; between two states it creates a transition. Disconnect clears every link on Node.Pin, deleting any transitions it carried.
+        FUNCTION()
+        static FString Link(const SAnimGraphLinkParams& Params);
+
+        // Set one field on one node, such as a clip or a state's name. An unwired value pin's default lives in PinDefaults, a list of PinName and Value pairs.
+        FUNCTION()
+        static FString SetNodeProperty(const SSetAnimGraphNodePropertyParams& Params, SAnimGraphPropertyResult& Result);
+
+        // Set one field on the transition between two states. Conditions takes a list of {ConditionSource, ParameterName, CurveName, Compare, CompareValue}.
+        FUNCTION()
+        static FString SetTransitionProperty(const SSetAnimGraphTransitionPropertyParams& Params, SAnimGraphPropertyResult& Result);
+
+        // Compile an animation graph into the bytecode its entities run and report its errors. Save with assets.save afterwards.
+        FUNCTION()
+        static FString Compile(const SCompileAnimGraphParams& Params, SAnimGraphCompileResult& Result);
+
+        // Report what the animation graph on one entity read last update, with each input, whether its component is found, and every parameter value.
+        FUNCTION(ReadOnly)
+        static FString Instance(const SAnimGraphInstanceParams& Params, SAnimGraphInstanceResult& Result);
+    };
 }

@@ -1,9 +1,11 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "AI/StateTree/StateTree.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
+#include "MCPToolTypes.h"
 
 #include "MCPStateTreeTools.generated.h"
 
@@ -168,8 +170,44 @@ namespace Lumina
         bool bWaiting = false;
     };
 
-    namespace MCP
+    // State tree assets, their states, nodes, transitions and bindings.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CStateTreeToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterStateTreeTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Create an empty state tree asset under /Game/Content. Build it with statetree.add_state, add_node, set_binding and add_transition, check it with statetree.compile and save it with assets.save.
+        FUNCTION()
+        static FString Create(const SCreateStateTreeParams& Params, SAssetInfo& Result);
+
+        // Add a state after the tree's others; list order is sibling order. Kind is State, Group (picks one child) or LinkedSubtree (runs LinkedSubtree's states as its children).
+        FUNCTION()
+        static FString AddState(const SAddStateTreeStateParams& Params, SStateTreeAddResult& Result);
+
+        // Add a task or condition to a state, or an evaluator to the tree, by struct name. A condition goes among the state's enter conditions, or on one of its transitions when Transition is set.
+        FUNCTION()
+        static FString AddNode(const SAddStateTreeNodeParams& Params, SStateTreeAddResult& Result);
+
+        // Bind a field of a node's instance data to a tree parameter, an evaluator or earlier task's output, the context (Owner, DeltaTime) or a reflected function's return value, copied before the node runs.
+        FUNCTION()
+        static FString SetBinding(const SSetStateTreeBindingParams& Params);
+
+        // Add a transition leaving a state. Trigger is OnCompleted, OnSucceeded, OnFailed, OnEvent (with EventTag) or OnTick; Target is State (with TargetState), NextSibling, Parent, Succeeded or Failed.
+        FUNCTION()
+        static FString AddTransition(const SAddStateTreeTransitionParams& Params, SStateTreeAddResult& Result);
+
+        // Compile a state tree into the runtime its entities run, and report every error, such as a missing transition target or a binding whose types differ.
+        FUNCTION()
+        static FString Compile(const SStateTreeRefParams& Params, SStateTreeReport& Result);
+
+        // Report a whole state tree as JSON, its states with their conditions, tasks and transitions, its evaluators and parameters, and the errors of its last compile.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SStateTreeRefParams& Params, SStateTreeReport& Result);
+
+        // Report the state tree running on one entity during Play, its status and its active path of states.
+        FUNCTION(ReadOnly)
+        static FString InstanceState(const SStateTreeInstanceParams& Params, SStateTreeInstanceResult& Result);
+    };
 }

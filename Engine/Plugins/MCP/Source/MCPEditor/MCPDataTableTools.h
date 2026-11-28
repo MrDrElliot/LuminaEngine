@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -233,8 +234,32 @@ namespace Lumina
         TVector<FString> UnknownColumns;
     };
 
-    namespace MCP
+    // Data table rows, their fields, and CSV import and export.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CDataTableToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterDataTableTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Report a data table's row struct, its columns and every row name.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SDescribeDataTableParams& Params, SDescribeDataTableResult& Result);
+
+        // Read every field of one row as JSON.
+        FUNCTION(ReadOnly)
+        static FString GetRow(const SGetRowParams& Params, SGetRowResult& Result);
+
+        // Set one field on one row. Undoable only while the table is open in an editor.
+        FUNCTION()
+        static FString SetRowProperty(const SSetRowPropertyParams& Params, SRowPropertyResult& Result);
+
+        // Add, Remove or Rename a row. Add appends one, optionally copied from CopyFrom and with fields from Value. Rename refuses a name another row has.
+        FUNCTION()
+        static FString Row(const SDataTableRowParams& Params, SDataTableRowResult& Result);
+
+        // Export every row as CSV text, or Import CSV Text to replace every row. Import is all or nothing, so a malformed file leaves the table as it was.
+        FUNCTION()
+        static FString Csv(const SDataTableCsvParams& Params, SDataTableCsvResult& Result);
+    };
 }

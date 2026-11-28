@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -300,7 +301,30 @@ namespace Lumina
 
             void Shutdown();
         };
-
-        void RegisterPackageTools(FStringView Owner);
     }
+
+    // Packaging the open project as a standalone game.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CPackageToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // Report the open project's startup map and cook roots. Assets named in C# string literals, and every asset in a content folder a script names, are cooked too.
+        FUNCTION(ReadOnly)
+        static FString Settings(const SPackageEmptyParams& Params, SPackageSettingsResult& Result);
+
+        // Package the open project as a standalone game, cooking to pak files now and building the executable in the background. Poll package.status until bFinished.
+        FUNCTION()
+        static FString Build(const SPackageBuildParams& Params, SPackageStatusResult& Result);
+
+        // Report how the last package.build is going, with its log. Pass the last LogLineCount as FromLine to read only new lines.
+        FUNCTION(ReadOnly)
+        static FString Status(const SPackageStatusParams& Params, SPackageStatusResult& Result);
+
+        // Launch a packaged game as its own process, replacing one launched earlier, Stop it, or report its Status, exit code and log tail. -benchmark -frames=600 in Arguments plays a timed pass and quits.
+        FUNCTION()
+        static FString Run(const SPackageRunParams& Params, SPackageRunResult& Result);
+    };
 }

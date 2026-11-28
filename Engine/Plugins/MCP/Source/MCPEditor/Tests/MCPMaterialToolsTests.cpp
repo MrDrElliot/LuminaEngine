@@ -18,7 +18,7 @@ namespace MCPMaterialToolsTestsInternal
     {
     protected:
 
-        MCPMaterialToolsTest() : FRegisteredToolsTest("MCPMaterialToolsTests", &RegisterMaterialTools) {}
+        MCPMaterialToolsTest() : FRegisteredToolsTest("MCPMaterialToolsTests", &RegisterToolsets<CMaterialToolset>) {}
 
         void SetUp() override
         {

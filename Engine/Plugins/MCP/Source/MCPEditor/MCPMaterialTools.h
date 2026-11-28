@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -248,8 +249,40 @@ namespace Lumina
         TVector<FString> Warnings;
     };
 
-    namespace MCP
+    // Material graphs, their nodes and links, and compiles.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CMaterialToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterMaterialTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // List every node type that can be placed in a material graph.
+        FUNCTION(ReadOnly)
+        static FString ListNodeTypes(const SListMaterialNodeTypesParams& Params, SListMaterialNodeTypesResult& Result);
+
+        // Report a material's graph, meaning every node, its pins and what they connect to.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SMaterialRefParams& Params, SDescribeMaterialResult& Result);
+
+        // Create a material asset with an empty graph, ready for nodes.
+        FUNCTION()
+        static FString Create(const SCreateMaterialParams& Params, SCreateMaterialResult& Result);
+
+        // Add or remove a material graph node. Add returns the node's id and pins; X grows right and Y down, so place a node left of the node it feeds. Remove clears its links. Undoable while the graph is open.
+        FUNCTION()
+        static FString Node(const SMaterialNodeParams& Params, SMaterialNodeResult& Result);
+
+        // Connect wires FromNode.FromPin (an output) into ToNode.ToPin (an input). Disconnect clears every link on Node.Pin.
+        FUNCTION()
+        static FString Link(const SMaterialLinkParams& Params);
+
+        // Set one field on one node, such as a constant's value or a parameter name.
+        FUNCTION()
+        static FString SetNodeProperty(const SSetMaterialNodePropertyParams& Params, SMaterialPropertyResult& Result);
+
+        // Compile a material's graph into its shaders and report what the graph got wrong.
+        FUNCTION()
+        static FString Compile(const SMaterialRefParams& Params, SCompileMaterialResult& Result);
+    };
 }

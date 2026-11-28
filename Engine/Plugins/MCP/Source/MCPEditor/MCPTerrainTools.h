@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Core/Object/ObjectMacros.h"
 #include "MCPToolTypes.h"
@@ -145,8 +146,24 @@ namespace Lumina
         TVector<FString> MissingMeshes;
     };
 
-    namespace MCP
+    // Terrain creation, sculpting and foliage import.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CTerrainToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterTerrainTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Create a terrain entity from a heightmap image, sized and placed in world units.
+        FUNCTION()
+        static FString Create(const SCreateTerrainParams& Params, SCreateTerrainResult& Result);
+
+        // Apply one brush dab to a terrain the way the terrain mode's brush does, held for Seconds. Call it along a path for a stroke.
+        FUNCTION()
+        static FString Sculpt(const STerrainSculptParams& Params, STerrainSculptResult& Result);
+
+        // Create a foliage entity from a LFOL file of mesh types and world-space instances.
+        FUNCTION()
+        static FString ImportFoliage(const SImportFoliageParams& Params, SImportFoliageResult& Result);
+    };
 }

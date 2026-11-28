@@ -209,31 +209,31 @@ namespace Lumina::MCP
             return FVector3(0.3f + 0.7f * Random.NextFloat(), 0.3f + 0.7f * Random.NextFloat(), 0.3f + 0.7f * Random.NextFloat());
         }
 
-        Agent::FToolResult SpawnStress(const SStressSpawnParams& In, SStressSpawnResult& Out)
+        FString SpawnStress(const SStressSpawnParams& In, SStressSpawnResult& Out)
         {
             FString Error;
             CWorld* World = ResolveStressWorld(In.bEditorWorld, Out.World, Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error.IsEmpty() ? FString("No world is open.") : Error);
+                return Error.IsEmpty() ? FString("No world is open.") : Error;
             }
 
             FVector2 Center;
             if (!ResolveStressCenter(World, In.Center, Center, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CStaticMesh* CasterMesh = nullptr;
             if ((In.Casters > 0 || In.Bodies > 0 || In.Movers > 0) && (CasterMesh = ResolveStressCasterMesh(In.CasterMesh, Error)) == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             TVector<CParticleSystem*> ParticleSystems;
             if (In.Particles > 0 && !ResolveStressParticleSystems(In.ParticleSystems, ParticleSystems, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             constexpr int32 MaxPerCall = 20000;
@@ -370,20 +370,17 @@ namespace Lumina::MCP
 
             Out.Center = { Center.x, Center.y };
             Out.Total = CountStressEntities(World);
-            return Agent::FToolResult::Ok(Lumina::Format(
-                "Spawned {} light(s), {} casting shadows, {} caster(s), {} body(ies), {} mover(s) and {} particle system(s) around [{:.1f}, {:.1f}] in the {} world. "
-                "{} stress entities in total.",
-                Out.Lights, Out.ShadowCasting, Out.Casters, Out.Bodies, Out.Movers, Out.Particles, Center.x, Center.y, Out.World, Out.Total));
+            return {};
         }
 
-        Agent::FToolResult ClearStress(const SStressClearParams& In, SStressClearResult& Out)
+        FString ClearStress(const SStressClearParams& In, SStressClearResult& Out)
         {
             FString Label;
             FString Error;
             CWorld* World = ResolveStressWorld(In.bEditorWorld, Label, Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error.IsEmpty() ? FString("No world is open.") : Error);
+                return Error.IsEmpty() ? FString("No world is open.") : Error;
             }
 
             TVector<ECS::FEntity> Doomed;
@@ -401,7 +398,7 @@ namespace Lumina::MCP
             }
 
             Out.Destroyed = Doomed.Num();
-            return Agent::FToolResult::Ok(Lumina::Format("Destroyed {} stress entities in the {} world.", Out.Destroyed, Label));
+            return {};
         }
 
         constexpr const char* StressGridPrefix = "StressGrid_";
@@ -442,24 +439,24 @@ namespace Lumina::MCP
             return Entity;
         }
 
-        Agent::FToolResult EditStressGrid(const SStressGridParams& In, SStressGridResult& Out)
+        FString EditStressGrid(const SStressGridParams& In, SStressGridResult& Out)
         {
             FString Label;
             FString Error;
             CWorld* World = ResolveStressWorld(/*bEditorWorld*/ true, Label, Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error.IsEmpty() ? FString("No world is open.") : Error);
+                return Error.IsEmpty() ? FString("No world is open.") : Error;
             }
             if (In.Columns <= 0 || In.CellSize <= 0.0f)
             {
-                return Agent::FToolResult::Error("Columns and CellSize must be positive.");
+                return "Columns and CellSize must be positive.";
             }
 
             FVector2 Origin(0.0f);
             if (!In.Origin.IsEmpty() && !ResolveStressCenter(World, In.Origin, Origin, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
@@ -585,44 +582,28 @@ namespace Lumina::MCP
 
             Out.GridMeshes = Cells.Num();
             Out.DecoyMeshes = Decoys.Num();
-            return Agent::FToolResult::Ok(Lumina::Format(
-                "Grid now holds {} meshes ({} created, {} destroyed, {} moved, {} swapped, {} respawned); {} decoys.",
-                Out.GridMeshes, Out.Created, Out.Destroyed, Out.Moved, Out.Swapped, Out.Respawned, Out.DecoyMeshes));
-        }
-
-        void RegisterStressSpawn(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SStressSpawnParams, SStressSpawnResult>(
-                Owner, "stress.spawn",
-                "Scatter seeded point and spot lights, shadow-casting meshes, physics bodies, movers and particle systems around a "
-                "center. Bypasses undo; stress.clear removes it all.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread, &SpawnStress);
-        }
-
-        void RegisterStressClear(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SStressClearParams, SStressClearResult>(
-                Owner, "stress.clear",
-                "Destroy every entity stress.spawn and stress.grid made.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread, &ClearStress);
-        }
-
-        void RegisterStressGrid(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SStressGridParams, SStressGridResult>(
-                Owner, "stress.grid",
-                "Edit a grid of meshes in the edited world in one frame to check the renderer against a known layout: set occupied "
-                "cells, move, swap or respawn cells, add or clear off-screen decoys. Bypasses undo.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread, &EditStressGrid);
+            return {};
         }
     }
+}
 
-    using namespace MCPStressToolsInternal;
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPStressToolsInternal;
 
-    void RegisterStressTools(FStringView Owner)
+    FString CStressToolset::Spawn(const SStressSpawnParams& In, SStressSpawnResult& Out)
     {
-        RegisterStressSpawn(Owner);
-        RegisterStressClear(Owner);
-        RegisterStressGrid(Owner);
+        return SpawnStress(In, Out);
+    }
+
+    FString CStressToolset::Clear(const SStressClearParams& In, SStressClearResult& Out)
+    {
+        return ClearStress(In, Out);
+    }
+
+    FString CStressToolset::Grid(const SStressGridParams& In, SStressGridResult& Out)
+    {
+        return EditStressGrid(In, Out);
     }
 }

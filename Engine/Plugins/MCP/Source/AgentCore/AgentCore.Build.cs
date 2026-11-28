@@ -20,5 +20,8 @@ public class AgentCore : LuminaModuleRules
             "Editor",
             "RPMalloc",
         });
+
+        // The registry tests declare toolsets of their own, which only a reflected test suite can.
+        bEnableTestReflection = true;
     }
 }

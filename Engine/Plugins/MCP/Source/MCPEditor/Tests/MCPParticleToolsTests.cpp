@@ -16,7 +16,7 @@ namespace MCPParticleToolsTestsInternal
     {
     protected:
 
-        MCPParticleToolsTest() : FRegisteredToolsTest("MCPParticleToolsTests", &RegisterParticleTools) {}
+        MCPParticleToolsTest() : FRegisteredToolsTest("MCPParticleToolsTests", &RegisterToolsets<CParticleToolset>) {}
 
         void SetUp() override
         {

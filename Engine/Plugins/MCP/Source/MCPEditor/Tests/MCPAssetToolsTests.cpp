@@ -18,7 +18,7 @@ namespace MCPAssetToolsTestsInternal
     {
     protected:
 
-        MCPAssetToolsTest() : FRegisteredToolsTest("MCPAssetToolsTests", &RegisterAssetTools) {}
+        MCPAssetToolsTest() : FRegisteredToolsTest("MCPAssetToolsTests", &RegisterToolsets<CAssetsToolset>) {}
 
         void SetUp() override
         {
@@ -169,7 +169,6 @@ TEST_F(MCPAssetToolsTest, DeleteRefusesWhileReferencedUnlessForced)
     CreateReferencer(Guid);
 
     const FJsonValue Refused = ExpectSucceeded("assets.delete", FStringView(Format(R"({{"Asset":"{}"}})", Guid)));
-    EXPECT_NE(FString(Refused["content"][0]["text"].AsString()).Find("Pass bForce"), Constants::kIndexNone);
     EXPECT_FALSE(Refused["structuredContent"]["bDeleted"].AsBool());
     EXPECT_EQ(Refused["structuredContent"]["Referencers"].Num(), 1);
     EXPECT_TRUE(VFS::Exists(FStringView(Path)));

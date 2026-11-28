@@ -1,33 +1,18 @@
 #include "MCPServer.h"
 
-#include "Agent/AgentGameThread.h"
-#include "Agent/AgentToolMarshal.h"
+#include "Agent/AgentToolCall.h"
 #include "Agent/AgentToolRegistry.h"
 #include "Agent/AgentToolSchema.h"
 #include "Asset/AssetOps.h"
 #include "Containers/Algorithm.h"
+#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Object/Package/Package.h"
 #include "FileSystem/FileSystem.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Log/Log.h"
-#include "MCPAnimGraphTools.h"
-#include "MCPAssetTools.h"
-#include "MCPBuiltinTools.h"
-#include "MCPDataTableTools.h"
 #include "MCPEditorModule.h"
 #include "MCPEditorSessionTools.h"
-#include "MCPLookDevTools.h"
-#include "MCPMaterialTools.h"
-#include "MCPPackageTools.h"
-#include "MCPParticleTools.h"
-#include "MCPPrefabTools.h"
-#include "MCPProfilerTools.h"
-#include "MCPRuntimeTools.h"
-#include "MCPSceneTools.h"
-#include "MCPSequenceTools.h"
-#include "MCPStateTreeTools.h"
-#include "MCPStressTools.h"
-#include "MCPTerrainTools.h"
+#include "MCPToolsetTools.h"
 #include "Paths/Paths.h"
 #include "Platform/Time/PlatformTime.h"
 
@@ -47,22 +32,20 @@ namespace Lumina::MCP
 
         // Read up front by clients that defer tools, so it says where ids come from and how results are shaped.
         constexpr const char* GServerInstructions =
-            "Tools that inspect and edit the open Lumina editor: scene and entities (scene.*, entity.*), assets (assets.*), "
-            "materials, particles, anim graphs, state trees, sequences, data tables, terrain, prefabs, profiling (engine.*, profiler.*) "
-            "and editor control (editor.*). Entity ids come from scene.find and asset paths or GUIDs from assets.search; never build either by hand. "
-            "Results leave out empty strings, false and empty lists, so a missing field is empty. An unknown argument is refused with the tool's field names.";
+            "Tools that inspect and edit the open Lumina editor, grouped in toolsets: scene and entities (scene, entity), assets, "
+            "materials, particles, anim graphs, state trees, sequences, data tables, terrain, prefabs, profiling (engine, profiler) "
+            "and editor control (editor). list_toolsets names every tool, describe_toolset gives one toolset's argument schemas, "
+            "and call_tool runs a tool by its full name, such as scene.find. Entity ids come from scene.find and asset paths or GUIDs "
+            "from assets.search; never build either by hand. Results leave out empty strings, false and empty lists, so a missing "
+            "field is empty. An unknown argument is refused with the tool's field names.";
 
-        // What a model reads. A tool that ran and failed says so here rather than as a transport error.
-        FJsonValue MakeContent(const Agent::FToolResult& Outcome, const FJsonValue* Structured)
+        constexpr const char* GCallToolDescription =
+            "Run any tool from list_toolsets by its full name, passing Arguments shaped by its schema from describe_toolset. "
+            "The reply is that tool's own result.";
+
+        // Spec clients that read only text get the result as JSON text, while ones that read structuredContent drop it.
+        FJsonValue MakeContent(FStringView Text)
         {
-            // Spec clients that read only text still get the payload; ones that read structuredContent drop this text.
-            FString Text = Outcome.Text;
-            if (Structured != nullptr)
-            {
-                Text += Text.IsEmpty() ? "" : "\n";
-                Text += Structured->ToString();
-            }
-
             FJsonValue Block = FJsonValue::MakeObject();
             Block.Set("type", "text");
             Block.Set("text", Text);
@@ -72,41 +55,92 @@ namespace Lumina::MCP
             return Content;
         }
 
-        // A RawJson string field takes any JSON value, re-encoded as text so a model need not double-quote it.
-        void EncodeRawJsonArguments(CStruct* ParamsType, FJsonValue& Arguments)
+        FJsonValue MakeToolEntry(const Agent::FTool& Tool)
         {
-            if (ParamsType == nullptr || !Arguments.IsObject())
+            FJsonValue Entry = FJsonValue::MakeObject();
+            Entry.Set("name", Tool.Name);
+            Entry.Set("description", Tool.Description);
+            Entry.Set("inputSchema", Agent::GenerateArgumentsSchema(Tool).Schema);
+            if (Tool.Effect == Agent::EToolEffect::ReadOnly)
             {
-                return;
+                // Lets a client run these side by side and retry them after a dropped connection.
+                Entry.Set("annotations", FJsonValue::MakeObject({ { "readOnlyHint", true } }));
+            }
+            return Entry;
+        }
+
+        FJsonValue MakeErrorPayload(FStringView Message)
+        {
+            FJsonValue Payload = FJsonValue::MakeObject();
+            Payload.Set("content", MakeContent(Message));
+            Payload.Set("isError", true);
+            return Payload;
+        }
+
+        // A failure here never reached the tool, so it is a protocol error rather than a tool that ran and failed.
+        JsonRpc::FResponse CallTool(FStringView ToolName, FJsonValue Given)
+        {
+            Agent::FTool Tool;
+            if (!Agent::FToolRegistry::Get().TryGetTool(ToolName, Tool))
+            {
+                return JsonRpc::FResponse::Failure(JsonRpc::EErrorCode::MethodNotFound,
+                    FStringView(Lumina::Format("No tool is named '{}'. list_toolsets names them.", ToolName)));
             }
 
-            ParamsType->ForEachProperty<FProperty>([&Arguments](FProperty* Property)
+            const Agent::FToolCallResult Call = Agent::CallTool(Tool, Move(Given));
+            if (!Call.ArgumentError.IsEmpty())
             {
-                if (Property == nullptr || Property->GetType() != EPropertyTypeFlags::String
-                    || !Property->HasEditorFlag(EPropertyEditorFlags::RawJson))
-                {
-                    return;
-                }
+                return JsonRpc::FResponse::Failure(JsonRpc::EErrorCode::InvalidParams, FStringView(Call.ArgumentError));
+            }
 
-                FJsonValue* Found = Arguments.Find(FStringView(Property->GetPropertyName().ToString()));
-                if (Found == nullptr)
-                {
-                    return;
-                }
+            // A tool that ran and failed says so in its result rather than as a transport error.
+            if (Call.Failed())
+            {
+                return JsonRpc::FResponse::Success(MakeErrorPayload(FStringView(Call.Failure)));
+            }
 
-                if (!Found->IsString())
-                {
-                    *Found = FJsonValue(Found->ToString());
-                    return;
-                }
+            FJsonValue Payload = FJsonValue::MakeObject();
+            Payload.Set("content", MakeContent(FStringView(Call.Structured.ToString())));
+            Payload.Set("isError", false);
+            Payload.Set("structuredContent", Call.Structured);
+            return JsonRpc::FResponse::Success(Payload);
+        }
 
-                // A string that is not itself JSON is a plain string, so it is quoted rather than refused.
-                FJsonValue Parsed;
-                if (!FJsonValue::Parse(Found->AsString(), Parsed))
-                {
-                    *Found = FJsonValue(Found->ToString());
-                }
-            });
+        // Every failure comes back as a tool error, since a client that reaches tools only through here reads nothing else.
+        JsonRpc::FResponse CallThroughCallTool(const FJsonValue& Given)
+        {
+            const FJsonValue& ToolName = Given["Tool"];
+            if (!ToolName.IsString())
+            {
+                return JsonRpc::FResponse::Success(MakeErrorPayload("call_tool needs Tool, the full name of a tool from list_toolsets."));
+            }
+
+            if (ToolName.AsString() == GCallToolName)
+            {
+                return JsonRpc::FResponse::Success(MakeErrorPayload("call_tool cannot run itself."));
+            }
+
+            // Arguments may arrive as JSON text, since its schema takes any value.
+            FJsonValue Arguments = Given["Arguments"];
+            if (Arguments.IsString() && !FJsonValue::Parse(Arguments.AsString(), Arguments))
+            {
+                Arguments = FJsonValue();
+            }
+            if (Arguments.IsNull())
+            {
+                Arguments = FJsonValue::MakeObject();
+            }
+            if (!Arguments.IsObject())
+            {
+                return JsonRpc::FResponse::Success(MakeErrorPayload("Arguments has to be a JSON object."));
+            }
+
+            JsonRpc::FResponse Response = CallTool(ToolName.AsString(), Move(Arguments));
+            if (Response.Error)
+            {
+                return JsonRpc::FResponse::Success(MakeErrorPayload(FStringView(Response.Error->Message)));
+            }
+            return Response;
         }
     }
 
@@ -132,23 +166,15 @@ namespace Lumina::MCP
 
         Settings = InSettings;
 
-        RegisterBuiltinTools(GOwner);
-        RegisterSceneTools(GOwner);
-        RegisterAssetTools(GOwner);
-        RegisterMaterialTools(GOwner);
-        RegisterParticleTools(GOwner);
-        RegisterAnimGraphTools(GOwner);
-        RegisterDataTableTools(GOwner);
-        RegisterPrefabTools(GOwner);
-        RegisterTerrainTools(GOwner);
-        RegisterLookDevTools(GOwner);
-        RegisterEditorSessionTools(GOwner);
-        RegisterProfilerTools(GOwner);
-        RegisterRuntimeTools(GOwner);
-        RegisterStressTools(GOwner);
-        RegisterSequenceTools(GOwner);
-        RegisterStateTreeTools(GOwner);
-        RegisterPackageTools(GOwner);
+        Agent::FToolRegistry::Get().RegisterAllToolsets(GOwner);
+        BindEditorInputPump();
+        PostEngineInitHandle = FCoreDelegates::OnPostEngineInit.AddLambda([this]()
+        {
+            if (IsRunning())
+            {
+                Agent::FToolRegistry::Get().RegisterAllToolsets(GOwner);
+            }
+        });
 
         Http::FServerParams Params;
         Params.Port = Settings.Port;
@@ -181,7 +207,8 @@ namespace Lumina::MCP
         Transport.Stop();
         KeptLoaded.Reset();
 
-        UnregisterEditorSessionTools();
+        FCoreDelegates::OnPostEngineInit.Remove(PostEngineInitHandle);
+        UnbindEditorInputPump();
         Agent::FToolRegistry::Get().UnregisterOwner(GOwner);
     }
 
@@ -293,37 +320,20 @@ namespace Lumina::MCP
         {
             FJsonValue Tools = FJsonValue::MakeArray();
 
+            // Toolset tools run through call_tool instead, so a session pays for three schemas rather than every tool's.
             Agent::FToolRegistry::Get().ForEachTool([&Tools](const Agent::FTool& Tool)
             {
-                const Agent::FSchemaResult Input = Agent::GenerateSchema(Tool.ParamsType);
-                if (!Input.IsValid())
+                if (GetToolsetName(Tool.Name).IsEmpty())
                 {
-                    // Registration already refused this shape, so reaching here means something changed.
-                    LOG_WARN("[MCP] Skipping '{}' because its parameters no longer describe. {}",
-                        Tool.Name, Input.Error);
-                    return;
+                    Tools.Add(MakeToolEntry(Tool));
                 }
-
-                FJsonValue Entry = FJsonValue::MakeObject();
-                Entry.Set("name", Tool.Name);
-                Entry.Set("description", Tool.Description);
-                Entry.Set("inputSchema", Input.Schema);
-                if (Tool.Effect == Agent::EToolEffect::ReadOnly)
-                {
-                    // Lets a client run these side by side and retry them after a dropped connection.
-                    Entry.Set("annotations", FJsonValue::MakeObject({ { "readOnlyHint", true } }));
-                }
-
-                if (Tool.ResultType != nullptr)
-                {
-                    if (const Agent::FSchemaResult Output = Agent::GenerateSchema(Tool.ResultType); Output.IsValid())
-                    {
-                        Entry.Set("outputSchema", Output.Schema);
-                    }
-                }
-
-                Tools.Add(Move(Entry));
             });
+            Agent::FTool CallToolEntry;
+            CallToolEntry.Name        = GCallToolName;
+            CallToolEntry.Description = GCallToolDescription;
+            CallToolEntry.ParamsType  = SCallToolParams::StaticStruct();
+            CallToolEntry.Effect      = Agent::EToolEffect::Mutating;
+            Tools.Add(MakeToolEntry(CallToolEntry));
 
             FJsonValue Result = FJsonValue::MakeObject();
             Result.Set("tools", Move(Tools));
@@ -339,84 +349,11 @@ namespace Lumina::MCP
                     "A tool call needs a string name.");
             }
 
-            const FString ToolName(Name.AsString());
-
-            Agent::FTool Tool;
-            if (!Agent::FToolRegistry::Get().TryGetTool(FStringView(ToolName), Tool))
-            {
-                // An unknown tool is a protocol error, unlike a tool that ran and reported failure.
-                return JsonRpc::FResponse::Failure(JsonRpc::EErrorCode::MethodNotFound,
-                    "No tool is registered under that name.");
-            }
-
             const FJsonValue& Arguments = Request.Params["arguments"];
             FJsonValue Given = Arguments.IsObject() ? Arguments : FJsonValue::MakeObject();
 
-            Agent::FStructInstance Params(Tool.ParamsType);
-            Agent::FStructInstance Result(Tool.ResultType);
-
-            if (!Params.IsValid())
-            {
-                return JsonRpc::FResponse::Failure(JsonRpc::EErrorCode::InternalError,
-                    "The tool's parameters could not be constructed.");
-            }
-
-            EncodeRawJsonArguments(Params.GetType(), Given);
-
-            if (const Agent::FMarshalResult Read = Agent::ReadStruct(Given, Params.GetType(), Params.Get());
-                !Read.IsValid())
-            {
-                return JsonRpc::FResponse::Failure(JsonRpc::EErrorCode::InvalidParams,
-                    FStringView(Lumina::Format("{}: {}", ToolName, Read.Error)));
-            }
-
-            Agent::FToolResult Outcome;
-
-            // A tool that throws reports the failure instead of ending the editor.
-            const auto Invoke = [&Outcome, &Tool, &Params, &Result]()
-            {
-                try
-                {
-                    Outcome = Tool.Invoke(Params.Get(), Result.Get());
-                }
-                catch (const std::exception& Exception)
-                {
-                    Outcome = Agent::FToolResult::Error(FString("The tool failed: ") + Exception.what());
-                }
-            };
-
-            if (Tool.Thread == Agent::EToolThread::GameThread)
-            {
-                const Agent::EGameThreadResult Hop = Agent::FGameThreadGate::Run(
-                    Invoke, Agent::FGameThreadGate::GetDefaultTimeoutMilliseconds());
-
-                if (Hop == Agent::EGameThreadResult::TimedOut)
-                {
-                    Outcome = Agent::FToolResult::Error("The editor did not run this in time. It may be busy.");
-                }
-            }
-            else
-            {
-                Invoke();
-            }
-
-            FJsonValue Structured;
-            const bool bStructured = !Outcome.bIsError && Result.IsValid()
-                                  && Agent::WriteStruct(Result.GetType(), Result.Get(), Structured).IsValid();
-            if (bStructured)
-            {
-                Agent::CompactResult(Result.GetType(), Structured);
-            }
-
-            FJsonValue Payload = FJsonValue::MakeObject();
-            Payload.Set("content", MakeContent(Outcome, bStructured ? &Structured : nullptr));
-            Payload.Set("isError", Outcome.bIsError);
-            if (bStructured)
-            {
-                Payload.Set("structuredContent", Move(Structured));
-            }
-
-            return JsonRpc::FResponse::Success(Payload);
+            // A toolset tool is still callable by its own name, for clients that speak JSON-RPC directly.
+            return Name.AsString() == GCallToolName ? CallThroughCallTool(Move(Given)) : CallTool(Name.AsString(), Move(Given));
         });
     }
 

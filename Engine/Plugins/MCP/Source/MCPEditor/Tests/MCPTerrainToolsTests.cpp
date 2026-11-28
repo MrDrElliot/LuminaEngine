@@ -10,7 +10,7 @@ namespace MCPTerrainToolsTestsInternal
     {
     protected:
 
-        MCPTerrainToolsTest() : FRegisteredToolsTest("MCPTerrainToolsTests", &RegisterTerrainTools) {}
+        MCPTerrainToolsTest() : FRegisteredToolsTest("MCPTerrainToolsTests", &RegisterToolsets<CTerrainToolset>) {}
     };
 }
 

@@ -43,7 +43,7 @@ namespace MCPProfilerToolsTestsInternal
         return Zones;
     }
 
-    Agent::FToolResult Analyze(const TVector<FString>& Rows, const SProfilerReportParams& Params, SProfilerHitchResult& Out)
+    FString Analyze(const TVector<FString>& Rows, const SProfilerReportParams& Params, SProfilerHitchResult& Out)
     {
         FProfilerZoneEvents Zones = ReadEvents(Rows);
         return AnalyzeProfilerHitches(Zones, Params, Out);
@@ -221,7 +221,7 @@ TEST(MCPProfilerTools, HitchSelfTimeSubtractsNestedChildrenOnEachThread)
     };
 
     SProfilerHitchResult Out;
-    ASSERT_FALSE(Analyze(Rows, Threshold(1.0f), Out).bIsError);
+    ASSERT_TRUE(Analyze(Rows, Threshold(1.0f), Out).IsEmpty());
     ASSERT_EQ(Out.Hitches.Num(), 1);
     const SProfilerHitch& Hitch = Out.Hitches[0];
     EXPECT_FLOAT_EQ(Hitch.FrameMs, 20.0f);
@@ -245,7 +245,7 @@ TEST(MCPProfilerTools, HitchSelfTimeSubtractsNestedChildrenOnEachThread)
 TEST(MCPProfilerTools, HitchFrameSpansToTheNextFrameStart)
 {
     SProfilerHitchResult Out;
-    ASSERT_FALSE(Analyze(FrameRows({ 10, 10 }), Threshold(100.0f), Out).bIsError);
+    ASSERT_TRUE(Analyze(FrameRows({ 10, 10 }), Threshold(100.0f), Out).IsEmpty());
     EXPECT_EQ(Out.Frames, 2);
     EXPECT_FLOAT_EQ(Out.MedianFrameMs, 10.0f);
 }
@@ -256,25 +256,25 @@ TEST(MCPProfilerTools, HitchLeavesOutTheLastFrame)
     Rows.Last() = EventRow(FrameZone, 10000, 100000);
 
     SProfilerHitchResult Out;
-    ASSERT_FALSE(Analyze(Rows, Threshold(6.0f), Out).bIsError);
+    ASSERT_TRUE(Analyze(Rows, Threshold(6.0f), Out).IsEmpty());
     EXPECT_EQ(Out.Frames, 2);
     EXPECT_FLOAT_EQ(Out.P99FrameMs, 5.0f);
     EXPECT_EQ(Out.HitchCount, 0);
 
     SProfilerHitchResult Single;
-    EXPECT_TRUE(Analyze(FrameRows({}), Threshold(6.0f), Single).bIsError);
+    EXPECT_FALSE(Analyze(FrameRows({}), Threshold(6.0f), Single).IsEmpty());
 }
 
 TEST(MCPProfilerTools, HitchWithoutFrameZonesIsAnError)
 {
     SProfilerHitchResult Out;
-    EXPECT_TRUE(Analyze({ EventRow("Tick", 0, 1000) }, Threshold(1.0f), Out).bIsError);
+    EXPECT_FALSE(Analyze({ EventRow("Tick", 0, 1000) }, Threshold(1.0f), Out).IsEmpty());
 }
 
 TEST(MCPProfilerTools, HitchMedianAndP99PickFromSortedFrames)
 {
     SProfilerHitchResult Out;
-    ASSERT_FALSE(Analyze(FrameRows({ 4, 1, 3, 5, 2 }), Threshold(100.0f), Out).bIsError);
+    ASSERT_TRUE(Analyze(FrameRows({ 4, 1, 3, 5, 2 }), Threshold(100.0f), Out).IsEmpty());
     EXPECT_EQ(Out.Frames, 5);
     EXPECT_FLOAT_EQ(Out.MedianFrameMs, 3.0f);
     EXPECT_FLOAT_EQ(Out.P99FrameMs, 5.0f);
@@ -283,11 +283,11 @@ TEST(MCPProfilerTools, HitchMedianAndP99PickFromSortedFrames)
 TEST(MCPProfilerTools, HitchDefaultThresholdIsTwiceTheMedianAndAtLeastEightOver)
 {
     SProfilerHitchResult Short;
-    ASSERT_FALSE(Analyze(FrameRows({ 3, 3, 3 }), Threshold(0.0f), Short).bIsError);
+    ASSERT_TRUE(Analyze(FrameRows({ 3, 3, 3 }), Threshold(0.0f), Short).IsEmpty());
     EXPECT_FLOAT_EQ(Short.ThresholdMs, 11.0f);
 
     SProfilerHitchResult Long;
-    ASSERT_FALSE(Analyze(FrameRows({ 20, 20, 20 }), Threshold(0.0f), Long).bIsError);
+    ASSERT_TRUE(Analyze(FrameRows({ 20, 20, 20 }), Threshold(0.0f), Long).IsEmpty());
     EXPECT_FLOAT_EQ(Long.ThresholdMs, 40.0f);
 }
 
@@ -297,7 +297,7 @@ TEST(MCPProfilerTools, HitchCountsEveryHitchButBreaksDownOnlyTheWorst)
     Params.MaxHitches = 2;
 
     SProfilerHitchResult Out;
-    ASSERT_FALSE(Analyze(FrameRows({ 10, 50, 30, 40, 20 }), Params, Out).bIsError);
+    ASSERT_TRUE(Analyze(FrameRows({ 10, 50, 30, 40, 20 }), Params, Out).IsEmpty());
     EXPECT_EQ(Out.HitchCount, 4);
     ASSERT_EQ(Out.Hitches.Num(), 2);
     EXPECT_FLOAT_EQ(Out.Hitches[0].FrameMs, 50.0f);

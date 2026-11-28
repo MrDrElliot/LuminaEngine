@@ -16,7 +16,7 @@ namespace MCPLookDevToolsTestsInternal
     {
     protected:
 
-        MCPLookDevToolsTest() : FRegisteredToolsTest("MCPLookDevToolsTests", &RegisterLookDevTools) {}
+        MCPLookDevToolsTest() : FRegisteredToolsTest("MCPLookDevToolsTests", &RegisterToolsets<CLookDevToolset>) {}
     };
 }
 

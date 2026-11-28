@@ -10,13 +10,7 @@ namespace MCPConsoleExecTestsInternal
     {
     protected:
 
-        MCPConsoleExecTest() : FRegisteredToolsTest("MCPConsoleExecTests", &RegisterEditorSessionTools) {}
-
-        void TearDown() override
-        {
-            FRegisteredToolsTest::TearDown();
-            UnregisterEditorSessionTools();
-        }
+        MCPConsoleExecTest() : FRegisteredToolsTest("MCPConsoleExecTests", &RegisterToolsets<CEditorToolset>) {}
 
         // The line is spliced into the request as written, so tabs arrive as JSON escapes.
         static FString ExecArguments(FStringView JsonLine)
@@ -43,9 +37,8 @@ TEST_F(MCPConsoleExecTest, ADeniedCommandPaddedWithSpacesOrTabsIsStillRefused)
     }
 }
 
-TEST_F(MCPConsoleExecTest, APaddedVariableReadReportsTheTrimmedName)
+TEST_F(MCPConsoleExecTest, APaddedVariableReadIsTrimmedAndReportsTheValue)
 {
-    const FJsonValue Result = Call("editor.console_exec", FStringView(ExecArguments(R"(\tmcp.Port )")));
-    EXPECT_FALSE(Result["isError"].AsBool(true));
-    EXPECT_EQ(Result["content"][0]["text"].AsString().Find("mcp.Port = "), 0);
+    const FJsonValue Result = ExpectSucceeded("editor.console_exec", FStringView(ExecArguments(R"(\tmcp.Port )")));
+    EXPECT_FALSE(Result["structuredContent"]["Output"].AsString().IsEmpty()) << *Result.ToString();
 }

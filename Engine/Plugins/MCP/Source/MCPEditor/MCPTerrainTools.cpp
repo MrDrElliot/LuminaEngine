@@ -136,312 +136,286 @@ namespace Lumina::MCP
         constexpr int32  GFoliageInstanceFloats = 10;
         constexpr uint64 GFoliageTypeMinBytes   = sizeof(uint16) + sizeof(uint8) + sizeof(float);
         constexpr uint64 GFoliageInstanceBytes  = GFoliageInstanceFloats * sizeof(float) + sizeof(uint32);
+    }
+}
 
-        void RegisterTerrainCreate(FStringView Owner)
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPTerrainToolsInternal;
+
+    FString CTerrainToolset::Create(const SCreateTerrainParams& In, SCreateTerrainResult& Out)
+    {
+        const bool bRawHeightmap = In.HeightmapPath.EndsWith(".r16") || In.HeightmapPath.EndsWith(".raw");
+        if (!bRawHeightmap && !IsValidTerrainResolution(In.Resolution))
         {
-            Agent::FToolRegistry::Get().Register<SCreateTerrainParams, SCreateTerrainResult>(
-                Owner, "terrain.create",
-                "Create a terrain entity from a heightmap image, sized and placed in world units.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateTerrainParams& In, SCreateTerrainResult& Out)
-                {
-                    const bool bRawHeightmap = In.HeightmapPath.EndsWith(".r16") || In.HeightmapPath.EndsWith(".raw");
-                    if (!bRawHeightmap && !IsValidTerrainResolution(In.Resolution))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Resolution must be a power of two plus one, from {} to {}.",
-                            GTerrainMinResolution, GTerrainMaxResolution));
-                    }
-                    if (In.LayerWeightmapPaths.Num() > (int32)GTerrainMaxLayers)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("LayerWeightmapPaths has {} entries; terrain supports at most {} layers.",
-                            In.LayerWeightmapPaths.Num(), GTerrainMaxLayers));
-                    }
-                    if (In.TileWorldSize <= 0.0f || In.MaxHeight <= 0.0f)
-                    {
-                        return Agent::FToolResult::Error("TileWorldSize and MaxHeight must be positive.");
-                    }
-
-                    FString SceneError;
-                    ECS::FRegistry* Registry = SessionOps::GetSceneRegistry(SceneError);
-                    CWorld* World = SessionOps::GetSceneWorld(SceneError);
-                    if (Registry == nullptr || World == nullptr)
-                    {
-                        return Agent::FToolResult::Error(SceneError);
-                    }
-
-                    ECS::FEntity Created = ECS::NullEntity;
-                    FString ImportError;
-
-                    SessionOps::RunCreationTransacted("Create Terrain (agent)", [&]()
-                    {
-                        Created = FTerrainEditMode::CreateDefaultTerrain(World);
-                        if (Created == ECS::NullEntity)
-                        {
-                            return;
-                        }
-
-                        if (SNameComponent* Name = World->TryGetComponent<SNameComponent>(Created); Name != nullptr && !In.Name.IsEmpty())
-                        {
-                            Name->Name = FName(*In.Name);
-                        }
-                        World->SetEntityLocation(Created, FVector3(In.Center.X, In.Center.Y, In.Center.Z));
-
-                        STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Created);
-                        Terrain.Resolution    = In.Resolution;
-                        Terrain.TileWorldSize = In.TileWorldSize;
-                        Terrain.MaxHeight     = In.MaxHeight;
-
-                        if (!FTerrainEditMode::ImportHeightmap(Terrain, *In.HeightmapPath, ImportError, Out.SourceWidth, Out.SourceHeight)
-                            || !ImportTerrainLayerWeights(Terrain, In.LayerWeightmapPaths, ImportError))
-                        {
-                            // Destroyed inside the transaction, so it sees no net creation and records no undo step.
-                            World->DestroyEntity(Created);
-                            return;
-                        }
-
-                        if (In.bCollision)
-                        {
-                            World->EmplaceComponent<STerrainColliderComponent>(Created);
-                        }
-                    }, SceneError);
-
-                    if (!ImportError.IsEmpty())
-                    {
-                        return Agent::FToolResult::Error(ImportError);
-                    }
-                    if (Created == ECS::NullEntity)
-                    {
-                        return Agent::FToolResult::Error(SceneError.IsEmpty() ? FString("The world refused to create the terrain.") : SceneError);
-                    }
-
-                    Out.Entity = Agent::FEntityTokens::Mint(*Registry, Created);
-                    return Agent::FToolResult::Ok(Lumina::Format("Created terrain '{}' from a {}x{} heightmap.",
-                        In.Name, Out.SourceWidth, Out.SourceHeight));
-                });
+            return Lumina::Format("Resolution must be a power of two plus one, from {} to {}.",
+                GTerrainMinResolution, GTerrainMaxResolution);
+        }
+        if (In.LayerWeightmapPaths.Num() > (int32)GTerrainMaxLayers)
+        {
+            return Lumina::Format("LayerWeightmapPaths has {} entries; terrain supports at most {} layers.",
+                In.LayerWeightmapPaths.Num(), GTerrainMaxLayers);
+        }
+        if (In.TileWorldSize <= 0.0f || In.MaxHeight <= 0.0f)
+        {
+            return "TileWorldSize and MaxHeight must be positive.";
         }
 
-        void RegisterTerrainSculpt(FStringView Owner)
+        FString SceneError;
+        ECS::FRegistry* Registry = SessionOps::GetSceneRegistry(SceneError);
+        CWorld* World = SessionOps::GetSceneWorld(SceneError);
+        if (Registry == nullptr || World == nullptr)
         {
-            Agent::FToolRegistry::Get().Register<STerrainSculptParams, STerrainSculptResult>(
-                Owner, "terrain.sculpt",
-                "Apply one brush dab to a terrain the way the terrain mode's brush does, held for Seconds. Call it along a path for a stroke.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const STerrainSculptParams& In, STerrainSculptResult& Out)
-                {
-                    // Ramp is left out, since it needs a drag from one point to another rather than a dab.
-                    constexpr ETerrainBrushMode Modes[] = { ETerrainBrushMode::Sculpt, ETerrainBrushMode::Smooth, ETerrainBrushMode::Flatten, ETerrainBrushMode::Noise,
-                                                            ETerrainBrushMode::Erode, ETerrainBrushMode::Terrace, ETerrainBrushMode::Paint };
-                    constexpr const char* ModeNames[] = { "Sculpt", "Smooth", "Flatten", "Noise", "Erode", "Terrace", "Paint" };
-                    int32 ModeIndex = -1;
-                    for (int32 i = 0; i < int32(std::size(ModeNames)); ++i)
-                    {
-                        if (In.Mode == ModeNames[i])
-                        {
-                            ModeIndex = i;
-                        }
-                    }
-                    if (ModeIndex < 0)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Mode '{}' is not one of Sculpt, Smooth, Flatten, Noise, Erode, Terrace or Paint.", In.Mode));
-                    }
-
-                    FString Error;
-                    CWorld* World = SessionOps::GetSceneWorld(Error);
-                    if (World == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    ECS::FEntity Entity = ECS::NullEntity;
-                    if (In.Entity.IsEmpty())
-                    {
-                        for (ECS::FEntity Candidate : World->View<STerrainComponent>())
-                        {
-                            Entity = Candidate;
-                            break;
-                        }
-                    }
-                    else if (!Agent::FEntityTokens::Resolve(World->GetEntityRegistry(), FStringView(In.Entity), Entity, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    STerrainComponent* Terrain = Entity != ECS::NullEntity ? World->TryGetComponent<STerrainComponent>(Entity) : nullptr;
-                    if (Terrain == nullptr)
-                    {
-                        return Agent::FToolResult::Error("No terrain to sculpt.");
-                    }
-
-                    FTerrainSculptDab Dab;
-                    Dab.Mode          = Modes[ModeIndex];
-                    Dab.TerrainOrigin = World->GetEntityTransform(Entity).GetLocation();
-                    Dab.WorldPosition = FVector3(In.X, Dab.TerrainOrigin.y, In.Z);
-                    Dab.Radius        = Math::Max(In.Radius, 1.0f);
-                    Dab.Strength      = Math::Saturate(In.Strength);
-                    Dab.DeltaSeconds  = Math::Clamp(In.Seconds, 0.0f, 10.0f);
-                    Dab.SculptSign    = In.bInvert ? int8(-1) : int8(1);
-                    Dab.FlattenHeight = In.FlattenHeight;
-
-                    if (!SessionOps::RunTransacted("Sculpt Terrain (agent)", [&] { FTerrainSculptSystem::ApplyDab(*Terrain, Dab); }, Error, { Entity }))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FTerrainSculptSystem::SampleHeight(*Terrain, Dab.TerrainOrigin, In.X, In.Z, Out.Height);
-                    return Agent::FToolResult::Ok(Lumina::Format("Applied a {} dab at ({}, {}), where the ground now stands at {}.", In.Mode, In.X, In.Z, Out.Height));
-                });
+            return SceneError;
         }
 
-        void RegisterTerrainImportFoliage(FStringView Owner)
+        ECS::FEntity Created = ECS::NullEntity;
+        FString ImportError;
+
+        SessionOps::RunCreationTransacted("Create Terrain (agent)", [&]()
         {
-            Agent::FToolRegistry::Get().Register<SImportFoliageParams, SImportFoliageResult>(
-                Owner, "terrain.import_foliage",
-                "Create a foliage entity from a LFOL file of mesh types and world-space instances.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SImportFoliageParams& In, SImportFoliageResult& Out)
-                {
-                    TVector<uint8> Bytes;
-                    if (!Filesystem::ReadFile(Bytes, FStringView(In.Path)))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Could not read '{}'.", In.Path));
-                    }
+            Created = FTerrainEditMode::CreateDefaultTerrain(World);
+            if (Created == ECS::NullEntity)
+            {
+                return;
+            }
 
-                    FFoliageFileReader Reader(Bytes);
-                    uint32 Magic = 0, Version = 0, TypeCount = 0, InstanceCount = 0;
-                    if (!Reader.Read(Magic) || !Reader.Read(Version) || !Reader.Read(TypeCount) || !Reader.Read(InstanceCount)
-                        || Magic != GFoliageFileMagic || Version != GFoliageFileVersion)
-                    {
-                        return Agent::FToolResult::Error("Not a version 1 LFOL file.");
-                    }
-                    if (TypeCount * GFoliageTypeMinBytes + InstanceCount * GFoliageInstanceBytes > Reader.Remaining())
-                    {
-                        return Agent::FToolResult::Error("The file ends early for the type and instance counts in its header.");
-                    }
+            if (SNameComponent* Name = World->TryGetComponent<SNameComponent>(Created); Name != nullptr && !In.Name.IsEmpty())
+            {
+                Name->Name = FName(*In.Name);
+            }
+            World->SetEntityLocation(Created, FVector3(In.Center.X, In.Center.Y, In.Center.Z));
 
-                    FString SceneError;
-                    ECS::FRegistry* Registry = SessionOps::GetSceneRegistry(SceneError);
-                    CWorld* World = SessionOps::GetSceneWorld(SceneError);
-                    if (Registry == nullptr || World == nullptr)
-                    {
-                        return Agent::FToolResult::Error(SceneError);
-                    }
+            STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Created);
+            Terrain.Resolution    = In.Resolution;
+            Terrain.TileWorldSize = In.TileWorldSize;
+            Terrain.MaxHeight     = In.MaxHeight;
 
-                    TVector<SFoliageType> Types;
-                    TVector<int32> Remap(TypeCount, Constants::kIndexNone);
-                    for (uint32 t = 0; t < TypeCount; ++t)
-                    {
-                        uint16 Length = 0;
-                        FString MeshPath;
-                        uint8 bCastShadow = 1;
-                        float CullDistance = 0.0f;
-                        if (!Reader.Read(Length) || !Reader.ReadString(MeshPath, Length) || !Reader.Read(bCastShadow) || !Reader.Read(CullDistance))
-                        {
-                            return Agent::FToolResult::Error("The type table ends early.");
-                        }
+            if (!FTerrainEditMode::ImportHeightmap(Terrain, *In.HeightmapPath, ImportError, Out.SourceWidth, Out.SourceHeight)
+                || !ImportTerrainLayerWeights(Terrain, In.LayerWeightmapPaths, ImportError))
+            {
+                // Destroyed inside the transaction, so it sees no net creation and records no undo step.
+                World->DestroyEntity(Created);
+                return;
+            }
 
-                        CObject* Object = nullptr;
-                        FString Ignored;
-                        CStaticMesh* Mesh = Agent::ResolveAssetObject(FStringView(MeshPath), Object, Ignored) ? Cast<CStaticMesh>(Object) : nullptr;
-                        if (Mesh == nullptr)
-                        {
-                            Out.MissingMeshes.Add(MeshPath);
-                            continue;
-                        }
+            if (In.bCollision)
+            {
+                World->EmplaceComponent<STerrainColliderComponent>(Created);
+            }
+        }, SceneError);
 
-                        Remap[t] = Types.Num();
-                        SFoliageType& Type = Types.EmplaceGetRef();
-                        Type.Name           = Mesh->GetName().ToString();
-                        Type.Mesh           = Mesh;
-                        Type.bCastShadow    = bCastShadow != 0;
-                        Type.CullDistance   = CullDistance;
-                        Type.bFollowTerrain = false;
-                        Type.bRandomYaw     = false;
-                    }
-
-                    TVector<SFoliageInstance> Instances;
-                    Instances.Reserve(InstanceCount);
-                    for (uint32 i = 0; i < InstanceCount; ++i)
-                    {
-                        float V[GFoliageInstanceFloats];
-                        uint32 TypeIndex = 0;
-                        for (float& Component : V)
-                        {
-                            if (!Reader.Read(Component))
-                            {
-                                return Agent::FToolResult::Error("The instance table ends early.");
-                            }
-                        }
-                        if (!Reader.Read(TypeIndex))
-                        {
-                            return Agent::FToolResult::Error("The instance table ends early.");
-                        }
-                        if (TypeIndex >= TypeCount || Remap[TypeIndex] == Constants::kIndexNone)
-                        {
-                            continue;
-                        }
-
-                        SFoliageInstance& Instance = Instances.EmplaceGetRef();
-                        Instance.Position  = FVector3(V[0], V[1], V[2]);
-                        Instance.Rotation  = FVector4(V[3], V[4], V[5], V[6]);
-                        Instance.Scale     = FVector3(V[7], V[8], V[9]);
-                        Instance.TypeIndex = Remap[TypeIndex];
-                    }
-
-                    const FName EntityName(In.Name.IsEmpty() ? "Foliage" : *In.Name);
-                    TVector<ECS::FEntity> Stale;
-                    World->View<ECS::Read<SFoliageComponent>>().ForEach([&](ECS::FEntity Entity, const SFoliageComponent&)
-                    {
-                        const SNameComponent* Name = World->TryGetComponent<SNameComponent>(Entity);
-                        if (Name != nullptr && Name->Name == EntityName)
-                        {
-                            Stale.Add(Entity);
-                        }
-                    });
-
-                    // A creation transaction cannot restore what it destroys, so the replaced foliage gets its own undo step.
-                    if (!Stale.IsEmpty())
-                    {
-                        SessionOps::RunDestroyTransacted("Replace Foliage (agent)", Stale, [&]()
-                        {
-                            for (ECS::FEntity Entity : Stale)
-                            {
-                                World->DestroyEntity(Entity);
-                            }
-                        }, SceneError);
-                    }
-
-                    ECS::FEntity Created = ECS::NullEntity;
-
-                    // Transacted like any other creation, so the level is marked dirty and the import survives a save.
-                    SessionOps::RunCreationTransacted("Import Foliage (agent)", [&]()
-                    {
-                        Created = World->ConstructEntity(EntityName);
-                        SFoliageComponent& Foliage = World->EmplaceComponent<SFoliageComponent>(Created);
-                        Foliage.Types     = Move(Types);
-                        Foliage.Instances = Move(Instances);
-                        MarkFoliageChanged(*World, Created, Foliage);
-                    }, SceneError);
-
-                    if (Created == ECS::NullEntity)
-                    {
-                        return Agent::FToolResult::Error(SceneError.IsEmpty() ? FString("The world refused to create the foliage.") : SceneError);
-                    }
-
-                    const SFoliageComponent& Foliage = World->GetComponent<SFoliageComponent>(Created);
-                    Out.Entity    = Agent::FEntityTokens::Mint(*Registry, Created);
-                    Out.Types     = Foliage.Types.Num();
-                    Out.Instances = Foliage.Instances.Num();
-                    return Agent::FToolResult::Ok(Lumina::Format("Imported {} instances of {} meshes into '{}'; {} mesh path(s) did not resolve.",
-                        Out.Instances, Out.Types, In.Name, Out.MissingMeshes.Num()));
-                });
+        if (!ImportError.IsEmpty())
+        {
+            return ImportError;
         }
+        if (Created == ECS::NullEntity)
+        {
+            return SceneError.IsEmpty() ? FString("The world refused to create the terrain.") : SceneError;
+        }
+
+        Out.Entity = Agent::FEntityTokens::Mint(*Registry, Created);
+        return {};
     }
 
-    using namespace MCPTerrainToolsInternal;
-
-    void RegisterTerrainTools(FStringView Owner)
+    FString CTerrainToolset::Sculpt(const STerrainSculptParams& In, STerrainSculptResult& Out)
     {
-        RegisterTerrainCreate(Owner);
-        RegisterTerrainSculpt(Owner);
-        RegisterTerrainImportFoliage(Owner);
+        // Ramp is left out, since it needs a drag from one point to another rather than a dab.
+        constexpr ETerrainBrushMode Modes[] = { ETerrainBrushMode::Sculpt, ETerrainBrushMode::Smooth, ETerrainBrushMode::Flatten, ETerrainBrushMode::Noise,
+                                                ETerrainBrushMode::Erode, ETerrainBrushMode::Terrace, ETerrainBrushMode::Paint };
+        constexpr const char* ModeNames[] = { "Sculpt", "Smooth", "Flatten", "Noise", "Erode", "Terrace", "Paint" };
+        int32 ModeIndex = -1;
+        for (int32 i = 0; i < int32(std::size(ModeNames)); ++i)
+        {
+            if (In.Mode == ModeNames[i])
+            {
+                ModeIndex = i;
+            }
+        }
+        if (ModeIndex < 0)
+        {
+            return Lumina::Format("Mode '{}' is not one of Sculpt, Smooth, Flatten, Noise, Erode, Terrace or Paint.", In.Mode);
+        }
+
+        FString Error;
+        CWorld* World = SessionOps::GetSceneWorld(Error);
+        if (World == nullptr)
+        {
+            return Error;
+        }
+
+        ECS::FEntity Entity = ECS::NullEntity;
+        if (In.Entity.IsEmpty())
+        {
+            for (ECS::FEntity Candidate : World->View<STerrainComponent>())
+            {
+                Entity = Candidate;
+                break;
+            }
+        }
+        else if (!Agent::FEntityTokens::Resolve(World->GetEntityRegistry(), FStringView(In.Entity), Entity, Error))
+        {
+            return Error;
+        }
+        STerrainComponent* Terrain = Entity != ECS::NullEntity ? World->TryGetComponent<STerrainComponent>(Entity) : nullptr;
+        if (Terrain == nullptr)
+        {
+            return "No terrain to sculpt.";
+        }
+
+        FTerrainSculptDab Dab;
+        Dab.Mode          = Modes[ModeIndex];
+        Dab.TerrainOrigin = World->GetEntityTransform(Entity).GetLocation();
+        Dab.WorldPosition = FVector3(In.X, Dab.TerrainOrigin.y, In.Z);
+        Dab.Radius        = Math::Max(In.Radius, 1.0f);
+        Dab.Strength      = Math::Saturate(In.Strength);
+        Dab.DeltaSeconds  = Math::Clamp(In.Seconds, 0.0f, 10.0f);
+        Dab.SculptSign    = In.bInvert ? int8(-1) : int8(1);
+        Dab.FlattenHeight = In.FlattenHeight;
+
+        if (!SessionOps::RunTransacted("Sculpt Terrain (agent)", [&] { FTerrainSculptSystem::ApplyDab(*Terrain, Dab); }, Error, { Entity }))
+        {
+            return Error;
+        }
+
+        FTerrainSculptSystem::SampleHeight(*Terrain, Dab.TerrainOrigin, In.X, In.Z, Out.Height);
+        return {};
+    }
+
+    FString CTerrainToolset::ImportFoliage(const SImportFoliageParams& In, SImportFoliageResult& Out)
+    {
+        TVector<uint8> Bytes;
+        if (!Filesystem::ReadFile(Bytes, FStringView(In.Path)))
+        {
+            return Lumina::Format("Could not read '{}'.", In.Path);
+        }
+
+        FFoliageFileReader Reader(Bytes);
+        uint32 Magic = 0, Version = 0, TypeCount = 0, InstanceCount = 0;
+        if (!Reader.Read(Magic) || !Reader.Read(Version) || !Reader.Read(TypeCount) || !Reader.Read(InstanceCount)
+            || Magic != GFoliageFileMagic || Version != GFoliageFileVersion)
+        {
+            return "Not a version 1 LFOL file.";
+        }
+        if (TypeCount * GFoliageTypeMinBytes + InstanceCount * GFoliageInstanceBytes > Reader.Remaining())
+        {
+            return "The file ends early for the type and instance counts in its header.";
+        }
+
+        FString SceneError;
+        ECS::FRegistry* Registry = SessionOps::GetSceneRegistry(SceneError);
+        CWorld* World = SessionOps::GetSceneWorld(SceneError);
+        if (Registry == nullptr || World == nullptr)
+        {
+            return SceneError;
+        }
+
+        TVector<SFoliageType> Types;
+        TVector<int32> Remap(TypeCount, Constants::kIndexNone);
+        for (uint32 t = 0; t < TypeCount; ++t)
+        {
+            uint16 Length = 0;
+            FString MeshPath;
+            uint8 bCastShadow = 1;
+            float CullDistance = 0.0f;
+            if (!Reader.Read(Length) || !Reader.ReadString(MeshPath, Length) || !Reader.Read(bCastShadow) || !Reader.Read(CullDistance))
+            {
+                return "The type table ends early.";
+            }
+
+            CObject* Object = nullptr;
+            FString Ignored;
+            CStaticMesh* Mesh = Agent::ResolveAssetObject(FStringView(MeshPath), Object, Ignored) ? Cast<CStaticMesh>(Object) : nullptr;
+            if (Mesh == nullptr)
+            {
+                Out.MissingMeshes.Add(MeshPath);
+                continue;
+            }
+
+            Remap[t] = Types.Num();
+            SFoliageType& Type = Types.EmplaceGetRef();
+            Type.Name           = Mesh->GetName().ToString();
+            Type.Mesh           = Mesh;
+            Type.bCastShadow    = bCastShadow != 0;
+            Type.CullDistance   = CullDistance;
+            Type.bFollowTerrain = false;
+            Type.bRandomYaw     = false;
+        }
+
+        TVector<SFoliageInstance> Instances;
+        Instances.Reserve(InstanceCount);
+        for (uint32 i = 0; i < InstanceCount; ++i)
+        {
+            float V[GFoliageInstanceFloats];
+            uint32 TypeIndex = 0;
+            for (float& Component : V)
+            {
+                if (!Reader.Read(Component))
+                {
+                    return "The instance table ends early.";
+                }
+            }
+            if (!Reader.Read(TypeIndex))
+            {
+                return "The instance table ends early.";
+            }
+            if (TypeIndex >= TypeCount || Remap[TypeIndex] == Constants::kIndexNone)
+            {
+                continue;
+            }
+
+            SFoliageInstance& Instance = Instances.EmplaceGetRef();
+            Instance.Position  = FVector3(V[0], V[1], V[2]);
+            Instance.Rotation  = FVector4(V[3], V[4], V[5], V[6]);
+            Instance.Scale     = FVector3(V[7], V[8], V[9]);
+            Instance.TypeIndex = Remap[TypeIndex];
+        }
+
+        const FName EntityName(In.Name.IsEmpty() ? "Foliage" : *In.Name);
+        TVector<ECS::FEntity> Stale;
+        World->View<ECS::Read<SFoliageComponent>>().ForEach([&](ECS::FEntity Entity, const SFoliageComponent&)
+        {
+            const SNameComponent* Name = World->TryGetComponent<SNameComponent>(Entity);
+            if (Name != nullptr && Name->Name == EntityName)
+            {
+                Stale.Add(Entity);
+            }
+        });
+
+        // A creation transaction cannot restore what it destroys, so the replaced foliage gets its own undo step.
+        if (!Stale.IsEmpty())
+        {
+            SessionOps::RunDestroyTransacted("Replace Foliage (agent)", Stale, [&]()
+            {
+                for (ECS::FEntity Entity : Stale)
+                {
+                    World->DestroyEntity(Entity);
+                }
+            }, SceneError);
+        }
+
+        ECS::FEntity Created = ECS::NullEntity;
+
+        // Transacted like any other creation, so the level is marked dirty and the import survives a save.
+        SessionOps::RunCreationTransacted("Import Foliage (agent)", [&]()
+        {
+            Created = World->ConstructEntity(EntityName);
+            SFoliageComponent& Foliage = World->EmplaceComponent<SFoliageComponent>(Created);
+            Foliage.Types     = Move(Types);
+            Foliage.Instances = Move(Instances);
+            MarkFoliageChanged(*World, Created, Foliage);
+        }, SceneError);
+
+        if (Created == ECS::NullEntity)
+        {
+            return SceneError.IsEmpty() ? FString("The world refused to create the foliage.") : SceneError;
+        }
+
+        const SFoliageComponent& Foliage = World->GetComponent<SFoliageComponent>(Created);
+        Out.Entity    = Agent::FEntityTokens::Mint(*Registry, Created);
+        Out.Types     = Foliage.Types.Num();
+        Out.Instances = Foliage.Instances.Num();
+        return {};
     }
 }

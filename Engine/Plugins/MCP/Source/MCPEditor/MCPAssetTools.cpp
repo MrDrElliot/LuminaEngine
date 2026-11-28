@@ -277,573 +277,464 @@ namespace Lumina::MCP
             });
         }
 
-        void RegisterAssetsSearch(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSearchAssetsParams, SSearchAssetsResult>(
-                Owner, "assets.search",
-                "Find assets by name, path or class, and report the GUID that component fields take.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SSearchAssetsParams& In, SSearchAssetsResult& Out)
-                {
-                    const int32 Limit = In.Limit > 0 ? In.Limit : 50;
-                    const int32 Offset = In.Offset > 0 ? In.Offset : 0;
-
-                    // Matching runs inside the predicate so a huge project is walked once, not collected twice.
-                    FAssetRegistry::Get().FindByPredicate([&](const FAssetData& Data)
-                    {
-                        const FString Name(*Data.AssetName.ToString());
-                        const FString Path(*Data.Path);
-                        const FString Class(*Data.AssetClass.ToString());
-
-                        if (!ContainsTextFold(FStringView(Class), In.AssetClass))
-                        {
-                            return false;
-                        }
-
-                        if (!ContainsTextFold(FStringView(Name), In.Contains) && !ContainsTextFold(FStringView(Path), In.Contains))
-                        {
-                            return false;
-                        }
-
-                        ++Out.Matched;
-
-                        if (Out.Matched > Offset && Out.Results.Num() < Limit)
-                        {
-                            Out.Results.Add(DescribeAssetData(Data));
-                        }
-
-                        return false;
-                    });
-
-                    if (Out.Matched == 0)
-                    {
-                        return Agent::FToolResult::Ok("No assets matched.");
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} of {} matching asset(s).",
-                        Out.Results.Num(), Out.Matched));
-                });
-        }
-
-        void RegisterAssetsListFolders(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListFoldersParams, SListFoldersResult>(
-                Owner, "assets.list_folders",
-                "List content folders and how many assets each holds directly.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListFoldersParams& In, SListFoldersResult& Out)
-                {
-                    FString Root = In.Under.IsEmpty() ? FString("/Game/Content") : In.Under;
-                    const int32 Depth = In.Depth > 0 ? In.Depth : 2;
-
-                    FString Error;
-                    if (!IsWellFormedAssetPath(Root, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (Root.Len() > 1 && Root.EndsWith('/'))
-                    {
-                        Root.LeftChopInline(1);
-                    }
-
-                    if (!VFS::Exists(Root))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Nothing exists at {}.", Root));
-                    }
-
-                    const size_t RootDepth = (size_t)Algo::Count(Root, '/');
-
-                    THashMap<FString, int32> Counts;
-
-                    VFS::RecursiveDirectoryIterator(Root, [&](const VFS::FFileInfo& FileInfo)
-                    {
-                        const FStringView Path(FileInfo.VirtualPath.GetData(), FileInfo.VirtualPath.Len());
-
-                        // The editor keeps its own bookkeeping in dot folders, which are not content.
-                        if (Path.Find("/.") != Constants::kIndexNone)
-                        {
-                            return;
-                        }
-
-                        const FStringView Folder = FileInfo.IsDirectory() ? Path : VFS::Parent(Path, true);
-
-                        const size_t FolderDepth = (size_t)Algo::Count(Folder, '/');
-                        if (FolderDepth > RootDepth + (size_t)Depth)
-                        {
-                            return;
-                        }
-
-                        FString Key(Folder.GetData(), Folder.Len());
-
-                        auto It = Counts.Find(Key);
-                        if (It == nullptr)
-                        {
-                            It = &Counts.FindOrAdd(Move(Key), 0);
-                        }
-
-                        if (!FileInfo.IsDirectory() && FileInfo.IsLAsset())
-                        {
-                            ++(*It);
-                        }
-                    });
-
-                    for (const auto& [Path, AssetCount] : Counts)
-                    {
-                        SFolderInfo Info;
-                        Info.Path       = Path;
-                        Info.AssetCount = AssetCount;
-
-                        Out.Folders.Add(Move(Info));
-                    }
-
-                    Algo::Sort(Out.Folders,
-                        [](const SFolderInfo& A, const SFolderInfo& B) { return A.Path < B.Path; });
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} folder(s) under {}.",
-                        Out.Folders.Num(), Root));
-                });
-        }
-
-        void RegisterAssetsCreateFolder(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAssetPathParams, SPathOpResult>(
-                Owner, "assets.create_folder",
-                "Create a content folder under /Game/Content, including any missing folders above it.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAssetPathParams& In, SPathOpResult& Out)
-                {
-                    FString Error;
-                    if (!IsWellFormedAssetPath(In.Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
-                    {
-                        return Agent::FToolResult::Error(
-                            "Folders belong under /Game/Content, since nothing scans for assets elsewhere.");
-                    }
-
-                    size_t Missing = 0;
-                    if (!CreateAssetFolderChain(FStringView(In.Path), Missing, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (Missing == 0)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("{} already exists.", In.Path));
-                    }
-
-                    Out.Path = In.Path;
-
-                    return Agent::FToolResult::Ok(Missing == 1
-                        ? Lumina::Format("Created {}.", In.Path)
-                        : Lumina::Format("Created {}, along with {} folder(s) above it.",
-                            In.Path, Missing - 1));
-                });
-        }
-
-        void RegisterAssetsMove(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMoveAssetParams, SPathOpResult>(
-                Owner, "assets.move",
-                "Move an asset or folder into DestinationFolder, rename it to NewName, or both. "
-                "References survive, since they resolve by GUID.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SMoveAssetParams& In, SPathOpResult& Out)
-                {
-                    if (In.DestinationFolder.IsEmpty() && In.NewName.IsEmpty())
-                    {
-                        return Agent::FToolResult::Error("Set DestinationFolder, NewName or both.");
-                    }
-
-                    FString Error;
-                    if (!IsWellFormedAssetPath(In.Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
-                    {
-                        return Agent::FToolResult::Error(GAssetLocationHint);
-                    }
-
-                    if (!In.NewName.IsEmpty() && !AssetOps::IsValidLeafName(FStringView(In.NewName), &Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!In.DestinationFolder.IsEmpty())
-                    {
-                        if (!IsWellFormedAssetPath(In.DestinationFolder, Error))
-                        {
-                            return Agent::FToolResult::Error(Error);
-                        }
-
-                        if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
-                        {
-                            return Agent::FToolResult::Error(GAssetLocationHint);
-                        }
-
-                        if (!VFS::IsDirectory(In.DestinationFolder))
-                        {
-                            return Agent::FToolResult::Error(Lumina::Format(
-                                "{} is not a folder. Use assets.create_folder first.", In.DestinationFolder));
-                        }
-                    }
-
-                    const FFixedString Destination = AssetMoveDestination(In);
-                    const FStringView Final(*Destination, Destination.Len());
-
-                    const AssetOps::FPathOpResult Result = AssetOps::MovePath(FStringView(In.Path), Final);
-                    if (!Result.bSucceeded)
-                    {
-                        return Agent::FToolResult::Error(Result.Error);
-                    }
-
-                    Out.Path      = FString(Final.GetData(), Final.Len());
-                    Out.Relocated = (int32)Result.AssetsRelocated;
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} to {}.",
-                        In.DestinationFolder.IsEmpty() ? "Renamed" : "Moved", Out.Path));
-                });
-        }
-
-        void RegisterAssetsDuplicate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAssetPathParams, SPathOpResult>(
-                Owner, "assets.duplicate",
-                "Copy an asset beside itself as Name_Copy, as the Content Browser's Duplicate does, and save the copy.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAssetPathParams& In, SPathOpResult& Out)
-                {
-                    FString Error;
-                    if (!IsWellFormedAssetPath(In.Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FFixedString NewPath;
-                    if (DuplicateAsset(FStringView(In.Path), NewPath) == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Could not duplicate {}.", In.Path));
-                    }
-
-                    Out.Path = *NewPath;
-                    return Agent::FToolResult::Ok(Lumina::Format("Duplicated to {}.", Out.Path));
-                });
-        }
-
-        void RegisterAssetsSave(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAssetRefParams, SSaveAssetResult>(
-                Owner, "assets.save",
-                "Write an asset's package to disk, so edits survive a restart.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAssetRefParams& In, SSaveAssetResult& Out)
-                {
-                    CObject* Object = nullptr;
-                    FString Error;
-                    if (!Agent::ResolveAssetObject(FStringView(In.Asset), Object, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!SessionOps::SaveAsset(Object, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.Path = FString(*Object->GetPackage()->GetPackagePath());
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Saved {}.", Out.Path));
-                });
-        }
-
-        void RegisterAssetsImport(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SImportAssetsParams, SImportAssetsResult>(
-                Owner, "assets.import",
-                "Import a source file, or every importable file in a directory, into a content folder. "
-                "Existing assets are skipped unless ReplaceExisting, so a rerun resumes an import that timed out.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SImportAssetsParams& In, SImportAssetsResult& Out)
-                {
-                    FString Error;
-                    if (!IsWellFormedAssetPath(In.DestinationFolder, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
-                    {
-                        return Agent::FToolResult::Error(GAssetLocationHint);
-                    }
-
-                    const FFixedString Source = Paths::Normalize(FStringView(In.Source));
-                    if (!Filesystem::Exists(Source))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("{} does not exist.", In.Source));
-                    }
-
-                    FJsonValue Settings = FJsonValue::MakeObject();
-                    if (!In.Settings.IsEmpty())
-                    {
-                        if (!FJsonValue::Parse(In.Settings, Settings) || !Settings.IsObject())
-                        {
-                            return Agent::FToolResult::Error("Settings must be a JSON object of importer properties.");
-                        }
-                    }
-
-                    size_t Created = 0;
-                    if (!CreateAssetFolderChain(FStringView(In.DestinationFolder), Created, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (Filesystem::IsDirectory(Source))
-                    {
-                        ImportAssetDirectory(Source, In.DestinationFolder, In, Settings, Out);
-                    }
-                    else
-                    {
-                        ImportAssetFile(Source, In.DestinationFolder, In, Settings, Out);
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Imported {}, skipped {}, failed {}.",
-                        Out.Imported.Num(), Out.Skipped, Out.Failed.Num()));
-                });
-        }
-
         // A class is creatable when a factory claims it or an ancestor of it; there is no abstract flag to ask.
-        void RegisterAssetsListClasses(FStringView Owner)
+    }
+}
+
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPAssetToolsInternal;
+
+    FString CAssetsToolset::Search(const SSearchAssetsParams& In, SSearchAssetsResult& Out)
+    {
+        const int32 Limit = In.Limit > 0 ? In.Limit : 50;
+        const int32 Offset = In.Offset > 0 ? In.Offset : 0;
+
+        // Matching runs inside the predicate so a huge project is walked once, not collected twice.
+        FAssetRegistry::Get().FindByPredicate([&](const FAssetData& Data)
         {
-            Agent::FToolRegistry::Get().Register<SListAssetClassesParams, SListAssetClassesResult>(
-                Owner, "assets.list_classes",
-                "List every asset class assets.create can make.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListAssetClassesParams& In, SListAssetClassesResult& Out)
-                {
-                    auto List = [&In, &Out](CClass* Class, CFactory* Factory)
-                    {
-                        SAssetClassInfo Info;
-                        Info.Name                 = FString(*Class->GetName().ToString());
-                        Info.Category             = Factory->GetCategory();
-                        Info.bHasCreationDialogue = Factory->HasCreationDialogue();
+            const FString Name(*Data.AssetName.ToString());
+            const FString Path(*Data.Path);
+            const FString Class(*Data.AssetClass.ToString());
 
-                        if (ContainsTextFold(FStringView(Info.Name), In.Contains)
-                            || ContainsTextFold(FStringView(Info.Category), In.Contains))
-                        {
-                            Out.Classes.Add(Move(Info));
-                        }
-                    };
+            if (!ContainsTextFold(FStringView(Class), In.AssetClass))
+            {
+                return false;
+            }
 
-                    for (CFactory* Factory : CFactoryRegistry::Get().GetFactories())
-                    {
-                        CClass* Class = Factory != nullptr ? Factory->GetAssetClass() : nullptr;
-                        if (Class == nullptr)
-                        {
-                            continue;
-                        }
-                        List(Class, Factory);
+            if (!ContainsTextFold(FStringView(Name), In.Contains) && !ContainsTextFold(FStringView(Path), In.Contains))
+            {
+                return false;
+            }
 
-                        // A factory for a base such as CDataAsset also makes every subclass, script ones included.
-                        for (TObjectIterator<CClass> It; It; ++It)
-                        {
-                            if (*It != Class && (*It)->IsChildOf(Class) && CFactoryRegistry::Get().FindFactory(*It) == Factory)
-                            {
-                                List(*It, Factory);
-                            }
-                        }
-                    }
+            ++Out.Matched;
 
-                    return Agent::FToolResult::Ok(Lumina::Format("{} creatable asset class(es).", Out.Classes.Num()));
-                });
+            if (Out.Matched > Offset && Out.Results.Num() < Limit)
+            {
+                Out.Results.Add(DescribeAssetData(Data));
+            }
+
+            return false;
+        });
+
+        if (Out.Matched == 0)
+        {
+            return {};
         }
 
-        void RegisterAssetsCreate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SCreateAssetParams, SAssetInfo>(
-                Owner, "assets.create",
-                "Create an empty asset of any creatable class and save it to disk.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateAssetParams& In, SAssetInfo& Out)
-                {
-                    FString Error;
-                    CClass* Class = Agent::FindClassByName(FStringView(In.ClassName), nullptr, Error);
-                    if (Class == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Error + " Call assets.list_classes.");
-                    }
-
-                    CFactory* Factory = CFactoryRegistry::Get().FindFactory(Class);
-                    if (Factory == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format(
-                            "{} is not a creatable asset class. Call assets.list_classes.", In.ClassName));
-                    }
-
-                    FFixedString Path;
-                    if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FString CreateError;
-                    const TStrongObjectPtr<CObject> Asset = CFactory::CreateAsset(Factory, Class, FStringView(*Path, Path.Len()), CreateError);
-                    if (!Asset)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("{} at {}: {}.", In.ClassName, Path, CreateError));
-                    }
-
-                    Out.Name       = FString(*Asset->GetName().ToString());
-                    Out.Path       = FString(*Path);
-                    Out.AssetClass = In.ClassName;
-                    Out.Guid       = FString(*Asset->GetGUID().ToString());
-
-                    return Agent::FToolResult::Ok(Lumina::Format("Created {}.", Out.Path));
-                });
-        }
-
-        void RegisterAssetsDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAssetRefParams, SDescribeAssetResult>(
-                Owner, "assets.describe",
-                "Report an asset's class, every reflected field, and what references it.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SAssetRefParams& In, SDescribeAssetResult& Out)
-                {
-                    CObject* Asset = nullptr;
-                    FString Error;
-                    if (!Agent::ResolveAssetObject(FStringView(In.Asset), Asset, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FJsonValue Properties;
-                    if (const Agent::FMarshalResult Written = Agent::WriteStruct(Asset->GetClass(), Asset, Properties);
-                        !Written.IsValid())
-                    {
-                        return Agent::FToolResult::Error(Written.Error);
-                    }
-
-                    Out.Name       = FString(*Asset->GetName().ToString());
-                    Out.ClassName  = FString(*Asset->GetClass()->GetName().ToString());
-                    Out.Guid       = FString(*Asset->GetGUID().ToString());
-                    Out.Properties = Properties.ToString();
-
-                    if (CPackage* Package = Asset->GetPackage())
-                    {
-                        Out.Path = FString(*Package->GetPackagePath());
-                    }
-
-                    Agent::CollectUnwritableFields(Asset->GetClass(), FStringView(), Out.UnwritableFields);
-                    CollectAssetReferencers(Asset->GetGUID(), Out.Referencers);
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} ({})\n{}", Out.Name, Out.ClassName, Out.Properties));
-                });
-        }
-
-        void RegisterAssetsSetProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetAssetPropertyParams, SAssetPropertyResult>(
-                Owner, "assets.set_property",
-                "Set one field on an asset. Undoable only while the asset is open in an editor.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetAssetPropertyParams& In, SAssetPropertyResult& Out)
-                {
-                    CObject* Asset = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Asset), Asset, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FJsonValue Value;
-                    if (!FJsonValue::Parse(In.Value, Value))
-                    {
-                        return Agent::FToolResult::Error(
-                            "Value is not JSON. Strings need quotes, so \"Torch\" rather than Torch.");
-                    }
-
-                    const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
-                        Asset->GetClass(), Asset, Asset, FStringView(In.Path), Value, "Set Asset Property (agent)");
-
-                    if (!Edit.IsValid())
-                    {
-                        return Agent::FToolResult::Error(Edit.Error);
-                    }
-
-                    Out.Previous  = Edit.Previous;
-                    Out.Current   = Edit.Current;
-                    Out.bUndoable = Edit.bUndoable;
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{}.{} is now {}.{}{}",
-                        Asset->GetName(), In.Path, Out.Current, GAssetSaveHint,
-                        Edit.bUndoable ? "" : " Applied without undo (no editor open for this asset)."));
-                });
-        }
-
-        void RegisterAssetsDelete(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SDeleteAssetParams, SDeleteAssetResult>(
-                Owner, "assets.delete",
-                "Delete an asset from disk. Not undoable. Refuses while other assets reference it unless bForce.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SDeleteAssetParams& In, SDeleteAssetResult& Out)
-                {
-                    const TOptional<FGuid> Guid = Agent::ParseAssetGuid(FStringView(In.Asset));
-                    if (!Guid.IsSet())
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("'{}' is neither a GUID nor an asset path.", In.Asset));
-                    }
-
-                    // The registry knows the path without loading, which a file about to go should not need.
-                    const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(*Guid);
-                    if (Data == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("No asset has GUID {}.", In.Asset));
-                    }
-
-                    Out.Path = FString(*Data->Path);
-                    CollectAssetReferencers(*Guid, Out.Referencers);
-
-                    if (!Out.Referencers.IsEmpty() && !In.bForce)
-                    {
-                        return Agent::FToolResult::Ok(Lumina::Format(
-                            "{} asset(s) reference {}. Pass bForce to delete anyway.", Out.Referencers.Num(), Out.Path));
-                    }
-
-                    const AssetOps::FDeleteAssetResult Deleted =
-                        AssetOps::DeleteAsset(FStringView(Out.Path), SessionOps::GetToolContext());
-                    if (!Deleted.bDeleted)
-                    {
-                        return Agent::FToolResult::Error(Deleted.Error);
-                    }
-
-                    Out.bDeleted = true;
-                    return Agent::FToolResult::Ok(Lumina::Format("Deleted {}.", Out.Path));
-                });
-        }
+        return {};
     }
 
-    using namespace MCPAssetToolsInternal;
-
-    void RegisterAssetTools(FStringView Owner)
+    FString CAssetsToolset::ListFolders(const SListFoldersParams& In, SListFoldersResult& Out)
     {
-        RegisterAssetsSearch(Owner);
-        RegisterAssetsListFolders(Owner);
-        RegisterAssetsCreateFolder(Owner);
-        RegisterAssetsMove(Owner);
-        RegisterAssetsDuplicate(Owner);
-        RegisterAssetsSave(Owner);
-        RegisterAssetsImport(Owner);
-        RegisterAssetsListClasses(Owner);
-        RegisterAssetsCreate(Owner);
-        RegisterAssetsDescribe(Owner);
-        RegisterAssetsSetProperty(Owner);
-        RegisterAssetsDelete(Owner);
+        FString Root = In.Under.IsEmpty() ? FString("/Game/Content") : In.Under;
+        const int32 Depth = In.Depth > 0 ? In.Depth : 2;
+
+        FString Error;
+        if (!IsWellFormedAssetPath(Root, Error))
+        {
+            return Error;
+        }
+
+        if (Root.Len() > 1 && Root.EndsWith('/'))
+        {
+            Root.LeftChopInline(1);
+        }
+
+        if (!VFS::Exists(Root))
+        {
+            return Lumina::Format("Nothing exists at {}.", Root);
+        }
+
+        const size_t RootDepth = (size_t)Algo::Count(Root, '/');
+
+        THashMap<FString, int32> Counts;
+
+        VFS::RecursiveDirectoryIterator(Root, [&](const VFS::FFileInfo& FileInfo)
+        {
+            const FStringView Path(FileInfo.VirtualPath.GetData(), FileInfo.VirtualPath.Len());
+
+            // The editor keeps its own bookkeeping in dot folders, which are not content.
+            if (Path.Find("/.") != Constants::kIndexNone)
+            {
+                return;
+            }
+
+            const FStringView Folder = FileInfo.IsDirectory() ? Path : VFS::Parent(Path, true);
+
+            const size_t FolderDepth = (size_t)Algo::Count(Folder, '/');
+            if (FolderDepth > RootDepth + (size_t)Depth)
+            {
+                return;
+            }
+
+            FString Key(Folder.GetData(), Folder.Len());
+
+            auto It = Counts.Find(Key);
+            if (It == nullptr)
+            {
+                It = &Counts.FindOrAdd(Lumina::Move(Key), 0);
+            }
+
+            if (!FileInfo.IsDirectory() && FileInfo.IsLAsset())
+            {
+                ++(*It);
+            }
+        });
+
+        for (const auto& [Path, AssetCount] : Counts)
+        {
+            SFolderInfo Info;
+            Info.Path       = Path;
+            Info.AssetCount = AssetCount;
+
+            Out.Folders.Add(Lumina::Move(Info));
+        }
+
+        Algo::Sort(Out.Folders,
+            [](const SFolderInfo& A, const SFolderInfo& B) { return A.Path < B.Path; });
+
+        return {};
+    }
+
+    FString CAssetsToolset::CreateFolder(const SAssetPathParams& In, SPathOpResult& Out)
+    {
+        FString Error;
+        if (!IsWellFormedAssetPath(In.Path, Error))
+        {
+            return Error;
+        }
+
+        if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
+        {
+            return "Folders belong under /Game/Content, since nothing scans for assets elsewhere.";
+        }
+
+        size_t Missing = 0;
+        if (!CreateAssetFolderChain(FStringView(In.Path), Missing, Error))
+        {
+            return Error;
+        }
+
+        if (Missing == 0)
+        {
+            return Lumina::Format("{} already exists.", In.Path);
+        }
+
+        Out.Path = In.Path;
+
+        return {};
+    }
+
+    FString CAssetsToolset::Move(const SMoveAssetParams& In, SPathOpResult& Out)
+    {
+        if (In.DestinationFolder.IsEmpty() && In.NewName.IsEmpty())
+        {
+            return "Set DestinationFolder, NewName or both.";
+        }
+
+        FString Error;
+        if (!IsWellFormedAssetPath(In.Path, Error))
+        {
+            return Error;
+        }
+
+        if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
+        {
+            return GAssetLocationHint;
+        }
+
+        if (!In.NewName.IsEmpty() && !AssetOps::IsValidLeafName(FStringView(In.NewName), &Error))
+        {
+            return Error;
+        }
+
+        if (!In.DestinationFolder.IsEmpty())
+        {
+            if (!IsWellFormedAssetPath(In.DestinationFolder, Error))
+            {
+                return Error;
+            }
+
+            if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
+            {
+                return GAssetLocationHint;
+            }
+
+            if (!VFS::IsDirectory(In.DestinationFolder))
+            {
+                return Lumina::Format(
+                    "{} is not a folder. Use assets.create_folder first.", In.DestinationFolder);
+            }
+        }
+
+        const FFixedString Destination = AssetMoveDestination(In);
+        const FStringView Final(*Destination, Destination.Len());
+
+        const AssetOps::FPathOpResult Result = AssetOps::MovePath(FStringView(In.Path), Final);
+        if (!Result.bSucceeded)
+        {
+            return Result.Error;
+        }
+
+        Out.Path      = FString(Final.GetData(), Final.Len());
+        Out.Relocated = (int32)Result.AssetsRelocated;
+
+        return {};
+    }
+
+    FString CAssetsToolset::Duplicate(const SAssetPathParams& In, SPathOpResult& Out)
+    {
+        FString Error;
+        if (!IsWellFormedAssetPath(In.Path, Error))
+        {
+            return Error;
+        }
+
+        FFixedString NewPath;
+        if (DuplicateAsset(FStringView(In.Path), NewPath) == nullptr)
+        {
+            return Lumina::Format("Could not duplicate {}.", In.Path);
+        }
+
+        Out.Path = *NewPath;
+        return {};
+    }
+
+    FString CAssetsToolset::Save(const SAssetRefParams& In, SSaveAssetResult& Out)
+    {
+        CObject* Object = nullptr;
+        FString Error;
+        if (!Agent::ResolveAssetObject(FStringView(In.Asset), Object, Error))
+        {
+            return Error;
+        }
+
+        if (!SessionOps::SaveAsset(Object, Error))
+        {
+            return Error;
+        }
+
+        Out.Path = FString(*Object->GetPackage()->GetPackagePath());
+
+        return {};
+    }
+
+    FString CAssetsToolset::Import(const SImportAssetsParams& In, SImportAssetsResult& Out)
+    {
+        FString Error;
+        if (!IsWellFormedAssetPath(In.DestinationFolder, Error))
+        {
+            return Error;
+        }
+
+        if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
+        {
+            return GAssetLocationHint;
+        }
+
+        const FFixedString Source = Paths::Normalize(FStringView(In.Source));
+        if (!Filesystem::Exists(Source))
+        {
+            return Lumina::Format("{} does not exist.", In.Source);
+        }
+
+        FJsonValue Settings = FJsonValue::MakeObject();
+        if (!In.Settings.IsEmpty())
+        {
+            if (!FJsonValue::Parse(In.Settings, Settings) || !Settings.IsObject())
+            {
+                return "Settings must be a JSON object of importer properties.";
+            }
+        }
+
+        size_t Created = 0;
+        if (!CreateAssetFolderChain(FStringView(In.DestinationFolder), Created, Error))
+        {
+            return Error;
+        }
+
+        if (Filesystem::IsDirectory(Source))
+        {
+            ImportAssetDirectory(Source, In.DestinationFolder, In, Settings, Out);
+        }
+        else
+        {
+            ImportAssetFile(Source, In.DestinationFolder, In, Settings, Out);
+        }
+
+        return {};
+    }
+
+    FString CAssetsToolset::ListClasses(const SListAssetClassesParams& In, SListAssetClassesResult& Out)
+    {
+        auto List = [&In, &Out](CClass* Class, CFactory* Factory)
+        {
+            SAssetClassInfo Info;
+            Info.Name                 = FString(*Class->GetName().ToString());
+            Info.Category             = Factory->GetCategory();
+            Info.bHasCreationDialogue = Factory->HasCreationDialogue();
+
+            if (ContainsTextFold(FStringView(Info.Name), In.Contains)
+                || ContainsTextFold(FStringView(Info.Category), In.Contains))
+            {
+                Out.Classes.Add(Lumina::Move(Info));
+            }
+        };
+
+        for (CFactory* Factory : CFactoryRegistry::Get().GetFactories())
+        {
+            CClass* Class = Factory != nullptr ? Factory->GetAssetClass() : nullptr;
+            if (Class == nullptr)
+            {
+                continue;
+            }
+            List(Class, Factory);
+
+            // A factory for a base such as CDataAsset also makes every subclass, script ones included.
+            for (TObjectIterator<CClass> It; It; ++It)
+            {
+                if (*It != Class && (*It)->IsChildOf(Class) && CFactoryRegistry::Get().FindFactory(*It) == Factory)
+                {
+                    List(*It, Factory);
+                }
+            }
+        }
+
+        return {};
+    }
+
+    FString CAssetsToolset::Create(const SCreateAssetParams& In, SAssetInfo& Out)
+    {
+        FString Error;
+        CClass* Class = Agent::FindClassByName(FStringView(In.ClassName), nullptr, Error);
+        if (Class == nullptr)
+        {
+            return Error + " Call assets.list_classes.";
+        }
+
+        CFactory* Factory = CFactoryRegistry::Get().FindFactory(Class);
+        if (Factory == nullptr)
+        {
+            return Lumina::Format(
+                "{} is not a creatable asset class. Call assets.list_classes.", In.ClassName);
+        }
+
+        FFixedString Path;
+        if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
+        {
+            return Error;
+        }
+
+        FString CreateError;
+        const TStrongObjectPtr<CObject> Asset = CFactory::CreateAsset(Factory, Class, FStringView(*Path, Path.Len()), CreateError);
+        if (!Asset)
+        {
+            return Lumina::Format("{} at {}: {}.", In.ClassName, Path, CreateError);
+        }
+
+        Out.Name       = FString(*Asset->GetName().ToString());
+        Out.Path       = FString(*Path);
+        Out.AssetClass = In.ClassName;
+        Out.Guid       = FString(*Asset->GetGUID().ToString());
+
+        return {};
+    }
+
+    FString CAssetsToolset::Describe(const SAssetRefParams& In, SDescribeAssetResult& Out)
+    {
+        CObject* Asset = nullptr;
+        FString Error;
+        if (!Agent::ResolveAssetObject(FStringView(In.Asset), Asset, Error))
+        {
+            return Error;
+        }
+
+        FJsonValue Properties;
+        if (const Agent::FMarshalResult Written = Agent::WriteStruct(Asset->GetClass(), Asset, Properties);
+            !Written.IsValid())
+        {
+            return Written.Error;
+        }
+
+        Out.Name       = FString(*Asset->GetName().ToString());
+        Out.ClassName  = FString(*Asset->GetClass()->GetName().ToString());
+        Out.Guid       = FString(*Asset->GetGUID().ToString());
+        Out.Properties = Properties.ToString();
+
+        if (CPackage* Package = Asset->GetPackage())
+        {
+            Out.Path = FString(*Package->GetPackagePath());
+        }
+
+        Agent::CollectUnwritableFields(Asset->GetClass(), FStringView(), Out.UnwritableFields);
+        CollectAssetReferencers(Asset->GetGUID(), Out.Referencers);
+
+        return {};
+    }
+
+    FString CAssetsToolset::SetProperty(const SSetAssetPropertyParams& In, SAssetPropertyResult& Out)
+    {
+        CObject* Asset = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Asset), Asset, Error))
+        {
+            return Error;
+        }
+
+        FJsonValue Value;
+        if (!FJsonValue::Parse(In.Value, Value))
+        {
+            return "Value is not JSON. Strings need quotes, so \"Torch\" rather than Torch.";
+        }
+
+        const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
+            Asset->GetClass(), Asset, Asset, FStringView(In.Path), Value, "Set Asset Property (agent)");
+
+        if (!Edit.IsValid())
+        {
+            return Edit.Error;
+        }
+
+        Out.Previous  = Edit.Previous;
+        Out.Current   = Edit.Current;
+        Out.bUndoable = Edit.bUndoable;
+
+        return {};
+    }
+
+    FString CAssetsToolset::Delete(const SDeleteAssetParams& In, SDeleteAssetResult& Out)
+    {
+        const TOptional<FGuid> Guid = Agent::ParseAssetGuid(FStringView(In.Asset));
+        if (!Guid.IsSet())
+        {
+            return Lumina::Format("'{}' is neither a GUID nor an asset path.", In.Asset);
+        }
+
+        // The registry knows the path without loading, which a file about to go should not need.
+        const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(*Guid);
+        if (Data == nullptr)
+        {
+            return Lumina::Format("No asset has GUID {}.", In.Asset);
+        }
+
+        Out.Path = FString(*Data->Path);
+        CollectAssetReferencers(*Guid, Out.Referencers);
+
+        if (!Out.Referencers.IsEmpty() && !In.bForce)
+        {
+            return {};
+        }
+
+        const AssetOps::FDeleteAssetResult Deleted =
+            AssetOps::DeleteAsset(FStringView(Out.Path), SessionOps::GetToolContext());
+        if (!Deleted.bDeleted)
+        {
+            return Deleted.Error;
+        }
+
+        Out.bDeleted = true;
+        return {};
     }
 }

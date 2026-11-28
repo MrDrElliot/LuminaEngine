@@ -390,11 +390,11 @@ namespace Lumina::MCP
             State.Entities.Add(Spot);
         }
 
-        Agent::FToolResult BuildLookDevScene(const SLookDevBuildParams& In, SLookDevBuildResult& Out)
+        FString BuildLookDevScene(const SLookDevBuildParams& In, SLookDevBuildResult& Out)
         {
             if (const FString Invalid = ValidateBuild(In); !Invalid.IsEmpty())
             {
-                return Agent::FToolResult::Error(Invalid);
+                return Invalid;
             }
 
             FString SceneError;
@@ -402,11 +402,11 @@ namespace Lumina::MCP
             FLookDevFixtureState* State = FMCPEditorModule::GetLookDevFixture();
             if (World == nullptr || State == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError.IsEmpty() ? FString("The MCP editor module is not running.") : SceneError);
+                return SceneError.IsEmpty() ? FString("The MCP editor module is not running.") : SceneError;
             }
             if (SessionOps::IsSceneTargetSimulating())
             {
-                return Agent::FToolResult::Error("Stop play-in-editor first.");
+                return "Stop play-in-editor first.";
             }
 
             FString GrassReason;
@@ -428,22 +428,21 @@ namespace Lumina::MCP
             }
             Out.bGrass = GrassMaterial.IsValid();
 
-            return Agent::FToolResult::Ok(Lumina::Format("Built {} look-dev entities after clearing {}. {}",
-                Out.Entities.Num(), Cleared, Out.bGrass ? FString("The terrain patch grows GPU grass.") : GrassReason));
+            return {};
         }
 
-        Agent::FToolResult ClearLookDevScene(const SPackageEmptyParams&, SDestroyEntitiesResult& Out)
+        FString ClearLookDevScene(const SPackageEmptyParams&, SDestroyEntitiesResult& Out)
         {
             FString SceneError;
             CWorld* World = SessionOps::GetSceneWorld(SceneError);
             FLookDevFixtureState* State = FMCPEditorModule::GetLookDevFixture();
             if (World == nullptr || State == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError.IsEmpty() ? FString("The MCP editor module is not running.") : SceneError);
+                return SceneError.IsEmpty() ? FString("The MCP editor module is not running.") : SceneError;
             }
 
             SessionOps::RunTransacted("Clear Look-dev Fixture (agent)", [&]() { ClearFixture(*State, Out.Destroyed); }, SceneError);
-            return Agent::FToolResult::Ok(Lumina::Format("Removed {} look-dev entities.", Out.Destroyed));
+            return {};
         }
 
         uint64 CurrentFrame()
@@ -480,16 +479,16 @@ namespace Lumina::MCP
             }
         }
 
-        Agent::FToolResult PlaceCamera(const FLookDevPreset& Preset)
+        FString PlaceCamera(const FLookDevPreset& Preset)
         {
             const FLookDevFixtureState* State = FMCPEditorModule::GetLookDevFixture();
             if (State == nullptr || State->Entities.IsEmpty())
             {
-                return Agent::FToolResult::Error("There is no look-dev fixture. Run lookdev.build_scene first.");
+                return "There is no look-dev fixture. Run lookdev.build_scene first.";
             }
             if (FindGameWorld() != nullptr)
             {
-                return Agent::FToolResult::Error("Stop play-in-editor first, or the capture shows the game instead of the fixture.");
+                return "Stop play-in-editor first, or the capture shows the game instead of the fixture.";
             }
 
             const FVector3 Eye    = kOrigin + Preset.Eye;
@@ -503,25 +502,25 @@ namespace Lumina::MCP
         }
 
         // Off the game thread, since it waits for frames the game thread has to render.
-        Agent::FToolResult CaptureLookDev(const SLookDevCaptureParams& In, SLookDevCaptureResult& Out)
+        FString CaptureLookDev(const SLookDevCaptureParams& In, SLookDevCaptureResult& Out)
         {
             TVector<const FLookDevPreset*> Presets;
             if (const FString Invalid = ValidateCapture(In, Presets); !Invalid.IsEmpty())
             {
-                return Agent::FToolResult::Error(Invalid);
+                return Invalid;
             }
 
             const FFixedString Folder = Paths::Combine(Paths::Parent(Paths::GetEngineDirectory()), "Saved/LumiShots", In.Label);
             const int32 GateTimeout = Agent::FGameThreadGate::GetDefaultTimeoutMilliseconds();
-            const Agent::FToolResult GateMissed = Agent::FToolResult::Error("The game thread did not pick up the capture.");
-            const Agent::FToolResult Stalled = Agent::FToolResult::Error("The editor stopped presenting frames, which a minimized window does.");
+            const FString GateMissed = "The game thread did not pick up the capture.";
+            const FString Stalled = "The editor stopped presenting frames, which a minimized window does.";
 
             for (const FLookDevPreset* Preset : Presets)
             {
-                Agent::FToolResult Step = GateMissed;
+                FString Step = GateMissed;
                 uint64 Frame = 0;
                 (void)Agent::FGameThreadGate::Run([&] { Step = PlaceCamera(*Preset); Frame = CurrentFrame(); }, GateTimeout);
-                if (Step.bIsError)
+                if (!Step.IsEmpty())
                 {
                     return Step;
                 }
@@ -539,7 +538,7 @@ namespace Lumina::MCP
                     SScreenshotResult Saved;
                     Step = GateMissed;
                     (void)Agent::FGameThreadGate::Run([&] { Step = CaptureEditorScene(Shot, Saved); Frame = CurrentFrame(); }, GateTimeout);
-                    if (Step.bIsError)
+                    if (!Step.IsEmpty())
                     {
                         return Step;
                     }
@@ -547,31 +546,28 @@ namespace Lumina::MCP
                 }
             }
 
-            return Agent::FToolResult::Ok(Lumina::Format("Wrote {} frames to {}.", Out.Paths.Num(), Folder));
+            return {};
         }
     }
+}
 
-    using namespace MCPLookDevToolsInternal;
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPLookDevToolsInternal;
 
-    void RegisterLookDevTools(FStringView Owner)
+    FString CLookDevToolset::BuildScene(const SLookDevBuildParams& In, SLookDevBuildResult& Out)
     {
-        Agent::FToolRegistry& Registry = Agent::FToolRegistry::Get();
+        return BuildLookDevScene(In, Out);
+    }
 
-        Registry.Register<SLookDevBuildParams, SLookDevBuildResult>(
-            Owner, "lookdev.build_scene",
-            "Build a transient shadow and grass test bed far from the origin: ground, small and tall probes, an overhang, a grass "
-            "terrain patch, alpha-tested leaf cards, a glossy normal-mapped sphere, a sun and shadowing point and spot lights. Replaces the last one; nothing is saved.",
-            Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread, &BuildLookDevScene);
+    FString CLookDevToolset::Clear(const SPackageEmptyParams& In, SDestroyEntitiesResult& Out)
+    {
+        return ClearLookDevScene(In, Out);
+    }
 
-        Registry.Register<SPackageEmptyParams, SDestroyEntitiesResult>(
-            Owner, "lookdev.clear",
-            "Remove the look-dev fixture and turn the scene's own suns back on.",
-            Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread, &ClearLookDevScene);
-
-        Registry.Register<SLookDevCaptureParams, SLookDevCaptureResult>(
-            Owner, "lookdev.capture",
-            "Aim the editor camera at each look-dev preset, wait WarmupFrames, then write FrameCount consecutive frames to "
-            "Saved/LumiShots/<Label>/<Preset>_<n>.png.",
-            Agent::EToolEffect::Mutating, Agent::EToolThread::Any, &CaptureLookDev);
+    FString CLookDevToolset::Capture(const SLookDevCaptureParams& In, SLookDevCaptureResult& Out)
+    {
+        return CaptureLookDev(In, Out);
     }
 }

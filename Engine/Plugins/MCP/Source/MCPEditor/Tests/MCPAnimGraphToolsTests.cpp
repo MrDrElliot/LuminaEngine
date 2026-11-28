@@ -19,7 +19,7 @@ namespace MCPAnimGraphToolsTestsInternal
     {
     protected:
 
-        MCPAnimGraphToolsTest() : FRegisteredToolsTest("MCPAnimGraphToolsTests", &RegisterAnimGraphTools) {}
+        MCPAnimGraphToolsTest() : FRegisteredToolsTest("MCPAnimGraphToolsTests", &RegisterToolsets<CAnimGraphToolset>) {}
 
         void SetUp() override
         {

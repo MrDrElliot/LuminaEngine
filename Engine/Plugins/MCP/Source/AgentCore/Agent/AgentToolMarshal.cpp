@@ -4,6 +4,7 @@
 #include "Agent/AgentAssetResolve.h"
 #include "Agent/AgentReflectionUtils.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "Containers/Vector.h"
 #include "Core/Templates/NumericLimits.h"
@@ -1262,5 +1263,152 @@ namespace Lumina::Agent
         PruneEmptyMembers(Out);
         EmbedStructRawJson(Type, Out);
         CollapseFloatNoise(Out);
+    }
+
+    FJsonValue GetArgumentDefault(const FProperty& Argument)
+    {
+        FStringView Cpp = Argument.GetMetadata("Default").View();
+        while (!Cpp.IsEmpty() && (Cpp[0] == ' ' || Cpp[Cpp.Len() - 1] == ' '))
+        {
+            Cpp = Cpp[0] == ' ' ? Cpp.RightChop(1) : Cpp.LeftChop(1);
+        }
+
+        // These are what the frame already starts as, so there is nothing to apply.
+        if (Cpp.IsEmpty() || Cpp == "{}" || Cpp == "nullptr" || Cpp == "\"\"" || Cpp == "FString()" || Cpp == "FName()" || Cpp == "NAME_None")
+        {
+            return FJsonValue();
+        }
+
+        if (Cpp == "true" || Cpp == "false")
+        {
+            return FJsonValue(Cpp == "true");
+        }
+
+        if (Cpp.Len() >= 2 && Cpp[0] == '"' && Cpp[Cpp.Len() - 1] == '"')
+        {
+            FJsonValue Parsed;
+            return FJsonValue::Parse(Cpp, Parsed) && Parsed.IsString() ? Parsed : FJsonValue();
+        }
+
+        if (Argument.GetType() == EPropertyTypeFlags::Enum)
+        {
+            const int32 Scope = Cpp.FindLast(':');
+            return FJsonValue(FString(Scope == Constants::kIndexNone ? Cpp : Cpp.RightChop(Scope + 1)));
+        }
+
+        // A C++ literal is a JSON number once its suffix is gone, and .5 needs its leading zero.
+        while (!Cpp.IsEmpty() && FStringView("fFuUlL").Find(Cpp[Cpp.Len() - 1]) != Constants::kIndexNone)
+        {
+            Cpp = Cpp.LeftChop(1);
+        }
+
+        if (Cpp.StartsWith("0x") || Cpp.StartsWith("0X"))
+        {
+            uint64 Hex = 0;
+            const FStringView Digits = Cpp.RightChop(2);
+            const auto [End, Error] = std::from_chars(Digits.GetData(), Digits.GetData() + Digits.Len(), Hex, 16);
+            return Error == std::errc() && End == Digits.GetData() + Digits.Len() ? FJsonValue(Hex) : FJsonValue();
+        }
+
+        const FString Number = Cpp.StartsWith('.') ? FString("0") + FString(Cpp) : (Cpp.StartsWith("-.") ? FString("-0") + FString(Cpp.RightChop(1)) : FString(Cpp));
+
+        FJsonValue Parsed;
+        return FJsonValue::Parse(FStringView(Number), Parsed) && Parsed.IsNumber() ? Parsed : FJsonValue();
+    }
+
+    FMarshalResult ReadFunctionArguments(const FJsonValue& In, const FFunction& Function, void* Frame)
+    {
+        FMarshalResult Result;
+
+        if (Frame == nullptr || (!In.IsNull() && !In.IsObject()))
+        {
+            Result.Error = "Arguments have to be one JSON object.";
+            return Result;
+        }
+
+        const auto IsArgument = [](const FProperty* Property) { return !Property->IsOutParam(); };
+
+        for (const FJsonMember& Entry : In.Members())
+        {
+            const bool bKnown = Algo::AnyOf(Function.GetArguments(), [&Entry, &IsArgument](FProperty* Property)
+            {
+                return IsArgument(Property) && Entry.Key == *Property->GetPropertyName().ToString();
+            });
+
+            if (!bKnown)
+            {
+                FString Names;
+                for (FProperty* Property : Function.GetArguments())
+                {
+                    if (IsArgument(Property))
+                    {
+                        Names += Names.IsEmpty() ? "" : ", ";
+                        Names += *Property->GetPropertyName().ToString();
+                    }
+                }
+                Result.Error = Lumina::Format("'{}' is not an argument. The arguments are {}.", Entry.Key.View(), Names.IsEmpty() ? FString("none") : Names);
+                return Result;
+            }
+        }
+
+        for (FProperty* Property : Function.GetArguments())
+        {
+            const FString Name(*Property->GetPropertyName().ToString());
+            if (!IsArgument(Property))
+            {
+                continue;
+            }
+
+            const FJsonValue  Default = GetArgumentDefault(*Property);
+            const FJsonValue* Given   = In.IsObject() ? In.Find(FStringView(Name)) : nullptr;
+            if (Given == nullptr)
+            {
+                Given = Default.IsNull() ? nullptr : &Default;
+            }
+            if (Given == nullptr)
+            {
+                continue;
+            }
+
+            if (FMarshalResult Read = ReadProperty(*Given, Property, Property->GetValuePtr<void>(Frame), FStringView(Name)); !Read.IsValid())
+            {
+                return Read;
+            }
+        }
+
+        return Result;
+    }
+
+    FMarshalResult WriteFunctionOutputs(const FFunction& Function, void* Frame, FJsonValue& Out)
+    {
+        FMarshalResult Result;
+        Out = FJsonValue::MakeObject();
+
+        for (FProperty* Property : Function.GetArguments())
+        {
+            if (!Property->IsOutParam())
+            {
+                continue;
+            }
+
+            FJsonValue Value;
+            if (Result = WriteProperty(Property, Property->GetValuePtr<void>(Frame), Value); !Result.IsValid())
+            {
+                return Result;
+            }
+            Out.Set(FStringView(FString(*Property->GetPropertyName().ToString())), Move(Value));
+        }
+
+        PruneEmptyMembers(Out);
+        for (FProperty* Property : Function.GetArguments())
+        {
+            if (FJsonValue* Found = Property->IsOutParam() ? Out.Find(FStringView(FString(*Property->GetPropertyName().ToString()))) : nullptr)
+            {
+                EmbedPropertyRawJson(Property, *Found);
+            }
+        }
+        CollapseFloatNoise(Out);
+
+        return Result;
     }
 }

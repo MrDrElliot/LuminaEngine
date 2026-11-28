@@ -257,7 +257,7 @@ namespace Lumina::MCP
             Out.Log = TailPackageLog(Lines, 0, Math::Max(In.MaxLines, 0), In.bProblemsOnly, &IsPackageLogProblem);
         }
 
-        Agent::FToolResult LaunchPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
+        FString LaunchPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
         {
             FString Executable = In.Executable;
             if (Executable.IsEmpty())
@@ -267,11 +267,11 @@ namespace Lumina::MCP
             }
             if (Executable.IsEmpty())
             {
-                return Agent::FToolResult::Error("No packaged executable yet. Run package.build first, or pass Executable.");
+                return "No packaged executable yet. Run package.build first, or pass Executable.";
             }
             if (!Filesystem::IsFile(FStringView(*Executable, Executable.Len())))
             {
-                return Agent::FToolResult::Error(Lumina::Format("{} does not exist.", Executable));
+                return Lumina::Format("{} does not exist.", Executable);
             }
 
             FPackageGameSession& G = PackageGame();
@@ -300,7 +300,7 @@ namespace Lumina::MCP
             G.Process = Platform::SpawnProcess(UTF8_TO_TCHAR(*Executable), UTF8_TO_TCHAR(*In.Arguments), UTF8_TO_TCHAR(*Directory));
             if (!G.Process.IsValid())
             {
-                return Agent::FToolResult::Error(Lumina::Format("Could not start {}.", Executable));
+                return Lumina::Format("Could not start {}.", Executable);
             }
 
             G.Executable = Executable;
@@ -308,235 +308,20 @@ namespace Lumina::MCP
             G.EndSeconds = 0.0;
 
             FillPackageRunStatus(In, Out);
-            return Agent::FToolResult::Ok(Lumina::Format("Started {} as process {}.", Executable, Out.ProcessId));
+            return {};
         }
 
-        Agent::FToolResult StopPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
+        FString StopPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
         {
             PackageGame().Close();
             FillPackageRunStatus(In, Out);
-            return Agent::FToolResult::Ok(Lumina::Format("Stopped after {:.0f}s.", Out.ElapsedSeconds));
+            return {};
         }
 
-        Agent::FToolResult ReportPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
+        FString ReportPackagedGame(const SPackageRunParams& In, SPackageRunResult& Out)
         {
             FillPackageRunStatus(In, Out);
-            return Agent::FToolResult::Ok(Out.bRunning
-                ? Lumina::Format("Running for {:.0f}s with {} error(s) and {} warning(s) logged.", Out.ElapsedSeconds, Out.Errors, Out.Warnings)
-                : Lumina::Format("Exited with code {} after {:.0f}s, {} error(s) and {} warning(s) logged.", Out.ExitCode, Out.ElapsedSeconds,
-                                 Out.Errors, Out.Warnings));
-        }
-
-        void RegisterPackageSettings(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SPackageEmptyParams, SPackageSettingsResult>(
-                Owner, "package.settings",
-                "Report the open project's startup map and cook roots. Assets named in C# string literals, and every asset in a "
-                "content folder a script names, are cooked too.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SPackageEmptyParams&, SPackageSettingsResult& Out)
-                {
-                    if (PackageProjectName().IsEmpty())
-                    {
-                        return Agent::FToolResult::Error("No project is open.");
-                    }
-
-                    Out.ProjectName = PackageProjectName();
-                    Out.ProjectDirectory = PackageProjectDirectory();
-                    Out.DefaultOutputDirectory = PackageDefaultOutputDirectory(false);
-                    if (const CProjectSettings* Settings = GetDefault<CProjectSettings>())
-                    {
-                        const FStringView Map = Settings->GameStartupMap.GetPath();
-                        Out.StartupMap = FStringView(Map.GetData(), Map.Len());
-                    }
-                    for (const FCookRoot& Root : Global::GEngine->GetCookRoots())
-                    {
-                        SPackageCookRootInfo Info;
-                        Info.Asset = Root.Asset;
-                        Info.Chunk = Root.Chunk.IsNone() ? FString("Main") : FString(*Root.Chunk.ToString());
-                        Out.CookRoots.Add(Info);
-                    }
-                    return Agent::FToolResult::Ok(Lumina::Format("{} with {} cook root(s), startup map {}.", Out.ProjectName, Out.CookRoots.Num(),
-                                                                 Out.StartupMap.IsEmpty() ? FString("unset") : Out.StartupMap));
-                });
-        }
-
-        void RegisterPackageBuild(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SPackageBuildParams, SPackageStatusResult>(
-                Owner, "package.build",
-                "Package the open project as a standalone game: cook to pak files now, then build the executable in the background. "
-                "Poll package.status until bFinished.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SPackageBuildParams& In, SPackageStatusResult& Out)
-                {
-                    FPackageSession& S = PackageSession();
-                    const EPackageStage Current = S.Stage.load();
-                    if (Current == EPackageStage::Cooking || Current == EPackageStage::Building)
-                    {
-                        return Agent::FToolResult::Error("A package is already in progress. Poll package.status until it finishes.");
-                    }
-                    if (S.Worker.joinable())
-                    {
-                        S.Worker.join();
-                    }
-                    if (PackageProjectName().IsEmpty())
-                    {
-                        return Agent::FToolResult::Error("No project is open.");
-                    }
-                    if (In.Configuration != "Shipping" && In.Configuration != "Development" && In.Configuration != "Debug")
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Configuration must be Shipping, Development or Debug, not {}.", In.Configuration));
-                    }
-
-                    TOptional<EPackagePlatform> Platform;
-                    for (const EPackagePlatform Candidate : { EPackagePlatform::Windows64, EPackagePlatform::Linux64 })
-                    {
-                        if (FStringView(*In.Platform, In.Platform.Len()) == FPackagePlatformRules::For(Candidate).Name)
-                        {
-                            Platform = Candidate;
-                        }
-                    }
-                    if (!Platform)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Platform must be Windows64 or Linux64, not {}.", In.Platform));
-                    }
-
-                    const FString Name = PackageProjectName();
-                    const FString PackageName = FProjectPackager::GetPackageName(FStringView(*Name, Name.Len()), In.bServer);
-                    const FString OutputDirectory = In.OutputDirectory.IsEmpty() ? PackageDefaultOutputDirectory(In.bServer) : In.OutputDirectory;
-                    if (!Filesystem::MakeDirectoryTree(FStringView(*OutputDirectory, OutputDirectory.Len())))
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Could not create {}.", OutputDirectory));
-                    }
-                    const FString PakPath = FProjectPackager::GetPakPath(FStringView(*OutputDirectory, OutputDirectory.Len()), FStringView(*PackageName, PackageName.Len()));
-
-                    {
-                        FScopeLock Lock(S.Mutex);
-                        S.Lines.Reset();
-                        S.Errors = 0;
-                        S.Warnings = 0;
-                        S.Error.Reset();
-                        S.Configuration = In.Configuration;
-                        S.OutputDirectory = OutputDirectory;
-                        S.Executable.Reset();
-                        S.AssetsCooked = 0;
-                        S.Chunks.Reset();
-                    }
-                    S.StartSeconds = PlatformTime::Seconds();
-                    S.Stage.store(EPackageStage::Cooking);
-
-                    FCookOptions CookOptions;
-                    CookOptions.bExtractScriptsAsLooseFiles = In.bExtractScriptsAsLooseFiles;
-                    const FCookResult Cook = FAssetCooker::Cook(FStringView(*PakPath, PakPath.Len()), CookOptions,
-                                                                [&S](FStringView Line) { S.Append(Line); });
-                    {
-                        FScopeLock Lock(S.Mutex);
-                        S.AssetsCooked = (int32)Cook.NumAssetsCooked;
-                        for (const FCookChunkResult& Chunk : Cook.Chunks)
-                        {
-                            SPackageChunkInfo Info;
-                            Info.Chunk = FString(*Chunk.Chunk.ToString());
-                            Info.PakPath = Chunk.PakPath;
-                            Info.Assets = (int32)Chunk.NumAssets;
-                            Info.Bytes = (int64)Chunk.Bytes;
-                            S.Chunks.Add(Info);
-                        }
-                    }
-
-                    if (!Cook.bSuccess)
-                    {
-                        S.Finish(false, FString("Cook failed: ") + Cook.ErrorMessage);
-                        FillPackageStatus({}, Out);
-                        return Agent::FToolResult::Error(Out.Error);
-                    }
-
-                    // Walks the VFS, so it stays here on the game thread rather than going to the worker.
-                    if (In.bExtractScriptsAsLooseFiles)
-                    {
-                        FProjectPackager::ExtractLooseScripts(OutputDirectory, [&S](FStringView Line) { S.Append(Line); });
-                    }
-
-                    if (!In.bBuildExecutable)
-                    {
-                        S.Finish(true, FString());
-                        FillPackageStatus({}, Out);
-                        return Agent::FToolResult::Ok(Lumina::Format("Cooked {} asset(s) into {} pak file(s) in {}.",
-                                                                     Out.AssetsCooked, Out.Chunks.Num(), OutputDirectory));
-                    }
-
-                    FPackageBuildOptions Options;
-                    Options.OutputDirectory = OutputDirectory;
-                    Options.ProjectDirectory = PackageProjectDirectory();
-                    Options.BuildConfiguration = In.Configuration;
-                    Options.bBuildExecutable = true;
-                    Options.bExtractScriptsAsLooseFiles = In.bExtractScriptsAsLooseFiles;
-                    Options.bServer = In.bServer;
-                    Options.Platform = Platform.GetValue();
-                    DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits);
-
-                    S.Stage.store(EPackageStage::Building);
-                    S.Worker = FThread([&Worker = S, Options, Name, PackageName, PakPath]()
-                    {
-                        const FPackageBuildResult Result = FProjectPackager::BuildAndCopyOnly(Options, FStringView(*Name, Name.Len()),
-                                                                                              FStringView(*PakPath, PakPath.Len()),
-                                                                                              [&Worker](FStringView Line) { Worker.Append(Line); });
-                        if (Result.bSuccess)
-                        {
-                            const FString Executable = Options.OutputDirectory + "/" + FPackagePlatformRules::For(Options.Platform).ExecutableFileName(*PackageName);
-                            FScopeLock Lock(Worker.Mutex);
-                            Worker.Executable = Filesystem::IsFile(FStringView(*Executable, Executable.Len())) ? Executable : FString();
-                        }
-                        Worker.Finish(Result.bSuccess, Result.ErrorMessage);
-                    });
-
-                    FillPackageStatus({}, Out);
-                    return Agent::FToolResult::Ok(Lumina::Format("Cooked {} asset(s). Building the {} executable now; poll package.status.",
-                                                                 Out.AssetsCooked, In.Configuration));
-                });
-        }
-
-        void RegisterPackageStatus(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SPackageStatusParams, SPackageStatusResult>(
-                Owner, "package.status",
-                "Report how the last package.build is going, with its log. Pass the last LogLineCount as FromLine to read only new lines.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SPackageStatusParams& In, SPackageStatusResult& Out)
-                {
-                    FillPackageStatus(In, Out);
-                    if (Out.Stage == "Failed")
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Package failed after {:.0f}s. {}", Out.ElapsedSeconds, Out.Error));
-                    }
-                    if (Out.Stage == "Succeeded")
-                    {
-                        return Agent::FToolResult::Ok(Lumina::Format("Packaged in {:.0f}s to {}.", Out.ElapsedSeconds,
-                                                                     Out.Executable.IsEmpty() ? Out.OutputDirectory : Out.Executable));
-                    }
-                    return Agent::FToolResult::Ok(Lumina::Format("{} for {:.0f}s, {} log line(s).", Out.Stage, Out.ElapsedSeconds, Out.LogLineCount));
-                });
-        }
-
-        void RegisterPackageRun(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SPackageRunParams, SPackageRunResult>(
-                Owner, "package.run",
-                "Launch a packaged game as its own process, replacing one launched earlier, Stop it, or report its Status, exit "
-                "code and log tail. -benchmark -frames=600 in Arguments plays a timed pass and quits.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SPackageRunParams& In, SPackageRunResult& Out)
-                {
-                    if (In.Action == EPackageRunAction::Launch)
-                    {
-                        return LaunchPackagedGame(In, Out);
-                    }
-                    if (!PackageGame().Process.IsValid())
-                    {
-                        return Agent::FToolResult::Error("No packaged game has been launched.");
-                    }
-                    return In.Action == EPackageRunAction::Stop ? StopPackagedGame(In, Out) : ReportPackagedGame(In, Out);
-                });
+            return {};
         }
     }
 
@@ -639,12 +424,187 @@ namespace Lumina::MCP
         }
         Build.Worker.join();
     }
+}
 
-    void RegisterPackageTools(FStringView Owner)
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPPackageToolsInternal;
+
+    FString CPackageToolset::Settings(const SPackageEmptyParams&, SPackageSettingsResult& Out)
     {
-        RegisterPackageSettings(Owner);
-        RegisterPackageBuild(Owner);
-        RegisterPackageStatus(Owner);
-        RegisterPackageRun(Owner);
+        if (PackageProjectName().IsEmpty())
+        {
+            return "No project is open.";
+        }
+
+        Out.ProjectName = PackageProjectName();
+        Out.ProjectDirectory = PackageProjectDirectory();
+        Out.DefaultOutputDirectory = PackageDefaultOutputDirectory(false);
+        if (const CProjectSettings* Settings = GetDefault<CProjectSettings>())
+        {
+            const FStringView Map = Settings->GameStartupMap.GetPath();
+            Out.StartupMap = FStringView(Map.GetData(), Map.Len());
+        }
+        for (const FCookRoot& Root : Global::GEngine->GetCookRoots())
+        {
+            SPackageCookRootInfo Info;
+            Info.Asset = Root.Asset;
+            Info.Chunk = Root.Chunk.IsNone() ? FString("Main") : FString(*Root.Chunk.ToString());
+            Out.CookRoots.Add(Info);
+        }
+        return {};
+    }
+
+    FString CPackageToolset::Build(const SPackageBuildParams& In, SPackageStatusResult& Out)
+    {
+        FPackageSession& S = PackageSession();
+        const EPackageStage Current = S.Stage.load();
+        if (Current == EPackageStage::Cooking || Current == EPackageStage::Building)
+        {
+            return "A package is already in progress. Poll package.status until it finishes.";
+        }
+        if (S.Worker.joinable())
+        {
+            S.Worker.join();
+        }
+        if (PackageProjectName().IsEmpty())
+        {
+            return "No project is open.";
+        }
+        if (In.Configuration != "Shipping" && In.Configuration != "Development" && In.Configuration != "Debug")
+        {
+            return Lumina::Format("Configuration must be Shipping, Development or Debug, not {}.", In.Configuration);
+        }
+
+        TOptional<EPackagePlatform> Platform;
+        for (const EPackagePlatform Candidate : { EPackagePlatform::Windows64, EPackagePlatform::Linux64 })
+        {
+            if (FStringView(*In.Platform, In.Platform.Len()) == FPackagePlatformRules::For(Candidate).Name)
+            {
+                Platform = Candidate;
+            }
+        }
+        if (!Platform)
+        {
+            return Lumina::Format("Platform must be Windows64 or Linux64, not {}.", In.Platform);
+        }
+
+        const FString Name = PackageProjectName();
+        const FString PackageName = FProjectPackager::GetPackageName(FStringView(*Name, Name.Len()), In.bServer);
+        const FString OutputDirectory = In.OutputDirectory.IsEmpty() ? PackageDefaultOutputDirectory(In.bServer) : In.OutputDirectory;
+        if (!Filesystem::MakeDirectoryTree(FStringView(*OutputDirectory, OutputDirectory.Len())))
+        {
+            return Lumina::Format("Could not create {}.", OutputDirectory);
+        }
+        const FString PakPath = FProjectPackager::GetPakPath(FStringView(*OutputDirectory, OutputDirectory.Len()), FStringView(*PackageName, PackageName.Len()));
+
+        {
+            FScopeLock Lock(S.Mutex);
+            S.Lines.Reset();
+            S.Errors = 0;
+            S.Warnings = 0;
+            S.Error.Reset();
+            S.Configuration = In.Configuration;
+            S.OutputDirectory = OutputDirectory;
+            S.Executable.Reset();
+            S.AssetsCooked = 0;
+            S.Chunks.Reset();
+        }
+        S.StartSeconds = PlatformTime::Seconds();
+        S.Stage.store(EPackageStage::Cooking);
+
+        FCookOptions CookOptions;
+        CookOptions.bExtractScriptsAsLooseFiles = In.bExtractScriptsAsLooseFiles;
+        const FCookResult Cook = FAssetCooker::Cook(FStringView(*PakPath, PakPath.Len()), CookOptions,
+                                                    [&S](FStringView Line) { S.Append(Line); });
+        {
+            FScopeLock Lock(S.Mutex);
+            S.AssetsCooked = (int32)Cook.NumAssetsCooked;
+            for (const FCookChunkResult& Chunk : Cook.Chunks)
+            {
+                SPackageChunkInfo Info;
+                Info.Chunk = FString(*Chunk.Chunk.ToString());
+                Info.PakPath = Chunk.PakPath;
+                Info.Assets = (int32)Chunk.NumAssets;
+                Info.Bytes = (int64)Chunk.Bytes;
+                S.Chunks.Add(Info);
+            }
+        }
+
+        if (!Cook.bSuccess)
+        {
+            S.Finish(false, FString("Cook failed: ") + Cook.ErrorMessage);
+            FillPackageStatus({}, Out);
+            return Out.Error;
+        }
+
+        // Walks the VFS, so it stays here on the game thread rather than going to the worker.
+        if (In.bExtractScriptsAsLooseFiles)
+        {
+            FProjectPackager::ExtractLooseScripts(OutputDirectory, [&S](FStringView Line) { S.Append(Line); });
+        }
+
+        if (!In.bBuildExecutable)
+        {
+            S.Finish(true, FString());
+            FillPackageStatus({}, Out);
+            return {};
+        }
+
+        FPackageBuildOptions Options;
+        Options.OutputDirectory = OutputDirectory;
+        Options.ProjectDirectory = PackageProjectDirectory();
+        Options.BuildConfiguration = In.Configuration;
+        Options.bBuildExecutable = true;
+        Options.bExtractScriptsAsLooseFiles = In.bExtractScriptsAsLooseFiles;
+        Options.bServer = In.bServer;
+        Options.Platform = Platform.GetValue();
+        DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits);
+
+        S.Stage.store(EPackageStage::Building);
+        S.Worker = FThread([&Worker = S, Options, Name, PackageName, PakPath]()
+        {
+            const FPackageBuildResult Result = FProjectPackager::BuildAndCopyOnly(Options, FStringView(*Name, Name.Len()),
+                                                                                  FStringView(*PakPath, PakPath.Len()),
+                                                                                  [&Worker](FStringView Line) { Worker.Append(Line); });
+            if (Result.bSuccess)
+            {
+                const FString Executable = Options.OutputDirectory + "/" + FPackagePlatformRules::For(Options.Platform).ExecutableFileName(*PackageName);
+                FScopeLock Lock(Worker.Mutex);
+                Worker.Executable = Filesystem::IsFile(FStringView(*Executable, Executable.Len())) ? Executable : FString();
+            }
+            Worker.Finish(Result.bSuccess, Result.ErrorMessage);
+        });
+
+        FillPackageStatus({}, Out);
+        return {};
+    }
+
+    FString CPackageToolset::Status(const SPackageStatusParams& In, SPackageStatusResult& Out)
+    {
+        FillPackageStatus(In, Out);
+        if (Out.Stage == "Failed")
+        {
+            return Lumina::Format("Package failed after {:.0f}s. {}", Out.ElapsedSeconds, Out.Error);
+        }
+        if (Out.Stage == "Succeeded")
+        {
+            return {};
+        }
+        return {};
+    }
+
+    FString CPackageToolset::Run(const SPackageRunParams& In, SPackageRunResult& Out)
+    {
+        if (In.Action == EPackageRunAction::Launch)
+        {
+            return LaunchPackagedGame(In, Out);
+        }
+        if (!PackageGame().Process.IsValid())
+        {
+            return "No packaged game has been launched.";
+        }
+        return In.Action == EPackageRunAction::Stop ? StopPackagedGame(In, Out) : ReportPackagedGame(In, Out);
     }
 }

@@ -15,7 +15,7 @@ namespace MCPSequenceToolsTestsInternal
     {
     protected:
 
-        MCPSequenceToolsTest() : FRegisteredToolsTest("MCPSequenceToolsTests", &RegisterSequenceTools) {}
+        MCPSequenceToolsTest() : FRegisteredToolsTest("MCPSequenceToolsTests", &RegisterToolsets<CSequenceToolset, CMovieToolset>) {}
 
         void SetUp() override
         {

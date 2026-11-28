@@ -51,7 +51,7 @@ namespace Lumina::Reflection
             std::vector<FMetadataView> StoredMetadata(const FMetadataRange& Metadata, ESpecifierTarget Target, size_t& OutNumRuntime) const;
 
             void EmitTypeFunctions(const FTypeView& Type, const std::string& ExtraConstruction = {});
-            void EmitDescriptor(const FPropertyView& Property);
+            void EmitDescriptor(const FPropertyView& Property, const std::string& MetadataSymbol);
             void EmitMetadataArrays(const FTypeView& Type);
             void EmitPropertyTable(const FTypeView& Type);
             void DefinePropertyTable(const FTypeView& Type);
@@ -504,7 +504,7 @@ namespace Lumina::Reflection
     }
 
     // One FPropertyDesc row, whose type the runtime's trait derives from the member itself.
-    void FCppEmitter::EmitDescriptor(const FPropertyView& Property)
+    void FCppEmitter::EmitDescriptor(const FPropertyView& Property, const std::string& MetadataSymbol)
     {
         const std::string& Name = Property.Name();
         const std::string& Outer = Property.Outer();
@@ -524,7 +524,7 @@ namespace Lumina::Reflection
             Row += ", .Setter = +[](void* Container, const void* In) { static_cast<" + Outer + "*>(Container)->" + Property.Setter()
                 + "(*static_cast<const " + Value + "*>(In)); }";
         }
-        Row += MetadataField(Name, Property.Metadata(), ESpecifierTarget::Property);
+        Row += MetadataField(MetadataSymbol, Property.Metadata(), ESpecifierTarget::Property);
 
         std::string EditorFlags;
         for (const FMetadataView Pair : Property.Metadata())
@@ -559,6 +559,10 @@ namespace Lumina::Reflection
             if (Function.ReflectsNatively())
             {
                 EmitMetadataArray("Func_" + Function.Name(), Function.Metadata(), ESpecifierTarget::Function);
+                for (const FParameterView Parameter : Function.Parameters())
+                {
+                    EmitMetadataArray(Names::FunctionParamMetadata(Function.Name(), Parameter.Property().Name()), Parameter.Property().Metadata(), ESpecifierTarget::Property);
+                }
             }
         }
     }
@@ -589,7 +593,7 @@ namespace Lumina::Reflection
         {
             if (!Property.IsInner())
             {
-                EmitDescriptor(Property);
+                EmitDescriptor(Property, Property.Name());
             }
         }
         Writer->PopIndent();
@@ -900,7 +904,7 @@ namespace Lumina::Reflection
             Writer->BeginBlock();
             for (const FParameterView Parameter : Function.Parameters())
             {
-                EmitDescriptor(Parameter.Property());
+                EmitDescriptor(Parameter.Property(), Names::FunctionParamMetadata(Function.Name(), Parameter.Property().Name()));
             }
             Writer->PopIndent();
             Writer->Line("};");

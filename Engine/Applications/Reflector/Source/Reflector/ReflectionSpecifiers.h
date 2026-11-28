@@ -39,6 +39,7 @@ namespace Lumina::Reflection
     X(ScriptFastCalls,      Flag,   Script,    "Applies SuppressGCTransition to every binding on the type. FUNCTION(NoSuppressGCTransition) opts one back out.") \
     X(CSharpValueMirror,    Flag,   Script,    "The type has a hand-written blittable C# value struct. The emitter marshals it by value and generates no wrapper.") \
     X(NoCSharp,             Flag,   Script,    "Suppresses C# binding generation for the type.") \
+    X(TopLevel,             Flag,   Editor,    "A CAgentToolset whose tools are named without the toolset prefix, as an MCP server's own discovery tools are.") \
     X(OnScriptWrite,        Value,  Script,    "After C# writes any property of the type or a type derived from it, the generated setter calls this reflected function, the way an editor edit calls PostEditChange.")
 
 #define LUMINA_PROPERTY_SPECIFIERS(X) \
@@ -95,6 +96,8 @@ namespace Lumina::Reflection
 #define LUMINA_FUNCTION_SPECIFIERS(X) \
     X(ToolTip,                  Value, Editor, "Hover text for the function. Filled from the declaration's doc comment when not written by hand.") \
     X(Button,                   Either, Editor, "Draws a parameterless function as a button in the object's inspector, labeled with the value when one is given.") \
+    X(ReadOnly,                 Flag,  Editor, "An agent tool on a CAgentToolset that changes nothing, so an MCP client may run it alongside others and retry it.") \
+    X(AnyThread,                Flag,  Editor, "An agent tool on a CAgentToolset that reaches nothing the game thread owns, or waits on frames itself, so it runs where the request arrived.") \
     X(Rpc,                      Value, Runtime, "Broadcast, Host or Owner, the C++ spelling of C# [Rpc.*]. The function must be virtual, and calling it routes the call.") \
     X(NetFlags,                 Value, Runtime, "Unreliable and AnyCaller, joined with |, the C++ spelling of C# NetFlags.") \
     X(Bind,                     Flag,  Runtime, "A command a UI document runs from data-event-*, or a computed {{ value }} when it takes nothing and returns one.") \

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/HashTable.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
@@ -224,7 +225,26 @@ namespace Lumina
     {
         // Updates Cells for a Respawn cell whose replacement spawn finished with Entity; returns whether it succeeded.
         MCPEDITOR_API bool StoreRespawnedCell(THashMap<int32, ECS::FEntity>& Cells, int32 Cell, ECS::FEntity Entity);
-
-        void RegisterStressTools(FStringView Owner);
     }
+
+    // Large entity grids that stress the renderer, spawned and cleared in one frame.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CStressToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // Scatter seeded point and spot lights, shadow-casting meshes, physics bodies, movers and particle systems around a center. Bypasses undo; stress.clear removes it all.
+        FUNCTION()
+        static FString Spawn(const SStressSpawnParams& Params, SStressSpawnResult& Result);
+
+        // Destroy every entity stress.spawn and stress.grid made.
+        FUNCTION()
+        static FString Clear(const SStressClearParams& Params, SStressClearResult& Result);
+
+        // Edit a grid of meshes in the edited world in one frame to check the renderer against a known layout. Set occupied cells, move, swap or respawn cells, and add or clear off-screen decoys. Bypasses undo.
+        FUNCTION()
+        static FString Grid(const SStressGridParams& Params, SStressGridResult& Result);
+    };
 }

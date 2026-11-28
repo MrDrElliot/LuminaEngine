@@ -8,6 +8,12 @@
 
 namespace Lumina::MCP
 {
+    template<typename... TToolsets>
+    void RegisterToolsets(FStringView Owner)
+    {
+        (Agent::FToolRegistry::Get().RegisterToolset(Owner, TToolsets::StaticClass()), ...);
+    }
+
     class FRegisteredToolsTest : public testing::Test
     {
     protected:

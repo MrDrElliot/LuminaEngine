@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -621,8 +622,72 @@ namespace Lumina
         TVector<FString> Notes;
     };
 
-    namespace MCP
+    // Particle systems, their emitters, module stacks and particle graphs.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CParticleToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterParticleTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // List every module type that can go in an emitter's Spawn, Update, Grid or Target stack.
+        FUNCTION(ReadOnly)
+        static FString ListModuleTypes(const SListParticleModuleTypesParams& Params, SListParticleModuleTypesResult& Result);
+
+        // Report a particle system's user parameters, emitters, their settings and every module stack with each module's values.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SParticleSystemParams& Params, SDescribeParticleSystemResult& Result);
+
+        // Create a particle system asset with one emitter, compiled and saved so it can be placed right away.
+        FUNCTION()
+        static FString Create(const SCreateParticleSystemParams& Params, SCreateParticleSystemResult& Result);
+
+        // Compile every emitter's module stacks into its shader and report what failed. Save with assets.save.
+        FUNCTION()
+        static FString Compile(const SParticleSystemParams& Params, SCompileParticleSystemResult& Result);
+
+        // Edit a system's emitters. Add makes a new one, AddAsset shares an emitter asset, Remove drops one (never the last), MakeLocal copies a shared asset into the system, and SaveAsAsset saves one as a shared asset.
+        FUNCTION()
+        static FString Emitter(const SParticleEmitterParams& Params, SParticleEmitterResult& Result);
+
+        // Set one emitter setting, such as SpawnRate, BurstCount, MaxParticles, Duration, bLooping, BlendMode or Material. Takes effect without a compile.
+        FUNCTION()
+        static FString SetEmitterProperty(const SSetParticleEmitterPropertyParams& Params, SParticlePropertyResult& Result);
+
+        // Add, Remove or Move a module in an emitter's stack. Add takes ModuleType, which picks the stage; Remove and Move take Stage and Index. Modules run top to bottom. Compile afterwards.
+        FUNCTION()
+        static FString Module(const SParticleModuleParams& Params, SParticleModuleResult& Result);
+
+        // Set one module input, such as Color.Constant, or bind it to a user parameter via Color.ParameterName. Applies live on a compiled emitter unless bNeedsCompile is true.
+        FUNCTION()
+        static FString SetModuleProperty(const SSetParticleModulePropertyParams& Params, SParticlePropertyResult& Result);
+
+        // Set declares or changes a named system parameter; Remove deletes it, and inputs bound to it fall back to their constant. Bind an input by setting its ParameterName with particle.set_module_property.
+        FUNCTION()
+        static FString UserParameter(const SParticleUserParameterParams& Params, SParticleEditResult& Result);
+
+        // Report a Graph Module's nodes, pins and links, and every node type it can take.
+        FUNCTION(ReadOnly)
+        static FString GraphDescribe(const SParticleGraphParams& Params, SParticleGraphResult& Result);
+
+        // Add a node to a Graph Module and report its pins. Sinks such as Set Particle write once every sink has read its inputs, top to bottom.
+        FUNCTION()
+        static FString GraphAddNode(const SAddParticleGraphNodeParams& Params, SAddParticleGraphNodeResult& Result);
+
+        // Wire one node's output pin into another node's input pin in a Graph Module.
+        FUNCTION()
+        static FString GraphConnect(const SConnectParticleGraphParams& Params, SParticleEditResult& Result);
+
+        // Set one field on a Graph Module's node, such as a Parameter's Value.Constant or a grid node's Channel.
+        FUNCTION()
+        static FString GraphSetNodeProperty(const SSetParticleGraphNodePropertyParams& Params, SParticlePropertyResult& Result);
+
+        // Hand an entity's particle system a named array of float4 values, as a script's SetArray does, from the next frame on.
+        FUNCTION()
+        static FString SetArray(const SSetParticleArrayParams& Params, SParticleEditResult& Result);
+
+        // Read a grid channel at a world position from the CPU copy an emitter with Read Back Grid sends, as a script's SampleGrid does.
+        FUNCTION(ReadOnly)
+        static FString SampleGrid(const SSampleParticleGridParams& Params, SSampleParticleGridResult& Result);
+    };
 }

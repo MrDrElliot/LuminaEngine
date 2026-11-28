@@ -193,13 +193,13 @@ namespace Lumina::MCP
             return Info;
         }
 
-        Agent::FToolResult SceneFind(const SFindEntitiesParams& In, SFindEntitiesResult& Out)
+        FString SceneFind(const SFindEntitiesParams& In, SFindEntitiesResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = SessionOps::GetSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -226,7 +226,7 @@ namespace Lumina::MCP
                 {
                     Visit(Entity);
                 }
-                return Agent::FToolResult::Ok(Lumina::Format("{} of {} matching entities.", Out.Entities.Num(), Out.Matched));
+                return {};
             }
 
             if (const ECS::FSparseSet* Storage = Registry.FindNamedStorage(ECS::GetComponentTypeID<STagComponent>(), FName(*In.Tag)))
@@ -239,25 +239,16 @@ namespace Lumina::MCP
                     }
                 }
             }
-            return Agent::FToolResult::Ok(Lumina::Format("{} of {} entities tagged '{}'.", Out.Entities.Num(), Out.Matched, In.Tag));
+            return {};
         }
 
-        void RegisterSceneFind(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SFindEntitiesParams, SFindEntitiesResult>(
-                Owner, "scene.find",
-                "List entities in the open world with the id every other tool takes. Contains (name) and Tag filter and combine; Limit and Offset page.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SFindEntitiesParams& In, SFindEntitiesResult& Out) { return SceneFind(In, Out); });
-        }
-
-        Agent::FToolResult SceneSelect(const SSelectEntitiesParams& In, SSelectEntitiesResult& Out)
+        FString SceneSelect(const SSelectEntitiesParams& In, SSelectEntitiesResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = SessionOps::GetSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             TVector<ECS::FEntity> Entities;
@@ -267,35 +258,26 @@ namespace Lumina::MCP
                 FString Error;
                 if (!Agent::FEntityTokens::Resolve(*ScenePtr, FStringView(Token), Entity, Error))
                 {
-                    return Agent::FToolResult::Error(Error);
+                    return Error;
                 }
                 Entities.Add(Entity);
             }
 
             if (!SessionOps::SelectEntities(Entities, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
             Out.Selected = Entities.Num();
-            return Agent::FToolResult::Ok(Lumina::Format("Selected {} entities.", Out.Selected));
+            return {};
         }
 
-        void RegisterSceneSelect(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSelectEntitiesParams, SSelectEntitiesResult>(
-                Owner, "scene.select",
-                "Replace the targeted scene's selection with these entity ids, as clicking in the outliner does. An empty list clears it.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSelectEntitiesParams& In, SSelectEntitiesResult& Out) { return SceneSelect(In, Out); });
-        }
-
-        Agent::FToolResult SceneListSystems(const SListSystemsParams& In, SListSystemsResult& Out)
+        FString SceneListSystems(const SListSystemsParams& In, SListSystemsResult& Out)
         {
             FString Error;
             CWorld* World = SessionOps::GetSceneWorld(Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             TVector<CWorld::FSystemInfo> Infos;
@@ -340,25 +322,16 @@ namespace Lumina::MCP
                 Scheduled.BatchSize  = Entry.BatchSize;
                 Scheduled.bExclusive = Entry.bExclusive;
             }
-            return Agent::FToolResult::Ok(Lumina::Format("{} system(s).", Out.Systems.Num()));
+            return {};
         }
 
-        void RegisterSceneListSystems(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListSystemsParams, SListSystemsResult>(
-                Owner, "scene.list_systems",
-                "List the world's entity systems, C++ and C#, with their stages and declared order, plus the batches the running schedule placed them in.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListSystemsParams& In, SListSystemsResult& Out) { return SceneListSystems(In, Out); });
-        }
-
-        Agent::FToolResult SceneListTags(const SListTagsParams& In, SListTagsResult& Out)
+        FString SceneListTags(const SListTagsParams& In, SListTagsResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = SessionOps::GetSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -399,19 +372,10 @@ namespace Lumina::MCP
                 }
             }
 
-            return Agent::FToolResult::Ok(Lumina::Format("{} tag(s).", Out.Tags.Num()));
+            return {};
         }
 
-        void RegisterSceneListTags(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListTagsParams, SListTagsResult>(
-                Owner, "scene.list_tags",
-                "List every tag in the open world with how many entities carry it.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListTagsParams& In, SListTagsResult& Out) { return SceneListTags(In, Out); });
-        }
-
-        Agent::FToolResult SceneListComponentTypes(const SListComponentTypesParams& In, SListComponentTypesResult& Out)
+        FString SceneListComponentTypes(const SListComponentTypesParams& In, SListComponentTypesResult& Out)
         {
             ForEachComponentStruct([&](CStruct* Reflected)
             {
@@ -435,31 +399,22 @@ namespace Lumina::MCP
                 Out.Types.Add(Move(Info));
             });
 
-            return Agent::FToolResult::Ok(Lumina::Format("{} component type(s).", Out.Types.Num()));
+            return {};
         }
 
-        void RegisterSceneListComponentTypes(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SListComponentTypesParams, SListComponentTypesResult>(
-                Owner, "scene.list_component_types",
-                "List every component type that can be attached to an entity.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SListComponentTypesParams& In, SListComponentTypesResult& Out) { return SceneListComponentTypes(In, Out); });
-        }
-
-        Agent::FToolResult SceneCreateEntity(const SCreateEntityParams& In, SCreateEntityResult& Out)
+        FString SceneCreateEntity(const SCreateEntityParams& In, SCreateEntityResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             CWorld* World = SessionOps::GetSceneWorld(SceneError);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(GSceneNoWorldEditor);
+                return GSceneNoWorldEditor;
             }
 
             // Resolved before the transaction opens, so an unknown name costs no snapshot.
@@ -504,54 +459,33 @@ namespace Lumina::MCP
 
             if (Created == ECS::NullEntity)
             {
-                return Agent::FToolResult::Error("The world refused to create the entity.");
+                return "The world refused to create the entity.";
             }
 
             Out.Entity = Agent::FEntityTokens::Mint(Registry, Created);
 
-            return Agent::FToolResult::Ok(Out.Skipped.IsEmpty()
-                ? Lumina::Format("Created '{}' with {} component(s).", In.Name, Out.Attached.Num())
-                : Lumina::Format("Created '{}' with {} component(s). {} name(s) matched no component type.",
-                    In.Name, Out.Attached.Num(), Out.Skipped.Num()));
+            return {};
         }
 
-        void RegisterSceneCreateEntity(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SCreateEntityParams, SCreateEntityResult>(
-                Owner, "scene.create_entity",
-                "Create an entity in the open world, optionally attaching components to it.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateEntityParams& In, SCreateEntityResult& Out) { return SceneCreateEntity(In, Out); });
-        }
-
-        Agent::FToolResult SceneGroundHeight(const SGroundHeightParams& In, SGroundHeightResult& Out)
+        FString SceneGroundHeight(const SGroundHeightParams& In, SGroundHeightResult& Out)
         {
             FJsonValue Points;
             if (!FJsonValue::Parse(In.Points, Points) || !Points.IsArray())
             {
-                return Agent::FToolResult::Error("Points is an array of [x,z] pairs.");
+                return "Points is an array of [x,z] pairs.";
             }
             for (const FJsonValue& Point : Points.AsArray())
             {
                 if (!Point.IsArray() || Point.Num() < 2 || !Point[0].IsNumber() || !Point[1].IsNumber() || !Point[Point.Num() - 1].IsNumber())
                 {
-                    return Agent::FToolResult::Error("Each point is [x,z].");
+                    return "Each point is [x,z].";
                 }
                 Out.Heights.Add(GroundHeightAt(Point[0].AsFloat(), Point[Point.Num() - 1].AsFloat()));
             }
-            return Agent::FToolResult::Ok(Lumina::Format("Probed {} point(s).", Out.Heights.Num()));
+            return {};
         }
 
-        void RegisterSceneGroundHeight(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SGroundHeightParams, SGroundHeightResult>(
-                Owner, "scene.ground_height",
-                "Report the height of the first surface under each [x,z] point, in the game world when one runs, else the editor's.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SGroundHeightParams& In, SGroundHeightResult& Out) { return SceneGroundHeight(In, Out); });
-        }
-
-        Agent::FToolResult SceneCameraGet(const SSceneCameraParams& In, SSceneCameraResult& Out)
+        FString SceneCameraGet(const SSceneCameraParams& In, SSceneCameraResult& Out)
         {
             FString Error;
             CWorld* World = In.bEditorWorld ? nullptr : FindGameWorld();
@@ -562,7 +496,7 @@ namespace Lumina::MCP
             }
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error.IsEmpty() ? FString("No world is open.") : Error);
+                return Error.IsEmpty() ? FString("No world is open.") : Error;
             }
 
             const ECS::FEntity Camera = World->GetCamera()->GetActiveCameraEntity();
@@ -570,7 +504,7 @@ namespace Lumina::MCP
                 ? World->TryGetComponent<ECS::Read<STransformComponent>>(Camera) : nullptr;
             if (Transform == nullptr)
             {
-                return Agent::FToolResult::Error("The world has no live camera.");
+                return "The world has no live camera.";
             }
 
             const FTransform CameraWorld = World->GetEntityTransform(Camera);
@@ -589,29 +523,17 @@ namespace Lumina::MCP
             Out.Forward = { Forward.x, Forward.y, Forward.z };
             Out.ShotKey = Lumina::Format("{{\"Time\":0,\"Location\":[{:.2f},{:.2f},{:.2f}],\"Rotation\":[{:.2f},{:.2f},{:.2f}],\"FOV\":{:.1f}}}",
                 Location.x, Location.y, Location.z, Rotation.x, Rotation.y, Rotation.z, Out.FOV);
-            return Agent::FToolResult::Ok(Out.ShotKey);
+            return {};
         }
 
-        void RegisterSceneCamera(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSceneCameraParams, SSceneCameraResult>(
-                Owner, "scene.camera",
-                "Get reports the live camera's view (game world when playing) with a key for sequence.shot. Set moves the editor viewport camera to Location, facing Target or Rotation.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSceneCameraParams& In, SSceneCameraResult& Out)
-                {
-                    return In.Action == ESceneCameraAction::Set ? SceneCameraSet(In, Out) : SceneCameraGet(In, Out);
-                });
-        }
-
-        Agent::FToolResult EntityDescribe(const SDescribeEntityParams& In, SDescribeEntityResult& Out)
+        FString EntityDescribe(const SDescribeEntityParams& In, SDescribeEntityResult& Out)
         {
             FString Error;
             ECS::FRegistry* ScenePtr = SessionOps::GetSceneRegistry(Error);
             ECS::FEntity Entity = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Entity, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -619,34 +541,25 @@ namespace Lumina::MCP
 
             const FJsonValue Components = DescribeEntityComponentValues(Registry, Entity);
             Out.Components = Components.ToString();
-            return Agent::FToolResult::Ok(Lumina::Format("{} has {} component(s).", Out.Name, Components.Num()));
+            return {};
         }
 
-        void RegisterEntityDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SDescribeEntityParams, SDescribeEntityResult>(
-                Owner, "entity.describe",
-                "Report an entity's name, its components and their current values.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SDescribeEntityParams& In, SDescribeEntityResult& Out) { return EntityDescribe(In, Out); });
-        }
-
-        Agent::FToolResult EntityAddComponent(const SEntityComponentParams& In, SEntityComponentResult& Out)
+        FString EntityAddComponent(const SEntityComponentParams& In, SEntityComponentResult& Out)
         {
             FString Error;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(Error);
             ECS::FEntity Entity = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Entity, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
             CStruct* Type = SceneOps::ResolveComponentType(FStringView(In.Component));
             if (!Type)
             {
-                return Agent::FToolResult::Error(Lumina::Format(
-                    "No component type is named '{}'. Use scene.list_component_types.", In.Component));
+                return Lumina::Format(
+                    "No component type is named '{}'. Use scene.list_component_types.", In.Component);
             }
 
             const SceneOps::FAddComponentPlan Plan =
@@ -655,21 +568,20 @@ namespace Lumina::MCP
             if (!Plan.HasWork())
             {
                 Out.bAlreadyPresent = true;
-                return Agent::FToolResult::Ok(Lumina::Format("'{}' already has {}.",
-                    SceneEntityName(Registry, Entity), In.Component));
+                return {};
             }
 
             FString SceneError;
             if (!SessionOps::AddComponent(TVector<ECS::FEntity>{ Entity }, Type, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             Out.bAdded = true;
-            return Agent::FToolResult::Ok(Lumina::Format("Added {} to '{}'.", In.Component, SceneEntityName(Registry, Entity)));
+            return {};
         }
 
-        Agent::FToolResult EntityDetachScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript* Script,
+        FString EntityDetachScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CEntityScript* Script,
             const SEntityComponentParams& In, SEntityComponentResult& Out)
         {
             FString SceneError;
@@ -681,18 +593,18 @@ namespace Lumina::MCP
 
             Out.bRemoved = bDetached;
             return bDetached
-                ? Agent::FToolResult::Ok(Lumina::Format("Removed script {} from '{}'.", In.Component, SceneEntityName(Registry, Entity)))
-                : Agent::FToolResult::Error(Lumina::Format("{} could not be detached from '{}'.", In.Component, SceneEntityName(Registry, Entity)));
+                ? FString()
+                : Lumina::Format("{} could not be detached from '{}'.", In.Component, SceneEntityName(Registry, Entity));
         }
 
-        Agent::FToolResult EntityRemoveComponent(const SEntityComponentParams& In, SEntityComponentResult& Out)
+        FString EntityRemoveComponent(const SEntityComponentParams& In, SEntityComponentResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
             ECS::FEntity Entity = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Entity, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -706,8 +618,8 @@ namespace Lumina::MCP
                     return EntityDetachScript(Registry, Entity, Script, In, Out);
                 }
 
-                return Agent::FToolResult::Error(Lumina::Format(
-                    "'{}' has no component or script named '{}'.", SceneEntityName(Registry, Entity), In.Component));
+                return Lumina::Format(
+                    "'{}' has no component or script named '{}'.", SceneEntityName(Registry, Entity), In.Component);
             }
 
             SessionOps::RemoveComponentTransacted("Remove Component (agent)", Entity, Type, SceneError);
@@ -715,26 +627,14 @@ namespace Lumina::MCP
             Out.bRemoved = !ECS::Utils::HasComponent(Registry, Entity, Type);
             if (!Out.bRemoved)
             {
-                return Agent::FToolResult::Error(Lumina::Format("{} could not be removed from '{}'.",
-                    In.Component, SceneEntityName(Registry, Entity)));
+                return Lumina::Format("{} could not be removed from '{}'.",
+                    In.Component, SceneEntityName(Registry, Entity));
             }
 
-            return Agent::FToolResult::Ok(Lumina::Format("Removed {} from '{}'.", In.Component, SceneEntityName(Registry, Entity)));
+            return {};
         }
 
-        void RegisterEntityComponent(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SEntityComponentParams, SEntityComponentResult>(
-                Owner, "entity.component",
-                "Add or Remove a component on an entity, as one undo step. Remove also detaches a script named as Component.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SEntityComponentParams& In, SEntityComponentResult& Out)
-                {
-                    return In.Action == EEntityComponentAction::Remove ? EntityRemoveComponent(In, Out) : EntityAddComponent(In, Out);
-                });
-        }
-
-        Agent::FToolResult EntityAddScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CClass* ScriptClass,
+        FString EntityAddScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CClass* ScriptClass,
             const SEntityScriptParams& In, SEntityScriptResult& Out)
         {
             FString SceneError;
@@ -746,19 +646,19 @@ namespace Lumina::MCP
 
             if (Script == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' could not be attached.", In.ScriptClass));
+                return Lumina::Format("'{}' could not be attached.", In.ScriptClass);
             }
 
             Out.bAdded = true;
-            return Agent::FToolResult::Ok(Lumina::Format("Attached {} to '{}'.", In.ScriptClass, SceneEntityName(Registry, Entity)));
+            return {};
         }
 
-        Agent::FToolResult EntityRemoveScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CClass* ScriptClass,
+        FString EntityRemoveScript(ECS::FRegistry& Registry, ECS::FEntity Entity, CClass* ScriptClass,
             const SEntityScriptParams& In, SEntityScriptResult& Out)
         {
             if (EntityScripts::Find(Registry, Entity, ScriptClass) == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' has no {} script.", SceneEntityName(Registry, Entity), In.ScriptClass));
+                return Lumina::Format("'{}' has no {} script.", SceneEntityName(Registry, Entity), In.ScriptClass);
             }
 
             FString SceneError;
@@ -770,25 +670,25 @@ namespace Lumina::MCP
 
             if (!Out.bRemoved)
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' could not be removed.", In.ScriptClass));
+                return Lumina::Format("'{}' could not be removed.", In.ScriptClass);
             }
-            return Agent::FToolResult::Ok(Lumina::Format("Removed {} from '{}'.", In.ScriptClass, SceneEntityName(Registry, Entity)));
+            return {};
         }
 
-        Agent::FToolResult EntityEditScript(const SEntityScriptParams& In, SEntityScriptResult& Out)
+        FString EntityEditScript(const SEntityScriptParams& In, SEntityScriptResult& Out)
         {
             FString Error;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(Error);
             ECS::FEntity Entity = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Entity, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CClass* ScriptClass = Agent::FindClassByName(FStringView(In.ScriptClass), CEntityScript::StaticClass(), Error);
             if (ScriptClass == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             return In.Action == EEntityScriptAction::Remove
@@ -797,17 +697,9 @@ namespace Lumina::MCP
         }
 
         // Scripts are subobjects, not assets, so entity.set_property cannot put one in SEntityScriptComponent.
-        void RegisterEntityScript(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SEntityScriptParams, SEntityScriptResult>(
-                Owner, "entity.script",
-                "Add or Remove a C# or C++ entity script class on an entity, as the inspector does. Remove detaches the first of that class.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SEntityScriptParams& In, SEntityScriptResult& Out) { return EntityEditScript(In, Out); });
-        }
 
         // Tags live one per named storage, as the editor's tag chips add them, so an entity can carry several.
-        Agent::FToolResult EntityEditTags(const SEntityTagParams& In, SEntityTagResult& Out)
+        FString EntityEditTags(const SEntityTagParams& In, SEntityTagResult& Out)
         {
             const bool bAdd = In.Action == EEntityTagAction::Add;
 
@@ -815,18 +707,18 @@ namespace Lumina::MCP
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
             if (In.Tag.IsEmpty())
             {
-                return Agent::FToolResult::Error("Tag is empty.");
+                return "Tag is empty.";
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
             const TVector<ECS::FEntity> Entities = ResolveSceneEntities(Registry, In.Entities, Out.Skipped);
             if (Entities.IsEmpty())
             {
-                return Agent::FToolResult::Error("None of the ids named a live entity.");
+                return "None of the ids named a live entity.";
             }
 
             const FName Tag(*In.Tag);
@@ -851,28 +743,17 @@ namespace Lumina::MCP
                 }
             }, SceneError, Entities);
 
-            return Agent::FToolResult::Ok(Lumina::Format("{} '{}' {} {} entit{}.{}", bAdd ? "Added" : "Removed", In.Tag,
-                bAdd ? "to" : "from", Out.Changed, Out.Changed == 1 ? "y" : "ies",
-                Out.Skipped.IsEmpty() ? "" : Lumina::Format(" {} id(s) named nothing.", Out.Skipped.Num())));
+            return {};
         }
 
-        void RegisterEntityTag(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SEntityTagParams, SEntityTagResult>(
-                Owner, "entity.tag",
-                "Add or Remove a tag on a batch of entities, as one undo step. An entity can carry several tags.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SEntityTagParams& In, SEntityTagResult& Out) { return EntityEditTags(In, Out); });
-        }
-
-        Agent::FToolResult EntitySetProperty(const SSetPropertyParams& In, SSetPropertyResult& Out)
+        FString EntitySetProperty(const SSetPropertyParams& In, SSetPropertyResult& Out)
         {
             FString Error;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(Error);
             ECS::FEntity Entity = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Entity, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -895,48 +776,48 @@ namespace Lumina::MCP
             }
             else
             {
-                return Agent::FToolResult::Error(Lumina::Format(
-                    "'{}' has no component or script named '{}'.", SceneEntityName(Registry, Entity), In.Component));
+                return Lumina::Format(
+                    "'{}' has no component or script named '{}'.", SceneEntityName(Registry, Entity), In.Component);
             }
 
             if (Data == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' carries no data that can be edited.", In.Component));
+                return Lumina::Format("'{}' carries no data that can be edited.", In.Component);
             }
 
             Agent::FResolvedProperty Target;
             if (!Agent::ResolvePropertyPath(Reflected, Data, FStringView(In.Path), Target, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             FJsonValue Value;
             if (!FJsonValue::Parse(In.Value, Value))
             {
-                return Agent::FToolResult::Error("Value is not JSON. Strings need quotes, so \"Torch\" rather than Torch.");
+                return "Value is not JSON. Strings need quotes, so \"Torch\" rather than Torch.";
             }
 
             // The details panel never writes a read-only field, so an agent does not either.
             if (Target.Property->IsReadOnly())
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' is read-only, so it cannot be set directly.", In.Path));
+                return Lumina::Format("'{}' is read-only, so it cannot be set directly.", In.Path);
             }
 
             if (!ResolveEntityTokenFields(Registry, Target.Property, Value, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             // Checked before any undo step opens, so a bad value leaves the history untouched.
             if (const Agent::FMarshalResult Check = Agent::ValidatePropertyValue(Value, Target.Property, FStringView(In.Path));
                 !Check.IsValid())
             {
-                return Agent::FToolResult::Error(Check.Error);
+                return Check.Error;
             }
 
             if (const FString Refused = Agent::CheckPropertyValidator(Target, Value, FStringView(In.Path)); !Refused.IsEmpty())
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' refuses that value. {}", In.Path, Refused));
+                return Lumina::Format("'{}' refuses that value. {}", In.Path, Refused);
             }
 
             FJsonValue Before;
@@ -967,33 +848,24 @@ namespace Lumina::MCP
 
             if (!Applied.IsValid())
             {
-                return Agent::FToolResult::Error(Applied.Error);
+                return Applied.Error;
             }
 
             FJsonValue After;
             Agent::WriteProperty(Target.Property, Target.ValuePtr, After);
             Out.Current = After.ToString();
 
-            return Agent::FToolResult::Ok(Lumina::Format("{}.{} is now {}.", In.Component, In.Path, Out.Current));
+            return {};
         }
 
-        void RegisterEntitySetProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetPropertyParams, SSetPropertyResult>(
-                Owner, "entity.set_property",
-                "Set one field on one component or script of an entity, as one undo step.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetPropertyParams& In, SSetPropertyResult& Out) { return EntitySetProperty(In, Out); });
-        }
-
-        Agent::FToolResult EntityDuplicate(const SDuplicateEntityParams& In, SDuplicateEntityResult& Out)
+        FString EntityDuplicate(const SDuplicateEntityParams& In, SDuplicateEntityResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
             ECS::FEntity Source = ECS::NullEntity;
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Source, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -1002,7 +874,7 @@ namespace Lumina::MCP
             if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Source);
                 Instance != nullptr && !Instance->bIsRoot)
             {
-                return Agent::FToolResult::Error("That entity is part of a prefab instance; duplicate the instance root instead.");
+                return "That entity is part of a prefab instance; duplicate the instance root instead.";
             }
 
             ECS::FEntity Copy = ECS::NullEntity;
@@ -1011,28 +883,19 @@ namespace Lumina::MCP
                 Copy = SessionOps::DuplicateEntity(Source);
             }, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             if (Copy == ECS::NullEntity || !Registry.IsValid(Copy))
             {
-                return Agent::FToolResult::Error("The duplicate was not created.");
+                return "The duplicate was not created.";
             }
 
             Out.Entity = Agent::FEntityTokens::Mint(Registry, Copy);
-            return Agent::FToolResult::Ok(Lumina::Format("Duplicated {} as {}.", In.Entity, Out.Entity));
+            return {};
         }
 
-        void RegisterEntityDuplicate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SDuplicateEntityParams, SDuplicateEntityResult>(
-                Owner, "entity.duplicate",
-                "Duplicate an entity with its components, scripts and children, as the editor's Duplicate does, as one undo step.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SDuplicateEntityParams& In, SDuplicateEntityResult& Out) { return EntityDuplicate(In, Out); });
-        }
-
-        Agent::FToolResult EntitySetParent(const SSetParentParams& In, SSetParentResult& Out)
+        FString EntitySetParent(const SSetParentParams& In, SSetParentResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
@@ -1041,37 +904,26 @@ namespace Lumina::MCP
             if (!ResolveSceneEntity(ScenePtr, In.Entity, Child, SceneError)
                 || (!In.Parent.IsEmpty() && !ResolveSceneEntity(ScenePtr, In.Parent, Parent, SceneError)))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             // The outliner's own reparent, so a scene's rules, such as a prefab's single root, apply here too.
             if (!SessionOps::ReparentEntity(Child, Parent, In.bKeepWorldTransform, SceneError))
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             Out.bReparented = true;
-            return Agent::FToolResult::Ok(In.Parent.IsEmpty()
-                ? Lumina::Format("Moved {} to the world root.", In.Entity)
-                : Lumina::Format("Parented {} under {}.", In.Entity, In.Parent));
+            return {};
         }
 
-        void RegisterEntitySetParent(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetParentParams, SSetParentResult>(
-                Owner, "entity.set_parent",
-                "Parent an entity under another, or move it to the world root with an empty Parent, as one undo step.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetParentParams& In, SSetParentResult& Out) { return EntitySetParent(In, Out); });
-        }
-
-        Agent::FToolResult EntityDestroy(const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out)
+        FString EntityDestroy(const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out)
         {
             FString SceneError;
             ECS::FRegistry* ScenePtr = GetEditableSceneRegistry(SceneError);
             if (ScenePtr == nullptr)
             {
-                return Agent::FToolResult::Error(SceneError);
+                return SceneError;
             }
 
             ECS::FRegistry& Registry = *ScenePtr;
@@ -1080,7 +932,7 @@ namespace Lumina::MCP
             const TVector<ECS::FEntity> Doomed = ResolveSceneEntities(Registry, In.Entities, Out.Skipped);
             if (Doomed.IsEmpty())
             {
-                return Agent::FToolResult::Error("None of the ids named a live entity.");
+                return "None of the ids named a live entity.";
             }
 
             SessionOps::RunDestroyTransacted("Delete Entity (agent)", Doomed, [&]()
@@ -1096,32 +948,21 @@ namespace Lumina::MCP
                 }
             }, SceneError);
 
-            return Agent::FToolResult::Ok(Lumina::Format("Destroyed {} entit{}.{}",
-                Out.Destroyed, Out.Destroyed == 1 ? "y" : "ies",
-                Out.Skipped.IsEmpty() ? "" : Lumina::Format(" {} id(s) named nothing.", Out.Skipped.Num())));
+            return {};
         }
 
-        void RegisterEntityDestroy(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SDestroyEntitiesParams, SDestroyEntitiesResult>(
-                Owner, "entity.destroy",
-                "Destroy entities and their children, as one undo step.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out) { return EntityDestroy(In, Out); });
-        }
-
-        Agent::FToolResult EntityFracture(const SFractureEntitiesParams& In, SFractureEntitiesResult& Out)
+        FString EntityFracture(const SFractureEntitiesParams& In, SFractureEntitiesResult& Out)
         {
             if (!In.Origin.IsEmpty() && In.Origin.Num() != 3)
             {
-                return Agent::FToolResult::Error("Origin is [x,y,z], or empty for each entity's own location.");
+                return "Origin is [x,y,z], or empty for each entity's own location.";
             }
 
             // Fragments are physics bodies, so only a simulating world can break anything.
             CWorld* World = FindGameWorld();
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error("Fracture needs a running game, so start play first.");
+                return "Fracture needs a running game, so start play first.";
             }
 
             ECS::FRegistry& Registry = World->GetEntityRegistry();
@@ -1142,16 +983,7 @@ namespace Lumina::MCP
                 }
             }
 
-            return Agent::FToolResult::Ok(Lumina::Format("Fractured {} of {} entit{}.", Out.Fractured, Targets.Num(), Targets.Num() == 1 ? "y" : "ies"));
-        }
-
-        void RegisterEntityFracture(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SFractureEntitiesParams, SFractureEntitiesResult>(
-                Owner, "entity.fracture",
-                "Break destructible entities in the running game into physics fragments, as World.FractureEntity does.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SFractureEntitiesParams& In, SFractureEntitiesResult& Out) { return EntityFracture(In, Out); });
+            return {};
         }
     }
 
@@ -1185,18 +1017,18 @@ namespace Lumina::MCP
         return nullptr;
     }
 
-    Agent::FToolResult SceneCameraSet(const SSceneCameraParams& In, SSceneCameraResult& Out)
+    FString SceneCameraSet(const SSceneCameraParams& In, SSceneCameraResult& Out)
     {
         if (In.Location.Num() != 3 || (In.Target.Num() != 3 && In.Rotation.Num() != 3))
         {
-            return Agent::FToolResult::Error("Location is [x,y,z], plus a Target [x,y,z] or a Rotation [pitch,yaw,roll].");
+            return "Location is [x,y,z], plus a Target [x,y,z] or a Rotation [pitch,yaw,roll].";
         }
 
         FString Error;
         CWorld* World = SessionOps::GetSceneWorld(Error);
         if (World == nullptr)
         {
-            return Agent::FToolResult::Error(Error.IsEmpty() ? FString("No world is open.") : Error);
+            return Error.IsEmpty() ? FString("No world is open.") : Error;
         }
 
         const ECS::FEntity Camera = World->GetCamera()->GetActiveCameraEntity();
@@ -1204,7 +1036,7 @@ namespace Lumina::MCP
             ? World->TryGetComponent<STransformComponent>(Camera) : nullptr;
         if (Transform == nullptr)
         {
-            return Agent::FToolResult::Error("The editor world has no viewport camera.");
+            return "The editor world has no viewport camera.";
         }
 
         const FVector3 Location(In.Location[0], In.Location[1], In.Location[2]);
@@ -1218,7 +1050,7 @@ namespace Lumina::MCP
         Out.World = "Editor";
         Out.Location = { Location.x, Location.y, Location.z };
         Out.Rotation = { Euler.x, Euler.y, Euler.z };
-        return Agent::FToolResult::Ok(Lumina::Format("Camera at [{:.2f},{:.2f},{:.2f}].", Location.x, Location.y, Location.z));
+        return {};
     }
 
     float GroundHeightAt(float X, float Z)
@@ -1237,25 +1069,96 @@ namespace Lumina::MCP
         const SRayResult Hit = World->GetPhysics()->Raycast(FVector3(X, 5000.0f, Z), FVector3(X, -5000.0f, Z), ECS::NullEntity);
         return Hit.bHit ? Hit.Location.y : GNoGroundHeight;
     }
+}
 
-    void RegisterSceneTools(FStringView Owner)
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPSceneToolsInternal;
+
+    FString CSceneToolset::Find(const SFindEntitiesParams& In, SFindEntitiesResult& Out)
     {
-        RegisterSceneFind(Owner);
-        RegisterSceneSelect(Owner);
-        RegisterSceneListSystems(Owner);
-        RegisterSceneListTags(Owner);
-        RegisterSceneListComponentTypes(Owner);
-        RegisterSceneCreateEntity(Owner);
-        RegisterSceneGroundHeight(Owner);
-        RegisterSceneCamera(Owner);
-        RegisterEntityDescribe(Owner);
-        RegisterEntityComponent(Owner);
-        RegisterEntityScript(Owner);
-        RegisterEntityTag(Owner);
-        RegisterEntitySetProperty(Owner);
-        RegisterEntityDuplicate(Owner);
-        RegisterEntitySetParent(Owner);
-        RegisterEntityDestroy(Owner);
-        RegisterEntityFracture(Owner);
+        return SceneFind(In, Out);
+    }
+
+    FString CSceneToolset::Select(const SSelectEntitiesParams& In, SSelectEntitiesResult& Out)
+    {
+        return SceneSelect(In, Out);
+    }
+
+    FString CSceneToolset::ListSystems(const SListSystemsParams& In, SListSystemsResult& Out)
+    {
+        return SceneListSystems(In, Out);
+    }
+
+    FString CSceneToolset::ListTags(const SListTagsParams& In, SListTagsResult& Out)
+    {
+        return SceneListTags(In, Out);
+    }
+
+    FString CSceneToolset::ListComponentTypes(const SListComponentTypesParams& In, SListComponentTypesResult& Out)
+    {
+        return SceneListComponentTypes(In, Out);
+    }
+
+    FString CSceneToolset::CreateEntity(const SCreateEntityParams& In, SCreateEntityResult& Out)
+    {
+        return SceneCreateEntity(In, Out);
+    }
+
+    FString CSceneToolset::GroundHeight(const SGroundHeightParams& In, SGroundHeightResult& Out)
+    {
+        return SceneGroundHeight(In, Out);
+    }
+
+    FString CSceneToolset::Camera(const SSceneCameraParams& In, SSceneCameraResult& Out)
+    {
+        return In.Action == ESceneCameraAction::Set ? SceneCameraSet(In, Out) : SceneCameraGet(In, Out);
+    }
+
+
+    FString CEntityToolset::Describe(const SDescribeEntityParams& In, SDescribeEntityResult& Out)
+    {
+        return EntityDescribe(In, Out);
+    }
+
+    FString CEntityToolset::Component(const SEntityComponentParams& In, SEntityComponentResult& Out)
+    {
+        return In.Action == EEntityComponentAction::Remove ? EntityRemoveComponent(In, Out) : EntityAddComponent(In, Out);
+    }
+
+    FString CEntityToolset::Script(const SEntityScriptParams& In, SEntityScriptResult& Out)
+    {
+        return EntityEditScript(In, Out);
+    }
+
+    FString CEntityToolset::Tag(const SEntityTagParams& In, SEntityTagResult& Out)
+    {
+        return EntityEditTags(In, Out);
+    }
+
+    FString CEntityToolset::SetProperty(const SSetPropertyParams& In, SSetPropertyResult& Out)
+    {
+        return EntitySetProperty(In, Out);
+    }
+
+    FString CEntityToolset::Duplicate(const SDuplicateEntityParams& In, SDuplicateEntityResult& Out)
+    {
+        return EntityDuplicate(In, Out);
+    }
+
+    FString CEntityToolset::SetParent(const SSetParentParams& In, SSetParentResult& Out)
+    {
+        return EntitySetParent(In, Out);
+    }
+
+    FString CEntityToolset::Destroy(const SDestroyEntitiesParams& In, SDestroyEntitiesResult& Out)
+    {
+        return EntityDestroy(In, Out);
+    }
+
+    FString CEntityToolset::Fracture(const SFractureEntitiesParams& In, SFractureEntitiesResult& Out)
+    {
+        return EntityFracture(In, Out);
     }
 }

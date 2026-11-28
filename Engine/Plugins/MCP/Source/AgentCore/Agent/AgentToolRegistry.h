@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Agent/AgentTool.h"
+#include "Containers/Function.h"
 #include "Containers/HashTable.h"
 #include "Core/Threading/Sync.h"
 
@@ -13,51 +14,14 @@ namespace Lumina::Agent
 
         static FToolRegistry& Get();
 
-        // Owner names the module or plugin, so unloading one drops everything it added.
-        template<typename TParams, typename TResult>
-        bool Register(FStringView Owner, FStringView Name, FStringView Description,
-            EToolEffect Effect, EToolThread Thread,
-            TFunction<FToolResult(const TParams&, TResult&)> Handler)
-        {
-            FTool Tool;
-            Tool.ParamsType = TParams::StaticStruct();
-            Tool.ResultType = TResult::StaticStruct();
-            Tool.Effect     = Effect;
-            Tool.Thread     = Thread;
+        // CEngineToolset::GpuProfile registers as engine.gpu_profile. Returns how many of its functions became tools.
+        int32 RegisterToolset(FStringView Owner, CClass* Toolset);
 
-            // Wrapping a null handler would hide it behind a lambda that is itself never null.
-            if (Handler)
-            {
-                Tool.Invoke = [Handler = Move(Handler)](const void* Params, void* Result)
-                {
-                    return Handler(*static_cast<const TParams*>(Params), *static_cast<TResult*>(Result));
-                };
-            }
+        // Every loaded CAgentToolset subclass, which is how the server finds tools no one registers by hand.
+        int32 RegisterAllToolsets(FStringView Owner);
 
-            return RegisterInternal(Owner, Name, Description, Move(Tool));
-        }
-
-        // For a tool whose answer is the text alone, with nothing structured to hand back.
-        template<typename TParams>
-        bool Register(FStringView Owner, FStringView Name, FStringView Description,
-            EToolEffect Effect, EToolThread Thread,
-            TFunction<FToolResult(const TParams&)> Handler)
-        {
-            FTool Tool;
-            Tool.ParamsType = TParams::StaticStruct();
-            Tool.Effect     = Effect;
-            Tool.Thread     = Thread;
-
-            if (Handler)
-            {
-                Tool.Invoke = [Handler = Move(Handler)](const void* Params, void*)
-                {
-                    return Handler(*static_cast<const TParams*>(Params));
-                };
-            }
-
-            return RegisterInternal(Owner, Name, Description, Move(Tool));
-        }
+        // The toolset class's doc comment, empty for a toolset that is only a shared name prefix.
+        NODISCARD FString GetToolsetDescription(FStringView Toolset) const;
 
         bool Unregister(FStringView Name);
 
@@ -77,7 +41,14 @@ namespace Lumina::Agent
 
         bool RegisterInternal(FStringView Owner, FStringView Name, FStringView Description, FTool&& Tool);
 
+        struct FToolsetEntry
+        {
+            FString Owner;
+            FString Description;
+        };
+
         THashMap<FString, FTool> Tools;
+        THashMap<FString, FToolsetEntry> Toolsets;
 
         mutable FSharedMutex ToolsMutex;
     };

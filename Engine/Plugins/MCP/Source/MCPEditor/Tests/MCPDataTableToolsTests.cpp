@@ -15,7 +15,7 @@ namespace MCPDataTableToolsTestsInternal
     {
     protected:
 
-        MCPDataTableToolsTest() : FRegisteredToolsTest("MCPDataTableToolsTests", &RegisterDataTableTools) {}
+        MCPDataTableToolsTest() : FRegisteredToolsTest("MCPDataTableToolsTests", &RegisterToolsets<CDataTableToolset>) {}
 
         void SetUp() override
         {

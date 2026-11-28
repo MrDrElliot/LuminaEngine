@@ -154,14 +154,14 @@ namespace Lumina::MCP
         }
     }
 
-    Agent::FToolResult AnalyzeProfilerHitches(FProfilerZoneEvents& Zones, const SProfilerReportParams& In, SProfilerHitchResult& Out)
+    FString AnalyzeProfilerHitches(FProfilerZoneEvents& Zones, const SProfilerReportParams& In, SProfilerHitchResult& Out)
     {
         using namespace MCPProfilerToolsInternal;
         TVector<FProfilerZoneEvent>& Events = Zones.Events;
         const auto FrameName = Zones.NameIds.Find(FString(TracyFrameZone));
         if (FrameName == nullptr)
         {
-            return Agent::FToolResult::Error(Lumina::Format("The trace at {} has no {} zones to find frames by.", Out.CaptureFile, TracyFrameZone));
+            return Lumina::Format("The trace at {} has no {} zones to find frames by.", Out.CaptureFile, TracyFrameZone);
         }
 
         // Parents sort before the children they contain, which is what the self-time pass below walks.
@@ -206,7 +206,7 @@ namespace Lumina::MCP
 
         if (Frames.Num() < 2)
         {
-            return Agent::FToolResult::Error("The trace recorded no whole frames.");
+            return "The trace recorded no whole frames.";
         }
 
         // A frame lasts until the next one starts, so a stall on the GPU fence outside the frame zone still counts.
@@ -270,10 +270,7 @@ namespace Lumina::MCP
             RankHitchZones(Workers, Top, Hitch.Workers);
         }
 
-        return Agent::FToolResult::Ok(Lumina::Format(
-            "{} frames, median {:.2f} ms, p99 {:.2f} ms. {} over {:.1f} ms{}.",
-            Out.Frames, Out.MedianFrameMs, Out.P99FrameMs, Out.HitchCount, Out.ThresholdMs,
-            Out.Hitches.IsEmpty() ? FString() : Lumina::Format(", the worst {:.1f} ms", Out.Hitches[0].FrameMs)));
+        return {};
     }
 
     namespace MCPProfilerToolsInternal
@@ -326,10 +323,10 @@ namespace Lumina::MCP
             return ExitCode == 0;
         }
 
-        Agent::FToolResult TracyExportFailed(const FString& CaptureFile, const FString& LastLine)
+        FString TracyExportFailed(const FString& CaptureFile, const FString& LastLine)
         {
-            return Agent::FToolResult::Error(Lumina::Format("tracy-csvexport failed on the trace at {} ({}); record again.",
-                CaptureFile, LastLine.IsEmpty() ? FString("no output") : LastLine));
+            return Lumina::Format("tracy-csvexport failed on the trace at {} ({}); record again.",
+                CaptureFile, LastLine.IsEmpty() ? FString("no output") : LastLine);
         }
 
         // Rows repeat a name when several source sites share it, so totals are summed by name.
@@ -430,7 +427,7 @@ namespace Lumina::MCP
             return true;
         }
 
-        Agent::FToolResult FinishProfilerCapture(int32 TopZones, const FString& Filter, bool bSelfTime, SProfilerCaptureResult& Out)
+        FString FinishProfilerCapture(int32 TopZones, const FString& Filter, bool bSelfTime, SProfilerCaptureResult& Out)
         {
             FProfilerToolsState& State = ProfilerState();
             TUniquePtr<FProfilerCaptureJob> Finished;
@@ -440,7 +437,7 @@ namespace Lumina::MCP
             }
             if (!Finished)
             {
-                return Agent::FToolResult::Error("No capture is pending; call profiler.capture with bWait false first.");
+                return "No capture is pending; call profiler.capture with bWait false first.";
             }
 
             if (Finished->Worker.Joinable())
@@ -456,9 +453,9 @@ namespace Lumina::MCP
             }
             if (!Finished->bCaptured)
             {
-                return Agent::FToolResult::Error(Lumina::Format(
+                return Lumina::Format(
                     "tracy-capture did not produce a trace ({}). Another Tracy client may already be connected.",
-                    Finished->Failure.IsEmpty() ? FString("no output") : Finished->Failure));
+                    Finished->Failure.IsEmpty() ? FString("no output") : Finished->Failure);
             }
 
             const int32 Top = Math::Clamp(TopZones, 1, 200);
@@ -472,8 +469,8 @@ namespace Lumina::MCP
             }
             if (Cpu.IsEmpty())
             {
-                return Agent::FToolResult::Error(Lumina::Format(
-                    "Tracy could not read the trace at {}; record again.", Out.CaptureFile));
+                return Lumina::Format(
+                    "Tracy could not read the trace at {}; record again.", Out.CaptureFile);
             }
             FString GpuExportLine;
             const bool bGpuExported = ReadTracyZones(Export, Lumina::Format("-s \"{}\" -u -g \"{}\"", TracySeparator, Out.CaptureFile), true, Gpu, GpuExportLine);
@@ -489,9 +486,9 @@ namespace Lumina::MCP
             const auto Frame = Totals.Find(FString(TracyFrameZone));
             if (Frame == nullptr || Frame->Count == 0)
             {
-                return Agent::FToolResult::Error(Lumina::Format(
+                return Lumina::Format(
                     "The trace at {} has no {} zones to count frames by, which usually means Tracy's export failed; record again.",
-                    Out.CaptureFile, TracyFrameZone));
+                    Out.CaptureFile, TracyFrameZone);
             }
 
             Out.Frames = (int32)Frame->Count;
@@ -503,20 +500,14 @@ namespace Lumina::MCP
             Out.Cpu = RankProfilerZones(Cpu, Out.Frames, Top, Filter);
             Out.Gpu = RankProfilerZones(Gpu, Out.Frames, Top, Filter);
 
-            FString Message = Lumina::Format(
-                "{} frames, {:.2f} ms apart ({:.0f} fps). The frame zone took {:.2f} ms ({:.2f} ms max), with {:.2f} ms more waiting "
-                "on the GPU and {:.2f} ms in the frame limiter per frame. Trace saved to {}.",
-                Out.Frames, Out.PeriodMs, 1000.0f / Math::Max(Out.PeriodMs, 0.001f), Out.FrameMs, Out.MaxFrameMs, Out.GpuWaitMs,
-                Out.LimiterMs, Out.CaptureFile);
             if (!bGpuExported)
             {
-                Message += Lumina::Format(" The GPU export failed ({}), so GPU pass timings are unavailable.",
-                    GpuExportLine.IsEmpty() ? FString("no output") : GpuExportLine);
+                Out.GpuExportError = GpuExportLine.IsEmpty() ? FString("no output") : GpuExportLine;
             }
-            return Agent::FToolResult::Ok(Message);
+            return {};
         }
 
-        Agent::FToolResult FindProfilerHitches(const SProfilerReportParams& In, SProfilerHitchResult& Out)
+        FString FindProfilerHitches(const SProfilerReportParams& In, SProfilerHitchResult& Out)
         {
             Out.CaptureFile = In.CaptureFile;
             if (Out.CaptureFile.IsEmpty())
@@ -527,7 +518,7 @@ namespace Lumina::MCP
             }
             if (Out.CaptureFile.IsEmpty() || !Paths::Exists(Out.CaptureFile))
             {
-                return Agent::FToolResult::Error("No trace to read; record one with profiler.capture or pass CaptureFile.");
+                return "No trace to read; record one with profiler.capture or pass CaptureFile.";
             }
 
             FProfilerZoneEvents Zones;
@@ -544,16 +535,16 @@ namespace Lumina::MCP
             return AnalyzeProfilerHitches(Zones, In, Out);
         }
 
-        Agent::FToolResult CaptureProfile(const SProfilerCaptureParams& In, SProfilerCaptureResult& Out)
+        FString CaptureProfile(const SProfilerCaptureParams& In, SProfilerCaptureResult& Out)
         {
             if (!In.bWait)
             {
                 FString Error;
                 if (!StartProfilerCapture(In.Seconds, In.bUncapFrameRate, Out.CaptureFile, Error))
                 {
-                    return Agent::FToolResult::Error(Error);
+                    return Error;
                 }
-                return Agent::FToolResult::Ok(Lumina::Format("Recording to {}.", Out.CaptureFile));
+                return {};
             }
 
             // Tracy occasionally writes a trace its own tools cannot read, so record again.
@@ -564,40 +555,16 @@ namespace Lumina::MCP
                 FString Error;
                 if (!StartProfilerCapture(In.Seconds, In.bUncapFrameRate, Out.CaptureFile, Error))
                 {
-                    return Agent::FToolResult::Error(Error);
+                    return Error;
                 }
 
-                Agent::FToolResult Result = FinishProfilerCapture(In.Top, In.Filter, In.bSelfTime, Out);
+                FString Result = FinishProfilerCapture(In.Top, In.Filter, In.bSelfTime, Out);
                 if (Out.Frames > 0 || Attempt == MaxAttempts)
                 {
                     return Result;
                 }
                 LOG_WARN("profiler.capture: {} could not be read back, recording again.", Out.CaptureFile);
             }
-        }
-
-        void RegisterProfilerCapture(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SProfilerCaptureParams, SProfilerCaptureResult>(
-                Owner, "profiler.capture",
-                "Record a Tracy capture of the running editor and report frame time and the costliest CPU zones and GPU passes "
-                "per frame. Other calls wait while it records unless bWait is false.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::Any, &CaptureProfile);
-        }
-
-        void RegisterProfilerReport(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SProfilerReportParams, SProfilerReportResult>(
-                Owner, "profiler.report",
-                "Zones waits for the capture profiler.capture started with bWait false and ranks its zones. Hitches breaks the "
-                "long frames of a trace down by zone, on the game thread and the workers.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::Any,
-                [](const SProfilerReportParams& In, SProfilerReportResult& Out)
-                {
-                    return In.Mode == EProfilerReportMode::Hitches
-                        ? FindProfilerHitches(In, Out.Hitches)
-                        : FinishProfilerCapture(In.Top, In.Filter, In.bSelfTime, Out.Zones);
-                });
         }
     }
 
@@ -613,10 +580,22 @@ namespace Lumina::MCP
         Job->Worker.Join();
         Job.reset();
     }
+}
 
-    void RegisterProfilerTools(FStringView Owner)
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPProfilerToolsInternal;
+
+    FString CProfilerToolset::Capture(const SProfilerCaptureParams& In, SProfilerCaptureResult& Out)
     {
-        RegisterProfilerCapture(Owner);
-        RegisterProfilerReport(Owner);
+        return CaptureProfile(In, Out);
+    }
+
+    FString CProfilerToolset::Report(const SProfilerReportParams& In, SProfilerReportResult& Out)
+    {
+        return In.Mode == EProfilerReportMode::Hitches
+            ? FindProfilerHitches(In, Out.Hitches)
+            : FinishProfilerCapture(In.Top, In.Filter, In.bSelfTime, Out.Zones);
     }
 }

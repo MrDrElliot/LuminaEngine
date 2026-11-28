@@ -1,10 +1,11 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
 
-#include "MCPRuntimeTools.generated.h"
+#include "MCPEngineToolset.generated.h"
 
 namespace Lumina
 {
@@ -383,16 +384,6 @@ namespace Lumina
     };
 
     REFLECT()
-    struct MCPEDITOR_API SGpuProfileParams
-    {
-        GENERATED_BODY()
-
-        // How many of the most expensive passes to list.
-        PROPERTY()
-        int32 Top = 25;
-    };
-
-    REFLECT()
     struct MCPEDITOR_API SGpuPassTime
     {
         GENERATED_BODY()
@@ -452,8 +443,32 @@ namespace Lumina
         TVector<SGpuPassTime> Passes;
     };
 
-    namespace MCP
+    // The editor's project, frame timing, memory, GPU passes and developer settings.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CEngineToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterRuntimeTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Report which project the editor currently has open, which most other tools need.
+        FUNCTION(ReadOnly)
+        static FString Status(FString& ProjectName, FString& ProjectPath, bool& bHasProject);
+
+        // Report frame time percentiles and hitch counts since the last reset, with process and GPU memory, live objects, managed bindings and per-world entity counts. Always recording, no profiler needed.
+        FUNCTION(ReadOnly)
+        static FString Stats(const SEngineStatsParams& Params, SEngineStats& Result);
+
+        // Report the costliest GPU passes of the latest resolved frame. The first call turns the profiler on, so bReady stays false until a call a few frames later. Top caps how many passes are listed.
+        FUNCTION(ReadOnly)
+        static FString GpuProfile(SGpuProfile& Result, int32 Top = 25);
+
+        // Report process, allocator-ledger (by category), managed and GPU memory, and with Callstacks On the call sites holding the most live bytes. Compare reports around a repeated action to find growth.
+        FUNCTION(ReadOnly)
+        static FString Memory(const SMemoryReportParams& Params, SMemoryReport& Result);
+
+        // Get lists the developer settings classes or one class's values. Set changes one field and saves it to its config file as the Settings panel does, so it applies live and persists.
+        FUNCTION()
+        static FString Settings(const SEngineSettingsParams& Params, SEngineSettingsResult& Result);
+    };
 }

@@ -106,6 +106,7 @@ void EnumRemoveFlags(Enum& Flags, Enum FlagsToRemove)
         ScriptWritable  = BIT(14),
         ScriptHidden    = BIT(15),
         DuplicateTransient = BIT(16),
+        OutParam        = BIT(17),
         SaveGame        = BIT(19),
     };
 
@@ -144,7 +145,8 @@ void EnumRemoveFlags(Enum& Flags, Enum FlagsToRemove)
         AppendFlag(EPropertyFlags::ScriptWritable, "Lumina::EPropertyFlags::ScriptWritable");
         AppendFlag(EPropertyFlags::ScriptHidden, "Lumina::EPropertyFlags::ScriptHidden");
         AppendFlag(EPropertyFlags::DuplicateTransient, "Lumina::EPropertyFlags::DuplicateTransient");
-        AppendFlag(EPropertyFlags::SaveGame, "Lumina::EPropertyFlags::SaveGame");
+        AppendFlag(EPropertyFlags::OutParam, "Lumina::EPropertyFlags::OutParam");
+        AppendFlag(EPropertyFlags::SaveGame,"Lumina::EPropertyFlags::SaveGame");
 
         return Result;
     }

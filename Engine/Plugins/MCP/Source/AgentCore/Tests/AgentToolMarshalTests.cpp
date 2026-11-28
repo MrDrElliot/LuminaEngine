@@ -4,6 +4,7 @@
 #include "Agent/AgentTool.h"
 #include "Agent/AgentToolMarshal.h"
 #include "Agent/AgentToolSchema.h"
+#include "Core/Object/InstancedStruct.h"
 #include "Animation/AnimNotifyDefaults.h"
 #include "Assets/AssetTypes/Animation/Montage/AnimationMontage.h"
 #include "Audio/AudioTypes.h"
@@ -38,9 +39,9 @@ namespace AgentToolMarshalTestsInternal
     }
 
     // Reflection is off for this module, so every fixture is a type the engine already reflects and exports.
-    FMarshalResult ReadInto(FStructInstance& Instance, const char* Json)
+    FMarshalResult ReadInto(FInstancedStruct& Instance, const char* Json)
     {
-        return ReadStruct(ParseJson(Json), Instance.GetType(), Instance.Get());
+        return ReadStruct(ParseJson(Json), Instance.GetScriptStruct(), Instance.GetMutableMemory());
     }
 }
 
@@ -48,54 +49,54 @@ using namespace AgentToolMarshalTestsInternal;
 
 TEST(AgentToolMarshal, AScalarIsApplied)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Lifetime":2.5})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_FLOAT_EQ(static_cast<SLifetimeComponent*>(Instance.Get())->Lifetime, 2.5f);
+    EXPECT_FLOAT_EQ(static_cast<SLifetimeComponent*>(Instance.GetMutableMemory())->Lifetime, 2.5f);
 }
 
 TEST(AgentToolMarshal, AStringIsApplied)
 {
-    FStructInstance Instance(SNameComponent::StaticStruct());
+    FInstancedStruct Instance(SNameComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Name":"Torch"})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_EQ(static_cast<SNameComponent*>(Instance.Get())->Name, FName("Torch"));
+    EXPECT_EQ(static_cast<SNameComponent*>(Instance.GetMutableMemory())->Name, FName("Torch"));
 }
 
 TEST(AgentToolMarshal, ABoolIsApplied)
 {
-    FStructInstance Instance(SMeshComponent::StaticStruct());
+    FInstancedStruct Instance(SMeshComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"bCastShadow":false})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_FALSE(static_cast<SMeshComponent*>(Instance.Get())->bCastShadow);
+    EXPECT_FALSE(static_cast<SMeshComponent*>(Instance.GetMutableMemory())->bCastShadow);
 }
 
 // An omitted field is how a caller says "leave it alone", so the constructed default has to survive.
 TEST(AgentToolMarshal, AnOmittedFieldKeepsItsDefault)
 {
-    FStructInstance Instance(SMeshComponent::StaticStruct());
+    FInstancedStruct Instance(SMeshComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
-    const bool Before = static_cast<SMeshComponent*>(Instance.Get())->bReceiveShadow;
+    const bool Before = static_cast<SMeshComponent*>(Instance.GetMutableMemory())->bReceiveShadow;
 
     const FMarshalResult Result = ReadInto(Instance, R"({"bCastShadow":false})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_EQ(static_cast<SMeshComponent*>(Instance.Get())->bReceiveShadow, Before);
+    EXPECT_EQ(static_cast<SMeshComponent*>(Instance.GetMutableMemory())->bReceiveShadow, Before);
 }
 
 TEST(AgentToolMarshal, AnEmptyObjectLeavesEverythingAtItsDefault)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, "{}");
@@ -104,14 +105,14 @@ TEST(AgentToolMarshal, AnEmptyObjectLeavesEverythingAtItsDefault)
 
 TEST(AgentToolMarshal, ANestedStructIsApplied)
 {
-    FStructInstance Instance(SAudioOcclusion::StaticStruct());
+    FInstancedStruct Instance(SAudioOcclusion::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"bEnabled":true,"LowPassFrequency":900.0})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
 
-    const SAudioOcclusion* Typed = static_cast<SAudioOcclusion*>(Instance.Get());
+    const SAudioOcclusion* Typed = static_cast<SAudioOcclusion*>(Instance.GetMutableMemory());
     EXPECT_TRUE(Typed->bEnabled);
     EXPECT_FLOAT_EQ(Typed->LowPassFrequency, 900.0f);
 }
@@ -119,7 +120,7 @@ TEST(AgentToolMarshal, ANestedStructIsApplied)
 // A misspelled field would otherwise be dropped, leaving the caller sure it had been applied.
 TEST(AgentToolMarshal, AnUnknownFieldIsRefusedByName)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Lifetim":2.5})");
@@ -130,7 +131,7 @@ TEST(AgentToolMarshal, AnUnknownFieldIsRefusedByName)
 
 TEST(AgentToolMarshal, AWrongTypeIsRefusedByPath)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Lifetime":"soon"})");
@@ -141,7 +142,7 @@ TEST(AgentToolMarshal, AWrongTypeIsRefusedByPath)
 
 TEST(AgentToolMarshal, ANonObjectIsRefused)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, "[1,2,3]");
@@ -157,7 +158,7 @@ TEST(AgentToolMarshal, ANullInstanceIsRefused)
 // A float field must not silently swallow a string, which is what the raw archive would do.
 TEST(AgentToolMarshal, AWrongTypeInANestedStructNamesTheWholePath)
 {
-    FStructInstance Instance(SAudioOcclusion::StaticStruct());
+    FInstancedStruct Instance(SAudioOcclusion::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"LowPassFrequency":true})");
@@ -169,7 +170,7 @@ TEST(AgentToolMarshal, AWrongTypeInANestedStructNamesTheWholePath)
 // An invalid enum name would otherwise resolve to whatever the lookup falls back to.
 TEST(AgentToolMarshal, AnUnknownEnumNameIsRefusedAndListsTheChoices)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Bus":"NotARealBus"})");
@@ -181,19 +182,19 @@ TEST(AgentToolMarshal, AnUnknownEnumNameIsRefusedAndListsTheChoices)
 
 TEST(AgentToolMarshal, AValidEnumNameIsApplied)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Bus":"Music"})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_EQ(static_cast<SAudioSourceComponent*>(Instance.Get())->Bus, EAudioBus::Music);
+    EXPECT_EQ(static_cast<SAudioSourceComponent*>(Instance.GetMutableMemory())->Bus, EAudioBus::Music);
 }
 
 // The marshaller has to refuse exactly what the schema refuses, or the two halves drift apart.
 TEST(AgentToolMarshal, AnUnsupportedFieldIsRefusedEvenWhenSupplied)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Sound":"/Game/Audio/Beep"})");
@@ -204,13 +205,13 @@ TEST(AgentToolMarshal, AnUnsupportedFieldIsRefusedEvenWhenSupplied)
 
 TEST(AgentToolMarshal, WritingProducesTheFieldsBack)
 {
-    FStructInstance Instance(SLifetimeComponent::StaticStruct());
+    FInstancedStruct Instance(SLifetimeComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
-    static_cast<SLifetimeComponent*>(Instance.Get())->Lifetime = 7.25f;
+    static_cast<SLifetimeComponent*>(Instance.GetMutableMemory())->Lifetime = 7.25f;
 
     FJsonValue Out;
-    const FMarshalResult Result = WriteStruct(Instance.GetType(), Instance.Get(), Out);
+    const FMarshalResult Result = WriteStruct(Instance.GetScriptStruct(), Instance.GetMutableMemory(), Out);
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
     ASSERT_TRUE(Out.Contains("Lifetime"));
@@ -220,20 +221,20 @@ TEST(AgentToolMarshal, WritingProducesTheFieldsBack)
 // Read then write then read has to land on the same values, or a result cannot be trusted.
 TEST(AgentToolMarshal, AStructSurvivesARoundTrip)
 {
-    FStructInstance First(SAudioOcclusion::StaticStruct());
+    FInstancedStruct First(SAudioOcclusion::StaticStruct());
     ASSERT_TRUE(First.IsValid());
 
     ASSERT_TRUE(ReadInto(First, R"({"bEnabled":true,"LowPassFrequency":1234.0,"InterpTime":0.75})").IsValid());
 
     FJsonValue Written;
-    ASSERT_TRUE(WriteStruct(First.GetType(), First.Get(), Written).IsValid());
+    ASSERT_TRUE(WriteStruct(First.GetScriptStruct(), First.GetMutableMemory(), Written).IsValid());
 
-    FStructInstance Second(SAudioOcclusion::StaticStruct());
+    FInstancedStruct Second(SAudioOcclusion::StaticStruct());
     ASSERT_TRUE(Second.IsValid());
-    ASSERT_TRUE(ReadStruct(Written, Second.GetType(), Second.Get()).IsValid());
+    ASSERT_TRUE(ReadStruct(Written, Second.GetScriptStruct(), Second.GetMutableMemory()).IsValid());
 
-    const SAudioOcclusion* A = static_cast<SAudioOcclusion*>(First.Get());
-    const SAudioOcclusion* B = static_cast<SAudioOcclusion*>(Second.Get());
+    const SAudioOcclusion* A = static_cast<SAudioOcclusion*>(First.GetMutableMemory());
+    const SAudioOcclusion* B = static_cast<SAudioOcclusion*>(Second.GetMutableMemory());
 
     EXPECT_EQ(A->bEnabled, B->bEnabled);
     EXPECT_FLOAT_EQ(A->LowPassFrequency, B->LowPassFrequency);
@@ -274,18 +275,18 @@ TEST(AgentToolMarshal, AStructHoldingAnObjectReferenceIsNowDescribable)
 // An empty string is how a caller clears a reference, and it must not be read as a bad GUID.
 TEST(AgentToolMarshal, AnEmptyObjectReferenceClearsIt)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Sound":""})");
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_EQ(static_cast<SAudioSourceComponent*>(Instance.Get())->Sound.Get(), nullptr);
+    EXPECT_EQ(static_cast<SAudioSourceComponent*>(Instance.GetMutableMemory())->Sound.Get(), nullptr);
 }
 
 TEST(AgentToolMarshal, AMalformedGuidIsRefusedByPath)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Sound":"not-a-guid"})");
@@ -296,7 +297,7 @@ TEST(AgentToolMarshal, AMalformedGuidIsRefusedByPath)
 
 TEST(AgentToolMarshal, ANonStringObjectReferenceIsRefused)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Sound":12345})");
@@ -306,7 +307,7 @@ TEST(AgentToolMarshal, ANonStringObjectReferenceIsRefused)
 // A well formed GUID naming nothing has to say so rather than silently leaving the reference null.
 TEST(AgentToolMarshal, AnUnresolvableGuidIsReported)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance,
@@ -318,11 +319,11 @@ TEST(AgentToolMarshal, AnUnresolvableGuidIsReported)
 
 TEST(AgentToolMarshal, ANullReferenceWritesAsAnEmptyString)
 {
-    FStructInstance Instance(SAudioSourceComponent::StaticStruct());
+    FInstancedStruct Instance(SAudioSourceComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     FJsonValue Out;
-    ASSERT_TRUE(WriteStruct(Instance.GetType(), Instance.Get(), Out).IsValid());
+    ASSERT_TRUE(WriteStruct(Instance.GetScriptStruct(), Instance.GetMutableMemory(), Out).IsValid());
 
     ASSERT_TRUE(Out.Contains("Sound"));
     ASSERT_TRUE(Out["Sound"].IsString());
@@ -339,17 +340,17 @@ TEST(AgentToolMarshal, AnArrayOfObjectReferencesIsDescribableAndEmptyByDefault)
     EXPECT_EQ(Schema.Schema["type"], "array");
     EXPECT_EQ(Schema.Schema["items"]["type"], "string");
 
-    FStructInstance Instance(SMeshComponent::StaticStruct());
+    FInstancedStruct Instance(SMeshComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"MaterialOverrides":[]})");
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
-    EXPECT_EQ(static_cast<SMeshComponent*>(Instance.Get())->MaterialOverrides.Num(), 0u);
+    EXPECT_EQ(static_cast<SMeshComponent*>(Instance.GetMutableMemory())->MaterialOverrides.Num(), 0u);
 }
 
 TEST(AgentToolMarshal, AMalformedGuidInsideAnArrayNamesItsIndex)
 {
-    FStructInstance Instance(SMeshComponent::StaticStruct());
+    FInstancedStruct Instance(SMeshComponent::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"MaterialOverrides":["","nope"]})");
@@ -597,26 +598,26 @@ TEST(AgentToolMarshal, AnInstancedStructIsAppliedByTypeName)
 {
     SAnimNotify_Log::StaticStruct();
 
-    FStructInstance Instance(SAnimMontageNotify::StaticStruct());
+    FInstancedStruct Instance(SAnimMontageNotify::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance,
         R"({"Notify":{"StructType":"SAnimNotify_Log","Data":{"Message":"hello"}}})");
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
 
-    const SAnimMontageNotify* Typed = static_cast<SAnimMontageNotify*>(Instance.Get());
+    const SAnimMontageNotify* Typed = static_cast<SAnimMontageNotify*>(Instance.GetMutableMemory());
     ASSERT_EQ(Typed->Notify.GetScriptStruct(), SAnimNotify_Log::StaticStruct());
     EXPECT_EQ(static_cast<const SAnimNotify_Log*>(Typed->Notify.GetMemory())->Message, FString("hello"));
 
     FJsonValue Out;
-    ASSERT_TRUE(WriteStruct(Instance.GetType(), Instance.Get(), Out).IsValid());
+    ASSERT_TRUE(WriteStruct(Instance.GetScriptStruct(), Instance.GetMutableMemory(), Out).IsValid());
     EXPECT_EQ(Out["Notify"]["StructType"], "SAnimNotify_Log");
     EXPECT_EQ(Out["Notify"]["Data"]["Message"], "hello");
 }
 
 TEST(AgentToolMarshal, AnInstancedStructWithAnUnknownTypeIsRefused)
 {
-    FStructInstance Instance(SAnimMontageNotify::StaticStruct());
+    FInstancedStruct Instance(SAnimMontageNotify::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance, R"({"Notify":{"StructType":"SNoSuchNotify","Data":{}}})");
@@ -629,7 +630,7 @@ TEST(AgentToolMarshal, AnInstancedStructValidatesItsDataFields)
 {
     SAnimNotify_Log::StaticStruct();
 
-    FStructInstance Instance(SAnimMontageNotify::StaticStruct());
+    FInstancedStruct Instance(SAnimMontageNotify::StaticStruct());
     ASSERT_TRUE(Instance.IsValid());
 
     const FMarshalResult Result = ReadInto(Instance,

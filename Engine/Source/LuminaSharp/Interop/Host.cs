@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
+using System.Threading.Tasks;
 
 namespace LuminaSharp;
 
@@ -21,7 +22,7 @@ public static unsafe partial class Host
     internal static TypeLibrary? Library => Scripts?.Library;
 
     // A reload compiling on a worker thread, which the game thread swaps in once it finishes.
-    private static System.Threading.Tasks.Task<FCompiledGeneration?>? PendingCompile;
+    private static Task<FCompiledGeneration?>? PendingCompile;
     private static IntPtr NativeModule;
 
     // Generated P/Invokes name an engine module, which is already loaded, so the name maps to its handle rather than a file search.
@@ -403,7 +404,7 @@ public static unsafe partial class Host
             List<ScriptAssemblyUnit> Read = ReadUnits(Units, Count);
             Scripts.RememberUnits(Read);
             bool bUseLastBuildOnError = Scripts.bUseLastBuildOnError;
-            PendingCompile = System.Threading.Tasks.Task.Run<FCompiledGeneration?>(() =>
+            PendingCompile = Task.Run<FCompiledGeneration?>(() =>
             {
                 try
                 {
@@ -429,7 +430,7 @@ public static unsafe partial class Host
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static int PollScriptCompile()
     {
-        System.Threading.Tasks.Task<FCompiledGeneration?>? Pending = PendingCompile;
+        Task<FCompiledGeneration?>? Pending = PendingCompile;
         if (Pending == null)
         {
             return 0;
@@ -453,7 +454,7 @@ public static unsafe partial class Host
     {
         try
         {
-            System.Threading.Tasks.Task<FCompiledGeneration?>? Pending = PendingCompile;
+            Task<FCompiledGeneration?>? Pending = PendingCompile;
             PendingCompile = null;
             if (Scripts == null || Pending == null)
             {
@@ -488,7 +489,7 @@ public static unsafe partial class Host
 
     private static void DiscardPendingCompile()
     {
-        System.Threading.Tasks.Task<FCompiledGeneration?>? Pending = PendingCompile;
+        Task<FCompiledGeneration?>? Pending = PendingCompile;
         PendingCompile = null;
         Pending?.Result?.Abandon();
     }

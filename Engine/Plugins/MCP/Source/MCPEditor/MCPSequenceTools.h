@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Agent/AgentToolset.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
@@ -677,8 +678,81 @@ namespace Lumina
         FString Error;
     };
 
-    namespace MCP
+    // Sequencer assets, their bindings, tracks, keys and shots.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CSequenceToolset : public CAgentToolset
     {
-        MCPEDITOR_API void RegisterSequenceTools(FStringView Owner);
-    }
+        GENERATED_BODY()
+
+    public:
+
+        // Create an empty cinematic sequence asset under /Game/Content. Build it with sequence.shot, sequence.track and sequence.set_keys; play it with sequence.playback.
+        FUNCTION()
+        static FString Create(const SCreateSequenceParams& Params, SCreateSequenceResult& Result);
+
+        // Write a sequence's edits to disk.
+        FUNCTION()
+        static FString Save(const SSequenceRefParams& Params, SCreateSequenceResult& Result);
+
+        // Change a sequence's length, frame rate or letterbox.
+        FUNCTION()
+        static FString SetSettings(const SSequenceSettingsParams& Params, SDescribeSequenceResult& Result);
+
+        // Report a sequence's settings, bindings and every track with its values.
+        FUNCTION(ReadOnly)
+        static FString Describe(const SDescribeSequenceParams& Params, SDescribeSequenceResult& Result);
+
+        // List the kinds of track a sequence can hold.
+        FUNCTION(ReadOnly, AnyThread)
+        static FString TrackTypes(const SSequenceTrackTypesParams& Params, SSequenceTrackTypesResult& Result);
+
+        // Add something for the sequence to drive (an entity by Name, a prefab spawned for its length, or a camera), or Remove one with its tracks and cuts, renumbering later bindings.
+        FUNCTION()
+        static FString Binding(const SSequenceBindingParams& Params, SSequenceIndexResult& Result);
+
+        // Add a track of a type from sequence.track_types, with optional Settings fields, or Remove the track at index Track (negative removes all).
+        FUNCTION()
+        static FString Track(const SSequenceTrackParams& Params, SSequenceIndexResult& Result);
+
+        // Set any field on a track by path, such as bEnabled, TargetOffset, Color or Clips[0].Volume.
+        FUNCTION()
+        static FString SetTrackProperty(const SSetSequenceTrackPropertyParams& Params, SSequencePropertyResult& Result);
+
+        // Key one curve (Channel) on a track. Value is [x,y,z] for a vector channel or a number for a single curve. Rotation keys are unwound so they turn the short way.
+        FUNCTION()
+        static FString SetKeys(const SSetSequenceKeysParams& Params, SSetSequenceKeysResult& Result);
+
+        // Make a camera binding the live view from Start to End, trimming any cut it overlaps.
+        FUNCTION()
+        static FString AddCameraCut(const SAddSequenceCameraCutParams& Params, SSequenceIndexResult& Result);
+
+        // Fire a named event at a time, for gameplay to read through World.GetSequences().ConsumeEvents.
+        FUNCTION()
+        static FString AddEvent(const SAddSequenceEventParams& Params, SSequenceIndexResult& Result);
+
+        // Start a sound at a time, as music in stereo or at a binding in the world.
+        FUNCTION()
+        static FString AddAudio(const SAddSequenceAudioParams& Params, SSequenceIndexResult& Result);
+
+        // Author a camera shot in one call, a camera binding with its move, aim, lens and cut. Keys aim with Rotation or Target, and LookAt or LookAtPoint aims every frame. Use one camera per shot.
+        FUNCTION()
+        static FString Shot(const SSequenceShotParams& Params, SSequenceShotResult& Result);
+
+        // Play a sequence in the running game (replacing any player of it), Pause, Resume, Stop, Seek or Restart players (Sequence empty means all), or report State.
+        FUNCTION()
+        static FString Playback(const SSequencePlaybackParams& Params, SSequenceStateResult& Result);
+    };
+
+    // Rendering the game or a sequence to a video file.
+    REFLECT(NoCSharp)
+    class MCPEDITOR_API CMovieToolset : public CAgentToolset
+    {
+        GENERATED_BODY()
+
+    public:
+
+        // Start renders the game to an H.264 MP4 at a locked frame rate, a Sequence from start to end or else Seconds of gameplay. It returns at once, so poll Status until bFinished. Stop ends early.
+        FUNCTION()
+        static FString Render(const SMovieRenderParams& Params, SMovieStatusResult& Result);
+    };
 }

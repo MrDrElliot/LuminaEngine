@@ -118,6 +118,16 @@ namespace Lumina::Reflection
             return Out;
         }
 
+        // The metadata array of one parameter, "Func_<Function>_Param_<Name>", apart from any member of the same name.
+        inline std::string FunctionParamMetadata(std::string_view FunctionName, std::string_view ParamName)
+        {
+            std::string Out("Func_");
+            Out.append(FunctionName.data(), FunctionName.size());
+            Out += "_Param_";
+            Out.append(ParamName.data(), ParamName.size());
+            return Out;
+        }
+
         // A template argument list carries commas, which the offsetof macro would read as extra arguments.
         inline std::string OffsetBaseTypeName(const std::string& CppQualifiedName, std::string_view Namespace, std::string_view DisplayName)
         {

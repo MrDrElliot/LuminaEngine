@@ -2,7 +2,6 @@
 
 #include <limits>
 
-#include "Agent/AgentToolRegistry.h"
 #include "MCPEditorSessionTools.h"
 #include "Platform/Time/PlatformTime.h"
 
@@ -11,7 +10,6 @@ using namespace Lumina::MCP;
 
 namespace MCPEditorInputLimitsTestsInternal
 {
-    constexpr const char* GOwner = "MCPEditorInputLimitsTests";
     constexpr const char* GHoldLimitMessage = "HoldMilliseconds has to be at most";
     constexpr const char* GTimeoutLimitMessage = "TimeoutSeconds has to be between";
 
@@ -19,48 +17,37 @@ namespace MCPEditorInputLimitsTestsInternal
     {
     protected:
 
-        void SetUp() override { RegisterEditorSessionTools(GOwner); }
-
-        void TearDown() override
+        // Timed around the call, since a bad value has to be refused before any sleep or poll.
+        template<typename TCall>
+        static FString CallFast(TCall&& Call)
         {
-            Agent::FToolRegistry::Get().UnregisterOwner(GOwner);
-            UnregisterEditorSessionTools();
-        }
-
-        template<typename TParams, typename TResult>
-        Agent::FToolResult CallFast(FStringView Name, const TParams& Params, TResult& Result)
-        {
-            Agent::FTool Tool;
-            EXPECT_TRUE(Agent::FToolRegistry::Get().TryGetTool(Name, Tool));
-
             const double Start = PlatformTime::Seconds();
-            const Agent::FToolResult ToolResult = Tool.Invoke(&Params, &Result);
+            FString Failure = Call();
             EXPECT_LT(PlatformTime::Seconds() - Start, 1.0);
-            return ToolResult;
+            return Failure;
         }
 
-        Agent::FToolResult SendInput(EEditorInputKind Kind, int32 HoldMilliseconds)
+        static FString SendInput(EEditorInputKind Kind, int32 HoldMilliseconds)
         {
             SEditorInputParams Params;
             Params.Kind = Kind;
             Params.HoldMilliseconds = HoldMilliseconds;
             SEditorInputResult Result;
-            return CallFast("editor.input", Params, Result);
+            return CallFast([&] { return CEditorToolset::Input(Params, Result); });
         }
 
-        Agent::FToolResult ReloadScripts(float TimeoutSeconds)
+        static FString ReloadScripts(float TimeoutSeconds)
         {
             SScriptReloadParams Params;
             Params.TimeoutSeconds = TimeoutSeconds;
             SScriptReloadResult Result;
-            return CallFast("editor.reload_scripts", Params, Result);
+            return CallFast([&] { return CEditorToolset::ReloadScripts(Params, Result); });
         }
     };
 
-    void ExpectLimitError(const Agent::FToolResult& Result, const char* Message)
+    void ExpectLimitError(const FString& Failure, const char* Message)
     {
-        EXPECT_TRUE(Result.bIsError) << *Result.Text;
-        EXPECT_NE(Result.Text.Find(Message), Constants::kIndexNone) << *Result.Text;
+        EXPECT_NE(Failure.Find(Message), Constants::kIndexNone) << *Failure;
     }
 }
 
@@ -78,8 +65,8 @@ TEST_F(MCPEditorInputLimitsTest, AnExcessiveKeyHoldIsRejectedWithoutSleeping)
 
 TEST_F(MCPEditorInputLimitsTest, DefaultInputHoldsBehaveAsBefore)
 {
-    EXPECT_EQ(SendInput(EEditorInputKind::Mouse, 0).Text.Find(GHoldLimitMessage), Constants::kIndexNone);
-    EXPECT_EQ(SendInput(EEditorInputKind::Key, 0).Text.Find(GHoldLimitMessage), Constants::kIndexNone);
+    EXPECT_EQ(SendInput(EEditorInputKind::Mouse, 0).Find(GHoldLimitMessage), Constants::kIndexNone);
+    EXPECT_EQ(SendInput(EEditorInputKind::Key, 0).Find(GHoldLimitMessage), Constants::kIndexNone);
 }
 
 TEST_F(MCPEditorInputLimitsTest, AnOutOfRangeReloadTimeoutIsRejectedWithoutPolling)
@@ -92,5 +79,5 @@ TEST_F(MCPEditorInputLimitsTest, AnOutOfRangeReloadTimeoutIsRejectedWithoutPolli
 TEST_F(MCPEditorInputLimitsTest, DefaultReloadTimeoutBehavesAsBefore)
 {
     SScriptReloadParams Params;
-    EXPECT_EQ(ReloadScripts(Params.TimeoutSeconds).Text.Find(GTimeoutLimitMessage), Constants::kIndexNone);
+    EXPECT_EQ(ReloadScripts(Params.TimeoutSeconds).Find(GTimeoutLimitMessage), Constants::kIndexNone);
 }

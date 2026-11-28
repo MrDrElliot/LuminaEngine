@@ -1,8 +1,8 @@
-#include "MCPRuntimeTools.h"
+#include "MCPEngineToolset.h"
 
 #include "Agent/AgentObjectEdit.h"
 #include "Agent/AgentToolMarshal.h"
-#include "Agent/AgentToolRegistry.h"
+#include "Core/Engine/Engine.h"
 #include "Config/Config.h"
 #include "Core/Delegates/ScriptDelegate.h"
 #include "Core/Engine/FrameStats.h"
@@ -21,7 +21,7 @@
 
 namespace Lumina::MCP
 {
-    namespace MCPRuntimeToolsInternal
+    namespace MCPEngineToolsetInternal
     {
         const char* EngineWorldTypeName(EWorldType Type)
         {
@@ -262,44 +262,44 @@ namespace Lumina::MCP
             return Info;
         }
 
-        Agent::FToolResult GetEngineSettings(const SEngineSettingsParams& In, SEngineSettingsResult& Out)
+        FString GetEngineSettings(const SEngineSettingsParams& In, SEngineSettingsResult& Out)
         {
             if (In.Class.IsEmpty())
             {
                 Global::GConfig->ForEachSettingsClass([&](CClass* Class) { Out.Classes.Add(DescribeEngineSettingsClass(Class)); });
-                return Agent::FToolResult::Ok(Lumina::Format("{} settings classes.", Out.Classes.Num()));
+                return {};
             }
 
             CClass* Class = FindEngineSettingsClass(FStringView(In.Class));
             if (Class == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("No settings class named '{}'.", In.Class));
+                return Lumina::Format("No settings class named '{}'.", In.Class);
             }
 
             FJsonValue Values;
             if (const Agent::FMarshalResult Written = Agent::WriteStruct(Class, Class->GetDefaultObject(), Values);
                 !Written.IsValid())
             {
-                return Agent::FToolResult::Error(Written.Error);
+                return Written.Error;
             }
 
             SSettingsClassInfo& Info = Out.Classes.EmplaceGetRef(DescribeEngineSettingsClass(Class));
             Info.Values = Values.ToString();
-            return Agent::FToolResult::Ok(Lumina::Format("{} {}", Info.Name, Info.Values));
+            return {};
         }
 
-        Agent::FToolResult SetEngineSetting(const SEngineSettingsParams& In, SEngineSettingsResult& Out)
+        FString SetEngineSetting(const SEngineSettingsParams& In, SEngineSettingsResult& Out)
         {
             CClass* Class = FindEngineSettingsClass(FStringView(In.Class));
             if (Class == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("No settings class named '{}'.", In.Class));
+                return Lumina::Format("No settings class named '{}'.", In.Class);
             }
 
             FJsonValue Value;
             if (!FJsonValue::Parse(In.Value, Value))
             {
-                return Agent::FToolResult::Error("Value is not JSON. Strings and enum names need quotes.");
+                return "Value is not JSON. Strings and enum names need quotes.";
             }
 
             CObject* Defaults = Class->GetDefaultObject();
@@ -307,26 +307,26 @@ namespace Lumina::MCP
                 Class, Defaults, Defaults, FStringView(In.Path), Value, "Set Setting (agent)");
             if (!Edit.IsValid())
             {
-                return Agent::FToolResult::Error(Edit.Error);
+                return Edit.Error;
             }
 
             Global::GConfig->SaveSettings(Class);
             Out.Previous = Edit.Previous;
             Out.Current  = Edit.Current;
-            return Agent::FToolResult::Ok(Lumina::Format("{}.{} is now {}, was {}.", Class->GetName(), In.Path, Out.Current, Out.Previous));
+            return {};
         }
 
-        Agent::FToolResult ProfileEngineGpu(const SGpuProfileParams& In, SGpuProfile& Out)
+        FString ProfileEngineGpu(int32 Top, SGpuProfile& Out)
         {
             FGPUProfiler& Profiler = FGPUProfiler::Get();
             if (!Profiler.IsEnabled())
             {
                 Profiler.SetEnabled(true);
-                return Agent::FToolResult::Ok("GPU profiler enabled; call again after a few frames.");
+                return {};
             }
             if (!Profiler.HasResolvedFrame())
             {
-                return Agent::FToolResult::Ok("No resolved GPU frame yet; call again after a few frames.");
+                return {};
             }
 
             const FGPUProfileFrame& Frame = Profiler.GetLatest();
@@ -351,81 +351,48 @@ namespace Lumina::MCP
                 }
             }
             Algo::Sort(Out.Passes, [](const SGpuPassTime& A, const SGpuPassTime& B) { return A.Ms > B.Ms; });
-            Out.Passes.SetNum(Math::Min(Out.Passes.Num(), Math::Max(In.Top, 1)));
-
-            FString Summary = Lumina::Format("GPU {:.2f} ms, graphics {:.2f} ms after {:.2f} ms idle, async compute {:.2f} ms with {:.2f} ms overlapped.",
-                Out.TotalMs, Out.GraphicsMs, Out.GraphicsIdleBeforeMs, Out.AsyncComputeMs, Out.AsyncOverlapMs);
-            for (const SGpuPassTime& Pass : Out.Passes)
-            {
-                const bool bGraphics = Pass.Queue == GPUProfileQueueName(RHI::EQueueType::Graphics);
-                Summary += bGraphics ? Lumina::Format(" {}[{}] {:.2f} self {:.2f}", Pass.Name, Pass.Depth, Pass.Ms, Pass.SelfMs)
-                                     : Lumina::Format(" {}[{} {}] {:.2f} self {:.2f}", Pass.Name, Pass.Queue, Pass.Depth, Pass.Ms, Pass.SelfMs);
-            }
-            return Agent::FToolResult::Ok(Summary);
-        }
-
-        void RegisterEngineStats(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SEngineStatsParams, SEngineStats>(
-                Owner, "engine.stats",
-                "Report frame time percentiles and hitch counts since the last reset, with process and GPU memory, live objects, "
-                "managed bindings and per-world entity counts. Always recording, no profiler needed.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SEngineStatsParams& In, SEngineStats& Out)
-                {
-                    FillEngineStats(In, Out);
-                    return Agent::FToolResult::Ok(Lumina::Format(
-                        "{} frames over {:.1f} s, mean {:.2f} ms, p99 {:.2f} ms, max {:.2f} ms, {} over 50 ms. {} MB process, {} MB GPU.",
-                        Out.Frames, Out.WindowSeconds, Out.MeanMs, Out.P99Ms, Out.MaxMs, Out.Over50Ms, Out.ProcessMemoryMB, Out.GpuUsageMB));
-                });
-        }
-
-        void RegisterEngineGpuProfile(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SGpuProfileParams, SGpuProfile>(
-                Owner, "engine.gpu_profile",
-                "Report the costliest GPU passes of the latest resolved frame. The first call turns the profiler on, so call "
-                "again a few frames later to read it.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread, &ProfileEngineGpu);
-        }
-
-        void RegisterEngineMemory(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SMemoryReportParams, SMemoryReport>(
-                Owner, "engine.memory",
-                "Report process, allocator-ledger (by category), managed and GPU memory, and with Callstacks On the call sites "
-                "holding the most live bytes. Compare reports around a repeated action to find growth.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SMemoryReportParams& In, SMemoryReport& Out)
-                {
-                    FillEngineMemoryReport(In, Out);
-                    return Agent::FToolResult::Ok(Lumina::Format(
-                        "{} MB process, {:.1f} MB tracked native in {} allocations, {:.1f} MB managed heap, {} script contexts.",
-                        Out.ProcessMB, Out.TrackedNativeMB, Out.TrackedAllocations, Out.ManagedHeapMB, Out.ScriptContexts));
-                });
-        }
-
-        void RegisterEngineSettings(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SEngineSettingsParams, SEngineSettingsResult>(
-                Owner, "engine.settings",
-                "Get lists the developer settings classes or one class's values. Set changes one field and saves it to its "
-                "config file as the Settings panel does, so it applies live and persists.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SEngineSettingsParams& In, SEngineSettingsResult& Out)
-                {
-                    return In.Action == EEngineSettingsAction::Set ? SetEngineSetting(In, Out) : GetEngineSettings(In, Out);
-                });
+            Out.Passes.SetNum(Math::Min(Out.Passes.Num(), Math::Max(Top, 1)));
+            return {};
         }
     }
+}
 
-    using namespace MCPRuntimeToolsInternal;
+namespace Lumina
+{
+    using namespace MCP::MCPEngineToolsetInternal;
 
-    void RegisterRuntimeTools(FStringView Owner)
+    FString CEngineToolset::Status(FString& ProjectName, FString& ProjectPath, bool& bHasProject)
     {
-        RegisterEngineStats(Owner);
-        RegisterEngineGpuProfile(Owner);
-        RegisterEngineMemory(Owner);
-        RegisterEngineSettings(Owner);
+        if (Global::GEngine == nullptr)
+        {
+            return "The engine is not running.";
+        }
+
+        bHasProject = Global::GEngine->HasLoadedProject();
+        ProjectName = Global::GEngine->GetProjectName();
+        ProjectPath = Global::GEngine->GetProjectPath();
+        return {};
+    }
+
+    FString CEngineToolset::Stats(const SEngineStatsParams& Params, SEngineStats& Result)
+    {
+        FillEngineStats(Params, Result);
+        return {};
+    }
+
+    FString CEngineToolset::GpuProfile(SGpuProfile& Result, int32 Top)
+    {
+        return ProfileEngineGpu(Top, Result);
+    }
+
+    FString CEngineToolset::Memory(const SMemoryReportParams& Params, SMemoryReport& Result)
+    {
+        FillEngineMemoryReport(Params, Result);
+        return {};
+    }
+
+    FString CEngineToolset::Settings(const SEngineSettingsParams& Params, SEngineSettingsResult& Result)
+    {
+        return Params.Action == EEngineSettingsAction::Set ? SetEngineSetting(Params, Result) : GetEngineSettings(Params, Result);
     }
 }

@@ -20,7 +20,7 @@ namespace MCPPrefabToolsTestsInternal
     {
     protected:
 
-        MCPPrefabToolsTest() : FRegisteredToolsTest("MCPPrefabToolsTests", &RegisterPrefabTools) {}
+        MCPPrefabToolsTest() : FRegisteredToolsTest("MCPPrefabToolsTests", &RegisterToolsets<CPrefabToolset>) {}
 
         void SetUp() override
         {

@@ -336,206 +336,21 @@ namespace Lumina::MCP
             Out.bAudio        = Status.bAudio;
         }
 
-        void RegisterSequenceCreate(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SCreateSequenceParams, SCreateSequenceResult>(
-                Owner, "sequence.create",
-                "Create an empty cinematic sequence asset under /Game/Content. Build it with sequence.shot, sequence.track and sequence.set_keys; play it with sequence.playback.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SCreateSequenceParams& In, SCreateSequenceResult& Out)
-                {
-                    FFixedString Path;
-                    FString Error;
-                    if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    const TStrongObjectPtr<CSequence> Sequence(CFactory::CreateNewOf<CSequence>(FStringView(*Path, Path.Len())));
-                    if (!Sequence)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("Could not create a sequence at {}.", Path));
-                    }
-
-                    Sequence->Duration = Math::Max(In.Duration, 0.1f);
-                    Sequence->FrameRate = Math::Clamp(In.FrameRate, 1, 240);
-                    Sequence->LetterboxAspect = Math::Clamp(In.LetterboxAspect, 0.0f, 4.0f);
-
-                    if (!CPackage::SavePackage(Sequence->GetPackage(), Path))
-                    {
-                        CFactory::DiscardNew(Sequence.Get());
-                        return Agent::FToolResult::Error(Lumina::Format("Could not save {}.", Path));
-                    }
-
-                    FAssetRegistry::Get().AssetCreated(Sequence.Get());
-                    Out.Path = FString(*Path);
-                    Out.Guid = FString(*Sequence->GetGUID().ToString());
-                    return Agent::FToolResult::Ok(Lumina::Format("Created {}.", Out.Path));
-                });
-        }
-
-        void RegisterSequenceSave(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceRefParams, SCreateSequenceResult>(
-                Owner, "sequence.save",
-                "Write a sequence's edits to disk.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequenceRefParams& In, SCreateSequenceResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CPackage* Package = Sequence->GetPackage();
-                    const FFixedString Path = Package != nullptr ? Package->GetPackagePath() : FFixedString();
-                    if (Package == nullptr || !CPackage::SavePackage(Package, FStringView(*Path, Path.Len())))
-                    {
-                        return Agent::FToolResult::Error("Could not save the sequence.");
-                    }
-
-                    Out.Path = FString(*Path);
-                    Out.Guid = FString(*Sequence->GetGUID().ToString());
-                    return Agent::FToolResult::Ok(Lumina::Format("Saved {}.", Out.Path));
-                });
-        }
-
-        void RegisterSequenceSetSettings(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceSettingsParams, SDescribeSequenceResult>(
-                Owner, "sequence.set_settings",
-                "Change a sequence's length, frame rate or letterbox.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequenceSettingsParams& In, SDescribeSequenceResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    if (In.Duration >= 0.0f)
-                    {
-                        Sequence->Duration = Math::Max(In.Duration, 0.1f);
-                    }
-                    if (In.FrameRate > 0)
-                    {
-                        Sequence->FrameRate = Math::Clamp(In.FrameRate, 1, 240);
-                    }
-                    if (In.LetterboxAspect >= 0.0f)
-                    {
-                        Sequence->LetterboxAspect = Math::Min(In.LetterboxAspect, 4.0f);
-                    }
-                    MarkAssetDirty(Sequence);
-
-                    Out.Name = FString(*Sequence->GetName().ToString());
-                    Out.Duration = Sequence->Duration;
-                    Out.FrameRate = Sequence->FrameRate;
-                    Out.LetterboxAspect = Sequence->LetterboxAspect;
-                    return Agent::FToolResult::Ok("Updated.");
-                });
-        }
-
-        void RegisterSequenceDescribe(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SDescribeSequenceParams, SDescribeSequenceResult>(
-                Owner, "sequence.describe",
-                "Report a sequence's settings, bindings and every track with its values.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::GameThread,
-                [](const SDescribeSequenceParams& In, SDescribeSequenceResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    Out.Name = FString(*Sequence->GetName().ToString());
-                    Out.Duration = Sequence->Duration;
-                    Out.FrameRate = Sequence->FrameRate;
-                    Out.LetterboxAspect = Sequence->LetterboxAspect;
-
-                    for (int32 Index = 0; Index < Sequence->Bindings.Num(); ++Index)
-                    {
-                        const SSequenceBinding& Binding = Sequence->Bindings[Index];
-                        SSequenceBindingInfo Info;
-                        Info.Index = Index;
-                        Info.Name = FString(*Binding.Name.ToString());
-                        Info.Kind = SequenceBindingKindName(Binding.Kind);
-                        if (Binding.SpawnPrefab.IsValid())
-                        {
-                            Info.Prefab = FString(*Binding.SpawnPrefab->GetGUID().ToString());
-                        }
-                        Out.Bindings.Add(Move(Info));
-                    }
-
-                    for (int32 Index = 0; Index < Sequence->Tracks.Num(); ++Index)
-                    {
-                        CSequenceTrack* Track = Sequence->Tracks[Index].Get();
-                        if (Track == nullptr)
-                        {
-                            continue;
-                        }
-                        SSequenceTrackInfo Info;
-                        Info.Index = Index;
-                        Info.Type = SequenceTrackTypeName(Track);
-                        Info.Binding = SequenceBindingName(Sequence, Track->BindingIndex);
-                        Info.bEnabled = Track->bEnabled;
-                        Info.Values = DescribeSequenceTrackValues(Track, In.bSummary);
-                        Out.Tracks.Add(Move(Info));
-                    }
-
-                    return Agent::FToolResult::Ok(Lumina::Format("{} binding(s), {} track(s), {:.2f}s.", Out.Bindings.Num(), Out.Tracks.Num(), Out.Duration));
-                });
-        }
-
-        void RegisterSequenceTrackTypes(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceTrackTypesParams, SSequenceTrackTypesResult>(
-                Owner, "sequence.track_types",
-                "List the kinds of track a sequence can hold.",
-                Agent::EToolEffect::ReadOnly, Agent::EToolThread::Any,
-                [](const SSequenceTrackTypesParams& In, SSequenceTrackTypesResult& Out)
-                {
-                    for (const FSequenceTrackType& Type : GSequenceTrackTypes)
-                    {
-                        SSequenceTrackTypeInfo Info;
-                        Info.Name = Type.Name;
-                        Info.Description = Type.Description;
-                        Info.bNeedsBinding = Type.bNeedsBinding;
-                        if (In.bIncludeSchema)
-                        {
-                            const Agent::FSchemaResult Schema = Agent::GenerateSchema(Type.Class());
-                            if (Schema.IsValid())
-                            {
-                                Info.Schema = Schema.Schema.ToString();
-                            }
-                        }
-                        Out.Types.Add(Move(Info));
-                    }
-                    return Agent::FToolResult::Ok(Lumina::Format("{} track type(s).", Out.Types.Num()));
-                });
-        }
-
-        Agent::FToolResult SequenceAddBinding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
+        FString SequenceAddBinding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
         {
             CSequence* Sequence = nullptr;
             FString Error;
             if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
             if (In.Name.IsEmpty())
             {
-                return Agent::FToolResult::Error("A binding needs a name.");
+                return "A binding needs a name.";
             }
             if (FindSequenceBinding(Sequence, FStringView(In.Name)) != Constants::kIndexNone)
             {
-                return Agent::FToolResult::Error(Lumina::Format("The sequence already has a binding named '{}'.", In.Name));
+                return Lumina::Format("The sequence already has a binding named '{}'.", In.Name);
             }
 
             SSequenceBinding Binding;
@@ -546,7 +361,7 @@ namespace Lumina::MCP
                 CObject* Asset = nullptr;
                 if (!Agent::ResolveAssetObject(FStringView(In.Prefab), Asset, Error) || Cast<CPrefab>(Asset) == nullptr)
                 {
-                    return Agent::FToolResult::Error(Error.IsEmpty() ? FString("Prefab has to name a prefab asset.") : Error);
+                    return Error.IsEmpty() ? FString("Prefab has to name a prefab asset.") : Error;
                 }
                 Binding.SpawnPrefab = Cast<CPrefab>(Asset);
             }
@@ -556,27 +371,27 @@ namespace Lumina::MCP
             }
             else if (!In.Kind.IsEmpty() && In.Kind != "Possess")
             {
-                return Agent::FToolResult::Error("Kind has to be Possess, Spawn or Camera.");
+                return "Kind has to be Possess, Spawn or Camera.";
             }
 
             Out.Index = Sequence->Bindings.Num();
             Sequence->Bindings.Add(Binding);
             MarkAssetDirty(Sequence);
-            return Agent::FToolResult::Ok(Lumina::Format("Binding {} is {}.", Out.Index, In.Name));
+            return {};
         }
 
-        Agent::FToolResult SequenceRemoveBinding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
+        FString SequenceRemoveBinding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
         {
             CSequence* Sequence = nullptr;
             FString Error;
             int32 Removed = Constants::kIndexNone;
             if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Removed, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
             if (Removed == Constants::kIndexNone)
             {
-                return Agent::FToolResult::Error("Name the binding to remove.");
+                return "Name the binding to remove.";
             }
 
             const auto Renumber = [Removed](int32& Index)
@@ -622,39 +437,27 @@ namespace Lumina::MCP
             Sequence->Bindings.RemoveAt(Removed);
             MarkAssetDirty(Sequence);
             Out.Index = Removed;
-            return Agent::FToolResult::Ok(Lumina::Format("Removed binding {}.", Removed));
+            return {};
         }
 
-        void RegisterSequenceBinding(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceBindingParams, SSequenceIndexResult>(
-                Owner, "sequence.binding",
-                "Add something for the sequence to drive (an entity by Name, a prefab spawned for its length, or a camera), or Remove one with its tracks and cuts, renumbering later bindings.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequenceBindingParams& In, SSequenceIndexResult& Out)
-                {
-                    return In.Action == ESequenceBindingAction::Remove ? SequenceRemoveBinding(In, Out) : SequenceAddBinding(In, Out);
-                });
-        }
-
-        Agent::FToolResult SequenceAddTrack(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
+        FString SequenceAddTrack(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
         {
             CSequence* Sequence = nullptr;
             FString Error;
             int32 Binding = Constants::kIndexNone;
             if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Binding, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             const FSequenceTrackType* Type = FindSequenceTrackType(FStringView(In.Type));
             if (Type == nullptr)
             {
-                return Agent::FToolResult::Error(Lumina::Format("'{}' is not a track type. sequence.track_types lists them.", In.Type));
+                return Lumina::Format("'{}' is not a track type. sequence.track_types lists them.", In.Type);
             }
             if (Type->bNeedsBinding && Binding == Constants::kIndexNone)
             {
-                return Agent::FToolResult::Error(Lumina::Format("A {} track drives a binding, so name one.", Type->Name));
+                return Lumina::Format("A {} track drives a binding, so name one.", Type->Name);
             }
 
             CSequenceTrack* Track = NewSequenceTrack(Sequence, Type->Class(), Binding);
@@ -666,12 +469,12 @@ namespace Lumina::MCP
                 if (!ParseSequenceJson(In.Settings, Settings, Error))
                 {
                     Sequence->Tracks.Pop();
-                    return Agent::FToolResult::Error(Error);
+                    return Error;
                 }
                 if (!Settings.IsObject() && !Settings.IsNull())
                 {
                     Sequence->Tracks.Pop();
-                    return Agent::FToolResult::Error("Settings has to be a JSON object of property paths.");
+                    return "Settings has to be a JSON object of property paths.";
                 }
                 for (const FJsonMember& Entry : Settings.Members())
                 {
@@ -680,22 +483,22 @@ namespace Lumina::MCP
                     if (!Edit.IsValid())
                     {
                         Sequence->Tracks.Pop();
-                        return Agent::FToolResult::Error(Edit.Error);
+                        return Edit.Error;
                     }
                 }
             }
 
             MarkAssetDirty(Sequence);
-            return Agent::FToolResult::Ok(Lumina::Format("Track {} is a {} track.", Out.Index, Type->Name));
+            return {};
         }
 
-        Agent::FToolResult SequenceRemoveTrack(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
+        FString SequenceRemoveTrack(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
         {
             CSequence* Sequence = nullptr;
             FString Error;
             if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             if (In.Track < 0)
@@ -703,179 +506,17 @@ namespace Lumina::MCP
                 Out.Index = Sequence->Tracks.Num();
                 Sequence->Tracks.Reset();
                 MarkAssetDirty(Sequence);
-                return Agent::FToolResult::Ok(Lumina::Format("Removed {} track(s).", Out.Index));
+                return {};
             }
 
             if (!CheckSequenceTrack(Sequence, In.Track, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
             Sequence->Tracks.RemoveAt(In.Track);
             MarkAssetDirty(Sequence);
             Out.Index = In.Track;
-            return Agent::FToolResult::Ok(Lumina::Format("Removed track {}. Later tracks moved down one.", In.Track));
-        }
-
-        void RegisterSequenceTrack(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceTrackParams, SSequenceIndexResult>(
-                Owner, "sequence.track",
-                "Add a track of a type from sequence.track_types, with optional Settings fields, or Remove the track at index Track (negative removes all).",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequenceTrackParams& In, SSequenceIndexResult& Out)
-                {
-                    return In.Action == ESequenceTrackAction::Remove ? SequenceRemoveTrack(In, Out) : SequenceAddTrack(In, Out);
-                });
-        }
-
-        void RegisterSequenceSetTrackProperty(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetSequenceTrackPropertyParams, SSequencePropertyResult>(
-                Owner, "sequence.set_track_property",
-                "Set any field on a track by path, such as bEnabled, TargetOffset, Color or Clips[0].Volume.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetSequenceTrackPropertyParams& In, SSequencePropertyResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FJsonValue Value;
-                    if (!ParseSequenceJson(In.Value, Value, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CSequenceTrack* Track = Sequence->Tracks[In.Track].Get();
-                    const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
-                        Track->GetClass(), Track, Track, FStringView(In.Path), Value, "Set Track Property (agent)");
-                    if (!Edit.IsValid())
-                    {
-                        return Agent::FToolResult::Error(Edit.Error);
-                    }
-
-                    Out.Previous = Edit.Previous;
-                    Out.Current = Edit.Current;
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} is now {}.", In.Path, Out.Current));
-                });
-        }
-
-        void RegisterSequenceSetKeys(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSetSequenceKeysParams, SSetSequenceKeysResult>(
-                Owner, "sequence.set_keys",
-                "Key one curve (Channel) on a track. Value is [x,y,z] for a vector channel or a number for a single curve. Rotation keys are unwound so they turn the short way.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSetSequenceKeysParams& In, SSetSequenceKeysResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    ECurveInterpMode DefaultMode;
-                    if (!ParseSequenceInterp(FStringView(In.Interp), DefaultMode))
-                    {
-                        return Agent::FToolResult::Error("Interp has to be Cubic, Linear or Constant.");
-                    }
-
-                    CSequenceTrack* Track = Sequence->Tracks[In.Track].Get();
-                    Agent::FResolvedProperty Resolved;
-                    if (!Agent::ResolvePropertyPath(Track->GetClass(), Track, FStringView(In.Channel), Resolved, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CStruct* ChannelType = Resolved.Property->IsA(EPropertyTypeFlags::Struct)
-                        ? static_cast<FStructProperty*>(Resolved.Property)->GetStruct() : nullptr;
-                    const bool bVector = ChannelType == SSequenceVectorCurve::StaticStruct();
-                    if (!bVector && ChannelType != SCurve::StaticStruct())
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("{} is not a curve. Key a channel such as Location, Rotation, Curve, Amount, Weight or Intensity.", In.Channel));
-                    }
-
-                    FJsonValue Keys;
-                    if (!ParseSequenceJson(In.Keys, Keys, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    if (!Keys.IsArray())
-                    {
-                        return Agent::FToolResult::Error("Keys has to be an array.");
-                    }
-
-                    SSequenceVectorCurve* Vector = bVector ? static_cast<SSequenceVectorCurve*>(Resolved.ValuePtr) : nullptr;
-                    SCurve* Scalar = bVector ? nullptr : static_cast<SCurve*>(Resolved.ValuePtr);
-
-                    if (In.bReplace)
-                    {
-                        if (Vector != nullptr)
-                        {
-                            Vector->X.Curve.Keys.Reset();
-                            Vector->Y.Curve.Keys.Reset();
-                            Vector->Z.Curve.Keys.Reset();
-                        }
-                        else
-                        {
-                            Scalar->Curve.Keys.Reset();
-                        }
-                    }
-
-                    for (const FJsonValue& Entry : Keys.AsArray())
-                    {
-                        if (!Entry.IsObject() || !Entry["Time"].IsNumber() || !Entry.Contains("Value"))
-                        {
-                            return Agent::FToolResult::Error("Every key needs a numeric Time and a Value.");
-                        }
-
-                        ECurveInterpMode Mode = DefaultMode;
-                        if (Entry["Interp"].IsString() && !ParseSequenceInterp(Entry["Interp"].AsString(), Mode))
-                        {
-                            return Agent::FToolResult::Error("A key's Interp has to be Cubic, Linear or Constant.");
-                        }
-
-                        const float Time = Entry["Time"].AsFloat();
-                        if (Vector != nullptr)
-                        {
-                            FVector3 Value;
-                            if (!ReadSequenceVector(Entry["Value"], Value))
-                            {
-                                return Agent::FToolResult::Error("A vector channel's Value is [x,y,z].");
-                            }
-                            KeySequenceVector(*Vector, Time, Value, Mode);
-                        }
-                        else
-                        {
-                            if (!Entry["Value"].IsNumber())
-                            {
-                                return Agent::FToolResult::Error("A single curve's Value is a number.");
-                            }
-                            KeySequenceCurve(Scalar->Curve, Time, Entry["Value"].AsFloat(), Mode);
-                        }
-                    }
-
-                    if (Vector != nullptr)
-                    {
-                        const bool bAngles = In.Channel.Find("Rotation") != Constants::kIndexNone;
-                        FinishSequenceVector(*Vector, bAngles);
-                        Out.KeyCount = Vector->X.Curve.NumKeys();
-                    }
-                    else
-                    {
-                        Scalar->bUseAsset = false;
-                        Scalar->Curve.ComputeAutoTangents();
-                        Out.KeyCount = Scalar->Curve.NumKeys();
-                    }
-
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} now has {} key(s).", In.Channel, Out.KeyCount));
-                });
+            return {};
         }
 
         int32 AddSequenceCut(CSequence* Sequence, int32 Camera, float Start, float End, float BlendTime)
@@ -921,113 +562,6 @@ namespace Lumina::MCP
             return TrackIndex;
         }
 
-        void RegisterSequenceAddCameraCut(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAddSequenceCameraCutParams, SSequenceIndexResult>(
-                Owner, "sequence.add_camera_cut",
-                "Make a camera binding the live view from Start to End, trimming any cut it overlaps.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAddSequenceCameraCutParams& In, SSequenceIndexResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    int32 Camera = Constants::kIndexNone;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Camera, Camera, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    if (Camera == Constants::kIndexNone || In.End <= In.Start)
-                    {
-                        return Agent::FToolResult::Error("A cut needs a camera binding and an End after its Start.");
-                    }
-
-                    Out.Index = AddSequenceCut(Sequence, Camera, In.Start, In.End, In.BlendTime);
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} is live from {:.2f}s to {:.2f}s.", SequenceBindingName(Sequence, Camera), In.Start, In.End));
-                });
-        }
-
-        void RegisterSequenceAddEvent(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAddSequenceEventParams, SSequenceIndexResult>(
-                Owner, "sequence.add_event",
-                "Fire a named event at a time, for gameplay to read through World.GetSequences().ConsumeEvents.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAddSequenceEventParams& In, SSequenceIndexResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    int32 Binding = Constants::kIndexNone;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Binding, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    if (In.Name.IsEmpty())
-                    {
-                        return Agent::FToolResult::Error("An event needs a name.");
-                    }
-
-                    int32 TrackIndex = Constants::kIndexNone;
-                    CSequenceTrack_Event* Track = FindOrAddSequenceTrack<CSequenceTrack_Event>(Sequence, Binding, TrackIndex);
-
-                    SSequenceEventKey Key;
-                    Key.Time = Math::Max(In.Time, 0.0f);
-                    Key.Name = FName(*In.Name);
-                    Key.Payload = In.Payload;
-                    auto Where = Algo::UpperBound(Track->Keys, Key.Time,
-                        [](float Time, const SSequenceEventKey& Other) { return Time < Other.Time; });
-                    Track->Keys.Insert(Key, static_cast<int32>(Where - Track->Keys.begin()));
-
-                    Out.Index = TrackIndex;
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} fires at {:.2f}s.", In.Name, Key.Time));
-                });
-        }
-
-        void RegisterSequenceAddAudio(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SAddSequenceAudioParams, SSequenceIndexResult>(
-                Owner, "sequence.add_audio",
-                "Start a sound at a time, as music in stereo or at a binding in the world.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SAddSequenceAudioParams& In, SSequenceIndexResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    int32 Binding = Constants::kIndexNone;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Binding, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    CObject* Asset = nullptr;
-                    if (!Agent::ResolveAssetObject(FStringView(In.Sound), Asset, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    CSoundBase* Sound = Cast<CSoundBase>(Asset);
-                    if (Sound == nullptr)
-                    {
-                        return Agent::FToolResult::Error(Lumina::Format("'{}' is not a sound.", In.Sound));
-                    }
-
-                    int32 TrackIndex = Constants::kIndexNone;
-                    CSequenceTrack_Audio* Track = FindOrAddSequenceTrack<CSequenceTrack_Audio>(Sequence, Binding, TrackIndex);
-                    SSequenceAudioClip Clip;
-                    Clip.StartTime = Math::Max(In.Start, 0.0f);
-                    Clip.Sound = Sound;
-                    Clip.Volume = Math::Max(In.Volume, 0.0f);
-                    Clip.Pitch = Math::Max(In.Pitch, 0.01f);
-                    // A clip bound to nothing is score, so it follows the music volume rather than the effects.
-                    Clip.Bus = Binding == Constants::kIndexNone ? EAudioBus::Music : EAudioBus::SFX;
-                    Track->Clips.Add(Clip);
-
-                    Out.Index = TrackIndex;
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} starts at {:.2f}s.", Sound->GetName(), Clip.StartTime));
-                });
-        }
-
         void KeySequenceCameraProperty(CSequence* Sequence, int32 Camera, const char* Path, float Time, float Value, ECurveInterpMode Mode, TVector<int32>& OutTracks)
         {
             CSequenceTrack_Property* Found = nullptr;
@@ -1054,206 +588,6 @@ namespace Lumina::MCP
             KeySequenceCurve(Found->Curve.Curve, Time, Value, Mode);
             Found->Curve.Curve.ComputeAutoTangents();
             OutTracks.AddUnique(FoundIndex);
-        }
-
-        void RegisterSequenceShot(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequenceShotParams, SSequenceShotResult>(
-                Owner, "sequence.shot",
-                "Author a camera shot in one call: a camera binding with its move, aim, lens and cut. Keys aim with Rotation or Target; LookAt or LookAtPoint aims every frame. "
-                "Use one camera per shot.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequenceShotParams& In, SSequenceShotResult& Out)
-                {
-                    CSequence* Sequence = nullptr;
-                    FString Error;
-                    if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    if (In.End <= In.Start)
-                    {
-                        return Agent::FToolResult::Error("A shot needs an End after its Start.");
-                    }
-
-                    ECurveInterpMode Mode;
-                    if (!ParseSequenceInterp(FStringView(In.Interp), Mode))
-                    {
-                        return Agent::FToolResult::Error("Interp has to be Cubic, Linear or Constant.");
-                    }
-
-                    FJsonValue Keys;
-                    if (!ParseSequenceJson(In.Keys.IsEmpty() ? FString("[]") : In.Keys, Keys, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-                    if (!Keys.IsArray() || Keys.IsEmpty())
-                    {
-                        return Agent::FToolResult::Error("A shot needs at least one key with a Location.");
-                    }
-
-                    int32 LookAtBinding = Constants::kIndexNone;
-                    if (!ParseSequenceBinding(Sequence, In.LookAt, LookAtBinding, Error))
-                    {
-                        return Agent::FToolResult::Error(Error);
-                    }
-
-                    FVector3 LookAtPoint(0.0f);
-                    bool bHasLookAtPoint = false;
-                    if (!In.LookAtPoint.IsEmpty())
-                    {
-                        FJsonValue Point;
-                        if (!ParseSequenceJson(In.LookAtPoint, Point, Error) || !ReadSequenceVector(Point, LookAtPoint))
-                        {
-                            return Agent::FToolResult::Error("LookAtPoint is [x,y,z].");
-                        }
-                        GroundSequencePoint(LookAtPoint, In.bGround);
-                        bHasLookAtPoint = true;
-                    }
-
-                    FVector3 LookAtOffset(0.0f);
-                    if (!In.LookAtOffset.IsEmpty())
-                    {
-                        FJsonValue Offset;
-                        if (!ParseSequenceJson(In.LookAtOffset, Offset, Error) || !ReadSequenceVector(Offset, LookAtOffset))
-                        {
-                            return Agent::FToolResult::Error("LookAtOffset is [x,y,z].");
-                        }
-                    }
-
-                    FString CameraName = In.Camera;
-                    if (CameraName.IsEmpty())
-                    {
-                        int32 Cameras = 0;
-                        for (const SSequenceBinding& Binding : Sequence->Bindings)
-                        {
-                            Cameras += Binding.Kind == ESequenceBindingKind::Camera ? 1 : 0;
-                        }
-                        do
-                        {
-                            CameraName = Lumina::Format("ShotCam{}", ++Cameras);
-                        }
-                        while (FindSequenceBinding(Sequence, FStringView(CameraName)) != Constants::kIndexNone);
-                    }
-
-                    int32 Camera = FindSequenceBinding(Sequence, FStringView(CameraName));
-                    if (Camera == Constants::kIndexNone)
-                    {
-                        SSequenceBinding Binding;
-                        Binding.Name = FName(*CameraName);
-                        Binding.Kind = ESequenceBindingKind::Camera;
-                        Camera = Sequence->Bindings.Num();
-                        Sequence->Bindings.Add(Binding);
-                    }
-
-                    int32 TransformIndex = Constants::kIndexNone;
-                    CSequenceTrack_Transform* Transform = FindOrAddSequenceTrack<CSequenceTrack_Transform>(Sequence, Camera, TransformIndex);
-                    Out.Tracks.Add(TransformIndex);
-
-                    const bool bFollows = LookAtBinding != Constants::kIndexNone || bHasLookAtPoint;
-                    for (const FJsonValue& Entry : Keys.AsArray())
-                    {
-                        FVector3 Location;
-                        if (!Entry.IsObject() || !ReadSequenceVector(Entry["Location"], Location))
-                        {
-                            return Agent::FToolResult::Error("Every shot key needs a Location as [x,y,z].");
-                        }
-
-                        const FJsonValue* GroundValue = Entry.Find("Ground");
-                        const FJsonValue* TimeValue = Entry.Find("Time");
-                        if (GroundValue != nullptr && !GroundValue->IsBool())
-                        {
-                            return Agent::FToolResult::Error("A shot key's Ground has to be true or false.");
-                        }
-                        if (TimeValue != nullptr && !TimeValue->IsNumber())
-                        {
-                            return Agent::FToolResult::Error("A shot key's Time has to be a number.");
-                        }
-
-                        const bool bGround = GroundValue != nullptr ? GroundValue->AsBool() : In.bGround;
-                        GroundSequencePoint(Location, bGround);
-                        const float Time = In.Start + Math::Clamp(TimeValue != nullptr ? TimeValue->AsFloat() : 0.0f, 0.0f, In.End - In.Start);
-                        KeySequenceVector(Transform->Location, Time, Location, Mode);
-
-                        FVector3 Rotation;
-                        FVector3 Target;
-                        if (Entry.Contains("Rotation") && ReadSequenceVector(Entry["Rotation"], Rotation))
-                        {
-                            KeySequenceVector(Transform->Rotation, Time, Rotation, Mode);
-                        }
-                        else if (Entry.Contains("Target") && ReadSequenceVector(Entry["Target"], Target))
-                        {
-                            GroundSequencePoint(Target, bGround);
-                            KeySequenceVector(Transform->Rotation, Time, SequenceLookAtEuler(Location, Target), Mode);
-                        }
-                        else if (bHasLookAtPoint)
-                        {
-                            // Keyed too, so the rotation is right even before the look-at track takes over.
-                            KeySequenceVector(Transform->Rotation, Time, SequenceLookAtEuler(Location, LookAtPoint), Mode);
-                        }
-
-                        if (Entry["FOV"].IsNumber())
-                        {
-                            KeySequenceCameraProperty(Sequence, Camera, "FOV", Time, Entry["FOV"].AsFloat(), Mode, Out.Tracks);
-                        }
-                        if (Entry["Focus"].IsNumber())
-                        {
-                            KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFocusDistance", Time, Entry["Focus"].AsFloat(), Mode, Out.Tracks);
-                        }
-                        if (Entry["FStop"].IsNumber())
-                        {
-                            KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFStop", Time, Entry["FStop"].AsFloat(), Mode, Out.Tracks);
-                        }
-                    }
-
-                    FinishSequenceVector(Transform->Location, false);
-                    if (Transform->Rotation.bEnabled)
-                    {
-                        FinishSequenceVector(Transform->Rotation, true);
-                    }
-
-                    if (In.FOV > 0.0f)
-                    {
-                        KeySequenceCameraProperty(Sequence, Camera, "FOV", In.Start, In.FOV, ECurveInterpMode::Constant, Out.Tracks);
-                    }
-                    if (In.FStop > 0.0f)
-                    {
-                        KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFStop", In.Start, In.FStop, ECurveInterpMode::Constant, Out.Tracks);
-                    }
-
-                    if (bFollows)
-                    {
-                        int32 LookAtIndex = Constants::kIndexNone;
-                        CSequenceTrack_LookAt* LookAt = FindOrAddSequenceTrack<CSequenceTrack_LookAt>(Sequence, Camera, LookAtIndex);
-                        LookAt->TargetBindingIndex = LookAtBinding;
-                        LookAt->TargetOffset = LookAtBinding != Constants::kIndexNone ? LookAtOffset : LookAtPoint + LookAtOffset;
-                        LookAt->bAutoFocus = In.bAutoFocus && In.FStop > 0.0f;
-                        Out.Tracks.Add(LookAtIndex);
-                    }
-
-                    if (In.Handheld > 0.0f)
-                    {
-                        // The shake runs over whatever view is live, so its strength is keyed to this shot's range alone.
-                        int32 ShakeIndex = Constants::kIndexNone;
-                        CSequenceTrack_CameraShake* Shake = FindOrAddSequenceTrack<CSequenceTrack_CameraShake>(Sequence, Constants::kIndexNone, ShakeIndex);
-                        KeySequenceCurve(Shake->Intensity.Curve, In.Start - 0.001f, 0.0f, ECurveInterpMode::Constant);
-                        KeySequenceCurve(Shake->Intensity.Curve, In.Start, In.Handheld, ECurveInterpMode::Constant);
-                        KeySequenceCurve(Shake->Intensity.Curve, In.End, 0.0f, ECurveInterpMode::Constant);
-                        Out.Tracks.AddUnique(ShakeIndex);
-                    }
-
-                    if (In.bCut)
-                    {
-                        const int32 CutIndex = AddSequenceCut(Sequence, Camera, In.Start, In.End, In.BlendTime);
-                        Out.Tracks.Add(CutIndex);
-                    }
-                    Sequence->Duration = Math::Max(Sequence->Duration, In.End);
-
-                    Out.Camera = CameraName;
-                    Out.CameraBinding = Camera;
-                    MarkAssetDirty(Sequence);
-                    return Agent::FToolResult::Ok(Lumina::Format("{} covers {:.2f}s to {:.2f}s with {} key(s).", CameraName, In.Start, In.End, Keys.Num()));
-                });
         }
 
         void CollectSequenceState(CWorld* World, SSequenceStateResult& Out)
@@ -1285,18 +619,18 @@ namespace Lumina::MCP
             });
         }
 
-        Agent::FToolResult SequencePlay(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
+        FString SequencePlay(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
         {
             CSequence* Sequence = nullptr;
             FString Error;
             if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
             CWorld* World = RequireSequenceGameWorld(Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             ForEachSequencePlayer(World, Sequence, [World](ECS::FEntity Player) { World->GetSequences()->StopSequence(Player); });
@@ -1319,7 +653,7 @@ namespace Lumina::MCP
             Info.Duration = Sequence->Duration;
             Info.bPlaying = true;
             Info.bPaused = In.bPaused;
-            return Agent::FToolResult::Ok(Lumina::Format("Playing {} from {:.2f}s{}.", Info.Sequence, Info.Time, In.bPaused ? ", paused" : ""));
+            return {};
         }
 
         const char* SequencePlaybackActionName(ESequencePlaybackAction Action)
@@ -1334,19 +668,19 @@ namespace Lumina::MCP
             }
         }
 
-        Agent::FToolResult SequenceControlPlayback(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
+        FString SequenceControlPlayback(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
         {
             FString Error;
             CWorld* World = RequireSequenceGameWorld(Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CSequence* Only = nullptr;
             if (!In.Sequence.IsEmpty() && !ResolveEditableAsset(FStringView(In.Sequence), Only, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             int32 Touched = 0;
@@ -1374,52 +708,35 @@ namespace Lumina::MCP
 
             CollectSequenceState(World, Out);
             return Touched > 0
-                ? Agent::FToolResult::Ok(Lumina::Format("{} applied to {} player(s).", SequencePlaybackActionName(In.Action), Touched))
-                : Agent::FToolResult::Error("No sequence is playing. Start one with sequence.playback Play.");
+                ? FString()
+                : FString("No sequence is playing. Start one with sequence.playback Play.");
         }
 
-        Agent::FToolResult SequencePlaybackState(SSequenceStateResult& Out)
+        FString SequencePlaybackState(SSequenceStateResult& Out)
         {
             FString Error;
             CWorld* World = RequireSequenceGameWorld(Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
             CollectSequenceState(World, Out);
-            return Agent::FToolResult::Ok(Lumina::Format("{} player(s).", Out.Players.Num()));
+            return {};
         }
 
-        void RegisterSequencePlayback(FStringView Owner)
-        {
-            Agent::FToolRegistry::Get().Register<SSequencePlaybackParams, SSequenceStateResult>(
-                Owner, "sequence.playback",
-                "Play a sequence in the running game (replacing any player of it), Pause, Resume, Stop, Seek or Restart players (Sequence empty means all), or report State.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SSequencePlaybackParams& In, SSequenceStateResult& Out)
-                {
-                    switch (In.Action)
-                    {
-                        case ESequencePlaybackAction::Play:  return SequencePlay(In, Out);
-                        case ESequencePlaybackAction::State: return SequencePlaybackState(Out);
-                        default:                             return SequenceControlPlayback(In, Out);
-                    }
-                });
-        }
-
-        Agent::FToolResult MovieRenderStart(const SMovieRenderParams& In, SMovieStatusResult& Out)
+        FString MovieRenderStart(const SMovieRenderParams& In, SMovieStatusResult& Out)
         {
             FString Error;
             CWorld* World = RequireSequenceGameWorld(Error);
             if (World == nullptr)
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             CSequence* Sequence = nullptr;
             if (!In.Sequence.IsEmpty() && !ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             MovieCapture::FSettings Settings;
@@ -1460,71 +777,629 @@ namespace Lumina::MCP
 
             if (!MovieCapture::Start(Move(Settings), Error))
             {
-                return Agent::FToolResult::Error(Error);
+                return Error;
             }
 
             FillMovieStatus(MovieCapture::GetStatus(), Out);
-            return Agent::FToolResult::Ok(Out.FrameCount > 0
-                ? Lumina::Format("Recording {} frame(s) to {}.", Out.FrameCount, Out.OutputPath.IsEmpty() ? Out.PngDirectory : Out.OutputPath)
-                : Lumina::Format("Recording to {} until movie.render Stop.", Out.OutputPath.IsEmpty() ? Out.PngDirectory : Out.OutputPath));
+            return {};
         }
 
-        Agent::FToolResult MovieRenderStatus(SMovieStatusResult& Out)
+        FString MovieRenderStatus(SMovieStatusResult& Out)
         {
             FillMovieStatus(MovieCapture::GetStatus(), Out);
             if (!Out.Error.IsEmpty())
             {
-                return Agent::FToolResult::Error(Out.Error);
+                return Out.Error;
             }
-            return Agent::FToolResult::Ok(Out.bActive
-                ? Lumina::Format("{} of {} frame(s).", Out.FramesWritten, Out.FrameCount)
-                : Lumina::Format("Finished with {} frame(s).", Out.FramesWritten));
+            return {};
         }
 
-        Agent::FToolResult MovieRenderStop(SMovieStatusResult& Out)
+        FString MovieRenderStop(SMovieStatusResult& Out)
         {
             MovieCapture::Stop();
             FillMovieStatus(MovieCapture::GetStatus(), Out);
-            return Agent::FToolResult::Ok(Lumina::Format("Stopped with {} frame(s).", Out.FramesWritten));
+            return {};
         }
+    }
+}
 
-        void RegisterMovieRender(FStringView Owner)
+namespace Lumina
+{
+    using namespace MCP;
+    using namespace MCP::MCPSequenceToolsInternal;
+
+    FString CSequenceToolset::Create(const SCreateSequenceParams& In, SCreateSequenceResult& Out)
+    {
+        FFixedString Path;
+        FString Error;
+        if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
         {
-            Agent::FToolRegistry::Get().Register<SMovieRenderParams, SMovieStatusResult>(
-                Owner, "movie.render",
-                "Start renders the game to an H.264 MP4 at a locked frame rate: a Sequence from start to end, else Seconds of gameplay. It returns at once; poll Status until bFinished. Stop ends early.",
-                Agent::EToolEffect::Mutating, Agent::EToolThread::GameThread,
-                [](const SMovieRenderParams& In, SMovieStatusResult& Out)
-                {
-                    switch (In.Action)
-                    {
-                        case EMovieRenderAction::Status: return MovieRenderStatus(Out);
-                        case EMovieRenderAction::Stop:   return MovieRenderStop(Out);
-                        default:                         return MovieRenderStart(In, Out);
-                    }
-                });
+            return Error;
         }
 
+        const TStrongObjectPtr<CSequence> Sequence(CFactory::CreateNewOf<CSequence>(FStringView(*Path, Path.Len())));
+        if (!Sequence)
+        {
+            return Lumina::Format("Could not create a sequence at {}.", Path);
+        }
+
+        Sequence->Duration = Math::Max(In.Duration, 0.1f);
+        Sequence->FrameRate = Math::Clamp(In.FrameRate, 1, 240);
+        Sequence->LetterboxAspect = Math::Clamp(In.LetterboxAspect, 0.0f, 4.0f);
+
+        if (!CPackage::SavePackage(Sequence->GetPackage(), Path))
+        {
+            CFactory::DiscardNew(Sequence.Get());
+            return Lumina::Format("Could not save {}.", Path);
+        }
+
+        FAssetRegistry::Get().AssetCreated(Sequence.Get());
+        Out.Path = FString(*Path);
+        Out.Guid = FString(*Sequence->GetGUID().ToString());
+        return {};
     }
 
-    using namespace MCPSequenceToolsInternal;
-
-    void RegisterSequenceTools(FStringView Owner)
+    FString CSequenceToolset::Save(const SSequenceRefParams& In, SCreateSequenceResult& Out)
     {
-        RegisterSequenceCreate(Owner);
-        RegisterSequenceSave(Owner);
-        RegisterSequenceSetSettings(Owner);
-        RegisterSequenceDescribe(Owner);
-        RegisterSequenceTrackTypes(Owner);
-        RegisterSequenceBinding(Owner);
-        RegisterSequenceTrack(Owner);
-        RegisterSequenceSetTrackProperty(Owner);
-        RegisterSequenceSetKeys(Owner);
-        RegisterSequenceAddCameraCut(Owner);
-        RegisterSequenceAddEvent(Owner);
-        RegisterSequenceAddAudio(Owner);
-        RegisterSequenceShot(Owner);
-        RegisterSequencePlayback(Owner);
-        RegisterMovieRender(Owner);
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
+        {
+            return Error;
+        }
+
+        CPackage* Package = Sequence->GetPackage();
+        const FFixedString Path = Package != nullptr ? Package->GetPackagePath() : FFixedString();
+        if (Package == nullptr || !CPackage::SavePackage(Package, FStringView(*Path, Path.Len())))
+        {
+            return "Could not save the sequence.";
+        }
+
+        Out.Path = FString(*Path);
+        Out.Guid = FString(*Sequence->GetGUID().ToString());
+        return {};
+    }
+
+    FString CSequenceToolset::SetSettings(const SSequenceSettingsParams& In, SDescribeSequenceResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
+        {
+            return Error;
+        }
+
+        if (In.Duration >= 0.0f)
+        {
+            Sequence->Duration = Math::Max(In.Duration, 0.1f);
+        }
+        if (In.FrameRate > 0)
+        {
+            Sequence->FrameRate = Math::Clamp(In.FrameRate, 1, 240);
+        }
+        if (In.LetterboxAspect >= 0.0f)
+        {
+            Sequence->LetterboxAspect = Math::Min(In.LetterboxAspect, 4.0f);
+        }
+        MarkAssetDirty(Sequence);
+
+        Out.Name = FString(*Sequence->GetName().ToString());
+        Out.Duration = Sequence->Duration;
+        Out.FrameRate = Sequence->FrameRate;
+        Out.LetterboxAspect = Sequence->LetterboxAspect;
+        return {};
+    }
+
+    FString CSequenceToolset::Describe(const SDescribeSequenceParams& In, SDescribeSequenceResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
+        {
+            return Error;
+        }
+
+        Out.Name = FString(*Sequence->GetName().ToString());
+        Out.Duration = Sequence->Duration;
+        Out.FrameRate = Sequence->FrameRate;
+        Out.LetterboxAspect = Sequence->LetterboxAspect;
+
+        for (int32 Index = 0; Index < Sequence->Bindings.Num(); ++Index)
+        {
+            const SSequenceBinding& Binding = Sequence->Bindings[Index];
+            SSequenceBindingInfo Info;
+            Info.Index = Index;
+            Info.Name = FString(*Binding.Name.ToString());
+            Info.Kind = SequenceBindingKindName(Binding.Kind);
+            if (Binding.SpawnPrefab.IsValid())
+            {
+                Info.Prefab = FString(*Binding.SpawnPrefab->GetGUID().ToString());
+            }
+            Out.Bindings.Add(Move(Info));
+        }
+
+        for (int32 Index = 0; Index < Sequence->Tracks.Num(); ++Index)
+        {
+            CSequenceTrack* Track = Sequence->Tracks[Index].Get();
+            if (Track == nullptr)
+            {
+                continue;
+            }
+            SSequenceTrackInfo Info;
+            Info.Index = Index;
+            Info.Type = SequenceTrackTypeName(Track);
+            Info.Binding = SequenceBindingName(Sequence, Track->BindingIndex);
+            Info.bEnabled = Track->bEnabled;
+            Info.Values = DescribeSequenceTrackValues(Track, In.bSummary);
+            Out.Tracks.Add(Move(Info));
+        }
+
+        return {};
+    }
+
+    FString CSequenceToolset::TrackTypes(const SSequenceTrackTypesParams& In, SSequenceTrackTypesResult& Out)
+    {
+        for (const FSequenceTrackType& Type : GSequenceTrackTypes)
+        {
+            SSequenceTrackTypeInfo Info;
+            Info.Name = Type.Name;
+            Info.Description = Type.Description;
+            Info.bNeedsBinding = Type.bNeedsBinding;
+            if (In.bIncludeSchema)
+            {
+                const Agent::FSchemaResult Schema = Agent::GenerateSchema(Type.Class());
+                if (Schema.IsValid())
+                {
+                    Info.Schema = Schema.Schema.ToString();
+                }
+            }
+            Out.Types.Add(Move(Info));
+        }
+        return {};
+    }
+
+    FString CSequenceToolset::Binding(const SSequenceBindingParams& In, SSequenceIndexResult& Out)
+    {
+        return In.Action == ESequenceBindingAction::Remove ? SequenceRemoveBinding(In, Out) : SequenceAddBinding(In, Out);
+    }
+
+    FString CSequenceToolset::Track(const SSequenceTrackParams& In, SSequenceIndexResult& Out)
+    {
+        return In.Action == ESequenceTrackAction::Remove ? SequenceRemoveTrack(In, Out) : SequenceAddTrack(In, Out);
+    }
+
+    FString CSequenceToolset::SetTrackProperty(const SSetSequenceTrackPropertyParams& In, SSequencePropertyResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
+        {
+            return Error;
+        }
+
+        FJsonValue Value;
+        if (!ParseSequenceJson(In.Value, Value, Error))
+        {
+            return Error;
+        }
+
+        CSequenceTrack* Track = Sequence->Tracks[In.Track].Get();
+        const Agent::FObjectEditResult Edit = Agent::SetObjectProperty(
+            Track->GetClass(), Track, Track, FStringView(In.Path), Value, "Set Track Property (agent)");
+        if (!Edit.IsValid())
+        {
+            return Edit.Error;
+        }
+
+        Out.Previous = Edit.Previous;
+        Out.Current = Edit.Current;
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::SetKeys(const SSetSequenceKeysParams& In, SSetSequenceKeysResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !CheckSequenceTrack(Sequence, In.Track, Error))
+        {
+            return Error;
+        }
+
+        ECurveInterpMode DefaultMode;
+        if (!ParseSequenceInterp(FStringView(In.Interp), DefaultMode))
+        {
+            return "Interp has to be Cubic, Linear or Constant.";
+        }
+
+        CSequenceTrack* Track = Sequence->Tracks[In.Track].Get();
+        Agent::FResolvedProperty Resolved;
+        if (!Agent::ResolvePropertyPath(Track->GetClass(), Track, FStringView(In.Channel), Resolved, Error))
+        {
+            return Error;
+        }
+
+        CStruct* ChannelType = Resolved.Property->IsA(EPropertyTypeFlags::Struct)
+            ? static_cast<FStructProperty*>(Resolved.Property)->GetStruct() : nullptr;
+        const bool bVector = ChannelType == SSequenceVectorCurve::StaticStruct();
+        if (!bVector && ChannelType != SCurve::StaticStruct())
+        {
+            return Lumina::Format("{} is not a curve. Key a channel such as Location, Rotation, Curve, Amount, Weight or Intensity.", In.Channel);
+        }
+
+        FJsonValue Keys;
+        if (!ParseSequenceJson(In.Keys, Keys, Error))
+        {
+            return Error;
+        }
+        if (!Keys.IsArray())
+        {
+            return "Keys has to be an array.";
+        }
+
+        SSequenceVectorCurve* Vector = bVector ? static_cast<SSequenceVectorCurve*>(Resolved.ValuePtr) : nullptr;
+        SCurve* Scalar = bVector ? nullptr : static_cast<SCurve*>(Resolved.ValuePtr);
+
+        if (In.bReplace)
+        {
+            if (Vector != nullptr)
+            {
+                Vector->X.Curve.Keys.Reset();
+                Vector->Y.Curve.Keys.Reset();
+                Vector->Z.Curve.Keys.Reset();
+            }
+            else
+            {
+                Scalar->Curve.Keys.Reset();
+            }
+        }
+
+        for (const FJsonValue& Entry : Keys.AsArray())
+        {
+            if (!Entry.IsObject() || !Entry["Time"].IsNumber() || !Entry.Contains("Value"))
+            {
+                return "Every key needs a numeric Time and a Value.";
+            }
+
+            ECurveInterpMode Mode = DefaultMode;
+            if (Entry["Interp"].IsString() && !ParseSequenceInterp(Entry["Interp"].AsString(), Mode))
+            {
+                return "A key's Interp has to be Cubic, Linear or Constant.";
+            }
+
+            const float Time = Entry["Time"].AsFloat();
+            if (Vector != nullptr)
+            {
+                FVector3 Value;
+                if (!ReadSequenceVector(Entry["Value"], Value))
+                {
+                    return "A vector channel's Value is [x,y,z].";
+                }
+                KeySequenceVector(*Vector, Time, Value, Mode);
+            }
+            else
+            {
+                if (!Entry["Value"].IsNumber())
+                {
+                    return "A single curve's Value is a number.";
+                }
+                KeySequenceCurve(Scalar->Curve, Time, Entry["Value"].AsFloat(), Mode);
+            }
+        }
+
+        if (Vector != nullptr)
+        {
+            const bool bAngles = In.Channel.Find("Rotation") != Constants::kIndexNone;
+            FinishSequenceVector(*Vector, bAngles);
+            Out.KeyCount = Vector->X.Curve.NumKeys();
+        }
+        else
+        {
+            Scalar->bUseAsset = false;
+            Scalar->Curve.ComputeAutoTangents();
+            Out.KeyCount = Scalar->Curve.NumKeys();
+        }
+
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::AddCameraCut(const SAddSequenceCameraCutParams& In, SSequenceIndexResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        int32 Camera = Constants::kIndexNone;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Camera, Camera, Error))
+        {
+            return Error;
+        }
+        if (Camera == Constants::kIndexNone || In.End <= In.Start)
+        {
+            return "A cut needs a camera binding and an End after its Start.";
+        }
+
+        Out.Index = AddSequenceCut(Sequence, Camera, In.Start, In.End, In.BlendTime);
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::AddEvent(const SAddSequenceEventParams& In, SSequenceIndexResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        int32 Binding = Constants::kIndexNone;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Binding, Error))
+        {
+            return Error;
+        }
+        if (In.Name.IsEmpty())
+        {
+            return "An event needs a name.";
+        }
+
+        int32 TrackIndex = Constants::kIndexNone;
+        CSequenceTrack_Event* Track = FindOrAddSequenceTrack<CSequenceTrack_Event>(Sequence, Binding, TrackIndex);
+
+        SSequenceEventKey Key;
+        Key.Time = Math::Max(In.Time, 0.0f);
+        Key.Name = FName(*In.Name);
+        Key.Payload = In.Payload;
+        auto Where = Algo::UpperBound(Track->Keys, Key.Time,
+            [](float Time, const SSequenceEventKey& Other) { return Time < Other.Time; });
+        Track->Keys.Insert(Key, static_cast<int32>(Where - Track->Keys.begin()));
+
+        Out.Index = TrackIndex;
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::AddAudio(const SAddSequenceAudioParams& In, SSequenceIndexResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        int32 Binding = Constants::kIndexNone;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error) || !ParseSequenceBinding(Sequence, In.Binding, Binding, Error))
+        {
+            return Error;
+        }
+
+        CObject* Asset = nullptr;
+        if (!Agent::ResolveAssetObject(FStringView(In.Sound), Asset, Error))
+        {
+            return Error;
+        }
+        CSoundBase* Sound = Cast<CSoundBase>(Asset);
+        if (Sound == nullptr)
+        {
+            return Lumina::Format("'{}' is not a sound.", In.Sound);
+        }
+
+        int32 TrackIndex = Constants::kIndexNone;
+        CSequenceTrack_Audio* Track = FindOrAddSequenceTrack<CSequenceTrack_Audio>(Sequence, Binding, TrackIndex);
+        SSequenceAudioClip Clip;
+        Clip.StartTime = Math::Max(In.Start, 0.0f);
+        Clip.Sound = Sound;
+        Clip.Volume = Math::Max(In.Volume, 0.0f);
+        Clip.Pitch = Math::Max(In.Pitch, 0.01f);
+        // A clip bound to nothing is score, so it follows the music volume rather than the effects.
+        Clip.Bus = Binding == Constants::kIndexNone ? EAudioBus::Music : EAudioBus::SFX;
+        Track->Clips.Add(Clip);
+
+        Out.Index = TrackIndex;
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::Shot(const SSequenceShotParams& In, SSequenceShotResult& Out)
+    {
+        CSequence* Sequence = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Sequence), Sequence, Error))
+        {
+            return Error;
+        }
+        if (In.End <= In.Start)
+        {
+            return "A shot needs an End after its Start.";
+        }
+
+        ECurveInterpMode Mode;
+        if (!ParseSequenceInterp(FStringView(In.Interp), Mode))
+        {
+            return "Interp has to be Cubic, Linear or Constant.";
+        }
+
+        FJsonValue Keys;
+        if (!ParseSequenceJson(In.Keys.IsEmpty() ? FString("[]") : In.Keys, Keys, Error))
+        {
+            return Error;
+        }
+        if (!Keys.IsArray() || Keys.IsEmpty())
+        {
+            return "A shot needs at least one key with a Location.";
+        }
+
+        int32 LookAtBinding = Constants::kIndexNone;
+        if (!ParseSequenceBinding(Sequence, In.LookAt, LookAtBinding, Error))
+        {
+            return Error;
+        }
+
+        FVector3 LookAtPoint(0.0f);
+        bool bHasLookAtPoint = false;
+        if (!In.LookAtPoint.IsEmpty())
+        {
+            FJsonValue Point;
+            if (!ParseSequenceJson(In.LookAtPoint, Point, Error) || !ReadSequenceVector(Point, LookAtPoint))
+            {
+                return "LookAtPoint is [x,y,z].";
+            }
+            GroundSequencePoint(LookAtPoint, In.bGround);
+            bHasLookAtPoint = true;
+        }
+
+        FVector3 LookAtOffset(0.0f);
+        if (!In.LookAtOffset.IsEmpty())
+        {
+            FJsonValue Offset;
+            if (!ParseSequenceJson(In.LookAtOffset, Offset, Error) || !ReadSequenceVector(Offset, LookAtOffset))
+            {
+                return "LookAtOffset is [x,y,z].";
+            }
+        }
+
+        FString CameraName = In.Camera;
+        if (CameraName.IsEmpty())
+        {
+            int32 Cameras = 0;
+            for (const SSequenceBinding& Binding : Sequence->Bindings)
+            {
+                Cameras += Binding.Kind == ESequenceBindingKind::Camera ? 1 : 0;
+            }
+            do
+            {
+                CameraName = Lumina::Format("ShotCam{}", ++Cameras);
+            }
+            while (FindSequenceBinding(Sequence, FStringView(CameraName)) != Constants::kIndexNone);
+        }
+
+        int32 Camera = FindSequenceBinding(Sequence, FStringView(CameraName));
+        if (Camera == Constants::kIndexNone)
+        {
+            SSequenceBinding Binding;
+            Binding.Name = FName(*CameraName);
+            Binding.Kind = ESequenceBindingKind::Camera;
+            Camera = Sequence->Bindings.Num();
+            Sequence->Bindings.Add(Binding);
+        }
+
+        int32 TransformIndex = Constants::kIndexNone;
+        CSequenceTrack_Transform* Transform = FindOrAddSequenceTrack<CSequenceTrack_Transform>(Sequence, Camera, TransformIndex);
+        Out.Tracks.Add(TransformIndex);
+
+        const bool bFollows = LookAtBinding != Constants::kIndexNone || bHasLookAtPoint;
+        for (const FJsonValue& Entry : Keys.AsArray())
+        {
+            FVector3 Location;
+            if (!Entry.IsObject() || !ReadSequenceVector(Entry["Location"], Location))
+            {
+                return "Every shot key needs a Location as [x,y,z].";
+            }
+
+            const FJsonValue* GroundValue = Entry.Find("Ground");
+            const FJsonValue* TimeValue = Entry.Find("Time");
+            if (GroundValue != nullptr && !GroundValue->IsBool())
+            {
+                return "A shot key's Ground has to be true or false.";
+            }
+            if (TimeValue != nullptr && !TimeValue->IsNumber())
+            {
+                return "A shot key's Time has to be a number.";
+            }
+
+            const bool bGround = GroundValue != nullptr ? GroundValue->AsBool() : In.bGround;
+            GroundSequencePoint(Location, bGround);
+            const float Time = In.Start + Math::Clamp(TimeValue != nullptr ? TimeValue->AsFloat() : 0.0f, 0.0f, In.End - In.Start);
+            KeySequenceVector(Transform->Location, Time, Location, Mode);
+
+            FVector3 Rotation;
+            FVector3 Target;
+            if (Entry.Contains("Rotation") && ReadSequenceVector(Entry["Rotation"], Rotation))
+            {
+                KeySequenceVector(Transform->Rotation, Time, Rotation, Mode);
+            }
+            else if (Entry.Contains("Target") && ReadSequenceVector(Entry["Target"], Target))
+            {
+                GroundSequencePoint(Target, bGround);
+                KeySequenceVector(Transform->Rotation, Time, SequenceLookAtEuler(Location, Target), Mode);
+            }
+            else if (bHasLookAtPoint)
+            {
+                // Keyed too, so the rotation is right even before the look-at track takes over.
+                KeySequenceVector(Transform->Rotation, Time, SequenceLookAtEuler(Location, LookAtPoint), Mode);
+            }
+
+            if (Entry["FOV"].IsNumber())
+            {
+                KeySequenceCameraProperty(Sequence, Camera, "FOV", Time, Entry["FOV"].AsFloat(), Mode, Out.Tracks);
+            }
+            if (Entry["Focus"].IsNumber())
+            {
+                KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFocusDistance", Time, Entry["Focus"].AsFloat(), Mode, Out.Tracks);
+            }
+            if (Entry["FStop"].IsNumber())
+            {
+                KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFStop", Time, Entry["FStop"].AsFloat(), Mode, Out.Tracks);
+            }
+        }
+
+        FinishSequenceVector(Transform->Location, false);
+        if (Transform->Rotation.bEnabled)
+        {
+            FinishSequenceVector(Transform->Rotation, true);
+        }
+
+        if (In.FOV > 0.0f)
+        {
+            KeySequenceCameraProperty(Sequence, Camera, "FOV", In.Start, In.FOV, ECurveInterpMode::Constant, Out.Tracks);
+        }
+        if (In.FStop > 0.0f)
+        {
+            KeySequenceCameraProperty(Sequence, Camera, "PostProcess.DepthOfFieldFStop", In.Start, In.FStop, ECurveInterpMode::Constant, Out.Tracks);
+        }
+
+        if (bFollows)
+        {
+            int32 LookAtIndex = Constants::kIndexNone;
+            CSequenceTrack_LookAt* LookAt = FindOrAddSequenceTrack<CSequenceTrack_LookAt>(Sequence, Camera, LookAtIndex);
+            LookAt->TargetBindingIndex = LookAtBinding;
+            LookAt->TargetOffset = LookAtBinding != Constants::kIndexNone ? LookAtOffset : LookAtPoint + LookAtOffset;
+            LookAt->bAutoFocus = In.bAutoFocus && In.FStop > 0.0f;
+            Out.Tracks.Add(LookAtIndex);
+        }
+
+        if (In.Handheld > 0.0f)
+        {
+            // The shake runs over whatever view is live, so its strength is keyed to this shot's range alone.
+            int32 ShakeIndex = Constants::kIndexNone;
+            CSequenceTrack_CameraShake* Shake = FindOrAddSequenceTrack<CSequenceTrack_CameraShake>(Sequence, Constants::kIndexNone, ShakeIndex);
+            KeySequenceCurve(Shake->Intensity.Curve, In.Start - 0.001f, 0.0f, ECurveInterpMode::Constant);
+            KeySequenceCurve(Shake->Intensity.Curve, In.Start, In.Handheld, ECurveInterpMode::Constant);
+            KeySequenceCurve(Shake->Intensity.Curve, In.End, 0.0f, ECurveInterpMode::Constant);
+            Out.Tracks.AddUnique(ShakeIndex);
+        }
+
+        if (In.bCut)
+        {
+            const int32 CutIndex = AddSequenceCut(Sequence, Camera, In.Start, In.End, In.BlendTime);
+            Out.Tracks.Add(CutIndex);
+        }
+        Sequence->Duration = Math::Max(Sequence->Duration, In.End);
+
+        Out.Camera = CameraName;
+        Out.CameraBinding = Camera;
+        MarkAssetDirty(Sequence);
+        return {};
+    }
+
+    FString CSequenceToolset::Playback(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
+    {
+        switch (In.Action)
+        {
+            case ESequencePlaybackAction::Play:  return SequencePlay(In, Out);
+            case ESequencePlaybackAction::State: return SequencePlaybackState(Out);
+            default:                             return SequenceControlPlayback(In, Out);
+        }
+    }
+
+
+    FString CMovieToolset::Render(const SMovieRenderParams& In, SMovieStatusResult& Out)
+    {
+        switch (In.Action)
+        {
+            case EMovieRenderAction::Status: return MovieRenderStatus(Out);
+            case EMovieRenderAction::Stop:   return MovieRenderStop(Out);
+            default:                         return MovieRenderStart(In, Out);
+        }
     }
 }

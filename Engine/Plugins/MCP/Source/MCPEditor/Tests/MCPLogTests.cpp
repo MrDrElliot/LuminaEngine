@@ -4,7 +4,7 @@
 #include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "MCPServer.h"
-#include "World/Entity/Components/NameComponent.h"
+#include "MCPTestToolset.h"
 
 using namespace Lumina;
 using namespace Lumina::MCP;
@@ -83,18 +83,16 @@ TEST(MCPLog, ADispatchedRequestIsLoggedWithItsOutcomeAndSession)
 TEST(MCPLog, AFailingToolCallIsLoggedWithItsToolArgumentsAndError)
 {
     FScopedOwner Cleanup;
-    ASSERT_TRUE((Agent::FToolRegistry::Get().Register<SNameComponent, SNameComponent>(
-        GOwner, "test.fails", "Always fails.", Agent::EToolEffect::ReadOnly, Agent::EToolThread::Any,
-        [](const SNameComponent&, SNameComponent&) { return Agent::FToolResult::Error("broken on purpose"); })));
+    ASSERT_GT(Agent::FToolRegistry::Get().RegisterToolset(GOwner, CMcpTestToolset::StaticClass()), 0);
 
     FServer Server;
     (void)Server.HandleMessage(
-        R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"test.fails","arguments":{"Name":"Torch"}}})", "");
+        R"({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"mcptest.fails","arguments":{"Name":"Torch"}}})", "");
 
     const TVector<TSharedPtr<const FTransaction>> Transactions = Snapshot(Server.GetLog());
     ASSERT_EQ(Transactions.Num(), 1);
     EXPECT_EQ(Transactions[0]->Method, "tools/call");
-    EXPECT_EQ(Transactions[0]->Tool, "test.fails");
+    EXPECT_EQ(Transactions[0]->Tool, "mcptest.fails");
     EXPECT_NE(Transactions[0]->Arguments.Find("Torch"), Constants::kIndexNone);
     EXPECT_EQ(Transactions[0]->Error, "broken on purpose");
 }

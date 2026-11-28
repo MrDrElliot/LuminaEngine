@@ -6,7 +6,7 @@ using Lumina;
 namespace LuminaSharp;
 
 // What CTaskLibrary cannot express, so the parallel fan-out plus a disposable wrapper over its raw handle.
-public static unsafe partial class Task
+public static unsafe partial class Jobs
 {
     // Lumina::Jobs::EJobPriority::Normal.
     private const int PriorityNormal = 1;
@@ -44,18 +44,18 @@ public static unsafe partial class Task
     }
 
     // Wraps CTaskLibrary.Run so a using block releases the native handle rather than the caller remembering.
-    public static TaskHandle Run(Action Body)
+    public static FJobHandle Run(Action Body)
     {
-        return new TaskHandle(CTaskLibrary.Run(ScriptCallback.Of(Body), PriorityNormal));
+        return new FJobHandle(CTaskLibrary.Run(ScriptCallback.Of(Body), PriorityNormal));
     }
 }
 
 // A value type cannot guard itself, so a second Dispose double-frees the native completion handle.
-public readonly struct TaskHandle : IDisposable
+public readonly struct FJobHandle : IDisposable
 {
     internal readonly ulong Handle;
 
-    internal TaskHandle(ulong Handle)
+    internal FJobHandle(ulong Handle)
     {
         this.Handle = Handle;
     }

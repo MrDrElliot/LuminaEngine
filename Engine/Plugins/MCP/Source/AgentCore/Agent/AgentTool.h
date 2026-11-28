@@ -1,10 +1,7 @@
 #pragma once
 
-#include "Containers/Function.h"
 #include "Containers/String.h"
-#include "Containers/StringView.h"
 #include "Core/Object/Class.h"
-#include "Core/Templates/LuminaTemplate.h"
 
 namespace Lumina::Agent
 {
@@ -26,67 +23,22 @@ namespace Lumina::Agent
         Any,
     };
 
-    struct FToolResult
-    {
-        // What a language model reads. A failure explains itself here rather than in a transport error.
-        FString Text;
-
-        bool bIsError = false;
-
-        NODISCARD static FToolResult Ok(FString InText)
-        {
-            FToolResult Result;
-            Result.Text = Move(InText);
-            return Result;
-        }
-
-        NODISCARD static FToolResult Error(FString InText)
-        {
-            FToolResult Result;
-            Result.Text     = Move(InText);
-            Result.bIsError = true;
-            return Result;
-        }
-    };
-
-    // Type erased, so one table can hold tools whose parameter types have nothing in common.
-    using FToolInvoke = TFunction<FToolResult(const void* Params, void* Result)>;
-
+    // One static function of a CAgentToolset, as the registry found it.
     struct FTool
     {
         FString Owner;
         FString Name;
         FString Description;
 
+        const FFunction* Function = nullptr;
+
+        // Set only when one struct parameter carries every argument, whose fields are then the arguments.
         CStruct* ParamsType = nullptr;
 
-        // Null when the tool answers with text alone and has no structured payload.
+        // Set only when one struct out parameter is the whole result.
         CStruct* ResultType = nullptr;
 
         EToolEffect Effect = EToolEffect::ReadOnly;
         EToolThread Thread = EToolThread::GameThread;
-
-        FToolInvoke Invoke;
-    };
-
-    // Holds one reflected struct in aligned storage, so no caller has to remember to destroy it.
-    class AGENTCORE_API FStructInstance
-    {
-    public:
-
-        explicit FStructInstance(CStruct* InType);
-        ~FStructInstance();
-
-        FStructInstance(const FStructInstance&) = delete;
-        FStructInstance& operator=(const FStructInstance&) = delete;
-
-        NODISCARD void* Get() const { return Storage; }
-        NODISCARD CStruct* GetType() const { return Type; }
-        NODISCARD bool IsValid() const { return Storage != nullptr; }
-
-    private:
-
-        CStruct* Type    = nullptr;
-        void*    Storage = nullptr;
     };
 }

@@ -3,6 +3,7 @@ using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using Lumina;
 
 namespace LuminaSharp;
@@ -47,14 +48,14 @@ internal sealed class FrameMarshalTarget : NativeObject
 
     // An async body that yields once, so the token is observably running before the tick completes it.
     [Function]
-    public async System.Threading.Tasks.Task MarshalAsync(int Value)
+    public async Task MarshalAsync(int Value)
     {
-        AsyncGate = new System.Threading.Tasks.TaskCompletionSource();
+        AsyncGate = new TaskCompletionSource();
         await AsyncGate.Task;
         AsyncSeen = Value;
     }
 
-    internal static System.Threading.Tasks.TaskCompletionSource? AsyncGate;
+    internal static TaskCompletionSource? AsyncGate;
     internal static int AsyncSeen;
 
     // A delegate and an instanced struct name the slot they view, which the frame binder used to refuse.
