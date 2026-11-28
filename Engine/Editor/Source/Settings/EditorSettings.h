@@ -520,7 +520,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Layout", ClampMin = 32.0f, ClampMax = 256.0f)
         float TileSize = 86.0f;
 
-        PROPERTY(Editable, Category = "Layout")
+        PROPERTY(Editable, Segmented, Category = "Layout")
         EContentBrowserSortMode SortMode = EContentBrowserSortMode::Name;
 
         PROPERTY(Editable, Category = "Layout")
