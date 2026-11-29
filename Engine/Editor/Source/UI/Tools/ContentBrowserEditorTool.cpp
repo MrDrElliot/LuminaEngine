@@ -2878,9 +2878,11 @@ namespace Lumina
 
     void FContentBrowserEditorTool::DrawDirectoryBrowser(bool bIsFocused, ImVec2 Size)
     {
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorColors::PanelBg());
+        
         // ResizeX turns the size argument into a first-use default and persists the user's width.
         ImGui::BeginChild("Directories", Size, ImGuiChildFlags_ResizeX, ImGuiWindowFlags_HorizontalScrollbar);
-
+        
         // The widget owns the popup, so pushing here is the only way it picks up the same styling.
         ImGuiX::PushMenuWindowStyle();
 
@@ -2908,6 +2910,8 @@ namespace Lumina
         RevealPendingDirectory();
 
         ImGui::EndChild();
+        
+        ImGui::PopStyleColor();
     }
 
     void FContentBrowserEditorTool::RevealPendingDirectory()
