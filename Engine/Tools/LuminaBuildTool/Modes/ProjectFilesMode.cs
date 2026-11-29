@@ -12,6 +12,9 @@ namespace LuminaBuildTool.Modes;
 /// <summary>Resolves every target in every configuration, then hands the graphs to a generator.</summary>
 public static class ProjectFilesMode
 {
+    // A script-only project has no target of its own and is opened through the engine's.
+    private const string EngineTargetName = "Lumina";
+
     public static int Run(CommandLine Arguments, BuildDirectories Directories)
     {
         RulesAssembly Assembly = RulesAssembly.Create(Directories, Arguments.HasFlag("RecompileRules"));
@@ -19,6 +22,18 @@ public static class ProjectFilesMode
         Generate(Arguments, Directories, Assembly);
 
         return 0;
+    }
+
+    // A project builds only its own targets, since an engine target relinks binaries every open editor shares.
+    internal static IReadOnlyList<string> SelectWorkspaceTargets(BuildDirectories Directories, IEnumerable<string> Names, Func<string, string> LocationOf)
+    {
+        if (Directories.ProjectRoot is null)
+        {
+            return Names.ToList();
+        }
+
+        List<string> ProjectOwned = Names.Where(N => Directories.IsProjectOwned(LocationOf(N))).ToList();
+        return ProjectOwned.Count > 0 ? ProjectOwned : new List<string> { EngineTargetName };
     }
 
     /// <summary>Writes the IDE workspace for every resolvable target.</summary>
@@ -44,7 +59,8 @@ public static class ProjectFilesMode
         List<string> SkippedTargets = new();
 
         // Suites are synthesized rather than declared, so they join here to get a runnable project the IDE can discover.
-        IEnumerable<string> TargetAndSuiteNames = Assembly.TargetNames.Concat(Assembly.DiscoveredTestSuites.Keys);
+        IEnumerable<string> TargetAndSuiteNames = SelectWorkspaceTargets(
+            Directories, Assembly.TargetNames.Concat(Assembly.DiscoveredTestSuites.Keys), Assembly.GetTargetLocation);
 
         foreach (string TargetName in TargetAndSuiteNames.OrderBy(N => N, StringComparer.OrdinalIgnoreCase))
         {

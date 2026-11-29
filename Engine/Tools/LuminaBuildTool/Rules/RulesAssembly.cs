@@ -121,6 +121,17 @@ public sealed class RulesAssembly
         return ModuleFiles.TryGetValue(Name, out RulesFile? File) ? File.Location : string.Empty;
     }
 
+    // Where a target or synthesized suite was declared, so a project can tell its own targets from the engine's.
+    public string GetTargetLocation(string Name)
+    {
+        if (TestSuites.TryGetValue(Name, out TestSuite? Suite))
+        {
+            return Suite.SourceDirectory;
+        }
+
+        return TargetFiles.TryGetValue(Name, out RulesFile? File) ? File.Location : string.Empty;
+    }
+
     public IEnumerable<string> GetAllRulesFilePaths()
     {
         foreach (RulesFile File in TargetFiles.Values)
