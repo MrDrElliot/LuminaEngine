@@ -162,6 +162,11 @@ namespace Lumina
         void OnAssetLoadFinished() final;
         void EndFrame() override;
         void DrawViewportToolbar(const FUpdateContext& UpdateContext) override;
+        
+        // Escape deselects as an AfterViewport action, so anything more specific gets the press first.
+        // Shared by the world and prefab editors; call it before any later action that falls back on Escape.
+        void RegisterDeselectAllAction();
+        
         NODISCARD bool DrawsViewModeInViewportToolbar() const override { return true; }
 
         void MarkSceneDirty();

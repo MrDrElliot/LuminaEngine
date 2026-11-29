@@ -4,6 +4,7 @@
 #include "Transactions/EntityStorageConvertCommand.h"
 #include "World/ECS/Registry.h"
 #include "WorldEditorTool.h"
+#include "EditorKeyRouter.h"
 #include "Core/CoreEditorDelegates.h"
 #include "UI/EditorUI.h"
 #include "Core/Math/Math.h"
@@ -848,8 +849,18 @@ namespace Lumina
             ResyncSelectionFromRegistry();
         }
 
+        // Over the viewport, stopping is the last step of Escape, after deselect (the "Stop Play / Simulate" action).
+        // Anywhere else nothing there takes Escape, so it stops at once, as the toolbar's check used to.
+        // bViewportHovered is last frame's here, since FEditorUI sets it later, when the viewport draws.
+        // Game focus hides the toolbar and hands Escape to the game, so it is left alone then, as before.
+        if (HasSimulatingWorld() && !bViewportHovered && !FInputViewportRegistry::Get().IsGameInputFocused()
+            && EditorKeyRouter::Consume(ImGuiKey_Escape))
+        {
+            StopSimulationFromEscape();
+        }
+
         FSceneEditorTool::Update(UpdateContext);
-        
+
         TickEjectState();
 
         if (bStopPlayRequested)
@@ -1176,6 +1187,9 @@ namespace Lumina
                 GroupSelectedEntities();
             }, Hovered});
 
+        // Escape's AfterViewport actions, in priority order: "Stop Play / Simulate" below must stay registered after this.
+        RegisterDeselectAllAction();
+
         RegisterAction({"Drop to Floor", "Selection", "Project the selection straight down onto the nearest mesh",
             FInputChord{ImGuiKey_End}, [this]
             {
@@ -1252,6 +1266,19 @@ namespace Lumina
         
         RegisterAction({"Save Camera Bookmark", "Camera", "Ctrl+1..9 saves the camera into the matching slot",
             FInputChord{}, nullptr});
+
+        // After Deselect All, which steps aside once nothing is selected, so the first Escape deselects and the next stops.
+        // This covers the viewport; Update stops at once when the mouse is elsewhere, since nothing else there takes Escape.
+        // Game focus hands Escape to the game, so it is left alone then (Shift+Escape stops from OnEvent instead).
+        RegisterAction({
+            .Name         = "Stop Play / Simulate",
+            .Category     = "Play",
+            .Description  = "End Play or Simulate, once Escape has nothing else to cancel or deselect",
+            .DefaultChord = FInputChord{ImGuiKey_Escape},
+            .Callback     = [this] { StopSimulationFromEscape(); },
+            .CanExecute   = [this] { return HasSimulatingWorld() && !FInputViewportRegistry::Get().IsGameInputFocused(); },
+            .Phase        = EEditorActionPhase::AfterViewport,
+        });
     }
 
     void FWorldEditorTool::RegisterEditorModes()
@@ -2056,7 +2083,7 @@ namespace Lumina
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 ImGui::SetTooltip(LE_ICON_EYEDROPPER " Click an entity to assign (Esc to cancel)");
 
-                if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+                if (EditorKeyRouter::Consume(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
                     PickCtx.Broker->Cancel();
                 }
@@ -2121,6 +2148,13 @@ namespace Lumina
                 if (ImGui::IsMouseDown(ImGuiMouseButton_Left) && SelectionBox.bActive)
                 {
                     SelectionBox.Current = MousePosInViewport;
+                }
+
+                // While the box is visible, Escape abandons it. Selection only changes on release, so there is nothing to restore,
+                // and claiming the press here, ahead of the viewport's fallbacks, keeps "Deselect All" from also firing.
+                if (SelectionBox.bActive && bLeftDragging && EditorKeyRouter::Consume(ImGuiKey_Escape))
+                {
+                    SelectionBox.bActive = false;
                 }
 
                 if (SelectionBox.bActive && bLeftDragging)
@@ -3269,6 +3303,18 @@ namespace Lumina
         }
     }
 
+    void FWorldEditorTool::StopSimulationFromEscape()
+    {
+        if (bGamePreviewRunning)
+        {
+            SetWorldPlayInEditor(false);
+        }
+        else if (bSimulatingWorld)
+        {
+            SetWorldNewSimulate(false);
+        }
+    }
+
     void FWorldEditorTool::DrawSimulationControls(float ButtonSize)
     {
         const ImVec2 BtnSize = ImVec2(ButtonSize, ButtonSize);
@@ -3329,11 +3375,7 @@ namespace Lumina
             }
             else
             {
-                if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                {
-                    SetWorldNewSimulate(false);
-                }
-
+                // Escape stops it from FWorldEditorTool::Update, ahead of the other Escape handlers.
                 DrawPauseResumeButton(BtnSize);
 
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.9f, 0.5f, 0.1f, 0.9f));
@@ -3369,11 +3411,8 @@ namespace Lumina
             {
                 ImGui::SetTooltip("Stop Game Preview");
             }
-            
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-            {
-                SetWorldPlayInEditor(false);
-            }
+
+            // Escape stops it from FWorldEditorTool::Update, ahead of the other Escape handlers.
         }
     }
 

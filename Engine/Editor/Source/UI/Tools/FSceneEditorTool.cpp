@@ -7,6 +7,7 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "EditorToolContext.h"
+#include "EditorKeyRouter.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Components/EditorEntityTags.h"
 #include "Config/Config.h"
@@ -3307,6 +3308,20 @@ namespace Lumina
         EditorEntityUtils::CycleGizmoOp(GuizmoOp);
     }
 
+    void FSceneEditorTool::RegisterDeselectAllAction()
+    {
+        // Steps aside with nothing selected, so a later Escape action (the world editor's stop play) gets the press.
+        RegisterAction({
+            .Name         = "Deselect All",
+            .Category     = "Selection",
+            .Description  = "Clear the entity selection, once Escape has nothing more specific to cancel",
+            .DefaultChord = FInputChord{ImGuiKey_Escape},
+            .Callback     = [this] { ClearSelectedEntities(); },
+            .CanExecute   = [this] { return !SelectedEntities.IsEmpty(); },
+            .Phase        = EEditorActionPhase::AfterViewport,
+        });
+    }
+
     void FSceneEditorTool::DrawViewportToolbar(const FUpdateContext& UpdateContext)
     {
         if (FInputViewportRegistry::Get().IsGameInputFocused())
@@ -3974,7 +3989,8 @@ namespace Lumina
                     });
                 }
 
-                if (Context.bInputEnabled && ImGui::IsKeyPressed(ImGuiKey_Escape))
+                // Claimed only with a handle picked, or Escape could never reach deselect for an entity with visualizers.
+                if (Context.bInputEnabled && HasVisualizerSubSelection() && EditorKeyRouter::Consume(ImGuiKey_Escape))
                 {
                     VisualizerInteraction.ClearSelection();
                 }

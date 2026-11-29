@@ -20,6 +20,19 @@ namespace Lumina
         FString ToDisplayString() const;
     };
 
+    // When an FEditorAction's chord is checked within the frame; see EditorKeyRouter.h.
+    enum class EEditorActionPhase : uint8
+    {
+        // In the tool's Update, before anything draws. Fires first, and claims its key.
+        Immediate,
+
+        // At the end of the tool's viewport, while it is hovered, and only if nothing claimed the key first.
+        // For a key that several things share, such as Escape, where this action is the fallback.
+        // Among AfterViewport actions on the same key, the first registered whose CanExecute passes wins,
+        // so a CanExecute that returns false hands the press to the next one.
+        AfterViewport,
+    };
+
     // A named editor command shown in Help > Keyboard Shortcuts, registered in OnInitialize.
     struct FEditorAction
     {
@@ -43,5 +56,8 @@ namespace Lumina
 
         // True for held-style actions such as arrow-key nudges that fire on each repeat tick.
         bool                bRepeatOnHold = false;
+
+        // Last, so existing positional initializers keep compiling.
+        EEditorActionPhase  Phase = EEditorActionPhase::Immediate;
     };
 }

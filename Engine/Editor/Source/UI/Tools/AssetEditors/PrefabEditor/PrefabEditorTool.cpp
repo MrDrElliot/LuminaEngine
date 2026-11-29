@@ -281,6 +281,8 @@ namespace Lumina
         RegisterAction({"Reset Transform", "Selection", "Reset the selected entities' local transform to identity",
             FInputChord{ImGuiKey_R, true, true}, [this]{ ResetSelectionTransform(); }, Hovered});
 
+        RegisterDeselectAllAction();
+
         // Advisory entries, inline-handled shortcuts surfaced under Help and Keybinds.
         RegisterAction({"Duplicate", "Selection", "Duplicate the selection in place",
             FInputChord{ImGuiKey_D, true}, nullptr});
