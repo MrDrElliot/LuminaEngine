@@ -139,6 +139,9 @@ namespace Lumina
         void SetEjectedFromPlay(bool bEject);
         void TickEjectState();
 
+        // Ends whichever of Play or Simulate is running; Escape's last step (see RegisterEditorActions).
+        void StopSimulationFromEscape();
+
         void DrawSimulationControls(float ButtonSize);
         void DrawPauseResumeButton(const ImVec2& ButtonSize);
         void DrawEjectButton(const ImVec2& ButtonSize);

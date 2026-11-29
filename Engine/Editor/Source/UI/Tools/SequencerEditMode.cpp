@@ -1,4 +1,5 @@
 #include "SequencerEditMode.h"
+#include "EditorKeyRouter.h"
 
 #include "Assets/AssetTypes/Audio/SoundBase.h"
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
@@ -688,7 +689,8 @@ namespace Lumina
                 bPlaying = !bPlaying;
             }
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            // Claimed only while playing, so a stopped sequencer leaves Escape for anything else.
+            if (bPlaying && EditorKeyRouter::Consume(ImGuiKey_Escape))
             {
                 bPlaying = false;
             }

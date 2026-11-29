@@ -369,7 +369,11 @@ namespace Lumina
         virtual void DrawHelpMenu() { DrawHelpTextRow("No Help Available", ""); }
         void DrawHelpTextRow(const char* Label, const char* Text) const;
 
+        // Immediate actions, from Update before anything draws.
         void TickEditorActions();
+
+        // AfterViewport actions, from the end of DrawViewport once everything else has had its chance at the key.
+        void TickLateEditorActions();
 
         FTransactionManager                 TransactionManager;
         IEditorToolContext*                 ToolContext = nullptr;
@@ -420,6 +424,8 @@ namespace Lumina
         // The same toolbar's top and right edges, so the speed scale bar can line up with its row and stay clear of it.
         float                               ViewportToolbarTop = 0.0f;
         float                               ViewportToolbarRight = 0.0f;
+        // bIsActiveTool as it was during this frame's Update, which FEditorUI clears before the viewport draws.
+        bool                                bActiveForLateActions = false;
         // The speed scale bar shows while the scale changes and fades out once it settles.
         float                               SpeedScaleOverlayAlpha = 0.0f;
         float                               LastSeenSpeedScale = -1.0f;

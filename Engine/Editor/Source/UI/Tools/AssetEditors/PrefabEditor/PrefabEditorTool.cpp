@@ -11,6 +11,7 @@
 #include "Core/Math/Math.h"
 #include "UI/Tools/ContentBrowserEditorTool.h"
 #include "UI/Tools/EditorToolContext.h"
+#include "UI/Tools/EditorKeyRouter.h"
 #include "UI/Tools/EditorEntityUtils.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
@@ -280,6 +281,8 @@ namespace Lumina
 
         RegisterAction({"Reset Transform", "Selection", "Reset the selected entities' local transform to identity",
             FInputChord{ImGuiKey_R, true, true}, [this]{ ResetSelectionTransform(); }, Hovered});
+
+        RegisterDeselectAllAction();
 
         // Advisory entries, inline-handled shortcuts surfaced under Help and Keybinds.
         RegisterAction({"Duplicate", "Selection", "Duplicate the selection in place",
@@ -1086,7 +1089,7 @@ namespace Lumina
             // Ending the transaction stops IsOver() blocking every future click after a mid-drag vanish.
             if (!bGizmoTargetValid && bImGuizmoUsedOnce)
             {
-                EndTransaction("Transform");
+                EndGizmoDragTransaction();
                 bImGuizmoUsedOnce = false;
             }
 
@@ -1097,6 +1100,15 @@ namespace Lumina
 
             if (!World->HasComponent<STransformComponent>(PivotEntity))
             {
+                return;
+            }
+
+            // Escape mid-drag puts the selection back where the drag started, claimed ahead of the viewport's fallbacks
+            // so "Deselect All" doesn't also fire. Before the matrix below is read, so the gizmo draws at the restored pivot.
+            if (bImGuizmoUsedOnce && EditorKeyRouter::Consume(ImGuiKey_Escape))
+            {
+                // Skipped for this frame, since cancelling an Alt-drag copy deletes the pivot entity read below.
+                CancelGizmoDrag();
                 return;
             }
 
@@ -1159,7 +1171,7 @@ namespace Lumina
                             Dragged.Add(Selected);
                         }
                     }
-                    BeginTransformTransaction(Dragged);
+                    BeginGizmoDragTransaction(Dragged);
 
                     bImGuizmoUsedOnce = true;
                 }
@@ -1229,7 +1241,7 @@ namespace Lumina
             }
             else if (bImGuizmoUsedOnce)
             {
-                EndTransaction("Transform");
+                EndGizmoDragTransaction();
                 bImGuizmoUsedOnce = false;
             }
         }();

@@ -1,6 +1,7 @@
 ﻿#include "EditorTool.h"
 
 #include "EditorToolContext.h"
+#include "EditorKeyRouter.h"
 #include "ToolFlags.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Animation/SkeletonDebugDraw.h"
@@ -64,6 +65,21 @@ namespace Lumina::EditorToolInternal
     // Range the mouse wheel moves the free camera's speed scale through while RMB is held, shared with its viewport indicator.
     constexpr float MinSpeedScale = 0.2f;
     constexpr float MaxSpeedScale = 100.0f;
+
+    // Exact modifiers and a press this frame; shared by both action phases so they can't drift apart.
+    bool IsChordTriggered(const FEditorAction& Action, const ImGuiIO& IO)
+    {
+        const FInputChord& Chord = Action.DefaultChord;
+        if (!Chord.IsValid() || !Action.Callback)
+        {
+            return false;
+        }
+        if (Chord.bCtrl != IO.KeyCtrl || Chord.bShift != IO.KeyShift || Chord.bAlt != IO.KeyAlt)
+        {
+            return false;
+        }
+        return ImGui::IsKeyPressed(Chord.Key, Action.bRepeatOnHold);
+    }
 
     // How far along Normal a mesh's origin sits when its bounds just touch a surface facing Normal.
     float RestingOffset(const SAABB& Bounds, const FVector3& Normal)
@@ -283,6 +299,9 @@ namespace Lumina
         LUMINA_PROFILE_TAG(*GetToolName());
         
         TickEditorCamera(UpdateContext.GetDeltaTime());
+
+        // FEditorUI clears bIsActiveTool right after Update, before the viewport draws, so the late actions keep a copy.
+        bActiveForLateActions = bIsActiveTool;
         TickEditorActions();
 
         // Mirrors DrawWorldGrid timing, so every tool calling the base Update gets skeletons free.
@@ -502,21 +521,52 @@ namespace Lumina
 
         for (const FEditorAction& Action : EditorActions)
         {
-            const FInputChord& Chord = Action.DefaultChord;
-            if (!Chord.IsValid() || !Action.Callback)
-            {
-                continue;
-            }
-            if (Chord.bCtrl  != IO.KeyCtrl)  continue;
-            if (Chord.bShift != IO.KeyShift) continue;
-            if (Chord.bAlt   != IO.KeyAlt)   continue;
-
-            const bool bTriggered = ImGui::IsKeyPressed(Chord.Key, Action.bRepeatOnHold);
-            if (!bTriggered)
+            if (Action.Phase != EEditorActionPhase::Immediate || !EditorToolInternal::IsChordTriggered(Action, IO))
             {
                 continue;
             }
             if (Action.CanExecute && !Action.CanExecute())
+            {
+                continue;
+            }
+
+            // Claimed so a later handler sharing the key, including an AfterViewport action, sees it was used.
+            EditorKeyRouter::Claim(Action.DefaultChord.Key);
+            Action.Callback();
+        }
+    }
+
+    void FEditorTool::TickLateEditorActions()
+    {
+        // Only for the focused tool, or the one whose viewport is under the mouse, so Escape in another tool
+        // (Terminal, Code Editor, Console, asset editors) never deselects or stops play here. Any of this tool's
+        // own panels count as focused, so Escape in the Outliner or Details still deselects.
+        const ImGuiIO& IO = ImGui::GetIO();
+        if (EditorActions.IsEmpty() || IO.WantTextInput || !(bActiveForLateActions || bViewportHovered))
+        {
+            return;
+        }
+
+        for (const FEditorAction& Action : EditorActions)
+        {
+            if (Action.Phase != EEditorActionPhase::AfterViewport || !EditorToolInternal::IsChordTriggered(Action, IO))
+            {
+                continue;
+            }
+
+            // ImGui closes a popup or cancels a drag on Escape before any handler runs, so that press was used even though nothing claimed it.
+            const ImGuiKey Key = Action.DefaultChord.Key;
+            if (Key == ImGuiKey_Escape && EditorKeyRouter::DidImGuiHandleEscape())
+            {
+                continue;
+            }
+
+            // Checked before claiming, so an action that steps aside leaves the press to the next one on the key.
+            if (Action.CanExecute && !Action.CanExecute())
+            {
+                continue;
+            }
+            if (!EditorKeyRouter::Consume(Key, Action.bRepeatOnHold))
             {
                 continue;
             }
@@ -1271,6 +1321,11 @@ namespace Lumina
         {
             DockNode->LocalFlags = ImGuiDockNodeFlags_NoDockingOverMe | ImGuiDockNodeFlags_NoTabBar;
         }
+
+        // Last in the viewport's frame, so the overlay, edit mode and toolbar have all had their chance at a shared key,
+        // and after everything above that holds the scene, since an action may stop play and tear the world down.
+        TickLateEditorActions();
+        EditorKeyRouter::NoteImGuiEscapeState();
     }
 
     bool FEditorTool::BeginViewportToolbarWindow(float& OutButtonSize)
@@ -2419,6 +2474,18 @@ namespace Lumina
                     ImGui::TableNextColumn();
                     const FString Chord = A->DefaultChord.ToDisplayString();
                     ImGui::TextUnformatted(Chord.IsEmpty() ? "-" : *Chord);
+
+                    // Several of these can share a key, so the tag shows they take turns rather than conflict.
+                    if (A->Phase == EEditorActionPhase::AfterViewport)
+                    {
+                        ImGui::SameLine();
+                        ImGui::TextDisabled("(fallback)");
+                        if (ImGui::IsItemHovered())
+                        {
+                            ImGui::SetTooltip("Fires only if nothing more specific used this key first.\n"
+                                              "Fallbacks on the same key are tried in the order listed.");
+                        }
+                    }
                 }
             }
             ImGui::EndTable();

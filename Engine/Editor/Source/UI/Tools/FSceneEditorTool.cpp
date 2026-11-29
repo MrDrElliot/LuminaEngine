@@ -7,6 +7,8 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "EditorToolContext.h"
+#include "EditorKeyRouter.h"
+#include "Transactions/EntityTransformCommand.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Components/EditorEntityTags.h"
 #include "Config/Config.h"
@@ -1166,7 +1168,7 @@ namespace Lumina
         return Copy;
     }
 
-    void FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label)
+    void FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label, bool bCommit)
     {
         BeginCreationTransaction();
 
@@ -1202,21 +1204,164 @@ namespace Lumina
         {
             AddSelectedEntity(New);
         }
-        EndTransaction(Label);
+        if (bCommit)
+        {
+            EndTransaction(Label);
+        }
         MarkSceneEntitiesDirty();
         OutlinerListView.MarkTreeDirty();
     }
 
     bool FSceneEditorTool::HandleAltDragCopy(bool bInputTaken)
     {
+        // An Alt-click that never became a drag would strand the copy's open transaction, so it commits on its own.
+        // Two frames, matching the window BeginGizmoDragTransaction allows for the drag to start.
+        if (bAltCopyTransactionOpen && !bImGuizmoUsedOnce && AltCopyFrame < ImGui::GetFrameCount() - 1)
+        {
+            EndTransaction("Duplicate");
+            bAltCopyTransactionOpen = false;
+            AltCopyOriginals.Reset();
+            AltCopyDuplicates.Reset();
+        }
+
         const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && GetCameraState().bGizmoHovered && !bImGuizmoUsedOnce && !bInputTaken;
         if (bAltGrabsGizmo && bViewportHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             const TVector<ECS::FEntity> ToCopy(SelectedEntities.begin(), SelectedEntities.end());
-            DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()));
+
+            // Left open, so the drag that follows adds its move to the same undo step.
+            DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()), "Duplicate", /*bCommit*/ false);
+
+            // DuplicateAndSelect selects the copies, or leaves the selection alone when nothing could be copied.
+            bool bCopied = false;
+            for (ECS::FEntity Selected : SelectedEntities)
+            {
+                if (!ToCopy.Contains(Selected))
+                {
+                    bCopied = true;
+                    break;
+                }
+            }
+
+            if (bCopied)
+            {
+                AltCopyOriginals        = ToCopy;
+                AltCopyDuplicates       = TVector<ECS::FEntity>(SelectedEntities.begin(), SelectedEntities.end());
+                AltCopyFrame            = ImGui::GetFrameCount();
+                bAltCopyTransactionOpen = TransactionManager.IsRecording();
+            }
         }
         GetCameraState().bGizmoHovered = false;
         return bAltGrabsGizmo;
+    }
+
+    void FSceneEditorTool::BeginGizmoDragTransaction(const TVector<ECS::FEntity>& Dragged)
+    {
+        // The copy is made on the click and the drag starts on that same frame, so an older copy is never this drag's.
+        bGizmoDragFromAltCopy = !AltCopyDuplicates.IsEmpty() && AltCopyFrame >= ImGui::GetFrameCount() - 1;
+
+        if (bGizmoDragFromAltCopy && bAltCopyTransactionOpen && TransactionManager.IsRecording())
+        {
+            // Into the copy's open transaction rather than a new one, which would discard it.
+            TransactionManager.Record(MakeUnique<FEntityTransformCommand>(World.Get(), Dragged));
+        }
+        else
+        {
+            if (bAltCopyTransactionOpen)
+            {
+                EndTransaction("Duplicate");
+                bAltCopyTransactionOpen = false;
+            }
+            if (!bGizmoDragFromAltCopy)
+            {
+                AltCopyOriginals.Reset();
+                AltCopyDuplicates.Reset();
+            }
+
+            // BeginTransaction serializes the whole registry twice per drag, so the transform-only record is used.
+            BeginTransformTransaction(Dragged);
+        }
+
+        // Kept apart from the undo record, which only an editor world opens, so a drag during Simulate can still be cancelled.
+        ECS::FRegistry& Registry = GetSceneRegistry();
+        GizmoDragStart.Reset();
+        GizmoDragStart.Reserve(Dragged.Num());
+        for (ECS::FEntity Entity : Dragged)
+        {
+            if (const STransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<STransformComponent>(Entity) : nullptr)
+            {
+                GizmoDragStart.Add({ Entity, Transform->GetLocation(), Transform->GetRotation(), Transform->GetScale() });
+            }
+        }
+    }
+
+    void FSceneEditorTool::EndGizmoDragTransaction()
+    {
+        EndTransaction(bGizmoDragFromAltCopy && bAltCopyTransactionOpen ? "Alt-Drag Copy" : "Transform");
+
+        bAltCopyTransactionOpen = false;
+        bGizmoDragFromAltCopy   = false;
+        AltCopyOriginals.Reset();
+        AltCopyDuplicates.Reset();
+        GizmoDragStart.Reset();
+    }
+
+    void FSceneEditorTool::CancelGizmoDrag()
+    {
+        ECS::FRegistry& Registry = GetSceneRegistry();
+
+        // Local transforms, as the drag writes them, so parented entities land back exactly.
+        for (const FGizmoDragStartTransform& Start : GizmoDragStart)
+        {
+            if (STransformComponent* Transform = Registry.IsValid(Start.Entity) ? Registry.TryGet<STransformComponent>(Start.Entity) : nullptr)
+            {
+                Transform->SetLocation(Start.Location);
+                Transform->SetRotation(Start.Rotation);
+                Transform->SetScale(Start.Scale);
+            }
+        }
+        GizmoDragStart.Reset();
+
+        // ImGuizmo has no cancel, but disabling it clears its using state. It only starts a new drag on a click,
+        // so the mouse button still being held after this doesn't grab the gizmo again.
+        ImGuizmo::Enable(false);
+        ImGuizmo::Enable(true);
+        bImGuizmoUsedOnce = false;
+
+        // Nothing was committed: the drag's record, and after an Alt-drag the copy's creation, are still open, so
+        // dropping them leaves no undo or redo entry behind. An editor world only; elsewhere there is no history.
+        if (TransactionManager.IsRecording())
+        {
+            AbortTransaction();
+        }
+
+        if (bGizmoDragFromAltCopy)
+        {
+            // Aborting the creation record discards the undo step but not the entities, so the copies go by hand.
+            ClearSelectedEntities();
+            for (ECS::FEntity Copy : AltCopyDuplicates)
+            {
+                if (Registry.IsValid(Copy))
+                {
+                    World->DestroyEntity(Copy);
+                }
+            }
+
+            for (ECS::FEntity Original : AltCopyOriginals)
+            {
+                if (Registry.IsValid(Original))
+                {
+                    AddSelectedEntity(Original);
+                }
+            }
+            MarkSceneEntitiesDirty();
+            OutlinerListView.MarkTreeDirty();
+        }
+
+        bAltCopyTransactionOpen = false;
+        bGizmoDragFromAltCopy   = false;
+        AltCopyOriginals.Reset();
+        AltCopyDuplicates.Reset();
     }
 
     void FSceneEditorTool::RemoveComponent(ECS::FEntity Entity, const CStruct* ComponentType)
@@ -3307,6 +3452,20 @@ namespace Lumina
         EditorEntityUtils::CycleGizmoOp(GuizmoOp);
     }
 
+    void FSceneEditorTool::RegisterDeselectAllAction()
+    {
+        // Steps aside with nothing selected, so a later Escape action (the world editor's stop play) gets the press.
+        RegisterAction({
+            .Name         = "Deselect All",
+            .Category     = "Selection",
+            .Description  = "Clear the entity selection, once Escape has nothing more specific to cancel",
+            .DefaultChord = FInputChord{ImGuiKey_Escape},
+            .Callback     = [this] { ClearSelectedEntities(); },
+            .CanExecute   = [this] { return !SelectedEntities.IsEmpty(); },
+            .Phase        = EEditorActionPhase::AfterViewport,
+        });
+    }
+
     void FSceneEditorTool::DrawViewportToolbar(const FUpdateContext& UpdateContext)
     {
         if (FInputViewportRegistry::Get().IsGameInputFocused())
@@ -3974,7 +4133,8 @@ namespace Lumina
                     });
                 }
 
-                if (Context.bInputEnabled && ImGui::IsKeyPressed(ImGuiKey_Escape))
+                // Claimed only with a handle picked, or Escape could never reach deselect for an entity with visualizers.
+                if (Context.bInputEnabled && HasVisualizerSubSelection() && EditorKeyRouter::Consume(ImGuiKey_Escape))
                 {
                     VisualizerInteraction.ClearSelection();
                 }

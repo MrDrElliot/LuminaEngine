@@ -1,4 +1,5 @@
 #include "ModelingEditMode.h"
+#include "EditorKeyRouter.h"
 
 #include <cmath>
 
@@ -290,7 +291,8 @@ namespace Lumina
             return;
         }
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+        // Only reached while placement is armed, so it claims Escape only when there is placement to cancel.
+        if (EditorKeyRouter::Consume(ImGuiKey_Escape))
         {
             if (bDragging)
             {
