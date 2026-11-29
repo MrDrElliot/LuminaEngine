@@ -519,6 +519,23 @@ namespace Lumina
         // An external move keeps the GUID, so a stale entry would otherwise leave a dangling old path.
         if (const FAssetDataPtr* SameGuid = Assets.FindAs(AssetData->AssetGUID, FGuidHash(), FAssetDataGuidEqual()))
         {
+            // Both files still exist, and the cache holds only the last one listed, so picking by order would flip the winner every launch.
+            const FAssetData& Listed = **SameGuid;
+            if (Listed.Path != AssetData->Path && Algo::BinarySearch(LastDiscoveryVisitedPaths, Listed.Path))
+            {
+                const bool bIncomingWins = AssetData->SourceMTimeNs != Listed.SourceMTimeNs ? AssetData->SourceMTimeNs > Listed.SourceMTimeNs : AssetData->Path < Listed.Path;
+                const FAssetData& Kept    = bIncomingWins ? *AssetData : Listed;
+                const FAssetData& Dropped = bIncomingWins ? Listed : *AssetData;
+                const FStringView KeptPath(*Kept.Path, Kept.Path.Len());
+                const FStringView DroppedPath(*Dropped.Path, Dropped.Path.Len());
+                LOG_ERROR("AssetRegistry: {} and {} share the GUID {}, so {} is ignored. Delete the stale copy, or duplicate it in the editor to give it its own GUID.",
+                          KeptPath, DroppedPath, Kept.AssetGUID, DroppedPath);
+                if (!bIncomingWins)
+                {
+                    return;
+                }
+            }
+
             const FStringView OldPathKey = VFS::RemoveExtension((*SameGuid)->Path);
             const FAssetDataPtr* OldKey = PathIndex.Find(OldPathKey);
             if (OldKey != nullptr && (*OldKey) == (*SameGuid))

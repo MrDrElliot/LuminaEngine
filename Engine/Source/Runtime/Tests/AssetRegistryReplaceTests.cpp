@@ -147,3 +147,62 @@ TEST(AssetRegistryReplace, AnAssetUnderADottedFolderKeepsItsLookalikeSibling)
     Registry.AssetDeleted(Nested->GetGUID());
     Registry.AssetDeleted(Sibling->GetGUID());
 }
+
+namespace
+{
+    FAssetData DiscoveredCopy(const FGuid& Guid, const char* Path, int64 MTimeNs)
+    {
+        FAssetData Data;
+        Data.AssetGUID     = Guid;
+        Data.AssetName     = "Skeleton";
+        Data.AssetClass    = "CSkeleton";
+        Data.Path          = Path;
+        Data.SourceMTimeNs = MTimeNs;
+        return Data;
+    }
+}
+
+// The cache keeps only the copy listed last, so picking by listing order made the two files trade places on every launch.
+TEST(AssetRegistryReplace, TwoFilesSharingAGuidKeepTheNewerWhicheverIsListedFirst)
+{
+    FAssetRegistry& Registry = FAssetRegistry::Get();
+    const FGuid Guid = FGuid::New();
+    const char* Newer = "/GuidClash/Edited/Skeleton.lasset";
+    const char* Older = "/GuidClash/Stale/Skeleton.lasset";
+    FAssetRegistryTestAccess::SetLastDiscovery(Registry, { FFixedString("/GuidClash") }, { FFixedString(Newer), FFixedString(Older) });
+
+    for (const bool bNewerFirst : { true, false })
+    {
+        FAssetRegistryTestAccess::ReplaceEntry(Registry, DiscoveredCopy(Guid, bNewerFirst ? Newer : Older, bNewerFirst ? 200 : 100));
+        FAssetRegistryTestAccess::ReplaceEntry(Registry, DiscoveredCopy(Guid, bNewerFirst ? Older : Newer, bNewerFirst ? 100 : 200));
+
+        const FAssetDataPtr Kept = Registry.GetAssetByGUID(Guid);
+        ASSERT_NE(Kept, nullptr);
+        EXPECT_EQ(Kept->Path, FFixedString(Newer)) << (bNewerFirst ? "newer listed first" : "older listed first");
+        EXPECT_EQ(Registry.GetAssetByPath(Older), nullptr);
+        Registry.AssetDeleted(Guid);
+    }
+
+    FAssetRegistryTestAccess::SetLastDiscovery(Registry, {}, {});
+}
+
+// A file moved outside the editor keeps its GUID, and its old path is gone from disk, so the new path takes over.
+TEST(AssetRegistryReplace, AFileMovedOutsideTheEditorTakesItsNewPathEvenWhenOlder)
+{
+    FAssetRegistry& Registry = FAssetRegistry::Get();
+    const FGuid Guid = FGuid::New();
+    const char* OldPath = "/GuidMove/Before/Skeleton.lasset";
+    const char* NewPath = "/GuidMove/After/Skeleton.lasset";
+
+    FAssetRegistryTestAccess::ReplaceEntry(Registry, DiscoveredCopy(Guid, OldPath, 200));
+    FAssetRegistryTestAccess::SetLastDiscovery(Registry, { FFixedString("/GuidMove") }, { FFixedString(NewPath) });
+    FAssetRegistryTestAccess::ReplaceEntry(Registry, DiscoveredCopy(Guid, NewPath, 100));
+
+    const FAssetDataPtr Moved = Registry.GetAssetByGUID(Guid);
+    ASSERT_NE(Moved, nullptr);
+    EXPECT_EQ(Moved->Path, FFixedString(NewPath));
+    EXPECT_EQ(Registry.GetAssetByPath(OldPath), nullptr);
+
+    Registry.AssetDeleted(Guid);
+    FAssetRegistryTestAccess::SetLastDiscovery(Registry, {}, {});
+}
