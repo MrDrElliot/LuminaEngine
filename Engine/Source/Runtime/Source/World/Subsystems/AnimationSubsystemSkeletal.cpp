@@ -26,36 +26,50 @@ namespace Lumina
     void CAnimationSubsystem::AttachEntityToSocket(ECS::FEntity Child, ECS::FEntity Parent,
         const FName& SocketOrBone)
     {
-        ECS::FRegistry* Registry = RegistryOf(GetWorld());
-        if (Registry == nullptr || !Registry->IsValid(Child) || !Registry->IsValid(Parent) || Child == Parent)
+        CWorld* World = GetWorld();
+        if (World == nullptr || Child == Parent)
         {
             return;
         }
 
-        // The socket system overwrites the local transform anyway, and the snap avoids a stale frame.
-        ECS::Utils::ReparentEntity(*Registry, Child, Parent, /*bPreserveWorld*/ false);
-
-        SSocketAttachmentComponent& Attachment = Registry->EmplaceOrReplace<SSocketAttachmentComponent>(Child);
-        Attachment.SocketName = SocketOrBone;
-
-        FMatrix4 SocketTransform;
-        STransformComponent* Transform = Registry->TryGet<ECS::Write<STransformComponent>>(Child);
-        if (Transform && SkeletalUtils::GetEntitySocketTransform(*Registry, Parent, SocketOrBone, SocketTransform))
+        World->EditStructure([Child, Parent, SocketOrBone](ECS::FRegistry& Registry)
         {
-            Transform->SetTransform(FTransform(SocketTransform * Attachment.RelativeTransform.GetMatrix()));
-        }
+            if (!Registry.IsValid(Child) || !Registry.IsValid(Parent))
+            {
+                return;
+            }
+
+            // The socket system overwrites the local transform anyway, and the snap avoids a stale frame.
+            ECS::Utils::ReparentEntity(Registry, Child, Parent, /*bPreserveWorld*/ false);
+
+            SSocketAttachmentComponent& Attachment = Registry.EmplaceOrReplace<SSocketAttachmentComponent>(Child);
+            Attachment.SocketName = SocketOrBone;
+
+            FMatrix4 SocketTransform;
+            STransformComponent* Transform = Registry.TryGet<ECS::Write<STransformComponent>>(Child);
+            if (Transform && SkeletalUtils::GetEntitySocketTransform(Registry, Parent, SocketOrBone, SocketTransform))
+            {
+                Transform->SetTransform(FTransform(SocketTransform * Attachment.RelativeTransform.GetMatrix()));
+            }
+        });
     }
 
     void CAnimationSubsystem::DetachEntityFromSocket(ECS::FEntity Entity)
     {
-        ECS::FRegistry* Registry = RegistryOf(GetWorld());
-        if (Registry == nullptr || !Registry->IsValid(Entity))
+        CWorld* World = GetWorld();
+        if (World == nullptr)
         {
             return;
         }
 
-        Registry->Remove<SSocketAttachmentComponent>(Entity);
-        ECS::Utils::ReparentEntity(*Registry, Entity, ECS::NullEntity, /*bPreserveWorld*/ true);
+        World->EditStructure([Entity](ECS::FRegistry& Registry)
+        {
+            if (Registry.IsValid(Entity))
+            {
+                Registry.Remove<SSocketAttachmentComponent>(Entity);
+                ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity, /*bPreserveWorld*/ true);
+            }
+        });
     }
 
     bool CAnimationSubsystem::HasSocket(ECS::FEntity Entity, const FName& SocketOrBone)

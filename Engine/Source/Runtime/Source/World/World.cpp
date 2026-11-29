@@ -1358,7 +1358,13 @@ namespace Lumina
 
     void CWorld::SetParent(ECS::FEntity Child, ECS::FEntity Parent, bool bKeepWorldTransform)
     {
-        ECS::Utils::ReparentEntity(EntityRegistry, Child, Parent, bKeepWorldTransform);
+        EditStructure([Child, Parent, bKeepWorldTransform](ECS::FRegistry& Registry)
+        {
+            if (Registry.IsValid(Child) && (Parent == ECS::NullEntity || Registry.IsValid(Parent)))
+            {
+                ECS::Utils::ReparentEntity(Registry, Child, Parent, bKeepWorldTransform);
+            }
+        });
     }
 
     ECS::FEntity CWorld::GetParent(ECS::FEntity Entity)

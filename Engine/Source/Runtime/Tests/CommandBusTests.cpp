@@ -9,7 +9,11 @@
 #include "TaskSystem/TaskSystem.h"
 #include "World/ECS/CommandBus.h"
 #include "World/ECS/Registry.h"
+#include "Core/Object/ObjectCore.h"
 #include "World/World.h"
+#include "World/Entity/Components/SocketAttachmentComponent.h"
+#include "World/Entity/Components/TransformComponent.h"
+#include "World/Subsystems/AnimationSubsystem.h"
 
 using namespace Lumina;
 
@@ -337,4 +341,47 @@ TEST(CommandBus, ThreadOutsideTheSchedulerRecordsWhileTheMainThreadFlushes)
     EXPECT_EQ(Ran, Count);
     EXPECT_EQ(Checksum, uint64(Count) * (Count - 1) / 2);
     EXPECT_EQ(Registry.NumEntities(), 0);
+}
+
+// A parallel system attaching or reparenting would relink the hierarchy under other readers, so the edit waits for the flush.
+TEST(CommandBus, AttachDetachAndReparentFromAParallelSystemWaitForTheFlush)
+{
+    RegisterPendingTypes();
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CAnimationSubsystem* Animation = NewObject<CAnimationSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    Animation->SetOwningWorld(World);
+
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Parent = Registry.Create();
+    const ECS::FEntity Child  = Registry.Create();
+    const ECS::FEntity Other  = Registry.Create();
+    for (const ECS::FEntity Entity : { Parent, Child, Other })
+    {
+        Registry.Emplace<STransformComponent>(Entity);
+    }
+
+    {
+        const ECS::FCommandBus::FDeferScope Scope(true);
+        Animation->AttachEntityToSocket(Child, Parent, FName("Hand"));
+        World->SetParent(Other, Parent);
+    }
+    EXPECT_FALSE(Registry.HasAll<SSocketAttachmentComponent>(Child));
+    EXPECT_EQ(World->GetParent(Child), ECS::NullEntity);
+    EXPECT_EQ(World->GetParent(Other), ECS::NullEntity);
+
+    World->FlushCommands();
+    ASSERT_TRUE(Registry.HasAll<SSocketAttachmentComponent>(Child));
+    EXPECT_EQ(Registry.Get<SSocketAttachmentComponent>(Child).SocketName, FName("Hand"));
+    EXPECT_EQ(World->GetParent(Child), Parent);
+    EXPECT_EQ(World->GetParent(Other), Parent);
+
+    {
+        const ECS::FCommandBus::FDeferScope Scope(true);
+        Animation->DetachEntityFromSocket(Child);
+    }
+    EXPECT_TRUE(Registry.HasAll<SSocketAttachmentComponent>(Child));
+
+    World->FlushCommands();
+    EXPECT_FALSE(Registry.HasAll<SSocketAttachmentComponent>(Child));
+    EXPECT_EQ(World->GetParent(Child), ECS::NullEntity);
 }

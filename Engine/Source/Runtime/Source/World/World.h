@@ -562,6 +562,18 @@ namespace Lumina
 
         NODISCARD auto& GetCommandBus(this auto& Self);
 
+        // Edit takes FRegistry&, and runs now on the main thread or at the next flush from a parallel system or worker.
+        template<typename TFunc>
+        void EditStructure(TFunc&& Edit)
+        {
+            if (ECS::FCommandBus::ShouldDefer())
+            {
+                CommandBus.Enqueue(Forward<TFunc>(Edit));
+                return;
+            }
+            Edit(EntityRegistry);
+        }
+
         // Every event queue the world owns, sent to from anywhere and read by systems and scripts.
         NODISCARD auto& GetEvents(this auto& Self);
 
