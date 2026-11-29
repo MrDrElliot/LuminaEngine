@@ -387,6 +387,37 @@ TEST(SystemSchedule, TheEngineTransformSystemsBeforePhysicsDeclareTheirOrder)
     EntitySystems::DestroyAll(SSystemContext(), World->Systems);
 }
 
+// A ragdoll writes its bones after physics, so attachments re-pose there or they trail the body by a frame.
+TEST(SystemSchedule, SocketAttachmentsFollowTheRagdollAfterPhysics)
+{
+    RegisterPendingTypes();
+
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    EntitySystems::CreateMissing(*World, {}, World->Systems);
+
+    TVector<CEntitySystem*> InStage;
+    const CEntitySystem* Ragdoll = nullptr;
+    const CEntitySystem* Sockets = nullptr;
+    for (const TStrongObjectPtr<CEntitySystem>& System : World->Systems)
+    {
+        if (!System->RunsInStage(EUpdateStage::PostPhysics))
+        {
+            continue;
+        }
+        InStage.Add(System.Get());
+        const FName Name = System->GetClass()->GetName();
+        Ragdoll = Name == FName("CRagdollSystem") ? System.Get() : Ragdoll;
+        Sockets = Name == FName("CSocketAttachmentSystem") ? System.Get() : Sockets;
+    }
+    ASSERT_NE(Ragdoll, nullptr);
+    ASSERT_NE(Sockets, nullptr) << "the socket pass has to run after physics";
+
+    const CWorld::FStageSchedule Stage = SystemSchedule::OrderStage(InStage, EUpdateStage::PostPhysics);
+    EXPECT_LT(IndexOf(Stage, Ragdoll), IndexOf(Stage, Sockets));
+    EXPECT_TRUE(SystemSchedule::DeclaresOrder(Ragdoll, Sockets, {}));
+    EntitySystems::DestroyAll(SSystemContext(), World->Systems);
+}
+
 TEST(SystemSchedule, TheEngineSystemSetReportsEverySystemItSchedules)
 {
     RegisterPendingTypes();

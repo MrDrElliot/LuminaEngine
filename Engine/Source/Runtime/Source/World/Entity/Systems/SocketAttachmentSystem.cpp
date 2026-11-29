@@ -63,6 +63,8 @@ namespace Lumina
         QueuesNoCommands();
 
         RequireUpdate(EUpdateStage::PrePhysics);
+        // Again after physics, since a ragdoll writes its parent's bones there and the cache skips every other parent.
+        RequireUpdate(EUpdateStage::PostPhysics);
         RequireUpdate(EUpdateStage::Paused);
         // Last of the transform writers before physics, so an attachment follows its parent's final pose for the frame.
         RunsAfter<CAnimationSystem, CEntityScriptSystem, CMovementComponentSystem, CProjectileSystem, CPathFollowSystem, CBuoyancySystem, CRagdollSystem>();
