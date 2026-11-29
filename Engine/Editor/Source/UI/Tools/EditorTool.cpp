@@ -790,6 +790,8 @@ namespace Lumina
     {
         const float UIScale = ImGuiX::GetUIScale();
 
+        const ImViewGuizmo::Style& Style = ImViewGuizmo::GetStyle();
+        
         // One text line tall: a speedometer icon, then the bar filling the Width.
         const float RowHeight = SpeedScaleIndicatorHeight();
         const float IconGap   = 4.0f * UIScale;
@@ -810,13 +812,11 @@ namespace Lumina
         const float Fraction = std::log(Clamped / MinScale) / std::log(MaxScale / MinScale);
 
         ImDrawList* DrawList = ImGui::GetWindowDrawList();
-        constexpr ImU32 SpeedometerColor = IM_COL32_WHITE;
-        constexpr ImU32 BadgeColor       = IM_COL32(150, 150, 150, 255);
 
         // A white speedometer icon.
         const ImVec2 CellMin(RowMin.x, RowMin.y);
         const ImVec2 CellMax(RowMin.x + RowHeight, RowMax.y);
-        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), SpeedometerColor, LE_ICON_SPLEDOMETER);
+        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), Style.toolButtonIconColor, LE_ICON_SPLEDOMETER);
 
         const float X = CellMax.x + IconGap;
 
