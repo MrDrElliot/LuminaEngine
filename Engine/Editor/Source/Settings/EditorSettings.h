@@ -147,6 +147,10 @@ namespace Lumina
         /** Fly speed multiplier while Shift is held. */
         PROPERTY(Editable, Category = "Movement", ClampMin = 1.0f, ClampMax = 100.0f)
         float FastMoveMultiplier = 10.0f;
+
+        /** How much the camera speed changes per mouse wheel tick while RMB is held. */
+        PROPERTY(Editable, Category = "Movement", ClampMin = 1.01f, ClampMax = 2.0f)
+        float SpeedScaleStep = 1.25f;
     };
 
     // Viewport ground grid, shared by every tool that draws one (world, prefab, mesh, ...).
