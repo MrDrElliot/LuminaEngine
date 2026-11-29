@@ -173,3 +173,51 @@ TEST(WorldSubsystem, NetSessionEventsBroadcastThroughDelegates)
     Net->DispatchSessionEvents();
     EXPECT_EQ(Log, FString("C3 D3 J L3 ")) << "each event is told once";
 }
+
+// The network runtime only sends these events while someone reads them, so the dispatch itself has to register that interest.
+TEST(WorldSubsystem, NetEntityEventsBroadcastThroughDelegates)
+{
+    RegisterPendingTypes();
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CNetSubsystem* Net = NewObject<CNetSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    Net->SetOwningWorld(World);
+
+    FString Log;
+    Net->OnOwnershipChanged.AddLambda([&Log](SNetOwnershipChangedEvent E) { Log += Lumina::Format("O{}:{}>{} ", E.Entity.Value, E.PreviousOwner, E.OwningConnectionId); });
+    Net->OnEntitySpawned.AddLambda([&Log](SNetEntitySpawnedEvent E) { Log += Lumina::Format("S{}:{} ", E.Entity.Value, E.NetGUID); });
+    Net->OnEntityDespawned.AddLambda([&Log](SNetEntityDespawnedEvent E) { Log += Lumina::Format("D{} ", E.NetGUID); });
+    Net->OnEntityTornOff.AddLambda([&Log](SNetEntityTornOffEvent E) { Log += Lumina::Format("T{} ", E.Entity.Value); });
+    Net->OnPredictedSpawnResolved.AddLambda([&Log](SNetPredictedSpawnEvent E) { Log += Lumina::Format("P{}:{} ", E.Key, E.bConfirmed ? 1 : 0); });
+    Net->DispatchSessionEvents();
+
+    ECS::FEventQueues* Queues = &World->GetEventQueues();
+    SNetOwnershipChangedEvent Owned;
+    Owned.Entity             = ECS::FEntity(7);
+    Owned.OwningConnectionId = 2;
+    ECS::SendEventIfRead(Queues, Owned);
+
+    SNetEntitySpawnedEvent Spawned;
+    Spawned.Entity  = ECS::FEntity(8);
+    Spawned.NetGUID = 40;
+    ECS::SendEventIfRead(Queues, Spawned);
+
+    SNetEntityDespawnedEvent Despawned;
+    Despawned.NetGUID = 41;
+    ECS::SendEventIfRead(Queues, Despawned);
+
+    SNetEntityTornOffEvent TornOff;
+    TornOff.Entity = ECS::FEntity(9);
+    ECS::SendEventIfRead(Queues, TornOff);
+
+    SNetPredictedSpawnEvent Predicted;
+    Predicted.Key        = 5;
+    Predicted.bConfirmed = true;
+    ECS::SendEventIfRead(Queues, Predicted);
+
+    Queues->Commit();
+    Net->DispatchSessionEvents();
+    EXPECT_EQ(Log, FString("O7:0>2 S8:40 D41 T9 P5:1 "));
+
+    Net->DispatchSessionEvents();
+    EXPECT_EQ(Log, FString("O7:0>2 S8:40 D41 T9 P5:1 ")) << "each event is told once";
+}

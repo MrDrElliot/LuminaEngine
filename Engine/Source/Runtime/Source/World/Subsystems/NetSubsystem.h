@@ -37,6 +37,26 @@ namespace Lumina
         PROPERTY(Hidden)
         TScriptDelegate<ENetLeaveReason> OnLeftHost;
 
+        // Both. An entity changed owner, told on the host when it reassigns one and on a client once it hears of it.
+        PROPERTY(Hidden)
+        TScriptDelegate<SNetOwnershipChangedEvent> OnOwnershipChanged;
+
+        // Client. A replicated entity's local copy was created with its baseline applied.
+        PROPERTY(Hidden)
+        TScriptDelegate<SNetEntitySpawnedEvent> OnEntitySpawned;
+
+        // Client. A replicated entity's local copy was destroyed, so only its NetGUID still names it.
+        PROPERTY(Hidden)
+        TScriptDelegate<SNetEntityDespawnedEvent> OnEntityDespawned;
+
+        // Both. An entity stopped being networked and lives on as a local entity.
+        PROPERTY(Hidden)
+        TScriptDelegate<SNetEntityTornOffEvent> OnEntityTornOff;
+
+        // Client. A spawn this peer predicted was confirmed by the host, or refused, or never answered.
+        PROPERTY(Hidden)
+        TScriptDelegate<SNetPredictedSpawnEvent> OnPredictedSpawnResolved;
+
         // Called by the world at frame start, before the pause check, so a join while paused is still told.
         void DispatchSessionEvents();
 
@@ -126,5 +146,10 @@ namespace Lumina
     private:
 
         ECS::TEventReader<SNetSessionEvent> SessionEvents;
+        ECS::TEventReader<SNetOwnershipChangedEvent> OwnershipEvents;
+        ECS::TEventReader<SNetEntitySpawnedEvent> SpawnEvents;
+        ECS::TEventReader<SNetEntityDespawnedEvent> DespawnEvents;
+        ECS::TEventReader<SNetEntityTornOffEvent> TearOffEvents;
+        ECS::TEventReader<SNetPredictedSpawnEvent> PredictedSpawnEvents;
     };
 }

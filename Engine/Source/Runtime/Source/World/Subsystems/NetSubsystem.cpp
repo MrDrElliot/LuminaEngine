@@ -7,6 +7,18 @@
 
 namespace Lumina
 {
+    namespace NetSubsystemInternal
+    {
+        template<typename TEvent>
+        void Relay(ECS::FEventQueues& Queues, ECS::TEventReader<TEvent>& Reader, TScriptDelegate<TEvent>& Delegate)
+        {
+            for (const TEvent& Event : ECS::ReadEvents(Queues, Reader))
+            {
+                Delegate.Broadcast(Event);
+            }
+        }
+    }
+
     void CNetSubsystem::DispatchSessionEvents()
     {
         CWorld* World = GetWorld();
@@ -26,6 +38,14 @@ namespace Lumina
                 case ENetSessionEventKind::LeftHost:     OnLeftHost.Broadcast(Event.Reason);           break;
             }
         }
+
+        using namespace NetSubsystemInternal;
+        ECS::FEventQueues& Queues = World->GetEvents();
+        Relay(Queues, OwnershipEvents, OnOwnershipChanged);
+        Relay(Queues, SpawnEvents, OnEntitySpawned);
+        Relay(Queues, DespawnEvents, OnEntityDespawned);
+        Relay(Queues, TearOffEvents, OnEntityTornOff);
+        Relay(Queues, PredictedSpawnEvents, OnPredictedSpawnResolved);
     }
 
     bool CNetSubsystem::IsHost()
