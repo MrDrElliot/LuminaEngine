@@ -226,6 +226,9 @@ namespace Lumina
         FUNCTION()
         NODISCARD bool IsGameWorld() const { return WorldType == EWorldType::Game; }
 
+        // Tags the voices and listener moves this world makes, so the audio device can silence it while another world's window has focus.
+        NODISCARD uint64 GetAudioOwner() const { return reinterpret_cast<uint64>(this); }
+
         // Present in a game world while the project enables deterministic simulation, null otherwise.
         NODISCARD FSimulation* GetSimulation() const { return Simulation.get(); }
 

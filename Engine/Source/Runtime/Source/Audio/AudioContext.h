@@ -110,6 +110,13 @@ namespace Lumina
 		NODISCARD virtual bool IsBusMuted(EAudioBus Bus) const = 0;
 		virtual void SetBusPitch(EAudioBus Bus, float Pitch) = 0;
 
+		// Voices started and listener moves made from now on belong to Owner, which is how one world's audio is told apart from another's. Zero is nobody's.
+		virtual void SetVoiceOwner(uint64 Owner) = 0;
+
+		// Only Owner's voices and nobody's are heard and only they move the listener; the rest keep playing silently so they are in step when heard again. Zero hears everyone.
+		virtual void SetAudibleOwner(uint64 Owner) = 0;
+		NODISCARD virtual bool IsOwnerAudible(uint64 Owner) const = 0;
+
 		// 0 disables the bus's wet branch. The reverb network is built on first use.
 		virtual void SetBusReverbSend(EAudioBus Bus, float SendLevel) = 0;
 		NODISCARD virtual float GetBusReverbSend(EAudioBus Bus) const = 0;

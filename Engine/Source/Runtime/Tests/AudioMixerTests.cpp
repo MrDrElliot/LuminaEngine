@@ -672,3 +672,39 @@ TEST(AudioMixer, AVoiceStaysLiveUntilItIsReplacedOrStopped)
     EXPECT_FALSE(Mixer.IsVoiceLive(0, 11));
     EXPECT_EQ(Mixer.GetSlotGeneration(0), 11u);
 }
+
+TEST(AudioMixer, OnlyTheAudibleOwnersVoicesAndNobodysAreHeard)
+{
+    FAudioMixer Mixer;
+    ASSERT_TRUE(Mixer.Initialize(kMixRate, 1));
+    Mixer.SetVolumeSmoothing(0.0f);
+
+    FMixerConstantSource Server(1, 0.5f);
+    FMixerConstantSource Client(1, 0.25f);
+    FMixerConstantSource Editor(1, 0.125f);
+
+    FMixerVoiceDesc ServerVoice = MakeDesc(0, &Server);
+    ServerVoice.Owner = 1;
+    FMixerVoiceDesc ClientVoice = MakeDesc(1, &Client);
+    ClientVoice.Owner = 2;
+    ASSERT_TRUE(Mixer.StartVoice(ServerVoice));
+    ASSERT_TRUE(Mixer.StartVoice(ClientVoice));
+    ASSERT_TRUE(Mixer.StartVoice(MakeDesc(2, &Editor)));
+
+    TVector<float> Out(32, 0.0f);
+    const auto Settled = [&Mixer, &Out]()
+    {
+        Mixer.RenderAudio(Out.GetData(), 32);
+        Mixer.RenderAudio(Out.GetData(), 32);
+        return Out[31];
+    };
+
+    EXPECT_NEAR(Settled(), 0.875f, 1.0e-4f) << "with no audible owner set, every world is heard";
+
+    Mixer.SetAudibleOwner(2);
+    EXPECT_NEAR(Settled(), 0.375f, 1.0e-4f) << "the server's voice is silenced while the client is audible";
+    EXPECT_TRUE(Mixer.IsVoiceLive(0, 1)) << "a silenced voice keeps playing";
+
+    Mixer.SetAudibleOwner(1);
+    EXPECT_NEAR(Settled(), 0.625f, 1.0e-4f);
+}

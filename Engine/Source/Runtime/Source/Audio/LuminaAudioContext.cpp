@@ -438,6 +438,7 @@ namespace Lumina
 		Desc.Source     = Source.get();
 		Desc.bGenerated = bGenerated;
 		Desc.Params     = Play.Params;
+		Desc.Owner      = Play.Owner;
 
 		// Published before the start is queued, so the device thread never sees a slot without its source.
 		SlotSources[Slot] = Move(Source);
@@ -551,6 +552,7 @@ namespace Lumina
 		Play.Params    = Params;
 		Play.Data      = Data;
 		Play.StopEpoch = StopEpoch.load(Atomic::MemoryOrderRelaxed);
+		Play.Owner     = VoiceOwner.load(Atomic::MemoryOrderRelaxed);
 
 		if (!PendingPlays.TryEnqueue(Play))
 		{
@@ -581,6 +583,7 @@ namespace Lumina
 		Play.Params    = Params;
 		Play.Path      = FString(File);
 		Play.StopEpoch = StopEpoch.load(Atomic::MemoryOrderRelaxed);
+		Play.Owner     = VoiceOwner.load(Atomic::MemoryOrderRelaxed);
 
 		if (!PendingPlays.TryEnqueue(Play))
 		{
@@ -611,6 +614,7 @@ namespace Lumina
 		Play.Params    = Params;
 		Play.Stream    = Move(Stream);
 		Play.StopEpoch = StopEpoch.load(Atomic::MemoryOrderRelaxed);
+		Play.Owner     = VoiceOwner.load(Atomic::MemoryOrderRelaxed);
 
 		if (!PendingPlays.TryEnqueue(Play))
 		{
@@ -646,6 +650,7 @@ namespace Lumina
 		Play.Params    = Params;
 		Play.Graph     = Move(Instance);
 		Play.StopEpoch = StopEpoch.load(Atomic::MemoryOrderRelaxed);
+		Play.Owner     = VoiceOwner.load(Atomic::MemoryOrderRelaxed);
 
 		if (!PendingPlays.TryEnqueue(Play))
 		{
@@ -863,11 +868,20 @@ namespace Lumina
 
 	void FLuminaAudioContext::UpdateListener(uint32 ListenerIndex, FVector3 Position, FQuat Rotation, FVector3 Velocity)
 	{
+		// A silenced world keeps placing its own sounds, but the shared ears belong to the world being heard.
+		if (!IsOwnerAudible(VoiceOwner.load(Atomic::MemoryOrderRelaxed)))
+		{
+			return;
+		}
 		PostToMixer(FAudioCommand::MakeUpdateListener(ListenerIndex, Position, Rotation, Velocity));
 	}
 
 	void FLuminaAudioContext::SetListenerEnabled(uint32 ListenerIndex, bool bEnabled)
 	{
+		if (!IsOwnerAudible(VoiceOwner.load(Atomic::MemoryOrderRelaxed)))
+		{
+			return;
+		}
 		PostToMixer(FAudioCommand::MakeSetListenerEnabled(ListenerIndex, bEnabled));
 	}
 

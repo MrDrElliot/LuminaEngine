@@ -443,6 +443,7 @@ namespace Lumina
 			Voice.bPaused      = Desc.Params.bStartPaused;
 			Voice.bSpatialized = Desc.Params.bSpatialized;
 			Voice.Bus          = Desc.Params.Bus;
+			Voice.Owner        = Desc.Owner;
 			Voice.BaseVolume   = Desc.Params.Volume;
 			Voice.VolumeTarget = Desc.Params.Volume;
 			Voice.VolumeRamp   = 0.0f;
@@ -653,7 +654,8 @@ namespace Lumina
 
 	void FAudioMixer::ComputeVoiceGains(const FVoice& Voice, const FMixerListener& Listener, const FVector3& ToVoice, float* OutGains) const
 	{
-		float Gain = Voice.BaseVolume * Voice.OcclusionGain * Voice.FadeGain;
+		// Zero rather than skipped, so the gain ramps down instead of clicking and the voice keeps its place.
+		float Gain = IsOwnerAudible(Voice.Owner) ? Voice.BaseVolume * Voice.OcclusionGain * Voice.FadeGain : 0.0f;
 		float Pan  = Math::Clamp(Voice.Attenuation.Pan, -1.0f, 1.0f);
 
 		if (Voice.bSpatialized)

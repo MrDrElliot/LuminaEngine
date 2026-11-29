@@ -22,6 +22,7 @@ namespace Lumina
 		IAudioSource*    Source = nullptr;
 		bool             bGenerated = false;
 		SAudioPlayParams Params;
+		uint64           Owner = 0;
 	};
 
 	// One listener's pose, published by the pump and sampled by the mixer once per block.
@@ -93,6 +94,13 @@ namespace Lumina
 		void SetBusMuted(EAudioBus Bus, bool bMuted);
 		bool IsBusMuted(EAudioBus Bus) const;
 		void SetBusPitch(EAudioBus Bus, float Pitch);
+
+		void SetAudibleOwner(uint64 Owner) { AudibleOwner.store(Owner, Atomic::MemoryOrderRelaxed); }
+		bool IsOwnerAudible(uint64 Owner) const
+		{
+			const uint64 Audible = AudibleOwner.load(Atomic::MemoryOrderRelaxed);
+			return Owner == 0 || Audible == 0 || Owner == Audible;
+		}
 		void SetBusReverbSend(EAudioBus Bus, float Send);
 		float GetBusReverbSend(EAudioBus Bus) const;
 
@@ -123,6 +131,7 @@ namespace Lumina
 			bool bGenerated = false;
 
 			EAudioBus Bus = EAudioBus::SFX;
+			uint64    Owner = 0;
 
 			float BaseVolume = 1.0f;
 			// FadeTo ramps BaseVolume here, per frame, leaving FadeGain to the start and stop envelopes.
@@ -209,6 +218,7 @@ namespace Lumina
 
 		TAtomic<float> BusVolumes[NumAudioBuses];
 		TAtomic<bool>  BusMuted[NumAudioBuses];
+		TAtomic<uint64> AudibleOwner{0};
 		TAtomic<float> BusPitches[NumAudioBuses];
 		TAtomic<float> BusReverbSends[NumAudioBuses];
 

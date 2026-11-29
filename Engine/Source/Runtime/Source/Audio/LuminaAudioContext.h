@@ -77,6 +77,9 @@ namespace Lumina
 		void SetBusMuted(EAudioBus Bus, bool bMuted) override { Mixer.SetBusMuted(Bus, bMuted); }
 		bool IsBusMuted(EAudioBus Bus) const override { return Mixer.IsBusMuted(Bus); }
 		void SetBusPitch(EAudioBus Bus, float Pitch) override { Mixer.SetBusPitch(Bus, Pitch); }
+		void SetVoiceOwner(uint64 Owner) override { VoiceOwner.store(Owner, Atomic::MemoryOrderRelaxed); }
+		void SetAudibleOwner(uint64 Owner) override { Mixer.SetAudibleOwner(Owner); }
+		bool IsOwnerAudible(uint64 Owner) const override { return Mixer.IsOwnerAudible(Owner); }
 		void SetBusReverbSend(EAudioBus Bus, float SendLevel) override { Mixer.SetBusReverbSend(Bus, SendLevel); }
 		float GetBusReverbSend(EAudioBus Bus) const override { return Mixer.GetBusReverbSend(Bus); }
 
@@ -118,6 +121,7 @@ namespace Lumina
 			TSharedPtr<FAudioGraphInstance>    Graph;
 
 			uint32 StopEpoch = 0;
+			uint64 Owner = 0;
 		};
 
 		// A source unhooked from its slot, freed only once the device thread can no longer be reading it.
@@ -198,6 +202,9 @@ namespace Lumina
 		TAtomic<uint32> MaxActiveVoices{128};
 		TAtomic<uint64> DroppedVoices{0};
 		TAtomic<uint32> StopEpoch{0};
+
+		// Read by whichever thread starts a voice, while a world's update has it set.
+		TAtomic<uint64> VoiceOwner{0};
 
 		TAtomic<bool> bSuspended{false};
 

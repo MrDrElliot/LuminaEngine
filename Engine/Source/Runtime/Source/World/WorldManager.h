@@ -86,6 +86,9 @@ namespace Lumina
 
     private:
 
+        // Zero, so every world is heard, unless several game worlds tick at once.
+        NODISCARD uint64 FindAudibleOwner() const;
+
         TVector<TUniquePtr<FWorldContext>> Contexts;
     };
 

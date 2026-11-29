@@ -3254,19 +3254,60 @@ namespace Lumina
                 }
             }
         }
-        else if (ImGui::DockBuilderGetNode(Tool->GetCurrentDockspaceID()) == nullptr)
+        // Lost when none of the tool's windows is docked under its dockspace, as after a move from a location that never had a layout.
+        const auto HasDockingLayout = [Tool, dockspaceID]()
         {
-            ImVec2 dockspaceSize = ImGui::GetContentRegionAvail();
-            dockspaceSize.x = Math::Max(dockspaceSize.x, 1.0f);
-            dockspaceSize.y = Math::Max(dockspaceSize.y, 1.0f);
-
-            ImGui::DockBuilderAddNode(Tool->GetCurrentDockspaceID(), ImGuiDockNodeFlags_DockSpace);
-            ImGui::DockBuilderSetNodeSize(Tool->GetCurrentDockspaceID(), dockspaceSize);
-            if (!Tool->IsSingleWindowTool())
+            if (ImGui::DockBuilderGetNode(dockspaceID) == nullptr)
             {
-                Tool->InitializeDockingLayout(Tool->GetCurrentDockspaceID(), dockspaceSize);
+                return false;
             }
-            ImGui::DockBuilderFinish(Tool->GetCurrentDockspaceID());
+            if (Tool->IsSingleWindowTool())
+            {
+                return true;
+            }
+
+            for (const auto& Window : Tool->ToolWindows)
+            {
+                const FFixedString WindowName = FEditorTool::GetToolWindowName(*Window->Name, dockspaceID);
+                ImGuiID DockId = 0;
+                if (const ImGuiWindow* Found = ImGui::FindWindowByName(*WindowName))
+                {
+                    DockId = Found->DockId;
+                }
+                else if (const ImGuiWindowSettings* Settings = ImGui::FindWindowSettingsByID(ImHashStr(*WindowName)))
+                {
+                    DockId = Settings->DockId;
+                }
+
+                ImGuiDockNode* Node = DockId != 0 ? ImGui::DockContextFindNodeByID(ImGui::GetCurrentContext(), DockId) : nullptr;
+                if (Node != nullptr && ImGui::DockNodeGetRootNode(Node)->ID == dockspaceID)
+                {
+                    return true;
+                }
+            }
+            return false;
+        };
+
+        bool bLayoutPending = false;
+        if ((Tool->PrevLocationID == 0 || Tool->PrevLocationID == Tool->CurrLocationID) && !HasDockingLayout())
+        {
+            // A hidden or not yet sized window reports a placeholder extent, and splits made at it would be saved that way for every editor of the type.
+            constexpr float MinLayoutExtent = 64.0f;
+            if (ImGui::GetCurrentWindow()->Hidden || DockspaceSize.x < MinLayoutExtent || DockspaceSize.y < MinLayoutExtent)
+            {
+                bLayoutPending = !Tool->IsSingleWindowTool();
+            }
+            else
+            {
+                ImGui::DockBuilderRemoveNode(dockspaceID);
+                ImGui::DockBuilderAddNode(dockspaceID, ImGuiDockNodeFlags_DockSpace);
+                ImGui::DockBuilderSetNodeSize(dockspaceID, DockspaceSize);
+                if (!Tool->IsSingleWindowTool())
+                {
+                    Tool->InitializeDockingLayout(dockspaceID, DockspaceSize);
+                }
+                ImGui::DockBuilderFinish(dockspaceID);
+            }
         }
 
         // FIXME-DOCK, tabs of one tab bar currently have to share a single dockspace.
@@ -3275,6 +3316,9 @@ namespace Lumina
         {
             bVisible = false;
         }
+
+        // The tool's windows wait for its layout, or they would float at their smallest size over an empty dockspace.
+        const bool bDrawContents = bVisible && !bLayoutPending;
         
         const bool bIsLastFocusedTool = (LastActiveTool == Tool);
 
@@ -3307,7 +3351,7 @@ namespace Lumina
             CCameraSystem::ResolveActiveCameraView(ToolWorld->GetEntityRegistry());
         }
         
-        if (!bVisible)
+        if (!bDrawContents)
         {
             if (!Tool->IsSingleWindowTool())
             {

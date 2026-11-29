@@ -2,8 +2,11 @@
 #include "WorldManager.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Console/ConsoleVariable.h"
+#include "Audio/AudioContext.h"
+#include "Audio/AudioGlobals.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Profiler/Profile.h"
+#include "Input/InputViewport.h"
 #include "Renderer/ImmediateLineRenderer.h"
 #include "Renderer/RenderManager.h"
 #include "TaskSystem/TaskSystem.h"
@@ -43,6 +46,39 @@ namespace Lumina
                 World->AdvanceThrottle(NowSeconds);
             }
         }
+
+        // Several game worlds share the one audio device in multiplayer play, so only the focused window's is heard.
+        Audio::Context().SetAudibleOwner(FindAudibleOwner());
+    }
+
+    uint64 FWorldManager::FindAudibleOwner() const
+    {
+        int32  NumGameWorlds = 0;
+        CWorld* FirstShown   = nullptr;
+        for (const TUniquePtr<FWorldContext>& Context : Contexts)
+        {
+            CWorld* World = Context->World.Get();
+            if (World != nullptr && World->IsGameWorld() && World->IsTickingThisFrame())
+            {
+                ++NumGameWorlds;
+                FirstShown = FirstShown == nullptr && World->GetRenderer() != nullptr ? World : FirstShown;
+            }
+        }
+
+        if (NumGameWorlds < 2)
+        {
+            return 0;
+        }
+
+        const FInputViewport* Active = FInputViewportRegistry::Get().GetActiveViewport();
+        const CWorld* Focused = Active != nullptr ? Active->GetWorld() : nullptr;
+        if (Focused != nullptr && Focused->IsGameWorld() && Focused->IsTickingThisFrame())
+        {
+            return Focused->GetAudioOwner();
+        }
+
+        // No game window has focus yet, so the first one that draws is heard rather than all of them at once.
+        return FirstShown != nullptr ? FirstShown->GetAudioOwner() : 0;
     }
 
     void FWorldManager::UpdateWorlds(const FUpdateContext& UpdateContext)
@@ -57,8 +93,11 @@ namespace Lumina
                 continue;
             }
 
+            // Whatever this world starts playing is its own, which is how a world without focus is silenced.
+            Audio::Context().SetVoiceOwner(World->GetAudioOwner());
             World->Update(UpdateContext);
         }
+        Audio::Context().SetVoiceOwner(0);
     }
 
     void FWorldManager::BeginImmediateLines()
@@ -132,9 +171,11 @@ namespace Lumina
             World->TickPhysics();
 
             // Dispatched on the thread that stepped it, so the queue never outlives its frame.
+            Audio::Context().SetVoiceOwner(World->GetAudioOwner());
             World->DispatchPhysicsEvents();
             World->FlushCommands();
         }
+        Audio::Context().SetVoiceOwner(0);
     }
 
     void FWorldManager::ExtractWorlds()
