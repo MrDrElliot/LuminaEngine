@@ -11,6 +11,7 @@
 #include "Core/Math/Math.h"
 #include "UI/Tools/ContentBrowserEditorTool.h"
 #include "UI/Tools/EditorToolContext.h"
+#include "UI/Tools/EditorKeyRouter.h"
 #include "UI/Tools/EditorEntityUtils.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
@@ -1102,6 +1103,15 @@ namespace Lumina
                 return;
             }
 
+            // Escape mid-drag puts the selection back where the drag started, claimed ahead of the viewport's fallbacks
+            // so "Deselect All" doesn't also fire. Before the matrix below is read, so the gizmo draws at the restored pivot.
+            if (bImGuizmoUsedOnce && EditorKeyRouter::Consume(ImGuiKey_Escape))
+            {
+                // Skipped for this frame, since cancelling an Alt-drag copy deletes the pivot entity read below.
+                CancelGizmoDrag();
+                return;
+            }
+
             FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
             FMatrix4 PreManipulate = EntityMatrix;
 
@@ -1162,6 +1172,7 @@ namespace Lumina
                         }
                     }
                     BeginTransformTransaction(Dragged);
+                    CaptureGizmoDragStart(Dragged);
 
                     bImGuizmoUsedOnce = true;
                 }

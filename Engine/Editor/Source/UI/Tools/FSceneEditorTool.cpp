@@ -1215,9 +1215,117 @@ namespace Lumina
         {
             const TVector<ECS::FEntity> ToCopy(SelectedEntities.begin(), SelectedEntities.end());
             DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()));
+
+            // DuplicateAndSelect selects the copies, or leaves the selection alone when nothing could be copied.
+            bool bCopied = false;
+            for (ECS::FEntity Selected : SelectedEntities)
+            {
+                if (!ToCopy.Contains(Selected))
+                {
+                    bCopied = true;
+                    break;
+                }
+            }
+
+            if (bCopied)
+            {
+                AltCopyOriginals   = ToCopy;
+                AltCopyDuplicates  = TVector<ECS::FEntity>(SelectedEntities.begin(), SelectedEntities.end());
+                AltCopyFrame       = ImGui::GetFrameCount();
+                bAltCopyTransacted = CanTransact();
+            }
         }
         GetCameraState().bGizmoHovered = false;
         return bAltGrabsGizmo;
+    }
+
+    void FSceneEditorTool::CaptureGizmoDragStart(const TVector<ECS::FEntity>& Dragged)
+    {
+        ECS::FRegistry& Registry = GetSceneRegistry();
+
+        GizmoDragStart.Reset();
+        GizmoDragStart.Reserve(Dragged.Num());
+        for (ECS::FEntity Entity : Dragged)
+        {
+            if (const STransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<STransformComponent>(Entity) : nullptr)
+            {
+                GizmoDragStart.Add({ Entity, Transform->GetLocation(), Transform->GetRotation(), Transform->GetScale() });
+            }
+        }
+
+        // The copy is made on the click and the drag starts on that same frame, so an older copy is never this drag's.
+        bGizmoDragFromAltCopy = !AltCopyDuplicates.IsEmpty() && AltCopyFrame >= ImGui::GetFrameCount() - 1;
+        if (!bGizmoDragFromAltCopy)
+        {
+            AltCopyOriginals.Reset();
+            AltCopyDuplicates.Reset();
+        }
+    }
+
+    void FSceneEditorTool::CancelGizmoDrag()
+    {
+        ECS::FRegistry& Registry = GetSceneRegistry();
+
+        // Local transforms, as the drag writes them, so parented entities land back exactly.
+        for (const FGizmoDragStartTransform& Start : GizmoDragStart)
+        {
+            if (STransformComponent* Transform = Registry.IsValid(Start.Entity) ? Registry.TryGet<STransformComponent>(Start.Entity) : nullptr)
+            {
+                Transform->SetLocation(Start.Location);
+                Transform->SetRotation(Start.Rotation);
+                Transform->SetScale(Start.Scale);
+            }
+        }
+        GizmoDragStart.Reset();
+
+        // ImGuizmo has no cancel, but disabling it clears its using state. It only starts a new drag on a click,
+        // so the mouse button still being held after this doesn't grab the gizmo again.
+        ImGuizmo::Enable(false);
+        ImGuizmo::Enable(true);
+        bImGuizmoUsedOnce = false;
+
+        // The drag's transform record, which only an editor world opens. Nothing was committed, so nothing to undo.
+        if (TransactionManager.IsRecording())
+        {
+            AbortTransaction();
+        }
+
+        if (bGizmoDragFromAltCopy)
+        {
+            ClearSelectedEntities();
+
+            // The copy is its own committed undo step in an editor world; elsewhere there is no history, so delete the copies.
+            if (bAltCopyTransacted && TransactionManager.PeekUndoName() == FName("Duplicate"))
+            {
+                bRestoringTransaction = true;
+                TransactionManager.Undo();
+                bRestoringTransaction = false;
+            }
+            else
+            {
+                for (ECS::FEntity Copy : AltCopyDuplicates)
+                {
+                    if (Registry.IsValid(Copy))
+                    {
+                        World->DestroyEntity(Copy);
+                    }
+                }
+            }
+
+            for (ECS::FEntity Original : AltCopyOriginals)
+            {
+                if (Registry.IsValid(Original))
+                {
+                    AddSelectedEntity(Original);
+                }
+            }
+            MarkSceneEntitiesDirty();
+            OutlinerListView.MarkTreeDirty();
+        }
+
+        bGizmoDragFromAltCopy = false;
+        AltCopyOriginals.Reset();
+        AltCopyDuplicates.Reset();
     }
 
     void FSceneEditorTool::RemoveComponent(ECS::FEntity Entity, const CStruct* ComponentType)

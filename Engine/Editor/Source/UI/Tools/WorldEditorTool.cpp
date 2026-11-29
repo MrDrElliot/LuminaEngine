@@ -1663,8 +1663,24 @@ namespace Lumina
                 const SAABB PivotBounds(PivotWorld - FVector3(1.0f), PivotWorld + FVector3(1.0f));
                 const bool bPivotVisible = CameraComponent.GetViewVolume().GetFrustum().IsInside(PivotBounds);
 
+                // Escape mid-drag puts the selection back where the drag started. This runs inside the viewport overlay,
+                // ahead of its fallback actions, so claiming the press here keeps "Deselect All" from also firing.
+                // The gizmo is skipped for this one frame, since cancelling an Alt-drag copy deletes the pivot entity.
+                bool bGizmoDragCancelled = false;
+                if (bImGuizmoUsedOnce && EditorKeyRouter::Consume(ImGuiKey_Escape))
+                {
+                    CancelGizmoDrag();
+                    bGizmoDragCancelled = true;
+
+                    // Shift camera follow rode along with the drag, so it rides back too.
+                    MoveEditorCameraBy(-GizmoFollowOffset);
+                    GizmoFollowOffset      = FVector3(0.0f);
+                    bVertexSnapAnchorValid = false;
+                    bVertexSnapApplied     = false;
+                }
+
                 // Mid-drag stays drawn so ImGuizmo's release fires; otherwise bImGuizmoUsedOnce sticks and IsOver() blocks clicks.
-                if (bPivotVisible || bImGuizmoUsedOnce)
+                if ((bPivotVisible || bImGuizmoUsedOnce) && !bGizmoDragCancelled)
                 {
                     FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
 
@@ -1765,6 +1781,7 @@ namespace Lumina
                                 Dragged.Add(Selected);
                             }
                             BeginTransformTransaction(Dragged);
+                            CaptureGizmoDragStart(Dragged);
 
                             bImGuizmoUsedOnce = true;
                             GizmoFollowOffset = FVector3(0.0f);

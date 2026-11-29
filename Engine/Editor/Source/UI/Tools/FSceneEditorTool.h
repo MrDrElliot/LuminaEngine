@@ -69,6 +69,12 @@ namespace Lumina
         // Alt pressed on the gizmo copies the selection first, so the drag moves the copies; true while Alt holds the gizmo.
         bool HandleAltDragCopy(bool bInputTaken);
 
+        // Escape mid-drag: CaptureGizmoDragStart runs when a gizmo drag begins, and CancelGizmoDrag puts every
+        // dragged transform back, releases ImGuizmo, drops the open undo step and, after an Alt-drag copy, removes
+        // the copies and reselects the originals. The world editor also undoes its Shift camera follow itself.
+        void CaptureGizmoDragStart(const TVector<ECS::FEntity>& Dragged);
+        void CancelGizmoDrag();
+
         void SelectEntities(const TVector<ECS::FEntity>& Entities);
         void RevealEntityInOutliner(ECS::FEntity Entity);
 
@@ -402,6 +408,24 @@ namespace Lumina
         float                                   GuizmoSnapScale = 0.1f;
         bool                                    bGuizmoSnapEnabled = true;
         bool                                    bImGuizmoUsedOnce = false;
+
+        // Local transforms at the start of the current gizmo drag, kept apart from the undo record, which only
+        // exists in editor worlds, so a drag during Simulate can still be cancelled.
+        struct FGizmoDragStartTransform
+        {
+            ECS::FEntity Entity;
+            FVector3     Location;
+            FQuat        Rotation;
+            FVector3     Scale;
+        };
+        TVector<FGizmoDragStartTransform>       GizmoDragStart;
+
+        // The last Alt-drag copy, so cancelling the drag it starts can take the copies back out.
+        TVector<ECS::FEntity>                   AltCopyOriginals;
+        TVector<ECS::FEntity>                   AltCopyDuplicates;
+        int                                     AltCopyFrame = -10;
+        bool                                    bAltCopyTransacted = false;
+        bool                                    bGizmoDragFromAltCopy = false;
 
         IRenderScene*                           CameraPreviewScene = nullptr;
         int32                                   CameraPreviewHandle = -1;
