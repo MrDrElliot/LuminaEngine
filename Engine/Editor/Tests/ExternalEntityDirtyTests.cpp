@@ -266,7 +266,7 @@ TEST_F(ExternalEntityDirty, MovingOneEntityRewritesOnlyItsFile)
     const FStamps Before = Stamps();
 
     Tool->BeginTransformTransaction({ Moved });
-    Registry.Get<STransformComponent>(Moved).SetLocalLocation(FVector3(4.0f, 5.0f, 6.0f));
+    Registry.Get<STransformComponent>(Moved).SetLocation(FVector3(4.0f, 5.0f, 6.0f));
     Tool->EndTransaction("Move");
     EXPECT_FALSE(World->GetPackage()->IsDirty());
     EXPECT_EQ(Marked(), TVector<FName>{ GuidOf(Moved) });
@@ -283,7 +283,7 @@ TEST_F(ExternalEntityDirty, MovingOneEntityRewritesOnlyItsFile)
         if (EntityName.Name == FName("Moved"))
         {
             bFoundMoved = true;
-            EXPECT_EQ(Transform.GetLocalLocation(), FVector3(4.0f, 5.0f, 6.0f));
+            EXPECT_EQ(Transform.GetLocation(), FVector3(4.0f, 5.0f, 6.0f));
         }
     });
     EXPECT_TRUE(bFoundMoved) << "the manifest still lists the entity and its file holds the move";
@@ -435,7 +435,7 @@ TEST_F(ExternalEntityDirty, AnInlineWorldDirtiesItsPackageAsBefore)
     ASSERT_TRUE(SaveWhole());
 
     Tool->BeginTransformTransaction({ Moved });
-    World->GetEntityRegistry().Get<STransformComponent>(Moved).SetLocalLocation(FVector3(1.0f, 0.0f, 0.0f));
+    World->GetEntityRegistry().Get<STransformComponent>(Moved).SetLocation(FVector3(1.0f, 0.0f, 0.0f));
     Tool->EndTransaction("Move");
     EXPECT_TRUE(World->GetPackage()->IsDirty());
     EXPECT_TRUE(World->GetExternalEntityChanges().IsEmpty());
@@ -478,7 +478,7 @@ TEST_F(ExternalEntityDirty, AnEntityFileThatFailsToWriteStaysDirty)
     ASSERT_TRUE(SaveWhole());
 
     Tool->BeginTransformTransaction({ Moved });
-    Registry.Get<STransformComponent>(Moved).SetLocalLocation(FVector3(1.0f, 2.0f, 3.0f));
+    Registry.Get<STransformComponent>(Moved).SetLocation(FVector3(1.0f, 2.0f, 3.0f));
     Tool->EndTransaction("Move");
 
     FileSystem->SetReadOnly(true);
@@ -574,7 +574,7 @@ TEST_F(ExternalEntityDirty, UndoingAConvertBeforeSavingRestoresTheModeAndKeepsTh
     World->ConstructEntity("Kept");
     ASSERT_TRUE(SaveWhole());
     Tool->BeginTransformTransaction({ Moved });
-    World->GetEntityRegistry().Get<STransformComponent>(Moved).SetLocalLocation(FVector3(1.0f, 2.0f, 3.0f));
+    World->GetEntityRegistry().Get<STransformComponent>(Moved).SetLocation(FVector3(1.0f, 2.0f, 3.0f));
     Tool->EndTransaction("Move");
     const FStamps Before = Stamps();
 

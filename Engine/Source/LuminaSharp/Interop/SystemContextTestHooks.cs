@@ -28,7 +28,7 @@ internal static unsafe class SystemContextTestHooks
             Context.Remove<SNameComponent>(new FEntity(Existing));
             Context.Emplace(new FEntity(CopyTarget), in Unsafe.AsRef<SLifetimeComponent>((void*)SourceLifetime));
             Context.Destroy(new FEntity(Doomed));
-            Context.Patch<STransformComponent>(new FEntity(Existing), (ref STransformComponent Transform) => Transform.LocalTransform.Location.Z = 4.0f);
+            Context.Patch<STransformComponent>(new FEntity(Existing), (ref STransformComponent Transform) => Transform.Transform.Location.Z = 4.0f);
 
             Context.Defer(Exclusive =>
             {

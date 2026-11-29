@@ -599,8 +599,8 @@ namespace Lumina
         GetDefaultCameraPose(CameraLocation, CameraTarget);
 
         STransformComponent& CameraTransform = World->GetComponent<STransformComponent>(EditorEntity);
-        CameraTransform.SetLocalLocation(CameraLocation);
-        CameraTransform.SetLocalRotation(Math::FindLookAtRotation(CameraTarget, CameraLocation));
+        CameraTransform.SetLocation(CameraLocation);
+        CameraTransform.SetRotation(Math::FindLookAtRotation(CameraTarget, CameraLocation));
 
         World->GetCamera()->SetActiveCamera(EditorEntity);
     }
@@ -823,8 +823,8 @@ namespace Lumina
 
         STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
 
-        const FVector3 StartLocation = Transform.GetLocalLocation();
-        const FQuat    StartRotation = Transform.GetLocalRotation();
+        const FVector3 StartLocation = Transform.GetLocation();
+        const FQuat    StartRotation = Transform.GetRotation();
 
         FVector3 Pivot = CameraState.OrbitTarget;
         if (CameraState.Mode == EEditorCameraMode::Free)
@@ -841,7 +841,7 @@ namespace Lumina
                     }
                 }
 
-                CameraState.ViewGizmoPivot = StartLocation + Transform.GetLocalForward() * PivotDistance;
+                CameraState.ViewGizmoPivot = StartLocation + Transform.GetForward() * PivotDistance;
             }
 
             Pivot = CameraState.ViewGizmoPivot;
@@ -923,8 +923,8 @@ namespace Lumina
             Location -= DollyDelta;
         }
 
-        Transform.SetLocalLocation(Location);
-        Transform.SetLocalRotation(Rotation);
+        Transform.SetLocation(Location);
+        Transform.SetRotation(Rotation);
 
         // Carry both free-mode pivots along so a following tumble doesn't snap the view.
         CameraState.ViewGizmoPivot += PanDelta;
@@ -1564,7 +1564,7 @@ namespace Lumina
             return;
         }
 
-        FVector3 CurrentForward = EditorTransform.GetLocalForward();
+        FVector3 CurrentForward = EditorTransform.GetForward();
         CameraState.FocusFreePosition = EntityWorldLocation - CurrentForward * FocusDistance;
         CameraState.FocusFreeRotation = Math::FindLookAtRotation(EntityWorldLocation, CameraState.FocusFreePosition);
         CameraState.bFocusInterp      = true;
@@ -1581,7 +1581,7 @@ namespace Lumina
         if (Mode == EEditorCameraMode::Orbit && HasWorld() && EditorEntity != ECS::NullEntity
             && World->IsValidEntity(EditorEntity))
         {
-            const FVector3 Position = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocalLocation();
+            const FVector3 Position = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocation();
             const FVector3 Offset   = Position - CameraState.OrbitTarget;
             const float Distance = Math::Length(Offset);
 
@@ -1637,7 +1637,7 @@ namespace Lumina
             && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity)
             && World->HasComponent<STransformComponent>(EditorEntity))
         {
-            const FVector3 Location = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocalLocation();
+            const FVector3 Location = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocation();
             const float Distance = Math::Distance(Location, CameraState.LastFocusPoint);
             if (Distance > 0.1f)
             {
@@ -1690,7 +1690,7 @@ namespace Lumina
         }
 
         STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-        Transform.SetLocalLocation(Transform.GetLocalLocation() + Delta);
+        Transform.SetLocation(Transform.GetLocation() + Delta);
     }
 
     void FEditorTool::ApplyOrbitTransform()
@@ -1713,8 +1713,8 @@ namespace Lumina
 
         const FVector3 NewPosition = CameraState.OrbitTarget + Offset;
         STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-        Transform.SetLocalLocation(NewPosition);
-        Transform.SetLocalRotation(Math::FindLookAtRotation(CameraState.OrbitTarget, NewPosition));
+        Transform.SetLocation(NewPosition);
+        Transform.SetRotation(Math::FindLookAtRotation(CameraState.OrbitTarget, NewPosition));
     }
 
     void FEditorTool::DrawCameraModeSelector(float ItemWidth)
@@ -1880,15 +1880,15 @@ namespace Lumina
                 const float Alpha = 1.0f - std::exp(-CameraState.FocusInterpRate * static_cast<float>(DeltaTime));
                 if (CameraState.Mode == EEditorCameraMode::Free)
                 {
-                    const FVector3 NewLoc = Math::Mix(Transform.GetLocalLocation(), CameraState.FocusFreePosition, Alpha);
-                    const FQuat NewRot = Math::Slerp(Transform.GetLocalRotation(), CameraState.FocusFreeRotation, Alpha);
-                    Transform.SetLocalLocation(NewLoc);
-                    Transform.SetLocalRotation(NewRot);
+                    const FVector3 NewLoc = Math::Mix(Transform.GetLocation(), CameraState.FocusFreePosition, Alpha);
+                    const FQuat NewRot = Math::Slerp(Transform.GetRotation(), CameraState.FocusFreeRotation, Alpha);
+                    Transform.SetLocation(NewLoc);
+                    Transform.SetRotation(NewRot);
 
                     if (Math::Distance(NewLoc, CameraState.FocusFreePosition) < 1e-3f)
                     {
-                        Transform.SetLocalLocation(CameraState.FocusFreePosition);
-                        Transform.SetLocalRotation(CameraState.FocusFreeRotation);
+                        Transform.SetLocation(CameraState.FocusFreePosition);
+                        Transform.SetRotation(CameraState.FocusFreeRotation);
                         CameraState.bFocusInterp = false;
                     }
                 }
@@ -1926,9 +1926,9 @@ namespace Lumina
                     CameraState.OrthoFreeDistance - static_cast<float>(WheelDelta) * Zoom, 0.05f);
             }
 
-            const FVector3 Forward = Transform.GetLocalForward();
-            const FVector3 Right   = Transform.GetLocalRight();
-            const FVector3 Up      = Transform.GetLocalUp();
+            const FVector3 Forward = Transform.GetForward();
+            const FVector3 Right   = Transform.GetRight();
+            const FVector3 Up      = Transform.GetUp();
 
             // The pivot is captured once on the rising edge and owns the transform for the whole drag.
             if (bWantOrbitDrag)
@@ -1939,21 +1939,21 @@ namespace Lumina
                     float PivotDistance = 10.0f;
                     if (CameraState.bHasLastFocusPoint)
                     {
-                        const float FocusDistance = Math::Distance(Transform.GetLocalLocation(), CameraState.LastFocusPoint);
+                        const float FocusDistance = Math::Distance(Transform.GetLocation(), CameraState.LastFocusPoint);
                         if (FocusDistance > 0.1f)
                         {
                             PivotDistance = FocusDistance;
                         }
                     }
 
-                    CameraState.FreeOrbitPivot       = Transform.GetLocalLocation() + Forward * PivotDistance;
+                    CameraState.FreeOrbitPivot       = Transform.GetLocation() + Forward * PivotDistance;
                     CameraState.FreeOrbitDistance    = PivotDistance;
                     CameraState.bFreeOrbitPivotValid = true;
                     CameraState.bFreeOrbitActive     = true;
                     CameraState.Velocity             = FVector3(0.0f);
                 }
 
-                const FVector3 Offset = Transform.GetLocalLocation() - CameraState.FreeOrbitPivot;
+                const FVector3 Offset = Transform.GetLocation() - CameraState.FreeOrbitPivot;
                 const float Distance  = Math::Max(Math::Length(Offset), 0.05f);
 
                 // Spherical form and shared sensitivity match ApplyOrbitTransform so both modes tumble identically.
@@ -1973,8 +1973,8 @@ namespace Lumina
                     Distance * std::cos(PitchRad) * std::cos(YawRad));
 
                 const FVector3 NewLocation = CameraState.FreeOrbitPivot + NewOffset;
-                Transform.SetLocalLocation(NewLocation);
-                Transform.SetLocalRotation(Math::FindLookAtRotation(CameraState.FreeOrbitPivot, NewLocation));
+                Transform.SetLocation(NewLocation);
+                Transform.SetRotation(Math::FindLookAtRotation(CameraState.FreeOrbitPivot, NewLocation));
                 CameraState.FreeOrbitDistance = Distance;
                 return;
             }
@@ -2009,7 +2009,7 @@ namespace Lumina
             // Analytic decay; explicit Euler (v -= v*Drag*dt) flips sign below 10 FPS and stutters.
             CameraState.Velocity *= std::exp(-Drag * static_cast<float>(DeltaTime));
 
-            Transform.AddLocalLocation(CameraState.Velocity * static_cast<float>(DeltaTime) * CameraState.SpeedScale);
+            Transform.AddLocation(CameraState.Velocity * static_cast<float>(DeltaTime) * CameraState.SpeedScale);
 
             // Signs match the orbit pan so both modes feel the same, scaled to stay sane at any working scale.
             if (bWantPanDrag)
@@ -2023,7 +2023,7 @@ namespace Lumina
                 const float PanScale = PanReference * CameraSettings->PanSensitivity;
                 const FVector3 PanDelta = (Up * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * PanSignY)
                                         + (Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * PanSignX);
-                Transform.AddLocalLocation(PanDelta);
+                Transform.AddLocation(PanDelta);
 
                 if (CameraState.bFreeOrbitPivotValid)
                 {
@@ -2035,7 +2035,7 @@ namespace Lumina
             if (bWantLook)
             {
                 const FVector2 MouseDelta((float)Raw.GetMouseDeltaX(), (float)Raw.GetMouseDeltaY());
-                Transform.SetLocalRotation(AddMouseLook(Transform.GetLocalRotation(), MouseDelta * CameraSettings->LookSensitivity));
+                Transform.SetRotation(AddMouseLook(Transform.GetRotation(), MouseDelta * CameraSettings->LookSensitivity));
 
                 // In ortho the wheel is already spoken for as zoom, above.
                 if (!CameraState.bOrthographic)
@@ -2062,8 +2062,8 @@ namespace Lumina
                 if (bWantPanDrag)
                 {
                     const float PanScale = CameraState.OrbitDistance * CameraSettings->PanSensitivity;
-                    const FVector3 Right = Transform.GetLocalRight();
-                    const FVector3 Up    = Transform.GetLocalUp();
+                    const FVector3 Right = Transform.GetRight();
+                    const FVector3 Up    = Transform.GetUp();
                     CameraState.OrbitTarget += Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * PanSignX;
                     CameraState.OrbitTarget += Up    * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * PanSignY;
                 }
@@ -2687,7 +2687,7 @@ namespace Lumina
             FVector3 TerrainOrigin(0.0f);
             if (const STransformComponent* TerrainTransform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity))
             {
-                TerrainOrigin = TerrainTransform->GetLocalLocation();
+                TerrainOrigin = TerrainTransform->GetLocation();
             }
 
             FVector3 TerrainHit;

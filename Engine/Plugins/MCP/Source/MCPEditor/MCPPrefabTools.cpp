@@ -429,7 +429,7 @@ namespace Lumina
             }
             if (STransformComponent* Tx = Prefab->Registry.TryGet<STransformComponent>(E))
             {
-                Tx->SetLocalTransform(FTransform());
+                Tx->SetTransform(FTransform());
             }
         });
 

@@ -83,7 +83,7 @@ namespace Lumina
         }
 
         // Each channel group is opt-in, so a track can drive rotation while gameplay keeps owning position.
-        FTransform Local = Transform->LocalTransform;
+        FTransform Local = Transform->Transform;
         if (Location.bEnabled)
         {
             Local.SetLocation(Location.Evaluate(Context.Time));
@@ -603,9 +603,9 @@ namespace Lumina
             {
                 FRestoreEntry Entry;
                 Entry.Entity = Entity;
-                Entry.Location = Transform->GetLocalLocation();
-                Entry.Rotation = Transform->GetLocalRotation();
-                Entry.Scale = Transform->GetLocalScale();
+                Entry.Location = Transform->GetLocation();
+                Entry.Rotation = Transform->GetRotation();
+                Entry.Scale = Transform->GetScale();
                 RestoreState.Add(Entry);
             }
         }
@@ -654,9 +654,9 @@ namespace Lumina
 
                     if (STransformComponent* Transform = World->TryGetComponent<STransformComponent>(Entry.Entity))
                     {
-                        Transform->SetLocalLocation(Entry.Location);
-                        Transform->SetLocalRotation(Entry.Rotation);
-                        Transform->SetLocalScale(Entry.Scale);
+                        Transform->SetLocation(Entry.Location);
+                        Transform->SetRotation(Entry.Rotation);
+                        Transform->SetScale(Entry.Scale);
                     }
                 }
             }

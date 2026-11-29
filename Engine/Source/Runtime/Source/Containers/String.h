@@ -74,6 +74,25 @@ namespace Lumina
             return FString(Buffer.GetData(), Buffer.Len());
         }
 
+        // Visits each part between Separators, empty ones included, until Func returns false, and returns whether it reached the end.
+        template<typename TFunc>
+        bool ForEachPart(FStringView Text, char Separator, TFunc&& Func)
+        {
+            const char* Data = Text.GetData();
+            int32 Start = 0;
+            for (int32 Index = 0; Index <= (int32)Text.Len(); ++Index)
+            {
+                if (Index == (int32)Text.Len() || Data[Index] == Separator)
+                {
+                    if (!Func(FStringView(Data + Start, Index - Start)))
+                    {
+                        return false;
+                    }
+                    Start = Index + 1;
+                }
+            }
+            return true;
+        }
     }
 }
 

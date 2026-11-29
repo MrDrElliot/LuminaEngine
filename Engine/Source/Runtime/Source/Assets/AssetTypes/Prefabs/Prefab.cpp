@@ -636,7 +636,7 @@ namespace Lumina
 
             if (STransformComponent* RootTransform = WorldRegistry.TryGet<STransformComponent>(WorldRoot))
             {
-                RootTransform->SetLocalTransform(OffsetTransform);
+                RootTransform->SetTransform(OffsetTransform);
             }
             else
             {
@@ -667,7 +667,7 @@ namespace Lumina
         Registry.View<SPrefabComponent, ECS::Read<STransformComponent>>().ForEach(
             [&](ECS::FEntity, const SPrefabComponent& Node, const STransformComponent& Transform)
         {
-            PreCommitTransforms[Node.StableID] = Transform.LocalTransform;
+            PreCommitTransforms[Node.StableID] = Transform.Transform;
         });
         Registry.View<SPrefabComponent, SEntityScriptComponent>().ForEach(
             [&](ECS::FEntity, const SPrefabComponent& Node, const SEntityScriptComponent& Scripts)
@@ -768,8 +768,8 @@ namespace Lumina
                 continue;
             }
             auto Previous = PreCommitTransforms.Find(StableID);
-            const bool bUntouched = Previous != nullptr && Placed->LocalTransform == (*Previous);
-            if (bUntouched || Placed->LocalTransform == Authored->LocalTransform)
+            const bool bUntouched = Previous != nullptr && Placed->Transform == (*Previous);
+            if (bUntouched || Placed->Transform == Authored->Transform)
             {
                 Followers.Add(WorldE);
             }
@@ -909,7 +909,7 @@ namespace Lumina
         {
             for (const SPrefabPropertyOverride& O : Ledger->PropertyOverrides)
             {
-                OverriddenLeaves[O.EntityStableID][O.ComponentType].Add(O.PropertyPath);
+                OverriddenLeaves[O.EntityStableID][O.ComponentType].Add(PrefabOverride::CanonicalPath(O.ComponentType, O.PropertyPath));
             }
             for (const SPrefabComponentRef& C : Ledger->AddedComponents)
             {
@@ -1015,11 +1015,11 @@ namespace Lumina
                     {
                         // Gizmo moves record no override, so only a child still at the old prefab value follows the edit.
                         auto Previous = PreCommitTransforms.Find(NodeID);
-                        const FTransform& Authored = static_cast<const STransformComponent*>(SrcCompPtr)->LocalTransform;
+                        const FTransform& Authored = static_cast<const STransformComponent*>(SrcCompPtr)->Transform;
                         STransformComponent& Placed = WorldRegistry.Get<STransformComponent>(WorldE);
-                        if (Previous != nullptr && (*Previous) != Authored && Placed.LocalTransform == (*Previous))
+                        if (Previous != nullptr && (*Previous) != Authored && Placed.Transform == (*Previous))
                         {
-                            Placed.SetLocalTransform(Authored);
+                            Placed.SetTransform(Authored);
                         }
                     }
                     continue;
@@ -2341,7 +2341,7 @@ namespace Lumina
                 {
                     if (Override.EntityStableID == Target.NodeID && Override.ComponentType == Target.ComponentType->GetName())
                     {
-                        Paths.Add(Override.PropertyPath);
+                        Paths.Add(PrefabOverride::CanonicalPath(Override.ComponentType, Override.PropertyPath));
                     }
                 }
             }

@@ -38,7 +38,7 @@ namespace Lumina
             }
 
             // Projectiles are world-space (unparented), so local position is world position.
-            const FVector3 Start = Transform.GetLocalLocation();
+            const FVector3 Start = Transform.GetLocation();
             const FVector3 End = Start + Projectile.Velocity * Dt;
 
             // Sweep this frame's movement and take the nearest hit, ignoring own body and shooter.
@@ -78,7 +78,7 @@ namespace Lumina
 
             if (Hit.IsSet())
             {
-                Transform.SetLocalLocation(Hit->Location);
+                Transform.SetLocation(Hit->Location);
                 Projectile.bHasHit = true;
                 Projectile.Velocity = FVector3(0.0f);
 
@@ -105,7 +105,7 @@ namespace Lumina
             }
             else
             {
-                Transform.SetLocalLocation(End);
+                Transform.SetLocation(End);
             }
         };
 

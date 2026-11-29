@@ -150,7 +150,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += View.LocalTransform.Location.X;
+            Total += View.Transform.Location.X;
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = (int)Total;
@@ -187,7 +187,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += View.GetLocalLocation().X;
+            Total += View.GetLocation().X;
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = (int)Total;
@@ -226,7 +226,7 @@ internal static unsafe partial class InteropBenchHooks
             Seen = 0;
             foreach (var Row in Registry.View<Lumina.STransformComponent>().Each())
             {
-                Total += Row.First.LocalTransform.Location.X;
+                Total += Row.First.Transform.Location.X;
                 ++Seen;
             }
         }
@@ -250,7 +250,7 @@ internal static unsafe partial class InteropBenchHooks
             Seen = 0;
             foreach (var Row in Registry.View<Lumina.STransformComponent>().Each())
             {
-                Row.First.LocalTransform.Location.X += 1.0f;
+                Row.First.Transform.Location.X += 1.0f;
                 ++Seen;
             }
         }
@@ -298,7 +298,7 @@ internal static unsafe partial class InteropBenchHooks
             Seen = 0;
             foreach (var Row in Registry.View<Lumina.STransformComponent, Lumina.SBuoyancyComponent>().Each())
             {
-                Total += Row.First.LocalTransform.Location.X * Row.Second.Buoyancy;
+                Total += Row.First.Transform.Location.X * Row.Second.Buoyancy;
                 ++Seen;
             }
         }
@@ -515,7 +515,7 @@ internal static unsafe partial class InteropBenchHooks
         {
             for (int Index = 0; Index < Count; ++Index)
             {
-                Total += Registry.GetComponent<Lumina.STransformComponent>(new FEntity(Entities[Index])).LocalTransform.Location.X;
+                Total += Registry.GetComponent<Lumina.STransformComponent>(new FEntity(Entities[Index])).Transform.Location.X;
             }
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
@@ -538,7 +538,7 @@ internal static unsafe partial class InteropBenchHooks
             {
                 if (Registry.TryGetComponent<Lumina.STransformComponent>(new FEntity(Entities[Index])) is { } Transform)
                 {
-                    Total += Transform.Get().LocalTransform.Location.X;
+                    Total += Transform.Get().Transform.Location.X;
                 }
             }
         }

@@ -39,7 +39,7 @@ TEST(ProjectileNetProxy, ClientsFlySpawnOnlyMirrorsAndLeaveStreamedOnesAlone)
 
     FWorldTestAccess::TickStage(*World, EUpdateStage::PrePhysics, 0.1);
 
-    auto X = [&](ECS::FEntity Entity) { return Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x; };
+    auto X = [&](ECS::FEntity Entity) { return Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x; };
     EXPECT_NEAR(X(Owned), 1.0f, 1e-4f);
     EXPECT_NEAR(X(Mirror), 1.0f, 1e-4f) << "the mirror flies the same path the host does";
     EXPECT_NEAR(X(Streamed), 0.0f, 1e-4f) << "the host's snapshots move this one";

@@ -66,7 +66,7 @@ namespace Lumina
             World.SetLocation(Location);
             World.SetRotation(Rotation);
             World.SetScale(Current.GetScale());
-            XformMut.GetMut().SetLocalTransform(ECS::Utils::WorldToLocal(Transforms, Entity, World));
+            XformMut.GetMut().SetTransform(ECS::Utils::WorldToLocal(Transforms, Entity, World));
         }
     }
 

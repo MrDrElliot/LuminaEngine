@@ -39,7 +39,7 @@ namespace Lumina
                 Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<STransformComponent>>(Entity) : nullptr;
             if (Transform != nullptr)
             {
-                Out[i] = Transform->LocalTransform;
+                Out[i] = Transform->Transform;
             }
         }
     }
@@ -62,7 +62,7 @@ namespace Lumina
             }
 
             STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
-            Transform.SetLocalTransform(In[i]);
+            Transform.SetTransform(In[i]);
         }
     }
 

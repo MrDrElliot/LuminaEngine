@@ -42,7 +42,7 @@ namespace Lumina
         STransformComponent* Transform = Registry->TryGet<ECS::Write<STransformComponent>>(Child);
         if (Transform && SkeletalUtils::GetEntitySocketTransform(*Registry, Parent, SocketOrBone, SocketTransform))
         {
-            Transform->SetLocalTransform(FTransform(SocketTransform * Attachment.RelativeTransform.GetMatrix()));
+            Transform->SetTransform(FTransform(SocketTransform * Attachment.RelativeTransform.GetMatrix()));
         }
     }
 

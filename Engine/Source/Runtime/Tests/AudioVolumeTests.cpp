@@ -127,7 +127,7 @@ TEST_F(AudioSystemChangeTracking, AStationaryIdleSourceIsNotMarkedChanged)
     EXPECT_FALSE(TickChanges<SAudioSourceComponent>(Entity)) << "a source that neither moved nor plays has nothing to write";
 
     const FVector3 Moved(5.0f, 1.0f, 0.0f);
-    Registry.Get<STransformComponent>(Entity).LocalTransform.SetLocation(Moved);
+    Registry.Get<STransformComponent>(Entity).Transform.SetLocation(Moved);
     EXPECT_TRUE(TickChanges<SAudioSourceComponent>(Entity)) << "a moved source refreshes the position a deferred Play spawns at";
     EXPECT_EQ(Registry.Get<SAudioSourceComponent>(Entity).LastPosition, Moved);
 }

@@ -118,8 +118,8 @@ namespace Lumina
         
         STransformComponent& EditorTransform = World->GetComponent<STransformComponent>(EditorEntity);
 
-        FQuat Rotation = Math::FindLookAtRotation(World->GetEntityTransform(MeshEntity).GetLocation()+ FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocalLocation());
-        EditorTransform.SetLocalRotation(Rotation);
+        FQuat Rotation = Math::FindLookAtRotation(World->GetEntityTransform(MeshEntity).GetLocation()+ FVector3(0.0f, 0.85f, 0.0f), EditorTransform.GetLocation());
+        EditorTransform.SetRotation(Rotation);
     }
 
     void FSkeletonEditorTool::RefreshPreviewMesh()

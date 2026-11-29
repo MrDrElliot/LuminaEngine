@@ -16,6 +16,9 @@ namespace Lumina::PrefabOverride
      *  StructOps serializer). Such a component is overridden as one atomic value. */
     RUNTIME_API const FName& WholeValuePath();
 
+    // A leaf path stored before a property was renamed, spelled with the current names through each property's Aliases.
+    RUNTIME_API FName CanonicalPath(const FName& ComponentType, const FName& Path);
+
     /** Recursively diff a reflected component instance against its prefab baseline, emitting the
      *  delimiter-joined path ("Top" or "Nested.Field") of every serializable leaf that differs.
      *  Nested structs with reflected fields recurse; dynamic containers and opaque structs (math

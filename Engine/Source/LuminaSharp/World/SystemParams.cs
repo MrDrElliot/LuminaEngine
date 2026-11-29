@@ -196,7 +196,7 @@ public readonly unsafe struct Write<T> : IQueryTerm<Write<T>> where T : struct, 
     // The same row as a Read<T>, which never stamps.
     public Read<T> AsRead => new(Pointer);
 
-    // Returns whether it wrote, so an unchanged value leaves Changed<T> quiet, for example Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.LocalTransform.Location.X, 1.0f).
+    // Returns whether it wrote, so an unchanged value leaves Changed<T> quiet, for example Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.Transform.Location.X, 1.0f).
     public bool SetIfChanged<TField>(FieldOf<T, TField> Field, TField NewValue)
     {
         ref TField Dest = ref Field(in BypassChangeDetection());

@@ -1384,7 +1384,7 @@ namespace Lumina
             DeltaTransform.SetScale(FVector3(1.0f));
             Context.Patch<STransformComponent>(Entity, [DeltaTransform](STransformComponent& Transform)
             {
-                Transform.SetLocalTransform(Transform.LocalTransform * DeltaTransform);
+                Transform.SetTransform(Transform.Transform * DeltaTransform);
             });
         };
 

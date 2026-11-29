@@ -79,7 +79,7 @@ namespace LuminaTerrainCollisionTests
             }
 
             const ECS::FEntity Entity = Registry().Create();
-            Registry().Emplace<STransformComponent>(Entity).SetLocalLocation(Center);
+            Registry().Emplace<STransformComponent>(Entity).SetLocation(Center);
             STerrainComponent Terrain;
             Terrain.Resolution    = Resolution;
             Terrain.TileWorldSize = Size;
@@ -93,7 +93,7 @@ namespace LuminaTerrainCollisionTests
         ECS::FEntity SpawnMover(const FVector3& At)
         {
             const ECS::FEntity Entity = Registry().Create();
-            Registry().Emplace<STransformComponent>(Entity).SetLocalLocation(At);
+            Registry().Emplace<STransformComponent>(Entity).SetLocation(At);
             Registry().Emplace<SRigidBodyComponent>(Entity).BodyType = EBodyType::Kinematic;
             return Entity;
         }
@@ -187,7 +187,7 @@ namespace LuminaTerrainCollisionTests
         const FVector3 Far = W.SampleWorld(3500, 300) + FVector3(0.0f, 300.0f, 0.0f);
         EXPECT_FALSE(W.GroundAt(Far.x, Far.z).IsSet());
 
-        W.Registry().Get<STransformComponent>(Mover).SetLocalLocation(Far);
+        W.Registry().Get<STransformComponent>(Mover).SetLocation(Far);
         // Long enough for the patches left behind to be given back.
         W.Settle(200);
 
@@ -228,7 +228,7 @@ namespace LuminaTerrainCollisionTests
         W.Scene().Simulate();
         const FVector3 Drop = W.SampleWorld(200, 300) + FVector3(0.0f, W.Expected(200.0f, 300.0f) + 1.5f, 0.0f);
         const ECS::FEntity Box = W.Registry().Create();
-        W.Registry().Emplace<STransformComponent>(Box).SetLocalLocation(Drop);
+        W.Registry().Emplace<STransformComponent>(Box).SetLocation(Drop);
         // Dead and grippy, so it lands where it fell instead of tumbling out from under the probe.
         SRigidBodyComponent& Body = W.Registry().Emplace<SRigidBodyComponent>(Box);
         Body.BodyType           = EBodyType::Dynamic;

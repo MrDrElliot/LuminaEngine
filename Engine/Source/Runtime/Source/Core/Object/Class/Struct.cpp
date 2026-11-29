@@ -232,7 +232,25 @@ namespace Lumina
                 return Current;
             }
         }
-        
+
+        // A name from before a rename resolves through the ';'-joined Aliases metadata, so saves and stored paths still find it.
+        for (FProperty* Search : AllProperties)
+        {
+            if (!Search->HasMetadata("Aliases"))
+            {
+                continue;
+            }
+            const FCStringView Aliases = Search->GetMetadata("Aliases");
+            const bool bAliasMatched = !StringUtils::ForEachPart(FStringView(Aliases.GetData(), Aliases.Len()), ';', [&](FStringView Alias)
+            {
+                return Alias.IsEmpty() || FName(Alias) != Name;
+            });
+            if (bAliasMatched)
+            {
+                return Search;
+            }
+        }
+
         return nullptr;
     }
 
@@ -413,49 +431,10 @@ namespace Lumina
                     ++NextInOrder;
                 }
 
-                // O(n) fallback for reordered properties.
+                // Reordered or renamed since it was saved.
                 if (FoundProperty == nullptr)
                 {
-                    for (FProperty* Search : AllProperties)
-                    {
-                        if (Search->GetPropertyName() == Header.Name)
-                        {
-                            FoundProperty = Search;
-                            break;
-                        }
-                    }
-                }
-
-                // Match old header names against the ';'-joined Aliases metadata of renamed properties.
-                if (FoundProperty == nullptr)
-                {
-                    for (FProperty* Search : AllProperties)
-                    {
-                        if (!Search->HasMetadata("Aliases"))
-                        {
-                            continue;
-                        }
-                        const FCStringView Aliases = Search->GetMetadata("Aliases");
-                        for (int32 Start = 0; Start <= Aliases.Len(); )
-                        {
-                            int32 End = Aliases.Find(';', Start);
-                            if (End == Constants::kIndexNone)
-                            {
-                                End = Aliases.Len();
-                            }
-                            // FName's two-arg ctor takes a NUMBER, not a length, so that spelling never matched an alias.
-                            if (End > Start && FName(FStringView(Aliases.GetData() + Start, End - Start)) == Header.Name)
-                            {
-                                FoundProperty = Search;
-                                break;
-                            }
-                            Start = End + 1;
-                        }
-                        if (FoundProperty != nullptr)
-                        {
-                            break;
-                        }
-                    }
+                    FoundProperty = GetProperty(Header.Name);
                 }
 
                 if (FoundProperty)

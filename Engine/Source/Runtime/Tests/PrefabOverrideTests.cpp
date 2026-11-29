@@ -52,6 +52,31 @@ TEST(PrefabOverrideDiff, AnInheritedLeafIsReportedOnce)
     EXPECT_EQ(Paths.Num(), 2) << "own and inherited leaves are both visible to the diff";
 }
 
+TEST(PrefabOverrideDiff, AnOverrideStoredUnderAFormerPropertyNameStillMatches)
+{
+    RegisterPendingTypes();
+    CStruct* Layout = STransformComponent::StaticStruct();
+    ASSERT_NE(Layout->GetProperty("LocalTransform"), nullptr);
+    EXPECT_EQ(Layout->GetProperty("LocalTransform"), Layout->GetProperty("Transform"));
+
+    STransformComponent Prefab;
+    STransformComponent Instance;
+    Instance.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
+
+    TVector<FName> Paths;
+    PrefabOverride::CollectOverriddenLeaves(Layout, &Instance, &Prefab, Paths);
+    ASSERT_FALSE(Paths.IsEmpty());
+
+    for (const FName& Path : Paths)
+    {
+        const FString Current = Path.ToString();
+        ASSERT_TRUE(Current.StartsWith("Transform."));
+        const FName Stored(*(FString("LocalTransform") + Current.Mid(9)));
+        EXPECT_EQ(PrefabOverride::CanonicalPath(Layout->GetName(), Stored), Path);
+    }
+    EXPECT_EQ(PrefabOverride::CanonicalPath(Layout->GetName(), FName("Missing.Location")), FName("Missing.Location"));
+}
+
 // The inherited half of the chain has to round-trip through apply as well as through the diff.
 TEST(PrefabOverrideDiff, AnInheritedLeafInheritsAndOverridesCorrectly)
 {
@@ -500,7 +525,7 @@ TEST(PrefabInstances, SpawnLoadedPrefabPlacesAndParentsTheRoot)
     EXPECT_TRUE(Instance->bIsRoot);
     EXPECT_EQ(Registry.GetHierarchy().GetParent(Root), Holder);
 
-    const FVector3 Location = Registry.Get<ECS::Read<STransformComponent>>(Root).GetLocalLocation();
+    const FVector3 Location = Registry.Get<ECS::Read<STransformComponent>>(Root).GetLocation();
     EXPECT_FLOAT_EQ(Location.x, 3.0f);
     EXPECT_FLOAT_EQ(Location.y, 4.0f);
     EXPECT_FLOAT_EQ(Location.z, 5.0f);
@@ -515,7 +540,7 @@ TEST(PrefabInstances, TransformsComposeAcrossInstantiateAndRefresh)
     CPrefab* Prefab = MakePrefab();
     const ECS::FEntity PrefabRoot = AddNode(Prefab->Registry, "root");
     const ECS::FEntity PrefabChild = AddNode(Prefab->Registry, "child");
-    Prefab->Registry.Get<STransformComponent>(PrefabChild).SetLocalLocation(FVector3(0.0f, 2.0f, 0.0f));
+    Prefab->Registry.Get<STransformComponent>(PrefabChild).SetLocation(FVector3(0.0f, 2.0f, 0.0f));
     ECS::Utils::ReparentEntity(Prefab->Registry, PrefabChild, PrefabRoot, false);
     Prefab->Registry.Emplace<SVisibilityComponent>(PrefabRoot).Visibility = EVisibility::Hidden;
 

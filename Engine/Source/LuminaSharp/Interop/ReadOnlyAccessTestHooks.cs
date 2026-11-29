@@ -39,11 +39,11 @@ internal static unsafe class ReadOnlyAccessTestHooks
             public void Run(Write<STransformComponent> Moved)
             {
                 float Sum = 0.0f;
-                Movers.ForEach((FEntity E, Read<STransformComponent> T) => Sum += T.Value.LocalTransform.Location.X + T.Value.GetLocalLocation().Y);
+                Movers.ForEach((FEntity E, Read<STransformComponent> T) => Sum += T.Value.Transform.Location.X + T.Value.GetLocation().Y);
                 Healths.ForEach((FEntity E, Read<ProbeHealth> H) => Sum += H.Value.Health);
                 STransformComponent.ReadOnly Viewed = Moved.Value;
-                Sum += Viewed.LocalTransform.Location.Z + Weather.Value.Wetness + Score.Value.Points;
-                Moved.Value.LocalTransform.Location.X = Sum;
+                Sum += Viewed.Transform.Location.Z + Weather.Value.Wetness + Score.Value.Points;
+                Moved.Value.Transform.Location.X = Sum;
                 WeatherMut.Value.Wetness = Sum;
                 ScoreMut.Value.Points += 1;
                 /*CASE*/
@@ -53,12 +53,12 @@ internal static unsafe class ReadOnlyAccessTestHooks
 
     private static readonly string[] Writes =
     {
-        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.LocalTransform.Location.X = 1.0f);",
-        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.SetLocalLocation(default));",
+        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.Transform.Location.X = 1.0f);",
+        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.SetLocation(default));",
         "Weather.Value.Wetness = 1.0f;",
         "Score.Value.Points = 1;",
         "ref ProbeScore Held = ref Score.Value;",
-        "Viewed.LocalTransform.Location.X = 1.0f;",
+        "Viewed.Transform.Location.X = 1.0f;",
         "Healths.ForEach((FEntity E, Read<ProbeHealth> H) => H.Value.Health = 1.0f);",
     };
 

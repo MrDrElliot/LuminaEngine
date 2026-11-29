@@ -58,7 +58,7 @@ namespace
     {
         const ECS::FEntity E = Registry.Create();
         Registry.Emplace<SPrefabComponent>(E).StableID = ID;
-        Registry.Emplace<STransformComponent>(E).SetLocalLocation(Location);
+        Registry.Emplace<STransformComponent>(E).SetLocation(Location);
         if (Parent != ECS::NullEntity)
         {
             ECS::Utils::ReparentEntity(Registry, E, Parent, false);
@@ -95,9 +95,9 @@ namespace
             if (const STransformComponent* T = Registry.TryGet<ECS::Read<STransformComponent>>(E))
             {
                 S.bTransform = true;
-                S.Location = T->GetLocalLocation();
-                S.Rotation = T->GetLocalRotation();
-                S.Scale = T->GetLocalScale();
+                S.Location = T->GetLocation();
+                S.Rotation = T->GetRotation();
+                S.Scale = T->GetScale();
             }
             if (const SPointLightComponent* L = Registry.TryGet<SPointLightComponent>(E))
             {
@@ -166,7 +166,7 @@ namespace
             {
                 return std::string(*ID) + " has no transform";
             }
-            const FQuat R = T->GetLocalRotation();
+            const FQuat R = T->GetRotation();
             if (Math::Abs(Math::Dot(R, R) - 1.0f) > 1.0e-3f)
             {
                 return std::string(*ID) + " has a degenerate rotation";
@@ -213,13 +213,13 @@ namespace
             if (Parent != WantParent) return N + " instance parent " + *WantParent + " became " + *Parent;
             const STransformComponent* T = World.TryGet<ECS::Read<STransformComponent>>(E);
             if (T == nullptr) return N + " instance has no transform";
-            if (!Near(T->GetLocalLocation(), W.Location))
+            if (!Near(T->GetLocation(), W.Location))
             {
-                const FVector3 G = T->GetLocalLocation();
+                const FVector3 G = T->GetLocation();
                 return N + " instance location (" + std::to_string(W.Location.x) + "," + std::to_string(W.Location.y) + "," + std::to_string(W.Location.z)
                     + ") is (" + std::to_string(G.x) + "," + std::to_string(G.y) + "," + std::to_string(G.z) + ")";
             }
-            if (!Near(T->GetLocalRotation(), W.Rotation)) return N + " instance rotation differs";
+            if (!Near(T->GetRotation(), W.Rotation)) return N + " instance rotation differs";
             const SPointLightComponent* L = World.TryGet<SPointLightComponent>(E);
             if ((L != nullptr) != W.bLight) return N + " instance light presence differs";
             if (L != nullptr && L->Intensity != W.Intensity) return N + " instance light intensity differs";
@@ -297,7 +297,7 @@ TEST(PrefabVariantStress, OverriddenAndAddedChildrenKeepTheirTransforms)
     CPrefab* Parent = MakeParent();
     CPrefab* Variant = MakeVariantOf(Parent);
     ECS::FRegistry& R = Variant->Registry;
-    R.Get<STransformComponent>(Find(R, "hand")).SetLocalLocation(FVector3(4.0f, 5.0f, 6.0f));
+    R.Get<STransformComponent>(Find(R, "hand")).SetLocation(FVector3(4.0f, 5.0f, 6.0f));
     AddNode(R, "added", FVector3(7.0f, 8.0f, 9.0f), Find(R, "arm"));
     AddNode(R, "added-root", FVector3(-3.0f, 0.0f, 1.0f));
     ExpectRoundTrip(Variant, "override and add");
@@ -334,12 +334,12 @@ TEST(PrefabVariantStress, ParentEditsFlowThroughUnlessOverridden)
     CPrefab* Parent = MakeParent();
     CPrefab* Variant = MakeVariantOf(Parent);
     ECS::FRegistry& R = Variant->Registry;
-    R.Get<STransformComponent>(Find(R, "arm")).SetLocalLocation(FVector3(9.0f, 9.0f, 9.0f));
+    R.Get<STransformComponent>(Find(R, "arm")).SetLocation(FVector3(9.0f, 9.0f, 9.0f));
     Variant->CaptureVariantDelta();
 
     ECS::FRegistry& P = Parent->Registry;
-    P.Get<STransformComponent>(Find(P, "arm")).SetLocalLocation(FVector3(-5.0f, 0.0f, 0.0f));
-    P.Get<STransformComponent>(Find(P, "leg")).SetLocalLocation(FVector3(0.0f, -7.0f, 0.0f));
+    P.Get<STransformComponent>(Find(P, "arm")).SetLocation(FVector3(-5.0f, 0.0f, 0.0f));
+    P.Get<STransformComponent>(Find(P, "leg")).SetLocation(FVector3(0.0f, -7.0f, 0.0f));
     P.Get<SPointLightComponent>(Find(P, "hand")).Intensity = 11.0f;
     AddNode(P, "tail", FVector3(0.0f, 0.0f, -2.0f), Find(P, "root"));
 
@@ -409,7 +409,7 @@ TEST(PrefabVariantStress, DeltaSurvivesSerialization)
     CPrefab* Parent = MakeParent();
     CPrefab* Variant = MakeVariantOf(Parent);
     ECS::FRegistry& R = Variant->Registry;
-    R.Get<STransformComponent>(Find(R, "hand")).SetLocalLocation(FVector3(2.0f, 2.0f, 2.0f));
+    R.Get<STransformComponent>(Find(R, "hand")).SetLocation(FVector3(2.0f, 2.0f, 2.0f));
     const ECS::FEntity Added = AddNode(R, "added", FVector3(1.0f, 1.0f, 1.0f), Find(R, "leg"));
     R.Get<SPrefabLinkTestComponent>(Find(R, "arm")).Target = Added;
     const auto Edited = Snapshot(R);
@@ -444,7 +444,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
     CPrefab* Parent = MakeParent();
     CPrefab* Variant = MakeVariantOf(Parent);
     ECS::FRegistry& R = Variant->Registry;
-    R.Get<STransformComponent>(Find(R, "hand")).SetLocalLocation(FVector3(0.0f, 3.0f, 0.0f));
+    R.Get<STransformComponent>(Find(R, "hand")).SetLocation(FVector3(0.0f, 3.0f, 0.0f));
     Variant->CaptureVariantDelta();
     Variant->ResolveVariant();
 
@@ -460,7 +460,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
         {
             if (const STransformComponent* T = W.TryGet<ECS::Read<STransformComponent>>(E))
             {
-                Out[Inst.StableID] = T->GetLocalLocation();
+                Out[Inst.StableID] = T->GetLocation();
             }
         });
         return Out;
@@ -473,7 +473,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
     // The editor's commit order, which records the old values the refresh compares against.
     Variant->CapturePreCommitState();
     AddNode(R, "added", FVector3(0.0f, 0.0f, 4.0f), Find(R, "arm"));
-    R.Get<STransformComponent>(Find(R, "leg")).SetLocalLocation(FVector3(5.0f, 0.0f, 0.0f));
+    R.Get<STransformComponent>(Find(R, "leg")).SetLocation(FVector3(5.0f, 0.0f, 0.0f));
     Variant->CaptureVariantDelta();
     Variant->ResolveVariant();
     Variant->RefreshInstance(World, Root);
@@ -498,7 +498,7 @@ TEST(PrefabVariantStress, ParentEditReachesVariantInstances)
     ECS::FRegistry& W = World->GetEntityRegistry();
 
     ECS::FRegistry& P = Parent->Registry;
-    P.Get<STransformComponent>(Find(P, "leg")).SetLocalLocation(FVector3(0.0f, -6.0f, 0.0f));
+    P.Get<STransformComponent>(Find(P, "leg")).SetLocation(FVector3(0.0f, -6.0f, 0.0f));
     P.Get<SPointLightComponent>(Find(P, "hand")).Intensity = 8.0f;
     // What PropagateToVariants does for each variant, aimed at this test's world rather than the loaded ones.
     Variant->CapturePreCommitState();
@@ -512,7 +512,7 @@ TEST(PrefabVariantStress, ParentEditReachesVariantInstances)
         if (Inst.StableID == FName("leg"))
         {
             bSawLeg = true;
-            EXPECT_TRUE(Near(W.Get<ECS::Read<STransformComponent>>(E).GetLocalLocation(), FVector3(0.0f, -6.0f, 0.0f))) << "the moved leg follows into the instance";
+            EXPECT_TRUE(Near(W.Get<ECS::Read<STransformComponent>>(E).GetLocation(), FVector3(0.0f, -6.0f, 0.0f))) << "the moved leg follows into the instance";
         }
         if (Inst.StableID == FName("hand"))
         {
@@ -575,12 +575,12 @@ namespace
             case 1:
             case 2:
                 Note(R, "move", E);
-                R.Get<STransformComponent>(E).SetLocalLocation(FVector3(Unit(), Unit(), Unit()));
+                R.Get<STransformComponent>(E).SetLocation(FVector3(Unit(), Unit(), Unit()));
                 break;
             case 3:
                 Note(R, "rotate", E);
-                R.Get<STransformComponent>(E).SetLocalRotation(Math::Normalize(FQuat(Unit(), Unit(), Unit(), Unit() + 5.0f)));
-                R.Get<STransformComponent>(E).SetLocalScale(FVector3(1.0f + 0.1f * Unit()));
+                R.Get<STransformComponent>(E).SetRotation(Math::Normalize(FQuat(Unit(), Unit(), Unit(), Unit() + 5.0f)));
+                R.Get<STransformComponent>(E).SetScale(FVector3(1.0f + 0.1f * Unit()));
                 break;
             case 4:
                 if (Index(R).Num() > 2)

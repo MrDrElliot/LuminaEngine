@@ -586,9 +586,9 @@ namespace Lumina
 
             if (STransformComponent* T = Registry.TryGet<ECS::Write<STransformComponent>>(Entity))
             {
-                T->SetLocalLocation(QPos.ToVector());
-                T->SetLocalRotation(QRot.ToQuat());
-                T->SetLocalScale(QScale.ToVector(NetQuantize::ScaleQuantum));
+                T->SetLocation(QPos.ToVector());
+                T->SetRotation(QRot.ToQuat());
+                T->SetScale(QScale.ToVector(NetQuantize::ScaleQuantum));
             }
 
             // A spawned tag arrives as the component alone, and lookups read the per-tag storage it belongs in.
@@ -1677,17 +1677,17 @@ namespace Lumina
                 const STransformComponent& T = TransformStorage.Read(Entity);
 
                 bool bScale = false;
-                if (!PrepareTransformSend(Net, Rep, T.GetLocalLocation(), T.GetLocalRotation(), T.GetLocalScale(), DeltaTime, false, bScale))
+                if (!PrepareTransformSend(Net, Rep, T.GetLocation(), T.GetRotation(), T.GetScale(), DeltaTime, false, bScale))
                 {
                     return;
                 }
                 FTransformSendRecord R;
                 R.Guid   = Net.NetGUID.Value;
                 R.Tier   = ENetLODTier::Near; // the owner's own pawn -> full precision upstream
-                R.Pos    = T.GetLocalLocation();
-                R.Rot    = T.GetLocalRotation();
+                R.Pos    = T.GetLocation();
+                R.Rot    = T.GetRotation();
                 R.bScale = bScale;
-                R.Scale  = T.GetLocalScale();
+                R.Scale  = T.GetScale();
                 Records.Add(R);
             });
 

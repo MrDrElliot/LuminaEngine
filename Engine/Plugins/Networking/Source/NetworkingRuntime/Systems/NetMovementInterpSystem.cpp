@@ -88,15 +88,15 @@ namespace Lumina
             // Scale isn't interpolated; apply the latest replicated value, else keep the local scale.
             const STransformComponent& T = Transform.Get();
             const FVector3 Scale = Rep.bHasScale ? Rep.CurrentScaleQ.ToVector(NetQuantize::ScaleQuantum)
-                                                 : T.GetLocalScale();
+                                                 : T.GetScale();
             // A settled proxy would otherwise queue a transform resolve every frame for a pose that did not move.
-            if (Pos == T.GetLocalLocation() && Rot == T.GetLocalRotation() && Scale == T.GetLocalScale())
+            if (Pos == T.GetLocation() && Rot == T.GetRotation() && Scale == T.GetScale())
             {
                 return;
             }
-            Transform->SetLocalLocation(Pos);
-            Transform->SetLocalRotation(Rot);
-            Transform->SetLocalScale(Scale);
+            Transform->SetLocation(Pos);
+            Transform->SetRotation(Rot);
+            Transform->SetScale(Scale);
         }, 16u);
     }
 }

@@ -125,7 +125,7 @@ namespace
             const float Origin = -(float)(TowersPerRow - 1) * kTowerPitch * 0.5f;
 
             const ECS::FEntity Ground = R.Create();
-            R.Emplace<STransformComponent>(Ground).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
+            R.Emplace<STransformComponent>(Ground).SetLocation(FVector3(0.0f, -1.0f, 0.0f));
             R.Emplace<SBoxColliderComponent>(Ground).HalfExtent = FVector3(TowersPerRow * kTowerPitch + 50.0f, 1.0f, TowersPerRow * kTowerPitch + 50.0f);
 
             for (int32 Tower = 0; Tower < Towers; ++Tower)
@@ -137,7 +137,7 @@ namespace
                     const int32 Cell = Block % (kTowerSide * kTowerSide);
                     const FVector3 Offset((float)(Cell % kTowerSide) - (kTowerSide - 1) * 0.5f, 0.5f + (float)Floor, (float)(Cell / kTowerSide) - (kTowerSide - 1) * 0.5f);
                     const ECS::FEntity Body = R.Create();
-                    R.Emplace<STransformComponent>(Body).SetLocalLocation(Center + Offset);
+                    R.Emplace<STransformComponent>(Body).SetLocation(Center + Offset);
                     R.Emplace<SRigidBodyComponent>(Body).BodyType = EBodyType::Dynamic;
                     R.Emplace<SBoxColliderComponent>(Body).HalfExtent = FVector3(0.5f);
                     CityBodies.Add(Body);
@@ -171,7 +171,7 @@ namespace
             if (Scenario == EScenario::Pile)
             {
                 const ECS::FEntity Floor = R.Create();
-                R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
+                R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -1.0f, 0.0f));
                 R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(PerRow * Spacing, 1.0f, PerRow * Spacing);
             }
 
@@ -192,7 +192,7 @@ namespace
                 const float Z = Origin + (float)(i / PerRow) * Spacing;
                 const float Y = Scenario == EScenario::Fall ? 5000.0f + (float)(i % 7) : 0.5f;
                 const ECS::FEntity Body = R.Create();
-                R.Emplace<STransformComponent>(Body).SetLocalLocation(FVector3(X, Y, Z));
+                R.Emplace<STransformComponent>(Body).SetLocation(FVector3(X, Y, Z));
                 SRigidBodyComponent& Rigid = R.Emplace<SRigidBodyComponent>(Body);
                 Rigid.BodyType = EBodyType::Dynamic;
                 Rigid.bAllowSleeping = false;
@@ -204,7 +204,7 @@ namespace
                 if (bChild)
                 {
                     const ECS::FEntity Child = R.Create();
-                    R.Emplace<STransformComponent>(Child).SetLocalLocation(FVector3(0.0f, 0.25f, 0.0f));
+                    R.Emplace<STransformComponent>(Child).SetLocation(FVector3(0.0f, 0.25f, 0.0f));
                     ECS::Utils::ReparentEntity(R, Child, Body, false);
                 }
             }

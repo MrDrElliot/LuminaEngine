@@ -1095,8 +1095,8 @@ namespace Lumina
             ? DemoWorld->TryGetComponent<STransformComponent>(Camera) : nullptr;
         if (Transform != nullptr)
         {
-            Transform->SetLocalLocation(Pose.Location);
-            Transform->SetLocalRotation(Math::FindLookAtRotation(Pose.Target, Pose.Location));
+            Transform->SetLocation(Pose.Location);
+            Transform->SetRotation(Math::FindLookAtRotation(Pose.Target, Pose.Location));
         }
     }
 
@@ -1850,20 +1850,20 @@ namespace Lumina
                                     case ImGuizmo::TRANSLATE:
                                     {
                                         // Delta is in entity-local axes; rotate into parent space before adding.
-                                        FVector3 ParentSpaceDelta = Transform.GetLocalRotation() * LocalDeltaTrans;
-                                        Transform.SetLocalLocation(Transform.GetLocalLocation() + ParentSpaceDelta);
+                                        FVector3 ParentSpaceDelta = Transform.GetRotation() * LocalDeltaTrans;
+                                        Transform.SetLocation(Transform.GetLocation() + ParentSpaceDelta);
                                         break;
                                     }
 
                                     case ImGuizmo::ROTATE:
                                     {
-                                        Transform.SetLocalRotation(Math::Normalize(Transform.GetLocalRotation() * LocalDeltaRot));
+                                        Transform.SetRotation(Math::Normalize(Transform.GetRotation() * LocalDeltaRot));
                                         break;
                                     }
 
                                     case ImGuizmo::SCALE:
                                     {
-                                        Transform.SetLocalScale(WorldEditorToolInternal::SanitizeManipulationScale(Transform.GetLocalScale() * LocalDeltaScaleVec));
+                                        Transform.SetScale(WorldEditorToolInternal::SanitizeManipulationScale(Transform.GetScale() * LocalDeltaScaleVec));
                                         break;
                                     }
 
@@ -1928,9 +1928,9 @@ namespace Lumina
 
                                 const FTransform Local = ECS::Utils::WorldToLocal(World->GetEntityRegistry(), Entity, DesiredWorld);
 
-                                Transform.SetLocalLocation(Local.GetLocation());
-                                Transform.SetLocalRotation(Local.GetRotation());
-                                Transform.SetLocalScale(WorldEditorToolInternal::SanitizeManipulationScale(Local.GetScale()));
+                                Transform.SetLocation(Local.GetLocation());
+                                Transform.SetRotation(Local.GetRotation());
+                                Transform.SetScale(WorldEditorToolInternal::SanitizeManipulationScale(Local.GetScale()));
                             });
                         }
 
@@ -3051,7 +3051,7 @@ namespace Lumina
             }
             if (STransformComponent* Tx = Prefab->Registry.TryGet<STransformComponent>(E))
             {
-                Tx->SetLocalTransform(FTransform());
+                Tx->SetTransform(FTransform());
             }
         });
 
@@ -3486,7 +3486,7 @@ namespace Lumina
             // Start from the game camera's pose; the default pose would drop you at the world origin.
             if (bHasPose && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity))
             {
-                World->GetComponent<STransformComponent>(EditorEntity).SetLocalTransform(CameraPose);
+                World->GetComponent<STransformComponent>(EditorEntity).SetTransform(CameraPose);
             }
 
             // Game view hides the overlays that make selecting a live entity usable.
@@ -4107,7 +4107,7 @@ namespace Lumina
 
             if (bHasSavedCamera && World->GetEntityRegistry().IsValid(EditorEntity))
             {
-                World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetLocalTransform(SavedCameraTransform);
+                World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetTransform(SavedCameraTransform);
                 World->GetEntityRegistry().Patch<SCameraComponent>(EditorEntity, [SavedCamera](SCameraComponent& Patch)
                 {
                     Patch = SavedCamera;
@@ -4198,7 +4198,7 @@ namespace Lumina
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
-            World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetLocalTransform(TransformCopy);
+            World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetTransform(TransformCopy);
 
             World->GetEntityRegistry().Patch<SCameraComponent>(EditorEntity, [CameraCopy](SCameraComponent& Patch)
             {
@@ -4235,7 +4235,7 @@ namespace Lumina
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
-            World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetLocalTransform(TransformCopy);
+            World->GetEntityRegistry().Get<STransformComponent>(EditorEntity).SetTransform(TransformCopy);
 
             World->GetEntityRegistry().Patch<SCameraComponent>(EditorEntity, [CameraCopy](SCameraComponent& Patch)
             {
@@ -5045,9 +5045,9 @@ namespace Lumina
         {
             STransformComponent& Transform = Registry.Get<STransformComponent>(Entity);
             FTransform LocalTransform;
-            LocalTransform.SetLocation(Transform.GetLocalLocation());
-            LocalTransform.SetRotation(Transform.GetLocalRotation());
-            LocalTransform.SetScale(Transform.GetLocalScale());
+            LocalTransform.SetLocation(Transform.GetLocation());
+            LocalTransform.SetRotation(Transform.GetRotation());
+            LocalTransform.SetScale(Transform.GetScale());
             const FMatrix4 Local = LocalTransform.GetMatrix();
 
             const FMatrix4 Result = TransformDialog.Order == ETransformDialogOrder::Pre
@@ -5059,9 +5059,9 @@ namespace Lumina
             FVector4 Perspective;
             Math::Decompose(Result, Scale, Rotation, Translation, Skew, Perspective);
 
-            Transform.SetLocalLocation(Translation);
-            Transform.SetLocalRotation(Rotation);
-            Transform.SetLocalScale(Scale);
+            Transform.SetLocation(Translation);
+            Transform.SetRotation(Rotation);
+            Transform.SetScale(Scale);
         }
 
         EndTransaction("Transform Dialog");
@@ -5286,10 +5286,10 @@ namespace Lumina
         const float Distance = (Radius / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)))) * 1.5f;
 
         STransformComponent& EditorTransform = Registry.Get<STransformComponent>(EditorEntity);
-        const FVector3 Forward = EditorTransform.GetLocalForward();
+        const FVector3 Forward = EditorTransform.GetForward();
         const FVector3 NewPos  = Center - Forward * Distance;
-        EditorTransform.SetLocalLocation(NewPos);
-        EditorTransform.SetLocalRotation(Math::FindLookAtRotation(Center, NewPos));
+        EditorTransform.SetLocation(NewPos);
+        EditorTransform.SetRotation(Math::FindLookAtRotation(Center, NewPos));
     }
 
     void FWorldEditorTool::CopyTransformFromLastSelected()
@@ -5382,9 +5382,9 @@ namespace Lumina
         }
 
         STransformComponent& Transform = Registry.Get<STransformComponent>(EditorEntity);
-        Transform.SetLocalLocation(CameraBookmarks[Slot].GetLocation());
-        Transform.SetLocalRotation(CameraBookmarks[Slot].GetRotation());
-        Transform.SetLocalScale(CameraBookmarks[Slot].GetScale());
+        Transform.SetLocation(CameraBookmarks[Slot].GetLocation());
+        Transform.SetRotation(CameraBookmarks[Slot].GetRotation());
+        Transform.SetScale(CameraBookmarks[Slot].GetScale());
     }
 
     void FWorldEditorTool::DrawCursorWorldPositionOverlay(ImVec2 ViewportOrigin, ImVec2 ViewportSize, const SCameraComponent& Camera)

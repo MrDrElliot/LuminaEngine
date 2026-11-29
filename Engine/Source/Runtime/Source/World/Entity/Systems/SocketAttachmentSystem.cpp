@@ -130,7 +130,7 @@ namespace Lumina
                 // An unchanged pose, with nobody else having moved the child, leaves nothing to do.
                 const bool bPosed = SkeletalMesh->BoneTransforms.Num() == Skeleton->GetNumBones();
                 const bool bPoseUnchanged = Entry.PoseSerial == SkeletalMesh->PoseSerial && !SkeletalMesh->bRenderBonesDirty;
-                if (Entry.bWritten && bPoseUnchanged && SameTransform(Transform.LocalTransform, Entry.LastLocal))
+                if (Entry.bWritten && bPoseUnchanged && SameTransform(Transform.Transform, Entry.LastLocal))
                 {
                     return;
                 }
@@ -159,7 +159,7 @@ namespace Lumina
                     Entry.bResolved  = ResolveStatic(*StaticMesh, Attachment, Entry);
                     Entry.bWritten   = false;
                 }
-                if (!Entry.bResolved || (Entry.bWritten && SameTransform(Transform.LocalTransform, Entry.LastLocal)))
+                if (!Entry.bResolved || (Entry.bWritten && SameTransform(Transform.Transform, Entry.LastLocal)))
                 {
                     return;
                 }
@@ -172,15 +172,15 @@ namespace Lumina
 
             // The equality check keeps static sockets and frozen poses from re-dirtying every frame.
             const FTransform NewLocal(SocketTransform);
-            if (NewLocal != Transform.LocalTransform)
+            if (NewLocal != Transform.Transform)
             {
-                TransformMut->SetLocalTransform(NewLocal);
+                TransformMut->SetTransform(NewLocal);
             }
-            Entry.LastLocal = Transform.LocalTransform;
+            Entry.LastLocal = Transform.Transform;
             Entry.bWritten  = true;
         };
 
-        // Each attachment writes only its own transform and cache slot, and SetLocalTransform is safe from any thread for disjoint entities.
+        // Each attachment writes only its own transform and cache slot, and SetTransform is safe from any thread for disjoint entities.
         Attachments.ParallelForEach(Attach, kSocketParallelGrain);
     }
 }

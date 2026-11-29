@@ -87,59 +87,60 @@ namespace Lumina
         using Requires = ECS::TRequires<SGlobalTransformComponent>;
 
         STransformComponent() = default;
-        explicit STransformComponent(const FTransform& InTransform) : LocalTransform(InTransform) {}
+        explicit STransformComponent(const FTransform& InTransform) : Transform(InTransform) {}
 
         FUNCTION()
-        FVector3 GetLocalLocation() const { return LocalTransform.GetLocation(); }
+        FVector3 GetLocation() const { return Transform.GetLocation(); }
 
         FUNCTION()
-        FQuat GetLocalRotation() const { return LocalTransform.GetRotation(); }
+        FQuat GetRotation() const { return Transform.GetRotation(); }
 
         FUNCTION()
-        FVector3 GetLocalScale() const { return LocalTransform.GetScale(); }
+        FVector3 GetScale() const { return Transform.GetScale(); }
 
         FUNCTION()
-        FVector3 GetLocalRotationAsEuler() const { return LocalTransform.GetRotationAsEuler(); }
+        FVector3 GetRotationAsEuler() const { return Transform.GetRotationAsEuler(); }
 
-        // Relative to the parent, like every Local getter.
+        // Relative to the parent, like every getter here.
         FUNCTION()
-        FVector3 GetLocalForward() const { return LocalTransform.GetForward(); }
-
-        FUNCTION()
-        FVector3 GetLocalRight() const { return LocalTransform.GetRight(); }
+        FVector3 GetForward() const { return Transform.GetForward(); }
 
         FUNCTION()
-        FVector3 GetLocalUp() const { return LocalTransform.GetUp(); }
+        FVector3 GetRight() const { return Transform.GetRight(); }
 
         FUNCTION()
-        void SetLocalLocation(const FVector3& InLocation) { LocalTransform.SetLocation(InLocation); }
+        FVector3 GetUp() const { return Transform.GetUp(); }
 
         FUNCTION()
-        void SetLocalRotation(const FQuat& InRotation) { LocalTransform.SetRotation(InRotation); }
+        void SetLocation(const FVector3& InLocation) { Transform.SetLocation(InLocation); }
 
         FUNCTION()
-        void SetLocalRotationFromEuler(const FVector3& EulerDegrees) { LocalTransform.SetRotationFromEuler(EulerDegrees); }
+        void SetRotation(const FQuat& InRotation) { Transform.SetRotation(InRotation); }
 
         FUNCTION()
-        void SetLocalScale(const FVector3& InScale) { LocalTransform.SetScale(InScale); }
+        void SetRotationFromEuler(const FVector3& EulerDegrees) { Transform.SetRotationFromEuler(EulerDegrees); }
 
         FUNCTION()
-        void SetLocalTransform(const FTransform& InTransform) { LocalTransform = InTransform; }
+        void SetScale(const FVector3& InScale) { Transform.SetScale(InScale); }
 
         FUNCTION()
-        void AddLocalLocation(const FVector3& Delta) { LocalTransform.Translate(Delta); }
+        void SetTransform(const FTransform& InTransform) { Transform = InTransform; }
 
         FUNCTION()
-        void AddLocalRotationFromEuler(const FVector3& EulerDegrees) { LocalTransform.Rotate(EulerDegrees); }
+        void AddLocation(const FVector3& Delta) { Transform.Translate(Delta); }
 
         FUNCTION()
-        void AddYaw(float Degrees) { LocalTransform.AddYawRadians(Math::Radians(Degrees)); }
+        void AddRotationFromEuler(const FVector3& EulerDegrees) { Transform.Rotate(EulerDegrees); }
 
         FUNCTION()
-        void AddPitch(float Degrees, float ClampMin = -89.9f, float ClampMax = 89.9f) { LocalTransform.AddClampedPitch(Degrees, ClampMin, ClampMax); }
+        void AddYaw(float Degrees) { Transform.AddYawRadians(Math::Radians(Degrees)); }
 
-        PROPERTY(Editable, Category = "Transform")
-        FTransform LocalTransform;
+        FUNCTION()
+        void AddPitch(float Degrees, float ClampMin = -89.9f, float ClampMax = 89.9f) { Transform.AddClampedPitch(Degrees, ClampMin, ClampMax); }
+
+        // Relative to the parent. SGlobalTransformComponent holds the propagated world pose.
+        PROPERTY(Editable, Category = "Transform", Aliases = "LocalTransform")
+        FTransform Transform;
     };
 
     static_assert(sizeof(STransformComponent) == sizeof(FTransform) && sizeof(SGlobalTransformComponent) == sizeof(FTransform),

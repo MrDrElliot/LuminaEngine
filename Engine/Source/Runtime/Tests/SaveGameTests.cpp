@@ -137,7 +137,7 @@ namespace LuminaSaveGameTests
         Chest.Inventory = Sword;
 
         R.Destroy(Level.Crate);
-        R.Get<STransformComponent>(Level.Statue).SetLocalLocation(FVector3(4.0f, 5.0f, 6.0f));
+        R.Get<STransformComponent>(Level.Statue).SetLocation(FVector3(4.0f, 5.0f, 6.0f));
 
         WizardScript(Level)->Level = 12;
         WizardScript(Level)->NotSaved = 3;
@@ -148,7 +148,7 @@ namespace LuminaSaveGameTests
         const ECS::FEntity Pickup = Spawn(R, "Pickup");
         R.Emplace<SSaveGameComponent>(Pickup);
         R.Emplace<SSaveGameTestComponent>(Pickup).Target = Level.Chest;
-        R.Get<STransformComponent>(Pickup).SetLocalLocation(FVector3(9.0f, 0.0f, 0.0f));
+        R.Get<STransformComponent>(Pickup).SetLocation(FVector3(9.0f, 0.0f, 0.0f));
         const ECS::FEntity Gem = Spawn(R, "Gem", Pickup);
         R.Emplace<SSaveGameTestComponent>(Gem).Target = Pickup;
         return Pickup;
@@ -193,7 +193,7 @@ TEST(SaveGame, WorldRoundTripIntoAFreshLevel)
     EXPECT_EQ(Chest.Inventory->Next->Next.Get(), Chest.Inventory.Get());
 
     EXPECT_FALSE(R.IsValid(Loaded.Crate));
-    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Loaded.Statue).GetLocalLocation(), FVector3(4.0f, 5.0f, 6.0f));
+    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Loaded.Statue).GetLocation(), FVector3(4.0f, 5.0f, 6.0f));
 
     CSaveGameTestScript* Wizard = WizardScript(Loaded);
     ASSERT_NE(Wizard, nullptr);
@@ -208,7 +208,7 @@ TEST(SaveGame, WorldRoundTripIntoAFreshLevel)
     const ECS::FEntity Pickup = Pickups[0];
     EXPECT_EQ(R.Get<SNameComponent>(Pickup).Name, FName("Pickup"));
     EXPECT_EQ(R.Get<SSaveGameTestComponent>(Pickup).Target, Loaded.Chest);
-    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Pickup).GetLocalLocation(), FVector3(9.0f, 0.0f, 0.0f));
+    EXPECT_EQ(R.Get<ECS::Read<STransformComponent>>(Pickup).GetLocation(), FVector3(9.0f, 0.0f, 0.0f));
 
     const ECS::FEntity Gem = R.GetHierarchy().GetFirstChild(Pickup);
     ASSERT_FALSE(Gem.IsNull());

@@ -63,7 +63,7 @@ public unsafe partial class CWorld
     {
         FEntity Child = CreateEntity(Name);
         SetParent(Child, Parent, false);
-        GetComponent<STransformComponent>(Child).SetLocalLocation(LocalOffset);
+        GetComponent<STransformComponent>(Child).SetLocation(LocalOffset);
         return Child;
     }
 

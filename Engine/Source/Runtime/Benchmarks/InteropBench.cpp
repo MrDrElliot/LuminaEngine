@@ -664,7 +664,7 @@ namespace LuminaInteropBench
                 {
                     // The whole transform, so this reads the same 48 bytes the managed walk does.
                     const Lumina::FTransform Local =
-                        View.Get<Lumina::STransformComponent>(Entity).LocalTransform;
+                        View.Get<Lumina::STransformComponent>(Entity).Transform;
                     NativeTotal += Local.GetLocation().x;
                 }
             }
@@ -678,7 +678,7 @@ namespace LuminaInteropBench
                 Registry.View<Lumina::STransformComponent, Lumina::SBuoyancyComponent>().ForEach(
                     [&](Lumina::ECS::FEntity, Lumina::STransformComponent& Transform, Lumina::SBuoyancyComponent& Buoyancy)
                 {
-                    NativeTotal += Transform.LocalTransform.GetLocation().x * Buoyancy.Buoyancy;
+                    NativeTotal += Transform.Transform.GetLocation().x * Buoyancy.Buoyancy;
                 });
             }
         });
@@ -689,7 +689,7 @@ namespace LuminaInteropBench
             {
                 for (Lumina::uint32 Id : Ids)
                 {
-                    NativeTotal += Registry.Get<Lumina::STransformComponent>(Lumina::ECS::FEntity(Id)).LocalTransform.GetLocation().x;
+                    NativeTotal += Registry.Get<Lumina::STransformComponent>(Lumina::ECS::FEntity(Id)).Transform.GetLocation().x;
                 }
             }
         });
@@ -810,10 +810,10 @@ namespace LuminaInteropBench
         SUCCEED();
     }
 
-    // The float C#'s LocalTransform.Location.X names, since VFloat4 has no scalar members.
+    // The float C#'s Transform.Location.X names, since VFloat4 has no scalar members.
     FORCEINLINE float& LocationX(Lumina::STransformComponent& Transform)
     {
-        return *reinterpret_cast<float*>(&Transform.LocalTransform.Location);
+        return *reinterpret_cast<float*>(&Transform.Transform.Location);
     }
 
     // The same TQuery ForEach written in C++ and in C#, from a thousand entities to a million.

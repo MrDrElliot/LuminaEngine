@@ -59,14 +59,14 @@ namespace Lumina
                 Move.bForward = Move.Alpha == 0.0f;
             }
 
-            Transform.SetLocalTransform(FTransform::Blend(Move.Start, Move.End, Move.Alpha));
+            Transform.SetTransform(FTransform::Blend(Move.Start, Move.End, Move.Alpha));
         }, 256);
 
         Oscillators.ParallelForEach([&](ECS::TMut<SSineWaveMovementComponent> WaveMut, ECS::TMut<STransformComponent> TransformMut)
         {
             if (!WaveMut.Get().bInitialized)
             {
-                WaveMut->InitialPosition = TransformMut.Get().GetLocalLocation();
+                WaveMut->InitialPosition = TransformMut.Get().GetLocation();
                 WaveMut->bIsActive       = WaveMut.Get().bAutoStart;
                 WaveMut->bInitialized    = true;
             }
@@ -106,7 +106,7 @@ namespace Lumina
             }
 
             const FVector3 Base = Wave.bUseRelativeMovement ? Wave.InitialPosition : FVector3(0.0f);
-            TransformMut->SetLocalLocation(Base + Offset);
+            TransformMut->SetLocation(Base + Offset);
         }, 256);
     }
 }

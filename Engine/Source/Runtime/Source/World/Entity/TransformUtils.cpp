@@ -173,7 +173,7 @@ namespace Lumina::ECS::Utils
         const ECS::FEntity RootParent = Hierarchy.GetParent(Entity);
         if (RootParent == ECS::NullEntity || !Registry.IsValid(RootParent) || !XFormStorage.Contains(RootParent))
         {
-            return XFormStorage.Read(Entity).LocalTransform;
+            return XFormStorage.Read(Entity).Transform;
         }
 
         // With no propagation yet, no parented world transform was ever written, so the whole chain is composed.
@@ -213,7 +213,7 @@ namespace Lumina::ECS::Utils
             TopmostStale = Chain.Num() - 1;
         }
 
-        FTransform World = XFormStorage.Read(Chain[TopmostStale]).LocalTransform;
+        FTransform World = XFormStorage.Read(Chain[TopmostStale]).Transform;
         if (TopmostStale + 1 < Chain.Num())
         {
             if (const SGlobalTransformComponent* Above = Globals ? Globals.TryRead(Chain[TopmostStale + 1]) : nullptr)
@@ -223,7 +223,7 @@ namespace Lumina::ECS::Utils
         }
         for (int32 i = TopmostStale - 1; i >= 0; --i)
         {
-            World = World * XFormStorage.Read(Chain[i]).LocalTransform;
+            World = World * XFormStorage.Read(Chain[i]).Transform;
         }
         return World;
     }
@@ -303,7 +303,7 @@ namespace Lumina::ECS::Utils
                     }
                     if (const uint32 GlobalRow = GlobalRowOf(Entity, Row); GlobalRow != ECS::FSparseSet::InvalidDenseIndex)
                     {
-                        bStamped |= StoreGlobal(GlobalRow, TransformStorage.GetAtDense(Row).LocalTransform);
+                        bStamped |= StoreGlobal(GlobalRow, TransformStorage.GetAtDense(Row).Transform);
                     }
                 };
                 if (!bAll)
@@ -435,7 +435,7 @@ namespace Lumina::ECS::Utils
                     }
 
                     const SGlobalTransformComponent* Parent = Slot == Begin ? HeadParentGlobal : SlotTransforms[ParentSlots[Slot]];
-                    const FTransform& Local = TransformStorage.GetAtDense(Row).LocalTransform;
+                    const FTransform& Local = TransformStorage.GetAtDense(Row).Transform;
                     bStamped |= StoreGlobal(GlobalRow, Parent != nullptr ? Parent->Transform * Local : Local);
                 }
                 NoteJobStamped(bStamped);
@@ -501,11 +501,11 @@ namespace Lumina::ECS::Utils
 
         // Read first, so gameplay re-asserting a pose every frame never stamps the entity and its subtree as moved.
         const STransformComponent* Current = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
-        if (Current == nullptr || Current->LocalTransform == LocalTransform)
+        if (Current == nullptr || Current->Transform == LocalTransform)
         {
             return false;
         }
-        Registry.Get<STransformComponent>(Entity).SetLocalTransform(LocalTransform);
+        Registry.Get<STransformComponent>(Entity).SetTransform(LocalTransform);
         return true;
     }
 
@@ -544,8 +544,8 @@ namespace Lumina::ECS::Utils
     {
         ForEachInterpolated(Registry, [](ECS::FEntity, STransformInterpolationComponent& Interpolation, const STransformComponent& Transform)
         {
-            Interpolation.Previous = Interpolation.bPrimed ? Interpolation.Current : Transform.LocalTransform;
-            Interpolation.Current  = Transform.LocalTransform;
+            Interpolation.Previous = Interpolation.bPrimed ? Interpolation.Current : Transform.Transform;
+            Interpolation.Current  = Transform.Transform;
             Interpolation.bPrimed  = true;
         });
     }

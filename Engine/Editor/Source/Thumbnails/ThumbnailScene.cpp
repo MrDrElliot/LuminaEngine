@@ -113,9 +113,9 @@ namespace Lumina
         }
 
         STransformComponent& Transform = World->GetComponent<STransformComponent>(CameraEntity);
-        Transform.SetLocalLocation(Position);
+        Transform.SetLocation(Position);
         const FQuat Rotation = Math::FindLookAtRotation(Target, Position);
-        Transform.SetLocalRotation(Rotation);
+        Transform.SetRotation(Rotation);
 
         // World is never ticked so CameraSystem doesn't run; set view directly here.
         SCameraComponent& Camera = World->GetComponent<SCameraComponent>(CameraEntity);
@@ -136,7 +136,7 @@ namespace Lumina
             return;
         }
 
-        World->GetComponent<STransformComponent>(CameraEntity).SetLocalLocation(Position);
+        World->GetComponent<STransformComponent>(CameraEntity).SetLocation(Position);
         SCameraComponent& Camera = World->GetComponent<SCameraComponent>(CameraEntity);
         Camera.SetAspectRatio(1.0f);
         Camera.SetOrthographic(Width);

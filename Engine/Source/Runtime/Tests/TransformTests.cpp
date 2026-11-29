@@ -172,14 +172,14 @@ TEST(TransformInterpolation, EasesBetweenFixedPosesAndRestoresTheLastOne)
     ECS::Utils::RecordInterpolatedTransforms(Registry);
 
     // What a FixedUpdate step moving the entity leaves behind.
-    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(4.0f, 0.0f, 0.0f));
+    Registry.Get<STransformComponent>(Entity).SetLocation(FVector3(4.0f, 0.0f, 0.0f));
     ECS::Utils::RecordInterpolatedTransforms(Registry);
 
     ECS::Utils::EaseInterpolatedTransforms(Registry, 0.25f);
-    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 1.0f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x, 1.0f);
 
     ECS::Utils::RestoreInterpolatedTransforms(Registry);
-    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, 4.0f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x, 4.0f);
 }
 
 // A write since the last ease is a teleport, so the restore leaves it and the easing starts over from there.
@@ -191,18 +191,18 @@ TEST(TransformInterpolation, AWriteBetweenFramesIsATeleport)
     Registry.Emplace<STransformComponent>(Entity);
     Registry.Emplace<STransformInterpolationComponent>(Entity);
     ECS::Utils::RecordInterpolatedTransforms(Registry);
-    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(4.0f, 0.0f, 0.0f));
+    Registry.Get<STransformComponent>(Entity).SetLocation(FVector3(4.0f, 0.0f, 0.0f));
     ECS::Utils::RecordInterpolatedTransforms(Registry);
     ECS::Utils::EaseInterpolatedTransforms(Registry, 0.5f);
 
     // A later stage's propagation moves the clock on before gameplay places the entity.
     ECS::Utils::PropagateTransforms(Registry);
-    Registry.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(-9.0f, 0.0f, 0.0f));
+    Registry.Get<STransformComponent>(Entity).SetLocation(FVector3(-9.0f, 0.0f, 0.0f));
 
     ECS::Utils::RestoreInterpolatedTransforms(Registry);
-    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, -9.0f);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x, -9.0f);
 
     ECS::Utils::RecordInterpolatedTransforms(Registry);
     ECS::Utils::EaseInterpolatedTransforms(Registry, 0.5f);
-    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation().x, -9.0f) << "the easing must restart from the teleport, not blend across it";
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x, -9.0f) << "the easing must restart from the teleport, not blend across it";
 }

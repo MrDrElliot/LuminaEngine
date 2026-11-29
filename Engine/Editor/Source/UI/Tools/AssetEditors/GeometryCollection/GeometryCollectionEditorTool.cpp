@@ -234,7 +234,7 @@ namespace Lumina
             const FVector3 Delta = PieceCenter - Center;
             const float Length = Math::Length(Delta);
             const FVector3 Offset = (Length > 1e-4f ? Delta / Length : FVector3(0.0f)) * ExplodeAmount;
-            World->GetComponent<STransformComponent>(Entity).SetLocalLocation(PieceCenter + Offset);
+            World->GetComponent<STransformComponent>(Entity).SetLocation(PieceCenter + Offset);
         }
     }
 
@@ -341,7 +341,7 @@ namespace Lumina
         const SAABB& Bounds = Collection->GetFractureData().SourceBounds;
         const float Extent = Math::Max(Math::Length(Bounds.GetSize()) * 8.0f, 10.0f);
         FloorEntity = World->ConstructEntity("Break Floor");
-        World->GetComponent<STransformComponent>(FloorEntity).SetLocalLocation(FVector3(Bounds.GetCenter().x, Bounds.Min.y - 0.5f, Bounds.GetCenter().z));
+        World->GetComponent<STransformComponent>(FloorEntity).SetLocation(FVector3(Bounds.GetCenter().x, Bounds.Min.y - 0.5f, Bounds.GetCenter().z));
         SBoxColliderComponent FloorBox;
         FloorBox.HalfExtent = FVector3(Extent, 0.5f, Extent);
         World->EmplaceComponent<SBoxColliderComponent>(FloorEntity, FloorBox);

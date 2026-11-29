@@ -210,7 +210,7 @@ namespace
                     continue;
                 }
 
-                const FVector3 Position = R.Get<ECS::Read<STransformComponent>>(Agent.Entity).GetLocalLocation();
+                const FVector3 Position = R.Get<ECS::Read<STransformComponent>>(Agent.Entity).GetLocation();
                 FVector3 Direction;
                 if (Agent.Activity == EActivity::Seek)
                 {
@@ -278,7 +278,7 @@ namespace
         FVector3 SimulatedPosition(ECS::FEntity Entity) const
         {
             const SCharacterPhysicsComponent& Physics = Registry().Get<SCharacterPhysicsComponent>(Entity);
-            return Physics.Character ? Physics.Character->Position : Registry().Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation();
+            return Physics.Character ? Physics.Character->Position : Registry().Get<ECS::Read<STransformComponent>>(Entity).GetLocation();
         }
 
         void BeginMeasure()
@@ -380,7 +380,7 @@ namespace
         {
             ECS::FRegistry& R = Registry();
             const ECS::FEntity Floor = R.Create();
-            R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, -1.0f, 0.0f));
+            R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -1.0f, 0.0f));
             R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(Side, 1.0f, Side);
         }
 
@@ -388,7 +388,7 @@ namespace
         {
             ECS::FRegistry& R = Registry();
             const ECS::FEntity Entity = R.Create();
-            R.Emplace<STransformComponent>(Entity).SetLocalLocation(FVector3(0.0f));
+            R.Emplace<STransformComponent>(Entity).SetLocation(FVector3(0.0f));
 
             constexpr float kMaxHeight = 16.0f;
             const float TileWorldSize = Side + 32.0f;
@@ -410,7 +410,7 @@ namespace
                 }
             }
             Terrain.SetStore(FTerrainStore::CreateFromArrays(Resolution, Heights, {}, 0));
-            R.Get<STransformComponent>(Entity).SetLocalLocation(FVector3(0.0f, -kMaxHeight * 0.5f, 0.0f));
+            R.Get<STransformComponent>(Entity).SetLocation(FVector3(0.0f, -kMaxHeight * 0.5f, 0.0f));
             R.Emplace<STerrainComponent>(Entity, std::move(Terrain));
             R.Emplace<STerrainColliderComponent>(Entity);
             // Patches cook on workers, so the hills are solid before the crowd spawns on them.
@@ -437,7 +437,7 @@ namespace
                         continue;
                     }
                     const ECS::FEntity Pillar = R.Create();
-                    R.Emplace<STransformComponent>(Pillar).SetLocalLocation(FVector3(PX, GroundHeight(PX, PZ) + 1.0f, PZ));
+                    R.Emplace<STransformComponent>(Pillar).SetLocation(FVector3(PX, GroundHeight(PX, PZ) + 1.0f, PZ));
                     R.Emplace<SBoxColliderComponent>(Pillar).HalfExtent = FVector3(kPillarHalf, 2.5f, kPillarHalf);
                     Pillars.Add(FVector3(PX, 0.0f, PZ));
                 }
@@ -455,7 +455,7 @@ namespace
                 const float X = Random.Range(-Side * 0.45f, Side * 0.45f);
                 const float Z = Random.Range(-Side * 0.45f, Side * 0.45f);
                 const ECS::FEntity Crate = R.Create();
-                R.Emplace<STransformComponent>(Crate).SetLocalLocation(FVector3(X, GroundHeight(X, Z) + 2.5f, Z));
+                R.Emplace<STransformComponent>(Crate).SetLocation(FVector3(X, GroundHeight(X, Z) + 2.5f, Z));
                 R.Emplace<SRigidBodyComponent>(Crate).BodyType = EBodyType::Dynamic;
                 R.Emplace<SBoxColliderComponent>(Crate).HalfExtent = FVector3(0.4f);
             }
@@ -499,7 +499,7 @@ namespace
                 }
 
                 const ECS::FEntity Entity = R.Create();
-                R.Emplace<STransformComponent>(Entity).SetLocalLocation(FVector3(X, GroundHeight(X, Z) + kHalfHeight + kRadius + 0.05f, Z));
+                R.Emplace<STransformComponent>(Entity).SetLocation(FVector3(X, GroundHeight(X, Z) + kHalfHeight + kRadius + 0.05f, Z));
                 SCharacterPhysicsComponent& Physics = R.Emplace<SCharacterPhysicsComponent>(Entity);
                 Physics.Radius = kRadius;
                 Physics.HalfHeight = kHalfHeight;
@@ -515,7 +515,7 @@ namespace
                 for (int32 Child = 0; Child < ChildrenPerCharacter; ++Child)
                 {
                     const ECS::FEntity Part = R.Create();
-                    R.Emplace<STransformComponent>(Part).SetLocalLocation(FVector3(0.0f, 0.2f * (float)Child, 0.0f));
+                    R.Emplace<STransformComponent>(Part).SetLocation(FVector3(0.0f, 0.2f * (float)Child, 0.0f));
                     ECS::Utils::ReparentEntity(R, Part, Entity, false);
                 }
 

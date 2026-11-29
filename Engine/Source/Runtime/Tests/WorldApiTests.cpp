@@ -60,14 +60,14 @@ TEST(WorldApi, EntitySettersWriteWorldSpaceUnderAParent)
     const FVector3 WorldLocation = World->GetEntityLocation(Child);
     EXPECT_NEAR(WorldLocation.x, 0.0f, 1e-4f);
     EXPECT_NEAR(WorldLocation.y, 2.0f, 1e-4f);
-    EXPECT_NEAR(World->TryGetComponent<STransformComponent>(Child)->GetLocalLocation().x, -10.0f, 1e-4f) << "the child's own location is relative to its parent";
+    EXPECT_NEAR(World->TryGetComponent<STransformComponent>(Child)->GetLocation().x, -10.0f, 1e-4f) << "the child's own location is relative to its parent";
 }
 
 TEST(WorldApi, AddPitchClampsWhereThePitchEnds)
 {
     CWorld* World = NewWorld();
     STransformComponent* Transform = World->TryGetComponent<STransformComponent>(World->ConstructEntity("Looker"));
-    const auto PitchOf = [Transform] { return -Math::Degrees(Math::Asin(Transform->GetLocalForward().y)); };
+    const auto PitchOf = [Transform] { return -Math::Degrees(Math::Asin(Transform->GetForward().y)); };
 
     Transform->AddPitch(60.0f);
     Transform->AddPitch(60.0f);

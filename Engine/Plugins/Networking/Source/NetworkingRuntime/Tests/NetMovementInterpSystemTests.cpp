@@ -47,7 +47,7 @@ namespace
             return Clock().ServerPlaybackTime;
         }
 
-        FVector3 ProxyLocalLocation() const { return Registry().Get<ECS::Read<STransformComponent>>(Proxy).GetLocalLocation(); }
+        FVector3 ProxyLocalLocation() const { return Registry().Get<ECS::Read<STransformComponent>>(Proxy).GetLocation(); }
         bool ProxyMoved() const
         {
             return Registry().GetStorage<STransformComponent>().GetSet()->HasChangedSince(Proxy, MovedCursor.Advance());

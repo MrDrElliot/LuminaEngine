@@ -106,9 +106,9 @@ namespace Lumina::NetGraph
                     FVector3 Scale;
                     if (bNetParent)
                     {
-                        Pos   = T.GetLocalLocation();
-                        Rot   = T.GetLocalRotation();
-                        Scale = T.GetLocalScale();
+                        Pos   = T.GetLocation();
+                        Rot   = T.GetRotation();
+                        Scale = T.GetScale();
                     }
                     else
                     {

@@ -161,16 +161,16 @@ internal static unsafe class ChangeFilterTestHooks
             switch (Entity.Id % 4)
             {
                 case 0:
-                    Transform.Value.LocalTransform.Location.X = 1.0f;
+                    Transform.Value.Transform.Location.X = 1.0f;
                     break;
                 case 1:
-                    Interlocked.Add(ref Stamped, Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.LocalTransform.Location.X, 2.0f) ? 1 : 0);
+                    Interlocked.Add(ref Stamped, Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.Transform.Location.X, 2.0f) ? 1 : 0);
                     break;
                 case 2:
-                    Interlocked.Add(ref Kept, Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.LocalTransform.Location.X, 0.0f) ? 0 : 1);
+                    Interlocked.Add(ref Kept, Transform.SetIfChanged(static (in STransformComponent Row) => ref Row.Transform.Location.X, 0.0f) ? 0 : 1);
                     break;
                 default:
-                    _ = Transform.AsRead.Value.LocalTransform.Location.X;
+                    _ = Transform.AsRead.Value.Transform.Location.X;
                     break;
             }
             Interlocked.Increment(ref Visited);

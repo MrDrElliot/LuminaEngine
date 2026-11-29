@@ -562,23 +562,23 @@ namespace Lumina
             case ETweenTransformChannel::Location:
                 if (!StartVector->IsSet())
                 {
-                    *StartVector = Transform->GetLocalLocation();
+                    *StartVector = Transform->GetLocation();
                 }
-                Transform->SetLocalLocation(LocationOrScale(StartVector->GetValue(), Alpha));
+                Transform->SetLocation(LocationOrScale(StartVector->GetValue(), Alpha));
                 break;
             case ETweenTransformChannel::Scale:
                 if (!StartVector->IsSet())
                 {
-                    *StartVector = Transform->GetLocalScale();
+                    *StartVector = Transform->GetScale();
                 }
-                Transform->SetLocalScale(LocationOrScale(StartVector->GetValue(), Alpha));
+                Transform->SetScale(LocationOrScale(StartVector->GetValue(), Alpha));
                 break;
             case ETweenTransformChannel::Rotation:
                 if (!StartRotation->IsSet())
                 {
-                    *StartRotation = Transform->GetLocalRotation();
+                    *StartRotation = Transform->GetRotation();
                 }
-                Transform->SetLocalRotation(Rotation(StartRotation->GetValue(), Alpha));
+                Transform->SetRotation(Rotation(StartRotation->GetValue(), Alpha));
                 break;
             }
         });
@@ -643,13 +643,13 @@ namespace Lumina
             switch (Channel)
             {
             case ETweenTransformChannel::Location:
-                Transform->SetLocalLocation(Transform->GetLocalLocation() - *Last + Next);
+                Transform->SetLocation(Transform->GetLocation() - *Last + Next);
                 break;
             case ETweenTransformChannel::Scale:
-                Transform->SetLocalScale(Transform->GetLocalScale() - *Last + Next);
+                Transform->SetScale(Transform->GetScale() - *Last + Next);
                 break;
             case ETweenTransformChannel::Rotation:
-                Transform->SetLocalRotation(Math::Normalize(Transform->GetLocalRotation() * Math::Inverse(TweenManagerInternal::QuatFromDegrees(*Last)) * TweenManagerInternal::QuatFromDegrees(Next)));
+                Transform->SetRotation(Math::Normalize(Transform->GetRotation() * Math::Inverse(TweenManagerInternal::QuatFromDegrees(*Last)) * TweenManagerInternal::QuatFromDegrees(Next)));
                 break;
             }
             *Last = Next;

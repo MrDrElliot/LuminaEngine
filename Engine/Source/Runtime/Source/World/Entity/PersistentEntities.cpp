@@ -61,7 +61,7 @@ namespace Lumina
                 STransformComponent* ArrivalTransform = Registry.TryGet<STransformComponent>(Arrival);
                 if (PlacedTransform != nullptr && ArrivalTransform != nullptr)
                 {
-                    ArrivalTransform->SetLocalTransform(PlacedTransform->LocalTransform);
+                    ArrivalTransform->SetTransform(PlacedTransform->Transform);
                 }
                 ECS::Utils::ReparentEntity(Registry, Arrival, Registry.GetHierarchy().GetParent(Placed), /*bPreserveWorld*/ false);
             }

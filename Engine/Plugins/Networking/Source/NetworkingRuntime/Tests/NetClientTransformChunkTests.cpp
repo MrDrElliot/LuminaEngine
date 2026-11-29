@@ -30,7 +30,7 @@ namespace
         Net.NetGUID            = SNetGUID{ FirstGuid + Index };
         Net.LocalRole          = Role;
         Net.OwningConnectionId = SenderConn;
-        Registry.Emplace<STransformComponent>(Entity).SetLocalLocation(PoseOf(Index));
+        Registry.Emplace<STransformComponent>(Entity).SetLocation(PoseOf(Index));
         return Entity;
     }
 }

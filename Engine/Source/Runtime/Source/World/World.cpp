@@ -654,8 +654,8 @@ namespace Lumina
 
                 const ECS::FEntity Fallback = EntityRegistry.Create();
                 STransformComponent& Xf = EntityRegistry.Emplace<STransformComponent>(Fallback);
-                Xf.LocalTransform.SetLocation(FallbackPos);
-                Xf.LocalTransform.SetRotation(Math::FindLookAtRotation(FVector3(0.0f), FallbackPos));
+                Xf.Transform.SetLocation(FallbackPos);
+                Xf.Transform.SetRotation(Math::FindLookAtRotation(FVector3(0.0f), FallbackPos));
 
                 SCameraComponent& Cam = EntityRegistry.Emplace<SCameraComponent>(Fallback);
                 Cam.bAutoActivate = true;

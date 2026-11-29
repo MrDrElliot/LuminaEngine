@@ -26,9 +26,9 @@ namespace
             ECS::FRegistry& Registry = World->GetEntityRegistry();
             Parent = World->ConstructEntity("Parent");
             Child = World->ConstructEntity("Child");
-            Registry.Get<STransformComponent>(Parent).SetLocalTransform(FTransform(FVector3(10.0f, 0.0f, 0.0f), FVector3(0.0f, 45.0f, 0.0f), FVector3(2.0f)));
+            Registry.Get<STransformComponent>(Parent).SetTransform(FTransform(FVector3(10.0f, 0.0f, 0.0f), FVector3(0.0f, 45.0f, 0.0f), FVector3(2.0f)));
             ECS::Utils::ReparentEntity(Registry, Child, Parent, false);
-            Registry.Get<STransformComponent>(Child).SetLocalLocation(FVector3(0.0f, 2.0f, 0.0f));
+            Registry.Get<STransformComponent>(Child).SetLocation(FVector3(0.0f, 2.0f, 0.0f));
             ECS::Utils::PropagateTransforms(Registry);
 
             WorldCtx.World = World;
@@ -38,7 +38,7 @@ namespace
 
         TSharedPtr<FPropertyHandle> HandleFor(void* Container) const
         {
-            return MakeShared<FPropertyHandle>(Container, STransformComponent::StaticStruct()->GetProperty("LocalTransform"));
+            return MakeShared<FPropertyHandle>(Container, STransformComponent::StaticStruct()->GetProperty("Transform"));
         }
 
         void* ChildContainer() const
@@ -86,12 +86,12 @@ TEST(TransformSpaceCustomization, TheWorldViewShowsAndWritesTheComposedPose)
     ECS::FRegistry& Registry = Fixture.World->GetEntityRegistry();
     Registry.PatchRaw(ECS::GetComponentTypeID<STransformComponent>(), Fixture.Child);
     EXPECT_TRUE(Math::IsNearlyEqual(Fixture.World->GetEntityTransform(Fixture.Child).GetLocation(), FVector3(12.0f, 4.0f, 1.0f), 1e-4f));
-    EXPECT_TRUE(Math::IsNearlyEqual(Registry.TryGet<ECS::Read<STransformComponent>>(Fixture.Child)->GetLocalScale(), FVector3(1.0f), 1e-4f));
+    EXPECT_TRUE(Math::IsNearlyEqual(Registry.TryGet<ECS::Read<STransformComponent>>(Fixture.Child)->GetScale(), FVector3(1.0f), 1e-4f));
 
     // Back in local, the row shows what the edit stored rather than the world pose.
     Fixture.WorldCtx.bShowGlobalTransform = false;
     Fixture.Draw(Customization, Handle);
-    EXPECT_TRUE(Customization.DisplayValue == Registry.TryGet<ECS::Read<STransformComponent>>(Fixture.Child)->LocalTransform);
+    EXPECT_TRUE(Customization.DisplayValue == Registry.TryGet<ECS::Read<STransformComponent>>(Fixture.Child)->Transform);
 }
 
 // A move made elsewhere reaches the world view on the next draw.
@@ -105,7 +105,7 @@ TEST(TransformSpaceCustomization, TheWorldViewFollowsAParentMovedElsewhere)
     Fixture.Draw(Customization, Handle);
 
     ECS::FRegistry& Registry = Fixture.World->GetEntityRegistry();
-    Registry.Get<STransformComponent>(Fixture.Parent).SetLocalLocation(FVector3(20.0f, 0.0f, 5.0f));
+    Registry.Get<STransformComponent>(Fixture.Parent).SetLocation(FVector3(20.0f, 0.0f, 5.0f));
     Fixture.Draw(Customization, Handle);
     EXPECT_TRUE(Math::IsNearlyEqual(Customization.DisplayValue.GetLocation(), FVector3(20.0f, 4.0f, 5.0f), 1e-4f));
 }
@@ -118,7 +118,7 @@ TEST(TransformSpaceCustomization, TransformsThatAreNotTheEntitysOwnStayLocal)
     Fixture.WorldCtx.bShowGlobalTransform = true;
 
     STransformComponent Loose;
-    Loose.SetLocalLocation(FVector3(0.0f, 2.0f, 0.0f));
+    Loose.SetLocation(FVector3(0.0f, 2.0f, 0.0f));
     FTransformPropertyCustomization LooseCustomization;
     Fixture.Draw(LooseCustomization, Fixture.HandleFor(&Loose));
     EXPECT_TRUE(Math::IsNearlyEqual(LooseCustomization.DisplayValue.GetLocation(), FVector3(0.0f, 2.0f, 0.0f)));

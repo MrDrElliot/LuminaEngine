@@ -1350,12 +1350,12 @@ internal static unsafe class InteropTestHooks
         switch (Mode)
         {
             case 0:
-                return Kept.World.ReadComponent<STransformComponent>(Kept.Entity).LocalTransform.Location.Y;
+                return Kept.World.ReadComponent<STransformComponent>(Kept.Entity).Transform.Location.Y;
             case 1:
-                return Kept.Ref.Read().LocalTransform.Location.Y;
+                return Kept.Ref.Read().Transform.Location.Y;
             default:
-                Kept.Ref.Get().LocalTransform.Location.Y += 1.0f;
-                return Kept.Ref.Read().LocalTransform.Location.Y;
+                Kept.Ref.Get().Transform.Location.Y += 1.0f;
+                return Kept.Ref.Read().Transform.Location.Y;
         }
     }
 

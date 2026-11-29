@@ -62,7 +62,7 @@ namespace
             const auto SetStart = Lumina::PlatformTime::Cycles();
             for (ECS::FEntity E : Entities)
             {
-                Storage.Get(E).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
+                Storage.Get(E).SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
             }
             const auto SetEnd = Lumina::PlatformTime::Cycles();
 
@@ -132,7 +132,7 @@ TEST(TransformBench, DISABLED_RandomAccessComponentGet)
     {
         for (const ECS::FEntity E : Order)
         {
-            Sink += Registry.Get<ECS::Read<STransformComponent>>(E).GetLocalLocation().x;
+            Sink += Registry.Get<ECS::Read<STransformComponent>>(E).GetLocation().x;
         }
     }
     const uint64 End = PlatformTime::Cycles();
@@ -195,7 +195,7 @@ TEST(TransformBench, DISABLED_HierarchicalWithChangedCollect)
         const auto SetStart = Lumina::PlatformTime::Cycles();
         for (ECS::FEntity E : Entities)
         {
-            Storage.Get(E).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
+            Storage.Get(E).SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
         }
         const auto SetEnd = Lumina::PlatformTime::Cycles();
 
@@ -233,7 +233,7 @@ TEST(TransformBench, DISABLED_ParallelFlatSetters)
         const auto Start = Lumina::PlatformTime::Cycles();
         Jobs::ParallelFor(Count, [&](uint32 Index)
         {
-            Storage.Get(Entities[Index]).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
+            Storage.Get(Entities[Index]).SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
         }, 2048);
         const auto End = Lumina::PlatformTime::Cycles();
 
@@ -261,7 +261,7 @@ namespace
             for (uint32 c = 0; c < Children; ++c)
             {
                 const ECS::FEntity Child = Registry.Create();
-                Registry.Emplace<STransformComponent>(Child).LocalTransform.SetLocation(FVector3(0.0f, (float)c, 0.0f));
+                Registry.Emplace<STransformComponent>(Child).Transform.SetLocation(FVector3(0.0f, (float)c, 0.0f));
                 Registry.AttachChild(Child, Root);
                 if (c == 0)
                 {
@@ -271,7 +271,7 @@ namespace
             if (bItem)
             {
                 const ECS::FEntity Item = Registry.Create();
-                Registry.Emplace<STransformComponent>(Item).LocalTransform.SetLocation(FVector3(0.5f, 1.0f, 0.0f));
+                Registry.Emplace<STransformComponent>(Item).Transform.SetLocation(FVector3(0.5f, 1.0f, 0.0f));
                 Registry.AttachChild(Item, Mesh);
             }
 
@@ -291,7 +291,7 @@ namespace
             for (uint32 d = 1; d < Depth; ++d)
             {
                 const ECS::FEntity Child = Registry.Create();
-                Registry.Emplace<STransformComponent>(Child).LocalTransform.SetLocation(FVector3(1.0f, 0.0f, 0.0f));
+                Registry.Emplace<STransformComponent>(Child).Transform.SetLocation(FVector3(1.0f, 0.0f, 0.0f));
                 Registry.AttachChild(Child, Parent);
                 Parent = Child;
             }
@@ -310,7 +310,7 @@ namespace
         {
             for (ECS::FEntity Root : Roots)
             {
-                Storage.Get(Root).SetLocalLocation(FVector3((float)Frame, 0.0f, 0.0f));
+                Storage.Get(Root).SetLocation(FVector3((float)Frame, 0.0f, 0.0f));
             }
             const auto Start = Lumina::PlatformTime::Cycles();
             ECS::Utils::PropagateTransforms(Registry);
@@ -423,11 +423,11 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
 
         const FMoveTiming Serial = TimeMoves(Registry, Frames, [&](float X)
         {
-            View.ForEach([X](STransformComponent& T) { T.SetLocalLocation(FVector3(X, 0.0f, 0.0f)); });
+            View.ForEach([X](STransformComponent& T) { T.SetLocation(FVector3(X, 0.0f, 0.0f)); });
         });
         const FMoveTiming Parallel = TimeMoves(Registry, Frames, [&](float X)
         {
-            Jobs::ParallelFor((uint32)Storage.GetDenseSize(), [&](uint32 Dense) { Storage.GetAtDense(Dense).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
+            Jobs::ParallelFor((uint32)Storage.GetDenseSize(), [&](uint32 Dense) { Storage.GetAtDense(Dense).SetLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
         });
         std::printf("  %u flat entities, serial view        move %.3f ms  propagate %.3f ms\n", Count, Serial.MoveMs, Serial.ResolveMs);
         std::printf("  %u flat entities, parallel pool      move %.3f ms  propagate %.3f ms\n", Count, Parallel.MoveMs, Parallel.ResolveMs);
@@ -450,13 +450,13 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
 
         const FMoveTiming Parallel = TimeMoves(Registry, Frames, [&](float X)
         {
-            Jobs::ParallelFor((uint32)Roots.Num(), [&](uint32 i) { Storage.Get(Roots[i]).SetLocalLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
+            Jobs::ParallelFor((uint32)Roots.Num(), [&](uint32 i) { Storage.Get(Roots[i]).SetLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
         });
         const FMoveTiming Serial = TimeMoves(Registry, Frames, [&](float X)
         {
             for (ECS::FEntity Root : Roots)
             {
-                Storage.Get(Root).SetLocalLocation(FVector3(X, 0.0f, 0.0f));
+                Storage.Get(Root).SetLocation(FVector3(X, 0.0f, 0.0f));
             }
         });
         std::printf("  %u roots with a child each (%u total), parallel  move %.3f ms  propagate %.3f ms\n",

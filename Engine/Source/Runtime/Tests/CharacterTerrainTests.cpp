@@ -89,8 +89,8 @@ namespace
             ECS::FRegistry& R = Registry();
             const ECS::FEntity Entity = R.Create();
             STransformComponent& Transform = R.Emplace<STransformComponent>(Entity);
-            Transform.SetLocalLocation(Origin);
-            Transform.SetLocalRotation(Rotation);
+            Transform.SetLocation(Origin);
+            Transform.SetRotation(Rotation);
 
             STerrainComponent Terrain;
             Terrain.Resolution = Resolution;
@@ -154,7 +154,7 @@ namespace
         {
             ECS::FRegistry& R = Registry();
             const ECS::FEntity Entity = R.Create();
-            R.Emplace<STransformComponent>(Entity).SetLocalLocation(Location);
+            R.Emplace<STransformComponent>(Entity).SetLocation(Location);
             R.Emplace<SCharacterPhysicsComponent>(Entity);
             R.Emplace<SCharacterMovementComponent>(Entity);
             R.Emplace<SCharacterControllerComponent>(Entity);
@@ -319,7 +319,7 @@ TEST(CharacterTerrain, StepsFromTerrainOntoAStaticBoxAndBack)
     // A slab whose top sits a step's height above the terrain, the kind of curb a level puts down.
     ECS::FRegistry& R = W.Registry();
     const ECS::FEntity Slab = R.Create();
-    R.Emplace<STransformComponent>(Slab).SetLocalLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
+    R.Emplace<STransformComponent>(Slab).SetLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
     R.Emplace<SBoxColliderComponent>(Slab).HalfExtent = FVector3(4.0f, 0.5f, 4.0f);
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
@@ -374,11 +374,11 @@ TEST(CharacterTerrain, StepsFromABoxFloorOntoAStaticBox)
     FTerrainWorld W;
     ECS::FRegistry& R = W.Registry();
     const ECS::FEntity Floor = R.Create();
-    R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, 1.5f, 0.0f));
+    R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, 1.5f, 0.0f));
     R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
 
     const ECS::FEntity Slab = R.Create();
-    R.Emplace<STransformComponent>(Slab).SetLocalLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
+    R.Emplace<STransformComponent>(Slab).SetLocation(FVector3(10.0f, 2.0f + 0.25f - 0.5f, 0.0f));
     R.Emplace<SBoxColliderComponent>(Slab).HalfExtent = FVector3(4.0f, 0.5f, 4.0f);
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
@@ -398,11 +398,11 @@ TEST(CharacterTerrain, AParentedCharacterStartsAtItsWorldPose)
     FTerrainWorld W;
     ECS::FRegistry& R = W.Registry();
     const ECS::FEntity Floor = R.Create();
-    R.Emplace<STransformComponent>(Floor).SetLocalLocation(FVector3(0.0f, 1.5f, 0.0f));
+    R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, 1.5f, 0.0f));
     R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
 
     const ECS::FEntity Parent = R.Create();
-    R.Emplace<STransformComponent>(Parent).SetLocalLocation(FVector3(20.0f, 0.0f, 0.0f));
+    R.Emplace<STransformComponent>(Parent).SetLocation(FVector3(20.0f, 0.0f, 0.0f));
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 5.0f, 0.0f));
     R.AttachChild(Character, Parent);
 
@@ -448,7 +448,7 @@ TEST(CharacterTerrain, MovedTerrainKeepsItsCollisionUnderTheDrawnSurface)
 
     // The editor moving the terrain entity, which used to put the body at the entity origin and lose the half-tile shift.
     W.Origin = FVector3(20.0f, 3.0f, -10.0f);
-    W.Registry().Get<STransformComponent>(TerrainEntity).SetLocalLocation(W.Origin);
+    W.Registry().Get<STransformComponent>(TerrainEntity).SetLocation(W.Origin);
     for (int32 i = 0; i < 10; ++i) { W.Frame(kDt); }
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(30.0f, W.RenderedHeight(30.0f, 0.0f) + 3.0f, 0.0f));

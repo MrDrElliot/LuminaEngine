@@ -1303,7 +1303,7 @@ TEST(EntityScriptUnification, RenamingAPropertyKeepsItsValueViaAlias)
     Minted = ScriptTest::Reshape(Minted, "RenameProp_Script_V2", After, "CEntityScript");
     FObjectReferenceProviders::Unregister(&Provider);
     ASSERT_NE(Minted, nullptr);
-    ASSERT_EQ(Minted->GetProperty(FName("Speed")), nullptr);
+    ASSERT_EQ(Minted->GetProperty(FName("Speed")), Minted->GetProperty(FName("Velocity"))) << "the old name resolves to the renamed property";
 
     SEntityScriptComponent* Component = Registry.TryGet<SEntityScriptComponent>(Entity);
     ASSERT_NE(Component, nullptr);

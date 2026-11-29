@@ -326,10 +326,10 @@ namespace Lumina::Physics
                 const FQuat Steer = Math::AngleAxis(Math::Radians(Wheel.SteerAngle), FVector3(0.0f, 1.0f, 0.0f));
                 const FQuat Spin = Math::AngleAxis(Math::Radians(Wheel.SpinAngle), FVector3(1.0f, 0.0f, 0.0f));
 
-                FTransform Local = Transform->LocalTransform;
+                FTransform Local = Transform->Transform;
                 Local.SetLocation(Wheel.Position - FVector3(0.0f, Length, 0.0f));
                 Local.SetRotation(Steer * Spin);
-                Transform->SetLocalTransform(Local);
+                Transform->SetTransform(Local);
             }
         });
     }

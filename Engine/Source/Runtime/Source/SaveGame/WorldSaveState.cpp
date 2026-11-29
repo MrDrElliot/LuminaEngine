@@ -591,7 +591,7 @@ namespace Lumina::SaveGame
                     Ar << bTransform;
                     if (bTransform)
                     {
-                        FTransform Local = Transform->LocalTransform;
+                        FTransform Local = Transform->Transform;
                         SerializeTransform(Ar, Local);
                     }
                     WriteSaveGameBlocks(Ar, Registry, Entity, SaveGameComponents, ESaveGameProperties::SaveGame);
@@ -755,7 +755,7 @@ namespace Lumina::SaveGame
                         SerializeTransform(Ar, Local);
                         if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Target))
                         {
-                            Transform->SetLocalTransform(Local);
+                            Transform->SetTransform(Local);
                         }
                     }
                     ReadSaveGameBlocks(Ar, Registry, Target, true);

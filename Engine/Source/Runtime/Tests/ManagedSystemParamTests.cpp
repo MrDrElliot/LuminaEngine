@@ -127,8 +127,8 @@ TEST_F(FManagedSystemParamTest, CSharpFieldsDeclareBindAndIterateLikeCppMembers)
     EXPECT_EQ(Results[9], 0) << "Contains honours With";
     EXPECT_EQ(Results[10], 1) << "a struct callback walks the same rows and its count comes back through the ref";
     EXPECT_EQ(Results[11], 2) << "Allow walks the disabled entity too";
-    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Mover).GetLocalLocation().x, 1.0f, 1e-4f) << "a Write term writes the pool in place";
-    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Disabled).GetLocalLocation().x, 0.0f, 1e-4f);
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Mover).GetLocation().x, 1.0f, 1e-4f) << "a Write term writes the pool in place";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Disabled).GetLocation().x, 0.0f, 1e-4f);
 
     World->FlushCommands();
     const ECS::FEventQueue* Pings = World->GetEvents().Find(Ping);
@@ -205,11 +205,11 @@ TEST_F(FManagedSystemParamTest, CSharpQuerySurvivesMidWalkStructuralChanges)
         ++ExpectedVisits;
         if (Members[i] != First)
         {
-            EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Members[i])).GetLocalLocation().x, 7.0f, 1e-4f) << "a Write term after the pool grew must reach live memory";
+            EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Members[i])).GetLocation().x, 7.0f, 1e-4f) << "a Write term after the pool grew must reach live memory";
         }
     }
 
     EXPECT_EQ(Visited, ExpectedVisits);
     EXPECT_DOUBLE_EQ(Sum, Expected);
-    EXPECT_TRUE(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Spawned[0])).GetLocalLocation().x == 0.0f) << "an entity the walk never matched is untouched";
+    EXPECT_TRUE(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Spawned[0])).GetLocation().x == 0.0f) << "an entity the walk never matched is untouched";
 }

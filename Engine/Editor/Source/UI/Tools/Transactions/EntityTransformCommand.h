@@ -23,7 +23,7 @@ namespace Lumina
      * of thousands of reflected instances stalled the editor for hundreds of milliseconds, on a frame the
      * user is actively dragging through.
      *
-     * The gizmo writes exactly one thing: STransformComponent::LocalTransform, on the selected entities.
+     * The gizmo writes exactly one thing: STransformComponent::Transform, on the selected entities.
      * Everything else that moves -- world matrices, children, the render scene's primitives -- is derived
      * from that by the normal transform resolve, so restoring it is sufficient to restore the edit.
      *

@@ -18,23 +18,23 @@ internal sealed class QueryBenchSystem : CEntitySystem
 
 internal struct MoveOne : IQueryFunc<Write<STransformComponent>>
 {
-    public void Invoke(FEntity Entity, Write<STransformComponent> Transform) => Transform.Value.LocalTransform.Location.X += 1.0f;
+    public void Invoke(FEntity Entity, Write<STransformComponent> Transform) => Transform.Value.Transform.Location.X += 1.0f;
 }
 
 internal struct MoveByBuoyancy : IQueryFunc<Write<STransformComponent>, Read<SBuoyancyComponent>>
 {
-    public void Invoke(FEntity Entity, Write<STransformComponent> Transform, Read<SBuoyancyComponent> Buoyancy) => Transform.Value.LocalTransform.Location.X += Buoyancy.Value.Buoyancy;
+    public void Invoke(FEntity Entity, Write<STransformComponent> Transform, Read<SBuoyancyComponent> Buoyancy) => Transform.Value.Transform.Location.X += Buoyancy.Value.Buoyancy;
 }
 
 internal struct MoveByBoth : IQueryFunc<Write<STransformComponent>, Read<SBuoyancyComponent>, Read<SLifetimeComponent>>
 {
     public void Invoke(FEntity Entity, Write<STransformComponent> Transform, Read<SBuoyancyComponent> Buoyancy, Read<SLifetimeComponent> Lifetime)
-        => Transform.Value.LocalTransform.Location.X += Buoyancy.Value.Buoyancy * Lifetime.Value.Lifetime;
+        => Transform.Value.Transform.Location.X += Buoyancy.Value.Buoyancy * Lifetime.Value.Lifetime;
 }
 
 internal struct MoveByLifetime : IQueryFunc<Write<STransformComponent>, Read<SLifetimeComponent>>
 {
-    public void Invoke(FEntity Entity, Write<STransformComponent> Transform, Read<SLifetimeComponent> Lifetime) => Transform.Value.LocalTransform.Location.X += Lifetime.Value.Lifetime;
+    public void Invoke(FEntity Entity, Write<STransformComponent> Transform, Read<SLifetimeComponent> Lifetime) => Transform.Value.Transform.Location.X += Lifetime.Value.Lifetime;
 }
 
 // The C# half of FInteropBench.QueryForEachScaling, each case the same per-entity write its C++ twin does, cases 4 to 7 through a struct callback.
@@ -65,15 +65,15 @@ internal static unsafe class QueryBenchHooks
             switch (Which)
             {
                 case 0:
-                    Bench.One.ForEach(static (FEntity Entity, Write<STransformComponent> Transform) => Transform.Value.LocalTransform.Location.X += 1.0f);
+                    Bench.One.ForEach(static (FEntity Entity, Write<STransformComponent> Transform) => Transform.Value.Transform.Location.X += 1.0f);
                     break;
                 case 1:
                     Bench.Two.ForEach(static (FEntity Entity, Write<STransformComponent> Transform, Read<SBuoyancyComponent> Buoyancy) =>
-                        Transform.Value.LocalTransform.Location.X += Buoyancy.Value.Buoyancy);
+                        Transform.Value.Transform.Location.X += Buoyancy.Value.Buoyancy);
                     break;
                 case 2:
                     Bench.Three.ForEach(static (FEntity Entity, Write<STransformComponent> Transform, Read<SBuoyancyComponent> Buoyancy, Read<SLifetimeComponent> Lifetime) =>
-                        Transform.Value.LocalTransform.Location.X += Buoyancy.Value.Buoyancy * Lifetime.Value.Lifetime);
+                        Transform.Value.Transform.Location.X += Buoyancy.Value.Buoyancy * Lifetime.Value.Lifetime);
                     break;
                 case 4:
                 {
@@ -101,7 +101,7 @@ internal static unsafe class QueryBenchHooks
                 }
                 default:
                     Bench.TwoWithout.ForEach(static (FEntity Entity, Write<STransformComponent> Transform, Read<SLifetimeComponent> Lifetime) =>
-                        Transform.Value.LocalTransform.Location.X += Lifetime.Value.Lifetime);
+                        Transform.Value.Transform.Location.X += Lifetime.Value.Lifetime);
                     break;
             }
         }

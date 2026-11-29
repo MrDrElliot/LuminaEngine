@@ -100,14 +100,14 @@ public:
         ECS::FRegistry& Registry = Scene.Registry();
         const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Created);
         ASSERT_NE(Transform, nullptr) << "Create builds the entity's transform";
-        EXPECT_NEAR(Transform->GetLocalLocation().y, 2.0f, 1e-4f);
+        EXPECT_NEAR(Transform->GetLocation().y, 2.0f, 1e-4f);
         ASSERT_NE(Registry.TryGet<SLifetimeComponent>(Created), nullptr);
         EXPECT_FLOAT_EQ(Registry.Get<SLifetimeComponent>(Created).Lifetime, 3.0f);
         ASSERT_NE(Registry.TryGet<SLifetimeComponent>(Scene.Existing), nullptr);
         EXPECT_FLOAT_EQ(Registry.Get<SLifetimeComponent>(Scene.Existing).Lifetime, 5.0f) << "the value filled through Emplace's ref lands";
         EXPECT_TRUE(Registry.HasAll<SDisabledTag>(Scene.Existing));
         EXPECT_FALSE(Registry.HasAll<SNameComponent>(Scene.Existing));
-        EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Scene.Existing).GetLocalLocation().z, 4.0f, 1e-4f) << "Patch edits a component the system does not query";
+        EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Scene.Existing).GetLocation().z, 4.0f, 1e-4f) << "Patch edits a component the system does not query";
         ASSERT_NE(Registry.TryGet<SLifetimeComponent>(Scene.CopyTarget), nullptr);
         EXPECT_FLOAT_EQ(Registry.Get<SLifetimeComponent>(Scene.CopyTarget).Lifetime, 7.0f) << "Emplace copies a component reached in place";
         EXPECT_FALSE(Registry.IsValid(Scene.Doomed));
@@ -135,7 +135,7 @@ TEST_F(FManagedSystemContextTest, ParallelStructuralChangesWaitForTheFlush)
     EXPECT_EQ(Registry.TryGet<SLifetimeComponent>(Scene.Existing), nullptr);
     EXPECT_FALSE(Registry.HasAll<SDisabledTag>(Scene.Existing));
     EXPECT_TRUE(Registry.HasAll<SNameComponent>(Scene.Existing));
-    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Scene.Existing).GetLocalLocation().z, 0.0f, 1e-4f) << "a parallel Patch waits for the flush";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Scene.Existing).GetLocation().z, 0.0f, 1e-4f) << "a parallel Patch waits for the flush";
     EXPECT_EQ(Registry.TryGet<SLifetimeComponent>(Scene.CopyTarget), nullptr);
     EXPECT_TRUE(Registry.IsValid(Scene.Doomed));
 

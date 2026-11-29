@@ -3412,7 +3412,7 @@ namespace Lumina
             FVector3 CameraLocation = World->GetEntityTransform(EditorEntity).GetLocation();
             if (ImGui::DragFloat3("T", Math::ValuePtr(CameraLocation), 0.01f))
             {
-                CameraTransform.SetLocalLocation(CameraLocation);
+                CameraTransform.SetLocation(CameraLocation);
             }
 
             ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Success());
@@ -3420,27 +3420,27 @@ namespace Lumina
             ImGui::PopStyleColor();
             ImGuiX::TextTooltip("Rotation (Euler Angles)");
             ImGui::SameLine();
-            const FQuat CameraRotation = CameraTransform.GetLocalRotation();
+            const FQuat CameraRotation = CameraTransform.GetRotation();
             if (!Math::IsSameRotation(CameraRotation, CameraEulerRotationSource))
             {
-                CameraEulerDegrees = CameraTransform.GetLocalRotationAsEuler();
+                CameraEulerDegrees = CameraTransform.GetRotationAsEuler();
                 CameraEulerRotationSource = CameraRotation;
             }
 
             if (ImGui::DragFloat3("R", Math::ValuePtr(CameraEulerDegrees), 0.01f))
             {
-                CameraTransform.SetLocalRotationFromEuler(CameraEulerDegrees);
-                CameraEulerRotationSource = CameraTransform.GetLocalRotation();
+                CameraTransform.SetRotationFromEuler(CameraEulerDegrees);
+                CameraEulerRotationSource = CameraTransform.GetRotation();
             }
 
             ImGui::Separator();
             if (ImGui::Button("Reset Position", ImVec2(-1, 0)))
             {
-                World->GetComponent<STransformComponent>(EditorEntity).SetLocalLocation(FVector3(0.0f));
+                World->GetComponent<STransformComponent>(EditorEntity).SetLocation(FVector3(0.0f));
             }
             if (ImGui::Button("Reset Rotation", ImVec2(-1, 0)))
             {
-                World->GetComponent<STransformComponent>(EditorEntity).SetLocalRotation(FQuat(1.0f, 0.0f, 0.0f, 0.0f));
+                World->GetComponent<STransformComponent>(EditorEntity).SetRotation(FQuat(1.0f, 0.0f, 0.0f, 0.0f));
             }
             ImGui::Spacing();
             if (ImGui::Button("Close", ImVec2(-1, 0)))

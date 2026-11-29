@@ -795,11 +795,11 @@ namespace Lumina::Physics
             }
 
             // Like Bevy's set_if_neq, so a resting body or idle character never stamps itself and its hierarchy as moved.
-            if (Transform.LocalTransform.GetLocation() == Location && Transform.LocalTransform.GetRotation() == Rotation)
+            if (Transform.Transform.GetLocation() == Location && Transform.Transform.GetRotation() == Rotation)
             {
                 return;
             }
-            FTransform& Local = TransformStorage.Get(Entity).LocalTransform;
+            FTransform& Local = TransformStorage.Get(Entity).Transform;
             Local.SetLocation(Location);
             Local.SetRotation(Rotation);
         };

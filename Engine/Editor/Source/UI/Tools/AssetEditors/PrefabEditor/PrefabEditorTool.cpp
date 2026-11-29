@@ -769,9 +769,9 @@ namespace Lumina
         {
             if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entity))
             {
-                Transform->SetLocalLocation(FVector3(0.0f));
-                Transform->SetLocalRotation(FQuat(1.0f, 0.0f, 0.0f, 0.0f));
-                Transform->SetLocalScale(FVector3(1.0f));
+                Transform->SetLocation(FVector3(0.0f));
+                Transform->SetRotation(FQuat(1.0f, 0.0f, 0.0f, 0.0f));
+                Transform->SetScale(FVector3(1.0f));
             }
         }
         EndTransaction("Reset Transform");
@@ -809,9 +809,9 @@ namespace Lumina
         const float Distance = (Radius / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)))) * 1.5f;
 
         STransformComponent& EditorTransform = Registry.Get<STransformComponent>(EditorEntity);
-        const FVector3 Forward = EditorTransform.GetLocalForward();
-        EditorTransform.SetLocalLocation(Center - Forward * Distance);
-        EditorTransform.SetLocalRotation(Math::FindLookAtRotation(Center, Center - Forward * Distance));
+        const FVector3 Forward = EditorTransform.GetForward();
+        EditorTransform.SetLocation(Center - Forward * Distance);
+        EditorTransform.SetRotation(Math::FindLookAtRotation(Center, Center - Forward * Distance));
     }
 
     bool FPrefabEditorTool::IsOutlinerEntityVisible(ECS::FEntity Entity) const

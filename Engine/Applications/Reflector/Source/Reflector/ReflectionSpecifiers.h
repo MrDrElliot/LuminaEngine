@@ -47,6 +47,7 @@ namespace Lumina::Reflection
     X(Setter,               Either, Reflector, "Routes writes through the named accessor. Defaults to Set<PropertyName> when no value is given.") \
     X(ReflectAs,            Value,  Reflector, "Reflects the field as the named type instead of its declared type.") \
     X(NoSerialize,          Flag,   Runtime,   "Excludes the property from serialization.") \
+    X(Aliases,              Value,  Runtime,   "Former names of a renamed property, joined with ';', so saves and stored property paths written under them still resolve.") \
     X(EditorOnly,           Flag,   Runtime,   "The property exists for editor tooling only and is stripped from cooked packages.") \
     X(Sync,                 Either, Runtime,   "Replicates the field from the host, the C++ spelling of C# [Property(Sync)]. Sync = FromOwner lets the owning client write it too.") \
     X(Replicated,           Flag,   Runtime,   "Alias of Sync.") \

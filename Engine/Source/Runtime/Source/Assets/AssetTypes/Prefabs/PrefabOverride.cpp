@@ -3,6 +3,7 @@
 
 #include "Containers/String.h"
 #include "Core/Object/Class.h"
+#include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Core/Serialization/MemoryArchiver.h"
@@ -107,6 +108,30 @@ namespace Lumina::PrefabOverride
                 Visit(Property, Inst, Pref, JoinPath(Prefix, Property->Name));
             }
         }
+    }
+
+    FName CanonicalPath(const FName& ComponentType, const FName& Path)
+    {
+        CStruct* Current = FindObject<CStruct>(ComponentType);
+        if (Current == nullptr || Path == WholeValuePath())
+        {
+            return Path;
+        }
+
+        const FString Text = Path.ToString();
+        FString Canonical;
+        const bool bResolved = StringUtils::ForEachPart(FStringView(Text), '.', [&](FStringView Segment)
+        {
+            FProperty* Property = Current != nullptr ? Current->GetProperty(FName(Segment)) : nullptr;
+            if (Property == nullptr)
+            {
+                return false;
+            }
+            Canonical = JoinPath(Canonical, Property->Name);
+            Current = Property->GetType() == EPropertyTypeFlags::Struct ? static_cast<FStructProperty*>(Property)->GetStruct() : nullptr;
+            return true;
+        });
+        return bResolved ? FName(*Canonical) : Path;
     }
 
     const FName& WholeValuePath()

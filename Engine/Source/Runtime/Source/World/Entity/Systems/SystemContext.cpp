@@ -144,13 +144,13 @@ namespace Lumina
     ECS::FEntity SSystemContext::Create(const FTransform& Transform, FName EntityName) const
     {
         LUMINA_PROFILE_SCOPE();
-        return SystemContextInternal::CreateEntity(*Registry, *CommandBus, EntityName, [Transform](STransformComponent& Component) { Component.SetLocalTransform(Transform); });
+        return SystemContextInternal::CreateEntity(*Registry, *CommandBus, EntityName, [Transform](STransformComponent& Component) { Component.SetTransform(Transform); });
     }
 
     ECS::FEntity SSystemContext::Create(FVector3 Location, FName EntityName) const
     {
         LUMINA_PROFILE_SCOPE();
-        return SystemContextInternal::CreateEntity(*Registry, *CommandBus, EntityName, [Location](STransformComponent& Component) { Component.SetLocalLocation(Location); });
+        return SystemContextInternal::CreateEntity(*Registry, *CommandBus, EntityName, [Location](STransformComponent& Component) { Component.SetLocation(Location); });
     }
 
     ECS::FEntity SSystemContext::Create(FName EntityName) const

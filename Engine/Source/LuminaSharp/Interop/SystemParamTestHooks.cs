@@ -81,7 +81,7 @@ internal static unsafe class SystemParamTestHooks
             }
             else
             {
-                Transform.Value.LocalTransform.Location.X = 7.0f;
+                Transform.Value.Transform.Location.X = 7.0f;
             }
             ++Visited;
         });
@@ -113,7 +113,7 @@ internal static unsafe class SystemParamTestHooks
         int Serial = 0;
         Tested.Movers.ForEach((FEntity Entity, Write<STransformComponent> Transform, Read<SNameComponent> Name) =>
         {
-            Transform.Value.LocalTransform.Location.X += 1.0f;
+            Transform.Value.Transform.Location.X += 1.0f;
             ++Serial;
         });
 

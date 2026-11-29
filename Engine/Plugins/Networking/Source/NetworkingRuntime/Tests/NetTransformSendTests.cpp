@@ -34,8 +34,8 @@ namespace
         void Tick(const FVector3& Pos, const FVector3& Scale = FVector3(1.0f))
         {
             STransformComponent& Transform = Registry.Get<ECS::Write<STransformComponent>>(Entity);
-            Transform.LocalTransform.SetLocation(Pos);
-            Transform.LocalTransform.SetScale(Scale);
+            Transform.Transform.SetLocation(Pos);
+            Transform.Transform.SetScale(Scale);
             NetGraph::BuildExtract(Registry, Extract, OwnerToRecord);
             ASSERT_EQ(Extract.Num(), 1u);
         }

@@ -221,11 +221,11 @@ namespace
         ECS::FEntity Spawn(const FVector3& Location = FVector3(0.0f))
         {
             const ECS::FEntity Entity = Registry.Create();
-            Registry.Emplace<STransformComponent>(Entity).SetLocalLocation(Location);
+            Registry.Emplace<STransformComponent>(Entity).SetLocation(Location);
             return Entity;
         }
 
-        FVector3 Location(ECS::FEntity Entity) { return Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalLocation(); }
+        FVector3 Location(ECS::FEntity Entity) { return Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation(); }
     };
 }
 
@@ -351,7 +351,7 @@ TEST(Tween, RelativeMovesStartFromWhereTheEntityIs)
     const FVector3 Location = World.Location(Entity);
     EXPECT_NEAR(Location.x, 3.0f, 1e-4f);
     EXPECT_NEAR(Location.z, 3.0f, 1e-4f);
-    EXPECT_NEAR(World.Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocalScale().y, 2.0f, 1e-4f);
+    EXPECT_NEAR(World.Registry.Get<ECS::Read<STransformComponent>>(Entity).GetScale().y, 2.0f, 1e-4f);
 }
 
 TEST(Tween, PunchAndShakeSettleBackToRest)
