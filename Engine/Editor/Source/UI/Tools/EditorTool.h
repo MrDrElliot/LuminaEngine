@@ -260,6 +260,12 @@ namespace Lumina
         // Drawn before the overlay, so ShouldSuppressViewportClickInput sees this frame's hover.
         void DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
         void DrawProjectionToggle(const ImVec2& Position, float Radius);
+
+        // A label-free bar showing the free camera's speed scale, Width wide with its top-right corner at TopRight.
+        void DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width);
+
+        // One text line for the icons beside the bar, so the view gizmo can make room for the row before drawing it.
+        static float SpeedScaleIndicatorHeight() { return ImGui::GetTextLineHeight(); }
         NODISCARD virtual bool ShouldDrawViewGizmo() const { return true; }
 
         void DrawCameraModeSelector(float ItemWidth = 95.0f);

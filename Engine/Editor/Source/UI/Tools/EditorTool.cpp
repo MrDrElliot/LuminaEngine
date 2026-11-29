@@ -61,6 +61,10 @@ namespace Lumina::EditorToolInternal
     TConsoleVar<float> CVarSkeletonJointDist("Editor.Debug.SkeletonJointDist", 20.0f, "Max camera distance (meters) at which joint spheres and axes are drawn.");
     TConsoleVar<float> CVarSkeletonShapeDist("Editor.Debug.SkeletonShapeDist", 75.0f, "Max camera distance (meters) at which bones keep their octahedral shape instead of collapsing to a line.");
 
+    // Range the mouse wheel moves the free camera's speed scale through while RMB is held, shared with its viewport indicator.
+    constexpr float MinSpeedScale = 0.2f;
+    constexpr float MaxSpeedScale = 100.0f;
+
     // How far along Normal a mesh's origin sits when its bounds just touch a surface facing Normal.
     float RestingOffset(const SAABB& Bounds, const FVector3& Normal)
     {
@@ -782,6 +786,56 @@ namespace Lumina
         ImGui::SetCursorScreenPos(Cursor);
     }
 
+    void FEditorTool::DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width)
+    {
+        const float UIScale = ImGuiX::GetUIScale();
+
+        // One text line tall: a speedometer icon, then the bar filling the Width.
+        const float RowHeight = SpeedScaleIndicatorHeight();
+        const float IconGap   = 4.0f * UIScale;
+
+        // Styled like the mesh editor's "Of source" LOD bars: half a text line tall, a faint track and a blue fill sharing its rect.
+        const float BarHeight = ImGui::GetTextLineHeight() * 0.5f;
+        const float Rounding  = 3.0f;
+        constexpr ImU32 TrackColor = IM_COL32(255, 255, 255, 18);
+        constexpr ImU32 FillColor  = IM_COL32(110, 170, 240, 200);
+
+        const ImVec2 RowMin(TopRight.x - Width, TopRight.y);
+        const ImVec2 RowMax(TopRight.x, TopRight.y + RowHeight);
+
+        // Log scaled, since each wheel notch grows the scale faster the higher it is; linear, the default 1.0 would read as empty.
+        const float MinScale = EditorToolInternal::MinSpeedScale;
+        const float MaxScale = EditorToolInternal::MaxSpeedScale;
+        const float Clamped  = Math::Clamp(CameraState.SpeedScale, MinScale, MaxScale);
+        const float Fraction = std::log(Clamped / MinScale) / std::log(MaxScale / MinScale);
+
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        constexpr ImU32 SpeedometerColor = IM_COL32_WHITE;
+        constexpr ImU32 BadgeColor       = IM_COL32(150, 150, 150, 255);
+
+        // A white speedometer icon.
+        const ImVec2 CellMin(RowMin.x, RowMin.y);
+        const ImVec2 CellMax(RowMin.x + RowHeight, RowMax.y);
+        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), SpeedometerColor, LE_ICON_SPLEDOMETER);
+
+        const float X = CellMax.x + IconGap;
+
+        const float BarWidth = Math::Max(RowMax.x - X, RowHeight);
+        const ImVec2 BarMin(X, RowMin.y + (RowHeight - BarHeight) * 0.5f);
+        const ImVec2 BarMax(X + BarWidth, BarMin.y + BarHeight);
+
+        DrawList->AddRectFilled(BarMin, BarMax, TrackColor, Rounding);
+        if (Fraction > 0.0f)
+        {
+            DrawList->AddRectFilled(BarMin, ImVec2(BarMin.x + BarWidth * Fraction, BarMax.y), FillColor, Rounding);
+        }
+
+        if (bViewportHovered && ImGui::IsMouseHoveringRect(RowMin, RowMax, false))
+        {
+            ImGui::SetTooltip("Speed scale (controlled by mousewheel during RMB)");
+        }
+    }
+
     void FEditorTool::DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
     {
         const bool bHasEditorCamera = ShouldDrawViewGizmo() && HasEditorCameraControl()
@@ -805,7 +859,10 @@ namespace Lumina
         const float Spacing      = 6.0f * UIScale;
 
         const float NeededWidth  = (GizmoExtent * 2.0f) + (Margin * 2.0f);
-        const float NeededHeight = (GizmoExtent * 2.0f) + (ButtonSize * 3.0f) + (Spacing * 4.0f) + (Margin * 2.0f);
+        // Free mode slots the speed scale bar between the gizmo and its buttons, so the column needs one more row.
+        const bool  bShowSpeedScale = CameraState.Mode == EEditorCameraMode::Free;
+        const float SpeedBarRow     = bShowSpeedScale ? SpeedScaleIndicatorHeight() + Spacing : 0.0f;
+        const float NeededHeight = (GizmoExtent * 2.0f) + (ButtonSize * 3.0f) + (Spacing * 4.0f) + (Margin * 2.0f) + SpeedBarRow;
         const bool bFits = ViewportSize.x >= NeededWidth && ViewportSize.y >= NeededHeight;
 
         if (!bHasEditorCamera || !bFits)
@@ -854,11 +911,18 @@ namespace Lumina
             ViewportOrigin.y + Margin + GizmoExtent);
 
         const float ButtonX = GizmoCenter.x + GizmoExtent - ButtonSize;
-        const float DollyY  = GizmoCenter.y + GizmoExtent + Spacing;
+        const float SpeedBarY = GizmoCenter.y + GizmoExtent + Spacing;
+        const float DollyY  = SpeedBarY + SpeedBarRow;
         const float PanY    = DollyY + ButtonSize + Spacing;
         const float OrthoY  = PanY + ButtonSize + Spacing;
 
         DrawProjectionToggle(ImVec2(ButtonX, OrthoY), ButtonRadius);
+
+        // Under the gizmo and as wide as it, above the buttons; only free mode flies, so only it has a speed scale.
+        if (bShowSpeedScale)
+        {
+            DrawSpeedScaleIndicator(ImVec2(GizmoCenter.x + GizmoExtent, SpeedBarY), GizmoExtent * 2.0f);
+        }
 
         FVector3 Location = StartLocation;
         FQuat    Rotation = StartRotation;
@@ -2041,8 +2105,10 @@ namespace Lumina
                 if (!CameraState.bOrthographic)
                 {
                     const double WheelZ = WheelDelta;
-                    CameraState.SpeedScale += Math::Pow(1.05f, CameraState.SpeedScale) * static_cast<float>(WheelZ);
-                    CameraState.SpeedScale = Math::Clamp(CameraState.SpeedScale, 0.2f, 100.0f);
+                    // A ratio per notch, so a notch back always undoes a notch forward and the scale can never cross zero.
+                    const float Step = Math::Max(CameraSettings->SpeedScaleStep, 1.01f);
+                    CameraState.SpeedScale *= Math::Pow(Step, static_cast<float>(WheelZ));
+                    CameraState.SpeedScale = Math::Clamp(CameraState.SpeedScale, EditorToolInternal::MinSpeedScale, EditorToolInternal::MaxSpeedScale);
                 }
             }
         }
