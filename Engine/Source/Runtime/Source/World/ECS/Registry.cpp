@@ -680,6 +680,7 @@ namespace Lumina::ECS
             // Through GetOrEmplaceRaw, which inserts what the required component requires in turn.
             if (Required[Index].TypeID != TypeID)
             {
+                AssureStorage(Required[Index].TypeID).bInsertedByRequirement = true;
                 (void)GetOrEmplaceRaw(Required[Index].TypeID, Entity, Required[Index].Init);
             }
         }

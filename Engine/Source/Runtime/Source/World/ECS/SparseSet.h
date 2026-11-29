@@ -561,6 +561,9 @@ namespace Lumina::ECS
         // Lives on the pool rather than beside it, so a type-erased write fires the same hooks a typed one does.
         FComponentSignals Signals;
 
+        // Set the first time a requirement inserts this type, after which an explicit add of it takes over rather than conflicts.
+        bool bInsertedByRequirement = false;
+
     private:
 
         friend class FRegistry;

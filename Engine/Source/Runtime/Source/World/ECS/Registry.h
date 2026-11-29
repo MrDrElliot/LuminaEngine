@@ -130,7 +130,12 @@ namespace Lumina::ECS
             requires (CDataComponent<T> || sizeof...(TArgs) == 0)
         {
             const TComponentStorage<T> Storage = AssureStorage<T>();
-            DEBUG_ASSERT(!Storage.Contains(Entity), "Emplace on an entity that already holds the component, which GetOrEmplace or EmplaceOrReplace is for");
+            if (Storage.Contains(Entity))
+            {
+                // A requirement may have inserted it already, so the explicit add replaces it with the value it asked for.
+                DEBUG_ASSERT(Storage.GetSet()->bInsertedByRequirement, "Emplace on an entity that already holds the component, which GetOrEmplace or EmplaceOrReplace is for");
+                return EmplaceOrReplace<T>(Entity, Forward<TArgs>(Args)...);
+            }
             if constexpr (CDataComponent<T>)
             {
                 T& Value = Storage.Emplace(Entity, Forward<TArgs>(Args)...);
@@ -561,6 +566,7 @@ namespace Lumina::ECS
                         {
                             Storage.Emplace(Entity);
                         }
+                        Storage.GetSet()->bInsertedByRequirement = true;
                         InsertRequiredOf<C>(Entity);
                         Storage.GetSet()->Signals.OnConstruct.Broadcast(*this, Entity);
                     }

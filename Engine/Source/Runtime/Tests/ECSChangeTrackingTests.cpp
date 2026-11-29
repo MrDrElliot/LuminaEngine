@@ -841,3 +841,41 @@ TEST(ECSRequiredComponents, MeshesAndLocalLightsBringTheirTransform)
     Registry.Emplace<SPointLightComponent>(Light);
     EXPECT_TRUE(Registry.HasAll<STransformComponent>(Light));
 }
+
+TEST(ECSRequiredComponents, AnExplicitAddOfAnInsertedRequirementReplacesItRatherThanConflicting)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<FRequiringWithValue>(Entity);
+    ASSERT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 42);
+
+    Registry.Emplace<FRequiredLeaf>(Entity);
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 7) << "the explicit add takes the value it asked for";
+
+    Registry.Emplace<FRequiredLeaf>(Entity).Value = 3;
+    EXPECT_EQ(Registry.Get<ECS::Read<FRequiredLeaf>>(Entity).Value, 3);
+}
+
+TEST(ECSRequiredComponents, ABodyAddedAfterItsColliderTakesTheExplicitSettings)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SBoxColliderComponent>(Entity);
+    ASSERT_EQ(Registry.Get<ECS::Read<SRigidBodyComponent>>(Entity).BodyType, EBodyType::Static) << "a collider brings a static body";
+
+    Registry.Emplace<SRigidBodyComponent>(Entity).BodyType = EBodyType::Dynamic;
+    const SRigidBodyComponent& Body = Registry.Get<ECS::Read<SRigidBodyComponent>>(Entity);
+    EXPECT_EQ(Body.BodyType, EBodyType::Dynamic);
+    EXPECT_EQ(Body.CollisionProfile.Layer, ECollisionProfiles::Dynamic) << "not left on the static layer the requirement chose";
+}
+
+TEST(ECSRequiredComponents, ABodyAddedAfterATypeErasedColliderTakesTheExplicitSettings)
+{
+    ECS::FRegistry Registry;
+    const ECS::FEntity Entity = Registry.Create();
+    (void)Registry.GetOrEmplaceRaw(static_cast<ECS::FComponentTypeID>(ECS::GetComponentTypeID<SBoxColliderComponent>()), Entity, nullptr);
+    ASSERT_TRUE(Registry.HasAll<SRigidBodyComponent>(Entity)) << "the editor and script path brings the body too";
+
+    Registry.Emplace<SRigidBodyComponent>(Entity).BodyType = EBodyType::Kinematic;
+    EXPECT_EQ(Registry.Get<ECS::Read<SRigidBodyComponent>>(Entity).BodyType, EBodyType::Kinematic);
+}
