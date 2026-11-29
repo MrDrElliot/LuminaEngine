@@ -13,6 +13,7 @@ namespace Lumina
             Algo::Sort(VisitedPaths);
             Registry.LastDiscoveryWalkedRoots = Move(WalkedRoots);
             Registry.LastDiscoveryVisitedPaths = Move(VisitedPaths);
+            Registry.DiscoveryGuidClashes.Reset();
         }
 
         static size_t ReapStaleEntries(FAssetRegistry& Registry) { return Registry.ReapStaleEntries(); }

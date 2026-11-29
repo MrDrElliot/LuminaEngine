@@ -516,33 +516,32 @@ namespace Lumina
             PathIndex.Remove(PathKey);
         }
 
+        // A clash found earlier in this discovery keeps every further copy out as well.
+        if (DiscoveryGuidClashes.Contains(AssetData->AssetGUID))
+        {
+            return;
+        }
+
         // An external move keeps the GUID, so a stale entry would otherwise leave a dangling old path.
         if (const FAssetDataPtr* SameGuid = Assets.FindAs(AssetData->AssetGUID, FGuidHash(), FAssetDataGuidEqual()))
         {
-            // Both files still exist, and the cache holds only the last one listed, so picking by order would flip the winner every launch.
-            const FAssetData& Listed = **SameGuid;
-            if (Listed.Path != AssetData->Path && Algo::BinarySearch(LastDiscoveryVisitedPaths, Listed.Path))
-            {
-                const bool bIncomingWins = AssetData->SourceMTimeNs != Listed.SourceMTimeNs ? AssetData->SourceMTimeNs > Listed.SourceMTimeNs : AssetData->Path < Listed.Path;
-                const FAssetData& Kept    = bIncomingWins ? *AssetData : Listed;
-                const FAssetData& Dropped = bIncomingWins ? Listed : *AssetData;
-                const FStringView KeptPath(*Kept.Path, Kept.Path.Len());
-                const FStringView DroppedPath(*Dropped.Path, Dropped.Path.Len());
-                LOG_ERROR("AssetRegistry: {} and {} share the GUID {}, so {} is ignored. Delete the stale copy, or duplicate it in the editor to give it its own GUID.",
-                          KeptPath, DroppedPath, Kept.AssetGUID, DroppedPath);
-                if (!bIncomingWins)
-                {
-                    return;
-                }
-            }
-
-            const FStringView OldPathKey = VFS::RemoveExtension((*SameGuid)->Path);
+            const FAssetDataPtr Listed = *SameGuid;
+            const FStringView OldPathKey = VFS::RemoveExtension(Listed->Path);
             const FAssetDataPtr* OldKey = PathIndex.Find(OldPathKey);
-            if (OldKey != nullptr && (*OldKey) == (*SameGuid))
+            if (OldKey != nullptr && (*OldKey) == Listed)
             {
                 PathIndex.Remove(OldPathKey);
             }
-            Assets.Remove(*SameGuid);
+            Assets.Remove(Listed);
+
+            // Neither loads, since the cache holds one copy and picking either made the winner flip between launches.
+            const bool bBothOnDisk = Listed->Path != AssetData->Path && Algo::BinarySearch(LastDiscoveryVisitedPaths, Listed->Path);
+            if (ALERT_IF(bBothOnDisk, "{} and {} share the GUID {}, so neither loads. Delete the stale copy, or duplicate it in the editor to give it its own GUID.",
+                         FStringView(*Listed->Path, Listed->Path.Len()), FStringView(*AssetData->Path, AssetData->Path.Len()), AssetData->AssetGUID))
+            {
+                DiscoveryGuidClashes.Add(AssetData->AssetGUID);
+                return;
+            }
         }
 
         PathIndex.TryAdd(Move(PathKey), AssetData);
@@ -1078,6 +1077,7 @@ namespace Lumina
 
         LastDiscoveryWalkedRoots.Reset();
         LastDiscoveryVisitedPaths.Reset();
+        DiscoveryGuidClashes.Reset();
         return Reaped;
     }
 

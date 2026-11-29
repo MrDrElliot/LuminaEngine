@@ -247,6 +247,7 @@ namespace Lumina
 		// Snapshot from the latest RunInitialDiscovery, consumed by OnInitialDiscoveryCompleted for the reap pass.
 		TVector<FFixedString>			LastDiscoveryWalkedRoots;
 		TVector<FFixedString>			LastDiscoveryVisitedPaths; // sorted
+		THashSet<FGuid>					DiscoveryGuidClashes;
 
 		// What the last discovery did, for its summary line and to skip rewriting a cache nothing changed.
 		uint64							DiscoveryStartCycles = 0;
