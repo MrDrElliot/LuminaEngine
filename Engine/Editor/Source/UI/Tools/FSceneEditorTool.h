@@ -64,15 +64,19 @@ namespace Lumina
         // A copy of Source and its children as Duplicate makes it, such as with fresh prefab stable IDs.
         virtual ECS::FEntity DuplicateEntityForScene(ECS::FEntity Source);
         virtual bool CanDuplicateEntity(ECS::FEntity Entity) const { return true; }
-        void DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label = "Duplicate");
+        // bCommit false leaves the creation transaction open for the caller to add to and commit, as an Alt-drag copy does.
+        void DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label = "Duplicate", bool bCommit = true);
 
         // Alt pressed on the gizmo copies the selection first, so the drag moves the copies; true while Alt holds the gizmo.
         bool HandleAltDragCopy(bool bInputTaken);
 
-        // Escape mid-drag: CaptureGizmoDragStart runs when a gizmo drag begins, and CancelGizmoDrag puts every
-        // dragged transform back, releases ImGuizmo, drops the open undo step and, after an Alt-drag copy, removes
-        // the copies and reselects the originals. The world editor also undoes its Shift camera follow itself.
-        void CaptureGizmoDragStart(const TVector<ECS::FEntity>& Dragged);
+        // A gizmo drag's undo step. Begin runs on the drag's first frame and End wherever the drag finishes. After an
+        // Alt-drag copy the copy's creation stays open, the move is added to it, and End commits both as "Alt-Drag Copy".
+        void BeginGizmoDragTransaction(const TVector<ECS::FEntity>& Dragged);
+        void EndGizmoDragTransaction();
+
+        // Escape mid-drag: puts every dragged transform back, releases ImGuizmo, drops the open undo step and, after an
+        // Alt-drag copy, removes the copies and reselects the originals. The world editor also undoes its Shift camera follow.
         void CancelGizmoDrag();
 
         void SelectEntities(const TVector<ECS::FEntity>& Entities);
@@ -420,11 +424,12 @@ namespace Lumina
         };
         TVector<FGizmoDragStartTransform>       GizmoDragStart;
 
-        // The last Alt-drag copy, so cancelling the drag it starts can take the copies back out.
+        // The last Alt-drag copy, so the drag it starts can share its undo step, and cancelling can take the copies back out.
         TVector<ECS::FEntity>                   AltCopyOriginals;
         TVector<ECS::FEntity>                   AltCopyDuplicates;
         int                                     AltCopyFrame = -10;
-        bool                                    bAltCopyTransacted = false;
+        // The copy's creation transaction is still open, waiting for the drag to add its move and commit.
+        bool                                    bAltCopyTransactionOpen = false;
         bool                                    bGizmoDragFromAltCopy = false;
 
         IRenderScene*                           CameraPreviewScene = nullptr;

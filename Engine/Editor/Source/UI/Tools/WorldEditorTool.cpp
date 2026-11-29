@@ -1467,7 +1467,7 @@ namespace Lumina
         // bImGuizmoUsedOnce sticks true otherwise and blocks clicks after switching back.
         if (bImGuizmoUsedOnce)
         {
-            EndTransaction("Transform");
+            EndGizmoDragTransaction();
             bImGuizmoUsedOnce = false;
         }
         bVertexSnapAnchorValid = false;
@@ -1647,7 +1647,7 @@ namespace Lumina
         // ImGuizmo never sees the release, so end the transaction and reset or clicks stay blocked.
         if (!bGizmoTargetValid && bImGuizmoUsedOnce)
         {
-            EndTransaction("Transform");
+            EndGizmoDragTransaction();
             bImGuizmoUsedOnce = false;
             bVertexSnapAnchorValid = false;
             bVertexSnapApplied = false;
@@ -1780,8 +1780,7 @@ namespace Lumina
                             {
                                 Dragged.Add(Selected);
                             }
-                            BeginTransformTransaction(Dragged);
-                            CaptureGizmoDragStart(Dragged);
+                            BeginGizmoDragTransaction(Dragged);
 
                             bImGuizmoUsedOnce = true;
                             GizmoFollowOffset = FVector3(0.0f);
@@ -1990,7 +1989,7 @@ namespace Lumina
                     }
                     else if (bImGuizmoUsedOnce)
                     {
-                        EndTransaction("Transform");
+                        EndGizmoDragTransaction();
                         bImGuizmoUsedOnce = false;
                         bVertexSnapAnchorValid = false;
                         bVertexSnapApplied     = false;

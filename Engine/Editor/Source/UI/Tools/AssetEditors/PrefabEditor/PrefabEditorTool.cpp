@@ -1089,7 +1089,7 @@ namespace Lumina
             // Ending the transaction stops IsOver() blocking every future click after a mid-drag vanish.
             if (!bGizmoTargetValid && bImGuizmoUsedOnce)
             {
-                EndTransaction("Transform");
+                EndGizmoDragTransaction();
                 bImGuizmoUsedOnce = false;
             }
 
@@ -1171,8 +1171,7 @@ namespace Lumina
                             Dragged.Add(Selected);
                         }
                     }
-                    BeginTransformTransaction(Dragged);
-                    CaptureGizmoDragStart(Dragged);
+                    BeginGizmoDragTransaction(Dragged);
 
                     bImGuizmoUsedOnce = true;
                 }
@@ -1242,7 +1241,7 @@ namespace Lumina
             }
             else if (bImGuizmoUsedOnce)
             {
-                EndTransaction("Transform");
+                EndGizmoDragTransaction();
                 bImGuizmoUsedOnce = false;
             }
         }();

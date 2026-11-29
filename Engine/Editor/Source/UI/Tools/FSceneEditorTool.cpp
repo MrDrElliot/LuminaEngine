@@ -8,6 +8,7 @@
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "EditorToolContext.h"
 #include "EditorKeyRouter.h"
+#include "Transactions/EntityTransformCommand.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Components/EditorEntityTags.h"
 #include "Config/Config.h"
@@ -1167,7 +1168,7 @@ namespace Lumina
         return Copy;
     }
 
-    void FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label)
+    void FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label, bool bCommit)
     {
         BeginCreationTransaction();
 
@@ -1203,18 +1204,33 @@ namespace Lumina
         {
             AddSelectedEntity(New);
         }
-        EndTransaction(Label);
+        if (bCommit)
+        {
+            EndTransaction(Label);
+        }
         MarkSceneEntitiesDirty();
         OutlinerListView.MarkTreeDirty();
     }
 
     bool FSceneEditorTool::HandleAltDragCopy(bool bInputTaken)
     {
+        // An Alt-click that never became a drag would strand the copy's open transaction, so it commits on its own.
+        // Two frames, matching the window BeginGizmoDragTransaction allows for the drag to start.
+        if (bAltCopyTransactionOpen && !bImGuizmoUsedOnce && AltCopyFrame < ImGui::GetFrameCount() - 1)
+        {
+            EndTransaction("Duplicate");
+            bAltCopyTransactionOpen = false;
+            AltCopyOriginals.Reset();
+            AltCopyDuplicates.Reset();
+        }
+
         const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && GetCameraState().bGizmoHovered && !bImGuizmoUsedOnce && !bInputTaken;
         if (bAltGrabsGizmo && bViewportHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             const TVector<ECS::FEntity> ToCopy(SelectedEntities.begin(), SelectedEntities.end());
-            DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()));
+
+            // Left open, so the drag that follows adds its move to the same undo step.
+            DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()), "Duplicate", /*bCommit*/ false);
 
             // DuplicateAndSelect selects the copies, or leaves the selection alone when nothing could be copied.
             bool bCopied = false;
@@ -1229,20 +1245,45 @@ namespace Lumina
 
             if (bCopied)
             {
-                AltCopyOriginals   = ToCopy;
-                AltCopyDuplicates  = TVector<ECS::FEntity>(SelectedEntities.begin(), SelectedEntities.end());
-                AltCopyFrame       = ImGui::GetFrameCount();
-                bAltCopyTransacted = CanTransact();
+                AltCopyOriginals        = ToCopy;
+                AltCopyDuplicates       = TVector<ECS::FEntity>(SelectedEntities.begin(), SelectedEntities.end());
+                AltCopyFrame            = ImGui::GetFrameCount();
+                bAltCopyTransactionOpen = TransactionManager.IsRecording();
             }
         }
         GetCameraState().bGizmoHovered = false;
         return bAltGrabsGizmo;
     }
 
-    void FSceneEditorTool::CaptureGizmoDragStart(const TVector<ECS::FEntity>& Dragged)
+    void FSceneEditorTool::BeginGizmoDragTransaction(const TVector<ECS::FEntity>& Dragged)
     {
-        ECS::FRegistry& Registry = GetSceneRegistry();
+        // The copy is made on the click and the drag starts on that same frame, so an older copy is never this drag's.
+        bGizmoDragFromAltCopy = !AltCopyDuplicates.IsEmpty() && AltCopyFrame >= ImGui::GetFrameCount() - 1;
 
+        if (bGizmoDragFromAltCopy && bAltCopyTransactionOpen && TransactionManager.IsRecording())
+        {
+            // Into the copy's open transaction rather than a new one, which would discard it.
+            TransactionManager.Record(MakeUnique<FEntityTransformCommand>(World.Get(), Dragged));
+        }
+        else
+        {
+            if (bAltCopyTransactionOpen)
+            {
+                EndTransaction("Duplicate");
+                bAltCopyTransactionOpen = false;
+            }
+            if (!bGizmoDragFromAltCopy)
+            {
+                AltCopyOriginals.Reset();
+                AltCopyDuplicates.Reset();
+            }
+
+            // BeginTransaction serializes the whole registry twice per drag, so the transform-only record is used.
+            BeginTransformTransaction(Dragged);
+        }
+
+        // Kept apart from the undo record, which only an editor world opens, so a drag during Simulate can still be cancelled.
+        ECS::FRegistry& Registry = GetSceneRegistry();
         GizmoDragStart.Reset();
         GizmoDragStart.Reserve(Dragged.Num());
         for (ECS::FEntity Entity : Dragged)
@@ -1252,14 +1293,17 @@ namespace Lumina
                 GizmoDragStart.Add({ Entity, Transform->GetLocation(), Transform->GetRotation(), Transform->GetScale() });
             }
         }
+    }
 
-        // The copy is made on the click and the drag starts on that same frame, so an older copy is never this drag's.
-        bGizmoDragFromAltCopy = !AltCopyDuplicates.IsEmpty() && AltCopyFrame >= ImGui::GetFrameCount() - 1;
-        if (!bGizmoDragFromAltCopy)
-        {
-            AltCopyOriginals.Reset();
-            AltCopyDuplicates.Reset();
-        }
+    void FSceneEditorTool::EndGizmoDragTransaction()
+    {
+        EndTransaction(bGizmoDragFromAltCopy && bAltCopyTransactionOpen ? "Alt-Drag Copy" : "Transform");
+
+        bAltCopyTransactionOpen = false;
+        bGizmoDragFromAltCopy   = false;
+        AltCopyOriginals.Reset();
+        AltCopyDuplicates.Reset();
+        GizmoDragStart.Reset();
     }
 
     void FSceneEditorTool::CancelGizmoDrag()
@@ -1284,7 +1328,8 @@ namespace Lumina
         ImGuizmo::Enable(true);
         bImGuizmoUsedOnce = false;
 
-        // The drag's transform record, which only an editor world opens. Nothing was committed, so nothing to undo.
+        // Nothing was committed: the drag's record, and after an Alt-drag the copy's creation, are still open, so
+        // dropping them leaves no undo or redo entry behind. An editor world only; elsewhere there is no history.
         if (TransactionManager.IsRecording())
         {
             AbortTransaction();
@@ -1292,23 +1337,13 @@ namespace Lumina
 
         if (bGizmoDragFromAltCopy)
         {
+            // Aborting the creation record discards the undo step but not the entities, so the copies go by hand.
             ClearSelectedEntities();
-
-            // The copy is its own committed undo step in an editor world; elsewhere there is no history, so delete the copies.
-            if (bAltCopyTransacted && TransactionManager.PeekUndoName() == FName("Duplicate"))
+            for (ECS::FEntity Copy : AltCopyDuplicates)
             {
-                bRestoringTransaction = true;
-                TransactionManager.Undo();
-                bRestoringTransaction = false;
-            }
-            else
-            {
-                for (ECS::FEntity Copy : AltCopyDuplicates)
+                if (Registry.IsValid(Copy))
                 {
-                    if (Registry.IsValid(Copy))
-                    {
-                        World->DestroyEntity(Copy);
-                    }
+                    World->DestroyEntity(Copy);
                 }
             }
 
@@ -1323,7 +1358,8 @@ namespace Lumina
             OutlinerListView.MarkTreeDirty();
         }
 
-        bGizmoDragFromAltCopy = false;
+        bAltCopyTransactionOpen = false;
+        bGizmoDragFromAltCopy   = false;
         AltCopyOriginals.Reset();
         AltCopyDuplicates.Reset();
     }
