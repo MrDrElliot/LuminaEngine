@@ -786,7 +786,7 @@ namespace Lumina
         ImGui::SetCursorScreenPos(Cursor);
     }
 
-    void FEditorTool::DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width)
+    void FEditorTool::DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width, float Alpha)
     {
         const float UIScale = ImGuiX::GetUIScale();
 
@@ -799,8 +799,9 @@ namespace Lumina
         // Styled like the mesh editor's "Of source" LOD bars: half a text line tall, a faint track and a blue fill sharing its rect.
         const float BarHeight = ImGui::GetTextLineHeight() * 0.5f;
         const float Rounding  = 3.0f;
-        constexpr ImU32 TrackColor = IM_COL32(255, 255, 255, 18);
-        constexpr ImU32 FillColor  = IM_COL32(110, 170, 240, 200);
+        const ImU32 TrackColor = EditorColors::ScaleAlpha(IM_COL32(255, 255, 255, 18), Alpha);
+        const ImU32 FillColor  = EditorColors::ScaleAlpha(IM_COL32(110, 170, 240, 200), Alpha);
+        const ImU32 IconColor  = EditorColors::ScaleAlpha(Style.toolButtonIconColor, Alpha);
 
         const ImVec2 RowMin(TopRight.x - Width, TopRight.y);
         const ImVec2 RowMax(TopRight.x, TopRight.y + RowHeight);
@@ -816,7 +817,7 @@ namespace Lumina
         // A white speedometer icon.
         const ImVec2 CellMin(RowMin.x, RowMin.y);
         const ImVec2 CellMax(RowMin.x + RowHeight, RowMax.y);
-        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), Style.toolButtonIconColor, LE_ICON_SPLEDOMETER);
+        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), IconColor, LE_ICON_SPLEDOMETER);
 
         const float X = CellMax.x + IconGap;
 
@@ -830,10 +831,76 @@ namespace Lumina
             DrawList->AddRectFilled(BarMin, ImVec2(BarMin.x + BarWidth * Fraction, BarMax.y), FillColor, Rounding);
         }
 
-        if (bViewportHovered && ImGui::IsMouseHoveringRect(RowMin, RowMax, false))
+        if (Alpha > 0.5f && bViewportHovered && ImGui::IsMouseHoveringRect(RowMin, RowMax, false))
         {
             ImGui::SetTooltip("Speed scale (controlled by mousewheel during RMB)");
         }
+    }
+
+    void FEditorTool::DrawSpeedScaleOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
+    {
+        // Only free mode flies, so only it has a speed scale; shown wherever the view gizmo would be.
+        const bool bHasEditorCamera = ShouldDrawViewGizmo() && HasEditorCameraControl()
+            && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity);
+        if (!bHasEditorCamera || CameraState.Mode != EEditorCameraMode::Free)
+        {
+            return;
+        }
+
+        // Watching the value rather than the wheel code catches every way the scale can change.
+        constexpr double HoldSeconds    = 1.5;
+        constexpr float  FadeInSeconds  = 0.1f;
+        constexpr float  FadeOutSeconds = 1.0f;
+
+        const double Now = ImGui::GetTime();
+        if (LastSeenSpeedScale >= 0.0f && CameraState.SpeedScale != LastSeenSpeedScale)
+        {
+            LastSpeedScaleChangeTime = Now;
+        }
+        LastSeenSpeedScale = CameraState.SpeedScale;
+
+        // Stepped from the current alpha, so a change mid-fade climbs back from there instead of popping.
+        const float DeltaTime = ImGui::GetIO().DeltaTime;
+        if (Now - LastSpeedScaleChangeTime < HoldSeconds)
+        {
+            SpeedScaleOverlayAlpha = Math::Min(SpeedScaleOverlayAlpha + DeltaTime / FadeInSeconds, 1.0f);
+        }
+        else
+        {
+            SpeedScaleOverlayAlpha = Math::Max(SpeedScaleOverlayAlpha - DeltaTime / FadeOutSeconds, 0.0f);
+        }
+
+        if (SpeedScaleOverlayAlpha <= 0.0f)
+        {
+            return;
+        }
+
+        const float UIScale = ImGuiX::GetUIScale();
+        const float Width   = 88.0f * UIScale;
+        const float Gap     = 8.0f * UIScale;
+        const float RowHeight = SpeedScaleIndicatorHeight();
+
+        // Level with the toolbar's middle; with no toolbar in the viewport (asset tools), where its row would be.
+        const bool  bHasToolbar = ViewportToolbarBottom > ViewportToolbarTop;
+        const float CenterY = bHasToolbar
+            ? (ViewportToolbarTop + ViewportToolbarBottom) * 0.5f
+            : ViewportOrigin.y + 28.0f * UIScale;
+
+        // Centered, but nudged right of a toolbar wide enough to reach the middle.
+        float Left = ViewportOrigin.x + (ViewportSize.x - Width) * 0.5f;
+        if (bHasToolbar)
+        {
+            Left = Math::Max(Left, ViewportToolbarRight + Gap);
+        }
+
+        // Too narrow to fit beside the toolbar and clear of the view gizmo in the top-right.
+        const float GizmoLeft = ViewportOrigin.x + ViewportSize.x - 112.0f * UIScale;
+        if (Left + Width > GizmoLeft - Gap || CenterY + RowHeight * 0.5f > ViewportOrigin.y + ViewportSize.y)
+        {
+            return;
+        }
+
+        DrawSpeedScaleIndicator(ImVec2(Left + Width, CenterY - RowHeight * 0.5f), Width, SpeedScaleOverlayAlpha);
     }
 
     void FEditorTool::DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
@@ -859,10 +926,7 @@ namespace Lumina
         const float Spacing      = 6.0f * UIScale;
 
         const float NeededWidth  = (GizmoExtent * 2.0f) + (Margin * 2.0f);
-        // Free mode slots the speed scale bar between the gizmo and its buttons, so the column needs one more row.
-        const bool  bShowSpeedScale = CameraState.Mode == EEditorCameraMode::Free;
-        const float SpeedBarRow     = bShowSpeedScale ? SpeedScaleIndicatorHeight() + Spacing : 0.0f;
-        const float NeededHeight = (GizmoExtent * 2.0f) + (ButtonSize * 3.0f) + (Spacing * 4.0f) + (Margin * 2.0f) + SpeedBarRow;
+        const float NeededHeight = (GizmoExtent * 2.0f) + (ButtonSize * 3.0f) + (Spacing * 4.0f) + (Margin * 2.0f);
         const bool bFits = ViewportSize.x >= NeededWidth && ViewportSize.y >= NeededHeight;
 
         if (!bHasEditorCamera || !bFits)
@@ -911,18 +975,11 @@ namespace Lumina
             ViewportOrigin.y + Margin + GizmoExtent);
 
         const float ButtonX = GizmoCenter.x + GizmoExtent - ButtonSize;
-        const float SpeedBarY = GizmoCenter.y + GizmoExtent + Spacing;
-        const float DollyY  = SpeedBarY + SpeedBarRow;
+        const float DollyY  = GizmoCenter.y + GizmoExtent + Spacing;
         const float PanY    = DollyY + ButtonSize + Spacing;
         const float OrthoY  = PanY + ButtonSize + Spacing;
 
         DrawProjectionToggle(ImVec2(ButtonX, OrthoY), ButtonRadius);
-
-        // Under the gizmo and as wide as it, above the buttons; only free mode flies, so only it has a speed scale.
-        if (bShowSpeedScale)
-        {
-            DrawSpeedScaleIndicator(ImVec2(GizmoCenter.x + GizmoExtent, SpeedBarY), GizmoExtent * 2.0f);
-        }
 
         FVector3 Location = StartLocation;
         FQuat    Rotation = StartRotation;
@@ -1185,7 +1242,12 @@ namespace Lumina
         ImGui::Dummy(ImStyle.ItemSpacing);
         ImGui::SetCursorPos(Origin + ImStyle.ItemSpacing);
         ViewportToolbarBottom = WindowPosition.y;
+        ViewportToolbarTop    = WindowPosition.y;
+        ViewportToolbarRight  = WindowPosition.x;
         DrawViewportToolbar(UpdateContext);
+
+        // After the toolbar, so it can line up with the row the toolbar just measured.
+        DrawSpeedScaleOverlay(WindowPosition, ViewportSize);
 
         // The scene measures its corner text in its own pixels rather than the panel's.
         if (Scene != nullptr && ViewportSize.y > 0.0f)
@@ -1244,7 +1306,9 @@ namespace Lumina
 
     void FEditorTool::EndViewportToolbarWindow()
     {
+        ViewportToolbarTop    = ImGui::GetWindowPos().y;
         ViewportToolbarBottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
+        ViewportToolbarRight  = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x;
         ImGui::End();
         ImGui::PopStyleVar(4);
     }

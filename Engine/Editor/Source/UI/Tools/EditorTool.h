@@ -262,10 +262,13 @@ namespace Lumina
         void DrawProjectionToggle(const ImVec2& Position, float Radius);
 
         // A label-free bar showing the free camera's speed scale, Width wide with its top-right corner at TopRight.
-        void DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width);
+        void DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width, float Alpha = 1.0f);
 
-        // One text line for the icons beside the bar, so the view gizmo can make room for the row before drawing it.
+        // One text line for the icons beside the bar.
         static float SpeedScaleIndicatorHeight() { return ImGui::GetTextLineHeight(); }
+
+        // Centers the speed scale bar at the top of the viewport, level with the middle of the viewport toolbar.
+        void DrawSpeedScaleOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
         NODISCARD virtual bool ShouldDrawViewGizmo() const { return true; }
 
         void DrawCameraModeSelector(float ItemWidth = 95.0f);
@@ -414,6 +417,13 @@ namespace Lumina
         bool                                bViewportFullscreen = false;
         // Screen Y where this frame's viewport toolbar ends, which the scene's corner debug text starts below.
         float                               ViewportToolbarBottom = 0.0f;
+        // The same toolbar's top and right edges, so the speed scale bar can line up with its row and stay clear of it.
+        float                               ViewportToolbarTop = 0.0f;
+        float                               ViewportToolbarRight = 0.0f;
+        // The speed scale bar shows while the scale changes and fades out once it settles.
+        float                               SpeedScaleOverlayAlpha = 0.0f;
+        float                               LastSeenSpeedScale = -1.0f;
+        double                              LastSpeedScaleChangeTime = -1.0e9;
     };
 }
 
