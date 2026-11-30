@@ -670,6 +670,7 @@ namespace Lumina
         uint8   GetSourceMask(ECS::FEntity Entity) const;
         void    SetLink(ECS::FEntity Entity, EPrimitiveSource Source, uint32 Index);
         void    ClearLink(ECS::FEntity Entity, EPrimitiveSource Source);
+        void    RemoveRecycledIndexPrimitives(ECS::FEntity Entity);
         // Clears every link, for a reset or a rescan.
         void    ResetEntityRecords();
 

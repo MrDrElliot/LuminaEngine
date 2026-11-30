@@ -329,6 +329,25 @@ namespace Lumina
         Record->StreamGeneration = 0u;
     }
 
+    void FScenePrimitiveSet::RemoveRecycledIndexPrimitives(ECS::FEntity Entity)
+    {
+        const FEntityRecord* Record = EntityRecords.Find(Entity);
+        if (Record == nullptr || Record->Entity == Entity.Value || Record->Entity == Constants::kIndexNoneU32)
+        {
+            return;
+        }
+
+        const ECS::FEntity Previous = (ECS::FEntity)Record->Entity;
+        for (uint32 Source = 0; Source < kLinkedSources; ++Source)
+        {
+            const uint32 Index = FindLinked(Previous, (EPrimitiveSource)Source);
+            if (Index != Constants::kIndexNoneU32)
+            {
+                RemovePrimitive(Index);
+            }
+        }
+    }
+
     void FScenePrimitiveSet::ResetEntityRecords()
     {
         EntityRecords.Reset();

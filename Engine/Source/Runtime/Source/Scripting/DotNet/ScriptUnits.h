@@ -37,5 +37,4 @@ namespace Lumina::DotNet
 
     TVector<FScriptUnit> BuildScriptUnits();
     TVector<FScriptUnit> BuildCookedScriptUnits();
-    void WriteScriptSolution(const TVector<FScriptUnit>& Units);
 }

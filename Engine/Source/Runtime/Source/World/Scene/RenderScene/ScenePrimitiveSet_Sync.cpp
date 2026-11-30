@@ -132,6 +132,8 @@ namespace Lumina
 
             if (Index == Constants::kIndexNoneU32)
             {
+                // Changes are collected before removals, so a destroyed entity's removal can arrive after its recycled index is reused.
+                RemoveRecycledIndexPrimitives(Entity);
                 AddPrimitive(Entity, Request.Source);
             }
             PrimitiveSyncWork.EmplaceGetRef().Request = (uint32)r;

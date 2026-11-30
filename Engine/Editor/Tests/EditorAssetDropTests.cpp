@@ -42,9 +42,9 @@ namespace
         return NewObject<T>(nullptr, FName(Name), FGuid::New(), OF_Transient);
     }
 
-    ECS::FEntity Drop(CWorld* World, CObject* Asset, ECS::FEntity Target)
+    ECS::FEntity Drop(CWorld* World, CObject* Asset, ECS::FEntity Target, bool bAttachToTarget = false)
     {
-        return FEditorAssetDropRegistry::Get().Drop(World, Asset, FTransform(), Target, /*bAttachToTarget*/ false);
+        return FEditorAssetDropRegistry::Get().Drop(World, Asset, FTransform(), Target, bAttachToTarget);
     }
 }
 
@@ -131,6 +131,41 @@ TEST(EditorAssetDrop, WeatherSwapsTheExistingPreset)
     EXPECT_EQ(Drop(World, Snow, Elsewhere), Weather);
     EXPECT_EQ(Registry.Get<SWeatherComponent>(Weather).Preset.Get(), Snow);
     EXPECT_FALSE(Registry.HasAll<SWeatherComponent>(Elsewhere));
+}
+
+// Dropping a building onto the city row in the outliner used to swap the city's mesh for the building.
+TEST(EditorAssetDrop, AttachingMeshDropSpawnsAChildAndLeavesTheTargetMesh)
+{
+    SStaticMeshComponent::StaticStruct();
+    CWorld* World = NewDropTestWorld();
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+
+    CStaticMesh* CityMesh     = NewTransientAsset<CStaticMesh>("DropCityMesh");
+    CStaticMesh* BuildingMesh = NewTransientAsset<CStaticMesh>("DropBuildingMesh");
+    const ECS::FEntity City = Drop(World, CityMesh, ECS::NullEntity);
+    ASSERT_TRUE(Registry.IsValid(City));
+
+    const ECS::FEntity Building = Drop(World, BuildingMesh, City, /*bAttachToTarget*/ true);
+    ASSERT_TRUE(Registry.IsValid(Building));
+    EXPECT_NE(Building, City);
+    EXPECT_EQ(Registry.Get<SStaticMeshComponent>(City).StaticMesh.Get(), CityMesh);
+    EXPECT_EQ(Registry.Get<SStaticMeshComponent>(Building).StaticMesh.Get(), BuildingMesh);
+    EXPECT_EQ(Registry.GetHierarchy().GetParent(Building), City);
+}
+
+// Weather stays one per world, so even an attaching drop swaps the existing preset.
+TEST(EditorAssetDrop, AttachingWeatherDropStillSwapsTheExistingPreset)
+{
+    CWorld* World = NewDropTestWorld();
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+
+    const ECS::FEntity Weather = Drop(World, NewTransientAsset<CWeatherPreset>("DropAttachRain"), ECS::NullEntity);
+    ASSERT_NE(Weather, ECS::NullEntity);
+
+    const ECS::FEntity Elsewhere = World->ConstructEntity("AttachElsewhere");
+    CWeatherPreset* Snow = NewTransientAsset<CWeatherPreset>("DropAttachSnow");
+    EXPECT_EQ(Drop(World, Snow, Elsewhere, /*bAttachToTarget*/ true), Weather);
+    EXPECT_EQ(Registry.Get<SWeatherComponent>(Weather).Preset.Get(), Snow);
 }
 
 // The animated sprite only drives playback, so the spawned entity also needs the sprite that draws it.
