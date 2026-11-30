@@ -75,8 +75,7 @@ namespace Lumina
         CreateToolWindow("Terminal", [this](bool bIsFocused)
         {
             DrawTerminalWindow(bIsFocused);
-        },
-        ImVec2(0.0f, 0.0f), true);
+        }, { .bDisableScrolling = true, .Padding = ImVec2(0.0f, 0.0f) });
 
         if (!Platform::IsPtySupported())
         {

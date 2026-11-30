@@ -9,6 +9,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "UI/Properties/PropertyTable.h"
 #include "World/ECS/Registry.h"
 #include "World/World.h"
@@ -688,7 +689,7 @@ namespace Lumina
                 bPlaying = !bPlaying;
             }
 
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            if (bPlaying && ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
             {
                 bPlaying = false;
             }

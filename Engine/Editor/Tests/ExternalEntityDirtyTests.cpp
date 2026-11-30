@@ -239,7 +239,7 @@ namespace
         // Runs Edit as one step, then undoes and redoes it, expecting each pass to mark exactly Expected and leave the world package clean.
         void ExpectEveryPassMarks(const TFunction<void()>& Edit, const TVector<FName>& Expected)
         {
-            const TFunction<void()> Passes[] = { Edit, [&] { ASSERT_TRUE(Tool->RunUndo()); }, [&] { ASSERT_TRUE(Tool->RunRedo()); } };
+            const TFunction<void()> Passes[] = { Edit, [&] { ASSERT_TRUE(Tool->Undo()); }, [&] { ASSERT_TRUE(Tool->Redo()); } };
             for (const TFunction<void()>& Pass : Passes)
             {
                 World->GetExternalEntityChanges() = {};
@@ -303,7 +303,7 @@ TEST_F(ExternalEntityDirty, DeletingRemovesTheFileAndUndoingFirstKeepsIt)
     Tool->EndTransaction("Delete");
     EXPECT_TRUE(World->GetExternalEntityChanges().Deleted.Contains(DoomedGuid));
 
-    ASSERT_TRUE(Tool->RunUndo());
+    ASSERT_TRUE(Tool->Undo());
     EXPECT_TRUE(World->GetExternalEntityChanges().Deleted.IsEmpty()) << "an undone delete must not remove the file";
     EXPECT_TRUE(World->GetExternalEntityChanges().Dirty.Contains(DoomedGuid));
 
@@ -311,7 +311,7 @@ TEST_F(ExternalEntityDirty, DeletingRemovesTheFileAndUndoingFirstKeepsIt)
     ASSERT_TRUE(SaveAfter(BeforeUndoneSave));
     EXPECT_EQ(Touched(BeforeUndoneSave, Stamps()), TVector<FString>{ EntityPath(DoomedGuid) }) << "the restored entity keeps its file";
 
-    ASSERT_TRUE(Tool->RunRedo());
+    ASSERT_TRUE(Tool->Redo());
     EXPECT_TRUE(World->GetExternalEntityChanges().Deleted.Contains(DoomedGuid));
     const FStamps BeforeDeleteSave = Stamps();
     ASSERT_TRUE(SaveAfter(BeforeDeleteSave));
@@ -461,7 +461,7 @@ TEST_F(ExternalEntityDirty, RenamingThroughTheWorldEditorKeepsTheWorldPackageCle
     EXPECT_EQ(Tool->GetUnsavedItemLabels(), TVector<FString>{ "After" });
 
     World->GetExternalEntityChanges() = {};
-    ASSERT_TRUE(Tool->RunUndo());
+    ASSERT_TRUE(Tool->Undo());
     EXPECT_FALSE(World->GetPackage()->IsDirty()) << "the world editor's undo hook must not dirty the world package";
     EXPECT_EQ(Tool->GetUnsavedItemLabels(), TVector<FString>{ "Before" });
 
@@ -582,7 +582,7 @@ TEST_F(ExternalEntityDirty, UndoingAConvertBeforeSavingRestoresTheModeAndKeepsTh
     EXPECT_FALSE(IsExternal());
     EXPECT_TRUE(World->GetPackage()->IsDirty());
 
-    ASSERT_TRUE(Tool->RunUndo());
+    ASSERT_TRUE(Tool->Undo());
     EXPECT_TRUE(IsExternal());
     EXPECT_EQ(Marked(), TVector<FName>{ GuidOf(Moved) }) << "the edit made before the convert is still the only one owed";
     EXPECT_FALSE(World->GetPackage()->IsDirty());
@@ -600,5 +600,5 @@ TEST_F(ExternalEntityDirty, AnUnsavedWorldIgnoresTheConvert)
 
     UnsavedTool.ConvertEntityStorage();
     EXPECT_FALSE(ExternalEntities::IsEnabled(Unsaved->GetEntityRegistry()));
-    EXPECT_FALSE(UnsavedTool.RunUndo()) << "nothing was recorded to undo";
+    EXPECT_FALSE(UnsavedTool.Undo()) << "nothing was recorded to undo";
 }

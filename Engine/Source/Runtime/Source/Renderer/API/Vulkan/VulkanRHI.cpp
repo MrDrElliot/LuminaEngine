@@ -1979,7 +1979,7 @@ namespace Lumina::RHI
         return Math::Max(kMinCPUWriteSlice, (PerSlice / Constants::kMiB) * Constants::kMiB);
     }
 
-    uint64 ClampCPUWriteSlice(const char* RingName, uint64 DesiredSliceSize, uint32 SliceCount)
+    uint64 Internal::ClampCPUWriteSlice(const char* RingName, uint64 DesiredSliceSize, uint32 SliceCount)
     {
         const uint64 Cap = GetCPUWriteSliceCap(SliceCount);
         if (Cap >= DesiredSliceSize)
@@ -3549,6 +3549,7 @@ namespace Lumina::RHI
 
         GDevice->CrashTracker->Initialize(GDevice->Device, GDevice->PhysicsDevice);
 
+#if !defined(LE_SHIPPING)
         // After the device's entry points load, since it needs vkCmdWriteBufferMarkerAMD resolved.
         if (bBufferMarker)
         {
@@ -3566,6 +3567,7 @@ namespace Lumina::RHI
         {
             LOG_WARN("VK_AMD_buffer_marker not present; a device loss will not report which pass was running.");
         }
+#endif
 
         BindQueues(GraphicsFamily, ComputeFamily, TransferFamily);
 
@@ -3695,7 +3697,7 @@ namespace Lumina::RHI
     }
 
     // After the slot's timelines are waited and before its retire queue drains, so no deferred view is freed first.
-    void ApplyDeferredHeapWrites(uint32 Slot)
+    void Internal::ApplyDeferredHeapWrites(uint32 Slot)
     {
         const uint32 Copy = Slot % kFramesInFlight;
 
@@ -3751,7 +3753,7 @@ namespace Lumina::RHI
     }
 
     // Called once this slot's timelines are waited, when everything recorded into it is known done.
-    void RetireSlot(uint32 Slot)
+    void Internal::RetireSlot(uint32 Slot)
     {
         for (uint32 QueueIndex = 0; QueueIndex < 3; ++QueueIndex)
         {
@@ -3769,7 +3771,7 @@ namespace Lumina::RHI
 
     void WaitDeviceIdle()
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         FAllQueuesLock QueueLock;
         Vk().DeviceWaitIdle(*GDevice);
 
@@ -6711,7 +6713,7 @@ namespace Lumina::RHI
 
     void RecreateSwapchain(FSwapchainH Swapchain, const FUIntVector2& Extent)
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         FAllQueuesLock QueueLock;
 
         FSwapchain& SC = GDevice->Swapchains[Swapchain];
@@ -8718,6 +8720,7 @@ namespace Lumina::RHI
         Vk().CmdDrawMeshTasksIndirectCountEXT(VkCmdBuf, Indirect.Buffer, Indirect.Offset + Offset, Count.Buffer, Count.Offset + CountOffset, MaxDrawCount, Stride);
     }
 
+#if !defined(LE_SHIPPING)
     void CmdBeginDebugLabel(FCmdListH CL, const char* Name)
     {
         #ifdef LUMINA_WITH_GPU_PROFILING
@@ -8822,6 +8825,7 @@ namespace Lumina::RHI
 
         CmdEndDebugLabel(CL);
     }
+#endif
 
 }
 

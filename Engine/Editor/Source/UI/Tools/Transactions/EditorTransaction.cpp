@@ -1,7 +1,29 @@
 #include "EditorTransaction.h"
 
+#include "Log/Log.h"
+
 namespace Lumina
 {
+    void FTransactionManager::BeginTransaction(FName Name)
+    {
+        // A restore that triggers an edit hook would otherwise record a step and wipe the redo history mid-undo.
+        if (bApplying)
+        {
+            return;
+        }
+
+        // An edit whose end was lost still happened, so it keeps its own undo step rather than vanishing under this one.
+        if (bOpen)
+        {
+            LOG_WARN("Transaction '{}' was still open when '{}' began, so it was committed first", *Open.Name, *Name);
+            CommitTransaction();
+        }
+
+        Open = FTransaction{};
+        Open.Name = Name;
+        bOpen = true;
+    }
+
     void FTransactionManager::CommitTransaction()
     {
         if (!bOpen)
@@ -73,6 +95,28 @@ namespace Lumina
     {
         bOpen = false;
         Open = FTransaction{};
+    }
+
+    void FTransactionManager::CancelTransaction()
+    {
+        if (!bOpen)
+        {
+            return;
+        }
+
+        FTransaction Canceled = Move(Open);
+        Open = FTransaction{};
+        bOpen = false;
+
+        // A creation command learns what it made only when finalized, so each takes its after-image before undoing.
+        for (TUniquePtr<IUndoableCommand>& Command : Canceled.Commands)
+        {
+            Command->Finalize();
+        }
+
+        bApplying = true;
+        Canceled.Undo();
+        bApplying = false;
     }
 
     void FTransactionManager::PushCommitted(FTransaction&& Transaction)

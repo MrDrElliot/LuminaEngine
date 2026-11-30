@@ -303,7 +303,11 @@ namespace Lumina
     };
     #define SCENE_MARKER_CONCAT_INNER(A, B) A##B
     #define SCENE_MARKER_CONCAT(A, B) SCENE_MARKER_CONCAT_INNER(A, B)
+    #if !defined(LE_SHIPPING)
     #define SCENE_GPU_SCOPE(InCL, Name) FScopedGPUMarker SCENE_MARKER_CONCAT(GpuMarker_, __LINE__)(InCL, Name)
+    #else
+    #define SCENE_GPU_SCOPE(InCL, Name) do {} while (false)
+    #endif
     
     namespace Barriers = RHI::Barriers;
 

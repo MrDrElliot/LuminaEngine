@@ -1,6 +1,7 @@
 #include "SwapchainTarget.h"
 
 #include "RHICore.h"
+#include "RHIInternal.h"
 
 namespace Lumina::RHI
 {
@@ -23,7 +24,7 @@ namespace Lumina::RHI
     void FSwapchainTarget::Shutdown()
     {
         // A rejected last present needs no rebuild of a swapchain that is going away.
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         TakePresentRejected();
         if (IsValid(Swapchain))
         {
@@ -124,7 +125,7 @@ namespace Lumina::RHI
 
     void FSwapchainTarget::FinishPresent()
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         if (TakePresentRejected())
         {
             Recreate();

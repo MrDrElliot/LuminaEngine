@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "RHIUpload.h"
 #include "RHICore.h"
+#include "RHIInternal.h"
 
 #include "Core/Math/Math.h"
 #include "Core/Threading/Atomic.h"
@@ -518,7 +519,7 @@ namespace Lumina::RHI
         void Initialize()
         {
             FStagingRing& Ring = GUpload.Ring;
-            Ring.Capacity = ClampCPUWriteSlice("Staging", kStagingRingRequest, 1);
+            Ring.Capacity = Internal::ClampCPUWriteSlice("Staging", kStagingRingRequest, 1);
             Ring.Memory   = Malloc(Ring.Capacity, kDefaultAlign, EMemoryType::CPUWrite);
             SetDebugName(Ring.Memory.Gpu, "Upload.StagingRing");
             Ring.Head = 0;

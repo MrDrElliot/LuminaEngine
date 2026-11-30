@@ -141,11 +141,11 @@ namespace LuminaStateTreeEditorTests
         ASSERT_EQ(Tree->States.Num(), 2);
         Frame();
 
-        ASSERT_TRUE(Tool.RunUndo());
+        ASSERT_TRUE(Tool.Undo());
         EXPECT_EQ(Tree->States.Num(), 1);
         EXPECT_EQ(Tree->States[0].Name, FName("Root"));
 
-        ASSERT_TRUE(Tool.RunRedo());
+        ASSERT_TRUE(Tool.Redo());
         EXPECT_EQ(Tree->States.Num(), 2);
     }
 

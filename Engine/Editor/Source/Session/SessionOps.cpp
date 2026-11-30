@@ -453,7 +453,7 @@ namespace Lumina::SessionOps
         FString Ignored;
         FEditorTool* Tool = FindUndoTarget(Tab, Ignored);
         int32 Applied = 0;
-        for (int32 Index = 0; Tool != nullptr && Index < Steps && Tool->RunUndo(); ++Index)
+        for (int32 Index = 0; Tool != nullptr && Index < Steps && Tool->Undo(); ++Index)
         {
             ++Applied;
         }
@@ -465,7 +465,7 @@ namespace Lumina::SessionOps
         FString Ignored;
         FEditorTool* Tool = FindUndoTarget(Tab, Ignored);
         int32 Applied = 0;
-        for (int32 Index = 0; Tool != nullptr && Index < Steps && Tool->RunRedo(); ++Index)
+        for (int32 Index = 0; Tool != nullptr && Index < Steps && Tool->Redo(); ++Index)
         {
             ++Applied;
         }

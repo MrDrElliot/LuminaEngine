@@ -80,7 +80,6 @@ namespace Lumina
         void ProcessDestroyRequests();
         void ResetSelectionTransform();
         ECS::FEntity DuplicatePrefabEntity(ECS::FEntity Source);
-        void ProcessClipboardShortcuts();
         void FrameAllEntities();
         void LoadPrefabIntoPreviewWorld();
         void CommitPreviewWorldToPrefab();

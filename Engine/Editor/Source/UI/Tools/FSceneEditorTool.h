@@ -64,10 +64,15 @@ namespace Lumina
         // A copy of Source and its children as Duplicate makes it, such as with fresh prefab stable IDs.
         virtual ECS::FEntity DuplicateEntityForScene(ECS::FEntity Source);
         virtual bool CanDuplicateEntity(ECS::FEntity Entity) const { return true; }
-        void DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label = "Duplicate");
+        // The copies' roots, which end up selected, or empty when nothing could be copied.
+        TVector<ECS::FEntity> DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label = "Duplicate");
 
         // Alt pressed on the gizmo copies the selection first, so the drag moves the copies; true while Alt holds the gizmo.
         bool HandleAltDragCopy(bool bInputTaken);
+
+        // A gizmo drag's undo step, opened on the drag's first frame and committed wherever the drag finishes or is abandoned.
+        void BeginGizmoDrag(const TVector<ECS::FEntity>& Dragged);
+        virtual void EndGizmoDrag();
 
         void SelectEntities(const TVector<ECS::FEntity>& Entities);
         void RevealEntityInOutliner(ECS::FEntity Entity);
@@ -316,6 +321,14 @@ namespace Lumina
 
         void CycleGuizmoOp();
         void ToggleGuizmoMode();
+
+        // The gizmo, focus and entity clipboard shortcuts every scene editor shares, registered ahead of a tool's own.
+        void RegisterSceneEditorActions();
+        void CopySelection();
+        void DuplicateSelection();
+        void PasteCopies();
+        void DeleteSelection();
+
         void DrawCameraControls(float ButtonSize);
         void DrawViewportOptions(float ButtonSize);
         void DrawSnapSettingsPopup();

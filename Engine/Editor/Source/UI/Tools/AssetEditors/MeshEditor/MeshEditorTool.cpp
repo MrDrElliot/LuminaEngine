@@ -50,7 +50,7 @@ namespace Lumina
             {
                 UVViewer.Draw(StaticMesh->GetMeshResource());
             }
-        }, ImVec2(-1, -1), true);
+        }, { .bDisableScrolling = true });
 
         CreateToolWindow(MeshPropertiesName, [&](bool bFocused)
         {

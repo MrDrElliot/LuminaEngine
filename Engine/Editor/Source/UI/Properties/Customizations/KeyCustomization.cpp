@@ -77,7 +77,7 @@ namespace Lumina
             bArmed = true;
             return bCommitted;
         }
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        if (ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
         {
             bCapturing = false;
             return bCommitted;

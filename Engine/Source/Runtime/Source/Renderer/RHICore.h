@@ -55,9 +55,6 @@ namespace Lumina::RHI
     // Hands the submit and present to a worker, so the driver's present cost overlaps the next frame's update.
     void PresentAsync(FSwapchainH Swapchain, FCmdListH FinalCommandList);
 
-    // Anything that needs the present's images idle or the swapchain untouched waits here first.
-    RUNTIME_API void WaitPendingPresent();
-
     // True once after an async present was rejected, so the swapchain owner rebuilds.
     bool TakePresentRejected();
 

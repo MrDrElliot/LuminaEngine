@@ -25,6 +25,9 @@ namespace
         void OnInitialize() override {}
 
         using FSceneEditorTool::GetSelectedEntities;
+        using FSceneEditorTool::AddSelectedEntity;
+        using FSceneEditorTool::CopySelection;
+        using FSceneEditorTool::PasteCopies;
     };
 
     int32 CountEntities(const ECS::FRegistry& Registry)
@@ -51,7 +54,7 @@ TEST(SceneEditorDuplicate, ParentAndChildSelectedTogetherCopyTheSubtreeOnce)
 
     FDuplicateTestSceneTool Tool(World);
     const ECS::FEntity Selection[] = { Child, Parent };
-    Tool.DuplicateAndSelect(TSpan<const ECS::FEntity>(Selection, 2));
+    const TVector<ECS::FEntity> Copies = Tool.DuplicateAndSelect(TSpan<const ECS::FEntity>(Selection, 2));
 
     EXPECT_EQ(CountEntities(Registry), 4);
     EXPECT_EQ(Hierarchy.GetChildCount(Parent), 1u);
@@ -59,10 +62,39 @@ TEST(SceneEditorDuplicate, ParentAndChildSelectedTogetherCopyTheSubtreeOnce)
     ASSERT_EQ(Tool.GetSelectedEntities().Num(), 1);
     const ECS::FEntity ParentCopy = *Tool.GetSelectedEntities().begin();
     EXPECT_NE(ParentCopy, Parent);
+    ASSERT_EQ(Copies.Num(), 1);
+    EXPECT_EQ(Copies[0], ParentCopy);
     EXPECT_EQ(Hierarchy.GetParent(ParentCopy), ECS::NullEntity);
     ASSERT_EQ(Hierarchy.GetChildCount(ParentCopy), 1u);
     Hierarchy.ForEachChild(ParentCopy, [&](ECS::FEntity ChildCopy)
     {
         EXPECT_NE(ChildCopy, Child);
     });
+}
+
+// The world editor's paste used to copy each tagged entity on its own, so a copied parent and child pasted the child twice.
+TEST(SceneEditorDuplicate, PastingACopiedParentAndChildCopiesTheSubtreeOnce)
+{
+    STransformComponent::StaticStruct();
+    SNameComponent::StaticStruct();
+    RegisterPendingTypes();
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
+
+    const ECS::FEntity Parent = World->ConstructEntity("Parent");
+    const ECS::FEntity Child = World->ConstructEntity("Child");
+    ECS::Utils::ReparentEntity(Registry, Child, Parent, false);
+
+    FDuplicateTestSceneTool Tool(World);
+    Tool.AddSelectedEntity(Parent);
+    Tool.AddSelectedEntity(Child);
+    Tool.CopySelection();
+    Tool.PasteCopies();
+
+    EXPECT_EQ(CountEntities(Registry), 4);
+    ASSERT_EQ(Tool.GetSelectedEntities().Num(), 1);
+    const ECS::FEntity ParentCopy = *Tool.GetSelectedEntities().begin();
+    EXPECT_NE(ParentCopy, Parent);
+    EXPECT_EQ(Hierarchy.GetChildCount(ParentCopy), 1u);
 }

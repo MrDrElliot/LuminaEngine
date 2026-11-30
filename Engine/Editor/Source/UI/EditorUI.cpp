@@ -126,7 +126,6 @@
 #include "Tools/Terminal/TerminalEditorTool.h"
 #include "Tools/EditorToolModal.h"
 #include "Tools/GamePreviewTool.h"
-#include "Tools/ToolFlags.h"
 #include "Tools/WorldEditorTool.h"
 #include "World/WorldManager.h"
 #include "Tools/Debug/AboutEditorTool.h"
@@ -829,6 +828,11 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         ImGuizmo::BeginFrame();
 
+        if (bImGuiTakesNextEscape)
+        {
+            ImGuiX::ConsumeKeyPress(ImGuiKey_Escape);
+        }
+
         SyncImGuiInputFlags();
 
         auto TitleBarMenuContents = [this, &UpdateContext] ()
@@ -1026,6 +1030,9 @@ namespace Lumina
 
         for (FEditorTool* Tool : EditorTools)
         {
+            // Cleared up front, so a tool that skips DrawToolContents this frame never keeps last frame's focus.
+            Tool->bIsActiveTool = false;
+
             // An undocked drawer tool renders in the footer, but still ticks so its per-frame logic runs.
             if (FFooterDrawer* Drawer = FindDrawerForTool(Tool); Drawer != nullptr && !Drawer->bDocked)
             {
@@ -1170,6 +1177,8 @@ namespace Lumina
         {
             Tool->EndFrame();
         }
+
+        bImGuiTakesNextEscape = ImGuiX::WillImGuiTakeEscape();
     }
     
     double FEditorUI::GetToolWorldUpdateInterval(const CWorld* ToolWorld, bool bFocused) const
@@ -3322,18 +3331,20 @@ namespace Lumina
         
         const bool bIsLastFocusedTool = (LastActiveTool == Tool);
 
+        // A modal over the tool has the keyboard, even one that is a plain window and so never takes the tool's focus.
+        const bool bOwnsShortcuts = bIsLastFocusedTool && !ModalManager.IsModalFocused() && ImGui::GetTopMostPopupModal() == nullptr;
+
         // Shift is excluded because Ctrl+Shift+S is Save All, handled once in OnStartFrame.
-        if (bIsLastFocusedTool && ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift
+        if (bOwnsShortcuts && ImGui::GetIO().KeyCtrl && !ImGui::GetIO().KeyShift
             && ImGui::IsKeyPressed(ImGuiKey_S, false))
         {
             Tool->OnSave();
         }
 
-        Tool->bIsActiveTool = bIsLastFocusedTool;
+        Tool->bIsActiveTool = bOwnsShortcuts;
 
         Tool->Update(UpdateContext);
 
-        Tool->bIsActiveTool    = false;
         Tool->bViewportFocused = false;
         Tool->bViewportHovered = false;
 
@@ -3364,20 +3375,16 @@ namespace Lumina
             return;
         }
 
-        
-        if (Tool->HasFlag(EEditorToolFlags::Tool_WantsToolbar))
+        // Dropdowns open inside this scope, so they inherit the same menu look as the bar.
+        ImGuiX::PushMenuWindowStyle();
+        ImGuiX::PushMenuItemStyle();
+        if (ImGui::BeginMenuBar())
         {
-            // Dropdowns open inside this scope, so they inherit the same menu look as the bar.
-            ImGuiX::PushMenuWindowStyle();
-            ImGuiX::PushMenuItemStyle();
-            if (ImGui::BeginMenuBar())
-            {
-                Tool->DrawMainToolbar(UpdateContext);
-                ImGui::EndMenuBar();
-            }
-            ImGuiX::PopMenuItemStyle();
-            ImGuiX::PopMenuWindowStyle();
+            Tool->DrawMainToolbar(UpdateContext);
+            ImGui::EndMenuBar();
         }
+        ImGuiX::PopMenuItemStyle();
+        ImGuiX::PopMenuWindowStyle();
 
         if (Tool->IsSingleWindowTool())
         {
@@ -3532,7 +3539,7 @@ namespace Lumina
 
                     ImGuiWindowFlags ToolWindowFlags = ImGuiWindowFlags_NoFocusOnAppearing | ImGuiWindowFlags_NoNavFocus | ImGuiWindowFlags_NoCollapse;
 
-                    if (Window->bDisableScrolling)
+                    if (Window->Options.bDisableScrolling)
                     {
                         ToolWindowFlags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
                     }
@@ -3576,7 +3583,7 @@ namespace Lumina
                     // Floor the size so a panel can't be dragged to a degenerate extent (child widgets assert at zero width).
                     ImGui::SetNextWindowSizeConstraints(ImVec2(100.0f, 80.0f), ImVec2(FLT_MAX, FLT_MAX));
 
-                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImGui::GetStyle().WindowPadding);
+                    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Window->Options.Padding.Get(ImGui::GetStyle().WindowPadding));
                     bool const DrawToolWindow = ImGui::Begin(*ToolWindowName, nullptr, ToolWindowFlags);
                     ImGui::PopStyleVar();
 

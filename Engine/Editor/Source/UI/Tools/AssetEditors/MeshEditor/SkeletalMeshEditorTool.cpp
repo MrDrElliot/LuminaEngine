@@ -544,7 +544,7 @@ namespace Lumina
             {
                 UVViewer.Draw(SkeletalMesh->GetMeshResource());
             }
-        }, ImVec2(-1, -1), true);
+        }, { .bDisableScrolling = true });
 
         CreateToolWindow(SkinningName, [&](bool bFocused)
         {

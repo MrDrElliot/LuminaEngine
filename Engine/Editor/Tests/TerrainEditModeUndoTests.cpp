@@ -84,9 +84,9 @@ TEST(TerrainEditModeUndo, UndoAfterCreatingDefaultTerrainRemovesTheEntity)
     const ECS::FEntity Created = Mode.CreateTerrainTransacted(World);
 
     ASSERT_TRUE(Registry.IsValid(Created));
-    ASSERT_TRUE(Tool.RunUndo());
+    ASSERT_TRUE(Tool.Undo());
     EXPECT_FALSE(Registry.IsValid(Created));
 
-    ASSERT_TRUE(Tool.RunRedo());
+    ASSERT_TRUE(Tool.Redo());
     EXPECT_TRUE(Registry.IsValid(Created));
 }

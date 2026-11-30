@@ -20,6 +20,18 @@ namespace Lumina::RHI::Internal
     void AddCommandCounts(FCmdListH CommandList, uint32& InOutDraws, uint32& InOutDispatches);
 #endif
 
+    // The requested ring slice, shrunk to fit the CPU-visible aperture when ReBAR is off.
+    uint64 ClampCPUWriteSlice(const char* RingName, uint64 DesiredSliceSize, uint32 SliceCount);
+
+    // Once a frame slot's timelines are waited, so the slot's transient command buffers can be reused.
+    void RetireSlot(uint32 Slot);
+
+    // Lands the repoints and unbinds that were waiting for this frame slot's copy of each heap to go idle.
+    void ApplyDeferredHeapWrites(uint32 Slot);
+
+    // Anything that needs the present's images idle or the swapchain untouched waits here first.
+    void WaitPendingPresent();
+
     void DestroyNow(const FGPUAllocation& Allocation);
     void DestroyNow(FTextureH Texture);
     void DestroyNow(FPipelineH Pipeline);

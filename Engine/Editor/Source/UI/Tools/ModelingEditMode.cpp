@@ -5,6 +5,7 @@
 #include "Core/Math/Math.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/DynamicMeshComponent.h"
@@ -290,7 +291,7 @@ namespace Lumina
             return;
         }
 
-        if (ImGui::IsKeyPressed(ImGuiKey_Escape))
+        if (ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
         {
             if (bDragging)
             {

@@ -6,6 +6,7 @@
 #include "Input/Key.h"
 
 #include "imgui.h"
+#include "imgui_internal.h"
 
 // Polls ImGui rather than FEventProcessor because detached tool windows are secondary viewports whose GLFW key callbacks never reach Lumina's window.
 
@@ -117,6 +118,52 @@ namespace Lumina::ImGuiX
             return true;
         }
         return ImGui::Shortcut(Chord | ExtraMods, Flags);
+    }
+
+    // Hides Key from every reader for the rest of the frame, including plain ImGui::IsKeyPressed calls.
+    inline void LockKeyThisFrame(ImGuiKey Key)
+    {
+        ImGui::SetKeyOwner(Key, ImGuiKeyOwner_Any, ImGuiInputFlags_LockThisFrame);
+    }
+
+    // True for the first handler to ask about a press, so one press does one thing.
+    inline bool ConsumeKeyPress(ImGuiKey Key, bool bRepeat = false)
+    {
+        if (!ImGui::IsKeyPressed(Key, bRepeat))
+        {
+            return false;
+        }
+        LockKeyThisFrame(Key);
+        return true;
+    }
+
+    // Asked at the end of a frame, whether the next NewFrame spends an Escape press on a drag-and-drop or a popup without locking it.
+    inline bool WillImGuiTakeEscape()
+    {
+        const ImGuiContext& Context = *ImGui::GetCurrentContext();
+        if (Context.DragDropActive)
+        {
+            return true;
+        }
+
+        // Mirrors NavUpdateCancelRequest, where an active widget handles Escape itself and a child window only hands focus back.
+        if ((Context.IO.ConfigFlags & ImGuiConfigFlags_NavEnableKeyboard) == 0 || Context.ActiveId != 0)
+        {
+            return false;
+        }
+        if (Context.NavLayer != ImGuiNavLayer_Main)
+        {
+            return true;
+        }
+        const ImGuiWindow* NavWindow = Context.NavWindow;
+        if (NavWindow != nullptr && NavWindow != NavWindow->RootWindow
+            && (NavWindow->RootWindowForNav->Flags & ImGuiWindowFlags_Popup) == 0 && NavWindow->RootWindowForNav->ParentWindow != nullptr)
+        {
+            return false;
+        }
+
+        const ImGuiWindow* TopPopup = Context.OpenPopupStack.Size > 0 ? Context.OpenPopupStack.back().Window : nullptr;
+        return TopPopup != nullptr && (TopPopup->Flags & ImGuiWindowFlags_Modal) == 0;
     }
 
     // First named key pressed this frame, or EKey::Num if none.

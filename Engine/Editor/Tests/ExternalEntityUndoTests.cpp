@@ -75,7 +75,7 @@ TEST(ExternalEntityUndo, AWholeRegistryUndoKeepsAnUnreadableEntityFileThroughThe
     Tool.BeginOutsideChange();
     Loaded->ConstructEntity("Added");
     Tool.EndOutsideChange("Add");
-    ASSERT_TRUE(Tool.RunUndo());
+    ASSERT_TRUE(Tool.Undo());
 
     ASSERT_TRUE(CPackage::SavePackage(Package, WorldPath));
     TVector<uint8> Bytes;

@@ -61,6 +61,7 @@ namespace Lumina
         void DrawViewModeExtraItems() override;
         bool IsViewportPlaying() const override;
         void PersistGizmoSettings() override;
+        void EndGizmoDrag() override;
         void DrawViewportToolbarPlayControls(float ButtonSize) override;
         void DrawViewportToolbarModeSelector(float ButtonSize) override;
 
@@ -257,6 +258,7 @@ namespace Lumina
         void EnterActiveMode();
 
         bool CanDuplicateEntity(ECS::FEntity Entity) const override;
+        bool CanDeleteEntity(ECS::FEntity Entity) const override;
         bool AllowCameraPreview() const override { return !bGameViewMode; }
         void PersistCameraPreviewScale() override;
 
@@ -283,7 +285,7 @@ namespace Lumina
         bool                                    bGamePreviewRunning = false;
         bool                                    bSimulatingWorld = false;
 
-        // Set by the raw event handler and consumed in Update, since stopping tears the play world down mid-dispatch otherwise.
+        // Set by Shift+Escape or the Escape action and consumed at the end of Update, since stopping tears the play world down mid-dispatch otherwise.
         bool                                    bStopPlayRequested = false;
 
         // An eject spawns a free-fly editor camera into the running play world, which possess reverses.

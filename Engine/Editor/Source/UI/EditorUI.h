@@ -448,6 +448,8 @@ namespace Lumina
         FEditorTool*                                    LastActiveTool = nullptr;
         // The last focused tool that has a world, which keeps full rate while a worldless tool such as the Profiler has focus.
         FEditorTool*                                    LastActiveWorldTool = nullptr;
+        // ImGui spends an Escape on a popup or drag-and-drop in NewFrame without locking it, so this frame locks it on ImGui's behalf.
+        bool                                            bImGuiTakesNextEscape = false;
         FString                                         FocusTargetWindowName; // If this is set we need to switch focus to this window
 
         struct FFloatRequest

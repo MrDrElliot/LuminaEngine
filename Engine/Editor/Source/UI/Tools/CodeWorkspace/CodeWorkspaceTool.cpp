@@ -326,7 +326,7 @@ namespace Lumina
             };
         };
         CreateToolWindow(ExplorerWindow, Panel(&FCodeWorkspaceTool::DrawExplorer));
-        CreateToolWindow(EditorWindow, Panel(&FCodeWorkspaceTool::DrawEditorArea), ImVec2(0.0f, 0.0f), true);
+        CreateToolWindow(EditorWindow, Panel(&FCodeWorkspaceTool::DrawEditorArea), { .bDisableScrolling = true, .Padding = ImVec2(0.0f, 0.0f) });
         CreateToolWindow(ProblemsWindow, Panel(&FCodeWorkspaceTool::DrawProblems));
         CreateToolWindow(SearchWindow, Panel(&FCodeWorkspaceTool::DrawSearch));
         CreateToolWindow(OutlineWindow, Panel(&FCodeWorkspaceTool::DrawOutline));

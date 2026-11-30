@@ -79,26 +79,18 @@ namespace Lumina
     };
 
     // Domain-blind undo/redo owner on FEditorTool; domains contribute IUndoableCommands.
-    class FTransactionManager
+    class EDITOR_API FTransactionManager
     {
     public:
+
+        FTransactionManager() = default;
+        FTransactionManager(const FTransactionManager&) = delete;
+        FTransactionManager& operator=(const FTransactionManager&) = delete;
 
         static constexpr int32 MaxHistory = 64;
 
         // Open a builder that accumulates commands until CommitTransaction.
-        void BeginTransaction(FName Name)
-        {
-            // A restore that triggers an edit hook would otherwise record a step and wipe the redo history mid-undo.
-            if (bApplying)
-            {
-                return;
-            }
-
-            // Discard any stale open transaction (a property edit whose Finish was lost) so it can't strand recording.
-            Open = FTransaction{};
-            Open.Name = Name;
-            bOpen = true;
-        }
+        void BeginTransaction(FName Name);
 
         void Record(TUniquePtr<IUndoableCommand> Command)
         {
@@ -124,6 +116,9 @@ namespace Lumina
 
         void CommitTransaction();
         void AbortTransaction();
+
+        // Puts back everything the open transaction recorded and leaves no undo step, for an edit the user backs out of.
+        void CancelTransaction();
 
         // Folds a side effect into the newest step, so undoing that step takes the side effect with it.
         void AppendToLast(TUniquePtr<IUndoableCommand> Command);

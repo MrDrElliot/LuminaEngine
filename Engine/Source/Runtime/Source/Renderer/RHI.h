@@ -609,8 +609,6 @@ namespace Lumina::RHI
 
 #endif
 
-    RUNTIME_API uint64         ClampCPUWriteSlice(const char* RingName, uint64 DesiredSliceSize, uint32 SliceCount);
-
     // The most one of SliceCount ring slices may take of a small CPU-visible aperture, or no limit with ReBAR.
     RUNTIME_API uint64         GetCPUWriteSliceCap(uint32 SliceCount);
     
@@ -634,10 +632,6 @@ namespace Lumina::RHI
     // Writes the pipeline cache to FDeviceDesc::PipelineCachePath now, so a crash later does not lose the compiles so far.
     RUNTIME_API void        SavePipelineCache();
     RUNTIME_API void        WaitDeviceIdle();
-    // Once a frame slot's timelines are waited, so the slot's transient command buffers can be reused.
-    RUNTIME_API void        RetireSlot(uint32 Slot);
-    // Lands the repoints and unbinds that were waiting for this frame slot's copy of each heap to go idle.
-    RUNTIME_API void        ApplyDeferredHeapWrites(uint32 Slot);
     RUNTIME_API uint64      GetSemaphoreValue(FSemaphoreH Semaphore);
     RUNTIME_API void        WaitSemaphore(FSemaphoreH Semaphore, uint64 Value);
 
@@ -932,8 +926,16 @@ namespace Lumina::RHI
     RUNTIME_API void        CmdDrawMeshTasksIndirect(FCmdListH CL, GPUPtr DrawArgs, FGPURange Arguments, uint32 DrawCount, uint32 Stride);
     RUNTIME_API void        CmdDrawMeshTasksIndirectCount(FCmdListH CL, GPUPtr DrawArgs, FGPURange Arguments, FGPURange CountRange, uint32 MaxDrawCount, uint32 Stride);
 
+#if !defined(LE_SHIPPING)
     RUNTIME_API void        CmdBeginMarker(FCmdListH CL, const char* Name);
     RUNTIME_API void        CmdEndMarker(FCmdListH CL);
     RUNTIME_API void        CmdBeginDebugLabel(FCmdListH CL, const char* Name);
     RUNTIME_API void        CmdEndDebugLabel(FCmdListH CL);
+#else
+    // Markers feed profilers, debuggers and crash breadcrumbs, none of which a shipping build carries.
+    inline void             CmdBeginMarker(FCmdListH, const char*) {}
+    inline void             CmdEndMarker(FCmdListH) {}
+    inline void             CmdBeginDebugLabel(FCmdListH, const char*) {}
+    inline void             CmdEndDebugLabel(FCmdListH) {}
+#endif
 }

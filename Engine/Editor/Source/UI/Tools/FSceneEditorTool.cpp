@@ -33,6 +33,7 @@
 #include "Tools/PrimitiveManager/PrimitiveManager.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "imgui_internal.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/EditorColors.h"
@@ -1166,7 +1167,7 @@ namespace Lumina
         return Copy;
     }
 
-    void FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label)
+    TVector<ECS::FEntity> FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label)
     {
         BeginCreationTransaction();
 
@@ -1180,7 +1181,7 @@ namespace Lumina
             }
         }
 
-        TInlineVector<ECS::FEntity, 64> Duplicates;
+        TVector<ECS::FEntity> Duplicates;
         for (ECS::FEntity Entity : EditorEntityUtils::GatherHierarchyRoots(GetSceneRegistry().GetHierarchy(), Duplicable))
         {
             const ECS::FEntity New = DuplicateEntityForScene(Entity);
@@ -1193,7 +1194,7 @@ namespace Lumina
         if (Duplicates.IsEmpty())
         {
             AbortTransaction();
-            return;
+            return Duplicates;
         }
 
         // Selecting the copies is what lets a second Ctrl+D, or an Alt drag, move the new ones.
@@ -1205,6 +1206,24 @@ namespace Lumina
         EndTransaction(Label);
         MarkSceneEntitiesDirty();
         OutlinerListView.MarkTreeDirty();
+        return Duplicates;
+    }
+
+    void FSceneEditorTool::BeginGizmoDrag(const TVector<ECS::FEntity>& Dragged)
+    {
+        // Only the dragged transforms, since a whole-registry record serializes the level twice per drag.
+        BeginTransformTransaction(Dragged);
+        bImGuizmoUsedOnce = true;
+    }
+
+    void FSceneEditorTool::EndGizmoDrag()
+    {
+        if (!bImGuizmoUsedOnce)
+        {
+            return;
+        }
+        EndTransaction("Transform");
+        bImGuizmoUsedOnce = false;
     }
 
     bool FSceneEditorTool::HandleAltDragCopy(bool bInputTaken)
@@ -3643,6 +3662,84 @@ namespace Lumina
         EditorEntityUtils::ToggleGizmoMode(GuizmoMode);
     }
 
+    void FSceneEditorTool::RegisterSceneEditorActions()
+    {
+        // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
+        auto Hovered = [this] { return bViewportHovered && !CameraState.bWasLooking; };
+        auto SelectionEditable = [this] { return bViewportHovered || bOutlinerActive; };
+
+        RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
+            FInputChord{ImGuiKey_W}, [this] { GuizmoOp = ImGuizmo::TRANSLATE; }, Hovered});
+
+        RegisterAction({"Rotate Mode", "Gizmo", "Switch the gizmo to rotate mode",
+            FInputChord{ImGuiKey_E}, [this] { GuizmoOp = ImGuizmo::ROTATE; }, Hovered});
+
+        RegisterAction({"Scale Mode", "Gizmo", "Switch the gizmo to scale mode",
+            FInputChord{ImGuiKey_R}, [this] { GuizmoOp = ImGuizmo::SCALE; }, Hovered});
+
+        RegisterAction({"Toggle Local/World", "Gizmo", "Switch the gizmo between world-space and entity-local space",
+            FInputChord{ImGuiKey_X}, [this] { ToggleGuizmoMode(); }, Hovered});
+
+        RegisterAction({"Cycle Gizmo", "Gizmo", "Cycle the gizmo through translate, rotate and scale",
+            FInputChord{ImGuiKey_Space}, [this] { CycleGuizmoOp(); }, Hovered});
+
+        RegisterAction({"Focus Selection", "View", "Frame the camera on the last-selected entity",
+            FInputChord{ImGuiKey_F}, [this] { FocusViewportToEntity(GetLastSelectedEntity()); }});
+
+        RegisterAction({"Copy Entities", "Selection", "Copy the selection to the entity clipboard",
+            FInputChord{ImGuiKey_C, true}, [this] { CopySelection(); }, SelectionEditable});
+
+        RegisterAction({"Duplicate Entities", "Selection", "Duplicate the selection in place",
+            FInputChord{ImGuiKey_D, true}, [this] { DuplicateSelection(); }, SelectionEditable});
+
+        RegisterAction({"Paste Entities", "Selection", "Paste the entities last copied",
+            FInputChord{ImGuiKey_V, true}, [this] { PasteCopies(); }, SelectionEditable});
+
+        // A picked visualizer handle takes Delete for itself.
+        RegisterAction({"Delete Selection", "Selection", "Delete every selected entity",
+            FInputChord{ImGuiKey_Delete}, [this] { DeleteSelection(); },
+            [this, SelectionEditable] { return SelectionEditable() && !HasVisualizerSubSelection(); }});
+    }
+
+    void FSceneEditorTool::CopySelection()
+    {
+        ClearCopies();
+        for (ECS::FEntity Selected : SelectedEntities)
+        {
+            if (GetSceneRegistry().IsValid(Selected))
+            {
+                AddEntityToCopies(Selected);
+            }
+        }
+    }
+
+    void FSceneEditorTool::DuplicateSelection()
+    {
+        const TVector<ECS::FEntity> Selection(SelectedEntities.begin(), SelectedEntities.end());
+        DuplicateAndSelect(TSpan<const ECS::FEntity>(Selection.GetData(), Selection.Num()), "Duplicate");
+    }
+
+    void FSceneEditorTool::PasteCopies()
+    {
+        TVector<ECS::FEntity> Sources;
+        GetSceneRegistry().View<FCopiedTag>().ForEach([&](ECS::FEntity Tagged) { Sources.Add(Tagged); });
+        if (!Sources.IsEmpty())
+        {
+            DuplicateAndSelect(TSpan<const ECS::FEntity>(Sources.GetData(), Sources.Num()), "Paste");
+        }
+    }
+
+    void FSceneEditorTool::DeleteSelection()
+    {
+        for (ECS::FEntity Selected : SelectedEntities)
+        {
+            if (GetSceneRegistry().IsValid(Selected) && CanDeleteEntity(Selected))
+            {
+                EntityDestroyRequests.Enqueue(Selected);
+            }
+        }
+    }
+
     void FSceneEditorTool::UpdateCameraPreview()
     {
         bCameraPreviewActive = false;
@@ -3974,7 +4071,8 @@ namespace Lumina
                     });
                 }
 
-                if (Context.bInputEnabled && ImGui::IsKeyPressed(ImGuiKey_Escape))
+                // Claimed only with a handle picked, so Escape stays free for anything else while there is nothing to clear.
+                if (Context.bInputEnabled && HasVisualizerSubSelection() && ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
                 {
                     VisualizerInteraction.ClearSelection();
                 }
@@ -4422,10 +4520,10 @@ namespace Lumina
             ImGui::PopStyleVar();
 
             ImGui::EndHorizontal();
-            ImGui::PopStyleVar(3);
 
             ImGui::EndTable();
         }
+        ImGui::PopStyleVar(3);
 
         ImGui::Spacing();
 

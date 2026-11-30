@@ -135,7 +135,7 @@ namespace Lumina::RHI
 
         Upload::Initialize();
 
-        GTransientSliceSize = ClampCPUWriteSlice("Transient", kTransientSliceRequest, kFramesInFlight);
+        GTransientSliceSize = Internal::ClampCPUWriteSlice("Transient", kTransientSliceRequest, kFramesInFlight);
         GTransientSliceCap  = GetCPUWriteSliceCap(kFramesInFlight);
 
         for (FTransientSlice& Slice : GCore.Slices)
@@ -527,7 +527,7 @@ namespace Lumina::RHI
 
     void FreeDevice()
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         ShutdownCore();
         Internal::FreeDevice();
     }
@@ -561,7 +561,7 @@ namespace Lumina::RHI
         LUMINA_PROFILE_SECTION_COLORED("RHI::WaitForSlotGPU", tracy::Color::Crimson);
 
         // The async present submits the slot's last graphics value, so it must have run before that value is read.
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         WaitSlotFence(SlotIndex % kFramesInFlight);
     }
 
@@ -582,10 +582,10 @@ namespace Lumina::RHI
             WaitSlotFence(Slot);
         }
         
-        RHI::ApplyDeferredHeapWrites(Slot);
+        Internal::ApplyDeferredHeapWrites(Slot);
         DrainRetireQueue(Slot);
         GCore.LastTransientDemand = GCore.Slices[Slot].Cursor.load(std::memory_order_relaxed);
-        RHI::RetireSlot(Slot);
+        Internal::RetireSlot(Slot);
         RHI::TrimMemoryPages();
 
 #if defined(LUMINA_WITH_GPU_PROFILING)
@@ -851,13 +851,13 @@ namespace Lumina::RHI
 
     bool Present(FSwapchainH Swapchain, FCmdListH CommandList)
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
         return PresentOnSlot(Swapchain, CommandList, GCore.CurrentSlot.load(std::memory_order_relaxed));
     }
 
     void PresentAsync(FSwapchainH Swapchain, FCmdListH CommandList)
     {
-        WaitPendingPresent();
+        Internal::WaitPendingPresent();
 
         const uint32 Slot = GCore.CurrentSlot.load(std::memory_order_relaxed);
         FScopeLock Lock(GCore.PendingPresentMutex);
@@ -875,7 +875,7 @@ namespace Lumina::RHI
     }
 
     // The wait helps the pool, so it must not hold the mutex while it runs other tasks.
-    void WaitPendingPresent()
+    void Internal::WaitPendingPresent()
     {
         {
             FScopeLock Lock(GCore.PendingPresentMutex);

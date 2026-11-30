@@ -44,6 +44,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "World/Entity/Components/SceneFolderComponent.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "TerrainEditMode.h"
 #include "FoliageEditMode.h"
@@ -859,6 +860,10 @@ namespace Lumina
             {
                 SetWorldPlayInEditor(false);
             }
+            else if (bSimulatingWorld)
+            {
+                SetWorldNewSimulate(false);
+            }
         }
 
         // Drive the selected-camera preview before the world extracts this frame.
@@ -939,53 +944,6 @@ namespace Lumina
             }
         }
 
-        // Off during text input so a rename cannot delete the entity, and off Alt so a Ctrl+Alt chord cannot fire the clipboard commands.
-        const bool bSelectionEditActive = (bViewportHovered || bOutlinerActive)
-            && !ImGui::GetIO().WantTextInput && !ImGui::GetIO().KeyAlt;
-
-        if (bSelectionEditActive)
-        {
-            bool bCopyPressed = ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_C);
-            bool bDuplicatePressed = ImGui::GetIO().KeyCtrl && ImGui::IsKeyPressed(ImGuiKey_D);
-            bool bDeletePressed = ImGui::IsKeyPressed(ImGuiKey_Delete) && !HasVisualizerSubSelection();
-
-            if (bCopyPressed)
-            {
-                ClearCopies();
-            }
-
-            // Snapshot before mutating; iterating the view while emitting/destroying invalidates iterators.
-            TInlineVector<ECS::FEntity, 64> CurrentSelection;
-            CurrentSelection.Reserve(SelectedEntities.Num());
-            for (ECS::FEntity Selected : SelectedEntities)
-            {
-                if (World->GetEntityRegistry().IsValid(Selected))
-                {
-                    CurrentSelection.Add(Selected);
-                }
-            }
-
-            for (ECS::FEntity SelectedEntity : CurrentSelection)
-            {
-                const bool bLocked = WorldEditorToolInternal::IsLockedPrefabChild(World->GetEntityRegistry(), SelectedEntity);
-
-                if (bCopyPressed)
-                {
-                    AddEntityToCopies(SelectedEntity);
-                }
-
-                if (bDeletePressed && !bLocked)
-                {
-                    EntityDestroyRequests.Enqueue(SelectedEntity);
-                }
-            }
-
-            if (bDuplicatePressed)
-            {
-                DuplicateAndSelect(TSpan<const ECS::FEntity>(CurrentSelection.GetData(), CurrentSelection.Num()));
-            }
-        }
-        
         constexpr size_t kMaxIndividualSelectionBoxes = 256;
 
         if (!bGameViewMode && static_cast<size_t>(SelectedEntities.Num()) <= kMaxIndividualSelectionBoxes)
@@ -1002,53 +960,6 @@ namespace Lumina
             }
         }
 
-        const bool bPastePressed = bSelectionEditActive
-            && ImGui::GetIO().KeyCtrl
-            && ImGui::IsKeyPressed(ImGuiKey_V, false);
-
-        if (bPastePressed)
-        {
-            // Snapshot sources first; CopyEntity adds rows the view would otherwise re-paste.
-            TInlineVector<ECS::FEntity, 64> CopySources;
-            World->GetEntityRegistry().View<FCopiedTag>().ForEach([&](ECS::FEntity Entity)
-            {
-                if (!WorldEditorToolInternal::IsLockedPrefabChild(World->GetEntityRegistry(), Entity))
-                {
-                    CopySources.Add(Entity);
-                }
-            });
-
-            if (!CopySources.IsEmpty())
-            {
-                BeginCreationTransaction();
-
-                TInlineVector<ECS::FEntity, 64> NewlyPasted;
-                for (ECS::FEntity Source : CopySources)
-                {
-                    ECS::FEntity New = ECS::NullEntity;
-                    CopyEntity(New, Source);
-                    if (New != ECS::NullEntity)
-                    {
-                        NewlyPasted.Add(New);
-                    }
-                }
-
-                if (!NewlyPasted.IsEmpty())
-                {
-                    ClearSelectedEntities();
-                    for (ECS::FEntity New : NewlyPasted)
-                    {
-                        AddSelectedEntity(New);
-                    }
-                    EndTransaction("Paste");
-                }
-                else
-                {
-                    AbortTransaction();
-                }
-            }
-        }
-        
         // Loop-driven, so the bookmark chords are handled inline rather than as nine actions.
         if (bViewportHovered && !ImGui::GetIO().WantTextInput)
         {
@@ -1125,38 +1036,10 @@ namespace Lumina
 
     void FWorldEditorTool::RegisterEditorActions()
     {
+        RegisterSceneEditorActions();
+
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered      = [this]() { return bViewportHovered && !CameraState.bWasLooking; };
-
-        RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
-            FInputChord{ImGuiKey_W}, [this]
-            {
-                GuizmoOp = ImGuizmo::TRANSLATE;
-            }, Hovered});
-
-        RegisterAction({"Rotate Mode", "Gizmo", "Switch the gizmo to rotate mode",
-            FInputChord{ImGuiKey_E}, [this]
-            {
-                GuizmoOp = ImGuizmo::ROTATE;
-            }, Hovered});
-
-        RegisterAction({"Scale Mode", "Gizmo", "Switch the gizmo to scale mode",
-            FInputChord{ImGuiKey_R}, [this]
-            {
-                GuizmoOp = ImGuizmo::SCALE;
-            }, Hovered});
-
-        RegisterAction({"Toggle Local/World", "Gizmo", "Switch the gizmo between world-space and entity-local space",
-            FInputChord{ImGuiKey_X}, [this]
-            {
-                ToggleGuizmoMode();
-            }, Hovered});
-
-        RegisterAction({"Focus Selection", "View", "Frame the camera on the last-selected entity",
-            FInputChord{ImGuiKey_F}, [this]
-            {
-                FocusViewportToEntity(GetLastSelectedEntity());
-            }});
+        auto Hovered = [this]() { return bViewportHovered && !CameraState.bWasLooking; };
 
         RegisterAction({"Toggle Game View", "View", "Hide editor overlays so the viewport shows what a runtime camera would",
             FInputChord{ImGuiKey_G}, [this]
@@ -1229,29 +1112,24 @@ namespace Lumina
             FInputChord{ImGuiKey_S, true}, nullptr});
 
         // Advisory entries, inline-handled shortcuts registered so the shortcuts window surfaces them.
-        RegisterAction({"Copy Entities", "Selection", "Copy the selection to the entity clipboard",
-            FInputChord{ImGuiKey_C, true}, nullptr});
-        
-        RegisterAction({"Duplicate Entities", "Selection", "Duplicate the selection in place",
-            FInputChord{ImGuiKey_D, true}, nullptr});
-
         RegisterAction({"Drag a Copy", "Selection", "Alt-drag the transform gizmo to drag a duplicate of the selection",
             FInputChord{}, nullptr});
 
         RegisterAction({"Camera Follows Drag", "Selection", "Hold Shift while moving the selection with the gizmo to bring the camera along",
             FInputChord{}, nullptr});
         
-        RegisterAction({"Paste Entities", "Selection", "Paste previously-copied entities",
-            FInputChord{ImGuiKey_V, true}, nullptr});
         
-        RegisterAction({"Delete Selection", "Selection", "Delete every selected entity",
-            FInputChord{ImGuiKey_Delete}, nullptr});
         
         RegisterAction({"Recall Camera Bookmark", "Camera", "Press 1-9 to recall a saved camera position",
             FInputChord{}, nullptr});
         
         RegisterAction({"Save Camera Bookmark", "Camera", "Ctrl+1..9 saves the camera into the matching slot",
             FInputChord{}, nullptr});
+
+        // Game focus hands Escape to the game, which Shift+Escape stops from OnEvent instead.
+        RegisterAction({"Stop Play / Simulate", "Play", "End Play or Simulate",
+            FInputChord{ImGuiKey_Escape}, [this] { bStopPlayRequested = true; },
+            [this] { return HasSimulatingWorld() && !FInputViewportRegistry::Get().IsGameInputFocused(); }});
     }
 
     void FWorldEditorTool::RegisterEditorModes()
@@ -1407,6 +1285,11 @@ namespace Lumina
         return !WorldEditorToolInternal::IsLockedPrefabChild(World->GetEntityRegistry(), Entity);
     }
 
+    bool FWorldEditorTool::CanDeleteEntity(ECS::FEntity Entity) const
+    {
+        return !WorldEditorToolInternal::IsLockedPrefabChild(World->GetEntityRegistry(), Entity);
+    }
+
     TVector<FString> FWorldEditorTool::GetModeNames(int32& OutActive) const
     {
         TVector<FString> Names;
@@ -1431,6 +1314,19 @@ namespace Lumina
         return false;
     }
 
+    void FWorldEditorTool::EndGizmoDrag()
+    {
+        if (!bImGuizmoUsedOnce)
+        {
+            return;
+        }
+        FSceneEditorTool::EndGizmoDrag();
+
+        // A vertex snap belongs to one drag, so the next drag picks its anchor afresh.
+        bVertexSnapAnchorValid = false;
+        bVertexSnapApplied     = false;
+    }
+
     void FWorldEditorTool::SetActiveMode(int32 NewIndex)
     {
         if (EditorModes.IsEmpty()) return;
@@ -1438,11 +1334,7 @@ namespace Lumina
         if (NewIndex == ActiveModeIndex) return;
 
         // bImGuizmoUsedOnce sticks true otherwise and blocks clicks after switching back.
-        if (bImGuizmoUsedOnce)
-        {
-            EndTransaction("Transform");
-            bImGuizmoUsedOnce = false;
-        }
+        EndGizmoDrag();
         bVertexSnapAnchorValid = false;
         bVertexSnapApplied     = false;
         SelectionBox.bActive   = false;
@@ -1567,14 +1459,6 @@ namespace Lumina
         // Shared with the game preview tool, so focus feedback reads the same in both.
         DrawGameFocusIndicator(ViewportSize);
 
-        if (bViewportHovered)
-        {
-            if (ImGui::IsKeyPressed(ImGuiKey_Space))
-            {
-                CycleGuizmoOp();
-            }
-        }
-
         // It needs only the world's net state, so it draws before the editor-only gizmo gate below.
         if (!HasEditorCameraControl() || bGameViewMode)
         {
@@ -1618,12 +1502,9 @@ namespace Lumina
         const bool bGizmoTargetValid = SelectionView.Num() && World->GetEntityRegistry().IsValid(PivotEntityForGizmo);
 
         // ImGuizmo never sees the release, so end the transaction and reset or clicks stay blocked.
-        if (!bGizmoTargetValid && bImGuizmoUsedOnce)
+        if (!bGizmoTargetValid)
         {
-            EndTransaction("Transform");
-            bImGuizmoUsedOnce = false;
-            bVertexSnapAnchorValid = false;
-            bVertexSnapApplied = false;
+            EndGizmoDrag();
         }
 
         if (bGizmoTargetValid && !bModeOwnsInput)
@@ -1730,16 +1611,14 @@ namespace Lumina
                     {
                         if (!bImGuizmoUsedOnce)
                         {
-                            // BeginTransaction serializes the whole registry twice per drag.
                             TVector<ECS::FEntity> Dragged;
                             Dragged.Reserve(SelectionView.Num());
                             for (ECS::FEntity Selected : SelectionView)
                             {
                                 Dragged.Add(Selected);
                             }
-                            BeginTransformTransaction(Dragged);
+                            BeginGizmoDrag(Dragged);
 
-                            bImGuizmoUsedOnce = true;
                             GizmoFollowOffset = FVector3(0.0f);
                             // Click landed on the gizmo, not empty space, kill the marquee armed by IsMouseClicked.
                             SelectionBox.bActive = false;
@@ -1944,12 +1823,9 @@ namespace Lumina
                             GizmoFollowOffset += PivotDelta;
                         }
                     }
-                    else if (bImGuizmoUsedOnce)
+                    else
                     {
-                        EndTransaction("Transform");
-                        bImGuizmoUsedOnce = false;
-                        bVertexSnapAnchorValid = false;
-                        bVertexSnapApplied     = false;
+                        EndGizmoDrag();
                     }
 
                     // A hint banner and anchor marker, with the locked target drawn while snapping.
@@ -2056,7 +1932,7 @@ namespace Lumina
                 ImGui::SetMouseCursor(ImGuiMouseCursor_Hand);
                 ImGui::SetTooltip(LE_ICON_EYEDROPPER " Click an entity to assign (Esc to cancel)");
 
-                if (ImGui::IsKeyPressed(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+                if (ImGuiX::ConsumeKeyPress(ImGuiKey_Escape) || ImGui::IsMouseClicked(ImGuiMouseButton_Right))
                 {
                     PickCtx.Broker->Cancel();
                 }
@@ -3329,11 +3205,6 @@ namespace Lumina
             }
             else
             {
-                if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-                {
-                    SetWorldNewSimulate(false);
-                }
-
                 DrawPauseResumeButton(BtnSize);
 
                 ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.9f, 0.5f, 0.1f, 0.9f));
@@ -3367,12 +3238,7 @@ namespace Lumina
             
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             {
-                ImGui::SetTooltip("Stop Game Preview");
-            }
-            
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape))
-            {
-                SetWorldPlayInEditor(false);
+                ImGui::SetTooltip("Stop Game Preview (ESC)");
             }
         }
     }

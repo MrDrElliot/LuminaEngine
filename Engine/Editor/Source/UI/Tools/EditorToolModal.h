@@ -22,6 +22,9 @@ namespace Lumina
 
         FORCEINLINE bool HasModal() const { return ActiveModal.get() != nullptr; }
 
+        // A non-blocking modal is a plain window, so the tool behind it still looks focused unless this is asked.
+        bool IsModalFocused() const;
+
         // Runs the open modal's teardown while the tools it draws for still exist.
         void Dismiss() { ActiveModal.reset(); }
 
@@ -64,5 +67,6 @@ namespace Lumina
         bool                        bBlocking;
         bool                        bCloseable = true;
         bool                        bOpen = true;
+        bool                        bFocused = false;
     };
 }

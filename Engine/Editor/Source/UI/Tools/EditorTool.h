@@ -1,8 +1,8 @@
 ﻿#pragma once
 
 #include "EditorAction.h"
-#include "ToolFlags.h"
 #include "Containers/Function.h"
+#include "Containers/Optional.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
 #include "Core/Object/Cast.h"
@@ -23,14 +23,17 @@ namespace Lumina
 {
     class CEdNodeGraph;
     class CPackage;
+    class CViewportCameraSettings;
     class CStruct;
     class CWorld;
+    class FInputContext;
     class FInputViewport;
     class FProperty;
     class FSceneEditorTool;
     class FUpdateContext;
     class IEditorToolContext;
     struct SCameraComponent;
+    struct STransformComponent;
 }
 
 namespace Lumina
@@ -91,6 +94,14 @@ namespace Lumina
         float               FocusOrbitDistance = 5.0f;
     };
 
+    // How a tool window is set up beyond its name and contents.
+    struct FToolWindowOptions
+    {
+        bool                bDisableScrolling = false;
+        // Unset keeps the style's padding.
+        TOptional<ImVec2>   Padding;
+    };
+
     // The only writer of ImGui's NoMouse, NoKeyboard and NoMouseCursorChange flags, derived from who owns input this frame.
     EDITOR_API void SyncImGuiInputFlags();
 
@@ -100,30 +111,14 @@ namespace Lumina
 
     public:
 
-        constexpr static char const* const ViewportWindowName = "Viewport";
+        static constexpr const char* ViewportWindowName = "Viewport";
 
-        class FToolWindow
+        struct FToolWindow
         {
-            friend class FEditorTool;
-            friend class FEditorUI;
-
-        public:
-
-            FToolWindow(const FName& InName, const TFunction<void(bool)>& InDrawFunction, const ImVec2& InWindowPadding = ImVec2(-1, -1), bool bInDisableScrolling = false)
-                : Name(InName)
-                , DrawFunction(InDrawFunction)
-                , WindowPadding(InWindowPadding)
-                , bDisableScrolling(bInDisableScrolling)
-            {}
-
-        protected:
-
             FName                   Name;
             TFunction<void(bool)>   DrawFunction;
-            ImVec2                  WindowPadding;
             bool                    bViewport = false;
-            bool                    bOpen = true;
-            bool                    bDisableScrolling = false;
+            FToolWindowOptions      Options;
         };
 
         struct FViewportHit
@@ -152,14 +147,12 @@ namespace Lumina
         NODISCARD virtual char const* GetUniqueTypeName() const = 0;
         NODISCARD virtual FName GetToolName() const { return ToolName; }
         NODISCARD virtual const char* GetTitlebarIcon() const { return LE_ICON_CAR_WRENCH; }
-        NODISCARD virtual bool IsSingleton() const { return HasFlag(EEditorToolFlags::Tool_Singleton); }
+        NODISCARD virtual bool IsSingleton() const { return false; }
         NODISCARD virtual bool IsSingleWindowTool() const { return false; }
         NODISCARD virtual bool ShouldOpenDocked() const { return true; }
         NODISCARD virtual bool IsAssetEditorTool() const { return false; }
         NODISCARD virtual bool HasLostAsset() const { return false; }
         NODISCARD virtual FFixedString GetAssetVirtualPath() const { return {}; }
-        NODISCARD EEditorToolFlags GetToolFlags() const { return ToolFlags; }
-        NODISCARD bool HasFlag(EEditorToolFlags Flag) const { return (ToolFlags & Flag) == Flag; }
 
         // The name's content hash rather than its index, since an ImGui dock class has to mean the same thing next session.
         NODISCARD uint64 GetID() const { return GetToolName().GetStableHash(); }
@@ -213,8 +206,9 @@ namespace Lumina
         virtual bool ShouldGenerateThumbnailOnSave() const { return false; }
         virtual void GenerateThumbnail(CPackage* Package);
 
-        bool RunUndo();
-        bool RunRedo();
+        // False when there was nothing to apply, or an open edit or the tool holds history back.
+        bool Undo();
+        bool Redo();
         NODISCARD FName PeekUndoLabel() const { return TransactionManager.PeekUndoName(); }
         NODISCARD FName PeekRedoLabel() const { return TransactionManager.PeekRedoName(); }
 
@@ -230,8 +224,7 @@ namespace Lumina
         void EndOutsideChange(FName Label) { EndTransaction(Label); }
 
         void TickEditorCamera(double DeltaTime);
-        FEditorCameraState& GetCameraState() { return CameraState; }
-        const FEditorCameraState& GetCameraState() const { return CameraState; }
+        auto& GetCameraState(this auto& Self) { return Self.CameraState; }
         void SetCameraMode(EEditorCameraMode Mode);
         NODISCARD bool IsEditorCameraOrthographic() const { return CameraState.bOrthographic; }
         void SetEditorCameraOrthographic(bool bOrthographic);
@@ -354,8 +347,6 @@ namespace Lumina
         virtual void EndTransaction(FName Name);
         virtual void AbortTransaction();
 
-        virtual void Undo();
-        virtual void Redo();
         virtual bool AllowsUndoRedo() const { return true; }
         virtual void OnPostUndoRedo() {}
         bool CanUndo() const { return TransactionManager.CanUndo(); }
@@ -363,7 +354,7 @@ namespace Lumina
         void ClearTransactionHistory();
         FTransactionManager& GetTransactionManager() { return TransactionManager; }
 
-        FToolWindow* CreateToolWindow(FName InName, const TFunction<void(bool)>& DrawFunction, const ImVec2& WindowPadding = ImVec2(-1, -1), bool DisableScrolling = false);
+        FToolWindow* CreateToolWindow(FName InName, const TFunction<void(bool)>& DrawFunction, const FToolWindowOptions& Options = {});
         void RemoveToolWindow(const FName& InName);
 
         virtual void DrawHelpMenu() { DrawHelpTextRow("No Help Available", ""); }
@@ -379,7 +370,6 @@ namespace Lumina
         ECS::FEntity                        EditorEntity;
         FEditorCameraState                  CameraState;
         TUniquePtr<FInputViewport>          InputViewport;
-        EEditorToolFlags                    ToolFlags = EEditorToolFlags::Tool_WantsToolbar;
 
         // The location is the dock node the tool sits in, or its window ID while it floats.
         ImGuiID                             CurrDockID = 0;
@@ -397,12 +387,30 @@ namespace Lumina
         bool                                bViewportHovered = false;
         bool                                bWorldGridEnabled = true;
 
-        // Set by FEditorUI around Update for the tool that owns keyboard focus, so only its shortcuts fire.
+        // True for the frame on the tool that owns keyboard focus, through Update and its windows, so only its shortcuts fire.
         bool                                bIsActiveTool = false;
 
     private:
 
         void Internal_CreateViewportTool();
+
+        // What the mouse and keys ask of the editor camera this frame, resolved once and read by each mode.
+        struct FCameraGestures
+        {
+            bool    bLook = false;
+            bool    bPan = false;
+            bool    bOrbit = false;
+            double  WheelDelta = 0.0;
+
+            NODISCARD bool IsCaptured() const { return bLook || bPan || bOrbit; }
+        };
+
+        FCameraGestures ResolveCameraGestures(const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput);
+        void TickCameraFocusInterp(STransformComponent& Transform, const FCameraGestures& Gestures, double DeltaTime);
+        void TickFreeCamera(STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, double DeltaTime);
+        void TickFreeCameraOrbit(STransformComponent& Transform, const FInputContext& Raw, const CViewportCameraSettings& Settings);
+        void TickOrbitCamera(const STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput);
+
         void ApplyOrbitTransform();
         void BeginEditorLookCapture();
         void EndEditorLookCapture();
@@ -428,17 +436,11 @@ namespace Lumina
 }
 
 #define LUMINA_EDITOR_TOOL( TypeName ) \
-constexpr static char const* const s_uniqueTypeName = #TypeName;\
-constexpr static uint32 const s_toolTypeID = Lumina::Hash::FNV1a::GetHash32( #TypeName );\
-constexpr static bool const s_isSingleton = false; \
-virtual char const* GetUniqueTypeName() const override { return s_uniqueTypeName; }\
+static constexpr const char* s_uniqueTypeName = #TypeName; \
+static constexpr uint32 s_toolTypeID = Lumina::Hash::FNV1a::GetHash32( #TypeName ); \
+virtual char const* GetUniqueTypeName() const override { return s_uniqueTypeName; } \
 virtual uint32 GetUniqueTypeID() const override final { return TypeName::s_toolTypeID; }
 
-
 #define LUMINA_SINGLETON_EDITOR_TOOL( TypeName ) \
-constexpr static char const* const s_uniqueTypeName = #TypeName;\
-constexpr static uint32 const s_toolTypeID = Lumina::Hash::FNV1a::GetHash32( #TypeName ); \
-constexpr static bool const s_isSingleton = true; \
-virtual char const* GetUniqueTypeName() const override { return s_uniqueTypeName; }\
-virtual uint32 GetUniqueTypeID() const override final { return TypeName::s_toolTypeID; }\
+LUMINA_EDITOR_TOOL( TypeName ) \
 virtual bool IsSingleton() const override final { return true; }

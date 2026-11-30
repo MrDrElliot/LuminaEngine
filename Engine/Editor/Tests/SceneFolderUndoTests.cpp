@@ -57,7 +57,7 @@ TEST(SceneFolderUndo, DeletingAFolderWithContentsIsOneUndoStep)
     EXPECT_FALSE(Registry.IsValid(First));
     EXPECT_FALSE(Registry.IsValid(Second));
 
-    ASSERT_TRUE(Tool.RunUndo());
+    ASSERT_TRUE(Tool.Undo());
     ASSERT_NE(Tool.GetSceneFolders()->Find(Folder), nullptr);
     EXPECT_TRUE(Registry.IsValid(First));
     EXPECT_TRUE(Registry.IsValid(Second));
@@ -65,7 +65,7 @@ TEST(SceneFolderUndo, DeletingAFolderWithContentsIsOneUndoStep)
     EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Second), Folder);
 
     // The second undo takes back the filing, and the folder and entities stay.
-    ASSERT_TRUE(Tool.RunUndo());
+    ASSERT_TRUE(Tool.Undo());
     EXPECT_NE(Tool.GetSceneFolders()->Find(Folder), nullptr);
     EXPECT_TRUE(Registry.IsValid(First));
     EXPECT_TRUE(Registry.IsValid(Second));

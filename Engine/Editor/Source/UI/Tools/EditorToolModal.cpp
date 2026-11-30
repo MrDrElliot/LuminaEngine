@@ -2,6 +2,7 @@
 
 #include "Core/Templates/LuminaTemplate.h"
 #include "UI/SlowTaskModal.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 
 namespace Lumina
 {
@@ -41,8 +42,13 @@ namespace Lumina
 
         bool WantsEscapeClose(bool bCloseable)
         {
-            return bCloseable && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+            return bCloseable && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows) && ImGuiX::ConsumeKeyPress(ImGuiKey_Escape);
         }
+    }
+
+    bool FEditorModalManager::IsModalFocused() const
+    {
+        return ActiveModal != nullptr && (ActiveModal->bBlocking || ActiveModal->bFocused);
     }
 
     void FEditorModalManager::CreateDialogue(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction, bool bBlocking, bool bCloseable)
@@ -102,6 +108,7 @@ namespace Lumina
             bool* bOpen = ActiveModal->bCloseable ? &ActiveModal->bOpen : nullptr;
 
             const bool bVisible = ImGui::Begin(*ActiveModal->Title, bOpen, ImGuiWindowFlags_NoCollapse);
+            ActiveModal->bFocused = bVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
             const bool bEscape = bVisible && WantsEscapeClose(ActiveModal->bCloseable);
             if (bVisible && (ActiveModal->DrawModal() || !ActiveModal->bOpen || bEscape))
             {

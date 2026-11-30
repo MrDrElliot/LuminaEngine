@@ -19,14 +19,10 @@ namespace Lumina::RHITests
         RHI_CHECK(RHI::GetMaxMeshWorkGroupCount() > 0);
     }
 
-    RHI_TEST(Device, ClampCPUWriteSliceFitsBudget)
+    RHI_TEST(Device, CPUWriteSliceCapLeavesRoom)
     {
-        // Asking for more than the BAR heap can hold must come back smaller, not fail and not lie.
-        const uint64 Huge = 64ull * 1024 * 1024 * 1024;
-        const uint64 Clamped = RHI::ClampCPUWriteSlice("RHITests", Huge, RHI::kFramesInFlight);
-
-        RHI_CHECK(Clamped > 0);
-        RHI_CHECK(Clamped <= Huge);
+        // Every CPU-written ring is sized from this, so zero would leave the transient and staging rings empty.
+        RHI_CHECK(RHI::GetCPUWriteSliceCap(RHI::kFramesInFlight) > 0);
     }
 
     RHI_TEST(Device, GlobalHeapExists)
