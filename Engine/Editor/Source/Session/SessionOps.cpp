@@ -840,12 +840,27 @@ namespace Lumina::SessionOps
         return true;
     }
 
-    bool OpenAsset(const FGuid& AssetGUID, FString& OutTabId, FString& OutError)
+    bool OpenAsset(const FGuid& AssetGUID, FString& OutTabId, FString& OutError, bool bDiscardUnsaved)
     {
         FEditorUI* UI = RequireUI(OutError);
         if (UI == nullptr)
         {
             return false;
+        }
+
+        // Another world would otherwise wait on a save prompt that no agent can answer.
+        const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(AssetGUID);
+        FWorldEditorTool* WorldEditor = UI->FindTool<FWorldEditorTool>();
+        const CWorld* Shown = WorldEditor != nullptr ? WorldEditor->GetWorld() : nullptr;
+        if (Data != nullptr && Data->AssetClass == CWorld::StaticClass()->GetName() && Shown != nullptr
+            && Shown->GetGUID() != AssetGUID && WorldEditor->IsUnsavedDocument())
+        {
+            if (!bDiscardUnsaved)
+            {
+                OutError = Lumina::Format("'{}' has unsaved changes. Save it first, or pass bDiscardUnsaved to drop them.", Shown->GetName().ToString());
+                return false;
+            }
+            WorldEditor->DiscardUnsavedEdits();
         }
 
         UI->OpenAssetEditor(AssetGUID);

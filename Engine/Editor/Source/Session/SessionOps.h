@@ -207,8 +207,8 @@ namespace Lumina::SessionOps
 
     // Undocks a tab onto a screen rect over the next two frames, outside the main window as its own OS window.
     EDITOR_API bool FloatTab(FStringView Name, const FVector2& ScreenPosition, const FVector2& Size, FString& OutError);
-    // Opens the asset or focuses its existing tab, reporting which tab it landed in.
-    EDITOR_API bool OpenAsset(const FGuid& AssetGUID, FString& OutTabId, FString& OutError);
+    // Opens the asset or focuses its existing tab, reporting which tab it landed in. A world replacing an unsaved one needs bDiscardUnsaved.
+    EDITOR_API bool OpenAsset(const FGuid& AssetGUID, FString& OutTabId, FString& OutError, bool bDiscardUnsaved = false);
 
     // Shows a content folder in the content browser, with Search in its search box (empty clears it).
     EDITOR_API bool BrowseContentFolder(FStringView Folder, FStringView Search, FString& OutError);

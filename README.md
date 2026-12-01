@@ -18,7 +18,7 @@
 
 <img src=".github/readme/car_side.jpg" alt="A Corvette C7 in a studio, rendered in Lumina" width="100%"/>
 
-<sub>Rendered in Lumina at 3840&times;2160. Corvette C7 model by <a href="https://sketchfab.com/3d-models/chevrolet-corvette-c7-2b509d1bce104224b147c81757f6f43a">Martin Trafas</a>, CC BY 4.0.</sub>
+<sub>Corvette C7 model by <a href="https://sketchfab.com/3d-models/chevrolet-corvette-c7-2b509d1bce104224b147c81757f6f43a">Martin Trafas</a>, CC BY 4.0.</sub>
 
 <br/><br/>
 
@@ -111,10 +111,6 @@ offline rendering or paint-over.
     <td width="50%"><img src=".github/readme/sunset.jpg" alt="The same forest at sunset"/></td>
   </tr>
   <tr>
-    <td align="center"><sub>A streamed procedural forest under volumetric clouds and a physically based sky</sub></td>
-    <td align="center"><sub>Sky atmosphere and cloud lighting with the sun on the horizon</sub></td>
-  </tr>
-  <tr>
     <td width="50%"><img src=".github/readme/car_hero.jpg" alt="The Corvette from the front"/></td>
     <td width="50%"><img src=".github/readme/car_rear.jpg" alt="The Corvette from behind"/></td>
   </tr>
@@ -145,10 +141,6 @@ offline rendering or paint-over.
     <td width="50%"><img src=".github/readme/material_graph.jpg" alt="The material graph editor"/></td>
     <td width="50%"><img src=".github/readme/anim_graph.jpg" alt="The animation graph editor"/></td>
   </tr>
-  <tr>
-    <td align="center"><sub>Node-based material graph with a live preview</sub></td>
-    <td align="center"><sub>Animation graph with a state machine and live inputs</sub></td>
-  </tr>
 </table>
 
 ### In motion
@@ -159,23 +151,6 @@ offline rendering or paint-over.
     <td width="50%"><img src=".github/readme/forest_flythrough.gif" alt="A flight through the forest"/></td>
   </tr>
 </table>
-
-<details>
-  <summary><b>Earlier screenshots and video</b></summary>
-
-  <div align="center">
-    <img width="800" alt="Lumina editor" src="https://github.com/user-attachments/assets/ba4fc531-362c-4b4f-bbec-261bb1e79652" />
-    <img width="800" alt="Lumina scene" src="https://github.com/user-attachments/assets/5df3dee0-71fe-4439-b851-5e22ff2b23cc" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/086a1e5e-4d8d-4c98-be81-bc77287fba39" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/66d739ca-f257-4350-b2f0-2e10d66f5591" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/68e86207-20f2-4200-8649-257738b2855f" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/a4c7c497-d975-47d2-a695-5342e11e8f44" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/5343eff8-545a-47ca-a858-b2aa4f1fef71" />
-  </div>
-
-https://github.com/user-attachments/assets/3d797479-fc47-4b8f-baf4-87315709d0c2
-
-</details>
 
 ---
 

@@ -324,7 +324,7 @@ namespace Lumina::MCP
             return {};
         }
 
-        FString OpenEditorAsset(const FString& Asset, SEditorOpenResult& Out)
+        FString OpenEditorAsset(const FString& Asset, bool bDiscardUnsaved, SEditorOpenResult& Out)
         {
             const TOptional<FGuid> Guid = Agent::ParseAssetGuid(FStringView(Asset));
             if (!Guid.IsSet())
@@ -333,7 +333,7 @@ namespace Lumina::MCP
             }
 
             FString Error;
-            if (!SessionOps::OpenAsset(*Guid, Out.Tab, Error))
+            if (!SessionOps::OpenAsset(*Guid, Out.Tab, Error, bDiscardUnsaved))
             {
                 return Error;
             }
@@ -357,7 +357,7 @@ namespace Lumina::MCP
             return {};
         }
 
-        FString OpenEditorLevel(const FString& Level, SEditorOpenResult& Out)
+        FString OpenEditorLevel(const FString& Level, bool bDiscardUnsaved, SEditorOpenResult& Out)
         {
             if (Global::GEngine == nullptr)
             {
@@ -377,7 +377,7 @@ namespace Lumina::MCP
                     return Lumina::Format("No world asset at '{}'.", Url.Map);
                 }
                 FString Error;
-                if (!SessionOps::OpenAsset(*Guid, Out.Tab, Error))
+                if (!SessionOps::OpenAsset(*Guid, Out.Tab, Error, bDiscardUnsaved))
                 {
                     return Error;
                 }
@@ -1150,13 +1150,13 @@ namespace Lumina
 
         if (!In.Asset.IsEmpty())
         {
-            return OpenEditorAsset(In.Asset, Out);
+            return OpenEditorAsset(In.Asset, In.bDiscardUnsaved, Out);
         }
         if (!In.File.IsEmpty())
         {
             return OpenEditorFile(In.File, Out);
         }
-        return OpenEditorLevel(In.Level, Out);
+        return OpenEditorLevel(In.Level, In.bDiscardUnsaved, Out);
     }
 
     FString CEditorToolset::Input(const SEditorInputParams& In, SEditorInputResult& Out)

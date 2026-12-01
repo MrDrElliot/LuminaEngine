@@ -446,6 +446,44 @@ TEST_F(ExternalEntityDirty, AnInlineWorldDirtiesItsPackageAsBefore)
     EXPECT_FALSE(World->GetPackage()->IsDirty());
 }
 
+TEST_F(ExternalEntityDirty, DiscardingUnsavedEditsLetsTheWorldReloadWhole)
+{
+    OpenEditorWorld(false);
+    const ECS::FEntity Moved = World->ConstructEntity("Moved");
+    World->ConstructEntity("Bystander");
+    ASSERT_TRUE(SaveWhole());
+    const TVector<FName> Saved = EntityGuids();
+
+    Tool->BeginTransformTransaction({ Moved });
+    World->GetEntityRegistry().Get<STransformComponent>(Moved).SetLocation(FVector3(1.0f, 0.0f, 0.0f));
+    Tool->EndTransaction("Move");
+    ASSERT_TRUE(Tool->IsUnsavedDocument());
+
+    CPackage* Package = World->GetPackage();
+    const FName Name = World->GetName();
+    Tool->DiscardUnsavedEdits();
+    EXPECT_FALSE(Tool->IsUnsavedDocument());
+    EXPECT_FALSE(Package->IsDirty()) << "a dirty package keeps a torn-down world for the next open or save to reuse";
+
+    Tool.Reset();
+    World = nullptr;
+    Package->Unload();
+    CPackage* Loaded = CPackage::LoadPackage(WorldPath());
+    ASSERT_NE(Loaded, nullptr);
+    World = Cast<CWorld>(Loaded->LoadObjectByName(Name));
+    ASSERT_NE(World, nullptr);
+    FWorldTestAccess::AdoptLoadedEntities(*World);
+
+    EXPECT_EQ(EntityGuids(), Saved);
+    World->GetEntityRegistry().View<SNameComponent, STransformComponent>().ForEach([](ECS::FEntity, const SNameComponent& EntityName, const STransformComponent& Transform)
+    {
+        if (EntityName.Name == FName("Moved"))
+        {
+            EXPECT_EQ(Transform.GetLocation().x, 0.0f) << "the discarded move must not survive the reload";
+        }
+    });
+}
+
 TEST_F(ExternalEntityDirty, RenamingThroughTheWorldEditorKeepsTheWorldPackageClean)
 {
     OpenEditorWorld(true);

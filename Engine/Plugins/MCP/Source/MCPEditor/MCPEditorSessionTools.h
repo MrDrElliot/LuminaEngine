@@ -335,6 +335,10 @@ namespace Lumina
         // World path to travel the running game to, such as /Game/Content/Maps/Venezuela, with ?listen or ?port=N. With nothing playing it opens for editing.
         PROPERTY()
         FString Level;
+
+        // Drop the shown world's unsaved edits when another world replaces it, which is otherwise refused.
+        PROPERTY()
+        bool bDiscardUnsaved = false;
     };
 
     REFLECT()

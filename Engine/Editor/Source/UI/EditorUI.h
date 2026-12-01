@@ -361,6 +361,12 @@ namespace Lumina
         // Confirms opening another world during PIE, taking a GUID since nothing roots the asset across frames.
         void PromptOpenWorldDuringPlay(const FGuid& AssetGUID, const FString& WorldName);
 
+        // Asks to save the shown world's edits before another world replaces it.
+        void PromptSaveBeforeOpeningWorld(const FGuid& AssetGUID, const FString& WorldName);
+
+        // Swaps the world editor to the world on the next frame, since tearing tools down inside the modal that asked frees live windows.
+        void OpenWorldDeferred(const FGuid& AssetGUID);
+
         // Live only until the startup map opens, retrying on each registry update instead of blocking on discovery.
         FDelegateHandle PendingStartupMapHandle;
 

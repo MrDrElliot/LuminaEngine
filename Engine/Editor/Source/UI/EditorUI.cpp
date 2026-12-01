@@ -2188,7 +2188,13 @@ namespace Lumina
                 return;
             }
 
-            WorldEditorTool->SetWorld(Cast<CWorld>(Asset));
+            if (WorldEditorTool->IsUnsavedDocument())
+            {
+                PromptSaveBeforeOpeningWorld(AssetGUID, Asset->GetName().ToString());
+                return;
+            }
+
+            WorldEditorTool->OpenWorld(Cast<CWorld>(Asset));
             return;
         }
 
@@ -2263,26 +2269,79 @@ namespace Lumina
 
             if (SchemeButton(LE_ICON_STOP "  Stop && Open", ImVec2(BtnW, BtnH), kButtonDanger))
             {
-                // Stopping play can destroy tools, and tearing them down inside BeginPopupModal frees live windows.
-                MainThread::Enqueue([this, AssetGUID]()
-                {
-                    CWorld* NewWorld = Cast<CWorld>(CPackage::LoadAssetGraph(AssetGUID));
-                    if (NewWorld == nullptr)
-                    {
-                        ImGuiX::Notifications::NotifyError("Failed to load world.");
-                        return;
-                    }
-
-                    WorldEditorTool->StopAllSimulations();
-                    WorldEditorTool->SetWorld(NewWorld);
-                });
-
+                OpenWorldDeferred(AssetGUID);
                 bShouldClose = true;
             }
 
             ImGui::PopStyleVar();
 
             return bShouldClose;
+        });
+    }
+
+    void FEditorUI::PromptSaveBeforeOpeningWorld(const FGuid& AssetGUID, const FString& WorldName)
+    {
+        const FString CurrentName = WorldEditorTool->GetWorld()->GetName().ToString();
+
+        ModalManager.CreateDialogue("Save Changes?", ImVec2(480, 170), [this, AssetGUID, WorldName, CurrentName]() -> bool
+        {
+            ImGui::TextWrapped("'%s' has unsaved changes. Save them before opening '%s'?", *CurrentName, *WorldName);
+
+            const char* SaveLabel    = "Save";
+            const char* DiscardLabel = "Don't Save";
+            const char* CancelLabel  = "Cancel";
+
+            constexpr float MinButtonWidth = 96.0f;
+            const float Gap      = ImGui::GetStyle().ItemSpacing.x;
+            const float SaveW    = ImGuiX::ButtonWidth(SaveLabel, MinButtonWidth);
+            const float DiscardW = ImGuiX::ButtonWidth(DiscardLabel, MinButtonWidth);
+            const float CancelW  = ImGuiX::ButtonWidth(CancelLabel, MinButtonWidth);
+
+            const float Remaining = ImGui::GetContentRegionAvail().y - ImGui::GetFrameHeightWithSpacing();
+            if (Remaining > 0.0f)
+            {
+                ImGui::Dummy(ImVec2(0.0f, Remaining));
+            }
+            ImGuiX::AlignRight(SaveW + DiscardW + CancelW + Gap * 2.0f);
+
+            if (ImGuiX::ToneButton(SaveLabel, ImGuiX::EButtonTone::Primary, ImVec2(SaveW, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Enter, false))
+            {
+                if (SaveToolBeforeClose(WorldEditorTool))
+                {
+                    OpenWorldDeferred(AssetGUID);
+                }
+                else
+                {
+                    ImGuiX::Notifications::NotifyError("'{0}' could not be saved, so it stays open.", *CurrentName);
+                }
+                return true;
+            }
+
+            ImGui::SameLine(0.0f, Gap);
+            if (ImGuiX::ToneButton(DiscardLabel, ImGuiX::EButtonTone::Danger, ImVec2(DiscardW, 0.0f)))
+            {
+                OpenWorldDeferred(AssetGUID);
+                return true;
+            }
+
+            ImGui::SameLine(0.0f, Gap);
+            return ImGui::Button(CancelLabel, ImVec2(CancelW, 0.0f)) || ImGui::IsKeyPressed(ImGuiKey_Escape, false);
+        });
+    }
+
+    void FEditorUI::OpenWorldDeferred(const FGuid& AssetGUID)
+    {
+        MainThread::Enqueue([this, AssetGUID]()
+        {
+            CWorld* NewWorld = Cast<CWorld>(CPackage::LoadAssetGraph(AssetGUID));
+            if (NewWorld == nullptr)
+            {
+                ImGuiX::Notifications::NotifyError("Failed to load world.");
+                return;
+            }
+
+            WorldEditorTool->StopAllSimulations();
+            WorldEditorTool->OpenWorld(NewWorld);
         });
     }
 

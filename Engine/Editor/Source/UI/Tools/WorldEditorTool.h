@@ -49,7 +49,11 @@ namespace Lumina
         void SetWorld(CWorld* InWorld) override;
         bool IsUnsavedDocument() override;
         TVector<FString> GetUnsavedItemLabels() override;
+        void DiscardUnsavedEdits() override;
         NODISCARD bool IsAssetEditorTool() const override;
+
+        // Shows NewWorld in place of the current one, whose unsaved edits are dropped since its teardown empties it.
+        void OpenWorld(CWorld* NewWorld);
         bool ShouldGenerateThumbnailOnSave() const override { return true; }
         FName GetToolName() const override;
         const char* GetTitlebarIcon() const override;

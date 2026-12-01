@@ -997,7 +997,7 @@ namespace Lumina
         }
 
         CWorld* DemoWorld = NewObject<CWorld>(nullptr, "Shadow Range Demo", FGuid::New(), OF_Transient);
-        SetWorld(DemoWorld);
+        OpenWorld(DemoWorld);
         DefaultScene::PopulateShadowRangeDemo(DemoWorld);
 
         const DefaultScene::FCameraPose Pose = DefaultScene::GetShadowRangeCameraPose();
@@ -4752,6 +4752,31 @@ namespace Lumina
     bool FWorldEditorTool::IsUnsavedDocument()
     {
         return World && World->GetPackage() && (World->GetPackage()->IsDirty() || !World->GetExternalEntityChanges().IsEmpty());
+    }
+
+    void FWorldEditorTool::DiscardUnsavedEdits()
+    {
+        // During play the tool shows a transient duplicate, while the edits belong to the world it was copied from.
+        CWorld* Source = GetPIESourceWorld() != nullptr ? GetPIESourceWorld() : World.Get();
+        if (Source == nullptr || Source->GetPackage() == nullptr)
+        {
+            return;
+        }
+
+        Source->GetExternalEntityChanges() = {};
+        Source->GetPackage()->ClearDirty();
+    }
+
+    void FWorldEditorTool::OpenWorld(CWorld* NewWorld)
+    {
+        if (NewWorld == nullptr || NewWorld == World.Get())
+        {
+            return;
+        }
+
+        // A dirty package keeps its world alive after the teardown empties it, so the next open or save would reuse the empty one.
+        DiscardUnsavedEdits();
+        SetWorld(NewWorld);
     }
 
     TVector<FString> FWorldEditorTool::GetUnsavedItemLabels()
