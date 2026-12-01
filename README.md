@@ -12,7 +12,17 @@
 [![Vulkan](https://img.shields.io/badge/Vulkan-renderer-red)](https://www.vulkan.org/)
 [![Discord](https://img.shields.io/discord/1193738186892005387?label=Discord&logo=discord)](https://discord.gg/xQSB7CRzQE)
 
-[Website](https://luminagameengine.com) &bull; [Discord](https://discord.gg/xQSB7CRzQE) &bull; [Documentation](https://luminagameengine.com/getting-started/introduction/) &bull; [Support](#support)
+[Website](https://luminagameengine.com) &bull; [Discord](https://discord.gg/xQSB7CRzQE) &bull; [Documentation](https://luminagameengine.com/getting-started/introduction/) &bull; [Showcase](#showcase) &bull; [Support](#support)
+
+<br/>
+
+<img src=".github/readme/car_side.jpg" alt="A Corvette C7 in a studio, rendered in Lumina" width="100%"/>
+
+<sub>Rendered in Lumina at 3840&times;2160. Corvette C7 model by <a href="https://sketchfab.com/3d-models/chevrolet-corvette-c7-2b509d1bce104224b147c81757f6f43a">Martin Trafas</a>, CC BY 4.0.</sub>
+
+<br/><br/>
+
+<a href="https://discord.gg/xQSB7CRzQE"><img src="https://img.shields.io/badge/Join%20the%20community%20on%20Discord-5865F2?style=for-the-badge&logo=discord&logoColor=white" alt="Join the community on Discord"/></a>
 
 </div>
 
@@ -23,6 +33,7 @@
 - [Lumina Game Engine](#lumina-game-engine)
   - [Contents](#contents)
   - [Overview](#overview)
+  - [Showcase](#showcase)
   - [Features](#features)
     - [Rendering](#rendering)
     - [Architecture](#architecture)
@@ -30,7 +41,6 @@
     - [Performance](#performance)
     - [C# Scripting](#c-scripting)
   - [Documentation](#documentation)
-  - [Screenshots](#screenshots)
   - [Getting Started](#getting-started)
     - [Requirements](#requirements)
       - [Windows](#windows)
@@ -88,6 +98,87 @@ through the work of motivated contributors who help push the engine forward.
 
 ---
 
+## Showcase
+
+The renders below are 3840&times;2160 captures straight out of the engine, with no
+offline rendering or paint-over.
+
+### Rendering
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/forest.jpg" alt="A streamed procedural forest under volumetric clouds"/></td>
+    <td width="50%"><img src=".github/readme/sunset.jpg" alt="The same forest at sunset"/></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>A streamed procedural forest under volumetric clouds and a physically based sky</sub></td>
+    <td align="center"><sub>Sky atmosphere and cloud lighting with the sun on the horizon</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src=".github/readme/car_hero.jpg" alt="The Corvette from the front"/></td>
+    <td width="50%"><img src=".github/readme/car_rear.jpg" alt="The Corvette from behind"/></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Clearcoat paint with metallic flakes and a Fresnel color flop</sub></td>
+    <td align="center"><sub>Rect area lights with LTC specular and soft PCSS shadows</sub></td>
+  </tr>
+</table>
+
+### Materials
+
+<img src=".github/readme/materials.jpg" alt="Eight material exhibits on plinths" width="100%"/>
+
+<p align="center"><sub>Extended material lobes in one scene: haze, thin film, anisotropy, fuzz, subsurface, clearcoat and layered surfaces</sub></p>
+
+### Under the hood
+
+<img src=".github/readme/meshlets.jpg" alt="The meshlet debug view of the forest" width="100%"/>
+
+<p align="center"><sub>The meshlet debug view, where every color is one cluster in the GPU-driven visibility buffer</sub></p>
+
+### Editor
+
+<img src=".github/readme/editor.jpg" alt="The world editor with the scene graph and details panel" width="100%"/>
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/material_graph.jpg" alt="The material graph editor"/></td>
+    <td width="50%"><img src=".github/readme/anim_graph.jpg" alt="The animation graph editor"/></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>Node-based material graph with a live preview</sub></td>
+    <td align="center"><sub>Animation graph with a state machine and live inputs</sub></td>
+  </tr>
+</table>
+
+### In motion
+
+<table>
+  <tr>
+    <td width="50%"><img src=".github/readme/car_orbit.gif" alt="An orbit around the Corvette"/></td>
+    <td width="50%"><img src=".github/readme/forest_flythrough.gif" alt="A flight through the forest"/></td>
+  </tr>
+</table>
+
+<details>
+  <summary><b>Earlier screenshots and video</b></summary>
+
+  <div align="center">
+    <img width="800" alt="Lumina editor" src="https://github.com/user-attachments/assets/ba4fc531-362c-4b4f-bbec-261bb1e79652" />
+    <img width="800" alt="Lumina scene" src="https://github.com/user-attachments/assets/5df3dee0-71fe-4439-b851-5e22ff2b23cc" />
+    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/086a1e5e-4d8d-4c98-be81-bc77287fba39" />
+    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/66d739ca-f257-4350-b2f0-2e10d66f5591" />
+    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/68e86207-20f2-4200-8649-257738b2855f" />
+    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/a4c7c497-d975-47d2-a695-5342e11e8f44" />
+    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/5343eff8-545a-47ca-a858-b2aa4f1fef71" />
+  </div>
+
+https://github.com/user-attachments/assets/3d797479-fc47-4b8f-baf4-87315709d0c2
+
+</details>
+
+---
+
 ## Features
 
 ### Rendering
@@ -133,29 +224,6 @@ through the work of motivated contributors who help push the engine forward.
 ## Documentation
 
 [Getting Started](https://luminagameengine.com/getting-started/introduction/)
-
----
-
-## Screenshots
-
-<div align="center">
-  <img width="800" alt="Lumina editor" src="https://github.com/user-attachments/assets/ba4fc531-362c-4b4f-bbec-261bb1e79652" />
-  <img width="800" alt="Lumina scene" src="https://github.com/user-attachments/assets/5df3dee0-71fe-4439-b851-5e22ff2b23cc" />
-</div>
-
-<details>
-  <summary><b>Show more screenshots</b></summary>
-
-  <div align="center">
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/086a1e5e-4d8d-4c98-be81-bc77287fba39" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/66d739ca-f257-4350-b2f0-2e10d66f5591" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/68e86207-20f2-4200-8649-257738b2855f" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/a4c7c497-d975-47d2-a695-5342e11e8f44" />
-    <img width="800" alt="Lumina screenshot" src="https://github.com/user-attachments/assets/5343eff8-545a-47ca-a858-b2aa4f1fef71" />
-  </div>
-</details>
-
-https://github.com/user-attachments/assets/3d797479-fc47-4b8f-baf4-87315709d0c2
 
 ---
 
@@ -561,6 +629,11 @@ Lumina is inspired by and learns from these open-source engines:
 Thanks to the game engine development community for sharing knowledge and
 resources.
 
+The showcase scenes use the
+[Chevrolet Corvette (C7)](https://sketchfab.com/3d-models/chevrolet-corvette-c7-2b509d1bce104224b147c81757f6f43a)
+by Martin Trafas, licensed [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/),
+and CC0 trees and plants by [Quaternius](https://quaternius.com).
+
 ---
 
 ## License
@@ -586,6 +659,15 @@ limitations under the License.
 ---
 
 ## Connect
+
+<div align="center">
+
+<a href="https://discord.gg/xQSB7CRzQE"><img src="https://img.shields.io/discord/1193738186892005387?style=for-the-badge&logo=discord&logoColor=white&label=Discord&color=5865F2" alt="Lumina on Discord"/></a>
+
+**Questions, build help, devlogs and engine talk all happen on Discord.**<br/>
+[Join the Lumina community](https://discord.gg/xQSB7CRzQE) to share what you are building and follow along as the engine grows.
+
+</div>
 
 - Blog: [dr-elliot.com](https://www.dr-elliot.com)
 - Discord: [Join the community](https://discord.gg/xQSB7CRzQE)

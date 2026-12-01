@@ -716,7 +716,7 @@ namespace Lumina
         FVector4 Color;
     };
 
-    // Sun shadow tuning forwarded to the lit shaders, mirrored by FSunShadowParams in Common.slang.
+    // Shadow tuning forwarded to the lit shaders, the sun's and the local lights' filter, mirrored by FSunShadowParams in Common.slang.
     struct FSunShadowParams
     {
         float  NormalBias = 1.0f;
@@ -730,7 +730,7 @@ namespace Lumina
         // A pixel at distance d takes level ceil(log2(d * this)), so its shadow texel matches its own footprint.
         float  FootprintScale = 0.0f;
         uint32 Frame = 0;
-        uint32 _Pad0 = 0;
+        float  LocalFilterRadiusTexels = 2.5f;  // spot and point light PCF radius in shadow atlas texels
         uint32 _Pad1 = 0;
     };
 

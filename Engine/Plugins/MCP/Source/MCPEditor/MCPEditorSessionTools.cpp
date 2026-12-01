@@ -26,6 +26,8 @@
 #include "Renderer/RenderManager.h"
 #include "Scripting/DotNet/DotNetHost.h"
 #include "Session/SessionOps.h"
+#include "Platform/Filesystem/PlatformFilesystem.h"
+#include "Tools/Screenshot/MovieCapture.h"
 #include "Tools/Screenshot/ScreenshotCapture.h"
 #include "UI/Tools/EditorToolContext.h"
 #include "World/World.h"
@@ -968,6 +970,72 @@ namespace Lumina::MCP
         return {};
     }
 
+    // A one-frame movie, because recording is what resizes the scene to an exact size while the viewport letterboxes.
+    FString CaptureEditorSceneAtSize(const SScreenshotParams& In, SScreenshotResult& Out, int32 GateTimeout)
+    {
+        if (In.Width < 16 || In.Height < 16)
+        {
+            return "Width and Height have to be 16 or more, or both 0 for the viewport's own size.";
+        }
+        if (!In.Tab.IsEmpty() || (!In.Source.IsEmpty() && In.Source != "FinalLDR"))
+        {
+            return "Width and Height capture the active world as FinalLDR, so leave Tab and Source empty.";
+        }
+
+        const FString OutputPath = In.OutputPath.IsEmpty() ? Screenshot::GenerateDefaultPath(Screenshot::ECaptureSource::FinalLDR) : In.OutputPath;
+        const FString FrameDirectory = OutputPath + ".frames";
+
+        MovieCapture::FSettings Settings;
+        Settings.PngDirectory = FrameDirectory;
+        Settings.Width = (uint32)In.Width;
+        Settings.Height = (uint32)In.Height;
+        Settings.FrameCount = 1;
+        Settings.WarmupFrames = (uint32)Math::Max(In.WarmupFrames, 0);
+        Settings.bRecordAudio = false;
+
+        FString Error;
+        bool bStarted = false;
+        if (Agent::FGameThreadGate::Run([&] { bStarted = MovieCapture::Start(Move(Settings), Error); }, GateTimeout)
+            != Agent::EGameThreadResult::Ran)
+        {
+            return "The game thread did not pick up the capture.";
+        }
+        if (!bStarted)
+        {
+            return Error;
+        }
+
+        constexpr double kRenderTimeoutSeconds = 60.0;
+        const double Deadline = PlatformTime::Seconds() + kRenderTimeoutSeconds;
+        MovieCapture::FStatus Status;
+        while (!Status.bFinished && PlatformTime::Seconds() < Deadline
+            && Agent::FGameThreadGate::Run([&Status] { Status = MovieCapture::GetStatus(); }, GateTimeout) == Agent::EGameThreadResult::Ran)
+        {
+            Threading::Sleep(16);
+        }
+        if (!Status.bFinished)
+        {
+            const bool bStopped = Agent::FGameThreadGate::Run([] { MovieCapture::Stop(); }, GateTimeout) == Agent::EGameThreadResult::Ran;
+            Filesystem::RemoveTree(FStringView(*FrameDirectory, FrameDirectory.Len()));
+            return bStopped ? FString("The world did not render a frame at that size within 60 seconds.")
+                            : FString("The world did not render a frame at that size, and the game thread did not take the stop.");
+        }
+
+        const FString FramePath = FrameDirectory + "/Frame_00000.png";
+        const bool bMoved = Status.Error.IsEmpty() && Status.FramesWritten > 0
+            && Filesystem::Move(FStringView(*FramePath, FramePath.Len()), FStringView(*OutputPath, OutputPath.Len()));
+        Filesystem::RemoveTree(FStringView(*FrameDirectory, FrameDirectory.Len()));
+        if (!bMoved)
+        {
+            return Status.Error.IsEmpty() ? FString("The frame could not be written to ") + OutputPath : Status.Error;
+        }
+
+        Out.Path   = OutputPath;
+        Out.Width  = (int32)Status.SourceWidth;
+        Out.Height = (int32)Status.SourceHeight;
+        return {};
+    }
+
     void FEditorInputState::Forward()
     {
         FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
@@ -1177,6 +1245,10 @@ namespace Lumina
         if (In.Source == "EditorUI")
         {
             return CaptureEditorWindow(In, Out, GateTimeout);
+        }
+        if (In.Width != 0 || In.Height != 0)
+        {
+            return CaptureEditorSceneAtSize(In, Out, GateTimeout);
         }
 
         FString Result = "The game thread did not run the capture.";

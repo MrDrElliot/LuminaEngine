@@ -1098,7 +1098,7 @@ struct FSunShadowParams
     // A pixel at distance d takes level ceil(log2(d * this)), so its shadow texel matches its own footprint.
     float FootprintScale;
     uint  Frame;
-    uint  _Pad0;
+    float LocalFilterRadiusTexels;  // spot and point light PCF radius in shadow atlas texels
     uint  _Pad1;
 };
 

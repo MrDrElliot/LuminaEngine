@@ -32,6 +32,9 @@ namespace Lumina::Screenshot
     // <Project>/Saved/Screenshots, or <EngineDir>/Saved/Screenshots when no project is loaded.
     EDITOR_API FString GetScreenshotDirectory();
 
+    // A timestamped file in GetScreenshotDirectory, created if missing, with the extension Source writes.
+    EDITOR_API FString GenerateDefaultPath(ECaptureSource Source);
+
     // Blocks on the GPU so the readback reflects the latest frame; empty OutputPath means a timestamped default.
     EDITOR_API FCaptureResult Capture(IRenderScene* Scene, ECaptureSource Source, const FString& OutputPath = {});
 

@@ -82,10 +82,6 @@ float ApplyGeometricSpecularAA(float Roughness, float3 dNdx, float3 dNdy)
     return sqrt(saturate(Alpha + Kernel));
 }
 
-// Four taps, a 3-texel tent widened to about 2 texels of radius.
-static const int   kLocalShadowTaps          = 4;
-static const float kLocalShadowRadiusTexels  = 2.0;
-
 // The cube face's projection in closed form, the same numbers its view-projection matrix produces without loading it.
 float3 ProjectToCubeFace(float3 D, uint Face, float Radius)
 {
@@ -226,7 +222,8 @@ float ComputeLocalShadow(FLight Light, float3 FragmentPos, float3 Normal)
     }
 
     const FShadowPCF PCF = { ShadowAtlas(), BaseUV, TexelUV, RefDepth, float2(0.0, 0.0), TileMin, TileMax };
-    return PCF.FilterRadius(kLocalShadowRadiusTexels, ShadowKernelSizeForTaps(kLocalShadowTaps));
+    // A half-integer radius is one exact tent, where a stretched smaller kernel showed each shadow texel as a stair.
+    return PCF.FilterRadius(LightData().SunShadow.LocalFilterRadiusTexels, ShadowKernelSizeForTaps(16));
 }
 
 float ComputeShadowFactor(FLight Light, float3 FragmentPos, float3 Normal, float3 ViewPosition, bool ReceiveShadow)

@@ -23,22 +23,22 @@
 
 namespace Lumina::Screenshot
 {
+    FString GenerateDefaultPath(ECaptureSource Source)
+    {
+        const FString Folder = GetScreenshotDirectory();
+        Paths::CreateDirectories(FStringView(*Folder, Folder.Len()));
+
+        const PlatformTime::FDateTime Now = PlatformTime::LocalNow();
+
+        const FString Stamp = Lumina::Format("{:04}{:02}{:02}_{:02}{:02}{:02}",
+            Now.Year, Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second);
+
+        const char* Ext = (Source == ECaptureSource::SceneHDR) ? ".hdr" : ".png";
+        return Folder + "/Screenshot_" + Stamp + Ext;
+    }
+
     namespace
     {
-        FString GenerateDefaultPath(ECaptureSource Source)
-        {
-            const FString Folder = GetScreenshotDirectory();
-            Paths::CreateDirectories(FStringView(*Folder, Folder.Len()));
-
-            const PlatformTime::FDateTime Now = PlatformTime::LocalNow();
-
-            const FString Stamp = Lumina::Format("{:04}{:02}{:02}_{:02}{:02}{:02}",
-                Now.Year, Now.Month, Now.Day, Now.Hour, Now.Minute, Now.Second);
-
-            const char* Ext = (Source == ECaptureSource::SceneHDR) ? ".hdr" : ".png";
-            return Folder + "/Screenshot_" + Stamp + Ext;
-        }
-
         FSceneImage PickSourceImage(IRenderScene* Scene, ECaptureSource Source)
         {
             if (Scene == nullptr)

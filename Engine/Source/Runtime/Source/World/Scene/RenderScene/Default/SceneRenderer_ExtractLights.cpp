@@ -848,7 +848,7 @@ namespace Lumina
         ShadowMinTexels       = Math::Max(DirectionalLight.ShadowMinTexels, 0.0f);
 
         // A hard edge needs only the center tap, so a blur of zero drops the rest.
-        const FSunShadowFilter Filter = GetSunShadowFilter();
+        const FShadowFilter Filter = GetShadowFilter();
         SunFarShadow.ContactSteps  = DirectionalLight.bCastShadows && DirectionalLight.bContactShadows ? Filter.ContactSteps : 0u;
         SunFarShadow.ContactLength = Math::Clamp(DirectionalLight.ContactShadowLength, 0.01f, 2.0f);
 
@@ -860,6 +860,7 @@ namespace Lumina
             .DistanceFade       = DirectionalLight.ShadowDistanceFade,
             .TanSunRadius       = SunFarShadow.TanHalfAngle,
             .ShadowFar          = ShadowFar,
+            .LocalFilterRadiusTexels = Filter.LocalRadiusTexels,
         };
 
         // LookAt degenerates when the light runs along the up axis, as a noon sun overhead does.
@@ -950,6 +951,9 @@ namespace Lumina
         auto& ShadowRequests  = Frame.Lighting.ShadowRequests;
         auto& ShadowDataCount = Frame.Lighting.ShadowDataCount;
         auto& PackedShadows   = Frame.Lighting.PackedShadows;
+
+        // Set here as well as with the sun, since a scene lit only by spot and point lights never writes the sun's params.
+        LightData.SunShadow.LocalFilterRadiusTexels = GetShadowFilter().LocalRadiusTexels;
 
         LUMINA_PROFILE_VALUE("Shadows/Requested", ShadowRequests.Num());
         if (ShadowRequests.IsEmpty())

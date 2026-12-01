@@ -581,6 +581,17 @@ namespace Lumina
         // Capture this tab's own world, such as an asset editor's preview, instead of the active one.
         PROPERTY()
         FString Tab;
+
+        // Render the active world at exactly this size, such as 3840 by 2160, instead of the viewport's; 0 keeps the viewport's.
+        PROPERTY()
+        int32 Width = 0;
+
+        PROPERTY()
+        int32 Height = 0;
+
+        // Frames rendered at the new size before the one kept, so temporal passes and exposure settle.
+        PROPERTY()
+        int32 WarmupFrames = 30;
     };
 
     REFLECT()
@@ -798,7 +809,7 @@ namespace Lumina
         FUNCTION()
         static FString Window(const SWindowParams& Params, SWindowState& Result);
 
-        // Capture the active viewport, or with Source EditorUI the whole editor window, to an image file and report where it landed.
+        // Capture the active viewport, at its own size or at Width by Height, or with Source EditorUI the whole editor window, to an image file and report where it landed.
         FUNCTION(ReadOnly, AnyThread)
         static FString Screenshot(const SScreenshotParams& Params, SScreenshotResult& Result);
 
