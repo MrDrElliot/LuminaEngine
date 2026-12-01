@@ -21,7 +21,7 @@ namespace Lumina
     };
     static_assert(sizeof(FWorldDFBrickGPU) == 16);
 
-    // Every static distance field caster merged into one camera-centered clipmap, so a trace samples one field instead of every caster it passes.
+    // Every settled distance field caster merged into one camera-centered clipmap, so a trace samples one field instead of every caster it passes.
     class RUNTIME_API FWorldDistanceField
     {
     public:
@@ -37,8 +37,10 @@ namespace Lumina
         static constexpr uint32 kWorldDFComposite = 1u << 8u;
         // A caster under half a voxel of a level only blurs it, so neither the merge nor the stale marking counts it there.
         static constexpr float  kMinCasterVoxels = 0.5f;
-        // A mover is marked again once it drifts this share of the finest voxel from where it was merged, which bounds the field's error.
+        // A streamed caster counts as moved once it drifts this share of the finest voxel from where it was last seen, which bounds the field's error.
         static constexpr float  kMoveToleranceVoxels = 0.25f;
+        // A caster that moved stays out of the field until it has been still this many frames, since bricks rebuilt behind a mover trail it.
+        static constexpr uint32 kSettleFrames = 15u;
 
         static float VoxelSize(uint32 Level) { return kFirstVoxelSize * (float)(1u << Level); }
         static float MinCasterRadius(uint32 Level) { return VoxelSize(Level) * kMinCasterVoxels; }
@@ -55,6 +57,8 @@ namespace Lumina
             uint32 CompositeLevel = kLevels;
             // Every brick is cleared or written this frame, so whatever the textures held before no longer shows.
             bool   bFresh = false;
+            // One bit per retained slot that moved recently and is left out of the merge, empty when nothing is moving.
+            TVector<uint32> MoverBits;
         };
 
         // Follows the camera, drops what changed, and picks this frame's bricks. Entries are the retained cull entries the changes index.
@@ -71,6 +75,8 @@ namespace Lumina
 
         // A brick of a level, by its world brick index, is filled and current.
         bool IsBrickValid(uint32 Level, const FIntVector3& Brick) const;
+        // A caster that moved recently and is kept out of the field until it settles.
+        bool IsMoving(uint32 Slot) const { return Slot < (uint32)ChangedFrame.Num() && ChangedFrame[Slot] != 0u; }
         uint32 GetPendingCount(uint32 Level) const { return Levels[Level].Pending; }
         FIntVector3 GetOriginBrick(uint32 Level) const { return Levels[Level].OriginBrick; }
 
@@ -105,7 +111,15 @@ namespace Lumina
         // Sets the bit of every slot of Level within reach of the box, Mask being that level's kMaskWords words.
         void MaskBox(uint32 Level, const FVector3& Min, const FVector3& Max, uint64* Mask) const;
         // Queues the spheres a slot's change uncovers, its old one and its new one, and records the new one as merged.
-        void Retrack(uint32 Slot, TSpan<const FInstanceCullEntry> Entries, bool bMoveOnly);
+        void Retrack(uint32 Slot, TSpan<const FInstanceCullEntry> Entries);
+        // Takes a caster that moved out of the field, or keeps one already out there for another kSettleFrames.
+        void NoteMoved(uint32 Slot, TSpan<const FInstanceCullEntry> Entries, bool bStreamed);
+        void StartMoving(uint32 Slot, const FVector4& Sphere);
+        void StopMoving(uint32 Slot);
+        // Merges every mover that has been still for kSettleFrames back into the field.
+        void SettleMovers(TSpan<const FInstanceCullEntry> Entries);
+        void EnsureSlots(uint32 Count);
+        void ResetSlots();
         void SetMerged(uint32 Slot, const FVector4& Sphere);
         // Marks the queued spheres' bricks stale, chunks of them in parallel into masks that are then merged.
         void ApplyTouches();
@@ -114,8 +128,16 @@ namespace Lumina
         TArray<FLevel, kLevels> Levels;
         // The sphere each retained slot was last merged at, radius zero for a slot that is not a caster.
         TVector<FVector4>       MergedSpheres;
-        // How many slots of each instance cull block are merged as casters, so a moved block without one is skipped whole.
-        TVector<uint8>          MergedPerBlock;
+        // How many slots of each instance cull block are merged or moving, so a moved block without one is skipped whole.
+        TVector<uint8>          TrackedPerBlock;
+        // The frame each slot last moved, 0 for one that is merged or never cast, and the movers waiting to settle.
+        TVector<uint32>         ChangedFrame;
+        TVector<uint32>         Settling;
+        // Where each mover was last seen, since a streamed block lists every slot in it whether or not that slot moved.
+        TVector<FVector4>       MoverSpheres;
+        TVector<uint32>         MoverBits;
+        uint32                  MoverCount = 0u;
+        uint32                  Frame = 0u;
         // Bricks waiting to sample their casters, keyed by distance to the camera.
         TVector<uint64>         Candidates;
         // The moved slots that are or were casters, filtered in parallel each update.

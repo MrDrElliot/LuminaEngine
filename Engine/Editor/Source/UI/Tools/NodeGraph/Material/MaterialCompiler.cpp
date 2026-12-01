@@ -40,6 +40,7 @@ namespace Lumina
 		// The same name and float4 shape the pixel templates declare, so a node emits identical code.
 		"\tfloat4 WorldTangent  = float4(TangentWS, TangentSignWS);\n"
 		"\tfloat2 UV0           = VertexData.UV;\n"
+		"\tfloat2 UV1           = VertexData.UV1;\n"
 		"\tfloat4 VertexColor   = VertexData.Color;\n"
 		"\tuint   MaterialIndex = Inst.MaterialIndex;\n"
 		"\tuint   EntityID      = Inst.EntityID;\n"
@@ -54,6 +55,7 @@ namespace Lumina
 		// Terrain UV is the world XZ plane, so world +X is the U direction on flat ground.
 		"\tfloat4 WorldTangent  = float4(1.0, 0.0, 0.0, 1.0);\n"
 		"\tfloat2 UV0           = HeightUV;\n"
+		"\tfloat2 UV1           = HeightUV;\n"
 		"\tfloat4 VertexColor   = float4(1.0, 1.0, 1.0, 1.0);\n"
 		"\tuint   MaterialIndex = TerrainParams.MaterialIndex;\n"
 		"\tuint   EntityID      = TerrainParams.EntityID;\n"

@@ -2051,20 +2051,50 @@ namespace Lumina
         const auto IsRemoved = [&Removed](ECS::FEntity Entity) { return Removed.Contains(Entity); };
         PendingOutlinerAdds.RemoveAll(IsRemoved);
 
-        if (!PendingFolderRemovals.IsEmpty())
+        PrunePendingFolderRemovals();
+        PendingOutlinerRemovals.Reset();
+    }
+
+    void FSceneEditorTool::PrunePendingFolderRemovals()
+    {
+        if (PendingFolderRemovals.IsEmpty())
         {
-            if (SSceneFolderComponent* Folders = GetEditableSceneFolders())
-            {
-                Folders->RemoveEntitiesIf(IsRemoved);
-            }
-            for (ECS::FEntity Entity : PendingFolderRemovals)
-            {
-                EntityFolderCache.Remove(Entity);
-            }
+            return;
         }
 
-        PendingOutlinerRemovals.Reset();
+        if (SSceneFolderComponent* Folders = GetEditableSceneFolders())
+        {
+            THashSet<ECS::FEntity> Removed;
+            Removed.Reserve(PendingFolderRemovals.Num());
+            for (ECS::FEntity Entity : PendingFolderRemovals)
+            {
+                Removed.Add(Entity);
+            }
+            Folders->RemoveEntitiesIf([&Removed](ECS::FEntity Entity) { return Removed.Contains(Entity); });
+        }
+        for (ECS::FEntity Entity : PendingFolderRemovals)
+        {
+            EntityFolderCache.Remove(Entity);
+        }
         PendingFolderRemovals.Reset();
+    }
+
+    void FSceneEditorTool::BeginDestroyTransaction(const TVector<ECS::FEntity>& Doomed)
+    {
+        FEditorTool::BeginDestroyTransaction(Doomed);
+
+        // A deleted entity leaves its folder, so undo has to bring the membership back with it.
+        if (SupportsSceneFolders())
+        {
+            RecordSceneFolderSnapshot();
+        }
+    }
+
+    void FSceneEditorTool::EndTransaction(FName Name)
+    {
+        // Before the commit, so the step's after-image never files an entity the step destroyed.
+        PrunePendingFolderRemovals();
+        FEditorTool::EndTransaction(Name);
     }
 
     void FSceneEditorTool::FlushOutlinerPending()
@@ -2434,7 +2464,6 @@ namespace Lumina
         else
         {
             BeginDestroyTransaction(Contents);
-            RecordSceneFolderSnapshot();
         }
 
         // Deepest first, so each folder's survivors land in a parent that is still there.

@@ -248,6 +248,9 @@ namespace Lumina
         void DrawNewFolderButton(float ButtonSize);
         void BeginFolderTransaction();
         void RecordSceneFolderSnapshot();
+        void PrunePendingFolderRemovals();
+        void BeginDestroyTransaction(const TVector<ECS::FEntity>& Doomed) override;
+        void EndTransaction(FName Name) override;
 
         void AcceptContentBrowserPayload(ECS::FEntity DropTarget, bool bAttachToTarget);
 

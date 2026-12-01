@@ -197,7 +197,41 @@ TEST(WorldDistanceField, AStreamedMoverWaitsForItsToleranceBeforeRewriting)
     EXPECT_FALSE(Frame.Bricks.IsEmpty()) << "the drift since the merge passed the tolerance";
 }
 
-// Enough movers that the marking splits across tasks, every one of them must still leave its new brick to be rewritten.
+namespace
+{
+    uint64 BrickKey(int32 X, int32 Y, int32 Z)
+    {
+        return ((uint64)(uint16)X << 32u) | ((uint64)(uint16)Y << 16u) | (uint64)(uint16)Z;
+    }
+
+    // Runs updates with no changes past the settle wait until nothing is left to write, gathering every finest-level brick written on the way.
+    void DrainLevelZero(FClipmap& Field, const FVector3& Camera, TSpan<const FInstanceCullEntry> Entries, THashSet<uint64>& Written)
+    {
+        FClipmap::FFrame Frame;
+        for (uint32 Update = 0; Update < 400u; ++Update)
+        {
+            Field.Update(Camera, {}, Entries, Frame);
+            for (const FWorldDFBrickGPU& Brick : Frame.Bricks)
+            {
+                if ((Brick.LevelAndMode & 0xFFu) == 0u)
+                {
+                    Written.Add(BrickKey(Brick.X, Brick.Y, Brick.Z));
+                }
+            }
+            if (Frame.Bricks.IsEmpty() && Update > FClipmap::kSettleFrames)
+            {
+                return;
+            }
+        }
+    }
+
+    bool HasMoverBit(const FClipmap::FFrame& Frame, uint32 Slot)
+    {
+        return (uint32)Frame.MoverBits.Num() > (Slot >> 5u) && ((Frame.MoverBits[Slot >> 5u] >> (Slot & 31u)) & 1u) != 0u;
+    }
+}
+
+// Enough movers that the marking splits across tasks, every one must leave its old bricks at once and fill its new ones once it settles.
 TEST(WorldDistanceField, ManyMoversMarkEveryBrickTheyReach)
 {
     FClipmap Field;
@@ -213,6 +247,7 @@ TEST(WorldDistanceField, ManyMoversMarkEveryBrickTheyReach)
         Dirty.Add(Index);
     }
     ASSERT_NE(Settle(Field, Camera, Entries), ~0u);
+    const TVector<FInstanceCullEntry> Before = Entries;
 
     for (FInstanceCullEntry& Entry : Entries)
     {
@@ -228,13 +263,80 @@ TEST(WorldDistanceField, ManyMoversMarkEveryBrickTheyReach)
     {
         if ((Brick.LevelAndMode & 0xFFu) == 0u)
         {
-            Written.Add(((uint64)(uint16)Brick.X << 32u) | ((uint64)(uint16)Brick.Y << 16u) | (uint64)(uint16)Brick.Z);
+            Written.Add(BrickKey(Brick.X, Brick.Y, Brick.Z));
         }
     }
-    for (const FInstanceCullEntry& Entry : Entries)
+    DrainLevelZero(Field, Camera, Entries, Written);
+
+    for (uint32 Index = 0; Index < Count; ++Index)
     {
-        const FIntVector3 Brick = BrickOf(FVector3(Entry.SphereBounds.x, Entry.SphereBounds.y, Entry.SphereBounds.z), 0u);
-        const uint64 Key = ((uint64)(uint16)Brick.x << 32u) | ((uint64)(uint16)Brick.y << 16u) | (uint64)(uint16)Brick.z;
-        EXPECT_TRUE(!Field.IsBrickValid(0u, Brick) || Written.Contains(Key)) << "a mover's new brick kept its old distances";
+        EXPECT_FALSE(Field.IsMoving(Index)) << "a still mover rejoins the field";
+        for (const FInstanceCullEntry* Entry : { (const FInstanceCullEntry*)&Before[Index], (const FInstanceCullEntry*)&Entries[Index] })
+        {
+            const FIntVector3 Brick = BrickOf(FVector3(Entry->SphereBounds.x, Entry->SphereBounds.y, Entry->SphereBounds.z), 0u);
+            EXPECT_TRUE(Written.Contains(BrickKey(Brick.x, Brick.y, Brick.z))) << "a mover's old or new brick kept stale distances";
+        }
     }
+}
+
+// A caster rebuilt into the bricks behind it every frame would trail it, so a mover stays out of the field until it has been still a while.
+TEST(WorldDistanceField, AMovingCasterStaysOutUntilItSettles)
+{
+    FClipmap Field;
+    const FVector3 Camera(0.0f);
+    TVector<FInstanceCullEntry> Entries = { MakeCaster(FVector4(5.0f, 0.0f, 5.0f, 1.0f)) };
+    ASSERT_NE(Settle(Field, Camera, Entries), ~0u);
+
+    const uint32 Dirty[] = { 0u };
+    FSunShadowCache::FSlotChanges Changes;
+    Changes.Dirty = TSpan<const uint32>(Dirty, 1);
+    FClipmap::FFrame Frame;
+    for (uint32 Step = 0; Step < 40u; ++Step)
+    {
+        Entries[0].SphereBounds.x -= 0.5f;
+        Field.Update(Camera, Changes, Entries, Frame);
+        ASSERT_TRUE(Field.IsMoving(0u)) << "step " << Step;
+        ASSERT_TRUE(HasMoverBit(Frame, 0u)) << "step " << Step;
+    }
+
+    for (uint32 Quiet = 1; Quiet < FClipmap::kSettleFrames; ++Quiet)
+    {
+        Field.Update(Camera, {}, Entries, Frame);
+        ASSERT_TRUE(Field.IsMoving(0u)) << "quiet frame " << Quiet;
+    }
+    Field.Update(Camera, {}, Entries, Frame);
+    EXPECT_FALSE(Field.IsMoving(0u));
+    EXPECT_TRUE(Frame.MoverBits.IsEmpty()) << "nothing moving leaves no bits to upload";
+
+    THashSet<uint64> Written;
+    DrainLevelZero(Field, Camera, Entries, Written);
+    const FIntVector3 Brick = BrickOf(FVector3(Entries[0].SphereBounds.x, Entries[0].SphereBounds.y, Entries[0].SphereBounds.z), 0u);
+    EXPECT_TRUE(Field.IsBrickValid(0u, Brick));
+}
+
+// A streamed block lists every slot in it, so a mover there counts as still once its own sphere stops, even while the block keeps streaming.
+TEST(WorldDistanceField, AStreamedMoverSettlesWhenItsOwnSphereStops)
+{
+    FClipmap Field;
+    const FVector3 Camera(0.0f);
+    TVector<FInstanceCullEntry> Entries = { MakeCaster(FVector4(5.0f, 0.0f, 5.0f, 1.0f)), MakeCaster(FVector4(-5.0f, 0.0f, 5.0f, 1.0f)) };
+    ASSERT_NE(Settle(Field, Camera, Entries), ~0u);
+
+    const uint32 Blocks[] = { 0u };
+    FSunShadowCache::FSlotChanges Changes;
+    Changes.StreamedBlocks = TSpan<const uint32>(Blocks, 1);
+    FClipmap::FFrame Frame;
+    for (uint32 Step = 0; Step < 10u; ++Step)
+    {
+        Entries[0].SphereBounds.z += 0.5f;
+        Field.Update(Camera, Changes, Entries, Frame);
+    }
+    ASSERT_TRUE(Field.IsMoving(0u));
+    EXPECT_FALSE(Field.IsMoving(1u)) << "a still neighbor in the streamed block stays merged";
+
+    for (uint32 Quiet = 0; Quiet < FClipmap::kSettleFrames; ++Quiet)
+    {
+        Field.Update(Camera, Changes, Entries, Frame);
+    }
+    EXPECT_FALSE(Field.IsMoving(0u));
 }

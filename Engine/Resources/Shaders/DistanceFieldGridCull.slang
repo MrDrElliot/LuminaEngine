@@ -4,9 +4,13 @@
 #include "Includes/DistanceFieldGrid.slang"
 #include "Includes/WaveAtomics.slang"
 
-// Gathers every static caster with a distance field that overlaps the grid, for DistanceFieldGridBin.slang to bin.
+// Gathers the settled or the moving casters with a distance field that overlap the grid, one per mesh, for DistanceFieldGridBin.slang to bin.
 
 static const uint LOCAL_SIZE_X = 64u;
+
+// Mirror of Lumina::EDistanceFieldGridCasters.
+static const uint kDFGridSettledCasters = 0u;
+static const uint kDFGridMovingCasters  = 1u;
 
 // Mirror of Lumina::FDFGridCullArgs.
 struct FPushConstants
@@ -18,6 +22,12 @@ struct FPushConstants
     GPUSpan<FInstanceStatic>    RetainedStatic;
     // Casters over many cells, which DistanceFieldGridBin.slang bins with a whole group each.
     GPUSpan<uint>               LargeObjects;
+    // One bit per retained slot that moved recently, empty when nothing is moving.
+    GPUSpan<uint>               MoverBits;
+    uint                        Casters;
+    uint                        _Pad0;
+    uint                        _Pad1;
+    uint                        _Pad2;
     FDFObjectGrid               Grid;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
@@ -42,6 +52,19 @@ FTransform3x4 InverseAffine(FTransform3x4 M)
     return Out;
 }
 
+// Whether a slot casts into a distance field at all, whichever kind of grid it then belongs to.
+bool IsDistanceFieldCaster(uint SlotIdx)
+{
+    const FInstanceCullEntry Cull = Pass().RetainedCullEntries.Get(SlotIdx);
+    if (!Cull.HasFlag(EInstanceFlags::Active) || !Cull.HasFlag(EInstanceFlags::HasGeometry) ||
+        !Cull.HasFlag(EInstanceFlags::CastShadow) || !Cull.HasFlag(EInstanceFlags::HasDistanceField) ||
+        Cull.HasFlag(EInstanceFlags::Skinned))
+    {
+        return false;
+    }
+    return !Cull.bCustomLayers || (Pass().RetainedStatic.At(SlotIdx).RenderLayers & Scene().CullData.CameraLayerMask) != 0u;
+}
+
 [shader("compute")]
 [numthreads(LOCAL_SIZE_X, 1, 1)]
 void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID)
@@ -58,14 +81,16 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID)
         return;
     }
 
-    const FInstanceCullEntry Cull = Pass().RetainedCullEntries.Get(SlotIdx);
-    if (!Cull.HasFlag(EInstanceFlags::Active) || !Cull.HasFlag(EInstanceFlags::HasGeometry) ||
-        !Cull.HasFlag(EInstanceFlags::CastShadow) || !Cull.HasFlag(EInstanceFlags::HasDistanceField) ||
-        Cull.HasFlag(EInstanceFlags::Skinned))
+    if (!IsDistanceFieldCaster(SlotIdx))
     {
         return;
     }
-    if (Cull.bCustomLayers && (Pass().RetainedStatic.At(SlotIdx).RenderLayers & Scene().CullData.CameraLayerMask) == 0u)
+    const FInstanceCullEntry Cull = Pass().RetainedCullEntries.Get(SlotIdx);
+
+    // A mover stays out of the world field until it settles, and the near grid holds only movers, at this frame's transform.
+    const uint MoverWord = SlotIdx >> 5u;
+    const bool bMoving   = Pass().MoverBits.Contains(MoverWord) && ((Pass().MoverBits.Get(MoverWord) >> (SlotIdx & 31u)) & 1u) != 0u;
+    if (bMoving != (Pass().Casters == kDFGridMovingCasters))
     {
         return;
     }
@@ -87,6 +112,17 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID)
     }
 
     FInstanceStatic* Static = Pass().RetainedStatic.At(SlotIdx);
+
+    // A mesh's surfaces share its transform and its one field, so only the first of them that casts stands for the rest.
+    const uint Head = SlotIdx - Static.TransformOffset;
+    for (uint Other = Head; Other < SlotIdx; ++Other)
+    {
+        if (IsDistanceFieldCaster(Other) && Pass().RetainedStatic.At(Other).MeshletHeaderSlot == Static.MeshletHeaderSlot)
+        {
+            return;
+        }
+    }
+
     const FDistanceFieldVolume Volume = GetDistanceFieldVolume(Static.MeshletHeader);
     if (!Volume.IsValid() || Volume.MaxDistance <= 0.0 || any(Volume.VolumeSize <= 0.0))
     {

@@ -2,10 +2,11 @@
 #include "Includes/SceneGlobals.slang"
 #include "Includes/GlobalRHI.slang"
 #include "Includes/WorldDistanceField.slang"
+#include "Includes/DistanceFieldGrid.slang"
 #include "Includes/GBuffer.slang"
 #include "Includes/TerrainHeightfield.slang"
 
-// Sky visibility from cones traced through the world distance field, at half resolution, with the bent normal's lean.
+// Sky visibility from cones traced through the world distance field and the moving casters it leaves out, at half resolution, with the bent normal's lean.
 
 // Mirror of Lumina::FDistanceFieldAOArgs.
 struct FPushConstants
@@ -19,6 +20,10 @@ struct FPushConstants
     float         MaxDistance;
     float         ViewDistance;
     FWorldDistanceField Field;
+    uint          bMovers;
+    uint          _Pad0;
+    // The moving casters, binned over columns around the camera, each at this frame's transform.
+    FDFObjectGrid Movers;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
@@ -69,7 +74,77 @@ FSkyConeSchedule MakeSkyConeSchedule(float Start, float MaxDistance, float FadeS
     return Schedule;
 }
 
-float TraceSkyCone(FWorldDistanceField* Field, float3 Origin, float3 Dir, FSkyConeSchedule Schedule, uint ReceiverLevel)
+// A pixel traces at most this many moving casters, the first it finds in its cell.
+static const uint kMaxPixelMovers = 16u;
+
+// The moving casters a pixel's cones can reach, gathered once from the receiver's cell since every cone stays within its reach of the receiver.
+struct FPixelMovers
+{
+    uint Objects[kMaxPixelMovers];
+    uint Count;
+};
+
+FPixelMovers GatherPixelMovers(FDFObjectGrid* Movers, float3 Receiver, float Reach)
+{
+    FPixelMovers Out;
+    Out.Count = 0u;
+    const int2 Cell = Movers.CellAt(Receiver);
+    if (any(Cell < 0) || any(Cell >= int(Movers.Dimension)))
+    {
+        return Out;
+    }
+    const uint CellIndex = uint(Cell.y) * Movers.Dimension + uint(Cell.x);
+    const uint End       = min(Movers.CellCounts.Get(CellIndex + 1u), Movers.CellItems.Count);
+    [loop]
+    for (uint Item = Movers.CellCounts.Get(CellIndex); Item < End && Out.Count < kMaxPixelMovers; ++Item)
+    {
+        const uint   ObjectIndex = Movers.CellItems.Get(Item);
+        const float4 Sphere      = Movers.Objects.Get(ObjectIndex).Sphere;
+        if (length(Receiver - Sphere.xyz) - Sphere.w < Reach)
+        {
+            Out.Objects[Out.Count++] = ObjectIndex;
+        }
+    }
+    return Out;
+}
+
+// Which of the pixel's movers come within a cone's widest radius of its axis, so the march samples only those.
+uint ConeMoverMask(FDFObjectGrid* Movers, FPixelMovers Candidates, float3 Origin, float3 Dir, float MaxDistance)
+{
+    uint Mask = 0u;
+    [loop]
+    for (uint Index = 0u; Index < Candidates.Count; ++Index)
+    {
+        const float4 Sphere = Movers.Objects.Get(Candidates.Objects[Index]).Sphere;
+        const float  Along  = clamp(dot(Sphere.xyz - Origin, Dir), 0.0, MaxDistance);
+        if (length(Origin + Dir * Along - Sphere.xyz) - Sphere.w < Along * kConeTanHalf + 0.25)
+        {
+            Mask |= 1u << Index;
+        }
+    }
+    return Mask;
+}
+
+// Distance to the nearest of the cone's movers within Reach of P, past which the cone cannot see it.
+float MoverDistance(FDFObjectGrid* Movers, FPixelMovers Candidates, uint Mask, float3 P, float Reach)
+{
+    float Distance = 1.0e6;
+    [loop]
+    while (Mask != 0u)
+    {
+        const uint Index = firstbitlow(Mask);
+        Mask &= Mask - 1u;
+        const FDFObject Object = Movers.Objects.Get(Candidates.Objects[Index]);
+        if (length(P - Object.Sphere.xyz) - Object.Sphere.w < Reach)
+        {
+            // Held a voxel off its own surface, so a mover shading itself does not read its bake's error as an occluder.
+            Distance = min(Distance, CasterDistance(Object, P) + Object.VoxelSize);
+        }
+    }
+    return Distance;
+}
+
+float TraceSkyCone(FWorldDistanceField* Field, FDFObjectGrid* Movers, FPixelMovers Candidates, float3 Origin, float3 Dir, FSkyConeSchedule Schedule, float MaxDistance, uint ReceiverLevel)
 {
     const float Start     = Schedule.Start;
     const float StepRatio = Schedule.StepRatio;
@@ -79,6 +154,8 @@ float TraceSkyCone(FWorldDistanceField* Field, float3 Origin, float3 Dir, FSkyCo
     // A level stores distances clamped to its band, so a cone wider than the band less the voxel a trilinear read blends reads a coarser level, each doubling the voxel.
     const float LevelScale = kConeTanHalf / ((kWorldDFBandVoxels - 1.0) * Field.VoxelSize(0u));
 
+    const uint MoverMask = Candidates.Count > 0u ? ConeMoverMask(Movers, Candidates, Origin, Dir, MaxDistance) : 0u;
+
     float Visibility = 1.0;
     float t          = Start;
     uint  Level      = ReceiverLevel;
@@ -86,10 +163,15 @@ float TraceSkyCone(FWorldDistanceField* Field, float3 Origin, float3 Dir, FSkyCo
     for (uint Step = 0; Step < kSkyConeSteps && Visibility > 0.0; ++Step, t *= StepRatio)
     {
         Level = max(Level, uint(max(ceil(log2(t * LevelScale)), 0.0)));
-        const float Distance = Field.Sample(Origin + Dir * t, Level);
+        const float3 P = Origin + Dir * t;
+        float Distance = Field.Sample(P, Level);
         if (Level >= kWorldDFLevels)
         {
             break;
+        }
+        if (MoverMask != 0u)
+        {
+            Distance = min(Distance, MoverDistance(Movers, Candidates, MoverMask, P, t * kConeTanHalf));
         }
         const float Cone = saturate(Distance / (t * kConeTanHalf));
         Visibility = min(Visibility, lerp(Cone, 1.0, saturate((t - FadeStart) * InvFade)));
@@ -128,6 +210,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float  Distance  = length(P - GetCameraPosition());
 
     FWorldDistanceField* Field = &Pass().Field;
+    FDFObjectGrid* Movers = &Pass().Movers;
     const uint ReceiverLevel = Field.LevelAt(P);
     if (Distance >= Pass().ViewDistance || ReceiverLevel >= kWorldDFLevels)
     {
@@ -150,13 +233,19 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float  Start       = min(0.5 * Field.VoxelSize(ReceiverLevel), MaxDistance * 0.5);
 
     const FSkyConeSchedule Schedule = MakeSkyConeSchedule(Start, MaxDistance, FadeStart);
+    FPixelMovers Candidates;
+    Candidates.Count = 0u;
+    if (Pass().bMovers != 0u)
+    {
+        Candidates = GatherPixelMovers(Movers, Origin, MaxDistance * (1.0 + kConeTanHalf));
+    }
     float ConeVisibility[kNumCones];
     [unroll]
     for (uint Cone = 0u; Cone < kNumCones; ++Cone)
     {
         // A cone this far down counts as open whatever it finds, so it is not traced.
         const float3 Dir = ConeDirection(Cone, N, T, B);
-        ConeVisibility[Cone] = Dir.y > kGroundConeY ? TraceSkyCone(Field, Origin, Dir, Schedule, ReceiverLevel) : 1.0;
+        ConeVisibility[Cone] = Dir.y > kGroundConeY ? TraceSkyCone(Field, Movers, Candidates, Origin, Dir, Schedule, MaxDistance, ReceiverLevel) : 1.0;
     }
 
     float  Visibility = 0.0;

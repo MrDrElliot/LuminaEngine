@@ -291,6 +291,7 @@ namespace Lumina
             }
         }
         WorldDFGrid.Release();
+        DFAOMoverGrid.Release();
         for (FSceneImage& Level : WorldDFLevels)
         {
             RetireSceneImage(Level);
@@ -1926,7 +1927,8 @@ namespace Lumina
         const bool bTemporal = IsSMAAT2xEnabledFor(View);
         const bool bHadTemporalTargets = View.Images[(int)ENamedImage::TemporalHistoryA].IsValid()
                                       && View.Images[(int)ENamedImage::TemporalHistoryB].IsValid();
-        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || (View.bIsPrimary && IsVelocityDebugActive()));
+        // Storage slots too, since the material pass writes each moving surface's own motion over the camera-only base.
+        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || (View.bIsPrimary && IsVelocityDebugActive()), /*bMipUAVs*/ true);
         Want(ENamedImage::TemporalHistoryA, bTemporal);
         Want(ENamedImage::TemporalHistoryB, bTemporal);
 

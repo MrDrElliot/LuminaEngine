@@ -51,8 +51,12 @@ namespace Lumina
             RHI::TGPUSpan<FTransform3x4>      RetainedTransforms;
             RHI::TGPUSpan<FInstanceStatic>    RetainedStatic;
             RHI::TGPUSpan<uint32>             LargeObjects;
+            RHI::TGPUSpan<uint32>             MoverBits;
+            uint32                            Casters;
+            uint32                            _Pad[3];
             FDFObjectGrid                     Grid;
         };
+        static_assert(offsetof(FDFGridCullArgs, Grid) == 112);
 
         // Mirror of FPushConstants in DistanceFieldGridBin.slang.
         struct FDFGridBinArgs
@@ -91,7 +95,16 @@ namespace Lumina
             float         MaxDistance;
             float         ViewDistance;
             FWorldDistanceFieldGPU Field;
+            uint32        bMovers;
+            uint32        _Pad0;
+            FDFObjectGrid Movers;
         };
+        static_assert(offsetof(FDistanceFieldAOArgs, Movers) == 192);
+
+        // Columns of the near mover grid across DF AO's view distance, each a few meters wide.
+        constexpr uint32 kDFAOMoverGridDimension = 32u;
+        // Mirror of kConeTanHalf in DistanceFieldAO.slang, how wide a cone grows per meter it travels.
+        constexpr float  kDFAOConeTanHalf = 0.55f;
 
         // The field update reads a built grid's spans, and a grid of no cells, which no brick column falls inside, when there is none.
         FDFObjectGrid MakeGridArgs(const FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement)
@@ -309,10 +322,14 @@ namespace Lumina
         ScenePrimitives.SetStreamDistanceFieldSpheres(bWanted);
         if (!bWanted)
         {
+            // Nothing that moves while the field is off reaches it, so it starts over rather than coming back stale.
+            if (WorldDFIdleFrames == 0u)
+            {
+                WorldDistanceField.Reset();
+            }
             if (WorldDFIdleFrames < kIdleReleaseFrames && ++WorldDFIdleFrames == kIdleReleaseFrames)
             {
                 Out.bRelease = true;
-                WorldDistanceField.Reset();
             }
             return;
         }
@@ -420,6 +437,7 @@ namespace Lumina
                 RetireSceneImage(Level);
             }
             WorldDFGrid.Release();
+            DFAOMoverGrid.Release();
             bWorldDFAwaitingFresh = true;
         }
         // Once per frame, since every view of it shares the one camera-centered field.
@@ -496,7 +514,7 @@ namespace Lumina
             Placement.MinRadius = FWorldDistanceField::MinCasterRadius(Level);
 
             // An empty scene has no grid to build and no caster to merge, so its bricks rightly come out empty.
-            if (BuildDistanceFieldGrid(CL, WorldDFGrid, Placement))
+            if (BuildDistanceFieldGrid(CL, WorldDFGrid, Placement, EDistanceFieldGridCasters::Settled))
             {
                 Args.Grid = MakeGridArgs(WorldDFGrid, Placement);
                 RHI::Barriers::ComputeToCompute(CL);
@@ -522,7 +540,7 @@ namespace Lumina
         }
     }
 
-    bool FDefaultSceneRenderer::BuildDistanceFieldGrid(RHI::FCmdListH CL, FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement)
+    bool FDefaultSceneRenderer::BuildDistanceFieldGrid(RHI::FCmdListH CL, FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement, EDistanceFieldGridCasters Casters)
     {
         Grid.bReady = false;
         const FFrameData& Frame = *RenderFrame;
@@ -602,7 +620,13 @@ namespace Lumina
         Args.RetainedTransforms  = { RetainedTransformBuffer, RetainedSlots };
         Args.RetainedStatic      = { RetainedStaticBuffer, RetainedSlots };
         Args.LargeObjects        = { Grid.LargeObjects, kDFGridMaxLargeCasters };
+        Args.Casters             = (uint32)Casters;
         Args.Grid                = MakeGridArgs(Grid, Placement);
+        const TVector<uint32>& MoverBits = Frame.WorldDF.Update.MoverBits;
+        if (!MoverBits.IsEmpty())
+        {
+            Args.MoverBits = RHI::CopyTransientArray(MoverBits.GetData(), (uint32)MoverBits.Num());
+        }
         Grid.bReady = false;
 
         // Only the blocks holding a distance-field caster, unless the block table is not current.
@@ -706,6 +730,26 @@ namespace Lumina
         Args.MaxDistance   = MaxDistance;
         Args.ViewDistance  = ViewDistance;
         Args.Field         = MakeWorldDistanceFieldArgs();
+
+        // The world field leaves out whatever is still moving, so those casters are traced from their own fields where they are this frame.
+        if (Args.Field.NumLevels > 0u && !RenderFrame->WorldDF.Update.MoverBits.IsEmpty())
+        {
+            const FVector3 Camera = RenderFrame->ViewVolume.GetViewPosition();
+            FDistanceFieldGridPlacement Placement;
+            Placement.Right     = FVector3(1.0f, 0.0f, 0.0f);
+            Placement.Up        = FVector3(0.0f, 0.0f, 1.0f);
+            Placement.Origin    = FVector2(Camera.x - ViewDistance, Camera.z - ViewDistance);
+            Placement.CellSize  = 2.0f * ViewDistance / (float)kDFAOMoverGridDimension;
+            Placement.Dimension = kDFAOMoverGridDimension;
+            // A pixel gathers its movers from its own cell, so each is binned over everywhere its cones could reach it from.
+            Placement.SpherePad = MaxDistance * (1.0f + kDFAOConeTanHalf);
+            if (BuildDistanceFieldGrid(CL, DFAOMoverGrid, Placement, EDistanceFieldGridCasters::Moving))
+            {
+                Args.Movers  = MakeGridArgs(DFAOMoverGrid, Placement);
+                Args.bMovers = 1u;
+                RHI::Barriers::ComputeToCompute(CL);
+            }
+        }
 
         DispatchCompute(CL, TraceCS, Args,
             RenderUtils::GetGroupCount(Args.OutputSize[0], 8u),
