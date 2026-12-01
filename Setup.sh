@@ -74,12 +74,7 @@ if [ -z "${SKIP_PREREQ_CHECKS:-}" ]; then
     fi
 fi
 
-# --- Vulkan at run time ---------------------------------------------------------------------
-#
-# Warnings, never errors. None of this is needed to compile: the Vulkan headers are vendored under
-# Engine/Source/ThirdParty/vulkan and volk resolves the entry points with dlopen at startup, so a
-# machine with no driver at all still builds a working editor it cannot launch. The point of
-# checking now is that the alternative is finding out after a full build.
+# Run-time Vulkan checks only warn, since the headers are vendored and the engine's loader opens libvulkan at startup.
 
 if [ -z "${SKIP_PREREQ_CHECKS:-}" ]; then
     VulkanNotes=()
@@ -120,17 +115,23 @@ if [ -z "${SKIP_PREREQ_CHECKS:-}" ]; then
         VulkanNotes+=("No Vulkan driver manifest found in /usr/share/vulkan/icd.d. Install your GPU vendor's Vulkan driver (mesa-vulkan-drivers, or the proprietary NVIDIA driver).")
     fi
 
-    # The renderer's hard floor. The device is picked at startup and a machine whose only GPU lacks
-    # mesh shaders is refused outright, so it is worth saying before the build rather than after.
+    # The renderer skips any GPU reporting less than Vulkan 1.4, so say so before the build rather than after.
     if command -v vulkaninfo >/dev/null 2>&1; then
-        VulkanReport="$(vulkaninfo 2>/dev/null)"
+        VulkanSummary="$(vulkaninfo --summary 2>/dev/null)"
+        bAnyVulkan14=0
 
-        case "$VulkanReport" in
-            *VK_EXT_mesh_shader*) ;;
-            *) VulkanNotes+=("No installed GPU reports VK_EXT_mesh_shader. The renderer requires it: NVIDIA Turing (GTX 16 / RTX 20) or newer, AMD RDNA2 (RX 6000) or newer, or Intel Arc.") ;;
-        esac
+        # Older vulkaninfo prints the packed number first, as in "4206592 (1.3.x)".
+        while IFS= read -r Line; do
+            if [[ "$Line" =~ apiVersion[^0-9]*([0-9]+\ \()?1\.([0-9]+)\. ]] && [ "${BASH_REMATCH[2]}" -ge 4 ]; then
+                bAnyVulkan14=1
+            fi
+        done <<< "$VulkanSummary"
+
+        if [ "$bAnyVulkan14" -eq 0 ]; then
+            VulkanNotes+=("No installed GPU reports Vulkan 1.4. The renderer needs a Vulkan 1.4 driver; update the GPU driver, or check vulkaninfo --summary.")
+        fi
     else
-        VulkanNotes+=("vulkaninfo is not installed, so the GPU could not be checked. The renderer requires VK_EXT_mesh_shader: NVIDIA Turing or newer, AMD RDNA2 or newer, or Intel Arc. (Debian/Ubuntu: vulkan-tools)")
+        VulkanNotes+=("vulkaninfo is not installed, so the GPU could not be checked. The renderer needs a Vulkan 1.4 driver. (Debian/Ubuntu: vulkan-tools)")
     fi
 
     if [ ${#VulkanNotes[@]} -gt 0 ]; then

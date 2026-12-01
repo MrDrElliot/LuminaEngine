@@ -6,9 +6,9 @@
 
 **A modern, high-performance game engine built with Vulkan**
 
-[![License](https://img.shields.io/github/license/mrdrelliot/lumina)](LICENSE)
-[![Platform](https://img.shields.io/badge/platform-Windows-blue)](https://github.com/mrdrelliot/lumina)
-[![C++](https://img.shields.io/badge/C++-23-blue)](https://github.com/mrdrelliot/lumina)
+[![License](https://img.shields.io/github/license/MrDrElliot/LuminaEngine)](LICENSE)
+[![Platform](https://img.shields.io/badge/platform-Windows%20%7C%20Linux-blue)](https://github.com/MrDrElliot/LuminaEngine)
+[![C++](https://img.shields.io/badge/C++-23-blue)](https://github.com/MrDrElliot/LuminaEngine)
 [![Vulkan](https://img.shields.io/badge/Vulkan-renderer-red)](https://www.vulkan.org/)
 [![Discord](https://img.shields.io/discord/1193738186892005387?label=Discord&logo=discord)](https://discord.gg/xQSB7CRzQE)
 
@@ -92,9 +92,13 @@ through the work of motivated contributors who help push the engine forward.
 
 ### Rendering
 
-- Vulkan-powered renderer with automatic resource tracking and barrier placement
-- Forward+ pipeline with clustered lighting for efficient multi-light scenes
-- PBR materials authored through a material graph compiled to shader code
+- Bindless Vulkan 1.4 renderer with its own loader and GPU memory allocator
+- GPU-driven visibility buffer over meshlet LOD hierarchies, with two-phase occlusion
+  culling, mesh shaders where the GPU has them and a vertex path where it does not
+- Deferred materials and lighting over a clustered light grid
+- PBR materials authored in a node graph compiled to Slang
+- Virtual shadow maps, GTAO, screen-space reflections, distance-field AO, a physically
+  based sky with volumetric clouds, and TAA or SMAA anti-aliasing
 
 ### Architecture
 
@@ -110,7 +114,7 @@ through the work of motivated contributors who help push the engine forward.
 
 ### Performance
 
-- Multi-threaded task system built with fibers.
+- Work-stealing fork-join job system built on C++20 coroutines
 - Custom memory allocators built on RPMalloc
 - Built-in profiling through Tracy integration
 
@@ -121,8 +125,8 @@ through the work of motivated contributors who help push the engine forward.
   C# entity systems, and component reads and writes
 - Reflection-driven C++ to C# bindings generated automatically by the Reflector
 - Hot-reloadable scripts for iterating on gameplay without recompiling
-- High-level gameplay APIs through the `World` facade: Physics, Navigation,
-  Input, Messages, and GameplayTags
+- High-level gameplay APIs through the `World` facade, including physics,
+  navigation, input, networking, the message bus, and gameplay tags
 
 ---
 
@@ -159,18 +163,19 @@ https://github.com/user-attachments/assets/3d797479-fc47-4b8f-baf4-87315709d0c2
 
 ### Requirements
 
-**Every platform** needs a GPU that supports Vulkan mesh shaders
-(`VK_EXT_mesh_shader`): NVIDIA Turing (GTX 16-series / RTX 20-series) or newer,
-AMD RDNA2 (RX 6000) or newer, or Intel Arc. The renderer's geometry pipeline is
-built on them, so the editor refuses to start on anything older and says so.
+**Every platform** needs a GPU with a **Vulkan 1.4** driver. Mesh shaders
+(`VK_EXT_mesh_shader`) are used when the GPU has them; without them the same
+meshlets draw through the vertex path, so older cards such as the GTX 10-series
+run too. `-nomeshshaders` forces that path on hardware that has them.
 
-That GPU also needs **4 GB of graphics memory, 6 GB or more recommended**. The
-renderer reserves well over a gigabyte before any content loads (render targets,
-two 4K shadow atlases, and a 1 GB streaming texture pool by default), and a card
-under the minimum does not degrade gracefully, it renders corrupt frames and
-eventually loses the device. The check runs at device selection alongside the
-mesh-shader one and names the shortfall. A few mesh-capable parts land under the
-line, mostly 2 GB laptop chips such as the GeForce MX550 and MX570.
+That GPU also needs **about 3 GB of graphics memory (2816 MiB), 6 GB or more
+recommended**. The renderer reserves well over a gigabyte before any content
+loads (render targets, shadow maps, and a 1 GB streaming texture pool by
+default), and a card under the minimum does not degrade gracefully, it renders
+corrupt frames and eventually loses the device. The check runs at device
+selection and names the shortfall, and a card under 6 GB starts with a warning
+in the log. Mostly 2 GB laptop chips, such as the GeForce MX550 and MX570, land
+under the line.
 
 `-ignoreminspec` runs anyway, unsupported. `-minvram=N` sets a different
 threshold, which is how to see the rejection dialog on hardware that passes.
@@ -178,8 +183,8 @@ threshold, which is how to see the rejection dialog on hardware that passes.
 #### Windows
 
 - Windows 10 (1803 or newer) or Windows 11, 64-bit
-- **Visual Studio 2026 (18.0 or newer)** with the MSVC v143 toolset and the
-  ".NET desktop development" workload
+- **Visual Studio 2026 (18.0 or newer)** with the "Desktop development with C++"
+  and ".NET desktop development" workloads
 - **.NET 10 SDK** (x64)
 
 > [!IMPORTANT]
@@ -194,14 +199,14 @@ threshold, which is how to see the rejection dialog on hardware that passes.
 - A 64-bit distribution
 - **GCC 16 or newer.** `Memory/Construct.h` uses `__is_trivially_destructible`,
   a builtin GCC only grew in 16, so g++-13 and g++-15 reject the tree outright.
-  Clang is not usable right now whatever its libstdc++: it rejects the
-  `RUNTIME_API NODISCARD` attribute order in `Memory/Memory.h`, `PlatformString.h`
-  and `MeshData.h`, which GCC accepts.
+  The toolchain also drives Clang when `CXX` points at it, but GCC is the
+  compiler the tree is built and tested with.
 - **.NET 10 SDK**
 - X11 development packages, which GLFW links directly
 - A Vulkan **loader and driver** at run time. These are not needed to compile:
-  the Vulkan headers are vendored and volk resolves entry points with `dlopen`,
-  so a machine with no driver builds a working editor it cannot launch.
+  the Vulkan headers are vendored and the engine's own loader opens the Vulkan
+  library at startup, so a machine with no driver builds a working editor it
+  cannot launch.
 
   On Debian or Ubuntu:
 
@@ -214,15 +219,15 @@ threshold, which is how to see the rejection dialog on hardware that passes.
   # .NET 10 SDK: https://dotnet.microsoft.com/download/dotnet/10.0
   ```
 
-  `Setup.sh` checks all of this and tells you what is missing, including
-  whether any installed GPU actually reports `VK_EXT_mesh_shader`.
+  `Setup.sh` checks all of this and tells you what is missing.
 
 > [!NOTE]
 > No IDE is required. On Windows,
 > [JetBrains Rider](https://www.jetbrains.com/rider/) and Visual Studio both open
-> the generated solution. On Linux there is no solution:
-> [CLion](https://www.jetbrains.com/clion/) reads the generated
-> `compile_commands.json` for C++, and Rider opens the engine's C# projects.
+> the generated solution. On every platform project generation also writes
+> `compile_commands.json` at the repository root, which
+> [CLion](https://www.jetbrains.com/clion/) and any clangd-based editor read for
+> C++. On Linux there is no solution, and Rider opens the engine's C# projects.
 
 ### Installation (Windows)
 
@@ -238,11 +243,10 @@ threshold, which is how to see the rejection dialog on hardware that passes.
    ```bash
    Setup.bat
    ```
-   It downloads one prebuilt dependency bundle
-   (`External-Win64-r2.zip`, ~165 MB), verifies it against a SHA-256 hash pinned in this
-   repo (once the maintainer records it, see
-   [`DEPENDENCIES.md`](DEPENDENCIES.md)), configures git hooks, registers the
-   `.lproject` file type, and generates `Lumina.slnx`.
+   It checks the prerequisites above, downloads one prebuilt dependency bundle
+   (`External-Win64-r2.zip`, ~165 MB), verifies it against a SHA-256 hash pinned
+   in this repo, configures git hooks, registers the `.lproject` file type,
+   generates `Lumina.slnx`, and opens it (pass `-no-open` to skip that).
 
    The bundle contains the .NET 10 runtime (C# scripting), LLVM/Clang 23
    (reflection codegen), the Slang shader compiler, RenderDoc, and Tracy. Each
@@ -250,28 +254,32 @@ threshold, which is how to see the rejection dialog on hardware that passes.
    with its version, purpose, upstream source, and license, and explains how to
    fetch them yourself instead of using the bundle.
 
-   To skip the prompt for unattended/CI runs, pass `--yes` (or set
+   To skip the prompt for unattended/CI runs, pass `-Yes` (or set
    `LUMINA_SETUP_YES=1`). If the download fails, manually download
    [External-Win64-r2.zip](https://github.com/MrDrElliot/LuminaEngine/releases/download/external-deps/External-Win64-r2.zip),
    extract it into the `LuminaEngine/` folder, then run
    `GenerateProjectFiles.bat`.
 
-1. **Open the solution**
+3. **Open the solution**
 
-   Open `Lumina.slnx` in Visual Studio.
+   Open `Lumina.slnx` in Visual Studio or Rider.
 
-2. **Build and run**
+4. **Build and run**
 
-   - Set `Lumina` as the startup project.
-   - Pick a configuration: `Development Editor` (default), `Debug Editor` for
-     full debugger functionality at the cost of speed, or `Development Game` for
-     the runtime without the editor.
+   - `Lumina` is the startup project.
+   - Pick a configuration: `Development Editor` for everyday work, `Debug Editor`
+     for full debugger functionality at the cost of speed, or `Development Game`
+     for the runtime without the editor.
    - Press F5, or use **Build -> Run**.
 
-3. **Start developing**
+   Without an IDE, `LuminaBuild.bat Build Lumina -TargetType=Editor` builds the
+   editor and `LuminaBuild.bat Run Lumina -TargetType=Editor` launches it, the
+   same as the Linux steps below.
 
-   - Copy `Templates/Blank/` to create a new project, then run its
-     `GenerateProject.bat` to produce a solution.
+5. **Start developing**
+
+   Create a project from the editor, or copy `Templates/Blank/` by hand and run
+   its `GenerateProject.bat` to produce a solution.
 
 ### Installation (Linux)
 
@@ -365,7 +373,8 @@ takes the same arguments.
 Optional engine features are controlled from a single file,
 [`Engine/Build/BuildConfiguration.json`](Engine/Build/BuildConfiguration.json). Each feature is
 `"auto"`, `"on"` (force into every configuration) or `"off"` (strip from every
-configuration), and the choices are baked in when you regenerate the solution.
+configuration). Every build reads the file, so a change takes effect on the next
+build without regenerating anything.
 
 | Feature | What it controls | `"auto"` default |
 | -------------------- | ------------------------------------------ | ---------------------------------------- |
@@ -379,30 +388,25 @@ configuration), and the choices are baked in when you regenerate the solution.
 | `VerboseLogging` | `LOG_TRACE` / `LOG_DEBUG` / `LOG_INFO` macros | Debug + Development; **off** in Shipping |
 | `BugSplat` | Crash and minidump upload to the engine's database | Editor targets on Windows only |
 | `Box3DDebugChecks` | Box3D's own asserts and internal validation | Debug only |
+| `DevUI` | The in-game ImGui overlay and console | Editor, and Game outside Shipping |
+| `HotPatch` | Patchable images for runtime code reloading | Debug + Development; **off** in Shipping |
+| `ForceInlineHint` | Whether `LUMINA_FORCEINLINE_HINT` forces inlining | Forced except in Debug; `"off"` leaves it to the optimizer |
+| `DebugAllocator` | A slow checking allocator in place of rpmalloc, for heap corruption | **off** |
 
 `"off"` is a true strip: e.g. `Tracy = "off"` drops the Tracy library from the
 build entirely and turns every profiling macro into a no-op, and
 `VerboseLogging = "off"` removes `LOG_TRACE/DEBUG/INFO` (warnings and errors are
-always kept). `Aftermath` auto-enables only when an NVIDIA GPU is detected on the
-machine generating the solution.
+always kept). `Aftermath` and `RadeonGpuDetective` auto-enable only when the
+machine running the build has that vendor's GPU.
 
 For a one-off build (e.g. a profiling-free package) you can override any feature
 on the command line without editing the file, the flag wins:
 
 ```bash
-GenerateProjectFiles.bat --tracy=off --validation=on --verbose-logging=off
+LuminaBuild.bat Build Lumina -TargetType=Editor -Tracy=off -Validation=on -VerboseLogging=off
 ```
 
-On Linux there is no solution to bake the choices into, so pass the same flags
-to the build (or to `./GenerateProjectFiles.sh`, which only affects the compile
-database):
-
-```bash
-./LuminaBuild.sh Build Lumina -TargetType=Editor -Tracy=off -Validation=on
-```
-
-Regenerating prints the resolved feature set, e.g.
-`[Lumina] Build features: Tracy=auto (Debug, Development)  Validation=auto (Debug)  Aftermath=auto (Debug, Development)  VerboseLogging=auto (Debug, Development)  [NVIDIA GPU]`.
+The same flags work with `./LuminaBuild.sh` on Linux.
 
 ### Troubleshooting
 
@@ -410,11 +414,11 @@ Regenerating prints the resolved feature set, e.g.
 
 > [!TIP]
 > - **"Vulkan Device Unsuitable: No GPU meeting the renderer's requirements was
->   found"?** The log names each GPU it rejected and why. If the reason is
->   `no VK_EXT_mesh_shader` or `below the ... MiB minimum` for every device, the
->   hardware is below the floor in [Requirements](#requirements). If a GPU you
->   expected is missing from the list entirely, the Vulkan loader is not seeing
->   its driver; check `vulkaninfo --summary` and compare.
+>   found"?** The log names each GPU it rejected and why. If the reason is a
+>   missing Vulkan feature or `below the ... MiB minimum` for every device, the
+>   hardware is below the floor in [Requirements](#requirements). A GPU missing
+>   from the list entirely either reports a Vulkan version older than 1.4 or is
+>   not seen by the Vulkan loader; check `vulkaninfo --summary` and compare.
 > - **Hybrid-graphics laptop starting on the wrong GPU?** The device is chosen at
 >   startup and the discrete one is preferred when it enumerates at all. If it
 >   does not appear in `vulkaninfo --summary`, the proprietary driver is not
@@ -441,22 +445,11 @@ Regenerating prints the resolved feature set, e.g.
 >   Studio is older than 18.0 (2026). Install VS 2026, the standalone .NET 10
 >   SDK alone will **not** fix this, because VS builds with its own bundled
 >   MSBuild. Run `Setup.bat` (or `BuildScripts\CheckPrerequisites.ps1`) to verify.
-> - **Missing v143 toolset?** Install it via Visual Studio Installer ->
->   Individual Components -> MSVC v143 Build Tools.
-> - **"Cannot find .generated.h" error?** Build again; Visual Studio sometimes
->   needs a second pass to pick up generated files.
-> - **C1076 compiler limit reached?** Retry the build; this is a known
->   intermittent issue with a font file.
 > - **"Application control policy blocked this file"?** Disable Windows 11
 >   Smart App Control.
-> - **`error NETSDK1004` / "Assets file ... project.assets.json not found"?** The
->   managed projects' NuGet restore lives under `Intermediates/`, so deleting that
->   folder removes it. Run `GenerateProjectFiles.bat` (it restores at the end), or
->   pass `-restore` to MSBuild.
-> - **"C# scripting disabled: managed bootstrap missing"?** The `LuminaSharp`
->   managed project didn't build, usually the restore above. Run
->   `GenerateProjectFiles.bat` and rebuild (the `Lumina` app builds it as a
->   dependency). From the command line, pass `-restore` to MSBuild.
+> - **"C# scripting disabled: bundled .NET runtime not found"?** `External/`
+>   is missing or incomplete. Run `Setup.bat` again, or `Setup.bat -Force` to
+>   download the bundle afresh.
 
 **Still failing on either platform?**
 [Submit an issue](https://github.com/mrdrelliot/LuminaEngine/issues) or reach
@@ -468,10 +461,11 @@ out on Discord.
 > Switch Engine (right-click the `.lproject`, or `LuminaBuild SwitchEngine <file>`).
 > A project that names none uses whichever engine opens it.
 
-> [!CAUTION]
-> After pulling or merging, delete `Binaries/` and `Intermediates/`, then run
-> `GenerateProjectFiles.bat` on Windows to regenerate the solution, or
-> `./GenerateProjectFiles.sh` on Linux to refresh the compile database.
+> [!NOTE]
+> After pulling or merging, just build. A build regenerates the solution and
+> compile database by itself when a pull changed any build rules. Run
+> `GenerateProjectFiles.bat` (or `./GenerateProjectFiles.sh`) by hand only after
+> adding or removing modules, plugins or source files.
 
 ---
 
@@ -494,7 +488,7 @@ documentation improvements.
 
 ### Requirements
 
-- Clean, well-documented code
+- Clean, self-documenting code
 - Adherence to existing architecture patterns
 - Tests where appropriate
 - Updated documentation as needed
@@ -537,19 +531,19 @@ Listed alphabetically.
 | MSDFGen | Multi-channel signed distance fields for crisp world-space text |
 | .NET Runtime | CoreCLR (.NET 10) bundled as the host for C# (LuminaSharp) scripting |
 | NVIDIA Aftermath | GPU crash debugging and post-mortem dump analysis |
+| NVIDIA DLSS | Upscaling behind the DLSS plugin |
 | NVIDIA Nsight Perf | GPU counter collection behind the hardware profiler plugin |
 | Recast & Detour | Navigation mesh generation and pathfinding |
 | RenderDoc | Graphics debugger integration for frame capture and analysis |
-| RmlUi | Retained HTML/CSS-style UI used for game and editor interfaces |
+| RmlUi | Retained HTML/CSS-style UI for game interfaces |
 | RPMalloc | Lock-free, thread-caching memory allocator |
 | Slang | Modern shader language and compiler with SPIR-V / HLSL output |
 | stb_image | Single-header image loading library |
 | TinyObjLoader | Lightweight OBJ parser with MTL material support |
 | Tracy | Real-time frame profiler with sampling, GPU zones, and lock contention tracking |
 | ufbx | FBX loader for geometry, skeletons, and animation |
-| Volk | Vulkan meta-loader for runtime function loading |
 | Vulkan | Low-level graphics API providing explicit GPU control |
-| VulkanMemoryAllocator | Memory management library for Vulkan with defragmentation |
+| zstd | Compression for packages and terrain tiles |
 
 ---
 
@@ -595,4 +589,4 @@ limitations under the License.
 
 - Blog: [dr-elliot.com](https://www.dr-elliot.com)
 - Discord: [Join the community](https://discord.gg/xQSB7CRzQE)
-- GitHub: [mrdrelliot/lumina](https://github.com/mrdrelliot/lumina)
+- GitHub: [MrDrElliot/LuminaEngine](https://github.com/MrDrElliot/LuminaEngine)
