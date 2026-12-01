@@ -11,6 +11,7 @@
 #include "Platform/GenericPlatform.h"
 #include "Renderer/MeshData.h"
 #include "Renderer/GPUSpan.h"
+#include "Renderer/RenderLayers.h"
 #include "Renderer/MaterialTypes.h"
 #include "Renderer/PrimitiveDrawInterface.h"
 #include "Renderer/RenderResource.h"
@@ -895,6 +896,7 @@ namespace Lumina
         bool     bAlwaysUpdate = false;
         bool     bClearToColor = false;
         FVector3 ClearColor    = FVector3(0.0f);
+        uint32   LayerMask     = RenderLayers::kAllMask;
     };
 
     // One water body. The water pass draws a procedural grid in [-0.5,0.5] (XZ) transformed by WaterToWorld

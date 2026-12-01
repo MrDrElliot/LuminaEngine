@@ -82,24 +82,43 @@ float ApplyGeometricSpecularAA(float Roughness, float3 dNdx, float3 dNdy)
     return sqrt(saturate(Alpha + Kernel));
 }
 
+// A light-relative vector in the face's own frame, z along the face axis, for positions and directions alike.
+float3 CubeFaceLocal(float3 D, uint Face)
+{
+    switch (Face)
+    {
+    case 0u:  return float3( D.z,  D.y,  D.x);
+    case 1u:  return float3(-D.z,  D.y, -D.x);
+    case 2u:  return float3(-D.x, -D.z,  D.y);
+    case 3u:  return float3(-D.x,  D.z, -D.y);
+    case 4u:  return float3(-D.x,  D.y,  D.z);
+    default:  return float3( D.x,  D.y, -D.z);
+    }
+}
+
+// Matches the shadow face projection, whose near plane is 1% of the radius with a 10 cm floor.
+float CubeFaceDepth(float AxisDepth, float Radius)
+{
+    const float Near     = max(Radius * 0.01, 0.1);
+    const float InvRange = 1.0 / (Radius - Near);
+    return Radius * InvRange - Radius * Near * InvRange / max(AxisDepth, 1e-6);
+}
+
 // The cube face's projection in closed form, the same numbers its view-projection matrix produces without loading it.
 float3 ProjectToCubeFace(float3 D, uint Face, float Radius)
 {
-    float3 P;
-    switch (Face)
-    {
-    case 0u:  P = float3( D.z,  D.y,  D.x); break;
-    case 1u:  P = float3(-D.z,  D.y, -D.x); break;
-    case 2u:  P = float3(-D.x, -D.z,  D.y); break;
-    case 3u:  P = float3(-D.x,  D.z, -D.y); break;
-    case 4u:  P = float3(-D.x,  D.y,  D.z); break;
-    default:  P = float3( D.x,  D.y, -D.z); break;
-    }
-    // Matches the shadow face projection, whose near plane is 1% of the radius with a 10 cm floor.
-    const float Near     = max(Radius * 0.01, 0.1);
-    const float InvRange = 1.0 / (Radius - Near);
-    const float InvDepth = 1.0 / max(P.z, 1e-6);
-    return float3(P.xy * InvDepth, Radius * InvRange - Radius * Near * InvRange * InvDepth);
+    const float3 P = CubeFaceLocal(D, Face);
+    return float3(P.xy / max(P.z, 1e-6), CubeFaceDepth(P.z, Radius));
+}
+
+// Depth of the receiver's tangent plane along the face ray through FaceXY, so a wide kernel never shadows its own surface.
+float ReceiverPlaneFaceDepth(float3 FacePos, float3 FaceNormal, float2 FaceXY, float Radius)
+{
+    const float PlaneDist = dot(FaceNormal, FacePos);
+    const float Denom     = dot(FaceNormal, float3(FaceXY, 1.0));
+    // A ray that misses the plane, or meets it far off at grazing incidence, falls back to the receiver's own depth.
+    const float AxisDepth = PlaneDist * Denom > 1e-8 ? clamp(PlaneDist / Denom, FacePos.z * 0.5, FacePos.z * 2.0) : FacePos.z;
+    return CubeFaceDepth(AxisDepth, Radius) - kLocalShadowConstantBias;
 }
 
 static const uint  kAreaShadowBlockerTaps = 8u;
@@ -108,11 +127,14 @@ static const float kAreaShadowMaxTexels   = 24.0;
 
 // Percentage-closer soft shadows, since a panel the size of a wall darkens a contact sharply and smears what lies far from its caster.
 float AreaLightShadow(FLight Light, FShadowTex Atlas, float2 BaseUV, float2 TexelUV, float2 TileMin, float2 TileMax,
-                      float RefDepth, float ReceiverDepth, float TileTexels, float Rotation)
+                      float3 FacePos, float3 FaceNormal, float TileTexels, float Rotation)
 {
-    const float Near      = max(Light.Radius * 0.01, 0.1);
-    const float LightSize = Light.Angles.x + Light.Angles.y;
-    // A face spans two units of position over depth, so one meter at the receiver covers this many texels.
+    const float Near          = max(Light.Radius * 0.01, 0.1);
+    const float LightSize     = Light.Angles.x + Light.Angles.y;
+    const float ReceiverDepth = FacePos.z;
+    const float2 FaceXY       = FacePos.xy / max(FacePos.z, 1e-6);
+    // A face spans two units of position over depth, so one texel is this much of the face's xy and one meter covers this many texels.
+    const float TexelToFaceXY  = 2.0 / TileTexels;
     const float TexelsPerMeter = TileTexels / (2.0 * max(ReceiverDepth, Near));
     const float2 Step          = float2(cos(kVogelGoldenAngle), sin(kVogelGoldenAngle));
 
@@ -124,7 +146,7 @@ float AreaLightShadow(FLight Light, FShadowTex Atlas, float2 BaseUV, float2 Texe
     {
         const float2 Offset = Dir * sqrt((float(Tap) + 0.5) / float(kAreaShadowBlockerTaps)) * SearchTexels;
         const float  Stored = Atlas.SampleLevel(clamp(BaseUV + Offset * TexelUV, TileMin, TileMax), 0.0).r;
-        if (Stored < RefDepth)
+        if (Stored < ReceiverPlaneFaceDepth(FacePos, FaceNormal, FaceXY + Offset * TexelToFaceXY, Light.Radius))
         {
             // Inverts ProjectToCubeFace's depth back to the distance along the face axis.
             BlockerDepth += Light.Radius * Near / max(Light.Radius - Stored * (Light.Radius - Near), 1e-4);
@@ -150,7 +172,8 @@ float AreaLightShadow(FLight Light, FShadowTex Atlas, float2 BaseUV, float2 Texe
     for (uint Tap = 0u; Tap < kAreaShadowFilterTaps; ++Tap)
     {
         const float2 Offset = Dir * sqrt((float(Tap) + 0.5) / float(kAreaShadowFilterTaps)) * PenumbraTexels;
-        Lit += Atlas.SampleCmpLevelZero(clamp(BaseUV + Offset * TexelUV, TileMin, TileMax), RefDepth);
+        Lit += Atlas.SampleCmpLevelZero(clamp(BaseUV + Offset * TexelUV, TileMin, TileMax),
+                                        ReceiverPlaneFaceDepth(FacePos, FaceNormal, FaceXY + Offset * TexelToFaceXY, Light.Radius));
         Dir = RotateVogel(Dir, Step);
     }
     return Lit / float(kAreaShadowFilterTaps);
@@ -181,15 +204,19 @@ float ComputeLocalShadow(FLight Light, float3 FragmentPos, float3 Normal)
     ShadowAtlas().GetDimensions(AtlasW, AtlasH);
     const float2 TexelUV = 1.0 / float2(AtlasW, AtlasH);
 
-    // Normal offset scaled to one shadow texel in world units, so grazing walls stop self-shadowing.
+    // A texel's world footprint at this receiver, since a bias in projected depth grows with the square of the distance.
     const float  AtlasTileTexels = max(ShadowTile.AtlasUVScale.x * float(AtlasW), 1.0);
-    const float  WorldTexel      = (Light.Radius * 2.0) / AtlasTileTexels;
-    const float  NdotL           = saturate(dot(Normal, LightDirToFrag));
-    const float3 OffsetPos       = FragmentPos + Normal * (WorldTexel * 1.4 * saturate(1.0 - NdotL));
+    const float  SpotCos         = clamp(Light.Angles.y, 1e-3, 1.0);
+    const float  TanHalfFov      = bSpot ? sqrt(1.0 - SpotCos * SpotCos) / SpotCos : 1.0;
+    const float3 AbsToFrag       = abs(LightToFrag);
+    const float  AxisDepth       = bSpot ? -dot(LightToFrag, normalize(Light.Direction.xyz)) : max(AbsToFrag.x, max(AbsToFrag.y, AbsToFrag.z));
+    const float  WorldTexel      = 2.0 * TanHalfFov * max(AxisDepth, 0.0) / AtlasTileTexels;
 
-    // Constant, slope and tile-quantization terms, since a fixed bias tuned for 4096 texels self-shadows at 512.
-    const float SlopeFactor = sqrt(max(1.0 - NdotL * NdotL, 0.0));
-    const float Bias        = kLocalShadowConstantBias + kShadowSlopeBias * SlopeFactor + 1.5 / AtlasTileTexels;
+    const float  NdotL       = saturate(dot(Normal, LightDirToFrag));
+    const float  SlopeFactor = sqrt(max(1.0 - NdotL * NdotL, 0.0));
+    const float  DepthBias   = WorldTexel * (kLocalShadowDepthBiasTexels + kLocalShadowSlopeBiasTexels * SlopeFactor);
+    const float3 OffsetPos   = FragmentPos + Normal * (WorldTexel * kLocalShadowNormalBiasTexels * saturate(1.0 - NdotL))
+                             + LightDirToFrag * DepthBias;
 
     float3 ProjCoords;
     if (bSpot)
@@ -207,18 +234,17 @@ float ComputeLocalShadow(FLight Light, float3 FragmentPos, float3 Normal)
         return 1.0;
     }
 
-    const float  RefDepth = ProjCoords.z - Bias;
+    const float  RefDepth = ProjCoords.z - kLocalShadowConstantBias;
     const float2 BaseUV   = ShadowTile.AtlasUVOffset + saturate(ProjCoords.xy * 0.5 + 0.5) * ShadowTile.AtlasUVScale;
     // Taps clamp half a texel inside the face rect so the comparison footprint never reads a neighboring tile.
     const float2 TileMin  = ShadowTile.AtlasUVOffset + TexelUV * 0.5;
     const float2 TileMax  = ShadowTile.AtlasUVOffset + ShadowTile.AtlasUVScale - TexelUV * 0.5;
     if (HasFlag(Light.Flags, ELightFlags::Area))
     {
-        const float3 A = abs(OffsetPos - Light.Position);
         const float4 Clip = WorldToClip(FragmentPos);
         const float2 Pixel = (Clip.xy / max(Clip.w, 1e-6) * 0.5 + 0.5) * float2(GetScreenSize());
-        return AreaLightShadow(Light, ShadowAtlas(), BaseUV, TexelUV, TileMin, TileMax, RefDepth, max(A.x, max(A.y, A.z)),
-                               AtlasTileTexels, InterleavedGradientNoise(Pixel) * TWO_PI);
+        return AreaLightShadow(Light, ShadowAtlas(), BaseUV, TexelUV, TileMin, TileMax, CubeFaceLocal(OffsetPos - Light.Position, Face),
+                               CubeFaceLocal(Normal, Face), AtlasTileTexels, InterleavedGradientNoise(Pixel) * TWO_PI);
     }
 
     const FShadowPCF PCF = { ShadowAtlas(), BaseUV, TexelUV, RefDepth, float2(0.0, 0.0), TileMin, TileMax };

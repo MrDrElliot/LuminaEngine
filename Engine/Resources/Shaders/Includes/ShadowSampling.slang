@@ -183,7 +183,11 @@ float SunOccluderDepthWS(FLight Light, float3 WorldPos)
 
 // Point and spot RefDepth is NDC z from the face VP, which clusters near 1.0 and needs a tiny bias.
 static const float kLocalShadowConstantBias = 0.00005;
-static const float kShadowSlopeBias = 0.0003;
+
+// Point and spot receivers move toward the light and off the surface by these many texels of their own footprint.
+static const float kLocalShadowDepthBiasTexels  = 1.0;
+static const float kLocalShadowSlopeBiasTexels  = 1.0;
+static const float kLocalShadowNormalBiasTexels = 1.4;
 
 // tan(80 degrees). Past it the plane estimate is untrustworthy, and a normal-mapped shading normal can swing it.
 static const float kMaxReceiverSlope = 5.67;

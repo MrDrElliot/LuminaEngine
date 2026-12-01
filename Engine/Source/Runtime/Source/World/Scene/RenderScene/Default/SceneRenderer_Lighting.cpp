@@ -483,6 +483,10 @@ namespace Lumina
             RHI::FPipelineH SlotPipeline = FindComputePipeline(BinnedDeferredSlotShaders[Slot], DeferredSpec);
             if (!SlotPipeline)
             {
+                if (bCapturingProbe)
+                {
+                    bProbeBakeFellBack.store(true, std::memory_order_release);
+                }
                 const FShaderH DefaultDeferred = DefaultMaterialStage(EMaterialShaderStage::Deferred);
                 SlotPipeline = GetOrCreateComputePipeline(DefaultDeferred != nullptr ? DefaultDeferred : BinnedDeferredSlotShaders[Slot], DeferredSpec);
             }

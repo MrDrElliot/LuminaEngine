@@ -189,6 +189,10 @@ namespace Lumina
             },
             [&](FGraphicsPipelineKey& Key, const FMeshDrawCommand&)
             {
+                if (bCapturingProbe)
+                {
+                    bProbeBakeFellBack.store(true, std::memory_order_release);
+                }
                 Key.MS               = DefaultMaterialStage(EMaterialShaderStage::VisBufferMesh);
                 Key.PS               = VisPixel;
                 Key.bVisBufferMasked = false;

@@ -1952,6 +1952,12 @@ namespace Lumina
         uint32                                  ProbeBakeViewSize  = 0;
         TAtomic<uint32>                         CompletedProbeBakes{0};
         bool                                    bCapturingProbe       = false;
+        // Set when a bake shaded a slot as the default material because its pipeline was still compiling.
+        TAtomic<bool>                           bProbeBakeFellBack{false};
+        // Resolve table generation the probes last saw, and frames since it or a fallback last changed.
+        uint32                                  ProbeObservedGeneration = 0;
+        uint32                                  ProbeQuietFrames        = 0;
+        bool                                    bProbeContentStale      = false;
 
         // The first shadow pass to open each atlas this frame clears it through LoadOp; the rest load.
         bool                                    bLocalAtlasClearedThisFrame = false;
