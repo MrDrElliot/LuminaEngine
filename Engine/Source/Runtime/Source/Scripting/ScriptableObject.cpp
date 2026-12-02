@@ -503,8 +503,8 @@ namespace Lumina
         // Mints every class this generation declares and lays it out, then runs its C# initializers into its CDO.
         void MintAndLayOut(const TVector<const Scripting::FManagedTypeDefinition*>& Descs)
         {
-            bool bMintedAny = false;
             TVector<CScriptClass*> NeedDefaults;
+            TVector<CScriptClass*> MintedClasses;
             for (const Scripting::FManagedTypeDefinition* Desc : Descs)
             {
                 if (CScriptClass* Minted = FScriptableRegistry::Mint(*Desc->TypeName, Desc->NativeBaseName, Desc->OverriddenEvents))
@@ -555,15 +555,21 @@ namespace Lumina
                         // An unbound instance reads native-backed fields as zero, so the schema never shows an edited initializer.
                         NeedDefaults.Add(Minted);
                     }
-
-                    bMintedAny = true;
+                    
+                    MintedClasses.Add(Minted);
                 }
             }
 
             // Finalize registration + create CDOs so FindObject<CClass>(name) / NewObject(class) work.
-            if (bMintedAny)
+            if (!MintedClasses.IsEmpty())
             {
                 RegisterPendingTypes();
+            }
+            
+            // Link every minted class so OwnFunctions/inherited members flatten into AllFunctions/AllProperties.
+            for (CScriptClass* Minted : MintedClasses)
+            {
+                Minted->Link();
             }
 
             // It runs on the managed side because an initializer is an arbitrary C# expression.
