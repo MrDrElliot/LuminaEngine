@@ -1195,6 +1195,56 @@ TEST_F(PhysicsSceneLifecycle, CrouchKeepsTheFeetAndWaitsForRoomToStand)
     EXPECT_EQ(Stands, 1);
 }
 
+// A character another peer controls takes the velocity, ground and crouch it is sent, and stands when told even under a ceiling, since the host found the room.
+TEST_F(PhysicsSceneLifecycle, AMirroredCharacterFollowsTheMovementStateItIsSent)
+{
+    SpawnFloor();
+
+    const ECS::FEntity Character = Registry->Create();
+    Registry->Emplace<STransformComponent>(Character).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+    Registry->Emplace<SCharacterPhysicsComponent>(Character);
+    Registry->Emplace<SCharacterMovementComponent>(Character);
+
+    auto Step = [&](int32 Steps)
+    {
+        for (int32 Index = 0; Index < Steps; ++Index)
+        {
+            Scene->Update(Dt);
+            World->FlushCommands();
+            World->GetEvents().Advance();
+        }
+    };
+
+    Step(30);
+    const SCharacterPhysicsComponent& Physics = Registry->Get<SCharacterPhysicsComponent>(Character);
+    ASSERT_TRUE(Physics.Character);
+    const float Feet = CapsuleBottom(Physics);
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::FollowTransform);
+
+    SCharacterMovementComponent& Movement = Registry->Get<SCharacterMovementComponent>(Character);
+    Movement.Velocity       = FVector3(3.0f, 0.0f, 0.0f);
+    Movement.bGrounded      = true;
+    Movement.bWantsToCrouch = true;
+    Step(2);
+    EXPECT_EQ(Movement.Velocity, FVector3(3.0f, 0.0f, 0.0f)) << "following the pose leaves the velocity it was sent";
+    EXPECT_EQ(Physics.Character->Velocity, Movement.Velocity);
+    EXPECT_TRUE(Physics.Character->bGrounded);
+    EXPECT_TRUE(Movement.bIsCrouched);
+    EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Movement.CrouchHalfHeight);
+
+    const float CrouchedTop = Feet + 2.0f * (Movement.CrouchHalfHeight + Physics.Radius);
+    const ECS::FEntity Ceiling = Registry->Create();
+    Registry->Emplace<STransformComponent>(Ceiling).SetLocation(FVector3(0.0f, CrouchedTop + 0.3f, 0.0f));
+    Registry->Emplace<SRigidBodyComponent>(Ceiling).BodyType = EBodyType::Static;
+    Registry->Emplace<SBoxColliderComponent>(Ceiling).HalfExtent = FVector3(5.0f, 0.25f, 5.0f);
+    Step(2);
+
+    Movement.bWantsToCrouch = false;
+    Step(2);
+    EXPECT_FALSE(Movement.bIsCrouched) << "a mirrored character stands when the host did";
+    EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Physics.HalfHeight);
+}
+
 // A runtime resize reaches the running character and its proxy shape without rebuilding it.
 TEST_F(PhysicsSceneLifecycle, ResizingACharacterAppliesInPlace)
 {

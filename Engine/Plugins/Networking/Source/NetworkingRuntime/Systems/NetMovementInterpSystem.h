@@ -7,6 +7,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "Components/RepTransformComponent.h"
 #include "World/Entity/Components/CharacterComponent.h"
+#include "World/Entity/Components/CharacterControllerComponent.h"
 #include "NetMovementInterpSystem.generated.h"
 
 namespace Lumina
@@ -34,7 +35,7 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Write<FRepTransform>, ECS::Write<STransformComponent>, ECS::Read<SNetworkComponent>> Proxies;
-        ECS::TQuery<ECS::Write<SCharacterMovementComponent>> Movers;
+        ECS::TQuery<ECS::Write<SCharacterMovementComponent>, ECS::Read<SCharacterControllerComponent>> Movers;
         TResMut<FNetInterpClock> Clock;
     };
 }

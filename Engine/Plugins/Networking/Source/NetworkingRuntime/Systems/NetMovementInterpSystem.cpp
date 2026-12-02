@@ -86,11 +86,22 @@ namespace Lumina
             FVector3 Velocity;
             Rep.Ring.Evaluate(RenderTime, Pos, Rot, Velocity, bExtrapolate, MaxExtrap, TeleportDistance);
 
-            // The host's own motion between the samples, since a difference per physics step reads zero on a frame that steps twice.
-            const SCharacterMovementComponent* Mover = Movers.TryGetUntracked<SCharacterMovementComponent>(Entity);
-            if (Mover != nullptr && Mover->Velocity != Velocity)
+            // The host's own motion and movement state at the rendered time, since a difference per physics step reads zero on a frame that steps twice.
+            if (const SCharacterMovementComponent* Mover = Movers.TryGetUntracked<SCharacterMovementComponent>(Entity))
             {
-                Movers.TryGet<SCharacterMovementComponent>(Entity)->Velocity = Velocity;
+                const uint8 MoveState = Rep.Ring.MoveStateAt(RenderTime);
+                const bool  bGrounded = (MoveState & FNetCharacterMoveState::Grounded) != 0;
+                const bool  bCrouched = (MoveState & FNetCharacterMoveState::Crouched) != 0;
+                const int32 JumpCount = FNetCharacterMoveState::JumpCountOf(MoveState);
+                if (Mover->Velocity != Velocity || Mover->bGrounded != bGrounded || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
+                {
+                    // Crouch is asked for rather than set, so the physics step resizes the capsule as it does on the host.
+                    SCharacterMovementComponent& Movement = *Movers.TryGet<SCharacterMovementComponent>(Entity);
+                    Movement.Velocity       = Velocity;
+                    Movement.bGrounded      = bGrounded;
+                    Movement.bWantsToCrouch = bCrouched;
+                    Movement.JumpCount      = JumpCount;
+                }
             }
 
             // Scale isn't interpolated; apply the latest replicated value, else keep the local scale.

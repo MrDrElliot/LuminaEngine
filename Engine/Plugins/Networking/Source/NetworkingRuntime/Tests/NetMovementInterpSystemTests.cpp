@@ -117,3 +117,32 @@ TEST(NetMovementInterpSystem, NullFallbackConstantsMatchSettingsDefaults)
     EXPECT_FLOAT_EQ(Settings->MaxExtrapolation, CNetworkSettings::kDefaultMaxExtrapolation);
     EXPECT_FLOAT_EQ(Settings->InterpBufferIntervals, CNetworkSettings::kDefaultInterpBufferIntervals);
 }
+
+// The speed between the samples around the rendered time, and the movement state sent with the newest of them.
+TEST(NetMovementInterpSystem, ProxyCharacterTakesVelocityAndMoveStateFromItsSamples)
+{
+    FInterpWorld Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry();
+    const ECS::FEntity Character = Registry.Create();
+    Registry.Emplace<STransformComponent>(Character);
+    Registry.Emplace<SNetworkComponent>(Character).LocalRole = ENetRole::SimulatedProxy;
+    Registry.Emplace<SCharacterMovementComponent>(Character);
+    Registry.Emplace<SCharacterControllerComponent>(Character);
+
+    constexpr double SampleInterval = 0.05;
+    const uint8 CrouchedAfterAJump = FNetCharacterMoveState::Pack(true, true, 1);
+    FNetInterpState& Ring = Registry.Emplace<FRepTransform>(Character).Ring;
+    for (int32 Sample = 0; Sample <= 4; ++Sample)
+    {
+        Ring.Push(Sample * SampleInterval, FVector3(Sample * 0.1f, 0.0f, 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f), Sample == 0 ? 0 : CrouchedAfterAJump);
+    }
+    Fixture.Clock().LatestServerTime = 4 * SampleInterval;
+    Fixture.Tick();
+
+    const SCharacterMovementComponent& Movement = Registry.Get<ECS::Read<SCharacterMovementComponent>>(Character);
+    EXPECT_NEAR(Movement.Velocity.x, 2.0f, 1e-3f);
+    EXPECT_TRUE(Movement.bGrounded);
+    EXPECT_TRUE(Movement.bWantsToCrouch) << "crouch is asked for, so the physics step resizes the capsule";
+    EXPECT_FALSE(Movement.bIsCrouched);
+    EXPECT_EQ(Movement.JumpCount, 1);
+}

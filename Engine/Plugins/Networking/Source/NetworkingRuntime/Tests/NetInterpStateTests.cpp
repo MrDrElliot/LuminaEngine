@@ -131,3 +131,29 @@ TEST(NetInterpState, ExtrapolationKeepsTheLastSpeedUntilItCaps)
     EXPECT_NEAR(VelocityX(Ring, Interval + 0.05), 2.0f, 1e-4f);
     EXPECT_FLOAT_EQ(VelocityX(Ring, Interval + 1.0), 0.0f);
 }
+
+TEST(NetInterpState, MoveStateHoldsTheSampleAtOrBeforeRenderTime)
+{
+    FNetInterpState Ring;
+    for (int32 Sample = 0; Sample < 3; ++Sample)
+    {
+        Ring.Push(Sample * Interval, FVector3(0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f), static_cast<uint8>(Sample + 1));
+    }
+    EXPECT_EQ(Ring.MoveStateAt(-1.0), 1);
+    EXPECT_EQ(Ring.MoveStateAt(Interval * 0.5), 1);
+    EXPECT_EQ(Ring.MoveStateAt(Interval), 2);
+    EXPECT_EQ(Ring.MoveStateAt(Interval * 5.0), 3);
+}
+
+TEST(NetInterpState, MoveStatePacksBothFlagsAndClampsTheJumpCount)
+{
+    const uint8 Grounded = FNetCharacterMoveState::Pack(true, false, 1000);
+    EXPECT_NE(Grounded & FNetCharacterMoveState::Grounded, 0);
+    EXPECT_EQ(Grounded & FNetCharacterMoveState::Crouched, 0);
+    EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(Grounded), FNetCharacterMoveState::MaxJumpCount);
+
+    const uint8 Crouched = FNetCharacterMoveState::Pack(false, true, -3);
+    EXPECT_EQ(Crouched & FNetCharacterMoveState::Grounded, 0);
+    EXPECT_NE(Crouched & FNetCharacterMoveState::Crouched, 0);
+    EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(Crouched), 0);
+}

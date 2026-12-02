@@ -5,12 +5,30 @@
 
 namespace Lumina
 {
+    // A character's grounded and crouched flags and jump count, in the one byte its pose record carries.
+    struct FNetCharacterMoveState
+    {
+        static constexpr uint8 Grounded     = 1 << 0;
+        static constexpr uint8 Crouched     = 1 << 1;
+        static constexpr int32 JumpShift    = 2;
+        static constexpr int32 MaxJumpCount = 0xFF >> JumpShift;
+
+        static uint8 Pack(bool bGrounded, bool bCrouched, int32 JumpCount)
+        {
+            const int32 Jumps = Math::Clamp(JumpCount, 0, MaxJumpCount);
+            return static_cast<uint8>((bGrounded ? Grounded : 0) | (bCrouched ? Crouched : 0) | (Jumps << JumpShift));
+        }
+
+        static int32 JumpCountOf(uint8 State) { return State >> JumpShift; }
+    };
+
     // One timestamped transform sample for client snapshot interpolation. Time is server time.
     struct FNetInterpSample
     {
         double   Time = 0.0;
         FVector3 Pos;
         FQuat    Rot;
+        uint8    MoveState = 0;
     };
 
     // Per-entity ring of a SimulatedProxy's recent samples, rendered InterpDelay behind the newest server time.
@@ -36,18 +54,29 @@ namespace Lumina
             return (NewestT - Oldest) / static_cast<double>(Count - 1);
         }
 
-        void Push(double Time, const FVector3& Pos, const FQuat& Rot)
+        void Push(double Time, const FVector3& Pos, const FQuat& Rot, uint8 MoveState = 0)
         {
             if (Count < Capacity)
             {
-                Samples[(Head + Count) % Capacity] = { Time, Pos, Rot };
+                Samples[(Head + Count) % Capacity] = { Time, Pos, Rot, MoveState };
                 ++Count;
             }
             else
             {
-                Samples[Head] = { Time, Pos, Rot }; // overwrite oldest
+                Samples[Head] = { Time, Pos, Rot, MoveState }; // overwrite oldest
                 Head = (Head + 1) % Capacity;
             }
+        }
+
+        // The movement state of the newest sample at or before RenderTime, held rather than blended, so a landing shows when the pose lands.
+        uint8 MoveStateAt(double RenderTime) const
+        {
+            uint8 State = Count > 0 ? Logical(0).MoveState : 0;
+            for (int i = 1; i < Count && Logical(i).Time <= RenderTime; ++i)
+            {
+                State = Logical(i).MoveState;
+            }
+            return State;
         }
 
         // A jump this far was a teleport, so it lands at B's time instead of sliding or extrapolating along it.
@@ -133,6 +162,9 @@ namespace Lumina
 
         // A character's view pitch as last sent, in the same steps the wire carries.
         int8  LastSentPitch     = 0;
+
+        // A character's FNetCharacterMoveState as last sent.
+        uint8 LastSentMoveState = 0;
 
         FNetChangeSeq ChangeSeq;
 

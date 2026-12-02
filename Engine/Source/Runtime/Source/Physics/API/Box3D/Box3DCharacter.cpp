@@ -450,8 +450,10 @@ namespace Lumina::Physics
             return;
         }
 
+        // A mirrored character stands when the host did, which already found the room.
         FPhysicsCharacterHandle& Character = *Physics.Character;
-        if (!bWantsCrouched && !HasRoomToStand(Character, Physics.HalfHeight, Entity))
+        const bool bMirrored = Character.NetDrive == (uint8)ECharacterNetDrive::FollowTransform;
+        if (!bWantsCrouched && !bMirrored && !HasRoomToStand(Character, Physics.HalfHeight, Entity))
         {
             return;
         }
@@ -1192,12 +1194,17 @@ namespace Lumina::Physics
             return;
         }
 
-        // CNetMovementInterpSystem writes the velocity from the samples it interpolates, so this only follows the pose.
+        // CNetMovementInterpSystem writes the velocity, grounded state and crouch request from the samples it interpolates, so this only follows them.
         const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         Character.Position = Pose.GetLocation();
         Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
+        Character.bGrounded = Movement.bGrounded;
         Character.bAwaitingGround = false;
+        if ((Movement.bWantsToCrouch && Movement.bCanCrouch) != Movement.bIsCrouched)
+        {
+            UpdateCrouch(Entity, Physics, Movement);
+        }
         Physics.LastBodyPosition = Character.Position;
         Physics.LastBodyRotation = Character.Rotation;
         PlaceProxy(Character);

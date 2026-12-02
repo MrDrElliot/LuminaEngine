@@ -23,6 +23,7 @@ namespace
             Extract.OwnerConn.Add(0);
             Extract.Flags.Add(NETREC_None);
             Extract.Pitch.Add(0);
+            Extract.MoveState.Add(0);
             Extract.Seq.Emplace();
         }
         return Extract;

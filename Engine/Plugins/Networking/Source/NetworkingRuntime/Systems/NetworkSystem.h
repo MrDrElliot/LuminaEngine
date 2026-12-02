@@ -24,8 +24,9 @@ namespace Lumina
             FQuat       Rot;
             bool        bScale = false;
             FVector3    Scale  = FVector3(1.0f);
-            bool        bPitch = false;
-            int8        Pitch  = 0;
+            bool        bCharacter = false;
+            int8        Pitch      = 0;
+            uint8       MoveState  = 0;
         };
 
         NETWORKINGRUNTIME_API void WriteTransformRecord(FNetArchive& Writer, const FTransformSendRecord& R, const FVector3& Anchor);

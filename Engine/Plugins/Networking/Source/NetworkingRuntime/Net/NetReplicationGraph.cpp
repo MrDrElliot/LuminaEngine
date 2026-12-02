@@ -7,6 +7,7 @@
 #include "Components/NetworkComponent.h"
 #include "Components/RepTransformComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/CharacterControllerComponent.h"
 #include "World/Net/NetGUID.h"
 #include "Net/NetReplication.h"
@@ -18,11 +19,11 @@ namespace Lumina::NetGraph
     // Deterministic viewpoint anchor pick for a connection owning more than one record, independent of extract order.
     static bool IsBetterViewpointAnchor(const FNetExtract& Out, uint32 CandidateRec, uint32 CurrentRec)
     {
-        const bool bCandidatePitch = (Out.Flags[CandidateRec] & NETREC_HasPitch) != 0;
-        const bool bCurrentPitch   = (Out.Flags[CurrentRec]   & NETREC_HasPitch) != 0;
-        if (bCandidatePitch != bCurrentPitch)
+        const bool bCandidateCharacter = (Out.Flags[CandidateRec] & NETREC_Character) != 0;
+        const bool bCurrentCharacter   = (Out.Flags[CurrentRec]   & NETREC_Character) != 0;
+        if (bCandidateCharacter != bCurrentCharacter)
         {
-            return bCandidatePitch;
+            return bCandidateCharacter;
         }
         return Out.Guid[CandidateRec] < Out.Guid[CurrentRec];
     }
@@ -53,6 +54,7 @@ namespace Lumina::NetGraph
         // Every entity has a transform, so joining the universal pool would be a regression.
         auto TformStorage = Registry.GetStorage<STransformComponent>();
         auto ControllerStorage = Registry.GetStorage<SCharacterControllerComponent>();
+        auto MovementStorage   = Registry.GetStorage<SCharacterMovementComponent>();
 
         if (N > 0)
         {
@@ -92,6 +94,7 @@ namespace Lumina::NetGraph
                         L.OwnerConn.Add(Net.OwningConnectionId);
                         L.Flags.Add(Flags);
                         L.Pitch.Add(0);
+                        L.MoveState.Add(0);
                         L.Seq.Emplace();
                         continue;
                     }
@@ -122,12 +125,17 @@ namespace Lumina::NetGraph
                     const NetQuantize::FQuantizedQuat   QRot   = NetQuantize::FQuantizedQuat::FromQuat(Rot);
                     const NetQuantize::FQuantizedVector QScale = NetQuantize::FQuantizedVector::FromVector(Scale, NetQuantize::ScaleQuantum);
 
-                    // Other players see where a character looks, so its pitch moves the record like its pose does.
+                    // Other players see where a character looks and whether it stands, crouches or jumps, so those move the record like its pose does.
                     int8 Pitch = 0;
+                    uint8 MoveState = 0;
                     if (ControllerStorage.Contains(E))
                     {
                         Pitch = QuantizeViewPitch(ControllerStorage.Get(E).LookInput.y);
-                        Flags |= NETREC_HasPitch;
+                        if (const SCharacterMovementComponent* Movement = MovementStorage.TryGet(E))
+                        {
+                            MoveState = FNetCharacterMoveState::Pack(Movement->bGrounded, Movement->bIsCrouched, Movement->JumpCount);
+                        }
+                        Flags |= NETREC_Character;
                     }
 
                     // A non-movement entity's pose only ever rides the spawn baseline, so it skips this gate.
@@ -135,11 +143,12 @@ namespace Lumina::NetGraph
                     if (bMovement)
                     {
                         FRepTransform& Rep = RepStorage.Get(E);
-                        const bool bPitchChanged = (Flags & NETREC_HasPitch) && Pitch != Rep.LastSentPitch;
-                        if (!Rep.bSendCacheValid || QPos != Rep.LastSentPos || QRot != Rep.LastSentRot || bPitchChanged) { ++Rep.ChangeSeq.Pose; }
+                        const bool bCharacterChanged = (Flags & NETREC_Character) && (Pitch != Rep.LastSentPitch || MoveState != Rep.LastSentMoveState);
+                        if (!Rep.bSendCacheValid || QPos != Rep.LastSentPos || QRot != Rep.LastSentRot || bCharacterChanged) { ++Rep.ChangeSeq.Pose; }
                         if (!Rep.bSendCacheValid || QScale != Rep.LastSentScale)                                         { ++Rep.ChangeSeq.Scale; }
                         Seq = Rep.ChangeSeq;
                         Rep.LastSentPitch   = Pitch;
+                        Rep.LastSentMoveState = MoveState;
                         Rep.LastSentPos     = QPos;
                         Rep.LastSentRot     = QRot;
                         Rep.LastSentScale   = QScale;
@@ -155,6 +164,7 @@ namespace Lumina::NetGraph
                     L.OwnerConn.Add(Net.OwningConnectionId);
                     L.Flags.Add(Flags);
                     L.Pitch.Add(Pitch);
+                    L.MoveState.Add(MoveState);
                     L.Seq.Add(Seq);
                 }
             }, 256);
@@ -171,6 +181,7 @@ namespace Lumina::NetGraph
         Out.OwnerConn.Reserve(Total);
         Out.Flags.Reserve(Total);
         Out.Pitch.Reserve(Total);
+        Out.MoveState.Reserve(Total);
         Out.Seq.Reserve(Total);
 
         for (uint32 t = 0; t < NumThreads; ++t)
@@ -188,6 +199,7 @@ namespace Lumina::NetGraph
                 Out.OwnerConn.Add(L.OwnerConn[i]);
                 Out.Flags.Add(L.Flags[i]);
                 Out.Pitch.Add(L.Pitch[i]);
+                Out.MoveState.Add(L.MoveState[i]);
                 Out.Seq.Add(L.Seq[i]);
                 if (L.OwnerConn[i] != 0)
                 {
