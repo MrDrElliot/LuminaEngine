@@ -5,18 +5,17 @@
 
 namespace Lumina
 {
-    // A character's grounded and crouched flags and jump count, in the one byte its pose record carries.
+    // A character's crouched flag and jump count, in the one byte its pose record carries, since the client finds its own ground.
     struct FNetCharacterMoveState
     {
-        static constexpr uint8 Grounded     = 1 << 0;
-        static constexpr uint8 Crouched     = 1 << 1;
-        static constexpr int32 JumpShift    = 2;
+        static constexpr uint8 Crouched     = 1 << 0;
+        static constexpr int32 JumpShift    = 1;
         static constexpr int32 MaxJumpCount = 0xFF >> JumpShift;
 
-        static uint8 Pack(bool bGrounded, bool bCrouched, int32 JumpCount)
+        static uint8 Pack(bool bCrouched, int32 JumpCount)
         {
             const int32 Jumps = Math::Clamp(JumpCount, 0, MaxJumpCount);
-            return static_cast<uint8>((bGrounded ? Grounded : 0) | (bCrouched ? Crouched : 0) | (Jumps << JumpShift));
+            return static_cast<uint8>((bCrouched ? Crouched : 0) | (Jumps << JumpShift));
         }
 
         static int32 JumpCountOf(uint8 State) { return State >> JumpShift; }
@@ -166,7 +165,7 @@ namespace Lumina
         // A character's FNetCharacterMoveState as last sent.
         uint8 LastSentMoveState = 0;
 
-        // Set once a sample's movement state reached the character, so the first one primes it instead of reading as a landing or a jump.
+        // Set once a sample's movement state reached the character, so the first one primes it instead of reading as a jump.
         bool bMoveStateApplied = false;
 
         FNetChangeSeq ChangeSeq;

@@ -81,7 +81,7 @@ TEST(NetTransformRecord, ACharacterRecordCarriesItsMoveStateIntoTheRing)
     FTransformSendRecord Record = MakeRecord(ENetLODTier::Near, YawQuat(30.0f));
     Record.bCharacter = true;
     Record.Pitch      = QuantizeViewPitch(20.0f);
-    Record.MoveState  = FNetCharacterMoveState::Pack(true, true, 2);
+    Record.MoveState  = FNetCharacterMoveState::Pack(true, 2);
     EXPECT_EQ(RoundTrip(Record).MoveState, Record.MoveState);
 
     Record.bCharacter = false;

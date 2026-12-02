@@ -145,15 +145,15 @@ TEST(NetInterpState, MoveStateHoldsTheSampleAtOrBeforeRenderTime)
     EXPECT_EQ(Ring.MoveStateAt(Interval * 5.0), 3);
 }
 
-TEST(NetInterpState, MoveStatePacksBothFlagsAndClampsTheJumpCount)
+TEST(NetInterpState, MoveStatePacksCrouchAndClampsTheJumpCount)
 {
-    const uint8 Grounded = FNetCharacterMoveState::Pack(true, false, 1000);
-    EXPECT_NE(Grounded & FNetCharacterMoveState::Grounded, 0);
-    EXPECT_EQ(Grounded & FNetCharacterMoveState::Crouched, 0);
-    EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(Grounded), FNetCharacterMoveState::MaxJumpCount);
+    const uint8 Standing = FNetCharacterMoveState::Pack(false, 1000);
+    EXPECT_EQ(Standing & FNetCharacterMoveState::Crouched, 0);
+    EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(Standing), FNetCharacterMoveState::MaxJumpCount);
 
-    const uint8 Crouched = FNetCharacterMoveState::Pack(false, true, -3);
-    EXPECT_EQ(Crouched & FNetCharacterMoveState::Grounded, 0);
+    const uint8 Crouched = FNetCharacterMoveState::Pack(true, -3);
     EXPECT_NE(Crouched & FNetCharacterMoveState::Crouched, 0);
     EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(Crouched), 0);
+
+    EXPECT_EQ(FNetCharacterMoveState::JumpCountOf(FNetCharacterMoveState::Pack(true, 5)), 5);
 }

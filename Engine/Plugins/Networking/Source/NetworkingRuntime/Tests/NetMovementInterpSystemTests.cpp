@@ -130,7 +130,7 @@ TEST(NetMovementInterpSystem, ProxyCharacterTakesVelocityAndMoveStateFromItsSamp
     Registry.Emplace<SCharacterControllerComponent>(Character);
 
     constexpr double SampleInterval = 0.05;
-    const uint8 CrouchedAfterAJump = FNetCharacterMoveState::Pack(true, true, 1);
+    const uint8 CrouchedAfterAJump = FNetCharacterMoveState::Pack(true, 1);
     FNetInterpState& Ring = Registry.Emplace<FRepTransform>(Character).Ring;
     for (int32 Sample = 0; Sample <= 4; ++Sample)
     {
@@ -141,14 +141,14 @@ TEST(NetMovementInterpSystem, ProxyCharacterTakesVelocityAndMoveStateFromItsSamp
 
     const SCharacterMovementComponent& Movement = Registry.Get<ECS::Read<SCharacterMovementComponent>>(Character);
     EXPECT_NEAR(Movement.Velocity.x, 2.0f, 1e-3f);
-    EXPECT_TRUE(Movement.bGrounded);
+    EXPECT_FALSE(Movement.bGrounded) << "the client finds its own ground, so nothing here sets it";
     EXPECT_TRUE(Movement.bWantsToCrouch) << "crouch is asked for, so the physics step resizes the capsule";
     EXPECT_FALSE(Movement.bIsCrouched);
     EXPECT_EQ(Movement.JumpCount, 1);
 }
 
-// A proxy lands and jumps when its rendered samples do, but the first state it is given only primes it.
-TEST(NetMovementInterpSystem, ProxyCharacterStagesLandingsAndRaisesJumpsFromItsSamples)
+// A proxy jumps when its rendered samples do, but the first state it is given only primes it.
+TEST(NetMovementInterpSystem, ProxyCharacterRaisesJumpsFromItsSamples)
 {
     FInterpWorld Fixture;
     ECS::FRegistry& Registry = Fixture.Registry();
@@ -159,8 +159,8 @@ TEST(NetMovementInterpSystem, ProxyCharacterStagesLandingsAndRaisesJumpsFromItsS
     Registry.Emplace<SCharacterControllerComponent>(Character);
 
     constexpr double SampleInterval = 0.05;
-    const uint8 Airborne = FNetCharacterMoveState::Pack(false, false, 1);
-    const uint8 Grounded = FNetCharacterMoveState::Pack(true, false, 0);
+    const uint8 Airborne = FNetCharacterMoveState::Pack(false, 1);
+    const uint8 Grounded = FNetCharacterMoveState::Pack(false, 0);
     const float  Heights[] = { 0.2f, 0.1f, 0.0f, 0.0f, 0.1f, 0.2f };
     const uint8  States[]  = { Airborne, Airborne, Grounded, Grounded, Airborne, Airborne };
     FNetInterpState& Ring = Registry.Emplace<FRepTransform>(Character).Ring;
@@ -180,15 +180,11 @@ TEST(NetMovementInterpSystem, ProxyCharacterStagesLandingsAndRaisesJumpsFromItsS
         Fixture.Tick();
     };
 
-    const auto PendingLanding = [&]() { return Registry.Get<SCharacterMovementComponent>(Character).bPendingLanding; };
-
     TickAt(0.1);
-    EXPECT_FALSE(PendingLanding()) << "the first state primes the character";
     EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a proxy that appears mid-jump did not just jump";
 
     TickAt(0.2);
-    EXPECT_TRUE(PendingLanding()) << "physics raises the landing once it has found the ground";
-    Registry.Get<SCharacterMovementComponent>(Character).bPendingLanding = false;
+    EXPECT_EQ(Registry.Get<SCharacterMovementComponent>(Character).JumpCount, 0);
     EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a landing resets the jump count, which is not a jump";
 
     TickAt(0.3);
@@ -197,5 +193,4 @@ TEST(NetMovementInterpSystem, ProxyCharacterStagesLandingsAndRaisesJumpsFromItsS
     EXPECT_EQ((*Jumps.begin()).Entity, Character);
     EXPECT_EQ((*Jumps.begin()).JumpCount, 1);
     EXPECT_NEAR((*Jumps.begin()).Velocity.y, 2.0f, 1e-3f);
-    EXPECT_FALSE(PendingLanding());
 }

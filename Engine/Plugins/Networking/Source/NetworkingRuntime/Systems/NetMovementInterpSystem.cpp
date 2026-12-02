@@ -90,11 +90,9 @@ namespace Lumina
             if (const SCharacterMovementComponent* Mover = Movers.TryGetUntracked<SCharacterMovementComponent>(Entity))
             {
                 const uint8 MoveState = Rep.Ring.MoveStateAt(RenderTime);
-                const bool  bGrounded = (MoveState & FNetCharacterMoveState::Grounded) != 0;
                 const bool  bCrouched = (MoveState & FNetCharacterMoveState::Crouched) != 0;
                 const int32 JumpCount = FNetCharacterMoveState::JumpCountOf(MoveState);
-                // The first state only primes the character, so a proxy that appears grounded or mid-jump raises nothing.
-                const bool bLanded = Rep.bMoveStateApplied && bGrounded && !Mover->bGrounded;
+                // The first state only primes the character, so a proxy that appears mid-jump raises nothing.
                 const bool bJumped = Rep.bMoveStateApplied && JumpCount > Mover->JumpCount;
                 RepMut.SetIfChanged(&FRepTransform::bMoveStateApplied, true);
                 if (bJumped)
@@ -105,16 +103,13 @@ namespace Lumina
                     Event.JumpCount = JumpCount;
                     Event.Velocity  = Velocity;
                 }
-                if (Mover->Velocity != Velocity || Mover->bGrounded != bGrounded || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
+                if (Mover->Velocity != Velocity || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
                 {
                     // Crouch is asked for rather than set, so the physics step resizes the capsule as it does on the host.
                     SCharacterMovementComponent& Movement = *Movers.TryGet<SCharacterMovementComponent>(Entity);
                     Movement.Velocity       = Velocity;
-                    Movement.bGrounded      = bGrounded;
                     Movement.bWantsToCrouch = bCrouched;
                     Movement.JumpCount      = JumpCount;
-                    // Physics raises it once it has found what the character landed on.
-                    Movement.bPendingLanding |= bLanded;
                 }
             }
 

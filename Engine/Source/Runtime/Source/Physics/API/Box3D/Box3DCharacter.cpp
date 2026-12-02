@@ -41,6 +41,9 @@ namespace Lumina::Physics
         // How far past a ledge's edge the floor under a step is read, enough to clear the bevel of a worn edge.
         constexpr float kLedgeProbeInset = 0.05f;
 
+        // How far below a followed character that was airborne the floor can be and still count as landed.
+        constexpr float kFollowLandingReach = 0.05f;
+
         // A couple of seconds of fixed steps, long past any deferred collider build.
         constexpr uint32 kAwaitingGroundWarnSteps = 120;
 
@@ -291,14 +294,14 @@ namespace Lumina::Physics
         }
 
         // For a character something else places, the ground is found the way the step's drop probe finds it.
-        void ProbeGround(FPhysicsCharacterHandle& Character, ECS::FEntity Entity)
+        bool ProbeGround(FPhysicsCharacterHandle& Character, ECS::FEntity Entity, float Reach)
         {
             FMoverPlanes Gathered;
             InitMoverQuery(Gathered, Character, Entity);
 
             const b3Capsule Mover = Character.MakeMoverCapsule();
             const b3Pos Position = Box3DUtils::ToB3Vec3(Character.Position);
-            const b3Vec3 Drop{ 0.0f, -Character.StickToFloorDistance, 0.0f };
+            const b3Vec3 Drop{ 0.0f, -Reach, 0.0f };
             const float DropFraction = b3World_CastMover(Character.WorldId, Position, &Mover, Drop, Character.Filter, &MoverCastFilter, &Gathered);
 
             Gathered.Origin = b3Add(Position, b3MulSV(DropFraction, Drop));
@@ -308,10 +311,10 @@ namespace Lumina::Physics
             const int32 Plane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
             if (Plane == Constants::kIndexNone)
             {
-                LeaveGround(Character);
-                return;
+                return false;
             }
             StandOn(Character, Gathered.Shapes[Plane], Gathered.Points[Plane], Gathered.Planes[Plane].plane.normal);
+            return true;
         }
 
         // Places the proxy on the character by the next world step, written per body so it runs inside the fan-out.
@@ -1254,43 +1257,40 @@ namespace Lumina::Physics
             return;
         }
 
-        // CNetMovementInterpSystem writes the velocity, grounded state and crouch request from the samples it interpolates, so this only follows them.
+        // CNetMovementInterpSystem writes the velocity, jump count and crouch request from the samples it interpolates, so this only follows them.
         const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
         const float FallSpeed = Math::Max(-Character.Velocity.y, 0.0f);
+        const bool bWasGrounded = Character.bGrounded;
+        // A character first followed is placed rather than arriving, so whatever ground it finds is no landing.
+        const bool bPrimed = !Character.bAwaitingGround;
         Character.Position = Pose.GetLocation();
         Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
-        Character.bGrounded = Movement.bGrounded;
         Character.bAwaitingGround = false;
         if ((Movement.bWantsToCrouch && Movement.bCanCrouch) != Movement.bIsCrouched)
         {
             UpdateCrouch(Entity, Physics, Movement);
         }
 
-        // What it stands on is local geometry, so it is found here rather than sent.
-        if (Character.bGrounded)
-        {
-            ProbeGround(Character, Entity);
-        }
-        else
+        // The ground is local geometry, so it is found here rather than sent, and the host clears the jump count as it lands.
+        const float Reach = bWasGrounded ? Character.StickToFloorDistance : kFollowLandingReach;
+        Character.bGrounded = Movement.JumpCount == 0 && ProbeGround(Character, Entity, Reach);
+        if (!Character.bGrounded)
         {
             LeaveGround(Character);
         }
+        Movement.bGrounded    = Character.bGrounded;
         Movement.GroundNormal = Character.GroundNormal;
         Movement.GroundEntity = Character.GroundEntity;
 
-        if (Movement.bPendingLanding)
+        if (bPrimed && Character.bGrounded && !bWasGrounded)
         {
-            Movement.bPendingLanding = false;
-            if (Character.bGrounded)
-            {
-                SCharacterLandedEvent Landed;
-                Landed.Entity       = Entity;
-                Landed.ImpactSpeed  = FallSpeed;
-                Landed.GroundNormal = Character.GroundNormal;
-                Landed.GroundEntity = Character.GroundEntity;
-                ECS::SendEvent(World->GetEvents(), Landed);
-            }
+            SCharacterLandedEvent Landed;
+            Landed.Entity       = Entity;
+            Landed.ImpactSpeed  = FallSpeed;
+            Landed.GroundNormal = Character.GroundNormal;
+            Landed.GroundEntity = Character.GroundEntity;
+            ECS::SendEvent(World->GetEvents(), Landed);
         }
         Physics.LastBodyPosition = Character.Position;
         Physics.LastBodyRotation = Character.Rotation;

@@ -196,7 +196,7 @@ namespace Lumina::Net
     uint32 GetProtocolHash(const FReplTypeTable& Types)
     {
         // Bump on any hand-rolled wire-format change (message layout, codec) that reflection won't catch.
-        constexpr uint32 NetProtocolVersion = 6;
+        constexpr uint32 NetProtocolVersion = 7;
 
         // The same build gives the same table order, so a differing component set flips the hash.
         uint32 H = 2166136261u;

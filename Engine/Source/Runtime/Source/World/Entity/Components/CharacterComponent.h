@@ -294,9 +294,6 @@ namespace Lumina
         // Staged teleport consumed in the physics step, since the mover owns the pose and overwrites a plain transform write.
         FVector3 PendingTeleportLocation = FVector3(0.0f);
         bool      bPendingTeleport        = false;
-
-        // Staged by a driver that places the character itself, so the physics step raises the landing with the ground it finds.
-        bool      bPendingLanding         = false;
     };
 
     template<>

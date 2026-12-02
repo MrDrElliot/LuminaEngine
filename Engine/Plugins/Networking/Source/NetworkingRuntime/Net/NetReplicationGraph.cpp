@@ -125,7 +125,7 @@ namespace Lumina::NetGraph
                     const NetQuantize::FQuantizedQuat   QRot   = NetQuantize::FQuantizedQuat::FromQuat(Rot);
                     const NetQuantize::FQuantizedVector QScale = NetQuantize::FQuantizedVector::FromVector(Scale, NetQuantize::ScaleQuantum);
 
-                    // Other players see where a character looks and whether it stands, crouches or jumps, so those move the record like its pose does.
+                    // Other players see where a character looks and whether it crouches or jumps, so those move the record like its pose does.
                     int8 Pitch = 0;
                     uint8 MoveState = 0;
                     if (ControllerStorage.Contains(E))
@@ -133,7 +133,7 @@ namespace Lumina::NetGraph
                         Pitch = QuantizeViewPitch(ControllerStorage.Get(E).LookInput.y);
                         if (const SCharacterMovementComponent* Movement = MovementStorage.TryGet(E))
                         {
-                            MoveState = FNetCharacterMoveState::Pack(Movement->bGrounded, Movement->bIsCrouched, Movement->JumpCount);
+                            MoveState = FNetCharacterMoveState::Pack(Movement->bIsCrouched, Movement->JumpCount);
                         }
                         Flags |= NETREC_Character;
                     }
