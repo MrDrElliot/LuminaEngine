@@ -741,6 +741,9 @@ namespace Lumina
             TConcurrentQueue<FMouseButtonInput> Buttons;
             TConcurrentQueue<FMouseMoveInput> Moves;
             FDelegateHandle PumpedHandle;
+            float LastMoveX = 0.0f;
+            float LastMoveY = 0.0f;
+            bool bHasLastMove = false;
 
             void Forward();
         };

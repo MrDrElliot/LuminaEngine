@@ -1060,6 +1060,15 @@ namespace Lumina::MCP
         FMouseMoveInput Move;
         while (Moves.TryDequeue(Move))
         {
+            // A real device reports the motion since its last position, which mouse-look games read rather than the position.
+            if (bHasLastMove)
+            {
+                Move.DeltaX = Move.X - LastMoveX;
+                Move.DeltaY = Move.Y - LastMoveY;
+            }
+            LastMoveX = Move.X;
+            LastMoveY = Move.Y;
+            bHasLastMove = true;
             Window->OnMouseMove.Broadcast(Window, Move);
         }
 

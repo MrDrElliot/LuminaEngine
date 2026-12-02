@@ -63,6 +63,7 @@ namespace Lumina
     class CSpawnSubsystem;
     class CEnvironmentSubsystem;
     class CSaveGameSubsystem;
+    class CSplineSubsystem;
     class CTexture;
     class CTextureRenderTarget;
     class FImmediateLineRenderer;
@@ -702,6 +703,9 @@ namespace Lumina
         FUNCTION(ScriptProperty)
         CSaveGameSubsystem* GetSaveGames();
 
+        FUNCTION(ScriptProperty)
+        CSplineSubsystem* GetSplines();
+
         //~ Physics.
 
         Physics::IPhysicsScene* GetPhysicsScene() const { return PhysicsScene.get(); }
@@ -806,7 +810,7 @@ namespace Lumina
         using FEngineSubsystems = TTuple<CPhysicsSubsystem*, CInputSubsystem*, CTweenSubsystem*, CTimerSubsystem*,
             CMessageSubsystem*, CAnimationSubsystem*, CCameraSubsystem*, CNavigationSubsystem*, CPerceptionSubsystem*,
             CSequenceSubsystem*, CNetSubsystem*, CUISubsystem*, CDebugSubsystem*, CSpawnSubsystem*,
-            CEnvironmentSubsystem*, CSaveGameSubsystem*>;
+            CEnvironmentSubsystem*, CSaveGameSubsystem*, CSplineSubsystem*>;
 
         template<typename T>
         T* GetCachedSubsystem();
