@@ -38,12 +38,10 @@ namespace Lumina
 
         ECS::TQuery<ECS::Write<FRepTransform>, ECS::Write<STransformComponent>, ECS::Read<SNetworkComponent>> Proxies;
         ECS::TQuery<ECS::Write<SCharacterMovementComponent>, ECS::Read<SCharacterControllerComponent>> Movers;
-        ECS::TEventWriter<SCharacterLandedEvent> Landed;
         ECS::TEventWriter<SCharacterJumpedEvent> Jumped;
 
-        // Gathered under the lock by the parallel pass, which rarely sees a landing or a jump, and sent after it.
+        // Gathered under the lock by the parallel pass, which rarely sees a jump, and sent after it.
         FMutex                         MoveEventLock;
-        TVector<SCharacterLandedEvent> Landings;
         TVector<SCharacterJumpedEvent> Jumps;
         TResMut<FNetInterpClock> Clock;
     };

@@ -148,7 +148,7 @@ TEST(NetMovementInterpSystem, ProxyCharacterTakesVelocityAndMoveStateFromItsSamp
 }
 
 // A proxy lands and jumps when its rendered samples do, but the first state it is given only primes it.
-TEST(NetMovementInterpSystem, ProxyCharacterRaisesLandedAndJumpedFromItsSamples)
+TEST(NetMovementInterpSystem, ProxyCharacterStagesLandingsAndRaisesJumpsFromItsSamples)
 {
     FInterpWorld Fixture;
     ECS::FRegistry& Registry = Fixture.Registry();
@@ -169,9 +169,7 @@ TEST(NetMovementInterpSystem, ProxyCharacterRaisesLandedAndJumpedFromItsSamples)
         Ring.Push(Sample * SampleInterval, FVector3(0.0f, Heights[Sample], 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f), States[Sample]);
     }
 
-    ECS::TEventReader<SCharacterLandedEvent> Landed;
     ECS::TEventReader<SCharacterJumpedEvent> Jumped;
-    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Landed).IsEmpty());
     EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty());
 
     // Rendered one and a half sample intervals behind the playback time.
@@ -182,15 +180,15 @@ TEST(NetMovementInterpSystem, ProxyCharacterRaisesLandedAndJumpedFromItsSamples)
         Fixture.Tick();
     };
 
+    const auto PendingLanding = [&]() { return Registry.Get<SCharacterMovementComponent>(Character).bPendingLanding; };
+
     TickAt(0.1);
-    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Landed).IsEmpty()) << "the first state primes the character";
+    EXPECT_FALSE(PendingLanding()) << "the first state primes the character";
     EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a proxy that appears mid-jump did not just jump";
 
     TickAt(0.2);
-    const ECS::TEventRange<SCharacterLandedEvent> Landings = ECS::ReadEvents(Fixture.World->GetEvents(), Landed);
-    ASSERT_EQ(Landings.Num(), 1u);
-    EXPECT_EQ((*Landings.begin()).Entity, Character);
-    EXPECT_NEAR((*Landings.begin()).ImpactSpeed, 2.0f, 1e-3f) << "the speed it was falling at before touching down";
+    EXPECT_TRUE(PendingLanding()) << "physics raises the landing once it has found the ground";
+    Registry.Get<SCharacterMovementComponent>(Character).bPendingLanding = false;
     EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a landing resets the jump count, which is not a jump";
 
     TickAt(0.3);
@@ -199,5 +197,5 @@ TEST(NetMovementInterpSystem, ProxyCharacterRaisesLandedAndJumpedFromItsSamples)
     EXPECT_EQ((*Jumps.begin()).Entity, Character);
     EXPECT_EQ((*Jumps.begin()).JumpCount, 1);
     EXPECT_NEAR((*Jumps.begin()).Velocity.y, 2.0f, 1e-3f);
-    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Landed).IsEmpty());
+    EXPECT_FALSE(PendingLanding());
 }

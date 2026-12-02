@@ -97,22 +97,13 @@ namespace Lumina
                 const bool bLanded = Rep.bMoveStateApplied && bGrounded && !Mover->bGrounded;
                 const bool bJumped = Rep.bMoveStateApplied && JumpCount > Mover->JumpCount;
                 RepMut.SetIfChanged(&FRepTransform::bMoveStateApplied, true);
-                if (bLanded || bJumped)
+                if (bJumped)
                 {
                     FScopeLock Lock(MoveEventLock);
-                    if (bLanded)
-                    {
-                        SCharacterLandedEvent& Event = Landings.EmplaceGetRef();
-                        Event.Entity      = Entity;
-                        Event.ImpactSpeed = Math::Max(-Mover->Velocity.y, 0.0f);
-                    }
-                    if (bJumped)
-                    {
-                        SCharacterJumpedEvent& Event = Jumps.EmplaceGetRef();
-                        Event.Entity    = Entity;
-                        Event.JumpCount = JumpCount;
-                        Event.Velocity  = Velocity;
-                    }
+                    SCharacterJumpedEvent& Event = Jumps.EmplaceGetRef();
+                    Event.Entity    = Entity;
+                    Event.JumpCount = JumpCount;
+                    Event.Velocity  = Velocity;
                 }
                 if (Mover->Velocity != Velocity || Mover->bGrounded != bGrounded || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
                 {
@@ -122,6 +113,8 @@ namespace Lumina
                     Movement.bGrounded      = bGrounded;
                     Movement.bWantsToCrouch = bCrouched;
                     Movement.JumpCount      = JumpCount;
+                    // Physics raises it once it has found what the character landed on.
+                    Movement.bPendingLanding |= bLanded;
                 }
             }
 
@@ -139,11 +132,6 @@ namespace Lumina
             Transform->SetScale(Scale);
         }, 16u);
 
-        if (!Landings.IsEmpty())
-        {
-            Landed.Send(TSpan<const SCharacterLandedEvent>(Landings.GetData(), Landings.Num()));
-            Landings.Reset();
-        }
         if (!Jumps.IsEmpty())
         {
             Jumped.Send(TSpan<const SCharacterJumpedEvent>(Jumps.GetData(), Jumps.Num()));

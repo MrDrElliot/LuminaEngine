@@ -70,11 +70,12 @@ namespace
             return Entity;
         }
 
-        void SpawnFloor()
+        ECS::FEntity SpawnFloor()
         {
             const ECS::FEntity Floor = Registry->Create();
             Registry->Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
             Registry->Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(20.0f, 0.5f, 20.0f);
+            return Floor;
         }
 
         SRayCastSettings Ray(float X = 0.0f)
@@ -1243,6 +1244,59 @@ TEST_F(PhysicsSceneLifecycle, AMirroredCharacterFollowsTheMovementStateItIsSent)
     Step(2);
     EXPECT_FALSE(Movement.bIsCrouched) << "a mirrored character stands when the host did";
     EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Physics.HalfHeight);
+}
+
+// What a mirrored character stands on is found locally, never sent, and a staged landing is raised with it.
+TEST_F(PhysicsSceneLifecycle, AMirroredCharacterFindsItsOwnGroundAndLandsOnIt)
+{
+    const ECS::FEntity Floor = SpawnFloor();
+
+    const ECS::FEntity Character = Registry->Create();
+    Registry->Emplace<STransformComponent>(Character).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+    Registry->Emplace<SCharacterPhysicsComponent>(Character);
+    Registry->Emplace<SCharacterMovementComponent>(Character);
+
+    ECS::TEventReader<SCharacterLandedEvent> Reader;
+    TVector<SCharacterLandedEvent> Landings;
+    auto Step = [&](int32 Steps)
+    {
+        for (int32 Index = 0; Index < Steps; ++Index)
+        {
+            Scene->Update(Dt);
+            World->FlushCommands();
+            for (const SCharacterLandedEvent& Event : ECS::ReadEvents(World->GetEvents(), Reader))
+            {
+                Landings.Add(Event);
+            }
+            World->GetEvents().Advance();
+        }
+    };
+
+    Step(30);
+    Landings.Reset();
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::FollowTransform);
+
+    SCharacterMovementComponent& Movement = Registry->Get<SCharacterMovementComponent>(Character);
+    Movement.bGrounded = false;
+    Movement.Velocity  = FVector3(0.0f, -4.0f, 0.0f);
+    Step(1);
+    EXPECT_EQ(Movement.GroundEntity, ECS::NullEntity) << "nothing is underfoot while it is told it is airborne";
+
+    Movement.bGrounded       = true;
+    Movement.Velocity        = FVector3(0.0f);
+    Movement.bPendingLanding = true;
+    Step(1);
+    EXPECT_EQ(Movement.GroundEntity, Floor);
+    EXPECT_GT(Movement.GroundNormal.y, 0.99f);
+    EXPECT_FALSE(Movement.bPendingLanding);
+    ASSERT_EQ(Landings.Num(), 1u);
+    EXPECT_EQ(Landings[0].Entity, Character);
+    EXPECT_EQ(Landings[0].GroundEntity, Floor) << "the landing names the ground the client found";
+    EXPECT_GT(Landings[0].GroundNormal.y, 0.99f);
+    EXPECT_NEAR(Landings[0].ImpactSpeed, 4.0f, 1e-3f) << "the speed it was falling at before touching down";
+
+    Step(2);
+    EXPECT_EQ(Landings.Num(), 1u) << "standing on raises nothing further";
 }
 
 // A runtime resize reaches the running character and its proxy shape without rebuilding it.
