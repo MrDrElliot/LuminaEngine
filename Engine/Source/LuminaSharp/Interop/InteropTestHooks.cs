@@ -1188,11 +1188,11 @@ internal static unsafe class InteropTestHooks
                 var Library = new TypeLibrary(Types);
                 Type Probe = Types.First(Candidate => Candidate.Name == "SyncProbeData");
                 System.Collections.Generic.IReadOnlyList<ScriptProperty> Properties = Library.Describe(Probe).Properties;
-                if (!Properties.First(Property => Property.Name == "Health").ExtraFlags.HasFlag(EPropertyFlags.Replicated))
+                if (!Properties.First(Property => Property.Name == "Health").ExtraFlags.HasFlag(EPropertyFlags.Sync))
                 {
                     Failures |= 2;
                 }
-                if (Properties.First(Property => Property.Name == "Local").ExtraFlags.HasFlag(EPropertyFlags.Replicated))
+                if (Properties.First(Property => Property.Name == "Local").ExtraFlags.HasFlag(EPropertyFlags.Sync))
                 {
                     Failures |= 4;
                 }

@@ -6,7 +6,7 @@
 #include "World/Entity/Components/SimpleAnimationComponent.h"
 
 // Namespaced because the unity build merges this file with others that do "using namespace Lumina".
-namespace LuminaNetReplicatedFieldTests
+namespace LuminaNetSyncFieldTests
 {
     using Lumina::CStruct;
     using Lumina::FNetArchive;
@@ -57,7 +57,7 @@ namespace LuminaNetReplicatedFieldTests
         return Component;
     }
 
-    TEST(NetReplicatedField, OffsetsAreByteAlignedAndMonotonic)
+    TEST(NetSyncField, OffsetsAreByteAlignedAndMonotonic)
     {
         CStruct* Struct = AnimStruct();
         ASSERT_NE(Struct, nullptr);
@@ -67,11 +67,11 @@ namespace LuminaNetReplicatedFieldTests
         TVector<uint8>  Bytes;
         TVector<uint32> Offsets;
         FNetArchive     Hooks(Bytes);
-        Struct->NetSerializeReplicatedFlat(Hooks, &Source, Bytes, Offsets);
+        Struct->NetSerializeSyncFlat(Hooks, &Source, Bytes, Offsets);
 
         ASSERT_FALSE(Offsets.IsEmpty());
         EXPECT_EQ(Offsets[0], 0u);
-        EXPECT_EQ(Offsets.Num() - 1, Struct->GetNetReplicatedPropertyCount());
+        EXPECT_EQ(Offsets.Num() - 1, Struct->GetNetSyncPropertyCount());
 
         for (int32 i = 1; i < Offsets.Num(); ++i)
         {
@@ -82,7 +82,7 @@ namespace LuminaNetReplicatedFieldTests
         EXPECT_EQ(Offsets.Last(), static_cast<uint32>(Bytes.Num()));
     }
 
-    TEST(NetReplicatedField, RoundTripsEveryReplicatedField)
+    TEST(NetSyncField, RoundTripsEverySyncField)
     {
         CStruct* Struct = AnimStruct();
         ASSERT_NE(Struct, nullptr);
@@ -92,7 +92,7 @@ namespace LuminaNetReplicatedFieldTests
         TVector<uint8>  Bytes;
         TVector<uint32> Offsets;
         FNetArchive     Hooks(Bytes);
-        Struct->NetSerializeReplicatedFlat(Hooks, &Source, Bytes, Offsets);
+        Struct->NetSerializeSyncFlat(Hooks, &Source, Bytes, Offsets);
 
         const uint32 FieldCount = static_cast<uint32>(Offsets.Num()) - 1u;
         const TVector<uint8> Mask  = AllSet(FieldCount);
@@ -104,18 +104,18 @@ namespace LuminaNetReplicatedFieldTests
 
         SSimpleAnimationComponent Target;
         FNetArchive Reader(Block.GetData() + MaskBytes, Block.Num() - MaskBytes);
-        Struct->NetReadReplicatedMasked(Reader, &Target, Mask.GetData());
+        Struct->NetReadSyncMasked(Reader, &Target, Mask.GetData());
 
         EXPECT_FALSE(Reader.HasError());
         EXPECT_FLOAT_EQ(Target.PlaybackSpeed, Source.PlaybackSpeed);
         EXPECT_EQ(Target.bLooping, Source.bLooping);
         EXPECT_EQ(Target.bPlaying, Source.bPlaying);
 
-        // CurrentTime carries no Replicated flag, so it keeps the target's own value.
+        // CurrentTime carries no Sync flag, so it keeps the target's own value.
         EXPECT_FLOAT_EQ(Target.CurrentTime, SSimpleAnimationComponent{}.CurrentTime);
     }
 
-    TEST(NetReplicatedField, UnchangedFieldsProduceIdenticalBytes)
+    TEST(NetSyncField, UnchangedFieldsProduceIdenticalBytes)
     {
         CStruct* Struct = AnimStruct();
         ASSERT_NE(Struct, nullptr);
@@ -126,17 +126,17 @@ namespace LuminaNetReplicatedFieldTests
         TVector<uint32> FirstOffsets, SecondOffsets;
 
         FNetArchive HooksA(FirstBytes);
-        Struct->NetSerializeReplicatedFlat(HooksA, &Source, FirstBytes, FirstOffsets);
+        Struct->NetSerializeSyncFlat(HooksA, &Source, FirstBytes, FirstOffsets);
 
         FNetArchive HooksB(SecondBytes);
-        Struct->NetSerializeReplicatedFlat(HooksB, &Source, SecondBytes, SecondOffsets);
+        Struct->NetSerializeSyncFlat(HooksB, &Source, SecondBytes, SecondOffsets);
 
         // The diff compares field spans byte-for-byte, so an unchanged struct must serialize identically.
         EXPECT_EQ(FirstOffsets, SecondOffsets);
         EXPECT_EQ(FirstBytes, SecondBytes);
     }
 
-    TEST(NetReplicatedField, ChangingOneFieldChangesOnlyThatSpan)
+    TEST(NetSyncField, ChangingOneFieldChangesOnlyThatSpan)
     {
         CStruct* Struct = AnimStruct();
         ASSERT_NE(Struct, nullptr);
@@ -146,14 +146,14 @@ namespace LuminaNetReplicatedFieldTests
         TVector<uint8>  BaseBytes;
         TVector<uint32> BaseOffsets;
         FNetArchive     HooksA(BaseBytes);
-        Struct->NetSerializeReplicatedFlat(HooksA, &Source, BaseBytes, BaseOffsets);
+        Struct->NetSerializeSyncFlat(HooksA, &Source, BaseBytes, BaseOffsets);
 
         Source.PlaybackSpeed += 1.0f;
 
         TVector<uint8>  NextBytes;
         TVector<uint32> NextOffsets;
         FNetArchive     HooksB(NextBytes);
-        Struct->NetSerializeReplicatedFlat(HooksB, &Source, NextBytes, NextOffsets);
+        Struct->NetSerializeSyncFlat(HooksB, &Source, NextBytes, NextOffsets);
 
         ASSERT_EQ(BaseOffsets, NextOffsets);
 

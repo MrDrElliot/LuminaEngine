@@ -707,24 +707,24 @@ namespace Lumina
             }
         }
         
-        void MarkReplicatedChanges(ECS::FRegistry& Registry, FNetWorldState& State)
+        void MarkSyncChanges(ECS::FRegistry& Registry, FNetWorldState& State)
         {
             LUMINA_PROFILE_SCOPE();
             const ECS::FSparseSet* Networked = Registry.FindStorage(static_cast<uint32>(ECS::GetComponentTypeID<SNetworkComponent>()));
-            const uint32 Since = State.ReplicatedChangeTick;
-            State.ReplicatedChangeTick = ECS::FSparseSet::AdvanceChangeTick();
+            const uint32 Since = State.SyncChangeTick;
+            State.SyncChangeTick = ECS::FSparseSet::AdvanceChangeTick();
             if (Networked == nullptr || Networked->GetDenseSize() == 0)
             {
                 return;
             }
 
             const TVector<int32>& TypeIdToIndex = State.ReplTypes.TypeIdToIndex;
-            if (State.ReplicatedWriteEpochs.Num() < TypeIdToIndex.Num())
+            if (State.SyncWriteEpochs.Num() < TypeIdToIndex.Num())
             {
-                State.ReplicatedWriteEpochs.SetNum(TypeIdToIndex.Num(), ~0ull);
+                State.SyncWriteEpochs.SetNum(TypeIdToIndex.Num(), ~0ull);
             }
 
-            TVector<ECS::FEntity>& Changed = State.ReplicatedChangeScratch;
+            TVector<ECS::FEntity>& Changed = State.SyncChangeScratch;
             Changed.Reset();
             for (int32 TypeID = 0; TypeID < TypeIdToIndex.Num(); ++TypeID)
             {
@@ -739,11 +739,11 @@ namespace Lumina
                     Pool->TrackChanges();
                 }
                 const uint64 Epoch = Pool->GetWriteEpoch();
-                if (State.ReplicatedWriteEpochs[TypeID] == Epoch)
+                if (State.SyncWriteEpochs[TypeID] == Epoch)
                 {
                     continue;
                 }
-                State.ReplicatedWriteEpochs[TypeID] = Epoch;
+                State.SyncWriteEpochs[TypeID] = Epoch;
 
                 const ECS::FEntity* Dense = Pool->GetDenseData();
                 const uint32*       Ticks = Pool->GetChangeTickData();
@@ -2185,7 +2185,7 @@ namespace Lumina
             if (bServer)
             {
                 ProcessTearOffs(World, Registry, State);
-                MarkReplicatedChanges(Registry, State);
+                MarkSyncChanges(Registry, State);
                 if (State.ConnectedClients > 0)
                 {
                     State.Stats.PropertyUpdatesSent = 0;

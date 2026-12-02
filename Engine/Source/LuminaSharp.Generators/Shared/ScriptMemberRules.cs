@@ -47,7 +47,7 @@ internal static class ScriptMemberRules
     private const uint ReadOnlyFlag = 1u << 1;
     private const uint NoSerializeFlag = 1u << 2;
     private const uint EditorOnlyFlag = 1u << 11;
-    private const uint ReplicatedFlag = 1u << 12;
+    private const uint SyncFlag = 1u << 12;
     private const uint DuplicateTransientFlag = 1u << 16;
     private const uint SaveGameFlag = 1u << 19;
 
@@ -69,7 +69,7 @@ internal static class ScriptMemberRules
         uint Flags = (HasSpecifier(ReadOnly) ? ReadOnlyFlag : 0u)
                    | (HasSpecifier(NoSerialize) ? NoSerializeFlag : 0u)
                    | (HasSpecifier(EditorOnly) ? EditorOnlyFlag : 0u)
-                   | (HasSpecifier(Sync) ? ReplicatedFlag : 0u)
+                   | (HasSpecifier(Sync) ? SyncFlag : 0u)
                    | (HasSpecifier(DuplicateTransient) ? DuplicateTransientFlag : 0u)
                    | (HasSpecifier(SaveGame) ? SaveGameFlag : 0u);
         return new FScriptMemberRule(true, bVisible, Flags);

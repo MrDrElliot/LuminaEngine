@@ -33,7 +33,7 @@ namespace Lumina
         // Max bytes for one framed message, since the length prefix is 16-bit and AppendFramedMessage drops anything larger.
         inline constexpr SIZE_T MaxFramedMessageSize = 0xFFFF;
 
-        // Reflection-driven entity replication keyed by a compact type hash, carrying only Replicated properties.
+        // Reflection-driven entity replication keyed by a compact type hash, carrying only Sync properties.
 
         // Hash of the wire protocol
         NETWORKINGRUNTIME_API uint32 GetProtocolHash(const FReplTypeTable& Types);

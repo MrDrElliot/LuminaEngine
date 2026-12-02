@@ -162,7 +162,7 @@ namespace Lumina
          *  fixed, tag-less order, calling each property's NetSerialize. Both peers must share the layout. */
         RUNTIME_API void NetSerializeProperties(FNetArchive& Ar, void* Data) const;
 
-        /** Like NetSerializeProperties but serializes EVERY serializable field (not just Replicated ones),
+        /** Like NetSerializeProperties but serializes every serializable field (not just Sync ones),
          *  honoring a custom StructOps serializer. Used by FProperty::NetSerialize for nested structs. */
         RUNTIME_API void NetSerializeAll(FNetArchive& Ar, void* Data) const;
 
@@ -172,21 +172,21 @@ namespace Lumina
         //~ Per-field net delta helpers. The replicated property set and order match on both peers, so a changed-field bitmask needs no tags.
 
         /** Count of replicated fields (the bitmask width). Same walk/filter as NetSerializeProperties. */
-        RUNTIME_API uint32 GetNetReplicatedPropertyCount() const;
+        RUNTIME_API uint32 GetNetSyncPropertyCount() const;
 
         // The replicated properties in the order their changed-field mask bits run.
-        RUNTIME_API void GetNetReplicatedProperties(TVector<FProperty*>& Out) const;
+        RUNTIME_API void GetNetSyncProperties(TVector<FProperty*>& Out) const;
 
         /** Writer-side diff support: serialize every replicated field into one flat buffer, byte-aligned
          *  between fields, with OutOffsets naming the boundaries so field i is [Offsets[i], Offsets[i+1]).
          *  OutOffsets gets NumFields + 1 entries. Net-index hooks are copied from HookSource so object,
          *  asset and name refs mint exactly as they would on the live archive. */
-        RUNTIME_API void NetSerializeReplicatedFlat(const FNetArchive& HookSource, void* Data,
+        RUNTIME_API void NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data,
                                                     TVector<uint8>& OutBytes, TVector<uint32>& OutOffsets) const;
 
         /** Reader side: for each field whose Mask bit is set, deserialize it then byte-align (matching the
          *  whole-byte field buffers the writer emitted). Fields whose bit is clear keep their current value. */
-        RUNTIME_API void NetReadReplicatedMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const;
+        RUNTIME_API void NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const;
 
         // Every serializable field that differs from Defaults, behind a mask, so a spawn skips what the receiver constructs anyway.
         RUNTIME_API void NetWriteAllDelta(FNetArchive& Ar, void* Data, void* Defaults) const;
