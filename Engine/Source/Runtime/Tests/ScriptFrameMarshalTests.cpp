@@ -182,6 +182,7 @@ namespace
         FFunction* Function = Scripting::MintScriptFunction(*Class, *Record, FName(FunctionName),
             ParamSchema, ReturnIndex, &NoOpThunk);
 
+        Class->Link();
         Class->GetDefaultObject();
         return Function;
     }

@@ -55,9 +55,9 @@ namespace
         OutShimSize = Minted->GetSize();
         Scripting::AppendScriptPropertiesToClass(Minted, Schema);
 
-        // Register the reflected types first, since Link latches and would lose the base's properties.
         RegisterPendingTypes();
-        Minted->GetDefaultObject();   // Link (chains supers) + CDO at the enlarged size
+        Minted->Link();
+        Minted->GetDefaultObject();
         return Minted;
     }
 }

@@ -90,6 +90,23 @@ TEST(Scriptable, ReapplyingOverridesDropsTheOnesNoLongerDeclared)
     EXPECT_TRUE(Sub->HasScriptOverrideSlot(0));
     EXPECT_FALSE(Sub->HasScriptOverrideSlot(1))
         << "a stale slot bit would keep the shim dispatching an override the map no longer has";
+
+    FScriptableRegistry::ApplyScriptOverrides(Sub, Fewer);
+    Sub->Link();
+    int32 OnTestOverrides = 0;
+    for (const FFunction* Function : Sub->GetFunctions())
+    {
+        if (Function->GetFunctionName() == FName("OnTest") && EnumHasAnyFlags(Function->GetFunctionFlags(), EFunctionFlags::ScriptImplemented))
+        {
+            ++OnTestOverrides;
+        }
+    }
+    EXPECT_EQ(OnTestOverrides, 1) << "reapplying an override the type still declares must reuse it, not mint another";
+
+    const FFunction* Echo = Sub->FindFunction(FName("OnEchoWorld"));
+    ASSERT_NE(Echo, nullptr);
+    EXPECT_FALSE(EnumHasAnyFlags(Echo->GetFunctionFlags(), EFunctionFlags::ScriptImplemented))
+        << "a dropped override must leave the native declaration as what FindFunction finds";
 }
 
 // The shim gates on a slot bit rather than the map, so the two have to describe the same override set.

@@ -100,6 +100,7 @@ namespace
         Result.Function = Scripting::MintScriptFunction(*Result.Class, *Record, FName("Add"),
             ParamSchema, ReturnIndex, &TestScriptThunk, EFunctionFlags::None, Meta);
 
+        Result.Class->Link();
         Result.Class->GetDefaultObject();
         return Result;
     }
@@ -244,6 +245,7 @@ TEST(ScriptFunctionMint, ATypeWithFunctionsAndNoPropertiesStillGetsThem)
 
     ASSERT_NE(Class->LayoutRecord.Get(), nullptr) << "but the record has to exist for the functions to live in";
 
+    Class->Link();
     Class->GetDefaultObject();
 
     EXPECT_NE(Class->FindFunction("Tick"), nullptr);

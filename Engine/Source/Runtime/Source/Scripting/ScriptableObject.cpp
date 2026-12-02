@@ -19,6 +19,7 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectBase.h"
 #include "Core/Object/ManagedInstance.h"
+#include "Core/Utils/Defer.h"
 #include "Scripting/ScriptStruct.h"
 #include "Scripting/ScriptTypeRegistry.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
@@ -176,7 +177,7 @@ namespace Lumina
         GNativeInfos()[FString(NativeClassName)] = Info;
     }
 
-    // Turns the events a C# subclass overrides into functions borrowing the native declaration, rebuilt from scratch each reload.
+    // Turns the events a C# subclass overrides into functions borrowing the native declaration, keeping the ones a reload still declares.
     void FScriptableRegistry::ApplyScriptOverrides(CScriptClass* Minted, TSpan<const FString> OverriddenEvents)
     {
         if (Minted == nullptr)
@@ -184,8 +185,16 @@ namespace Lumina
             return;
         }
 
+        THashMap<FName, FFunction*> Previous = Move(Minted->ScriptOverrideFunctions);
         Minted->ScriptOverrideFunctions.Reset();
         Minted->ScriptOverrideSlots.Reset();
+        DEFER
+        {
+            for (const auto& [Name, Dropped] : Previous)
+            {
+                Minted->RemoveFunction(Dropped);
+            }
+        };
 
         // Only a native class declares an event, so a class under a C# parent looks past it, registered yet or not, to the native ancestor.
         const CClass* NativeBase = Minted->GetSuperClass();
@@ -232,7 +241,15 @@ namespace Lumina
                 continue;
             }
 
-            Scripting::MintScriptOverride(*Minted, *Declared, Thunk);
+            if (FFunction** Kept = Previous.Find(EventName); Kept != nullptr)
+            {
+                Minted->ScriptOverrideFunctions.Add(EventName, *Kept);
+                Previous.Remove(EventName);
+            }
+            else
+            {
+                Scripting::MintScriptOverride(*Minted, *Declared, Thunk);
+            }
             Minted->ScriptOverrideSlots[Slot / 64] |= (1ull << (Slot & 63));
         }
     }
@@ -566,7 +583,7 @@ namespace Lumina
                 RegisterPendingTypes();
             }
             
-            // Link every minted class so OwnFunctions/inherited members flatten into AllFunctions/AllProperties.
+            // After every class in the generation is laid out, since a parent can be appended after its child.
             for (CScriptClass* Minted : MintedClasses)
             {
                 Minted->Link();

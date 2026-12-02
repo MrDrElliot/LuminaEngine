@@ -1100,6 +1100,7 @@ TEST(EntityScriptUnification, ScriptPropertyValuesSurviveTheComponentRoundTrip)
     ASSERT_NE(Minted, nullptr);
     ASSERT_GT(Scripting::AppendScriptPropertiesToClass(Minted, Schema), 0u);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     FProperty* Speed = Minted->GetProperty(FName("Speed"));
@@ -1198,6 +1199,7 @@ TEST(EntityScriptUnification, ScriptsSurviveAClassLayoutRebuild)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     ECS::FEntity Entity = Registry.Create();
@@ -1287,6 +1289,7 @@ TEST(EntityScriptUnification, RenamingAPropertyKeepsItsValueViaAlias)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1333,6 +1336,7 @@ TEST(EntityScriptUnification, RenamingWithoutAnAliasResetsToDefault)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1368,6 +1372,7 @@ TEST(EntityScriptUnification, RenamingAScriptClassMovesItsInstances)
     ASSERT_NE(Old, nullptr);
     Scripting::AppendScriptPropertiesToClass(Old, Schema);
     RegisterPendingTypes();
+    Old->Link();
     Old->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1390,6 +1395,7 @@ TEST(EntityScriptUnification, RenamingAScriptClassMovesItsInstances)
     ASSERT_NE(New, nullptr);
     Scripting::AppendScriptPropertiesToClass(New, Schema);
     RegisterPendingTypes();
+    New->Link();
     New->GetDefaultObject();
     FScriptableRegistry::RegisterClassRedirect(FName("RenameClass_Before"), FName("RenameClass_After"));
 
@@ -1441,6 +1447,7 @@ TEST(EntityScriptUnification, SkipHotReloadFieldsResetOnRestore)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Schema);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1742,6 +1749,8 @@ TEST(ScriptClassInheritance, ASubclassExtendsItsScriptParentsLayout)
     ASSERT_NE(Child, nullptr);
     ASSERT_GT(Scripting::AppendScriptPropertiesToClass(Child, IntSchema("ChildValue")), 0u);
     RegisterPendingTypes();
+    Parent->Link();
+    Child->Link();
     Parent->GetDefaultObject();
     Child->GetDefaultObject();
 

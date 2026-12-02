@@ -361,6 +361,12 @@ namespace Lumina
                 }
             }
 
+            // Once the round's classes all hold their members, since a base can be constructed after its subclass.
+            for (CClass* NewClass : NewClasses)
+            {
+                NewClass->Link();
+            }
+
             auto Depth = [](const CClass* Class)
             {
                 int32 Result = 0;

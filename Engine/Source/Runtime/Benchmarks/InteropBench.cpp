@@ -333,6 +333,7 @@ namespace LuminaInteropBench
         Lumina::FFunction* Function = Lumina::Scripting::MintScriptFunction(*Class, *Record,
             Lumina::FName("MarshalOut"), Params, -1, nullptr);
         ASSERT_NE(Function, nullptr);
+        Class->Link();
         Class->GetDefaultObject();
 
         void* Target = MakeTarget();

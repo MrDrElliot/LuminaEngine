@@ -120,7 +120,9 @@ namespace Lumina
         /** Nearest declaration of Name walking up the chain, or null. */
         NODISCARD RUNTIME_API FFunction* FindFunction(const FName& Name) const;
 
+        // AddFunction, RemoveFunction and AddProperty change only this type's own list, which Link then flattens.
         RUNTIME_API void AddFunction(FFunction* Function);
+        RUNTIME_API void RemoveFunction(FFunction* Function);
 
         /** Storage for this type's own properties. Compile-time types place theirs here; a script-minted
          *  layout keeps owning its own, since it frees and rebuilds them on reload. */
@@ -249,28 +251,17 @@ namespace Lumina
             return IsChildOfByWalk(Base);
         }
 
-        /** Finalizes the property list. Must run after all AddProperty calls and before runtime use. */
-        RUNTIME_API virtual void Link();
-
-        /**
-         * Forgets this struct's own properties and the flattened list, so AddProperty + Link can run again.
-         *
-         * The super is untouched: its properties are copied into the flattened list rather than spliced, so
-         * there is nothing here that the super still reaches through. Whatever this struct itself added is
-         * the caller's to dispose of, and this does not free it.
-         *
-         * Exists for one caller: rebuilding a runtime-minted class's appended property block when a C# hot
-         * reload changes the script's property set. Do not use it on a compile-time class, whose properties
-         * are owned by the arena this leaves untouched.
-         */
-        RUNTIME_API void Unlink();
+        // Rebuilds the flattened members from this type's own and each super's, so it is safe to run again after any change.
+        RUNTIME_API void Link();
 
         RUNTIME_API FFixedString MakeDisplayName() const override;
 
-    private:
+    protected:
 
-        // Rebuilds AllProperties and AllFunctions from OwnProperties/OwnFunctions plus the super's.
-        RUNTIME_API void Flatten();
+        // Forgets every member this type declared without freeing them, for a script type rebuilding its layout.
+        RUNTIME_API void ResetMembers();
+
+    private:
 
         // Walks SuperStruct. Kept as the fallback and as the Debug cross-check for the chain.
         RUNTIME_API bool IsChildOfByWalk(const CStruct* Base) const;
@@ -307,7 +298,6 @@ namespace Lumina
         const FComponentOps* ComponentOps = nullptr;
 
         CStruct* SuperStruct = nullptr;
-        bool bLinked = false;
 
         /** Lazy default-constructed instance for property-editor diff/reset. Allocated once, never freed. */
         void* DefaultInstance = nullptr;
@@ -353,13 +343,7 @@ namespace Lumina
         /** The CDO if one has been created; never creates it (unlike GetDefaultObject). */
         RUNTIME_API CObject* GetDefaultObjectIfCreated() const { return ClassDefaultObject.load(std::memory_order_acquire); }
 
-        /**
-         * Destroys the CDO and forgets it, so the next GetDefaultObject builds a fresh one.
-         *
-         * CreateDefaultObject asserts the slot is empty, and it allocates from GetSize(), so a class whose
-         * layout changed cannot reuse the old CDO: it is the wrong size and holds the old property set.
-         * Paired with Unlink by the minted-class rebuild; nothing else should need it.
-         */
+        // Destroys the default object, so the next GetDefaultObject builds one at the current size.
         RUNTIME_API void DiscardDefaultObject();
 
         /** Routes to the CDO so object and struct details panels share one path. */

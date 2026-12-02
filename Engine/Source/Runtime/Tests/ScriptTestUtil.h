@@ -31,6 +31,7 @@ namespace ScriptTest
         }
         Scripting::AppendScriptPropertiesToClass(Minted, Schema);
         RegisterPendingTypes();
+        Minted->Link();
         Minted->GetDefaultObject();
         return Minted;
     }

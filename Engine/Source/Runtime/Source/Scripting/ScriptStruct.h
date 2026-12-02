@@ -158,7 +158,6 @@ namespace Lumina
         NODISCARD bool IsValueType() const { return !bSuperseded && !bClassLayoutRecord; }
         void MarkClassLayoutRecord() { bClassLayoutRecord = true; }
 
-        NODISCARD TSpan<FProperty* const> GetOwnProperties() const { return OwnProperties; }
         NODISCARD CStruct* GetNativeBase() const { return NativeBase; }
 
         // A C# struct with a NetSerialize method packs itself through it, as a C++ struct with one does.
@@ -191,8 +190,6 @@ namespace Lumina
         bool                                           bSuperseded = false;
         bool                                           bClassLayoutRecord = false;
 
-        // The fields this struct declares, without the base's, which its own struct ops look after.
-        TVector<FProperty*>                            OwnProperties;
         CStruct*                                       NativeBase = nullptr;
 
         TVector<TUniquePtr<Scripting::FScriptArrayElementDesc>>   ElementDescs;

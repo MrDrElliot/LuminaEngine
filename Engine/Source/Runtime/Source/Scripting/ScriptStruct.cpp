@@ -1102,7 +1102,6 @@ namespace Lumina
 
         const uint32 BaseSize = Base != nullptr ? Base->GetSize() : 0;
         const FEmittedLayout Layout = EmitLayoutInto(this, BaseSize, Schema);
-        OwnProperties = Layout.Properties;
 
         const uint32 BaseAlign = Base != nullptr ? Base->GetAlignment() : 1;
         Alignment = Math::Max(Layout.Alignment, BaseAlign);
@@ -1142,7 +1141,7 @@ namespace Lumina
         {
             NativeBase->InitializeStruct(Buffer);
         }
-        for (FProperty* Property : OwnProperties)
+        for (FProperty* Property : GetOwnProperties())
         {
             if (Property->OwnsStorage())
             {
@@ -1157,7 +1156,7 @@ namespace Lumina
         {
             return;
         }
-        for (FProperty* Property : OwnProperties)
+        for (FProperty* Property : GetOwnProperties())
         {
             if (Property->OwnsStorage())
             {
@@ -1180,7 +1179,7 @@ namespace Lumina
         {
             NativeBase->CopyStruct(Dst, Src);
         }
-        for (FProperty* Property : OwnProperties)
+        for (FProperty* Property : GetOwnProperties())
         {
             Property->CopyCompleteValue(
                 static_cast<uint8*>(Dst) + Property->Offset,
@@ -1199,7 +1198,7 @@ namespace Lumina
         {
             NativeBase->RelocateStruct(Dst, Src);
         }
-        for (FProperty* Property : OwnProperties)
+        for (FProperty* Property : GetOwnProperties())
         {
             Property->RelocateValue(static_cast<uint8*>(Dst) + Property->Offset, static_cast<uint8*>(Src) + Property->Offset);
         }
@@ -1238,9 +1237,8 @@ namespace Lumina
         }
 
         // Every property this record emitted lives in its arena, whichever type they were attached to.
-        OwnProperties.Reset();
+        ResetMembers();
         GetPropertyArena().Reset();
-        Unlink();
 
         ElementDescs.Reset();
         MapDescs.Reset();

@@ -138,34 +138,13 @@ namespace Lumina
 
     void CStruct::Link()
     {
-        if (bLinked)
+        // Own lists derived first, so no super has to link before this and FindFunction meets an override before its base.
+        AllProperties.Reset();
+        AllFunctions.Reset();
+        for (const CStruct* Type = this; Type != nullptr; Type = Type->SuperStruct)
         {
-            return;
-        }
-        bLinked = true;
-
-        if (SuperStruct)
-        { 
-            SuperStruct->Link();
-        }
-
-        Flatten();
-    }
-
-    void CStruct::Flatten()
-    {
-        // Copied, not spliced, so a later AddProperty cannot walk into the super's list and append there.
-        AllProperties = OwnProperties;
-        if (SuperStruct != nullptr)
-        {
-            AllProperties.Append(SuperStruct->AllProperties);
-        }
-
-        // Derived first, so FindFunction reaches an override before the declaration it replaces.
-        AllFunctions = OwnFunctions;
-        if (SuperStruct != nullptr)
-        {
-            AllFunctions.Append(SuperStruct->AllFunctions);
+            AllProperties.Append(Type->OwnProperties);
+            AllFunctions.Append(Type->OwnFunctions);
         }
 
         TrivialCopyRuns.Reset();
@@ -205,7 +184,7 @@ namespace Lumina
         }
     }
 
-    void CStruct::Unlink()
+    void CStruct::ResetMembers()
     {
         OwnProperties.Reset();
         AllProperties.Reset();
@@ -213,7 +192,6 @@ namespace Lumina
         AllFunctions.Reset();
         TrivialCopyRuns.Reset();
         NonTrivialProperties.Reset();
-        bLinked = false;
     }
 
     FFixedString CStruct::MakeDisplayName() const
@@ -257,22 +235,16 @@ namespace Lumina
     void CStruct::AddProperty(FProperty* Property)
     {
         OwnProperties.Add(Property);
-
-        // Link caches the flattened list, so a member arriving after it would otherwise never be seen.
-        if (bLinked)
-        {
-            Flatten();
-        }
     }
 
     void CStruct::AddFunction(FFunction* Function)
     {
         OwnFunctions.Add(Function);
+    }
 
-        if (bLinked)
-        {
-            Flatten();
-        }
+    void CStruct::RemoveFunction(FFunction* Function)
+    {
+        OwnFunctions.Remove(Function);
     }
 
     FFunction* CStruct::FindFunction(const FName& Name) const
