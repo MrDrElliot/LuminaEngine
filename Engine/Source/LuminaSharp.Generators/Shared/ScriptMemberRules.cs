@@ -42,6 +42,7 @@ internal static class ScriptMemberRules
     public const string EditorOnly = "EditorOnly";
     public const string DuplicateTransient = "DuplicateTransient";
     public const string Sync = "Sync";
+    public const string Replicated = "Replicated";
     public const string Bind = "Bind";
 
     private const uint ReadOnlyFlag = 1u << 1;
@@ -69,7 +70,7 @@ internal static class ScriptMemberRules
         uint Flags = (HasSpecifier(ReadOnly) ? ReadOnlyFlag : 0u)
                    | (HasSpecifier(NoSerialize) ? NoSerializeFlag : 0u)
                    | (HasSpecifier(EditorOnly) ? EditorOnlyFlag : 0u)
-                   | (HasSpecifier(Sync) ? ReplicatedFlag : 0u)
+                   | ((HasSpecifier(Sync) || HasSpecifier(Replicated)) ? ReplicatedFlag : 0u)
                    | (HasSpecifier(DuplicateTransient) ? DuplicateTransientFlag : 0u)
                    | (HasSpecifier(SaveGame) ? SaveGameFlag : 0u);
         return new FScriptMemberRule(true, bVisible, Flags);

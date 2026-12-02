@@ -287,7 +287,10 @@ public enum ESpecifier
     SaveGame,
     EditorOnly,
     DuplicateTransient,
+    // Replicates a script property from the host (or owning client).
     Sync,
+    // Replicates a component property from the host.
+    Replicated,
     Bind,
 
     // C++ spells this Color, which a bare name in C# cannot, since it would collide with LuminaSharp.Color.

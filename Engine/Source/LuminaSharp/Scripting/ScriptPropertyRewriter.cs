@@ -682,9 +682,16 @@ internal static class ScriptPropertyRewriter
                 Body.Append("    get => HasNativeStorage ? ").Append(Get).Append(" : ").Append(Unbound).AppendLine(";");
             }
             bool bSync = HasSpecifier(Member.Symbol, ScriptMemberRules.Sync);
-            if (bSync && Classification.IsView)
+            bool bReplicated = HasSpecifier(Member.Symbol, ScriptMemberRules.Replicated);
+            if (bReplicated && !bComponentOwner)
             {
-                Errors.Add($"{FilePath}({Line(Declarator)}): [Property(Sync)] '{Name}' is a container, and only whole values replicate. "
+                Errors.Add($"{FilePath}({Line(Declarator)}): [Property(Replicated)] '{Name}' is only for script components; use [Property(Sync)] on a CEntityScript.");
+                return System.Array.Empty<MemberDeclarationSyntax>();
+            }
+            if ((bSync || bReplicated) && Classification.IsView)
+            {
+                string Spec = bSync ? "Sync" : "Replicated";
+                Errors.Add($"{FilePath}({Line(Declarator)}): [Property({Spec})] '{Name}' is a container, and only whole values replicate. "
                          + "Sync a count or an id instead, or send the contents through an RPC.");
                 return System.Array.Empty<MemberDeclarationSyntax>();
             }
