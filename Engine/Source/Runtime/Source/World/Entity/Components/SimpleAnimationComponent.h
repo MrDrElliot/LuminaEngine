@@ -18,7 +18,7 @@ namespace Lumina
         GENERATED_BODY()
 
         /** The animation asset to play on the skeletal mesh. */
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         TStrongObjectPtr<CAnimation> Animation;
 
         /** Current playback position within the animation (seconds). */
@@ -26,15 +26,15 @@ namespace Lumina
         float CurrentTime = 0.0f;
 
         /** Playback rate multiplier (1.0 = normal speed, 2.0 = double speed). */
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         float PlaybackSpeed = 1.0f;
 
         /** When true, the animation restarts automatically upon completion. */
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         bool bLooping = true;
 
         /** When true, the animation is currently advancing. */
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         bool bPlaying = true;
 
         /** Overrides the active animation asset's root-motion lock for this entity (see ERootMotionLockMode). */

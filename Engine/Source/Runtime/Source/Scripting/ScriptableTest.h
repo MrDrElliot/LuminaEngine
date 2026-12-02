@@ -115,7 +115,7 @@ namespace Lumina
         PROPERTY(Hidden)
         TVector<FName> Values;
 
-        PROPERTY(Hidden, Replicated)
+        PROPERTY(Hidden, Sync)
         int32 NetValue = 0;
 
         int32 AttachCount = 0;

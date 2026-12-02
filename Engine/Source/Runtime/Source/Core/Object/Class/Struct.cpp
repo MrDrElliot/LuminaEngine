@@ -532,7 +532,7 @@ namespace Lumina
 
     void CStruct::NetSerializeProperties(FNetArchive& Ar, void* Data) const
     {
-        // Walk the same PROPERTY(Replicated) fields. NetSerialize reads or writes per the archive's mode.
+        // Walk the same PROPERTY(Sync) fields. NetSerialize reads or writes per the archive's mode.
         for (FProperty* Current : AllProperties)
         {
             if (!Current->ShouldSerialize() || Current->IsEditorOnly() || !Current->IsReplicated())

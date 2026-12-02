@@ -79,7 +79,7 @@ namespace Lumina
         CSkeletalMesh* GetSkeletalMesh() const { return SkeletalMesh.Get(); }
 
         /** The skeletal mesh asset to render and animate for this component. */
-        PROPERTY(Editable, Replicated, Category = "Mesh")
+        PROPERTY(Editable, Sync, Category = "Mesh")
         TStrongObjectPtr<CSkeletalMesh> SkeletalMesh;
 
         // Sized to the skeleton's bone count by the animation system, and the render scene uploads exactly this many matrices.

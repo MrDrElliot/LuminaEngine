@@ -158,7 +158,7 @@ namespace Lumina
         RUNTIME_API void SerializeProperties(FArchive& Ar, void* Data) const;
         RUNTIME_API static void SkipSerializedProperties(FArchive& Ar);
 
-        /** Compact network serialization: walks PROPERTY(Replicated) fields (this struct + supers) in a
+        /** Compact network serialization: walks PROPERTY(Sync) fields (this struct + supers) in a
          *  fixed, tag-less order, calling each property's NetSerialize. Both peers must share the layout. */
         RUNTIME_API void NetSerializeProperties(FNetArchive& Ar, void* Data) const;
 

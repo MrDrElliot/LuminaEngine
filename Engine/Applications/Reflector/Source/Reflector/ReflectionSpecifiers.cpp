@@ -50,7 +50,6 @@ namespace Lumina::Reflection
             { "ReadOnly",           EPropertyFlags::ReadOnly },
             { "NoSerialize",        EPropertyFlags::NoSerialize },
             { "EditorOnly",         EPropertyFlags::EditorOnly },
-            { "Replicated",         EPropertyFlags::Replicated },
             { "Sync",               EPropertyFlags::Replicated },
             { "DuplicateTransient", EPropertyFlags::DuplicateTransient },
             { "SaveGame",           EPropertyFlags::SaveGame },

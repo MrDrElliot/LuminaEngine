@@ -845,6 +845,16 @@ TEST_F(FFrameMarshalTest, EachScriptStructFormRegistersOnceWithOneHandle)
     EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
 }
 
+TEST_F(FFrameMarshalTest, SyncReplicatesAComponentFieldAndRefusesScriptOnlyOptions)
+{
+    auto* Compile = (int32(*)())DotNet::ResolveManagedExport("Test_CompileComponentSync");
+    ASSERT_NE(Compile, nullptr);
+
+    // Bits are component compile, Sync flag, unsynced flag, throw, Change refused, plain struct refused, script kept.
+    const int32 Failures = Compile();
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+}
+
 TEST_F(FFrameMarshalTest, InstancedStructGetThrowsAndTryGetReportsAMismatch)
 {
     auto* Run = (int32(*)(void*, float))DotNet::ResolveManagedExport("Test_InstancedStructGetTryGet");

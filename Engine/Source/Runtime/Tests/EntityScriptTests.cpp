@@ -1884,6 +1884,23 @@ TEST(ScriptClassInheritance, ARemovedParentOutlivesTheSubclassStillOnIt)
     EXPECT_EQ(FindObject<CClass>(FName("Retire_GTestChild")), NewChild);
 }
 
+// A class with no [Property] never builds a default object, so only the mint links it, and an RPC on it found nothing.
+TEST(ScriptClassInheritance, AClassWithNoPropertiesStillFindsItsFunctions)
+{
+    Scripting::FManagedTypeDefinition Definition;
+    Definition.Kind           = Scripting::EManagedTypeKind::ScriptableClass;
+    Definition.TypeName       = FName("NoProps_GTestScript");
+    Definition.NativeBaseName = "CEntityScript";
+
+    TVector<Scripting::FManagedTypeDefinition> Definitions;
+    Definitions.Add(Definition);
+    ReloadClasses(Definitions);
+
+    CClass* Class = FindObject<CClass>(FName("NoProps_GTestScript"));
+    ASSERT_NE(Class, nullptr);
+    EXPECT_NE(Class->FindFunction(FName("OnAttach")), nullptr);
+}
+
 // The third stress crash. A parent minted with no fields gained one after a subclass was laid out at its old size.
 TEST(ScriptClassInheritance, AParentThatGainsItsFirstFieldRebuildsItsSubclasses)
 {

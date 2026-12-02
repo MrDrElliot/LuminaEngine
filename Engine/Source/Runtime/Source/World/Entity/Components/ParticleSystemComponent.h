@@ -73,7 +73,7 @@ namespace Lumina
         SParticleSystemComponent& operator=(SParticleSystemComponent&&) noexcept = default;
 
         /** The particle system asset that drives this emitter. */
-        PROPERTY(Editable, Replicated, Category = "Particle System")
+        PROPERTY(Editable, Sync, Category = "Particle System")
         TStrongObjectPtr<CParticleSystem> ParticleSystem;
 
         /** Local-space offset applied to the emitter origin relative to the entity transform. */
@@ -89,7 +89,7 @@ namespace Lumina
         float TimeScale = 1.0f;
 
         /** Whether the emitter is currently spawning new particles. Existing particles keep simulating. */
-        PROPERTY(Editable, Replicated, Category = "Particle System")
+        PROPERTY(Editable, Sync, Category = "Particle System")
         bool bEmit = true;
 
         /** Auto-trigger the asset's BurstCount the first frame the component is active. */

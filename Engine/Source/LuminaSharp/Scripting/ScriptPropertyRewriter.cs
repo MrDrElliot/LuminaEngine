@@ -197,8 +197,17 @@ internal static class ScriptPropertyRewriter
                 }
                 if (HasSpecifier(Member.Symbol, ScriptMemberRules.Sync))
                 {
-                    Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' is on a script struct, which has no entity to replicate through.");
-                    continue;
+                    if (!bComponentOwner)
+                    {
+                        Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' is on a script struct, which has no entity to replicate through.");
+                        continue;
+                    }
+                    if (ScriptOnlySyncOption(Member.Symbol) is string Option)
+                    {
+                        Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' sets {Option}, which only an CEntityScript's Sync field runs. "
+                                 + "A component field replicates its value from the host as it is.");
+                        continue;
+                    }
                 }
                 if (Classification.IsView && Member.Initializer != null)
                 {
@@ -688,7 +697,7 @@ internal static class ScriptPropertyRewriter
                          + "Sync a count or an id instead, or send the contents through an RPC.");
                 return System.Array.Empty<MemberDeclarationSyntax>();
             }
-            if (bWritable && Set != null && bSync)
+            if (bWritable && Set != null && bSync && !bComponentOwner)
             {
                 if (!BuildSyncSetter(Body, Member, Type, Get, Set))
                 {
@@ -861,6 +870,24 @@ internal static class ScriptPropertyRewriter
 
             Body.AppendLine("} } }");
             return true;
+        }
+
+        // The Sync options that run in an CEntityScript's generated setter, or null when the field sets none of them.
+        private static string? ScriptOnlySyncOption(ISymbol Symbol)
+        {
+            AttributeData Property = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute)!;
+            if (ScriptPropertyClassifier.NamedArgument(Property, "Sync") is System.IConvertible Raw && (System.Convert.ToUInt32(Raw) & 1u) != 0)
+            {
+                return "Sync = ESyncFlags.FromOwner";
+            }
+            foreach (string Option in new[] { "Change", "Validate", "Quantize" })
+            {
+                if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null)
+                {
+                    return Option;
+                }
+            }
+            return null;
         }
 
         private static bool HasValidator(INamedTypeSymbol Type, string Name, ITypeSymbol ValueType)

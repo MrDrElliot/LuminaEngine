@@ -96,7 +96,7 @@ namespace Lumina
         GENERATED_BODY()
 
         /** Compiled animation graph asset evaluated each frame for this entity. */
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         TStrongObjectPtr<CAnimationGraph> Graph;
 
         /** Live parameter block, an instance of the graph's ParameterStruct. Write its fields directly. */
@@ -137,11 +137,11 @@ namespace Lumina
         ERootMotionLockMode RootMotionLock = ERootMotionLockMode::FromAsset;
 
         // When false the graph holds its current pose, clocks and montages included.
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         bool bPlaying = true;
 
         // Playback rate multiplier for the whole graph, 1 being normal speed.
-        PROPERTY(Editable, Replicated, Category = "Animation")
+        PROPERTY(Editable, Sync, Category = "Animation")
         float PlaybackSpeed = 1.0f;
 
         // Per-instance VM state (registers, playback clocks, parameter values). Sized lazily from Graph; not serialized.
