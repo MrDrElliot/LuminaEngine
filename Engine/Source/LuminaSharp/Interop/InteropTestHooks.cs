@@ -1130,7 +1130,7 @@ internal static unsafe class InteropTestHooks
         }
     }
 
-    // Failure bits for Sync on a component (replicated), a component setting Change (refused), a plain struct (refused) and an CEntityScript (kept).
+    // Failure bits for Sync on a component (replicated), a component setting Change or Rate, a plain struct, Quantize without Sync and a Change handler of the wrong shape (all refused), and an CEntityScript (kept).
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static int Test_CompileComponentSync()
@@ -1168,8 +1168,35 @@ internal static unsafe class InteropTestHooks
             using LuminaSharp;
             public partial class SyncProbeScript : CEntityScript
             {
+                [Property(Sync = ESyncFlags.FromOwner, Change = nameof(OnHealth), Validate = nameof(IsHealthy), Quantize = 0.25, Rate = 20)] public float Health;
+                void OnHealth(float Old, float New) { }
+                bool IsHealthy(float Proposed) => Proposed >= 0.0f;
+            }
+            """;
+        const string ComponentWithRate = """
+            using Lumina;
+            using LuminaSharp;
+            [Reflect]
+            public partial struct SyncRateProbeData : IComponent<SyncRateProbeData>
+            {
+                [Property(Sync, Rate = 10)] public float Health;
+            }
+            """;
+        const string QuantizeWithoutSync = """
+            using Lumina;
+            using LuminaSharp;
+            public partial class SyncQuantizeProbeScript : CEntityScript
+            {
+                [Property(Quantize = 0.5)] public float Health;
+            }
+            """;
+        const string WrongChangeHandler = """
+            using Lumina;
+            using LuminaSharp;
+            public partial class SyncHandlerProbeScript : CEntityScript
+            {
                 [Property(Sync, Change = nameof(OnHealth))] public float Health;
-                void OnHealth() { }
+                void OnHealth(int Value) { }
             }
             """;
 
@@ -1219,6 +1246,18 @@ internal static unsafe class InteropTestHooks
         if (ScriptCompiler.Compile("SyncScriptProbe", new[] { ("SyncScriptProbe.cs", Script) }) == null)
         {
             Failures |= 64;
+        }
+        if (ScriptCompiler.Compile("SyncRateProbe", new[] { ("SyncRateProbe.cs", ComponentWithRate) }) != null)
+        {
+            Failures |= 128;
+        }
+        if (ScriptCompiler.Compile("SyncQuantizeProbe", new[] { ("SyncQuantizeProbe.cs", QuantizeWithoutSync) }) != null)
+        {
+            Failures |= 256;
+        }
+        if (ScriptCompiler.Compile("SyncHandlerProbe", new[] { ("SyncHandlerProbe.cs", WrongChangeHandler) }) != null)
+        {
+            Failures |= 512;
         }
         return Failures;
     }
