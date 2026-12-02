@@ -56,14 +56,15 @@ namespace Lumina
             return TeleportDistance > 0.0f && Math::Length(B.Pos - A.Pos) > TeleportDistance;
         }
 
-        // Pose at RenderTime, held at either end, lerped between samples, or extrapolated past the newest.
-        void Evaluate(double RenderTime, FVector3& OutPos, FQuat& OutRot, bool bExtrapolate, double MaxExtrapolation,
+        // Pose at RenderTime, held at either end, lerped between samples, or extrapolated past the newest, with the velocity it moves at there.
+        void Evaluate(double RenderTime, FVector3& OutPos, FQuat& OutRot, FVector3& OutVelocity, bool bExtrapolate, double MaxExtrapolation,
             float TeleportDistance = 0.0f) const
         {
             if (Count == 0)
             {
                 return;
             }
+            OutVelocity = FVector3(0.0f);
             if (Count == 1 || RenderTime <= Logical(0).Time)
             {
                 OutPos = Logical(0).Pos; OutRot = Logical(0).Rot; return;
@@ -78,10 +79,11 @@ namespace Lumina
                     if (Span > 1e-9)
                     {
                         double Dt = RenderTime - Last.Time;
-                        if (Dt > MaxExtrapolation) { Dt = MaxExtrapolation; }
-                        const float Scale = static_cast<float>(Dt / Span);
-                        OutPos = Last.Pos + (Last.Pos - Prev.Pos) * Scale;
+                        const bool bCapped = Dt >= MaxExtrapolation;
+                        if (bCapped) { Dt = MaxExtrapolation; }
+                        OutPos = Last.Pos + (Last.Pos - Prev.Pos) * static_cast<float>(Dt / Span);
                         OutRot = Last.Rot; // angular extrapolation overshoots/jitters; hold instead
+                        OutVelocity = bCapped ? FVector3(0.0f) : (Last.Pos - Prev.Pos) / static_cast<float>(Span);
                         return;
                     }
                 }
@@ -101,6 +103,7 @@ namespace Lumina
                     const float  T    = (Span > 1e-9) ? static_cast<float>((RenderTime - A.Time) / Span) : 0.0f;
                     OutPos = Math::Mix(A.Pos, B.Pos, T);
                     OutRot = Math::Slerp(A.Rot, B.Rot, T);
+                    OutVelocity = (Span > 1e-9) ? (B.Pos - A.Pos) / static_cast<float>(Span) : FVector3(0.0f);
                     return;
                 }
             }

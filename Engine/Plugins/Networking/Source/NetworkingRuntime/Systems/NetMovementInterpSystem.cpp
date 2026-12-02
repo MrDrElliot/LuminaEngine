@@ -83,7 +83,15 @@ namespace Lumina
 
             FVector3 Pos;
             FQuat    Rot;
-            Rep.Ring.Evaluate(RenderTime, Pos, Rot, bExtrapolate, MaxExtrap, TeleportDistance);
+            FVector3 Velocity;
+            Rep.Ring.Evaluate(RenderTime, Pos, Rot, Velocity, bExtrapolate, MaxExtrap, TeleportDistance);
+
+            // The host's own motion between the samples, since a difference per physics step reads zero on a frame that steps twice.
+            const SCharacterMovementComponent* Mover = Movers.TryGetUntracked<SCharacterMovementComponent>(Entity);
+            if (Mover != nullptr && Mover->Velocity != Velocity)
+            {
+                Movers.TryGet<SCharacterMovementComponent>(Entity)->Velocity = Velocity;
+            }
 
             // Scale isn't interpolated; apply the latest replicated value, else keep the local scale.
             const STransformComponent& T = Transform.Get();

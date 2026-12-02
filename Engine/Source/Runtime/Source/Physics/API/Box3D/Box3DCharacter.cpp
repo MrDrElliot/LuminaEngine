@@ -1017,7 +1017,7 @@ namespace Lumina::Physics
             {
                 return ECharacterPrep::Serial;
             }
-            FollowTransform(Registry, Entity, Physics, Movement, FixedDt);
+            FollowTransform(Registry, Entity, Physics, Movement);
             return ECharacterPrep::Hold;
         }
 
@@ -1184,7 +1184,7 @@ namespace Lumina::Physics
     }
 
     void FBox3DPhysicsScene::FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
-        SCharacterMovementComponent& Movement, float FixedDt)
+        SCharacterMovementComponent& Movement)
     {
         FPhysicsCharacterHandle& Character = *Physics.Character;
         if (!Registry.HasAll<STransformComponent>(Entity))
@@ -1192,11 +1192,9 @@ namespace Lumina::Physics
             return;
         }
 
-        // The velocity is derived, so footsteps and animation on a mirrored character still see it move.
+        // CNetMovementInterpSystem writes the velocity from the samples it interpolates, so this only follows the pose.
         const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
-        const FVector3 Target = Pose.GetLocation();
-        Movement.Velocity = FixedDt > 0.0f ? (Target - Character.Position) / FixedDt : FVector3(0.0f);
-        Character.Position = Target;
+        Character.Position = Pose.GetLocation();
         Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
         Character.bAwaitingGround = false;
