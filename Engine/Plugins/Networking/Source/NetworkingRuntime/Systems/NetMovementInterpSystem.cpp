@@ -93,6 +93,27 @@ namespace Lumina
                 const bool  bGrounded = (MoveState & FNetCharacterMoveState::Grounded) != 0;
                 const bool  bCrouched = (MoveState & FNetCharacterMoveState::Crouched) != 0;
                 const int32 JumpCount = FNetCharacterMoveState::JumpCountOf(MoveState);
+                // The first state only primes the character, so a proxy that appears grounded or mid-jump raises nothing.
+                const bool bLanded = Rep.bMoveStateApplied && bGrounded && !Mover->bGrounded;
+                const bool bJumped = Rep.bMoveStateApplied && JumpCount > Mover->JumpCount;
+                RepMut.SetIfChanged(&FRepTransform::bMoveStateApplied, true);
+                if (bLanded || bJumped)
+                {
+                    FScopeLock Lock(MoveEventLock);
+                    if (bLanded)
+                    {
+                        SCharacterLandedEvent& Event = Landings.EmplaceGetRef();
+                        Event.Entity      = Entity;
+                        Event.ImpactSpeed = Math::Max(-Mover->Velocity.y, 0.0f);
+                    }
+                    if (bJumped)
+                    {
+                        SCharacterJumpedEvent& Event = Jumps.EmplaceGetRef();
+                        Event.Entity    = Entity;
+                        Event.JumpCount = JumpCount;
+                        Event.Velocity  = Velocity;
+                    }
+                }
                 if (Mover->Velocity != Velocity || Mover->bGrounded != bGrounded || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
                 {
                     // Crouch is asked for rather than set, so the physics step resizes the capsule as it does on the host.
@@ -117,5 +138,16 @@ namespace Lumina
             Transform->SetRotation(Rot);
             Transform->SetScale(Scale);
         }, 16u);
+
+        if (!Landings.IsEmpty())
+        {
+            Landed.Send(TSpan<const SCharacterLandedEvent>(Landings.GetData(), Landings.Num()));
+            Landings.Reset();
+        }
+        if (!Jumps.IsEmpty())
+        {
+            Jumped.Send(TSpan<const SCharacterJumpedEvent>(Jumps.GetData(), Jumps.Num()));
+            Jumps.Reset();
+        }
     }
 }

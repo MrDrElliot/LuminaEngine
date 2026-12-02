@@ -166,6 +166,9 @@ namespace Lumina
         // A character's FNetCharacterMoveState as last sent.
         uint8 LastSentMoveState = 0;
 
+        // Set once a sample's movement state reached the character, so the first one primes it instead of reading as a landing or a jump.
+        bool bMoveStateApplied = false;
+
         FNetChangeSeq ChangeSeq;
 
         //~ Receive side. Timestamped sample ring for interpolation/extrapolation.
