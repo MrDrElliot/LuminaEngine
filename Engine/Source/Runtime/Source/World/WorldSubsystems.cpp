@@ -122,4 +122,9 @@ namespace Lumina
     {
         return GetCachedSubsystem<CSaveGameSubsystem>();
     }
+
+    CSplineSubsystem* CWorld::GetSplines()
+    {
+        return GetCachedSubsystem<CSplineSubsystem>();
+    }
 }

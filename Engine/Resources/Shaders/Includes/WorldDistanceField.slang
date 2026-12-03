@@ -1,7 +1,7 @@
 #pragma once
 #include "Includes/GlobalRHI.slang"
 
-// Every static distance field caster merged into a camera-centered clipmap, toroidally addressed so a level scrolls without moving its texels.
+// Every settled distance field caster merged into a camera-centered clipmap, toroidally addressed so a level scrolls without moving its texels.
 
 static const uint  kWorldDFLevels     = 7u;
 static const uint  kWorldDFResolution = 128u;

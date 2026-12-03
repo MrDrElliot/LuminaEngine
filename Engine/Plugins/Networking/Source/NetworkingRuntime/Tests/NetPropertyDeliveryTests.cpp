@@ -1,12 +1,14 @@
 #include <gtest/gtest.h>
 
 #include "Components/NetworkComponent.h"
+#include "Containers/Algorithm.h"
 #include "Net/NetPropertyDelivery.h"
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
 #include "Net/ScriptRepState.h"
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/ProjectileComponent.h"
 
 using namespace Lumina;
@@ -164,6 +166,37 @@ TEST(NetPropertyDelivery, AResendRemovesComponentsTheEntityLost)
 
     Scene.Deliver(Scene.NextPacket());
     EXPECT_FALSE(Scene.Client.HasAll<SProjectileComponent>(Scene.Mirror()));
+}
+
+TEST(NetPropertyDelivery, AFieldlessTagAddedAfterTheSpawnReachesTheClient)
+{
+    FPropertyScene Scene;
+    constexpr uint32 ParentGuid = kGuid + 1;
+    const ECS::FEntity Parent = Scene.Server.Create();
+    Scene.Server.Emplace<SNetworkComponent>(Parent).NetGUID = SNetGUID{ ParentGuid };
+    TVector<uint8> Spawn;
+    NetworkSystemInternal::WriteSpawnMessage(Scene.Server, Scene.ServerState, Parent, ParentGuid, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Spawn);
+    NetworkSystemInternal::ApplySpawnEntity(Scene.Client, *Scene.ClientState, 1, Spawn.GetData(), static_cast<SIZE_T>(Spawn.Num()));
+
+    Scene.Server.Emplace<SScriptDisabledTag>(Scene.Source);
+    Scene.Server.AttachChild(Scene.Source, Parent);
+    Scene.Deliver(Scene.NextPacket());
+
+    EXPECT_TRUE(Scene.Client.HasAll<SScriptDisabledTag>(Scene.Mirror()));
+    EXPECT_EQ(Scene.Client.GetHierarchy().GetParent(Scene.Mirror()), Scene.ClientState->GuidTable.Find(SNetGUID{ ParentGuid }))
+        << "the parent is read after the components, so the tag left the rest of the update readable";
+}
+
+TEST(NetPropertyDelivery, ADiffNeverReportsAPresentTagAsRemoved)
+{
+    FPropertyScene Scene;
+    Scene.Server.Emplace<SScriptDisabledTag>(Scene.Source);
+    FComponentRepState Diff;
+    TVector<Net::FComponentRepOut> Out;
+    Net::CollectComponentFieldsInto(Scene.Server, Scene.Source, Scene.ServerState, false, &Diff, Out);
+    Net::CollectComponentFieldsInto(Scene.Server, Scene.Source, Scene.ServerState, false, &Diff, Out);
+
+    EXPECT_TRUE(Algo::NoneOf(Out, [](const Net::FComponentRepOut& Component) { return Component.bRemoved; }));
 }
 
 TEST(NetPropertyDelivery, AnUpdateForAnEntityNotYetSpawnedIsLeftUnacknowledged)

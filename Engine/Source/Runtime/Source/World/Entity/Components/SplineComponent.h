@@ -7,6 +7,8 @@
 
 namespace Lumina
 {
+    struct FPropertyChangedEvent;
+
     /** How a control point's tangents are produced. */
     REFLECT()
     enum class ESplineTangentMode : uint8
@@ -126,6 +128,11 @@ namespace Lumina
 
         /** Up vector at the given key: DefaultUpVector orthogonalized against the tangent, then rolled. */
         FVector3 EvaluateUpVector(float Key) const;
+
+        #if USING(WITH_EDITOR)
+        // An edited point or loop setting moves its neighbors' automatic tangents too, as a gizmo drag already does.
+        void PostEditChange(const FPropertyChangedEvent& Event) { UpdateTangents(); }
+        #endif
     };
 
     /** One entry of a spline's arc-length table. Mirrors FGPUSplineSample. */

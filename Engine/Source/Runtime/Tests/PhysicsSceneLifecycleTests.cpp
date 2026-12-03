@@ -70,11 +70,12 @@ namespace
             return Entity;
         }
 
-        void SpawnFloor()
+        ECS::FEntity SpawnFloor()
         {
             const ECS::FEntity Floor = Registry->Create();
             Registry->Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
             Registry->Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(20.0f, 0.5f, 20.0f);
+            return Floor;
         }
 
         SRayCastSettings Ray(float X = 0.0f)
@@ -1193,6 +1194,120 @@ TEST_F(PhysicsSceneLifecycle, CrouchKeepsTheFeetAndWaitsForRoomToStand)
     EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Physics.HalfHeight);
     EXPECT_NEAR(CapsuleBottom(Physics), Feet, 0.01f);
     EXPECT_EQ(Stands, 1);
+}
+
+// A character another peer controls takes the velocity and crouch it is sent, and stands when told even under a ceiling, since the host found the room.
+TEST_F(PhysicsSceneLifecycle, AMirroredCharacterFollowsTheMovementStateItIsSent)
+{
+    SpawnFloor();
+
+    const ECS::FEntity Character = Registry->Create();
+    Registry->Emplace<STransformComponent>(Character).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+    Registry->Emplace<SCharacterPhysicsComponent>(Character);
+    Registry->Emplace<SCharacterMovementComponent>(Character);
+
+    auto Step = [&](int32 Steps)
+    {
+        for (int32 Index = 0; Index < Steps; ++Index)
+        {
+            Scene->Update(Dt);
+            World->FlushCommands();
+            World->GetEvents().Advance();
+        }
+    };
+
+    Step(30);
+    const SCharacterPhysicsComponent& Physics = Registry->Get<SCharacterPhysicsComponent>(Character);
+    ASSERT_TRUE(Physics.Character);
+    const float Feet = CapsuleBottom(Physics);
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::FollowTransform);
+
+    SCharacterMovementComponent& Movement = Registry->Get<SCharacterMovementComponent>(Character);
+    Movement.Velocity       = FVector3(3.0f, 0.0f, 0.0f);
+    Movement.bWantsToCrouch = true;
+    Step(2);
+    EXPECT_EQ(Movement.Velocity, FVector3(3.0f, 0.0f, 0.0f)) << "following the pose leaves the velocity it was sent";
+    EXPECT_EQ(Physics.Character->Velocity, Movement.Velocity);
+    EXPECT_TRUE(Movement.bIsCrouched);
+    EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Movement.CrouchHalfHeight);
+
+    const float CrouchedTop = Feet + 2.0f * (Movement.CrouchHalfHeight + Physics.Radius);
+    const ECS::FEntity Ceiling = Registry->Create();
+    Registry->Emplace<STransformComponent>(Ceiling).SetLocation(FVector3(0.0f, CrouchedTop + 0.3f, 0.0f));
+    Registry->Emplace<SRigidBodyComponent>(Ceiling).BodyType = EBodyType::Static;
+    Registry->Emplace<SBoxColliderComponent>(Ceiling).HalfExtent = FVector3(5.0f, 0.25f, 5.0f);
+    Step(2);
+
+    Movement.bWantsToCrouch = false;
+    Step(2);
+    EXPECT_FALSE(Movement.bIsCrouched) << "a mirrored character stands when the host did";
+    EXPECT_FLOAT_EQ(Physics.Character->HalfHeight, Physics.HalfHeight);
+}
+
+// Whether a mirrored character stands, and on what, is found locally rather than sent, and its landings carry that ground.
+TEST_F(PhysicsSceneLifecycle, AMirroredCharacterFindsItsOwnGroundAndLandsOnIt)
+{
+    const ECS::FEntity Floor = SpawnFloor();
+
+    const ECS::FEntity Character = Registry->Create();
+    Registry->Emplace<STransformComponent>(Character).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+    Registry->Emplace<SCharacterPhysicsComponent>(Character);
+    Registry->Emplace<SCharacterMovementComponent>(Character);
+
+    ECS::TEventReader<SCharacterLandedEvent> Reader;
+    TVector<SCharacterLandedEvent> Landings;
+    auto Step = [&](int32 Steps)
+    {
+        for (int32 Index = 0; Index < Steps; ++Index)
+        {
+            Scene->Update(Dt);
+            World->FlushCommands();
+            for (const SCharacterLandedEvent& Event : ECS::ReadEvents(World->GetEvents(), Reader))
+            {
+                Landings.Add(Event);
+            }
+            World->GetEvents().Advance();
+        }
+    };
+
+    Step(30);
+    Landings.Reset();
+    Scene->SetCharacterNetDrive(Character, Physics::ECharacterNetDrive::FollowTransform);
+
+    SCharacterMovementComponent& Movement = Registry->Get<SCharacterMovementComponent>(Character);
+    STransformComponent& Transform = Registry->Get<STransformComponent>(Character);
+    const FVector3 Standing = Registry->Get<SCharacterPhysicsComponent>(Character).Character->Position;
+    Step(1);
+    EXPECT_TRUE(Movement.bGrounded);
+    EXPECT_EQ(Movement.GroundEntity, Floor);
+    EXPECT_GT(Movement.GroundNormal.y, 0.99f);
+    EXPECT_TRUE(Landings.IsEmpty()) << "following a character already on the floor is no landing";
+
+    Movement.JumpCount = 1;
+    Movement.Velocity  = FVector3(0.0f, 4.0f, 0.0f);
+    Step(1);
+    EXPECT_FALSE(Movement.bGrounded) << "a jump the host has not landed is off the ground even with the floor in reach";
+    EXPECT_EQ(Movement.GroundEntity, ECS::NullEntity);
+
+    Movement.JumpCount = 0;
+    Movement.Velocity  = FVector3(0.0f, -4.0f, 0.0f);
+    Transform.SetLocation(Standing + FVector3(0.0f, 1.0f, 0.0f));
+    Step(1);
+    EXPECT_FALSE(Movement.bGrounded) << "a meter up nothing is underfoot";
+
+    Movement.Velocity = FVector3(0.0f);
+    Transform.SetLocation(Standing);
+    Step(1);
+    EXPECT_TRUE(Movement.bGrounded);
+    EXPECT_EQ(Movement.GroundEntity, Floor);
+    ASSERT_EQ(Landings.Num(), 1u);
+    EXPECT_EQ(Landings[0].Entity, Character);
+    EXPECT_EQ(Landings[0].GroundEntity, Floor) << "the landing names the ground the client found";
+    EXPECT_GT(Landings[0].GroundNormal.y, 0.99f);
+    EXPECT_NEAR(Landings[0].ImpactSpeed, 4.0f, 1e-3f) << "the speed it was falling at before touching down";
+
+    Step(2);
+    EXPECT_EQ(Landings.Num(), 1u) << "standing on raises nothing further";
 }
 
 // A runtime resize reaches the running character and its proxy shape without rebuilding it.

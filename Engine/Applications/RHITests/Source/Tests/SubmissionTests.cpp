@@ -81,7 +81,7 @@ namespace Lumina::RHITests
 
     RHI_TEST(Submission, AsyncComputeQueue)
     {
-        if (!RHI::SupportsAsyncCompute())
+        if (!RHI::GetDeviceCaps().bAsyncCompute)
         {
             LOG_INFO("(no async compute queue on this device -- nothing to exercise)");
             return;
@@ -100,7 +100,7 @@ namespace Lumina::RHITests
 
     RHI_TEST(Submission, AsyncTransferQueue)
     {
-        if (!RHI::SupportsAsyncTransfer())
+        if (!RHI::GetDeviceCaps().bAsyncTransfer)
         {
             LOG_INFO("(no async transfer queue on this device -- nothing to exercise)");
             return;

@@ -138,34 +138,13 @@ namespace Lumina
 
     void CStruct::Link()
     {
-        if (bLinked)
+        // Own lists derived first, so no super has to link before this and FindFunction meets an override before its base.
+        AllProperties.Reset();
+        AllFunctions.Reset();
+        for (const CStruct* Type = this; Type != nullptr; Type = Type->SuperStruct)
         {
-            return;
-        }
-        bLinked = true;
-
-        if (SuperStruct)
-        { 
-            SuperStruct->Link();
-        }
-
-        Flatten();
-    }
-
-    void CStruct::Flatten()
-    {
-        // Copied, not spliced, so a later AddProperty cannot walk into the super's list and append there.
-        AllProperties = OwnProperties;
-        if (SuperStruct != nullptr)
-        {
-            AllProperties.Append(SuperStruct->AllProperties);
-        }
-
-        // Derived first, so FindFunction reaches an override before the declaration it replaces.
-        AllFunctions = OwnFunctions;
-        if (SuperStruct != nullptr)
-        {
-            AllFunctions.Append(SuperStruct->AllFunctions);
+            AllProperties.Append(Type->OwnProperties);
+            AllFunctions.Append(Type->OwnFunctions);
         }
 
         TrivialCopyRuns.Reset();
@@ -205,7 +184,7 @@ namespace Lumina
         }
     }
 
-    void CStruct::Unlink()
+    void CStruct::ResetMembers()
     {
         OwnProperties.Reset();
         AllProperties.Reset();
@@ -213,7 +192,6 @@ namespace Lumina
         AllFunctions.Reset();
         TrivialCopyRuns.Reset();
         NonTrivialProperties.Reset();
-        bLinked = false;
     }
 
     FFixedString CStruct::MakeDisplayName() const
@@ -257,22 +235,16 @@ namespace Lumina
     void CStruct::AddProperty(FProperty* Property)
     {
         OwnProperties.Add(Property);
-
-        // Link caches the flattened list, so a member arriving after it would otherwise never be seen.
-        if (bLinked)
-        {
-            Flatten();
-        }
     }
 
     void CStruct::AddFunction(FFunction* Function)
     {
         OwnFunctions.Add(Function);
+    }
 
-        if (bLinked)
-        {
-            Flatten();
-        }
+    void CStruct::RemoveFunction(FFunction* Function)
+    {
+        OwnFunctions.Remove(Function);
     }
 
     FFunction* CStruct::FindFunction(const FName& Name) const
@@ -532,10 +504,10 @@ namespace Lumina
 
     void CStruct::NetSerializeProperties(FNetArchive& Ar, void* Data) const
     {
-        // Walk the same PROPERTY(Replicated) fields. NetSerialize reads or writes per the archive's mode.
+        // Walk the same PROPERTY(Sync) fields. NetSerialize reads or writes per the archive's mode.
         for (FProperty* Current : AllProperties)
         {
-            if (!Current->ShouldSerialize() || Current->IsEditorOnly() || !Current->IsReplicated())
+            if (!Current->ShouldSerialize() || Current->IsEditorOnly() || !Current->IsSync())
             {
                 continue;
             }
@@ -563,7 +535,7 @@ namespace Lumina
             return;
         }
 
-        // No Replicated filter here, since the struct is serialized as a unit.
+        // No Sync filter here, since the struct is serialized as a unit.
         for (FProperty* Current : AllProperties)
         {
             if (!Current->ShouldSerialize())
@@ -575,17 +547,17 @@ namespace Lumina
     }
 
     // Centralized so the count, the writer diff and the reader mask walk the identical set in order.
-    static bool IsNetReplicatedField(const FProperty* P)
+    static bool IsNetSyncField(const FProperty* P)
     {
-        return P->ShouldSerialize() && !P->IsEditorOnly() && P->IsReplicated();
+        return P->ShouldSerialize() && !P->IsEditorOnly() && P->IsSync();
     }
 
-    uint32 CStruct::GetNetReplicatedPropertyCount() const
+    uint32 CStruct::GetNetSyncPropertyCount() const
     {
         uint32 Count = 0;
         for (FProperty* Current : AllProperties)
         {
-            if (IsNetReplicatedField(Current))
+            if (IsNetSyncField(Current))
             {
                 ++Count;
             }
@@ -593,19 +565,19 @@ namespace Lumina
         return Count;
     }
 
-    void CStruct::GetNetReplicatedProperties(TVector<FProperty*>& Out) const
+    void CStruct::GetNetSyncProperties(TVector<FProperty*>& Out) const
     {
         Out.Reset();
         for (FProperty* Current : AllProperties)
         {
-            if (IsNetReplicatedField(Current))
+            if (IsNetSyncField(Current))
             {
                 Out.Add(Current);
             }
         }
     }
 
-    void CStruct::NetSerializeReplicatedFlat(const FNetArchive& HookSource, void* Data,
+    void CStruct::NetSerializeSyncFlat(const FNetArchive& HookSource, void* Data,
                                              TVector<uint8>& OutBytes, TVector<uint32>& OutOffsets) const
     {
         OutBytes.Reset();
@@ -626,14 +598,14 @@ namespace Lumina
 
         for (FProperty* Current : AllProperties)
         {
-            if (!IsNetReplicatedField(Current))
+            if (!IsNetSyncField(Current))
             {
                 continue;
             }
 
             Current->NetSerialize(Tmp, Current->GetValuePtr<void>(Data));
 
-            // Each field ends whole-byte, which is exactly what NetReadReplicatedMasked skips to.
+            // Each field ends whole-byte, which is exactly what NetReadSyncMasked skips to.
             Tmp.AlignToByte();
             OutOffsets.Add(static_cast<uint32>(Tmp.Tell()));
         }
@@ -739,12 +711,12 @@ namespace Lumina
         }
     }
 
-    void CStruct::NetReadReplicatedMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const
+    void CStruct::NetReadSyncMasked(FNetArchive& Ar, void* Data, const uint8* Mask) const
     {
         uint32 Index = 0;
         for (FProperty* Current : AllProperties)
         {
-            if (!IsNetReplicatedField(Current))
+            if (!IsNetSyncField(Current))
             {
                 continue;
             }

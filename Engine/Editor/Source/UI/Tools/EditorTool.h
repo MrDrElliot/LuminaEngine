@@ -342,7 +342,7 @@ namespace Lumina
 
         void BeginComponentTransaction(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType);
         void BeginRelationshipTransaction(const TVector<ECS::FEntity>& Seeds, ECS::FEntity NewParent = ECS::NullEntity);
-        void BeginDestroyTransaction(const TVector<ECS::FEntity>& Doomed);
+        virtual void BeginDestroyTransaction(const TVector<ECS::FEntity>& Doomed);
         void RecordComponentSnapshot(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType);
         virtual void EndTransaction(FName Name);
         virtual void AbortTransaction();

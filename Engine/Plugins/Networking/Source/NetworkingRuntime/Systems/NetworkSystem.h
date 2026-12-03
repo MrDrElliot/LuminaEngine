@@ -24,8 +24,9 @@ namespace Lumina
             FQuat       Rot;
             bool        bScale = false;
             FVector3    Scale  = FVector3(1.0f);
-            bool        bPitch = false;
-            int8        Pitch  = 0;
+            bool        bCharacter = false;
+            int8        Pitch      = 0;
+            uint8       MoveState  = 0;
         };
 
         NETWORKINGRUNTIME_API void WriteTransformRecord(FNetArchive& Writer, const FTransformSendRecord& R, const FVector3& Anchor);
@@ -61,7 +62,7 @@ namespace Lumina
         NETWORKINGRUNTIME_API void ApplyDespawnEntity(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Host, marks every networked entity dirty whose replicated component fields were written since the last scan.
-        NETWORKINGRUNTIME_API void MarkReplicatedChanges(ECS::FRegistry& Registry, FNetWorldState& State);
+        NETWORKINGRUNTIME_API void MarkSyncChanges(ECS::FRegistry& Registry, FNetWorldState& State);
 
         // Host, ends networking for the entities torn off since the last send, owing each client that held one a message to keep its copy.
         NETWORKINGRUNTIME_API void ProcessTearOffs(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State);

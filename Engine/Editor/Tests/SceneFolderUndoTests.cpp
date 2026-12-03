@@ -29,6 +29,7 @@ namespace
         using FSceneEditorTool::DeleteSceneFolder;
         using FSceneEditorTool::MoveEntitiesToFolder;
         using FSceneEditorTool::GetSceneFolders;
+        using FSceneEditorTool::FlushOutlinerRemovals;
     };
 }
 
@@ -70,4 +71,50 @@ TEST(SceneFolderUndo, DeletingAFolderWithContentsIsOneUndoStep)
     EXPECT_TRUE(Registry.IsValid(First));
     EXPECT_TRUE(Registry.IsValid(Second));
     EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(First), SSceneFolderComponent::NoFolder);
+}
+
+TEST(SceneFolderUndo, UndoingADeleteFilesTheEntityBackInItsFolder)
+{
+    STransformComponent::StaticStruct();
+    SNameComponent::StaticStruct();
+    SSceneFolderComponent::StaticStruct();
+    RegisterPendingTypes();
+    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
+    FWorldTestAccess::CreateSingletonEntity(*World);
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+
+    FFolderUndoTestSceneTool Tool(World);
+    Registry.GetSignals<SNameComponent>().OnDestroy.Connect<&FSceneEditorTool::OnOutlinerEntityDestroyed>(&Tool);
+
+    const uint32 Folder = Tool.CreateSceneFolder("Props", SSceneFolderComponent::NoFolder);
+    const uint32 Other = Tool.CreateSceneFolder("Lights", SSceneFolderComponent::NoFolder);
+    const ECS::FEntity Doomed = World->ConstructEntity("Doomed");
+    const ECS::FEntity Kept = World->ConstructEntity("Kept");
+    Tool.MoveEntitiesToFolder({ Doomed }, Folder);
+    Tool.MoveEntitiesToFolder({ Kept }, Other);
+
+    Tool.RunDestroyTransacted("Delete Entity", { Doomed }, [&] { World->DestroyEntity(Doomed); });
+    Tool.FlushOutlinerRemovals();
+    ASSERT_FALSE(Registry.IsValid(Doomed));
+
+    ASSERT_TRUE(Tool.Undo());
+    ASSERT_TRUE(Registry.IsValid(Doomed));
+    EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Doomed), Folder);
+
+    ASSERT_TRUE(Tool.Redo());
+    Tool.FlushOutlinerRemovals();
+    EXPECT_FALSE(Registry.IsValid(Doomed));
+
+    // Undoing past the delete must not hand back a folder table that predates it.
+    ASSERT_TRUE(Tool.Undo());
+    ASSERT_TRUE(Tool.Undo());
+    EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Doomed), Folder);
+    EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Kept), SSceneFolderComponent::NoFolder);
+
+    ASSERT_TRUE(Tool.Redo());
+    EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Kept), Other);
+    EXPECT_EQ(Tool.GetSceneFolders()->FindEntityFolder(Doomed), Folder);
+
+    Registry.GetSignals<SNameComponent>().OnDestroy.Disconnect<&FSceneEditorTool::OnOutlinerEntityDestroyed>(&Tool);
 }

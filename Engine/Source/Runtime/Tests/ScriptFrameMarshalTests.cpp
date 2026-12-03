@@ -182,6 +182,7 @@ namespace
         FFunction* Function = Scripting::MintScriptFunction(*Class, *Record, FName(FunctionName),
             ParamSchema, ReturnIndex, &NoOpThunk);
 
+        Class->Link();
         Class->GetDefaultObject();
         return Function;
     }
@@ -842,6 +843,16 @@ TEST_F(FFrameMarshalTest, EachScriptStructFormRegistersOnceWithOneHandle)
 
     // Nibbles are root, extension, component; bits are native backed, registered once, handle shape, NativeName.
     int32 Failures = Compile();
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+}
+
+TEST_F(FFrameMarshalTest, SyncReplicatesAComponentFieldAndRefusesScriptOnlyOptions)
+{
+    auto* Compile = (int32(*)())DotNet::ResolveManagedExport("Test_CompileComponentSync");
+    ASSERT_NE(Compile, nullptr);
+
+    // Bits are component compile, Sync flag, unsynced flag, throw, Change refused, plain struct refused, script kept, component Rate, unsynced Quantize and a wrong Change handler refused.
+    const int32 Failures = Compile();
     EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
 }
 

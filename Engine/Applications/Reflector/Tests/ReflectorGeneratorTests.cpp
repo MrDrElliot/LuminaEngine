@@ -165,6 +165,75 @@ struct VFixtureTransform
         EXPECT_FALSE(Result.Says("VFixtureTransform' must be prefixed")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, SyncOptionsFollowTheRulesCSharpHoldsThemTo)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+class CEntityScript {};
+
+REFLECT(Component)
+struct SFixtureHealth
+{
+    GENERATED_BODY()
+
+    PROPERTY(Sync)
+    float Plain = 0.0f;
+
+    PROPERTY(Sync, Rate = 10)
+    float Throttled = 0.0f;
+};
+
+REFLECT()
+class CFixtureScript : public CEntityScript
+{
+    GENERATED_BODY()
+
+public:
+
+    PROPERTY(Sync = FromOwner, Change = OnGood, Validate = IsGood, Quantize = 0.25, Rate = 20)
+    float Good = 0.0f;
+
+    PROPERTY(Sync, Validate = IsGood)
+    float NotFromOwner = 0.0f;
+
+    PROPERTY(Sync = FromOwner, Validate = TakesInt)
+    float WrongValidator = 0.0f;
+
+    PROPERTY(Sync, Change = TakesInt)
+    float WrongChange = 0.0f;
+
+    PROPERTY(Sync, Quantize = 0.5)
+    bool NotANumber = false;
+
+    PROPERTY(Quantize = 1)
+    float Unsynced = 0.0f;
+
+    FUNCTION()
+    void OnGood(float Old, float New) {}
+
+    FUNCTION()
+    bool IsGood(float Proposed) { return Proposed >= 0.0f; }
+
+    FUNCTION()
+    bool TakesInt(int Proposed) { return Proposed >= 0; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("Property 'Throttled' on 'SFixtureHealth' sets a Sync option on a struct field")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'NotFromOwner' on 'CFixtureScript' names Validate without Sync = FromOwner")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'WrongValidator' on 'CFixtureScript' names Validate function 'TakesInt'")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'WrongChange' on 'CFixtureScript' names Change function 'TakesInt'")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'NotANumber' on 'CFixtureScript' sets Quantize, which only a number can snap to")) << Result.Output;
+        EXPECT_TRUE(Result.Says("Property 'Unsynced' on 'CFixtureScript' sets Quantize, Rate or Validate without Sync")) << Result.Output;
+        EXPECT_FALSE(Result.Says("Property 'Good' on")) << Result.Output;
+        EXPECT_FALSE(Result.Says("Property 'Plain' on")) << Result.Output;
+    }
+
     TEST_F(ReflectorGenerator, ALoadedGeneratorClaimsItsSpecifierAndRunsOverTheModel)
     {
         const FRun Result = Run(FixtureLibrary(), "Report");

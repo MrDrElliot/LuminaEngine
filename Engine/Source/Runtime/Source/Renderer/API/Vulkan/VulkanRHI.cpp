@@ -517,7 +517,7 @@ namespace Lumina::RHI
         FTextureDesc Desc;
 
 #if USING(WITH_EDITOR)
-        // Tripwire only. The heap's SampledOwners is the authority; this catches a destroy that skipped unbind.
+        // A tripwire for a destroy that skipped unbind, since the heap's SampledOwners is the authority.
         uint32 BoundSampledSlot = kInvalidHeapSlot;
 #endif
 
@@ -731,25 +731,17 @@ namespace Lumina::RHI
         VkDebugUtilsMessengerEXT        DebugMessenger = VK_NULL_HANDLE;
         VkPhysicalDeviceProperties      Properties = {};
         TVector<const char*>            EnabledDeviceExtensions;
-        bool                            bMeshShaderSupported = false;
-        uint32                          MaxMeshWorkGroupCountX = 0;
+        FDeviceCaps                     Caps;
         // Non-zero when the mesh stage must be pinned at pipeline creation, see the shuffle note.
         uint32                          MeshRequiredSubgroupSize = 0;
         uint32                          ComputeRequiredSubgroupSize = 0;
         // Commands can take a device address directly, so recording one needs no buffer lookup.
         bool                            bDeviceAddressCommands = false;
-        // Present fences retire an old swapchain without idling every queue on the device.
-        bool                            bSwapchainMaintenance1 = false;
         bool                            bSwapchainColorSpace = false;
-        // The CPU can write straight into an optimally-tiled image, with no staging buffer and no copy pass.
-        bool                            bHostImageCopy = false;
         bool                            bHostQueryReset = false;
         // Per EQueueType, from the family it resolves to, since a transfer-only family may report no timestamp bits.
         bool                            bQueueTimestamps[3] = {};
         bool                            bQueueResetsQueries[3] = {};
-        // A mesh shader may write its viewport index, which lets one draw cover several shadow tiles.
-        bool                            bShaderOutputViewportIndex = false;
-        bool                            bBufferInt64Atomics = false;
 #if USING(WITH_EDITOR)
         bool                            bPipelineStats = false;
         // Capture the driver's internal representations too, which costs pipeline creation time.
@@ -760,8 +752,6 @@ namespace Lumina::RHI
 
         VkDevice                        Device;
         VkPhysicalDevice                PhysicsDevice;
-        // Recorded at selection because the heap sizes are what the minimum spec was judged against.
-        uint64                          DeviceLocalMemoryBytes = 0;
         // Bindless binding sizes after clamping to the device's descriptor indexing limits.
         uint32                          SampledHeapCapacity = 0;
         uint32                          StorageHeapCapacity = 0;
@@ -770,6 +760,16 @@ namespace Lumina::RHI
         Vulkan::FDeviceMemoryAllocator  MemoryAllocator;
         TArray<VkQueue, 3>              Queues;
         TArray<uint32, 3>               QueueFamilies;
+
+        // Spare queues of the compute and transfer families, which no frame submits to or waits on.
+        struct FUserQueue
+        {
+            VkQueue    Queue = VK_NULL_HANDLE;
+            EQueueType Type  = EQueueType::Compute;
+            FMutex     Mutex;
+        };
+        TArray<FUserQueue, Internal::kMaxUserQueues> UserQueues;
+        uint32                          NumUserQueues = 0;
 
         TArray<uint32, 3>               SharedQueueFamilies;
         uint32                          NumSharedQueueFamilies = 0;
@@ -1011,6 +1011,9 @@ namespace Lumina::RHI
             "Logs each frame's GPU copy bytes by direction and destination for this many frames.");
     }
 
+    static constexpr uint32 kUserQueuesPerFamily = 2;
+    static_assert(kUserQueuesPerFamily * 2 <= Internal::kMaxUserQueues, "The compute and transfer spares must fit the user queue slots.");
+
     // The mutex owning the VkQueue that Type resolves to. Aliased types share the owner's lock.
     static FMutex& QueueLockFor(EQueueType Type)
     {
@@ -1022,7 +1025,7 @@ namespace Lumina::RHI
         return GDevice->QueueLockIndex[(uint32)Type] == (uint32)Type;
     }
 
-    // Only the owner of a lock index takes it; aliased types would double-lock.
+    // Only the owner of a lock index takes it, since aliased types would double-lock.
     static void LockAllQueues()
     {
         for (uint32 i = 0; i < 3; ++i)
@@ -1032,10 +1035,18 @@ namespace Lumina::RHI
                 GDevice->QueueMutexes[i].lock();
             }
         }
+        for (uint32 i = 0; i < GDevice->NumUserQueues; ++i)
+        {
+            GDevice->UserQueues[i].Mutex.lock();
+        }
     }
 
     static void UnlockAllQueues()
     {
+        for (uint32 i = GDevice->NumUserQueues; i-- > 0; )
+        {
+            GDevice->UserQueues[i].Mutex.unlock();
+        }
         for (uint32 i = 3; i-- > 0; )
         {
             if (GDevice->QueueLockIndex[i] == i)
@@ -1061,7 +1072,7 @@ namespace Lumina::RHI
 
     static TVector<Native::FDeviceCreationRequest> GPendingDeviceRequests;
 
-    // Set during instance creation; swapchain maintenance1 cannot be enabled without it.
+    // Set during instance creation, since swapchain maintenance1 cannot be enabled without it.
     static bool GSurfaceMaintenance1Available = false;
 
     // Bumped under the write lock on every insert, erase and clear, which is what can move a cached block.
@@ -1112,8 +1123,6 @@ namespace Lumina::RHI
         const FMemoryBlock* Found = SearchSorted(GDevice->MemoryPages, Ptr);
         return Found != nullptr ? Found : SearchSorted(GDevice->DedicatedBlocks, Ptr);
     }
-
-    //~ Device-address command seam.
 
     // Every engine buffer is non-sparse and carries STORAGE_BUFFER, so one constant covers every address.
     static constexpr VkAddressCommandFlagsKHR kEngineAddressFlags =
@@ -1737,7 +1746,7 @@ namespace Lumina::RHI
             return Result;
         }
 
-        // Reported rather than fatal: a renderer that never dispatches a mesh shader still runs here.
+        // Reported rather than fatal, since a renderer that never dispatches a mesh shader still runs here.
         Result.MeshReason = [&]() -> FString
         {
             if (EnumHasAnyFlags(DeviceDesc.DisabledFeatures, EDeviceFeature::MeshShading))
@@ -2042,26 +2051,10 @@ namespace Lumina::RHI
     }
 #endif
 
-    FGPUDeviceInfo GetDeviceInfo()
+    const FDeviceCaps& GetDeviceCaps()
     {
-        FGPUDeviceInfo Info;
-        if (GDevice == nullptr)
-        {
-            return Info;
-        }
-
-        const VkPhysicalDeviceProperties& Props = GDevice->Properties;
-        Info.Name      = Props.deviceName;
-        Info.VendorID  = Props.vendorID;
-        Info.bDiscrete = Props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
-        Info.DeviceLocalMemoryBytes = GDevice->DeviceLocalMemoryBytes;
-        Info.APIName   = "Vulkan ";
-        Info.APIName += *Lumina::Format("{}", VK_API_VERSION_MAJOR(Props.apiVersion));
-        Info.APIName += ".";
-        Info.APIName += *Lumina::Format("{}", VK_API_VERSION_MINOR(Props.apiVersion));
-        Info.APIName += ".";
-        Info.APIName += *Lumina::Format("{}", VK_API_VERSION_PATCH(Props.apiVersion));
-        return Info;
+        static const FDeviceCaps NoDevice;
+        return GDevice != nullptr ? GDevice->Caps : NoDevice;
     }
 
     namespace Native
@@ -2075,7 +2068,7 @@ namespace Lumina::RHI
                 return Handles;
             }
 
-            // Dispatchable Vk handles are pointers -> implicit to void*; PFNs need a reinterpret.
+            // Dispatchable Vk handles convert to void* implicitly, and PFNs need a reinterpret.
             Handles.Instance            = GDevice->Instance;
             Handles.PhysicalDevice      = GDevice->PhysicsDevice;
             Handles.Device              = GDevice->Device;
@@ -2450,7 +2443,7 @@ namespace Lumina::RHI
     {
         Vk().FreeDescriptorSets(*GDevice, Heap->DescriptorPool, kFramesInFlight, Heap->DescriptorSets);
 
-        // Sampled slots reference texture-owned views; only RW views and samplers are heap-owned.
+        // Sampled slots reference texture-owned views, and only RW views and samplers are heap-owned.
         for (VkImageView View : Heap->RWImageViews)
         {
             if (View != VK_NULL_HANDLE)
@@ -2489,7 +2482,7 @@ namespace Lumina::RHI
 
     GDevice->Surfaces.SetDtor([](FSurface* Surface)
     {
-        // Null once CreateSwapchain has taken ownership; vkDestroySurfaceKHR accepts VK_NULL_HANDLE.
+        // Null once CreateSwapchain has taken ownership, which vkDestroySurfaceKHR accepts.
         Vk().DestroySurfaceKHR(GDevice->Instance, Surface->Surface, Vulkan::HostAllocator());
 
         Surface->~FSurface();
@@ -2927,7 +2920,18 @@ namespace Lumina::RHI
         // The selection loop stayed quiet so a rejected candidate's limits cannot be mistaken for these.
         const FDeviceSuitability Chosen = EvaluateDeviceSuitability(Best, DeviceDesc, GDevice->Properties, true);
 
-        GDevice->DeviceLocalMemoryBytes = Chosen.DeviceLocalMemoryBytes;
+        FDeviceCaps& Caps = GDevice->Caps;
+        const VkPhysicalDeviceProperties& Props = GDevice->Properties;
+        Caps.Name      = Props.deviceName;
+        Caps.APIName   = *Lumina::Format("Vulkan {}.{}.{}", VK_API_VERSION_MAJOR(Props.apiVersion), VK_API_VERSION_MINOR(Props.apiVersion), VK_API_VERSION_PATCH(Props.apiVersion));
+        Caps.VendorID  = Props.vendorID;
+        Caps.bDiscrete = Props.deviceType == VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU;
+        Caps.DeviceLocalMemoryBytes = Chosen.DeviceLocalMemoryBytes;
+#if defined(LUMINA_WITH_GPU_PROFILING)
+        // A zero period means the device cannot timestamp at all, whatever the queues report.
+        Caps.bTimestamps       = Props.limits.timestampPeriod > 0.0f;
+        Caps.TimestampPeriodNs = Props.limits.timestampPeriod;
+#endif
 
         LOG_DISPLAY("Selected GPU '{}' with {} MiB of graphics memory.",
             GDevice->Properties.deviceName, Chosen.DeviceLocalMemoryBytes >> 20);
@@ -2941,7 +2945,7 @@ namespace Lumina::RHI
             DriverProperties.driverName, DriverProperties.driverInfo, GDevice->Properties.driverVersion,
             GDevice->Properties.vendorID, GDevice->Properties.deviceID);
 
-        GDevice->bMeshShaderSupported     = Chosen.bMeshCapable;
+        GDevice->Caps.bMeshShaders        = Chosen.bMeshCapable;
         GDevice->MeshRequiredSubgroupSize = Chosen.MeshRequiredSubgroupSize;
 
         // Every compute pass runs 32 wide as on NVIDIA, since Intel can go 16 and AMD picks 64 on its own.
@@ -2981,15 +2985,15 @@ namespace Lumina::RHI
 
         // A driver reporting the maximum means no limit, but every derived divide then overflows.
         constexpr uint32 kMaxMeshGroupsPerDraw = 1u << 24;
-        GDevice->MaxMeshWorkGroupCountX = Math::Min(kMaxMeshGroupsPerDraw,
+        GDevice->Caps.MaxMeshWorkGroupCount = Math::Min(kMaxMeshGroupsPerDraw,
                                           Math::Min(Chosen.MaxMeshWorkGroupCount, Chosen.MaxMeshWorkGroupTotalCount));
 
         // AMD reports a higher limit but an indirect mesh draw past 65535 groups wraps to the remainder, dropping meshlets.
         constexpr uint32 AmdVendorId                  = 0x1002u;
         constexpr uint32 kAmdMaxIndirectMeshGroups    = 65535u;
-        if (GDevice->Properties.vendorID == AmdVendorId && GDevice->MaxMeshWorkGroupCountX > kAmdMaxIndirectMeshGroups)
+        if (GDevice->Properties.vendorID == AmdVendorId && GDevice->Caps.MaxMeshWorkGroupCount > kAmdMaxIndirectMeshGroups)
         {
-            GDevice->MaxMeshWorkGroupCountX = kAmdMaxIndirectMeshGroups;
+            GDevice->Caps.MaxMeshWorkGroupCount = kAmdMaxIndirectMeshGroups;
             LOG_DISPLAY("RHI: mesh draws capped at {} workgroups each, since AMD wraps larger indirect counts.", kAmdMaxIndirectMeshGroups);
         }
     }
@@ -3066,6 +3070,17 @@ namespace Lumina::RHI
             GraphicsFamily, ComputeQueueFamily, TransferQueueFamily,
             HasDedicatedQueue(EQueueType::Compute)  ? "available" : "unavailable (aliased to graphics)",
             HasDedicatedQueue(EQueueType::Transfer) ? "available" : "unavailable (aliased to graphics)");
+    }
+
+    // The queues after the engine's own in Family, created with it by CreateDevice.
+    static void BindUserQueues(uint32 Family, uint32 Spare, EQueueType Type)
+    {
+        for (uint32 Index = 1; Index <= Spare; ++Index)
+        {
+            FDeviceImpl::FUserQueue& UserQueue = GDevice->UserQueues[GDevice->NumUserQueues++];
+            Vk().GetDeviceQueue(GDevice->Device, Family, Index, &UserQueue.Queue);
+            UserQueue.Type = Type;
+        }
     }
 
     // A streaming image carries VK_IMAGE_USAGE_HOST_TRANSFER_BIT, so the bit must not cost one its VRAM.
@@ -3254,7 +3269,7 @@ namespace Lumina::RHI
                 bPageableMemory = EnableIfPresent(VK_EXT_PAGEABLE_DEVICE_LOCAL_MEMORY_EXTENSION_NAME);
             }
 
-            if (GDevice->bMeshShaderSupported)
+            if (GDevice->Caps.bMeshShaders)
             {
                 EnableIfPresent(VK_EXT_MESH_SHADER_EXTENSION_NAME);
             }
@@ -3321,13 +3336,16 @@ namespace Lumina::RHI
         GDevice->bHostQueryReset                                = Supported12.hostQueryReset == VK_TRUE;
         // Slang declares ShaderViewportIndex for SV_ViewportArrayIndex, which is only legal with this enabled.
         Features12.shaderOutputViewportIndex                    = Supported12.shaderOutputViewportIndex;
-        GDevice->bShaderOutputViewportIndex                     = Supported12.shaderOutputViewportIndex == VK_TRUE;
+        // Without it a shader cannot pick a viewport, so a draw only ever reaches the first.
+        GDevice->Caps.MaxViewports = Supported12.shaderOutputViewportIndex == VK_TRUE ? GDevice->Properties.limits.maxViewports : 1u;
         // The compute rasterizer's depth and ID pairs, so a device without it keeps every meshlet on the hardware raster.
         Features12.shaderBufferInt64Atomics                     = Supported12.shaderBufferInt64Atomics;
-        GDevice->bBufferInt64Atomics                            = Supported12.shaderBufferInt64Atomics == VK_TRUE;
+        GDevice->Caps.bBufferInt64Atomics                       = Supported12.shaderBufferInt64Atomics == VK_TRUE;
         // Heap indices vary per lane in batched draws, and AMD otherwise uses the first lane's descriptor for the wave.
         Features12.shaderSampledImageArrayNonUniformIndexing    = Supported12.shaderSampledImageArrayNonUniformIndexing;
         Features12.shaderStorageImageArrayNonUniformIndexing    = Supported12.shaderStorageImageArrayNonUniformIndexing;
+        // Wave ops on 64-bit and 8-bit integers, which some shaders issue.
+        Features12.shaderSubgroupExtendedTypes                  = Supported12.shaderSubgroupExtendedTypes;
 
         VkPhysicalDeviceVulkan13Features Features13{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES };
         EnableRequiredFeatures(Features13, kRequiredFeatures13);
@@ -3365,7 +3383,7 @@ namespace Lumina::RHI
         {
             SwapchainMaint1Features.swapchainMaintenance1 = VK_TRUE;
             Chain(SwapchainMaint1Features);
-            GDevice->bSwapchainMaintenance1 = true;
+            GDevice->Caps.bSwapchainMaintenance1 = true;
         }
         
         VkPhysicalDeviceFaultFeaturesEXT DeviceFaultFeatures{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FAULT_FEATURES_EXT };
@@ -3392,10 +3410,10 @@ namespace Lumina::RHI
         }
 
         VkPhysicalDeviceMeshShaderFeaturesEXT MeshShaderFeatures{ .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_MESH_SHADER_FEATURES_EXT };
-        if (GDevice->bMeshShaderSupported)
+        if (GDevice->Caps.bMeshShaders)
         {
             MeshShaderFeatures.meshShader = VK_TRUE;
-            MeshShaderFeatures.taskShader = VK_FALSE;   // no amplification stage; see MeshletCull.slang
+            MeshShaderFeatures.taskShader = VK_FALSE;   // no amplification stage, see MeshletCull.slang
             Chain(MeshShaderFeatures);
         }
 
@@ -3459,6 +3477,8 @@ namespace Lumina::RHI
         uint32 GraphicsFamily = Constants::kIndexNoneU32;
         uint32 ComputeFamily  = Constants::kIndexNoneU32;
         uint32 TransferFamily = Constants::kIndexNoneU32;
+        uint32 ComputeSpare   = 0;
+        uint32 TransferSpare  = 0;
         {
             uint32 FamilyCount = 0;
             Vk().GetPhysicalDeviceQueueFamilyProperties(GDevice->PhysicsDevice, &FamilyCount, nullptr);
@@ -3497,12 +3517,20 @@ namespace Lumina::RHI
                     + "' exposes no graphics queue family, having passed a check that requires one.");
                 std::abort();
             }
+
+            auto SpareQueues = [&](uint32 Family)
+            {
+                return Family == Constants::kIndexNoneU32 ? 0u : Math::Min(Families[Family].queueCount - 1, kUserQueuesPerFamily);
+            };
+            ComputeSpare  = SpareQueues(ComputeFamily);
+            TransferSpare = SpareQueues(TransferFamily);
         }
 
         {
-            const float Priority = 1.0f;
+            // The engine's own queue first, then the spares AcquireQueue hands out, which yield to it.
+            constexpr float Priorities[1 + kUserQueuesPerFamily] = { 1.0f, 0.5f, 0.5f };
             TVector<VkDeviceQueueCreateInfo> QueueInfos;
-            auto AddQueue = [&](uint32 Family)
+            auto AddQueue = [&](uint32 Family, uint32 Spare)
             {
                 if (Family == Constants::kIndexNoneU32)
                 {
@@ -3512,13 +3540,13 @@ namespace Lumina::RHI
                 {
                     .sType            = VK_STRUCTURE_TYPE_DEVICE_QUEUE_CREATE_INFO,
                     .queueFamilyIndex = Family,
-                    .queueCount       = 1,
-                    .pQueuePriorities = &Priority,
+                    .queueCount       = 1 + Spare,
+                    .pQueuePriorities = Priorities,
                 });
             };
-            AddQueue(GraphicsFamily);
-            AddQueue(ComputeFamily);
-            AddQueue(TransferFamily);
+            AddQueue(GraphicsFamily, 0);
+            AddQueue(ComputeFamily, ComputeSpare);
+            AddQueue(TransferFamily, TransferSpare);
 
             VkDeviceCreateInfo DeviceInfo
             {
@@ -3544,16 +3572,23 @@ namespace Lumina::RHI
 
         if (Supported14.hostImageCopy)
         {
-            GDevice->bHostImageCopy = ProbeHostImageCopy();
+            GDevice->Caps.bHostImageCopy = ProbeHostImageCopy();
         }
 
         GDevice->CrashTracker->Initialize(GDevice->Device, GDevice->PhysicsDevice);
+
+        BindQueues(GraphicsFamily, ComputeFamily, TransferFamily);
+        GDevice->Caps.bAsyncCompute  = HasDedicatedQueue(EQueueType::Compute);
+        GDevice->Caps.bAsyncTransfer = HasDedicatedQueue(EQueueType::Transfer);
+        BindUserQueues(ComputeFamily, ComputeSpare, EQueueType::Compute);
+        BindUserQueues(TransferFamily, TransferSpare, EQueueType::Transfer);
 
 #if !defined(LE_SHIPPING)
         // After the device's entry points load, since it needs vkCmdWriteBufferMarkerAMD resolved.
         if (bBufferMarker)
         {
-            GDevice->Breadcrumbs.Initialize(GDevice->Device, GDevice->PhysicsDevice);
+            GDevice->Breadcrumbs.Initialize(GDevice->Device, GDevice->PhysicsDevice,
+                TSpan<const uint32>(GDevice->SharedQueueFamilies.GetData(), static_cast<int32>(GDevice->NumSharedQueueFamilies)));
 
             CrashHandler::AddDiagnosticProvider([]
             {
@@ -3568,8 +3603,6 @@ namespace Lumina::RHI
             LOG_WARN("VK_AMD_buffer_marker not present; a device loss will not report which pass was running.");
         }
 #endif
-
-        BindQueues(GraphicsFamily, ComputeFamily, TransferFamily);
 
         CreateAllocator(bMemoryPriority, bMemoryBudget);
 
@@ -4296,7 +4329,7 @@ namespace Lumina::RHI
             }
             else
             {
-                return;   // overlapping; containment is reported instead
+                return;   // overlapping, so containment is reported instead
             }
 
             if (Distance > kNeighborWindow || (Nearest.bValid && Distance >= Nearest.Distance))
@@ -4317,7 +4350,7 @@ namespace Lumina::RHI
                                            AddressLow - Record.Device));
             }
 
-            ConsiderNeighbor(Record.Device, Record.Size, Record.Name, /*bFreed*/ false, 0ull);
+            ConsiderNeighbor(Record.Device, Record.Size, Record.Name, false, 0ull);
         }
 
         for (const FFreedBlock& Entry : GDevice->FreedBlocks)
@@ -4330,7 +4363,7 @@ namespace Lumina::RHI
                                            CurrentSubmit - Entry.SubmitOrdinal));
             }
 
-            ConsiderNeighbor(Entry.Device, Entry.Size, Entry.Name, /*bFreed*/ true, Entry.SubmitOrdinal);
+            ConsiderNeighbor(Entry.Device, Entry.Size, Entry.Name, true, Entry.SubmitOrdinal);
         }
 
         if (!Nearest.bValid)
@@ -4866,21 +4899,6 @@ namespace Lumina::RHI
     // Relaxed, since arming is a coarse mode change rather than a handshake with the recording thread.
     static TAtomic<bool> GTimestampCollection{false};
 
-    // A zero period means the device cannot timestamp at all, whatever the queues report.
-    bool SupportsTimestamps()
-    {
-#if defined(LUMINA_WITH_GPU_PROFILING)
-        return GDevice != nullptr && GDevice->Properties.limits.timestampPeriod > 0.0f;
-#else
-        return false;
-#endif
-    }
-
-    double GetTimestampPeriodNs()
-    {
-        return SupportsTimestamps() ? (double)GDevice->Properties.limits.timestampPeriod : 0.0;
-    }
-
     void SetTimestampCollection(bool bEnabled)
     {
         GTimestampCollection.store(bEnabled, std::memory_order_relaxed);
@@ -4893,7 +4911,7 @@ namespace Lumina::RHI
 
     FQueryPoolH CreateTimestampPool(uint32 Capacity)
     {
-        if (!SupportsTimestamps() || Capacity == 0)
+        if (!GetDeviceCaps().bTimestamps || Capacity == 0)
         {
             return {};
         }
@@ -5113,7 +5131,7 @@ namespace Lumina::RHI
             TVector<VkPipelineExecutableInternalRepresentationKHR> Reprs(ReprCount,
                 VkPipelineExecutableInternalRepresentationKHR{ .sType = VK_STRUCTURE_TYPE_PIPELINE_EXECUTABLE_INTERNAL_REPRESENTATION_KHR });
 
-            // First call fills the sizes; the second needs owned storage for each blob.
+            // First call fills the sizes, and the second needs owned storage for each blob.
             if (Vk().GetPipelineExecutableInternalRepresentationsKHR(*GDevice, &ExecInfo, &ReprCount, Reprs.GetData()) != VK_SUCCESS)
             {
                 continue;
@@ -5316,37 +5334,6 @@ namespace Lumina::RHI
         return GDevice->Pipelines.Emplace(Pipeline, VK_PIPELINE_BIND_POINT_COMPUTE);
     }
 
-    bool SupportsMeshShaders()
-    {
-        return GDevice != nullptr && GDevice->bMeshShaderSupported;
-    }
-
-    bool SupportsBufferInt64Atomics()
-    {
-        return GDevice != nullptr && GDevice->bBufferInt64Atomics;
-    }
-
-    uint32 GetMaxMeshWorkGroupCount()
-    {
-        return GDevice->MaxMeshWorkGroupCountX;
-    }
-
-    uint32 GetMaxViewports()
-    {
-        // Without the feature a shader cannot pick a viewport, so a draw only ever reaches the first.
-        return GDevice->bShaderOutputViewportIndex ? GDevice->Properties.limits.maxViewports : 1u;
-    }
-
-    bool SupportsAsyncTransfer()
-    {
-        return GDevice != nullptr && HasDedicatedQueue(EQueueType::Transfer);
-    }
-
-    bool SupportsAsyncCompute()
-    {
-        return GDevice != nullptr && HasDedicatedQueue(EQueueType::Compute);
-    }
-
     FPipelineH CreateMeshShaderPipeline(const FShaderSource& Task, const FShaderSource& Mesh, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants)
     {
         if (GDevice == nullptr)
@@ -5355,7 +5342,7 @@ namespace Lumina::RHI
         }
         LUMINA_MEMORY_SCOPE("RHI");
 
-        if (!GDevice->bMeshShaderSupported)
+        if (!GDevice->Caps.bMeshShaders)
         {
             LOG_ERROR("RHI: mesh pipeline requested on a device without mesh shading. "
                       "Pass EDeviceFeature::MeshShading in FDeviceDesc::RequiredFeatures to demand it at selection.");
@@ -5693,7 +5680,7 @@ namespace Lumina::RHI
         Usage |= EnumHasAnyFlags(Desc.Usage, EImageUsageFlags::TransferSrc)     ? VK_IMAGE_USAGE_TRANSFER_SRC_BIT : 0;
         Usage |= EnumHasAnyFlags(Desc.Usage, EImageUsageFlags::TransferDst)     ? VK_IMAGE_USAGE_TRANSFER_DST_BIT : 0;
         Usage |= EnumHasAnyFlags(Desc.Usage, EImageUsageFlags::HostTransfer)
-              && GDevice->bHostImageCopy
+              && GDevice->Caps.bHostImageCopy
               && FormatSupportsHostImageCopy(Format)                           ? VK_IMAGE_USAGE_HOST_TRANSFER_BIT : 0;
 
         const uint32 Depth = Desc.Type == ETextureType::Tex3D ? Math::Max(Desc.Dimension.z, 1u) : 1u;
@@ -6463,7 +6450,7 @@ namespace Lumina::RHI
         VkSurfaceCapabilitiesKHR Caps{};
         if (Vk().GetPhysicalDeviceSurfaceCapabilitiesKHR(GDevice->PhysicsDevice, SC.Surface, &Caps) != VK_SUCCESS)
         {
-            return false;   // surface transiently unqueryable; caller retries next frame
+            return false;   // surface transiently unqueryable, caller retries next frame
         }
 
         VkExtent2D ActualExtent = (Caps.currentExtent.width != UINT32_MAX)
@@ -6517,7 +6504,7 @@ namespace Lumina::RHI
         if (Vk().CreateSwapchainKHR(*GDevice, &Info, Vulkan::HostAllocator(), &SC.Swapchain) != VK_SUCCESS)
         {
             SC.Swapchain = VK_NULL_HANDLE;
-            return false;   // transient create failure during resize; retry next frame
+            return false;   // transient create failure during resize, retried next frame
         }
 
         SC.Extent = FUIntVector2(ActualExtent.width, ActualExtent.height);
@@ -6548,7 +6535,7 @@ namespace Lumina::RHI
 
         // Maintenance1 pools its present semaphores on demand, so only the fallback needs one per image.
         const uint32 AcquireCount = Math::Max((uint32)kFramesInFlight, Count);
-        SC.PresentSemaphores.SetNum(GDevice->bSwapchainMaintenance1 ? 0 : Count);
+        SC.PresentSemaphores.SetNum(GDevice->Caps.bSwapchainMaintenance1 ? 0 : Count);
         SC.AcquireSemaphores.SetNum(AcquireCount);
 
         const VkSemaphoreCreateInfo SemInfo { .sType = VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO };
@@ -6706,18 +6693,13 @@ namespace Lumina::RHI
         }
     }
 
-    bool SupportsSwapchainMaintenance1()
-    {
-        return GDevice != nullptr && GDevice->bSwapchainMaintenance1;
-    }
-
     void RecreateSwapchain(FSwapchainH Swapchain, const FUIntVector2& Extent)
     {
         Internal::WaitPendingPresent();
         FAllQueuesLock QueueLock;
 
         FSwapchain& SC = GDevice->Swapchains[Swapchain];
-        if (!GDevice->bSwapchainMaintenance1)
+        if (!GDevice->Caps.bSwapchainMaintenance1)
         {
             Vk().DeviceWaitIdle(*GDevice);
         }
@@ -6748,7 +6730,7 @@ namespace Lumina::RHI
 
         if (SC.Swapchain == VK_NULL_HANDLE || SC.AcquireSemaphores.IsEmpty())
         {
-            return {};   // swapchain not built (zero-area surface); caller retries next frame
+            return {};   // swapchain not built for a zero-area surface, caller retries next frame
         }
 
         VkSemaphore Acquire = SC.AcquireSemaphores[SC.AcquireIndex];
@@ -6983,7 +6965,7 @@ namespace Lumina::RHI
 
         Vk().EndCommandBuffer(CL.CommandBuffer);
 
-        const FPresentSync Sync = GDevice->bSwapchainMaintenance1
+        const FPresentSync Sync = GDevice->Caps.bSwapchainMaintenance1
             ? TakePresentSync(SC)
             : FPresentSync{ SC.PresentSemaphores[SC.CurrentImageIndex], VK_NULL_HANDLE };
         const VkSemaphore PresentSem = Sync.Semaphore;
@@ -7226,7 +7208,8 @@ namespace Lumina::RHI
         QueueLockFor(Queue).unlock();
     }
 
-    void Internal::Submit(EQueueType Queue, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals)
+    static void SubmitToQueue(VkQueue VulkanQueue, EQueueType Queue, bool bUserQueue, TSpan<const FCmdListH> CommandLists,
+                              TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -7283,6 +7266,7 @@ namespace Lumina::RHI
         for (int32 i = 0; i < CommandLists.Num(); ++i)
         {
             FCommandList& CommandList = GDevice->CommandLists[CommandLists[i]];
+            ASSERT(!bUserQueue || CommandList.Queue == Queue, "A user queue takes only command lists opened for its own queue type.");
 
             // Cleared after the caller took its submit lock, so the drain samples one consistent pair.
             if (CommandList.bOpen)
@@ -7291,8 +7275,10 @@ namespace Lumina::RHI
                 GDevice->OpenCommandLists[(uint32)Queue].fetch_sub(1, std::memory_order_release);
             }
 
+            // A user queue never collects, since the engine queue of its type owns that context.
             #if defined(TRACY_ENABLE)
             if (Queue != EQueueType::Graphics
+                && !bUserQueue
                 && i + 1 == CommandLists.Num()
                 && GTracyOwnedContexts[(uint32)Queue] != nullptr)
             {
@@ -7323,9 +7309,8 @@ namespace Lumina::RHI
             .pSignalSemaphoreInfos      = SignalInfos
         };
 
-        VkQueue VulkanQueue = GDevice->Queues[(uint32)Queue];
-
 #if !defined(LE_SHIPPING)
+        if (!bUserQueue)
         {
             // Flat and fixed, since a hash map here rehashes and allocates while the queue lock is held.
             struct FSignalHighWater { uint64 Native; uint64 Value; };
@@ -7347,7 +7332,7 @@ namespace Lumina::RHI
                     }
                 }
 
-                // More distinct timelines than the table holds; the check lapses rather than allocating.
+                // More distinct timelines than the table holds, so the check lapses rather than allocating.
                 if (Entry == nullptr)
                 {
                     continue;
@@ -7375,6 +7360,37 @@ namespace Lumina::RHI
 
         // A frame's first submit runs 3 to 4 times slower on cold driver caches, and a warm-up submit only adds to that.
         VK_CHECK(Vk().QueueSubmit2(VulkanQueue, 1, &SubmitInfo, VK_NULL_HANDLE));
+    }
+
+    void Internal::Submit(EQueueType Queue, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals)
+    {
+        SubmitToQueue(GDevice->Queues[(uint32)Queue], Queue, false, CommandLists, Waits, Signals);
+    }
+
+    uint32 Internal::GetUserQueueCount()
+    {
+        return GDevice != nullptr ? GDevice->NumUserQueues : 0;
+    }
+
+    EQueueType Internal::GetUserQueueType(uint32 Slot)
+    {
+        return GDevice->UserQueues[Slot].Type;
+    }
+
+    void Internal::LockUserQueue(uint32 Slot)
+    {
+        GDevice->UserQueues[Slot].Mutex.lock();
+    }
+
+    void Internal::UnlockUserQueue(uint32 Slot)
+    {
+        GDevice->UserQueues[Slot].Mutex.unlock();
+    }
+
+    void Internal::SubmitUserQueue(uint32 Slot, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals)
+    {
+        const FDeviceImpl::FUserQueue& UserQueue = GDevice->UserQueues[Slot];
+        SubmitToQueue(UserQueue.Queue, UserQueue.Type, true, CommandLists, Waits, Signals);
     }
 
     void CmdMemcpy(FCmdListH CL, FGPURange Dest, FGPURange Source)
@@ -7446,7 +7462,7 @@ namespace Lumina::RHI
 
         if (UseAddressCommands())
         {
-            // One region per copy, no per-copy resolve and no run merging; the addresses are the regions.
+            // One region per copy, no per-copy resolve and no run merging, since the addresses are the regions.
             auto* AddressRegions = Mark.AllocArray<VkDeviceMemoryCopyKHR>(Copies.Num());
 
             uint32 Count = 0;
@@ -7486,7 +7502,7 @@ namespace Lumina::RHI
 
         SIZE_T Resolved = 0;
         {
-            // One lock for the whole batch; the per-copy entry point takes it once each.
+            // One lock for the whole batch, where the per-copy entry point takes it once each.
             FReadScopeLock Lock(GDevice->MemoryMutex);
             for (const FBufferCopy& Copy : Copies)
             {
@@ -7538,7 +7554,7 @@ namespace Lumina::RHI
     void CmdMemset(FCmdListH CL, FGPURange Dest, uint32 Value)
     {
         const uint64 Size = Dest.Size;
-        // Same 4-multiple rule as vkCmdFillBuffer; the range must not name the tail bytes it cannot write.
+        // Same 4-multiple rule as vkCmdFillBuffer, and the range must not name the tail bytes it cannot write.
         const uint64 AddressFillSize = Size & ~3ull;
         if (AddressFillSize == 0)
         {
@@ -7658,7 +7674,7 @@ namespace Lumina::RHI
         Vk().CmdCopyImage(VkCmdBuf, SourceTexture.Image, VK_IMAGE_LAYOUT_GENERAL, DestTexture.Image, VK_IMAGE_LAYOUT_GENERAL, 1, &Region);
     }
 
-    // Legacy path only; the new command wants a byte range this signature does not carry.
+    // Always resolves a buffer, since the address command wants a byte range this signature does not carry.
     void CmdCopyMemoryToTexture(FCmdListH CL, FGPURange SourceRangeIn, uint32 RowLength, FTextureH Dest, const FTextureSlice& Slice)
     {
         const GPUPtr Source = SourceRangeIn.Address;
@@ -7728,14 +7744,9 @@ namespace Lumina::RHI
         Vk().CmdCopyBufferToImage(VkCmdBuf, SourceRange.Buffer, DestTexture.Image, VK_IMAGE_LAYOUT_GENERAL, 1, &Region);
     }
 
-    bool SupportsHostImageCopy()
-    {
-        return GDevice != nullptr && GDevice->bHostImageCopy;
-    }
-
     bool HostCopyToTextureUnsynchronized(FTextureH Dest, const FTextureSlice& Slice, const void* Data, uint32 RowLength)
     {
-        if (!SupportsHostImageCopy() || Data == nullptr || !IsValid(Dest))
+        if (!GetDeviceCaps().bHostImageCopy || Data == nullptr || !IsValid(Dest))
         {
             return false;
         }
@@ -7972,7 +7983,7 @@ namespace Lumina::RHI
     static EStageFlags ClampStagesToQueue(EStageFlags Stages, EQueueType Queue)
     {
         // The mesh stage bit is only legal once the feature is enabled, and callers barrier it blindly.
-        if (!GDevice->bMeshShaderSupported)
+        if (!GDevice->Caps.bMeshShaders)
         {
             Stages &= ~EStageFlags::MeshShader;
             if (Stages == EStageFlags::None)

@@ -1100,6 +1100,7 @@ TEST(EntityScriptUnification, ScriptPropertyValuesSurviveTheComponentRoundTrip)
     ASSERT_NE(Minted, nullptr);
     ASSERT_GT(Scripting::AppendScriptPropertiesToClass(Minted, Schema), 0u);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     FProperty* Speed = Minted->GetProperty(FName("Speed"));
@@ -1198,6 +1199,7 @@ TEST(EntityScriptUnification, ScriptsSurviveAClassLayoutRebuild)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     ECS::FEntity Entity = Registry.Create();
@@ -1287,6 +1289,7 @@ TEST(EntityScriptUnification, RenamingAPropertyKeepsItsValueViaAlias)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1333,6 +1336,7 @@ TEST(EntityScriptUnification, RenamingWithoutAnAliasResetsToDefault)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Before);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1368,6 +1372,7 @@ TEST(EntityScriptUnification, RenamingAScriptClassMovesItsInstances)
     ASSERT_NE(Old, nullptr);
     Scripting::AppendScriptPropertiesToClass(Old, Schema);
     RegisterPendingTypes();
+    Old->Link();
     Old->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1390,6 +1395,7 @@ TEST(EntityScriptUnification, RenamingAScriptClassMovesItsInstances)
     ASSERT_NE(New, nullptr);
     Scripting::AppendScriptPropertiesToClass(New, Schema);
     RegisterPendingTypes();
+    New->Link();
     New->GetDefaultObject();
     FScriptableRegistry::RegisterClassRedirect(FName("RenameClass_Before"), FName("RenameClass_After"));
 
@@ -1441,6 +1447,7 @@ TEST(EntityScriptUnification, SkipHotReloadFieldsResetOnRestore)
     ASSERT_NE(Minted, nullptr);
     Scripting::AppendScriptPropertiesToClass(Minted, Schema);
     RegisterPendingTypes();
+    Minted->Link();
     Minted->GetDefaultObject();
 
     const ECS::FEntity Entity = Registry.Create();
@@ -1742,6 +1749,8 @@ TEST(ScriptClassInheritance, ASubclassExtendsItsScriptParentsLayout)
     ASSERT_NE(Child, nullptr);
     ASSERT_GT(Scripting::AppendScriptPropertiesToClass(Child, IntSchema("ChildValue")), 0u);
     RegisterPendingTypes();
+    Parent->Link();
+    Child->Link();
     Parent->GetDefaultObject();
     Child->GetDefaultObject();
 
@@ -1882,6 +1891,23 @@ TEST(ScriptClassInheritance, ARemovedParentOutlivesTheSubclassStillOnIt)
     FScriptableRegistry::RefreshMintedClasses(Second);
     EXPECT_EQ(FindObject<CClass>(FName("Retire_GTestParent")), nullptr);
     EXPECT_EQ(FindObject<CClass>(FName("Retire_GTestChild")), NewChild);
+}
+
+// A class with no [Property] never builds a default object, so only the mint links it, and an RPC on it found nothing.
+TEST(ScriptClassInheritance, AClassWithNoPropertiesStillFindsItsFunctions)
+{
+    Scripting::FManagedTypeDefinition Definition;
+    Definition.Kind           = Scripting::EManagedTypeKind::ScriptableClass;
+    Definition.TypeName       = FName("NoProps_GTestScript");
+    Definition.NativeBaseName = "CEntityScript";
+
+    TVector<Scripting::FManagedTypeDefinition> Definitions;
+    Definitions.Add(Definition);
+    ReloadClasses(Definitions);
+
+    CClass* Class = FindObject<CClass>(FName("NoProps_GTestScript"));
+    ASSERT_NE(Class, nullptr);
+    EXPECT_NE(Class->FindFunction(FName("OnAttach")), nullptr);
 }
 
 // The third stress crash. A parent minted with no fields gained one after a subclass was laid out at its old size.
@@ -2038,20 +2064,20 @@ namespace
         uint32              Owner = 0;
     };
 
-    // A client world with the recording runtime installed, so a Host RPC called here has to leave instead of running.
-    struct FClientRpcFixture
+    // A world with the recording runtime installed, a client unless told otherwise, so a Host RPC called here has to leave instead of running.
+    struct FNetScriptFixture
     {
-        FClientRpcFixture()
+        explicit FNetScriptFixture(ENetMode Mode = ENetMode::Client)
         {
             RegisterPendingTypes();
             Previous = GetNetworkRuntime();
             SetNetworkRuntime(&Runtime);
-            Context.NetMode = ENetMode::Client;
+            Context.NetMode = Mode;
             World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             FWorldTestAccess::SetOwningContext(*World, &Context);
         }
 
-        ~FClientRpcFixture()
+        ~FNetScriptFixture()
         {
             FWorldTestAccess::SetOwningContext(*World, nullptr);
             SetNetworkRuntime(Previous);
@@ -2079,7 +2105,7 @@ namespace
 // A plain call to a C++ RPC goes through the generated override, so a Host RPC on a client is sent and not run here.
 TEST(EntityScriptRpc, CallingANativeRpcRoutesItThroughTheGeneratedOverride)
 {
-    FClientRpcFixture Fixture;
+    FNetScriptFixture Fixture;
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
 
     Script->Ping(7, "seven");
@@ -2105,7 +2131,7 @@ TEST(EntityScriptRpc, AStandaloneCallRunsTheBodyOnce)
 TEST(EntityScriptRpc, AnInheritedRpcRoutesAndReachesTheMostDerivedBody)
 {
     {
-        FClientRpcFixture Fixture;
+        FNetScriptFixture Fixture;
         CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcDerivedTest>();
         Script->Ping(3, "three");
         EXPECT_EQ(Fixture.Runtime.Sent.Num(), 1);
@@ -2122,7 +2148,7 @@ TEST(EntityScriptRpc, AnInheritedRpcRoutesAndReachesTheMostDerivedBody)
 // A received RPC is queued by the network system and its body runs at the next sync point, never inside the network system.
 TEST(EntityScriptRpc, AReceivedRpcRunsAtTheSyncPointNotWhenQueued)
 {
-    FClientRpcFixture Fixture;
+    FNetScriptFixture Fixture;
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
     Script->Ping(5, "five");
     ASSERT_EQ(Fixture.Runtime.Sent.Num(), 1);
@@ -2139,7 +2165,7 @@ TEST(EntityScriptRpc, AReceivedRpcRunsAtTheSyncPointNotWhenQueued)
 // An RPC belongs to the entity's owner and the host unless it says otherwise, so another client's call is dropped.
 TEST(EntityScriptRpc, ACallFromAClientThatDoesNotOwnTheEntityIsRefused)
 {
-    FClientRpcFixture Fixture;
+    FNetScriptFixture Fixture;
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
     Script->Ping(5, "five");
     Fixture.Runtime.Owner = 2;
@@ -2157,7 +2183,7 @@ TEST(EntityScriptRpc, ACallFromAClientThatDoesNotOwnTheEntityIsRefused)
 // AnyCaller opens an RPC to every connection, which is what a shared object such as a door needs.
 TEST(EntityScriptRpc, AnAnyCallerRpcAcceptsEveryConnection)
 {
-    FClientRpcFixture Fixture;
+    FNetScriptFixture Fixture;
     CEntityScriptRpcTest* Script = Fixture.MakeScript<CEntityScriptRpcTest>();
     Script->Knock(9);
     Fixture.Runtime.Owner = 2;
@@ -2171,7 +2197,7 @@ TEST(EntityScriptRpc, AnAnyCallerRpcAcceptsEveryConnection)
 // Replicated values land while the network system runs, and the change handler sees old and new only at the sync point.
 TEST(EntityScriptSync, ArrivingValuesReachTheChangeHandlerAtTheSyncPoint)
 {
-    FClientRpcFixture Fixture;
+    FNetScriptFixture Fixture;
     CEntityScriptSyncTest* Script = Fixture.MakeScript<CEntityScriptSyncTest>();
     ECS::FRegistry& Registry = Fixture.World->GetEntityRegistry();
     const ECS::FEntity Entity = Script->GetOwningEntity();
@@ -2185,4 +2211,68 @@ TEST(EntityScriptSync, ArrivingValuesReachTheChangeHandlerAtTheSyncPoint)
     Fixture.World->GetEventQueues().Commit();
     ASSERT_EQ(Script->Changes.Num(), 1);
     EXPECT_EQ(Script->Changes[0], FString("100 40"));
+}
+
+// An owner's write reaches the host, which applies one its Validate accepts and sends the owner a correction for one it refuses.
+TEST(EntityScriptSync, TheHostAppliesAnOwnersValidWriteAndCorrectsARefusedOne)
+{
+    uint32 SyncId = 0;
+    TVector<uint8> Accepted;
+    TVector<uint8> Refused;
+    {
+        FNetScriptFixture Owner;
+        CEntityScriptOwnerSyncTest* Script = Owner.MakeScript<CEntityScriptOwnerSyncTest>();
+        void* Field = CScriptNetLibrary::FindSyncField(Script, FName("Speed"));
+        ASSERT_NE(Field, nullptr);
+
+        Script->Speed = 4.0f;
+        CScriptNetLibrary::ForwardSyncField(Script, Field);
+        ASSERT_EQ(Owner.Runtime.Sent.Num(), 1);
+        EXPECT_EQ(Owner.Runtime.Sent[0], ERpcTarget::Host);
+        SyncId = Owner.Runtime.LastRpcId;
+        Accepted = Owner.Runtime.LastPayload;
+
+        Script->Speed = 50.0f;
+        CScriptNetLibrary::ForwardSyncField(Script, Field);
+        Refused = Owner.Runtime.LastPayload;
+    }
+
+    FNetScriptFixture Host(ENetMode::ListenServer);
+    CEntityScriptOwnerSyncTest* Script = Host.MakeScript<CEntityScriptOwnerSyncTest>();
+    const ECS::FEntity Entity = Script->GetOwningEntity();
+    Host.Runtime.Owner = 2;
+
+    ScriptNet::QueueRpc(*Host.World, Entity, 0, SyncId, 2, Accepted);
+    Host.World->GetEventQueues().Commit();
+    EXPECT_FLOAT_EQ(Script->Speed, 4.0f);
+    ASSERT_EQ(Script->Changes.Num(), 1);
+    EXPECT_EQ(Script->Changes[0], FString("0 4"));
+    EXPECT_TRUE(Host.Runtime.Sent.IsEmpty()) << "an accepted write needs no correction";
+
+    ScriptNet::QueueRpc(*Host.World, Entity, 0, SyncId, 2, Refused);
+    Host.World->GetEventQueues().Commit();
+    EXPECT_FLOAT_EQ(Script->Speed, 4.0f) << "Validate refused 50, so the host keeps 4";
+    EXPECT_EQ(Script->Changes.Num(), 1);
+    ASSERT_EQ(Host.Runtime.Sent.Num(), 1);
+    EXPECT_EQ(Host.Runtime.Sent[0], ERpcTarget::Owner) << "the refused owner is sent the host's value back";
+}
+
+// The host snaps a write to the field's Quantize step before comparing, so the change handler and the wire see the snapped value.
+TEST(EntityScriptSync, TheHostSnapsAWriteToItsQuantizeStep)
+{
+    FNetScriptFixture Host(ENetMode::ListenServer);
+    CEntityScriptOwnerSyncTest* Script = Host.MakeScript<CEntityScriptOwnerSyncTest>();
+    FEntityScriptAccess::MarkReady(*Script);
+    const ECS::FEntity Entity = Script->GetOwningEntity();
+    ECS::FRegistry& Registry = Host.World->GetEntityRegistry();
+    FScriptSyncState& State = Registry.GetOrEmplace<FScriptSyncState>(Entity);
+    const SEntityScriptComponent& Scripts = Registry.Get<SEntityScriptComponent>(Entity);
+
+    ScriptNet::PollSync(*Host.World, Entity, Scripts, State);
+    Script->Speed = 1.3f;
+    ScriptNet::PollSync(*Host.World, Entity, Scripts, State);
+
+    EXPECT_FLOAT_EQ(Script->Speed, 1.5f);
+    ASSERT_EQ(Script->Changes.Num(), 1);
+    EXPECT_EQ(Script->Changes[0], FString("0 1.5"));
 }

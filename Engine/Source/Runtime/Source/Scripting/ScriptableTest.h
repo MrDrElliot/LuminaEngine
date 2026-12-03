@@ -115,7 +115,7 @@ namespace Lumina
         PROPERTY(Hidden)
         TVector<FName> Values;
 
-        PROPERTY(Hidden, Replicated)
+        PROPERTY(Hidden, Sync)
         int32 NetValue = 0;
 
         int32 AttachCount = 0;
@@ -553,6 +553,25 @@ namespace Lumina
 
         FUNCTION()
         void OnHealthChanged(int32 Old, int32 New) { Changes.Add(Lumina::Format("{} {}", Old, New)); }
+
+        TVector<FString> Changes;
+    };
+
+    // A field the owner writes and the host snaps and validates, so tests cover every Sync option on a C++ script.
+    REFLECT()
+    class RUNTIME_API CEntityScriptOwnerSyncTest : public CEntityScript
+    {
+        GENERATED_BODY()
+    public:
+
+        PROPERTY(Sync = FromOwner, Change = OnSpeedChanged, Validate = IsSpeedAllowed, Quantize = 0.5, Rate = 20)
+        float Speed = 0.0f;
+
+        FUNCTION()
+        bool IsSpeedAllowed(float Proposed) { return Proposed <= 10.0f; }
+
+        FUNCTION()
+        void OnSpeedChanged(float Old, float New) { Changes.Add(Lumina::Format("{} {}", Old, New)); }
 
         TVector<FString> Changes;
     };

@@ -30,7 +30,7 @@ namespace Lumina
         CStaticMesh* GetStaticMesh() const { return StaticMesh.Get(); }
         
         /** The static mesh asset to render for this component. */
-        PROPERTY(Editable, Replicated, Category = "Rendering")
+        PROPERTY(Editable, Sync, Category = "Rendering")
         TStrongObjectPtr<CStaticMesh> StaticMesh;
     };
 }

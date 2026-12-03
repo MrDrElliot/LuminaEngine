@@ -196,7 +196,7 @@ namespace Lumina::Net
     uint32 GetProtocolHash(const FReplTypeTable& Types)
     {
         // Bump on any hand-rolled wire-format change (message layout, codec) that reflection won't catch.
-        constexpr uint32 NetProtocolVersion = 5;
+        constexpr uint32 NetProtocolVersion = 7;
 
         // The same build gives the same table order, so a differing component set flips the hash.
         uint32 H = 2166136261u;
@@ -255,7 +255,7 @@ namespace Lumina::Net
         {
             DiffState->LastSent.RemoveAll([&](const auto& Pair)
             {
-                if (FindComponentPtr(Registry, Entity, State.ReplTypes.ByIndex[Pair.Key].Struct) != nullptr)
+                if (State.ReplTypes.ByIndex[Pair.Key].Struct->GetComponentOps()->Has(Registry, Entity))
                 {
                     return false;
                 }
@@ -270,7 +270,7 @@ namespace Lumina::Net
         ForEachReplicatedComponent(Registry, State.ReplTypes, Entity, [&](uint32 WireIndex, CStruct* St, void* Ptr)
         {
             // Current field bytes, flat; compare to the last-sent baseline to build the changed-field mask.
-            St->NetSerializeReplicatedFlat(HookSrc, Ptr, CurBytes, CurOffsets);
+            St->NetSerializeSyncFlat(HookSrc, Ptr, CurBytes, CurOffsets);
             const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
 
             FRepFieldSnapshot* Base = nullptr;
@@ -392,7 +392,7 @@ namespace Lumina::Net
             }
 
             // The bitmask width is the struct's replicated-field count, the same on both peers.
-            const uint32 N = St->GetNetReplicatedPropertyCount();
+            const uint32 N = St->GetNetSyncPropertyCount();
             const uint32 MaskBytes = (N + 7) / 8;
             Mask.Reset();
             Mask.SetNum(MaskBytes, 0);
@@ -406,23 +406,24 @@ namespace Lumina::Net
             }
 
             // Applies only the changed fields into the live component, emplacing a default first if absent.
-            void* Ptr = FindComponentPtr(Registry, Entity, St);
-            if (Ptr == nullptr)
+            const FComponentOps* Ops = St->GetComponentOps();
+            if (!Ops->Has(Registry, Entity))
             {
-                St->GetComponentOps()->EmplaceDefault(Registry, Entity);
-                Ptr = FindComponentPtr(Registry, Entity, St);
+                Ops->EmplaceDefault(Registry, Entity);
             }
 
-            if (Ptr != nullptr)
-            {
-                St->NetReadReplicatedMasked(Ar, Ptr, Mask.GetData());
-                Applied.Add(St);
-            }
-            else
+            // A tag has no storage to read into, only its presence.
+            void* Ptr = N > 0 ? FindComponentPtr(Registry, Entity, St) : nullptr;
+            if (N > 0 && Ptr == nullptr)
             {
                 Ar.SetHasError(true); // couldn't materialize, stream would desync
                 return;
             }
+            if (Ptr != nullptr)
+            {
+                St->NetReadSyncMasked(Ar, Ptr, Mask.GetData());
+            }
+            Applied.Add(St);
         }
 
         // Fire on_update<T> for each applied component
@@ -521,12 +522,12 @@ namespace Lumina::Net
                 continue;
             }
             CClass* Class = Script->GetClass();
-            if (Class->GetNetReplicatedPropertyCount() == 0)
+            if (Class->GetNetSyncPropertyCount() == 0)
             {
                 continue;
             }
 
-            Class->NetSerializeReplicatedFlat(HookSrc, Script, CurBytes, CurOffsets);
+            Class->NetSerializeSyncFlat(HookSrc, Script, CurBytes, CurOffsets);
             const uint32 N = CurOffsets.IsEmpty() ? 0u : (uint32)CurOffsets.Num() - 1u;
 
             const FObjectHandle ScriptHandle(Script);
@@ -558,7 +559,7 @@ namespace Lumina::Net
                 {
                     if (!bFieldsResolved)
                     {
-                        Class->GetNetReplicatedProperties(Fields);
+                        Class->GetNetSyncProperties(Fields);
                         bFieldsResolved = true;
                     }
                     const double Interval = i < static_cast<uint32>(Fields.Num()) ? MinSendInterval(Fields[i]) : 0.0;
@@ -694,13 +695,13 @@ namespace Lumina::Net
             if (Script == nullptr)
             {
                 // Without the class there is no way to know how many bytes to skip.
-                LOG_WARN("[Net] Replicated fields for missing script {} on entity {}; dropping the rest of the update.", Index, Entity.Value);
+                LOG_WARN("[Net] Sync fields for missing script {} on entity {}; dropping the rest of the update.", Index, Entity.Value);
                 Ar.SetHasError(true);
                 return;
             }
 
             CClass* Class = Script->GetClass();
-            Class->GetNetReplicatedProperties(Props);
+            Class->GetNetSyncProperties(Props);
             const uint32 N = (uint32)Props.Num();
             Mask.Init(0, (N + 7) / 8);
             if (!Mask.IsEmpty())
@@ -725,7 +726,7 @@ namespace Lumina::Net
 
             // Only data moves here. The change handlers run at the sync point after this system.
             ScriptNet::BeginSyncArrival(Registry, Entity, *Script, Names.GetData(), (uint32)Names.Num());
-            Class->NetReadReplicatedMasked(Ar, Script, Mask.GetData());
+            Class->NetReadSyncMasked(Ar, Script, Mask.GetData());
             if (Ar.HasError())
             {
                 return;

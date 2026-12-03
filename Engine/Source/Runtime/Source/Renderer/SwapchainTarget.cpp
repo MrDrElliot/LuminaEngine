@@ -29,7 +29,7 @@ namespace Lumina::RHI
         if (IsValid(Swapchain))
         {
             // Recording is synchronous and present fences already drain this swapchain, so only the fallback path needs the idle.
-            if (!SupportsSwapchainMaintenance1())
+            if (!GetDeviceCaps().bSwapchainMaintenance1)
             {
                 WaitDeviceIdle();
             }

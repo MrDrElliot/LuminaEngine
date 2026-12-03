@@ -336,9 +336,9 @@ namespace Lumina
         THashMap<uint32, FNetClientView> ClientViews;
 
         // Host, the change tick of the last scan for writes to replicated component fields, and each pool's write epoch then, so an untouched pool is skipped.
-        uint32                           ReplicatedChangeTick = 0;
-        TVector<uint64>                  ReplicatedWriteEpochs;
-        TVector<ECS::FEntity>            ReplicatedChangeScratch;
+        uint32                           SyncChangeTick = 0;
+        TVector<uint64>                  SyncWriteEpochs;
+        TVector<ECS::FEntity>            SyncChangeScratch;
 
         // Map entities exist on every client, while a spawned one only on clients it is relevant to.
         bool HoldsEntity(uint32 Connection, uint32 Guid) const

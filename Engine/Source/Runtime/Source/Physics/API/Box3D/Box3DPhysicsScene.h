@@ -314,7 +314,7 @@ namespace Lumina::Physics
         // Sends the landings and jumps a step recorded, which turn readable at the next sync point.
         void DeliverCharacterEvents(const FCharacterPushBucket& Bucket);
         void FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
-            SCharacterMovementComponent& Movement, float FixedDt);
+            SCharacterMovementComponent& Movement);
         void BuildInterpolatedTransforms(float Alpha);
         // Writes the interpolated poses inside a window that QueueMovedBodies never reads back.
         void ApplyInterpolatedTransforms(bool bCarriersOnly);

@@ -290,7 +290,7 @@ namespace Lumina::RHITests
                 continue;
             }
 
-            if (Test.bNeedsMeshShaders && !RHI::SupportsMeshShaders())
+            if (Test.bNeedsMeshShaders && !RHI::GetDeviceCaps().bMeshShaders)
             {
                 std::printf("[ SKIPPED  ] %s (no mesh shaders on this device)\n", Qualified);
                 ++Skipped;

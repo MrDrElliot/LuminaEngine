@@ -18,7 +18,7 @@ namespace Lumina
         {}
 
         /** Display name of the entity shown in the editor hierarchy. */
-        PROPERTY(ReadOnly, Replicated)
+        PROPERTY(ReadOnly, Sync)
         FName Name;
     };
 }

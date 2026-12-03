@@ -197,8 +197,17 @@ internal static class ScriptPropertyRewriter
                 }
                 if (HasSpecifier(Member.Symbol, ScriptMemberRules.Sync))
                 {
-                    Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' is on a script struct, which has no entity to replicate through.");
-                    continue;
+                    if (!bComponentOwner)
+                    {
+                        Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' is on a script struct, which has no entity to replicate through.");
+                        continue;
+                    }
+                    if (ScriptOnlySyncOption(Member.Symbol) is string Option)
+                    {
+                        Errors.Add($"{FilePath}({Line(Member.At)}): [Property(Sync)] '{MemberName}' sets {Option}, which only an CEntityScript's Sync field runs. "
+                                 + "A component field replicates its value from the host as it is.");
+                        continue;
+                    }
                 }
                 if (Classification.IsView && Member.Initializer != null)
                 {
@@ -560,6 +569,11 @@ internal static class ScriptPropertyRewriter
             string Offset = $"(__off_{Name} >= 0 ? __off_{Name} : __lazyoff_{Name}.Get(typeof({TypeName}), \"{Name}\"))";
             string Token = $"__lazyprop_{Name}.Get(typeof({TypeName}), \"{Name}\")";
             bool bWritable = !Classification.IsView && !Member.bReadOnly;
+            if (!HasSpecifier(Member.Symbol, ScriptMemberRules.Sync) && OptionWithoutSync(Member.Symbol) is string Stray)
+            {
+                Errors.Add($"{FilePath}({Line(Declarator)}): [Property] '{Name}' sets {Stray} without Sync, so nothing would ever run it.");
+                return System.Array.Empty<MemberDeclarationSyntax>();
+            }
 
             string Get;
             string? Set = null;
@@ -688,7 +702,7 @@ internal static class ScriptPropertyRewriter
                          + "Sync a count or an id instead, or send the contents through an RPC.");
                 return System.Array.Empty<MemberDeclarationSyntax>();
             }
-            if (bWritable && Set != null && bSync)
+            if (bWritable && Set != null && bSync && !bComponentOwner)
             {
                 if (!BuildSyncSetter(Body, Member, Type, Get, Set))
                 {
@@ -821,9 +835,9 @@ internal static class ScriptPropertyRewriter
                 Errors.Add($"{Where} sets Quantize, which only a number can snap to.");
                 return false;
             }
-            if (bFromOwner && !DerivesFrom(Symbol.ContainingType, EntityScriptSymbol))
+            if (!DerivesFrom(Symbol.ContainingType, EntityScriptSymbol))
             {
-                Errors.Add($"{Where} is FromOwner, and only an CEntityScript has an owner to take the write from.");
+                Errors.Add($"{Where} is on a class that is not an CEntityScript, and only an entity script or a component has an entity to replicate through.");
                 return false;
             }
             if (Validate != null && !bFromOwner)
@@ -834,6 +848,11 @@ internal static class ScriptPropertyRewriter
             if (Validate != null && !HasValidator(Symbol.ContainingType, Validate, Member.Type))
             {
                 Errors.Add($"{Where} names Validate method '{Validate}', which must take one {Member.Type.ToDisplayString()} and return bool.");
+                return false;
+            }
+            if (Change != null && !HasChangeHandler(Symbol.ContainingType, Change, Member.Type))
+            {
+                Errors.Add($"{Where} names Change method '{Change}', which must take nothing or ({Member.Type.ToDisplayString()} Old, {Member.Type.ToDisplayString()} New).");
                 return false;
             }
 
@@ -861,6 +880,61 @@ internal static class ScriptPropertyRewriter
 
             Body.AppendLine("} } }");
             return true;
+        }
+
+        // The Sync options only an CEntityScript runs, or null when the field sets none of them.
+        private static string? ScriptOnlySyncOption(ISymbol Symbol)
+        {
+            AttributeData Property = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute)!;
+            if (ScriptPropertyClassifier.NamedArgument(Property, "Sync") is System.IConvertible Raw && (System.Convert.ToUInt32(Raw) & 1u) != 0)
+            {
+                return "Sync = ESyncFlags.FromOwner";
+            }
+            foreach (string Option in new[] { "Change", "Validate", "Quantize", "Rate" })
+            {
+                if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null)
+                {
+                    return Option;
+                }
+            }
+            return null;
+        }
+
+        // A Sync option on a field that is not Sync, where nothing runs it. A Bind field keeps Change, which its UI calls.
+        private static string? OptionWithoutSync(ISymbol Symbol)
+        {
+            AttributeData? Property = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute);
+            if (Property == null)
+            {
+                return null;
+            }
+            foreach (string Option in new[] { "Validate", "Quantize", "Rate" })
+            {
+                if (ScriptPropertyClassifier.NamedArgument(Property, Option) != null)
+                {
+                    return Option;
+                }
+            }
+            bool bChange = ScriptPropertyClassifier.NamedArgument(Property, "Change") != null;
+            return bChange && !HasSpecifier(Symbol, ScriptMemberRules.Bind) ? "Change" : null;
+        }
+
+        private static bool HasChangeHandler(INamedTypeSymbol Type, string Name, ITypeSymbol ValueType)
+        {
+            for (INamedTypeSymbol? Current = Type; Current != null; Current = Current.BaseType)
+            {
+                foreach (IMethodSymbol Method in Current.GetMembers(Name).OfType<IMethodSymbol>())
+                {
+                    bool bTakesOldAndNew = Method.Parameters.Length == 2
+                        && SymbolEqualityComparer.Default.Equals(Method.Parameters[0].Type, ValueType)
+                        && SymbolEqualityComparer.Default.Equals(Method.Parameters[1].Type, ValueType);
+                    if (Method.Parameters.Length == 0 || bTakesOldAndNew)
+                    {
+                        return true;
+                    }
+                }
+            }
+            return false;
         }
 
         private static bool HasValidator(INamedTypeSymbol Type, string Name, ITypeSymbol ValueType)

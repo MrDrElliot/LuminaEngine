@@ -117,3 +117,80 @@ TEST(NetMovementInterpSystem, NullFallbackConstantsMatchSettingsDefaults)
     EXPECT_FLOAT_EQ(Settings->MaxExtrapolation, CNetworkSettings::kDefaultMaxExtrapolation);
     EXPECT_FLOAT_EQ(Settings->InterpBufferIntervals, CNetworkSettings::kDefaultInterpBufferIntervals);
 }
+
+// The speed between the samples around the rendered time, and the movement state sent with the newest of them.
+TEST(NetMovementInterpSystem, ProxyCharacterTakesVelocityAndMoveStateFromItsSamples)
+{
+    FInterpWorld Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry();
+    const ECS::FEntity Character = Registry.Create();
+    Registry.Emplace<STransformComponent>(Character);
+    Registry.Emplace<SNetworkComponent>(Character).LocalRole = ENetRole::SimulatedProxy;
+    Registry.Emplace<SCharacterMovementComponent>(Character);
+    Registry.Emplace<SCharacterControllerComponent>(Character);
+
+    constexpr double SampleInterval = 0.05;
+    const uint8 CrouchedAfterAJump = FNetCharacterMoveState::Pack(true, 1);
+    FNetInterpState& Ring = Registry.Emplace<FRepTransform>(Character).Ring;
+    for (int32 Sample = 0; Sample <= 4; ++Sample)
+    {
+        Ring.Push(Sample * SampleInterval, FVector3(Sample * 0.1f, 0.0f, 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f), Sample == 0 ? 0 : CrouchedAfterAJump);
+    }
+    Fixture.Clock().LatestServerTime = 4 * SampleInterval;
+    Fixture.Tick();
+
+    const SCharacterMovementComponent& Movement = Registry.Get<ECS::Read<SCharacterMovementComponent>>(Character);
+    EXPECT_NEAR(Movement.Velocity.x, 2.0f, 1e-3f);
+    EXPECT_FALSE(Movement.bGrounded) << "the client finds its own ground, so nothing here sets it";
+    EXPECT_TRUE(Movement.bWantsToCrouch) << "crouch is asked for, so the physics step resizes the capsule";
+    EXPECT_FALSE(Movement.bIsCrouched);
+    EXPECT_EQ(Movement.JumpCount, 1);
+}
+
+// A proxy jumps when its rendered samples do, but the first state it is given only primes it.
+TEST(NetMovementInterpSystem, ProxyCharacterRaisesJumpsFromItsSamples)
+{
+    FInterpWorld Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry();
+    const ECS::FEntity Character = Registry.Create();
+    Registry.Emplace<STransformComponent>(Character);
+    Registry.Emplace<SNetworkComponent>(Character).LocalRole = ENetRole::SimulatedProxy;
+    Registry.Emplace<SCharacterMovementComponent>(Character);
+    Registry.Emplace<SCharacterControllerComponent>(Character);
+
+    constexpr double SampleInterval = 0.05;
+    const uint8 Airborne = FNetCharacterMoveState::Pack(false, 1);
+    const uint8 Grounded = FNetCharacterMoveState::Pack(false, 0);
+    const float  Heights[] = { 0.2f, 0.1f, 0.0f, 0.0f, 0.1f, 0.2f };
+    const uint8  States[]  = { Airborne, Airborne, Grounded, Grounded, Airborne, Airborne };
+    FNetInterpState& Ring = Registry.Emplace<FRepTransform>(Character).Ring;
+    for (int32 Sample = 0; Sample < 6; ++Sample)
+    {
+        Ring.Push(Sample * SampleInterval, FVector3(0.0f, Heights[Sample], 0.0f), FQuat(1.0f, 0.0f, 0.0f, 0.0f), States[Sample]);
+    }
+
+    ECS::TEventReader<SCharacterJumpedEvent> Jumped;
+    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty());
+
+    // Rendered one and a half sample intervals behind the playback time.
+    const auto TickAt = [&](double PlaybackTime)
+    {
+        Fixture.Clock().LatestServerTime   = PlaybackTime;
+        Fixture.Clock().ServerPlaybackTime = PlaybackTime - FrameDt;
+        Fixture.Tick();
+    };
+
+    TickAt(0.1);
+    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a proxy that appears mid-jump did not just jump";
+
+    TickAt(0.2);
+    EXPECT_EQ(Registry.Get<SCharacterMovementComponent>(Character).JumpCount, 0);
+    EXPECT_TRUE(ECS::ReadEvents(Fixture.World->GetEvents(), Jumped).IsEmpty()) << "a landing resets the jump count, which is not a jump";
+
+    TickAt(0.3);
+    const ECS::TEventRange<SCharacterJumpedEvent> Jumps = ECS::ReadEvents(Fixture.World->GetEvents(), Jumped);
+    ASSERT_EQ(Jumps.Num(), 1u);
+    EXPECT_EQ((*Jumps.begin()).Entity, Character);
+    EXPECT_EQ((*Jumps.begin()).JumpCount, 1);
+    EXPECT_NEAR((*Jumps.begin()).Velocity.y, 2.0f, 1e-3f);
+}

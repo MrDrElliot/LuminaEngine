@@ -246,7 +246,7 @@ public enum EPropertyFlags : uint
     Const              = 1u << 3,
     // Stripped from cooked packages.
     EditorOnly         = 1u << 11,
-    Replicated         = 1u << 12,
+    Sync               = 1u << 12,
     // Duplication resets this to its default rather than copying it.
     DuplicateTransient = 1u << 16,
     SaveGame           = 1u << 19,

@@ -74,9 +74,19 @@ namespace Lumina
         {
             Lv = FLevel();
         }
-        MergedSpheres.Reset();
-        MergedPerBlock.Reset();
+        ResetSlots();
         bTrackAll = true;
+    }
+
+    void FWorldDistanceField::ResetSlots()
+    {
+        MergedSpheres.Reset();
+        TrackedPerBlock.Reset();
+        ChangedFrame.Reset();
+        Settling.Reset();
+        MoverSpheres.Reset();
+        MoverBits.Reset();
+        MoverCount = 0u;
     }
 
     void FWorldDistanceField::Place(uint32 Level, const FVector3& Camera)
@@ -157,33 +167,135 @@ namespace Lumina
         Touches.Add(FVector4((Min + Max) * 0.5f, Math::Length(Max - Min) * 0.5f));
     }
 
-    void FWorldDistanceField::Retrack(uint32 Slot, TSpan<const FInstanceCullEntry> Entries, bool bMoveOnly)
+    void FWorldDistanceField::EnsureSlots(uint32 Count)
     {
-        if (Slot >= (uint32)MergedSpheres.Num())
+        if (Count <= (uint32)MergedSpheres.Num())
         {
-            MergedSpheres.SetNum(Math::Max((uint32)Entries.Num(), Slot + 1u), FVector4(0.0f));
-            MergedPerBlock.SetNum((int32)RenderUtils::GetGroupCount((uint32)MergedSpheres.Num(), kInstanceCullBlockSize), (uint8)0u);
+            return;
+        }
+        MergedSpheres.SetNum(Count, FVector4(0.0f));
+        MoverSpheres.SetNum(Count, FVector4(0.0f));
+        ChangedFrame.SetNum(Count, 0u);
+        MoverBits.SetNum((int32)RenderUtils::GetGroupCount(Count, 32u), 0u);
+        TrackedPerBlock.SetNum((int32)RenderUtils::GetGroupCount(Count, kInstanceCullBlockSize), (uint8)0u);
+    }
+
+    void FWorldDistanceField::Retrack(uint32 Slot, TSpan<const FInstanceCullEntry> Entries)
+    {
+        EnsureSlots(Math::Max((uint32)Entries.Num(), Slot + 1u));
+        const bool bCaster = Slot < (uint32)Entries.Num() && IsCaster(Entries[Slot]);
+        // A mover rejoins at wherever it settles, so only one that stopped casting needs anything now.
+        if (IsMoving(Slot))
+        {
+            if (!bCaster)
+            {
+                StopMoving(Slot);
+            }
+            return;
         }
         const FVector4 Merged = MergedSpheres[Slot];
-        const bool bCaster = Slot < (uint32)Entries.Num() && IsCaster(Entries[Slot]);
-        const FVector4 Current = bCaster ? Entries[Slot].SphereBounds : FVector4(0.0f);
-        if (bMoveOnly && bCaster && Merged.w > 0.0f)
-        {
-            const float Drift = Math::Length(FVector3(Current) - FVector3(Merged)) + Math::Abs(Current.w - Merged.w);
-            if (Drift < kMoveToleranceVoxels * VoxelSize(0))
-            {
-                return;
-            }
-        }
         if (Merged.w > 0.0f)
         {
             Touches.Add(Merged);
         }
+        const FVector4 Current = bCaster ? Entries[Slot].SphereBounds : FVector4(0.0f);
         SetMerged(Slot, Current);
         if (bCaster)
         {
             Touches.Add(Current);
         }
+    }
+
+    void FWorldDistanceField::NoteMoved(uint32 Slot, TSpan<const FInstanceCullEntry> Entries, bool bStreamed)
+    {
+        EnsureSlots(Math::Max((uint32)Entries.Num(), Slot + 1u));
+        if (Slot >= (uint32)Entries.Num() || !IsCaster(Entries[Slot]))
+        {
+            Retrack(Slot, Entries);
+            return;
+        }
+
+        const FVector4 Current = Entries[Slot].SphereBounds;
+        const float Tolerance = kMoveToleranceVoxels * VoxelSize(0);
+        const auto Drift = [&Current](const FVector4& Seen)
+        {
+            return Math::Length(FVector3(Current) - FVector3(Seen)) + Math::Abs(Current.w - Seen.w);
+        };
+
+        if (IsMoving(Slot))
+        {
+            if (!bStreamed || Drift(MoverSpheres[Slot]) >= Tolerance)
+            {
+                ChangedFrame[Slot] = Frame;
+                MoverSpheres[Slot] = Current;
+            }
+            return;
+        }
+
+        // A caster that was not in the field is arriving, such as a streamed tile, and goes straight in.
+        const FVector4 Merged = MergedSpheres[Slot];
+        if (Merged.w <= 0.0f)
+        {
+            Retrack(Slot, Entries);
+            return;
+        }
+        if (bStreamed && Drift(Merged) < Tolerance)
+        {
+            return;
+        }
+        Touches.Add(Merged);
+        StartMoving(Slot, Current);
+        SetMerged(Slot, FVector4(0.0f));
+    }
+
+    void FWorldDistanceField::StartMoving(uint32 Slot, const FVector4& Sphere)
+    {
+        if (!IsMoving(Slot))
+        {
+            Settling.Add(Slot);
+            MoverBits[Slot >> 5u] |= 1u << (Slot & 31u);
+            ++MoverCount;
+            ++TrackedPerBlock[Slot / kInstanceCullBlockSize];
+        }
+        ChangedFrame[Slot] = Frame;
+        MoverSpheres[Slot] = Sphere;
+    }
+
+    void FWorldDistanceField::StopMoving(uint32 Slot)
+    {
+        if (!IsMoving(Slot))
+        {
+            return;
+        }
+        ChangedFrame[Slot] = 0u;
+        MoverBits[Slot >> 5u] &= ~(1u << (Slot & 31u));
+        --MoverCount;
+        --TrackedPerBlock[Slot / kInstanceCullBlockSize];
+    }
+
+    void FWorldDistanceField::SettleMovers(TSpan<const FInstanceCullEntry> Entries)
+    {
+        int32 Kept = 0;
+        for (const uint32 Slot : Settling)
+        {
+            // A mover stopped and moved again in one frame is listed twice, and the second entry finds it already handled.
+            if (!IsMoving(Slot))
+            {
+                continue;
+            }
+            if (Frame - ChangedFrame[Slot] < kSettleFrames)
+            {
+                Settling[Kept++] = Slot;
+                continue;
+            }
+            StopMoving(Slot);
+            if (Slot < (uint32)Entries.Num() && IsCaster(Entries[Slot]))
+            {
+                SetMerged(Slot, Entries[Slot].SphereBounds);
+                Touches.Add(Entries[Slot].SphereBounds);
+            }
+        }
+        Settling.SetNum(Kept);
     }
 
     void FWorldDistanceField::SetMerged(uint32 Slot, const FVector4& Sphere)
@@ -194,7 +306,7 @@ namespace Lumina
         Merged = Sphere;
         if (bWas != bNow)
         {
-            uint8& Count = MergedPerBlock[Slot / kInstanceCullBlockSize];
+            uint8& Count = TrackedPerBlock[Slot / kInstanceCullBlockSize];
             Count = bNow ? Count + 1u : Count - 1u;
         }
     }
@@ -290,6 +402,8 @@ namespace Lumina
         {
             Reset();
         }
+        // Zero marks a slot that is not moving, so the count skips it on wrap.
+        Frame = Frame + 1u == 0u ? 1u : Frame + 1u;
         // Unplaced levels mark every brick invalid, which this update clears or fills.
         Out.bFresh = !Levels[0].bPlaced;
 
@@ -302,8 +416,8 @@ namespace Lumina
         {
             // Every brick samples its casters again, so only where they are now needs remembering.
             bTrackAll = false;
-            MergedSpheres.Init(FVector4(0.0f), (int32)Entries.Num());
-            MergedPerBlock.Init((uint8)0u, (int32)RenderUtils::GetGroupCount((uint32)Entries.Num(), kInstanceCullBlockSize));
+            ResetSlots();
+            EnsureSlots((uint32)Entries.Num());
             for (uint32 Slot = 0; Slot < (uint32)Entries.Num(); ++Slot)
             {
                 SetMerged(Slot, IsCaster(Entries[Slot]) ? Entries[Slot].SphereBounds : FVector4(0.0f));
@@ -327,30 +441,35 @@ namespace Lumina
                 const FVector4 Merged  = Slot < (uint32)MergedSpheres.Num() ? MergedSpheres[Slot] : FVector4(0.0f);
                 if (Current != Merged)
                 {
-                    Retrack(Slot, Entries, false);
+                    Retrack(Slot, Entries);
                 }
             }
         }
         else
         {
-            // Most moved slots are skinned movers that never cast, so only casters and slots that once were reach Retrack.
+            // Most moved slots are skinned movers that never cast, so only casters and slots that are or were tracked go further.
             const auto Matters = [this, Entries](uint32 Slot)
             {
-                return (Slot < (uint32)MergedSpheres.Num() && MergedSpheres[Slot].w > 0.0f) || (Slot < (uint32)Entries.Num() && IsCaster(Entries[Slot]));
+                return (Slot < (uint32)MergedSpheres.Num() && MergedSpheres[Slot].w > 0.0f) || IsMoving(Slot)
+                    || (Slot < (uint32)Entries.Num() && IsCaster(Entries[Slot]));
             };
-            for (const TSpan<const uint32>& List : { Changes.Dirty, Changes.DirtyStatic, Changes.Deactivated })
+            Jobs::ParallelFilter(Changes.Dirty, RetrackScratch, RetrackMask, Matters);
+            for (uint32 Slot : RetrackScratch)
+            {
+                NoteMoved(Slot, Entries, false);
+            }
+            for (const TSpan<const uint32>& List : { Changes.DirtyStatic, Changes.Deactivated })
             {
                 Jobs::ParallelFilter(List, RetrackScratch, RetrackMask, Matters);
                 for (uint32 Slot : RetrackScratch)
                 {
-                    Retrack(Slot, Entries, false);
+                    Retrack(Slot, Entries);
                 }
             }
-            // A streamed mover's CPU sphere trails the GPU's by a frame, which the next frame's touch covers while it keeps moving.
             for (uint32 Block : Changes.StreamedBlocks)
             {
-                // Every caster was retracked when it last changed, so a block with none merged holds none.
-                if (Block >= (uint32)MergedPerBlock.Num() || MergedPerBlock[Block] == 0u)
+                // Every caster was tracked when it last changed, so a block with none merged or moving holds none.
+                if (Block >= (uint32)TrackedPerBlock.Num() || TrackedPerBlock[Block] == 0u)
                 {
                     continue;
                 }
@@ -359,12 +478,22 @@ namespace Lumina
                 {
                     if (Matters(Slot))
                     {
-                        Retrack(Slot, Entries, true);
+                        NoteMoved(Slot, Entries, true);
                     }
                 }
             }
         }
+        SettleMovers(Entries);
         ApplyTouches();
+
+        if (MoverCount > 0u)
+        {
+            Out.MoverBits = MoverBits;
+        }
+        else
+        {
+            Out.MoverBits.Reset();
+        }
 
         Out.Bricks.Reset();
         for (uint32 Level = 0; Level < kLevels; ++Level)

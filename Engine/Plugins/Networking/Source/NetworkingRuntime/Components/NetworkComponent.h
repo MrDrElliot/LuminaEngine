@@ -34,8 +34,8 @@ namespace Lumina
         bool bDestroyWithOwner = false;
 
         /** How many times per second this entity's movement is sent (caps the send rate; clients interpolate
-         *  between updates). <= 0 sends every tick. Replicated so the owning client throttles its sends to match. */
-        PROPERTY(Editable, Replicated, Category = "Networking")
+         *  between updates). <= 0 sends every tick. A Sync field, so the owning client throttles its sends to match. */
+        PROPERTY(Editable, Sync, Category = "Networking")
         float NetUpdateFrequency = 60.0f;
 
         //~ Runtime net state (derived per-peer; not serialized). Read-only debug visibility.
@@ -57,10 +57,10 @@ namespace Lumina
         uint32 OwningConnectionId = 0;
 
         // The client that predicted this spawn and the key it sent, so that client pairs the host's copy with its stand-in.
-        PROPERTY(ReadOnly, Replicated, Category = "Networking|Debug")
+        PROPERTY(ReadOnly, Sync, Category = "Networking|Debug")
         uint32 PredictedBy = 0;
 
-        PROPERTY(ReadOnly, Replicated, Category = "Networking|Debug")
+        PROPERTY(ReadOnly, Sync, Category = "Networking|Debug")
         uint32 PredictionKey = 0;
 
         // Copied from the parent at runtime, so a hierarchy replicates as one unit without a component on every child.

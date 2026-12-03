@@ -100,7 +100,7 @@ public sealed class ScriptProperty
     // Parameter direction, folded onto the minted property's flags. Always None for a member.
     internal EScriptParamFlags ParamFlags { get; init; }
 
-    // Flags a member earns from its specifiers, such as Replicated from Sync.
+    // Flags a member earns from its specifiers, such as the Sync flag from [Property(Sync)].
     internal EPropertyFlags ExtraFlags { get; init; }
 }
 

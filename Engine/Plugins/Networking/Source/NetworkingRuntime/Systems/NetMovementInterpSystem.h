@@ -6,6 +6,10 @@
 #include "Components/NetworkComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "Components/RepTransformComponent.h"
+#include "Core/Threading/Thread.h"
+#include "World/ECS/EventQueue.h"
+#include "World/Entity/Components/CharacterComponent.h"
+#include "World/Entity/Components/CharacterControllerComponent.h"
 #include "NetMovementInterpSystem.generated.h"
 
 namespace Lumina
@@ -33,6 +37,12 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Write<FRepTransform>, ECS::Write<STransformComponent>, ECS::Read<SNetworkComponent>> Proxies;
+        ECS::TQuery<ECS::Write<SCharacterMovementComponent>, ECS::Read<SCharacterControllerComponent>> Movers;
+        ECS::TEventWriter<SCharacterJumpedEvent> Jumped;
+
+        // Gathered under the lock by the parallel pass, which rarely sees a jump, and sent after it.
+        FMutex                         MoveEventLock;
+        TVector<SCharacterJumpedEvent> Jumps;
         TResMut<FNetInterpClock> Clock;
     };
 }

@@ -16,6 +16,7 @@
 #include "World/Entity/Components/EntityGuidComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
+#include "World/Entity/Components/SceneFolderComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "WorldTestAccess.h"
@@ -45,6 +46,7 @@ namespace
             SDefaultWorldSettings::StaticStruct();
             SCameraFollowComponent::StaticStruct();
             SBoxColliderComponent::StaticStruct();
+            SSceneFolderComponent::StaticStruct();
 
             bSavedProjectMode = GetDefault<CProjectSettings>()->bNewWorldsUseExternalEntities;
         }
@@ -379,5 +381,60 @@ TEST_F(ExternalEntityStorage, DuplicatingKeepsEveryEntity)
     ASSERT_NE(Loaded, nullptr);
     TStrongObjectPtr<CWorld> FromLoaded(CWorld::DuplicateWorld(Loaded));
     ExpectEveryEntity(FromLoaded.Get());
+    Loaded->GetPackage()->Unload();
+}
+
+TEST_F(ExternalEntityStorage, FolderMembersReloadAsTheSameEntities)
+{
+    SetProjectMode(true);
+    CWorld* World = NewWorld();
+    FWorldTestAccess::CreateSingletonEntity(*World);
+    World->GetDefaultWorldSettings().bExternalEntities = true;
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+
+    // Churn first, so the handles no longer follow the order the files load in.
+    for (int32 Index = 0; Index < 6; ++Index)
+    {
+        Registry.Destroy(World->ConstructEntity("Scratch"));
+    }
+    TVector<ECS::FEntity> Entities;
+    for (int32 Index = 0; Index < 8; ++Index)
+    {
+        Entities.Add(World->ConstructEntity(FName(Format("E{}", Index))));
+    }
+    const ECS::FEntity Gone = World->ConstructEntity("Gone");
+
+    SSceneFolderComponent& Folders = World->GetSceneFolders();
+    const uint32 Props = Folders.CreateFolder("Props", SSceneFolderComponent::NoFolder);
+    const uint32 Lights = Folders.CreateFolder("Lights", SSceneFolderComponent::NoFolder);
+    Folders.AssignEntity(Entities[1], Props);
+    Folders.AssignEntity(Entities[6], Props);
+    Folders.AssignEntity(Entities[3], Lights);
+    Folders.AssignEntity(Gone, Lights);
+    Registry.Destroy(Gone);
+
+    ASSERT_TRUE(Save(World));
+    ASSERT_EQ(SavedFiles().Num(), Entities.Num() + 1) << "the world must keep its entities in their own files";
+    const TVector<TVector<uint8>> First = SavedBytes();
+
+    CWorld* Loaded = Reload(World);
+    ASSERT_NE(Loaded, nullptr);
+    ECS::FRegistry& Pending = FWorldTestAccess::PendingRegistry(*Loaded);
+    auto View = Pending.View<SSceneFolderComponent>();
+    ASSERT_FALSE(View.IsEmpty());
+    const SSceneFolderComponent& LoadedFolders = Pending.Get<SSceneFolderComponent>(*View.begin());
+
+    for (int32 Index = 0; Index < Entities.Num(); ++Index)
+    {
+        const uint32 Expected = Index == 1 || Index == 6 ? Props : Index == 3 ? Lights : SSceneFolderComponent::NoFolder;
+        EXPECT_EQ(LoadedFolders.FindEntityFolder(FindNamed(Pending, FName(Format("E{}", Index)))), Expected) << "E" << Index;
+    }
+    const SSceneFolder* LoadedLights = LoadedFolders.Find(Lights);
+    ASSERT_NE(LoadedLights, nullptr);
+    EXPECT_TRUE(Algo::AllOf(LoadedLights->Entities, [&](ECS::FEntity Member) { return Member.IsNull() || Pending.IsValid(Member); }))
+        << "a member that was already dead must not come back as some other entity ";
+
+    ASSERT_TRUE(Save(Loaded));
+    EXPECT_TRUE(SavedBytes() == First) << "the folder table must not depend on the handles a load hands out";
     Loaded->GetPackage()->Unload();
 }

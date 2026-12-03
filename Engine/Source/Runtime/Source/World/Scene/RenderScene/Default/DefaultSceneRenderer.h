@@ -129,6 +129,15 @@ namespace Lumina
         }
     };
 
+    // Which distance-field casters a grid gathers, matching kDFGrid*Casters in DistanceFieldGridCull.slang.
+    enum class EDistanceFieldGridCasters : uint32
+    {
+        // Every caster the world distance field holds, which leaves out the ones still moving.
+        Settled,
+        // Only the casters still moving, which DF AO traces at this frame's transform instead.
+        Moving,
+    };
+
     // A square grid spanned by Right and Up, binning each caster over its bounding sphere grown by SpherePad.
     struct FDistanceFieldGridPlacement
     {
@@ -1349,8 +1358,8 @@ namespace Lumina
         // Writes this frame's world distance field bricks, ahead of every pass that traces it.
         void WorldDistanceFieldPass(RHI::FCmdListH CL);
         FWorldDistanceFieldGPU MakeWorldDistanceFieldArgs() const;
-        // Culls this frame's distance-field casters overlapping Placement's grid and bins them, leaving Grid.bReady on success.
-        bool BuildDistanceFieldGrid(RHI::FCmdListH CL, FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement);
+        // Culls this frame's distance-field casters of the given kind overlapping Placement's grid and bins them, leaving Grid.bReady on success.
+        bool BuildDistanceFieldGrid(RHI::FCmdListH CL, FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement, EDistanceFieldGridCasters Casters);
         // Large scale sky visibility from the world distance field around each pixel, primary view only.
         bool WantsDistanceFieldAO(const FSceneView& View) const;
         bool IsDistanceFieldAOTraced() const;
@@ -1708,7 +1717,8 @@ namespace Lumina
         // Survivors one sub-draw covers, the mesh workgroup limit or one unsplit instanced draw on the vertex path.
         static uint32 MeshletsPerSubDraw()
         {
-            return RHI::SupportsMeshShaders() ? Math::Max(RHI::GetMaxMeshWorkGroupCount(), 1u) : kVertexPathMeshletsPerDraw;
+            const RHI::FDeviceCaps& Caps = RHI::GetDeviceCaps();
+            return Caps.bMeshShaders ? Math::Max(Caps.MaxMeshWorkGroupCount, 1u) : kVertexPathMeshletsPerDraw;
         }
 
         // Fallback rewrites the key to one that can stand in while the material's own pipeline compiles, or returns false to skip the batch.
@@ -1952,6 +1962,12 @@ namespace Lumina
         uint32                                  ProbeBakeViewSize  = 0;
         TAtomic<uint32>                         CompletedProbeBakes{0};
         bool                                    bCapturingProbe       = false;
+        // Set when a bake shaded a slot as the default material because its pipeline was still compiling.
+        TAtomic<bool>                           bProbeBakeFellBack{false};
+        // Resolve table generation the probes last saw, and frames since it or a fallback last changed.
+        uint32                                  ProbeObservedGeneration = 0;
+        uint32                                  ProbeQuietFrames        = 0;
+        bool                                    bProbeContentStale      = false;
 
         // The first shadow pass to open each atlas this frame clears it through LoadOp; the rest load.
         bool                                    bLocalAtlasClearedThisFrame = false;
@@ -2125,6 +2141,11 @@ namespace Lumina
             { "WorldDF.Objects", kSceneBufferGrowth, EBufferInit::Undefined, false }, { "WorldDF.CellCounts", 1.0f, EBufferInit::Zeroed, false },
             { "WorldDF.CellItems", kSceneBufferGrowth, EBufferInit::Undefined, false }, { "WorldDF.Counters", 1.0f, EBufferInit::Zeroed, false },
             { "WorldDF.LargeObjects", 1.0f, EBufferInit::Undefined, false }, MakeSceneRing<RHI::kFramesInFlight>("Readback.WorldDFDemand", 1.0f) };
+        // The moving casters around the camera, which DF AO traces near each receiver since the world field leaves them out.
+        FDistanceFieldGrid DFAOMoverGrid {
+            { "DFAOMovers.Objects", kSceneBufferGrowth, EBufferInit::Undefined, false }, { "DFAOMovers.CellCounts", 1.0f, EBufferInit::Zeroed, false },
+            { "DFAOMovers.CellItems", kSceneBufferGrowth, EBufferInit::Undefined, false }, { "DFAOMovers.Counters", 1.0f, EBufferInit::Zeroed, false },
+            { "DFAOMovers.LargeObjects", 1.0f, EBufferInit::Undefined, false }, MakeSceneRing<RHI::kFramesInFlight>("Readback.DFAOMoverDemand", 1.0f) };
         // The blocks of retained slots holding a distance-field caster, which every grid's cull walks.
         FSceneBuffer DistanceFieldBlockListBuffer { "DistanceField.Blocks", 1.5f, EBufferInit::Undefined };
         static constexpr uint32 kDFGridCellCapacity = 32u;

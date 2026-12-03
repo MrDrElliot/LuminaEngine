@@ -931,6 +931,7 @@ namespace Lumina
 
         if (Frame.ReflectionProbes.BakingProbe >= 0)
         {
+            PushLayers = Frame.ReflectionProbes.Captures[Frame.ReflectionProbes.BakingProbe].LayerMask & OtherViewLayers;
             const uint32 FaceFlags = ECullViewFlags::Frustum | ConeFlag;
             for (int32 Face = 0; Face < 6; ++Face)
             {

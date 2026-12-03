@@ -54,7 +54,7 @@ namespace
 }
 
 // A pure ECS game writes its replicated components like any others, and the host still finds what to resend.
-TEST(NetReplicatedChanges, AWriteToAReplicatedComponentMarksItsEntityDirty)
+TEST(NetSyncChanges, AWriteToASyncFieldMarksItsEntityDirty)
 {
     ECS::FRegistry Server;
     FNetWorldState State;
@@ -64,16 +64,16 @@ TEST(NetReplicatedChanges, AWriteToAReplicatedComponentMarksItsEntityDirty)
     const ECS::FEntity LocalOnly = Server.Create();
     Server.Emplace<SNameComponent>(LocalOnly);
 
-    NetworkSystemInternal::MarkReplicatedChanges(Server, State);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_TRUE(Server.HasAll<FNetDirty>(Networked)) << "the first scan sends what the pool already held";
     EXPECT_FALSE(Server.HasAll<FNetDirty>(LocalOnly)) << "an entity without SNetworkComponent never replicates";
 
     Server.Remove<FNetDirty>(Networked);
-    NetworkSystemInternal::MarkReplicatedChanges(Server, State);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_FALSE(Server.HasAll<FNetDirty>(Networked)) << "nothing was written since the last scan";
 
     Server.Patch<SNameComponent>(Networked);
-    NetworkSystemInternal::MarkReplicatedChanges(Server, State);
+    NetworkSystemInternal::MarkSyncChanges(Server, State);
     EXPECT_TRUE(Server.HasAll<FNetDirty>(Networked));
 }
 

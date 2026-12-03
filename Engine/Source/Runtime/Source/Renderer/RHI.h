@@ -47,6 +47,7 @@ namespace Lumina::RHI
     struct FSwapchain;
     struct FSurface;
     struct FQueryPool;
+    struct FQueue;
 
     using GPUPtr            = uint64;
 
@@ -63,12 +64,13 @@ namespace Lumina::RHI
     using FSwapchainH       = THandle<FSwapchain>;
     using FSurfaceH         = THandle<FSurface>;
     using FQueryPoolH       = THandle<FQueryPool>;
+    using FQueueH           = THandle<FQueue>;
 
     enum class EBackend : uint8
     {
         Vulkan,
-        Metal,  // @TODO
-        DX12,   // @TODO
+        Metal,
+        DX12,
         
         Default = Vulkan
     };
@@ -99,7 +101,7 @@ namespace Lumina::RHI
     {
         std::byte*  Cpu     = nullptr;      // null for EMemoryType::GPUOnly
         GPUPtr      Gpu     = 0;
-        uint64      Size    = 0;            // exactly the bytes asked for; the allocator reserves any rounding
+        uint64      Size    = 0;            // the bytes asked for, without the allocator's rounding
 
         template<typename T>
         T* CpuAs() const { return reinterpret_cast<T*>(Cpu); }
@@ -139,7 +141,7 @@ namespace Lumina::RHI
     
     ENUM_CLASS_FLAGS(EStageFlags);
 
-    // Paired with EStageFlags on a barrier. Any is the wildcard the old two-argument form implied.
+    // Paired with EStageFlags on a barrier, with Any matching every access.
     enum class EAccessFlags : uint16
     {
         None              = 0,
@@ -371,7 +373,7 @@ namespace Lumina::RHI
         uint32 GroupZ;
     };
 
-    // VkDrawMeshTasksIndirectCommandEXT mirror: one mesh/task workgroup grid per indirect draw.
+    // Mirrors VkDrawMeshTasksIndirectCommandEXT, one mesh workgroup grid per indirect draw.
     struct FDrawMeshTasksIndirectArguments
     {
         uint32 GroupCountX;
@@ -413,11 +415,11 @@ namespace Lumina::RHI
         EAddressMode    AddressW        = EAddressMode::Repeat;
         float           MaxAnisotropy   = 1.0f;
         float           MipBias         = 0.0f;
-        EOp             CompareOp       = EOp::Never; // Never = compare disabled
+        EOp             CompareOp       = EOp::Never; // Never disables the compare
         EReduction      Reduction       = EReduction::None;
     };
 
-    // Extent of 0 = full mip extent.
+    // A zero extent covers the whole mip.
     struct FTextureSlice
     {
         uint32          Mip         = 0;
@@ -521,22 +523,47 @@ namespace Lumina::RHI
         FString PipelineCachePath;
     };
 
-    // Set before CreateDevice; the handler fires on whichever thread the driver reports on, so it must be thread-safe.
+    // Set before CreateDevice. The handler fires on whichever thread the driver reports on, so it must be thread-safe.
     enum class EValidationSeverity : uint8 { Verbose, Info, Warning, Error };
     using FValidationHandlerFn = void (*)(EValidationSeverity Severity, const char* Message, void* UserData);
     RUNTIME_API void SetValidationHandler(FValidationHandlerFn Handler, void* UserData);
 
-    // API-neutral GPU device summary, surfaced to tools.
-    struct FGPUDeviceInfo
+    // What the device is and can do, fixed once CreateDevice returns and all false or zero before it.
+    struct FDeviceCaps
     {
         FString Name;       // Adapter name, e.g. "NVIDIA GeForce RTX 4080".
-        FString APIName;    // Backend + version, e.g. "Vulkan 1.4.250".
-        uint32  VendorID = 0;   // PCI vendor ID: 0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel.
+        FString APIName;    // Backend and version, e.g. "Vulkan 1.4.250".
+        uint32  VendorID = 0;   // PCI vendor ID, 0x10DE NVIDIA, 0x1002 AMD, 0x8086 Intel.
         bool    bDiscrete = false;
 
         // Physical size of the memory the GPU renders out of. Not a budget, and not what is free.
         uint64  DeviceLocalMemoryBytes = 0;
+
+        bool    bMeshShaders = false;
+        uint32  MaxMeshWorkGroupCount = 0;
+
+        // How many viewports one draw can address, which caps the views a multi-view shadow draw covers.
+        uint32  MaxViewports = 1;
+
+        // 64-bit atomics on storage buffers, which the compute rasterizer needs to keep the nearest depth and its ID together.
+        bool    bBufferInt64Atomics = false;
+
+        // Each is false when that queue type aliases the graphics queue.
+        bool    bAsyncCompute = false;
+        bool    bAsyncTransfer = false;
+
+        // Present fences retire an old swapchain without idling every queue on the device.
+        bool    bSwapchainMaintenance1 = false;
+
+        // The CPU can write straight into an optimally tiled image, with no staging buffer and no copy pass.
+        bool    bHostImageCopy = false;
+
+        // False when the device cannot timestamp or GPU profiling is compiled out, which makes every timestamp call inert.
+        bool    bTimestamps = false;
+        double  TimestampPeriodNs = 0.0;
     };
+
+    NODISCARD RUNTIME_API const FDeviceCaps& GetDeviceCaps();
 
     struct FGPUMemoryHeapStats
     {
@@ -583,13 +610,12 @@ namespace Lumina::RHI
 
     // Once per frame, after the retire queue drains. Gives back pages that have stayed empty for a while.
     RUNTIME_API void TrimMemoryPages();
-    RUNTIME_API FGPUDeviceInfo GetDeviceInfo();
 
 #if USING(WITH_EDITOR)
     
     enum class EGPUAllocationKind : uint8
     {
-        Buffer,     // RHI::Malloc -- reached from a shader by device address
+        Buffer,     // From RHI::Malloc, reached from a shader by device address
         Texture,    // RHI::CreateTexture
     };
 
@@ -611,20 +637,6 @@ namespace Lumina::RHI
 
     // The most one of SliceCount ring slices may take of a small CPU-visible aperture, or no limit with ReBAR.
     RUNTIME_API uint64         GetCPUWriteSliceCap(uint32 SliceCount);
-    
-    RUNTIME_API bool           SupportsMeshShaders();
-
-    // 64-bit atomics on storage buffers, which the compute rasterizer needs to keep the nearest depth and its ID together.
-    RUNTIME_API bool           SupportsBufferInt64Atomics();
-
-    RUNTIME_API uint32         GetMaxMeshWorkGroupCount();
-
-    // How many viewports one draw can address, which caps the views a multi-view shadow draw covers.
-    RUNTIME_API uint32         GetMaxViewports();
-
-    RUNTIME_API bool           SupportsSwapchainMaintenance1();
-    RUNTIME_API bool           SupportsAsyncCompute();
-    RUNTIME_API bool           SupportsAsyncTransfer();
 
     RUNTIME_API void        CreateDevice(const FDeviceDesc& Desc = {});
     RUNTIME_API void        FreeDevice();
@@ -640,8 +652,8 @@ namespace Lumina::RHI
     class ICrashTracker;
     RUNTIME_API ICrashTracker& GetCrashTracker();
 
-    RUNTIME_API FGPUAllocation Malloc(uint64 Size, uint64 Alignment = kDefaultAlign, EMemoryType Type = EMemoryType::Default);
-    RUNTIME_API FGPUAllocation Malloc(uint64 Size, EMemoryType Type);
+    NODISCARD RUNTIME_API FGPUAllocation Malloc(uint64 Size, uint64 Alignment = kDefaultAlign, EMemoryType Type = EMemoryType::Default);
+    NODISCARD RUNTIME_API FGPUAllocation Malloc(uint64 Size, EMemoryType Type);
 
     RUNTIME_API void        SetDebugName(GPUPtr GPU, const char* Name);
     RUNTIME_API void        SetDebugName(FTextureH Texture, const char* Name);
@@ -649,13 +661,13 @@ namespace Lumina::RHI
     RUNTIME_API FString     DescribeDeviceAddress(uint64 AddressLow, uint64 AddressHigh);
 
 
-    RUNTIME_API FSurfaceH    CreateSurface(void* WindowHandle);
-    RUNTIME_API FSwapchainH  CreateSwapchain(FSurfaceH Surface, const FUIntVector2& Extent);
+    NODISCARD RUNTIME_API FSurfaceH    CreateSurface(void* WindowHandle);
+    NODISCARD RUNTIME_API FSwapchainH  CreateSwapchain(FSurfaceH Surface, const FUIntVector2& Extent);
     RUNTIME_API void         RecreateSwapchain(FSwapchainH Swapchain, const FUIntVector2& Extent);
     
     RUNTIME_API void         SetPresentMode(EPresentMode Mode);
     RUNTIME_API EPresentMode GetPresentMode();
-    RUNTIME_API FTextureH    AcquireNextImage(FSwapchainH Swapchain);   // invalid handle if out-of-date this call
+    NODISCARD RUNTIME_API FTextureH    AcquireNextImage(FSwapchainH Swapchain);   // invalid handle if out-of-date this call
     RUNTIME_API FUIntVector2 GetSwapchainExtent(FSwapchainH Swapchain);
     RUNTIME_API EFormat      GetSwapchainFormat(FSwapchainH Swapchain);
     // Takes effect at the next rebuild, which falls back to SDR where the surface offers no HDR10 format.
@@ -669,10 +681,10 @@ namespace Lumina::RHI
 
     struct FPipelineStat
     {
-        FString Stage;              // executable name, e.g. "Fragment Shader" -- one per compiled stage
+        FString Stage;              // executable name such as "Fragment Shader", one per compiled stage
         FString Name;               // driver's statistic name
-        double  Value    = 0.0;     // union normalized to double; bools arrive as 0/1
-        bool    bIsFloat = false;   // false -> render as an integer
+        double  Value    = 0.0;     // widened to double, with bools as 0 or 1
+        bool    bIsFloat = false;
     };
 
     RUNTIME_API bool            GetPipelineStatistics(FPipelineH Pipeline, TVector<FPipelineStat>& Out);
@@ -685,19 +697,13 @@ namespace Lumina::RHI
 
 #if defined(LUMINA_WITH_GPU_PROFILING)
 
-    //~ GPU timestamps. Indices are caller-assigned; give each frame in flight its own pool so a read never races the next frame's writes.
-
-    // False when the device or the queue cannot timestamp, which makes every call below inert.
-    RUNTIME_API bool         SupportsTimestamps();
-
-    // Nanoseconds per tick, 0 when unsupported.
-    RUNTIME_API double       GetTimestampPeriodNs();
+    // Timestamp indices are caller-assigned. Give each frame in flight its own pool so a read never races the next frame's writes.
 
     // While off, CmdWriteTimestamp is a relaxed load and a branch.
     RUNTIME_API void         SetTimestampCollection(bool bEnabled);
     RUNTIME_API bool         IsTimestampCollectionEnabled();
 
-    RUNTIME_API FQueryPoolH  CreateTimestampPool(uint32 Capacity);
+    NODISCARD RUNTIME_API FQueryPoolH  CreateTimestampPool(uint32 Capacity);
 
     // Vulkan requires a reset before any write, so record it first each frame.
     RUNTIME_API void         CmdResetTimestamps(FCmdListH CL, FQueryPoolH Pool, uint32 First, uint32 Count);
@@ -715,26 +721,26 @@ namespace Lumina::RHI
 
 #endif
 
-    RUNTIME_API FPipelineH      CreateGraphicsPipeline(const FShaderSource& Vertex, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants = {});
-    RUNTIME_API FPipelineH      CreateComputePipeline(const FShaderSource& Compute, TSpan<const FSpecializationConstant> Constants = {});
-    RUNTIME_API FPipelineH      CreateMeshShaderPipeline(const FShaderSource& Task, const FShaderSource& Mesh, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants = {});
-    RUNTIME_API FSemaphoreH     CreateTimelineSemaphore(uint64 Value);
-    RUNTIME_API FTextureH       CreateTexture(const FTextureDesc& Desc, GPUPtr Location = 0);
-    RUNTIME_API FTextureHeapH   CreateTextureHeap(uint32 TextureCount, uint32 RWTextureCount, uint32 SamplerCount);
+    NODISCARD RUNTIME_API FPipelineH      CreateGraphicsPipeline(const FShaderSource& Vertex, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants = {});
+    NODISCARD RUNTIME_API FPipelineH      CreateComputePipeline(const FShaderSource& Compute, TSpan<const FSpecializationConstant> Constants = {});
+    NODISCARD RUNTIME_API FPipelineH      CreateMeshShaderPipeline(const FShaderSource& Task, const FShaderSource& Mesh, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants = {});
+    NODISCARD RUNTIME_API FSemaphoreH     CreateTimelineSemaphore(uint64 Value);
+    NODISCARD RUNTIME_API FTextureH       CreateTexture(const FTextureDesc& Desc, GPUPtr Location = 0);
+    NODISCARD RUNTIME_API FTextureHeapH   CreateTextureHeap(uint32 TextureCount, uint32 RWTextureCount, uint32 SamplerCount);
 
     RUNTIME_API FTextureDesc    GetTextureDesc(FTextureH Texture);
 
-    // Lists opened and neither submitted nor reset; while non-zero, PushRetire fences past the queue's current value.
+    // Lists opened and neither submitted nor reset. While any are open, PushRetire fences past the queue's current value.
     RUNTIME_API uint32          GetOpenCommandListCount(EQueueType Queue);
 
-    RUNTIME_API uint32      HeapWriteTexture(FTextureHeapH Heap, FTextureH Texture);
+    NODISCARD RUNTIME_API uint32      HeapWriteTexture(FTextureHeapH Heap, FTextureH Texture);
 
     // Sampled image slots a heap can hold on this device, the engine ceiling or the driver's limit if lower.
     RUNTIME_API uint32      GetSampledHeapCapacity();
     // Repoint and unbind reach each frame slot's copy at its next BeginFrame, so no in-flight frame sees the change.
     RUNTIME_API void        HeapRepointTexture(FTextureHeapH Heap, uint32 Slot, FTextureH Texture);
-    RUNTIME_API uint32      HeapWriteRWTexture(FTextureHeapH Heap, FTextureH Texture, uint32 Mip = 0);
-    RUNTIME_API uint32      HeapWriteSampler(FTextureHeapH Heap, const FSamplerDesc& Desc);
+    NODISCARD RUNTIME_API uint32      HeapWriteRWTexture(FTextureHeapH Heap, FTextureH Texture, uint32 Mip = 0);
+    NODISCARD RUNTIME_API uint32      HeapWriteSampler(FTextureHeapH Heap, const FSamplerDesc& Desc);
     // Swaps the sampler behind a live slot, each frame copy at its next BeginFrame, and retires the old one.
     RUNTIME_API void        HeapRewriteSampler(FTextureHeapH Heap, uint32 Slot, const FSamplerDesc& Desc);
     RUNTIME_API void        HeapSetFallbackTexture(FTextureHeapH Heap, FTextureH Texture);
@@ -750,7 +756,7 @@ namespace Lumina::RHI
     };
     RUNTIME_API void        GetTextureHeapTextures(FTextureHeapH Heap, TVector<FHeapTextureInfo>& OutTextures);
 
-    RUNTIME_API FCmdListH   OpenCommandList(EQueueType Type = EQueueType::Default);
+    NODISCARD RUNTIME_API FCmdListH   OpenCommandList(EQueueType Type = EQueueType::Default);
     RUNTIME_API void        ResetCommandList(FCmdListH CommandList);
     
 
@@ -773,9 +779,6 @@ namespace Lumina::RHI
     RUNTIME_API void        CmdCopyTexture(FCmdListH CL, FTextureH Source, const FTextureSlice& SourceSlice, FTextureH Dest, const FTextureSlice& DestSlice);
     RUNTIME_API void        CmdCopyMemoryToTexture(FCmdListH CL, FGPURange Source, uint32 RowLength, FTextureH Dest, const FTextureSlice& Slice = {});
     RUNTIME_API void        CmdCopyTextureToMemory(FCmdListH CL, FTextureH Source, const FTextureSlice& Slice, FGPURange Dest, uint32 RowLength = 0);
-
-    // True when the CPU can write an optimally-tiled image directly, with no staging buffer and no copy pass.
-    RUNTIME_API bool        SupportsHostImageCopy();
 
     // Unsynchronized host write, so the GPU must not be able to read Dest. False means nothing was written.
     RUNTIME_API bool        HostCopyToTextureUnsynchronized(FTextureH Dest, const FTextureSlice& Slice, const void* Data, uint32 RowLength = 0);
@@ -800,7 +803,7 @@ namespace Lumina::RHI
 
     namespace Barriers
     {
-        // MeshShader belongs in the SOURCE mask: a mesh shader that reads the draw list also writes.
+        // MeshShader belongs in the source mask, since a mesh shader that reads the draw list also writes.
         inline void RasterToRead(FCmdListH CL)
         {
             // Pixel and vertex stages too, or their storage writes lose the ShaderWrite bit to the stage clamp.
@@ -835,7 +838,7 @@ namespace Lumina::RHI
                            EStageFlags::Transfer, EAccessFlags::TransferRead | EAccessFlags::TransferWrite);
         }
 
-        // Snapshotting a scene target into a scratch copy; only raster, shader and transfer writes reach one.
+        // Snapshots a scene target into a scratch copy, which only raster, shader and transfer writes reach.
         inline void SceneToTransfer(FCmdListH CL)
         {
             CmdBarrier(CL,

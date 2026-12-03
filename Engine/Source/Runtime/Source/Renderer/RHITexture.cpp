@@ -24,9 +24,9 @@ namespace Lumina::RHI::Textures
     struct FPendingSwap
     {
         uint32    Slot       = kInvalidHeapSlot;
-        FTextureH NewTexture;                     // staged; bound once Batch has executed
-        FTextureH OldTexture;                     // what the slot still names; retired after the repoint
-        uint64    Batch      = 0;                 // the upload batch this swap waits on; only read when armed
+        FTextureH NewTexture;                     // staged, bound once Batch has executed
+        FTextureH OldTexture;                     // what the slot still names, retired after the repoint
+        uint64    Batch      = 0;                 // the upload batch this swap waits on, read only when armed
         bool      bArmed     = false;             // CommitRecreate has run
         uint32    IdleTicks  = 0;                 // ticks without an upload or a commit, for the abandoned-stage error
         char      DebugName[kMaxSwapNameLength] = {}; // a bare slot index identifies nothing once the heap churns
@@ -478,7 +478,7 @@ namespace Lumina::RHI::Textures
     static bool TryHostUpload(const FManagedTexture& Tex, uint32 Layer, uint32 Mip, const void* Data,
                               uint32 RowPitchTexels, uint32 Width, uint32 Height, uint32 OffsetY)
     {
-        if (!RHI::SupportsHostImageCopy() || !HasPendingSwap(Tex))
+        if (!RHI::GetDeviceCaps().bHostImageCopy || !HasPendingSwap(Tex))
         {
             return false;
         }

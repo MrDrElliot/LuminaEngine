@@ -18,6 +18,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <iostream>
+#include <optional>
 #include <string_view>
 #include <thread>
 
@@ -31,6 +32,9 @@
 
 
 using namespace Lumina::Reflection;
+using Lumina::EPropertyTypeFlags;
+using Lumina::FFieldInfo;
+using Lumina::FReflectedProperty;
 
 namespace
 {
@@ -101,6 +105,159 @@ namespace
             }
         }
         return nullptr;
+    }
+
+    // Whether Struct is or derives from CEntityScript, or nullopt once its chain leaves what this run parsed.
+    std::optional<bool> IsEntityScript(const FReflectionDatabase& Db, const FReflectedStruct& Struct)
+    {
+        for (const FReflectedStruct* Current = &Struct; ; )
+        {
+            if (Current->DisplayName == "CEntityScript")
+            {
+                return true;
+            }
+            const FReflectedStruct* Parent = ReflectedParent(Db, *Current);
+            if (Parent == nullptr)
+            {
+                const std::string& Name = Current->Parent;
+                const bool bObjectRoot = Name.empty() || Name == "CObject" || Name.ends_with("::CObject");
+                return bObjectRoot ? std::optional<bool>(false) : std::nullopt;
+            }
+            Current = Parent;
+        }
+    }
+
+    // A type spelling reduced to its last name, so "const Lumina::FVector3 &" and "FVector3" compare equal.
+    std::string BareTypeName(std::string_view Spelling)
+    {
+        std::string Result;
+        for (const char Char : Spelling)
+        {
+            if (Char != '&' && Char != '*' && Char != ' ')
+            {
+                Result += Char;
+            }
+        }
+        if (Result.starts_with("const"))
+        {
+            Result.erase(0, 5);
+        }
+        const size_t Scope = Result.rfind("::");
+        return Scope == std::string::npos ? Result : Result.substr(Scope + 2);
+    }
+
+    // The kind a property stores, or None where a handler's parameter cannot be compared against it, such as a container.
+    EPropertyTypeFlags PropertyKind(const FReflectedProperty& Property)
+    {
+        constexpr std::pair<std::string_view, EPropertyTypeFlags> Kinds[] =
+        {
+            { "Int8", EPropertyTypeFlags::Int8 }, { "Int16", EPropertyTypeFlags::Int16 }, { "Int32", EPropertyTypeFlags::Int32 },
+            { "Int64", EPropertyTypeFlags::Int64 }, { "UInt8", EPropertyTypeFlags::UInt8 }, { "UInt16", EPropertyTypeFlags::UInt16 },
+            { "UInt32", EPropertyTypeFlags::UInt32 }, { "UInt64", EPropertyTypeFlags::UInt64 }, { "Float", EPropertyTypeFlags::Float },
+            { "Double", EPropertyTypeFlags::Double }, { "Bool", EPropertyTypeFlags::Bool }, { "Entity", EPropertyTypeFlags::Entity },
+            { "FString", EPropertyTypeFlags::String }, { "FName", EPropertyTypeFlags::Name }, { "Struct", EPropertyTypeFlags::Struct },
+            { "Enum", EPropertyTypeFlags::Enum }, { "Object", EPropertyTypeFlags::Object },
+        };
+        const char* Name = Property.GetTypeName();
+        for (const auto& [Spelling, Kind] : Kinds)
+        {
+            if (Name != nullptr && Spelling == Name)
+            {
+                return Kind;
+            }
+        }
+        return EPropertyTypeFlags::None;
+    }
+
+    bool TakesValueOf(const FFieldInfo& Argument, const FReflectedProperty& Property)
+    {
+        const EPropertyTypeFlags Kind = PropertyKind(Property);
+        if (Kind == EPropertyTypeFlags::None)
+        {
+            return true;
+        }
+        if (Argument.Flags != Kind)
+        {
+            return false;
+        }
+        const bool bNamed = Kind == EPropertyTypeFlags::Struct || Kind == EPropertyTypeFlags::Enum;
+        return !bNamed || BareTypeName(Argument.TypeName) == BareTypeName(Property.TypeName);
+    }
+
+    // The same rules C# [Property(Sync)] holds a script's fields to, so a mistake fails the build in either language.
+    void CheckSyncOptions(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const FReflectedProperty& Property, const FDiagLocation& Loc)
+    {
+        auto Fail = [&](const std::string& Problem)
+        {
+            FDiagnostics::Get().Errorf(Loc, EDiagId::SyncOptionInvalid, "Property '%s' on '%s' %s",
+                Property.Name.c_str(), Struct.DisplayName.c_str(), Problem.c_str());
+        };
+
+        const std::string* Sync     = FindMetadata(Property.Metadata, "Sync");
+        const std::string* Change   = FindMetadata(Property.Metadata, "Change");
+        const std::string* Validate = FindMetadata(Property.Metadata, "Validate");
+        const bool bQuantize = FindMetadata(Property.Metadata, "Quantize") != nullptr;
+        const bool bRate     = FindMetadata(Property.Metadata, "Rate") != nullptr;
+        const bool bFromOwner = Sync != nullptr && Sync->find("FromOwner") != std::string::npos;
+
+        if (Sync == nullptr)
+        {
+            if (bQuantize || bRate || Validate != nullptr)
+            {
+                Fail("sets Quantize, Rate or Validate without Sync, and only a Sync field runs them.");
+            }
+            if (Change != nullptr && !Property.HasSpecifier("Bind"))
+            {
+                Fail("names a Change function without Sync or Bind, so nothing would ever call it.");
+            }
+            return;
+        }
+
+        if (Struct.Type == FReflectedType::EType::Structure)
+        {
+            if (bFromOwner || Change != nullptr || Validate != nullptr || bQuantize || bRate)
+            {
+                Fail("sets a Sync option on a struct field, which only an CEntityScript's Sync field runs. A component field replicates its value from the host as it is.");
+            }
+            return;
+        }
+
+        if (IsEntityScript(Db, Struct) == false)
+        {
+            Fail("is Sync on a class that is not an CEntityScript, and only an entity script or a component has an entity to replicate through.");
+            return;
+        }
+
+        const EPropertyTypeFlags Kind = PropertyKind(Property);
+        if (bQuantize && (Kind < EPropertyTypeFlags::Int8 || Kind > EPropertyTypeFlags::Double))
+        {
+            Fail("sets Quantize, which only a number can snap to.");
+        }
+
+        if (Validate != nullptr)
+        {
+            const Lumina::FReflectedFunction* Function = FindReflectedFunction(Db, Struct, *Validate);
+            if (!bFromOwner)
+            {
+                Fail("names Validate without Sync = FromOwner, and only an owner's write is validated.");
+            }
+            else if (Function == nullptr || !Function->bReflectNatively || Function->Arguments.size() != 1 || !TakesValueOf(Function->Arguments[0], Property)
+                || !Function->Return.has_value() || Function->Return->Flags != EPropertyTypeFlags::Bool)
+            {
+                Fail("names Validate function '" + *Validate + "', which must be a FUNCTION taking one value of the field's type and returning bool.");
+            }
+        }
+
+        if (Change != nullptr)
+        {
+            const Lumina::FReflectedFunction* Function = FindReflectedFunction(Db, Struct, *Change);
+            const bool bTakesOldAndNew = Function != nullptr && Function->Arguments.size() == 2
+                && TakesValueOf(Function->Arguments[0], Property) && TakesValueOf(Function->Arguments[1], Property);
+            if (Function == nullptr || !Function->bReflectNatively || (!Function->Arguments.empty() && !bTakesOldAndNew))
+            {
+                Fail("names Change function '" + *Change + "', which must be a FUNCTION taking nothing or (Old, New) of the field's type.");
+            }
+        }
     }
 
     bool HasReflectedProperty(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const std::string& Name)
@@ -498,6 +655,13 @@ int main(int argc, char* argv[])
                                 "property's type and returning an FString.",
                                 Property->Name.c_str(), Type->DisplayName.c_str(), Validate->Value.c_str(), Type->DisplayName.c_str());
                         }
+                    }
+
+                    {
+                        FDiagLocation Loc;
+                        Loc.File = Header->HeaderPath;
+                        Loc.Line = Property->LineNumber != 0 ? Property->LineNumber : Type->LineNumber;
+                        CheckSyncOptions(Parser.ParsingContext.ReflectionDatabase, *Struct, *Property, Loc);
                     }
 
                     if (!Property->RequiresReflectedType())

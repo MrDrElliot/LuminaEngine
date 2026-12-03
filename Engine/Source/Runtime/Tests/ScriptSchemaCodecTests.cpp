@@ -316,7 +316,7 @@ TEST(ScriptSchemaCodec, AMisorderedRecordIsCaughtByItsTag)
 // The flags of a [Property(ReadOnly, Sync)] have to survive the wire, or a field marked replicated silently is not.
 TEST(ScriptSchemaCodec, DeclaredPropertyFlagsRoundTrip)
 {
-    constexpr uint32 Declared = (uint32)EPropertyFlags::Replicated | (uint32)EPropertyFlags::ReadOnly;
+    constexpr uint32 Declared = (uint32)EPropertyFlags::Sync | (uint32)EPropertyFlags::ReadOnly;
 
     FTestSchemaWriter W;
     W.Header();

@@ -60,11 +60,11 @@ namespace Lumina::RHI
         void Shutdown();
 
 
-        RUNTIME_API FManagedTexture Create(const FTexture2DDesc& Desc);
-        RUNTIME_API FManagedTexture Create(const FTexture2DArrayDesc& Desc);
-        RUNTIME_API FManagedTexture Create(const FTexture3DDesc& Desc);
+        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture2DDesc& Desc);
+        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture2DArrayDesc& Desc);
+        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture3DDesc& Desc);
 
-        // Stages a new image that keeps the bindless slot; upload every mip and CommitRecreate on one thread within one frame.
+        // Stages a new image that keeps the bindless slot. Upload every mip and CommitRecreate on one thread within one frame.
         RUNTIME_API void Recreate(FManagedTexture& Tex, const FTexture2DDesc& Desc);
         RUNTIME_API void Recreate(FManagedTexture& Tex, const FTexture2DArrayDesc& Desc);
 
@@ -91,7 +91,7 @@ namespace Lumina::RHI
         // Queue a full-texture clear to an RGBA float value. Same deferred semantics as Upload.
         RUNTIME_API void Clear(const FManagedTexture& Tex, const float Value[4]);
 
-        // Lazily create + register a per-mip storage (UAV) heap slot; index for the FRWTexture handles.
+        // The mip's storage heap slot for FRWTexture handles, created on first use.
         RUNTIME_API uint32 StorageSlot(const FManagedTexture& Tex, uint32 Mip);
 
         RUNTIME_API void Release(FManagedTexture& Tex);

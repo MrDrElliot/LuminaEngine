@@ -83,7 +83,35 @@ namespace Lumina
 
             FVector3 Pos;
             FQuat    Rot;
-            Rep.Ring.Evaluate(RenderTime, Pos, Rot, bExtrapolate, MaxExtrap, TeleportDistance);
+            FVector3 Velocity;
+            Rep.Ring.Evaluate(RenderTime, Pos, Rot, Velocity, bExtrapolate, MaxExtrap, TeleportDistance);
+
+            // The host's own motion and movement state at the rendered time, since a difference per physics step reads zero on a frame that steps twice.
+            if (const SCharacterMovementComponent* Mover = Movers.TryGetUntracked<SCharacterMovementComponent>(Entity))
+            {
+                const uint8 MoveState = Rep.Ring.MoveStateAt(RenderTime);
+                const bool  bCrouched = (MoveState & FNetCharacterMoveState::Crouched) != 0;
+                const int32 JumpCount = FNetCharacterMoveState::JumpCountOf(MoveState);
+                // The first state only primes the character, so a proxy that appears mid-jump raises nothing.
+                const bool bJumped = Rep.bMoveStateApplied && JumpCount > Mover->JumpCount;
+                RepMut.SetIfChanged(&FRepTransform::bMoveStateApplied, true);
+                if (bJumped)
+                {
+                    FScopeLock Lock(MoveEventLock);
+                    SCharacterJumpedEvent& Event = Jumps.EmplaceGetRef();
+                    Event.Entity    = Entity;
+                    Event.JumpCount = JumpCount;
+                    Event.Velocity  = Velocity;
+                }
+                if (Mover->Velocity != Velocity || Mover->bWantsToCrouch != bCrouched || Mover->JumpCount != JumpCount)
+                {
+                    // Crouch is asked for rather than set, so the physics step resizes the capsule as it does on the host.
+                    SCharacterMovementComponent& Movement = *Movers.TryGet<SCharacterMovementComponent>(Entity);
+                    Movement.Velocity       = Velocity;
+                    Movement.bWantsToCrouch = bCrouched;
+                    Movement.JumpCount      = JumpCount;
+                }
+            }
 
             // Scale isn't interpolated; apply the latest replicated value, else keep the local scale.
             const STransformComponent& T = Transform.Get();
@@ -98,5 +126,11 @@ namespace Lumina
             Transform->SetRotation(Rot);
             Transform->SetScale(Scale);
         }, 16u);
+
+        if (!Jumps.IsEmpty())
+        {
+            Jumped.Send(TSpan<const SCharacterJumpedEvent>(Jumps.GetData(), Jumps.Num()));
+            Jumps.Reset();
+        }
     }
 }

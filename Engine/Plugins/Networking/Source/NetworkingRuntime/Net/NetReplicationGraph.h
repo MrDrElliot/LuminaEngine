@@ -29,7 +29,7 @@ namespace Lumina
         NETREC_AlwaysRelevant = 1 << 0,
         NETREC_Dynamic        = 1 << 1, // dynamic (runtime-spawned) NetGUID -> needs per-client spawn/despawn
         NETREC_Movement       = 1 << 4, // replicates a streamed transform (has FRepTransform); else spawn/relevancy only
-        NETREC_HasPitch       = 1 << 5, // a character whose view pitch rides with its pose
+        NETREC_Character      = 1 << 5, // a character whose view pitch and movement state ride with its pose
     };
 
     inline float ClampViewPitch(float Degrees)
@@ -60,11 +60,12 @@ namespace Lumina
         TVector<uint32>                      OwnerConn;
         TVector<uint8>                       Flags;
         TVector<int8>                        Pitch;
+        TVector<uint8>                       MoveState;
         TVector<FNetChangeSeq>               Seq;
 
         void Reset()
         {
-            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); Seq.Reset();
+            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); MoveState.Reset(); Seq.Reset();
         }
     };
 
@@ -78,14 +79,15 @@ namespace Lumina
         TVector<NetQuantize::FQuantizedVector> Scale;
         TVector<uint32>                        OwnerConn; // 0 = server/unowned
         TVector<uint8>                         Flags;     // ENetRecordFlags
-        TVector<int8>                          Pitch;     // QuantizeViewPitch, meaningful with NETREC_HasPitch
+        TVector<int8>                          Pitch;     // QuantizeViewPitch, meaningful with NETREC_Character
+        TVector<uint8>                         MoveState; // FNetCharacterMoveState, meaningful with NETREC_Character
         TVector<FNetChangeSeq>                 Seq;       // meaningful with NETREC_Movement
 
         TVector<FNetExtractThread>             Threads;   // reused per-thread scratch
 
         void Reset()
         {
-            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); Seq.Reset();
+            Guid.Reset(); Pos.Reset(); WorldPos.Reset(); Rot.Reset(); Scale.Reset(); OwnerConn.Reset(); Flags.Reset(); Pitch.Reset(); MoveState.Reset(); Seq.Reset();
         }
         uint32 Num() const { return static_cast<uint32>(Guid.Num()); }
     };
@@ -158,7 +160,7 @@ namespace Lumina
 
     namespace NetGraph
     {
-        // Builds the SoA extract in parallel, with server-owned entities using their local pose and client-owned ones relaying the newest ring sample. A connection owning several entities anchors on the NETREC_HasPitch one, else the lowest NetGUID, never extract order.
+        // Builds the SoA extract in parallel, with server-owned entities using their local pose and client-owned ones relaying the newest ring sample. A connection owning several entities anchors on the NETREC_Character one, else the lowest NetGUID, never extract order.
         NETWORKINGRUNTIME_API void BuildExtract(ECS::FRegistry& Registry, FNetExtract& OutExtract, THashMap<uint32, uint32>& OutOwnerToRecord);
 
         // Whether a serviced client is owed a transform record for Entry, and whether scale must ride along.

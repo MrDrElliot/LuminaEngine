@@ -10,20 +10,20 @@ namespace Lumina::RHI::Native
     struct FNativeDeviceHandles
     {
         EBackend Backend             = EBackend::Vulkan;
-        void*    Instance            = nullptr;   // Vulkan: VkInstance
-        void*    PhysicalDevice      = nullptr;   // Vulkan: VkPhysicalDevice
-        void*    Device              = nullptr;   // Vulkan: VkDevice
-        void*    GraphicsQueue       = nullptr;   // Vulkan: VkQueue (graphics family)
+        void*    Instance            = nullptr;   // VkInstance on Vulkan
+        void*    PhysicalDevice      = nullptr;   // VkPhysicalDevice on Vulkan
+        void*    Device              = nullptr;   // VkDevice on Vulkan
+        void*    GraphicsQueue       = nullptr;   // the graphics VkQueue on Vulkan
         uint32   GraphicsQueueFamily = Constants::kIndexNoneU32;
-        void*    GetInstanceProcAddr = nullptr;   // Vulkan: PFN_vkGetInstanceProcAddr
-        void*    GetDeviceProcAddr   = nullptr;   // Vulkan: PFN_vkGetDeviceProcAddr
-        uint32   ApiVersion          = 0;         // Vulkan: VK_API_VERSION_*
+        void*    GetInstanceProcAddr = nullptr;   // PFN_vkGetInstanceProcAddr on Vulkan
+        void*    GetDeviceProcAddr   = nullptr;   // PFN_vkGetDeviceProcAddr on Vulkan
+        uint32   ApiVersion          = 0;         // a VK_MAKE_API_VERSION value on Vulkan
     };
 
     // Snapshot the live native handles. Returns an all-null struct if no device exists yet.
     RUNTIME_API FNativeDeviceHandles GetNativeDeviceHandles();
 
-    // The opaque command buffer behind an RHI handle. Vulkan: VkCommandBuffer. Null if no device.
+    // The VkCommandBuffer behind an RHI handle on Vulkan, or null without a device.
     RUNTIME_API void* GetNativeCommandBuffer(FCmdListH CommandList);
 
     struct FNativeTexture

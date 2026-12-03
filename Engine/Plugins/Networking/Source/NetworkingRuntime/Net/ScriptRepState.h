@@ -7,7 +7,7 @@
 
 namespace Lumina
 {
-    // Server-only transient last-sent bytes of each Replicated field, so an unchanged field is not resent. Flat, with two allocations per component.
+    // Server-only transient last-sent bytes of each Sync field, so an unchanged field is not resent. Flat, with two allocations per component.
     struct FRepFieldSnapshot
     {
         TVector<uint8>  Bytes;

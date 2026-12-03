@@ -7,6 +7,9 @@ namespace Lumina
     {
         TAtomic<uint32> GReflectionProbeRebakeRequests{0};
 
+        // Frames with no material, mesh or pipeline still finishing before a bake that caught one in flight is retaken.
+        constexpr uint32 kProbeContentSettleFrames = 30u;
+
         FAutoConsoleCommand GCmdRebakeReflectionProbes(
             "r.ReflectionProbes.Rebake",
             "Recapture every reflection probe. Needed after moving world geometry, which does not itself "
@@ -192,6 +195,7 @@ namespace Lumina
         Entry.Capture.bAlwaysUpdate = (Probe.UpdateMode == EReflectionProbeUpdateMode::Always);
         Entry.Capture.bClearToColor = (Probe.ClearMode == EReflectionProbeClearMode::SolidColor);
         Entry.Capture.ClearColor    = Probe.BackgroundColor;
+        Entry.Capture.LayerMask     = Probe.CaptureLayers.Bits;
 
         Entry.Priority = Probe.Priority;
         return Entry;
@@ -301,6 +305,26 @@ namespace Lumina
 
         BakedProbeMask |= CompletedProbeBakes.exchange(0, std::memory_order_acq_rel);
 
+        // A bake taken while materials or pipelines were still compiling captured stand-ins, so Once probes retake it after loading goes quiet.
+        const uint32 ContentGeneration = FMeshResolveCache::Get().GetTableGeneration();
+        if (ContentGeneration != ProbeObservedGeneration || bProbeBakeFellBack.exchange(false, std::memory_order_acq_rel))
+        {
+            ProbeObservedGeneration = ContentGeneration;
+            ProbeQuietFrames        = 0;
+            bProbeContentStale      = true;
+        }
+        else if (bProbeContentStale && ++ProbeQuietFrames >= kProbeContentSettleFrames && PendingProbeBakes.IsEmpty())
+        {
+            bProbeContentStale = false;
+            for (int32 i = 0; i < Probes.Num(); ++i)
+            {
+                if (!Captures[i].bAlwaysUpdate)
+                {
+                    PendingProbeBakes.Add(i);
+                }
+            }
+        }
+
         if (Frame.ReflectionProbes.bNeedsRebake)
         {
             if (Frame.ReflectionProbes.bLayoutChanged)
@@ -378,7 +402,8 @@ namespace Lumina
                 || Math::Abs(Probes[i].CapturePosition.z - LastExtractedProbes[i].CapturePosition.z) > ProbeEpsilon
                 || (Captures[i].FaceSize  != LastExtractedCaptures[i].FaceSize)
                 || (Captures[i].NearPlane != LastExtractedCaptures[i].NearPlane)
-                || (Captures[i].FarPlane  != LastExtractedCaptures[i].FarPlane);
+                || (Captures[i].FarPlane  != LastExtractedCaptures[i].FarPlane)
+                || (Captures[i].LayerMask != LastExtractedCaptures[i].LayerMask);
         }
 
         if (bContentChanged)

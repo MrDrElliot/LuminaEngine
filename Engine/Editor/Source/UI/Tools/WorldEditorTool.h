@@ -124,8 +124,8 @@ namespace Lumina
         NODISCARD int32 GetPIEPlayerCount() const { return PlaySettings.NumPlayers; }
         NODISCARD CWorld* GetPIESourceWorld() const { return ProxyWorld.Get(); }
 
-        // Player zero is the server when a server mode is chosen.
-        NODISCARD ENetMode ResolvePlayerNetMode(int32 PlayerIndex) const;
+        // A play world for PlayerIndex, where player zero hosts a listen server and clients target the chosen server.
+        CWorld* StartPlayerWorld(CWorld* Source, int32 PlayerIndex) const;
 
         void NotifyPlayInEditorStart();
         void NotifyPlayInEditorStop();
@@ -239,7 +239,12 @@ namespace Lumina
         struct FPlayInEditorSettings
         {
             int32       NumPlayers = 1;
+
+            // Client runs a hidden dedicated server for its players unless they connect to an external one.
             ENetMode    NetMode = ENetMode::Standalone;
+            bool        bExternalServer = false;
+            char        ExternalHost[256] = "127.0.0.1";
+            int32       ExternalPort = 7777;
 
             // A separate game process reads assets off disk, so it opens the edited map only once saved.
             bool        bStandaloneCurrentMap = true;

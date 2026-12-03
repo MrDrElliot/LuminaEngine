@@ -207,10 +207,10 @@ namespace Lumina::SessionOps
         ENetMode Mode;
         if (NetMode == "standalone")     { Mode = ENetMode::Standalone; }
         else if (NetMode == "listen")    { Mode = ENetMode::ListenServer; }
-        else if (NetMode == "dedicated") { Mode = ENetMode::DedicatedServer; }
+        else if (NetMode == "client")    { Mode = ENetMode::Client; }
         else
         {
-            OutError = "NetMode must be standalone, listen or dedicated.";
+            OutError = "NetMode must be standalone, listen or client.";
             return false;
         }
 

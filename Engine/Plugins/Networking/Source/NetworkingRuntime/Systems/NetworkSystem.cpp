@@ -707,24 +707,24 @@ namespace Lumina
             }
         }
         
-        void MarkReplicatedChanges(ECS::FRegistry& Registry, FNetWorldState& State)
+        void MarkSyncChanges(ECS::FRegistry& Registry, FNetWorldState& State)
         {
             LUMINA_PROFILE_SCOPE();
             const ECS::FSparseSet* Networked = Registry.FindStorage(static_cast<uint32>(ECS::GetComponentTypeID<SNetworkComponent>()));
-            const uint32 Since = State.ReplicatedChangeTick;
-            State.ReplicatedChangeTick = ECS::FSparseSet::AdvanceChangeTick();
+            const uint32 Since = State.SyncChangeTick;
+            State.SyncChangeTick = ECS::FSparseSet::AdvanceChangeTick();
             if (Networked == nullptr || Networked->GetDenseSize() == 0)
             {
                 return;
             }
 
             const TVector<int32>& TypeIdToIndex = State.ReplTypes.TypeIdToIndex;
-            if (State.ReplicatedWriteEpochs.Num() < TypeIdToIndex.Num())
+            if (State.SyncWriteEpochs.Num() < TypeIdToIndex.Num())
             {
-                State.ReplicatedWriteEpochs.SetNum(TypeIdToIndex.Num(), ~0ull);
+                State.SyncWriteEpochs.SetNum(TypeIdToIndex.Num(), ~0ull);
             }
 
-            TVector<ECS::FEntity>& Changed = State.ReplicatedChangeScratch;
+            TVector<ECS::FEntity>& Changed = State.SyncChangeScratch;
             Changed.Reset();
             for (int32 TypeID = 0; TypeID < TypeIdToIndex.Num(); ++TypeID)
             {
@@ -739,11 +739,11 @@ namespace Lumina
                     Pool->TrackChanges();
                 }
                 const uint64 Epoch = Pool->GetWriteEpoch();
-                if (State.ReplicatedWriteEpochs[TypeID] == Epoch)
+                if (State.SyncWriteEpochs[TypeID] == Epoch)
                 {
                     continue;
                 }
-                State.ReplicatedWriteEpochs[TypeID] = Epoch;
+                State.SyncWriteEpochs[TypeID] = Epoch;
 
                 const ECS::FEntity* Dense = Pool->GetDenseData();
                 const uint32*       Ticks = Pool->GetChangeTickData();
@@ -985,17 +985,19 @@ namespace Lumina
                 NetQuantize::FQuantizedVector::FromVector(R.Scale, NetQuantize::ScaleQuantum).Write(Writer);
             }
 
-            bool bPitch = R.bPitch;
-            Writer.SerializeBit(bPitch);
-            if (bPitch)
+            bool bCharacter = R.bCharacter;
+            Writer.SerializeBit(bCharacter);
+            if (bCharacter)
             {
                 uint8 Packed = static_cast<uint8>(R.Pitch);
                 Writer.SerializeBits(&Packed, 8);
+                uint8 MoveState = R.MoveState;
+                Writer.SerializeBits(&MoveState, 8);
             }
         }
 
         constexpr SIZE_T TransformHeaderBytes = 7 + 30;
-        constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 1 + 30;
+        constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 2 + 30;
         constexpr int32  MaxRecordsPerFrame   = (Net::MaxFramedMessageSize - TransformHeaderBytes) / MaxRecordBytes;
         static_assert(MaxRecordsPerFrame >= 1 && MaxRecordsPerFrame <= 0xFFFF, "frame chunk size invalid");
 
@@ -1356,8 +1358,9 @@ namespace Lumina
                                 R.Rot    = Ex.Rot[Rec].ToQuat();
                                 R.bScale = bScale;
                                 R.Scale  = Ex.Scale[Rec].ToVector(NetQuantize::ScaleQuantum);
-                                R.bPitch = (Ex.Flags[Rec] & NETREC_HasPitch) != 0;
-                                R.Pitch  = Ex.Pitch[Rec];
+                                R.bCharacter = (Ex.Flags[Rec] & NETREC_Character) != 0;
+                                R.Pitch      = Ex.Pitch[Rec];
+                                R.MoveState  = Ex.MoveState[Rec];
 
                                 // Staleness weighted by nearness, so a capped stream rotates through far entities instead of starving them.
                                 const FVector3& P = Ex.WorldPos[Rec];
@@ -1754,12 +1757,14 @@ namespace Lumina
             {
                 QScale.Read(Reader);
             }
-            bool bPitch = false;
-            Reader.SerializeBit(bPitch);
+            bool bCharacter = false;
+            Reader.SerializeBit(bCharacter);
             uint8 PackedPitch = 0;
-            if (bPitch)
+            uint8 MoveState = 0;
+            if (bCharacter)
             {
                 Reader.SerializeBits(&PackedPitch, 8);
+                Reader.SerializeBits(&MoveState, 8);
             }
             if (Reader.HasError())
             {
@@ -1790,7 +1795,7 @@ namespace Lumina
             }
 
             // Only another player's character takes the pitch, since the owner's own view is its input.
-            if (bPitch && OwnerGate == 0)
+            if (bCharacter && OwnerGate == 0)
             {
                 if (SCharacterControllerComponent* Controller = Registry.TryGet<ECS::Write<SCharacterControllerComponent>>(Entity))
                 {
@@ -1800,7 +1805,7 @@ namespace Lumina
 
             FRepTransform& Rep = Registry.GetOrEmplace<FRepTransform>(Entity);
             Rep.NetGUID = Guid;
-            Rep.Ring.Push(SampleTime, Pos, Rot);
+            Rep.Ring.Push(SampleTime, Pos, Rot, MoveState);
             if (bScale)
             {
                 Rep.CurrentScaleQ = QScale;
@@ -2185,7 +2190,7 @@ namespace Lumina
             if (bServer)
             {
                 ProcessTearOffs(World, Registry, State);
-                MarkReplicatedChanges(Registry, State);
+                MarkSyncChanges(Registry, State);
                 if (State.ConnectedClients > 0)
                 {
                     State.Stats.PropertyUpdatesSent = 0;

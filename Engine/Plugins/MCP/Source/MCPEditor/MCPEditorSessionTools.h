@@ -77,7 +77,7 @@ namespace Lumina
         PROPERTY()
         int32 Players = 0;
 
-        // Start only. standalone, listen or dedicated. Empty keeps the current setting.
+        // Start only. standalone, listen, or client behind a hidden dedicated server. Empty keeps the current setting.
         PROPERTY()
         FString NetMode;
     };
@@ -741,6 +741,9 @@ namespace Lumina
             TConcurrentQueue<FMouseButtonInput> Buttons;
             TConcurrentQueue<FMouseMoveInput> Moves;
             FDelegateHandle PumpedHandle;
+            float LastMoveX = 0.0f;
+            float LastMoveY = 0.0f;
+            bool bHasLastMove = false;
 
             void Forward();
         };

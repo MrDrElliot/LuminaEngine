@@ -819,7 +819,7 @@ namespace Lumina
 
     EMaterialShaderStage ActiveMeshletStage(EMaterialShaderStage Stage)
     {
-        return RHI::SupportsMeshShaders() ? Stage : VertexPathStage(Stage);
+        return RHI::GetDeviceCaps().bMeshShaders ? Stage : VertexPathStage(Stage);
     }
 
     bool CMaterial::IsStageRequired(EMaterialShaderStage Stage) const

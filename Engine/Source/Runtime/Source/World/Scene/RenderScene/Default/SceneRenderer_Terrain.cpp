@@ -813,7 +813,7 @@ namespace Lumina
     void FDefaultSceneRenderer::DrawTerrainVisBuffer(RHI::FCmdListH CL, EFormat VisFormat)
     {
         const FFrameData& Frame = *RenderFrame;
-        const bool bMeshPath = RHI::SupportsMeshShaders();
+        const bool bMeshPath = RHI::GetDeviceCaps().bMeshShaders;
 
         static const FShaderH TerrainVertexPathPS = FShaderLibrary::Get("TerrainVisBufferPixel.slang");
         const FShaderH PixelShader = bMeshPath ? GetVisBufferPixelShader() : TerrainVertexPathPS;

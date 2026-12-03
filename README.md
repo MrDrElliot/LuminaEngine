@@ -111,12 +111,12 @@ offline rendering or paint-over.
     <td width="50%"><img src=".github/readme/sunset.jpg" alt="The same forest at sunset"/></td>
   </tr>
   <tr>
-    <td width="50%"><img src=".github/readme/car_hero.jpg" alt="The Corvette from the front"/></td>
-    <td width="50%"><img src=".github/readme/car_rear.jpg" alt="The Corvette from behind"/></td>
+    <td width="50%"><img src=".github/readme/car_hero.jpg" alt="The Corvette from above the nose"/></td>
+    <td width="50%"><img src=".github/readme/car_rear.jpg" alt="The Corvette from the rear quarter"/></td>
   </tr>
   <tr>
     <td align="center"><sub>Clearcoat paint with metallic flakes and a Fresnel color flop</sub></td>
-    <td align="center"><sub>Rect area lights with LTC specular and soft PCSS shadows</sub></td>
+    <td align="center"><sub>Shadowed studio spots and emissive softboxes in a parallax-corrected reflection probe</sub></td>
   </tr>
 </table>
 

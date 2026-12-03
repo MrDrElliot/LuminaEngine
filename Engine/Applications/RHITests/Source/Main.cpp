@@ -46,12 +46,12 @@ namespace
 
     void LogDeviceSummary()
     {
-        const RHI::FGPUDeviceInfo Info = RHI::GetDeviceInfo();
+        const RHI::FDeviceCaps& Info = RHI::GetDeviceCaps();
         LOG_INFO("Device : {} ({})", Info.Name, Info.bDiscrete ? "discrete" : "integrated");
         LOG_INFO("API    : {}", Info.APIName);
         LOG_INFO("Queues : async compute {}, async transfer {}",
-                 RHI::SupportsAsyncCompute() ? "yes" : "no",
-                 RHI::SupportsAsyncTransfer() ? "yes" : "no");
+                 Info.bAsyncCompute ? "yes" : "no",
+                 Info.bAsyncTransfer ? "yes" : "no");
     }
 }
 

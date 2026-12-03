@@ -147,7 +147,7 @@ namespace Lumina
         
         NODISCARD bool IsReadOnly()     const       { return EnumHasAnyFlags(Flags, EPropertyFlags::ReadOnly); }
         NODISCARD bool IsEditorOnly()   const       { return EnumHasAnyFlags(Flags, EPropertyFlags::EditorOnly); }
-        NODISCARD bool IsReplicated()   const       { return EnumHasAnyFlags(Flags, EPropertyFlags::Replicated); }
+        NODISCARD bool IsSync()   const       { return EnumHasAnyFlags(Flags, EPropertyFlags::Sync); }
         NODISCARD bool IsDuplicateTransient() const { return EnumHasAnyFlags(Flags, EPropertyFlags::DuplicateTransient); }
         NODISCARD bool IsSaveGame()     const       { return EnumHasAnyFlags(Flags, EPropertyFlags::SaveGame); }
         NODISCARD bool IsOutParam()     const       { return EnumHasAnyFlags(Flags, EPropertyFlags::OutParam); }

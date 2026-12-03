@@ -41,6 +41,9 @@ namespace Lumina::Physics
         // How far past a ledge's edge the floor under a step is read, enough to clear the bevel of a worn edge.
         constexpr float kLedgeProbeInset = 0.05f;
 
+        // How far below a followed character that was airborne the floor can be and still count as landed.
+        constexpr float kFollowLandingReach = 0.05f;
+
         // A couple of seconds of fixed steps, long past any deferred collider build.
         constexpr uint32 kAwaitingGroundWarnSteps = 120;
 
@@ -147,6 +150,16 @@ namespace Lumina::Physics
             return true;
         }
 
+        void InitMoverQuery(FMoverPlanes& Query, const FPhysicsCharacterHandle& Character, ECS::FEntity Entity)
+        {
+            Query.IgnoreBody             = Character.ProxyBody;
+            Query.Profile                = Character.Profile;
+            Query.bPermissive            = Box3DUtils::UsesPermissiveCollisionFilter();
+            Query.bCollideWithCharacters = Character.bCollideWithCharacters;
+            Query.CosMaxSlope            = Character.CosMaxSlope;
+            Query.Entity                 = Entity;
+        }
+
         // The crouched capsule drops its center by the height it loses, so the feet stay where they were.
         void ApplyCharacterShape(FPhysicsCharacterHandle& Character, const SCharacterPhysicsComponent& Physics,
                                  const SCharacterMovementComponent* Movement)
@@ -198,13 +211,8 @@ namespace Lumina::Physics
                                       b3Vec3{ Offset.x, Offset.y + StandingHalfHeight, Offset.z }, Character.Radius };
 
             FMoverPlanes Gathered;
-            Gathered.IgnoreBody             = Character.ProxyBody;
-            Gathered.Profile                = Character.Profile;
-            Gathered.bPermissive            = Box3DUtils::UsesPermissiveCollisionFilter();
-            Gathered.bCollideWithCharacters = Character.bCollideWithCharacters;
-            Gathered.CosMaxSlope            = Character.CosMaxSlope;
-            Gathered.Origin                 = Box3DUtils::ToB3Vec3(Character.Position);
-            Gathered.Entity                 = Entity;
+            InitMoverQuery(Gathered, Character, Entity);
+            Gathered.Origin = Box3DUtils::ToB3Vec3(Character.Position);
             b3World_CollideMover(Character.WorldId, Gathered.Origin, &Standing, Character.Filter, &GatherPlanes, &Gathered);
 
             const FVector3 Center = Character.Position + Offset;
@@ -251,6 +259,62 @@ namespace Lumina::Physics
             Hit.Normal = Normal;
             Hit.bHit   = true;
             return Fraction;
+        }
+
+        int32 FindWalkablePlane(const FMoverPlanes& Gathered, float CosMaxSlope)
+        {
+            int32 Best = Constants::kIndexNone;
+            float BestUp = CosMaxSlope;
+            for (int32 i = 0; i < Gathered.WorldCount; ++i)
+            {
+                const float Up = Gathered.Planes[i].plane.normal.y;
+                if (Up >= BestUp)
+                {
+                    BestUp = Up;
+                    Best = i;
+                }
+            }
+            return Best;
+        }
+
+        // Entity 0 on body handle 0 packs to a null pointer, so a null test would lose the first entity's ground.
+        void StandOn(FPhysicsCharacterHandle& Character, b3ShapeId Shape, b3Pos Point, b3Vec3 Normal)
+        {
+            const b3BodyId GroundBody = b3Shape_GetBody(Shape);
+            Character.GroundNormal   = Box3DUtils::FromB3Vec3(Normal);
+            Character.GroundEntity   = EntityOfBody(GroundBody);
+            Character.GroundVelocity = b3Body_IsValid(GroundBody) ? Box3DUtils::FromB3Vec3(b3Body_GetWorldPointVelocity(GroundBody, Point)) : FVector3(0.0f);
+        }
+
+        void LeaveGround(FPhysicsCharacterHandle& Character)
+        {
+            Character.GroundNormal   = FVector3(0.0f, 1.0f, 0.0f);
+            Character.GroundEntity   = ECS::NullEntity;
+            Character.GroundVelocity = FVector3(0.0f);
+        }
+
+        // For a character something else places, the ground is found the way the step's drop probe finds it.
+        bool ProbeGround(FPhysicsCharacterHandle& Character, ECS::FEntity Entity, float Reach)
+        {
+            FMoverPlanes Gathered;
+            InitMoverQuery(Gathered, Character, Entity);
+
+            const b3Capsule Mover = Character.MakeMoverCapsule();
+            const b3Pos Position = Box3DUtils::ToB3Vec3(Character.Position);
+            const b3Vec3 Drop{ 0.0f, -Reach, 0.0f };
+            const float DropFraction = b3World_CastMover(Character.WorldId, Position, &Mover, Drop, Character.Filter, &MoverCastFilter, &Gathered);
+
+            Gathered.Origin = b3Add(Position, b3MulSV(DropFraction, Drop));
+            b3World_CollideMover(Character.WorldId, Gathered.Origin, &Mover, Character.Filter, &GatherPlanes, &Gathered);
+            Gathered.WorldCount = Gathered.Count;
+
+            const int32 Plane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
+            if (Plane == Constants::kIndexNone)
+            {
+                return false;
+            }
+            StandOn(Character, Gathered.Shapes[Plane], Gathered.Points[Plane], Gathered.Planes[Plane].plane.normal);
+            return true;
         }
 
         // Places the proxy on the character by the next world step, written per body so it runs inside the fan-out.
@@ -450,8 +514,10 @@ namespace Lumina::Physics
             return;
         }
 
+        // A mirrored character stands when the host did, which already found the room.
         FPhysicsCharacterHandle& Character = *Physics.Character;
-        if (!bWantsCrouched && !HasRoomToStand(Character, Physics.HalfHeight, Entity))
+        const bool bMirrored = Character.NetDrive == (uint8)ECharacterNetDrive::FollowTransform;
+        if (!bWantsCrouched && !bMirrored && !HasRoomToStand(Character, Physics.HalfHeight, Entity))
         {
             return;
         }
@@ -1017,7 +1083,7 @@ namespace Lumina::Physics
             {
                 return ECharacterPrep::Serial;
             }
-            FollowTransform(Registry, Entity, Physics, Movement, FixedDt);
+            FollowTransform(Registry, Entity, Physics, Movement);
             return ECharacterPrep::Hold;
         }
 
@@ -1114,8 +1180,7 @@ namespace Lumina::Physics
             Character.Position = Movement.PendingTeleportLocation;
             Character.Velocity = FVector3(0.0f);
             Character.bGrounded = false;
-            Character.GroundNormal = FVector3(0.0f, 1.0f, 0.0f);
-            Character.GroundEntity = ECS::NullEntity;
+            LeaveGround(Character);
 
             Movement.Velocity = FVector3(0.0f);
             Movement.bGrounded = false;
@@ -1184,7 +1249,7 @@ namespace Lumina::Physics
     }
 
     void FBox3DPhysicsScene::FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
-        SCharacterMovementComponent& Movement, float FixedDt)
+        SCharacterMovementComponent& Movement)
     {
         FPhysicsCharacterHandle& Character = *Physics.Character;
         if (!Registry.HasAll<STransformComponent>(Entity))
@@ -1192,14 +1257,41 @@ namespace Lumina::Physics
             return;
         }
 
-        // The velocity is derived, so footsteps and animation on a mirrored character still see it move.
+        // CNetMovementInterpSystem writes the velocity, jump count and crouch request from the samples it interpolates, so this only follows them.
         const FTransform Pose = ECS::Utils::ComputeWorldTransform(Registry, Entity);
-        const FVector3 Target = Pose.GetLocation();
-        Movement.Velocity = FixedDt > 0.0f ? (Target - Character.Position) / FixedDt : FVector3(0.0f);
-        Character.Position = Target;
+        const float FallSpeed = Math::Max(-Character.Velocity.y, 0.0f);
+        const bool bWasGrounded = Character.bGrounded;
+        // A character first followed is placed rather than arriving, so whatever ground it finds is no landing.
+        const bool bPrimed = !Character.bAwaitingGround;
+        Character.Position = Pose.GetLocation();
         Character.Rotation = Pose.GetRotation();
         Character.Velocity = Movement.Velocity;
         Character.bAwaitingGround = false;
+        if ((Movement.bWantsToCrouch && Movement.bCanCrouch) != Movement.bIsCrouched)
+        {
+            UpdateCrouch(Entity, Physics, Movement);
+        }
+
+        // The ground is local geometry, so it is found here rather than sent, and the host clears the jump count as it lands.
+        const float Reach = bWasGrounded ? Character.StickToFloorDistance : kFollowLandingReach;
+        Character.bGrounded = Movement.JumpCount == 0 && ProbeGround(Character, Entity, Reach);
+        if (!Character.bGrounded)
+        {
+            LeaveGround(Character);
+        }
+        Movement.bGrounded    = Character.bGrounded;
+        Movement.GroundNormal = Character.GroundNormal;
+        Movement.GroundEntity = Character.GroundEntity;
+
+        if (bPrimed && Character.bGrounded && !bWasGrounded)
+        {
+            SCharacterLandedEvent Landed;
+            Landed.Entity       = Entity;
+            Landed.ImpactSpeed  = FallSpeed;
+            Landed.GroundNormal = Character.GroundNormal;
+            Landed.GroundEntity = Character.GroundEntity;
+            ECS::SendEvent(World->GetEvents(), Landed);
+        }
         Physics.LastBodyPosition = Character.Position;
         Physics.LastBodyRotation = Character.Rotation;
         PlaceProxy(Character);
@@ -1451,13 +1543,9 @@ namespace Lumina::Physics
         const b3Pos StartPosition = Position;
 
         FMoverPlanes Gathered;
-        Gathered.IgnoreBody = Character.ProxyBody;
-        Gathered.Profile = Character.Profile;
-        Gathered.bPermissive = Box3DUtils::UsesPermissiveCollisionFilter();
+        InitMoverQuery(Gathered, Character, Work.Entity);
         // In a crowd step the contact pass meets other characters, so the mover sees only the world.
         Gathered.bCollideWithCharacters = Work.bProxyCharacterContacts && Character.bCollideWithCharacters;
-        Gathered.CosMaxSlope = Character.CosMaxSlope;
-        Gathered.Entity = Work.Entity;
 
         FCharacterPlanes Neighbors;
 
@@ -1478,22 +1566,6 @@ namespace Lumina::Physics
                 Gathered.Shapes[Gathered.Count] = b3_nullShapeId;
                 ++Gathered.Count;
             }
-        };
-
-        auto FindWalkablePlane = [&]()
-        {
-            int32 Best = Constants::kIndexNone;
-            float BestUp = Character.CosMaxSlope;
-            for (int32 i = 0; i < Gathered.WorldCount; ++i)
-            {
-                const float Up = Gathered.Planes[i].plane.normal.y;
-                if (Up >= BestUp)
-                {
-                    BestUp = Up;
-                    Best = i;
-                }
-            }
-            return Best;
         };
 
         // A capsule landing on a ledge rests on its rounded edge, whose normal reads too steep, so the face just past the edge decides.
@@ -1579,7 +1651,7 @@ namespace Lumina::Physics
             GatherAt(Position);
         }
 
-        int32 GroundPlane = FindWalkablePlane();
+        int32 GroundPlane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
 
         // Stair handling lifts by the step height, retries the blocked move, then settles back down.
         const float WantedHorizontal = b3Length(b3Vec3{ Desired.x, 0.0f, Desired.z });
@@ -1607,7 +1679,7 @@ namespace Lumina::Physics
                     // A step only counts when it lands on something walkable, or a steep face is climbed a step at a time.
                     const b3Pos Landed = b3Add(Stepped, b3MulSV(DownFraction, StepDown));
                     GatherAt(Landed);
-                    const int32 LandedPlane = DownFraction < 1.0f ? FindWalkablePlane() : Constants::kIndexNone;
+                    const int32 LandedPlane = DownFraction < 1.0f ? FindWalkablePlane(Gathered, Character.CosMaxSlope) : Constants::kIndexNone;
                     if (LandedPlane != Constants::kIndexNone)
                     {
                         Position    = Landed;
@@ -1623,7 +1695,7 @@ namespace Lumina::Physics
                     {
                         // The earlier index may name a plane gathered at a slightly different pose, which this set no longer holds.
                         GatherAt(Position);
-                        GroundPlane = FindWalkablePlane();
+                        GroundPlane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
                     }
                 }
             }
@@ -1640,7 +1712,7 @@ namespace Lumina::Physics
                 const b3Pos Landed = b3Add(Position, b3MulSV(DropFraction, Drop));
                 GatherAt(Landed);
 
-                const int32 LandedPlane = FindWalkablePlane();
+                const int32 LandedPlane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
                 if (LandedPlane != Constants::kIndexNone)
                 {
                     Position = Landed;
@@ -1666,22 +1738,17 @@ namespace Lumina::Physics
 
         Character.bGrounded = bNowGrounded;
 
-        if (Character.bGrounded)
+        if (!Character.bGrounded)
         {
-            Character.GroundNormal = Box3DUtils::FromB3Vec3(bOnLedge ? LedgeFloor.Normal : Gathered.Planes[GroundPlane].plane.normal);
-
-            // Entity 0 on body handle 0 packs to a null pointer, so a null test would lose the first entity's ground.
-            const b3BodyId GroundBody = b3Shape_GetBody(GroundShape);
-            Character.GroundEntity = EntityOfBody(GroundBody);
-            Character.GroundVelocity = b3Body_IsValid(GroundBody)
-                ? Box3DUtils::FromB3Vec3(b3Body_GetWorldPointVelocity(GroundBody, bOnLedge ? LedgeFloor.Point : Gathered.Points[GroundPlane]))
-                : FVector3(0.0f);
+            LeaveGround(Character);
+        }
+        else if (bOnLedge)
+        {
+            StandOn(Character, LedgeFloor.Shape, LedgeFloor.Point, LedgeFloor.Normal);
         }
         else
         {
-            Character.GroundNormal = FVector3(0.0f, 1.0f, 0.0f);
-            Character.GroundEntity = ECS::NullEntity;
-            Character.GroundVelocity = FVector3(0.0f);
+            StandOn(Character, GroundShape, Gathered.Points[GroundPlane], Gathered.Planes[GroundPlane].plane.normal);
         }
 
         // Published now as well, since a character that settles takes no further step to copy it over.

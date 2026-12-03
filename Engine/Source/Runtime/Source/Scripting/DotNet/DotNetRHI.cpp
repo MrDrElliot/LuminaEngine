@@ -222,17 +222,17 @@ LUMINA_DOTNET_EXPORT(uint64, RHI_SubmitLists)(int32 Queue,
 
 LUMINA_DOTNET_EXPORT(int32, RHI_GetDeviceName)(char* Buffer, int32 Capacity)
 {
-    return DotNet::CopyOut(RHI::GetDeviceInfo().Name, Buffer, Capacity);
+    return DotNet::CopyOut(RHI::GetDeviceCaps().Name, Buffer, Capacity);
 }
 
 LUMINA_DOTNET_EXPORT(int32, RHI_GetDeviceAPIName)(char* Buffer, int32 Capacity)
 {
-    return DotNet::CopyOut(RHI::GetDeviceInfo().APIName, Buffer, Capacity);
+    return DotNet::CopyOut(RHI::GetDeviceCaps().APIName, Buffer, Capacity);
 }
 
 LUMINA_DOTNET_EXPORT(uint8, RHI_GetDeviceIsDiscrete)()
 {
-    return RHI::GetDeviceInfo().bDiscrete ? 1 : 0;
+    return RHI::GetDeviceCaps().bDiscrete ? 1 : 0;
 }
 
 LUMINA_DOTNET_EXPORT(FMemoryTotalsWire, RHI_GetMemoryTotals)()

@@ -41,7 +41,7 @@ namespace Lumina::RHI
         void EndMarker(RHICommandBuffer cmdBuffer) override;
         void PollCrashDumps() override;
 
-        // Resolved per call, not cached: the tracker is built during RHI init, before any project loads.
+        // Resolved per call rather than cached, since the tracker is built during RHI init before any project loads.
         FString GetCrashDumpDirectory() const;
 
         #if WITH_AFTERMATH
@@ -76,7 +76,7 @@ namespace Lumina::RHI
         mutable FSharedMutex ShaderRegistryMutex;
         // Keyed by GFSDK_Aftermath_ShaderBinaryHash::hash (uint64)
         THashMap<uint64, FRegisteredShader> RegisteredShaders;
-        // Debug name (from GFSDK_Aftermath_GetShaderDebugNameSpirv) -> shader hash
+        // Shader hash by the debug name GFSDK_Aftermath_GetShaderDebugNameSpirv reports
         THashMap<FString, uint64> DebugNameToHash;
         TVector<FShaderRegistration> RegistrationOrder;
         int32                        RegistrationHead = 0;

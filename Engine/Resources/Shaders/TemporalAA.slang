@@ -22,9 +22,11 @@ struct FData
 FData* Pass() { return GetPassArgs<FData>(); }
 
 // The current share a fast mover climbs to, since a history resampled every frame softens.
-static const float kMovingCurrentWeight = 0.25;
+static const float kMovingCurrentWeight = 0.4;
 // Pixels of motion over which the current share climbs to it.
 static const float kMovingPixels = 16.0;
+// The clip gamma a fast mover tightens to, since noisy ground moving under the camera makes a wide box that lets stale history through.
+static const float kMovingClipGamma = 0.75;
 // Blackman-Harris fitted by a Gaussian, per squared render pixel of distance.
 static const float kSampleFalloff = 2.29;
 
@@ -87,6 +89,8 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     float  Coverage     = 0.0;
     float3 Moment1      = float3(0.0, 0.0, 0.0);
     float3 Moment2      = float3(0.0, 0.0, 0.0);
+    float3 BoxMin       = float3(1e9, 1e9, 1e9);
+    float3 BoxMax       = float3(-1e9, -1e9, -1e9);
     float  ClosestDepth = -1.0;
     int2   ClosestTexel = clamp(Base, int2(0, 0), MaxTexel);
 
@@ -108,6 +112,8 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
             const float3 YCoCg = RGBToYCoCg(Sample);
             Moment1 += YCoCg;
             Moment2 += YCoCg * YCoCg;
+            BoxMin   = min(BoxMin, YCoCg);
+            BoxMax   = max(BoxMax, YCoCg);
 
             // Reverse-Z, so the largest depth is the nearest surface, whose motion the silhouette should follow.
             const float Depth = P.Depth.Load(Texel).r;
@@ -127,14 +133,20 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     float3 Result = Current;
     if (P.bReset == 0u && all(saturate(HistoryUV) == HistoryUV))
     {
-        const float3 Mean   = Moment1 / 9.0;
-        const float3 Sigma  = sqrt(max(Moment2 / 9.0 - Mean * Mean, float3(0.0, 0.0, 0.0)));
-        const float3 Stored = Sanitize(SampleCatmullRom(P.History, Samplers::LinearClamp, HistoryUV, float2(P.DisplaySize)));
-        const float3 History = ClipToBox(RGBToYCoCg(ToneWeight(Stored)), Mean, Sigma * P.ClipGamma);
+        const float MotionPixels = length(Motion * float2(P.DisplaySize));
+        const float MotionShare  = saturate(MotionPixels / kMovingPixels);
+
+        // The variance box is cut to the neighborhood's own range, since a gamma above one would reach colors none of its samples hold.
+        const float3 Mean    = Moment1 / 9.0;
+        const float3 Sigma   = sqrt(max(Moment2 / 9.0 - Mean * Mean, float3(0.0, 0.0, 0.0)));
+        const float3 Extent  = Sigma * lerp(P.ClipGamma, kMovingClipGamma, MotionShare);
+        const float3 ClipMin = max(Mean - Extent, BoxMin);
+        const float3 ClipMax = min(Mean + Extent, BoxMax);
+        const float3 Stored  = Sanitize(SampleCatmullRom(P.History, Samplers::LinearClamp, HistoryUV, float2(P.DisplaySize)));
+        const float3 History = ClipToBox(RGBToYCoCg(ToneWeight(Stored)), (ClipMin + ClipMax) * 0.5, (ClipMax - ClipMin) * 0.5);
 
         // A pixel no sample landed near trusts its history more, which is what lets an upscale gather detail over frames.
-        const float MotionPixels = length(Motion * float2(P.DisplaySize));
-        const float Moving       = lerp(P.MinCurrentWeight, kMovingCurrentWeight, saturate(MotionPixels / kMovingPixels));
+        const float Moving = lerp(P.MinCurrentWeight, kMovingCurrentWeight, MotionShare);
         const float CurrentShare = saturate(Moving * Coverage);
         Result = lerp(History, Current, CurrentShare);
     }

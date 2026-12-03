@@ -61,11 +61,11 @@ namespace Lumina
         float GetHealthFraction() const { return MaxHealth > 0.0f ? Health / MaxHealth : 0.0f; }
 
         /** Current health points. Clamped to 0 through MaxHealth by every mutator here. */
-        PROPERTY(Editable, Replicated, Category = "Health")
+        PROPERTY(Editable, Sync, Category = "Health")
         float Health = 100.0f;
 
         /** Maximum health capacity. Health is clamped to this value. */
-        PROPERTY(Editable, Replicated, Category = "Health")
+        PROPERTY(Editable, Sync, Category = "Health")
         float MaxHealth = 100.0f;
 
         /** Points restored per second by CHealthSystem; unset means the entity does not regenerate. */
@@ -85,7 +85,7 @@ namespace Lumina
         TScriptDelegate<SHealthChangedEvent> OnDied;
 
         /** True once health has reached zero, until Revive. */
-        PROPERTY(ReadOnly, Replicated, Category = "Health")
+        PROPERTY(ReadOnly, Sync, Category = "Health")
         bool bDead = false;
 
         /** Counts down from RegenDelay on damage; regeneration is held off while it is positive. */

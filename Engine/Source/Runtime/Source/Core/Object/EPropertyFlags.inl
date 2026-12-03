@@ -11,7 +11,7 @@ LE_PROPERTY_FLAG(Trivial,             7)
 LE_PROPERTY_FLAG(Builtin,             9)
 LE_PROPERTY_FLAG(BulkSerialize,      10)
 LE_PROPERTY_FLAG(EditorOnly,         11)   // stripped from cooked packages
-LE_PROPERTY_FLAG(Replicated,         12)   // participates in network replication
+LE_PROPERTY_FLAG(Sync,               12)   // a Sync field the host replicates
 LE_PROPERTY_FLAG(ScriptReadOnly,     13)   // C# wrapper emits a getter only
 LE_PROPERTY_FLAG(ScriptWritable,     14)   // C# wrapper emits a setter even when editor read-only
 LE_PROPERTY_FLAG(ScriptHidden,       15)   // no C# wrapper member emitted

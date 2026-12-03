@@ -171,8 +171,6 @@ namespace Lumina
 
         const TGuardValue<bool> Building(bCreatingDefaultObject, true);
 
-        Link();
-
         FString DefaultObjectName = *GetName();
         DefaultObjectName += "_CDO";
 
