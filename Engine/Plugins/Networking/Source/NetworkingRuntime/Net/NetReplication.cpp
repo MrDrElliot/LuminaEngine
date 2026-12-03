@@ -255,7 +255,7 @@ namespace Lumina::Net
         {
             DiffState->LastSent.RemoveAll([&](const auto& Pair)
             {
-                if (FindComponentPtr(Registry, Entity, State.ReplTypes.ByIndex[Pair.Key].Struct) != nullptr)
+                if (State.ReplTypes.ByIndex[Pair.Key].Struct->GetComponentOps()->Has(Registry, Entity))
                 {
                     return false;
                 }
@@ -406,23 +406,24 @@ namespace Lumina::Net
             }
 
             // Applies only the changed fields into the live component, emplacing a default first if absent.
-            void* Ptr = FindComponentPtr(Registry, Entity, St);
-            if (Ptr == nullptr)
+            const FComponentOps* Ops = St->GetComponentOps();
+            if (!Ops->Has(Registry, Entity))
             {
-                St->GetComponentOps()->EmplaceDefault(Registry, Entity);
-                Ptr = FindComponentPtr(Registry, Entity, St);
+                Ops->EmplaceDefault(Registry, Entity);
             }
 
-            if (Ptr != nullptr)
-            {
-                St->NetReadSyncMasked(Ar, Ptr, Mask.GetData());
-                Applied.Add(St);
-            }
-            else
+            // A tag has no storage to read into, only its presence.
+            void* Ptr = N > 0 ? FindComponentPtr(Registry, Entity, St) : nullptr;
+            if (N > 0 && Ptr == nullptr)
             {
                 Ar.SetHasError(true); // couldn't materialize, stream would desync
                 return;
             }
+            if (Ptr != nullptr)
+            {
+                St->NetReadSyncMasked(Ar, Ptr, Mask.GetData());
+            }
+            Applied.Add(St);
         }
 
         // Fire on_update<T> for each applied component

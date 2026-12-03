@@ -4,6 +4,7 @@
 #include "Net/NetWorldState.h"
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/TransformComponent.h"
 
 using namespace Lumina;
@@ -64,6 +65,30 @@ TEST(NetInheritedNetworking, ASpawnedHierarchyReplicatesFromItsRoot)
     ASSERT_NE(OnClient(Orb), ECS::NullEntity);
     EXPECT_EQ(Client.GetHierarchy().GetParent(OnClient(Orb)), OnClient(Staff));
     EXPECT_EQ(Client.GetHierarchy().GetParent(OnClient(Staff)), OnClient(Root));
+}
+
+// A fieldless tag spawns with the entity and leaves the components after it readable.
+TEST(NetInheritedNetworking, AFieldlessTagSpawnsWithItsEntity)
+{
+    ECS::FRegistry Server;
+    FNetWorldState ServerState;
+    const ECS::FEntity Mob = Server.Create();
+    Server.Emplace<STransformComponent>(Mob);
+    Server.Emplace<SScriptDisabledTag>(Mob);
+    Server.Emplace<SNetworkComponent>(Mob).NetUpdateFrequency = 15.0f;
+    NetworkSystemInternal::MaintainDynamicLifetime(Server, ServerState);
+
+    ECS::FRegistry Client;
+    FNetWorldState& ClientState = Client.Ctx().Emplace<FNetWorldState>();
+    TVector<uint8> Msg;
+    const SNetGUID Guid = Server.Get<ECS::Read<SNetworkComponent>>(Mob).NetGUID;
+    NetworkSystemInternal::WriteSpawnMessage(Server, ServerState, Mob, Guid.Value, 0, FVector3(0.0f), FQuat::Identity(), FVector3(1.0f), Msg);
+    NetworkSystemInternal::ApplySpawnEntity(Client, ClientState, 1, Msg.GetData(), static_cast<SIZE_T>(Msg.Num()));
+
+    const ECS::FEntity Mirror = ClientState.GuidTable.Find(Guid);
+    ASSERT_NE(Mirror, ECS::NullEntity);
+    EXPECT_TRUE(Client.HasAll<SScriptDisabledTag>(Mirror));
+    EXPECT_FLOAT_EQ(Client.Get<ECS::Read<SNetworkComponent>>(Mirror).NetUpdateFrequency, 15.0f);
 }
 
 // A child inherits its parent's owner, and inheriting again changes nothing.
