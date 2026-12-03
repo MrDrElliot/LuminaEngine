@@ -3677,7 +3677,7 @@ namespace Lumina
         for (int32 PlayerIndex = 1; PlayerIndex < NumPlayers; ++PlayerIndex)
         {
             // Each call duplicates the editor source world -> an independent, self-contained PIE world.
-            CWorld* PreviewWorld = Global::GWorldManager->StartPIE(Source, EWorldType::Game, WorldEditorTool->ResolvePlayerNetMode(PlayerIndex));
+            CWorld* PreviewWorld = WorldEditorTool->StartPlayerWorld(Source, PlayerIndex);
             if (PreviewWorld == nullptr)
             {
                 LOG_WARN("Failed to start PIE world for player {}", PlayerIndex + 1);

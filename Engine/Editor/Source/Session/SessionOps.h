@@ -73,7 +73,7 @@ namespace Lumina::SessionOps
 
     EDITOR_API bool StartPlay(FString& OutError);
 
-    // Applies to the next StartPlay. NetMode is standalone, listen or dedicated.
+    // Applies to the next StartPlay. NetMode is standalone, listen or client.
     EDITOR_API bool SetPlayNetwork(int32 NumPlayers, FStringView NetMode, FString& OutError);
     EDITOR_API bool StopPlay(FString& OutError);
 

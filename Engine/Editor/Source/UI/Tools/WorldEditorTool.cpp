@@ -3463,13 +3463,33 @@ namespace Lumina
             PlaySettings.NumPlayers = (Num < 1) ? 1 : (Num > MaxPlayers ? MaxPlayers : Num);
         }
 
-        // Order must match ENetMode, so Standalone, Client, ListenServer, then DedicatedServer.
-        static const char* const NetModeNames[] = { "Standalone", "Client", "Listen Server", "Dedicated Server" };
-        int32 ModeIdx = (int32)PlaySettings.NetMode;
+        // Named for what the players play as, so the hidden dedicated server sits behind Client.
+        constexpr ENetMode PlayModes[] = { ENetMode::Standalone, ENetMode::ListenServer, ENetMode::Client };
+        constexpr const char* PlayModeNames[] = { "Standalone", "Listen Server", "Client" };
+        int32 ModeIdx = Algo::IndexOf(PlayModes, PlaySettings.NetMode);
         ImGui::SetNextItemWidth(170.0f);
-        if (ImGui::Combo("Net Mode", &ModeIdx, NetModeNames, IM_ARRAYSIZE(NetModeNames)))
+        if (ImGui::Combo("Net Mode", &ModeIdx, PlayModeNames, IM_ARRAYSIZE(PlayModeNames)))
         {
-            PlaySettings.NetMode = (ENetMode)ModeIdx;
+            PlaySettings.NetMode = PlayModes[ModeIdx];
+        }
+
+        if (PlaySettings.NetMode == ENetMode::Client)
+        {
+            ImGui::Checkbox("Connect to external server", &PlaySettings.bExternalServer);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            {
+                ImGui::SetTooltip("Off runs a hidden dedicated server in the editor. On connects every player to the address below.");
+            }
+
+            ImGui::BeginDisabled(!PlaySettings.bExternalServer);
+            ImGui::SetNextItemWidth(170.0f);
+            ImGui::InputText("Host", PlaySettings.ExternalHost, sizeof(PlaySettings.ExternalHost), ImGuiInputTextFlags_CharsNoBlank);
+            ImGui::SetNextItemWidth(170.0f);
+            if (ImGui::InputInt("Port", &PlaySettings.ExternalPort, 0, 0))
+            {
+                PlaySettings.ExternalPort = Math::Clamp(PlaySettings.ExternalPort, 1, 65535);
+            }
+            ImGui::EndDisabled();
         }
 
         ImGui::Separator();
@@ -3554,17 +3574,18 @@ namespace Lumina
         static_cast<FEditorUI*>(ToolContext)->GetStandaloneLauncher().Request(Options);
     }
 
-    ENetMode FWorldEditorTool::ResolvePlayerNetMode(int32 PlayerIndex) const
+    CWorld* FWorldEditorTool::StartPlayerWorld(CWorld* Source, int32 PlayerIndex) const
     {
-        switch (PlaySettings.NetMode)
+        const ENetMode Mode = PlaySettings.NetMode == ENetMode::ListenServer && PlayerIndex > 0 ? ENetMode::Client : PlaySettings.NetMode;
+
+        CWorld* PlayerWorld = Global::GWorldManager->StartPIE(Source, EWorldType::Game, Mode);
+        FWorldContext* Context = PlayerWorld != nullptr ? Global::GWorldManager->FindContext(PlayerWorld) : nullptr;
+        if (Context != nullptr && Mode == ENetMode::Client && PlaySettings.bExternalServer)
         {
-        case ENetMode::Standalone:      return ENetMode::Standalone;
-        case ENetMode::Client:          return ENetMode::Client;
-        case ENetMode::ListenServer:    return PlayerIndex == 0 ? ENetMode::ListenServer : ENetMode::Client;
-        // The dedicated server is a separate hidden world, so every visible player is a client.
-        case ENetMode::DedicatedServer: return ENetMode::Client;
+            Context->NetHost = PlaySettings.ExternalHost;
+            Context->NetPort = static_cast<uint16>(PlaySettings.ExternalPort);
         }
-        return ENetMode::Standalone;
+        return PlayerWorld;
     }
 
     void FWorldEditorTool::OnPostUndoRedo()
@@ -3875,7 +3896,7 @@ namespace Lumina
             ProxyEditorEntity = EditorEntity;
 
             // Its net mode makes CreateRenderer a no-op, so it stays invisible and listens on loopback.
-            if (PlaySettings.NetMode == ENetMode::DedicatedServer)
+            if (PlaySettings.NetMode == ENetMode::Client && !PlaySettings.bExternalServer)
             {
                 PIEDedicatedServerWorld = Global::GWorldManager->StartPIE(ProxyWorld.Get(), EWorldType::Game, ENetMode::DedicatedServer);
                 if (PIEDedicatedServerWorld == nullptr)
@@ -3885,7 +3906,7 @@ namespace Lumina
             }
 
             // StartPIE returns null when the world cannot be duplicated, so bail before rebinding to null.
-            CWorld* PIEWorld = Global::GWorldManager->StartPIE(ProxyWorld.Get(), EWorldType::Game, ResolvePlayerNetMode(0));
+            CWorld* PIEWorld = StartPlayerWorld(ProxyWorld.Get(), 0);
             if (PIEWorld == nullptr)
             {
                 LOG_WARN("Cannot Play '{0}': world has no package (save the world before playing).", *World->GetName());
