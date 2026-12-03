@@ -178,6 +178,25 @@ namespace Lumina::ImGuiX::Notifications
         GBottomInset = Pixels;
     }
 
+    // Above every pane but under the lowest open popup, menu, modal or tooltip, so a toast never covers something being worked in.
+    // NoBringToFrontOnFocus creates a toast at the back, under the full-screen editor dockspace, and a focused pane rises over it, so this runs every frame.
+    static void RaiseToToastLayer(ImGuiWindow* Window)
+    {
+        constexpr ImGuiWindowFlags PopupFlags = ImGuiWindowFlags_Popup | ImGuiWindowFlags_Modal | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildMenu;
+
+        // A closed popup keeps its slot in the list, often far back, so only ones drawn this frame count.
+        for (ImGuiWindow* Other : GImGui->Windows)
+        {
+            if (Other != Window && Other->Active && (Other->Flags & PopupFlags) != 0 && (Other->Flags & ImGuiWindowFlags_ChildWindow) == 0)
+            {
+                ImGui::BringWindowToDisplayBehind(Window, Other);
+                return;
+            }
+        }
+
+        ImGui::BringWindowToDisplayFront(Window);
+    }
+
     void Initialize()
     {
     }
@@ -259,7 +278,10 @@ namespace Lumina::ImGuiX::Notifications
             ImGui::SetNextWindowPos(WorkPos + ImVec2(WorkSize.x - PaddingX, WorkSize.y - PaddingY - GBottomInset - NotificationStartPosY), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
             ImGui::PushStyleColor(ImGuiCol_Border, TextColor);
-            if (ImGui::Begin(*WindowName, nullptr, Flags))
+            const bool bVisible = ImGui::Begin(*WindowName, nullptr, Flags);
+            RaiseToToastLayer(ImGui::GetCurrentWindow());
+
+            if (bVisible)
             {
                 ImGui::PushTextWrapPos(WorkSize.x / 3.0f);
 
@@ -327,7 +349,11 @@ namespace Lumina::ImGuiX::Notifications
 
             ImGui::SetNextWindowBgAlpha(1.0f);
             ImGui::SetNextWindowPos(WorkPos + ImVec2(WorkSize.x - PaddingX, WorkSize.y - PaddingY - GBottomInset - NotificationStartPosY), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-            if (ImGui::Begin("##NotificationOverflow", nullptr, Flags))
+            
+            const bool bVisible = ImGui::Begin("##NotificationOverflow", nullptr, Flags);
+            RaiseToToastLayer(ImGui::GetCurrentWindow());
+            
+            if (bVisible)
             {
                 ImGui::Text("%d more...", NumHidden);
             }
