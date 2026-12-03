@@ -1862,7 +1862,7 @@ namespace Lumina
         }
 
         #if !defined(LE_SHIPPING)
-        const RHI::FGPUDeviceInfo Gpu = RHI::GetDeviceInfo();
+        const RHI::FDeviceCaps& Gpu = RHI::GetDeviceCaps();
         Title += Format(" | Lumina {} {} | {} | {}", LUMINA_VERSION, LUMINA_CONFIGURATION_NAME, *Gpu.APIName, *Gpu.Name);
         if (AverageFrameSeconds > 0.0)
         {

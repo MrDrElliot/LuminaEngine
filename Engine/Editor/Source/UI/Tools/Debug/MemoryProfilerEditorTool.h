@@ -59,8 +59,6 @@ namespace Lumina
 
         // GPU snapshot (backend-agnostic). Refreshed on a timer; always available.
         RHI::FGPUMemoryStats    GPUStats;
-        RHI::FGPUDeviceInfo     DeviceInfo;
-        bool                    bDeviceInfoValid = false;
 
         // One purpose with buffers and textures kept apart, since they are different problems with different fixes.
         struct FGPUPurposeRow

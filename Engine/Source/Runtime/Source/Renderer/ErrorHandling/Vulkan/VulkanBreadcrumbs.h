@@ -3,6 +3,7 @@
 #include <atomic>
 #include <vulkan/vulkan.h>
 
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Lumina.h"
 
@@ -17,7 +18,8 @@ namespace Lumina::RHI
         static constexpr uint32 MaxDepth     = 32;
         static constexpr uint32 InvalidIndex = Constants::kIndexNoneU32;
 
-        bool Initialize(VkDevice InDevice, VkPhysicalDevice InPhysicalDevice);
+        // Every family that records markers, since each writes into the one buffer.
+        bool Initialize(VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, TSpan<const uint32> QueueFamilies);
         void Shutdown(VkDevice InDevice);
 
         NODISCARD bool IsEnabled() const { return Mapped != nullptr; }
@@ -47,7 +49,7 @@ namespace Lumina::RHI
 
         std::atomic<uint32> NextMarkerId{ 1 };
 
-        // Mutable so ReportOutstanding can stay const; it is logically a read.
+        // Mutable so ReportOutstanding, logically a read, can stay const.
         mutable std::atomic<bool> bReported{ false };
     };
 }

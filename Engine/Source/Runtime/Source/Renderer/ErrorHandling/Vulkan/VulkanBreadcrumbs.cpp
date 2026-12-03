@@ -43,7 +43,7 @@ namespace Lumina::RHI
         }
     }
 
-    bool FGpuBreadcrumbs::Initialize(VkDevice InDevice, VkPhysicalDevice InPhysicalDevice)
+    bool FGpuBreadcrumbs::Initialize(VkDevice InDevice, VkPhysicalDevice InPhysicalDevice, TSpan<const uint32> QueueFamilies)
     {
         if (Vulkan::GetApi().CmdWriteBufferMarkerAMD == nullptr)
         {
@@ -57,6 +57,12 @@ namespace Lumina::RHI
         BufferInfo.size        = GBufferBytes;
         BufferInfo.usage       = VK_BUFFER_USAGE_TRANSFER_DST_BIT;
         BufferInfo.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
+        if (QueueFamilies.Num() > 1)
+        {
+            BufferInfo.sharingMode           = VK_SHARING_MODE_CONCURRENT;
+            BufferInfo.queueFamilyIndexCount = static_cast<uint32>(QueueFamilies.Num());
+            BufferInfo.pQueueFamilyIndices   = QueueFamilies.GetData();
+        }
 
         if (Vulkan::GetApi().CreateBuffer(InDevice, &BufferInfo, Vulkan::HostAllocator(), &Buffer) != VK_SUCCESS)
         {
@@ -167,7 +173,7 @@ namespace Lumina::RHI
 
     FString FGpuBreadcrumbs::ReportOutstanding() const
     {
-        // Whichever path gets here first wins; the other is the same crash asking twice.
+        // Whichever path gets here first wins, and the other is the same crash asking twice.
         if (bReported.exchange(true, std::memory_order_acq_rel))
         {
             return {};

@@ -15,6 +15,14 @@ namespace Lumina::RHI::Internal
     // The raw queue submit, called with LockQueue held. Every public path routes through the queue timelines in RHICore.cpp instead.
     void Submit(EQueueType Queue, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals);
 
+    // Spare hardware queues the device was created with, which RHICore hands out through AcquireQueue.
+    constexpr uint32 kMaxUserQueues = 4;
+    uint32     GetUserQueueCount();
+    EQueueType GetUserQueueType(uint32 Slot);
+    void       LockUserQueue(uint32 Slot);
+    void       UnlockUserQueue(uint32 Slot);
+    void       SubmitUserQueue(uint32 Slot, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits, TSpan<const FSemaphoreInfo> Signals);
+
 #if !defined(LE_SHIPPING)
     // Adds the draws and dispatches recorded into the list since it was opened.
     void AddCommandCounts(FCmdListH CommandList, uint32& InOutDraws, uint32& InOutDispatches);

@@ -4,7 +4,7 @@
 
 namespace Lumina::RHI
 {
-    // False means the copy was NOT queued (staging exhausted), so no batch will ever name it.
+    // False when staging ran out and the copy was never queued, so no batch will name it.
     RUNTIME_API bool UploadBuffer(const FGPUAllocation& Dest, const void* Data, uint64 Size, uint64 Offset = 0);
 
     // Pass the mip's own size past mip 0 or with OffsetY, and a banded caller must not advance when this returns false.

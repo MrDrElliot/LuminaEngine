@@ -5,7 +5,7 @@
 #include <fstream>
 #include "Renderer/API/Vulkan/VulkanLoader.h"
 #if WITH_AFTERMATH
-// MessageBoxA in the Aftermath error macro; nothing else pulls windows.h into this TU.
+// MessageBoxA in the Aftermath error macro, and nothing else pulls windows.h into this TU.
 #include <windows.h>
 #include "NvidiaAftermath/GFSDK_Aftermath.h"
 #include "NvidiaAftermath/GFSDK_Aftermath_GpuCrashDumpDecoding.h"
@@ -366,7 +366,7 @@ namespace Lumina::RHI
                 LOG_ERROR("[DeviceLost] Vendor crash binary ({} bytes): {}",
                     (uint64)Counts.vendorBinarySize, *BinaryPath);
 
-                // Goes up with the crash report; it is the only artifact that explains an AMD fault.
+                // Goes up with the crash report as the only artifact that explains an AMD fault.
                 CrashReporting::AddAttachment(BinaryPath);
             }
             else
@@ -646,7 +646,7 @@ namespace Lumina::RHI
             return;
         }
 
-        // Same blob twice, we don't strip; deriving a debug name needs both halves.
+        // The same blob twice, since nothing is stripped and deriving a debug name needs both halves.
         GFSDK_Aftermath_ShaderDebugName DebugName = {};
         GFSDK_Aftermath_Result DebugNameResult = GFSDK_Aftermath_GetShaderDebugNameSpirv(
             GFSDK_Aftermath_Version_API,
@@ -792,7 +792,7 @@ namespace Lumina::RHI
 
     void FVulkanCrashTracker::BeginMarker(RHICommandBuffer CmdBuffer, const char* MarkerName)
     {
-        // NV checkpoints are flat; bracket via begin/end strings instead of push/pop.
+        // NV checkpoints are flat, so bracket with begin and end strings instead of push and pop.
         #if WITH_AFTERMATH
         if (CmdBuffer == nullptr || Vulkan::GetApi().CmdSetCheckpointNV == nullptr)
         {

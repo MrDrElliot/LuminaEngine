@@ -230,7 +230,7 @@ namespace Lumina
         // Wireframe draws edges the compute raster never produces, and a device without 64-bit buffer atomics cannot keep depth and ID together.
         const CRendererSettings* Settings = GetDefault<CRendererSettings>();
         const FSceneImage& VisRT = GetNamedImage(ENamedImage::VisBuffer);
-        if (Settings == nullptr || !Settings->bVisBufferComputeRaster || !RHI::SupportsBufferInt64Atomics() || FrameSettings.bWireframe
+        if (Settings == nullptr || !Settings->bVisBufferComputeRaster || !RHI::GetDeviceCaps().bBufferInt64Atomics || FrameSettings.bWireframe
             || !VisRT.IsValid() || Frame.Views.CullViews.IsEmpty())
         {
             return;

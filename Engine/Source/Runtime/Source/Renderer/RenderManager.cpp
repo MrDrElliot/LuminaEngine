@@ -58,7 +58,7 @@ namespace Lumina
 
     static void WarnIfBelowRecommendedVRAM()
     {
-        const RHI::FGPUDeviceInfo Info = RHI::GetDeviceInfo();
+        const RHI::FDeviceCaps& Info = RHI::GetDeviceCaps();
         const uint64 MiB = Info.DeviceLocalMemoryBytes >> 20;
 
         if (MiB == 0 || MiB >= kRecommendedVRAMMiB)

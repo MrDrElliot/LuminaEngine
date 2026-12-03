@@ -242,7 +242,7 @@ namespace Lumina
     {
         FGPUProfiler& Profiler = FGPUProfiler::Get();
 
-        if (!RHI::SupportsTimestamps())
+        if (!RHI::GetDeviceCaps().bTimestamps)
         {
             ImGui::TextColored(EditorColors::TextMuted(), "This device reports no timestamp support, so GPU timings are unavailable.");
             return;

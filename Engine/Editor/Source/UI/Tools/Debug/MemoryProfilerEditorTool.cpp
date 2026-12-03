@@ -328,12 +328,6 @@ namespace Lumina
         // Invalidated here, re-pulled by the GPU tab if it is the one on screen.
         bGPUAllocationsValid = false;
 
-        if (!bDeviceInfoValid)
-        {
-            DeviceInfo = RHI::GetDeviceInfo();
-            bDeviceInfoValid = !DeviceInfo.Name.IsEmpty();
-        }
-
         const float ToMB = 1.0f / float(Constants::kMiB);
         const FCPUMemorySample CPU = SampleCPUMemory();
         PushHistorySample(HistRSS, (float)CPU.Process * ToMB, kHistorySamples);
@@ -428,7 +422,7 @@ namespace Lumina
         {
             ImGui::TextColored(EditorColors::SectionHeader(), LE_ICON_EXPANSION_CARD " GPU MEMORY");
             ImGui::SameLine();
-            ImGui::TextDisabled("%s", bDeviceInfoValid ? *DeviceInfo.Name : "");
+            ImGui::TextDisabled("%s", *RHI::GetDeviceCaps().Name);
 
             ImGui::Separator();
 
@@ -796,11 +790,12 @@ namespace Lumina
     void FMemoryProfilerEditorTool::DrawGPUTab()
     {
         ImGui::Spacing();
-        if (bDeviceInfoValid)
+        const RHI::FDeviceCaps& Caps = RHI::GetDeviceCaps();
+        if (!Caps.Name.IsEmpty())
         {
             ImGui::TextDisabled(LE_ICON_CHIP " %s   %s   %s",
-                *DeviceInfo.Name, *DeviceInfo.APIName,
-                DeviceInfo.bDiscrete ? "Discrete" : "Integrated");
+                *Caps.Name, *Caps.APIName,
+                Caps.bDiscrete ? "Discrete" : "Integrated");
         }
         ImGui::Spacing();
 
@@ -1557,10 +1552,11 @@ namespace Lumina
 
         // System
         R += "## System\n";
-        if (bDeviceInfoValid)
+        const RHI::FDeviceCaps& Caps = RHI::GetDeviceCaps();
+        if (!Caps.Name.IsEmpty())
         {
-            AppendFormat(R, "- GPU: {} ({})\n", *DeviceInfo.Name, DeviceInfo.bDiscrete ? "Discrete" : "Integrated");
-            AppendFormat(R, "- API: {}\n", *DeviceInfo.APIName);
+            AppendFormat(R, "- GPU: {} ({})\n", *Caps.Name, Caps.bDiscrete ? "Discrete" : "Integrated");
+            AppendFormat(R, "- API: {}\n", *Caps.APIName);
         }
         else
         {

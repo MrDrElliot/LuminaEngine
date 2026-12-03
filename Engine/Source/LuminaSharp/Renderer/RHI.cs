@@ -157,7 +157,7 @@ public static unsafe partial class RHI
     private static partial bool GetDeviceIsDiscrete();
 
     /// API-neutral GPU device summary.
-    public static GPUDeviceInfo GetDeviceInfo() => new(GetDeviceName(), GetDeviceAPIName(), GetDeviceIsDiscrete());
+    public static DeviceCaps GetDeviceCaps() => new(GetDeviceName(), GetDeviceAPIName(), GetDeviceIsDiscrete());
 
 }
 
@@ -186,14 +186,14 @@ public static unsafe partial class RHICore
     public static partial FPipelineH CreateComputePipeline(string ComputeShader);
 }
 
-/// API-neutral GPU device summary (RHI::FGPUDeviceInfo).
-public sealed class GPUDeviceInfo
+/// The device name, backend and kind from RHI::FDeviceCaps.
+public sealed class DeviceCaps
 {
     public string Name { get; }       // e.g. "NVIDIA GeForce RTX 4080"
     public string APIName { get; }    // e.g. "Vulkan 1.4.250"
     public bool IsDiscrete { get; }
 
-    internal GPUDeviceInfo(string Name, string APIName, bool IsDiscrete)
+    internal DeviceCaps(string Name, string APIName, bool IsDiscrete)
     {
         this.Name = Name;
         this.APIName = APIName;

@@ -1717,7 +1717,8 @@ namespace Lumina
         // Survivors one sub-draw covers, the mesh workgroup limit or one unsplit instanced draw on the vertex path.
         static uint32 MeshletsPerSubDraw()
         {
-            return RHI::SupportsMeshShaders() ? Math::Max(RHI::GetMaxMeshWorkGroupCount(), 1u) : kVertexPathMeshletsPerDraw;
+            const RHI::FDeviceCaps& Caps = RHI::GetDeviceCaps();
+            return Caps.bMeshShaders ? Math::Max(Caps.MaxMeshWorkGroupCount, 1u) : kVertexPathMeshletsPerDraw;
         }
 
         // Fallback rewrites the key to one that can stand in while the material's own pipeline compiles, or returns false to skip the batch.

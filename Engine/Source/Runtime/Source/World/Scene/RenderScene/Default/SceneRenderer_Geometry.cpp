@@ -131,7 +131,7 @@ namespace Lumina
     {
         static const FString  VertexPathDefine("MESHLET_VERTEX_PATH");
         static const FShaderH VisPixel = FShaderLibrary::Get("VisBufferPixel.slang",
-            RHI::SupportsMeshShaders() ? TSpan<const FString>() : TSpan<const FString>(&VertexPathDefine, 1));
+            RHI::GetDeviceCaps().bMeshShaders ? TSpan<const FString>() : TSpan<const FString>(&VertexPathDefine, 1));
         return VisPixel;
     }
 
@@ -665,9 +665,10 @@ namespace Lumina
     bool FDefaultSceneRenderer::DrawShadowViewsTogether(RHI::FCmdListH CL, const FShadowViewRun& Run, FShaderH PixelShader, EFormat DepthFormat)
     {
         // Consecutive views sit one view of indirect slots apart only while each slice holds a single sub-draw.
-        const uint32 ViewsPerDraw = Math::Min(RHI::GetMaxViewports(), kMaxShadowViewportsPerDraw);
+        const RHI::FDeviceCaps& Caps = RHI::GetDeviceCaps();
+        const uint32 ViewsPerDraw = Math::Min(Caps.MaxViewports, kMaxShadowViewportsPerDraw);
         // The vertex path writes no viewport index, so it draws its views one at a time.
-        if (!CVarMultiViewShadowDraws.GetValue() || !RHI::SupportsMeshShaders() || Run.Views.IsEmpty() || !Run.bContiguous
+        if (!CVarMultiViewShadowDraws.GetValue() || !Caps.bMeshShaders || Run.Views.IsEmpty() || !Run.bContiguous
             || MeshSubDrawsPerSlice != 1u || ViewsPerDraw < 2u)
         {
             return false;

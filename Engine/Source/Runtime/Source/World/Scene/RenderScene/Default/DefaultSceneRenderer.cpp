@@ -482,7 +482,7 @@ namespace Lumina
 
         bool IsAsyncComputeEnabled()
         {
-            return CVarAsyncCompute.GetValue() && RHI::SupportsAsyncCompute();
+            return CVarAsyncCompute.GetValue() && RHI::GetDeviceCaps().bAsyncCompute;
         }
 
         TConsoleVar<bool> CVarAsyncFrameCull(

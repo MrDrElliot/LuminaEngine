@@ -34,8 +34,8 @@ namespace Lumina
         RHI::EQueueType HardwareQueueOf(RHI::FCmdListH CL)
         {
             const RHI::EQueueType Queue = RHI::GetCommandListQueue(CL);
-            if ((Queue == RHI::EQueueType::Compute && !RHI::SupportsAsyncCompute())
-                || (Queue == RHI::EQueueType::Transfer && !RHI::SupportsAsyncTransfer()))
+            if ((Queue == RHI::EQueueType::Compute && !RHI::GetDeviceCaps().bAsyncCompute)
+                || (Queue == RHI::EQueueType::Transfer && !RHI::GetDeviceCaps().bAsyncTransfer))
             {
                 return RHI::EQueueType::Graphics;
             }
@@ -118,10 +118,10 @@ namespace Lumina
         // The stats block shows the pass timings, so it runs the profiler for as long as it is up.
         if (RHI::IsCollectingStats())
         {
-            return RHI::SupportsTimestamps();
+            return RHI::GetDeviceCaps().bTimestamps;
         }
 #endif
-        return GGPUProfilerEnabled && RHI::SupportsTimestamps();
+        return GGPUProfilerEnabled && RHI::GetDeviceCaps().bTimestamps;
     }
 
     void FGPUProfiler::SetEnabled(bool bEnabled)
@@ -239,7 +239,7 @@ namespace Lumina
     {
         const uint32 Claimed   = Slot.NumClaimed.load(std::memory_order_relaxed);
         const uint32 NumScopes = Math::Min(Claimed, MaxScopesPerFrame);
-        const double PeriodNs  = RHI::GetTimestampPeriodNs();
+        const double PeriodNs  = RHI::GetDeviceCaps().TimestampPeriodNs;
         if (NumScopes == 0 || PeriodNs <= 0.0)
         {
             return;

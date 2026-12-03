@@ -31,7 +31,7 @@ namespace Lumina::RHI
         MinReduction,
         MaxReduction,
 
-        // Appended, not grouped: the slot index IS the value, and GlobalRHI.slang hardcodes it.
+        // Appended rather than grouped, since the slot index is the value and GlobalRHI.slang hardcodes it.
         PointMirror,
         AnisoMirror,
 
@@ -44,10 +44,21 @@ namespace Lumina::RHI
     // Blocks until all GPU work submitted into the slot, its present included, has finished.
     void WaitForSlotGPU(uint32 SlotIndex);
 
-    // Returns the value signaled on GetQueueTimeline(Queue); never reset a submitted list, since the frame ring recycles it.
+    // Returns the value signaled on GetQueueTimeline(Queue). Never reset a submitted list, since the frame ring recycles it.
     RUNTIME_API uint64 Submit(EQueueType Queue, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits = {});
 
     RUNTIME_API FSemaphoreH GetQueueTimeline(EQueueType Queue);
+
+    // A spare hardware queue of Type that no frame waits on, or invalid when the device has none left.
+    NODISCARD RUNTIME_API FQueueH AcquireQueue(EQueueType Type);
+
+    // Waits for the queue's submitted work, then hands it back for the next AcquireQueue.
+    RUNTIME_API void ReleaseQueue(FQueueH& Queue);
+
+    // Takes lists opened for the queue's type. Retire never waits on this queue, so anything they read must outlive the returned value.
+    RUNTIME_API uint64 Submit(FQueueH Queue, TSpan<const FCmdListH> CommandLists, TSpan<const FSemaphoreInfo> Waits = {});
+
+    RUNTIME_API FSemaphoreH GetQueueTimeline(FQueueH Queue);
 
     // Unexported on purpose, since FSwapchainTarget is what handles a rejected present.
     bool Present(FSwapchainH Swapchain, FCmdListH FinalCommandList);
@@ -68,7 +79,7 @@ namespace Lumina::RHI
 
     RUNTIME_API FTextureHeapH GetGlobalHeap();
     
-    RUNTIME_API FTransientAlloc AllocTransient(uint64 Size, uint64 Alignment = kDefaultAlign);
+    NODISCARD RUNTIME_API FTransientAlloc AllocTransient(uint64 Size, uint64 Alignment = kDefaultAlign);
     // Bytes the host wrote into the transient ring for the frame whose slot was just retired.
     RUNTIME_API uint64 TransientDemandLastFrame();
 
@@ -110,8 +121,8 @@ namespace Lumina::RHI
     RUNTIME_API void SetMaxAnisotropy(float Anisotropy);
     RUNTIME_API float GetMaxAnisotropy();
 
-    FPipelineH CreateGraphicsPipeline(const FName& VertexShader, const FName& PixelShader, const FRasterDesc& Desc);
-    FPipelineH CreateComputePipeline(const FName& ComputeShader);
+    NODISCARD FPipelineH CreateGraphicsPipeline(const FName& VertexShader, const FName& PixelShader, const FRasterDesc& Desc);
+    NODISCARD FPipelineH CreateComputePipeline(const FName& ComputeShader);
 
     // Writes the driver's disassembly beside the log, when -dumpshaderisa is set.
     RUNTIME_API void DumpPipelineISA(FPipelineH Pipeline, const FName& Name);

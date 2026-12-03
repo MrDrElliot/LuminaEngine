@@ -2134,7 +2134,7 @@ namespace Lumina
         APC.NumDraws                = NumDraws;
         APC.Slice                   = (uint32)Slice;
         APC.MaxMeshGroups           = MeshletsPerSubDraw();
-        APC.VertexPathCorners       = RHI::SupportsMeshShaders() ? 0u : (uint32)MESHLET_MAX_TRIANGLES * 3u;
+        APC.VertexPathCorners       = RHI::GetDeviceCaps().bMeshShaders ? 0u : (uint32)MESHLET_MAX_TRIANGLES * 3u;
         APC.SubDrawsPerSlice        = MeshSubDrawsPerSlice;
         APC.bSplitPhases            = bSplitMeshletPhasesThisFrame ? 1u : 0u;
         APC.bDeferShadows           = (uint32)SceneRendererCullInternal::ShadowDeferral(bShadowPhase, bVirtualShadowsThisFrame);
@@ -2265,7 +2265,7 @@ namespace Lumina
         // One mesh workgroup or one vertex-path instance per surviving meshlet, so the grid is the survivor count.
         const uint32 SliceArgBase = (ArgIndex * kMeshletSliceCount + Slice) * MeshSubDrawsPerSlice;
         const RHI::FGPURange SliceArgs = GetMeshDrawArgs().Skip(SliceArgBase * sizeof(FMeshletDrawArgs));
-        const bool bMeshShaders = RHI::SupportsMeshShaders();
+        const bool bMeshShaders = RHI::GetDeviceCaps().bMeshShaders;
 
         if (Ctx.ShadowViews.Count > 0u)
         {
@@ -2299,7 +2299,9 @@ namespace Lumina
         {
             return;
         }
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        // Transfer too, ordering this copy after the one this slot took kFramesInFlight frames ago.
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
+            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
         RHI::CmdMemcpy(CL, { MeshletBoundReadback[Slot].Gpu, sizeof(uint32) * kTotalsSlots }, { GetTotals().Gpu, sizeof(uint32) * kTotalsSlots });
         const RHI::FGPURange Demand = { MeshletBoundReadback[Slot].Gpu + sizeof(uint32) * kCameraRasterDemandSlot, sizeof(uint32) };
         if (bCameraComputeRasterCounting)

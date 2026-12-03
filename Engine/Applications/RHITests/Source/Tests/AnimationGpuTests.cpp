@@ -544,7 +544,7 @@ namespace Lumina::RHITests
         }
         const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(RHI::CreateComputePipeline(ShaderSource(Spirv)));
 
-        const bool bTimed = RHI::SupportsTimestamps();
+        const bool bTimed = RHI::GetDeviceCaps().bTimestamps;
         const RHI::FQueryPoolH Timestamps = bTimed ? RHI::CreateTimestampPool(2) : RHI::FQueryPoolH{};
         RHI::SetTimestampCollection(bTimed);
 
@@ -665,7 +665,7 @@ namespace Lumina::RHITests
                     {
                         return 0.0;
                     }
-                    return (double)(Ticks[1] - Ticks[0]) * RHI::GetTimestampPeriodNs() / 1e6 / kRepeats;
+                    return (double)(Ticks[1] - Ticks[0]) * RHI::GetDeviceCaps().TimestampPeriodNs / 1e6 / kRepeats;
                 };
 
                 // Two instances spread across the batch are read back and checked against the CPU path.
