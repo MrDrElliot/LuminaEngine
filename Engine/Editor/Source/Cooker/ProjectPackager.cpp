@@ -467,6 +467,11 @@ namespace Lumina
                                const TVector<DotNet::FPackagedScriptUnit>& Units,
                                const TFunction<void(FStringView)>& LogFunc)
         {
+            if (Units.IsEmpty())
+            {
+                return;
+            }
+
             // 1. The managed bootstrap alone, since scripts arrive prebuilt and the script compiler and its generators never run in a game.
             const FFixedString ManagedSrc = Paths::Combine(BinariesDir, "DotNet/Managed");
             const FFixedString ManagedDst = Paths::Combine(DataDir, "Managed");

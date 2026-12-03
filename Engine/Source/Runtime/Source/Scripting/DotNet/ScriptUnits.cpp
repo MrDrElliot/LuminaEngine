@@ -60,6 +60,21 @@ namespace Lumina::DotNet
         });
     }
 
+    bool HasAuthoredScripts(const FScriptUnit& Unit)
+    {
+        // Reflector bindings only mirror C++ types for scripts to use, so alone they are not scripts.
+        bool bAuthoredSource = false;
+        ForEachScriptSource(Unit.DiskDir, [&bAuthoredSource](FStringView Path)
+        {
+            bAuthoredSource |= !Path.EndsWith(".generated.cs");
+        });
+        if (bAuthoredSource)
+        {
+            return true;
+        }
+        return !Unit.AssemblyPath.IsEmpty() && Filesystem::Exists(Unit.AssemblyPath) && !Filesystem::Exists(CompiledMarkerPath(Unit.AssemblyPath));
+    }
+
     void GatherSourcesUnder(const FString& DiskDir, TVector<FGatheredSource>& Out)
     {
         ForEachScriptSource(DiskDir, [&Out](FStringView P)
@@ -170,7 +185,7 @@ namespace Lumina::DotNet
 
         {
             FScriptUnit Engine;
-            Engine.Name = "Engine";
+            Engine.Name = kEngineScriptUnitName;
             Engine.DiskDir = Paths::GetEngineResourceDirectory() + "/Scripts";
             // Engine example scripts live next to the engine binaries (a sibling of DotNet/Managed, not in it).
             const FString ExeDir = Paths::Parent(Platform::GetCurrentProcessPath());
@@ -183,14 +198,24 @@ namespace Lumina::DotNet
         return Units;
     }
 
+    // A package keeps its script assemblies with LuminaSharp in the data folder's Managed directory.
+    FString CookedScriptManifestPath()
+    {
+        return FString(Paths::Combine(Paths::GetGameDataDirectory(), "Managed/scripts.manifest.json"));
+    }
+
+    bool HasCookedScripts()
+    {
+        return Filesystem::Exists(CookedScriptManifestPath());
+    }
+
     // Returns empty when no manifest is present, as in a dev run or a project with no C#.
     TVector<FScriptUnit> BuildCookedScriptUnits()
     {
         TVector<FScriptUnit> Units;
 
-        // A package keeps its script assemblies with LuminaSharp in the data folder's Managed directory.
-        const FString ScriptsDir(Paths::Combine(Paths::GetGameDataDirectory(), "Managed"));
-        const FString ManifestPath(Paths::Combine(ScriptsDir, "scripts.manifest.json"));
+        const FString ManifestPath = CookedScriptManifestPath();
+        const FString ScriptsDir = Paths::Parent(ManifestPath);
 
         FString Text;
         if (!Filesystem::ReadFile(Text, ManifestPath))

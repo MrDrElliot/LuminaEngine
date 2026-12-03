@@ -63,8 +63,11 @@ namespace Lumina::DotNet
     // Services a latched reload once its quiet period has passed, from the frame start and never inside a draw.
     RUNTIME_API void ProcessPendingScriptReload();
 
-    // Loads the prebuilt script DLLs a cooked game ships under DotNet/Scripts instead of compiling, a no-op without a manifest.
+    // Loads the prebuilt script DLLs a cooked game ships in its data folder's Managed directory instead of compiling, a no-op without a manifest.
     RUNTIME_API void LoadCookedScripts();
+
+    // False for a package of a project without C#, which ships no .NET runtime to start.
+    RUNTIME_API bool HasCookedScripts();
 
     RUNTIME_API void GenerateScriptProjects();
 
@@ -72,12 +75,12 @@ namespace Lumina::DotNet
     struct FPackagedScriptUnit
     {
         FString          Name;           // assembly / unit name
-        FString          DllSourcePath;  // the freshly-emitted DLL on disk (may be absent if the unit had no .cs)
+        FString          DllSourcePath;  // the freshly emitted or authored prebuilt DLL on disk
         TVector<FString> Deps;           // sibling units this one references (drives managed load order)
         TVector<FString> References;     // absolute third-party assemblies to stage beside the unit DLL
     };
 
-    // Recompiles optimized and returns the unit graph the packager stages, restoring a debuggable build after. Editor only, main thread only.
+    // Recompiles optimized and returns the unit graph the packager stages, restoring a debuggable build after. Empty when the project and its plugins have no scripts beyond generated bindings. Editor only, main thread only.
     RUNTIME_API void GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out);
 
     // Disk paths of every .cs the script units compile, listed without reading them.

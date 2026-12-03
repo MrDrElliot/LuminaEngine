@@ -421,10 +421,14 @@ namespace Lumina
         });
 
         // Started past this stretch's last module load, whose static initializers race the layout registry.
-        FThread DotNetThread(FThreadOptions{ "DotNet Init" }, []
+        FThread DotNetThread;
+        if (!bStartCookedRuntime || DotNet::HasCookedScripts())
         {
-            DotNet::Initialize();
-        });
+            DotNetThread = FThread(FThreadOptions{ "DotNet Init" }, []
+            {
+                DotNet::Initialize();
+            });
+        }
 
         FThread AudioThread;
         if (!Global::GIsHeadless)
@@ -455,7 +459,10 @@ namespace Lumina
         }
         BasisuThread.Join();
         // Script-backed CDOs run in the very next step, so the host has to be up by here.
-        DotNetThread.Join();
+        if (DotNetThread.Joinable())
+        {
+            DotNetThread.Join();
+        }
         Boot.Mark("Join parallel init");
     }
 

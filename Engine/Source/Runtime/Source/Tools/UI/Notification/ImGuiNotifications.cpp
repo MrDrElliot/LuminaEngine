@@ -178,23 +178,30 @@ namespace Lumina::ImGuiX::Notifications
         GBottomInset = Pixels;
     }
 
-    // Above every pane but under the lowest open popup, menu, modal or tooltip, so a toast never covers something being worked in.
-    // NoBringToFrontOnFocus creates a toast at the back, under the full-screen editor dockspace, and a focused pane rises over it, so this runs every frame.
-    static void RaiseToToastLayer(ImGuiWindow* Window)
+    // Raised above every pane but under the lowest open popup each frame, since focusing a pane lifts it over the toast.
+    static bool BeginToastWindow(const char* Name, ImVec2 BottomRight, float BgAlpha)
     {
+        constexpr ImGuiWindowFlags ToastFlags = ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+            ImGuiWindowFlags_NoNav | ImGuiWindowFlags_NoBringToFrontOnFocus | ImGuiWindowFlags_NoFocusOnAppearing;
         constexpr ImGuiWindowFlags PopupFlags = ImGuiWindowFlags_Popup | ImGuiWindowFlags_Modal | ImGuiWindowFlags_Tooltip | ImGuiWindowFlags_ChildMenu;
 
-        // A closed popup keeps its slot in the list, often far back, so only ones drawn this frame count.
+        ImGui::SetNextWindowBgAlpha(BgAlpha);
+        ImGui::SetNextWindowPos(BottomRight, ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+        const bool bVisible = ImGui::Begin(Name, nullptr, ToastFlags);
+        ImGuiWindow* Toast = ImGui::GetCurrentWindow();
+
+        // A closed popup keeps its place in the list, so only ones drawn this frame count.
         for (ImGuiWindow* Other : GImGui->Windows)
         {
-            if (Other != Window && Other->Active && (Other->Flags & PopupFlags) != 0 && (Other->Flags & ImGuiWindowFlags_ChildWindow) == 0)
+            if (Other != Toast && Other->Active && (Other->Flags & PopupFlags) != 0 && (Other->Flags & ImGuiWindowFlags_ChildWindow) == 0)
             {
-                ImGui::BringWindowToDisplayBehind(Window, Other);
-                return;
+                ImGui::BringWindowToDisplayBehind(Toast, Other);
+                return bVisible;
             }
         }
 
-        ImGui::BringWindowToDisplayFront(Window);
+        ImGui::BringWindowToDisplayFront(Toast);
+        return bVisible;
     }
 
     void Initialize()
@@ -215,6 +222,10 @@ namespace Lumina::ImGuiX::Notifications
         // Anchored to the work area and lifted by GBottomInset so toasts clear an open footer drawer.
         const ImVec2 WorkPos  = MainViewport->WorkPos;
         const ImVec2 WorkSize = MainViewport->WorkSize;
+        auto StackAnchor = [&](float StackHeight)
+        {
+            return WorkPos + ImVec2(WorkSize.x - PaddingX, WorkSize.y - PaddingY - GBottomInset - StackHeight);
+        };
 
         FScopeLock Lock(NotificationMutex);
 
@@ -265,23 +276,10 @@ namespace Lumina::ImGuiX::Notifications
             const ImVec4 TextColor  = Notification.GetColor(Opacity);
 
             const FFixedString WindowName = FormatAs<FFixedString>("##Notification{}", (int)i);
-            
-            ImGuiWindowFlags Flags = 
-                ImGuiWindowFlags_AlwaysAutoResize |
-                ImGuiWindowFlags_NoDecoration |
-                ImGuiWindowFlags_NoInputs | 
-                ImGuiWindowFlags_NoNav | 
-                ImGuiWindowFlags_NoBringToFrontOnFocus |
-                ImGuiWindowFlags_NoFocusOnAppearing;
-            
-            ImGui::SetNextWindowBgAlpha(Opacity);
-            ImGui::SetNextWindowPos(WorkPos + ImVec2(WorkSize.x - PaddingX, WorkSize.y - PaddingY - GBottomInset - NotificationStartPosY), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
+
             ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 1);
             ImGui::PushStyleColor(ImGuiCol_Border, TextColor);
-            const bool bVisible = ImGui::Begin(*WindowName, nullptr, Flags);
-            RaiseToToastLayer(ImGui::GetCurrentWindow());
-
-            if (bVisible)
+            if (BeginToastWindow(*WindowName, StackAnchor(NotificationStartPosY), Opacity))
             {
                 ImGui::PushTextWrapPos(WorkSize.x / 3.0f);
 
@@ -339,21 +337,7 @@ namespace Lumina::ImGuiX::Notifications
 
         if (NumHidden > 0)
         {
-            const ImGuiWindowFlags Flags =
-                ImGuiWindowFlags_AlwaysAutoResize |
-                ImGuiWindowFlags_NoDecoration |
-                ImGuiWindowFlags_NoInputs |
-                ImGuiWindowFlags_NoNav |
-                ImGuiWindowFlags_NoBringToFrontOnFocus |
-                ImGuiWindowFlags_NoFocusOnAppearing;
-
-            ImGui::SetNextWindowBgAlpha(1.0f);
-            ImGui::SetNextWindowPos(WorkPos + ImVec2(WorkSize.x - PaddingX, WorkSize.y - PaddingY - GBottomInset - NotificationStartPosY), ImGuiCond_Always, ImVec2(1.0f, 1.0f));
-            
-            const bool bVisible = ImGui::Begin("##NotificationOverflow", nullptr, Flags);
-            RaiseToToastLayer(ImGui::GetCurrentWindow());
-            
-            if (bVisible)
+            if (BeginToastWindow("##NotificationOverflow", StackAnchor(NotificationStartPosY), 1.0f))
             {
                 ImGui::Text("%d more...", NumHidden);
             }
@@ -376,7 +360,7 @@ namespace Lumina::ImGuiX::Notifications
             }
         }
 
-        // Bounded stack - the oldest notification makes way for the newest.
+        // The stack is bounded, so the oldest notification makes way for the newest.
         while (static_cast<size_t>(GNotifications.Num()) >= MaxNotifications)
         {
             GNotifications.RemoveAt(0);

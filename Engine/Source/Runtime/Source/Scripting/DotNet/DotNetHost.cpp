@@ -984,7 +984,6 @@ namespace Lumina::DotNet
         const TVector<FScriptUnit> Units = BuildCookedScriptUnits();
         if (Units.IsEmpty())
         {
-            LOG_DISPLAY("C#: no cooked script units to load (no DotNet/Scripts/scripts.manifest.json or it was empty).");
             return;
         }
         LoadScriptUnitsCore(Units, /*bEditorFollowups*/false);
@@ -1007,18 +1006,26 @@ namespace Lumina::DotNet
         }
         ReloadScripts();
 
+        bool bProjectHasScripts = false;
         for (const FScriptUnit& Unit : BuildScriptUnits())
         {
-            if (Unit.AssemblyPath.IsEmpty())
+            // The reload above deleted the DLL of every unit left with no sources and no authored prebuilt.
+            if (Unit.AssemblyPath.IsEmpty() || !Filesystem::Exists(Unit.AssemblyPath))
             {
-                continue; // no canonical DLL location, so there is nothing to ship
+                continue;
             }
+            bProjectHasScripts |= Unit.Name != kEngineScriptUnitName && HasAuthoredScripts(Unit);
+
             FPackagedScriptUnit Packaged;
             Packaged.Name          = Unit.Name;
             Packaged.DllSourcePath = Unit.AssemblyPath;
             Packaged.Deps          = Unit.Deps;
             Packaged.References    = Unit.References;
             Out.Add(Move(Packaged));
+        }
+        if (!bProjectHasScripts)
+        {
+            Out.Reset();
         }
 
         // Lifts the force again, so the editor's next reload is optimized unless a debugger is attached.
