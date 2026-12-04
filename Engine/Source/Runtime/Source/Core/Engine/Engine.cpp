@@ -4,6 +4,7 @@
 #include <string>
 #include "Engine.h"
 #include "Core/Object/ObjectReferenceProvider.h"
+#include "Core/Windows/SplashScreen.h"
 #include "FrameStats.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Core/Diagnostics/HangWatchdog.h"
@@ -279,20 +280,35 @@ namespace Lumina
             FObjectReferenceProviders::Register(Global::GConfig);
         }
 
+        Splash::SetStatus("Finding project");
         FStartupProject Startup = ResolveStartupProject(Boot);
+        
+        Splash::SetStatus("Mounting project files");
         const bool bStartupSucceeded = MountStartupFilesystems(Startup, Boot);
+        
+        Splash::SetStatus("Starting core systems");
         InitializeCoreSystems(Boot);
+        
+        Splash::SetStatus("Starting renderer");
         InitializeRendererAndParallelSubsystems(Boot);
+        
+        Splash::SetStatus("Registering engine types");
         InitializeReflectionAndWorld(Boot);
 
         if (Startup.bMounted)
         {
+            Splash::SetStatus("Loading project");
             StartProject();
         }
+        
         Boot.Mark("StartProject");
 
+        Splash::SetStatus(WITH_EDITOR ? "Starting editor" : "Starting tools");
         InitializeEditorTools(Boot);
+        
+        Splash::SetStatus("Building interface");
         InitializeUserInterface(Boot);
+        
         return FinishBoot(bStartupSucceeded, Boot);
     }
 

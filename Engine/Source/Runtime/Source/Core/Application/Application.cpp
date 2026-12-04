@@ -5,6 +5,7 @@
 #include "Core/Delegates/CoreDelegates.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
+#include "Core/Windows/SplashScreen.h"
 #include "Core/Windows/Window.h"
 #include "Core/Windows/WindowTypes.h"
 #include "Events/Event.h"
@@ -67,6 +68,9 @@ namespace Lumina
 
         PreInitStartup();
 
+        // Up before anything slow, and closed once the main window shows its first frame.
+        Splash::Show();
+
         // A headless dedicated server has no window, no input viewport and no rendering surface.
         if (!Global::GIsHeadless)
         {
@@ -105,12 +109,15 @@ namespace Lumina
         if (!Global::GEngine->Init())
         {
             LOG_ERROR("Engine startup failed.");
+            Splash::Hide();
             ShutdownApplication();
             return 1;
         }
 
         ApplyCommandLineConsoleVariables();
         Benchmark::Start();
+
+        Splash::SetStatus("Getting things ready...");
 
         bool bEngineWantsExit = false;
         
@@ -154,7 +161,9 @@ namespace Lumina
             // A frame's present runs on a worker that the next FrameEnd joins, so the second Update is the first after a finished present.
             if (FramesBeforeShow > 0 && !Global::GIsHeadless && --FramesBeforeShow == 0)
             {
+                // Main window first, so the desktop never shows through between the two.
                 MainWindow->Show();
+                Splash::Hide();
             }
 
             // A timed run ends itself, so the loop exits on the frame count rather than on a kill.
@@ -170,6 +179,9 @@ namespace Lumina
         }
 
         LOG_TRACE("Shutting down Lumina");
+
+        // Still open when the engine exits before its first shown frame.
+        Splash::Hide();
 
         ShutdownApplication();
 
