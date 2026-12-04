@@ -113,6 +113,10 @@ namespace Lumina
         Benchmark::Start();
 
         bool bEngineWantsExit = false;
+        
+        // Skipping a few early frames gives us a more stable first-visible frame.
+        int32 FramesBeforeShow = 6;
+        
         while(!bEngineWantsExit)
         {
             LUMINA_PROFILE_FRAME();
@@ -145,6 +149,13 @@ namespace Lumina
             }
 
             bEngineWantsExit = !Global::GEngine->Update(bApplicationWantsExit);
+
+            // Shown only once the first frame is presented, so startup never shows a white, unpainted window.
+            // A frame's present runs on a worker that the next FrameEnd joins, so the second Update is the first after a finished present.
+            if (FramesBeforeShow > 0 && !Global::GIsHeadless && --FramesBeforeShow == 0)
+            {
+                MainWindow->Show();
+            }
 
             // A timed run ends itself, so the loop exits on the frame count rather than on a kill.
             if (Benchmark::IsActive() && !Benchmark::Tick(Global::GEngine->GetDeltaTime()))

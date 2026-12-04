@@ -25,6 +25,9 @@ namespace Lumina
 		RUNTIME_API virtual ~FWindow();
 		LE_NO_COPYMOVE(FWindow);
 
+		// The window is created hidden; the application shows it once the engine can draw into it.
+		RUNTIME_API void Show();
+
 		RUNTIME_API void ProcessMessages();
 
 		// Reads the OS events that arrived since ProcessMessages and holds every one for the next call, so only their mouse motion is seen early.

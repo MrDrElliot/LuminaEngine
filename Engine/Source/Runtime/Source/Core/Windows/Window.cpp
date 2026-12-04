@@ -297,7 +297,7 @@ namespace Lumina
 				SetIcon(Paths::GetEngineResourceDirectory() + "/Textures/Lumina.png");
 			}
 
-			glfwShowWindow(Impl->Window);
+			// Stays hidden until FWindow::Show, since nothing paints it before the first present and it would sit white.
 
 			glfwSetWindowUserPointer(Impl->Window, Impl.get());
 			glfwSetMouseButtonCallback(Impl->Window, MouseButtonCallback);
@@ -315,6 +315,11 @@ namespace Lumina
 				glfwSetTitlebarHitTestCallback(Impl->Window, TitleBarHitTestCallback);
 			}
 		}
+	}
+
+	void FWindow::Show()
+	{
+		glfwShowWindow(Impl->Window);
 	}
 
 	void FWindowEventGate::Dispatch(TFunction<void()>&& Event, FVector2 MouseDelta)
