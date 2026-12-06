@@ -203,12 +203,23 @@ namespace Lumina
         // Client side, link to the server. Invalid until ConnectToServer succeeds.
         FConnectionHandle             ServerConnection;
 
-        // Server side, connected clients.
+        // Host, every open connection, joined or not.
         int32                         ConnectedClients = 0;
-        TVector<uint32>               ConnectedClientIds;
 
-        // Server side, clients that sent ClientReady, in join order. Gameplay only ever sees these.
+        // Host, clients that finished joining, in join order. Replication and gameplay only ever see these.
         TVector<uint32>               ReadyClientIds;
+
+        // Host, when each connection that has not finished joining arrived, so one that never does is dropped.
+        THashMap<uint32, double>      PendingJoins;
+
+        // Host, the URL options each joined client gave, such as its player name.
+        THashMap<uint32, FString>     ClientOptions;
+
+        // Host, what a client must give as its password option to join, empty for an open session.
+        FString                       SessionPassword;
+
+        // Host, the most clients that may be connected at once.
+        uint32                        MaxClients = 0;
 
         // Host, each client's slot in the deterministic simulation, so a relayed message carries its sender's real slot.
         THashMap<uint32, uint32>      SimPlayerOfConnection;

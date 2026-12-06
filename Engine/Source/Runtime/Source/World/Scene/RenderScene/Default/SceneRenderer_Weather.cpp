@@ -214,7 +214,7 @@ namespace Lumina
             const bool bOcclusion = Weather.OcclusionCullView != Constants::kIndexNoneU32;
             if (bOcclusion && (!RainOcclusionImage.IsValid() || RainOcclusionImage.GetSizeX() != Weather.OcclusionResolution))
             {
-                RetireSceneImage(RainOcclusionImage);
+                RainOcclusionImage.Release();
 
                 RHI::FTextureDesc Desc;
                 Desc.Type      = RHI::ETextureType::Tex2D;
@@ -268,7 +268,7 @@ namespace Lumina
                 {
                     continue;
                 }
-                RetireSceneImage(Image);
+                Image.Release();
 
                 RHI::FTextureDesc Desc;
                 Desc.Type      = RHI::ETextureType::Tex2D;
@@ -685,9 +685,9 @@ namespace Lumina
             return;
         }
 
-        RetireSceneImage(RainOcclusionImage);
-        RetireSceneImage(WeatherFieldImages[0]);
-        RetireSceneImage(WeatherFieldImages[1]);
+        RainOcclusionImage.Release();
+        WeatherFieldImages[0].Release();
+        WeatherFieldImages[1].Release();
         RainVisibleBuffer.Release();
         RainArgsBuffer.Release();
         RainSplashBuffer.Release();

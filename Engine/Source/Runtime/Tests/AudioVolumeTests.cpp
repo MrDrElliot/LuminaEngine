@@ -90,7 +90,7 @@ protected:
         RegisterPendingTypes();
         Audio::Initialize();
         World = TStrongObjectPtr<CWorld>(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
-        System = NewObject<CAudioSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        System = NewObjectUnowned<CAudioSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         System->SetOwningWorld(World.Get());
         System->ConfigureSystem();
     }

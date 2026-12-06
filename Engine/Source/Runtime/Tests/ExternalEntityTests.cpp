@@ -80,7 +80,7 @@ namespace
 
         static CWorld* NewWorld(FStringView Name = "Level")
         {
-            return NewObject<CWorld>(CPackage::CreatePackage(WorldPath(Name)), FName(Name));
+            return NewObjectUnowned<CWorld>(CPackage::CreatePackage(WorldPath(Name)), FName(Name));
         }
 
         static bool Save(CWorld* World)

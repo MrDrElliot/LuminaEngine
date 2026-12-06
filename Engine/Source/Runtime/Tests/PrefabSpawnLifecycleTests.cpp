@@ -51,7 +51,7 @@ namespace
             const ECS::FEntity Entity = Prefab->Registry.Create();
             Prefab->Registry.Emplace<SPrefabComponent>(Entity).StableID = FName(StableID);
             Prefab->Registry.Emplace<STransformComponent>(Entity);
-            auto* Authored = static_cast<CEntityScriptTest*>(NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
+            auto* Authored = static_cast<CEntityScriptTest*>(NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
             Prefab->Registry.Emplace<SEntityScriptComponent>(Entity).Scripts.Add(Authored);
             return Entity;
         }

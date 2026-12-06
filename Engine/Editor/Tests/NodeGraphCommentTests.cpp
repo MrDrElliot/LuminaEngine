@@ -38,8 +38,8 @@ TEST(NodeGraphComment, EveryGraphTypeOffersComments)
 // A material recompiles when its graph's content version moves, and a comment changes nothing it compiles.
 TEST(NodeGraphComment, EditingACommentDoesNotAskForARecompile)
 {
-    CEdNodeGraph* Graph = NewObject<CEdNodeGraph>();
-    CEdNode_Comment* Comment = NewObject<CEdNode_Comment>();
+    CEdNodeGraph* Graph = NewObjectUnowned<CEdNodeGraph>();
+    CEdNode_Comment* Comment = NewObjectUnowned<CEdNode_Comment>();
     Graph->AddNode(Comment);
 
     const uint64 Before = Graph->GetContentVersion();
@@ -58,10 +58,10 @@ TEST(NodeGraphComment, ACommentIsNeverAnUnusedNode)
     ASSERT_NE(OutputClass, nullptr);
     ASSERT_NE(SwitchClass, nullptr);
 
-    CEdNodeGraph* Graph = NewObject<CEdNodeGraph>(GraphClass);
-    CEdGraphNode* Output = NewObject<CEdGraphNode>(OutputClass);
-    CEdGraphNode* Unused = NewObject<CEdGraphNode>(SwitchClass);
-    CEdNode_Comment* Comment = NewObject<CEdNode_Comment>();
+    CEdNodeGraph* Graph = NewObjectUnowned<CEdNodeGraph>(GraphClass);
+    CEdGraphNode* Output = NewObjectUnowned<CEdGraphNode>(OutputClass);
+    CEdGraphNode* Unused = NewObjectUnowned<CEdGraphNode>(SwitchClass);
+    CEdNode_Comment* Comment = NewObjectUnowned<CEdNode_Comment>();
     Graph->AddNode(Output);
     Graph->AddNode(Unused);
     Graph->AddNode(Comment);

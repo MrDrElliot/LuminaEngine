@@ -57,7 +57,7 @@ namespace Lumina
     FApplication::FApplication() = default;
     FApplication::~FApplication() = default;
 
-    int32 FApplication::Run([[maybe_unused]] int argc, [[maybe_unused]] char** argv)
+    int32 FApplication::Run()
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -65,7 +65,8 @@ namespace Lumina
 
         LOG_TRACE("Initializing Lumina");
 
-        PreInitStartup();
+        InitializeCObjectSystem();
+        Paths::InitializePaths();
 
         // A headless dedicated server has no window, no input viewport and no rendering surface.
         if (!Global::GIsHeadless)
@@ -98,8 +99,6 @@ namespace Lumina
                 FInputViewportRegistry::Get().Unregister(PrimaryViewport.get());
                 PrimaryViewport.reset();
             }
-
-            Shutdown();
         };
 
         if (!Global::GEngine->Init())
@@ -111,6 +110,10 @@ namespace Lumina
 
         ApplyCommandLineConsoleVariables();
         Benchmark::Start();
+
+        // A present finishes on a worker the next frame joins, and the editor's layout settles over its first few frames.
+        constexpr int32 FramesBeforeWindowShows = 6;
+        int32 FramesUntilWindowShows = Global::GIsHeadless ? 0 : FramesBeforeWindowShows;
 
         bool bEngineWantsExit = false;
         while(!bEngineWantsExit)
@@ -146,6 +149,12 @@ namespace Lumina
 
             bEngineWantsExit = !Global::GEngine->Update(bApplicationWantsExit);
 
+            if (FramesUntilWindowShows > 0 && --FramesUntilWindowShows == 0)
+            {
+                MainWindow->Show();
+                OnMainWindowShown.Broadcast();
+            }
+
             // A timed run ends itself, so the loop exits on the frame count rather than on a kill.
             if (Benchmark::IsActive() && !Benchmark::Tick(Global::GEngine->GetDeltaTime()))
             {
@@ -163,11 +172,6 @@ namespace Lumina
         ShutdownApplication();
 
         return 0;
-    }
-
-    void FApplication::Shutdown()
-    {
-
     }
 
     void FApplication::WindowResized(FWindow* Window, const FUIntVector2& Extent)
@@ -206,19 +210,12 @@ namespace Lumina
         }
     }
 
-    void FApplication::PreInitStartup()
-    {
-        InitializeCObjectSystem();
-
-        Paths::InitializePaths();
-    }
-
-    bool FApplication::CreateApplicationWindow()
+    void FApplication::CreateApplicationWindow()
     {
         (void)FWindow::OnWindowResized.AddMember(this, &FApplication::WindowResized);
 
-        // The editor draws its own title bar, so it asks for a window without one.
-        MainWindow = new FWindow(FWindowSpecs{ .bShowTitlebar = !WITH_EDITOR });
+        // The editor draws its own title bar and opens filling the screen, while a game's window follows the player's settings.
+        MainWindow = new FWindow(FWindowSpecs{ .bStartMaximized = WITH_EDITOR != 0, .bShowTitlebar = !WITH_EDITOR, .bStartHidden = true });
 
         (void)MainWindow->OnKey.AddMember(this, &FApplication::ForwardKey);
         (void)MainWindow->OnChar.AddMember(this, &FApplication::ForwardChar);
@@ -229,8 +226,6 @@ namespace Lumina
         (void)MainWindow->OnCloseRequested.AddMember(this, &FApplication::ForwardClose);
 
         Windowing::SetPrimaryWindowHandle(MainWindow);
-
-        return true;
     }
 
     void FApplication::ForwardKey(FWindow* /*Window*/, const FKeyInput& Input)

@@ -12,7 +12,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Weather Preset"; }
         FStringView GetDefaultAssetCreationName() override { return "NewWeatherPreset"; }
@@ -27,7 +27,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Rain Weather Layer"; }
         FStringView GetDefaultAssetCreationName() override { return "NewRainLayer"; }
@@ -42,7 +42,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Snow Weather Layer"; }
         FStringView GetDefaultAssetCreationName() override { return "NewSnowLayer"; }
@@ -57,7 +57,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Cloud Weather Layer"; }
         FStringView GetDefaultAssetCreationName() override { return "NewCloudLayer"; }
@@ -72,7 +72,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Environment Weather Layer"; }
         FStringView GetDefaultAssetCreationName() override { return "NewEnvironmentLayer"; }
@@ -87,7 +87,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Wind Weather Layer"; }
         FStringView GetDefaultAssetCreationName() override { return "NewWindLayer"; }

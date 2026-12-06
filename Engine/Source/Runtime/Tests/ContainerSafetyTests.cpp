@@ -48,7 +48,7 @@ namespace ContainerSafetyTestsInternal
             return nullptr;
         }
 
-        OutObject = NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
+        OutObject = NewObjectUnowned(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
         return static_cast<FArrayProperty*>(Class->GetProperty(FName("Items")));
     }
 

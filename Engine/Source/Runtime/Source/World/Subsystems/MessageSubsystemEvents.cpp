@@ -1,13 +1,15 @@
 #include "RuntimePCH.h"
 #include "World/Subsystems/MessageSubsystem.h"
 
+#include "Scripting/DotNet/LayoutRegistry.h"
 #include "World/ECS/EventQueue.h"
 #include "World/World.h"
 
 namespace Lumina
 {
     // EventRuns in LuminaSharp/World/Events.cs reads this layout field for field.
-    static_assert(sizeof(ECS::FEventRuns) == 40 && offsetof(ECS::FEventRuns, Second) == 16 && offsetof(ECS::FEventRuns, Stride) == 32);
+    LE_REGISTER_LAYOUT_FIELDS("ECS.EventRun", ECS::FEventRun, Data, Count);
+    LE_REGISTER_LAYOUT_FIELDS("ECS.EventRuns", ECS::FEventRuns, First, Second, Stride);
 
     namespace
     {

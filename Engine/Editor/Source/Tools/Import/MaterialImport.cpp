@@ -33,12 +33,13 @@ namespace Lumina
     {
         CMaterialNodeGraph* CreateHeadlessGraph(CMaterial* Material)
         {
-            CMaterialNodeGraph* Graph = NewObject<CMaterialNodeGraph>(Material->GetPackage(), "AssetMaterialGraph");
+            TStrongObjectPtr<CMaterialNodeGraph> Graph = NewObject<CMaterialNodeGraph>(Material->GetPackage(), "AssetMaterialGraph");
             Graph->SetMaterial(Material);
 
             // Skips Initialize, which creates an ImGui context that is not safe off the main thread.
             Graph->CreateNode(CMaterialOutputNode::StaticClass());
-            return Graph;
+            Material->GetPackage()->HoldUnsaved(Graph.Get());
+            return Graph.Get();
         }
 
         CMaterialOutputNode* GetOutputNode(CMaterialNodeGraph* Graph)
@@ -851,7 +852,7 @@ namespace Lumina
                     return Existing;
                 }
 
-                CMaterial* Master = CFactory::CreateNewOf<CMaterial>(EnsureUniquePath(MasterPath));
+                TStrongObjectPtr<CMaterial> Master = CFactory::CreateNewOf<CMaterial>(EnsureUniquePath(MasterPath));
                 if (Master == nullptr)
                 {
                     return nullptr;
@@ -877,11 +878,11 @@ namespace Lumina
                 }
 
                 ResolveDefaults();
-                CMaterialNodeGraph* Graph = MaterialGraphBuilder::CreateHeadlessGraph(Master);
+                CMaterialNodeGraph* Graph = MaterialGraphBuilder::CreateHeadlessGraph(Master.Get());
                 BuildPBRGraph(Graph, White.Get(), FlatNormal.Get(), Blend != EBlendMode::Opaque,
                               UVSignature, Src.Samplers, FeatureSignature);
 
-                const FMaterialGraphCompileResult CompileResult = CompileMaterialGraph(Master, Graph);
+                const FMaterialGraphCompileResult CompileResult = CompileMaterialGraph(Master.Get(), Graph);
                 if (!CompileResult.bSuccess)
                 {
                     // Named even with no errors, since an empty list is exactly what used to drop a master silently.
@@ -895,8 +896,8 @@ namespace Lumina
                     // A failed compile leaves the master parameterless, so emitting it would only spam errors, and its name goes back.
                     Import::PathReservations::Release(Master->GetPackage()->GetPackagePath());
                     Graph->SetMaterial(nullptr);
-                    Graph->ConditionalBeginDestroy();
-                    CFactory::DiscardNew(Master);
+                    Graph->DestroyIfUnreferenced();
+                    CFactory::DiscardNew(Master.Get());
                     return nullptr;
                 }
 
@@ -904,8 +905,8 @@ namespace Lumina
                 OutCreated.Add(Master);
                 OutCreated.Add(Graph);
                 Groups.Emplace(Blend, Shading, bTwoSided, Cutoff, UVSignature, SamplerSignature,
-                               FeatureSignature, Master);
-                return Master;
+                               FeatureSignature, Master.Get());
+                return Master.Get();
             };
 
             Instances.SetNum(SourceMaterials.Num(), nullptr);
@@ -953,7 +954,8 @@ namespace Lumina
                 }
 
                 const FFixedString InstPath = EnsureUniquePath(BasePath);
-                Instance = CFactory::CreateNewOf<CMaterialInstance>(InstPath);
+                const TStrongObjectPtr<CMaterialInstance> Made = CFactory::CreateNewOf<CMaterialInstance>(InstPath);
+                Instance = Made.Get();
                 if (Instance == nullptr)
                 {
                     LOG_ERROR("[MaterialImport] could not create instance '{}' for source material '{}'; "

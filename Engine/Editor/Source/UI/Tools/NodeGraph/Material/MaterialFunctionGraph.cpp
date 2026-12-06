@@ -23,8 +23,7 @@ namespace Lumina
         for (const auto& NodeRef : Nodes)
         {
             CEdGraphNode* Node = NodeRef.Get();
-            Node->ClearError();
-            Node->ClearWarning();
+            Node->ClearDiagnostics();
         }
 
         // Walks from every output node, so a branch feeding another output is still validated.

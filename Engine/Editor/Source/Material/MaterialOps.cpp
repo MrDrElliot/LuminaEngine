@@ -84,11 +84,12 @@ namespace Lumina::MaterialOps
             return Existing;
         }
 
-        CMaterialNodeGraph* Graph = NewObject<CMaterialNodeGraph>(Package, GraphName);
+        TStrongObjectPtr<CMaterialNodeGraph> Graph = NewObject<CMaterialNodeGraph>(Package, GraphName);
         Graph->SetMaterial(Material);
         Graph->CreateNode(CMaterialOutputNode::StaticClass());
+        Package->HoldUnsaved(Graph.Get());
 
-        return Graph;
+        return Graph.Get();
     }
 
     CMaterialNodeGraph* FindOrCreateFunctionGraph(CMaterialFunction* Function)
@@ -105,7 +106,9 @@ namespace Lumina::MaterialOps
             return Existing;
         }
 
-        return NewObject<CMaterialFunctionGraph>(Package, GraphName);
+        const TStrongObjectPtr<CMaterialFunctionGraph> Graph = NewObject<CMaterialFunctionGraph>(Package, GraphName);
+        Package->HoldUnsaved(Graph.Get());
+        return Graph.Get();
     }
 
     void SyncFunctionSignature(CMaterialFunction* Function, CMaterialNodeGraph* Graph)

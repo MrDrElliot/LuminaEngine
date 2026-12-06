@@ -4,9 +4,9 @@
 
 namespace Lumina
 {
-    CObject* CParticleSystemFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CParticleSystemFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CParticleSystem* System = NewObject<CParticleSystem>(Package, Name);
+        TStrongObjectPtr<CParticleSystem> System = NewObject<CParticleSystem>(Package, Name);
         if (System != nullptr)
         {
             // PostLoad guarantees an emitter but never runs on a fresh asset, which would open with none.
@@ -15,9 +15,9 @@ namespace Lumina
         return System;
     }
 
-    CObject* CParticleEmitterFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CParticleEmitterFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CParticleEmitter* Emitter = NewObject<CParticleEmitter>(Package, Name);
+        TStrongObjectPtr<CParticleEmitter> Emitter = NewObject<CParticleEmitter>(Package, Name);
         if (Emitter != nullptr)
         {
             // The header every system sharing it shows, which would otherwise read just "Emitter".

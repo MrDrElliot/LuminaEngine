@@ -20,8 +20,8 @@ namespace
         FFixedUpdateWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-            System = NewObject<CEntitySystemFixedUpdateTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CEntitySystemFixedUpdateTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
             World->Systems.Add(System);
@@ -83,7 +83,7 @@ TEST(FixedUpdateStage, AHitchIsClampedToMaxSteps)
 TEST(FixedUpdateStage, EntityScriptsWithoutAPhysicsSceneTickThroughIt)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FWorldTestAccess::KeepOnlySystems(*World, { FName("CEntityScriptSystem") });
 
     ASSERT_EQ(World->GetPhysicsScene(), nullptr);

@@ -14,7 +14,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
         CClass* GetAssetClass() const override { return CTexture::StaticClass(); }
         FString GetAssetName() const override { return "Texture"; }
         FStringView GetDefaultAssetCreationName() override { return "NewTexture"; }

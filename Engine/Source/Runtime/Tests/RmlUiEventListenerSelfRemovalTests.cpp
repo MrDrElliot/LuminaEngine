@@ -28,7 +28,7 @@ TEST(RmlUiEventListenerSelfRemoval, RemovingDuringDispatchDefersTheDelete)
 {
     ASSERT_TRUE(RmlUi::Initialize(false));
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FWorldTestAccess::CreateUIContext(*World);
 
     void* Document = RmlUi::LoadScreenDocumentFromMemory(World, kTestDocument, "test://self_removal.rml");

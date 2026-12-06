@@ -25,6 +25,9 @@ namespace Lumina
 		RUNTIME_API virtual ~FWindow();
 		LE_NO_COPYMOVE(FWindow);
 
+		// For a window created with bStartHidden.
+		RUNTIME_API void Show();
+
 		RUNTIME_API void ProcessMessages();
 
 		// Reads the OS events that arrived since ProcessMessages and holds every one for the next call, so only their mouse motion is seen early.
@@ -146,6 +149,9 @@ namespace Lumina
 
 		// False when the slot is empty or holds a device with no standard gamepad mapping.
 		RUNTIME_API bool ReadGamepad(int32 Index, FRawGamepad& Out);
+
+		// The first gamepad query enumerates every input device on the system, which this pays ahead of the first frame.
+		RUNTIME_API void ScanGamepads();
 	}
 
 }

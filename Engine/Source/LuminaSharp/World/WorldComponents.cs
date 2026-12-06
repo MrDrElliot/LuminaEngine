@@ -1,37 +1,112 @@
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading;
 using LuminaSharp;
 
 namespace Lumina;
 
 public unsafe partial class CWorld
 {
+    // Each component's pool by native type id, resolved on first use, so a lookup reads the pool without crossing.
+    private PoolLookup?[]? Lookups;
+
+    // The count of ParallelUpdate passes running in this world, or null in a shipping build, which has no access check.
+    private int* ParallelPasses;
+
+    private const int InitialLookups = 256;
+
+    // The pool to read T through in place. Null with bCross unset says no entity holds one, and bCross sends the lookup to native.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private PoolLookup? PoolOf<T>(out bool bCross) where T : struct, IComponent<T>
+    {
+        int TypeId = ComponentOps<T>.TypeId;
+        PoolLookup?[]? Table = Lookups;
+        if (Table != null && (uint)TypeId < (uint)Table.Length && Table[TypeId] is { IsCurrent: true } Pool && (ParallelPasses == null || *ParallelPasses == 0))
+        {
+            bCross = false;
+            return Pool;
+        }
+        return ResolvePool(TypeId, ComponentOps<T>.Token, out bCross);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private PoolLookup? ResolvePool(int TypeId, IntPtr Token, out bool bCross)
+    {
+        PoolLookup?[]? Table = Lookups;
+        if (Table == null)
+        {
+            ParallelPasses = (int*)Native.ParallelScriptPassFlag(WorldHandle);
+            Table = new PoolLookup?[InitialLookups];
+            Volatile.Write(ref Lookups, Table);
+        }
+
+        // A ParallelUpdate script may touch only its own entity, which native checks as the lookup goes through it.
+        bCross = TypeId < 0 || (ParallelPasses != null && *ParallelPasses != 0);
+        if (bCross)
+        {
+            return null;
+        }
+
+        PoolLookup? Existing = TypeId < Table.Length ? Table[TypeId] : null;
+        PoolLookup? Pool = PoolLookup.Resolve(WorldHandle, Token, Existing);
+        if (ReferenceEquals(Pool, Existing))
+        {
+            return Pool;
+        }
+        if (TypeId < Table.Length)
+        {
+            Table[TypeId] = Pool;
+            return Pool;
+        }
+
+        // Replaced whole, so a thread still reading the old table only misses what was resolved since.
+        Array.Resize(ref Table, Math.Max(TypeId + 1, Table.Length * 2));
+        Table[TypeId] = Pool;
+        Volatile.Write(ref Lookups, Table);
+        return Pool;
+    }
+
     // Null when there is none, like FRegistry::TryGet, and tracked through the pool so one kept in a field stays valid when the pool moves.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public TComponentRef<T>? TryGetComponent<T>(FEntity Entity) where T : struct, IComponent<T>
-    {
-        uint* Epoch = null;
-        ulong World = WorldHandle;
-        IntPtr Pointer = Native.GetComponentTracked(World, Entity.Id, ComponentOps<T>.Token, &Epoch);
-        return Pointer == IntPtr.Zero ? null : new TComponentRef<T>(Pointer, World, Entity.Id, Epoch);
-    }
+        => FindRef<T>(Entity, true) is { IsValid: true } Found ? Found : null;
 
     // TryGetComponent for a caller that only reads through the reference, so fetching it stamps nothing.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    internal TComponentRef<T> TryReadComponentRef<T>(FEntity Entity) where T : struct, IComponent<T>
+    internal TComponentRef<T> TryReadComponentRef<T>(FEntity Entity) where T : struct, IComponent<T> => FindRef<T>(Entity, false);
+
+    // Invalid when there is none. Native hands it out for a write to a tracked pool, which it stamps, and for a parallel script, whose access it checks.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private TComponentRef<T> FindRef<T>(FEntity Entity, bool bWrite) where T : struct, IComponent<T>
     {
-        uint* Epoch = null;
+        PoolLookup? Pool = PoolOf<T>(out bool bCross);
         ulong World = WorldHandle;
-        IntPtr Pointer = Native.GetComponentRead(World, Entity.Id, ComponentOps<T>.Token, &Epoch);
-        return Pointer == IntPtr.Zero ? default : new TComponentRef<T>(Pointer, World, Entity.Id, Epoch);
+        nint Found = 0;
+        uint* Epoch = null;
+        if (bCross || (bWrite && Pool != null && Pool.View->Stamps))
+        {
+            // Kept apart from Epoch, whose address would otherwise escape and home it on the stack.
+            uint* Crossed = null;
+            Found = bWrite ? Native.GetComponentTracked(World, Entity.Id, ComponentOps<T>.Token, &Crossed)
+                           : Native.GetComponentRead(World, Entity.Id, ComponentOps<T>.Token, &Crossed);
+            Epoch = Crossed;
+        }
+        else if (Pool != null)
+        {
+            Found = Pool.View->Find(Entity.Id);
+            Epoch = Pool.Epoch;
+        }
+        return Found == 0 ? default : new TComponentRef<T>(Found, World, Entity.Id, Epoch);
     }
 
     // In place like FRegistry::Get, so the ref is only good until the next structural change to this type.
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref T GetComponent<T>(FEntity Entity) where T : struct, IComponent<T>
     {
-        IntPtr Pointer = Native.GetComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token);
+        PoolLookup? Pool = PoolOf<T>(out bool bCross);
+        IntPtr Pointer = bCross || (Pool != null && Pool.View->Stamps) ? Native.GetComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token)
+                       : Pool != null ? Pool.View->Find(Entity.Id) : IntPtr.Zero;
         if (Pointer == IntPtr.Zero)
         {
             ThrowMissingComponent(Entity, T.NativeName);
@@ -43,7 +118,9 @@ public unsafe partial class CWorld
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public ref readonly T ReadComponent<T>(FEntity Entity) where T : struct, IComponent<T>
     {
-        IntPtr Pointer = Native.GetComponentRead(WorldHandle, Entity.Id, ComponentOps<T>.Token, null);
+        PoolLookup? Pool = PoolOf<T>(out bool bCross);
+        IntPtr Pointer = bCross ? Native.GetComponentRead(WorldHandle, Entity.Id, ComponentOps<T>.Token, null)
+                       : Pool != null ? Pool.View->Find(Entity.Id) : IntPtr.Zero;
         if (Pointer == IntPtr.Zero)
         {
             ThrowMissingComponent(Entity, T.NativeName);
@@ -69,7 +146,8 @@ public unsafe partial class CWorld
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public bool HasComponent<T>(FEntity Entity) where T : struct, IComponent<T>
     {
-        return Native.HasComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token) != 0;
+        PoolLookup? Pool = PoolOf<T>(out bool bCross);
+        return bCross ? Native.HasComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token) != 0 : Pool != null && Pool.View->Contains(Entity.Id);
     }
 
     public bool RemoveComponent<T>(FEntity Entity) where T : struct, IComponent<T>

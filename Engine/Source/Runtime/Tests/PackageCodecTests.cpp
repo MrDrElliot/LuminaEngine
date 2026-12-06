@@ -111,7 +111,7 @@ namespace
         {
             if (Object != Package)
             {
-                Object->ConditionalBeginDestroy();
+                Object->DestroyIfUnreferenced();
             }
         }
         Package->ExportTable.Reset();
@@ -131,7 +131,7 @@ namespace
         EXPECT_NE(Package, nullptr);
 
         CParticleEmitter* Emitter = Cast<CParticleEmitter>(
-            NewObject(CParticleEmitter::StaticClass(), Package, "CodecEmitter", Guid));
+            NewObjectUnowned(CParticleEmitter::StaticClass(), Package, "CodecEmitter", Guid));
         EXPECT_NE(Emitter, nullptr);
         Emitter->NoiseScale = 3.5f;
 

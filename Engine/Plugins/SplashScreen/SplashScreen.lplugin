@@ -1,0 +1,21 @@
+{
+    "FormatVersion": 1,
+    "Name": "SplashScreen",
+    "Version": 1,
+    "VersionName": "0.1.0",
+    "Author": "Lumina Team",
+    "Description": "A small splash window with the logo and a status line while the editor starts, closed when the main window appears. Launch with -nosplash to skip it.",
+    "Category": "Editor",
+    "EnabledByDefault": true,
+    "EditorOnly": true,
+    "ContainsContent": false,
+    "SupportedPlatforms": [ "Windows" ],
+    "Dependencies": [],
+    "Modules": [
+        {
+            "Name": "SplashScreenEditor",
+            "Type": "Editor",
+            "LoadingPhase": "Earliest"
+        }
+    ]
+}

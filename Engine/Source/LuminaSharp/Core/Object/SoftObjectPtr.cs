@@ -30,7 +30,7 @@ namespace Lumina
 {
     using LuminaSharp;
 
-    // Mirror of FSoftObjectPath, a reference by virtual path that resolves on demand and never force-loads.
+    // Mirror of FSoftObjectPath, a reference by virtual path that never keeps its target alive.
     public struct FSoftObjectPath : ISoftObjectReference
     {
         public string Path;
@@ -44,18 +44,14 @@ namespace Lumina
 
         public readonly bool IsNull => string.IsNullOrEmpty(Path);
 
-        public readonly bool IsValid => !IsNull;
-
         public readonly string GetPath()
         {
             return Path ?? "";
         }
 
-        // True when the registry knows the path, without loading anything.
-        public readonly bool TryResolve()
-        {
-            return IsValid && CAssetLibrary.Exists(Path);
-        }
+        // Memory only, so null while the asset is unloaded or mid-load.
+        public readonly T? Get<T>() where T : NativeObject
+            => Wrapper<T>.ForObject((IntPtr)CAssetLibrary.Find(GetPath(), NativeClass<T>.Of.AsBase<NativeObject>()));
 
         public readonly T? LoadSynchronous<T>() where T : NativeObject => ObjectCore.LoadObject<T>(GetPath());
 
@@ -84,7 +80,10 @@ namespace Lumina
 
         public readonly bool IsNull => Path.IsNull;
 
-        public readonly bool IsValid => Path.IsValid;
+        public readonly T? Get()
+        {
+            return Path.Get<T>();
+        }
 
         public readonly string GetPath()
         {

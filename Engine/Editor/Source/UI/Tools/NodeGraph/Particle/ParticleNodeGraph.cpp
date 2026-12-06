@@ -10,7 +10,7 @@ namespace Lumina
     {
         for (const TStrongObjectPtr<CEdGraphNode>& Node : Nodes)
         {
-            Node->ClearError();
+            Node->ClearDiagnostics();
         }
 
         auto IsSink = [](CEdGraphNode* Node)
@@ -53,25 +53,5 @@ namespace Lumina
         }
         Compiler.Emit(Context, "}");
         Compiler.SetContext(Saved);
-    }
-
-    void CParticleNodeGraph::ValidateGraph()
-    {
-        Connections.Reset();
-        Connections.Reserve(16);
-
-        for (const auto& NodeRef : Nodes)
-        {
-            CEdGraphNode* Node = NodeRef.Get();
-            for (const auto& InputPinRef : Node->GetInputPins())
-            {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
-                {
-                    Connections.Add(InputPin->PinID);
-                    Connections.Add(Connection->PinID);
-                }
-            }
-        }
     }
 }

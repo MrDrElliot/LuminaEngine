@@ -283,11 +283,14 @@ namespace Lumina
 
 		ImGuiIO& io = ImGui::GetIO();
 
+    	// Ten fonts are cut from five files, so each file is read once.
+    	THashMap<FString, TVector<uint8>> FontFiles;
+
     	// The atlas takes a copy it owns, made with ImGui's allocator so ImGui can free it.
-    	auto AddFontFromVirtualPath = [&io] (FStringView Path, float Size, const ImFontConfig& Config, const ImWchar* Ranges = nullptr) -> ImFont*
+    	auto AddFontFromVirtualPath = [&io, &FontFiles] (FStringView Path, float Size, const ImFontConfig& Config, const ImWchar* Ranges = nullptr) -> ImFont*
     	{
-    		TVector<uint8> Bytes;
-    		if (!VFS::ReadFile(Bytes, Path) || Bytes.IsEmpty())
+    		TVector<uint8>& Bytes = FontFiles[FString(Path)];
+    		if (Bytes.IsEmpty() && (!VFS::ReadFile(Bytes, Path) || Bytes.IsEmpty()))
     		{
     			return nullptr;
     		}

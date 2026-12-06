@@ -5,6 +5,7 @@
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
 
 #include "MaterialNodePinHelpers.h"
+#include "Containers/StringFormat.h"
 
 namespace Lumina
 {
@@ -17,23 +18,33 @@ namespace Lumina
         InputPin->SetComponentMask(EComponentMask::RGBA);
     }
 
-    FStringView CMaterialExpression_ComponentMask::GetNodeDisplayName() const
+    FString CMaterialExpression_ComponentMask::GetNodeTitleText() const
     {
-        // Rebuilt into an inline-storage member so the returned view stays valid after this returns.
-        CachedDisplayName = "ComponentMask_";
-        if (R) CachedDisplayName.Append("R");
-        if (G) CachedDisplayName.Append("G");
-        if (B) CachedDisplayName.Append("B");
-        if (A) CachedDisplayName.Append("A");
-        return FStringView(*CachedDisplayName, CachedDisplayName.Len());
+        FString Channels;
+        if (R) Channels += "R";
+        if (G) Channels += "G";
+        if (B) Channels += "B";
+        if (A) Channels += "A";
+        return Format("Mask ({})", Channels.IsEmpty() ? FString("None") : Channels);
+    }
+
+    void CMaterialExpression_ComponentMask::GetFormerDisplayNames(TVector<FStringView>& OutNames) const
+    {
+        // The channels used to be part of the name pin ids hash, so a saved wire may carry any of these.
+        constexpr const char* kChannelNames[] =
+        {
+            "ComponentMask_",  "ComponentMask_R",  "ComponentMask_G",  "ComponentMask_RG",
+            "ComponentMask_B", "ComponentMask_RB", "ComponentMask_GB", "ComponentMask_RGB",
+            "ComponentMask_A", "ComponentMask_RA", "ComponentMask_GA", "ComponentMask_RGA",
+            "ComponentMask_BA", "ComponentMask_RBA", "ComponentMask_GBA", "ComponentMask_RGBA",
+        };
+        for (const char* Name : kChannelNames)
+        {
+            OutNames.Add(Name);
+        }
     }
 
     void CMaterialExpression_ComponentMask::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.ComponentMask(InputPin); }
-
-    ImVec2 CMaterialExpression_ComponentMask::GetMinNodeTitleBarSize() const
-    {
-        return ImVec2(22.0f, Super::GetMinNodeTitleBarSize().y);
-    }
 
     void CMaterialExpression_Append::BuildNode()
     {

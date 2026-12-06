@@ -118,6 +118,14 @@ namespace Lumina
         FUNCTION()
         static void MakeObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestLibrary>>& Out);
 
+        // New objects only the container holds, so a test can pin that each reference reaches its wrapper.
+        FUNCTION()
+        static void MakeOwnedObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestLibrary>>& Out);
+
+        // A new object only the return holds, so a test can pin that the reference reaches the wrapper.
+        FUNCTION()
+        static TStrongObjectPtr<CInteropTestLibrary> MakeOwnedObject();
+
         // Reads a class handle back, so a test can pin that a TSubclassOf argument arrives intact.
         FUNCTION()
         static FName ReadClassName(TSubclassOf<CInteropTestLibrary> Class);

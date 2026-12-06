@@ -92,7 +92,7 @@ namespace Lumina
         const FString Settings = CGameUserSettings::GetSettingsFilePath();
         FString Path = Paths::Parent(FStringView(*Settings, Settings.Len()), true);
 
-        // A packaged game creates the device before it knows its project name, which would share one cache across games.
+        // With no project known every game would share one cache, so the executable names it instead.
         if (Global::GEngine == nullptr || (Global::GEngine->GetProjectPath().IsEmpty() && Global::GEngine->GetProjectName().IsEmpty()))
         {
             Path = Paths::Parent(FStringView(*Path, Path.Len()), true);
@@ -623,6 +623,8 @@ namespace Lumina
         RHI::Retire(HDREncodePipeline);
         HDREncodePipeline = {};
 
+        // Released here since members outlive the device, which FreeDevice ends.
+        InFlightWindowCapture = {};
         SwapchainTarget.Shutdown();
         RHI::FreeDevice();
     }
@@ -973,7 +975,7 @@ namespace Lumina
         }
 
         const uint64 Bytes = (uint64)Extent.x * Extent.y * 4u;
-        const RHI::FGPUAllocation Readback = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
+        RHI::FUniqueGPUAllocation Readback = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
         if (Readback.Gpu == 0)
         {
             return;
@@ -1012,7 +1014,7 @@ namespace Lumina
             RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
             RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
 
-        InFlightWindowCapture = { RequestedWindowCapture, Readback, Extent, FrameIndex };
+        InFlightWindowCapture = { RequestedWindowCapture, Move(Readback), Extent, FrameIndex };
         RequestedWindowCapture = 0;
     }
 
@@ -1035,7 +1037,6 @@ namespace Lumina
             CompletedWindowCaptureTicket = InFlightWindowCapture.Ticket;
         }
 
-        RHI::Retire(InFlightWindowCapture.Readback);
         InFlightWindowCapture = {};
     }
 

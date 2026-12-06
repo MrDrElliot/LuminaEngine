@@ -222,7 +222,7 @@ namespace Lumina::ShapeHandles
             float TFar  = ( ExtentAxis[Axis] - OriginAxis[Axis]) / DirectionAxis[Axis];
             if (TNear > TFar)
             {
-                ElementOps::SwapElements(TNear, TFar);
+                Memory::Swap(TNear, TFar);
             }
 
             TMin = Math::Max(TMin, TNear);

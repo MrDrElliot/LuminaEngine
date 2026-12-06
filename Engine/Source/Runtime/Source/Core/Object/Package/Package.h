@@ -246,11 +246,14 @@ namespace Lumina
         // Idempotent, returning shells marked OF_NeedsLoad whose objects are not yet serialized.
         RUNTIME_API static CPackage* LoadPackage(FStringView Path);
 
-        // Parallel phased load of RootGUID and its hard closure, falling back to the inline load when unregistered.
+        // Parallel phased load of RootGUID and its hard closure, and null when the registry does not know it.
         RUNTIME_API static CObject* LoadAssetGraph(const FGuid& RootGUID);
 
         // One phased load over every root's hard closure, so shared dependencies load once; anything already loaded is skipped with its subtree.
         RUNTIME_API static void LoadAssetGraph(TSpan<const FGuid> Roots);
+
+        // True on a thread running a load, where waiting on another load could wait on this one.
+        RUNTIME_API static bool IsLoadingOnThisThread();
 
         RUNTIME_API static bool SavePackage(CPackage* Package, FStringView Path);
 
@@ -311,9 +314,6 @@ namespace Lumina
         void WriteImports(FPackageSaver& Ar, FPackageHeader& Header, FSaveContext& SaveContext);
         void WriteExports(FPackageSaver& Ar, FPackageHeader& Header, FSaveContext& SaveContext);
                 
-        // Serializes the object's data, and does nothing unless OF_NeedsLoad is set.
-        RUNTIME_API void LoadObject(CObject* Object);
-
         // Runs Object's owed PostLoad, waiting out one already running elsewhere; true only when this call ran it.
         RUNTIME_API static bool ConditionalPostLoad(CObject* Object);
         RUNTIME_API CObject* LoadObject(const FGuid& GUID);
@@ -342,6 +342,9 @@ namespace Lumina
 
         // Takes Object's last strong reference when it is an export of a package with unsaved edits, since a save would otherwise read it back from the stale file.
         static bool RetainUnsavedExport(CObjectBase* Object);
+
+        // Owns an object made into this package until the next save or discard, so one nothing else holds yet survives to be written.
+        RUNTIME_API void HoldUnsaved(CObject* Object);
 
         template<typename T>
         static void AddPackageExt(T& String)
@@ -393,12 +396,14 @@ namespace Lumina
         // Reads one export's data and marks OF_NeedsPostLoad, which is what splits serialize from PostLoad.
         void SerializeObject(CObject* Object, FLoadRequest& Request);
 
+        // Serializes the object's data, and does nothing unless OF_NeedsLoad is set.
+        void LoadObject(CObject* Object);
         void LoadObject(CObject* Object, FLoadRequest& Request);
         CObject* LoadObject(const FGuid& GUID, FLoadRequest& Request);
         CObject* IndexToObject(const FObjectPackageIndex& Index, FLoadRequest& Request);
 
-        // StaticLoadObject that keeps the request, so an import loaded mid-graph defers like the rest.
-        static CObject* LoadImport(const FGuid& GUID, FLoadRequest& Request);
+        // Brings in every hard import that is not in memory, so the references read next find them.
+        void LoadHardImports();
 
         // Drops this package's reference to the cached bytes once every export is resident, never a reader's.
         void ConditionalDropLoader();

@@ -21,7 +21,7 @@
 
 namespace Lumina
 {
-    CObject* CTextureFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CTextureFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CTexture>(Package, Name);
     }

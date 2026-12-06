@@ -51,17 +51,17 @@ namespace Lumina::Screenshot
 
             if (Source == ECaptureSource::SceneHDR)
             {
-                return Renderer->GetPrimaryNamedImage(FDefaultSceneRenderer::ENamedImage::HDR);
+                return Renderer->GetPrimaryNamedImage(FDefaultSceneRenderer::ENamedImage::HDR).Borrow();
             }
 
             // Final display-referred output (what the editor viewport shows).
-            return Renderer->GetDisplayImage();
+            return Renderer->GetDisplayImage().Borrow();
         }
 
         bool ReadImageBytes(const FSceneImage& Image, TVector<uint8>& OutBytes, FString& OutError)
         {
             const uint64 Size = (uint64)Image.GetSizeX() * Image.GetSizeY() * RHI::Format::BytesPerBlock(Image.Desc.Format);
-            const RHI::FGPUAllocation Readback = RHI::Malloc(Size, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
+            const RHI::FUniqueGPUAllocation Readback = RHI::Malloc(Size, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
             if (Readback.Gpu == 0)
             {
                 OutError = "Failed to allocate a readback buffer.";
@@ -88,7 +88,6 @@ namespace Lumina::Screenshot
                 OutBytes.SetNum(IntCastChecked<int32>(Size));
                 Memory::Memcpy(OutBytes.GetData(), Mapped, (size_t)Size);
             }
-            RHI::Retire(Readback);
 
             if (Mapped == nullptr)
             {

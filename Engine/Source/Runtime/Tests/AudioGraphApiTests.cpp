@@ -45,7 +45,7 @@ TEST(AudioGraphApi, PersistenceComesFromTheSoundNotTheLoopFlag)
     Source.bLooping = true;
     EXPECT_TRUE(Source.IsPersistent());
 
-    CAudioGraph* Graph = NewObject<CAudioGraph>();
+    TStrongObjectPtr<CAudioGraph> Graph = NewObject<CAudioGraph>();
     Source.Sound = Graph;
 
     // An uncompiled graph has no wired On Finished, so it reads as endless whatever bLooping says.

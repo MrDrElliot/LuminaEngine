@@ -17,7 +17,6 @@ namespace Lumina
             : Inner(Move(InInner))
         {}
 
-        ENetworkBackend GetBackend() const override { return Inner->GetBackend(); }
         bool StartServer(const FListenParams& Params) override { return Inner->StartServer(Params); }
         FConnectionHandle ConnectToServer(const FConnectParams& Params) override { return Inner->ConnectToServer(Params); }
         bool IsServer() const override { return Inner->IsServer(); }

@@ -10,6 +10,7 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ScriptClass.h"
 #include "Log/Log.h"
+#include "Scripting/DotNet/LayoutRegistry.h"
 #include "World/ECS/EventQueue.h"
 #include "World/Entity/Components/Component.h"
 #include "World/World.h"
@@ -61,14 +62,11 @@ namespace Lumina
             int32                NumRequires = 0;
         };
 
-        static_assert(offsetof(FManagedSystemParam, Cursor) == 8 && offsetof(FManagedSystemParam, Kind) == 16
-            && offsetof(FManagedSystemParam, EventType) == 20 && offsetof(FManagedSystemParam, NumIncludes) == 24
-            && offsetof(FManagedSystemParam, LastRunTick) == 28 && offsetof(FManagedSystemParam, Includes) == 32
-            && offsetof(FManagedSystemParam, WriteMask) == 96 && offsetof(FManagedSystemParam, AddedMask) == 100
-            && offsetof(FManagedSystemParam, NumExcludes) == 104 && offsetof(FManagedSystemParam, NumFilters) == 108
-            && offsetof(FManagedSystemParam, Excludes) == 112 && offsetof(FManagedSystemParam, Filters) == 144
-            && offsetof(FManagedSystemParam, Requires) == 176 && offsetof(FManagedSystemParam, NumRequires) == 208
-            && sizeof(FManagedSystemParam) == 216);
+        LE_REGISTER_LAYOUT_FIELDS("ECS.SystemParam", FManagedSystemParam, World, Cursor, Kind, EventType, NumIncludes, LastRunTick, Includes, WriteMask, AddedMask,
+                                  NumExcludes, NumFilters, Excludes, Filters, Requires, NumRequires);
+        LE_REGISTER_CONSTANT("ECS.SystemParam.KindBound", EManagedParamKind::Bound);
+        LE_REGISTER_CONSTANT("ECS.SystemParam.KindQuery", EManagedParamKind::Query);
+        LE_REGISTER_CONSTANT("ECS.SystemParam.KindEventReader", EManagedParamKind::EventReader);
 
         // As TQuery declares its terms: each include by its access, each filter as a tracked read, and an exclude not at all.
         void DeclareManagedQuery(const FManagedSystemParam& Param, FSystemAccess& Access)
@@ -584,7 +582,7 @@ namespace Lumina
                     return;
                 }
 
-                CEntitySystem* System = NewObject<CEntitySystem>(Class);
+                TStrongObjectPtr<CEntitySystem> System = NewObject<CEntitySystem>(Class);
                 if (System == nullptr)
                 {
                     LOG_WARN("Entity system '{}' could not be created.", Class->GetName());

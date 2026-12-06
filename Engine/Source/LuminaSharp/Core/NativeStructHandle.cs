@@ -6,8 +6,6 @@ namespace LuminaSharp;
 // The native memory a struct handle views. One fetched from an entity tracks its pool, so a kept handle survives the pool moving.
 public readonly unsafe struct NativeRef : IEquatable<NativeRef>
 {
-    private const uint DeadEpoch = 0xFFFFFFFFu;
-
     private readonly nint Base;
     private readonly uint* EpochSlot;
     private readonly ulong WorldHandle;
@@ -104,7 +102,7 @@ public readonly unsafe struct NativeRef : IEquatable<NativeRef>
     private static nint Resolve(uint* EpochSlot, ulong WorldHandle, uint EntityId, nint Ops, bool bThrow, bool bWrite)
     {
         nint Pointer = 0;
-        if (*EpochSlot != DeadEpoch)
+        if (*EpochSlot != EcsLayout.DeadLayoutEpoch)
         {
             uint* Slot;
             Pointer = bWrite ? Native.GetComponentTracked(WorldHandle, EntityId, Ops, &Slot) : Native.GetComponentRead(WorldHandle, EntityId, Ops, &Slot);
@@ -112,7 +110,7 @@ public readonly unsafe struct NativeRef : IEquatable<NativeRef>
 
         if (Pointer == 0 && bThrow)
         {
-            throw new InvalidOperationException($"The component is not on entity {EntityId & 0xFFFFF}; it was never added, was removed, or its world was destroyed.");
+            throw new InvalidOperationException($"The component is not on entity {EntityId & EcsLayout.EntityIndexMask}; it was never added, was removed, or its world was destroyed.");
         }
         return Pointer;
     }

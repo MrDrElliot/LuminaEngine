@@ -58,7 +58,7 @@ namespace
     // Every bone rotates and a quarter of them translate, at 30 keys a second like an imported clip.
     CAnimation* MakeBenchClip(const FSkeletonResource& Skeleton, float Duration, float Seed)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = Duration;
 

@@ -84,6 +84,22 @@ namespace Lumina
         FUNCTION()
         void GetConnections(TVector<uint32>& OutConnections);
 
+        // Where a connection comes from, an IP and port or a Steam address. A client asking with 0 gets its host.
+        FUNCTION()
+        FString GetConnectionAddress(uint32 ConnectionId);
+
+        // Round trip to a connection in milliseconds. A client asking with 0 gets its host.
+        FUNCTION()
+        uint32 GetPing(uint32 ConnectionId);
+
+        // Host only. An option the client put on the address it joined with, such as name in host?name=Ada.
+        FUNCTION()
+        FString GetConnectionOption(uint32 ConnectionId, const FString& Key);
+
+        // Host only. Removes a client, which hears Kicked, or Banned when bBan also refuses it for the rest of this run.
+        FUNCTION()
+        bool Kick(uint32 ConnectionId, bool bBan = false);
+
         // Needs an SNetworkComponent on the entity.
         FUNCTION()
         bool IsEntityNetworked(ECS::FEntity Entity);

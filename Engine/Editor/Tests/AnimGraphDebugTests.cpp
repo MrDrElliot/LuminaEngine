@@ -21,7 +21,7 @@ namespace
     template<typename T>
     T* AddAnimNode(CAnimationGraphNodeGraph* Graph, CPackage* Package, const char* Name)
     {
-        T* Node = NewObject<T>(Package, Name);
+        T* Node = NewObjectUnowned<T>(Package, Name);
         Graph->AddNode(Node);
         return Node;
     }
@@ -36,7 +36,7 @@ TEST(AnimGraphDebug, PoseWeightsFollowTheBlendAlpha)
     CAnimGraphNode_ClipPlayer::StaticClass()->GetDefaultObject();
 
     CPackage* Package = CPackage::CreatePackage("/AnimGraphDebug/Weights");
-    CAnimationGraphNodeGraph* Graph = NewObject<CAnimationGraphNodeGraph>(Package, "Graph");
+    CAnimationGraphNodeGraph* Graph = NewObjectUnowned<CAnimationGraphNodeGraph>(Package, "Graph");
     Graph->EnsureSetup();
 
     CAnimGraphNode_Output* Output = nullptr;
@@ -87,8 +87,8 @@ TEST(AnimGraphDebug, CrowdViewMarksSkippedOverlays)
     CAnimGraphNode_FloatConstant::StaticClass()->GetDefaultObject();
 
     CPackage* Package = CPackage::CreatePackage("/AnimGraphDebug/Crowd");
-    CAnimationGraph* Asset = NewObject<CAnimationGraph>(Package, "Asset");
-    CAnimationGraphNodeGraph* Graph = NewObject<CAnimationGraphNodeGraph>(Package, "Graph");
+    CAnimationGraph* Asset = NewObjectUnowned<CAnimationGraph>(Package, "Asset");
+    CAnimationGraphNodeGraph* Graph = NewObjectUnowned<CAnimationGraphNodeGraph>(Package, "Graph");
     Graph->EnsureSetup();
 
     CAnimGraphNode_Output* Output = nullptr;

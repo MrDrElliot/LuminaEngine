@@ -5,6 +5,7 @@
 // Immediate destruction, reached only from the retire drain once the GPU is done with the object.
 namespace Lumina::RHI::Internal
 {
+    void PreloadDriver();
     void CreateDevice(const FDeviceDesc& Desc);
     void FreeDevice();
 

@@ -13,7 +13,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
         CClass* GetAssetClass() const override { return CMaterialInstance::StaticClass(); }
         FString GetCategory() const override { return "Material"; }
         FString GetAssetName() const override { return "Material Instance"; }

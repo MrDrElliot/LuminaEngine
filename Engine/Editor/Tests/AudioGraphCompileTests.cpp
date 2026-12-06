@@ -24,7 +24,7 @@ namespace
         CAudioNode_WavePlayer::StaticClass()->GetDefaultObject();
         CAudioNode_RandomWave::StaticClass()->GetDefaultObject();
 
-        CAudioNodeGraph* Graph = NewObject<CAudioNodeGraph>(CPackage::CreatePackage(PackagePath), "Graph");
+        CAudioNodeGraph* Graph = NewObjectUnowned<CAudioNodeGraph>(CPackage::CreatePackage(PackagePath), "Graph");
         Graph->Initialize();
         return Graph;
     }
@@ -98,8 +98,8 @@ TEST(AudioGraphCompile, RandomWaveListBecomesWaveSlots)
     CAudioNodeGraph* Graph = MakeAudioNodeGraph("/AudioGraphCompile/RandomWave");
     CPackage* Package = Graph->GetPackage();
 
-    CAudioStream* WaveA = NewObject<CAudioStream>(Package, "WaveA");
-    CAudioStream* WaveB = NewObject<CAudioStream>(Package, "WaveB");
+    TStrongObjectPtr<CAudioStream> WaveA = NewObject<CAudioStream>(Package, "WaveA");
+    TStrongObjectPtr<CAudioStream> WaveB = NewObject<CAudioStream>(Package, "WaveB");
 
     CAudioNode_RandomWave* Picker = Cast<CAudioNode_RandomWave>(Graph->CreateNode(CAudioNode_RandomWave::StaticClass()));
     CAudioNode_WavePlayer* Player = Cast<CAudioNode_WavePlayer>(Graph->CreateNode(CAudioNode_WavePlayer::StaticClass()));

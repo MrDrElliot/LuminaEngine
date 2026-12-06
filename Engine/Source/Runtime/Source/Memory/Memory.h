@@ -110,6 +110,12 @@ namespace Lumina::Memory
     NODISCARD RUNTIME_API size_t GetCommittedMemory();
     NODISCARD RUNTIME_API bool UsesHugePages();
 
+    // Address space with nothing behind it until VirtualCommit backs a page-aligned range, which then reads as zeros.
+    NODISCARD RUNTIME_API void* VirtualReserve(size_t Bytes);
+    NODISCARD RUNTIME_API bool VirtualCommit(void* Address, size_t Bytes);
+    RUNTIME_API void VirtualRelease(void* Address, size_t Bytes);
+    NODISCARD RUNTIME_API size_t GetVirtualPageSize();
+
     // Writes the allocator's per-thread, per-size-class statistics as text, for diffing two points in a session.
     RUNTIME_API bool DumpAllocatorStatistics(const char* Path);
 

@@ -92,6 +92,18 @@ namespace Lumina
         PROPERTY(Editable, Category = "Multiple Scattering", ClampMin = 0.0f, ClampMax = 1.0f, Delta = 0.01f)
         float MultiScatterShadowLeak = 0.5f;
 
+        // Returns scene light the fog scatters out of the view as a soft glow around its source, so lamps and bright surfaces bloom into the fog.
+        PROPERTY(Editable, Category = "Screen Space Scattering")
+        bool bScreenSpaceScattering = true;
+
+        // Share of the scattered scene light that comes back as glow. 1 keeps all of it, above 1 exaggerates it.
+        PROPERTY(Editable, Category = "Screen Space Scattering", ClampMin = 0.0f, ClampMax = 4.0f, Delta = 0.01f, EditCondition = "bScreenSpaceScattering")
+        float ScreenScatteringIntensity = 1.0f;
+
+        // How far the glow spreads across the view, from a tight halo to a haze that fills it.
+        PROPERTY(Editable, Category = "Screen Space Scattering", ClampMin = 0.0f, ClampMax = 1.0f, Delta = 0.01f, EditCondition = "bScreenSpaceScattering")
+        float ScreenScatteringRadius = 0.6f;
+
         /** Break the fog into drifting banks instead of a perfectly smooth exponential profile. */
         PROPERTY(Editable, Category = "Density Noise")
         bool bDensityNoise = false;

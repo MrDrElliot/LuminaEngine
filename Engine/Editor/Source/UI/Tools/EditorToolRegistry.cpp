@@ -87,6 +87,18 @@ namespace Lumina
         FileEditors.Emplace(Move(Normalized), Move(Factory), Owner);
     }
 
+    void FEditorToolRegistry::RegisterCodeDocumentView(FStringView Extension, FCodeDocumentViewFactory Factory, FName Owner)
+    {
+        if (Extension.IsEmpty() || !Factory)
+        {
+            LOG_WARN("[EditorToolRegistry] Ignoring a code document view registration from {} with no extension or no factory.",
+                DescribeOwner(Owner));
+            return;
+        }
+
+        CodeViews.Add(FCodeViewRegistration{ NormalizeExtension(Extension), Move(Factory), Owner });
+    }
+
     bool FEditorToolRegistry::UnregisterAssetEditor(CClass* AssetClass)
     {
         if (AssetClass == nullptr)
@@ -153,6 +165,8 @@ namespace Lumina
             }
         }
 
+        Removed += (int32)CodeViews.RemoveAll([Owner](const FCodeViewRegistration& View) { return View.Owner == Owner; });
+
         LOG_INFO("[EditorToolRegistry] Unregistered {} editor(s) owned by {}.", Removed, Owner);
 
         return Removed;
@@ -187,6 +201,26 @@ namespace Lumina
         if (Itr != nullptr)
         {
             return Itr->Factory(Context, VirtualPath);
+        }
+
+        return nullptr;
+    }
+
+    TUniquePtr<ICodeDocumentView> FEditorToolRegistry::CreateCodeDocumentView(FStringView VirtualPath) const
+    {
+        const FString Ext = NormalizeExtension(VFS::Extension(VirtualPath));
+
+        for (int32 Index = CodeViews.Num() - 1; Index >= 0; --Index)
+        {
+            const FCodeViewRegistration& View = CodeViews[Index];
+            if (View.Extension != Ext)
+            {
+                continue;
+            }
+            if (TUniquePtr<ICodeDocumentView> Created = View.Factory(VirtualPath))
+            {
+                return Created;
+            }
         }
 
         return nullptr;

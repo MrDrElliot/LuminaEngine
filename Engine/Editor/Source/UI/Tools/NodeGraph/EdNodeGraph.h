@@ -116,7 +116,8 @@ namespace Lumina
         virtual void DrawNodeContextMenu(CEdGraphNode* Node);
         virtual void DrawPinContextMenu(CEdNodeGraphPin* Pin);
 
-        virtual void ValidateGraph()  { }
+        // Rebuilds the saved link list from the pins, so an override calls this before reconciling data keyed off links.
+        virtual void ValidateGraph();
 
         virtual CEdGraphNode* CreateNode(CClass* NodeClass, FName Variant = FName());
 
@@ -197,7 +198,7 @@ namespace Lumina
         void SelectDeadNodes();
         void DeleteDeadNodes();
 
-        // Lays the graph out in columns by distance from its roots, using the sizes the nodes last drew at.
+        // Lays out what reaches a root in columns by distance from it and the rest as a block underneath, at the sizes last drawn.
         void TidyGraph();
 
         // Meaningless in a graph with no declared root, since nothing there can be measured as dead.
@@ -280,6 +281,9 @@ namespace Lumina
 
         // A transparent wire is left for the graph to draw itself in DrawGraphOverlay.
         virtual void GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const;
+
+        // Pin and wire sizes for this canvas, read once a frame. The base answers with the user's preference.
+        virtual FGraphStyle GetGraphStyle() const;
 
         // The color an output's wires carry, which for a reroute is whatever feeds it.
         ImU32 GetWireColor(const CEdNodeGraphPin* OutputPin) const;
@@ -397,8 +401,8 @@ namespace Lumina
         // Restates each comment's title in screen space once the canvas is zoomed out too far to read it.
         void DrawCommentHints();
 
-        // Spells out a failing node's error right under it, so it is read in the graph rather than found in a log.
-        void DrawNodeErrorBubble(const CEdGraphNode* Node);
+        // Spells out every problem a compile found on a node right under it, so it is read in the graph rather than found in a log.
+        void DrawNodeDiagnostics(const CEdGraphNode* Node);
 
         // C wraps the selection in a comment.
         void HandleCommentShortcut();
@@ -562,6 +566,7 @@ namespace Lumina
     private:
 
         FGraphEditor Editor;
+        FGraphStyle  Style;
 
         // Set each frame by an asset editor's debug overlay; default is "off".
         FGraphDebugContext DebugContext;

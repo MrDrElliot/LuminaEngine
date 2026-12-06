@@ -1,11 +1,12 @@
 using System;
 using System.Reflection;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace LuminaSharp;
 
-// Compares every [NativeLayout] mirror's managed size with the native one at boot.
+// Compares every [NativeLayout] mirror and [NativeConstant] with what native registered for it, at boot.
 internal static unsafe partial class LayoutValidator
 {
     private static readonly MethodInfo SizeOf =
@@ -32,6 +33,7 @@ internal static unsafe partial class LayoutValidator
 
         foreach (Type Type in Types)
         {
+            ValidateConstants(Type, Failures);
             NativeLayoutAttribute? Attribute = Type.GetCustomAttribute<NativeLayoutAttribute>();
 
             if (Attribute == null)
@@ -52,17 +54,15 @@ internal static unsafe partial class LayoutValidator
             }
 
             int ManagedSize = (int)SizeOf.MakeGenericMethod(Type).Invoke(null, null)!;
-            int NativeBytes = Lumina.CScriptInteropLibrary.GetMirrorSize(Attribute.NativeType);
-
-            if (NativeBytes < 0)
+            if (!TryFindNative(Attribute.NativeType, out int NativeBytes))
             {
                 Failures.Append($"\n  - {Type.FullName}: native type '{Attribute.NativeType}' is not registered (LE_REGISTER_LAYOUT missing).");
             }
             else if (NativeBytes != ManagedSize)
             {
-                Failures.Append($"\n  - {Type.FullName}: SIZE MISMATCH, C# is {ManagedSize} bytes, native '{Attribute.NativeType}' is {NativeBytes} bytes.");
+                Failures.Append($"\n  - {Type.FullName}: size mismatch, C# is {ManagedSize} bytes, native '{Attribute.NativeType}' is {NativeBytes} bytes.");
             }
-            else
+            else if (FieldsMatch(Type, Attribute.NativeType, Failures))
             {
                 Validated++;
             }
@@ -127,6 +127,66 @@ internal static unsafe partial class LayoutValidator
 
         Debug.Log($"Interop layout validated: {Validated} native mirrors + {PropertyTypes.Length} EPropertyType + {FlagsChecked} EPropertyFlags members match native.");
         return true;
+    }
+
+    private static bool TryFindNative(string Key, out int Value)
+    {
+        int Found = 0;
+        bool bFound = Native.FindLayoutValue(Key, &Found) != 0;
+        Value = Found;
+        return bFound;
+    }
+
+    // A mirror native registered field by field also has to hold the same fields at the same offsets.
+    private static bool FieldsMatch(Type Type, string Key, StringBuilder Failures)
+    {
+        if (!TryFindNative(Key + "#", out int NativeCount))
+        {
+            return true;
+        }
+
+        FieldInfo[] Fields = Type.GetFields(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic);
+        bool bMatch = Fields.Length == NativeCount;
+        if (!bMatch)
+        {
+            Failures.Append($"\n  - {Type.FullName}: {Fields.Length} fields in C# but native '{Key}' has {NativeCount}.");
+        }
+        foreach (FieldInfo Field in Fields)
+        {
+            int ManagedOffset = (int)Marshal.OffsetOf(Type, Field.Name);
+            if (!TryFindNative($"{Key}.{Field.Name}", out int NativeOffset))
+            {
+                Failures.Append($"\n  - {Type.FullName}.{Field.Name}: native '{Key}' has no field of that name.");
+                bMatch = false;
+            }
+            else if (NativeOffset != ManagedOffset)
+            {
+                Failures.Append($"\n  - {Type.FullName}.{Field.Name}: at offset {ManagedOffset} in C# but {NativeOffset} in native '{Key}'.");
+                bMatch = false;
+            }
+        }
+        return bMatch;
+    }
+
+    private static void ValidateConstants(Type Type, StringBuilder Failures)
+    {
+        foreach (FieldInfo Field in Type.GetFields(BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
+        {
+            if (!Field.IsLiteral || Field.GetCustomAttribute<NativeConstantAttribute>() is not { } Constant)
+            {
+                continue;
+            }
+
+            int Managed = unchecked((int)Convert.ToInt64(Field.GetRawConstantValue()));
+            if (!TryFindNative(Constant.Key, out int NativeValue))
+            {
+                Failures.Append($"\n  - {Type.FullName}.{Field.Name}: native constant '{Constant.Key}' is not registered (LE_REGISTER_CONSTANT missing).");
+            }
+            else if (NativeValue != Managed)
+            {
+                Failures.Append($"\n  - {Type.FullName}.{Field.Name}: {Managed} in C# but native '{Constant.Key}' is {NativeValue}.");
+            }
+        }
     }
 
     // A module that is not loaded has nothing to disagree with, so only a loaded module with another hash fails.

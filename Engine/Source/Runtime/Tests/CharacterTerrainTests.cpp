@@ -46,7 +46,7 @@ namespace
         FTerrainWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("CharacterTerrainTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("CharacterTerrainTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);

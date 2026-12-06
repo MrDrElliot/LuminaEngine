@@ -2,9 +2,9 @@
 #include <bit>
 #include "GUID.h"
 
-#include "Containers/ElementOps.h"
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Math/Random.h"
+#include "Memory/Swap.h"
 
 #if defined(_WIN32)
 #include <objbase.h>
@@ -306,7 +306,7 @@ namespace Lumina
     
     void FGuid::Swap(FGuid& other) noexcept
     {
-        ElementOps::SwapElements(Bytes, other.Bytes);
+        Memory::Swap(Bytes, other.Bytes);
     }
 
     size_t FGuid::Hash() const noexcept

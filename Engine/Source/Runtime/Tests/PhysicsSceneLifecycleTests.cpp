@@ -28,7 +28,7 @@ namespace
         void SetUp() override
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Registry = &World->GetEntityRegistry();
             Scene = MakeUnique<Physics::FBox3DPhysicsScene>(World);
             Scene->Simulate();
@@ -224,7 +224,7 @@ TEST_F(PhysicsSceneLifecycle, MeshCollidersFollowReimportedGeometry)
 {
     for (bool bConvex : { true, false })
     {
-        CStaticMesh* Mesh = NewObject<CStaticMesh>();
+        TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
         Mesh->SetMeshResource(MakeCubeResource(1.0f));
 
         const ECS::FEntity Entity = Registry->Create();
@@ -372,7 +372,7 @@ TEST_F(PhysicsSceneLifecycle, AWorldWithNoPhysicsSceneFreesCommittedTriangles)
 
 TEST_F(PhysicsSceneLifecycle, RebuiltAndDestroyedBodiesFreeTheGeometryBuiltForThem)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
     Mesh->SetMeshResource(MakeCubeResource(1.0f));
     SMeshCollision& Collision = Mesh->Collision;
     Collision.bUseTriangleMesh = true;
@@ -446,7 +446,7 @@ TEST_F(PhysicsSceneLifecycle, BodiesPastTheCapWarnOnceAndLeaveExistingBodiesAlon
     ASSERT_EQ(Scene->GetBodyCount(), 2u);
 
     Logging::ClearLogQueue();
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>();
     Mesh->SetMeshResource(MakeCubeResource(1.0f));
     const ECS::FEntity Owner = Registry->Create();
     Physics::FStaticInstanceDesc Instances[3];

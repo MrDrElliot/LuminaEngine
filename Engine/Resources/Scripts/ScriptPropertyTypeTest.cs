@@ -329,7 +329,7 @@ public class ScriptPropertyTypeTest : CEntityScript
         Check("FSoftObjectPath", AssetValue.Path == "/Engine/Resources/Content/SomeOtherAsset", AssetValue.Path);
 
         AssetValue = new FSoftObjectPath("");
-        Check("FSoftObjectPath (cleared)", !AssetValue.IsValid, "invalid");
+        Check("FSoftObjectPath (cleared)", AssetValue.IsNull, "invalid");
 
         AssetValue = Saved;
 
@@ -340,7 +340,7 @@ public class ScriptPropertyTypeTest : CEntityScript
         Check("TSoftObjectPtr", TextureRef.Path.Path == "/Engine/Resources/Content/SomeTexture", TextureRef.Path.Path);
 
         TextureRef = new TSoftObjectPtr<CTexture>("");
-        Check("TSoftObjectPtr (cleared)", !TextureRef.IsValid, "invalid");
+        Check("TSoftObjectPtr (cleared)", TextureRef.IsNull, "invalid");
 
         TextureRef = SavedTexture;
     }
@@ -462,7 +462,7 @@ public class ScriptPropertyTypeTest : CEntityScript
         TextureList.Add(default);
         Check("TVector<TSoftObjectPtr> read", TextureList.Count == 2 && TextureList.Get(0).Path.Path == "/Engine/Resources/Content/DefaultTexture",
             TextureList.Count.ToString());
-        Check("TVector<TSoftObjectPtr> empty element", !TextureList.Get(1).IsValid, "invalid");
+        Check("TVector<TSoftObjectPtr> empty element", TextureList.Get(1).IsNull, "invalid");
         TextureList.Set(1, new TSoftObjectPtr<CTexture>("/Engine/Resources/Content/SomeTexture"));
         Check("TVector<TSoftObjectPtr> set", TextureList.Get(1).Path.Path == "/Engine/Resources/Content/SomeTexture", TextureList.Get(1).Path.Path);
 

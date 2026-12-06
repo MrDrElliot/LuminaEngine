@@ -24,7 +24,7 @@ namespace Lumina
 
         // A new object of the class it was saved as, or null when the slot is empty, unreadable or that class is gone.
         FUNCTION()
-        static CSaveGame* LoadGameFromSlot(const FString& SlotName, int32 UserIndex);
+        static TStrongObjectPtr<CSaveGame> LoadGameFromSlot(const FString& SlotName, int32 UserIndex);
 
         FUNCTION()
         static bool DoesSaveGameExist(const FString& SlotName, int32 UserIndex);
@@ -42,6 +42,6 @@ namespace Lumina
         static void GetSlotNames(int32 UserIndex, TVector<FString>& OutSlots);
 
         static bool SaveGameToBytes(CSaveGame* SaveGame, TVector<uint8>& OutBytes);
-        static CSaveGame* LoadGameFromBytes(const TVector<uint8>& Bytes);
+        static TStrongObjectPtr<CSaveGame> LoadGameFromBytes(const TVector<uint8>& Bytes);
     };
 }

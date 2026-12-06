@@ -33,7 +33,7 @@ namespace Lumina
     {
         bool IsResident(const CObject* Object)
         {
-            return Object != nullptr && !Object->HasAnyFlag(OF_NeedsLoad | OF_Loading | OF_NeedsPostLoad);
+            return Object != nullptr && Object->IsFullyLoaded();
         }
 
         void RecordRequest(const FAssetData* Data, double DurationMs, EAssetLoadOutcome Outcome)
@@ -288,10 +288,7 @@ namespace Lumina
         CObject* Object = FindObject<CObject>(Asset);
         if (!IsResident(Object) && Data != nullptr)
         {
-            if (CPackage* Package = CPackage::LoadPackage(Data->Path))
-            {
-                Object = Package->LoadObject(Asset);
-            }
+            Object = CPackage::LoadAssetGraph(Asset);
         }
         RecordRequest(Data.Get(), PlatformTime::ToMilliseconds(PlatformTime::Cycles() - Start),
             Object != nullptr ? EAssetLoadOutcome::Loaded : EAssetLoadOutcome::Failed);
@@ -314,7 +311,7 @@ namespace Lumina
             {
                 State.Done.Signal();
 
-                // The game thread takes the last reference, since dropping one can destroy what it holds.
+                // Callbacks run on the game thread, so the load moves there along with its reference.
                 MainThread::Enqueue([Load = Move(Waiter.Load)]() mutable
                 {
                     FAssetHandle Handle;
@@ -332,17 +329,25 @@ namespace Lumina
             return Object;
         }
 
+        bool bStarted = false;
         {
             FScopeLock Lock(RequestMutex);
-            if (InFlight.Contains(Asset))
-            {
-                // Joining would deadlock a PostLoad that loads what is mid-load, and the import resolves it anyway.
-                return FindObject<CObject>(Asset);
-            }
-            InFlight.FindOrAdd(Asset);
+            bStarted = InFlight.TryAdd(Asset);
         }
-        PerformLoad(Asset);
-        return FindObject<CObject>(Asset);
+        if (bStarted)
+        {
+            PerformLoad(Asset);
+            return FindObject<CObject>(Asset);
+        }
+
+        // The running load may be waiting on this thread, so a load in progress here answers with what it has so far.
+        if (CPackage::IsLoadingOnThisThread())
+        {
+            return FindObject<CObject>(Asset);
+        }
+
+        // The phase claims share the running load's work, so this returns only once every object in the closure is done.
+        return CPackage::LoadAssetGraph(Asset);
     }
 
     void FAssetManager::RebuildGroupsIfDirty()

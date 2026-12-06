@@ -105,7 +105,7 @@ namespace Lumina
             return Handle;
         }
 
-        bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle)
+        bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle, int32 HandedReferences)
         {
             if (Object == nullptr || WeakHandle == nullptr || Object->ManagedInstanceSlot == Constants::kIndexNone)
             {
@@ -119,7 +119,7 @@ namespace Lumina
                 FScopeLock Lock(Mutex);
 
                 const int32 Slot = Object->ManagedInstanceSlot;
-                if (!IsValidSlot(Slot) || !ScriptTwin[Slot] || WeakTwin[Slot] || Object->GetStrongRefCount() != 0)
+                if (!IsValidSlot(Slot) || !ScriptTwin[Slot] || WeakTwin[Slot] || Object->GetStrongRefCount() != HandedReferences)
                 {
                     return false;
                 }
@@ -363,9 +363,9 @@ namespace Lumina
             FManagedInstanceTable::Get().SetIsHandleAliveFn(Fn);
         }
 
-        bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle)
+        bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle, int32 HandedReferences)
         {
-            return FManagedInstanceTable::Get().AdoptScriptTwin(Object, WeakHandle);
+            return FManagedInstanceTable::Get().AdoptScriptTwin(Object, WeakHandle, HandedReferences);
         }
 
         void* Find(const CObjectBase* Object)

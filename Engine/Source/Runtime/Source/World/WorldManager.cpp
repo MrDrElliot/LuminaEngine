@@ -369,13 +369,13 @@ namespace Lumina
             return nullptr;
         }
 
-        CWorld* PIEWorld = CWorld::DuplicateWorld(SourceWorld);
+        TStrongObjectPtr<CWorld> PIEWorld = CWorld::DuplicateWorld(SourceWorld);
         if (PIEWorld == nullptr)
         {
             return nullptr;
         }
 
-        FWorldContext* Ctx = CreateWorldContext(PIEWorld, SessionType, NetMode);
+        FWorldContext* Ctx = CreateWorldContext(PIEWorld.Get(), SessionType, NetMode);
         if (Ctx != nullptr)
         {
             Ctx->bPIE = true;
@@ -388,7 +388,7 @@ namespace Lumina
             }
         }
 
-        return PIEWorld;
+        return PIEWorld.Get();
     }
 
     void FWorldManager::StopPIE(CWorld* PIEWorld)

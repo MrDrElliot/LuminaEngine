@@ -40,7 +40,7 @@ namespace Lumina
     private:
 
         THashMap<CObject*, uint32> WrittenObjects;
-        TVector<CObject*>          ReadObjects;
+        TVector<TStrongObjectPtr<CObject>>          ReadObjects;
     };
 
     namespace SaveGame

@@ -25,7 +25,7 @@ namespace LuminaStateTreeDebuggerTests
         void SetUp() override
         {
             RegisterPendingTypes();
-            Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            Tree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             AddState(*Tree, "DebugRoot", nullptr, EStateTreeStateKind::Group);
             AddState(*Tree, "DebugIdle", "DebugRoot");
             AddState(*Tree, "DebugAlerted", "DebugRoot");
@@ -36,7 +36,7 @@ namespace LuminaStateTreeDebuggerTests
             AddTransition(Tree->States[1], ETrigger::OnEvent, ETarget::State, "DebugAlerted").EventTag.TagName = FName("StateTreeDebugTest.Alert");
             ASSERT_TRUE(Tree->Compile());
 
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Entity = World->GetEntityRegistry().Create();
             FStateTreeRunningInstance& Running = World->GetEntityRegistry().Emplace<SStateTreeComponent>(Entity).Running;
             Running.Tree = Tree;

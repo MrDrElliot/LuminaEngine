@@ -13,6 +13,7 @@ namespace Lumina
         RequireUpdate(EUpdateStage::PrePhysics);
         RequireUpdate(EUpdateStage::FixedUpdate);
         RequireUpdate(EUpdateStage::PostPhysics);
+        RequireUpdate(EUpdateStage::Paused);
     }
 
     void CEntityScriptSystem::OnExclusiveUpdate(const SExclusiveContext& Context)
@@ -34,6 +35,14 @@ namespace Lumina
             }
             break;
         }
+
+        case EUpdateStage::Paused:
+            // An editor world is always paused and never readies a script, so only a playing one has anything to run.
+            if (Context.GetWorldType() == EWorldType::Game || Context.GetWorldType() == EWorldType::Simulation)
+            {
+                EntityScripts::TickPaused(Registry, Context.GetRealDeltaTime());
+            }
+            break;
 
         default:
             // After the step, so an [Reflect(UpdatePhase = PostPhysics)] script reads settled transforms.

@@ -6,11 +6,11 @@
 
 namespace Lumina
 {
-    CObject* CWorldFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CWorldFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CWorld* World = NewObject<CWorld>(Package, Name);
+        TStrongObjectPtr<CWorld> World = NewObject<CWorld>(Package, Name);
 
-        DefaultScene::PopulateStarterLevel(World);
+        DefaultScene::PopulateStarterLevel(World.Get());
 
         return World;
     }

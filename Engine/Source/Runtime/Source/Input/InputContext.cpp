@@ -267,6 +267,20 @@ namespace Lumina
         return bHadPress;
     }
 
+    bool FInputContext::ConsumeAction(int32 ActionIndex)
+    {
+        if (ActionIndex < 0 || ActionIndex >= ActionStates.Num())
+        {
+            return false;
+        }
+        constexpr uint32 Edges = SInputActionState::Flag_Pressed | SInputActionState::Flag_Released | SInputActionState::Flag_Tapped
+            | SInputActionState::Flag_DoubleTapped | SInputActionState::Flag_Repeated;
+        SInputActionState& State = ActionStates[ActionIndex];
+        const bool bHadEdge = (State.Flags & Edges) != 0;
+        State.Flags &= ~Edges;
+        return ConsumeBufferedPress(ActionIndex) || bHadEdge;
+    }
+
     void FInputContext::EndFrame()
     {
         for (Input::EButtonState& State : KeyStates)

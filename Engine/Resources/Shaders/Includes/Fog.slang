@@ -222,14 +222,28 @@ struct FFogMedium
 };
 
 // Soft-edged coverage of one volume at a point, 1 in the core and 0 outside.
-float Fog_VolumeCoverage(FFogVolume V, float3 WorldPos)
+float Fog_VolumeCoverage(FFogVolume V, float3 WorldPos, float3 Drift)
 {
     float3 L = mul(V.WorldToVolume, float4(WorldPos, 1.0)).xyz;
     float  Softness = clamp(V.Params.y, 0.001, 1.0);
 
     // Sphere measures radially; box takes the dominant axis so corners do not bulge.
     float D = V.Params.x > 0.5 ? length(L) : max(abs(L.x), max(abs(L.y), abs(L.z)));
-    return 1.0 - smoothstep(1.0 - Softness, 1.0, D);
+    float Cover = 1.0 - smoothstep(1.0 - Softness, 1.0, D);
+
+    // Density pools toward the floor of the volume as the falloff rises, which thins the fog without giving the noise more edge to eat.
+    float Sink = saturate(0.5 - L.y * 0.5);
+    float Pool = lerp(1.0, Sink * Sink, V.Detail.z);
+    if (Cover <= 0.0 || V.Detail.x <= 0.0)
+    {
+        return Cover * Pool;
+    }
+
+    // The noise eats in from the soft edge and thins the core, so the volume reads as a drifting bank rather than a shape.
+    float N     = Fog_FBM((WorldPos - Drift) * V.Detail.y, 3, 0.5);
+    float Eaten = N * V.Detail.x;
+    Cover = saturate((Cover - Eaten) / max(1.0 - Eaten, 1e-3));
+    return Cover * Pool * lerp(1.0, saturate(N * 1.8), V.Detail.x * 0.6);
 }
 
 // Split so the caller owns the volume pointer and the loop bound, which only the froxel inject binds.
@@ -243,9 +257,9 @@ FFogMedium Fog_BeginMedium(FExponentialHeightFogParams Fog, float3 WorldPos, flo
     return M;
 }
 
-void Fog_AddVolume(inout FFogMedium M, FFogVolume V, float3 WorldPos)
+void Fog_AddVolume(inout FFogMedium M, FFogVolume V, float3 WorldPos, float3 Drift)
 {
-    float Cover = Fog_VolumeCoverage(V, WorldPos);
+    float Cover = Fog_VolumeCoverage(V, WorldPos, Drift);
     if (Cover <= 0.0)
     {
         return;
@@ -266,8 +280,27 @@ void Fog_FinalizeMedium(inout FFogMedium M)
     M.ScatterIntensity *= Inv;
 }
 
+// The height fog's color stands for the sky over it, so a lamp scatters off that color's brightness and keeps its own hue, while a local volume's albedo still tints it.
+float3 Fog_LampAlbedo(FExponentialHeightFogParams Fog, FFogMedium M, float HeightExtinction)
+{
+    const float3 Base  = Fog.InscatteringColor.rgb;
+    const float  Share = HeightExtinction / max(M.Extinction, 1e-6);
+    return M.ScatterAlbedo + (Luminance(Base) - Base) * Share;
+}
+
+// Covers the gap between the froxels' own sum of the height fog and its closed form, so only fog from a volume lifts the cap.
+static const float kFogCapSlack = 1.08;
+
+// Opacity the fog may reach along a ray, where FogMaxOpacity bounds the height fog alone and local fog volumes stand outside it.
+float Fog_OpacityCap(FExponentialHeightFogParams Fog, float3 CamPos, float3 RayDir, float FroxelLen, float FroxelTrans)
+{
+    const float HeightOnly = exp(-Fog_OpticalDepth(Fog, CamPos, RayDir, FroxelLen) * Fog_StartRamp(Fog, FroxelLen));
+    const float Volumes    = saturate(FroxelTrans * kFogCapSlack / max(HeightOnly, 1.0e-4));
+    return 1.0 - Volumes * (1.0 - Fog.HeightParams.w);
+}
+
 // Premultiplied in-scatter in rgb, surviving transmittance in a, for surfaces the composite misses.
-float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float ZPerT, float2 PixelPos, float2 ScreenUV)
+float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float ZPerT, float2 ScreenUV)
 {
     FExponentialHeightFogParams uFog = Scene().FogParams;
     if (Scene().bFogEnabled == 0u)
@@ -283,7 +316,7 @@ float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float Z
     if (FogVolume.IsValid())
     {
         float W = Froxel_DistanceToW(ViewDist, Scene().FogNearPlane, Scene().FogRange);
-        W = saturate(W + (InterleavedGradientNoise(PixelPos) - 0.5) / float(max(Scene().FogGridZ, 1u)));
+        W = Froxel_LookupW(W, float(max(Scene().FogGridZ, 1u)));
 
         float4 Froxel = FogVolume.SampleLevel(Samplers::LinearClamp, float3(ScreenUV, W), 0.0);
         InScatter = Froxel.rgb;
@@ -293,6 +326,7 @@ float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float Z
     float VolEndZ = FogVolume.IsValid() ? Scene().FogRange : 0.0;
     float T0      = max(VolEndZ / ZPerT, uFog.HeightParams.z);
     float T1      = ViewDist / ZPerT;
+    const float Cap = Fog_OpacityCap(uFog, CamPos, RayDir, min(ViewDist, VolEndZ) / ZPerT, Trans);
 
     if (T1 > T0)
     {
@@ -322,7 +356,7 @@ float4 Fog_EvaluateAtPoint(float3 CamPos, float3 RayDir, float ViewDist, float Z
     }
 
     float Opacity = 1.0 - Trans;
-    float Clamped = min(Opacity, uFog.HeightParams.w);
+    float Clamped = min(Opacity, Cap);
     InScatter    *= Opacity > 1e-4 ? Clamped / Opacity : 0.0;
     return float4(InScatter, 1.0 - Clamped);
 }
@@ -344,5 +378,5 @@ float4 Fog_EvaluateForTranslucent(float3 ViewPos, float2 PixelPos)
     float  ZPerT    = max(ViewDist / Len, 1e-4);
     float2 ScreenUV = PixelPos / float2(Scene().ScreenSize.xy);
 
-    return Fog_EvaluateAtPoint(CamPos, RayDir, ViewDist, ZPerT, PixelPos, ScreenUV);
+    return Fog_EvaluateAtPoint(CamPos, RayDir, ViewDist, ZPerT, ScreenUV);
 }

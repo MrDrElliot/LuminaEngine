@@ -792,7 +792,7 @@ namespace Lumina
         FUNCTION(AnyThread)
         static FString Input(const SEditorInputParams& Params, SEditorInputResult& Result);
 
-        // For a material, material function, animation or audio graph tab. View reports the visible canvas rect and offscreen nodes, Frame pans to Nodes, Arrange lays the canvas out by its links as one undo step. Copy puts Nodes (or the selection) on the clipboard as JSON text and returns it, and Paste builds Text (or the clipboard) at X, Y as Ctrl+V does.
+        // For any node graph tab. View reports the visible canvas rect and offscreen nodes, Frame pans to Nodes, Arrange lays the canvas out by its links as one undo step. Copy puts Nodes (or the selection) on the clipboard as JSON text and returns it, and Paste builds Text (or the clipboard) at X, Y as Ctrl+V does.
         FUNCTION()
         static FString Graph(const SEditorGraphParams& Params, SEditorGraphResult& Result);
 

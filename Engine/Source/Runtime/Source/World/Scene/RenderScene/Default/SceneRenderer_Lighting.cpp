@@ -205,6 +205,25 @@ namespace Lumina
         return true;
     }
 
+    // A stage entry is named Name_Guid_Stage, and a profiler row should read as the material alone.
+    static FFixedString MaterialScopeLabel(FShaderH Shader)
+    {
+        const FShaderEntry* Entry = FShaderLibrary::Resolve(Shader);
+        FFixedString Label = Entry != nullptr ? *Entry->Path : "Material";
+
+        constexpr int32 GuidDashes[] = { 9, 14, 19, 24 };
+        for (int32 At = Label.Find('_'); At != Constants::kIndexNone; At = Label.Find('_', At + 1))
+        {
+            const auto IsDash = [&](int32 Offset) { return At + Offset < Label.Len() && Label[At + Offset] == '-'; };
+            if (Algo::AllOf(GuidDashes, IsDash))
+            {
+                Label.LeftInline(At);
+                break;
+            }
+        }
+        return Label;
+    }
+
     // Counts, prefix-sums and scatters, and emits the indirect args so the CPU never learns them.
     void FDefaultSceneRenderer::VisBufferClassifyPass(RHI::FCmdListH CL)
     {
@@ -466,6 +485,7 @@ namespace Lumina
         }
 
         const uint64 bVelocity = PC.VelocityUAV != RHI::kInvalidHeapSlot ? 1u : 0u;
+        const bool   bSlotScopes = IsGPUTimingObserved();
 
         for (uint32 Slot = 0; Slot < Layout.NumSlots; ++Slot)
         {
@@ -490,8 +510,16 @@ namespace Lumina
                 const FShaderH DefaultDeferred = DefaultMaterialStage(EMaterialShaderStage::Deferred);
                 SlotPipeline = GetOrCreateComputePipeline(DefaultDeferred != nullptr ? DefaultDeferred : BinnedDeferredSlotShaders[Slot], DeferredSpec);
             }
+            if (bSlotScopes)
+            {
+                RHI::CmdBeginMarker(CL, *MaterialScopeLabel(BinnedDeferredSlotShaders[Slot]));
+            }
             RHI::CmdSetPipeline(CL, SlotPipeline);
             RHI::CmdDispatchIndirect(CL, ArgsAlloc.Gpu + Slot * ArgsStride, Classify.Skip(Layout.MaterialArgsOffset + Slot * (uint32)sizeof(RHI::FDispatchIndirectArguments)));
+            if (bSlotScopes)
+            {
+                RHI::CmdEndMarker(CL);
+            }
         }
 
         RHI::CmdBarrier(CL,

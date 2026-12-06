@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Delegates/Delegate.h"
 #include "Core/LuminaMacros.h"
 #include "Events/EventProcessor.h"
 #include "Memory/SmartPtr.h"
@@ -14,21 +15,6 @@ namespace Lumina
 	class  FWindow;
 	class  FInputViewport;
 
-	enum class EApplicationFlags : uint32
-	{
-		DevelopmentTools =		1 << 0,
-	};
-
-	constexpr EApplicationFlags operator|(EApplicationFlags lhs, EApplicationFlags rhs)
-	{
-		return static_cast<EApplicationFlags>(static_cast<uint32>(lhs) | static_cast<uint32>(rhs));
-	}
-
-	constexpr EApplicationFlags operator&(EApplicationFlags lhs, EApplicationFlags rhs)
-	{
-		return static_cast<EApplicationFlags>(static_cast<uint32>(lhs) & static_cast<uint32>(rhs));
-	}
-	
 	class RUNTIME_API FApplication
 	{
 	public:
@@ -37,10 +23,9 @@ namespace Lumina
 		~FApplication();
 		LE_NO_COPYMOVE(FApplication);
 		
-		int32 Run(int argc, char** argv);
+		// Opens the main window, starts the engine and runs its frames until one asks to exit. Returns the process exit code.
+		int32 Run();
 
-		void Shutdown();
-		
 		void WindowResized(FWindow* Window, const FUIntVector2& Extent);
 
 		static void RequestExit();
@@ -50,13 +35,15 @@ namespace Lumina
 
 		FEventProcessor& GetEventProcessor()	{ return EventProcessor; }
 
+		// The main window starts hidden and appears with a finished frame in it, which is when this fires.
+		TMulticastDelegate<void> OnMainWindowShown;
+
 		// Null in editor builds; per-tool viewports own input there.
 		FInputViewport* GetPrimaryViewport()	{ return PrimaryViewport.get(); }
 
 	private:
 
-		void PreInitStartup();
-		bool CreateApplicationWindow();
+		void CreateApplicationWindow();
 
 		//~ Window input reaches the event processor through these rather than the window reaching for GApp.
 
@@ -77,17 +64,10 @@ namespace Lumina
 		TUniquePtr<FInputViewport>	PrimaryViewport;
 
 		bool bExitRequested			= false;
-	
-	public:
-
 	};
 	
 	namespace Global
 	{
 		RUNTIME_API extern FApplication* GApp;
 	}
-
-
-	/* Implemented by client */
-	extern FApplication* CreateApplication(int argc, char** argv);
 }

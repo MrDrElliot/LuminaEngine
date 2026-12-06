@@ -39,7 +39,7 @@ namespace
     {
         constexpr uint32 NumKeys = 31;
 
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = LoopDuration;
 
@@ -132,10 +132,10 @@ TEST(AnimLoopWrap, AnimationSystemCreditsEveryWholeLoopInOneUpdate)
     TUniquePtr<FSkeletonResource> Resource = MakeUnique<FSkeletonResource>();
     MakeRootSkeleton(*Resource);
 
-    CSkeleton* Skeleton = NewObject<CSkeleton>();
+    TStrongObjectPtr<CSkeleton> Skeleton = NewObject<CSkeleton>();
     Skeleton->SetSkeletonResource(std::move(Resource));
 
-    CSkeletalMesh* Mesh = NewObject<CSkeletalMesh>();
+    TStrongObjectPtr<CSkeletalMesh> Mesh = NewObject<CSkeletalMesh>();
     Mesh->Skeleton = Skeleton;
 
     CAnimation* Clip = MakeRootClip(FVector3(1.0f, 0.0f, 0.0f), 0.0f);
@@ -145,9 +145,9 @@ TEST(AnimLoopWrap, AnimationSystemCreditsEveryWholeLoopInOneUpdate)
     Notify.Time       = 0.5f;
 
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, FName("AnimLoopWrapTestWorld"), FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, FName("AnimLoopWrapTestWorld"), FGuid::New(), OF_Transient);
     TStrongObjectPtr<CWorld> WorldOwner = World;
-    World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
+    World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World.Get());
 
     // By name, since the system class is not exported to the test binary.
     FWorldTestAccess::KeepOnlySystems(*World, { "CAnimationSystem" });

@@ -652,6 +652,9 @@ namespace Lumina
 
                 TVector<FGPUFogVolume>           FogVolumes;
                 uint32                           FarShaftSteps        = 0;
+                // How much of the scene light the fog scatters out comes back as a glow, and how far that glow spreads.
+                float                            ScreenScatterIntensity = 0.0f;
+                float                            ScreenScatterRadius    = 0.0f;
                 // Any local light this frame scatters through fog, which is what the froxel inject walks cluster lists for.
                 bool                             bLocalVolumetricLights = false;
                 float                            FarShaftDistance     = 4000.0f;
@@ -717,7 +720,7 @@ namespace Lumina
                 // The flow was idle or its window changed shape, so its images are cleared before this frame's steps.
                 bool                             bReset                   = false;
                 uint32                           Steps                    = 0;
-                uint32                           JacobiIterations         = 0;
+                TVector<FGPUGroundFogForce>      Forces;
                 // State images the first step reads and the last step writes.
                 uint32                           InputParity              = 0;
                 uint32                           OutputParity             = 0;
@@ -866,6 +869,7 @@ namespace Lumina
             FogShaftDepth,
             GroundFog,
             GroundFogDepth,
+            GroundFogRaw,
             DepthAttachment,
             DepthPyramid,
             Picker,
@@ -889,6 +893,8 @@ namespace Lumina
             DBufferD,
             AdaptedLuminance,
             FroxelScatter,
+            // Last frame's scatter volume, swapped with FroxelScatter each frame the fog accumulates.
+            FroxelScatterHistory,
             FroxelIntegrated,
             AerialInScatter,
             AerialTransmittance,
@@ -965,6 +971,9 @@ namespace Lumina
             uint32                                          CloudFrame = 0;
             bool                                            bCloudHistoryValid = false;
             FVector2                                        CloudHistoryWindOffset = FVector2(0.0f);
+            // Steps the froxel fog's sample jitter, and whether last frame's scatter volume is worth reprojecting.
+            uint32                                          FroxelFrame = 0;
+            bool                                            bFroxelHistoryValid = false;
             RHI::EQueueType                                 CloudNoiseQueue  = RHI::EQueueType::Graphics;
             // This view's depth-sorted visible lights, their tile masks and the grid the light cull writes.
             FSceneBuffer                                    ViewLightBuffer     = FSceneBuffer("View.Lights", kSceneBufferGrowth);
@@ -1297,8 +1306,8 @@ namespace Lumina
         void ParticleShadowCasters(RHI::FCmdListH CL, int32 SunShadowDataIndex, uint32 FirstLevel, uint32 LastLevel);
 
         // Exact-size free lists, so effects that come and go reuse their buffers instead of reallocating.
-        RHI::FGPUAllocation AcquireParticleBuffer(uint64 Size, const char* DebugName);
-        void ReleaseParticleBuffer(RHI::FGPUAllocation& Allocation, uint64 Size);
+        RHI::FUniqueGPUAllocation AcquireParticleBuffer(uint64 Size, const char* DebugName);
+        void ReleaseParticleBuffer(RHI::FUniqueGPUAllocation& Allocation, uint64 Size);
         void ReleaseParticleState(FParticleGPUState& State);
         bool EnsureParticleBuffers(RHI::FCmdListH CL, const FFrameData::FParticleExtract& Item, FParticleGPUState& State);
         bool IsParticleEmitterCulled(const FFrameData::FParticleExtract& Item, bool bForDraw) const;
@@ -1379,6 +1388,8 @@ namespace Lumina
         bool VolumetricCloudPass(RHI::FCmdListH CL);
         // One HDR read-modify-write for every term the three passes above produced a volume for.
         void FogShaftPass(RHI::FCmdListH CL);
+        // Blurs the scene light the fog scatters out of the view, which the composite adds back as a glow around its source.
+        void FogScatterPass(RHI::FCmdListH CL);
         void AtmosphereCompositePass(RHI::FCmdListH CL);
         void ScreenSpaceReflectionsPass(RHI::FCmdListH CL);
         struct FSSRParams
@@ -1414,6 +1425,10 @@ namespace Lumina
         void BatchedTriangleDraw(RHI::FCmdListH CL);
         void DepthOfFieldPass(RHI::FCmdListH CL);
         void BloomPass(RHI::FCmdListH CL);
+        // Levels of a half resolution chain worth blurring, which stops before the mips get too small to filter.
+        static uint32 GetBlurChainMipCount(const FSceneImage& Chain);
+        // Filters mip 0 of a chain down NumMips levels and back up, adding each coarser level or crossfading toward it.
+        void BlurMipChain(RHI::FCmdListH CL, const FSceneImage& Chain, uint32 NumMips, float Scatter, bool bBlend, uint32 TopMip = 0);
         void AutoExposurePass(RHI::FCmdListH CL);
         void UpscalePass(RHI::FCmdListH CL);
         void SpatialUpscalePass(RHI::FCmdListH CL);
@@ -1866,7 +1881,6 @@ namespace Lumina
                            bool bPreserveContents = false, uint64 RewrittenBytes = 0);
 
         // Freed when this slot's previous GPU work has completed.
-        void DeferFree(const RHI::FGPUAllocation& Allocation);
     
     private:
         
@@ -2056,6 +2070,8 @@ namespace Lumina
             uint32 FogShaftDepthIndex       = Constants::kIndexNoneU32;
             uint32 GroundFogIndex           = Constants::kIndexNoneU32;
             uint32 GroundFogDepthIndex      = Constants::kIndexNoneU32;
+            uint32 FogScatterIndex          = Constants::kIndexNoneU32;
+            float  FogScatterIntensity      = 0.0f;
         };
         FAtmosphereTerms                        AtmosphereTerms = {};
         
@@ -2096,8 +2112,8 @@ namespace Lumina
         void CollectStreamingFeedback(RHI::FCmdListH CL);
         void PublishStreamingFeedback();
 
-        RHI::FGPUAllocation                                        StreamingFeedbackBuffer;
-        TArray<RHI::FGPUAllocation, RHI::kFramesInFlight>          StreamingFeedbackReadback = {};
+        RHI::FUniqueGPUAllocation                                        StreamingFeedbackBuffer;
+        TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight>          StreamingFeedbackReadback = {};
         /// Frame the slot was written on, so a slot is only read once its copy has certainly landed.
         TArray<uint64, RHI::kFramesInFlight>                StreamingFeedbackStamp = {};
         uint32                                              StreamingFeedbackSlots = 0;
@@ -2187,7 +2203,7 @@ namespace Lumina
         // The sun's static shadow casters among the points as (level, point) words, and the strip draw that reads them.
         FSceneBuffer ImpostorShadowList { "Impostor.ShadowList", 1.25f };
         FSceneBuffer ImpostorShadowArgs { "Impostor.ShadowArgs", 1.0f };
-        TArray<RHI::FGPUAllocation, RHI::kFramesInFlight> ImpostorShadowReadback = {};
+        TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight> ImpostorShadowReadback = {};
         uint32 ImpostorShadowCapacity = 0;
         // The most casters a frame asked for, which the list grows toward.
         uint32 ImpostorShadowDemand = 0;
@@ -2201,7 +2217,7 @@ namespace Lumina
         TVector<FUIntVector2>                      LastBoneUploadRanges;
         RHI::FGPUAllocation GetBoneArena() const { return BoneArenaRing[CurrentFrameSlot]; }
         // Snapshots taken before each frame's incremental uploads land, so motion vectors have a past.
-        RHI::FGPUAllocation                                        PrevRetainedTransformBuffer;
+        RHI::FUniqueGPUAllocation                                        PrevRetainedTransformBuffer;
         bool                                                bPrevMotionStateValid = false;
         TVector<FUIntVector2>                               MotionGrassRangeScratch;
         void SnapshotMotionState(RHI::FCmdListH CL);
@@ -2315,7 +2331,7 @@ namespace Lumina
             uint32       ComputeRasterDebugWords = 0u;
             FSceneImage  Pool;
             // The counters a frame ended with, read back once its slot comes around again.
-            TArray<RHI::FGPUAllocation, RHI::kFramesInFlight> StatsReadback = {};
+            TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight> StatsReadback = {};
             uint32       PoolPages = 0u;
             bool         bInitialized = false;
             // Set when the buffers are new, so the page pass empties the table and fills the free stack first.
@@ -2449,10 +2465,7 @@ namespace Lumina
         {
             FSceneImage Flow[2];
             FSceneImage Fill[2];
-            FSceneImage Pressure[2];
-            FSceneImage DivCurl;
             FSceneImage Obstacles;
-            uint32      PressureParity = 0;
             // Kept by the extract, which decides each frame's steps and window ahead of the render.
             uint32      Parity         = 0;
             float       Accumulator    = 0.0f;
@@ -2518,7 +2531,7 @@ namespace Lumina
 
         static constexpr uint32                             kCloudNoiseSize = 128;
 
-        TArray<RHI::FGPUAllocation, RHI::kFramesInFlight>   MeshletBoundReadback = {};
+        TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight>   MeshletBoundReadback = {};
         uint32                                              LastDrawListRequired = 0;
         // The largest camera view's draws, which its own visibility ID range bounds.
         uint32                                              LastVisIDRequired = 0;
@@ -2622,7 +2635,7 @@ namespace Lumina
         // One frame slot's copies of the collision lists of emitters that report them, read once the slot comes round again.
         struct FParticleCollisionReadback
         {
-            RHI::FGPUAllocation               Buffer = {};
+            RHI::FUniqueGPUAllocation               Buffer = {};
             TVector<FParticleCollisionSource> Sources;
         };
         TArray<FParticleCollisionReadback, RHI::kFramesInFlight> ParticleCollisionReadback = {};
@@ -2634,7 +2647,7 @@ namespace Lumina
         // One frame slot's copies of the grids of emitters that read theirs back, laid out one after another in Buffer.
         struct FParticleGridReadback
         {
-            RHI::FGPUAllocation             Buffer = {};
+            RHI::FUniqueGPUAllocation             Buffer = {};
             TVector<FParticleGridSnapshot>  Layouts;
             TVector<RHI::GPUPtr>            Grids;
             TVector<ECS::FEntity>           Owners;
@@ -2643,7 +2656,7 @@ namespace Lumina
         THashMap<ECS::FEntity, TVector<FParticleGridSnapshot>> ParticleGridResults;
         void ReadParticleGrids();
         void CopyParticleGrids(RHI::FCmdListH CL);
-        THashMap<uint64, TVector<RHI::FGPUAllocation>>    ParticleBufferPool;
+        THashMap<uint64, TVector<RHI::FUniqueGPUAllocation>>    ParticleBufferPool;
         uint64                                            ParticlePoolBytes = 0;
         // Set once a pooled buffer is handed out this frame, since its previous frame's reads need a barrier before the clear.
         bool                                              bParticlePoolReuseBarrierIssued = false;
@@ -2670,7 +2683,7 @@ namespace Lumina
             uint8           Wave = 0;
         };
         // Spawn counters for every batched emitter, so one fill clears them all.
-        RHI::FGPUAllocation                               ParticleCounterArena = {};
+        RHI::FUniqueGPUAllocation                               ParticleCounterArena = {};
         uint32                                            ParticleCounterArenaSlots = 0;
         uint32                                            ParticleCounterSlotsUsed = 0;
         // Per-emitter sort arguments gathered for the single compact sort dispatch. Reused each frame.
@@ -2691,7 +2704,7 @@ namespace Lumina
         TVector<uint8>                                    ParticleDrawArgSources;
         TVector<uint32>                                   ParticleShadowVertexCounts;
         // Every particle draw's indirect arguments back to back, gathered on the GPU each frame.
-        RHI::FGPUAllocation                               ParticleDrawArgsArena = {};
+        RHI::FUniqueGPUAllocation                               ParticleDrawArgsArena = {};
         uint32                                            ParticleDrawArgsArenaSlots = 0;
         // Single-step emitters with no parent run back to back; the rest keep a barrier around every step. Reused each frame.
         TVector<FParticleSimStep>                         ParticleBatchedSteps;
@@ -2929,9 +2942,9 @@ namespace Lumina
         static constexpr uint32                 PickerRegionExtent = 64;
         struct FPickerReadbackSlot
         {
-            RHI::FGPUAllocation Readback = {};       // CPURead buffer, Width*Height*4 bytes
-            RHI::FGPUAllocation DepthReadback = {};  // the same window of scene depth, one float per texel
-            RHI::FGPUAllocation FoliageReadback = {}; // one byte per texel, set where the front surface is foliage
+            RHI::FUniqueGPUAllocation Readback = {};       // CPURead buffer, Width*Height*4 bytes
+            RHI::FUniqueGPUAllocation DepthReadback = {};  // the same window of scene depth, one float per texel
+            RHI::FUniqueGPUAllocation FoliageReadback = {}; // one byte per texel, set where the front surface is foliage
             FMatrix4            InverseViewProjection = FMatrix4(1.0f);
             // Unjittered, so two copies taken from a camera that never moved compare equal.
             FMatrix4            InverseView = FMatrix4(1.0f);
@@ -2966,7 +2979,6 @@ namespace Lumina
         // Copies Width by Height texels at Origin of the picker, foliage and depth images into Slot, stamped with this frame's camera.
         void CopyPickerRegion(RHI::FCmdListH CL, FPickerReadbackSlot& Slot, uint32 OriginX, uint32 OriginY, uint32 Width, uint32 Height);
 
-        static void ReleasePickerSlot(FPickerReadbackSlot& Slot);
 
         // The newest finished slot whose window covers the picker texel, or null.
         const FPickerReadbackSlot* FindPickerReadbackSlot(FUIntVector2 Texel) const;

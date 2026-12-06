@@ -24,9 +24,6 @@ namespace Lumina
         // Idempotent setup that needs no node-editor context, so the compiler can ready a never-opened blend tree.
         void EnsureSetup();
 
-        // Without this override Connections stays empty and links are lost on save.
-        void ValidateGraph() override;
-
         const FEdGraphSchema& GetSchema() const override;
 
         // Animation nodes expose value/enum defaults inline on their input pins.

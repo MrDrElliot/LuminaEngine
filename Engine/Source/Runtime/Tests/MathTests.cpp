@@ -66,6 +66,15 @@ TEST(MathTests, Lerp_Basic)
     EXPECT_FLOAT_EQ(Lerp(0.0f, 10.0f, 0.5f), 5.0f);
 }
 
+TEST(MathTests, Lerp_Vector)
+{
+    const Lumina::FVector3 Mid = Lerp(Lumina::FVector3(0.0f), Lumina::FVector3(2.0f, 4.0f, 6.0f), 0.5f);
+    EXPECT_FLOAT_EQ(Mid.y, 2.0f);
+
+    const Lumina::FDVector3 Wide = Lerp(Lumina::FDVector3(0.0), Lumina::FDVector3(4.0), 0.25f);
+    EXPECT_DOUBLE_EQ(Wide.x, 1.0);
+}
+
 TEST(MathTests, IsNearlyEqual_Basic)
 {
     EXPECT_TRUE(IsNearlyEqual(1.0f, 1.0f, 0.0001f));

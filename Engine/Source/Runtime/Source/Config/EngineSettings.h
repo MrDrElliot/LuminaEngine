@@ -135,6 +135,8 @@ namespace Lumina
             or clear the value there. Blank is fine; reports are still useful anonymous. */
         PROPERTY(Editable, Category = "Crash Reporting")
         FString CrashReportContactEmail;
+
+        void PostInitSettings() override;
     };
 
     // The editor's central color palette.
@@ -400,6 +402,10 @@ namespace Lumina
             costs more GPU; takes effect on viewport resize or editor restart. */
         PROPERTY(Editable, Category = "Volumetric Fog", ClampMin = 0.25f, ClampMax = 2.0f, Delta = 0.05f)
         float FroxelResolutionScale = 1.0f;
+
+        // Accumulates the volumetric fog over frames with a moving sample point, which removes slice banding and steadies light shafts.
+        PROPERTY(Editable, Category = "Volumetric Fog")
+        bool bTemporalVolumetricFog = true;
 
         /** Supersample local (point/spot) light in-scatter 4x per froxel to reduce blockiness near lights. */
         PROPERTY(Editable, Category = "Volumetric Fog")

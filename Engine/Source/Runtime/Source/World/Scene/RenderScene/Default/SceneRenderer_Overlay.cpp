@@ -310,13 +310,13 @@ namespace Lumina
         const FSceneImage& SceneDepth = GetNamedImage(ENamedImage::DepthAttachment);
         if (!SceneDepth.IsValid() || SceneDepth.GetExtent() == Extent)
         {
-            RetireSceneImage(WidgetDepth);
+            WidgetDepth.Release();
             return SceneDepth;
         }
 
         if (!WidgetDepth.IsValid() || WidgetDepth.GetExtent() != Extent)
         {
-            RetireSceneImage(WidgetDepth);
+            WidgetDepth.Release();
 
             RHI::FTextureDesc Desc;
             Desc.Type      = RHI::ETextureType::Tex2D;

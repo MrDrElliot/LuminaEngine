@@ -419,7 +419,7 @@ namespace LuminaInteropBench
             }
         });
 
-        // An opaque struct stays on the reflection path, so this is what that path costs per call.
+        // An opaque struct argument, which the invoker hands over as a view of its frame slot.
         Lumina::Scripting::FScriptExportSchema ViewParams;
         Lumina::Scripting::FScriptExportField Bone;
         Bone.Name = Lumina::FName("Bone");
@@ -636,7 +636,7 @@ namespace LuminaInteropBench
         ASSERT_NE(Write, nullptr);
         ASSERT_NE(RandomGet, nullptr);
 
-        Lumina::CWorld* World = Lumina::NewObject<Lumina::CWorld>(nullptr, Lumina::NAME_None,
+        Lumina::CWorld* World = Lumina::NewObjectUnowned<Lumina::CWorld>(nullptr, Lumina::NAME_None,
             Lumina::FGuid::New(), Lumina::OF_Transient);
         ASSERT_NE(World, nullptr);
 
@@ -824,11 +824,14 @@ namespace LuminaInteropBench
         using FBindFn    = void*(*)(void*);
         using FForEachFn = double(*)(void*, int32, int32, int32);
         using FReleaseFn = void(*)(void*);
+        using FLookupFn  = double(*)(void*, const uint32*, int32, int32);
         auto* Bind    = (FBindFn)DotNet::ResolveManagedExport("Bench_QueryBind");
         auto* Walk    = (FForEachFn)DotNet::ResolveManagedExport("Bench_QueryForEach");
+        auto* Lookup  = (FLookupFn)DotNet::ResolveManagedExport("Bench_QueryTryGet");
         auto* Release = (FReleaseFn)DotNet::ResolveManagedExport("Bench_QueryRelease");
         ASSERT_NE(Bind, nullptr);
         ASSERT_NE(Walk, nullptr);
+        ASSERT_NE(Lookup, nullptr);
         ASSERT_NE(Release, nullptr);
 
         TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
@@ -872,16 +875,52 @@ namespace LuminaInteropBench
             }
         };
 
+        constexpr uint32 kParallelGrain = 4096;
+        auto RunNativeParallel = [&](int32 Which)
+        {
+            switch (Which)
+            {
+            case 0:
+                One.ParallelForEach(Registry, [](ECS::FEntity, ECS::TMut<STransformComponent> Transform) { LocationX(Transform.GetMut()) += 1.0f; }, kParallelGrain);
+                break;
+            case 1:
+                Two.ParallelForEach(Registry, [](ECS::FEntity, ECS::TMut<STransformComponent> Transform, const SBuoyancyComponent& Buoyancy)
+                {
+                    LocationX(Transform.GetMut()) += Buoyancy.Buoyancy;
+                }, kParallelGrain);
+                break;
+            case 2:
+                Three.ParallelForEach(Registry, [](ECS::FEntity, ECS::TMut<STransformComponent> Transform, const SBuoyancyComponent& Buoyancy, const SLifetimeComponent& Lifetime)
+                {
+                    LocationX(Transform.GetMut()) += Buoyancy.Buoyancy * Lifetime.Lifetime;
+                }, kParallelGrain);
+                break;
+            default:
+                TwoWithout.ParallelForEach(Registry, [](ECS::FEntity, ECS::TMut<STransformComponent> Transform, const SLifetimeComponent& Lifetime)
+                {
+                    LocationX(Transform.GetMut()) += Lifetime.Lifetime;
+                }, kParallelGrain);
+                break;
+            }
+        };
+
         constexpr int32 kCases = 4;
         constexpr const char* CaseNames[kCases] = { "Write<Transform>", "+ Read<Buoyancy>", "+ Read<Buoyancy>, Read<Lifetime>", "+ Read<Lifetime>, Without<Disabled>" };
-        constexpr int32 kCounts[] = { 1000, 10000, 100000, 1000000 };
+        constexpr int32 kCounts[] = { 10, 1000, 10000, 100000, 1000000 };
         constexpr int64 kVisitsPerPass = 4000000;
 
-        std::printf("\nTQuery ForEach, C++ against C#, ns per entity, best of %d\n", kRepeats);
-        std::printf("  %-10s %-36s %8s %8s %8s %8s %8s\n", "entities", "terms", "C++", "C#", "C#/C++", "struct", "s/C++");
+        // The managed columns are each walk's time over its C++ twin, a lambda, a struct callback and foreach against ForEach, then the two parallel walks.
+        std::printf("\nTQuery walks, C++ against C#, ns per entity, best of %d\n", kRepeats);
+        std::printf("  %-8s %-36s %7s %7s %6s %7s %6s %7s %6s %7s %7s %6s\n", "entities", "terms", "C++", "lambda", "x", "struct", "x", "foreach", "x", "par C++", "par C#", "x");
+
+        constexpr int32 kLambda = 0;
+        constexpr int32 kStruct = 4;
+        constexpr int32 kForeach = 8;
+        constexpr int32 kParallel = 12;
 
         bool bWarm = false;
         int32 Created = 0;
+        TVector<uint32> Entities;
         for (int32 Count : kCounts)
         {
             for (; Created < Count; ++Created)
@@ -890,15 +929,17 @@ namespace LuminaInteropBench
                 Registry.Emplace<STransformComponent>(Entity);
                 Registry.Emplace<SBuoyancyComponent>(Entity);
                 Registry.Emplace<SLifetimeComponent>(Entity).Lifetime = 1.0f;
+                Entities.Add(static_cast<uint32>(Entity.Value));
             }
             const int32 Ticks = (int32)Math::Max<int64>(5, kVisitsPerPass / Count);
 
             if (!bWarm)
             {
-                for (int32 Which = 0; Which < kCases * 2; ++Which)
+                for (int32 Which = 0; Which < kCases * 4; ++Which)
                 {
                     Walk(Managed, Which, 40, Count);
                 }
+                Lookup(Managed, Entities.GetData(), Count, 40);
                 std::this_thread::sleep_for(std::chrono::milliseconds(600));
                 bWarm = true;
             }
@@ -912,17 +953,65 @@ namespace LuminaInteropBench
                         RunNative(Which);
                     }
                 });
-                double Script = 1e30;
-                double Struct = 1e30;
-                for (int32 Attempt = 0; Attempt < kRepeats; ++Attempt)
+                const double NativeParallel = BestNanosOf(kRepeats, Ticks * Count, [&]
                 {
-                    const double Nanos = Walk(Managed, Which, Ticks, Count);
-                    Script = Nanos < Script ? Nanos : Script;
-                    const double StructNanos = Walk(Managed, Which + kCases, Ticks, Count);
-                    Struct = StructNanos < Struct ? StructNanos : Struct;
-                }
-                std::printf("  %-10d %-36s %8.2f %8.2f %7.1fx %8.2f %7.1fx\n", Count, CaseNames[Which], Native, Script, Script / Native, Struct, Struct / Native);
+                    for (int32 Tick = 0; Tick < Ticks; ++Tick)
+                    {
+                        RunNativeParallel(Which);
+                    }
+                });
+                const auto BestManaged = [&](int32 Group)
+                {
+                    double Best = 1e30;
+                    for (int32 Attempt = 0; Attempt < kRepeats; ++Attempt)
+                    {
+                        Best = Math::Min(Best, Walk(Managed, Which + Group, Ticks, Count));
+                    }
+                    return Best;
+                };
+                const double Lambda = BestManaged(kLambda);
+                const double Struct = BestManaged(kStruct);
+                const double Foreach = BestManaged(kForeach);
+                const double Parallel = BestManaged(kParallel);
+                std::printf("  %-8d %-36s %7.2f %7.2f %5.1fx %7.2f %5.1fx %7.2f %5.1fx %7.2f %7.2f %5.1fx\n", Count, CaseNames[Which], Native,
+                    Lambda, Lambda / Native, Struct, Struct / Native, Foreach, Foreach / Native, NativeParallel, Parallel, Parallel / NativeParallel);
             }
+
+            double ManagedLookup = 1e30;
+            for (int32 Attempt = 0; Attempt < kRepeats; ++Attempt)
+            {
+                ManagedLookup = Math::Min(ManagedLookup, Lookup(Managed, Entities.GetData(), Count, Ticks));
+            }
+            float Sum = 0.0f;
+            const double NativeLookup = BestNanosOf(kRepeats, Ticks * Count, [&]
+            {
+                for (int32 Tick = 0; Tick < Ticks; ++Tick)
+                {
+                    for (const uint32 Id : Entities)
+                    {
+                        if (const SBuoyancyComponent* Found = Two.TryGet<SBuoyancyComponent>(Registry, ECS::FEntity(Id)))
+                        {
+                            Sum += Found->Buoyancy;
+                        }
+                    }
+                }
+            });
+            const double NativeWriteLookup = BestNanosOf(kRepeats, Ticks * Count, [&]
+            {
+                for (int32 Tick = 0; Tick < Ticks; ++Tick)
+                {
+                    for (const uint32 Id : Entities)
+                    {
+                        if (STransformComponent* Found = Two.TryGet<STransformComponent>(Registry, ECS::FEntity(Id)))
+                        {
+                            LocationX(*Found) += 1.0f;
+                        }
+                    }
+                }
+            });
+            GInteropBenchSink += (uint64)Sum;
+            std::printf("  %-8d %-36s %7.2f %7.2f %5.1fx\n", Count, "TryGet<Read<Buoyancy>> per lookup", NativeLookup, ManagedLookup, ManagedLookup / NativeLookup);
+            std::printf("  %-8d %-36s %7.2f\n", Count, "TryGet<Write<Transform>> per lookup", NativeWriteLookup);
         }
 
         Release(Managed);

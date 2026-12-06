@@ -40,7 +40,7 @@ namespace
             SDefaultWorldSettings::StaticStruct();
             SBoxColliderComponent::StaticStruct();
 
-            World = NewObject<CWorld>(CPackage::CreatePackage(PackagePath("Level")), "Level");
+            World = NewObjectUnowned<CWorld>(CPackage::CreatePackage(PackagePath("Level")), "Level");
             FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
             FWorldTestAccess::CreateSingletonEntity(*World);
             World->GetDefaultWorldSettings().bExternalEntities = true;
@@ -71,7 +71,7 @@ namespace
         {
             const FString Path = PackagePath(Name);
             CPackage* Package = CPackage::CreatePackage(Path);
-            CPhysicsMaterial* Material = Materials.EmplaceGetRef(NewObject<CPhysicsMaterial>(Package, FName(Name))).Get();
+            CPhysicsMaterial* Material = Materials.EmplaceGetRef(NewObjectUnowned<CPhysicsMaterial>(Package, FName(Name))).Get();
             EXPECT_TRUE(CPackage::SavePackage(Package, Path));
             return Material;
         }

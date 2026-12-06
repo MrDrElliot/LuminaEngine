@@ -9,9 +9,9 @@
 
 namespace Lumina
 {
-    CObject* CTextureArrayFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CTextureArrayFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CTextureArray* Array = NewObject<CTextureArray>(Package, Name);
+        TStrongObjectPtr<CTextureArray> Array = NewObject<CTextureArray>(Package, Name);
         if (Array != nullptr && Array->TextureResource == nullptr)
         {
             // The texture editor reads extent and layer count before any layer exists, and PostLoad dereferences it.

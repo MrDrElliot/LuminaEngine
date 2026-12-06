@@ -25,8 +25,7 @@ namespace Lumina
         }
         else
         {
-            const FStringView View = Path->GetPath();
-            FString PathStr(View.GetData(), View.Len());
+            FString PathStr = Path->GetPath();
             Slot.Serialize(PathStr);
         }
     }

@@ -105,6 +105,9 @@ namespace Lumina
         // The engine's per-axis ratio for a resolution, CustomScale being the one Custom uses.
         RUNTIME_API float GetResolutionScale(ERenderResolution Resolution, float CustomScale);
 
+        // The radical inverse of Index in Base, in [0, 1).
+        RUNTIME_API float Halton(uint32 Index, uint32 Base);
+
         // The Halton (2, 3) point for Index, centered on the pixel, which is the sequence DLSS and FSR document.
         RUNTIME_API FVector2 HaltonJitter(uint32 Index, uint32 PhaseCount);
 

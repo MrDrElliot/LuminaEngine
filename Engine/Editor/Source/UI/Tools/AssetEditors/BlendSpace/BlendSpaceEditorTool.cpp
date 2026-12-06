@@ -36,7 +36,7 @@ namespace Lumina
     static const ImU32 CursorColor      = IM_COL32(120, 255, 150, 255);
 
     FBlendSpaceEditorTool::FBlendSpaceEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
     {
     }
 

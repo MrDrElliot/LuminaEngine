@@ -1,5 +1,6 @@
 #include "EditorPCH.h"
 #include "Asset/AssetOps.h"
+#include "Core/Plugin/MountRoots.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetRegistry/TextAssetTypes.h"
@@ -132,22 +133,6 @@ namespace Lumina::AssetOps
         }
     }
 
-    bool IsProtectedRoot(FStringView VirtualPath)
-    {
-        constexpr FStringView ProtectedRoots[] =
-        {
-            "/Game", "/Game/Content", "/Game/Scripts",
-            "/Engine/Resources", "/Engine/Resources/Content", "/Engine/Resources/Scripts",
-        };
-
-        return Algo::AnyOf(ProtectedRoots, [VirtualPath](FStringView Root) { return EqualsIgnoreCase(VirtualPath, Root); });
-    }
-
-    bool IsAssetLocation(FStringView VirtualPath)
-    {
-        return IsAtOrUnder(VirtualPath, "/Game/Content") || IsAtOrUnder(VirtualPath, "/Engine/Resources/Content");
-    }
-
     TVector<FString> FindReadOnlyFiles(FStringView VirtualPath)
     {
         TVector<FString> ReadOnly;
@@ -252,7 +237,7 @@ namespace Lumina::AssetOps
             return FPathOpResult::Fail(Lumina::Format("Nothing exists at {}.", OldPath));
         }
 
-        if (IsProtectedRoot(OldPath))
+        if (MountRoots::IsProtected(OldPath))
         {
             return FPathOpResult::Fail(Lumina::Format("{} is a mount root and cannot be moved.", OldPath));
         }

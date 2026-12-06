@@ -29,7 +29,7 @@ namespace
 
         static CStruct* Struct = []
         {
-            CStruct* New = NewObject<CStruct>(nullptr, "DotNetRedirectRenamedStruct_After");
+            CStruct* New = NewObjectUnowned<CStruct>(nullptr, "DotNetRedirectRenamedStruct_After");
             New->AddToRoot();
             New->Size = sizeof(FDotNetPropertyRedirectPayload);
             InitializeAndCreateFProperties(New, Properties, (uint32)std::size(Properties));

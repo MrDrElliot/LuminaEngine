@@ -29,7 +29,7 @@ namespace
 
     CAudioStream* NewWaveStream(const char* Name)
     {
-        CAudioStream* Stream = NewObject<CAudioStream>(nullptr, FName(Name), FGuid::New(), OF_Transient);
+        CAudioStream* Stream = NewObjectUnowned<CAudioStream>(nullptr, FName(Name), FGuid::New(), OF_Transient);
         Stream->AudioData = MakeShared<FAudioData>();
         const char Header[] = "RIFF\x24\x00\x00\x00WAVEfmt ";
         Stream->AudioData->Bytes.Reset();
@@ -67,8 +67,8 @@ TEST(AssetExport, WritesTheImportedBytesUnderTheAssetNameWithoutOverwriting)
 TEST(AssetExport, AnAssetWithNothingToWriteReportsWhy)
 {
     FExportFolder Folder;
-    CAudioStream* Empty = NewObject<CAudioStream>(nullptr, FName("Silent"), FGuid::New(), OF_Transient);
-    CWorld* World = NewObject<CWorld>(nullptr, FName("NotAnAsset"), FGuid::New(), OF_Transient);
+    CAudioStream* Empty = NewObjectUnowned<CAudioStream>(nullptr, FName("Silent"), FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, FName("NotAnAsset"), FGuid::New(), OF_Transient);
 
     FString Written;
     FString Error;

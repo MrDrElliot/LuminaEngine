@@ -14,7 +14,7 @@ namespace Lumina
     {
         CMaterial* MakeMaterial(EMaterialType Type)
         {
-            CMaterial* Material = NewObject<CMaterial>();
+            CMaterial* Material = NewObjectUnowned<CMaterial>();
             Material->MaterialType = Type;
             Material->SetReadyForRender(true);
             Material->SetMaterialIndex(3);
@@ -23,7 +23,7 @@ namespace Lumina
 
         CParticleEmitter* MakeEmitter()
         {
-            return NewObject<CParticleEmitter>();
+            return NewObjectUnowned<CParticleEmitter>();
         }
     }
 
@@ -86,7 +86,7 @@ namespace Lumina
     {
         CMaterial* Master = MakeMaterial(EMaterialType::Particle);
 
-        CMaterialInstance* Instance = NewObject<CMaterialInstance>();
+        TStrongObjectPtr<CMaterialInstance> Instance = NewObject<CMaterialInstance>();
         Instance->Material = Master;
         Instance->SetReadyForRender(true);
         Instance->SetMaterialIndex(7);
@@ -95,14 +95,14 @@ namespace Lumina
         Emitter->Material = Instance;
 
         // The instance itself, since it owns the uniform slot the stages read.
-        EXPECT_EQ(Emitter->GetRenderMaterial(), Instance);
+        EXPECT_EQ(Emitter->GetRenderMaterial(), Instance.Get());
     }
 
     TEST(ParticleMaterial, InstanceOfASurfaceMasterIsRejected)
     {
         CMaterial* Master = MakeMaterial(EMaterialType::PBR);
 
-        CMaterialInstance* Instance = NewObject<CMaterialInstance>();
+        TStrongObjectPtr<CMaterialInstance> Instance = NewObject<CMaterialInstance>();
         Instance->Material = Master;
         Instance->SetReadyForRender(true);
         Instance->SetMaterialIndex(7);
@@ -119,7 +119,7 @@ namespace Lumina
     {
         CParticleSystem* MakeSystemWithMaterial(CMaterialInterface* EmitterMaterial)
         {
-            CParticleSystem* System = NewObject<CParticleSystem>();
+            CParticleSystem* System = NewObjectUnowned<CParticleSystem>();
             System->AddEmitter()->Material = EmitterMaterial;
             return System;
         }

@@ -1,0 +1,116 @@
+#pragma once
+
+#include "Components/NetworkComponent.h"
+#include "Components/RepTransformComponent.h"
+#include "Net/NetWorldState.h"
+#include "Networking/NetworkEvents.h"
+#include "Systems/NetworkSystem.h"
+#include "World/Entity/Systems/SystemContext.h"
+
+namespace Lumina
+{
+    struct SDefaultWorldSettings;
+
+    // What the network system's source files share with each other and with nothing else.
+    namespace NetworkSystemInternal
+    {
+        //~ NetEntityLifetime.cpp
+
+        // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
+        void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
+        void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State, TVector<uint8>& Batch);
+
+        //~ NetOwnership.cpp
+
+        // A socket attachment poses itself from its parent's bone on every peer, so a streamed local would fight it.
+        bool StreamsMovement(ECS::FRegistry& Registry, ECS::FEntity Entity, const SNetworkComponent& Net);
+
+        // One message per client, since each only learns owners of entities it holds plus the ones it owns.
+        void AppendOwnership(const FNetWorldState& State, uint32 Thread, uint32 Connection, const TVector<FNetOwnerRecord>& Changes,
+                             const TVector<FNetOwnerRecord>* JoinerTable, TVector<uint8>& Reliable);
+
+        // Client, apply an ownership table. Roles refresh from it on the same tick.
+        void ApplyOwnershipUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+
+        // Keeps proxy physics from fighting replication, configuring each proxy once.
+        void ConfigureProxyPhysics(ECS::FRegistry& Registry, CWorld* World);
+
+        //~ NetPropertySync.cpp
+
+        // Seeds DiffState and appends a full PropertyUpdate to OutMsg, each only when given.
+        void CollectBaseline(ECS::FRegistry& Registry, FNetWorldState& State, ECS::FEntity Entity, uint32 Guid,
+            FComponentRepState* DiffState, TVector<uint8>* OutMsg);
+
+        // Diffs each dirty entity once for every client, then clears the tag. Each client's copy goes out in its property packets.
+        void ReplicateDirtyProperties(ECS::FRegistry& Registry, FNetWorldState& State, double NowTime);
+
+        // False when the entity has not spawned here yet or a reference's export has not arrived, so the host should send it again.
+        bool ApplyPropertyUpdate(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, const uint8* Data, SIZE_T Size);
+
+        void SeedDirtyBaselines(ECS::FRegistry& Registry, FNetWorldState& State);
+
+        // CScriptSyncSystem compares Sync fields only where this marks the entity networked, so a standalone script costs it nothing.
+        void TrackScriptSync(ECS::FRegistry& Registry);
+
+        //~ NetTransformStream.cpp
+
+        // Quantum is coarser the farther away and both peers derive it from the wire tier; the anchor rides once per snapshot, so 1 cm stays cheap.
+        constexpr double SnapshotAnchorQuantum = 0.01;
+
+        constexpr SIZE_T TransformHeaderBytes = 7 + 30;
+        constexpr SIZE_T MaxRecordBytes       = 5 + 30 + 6 + 2 + 30;
+        constexpr int32  MaxRecordsPerFrame   = (Net::MaxFramedMessageSize - TransformHeaderBytes) / MaxRecordBytes;
+        static_assert(MaxRecordsPerFrame >= 1 && MaxRecordsPerFrame <= 0xFFFF, "frame chunk size invalid");
+
+        // Frames Records as messages of at most MaxRecordsPerFrame, each led by WriteHeader, and returns the largest message size.
+        uint32 AppendTransformFrames(TVector<uint8>& Batch, TVector<uint8>& Scratch, const TVector<FTransformSendRecord>& Records, const FVector3& Anchor,
+                                     TFunctionRef<void(FNetArchive&, uint16)> WriteHeader);
+
+        // Runs on the exclusive network system, so structural changes are safe here.
+        void EnsureRepTransforms(ECS::FRegistry& Registry);
+        void SendOwnedTransforms(ECS::FRegistry& Registry, FNetWorldState& State, float DeltaTime);
+
+        // Client, buffer each received pose into the entity's ring; the interp system writes the smoothed pose.
+        void ApplyTransformSnapshot(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+
+        //~ NetServerReplication.cpp
+
+        // Host, decides what each client is owed this tick and builds its reliable and unreliable packets.
+        void ServerReplicateRelevant(ECS::FRegistry& Registry, FNetWorldState& State,
+            const SDefaultWorldSettings& Settings, float DeltaTime,
+            float ServerTime, TVector<uint8>& ReliableBroadcast);
+
+        //~ NetRpcDispatch.cpp
+
+        // The server always trusts its own idea of the sender, never the caller id a client wrote.
+        void ReceiveScriptRpc(ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, uint32 Sender, const uint8* Data, SIZE_T Size);
+        void FlushRpcs(FNetWorldState& State);
+
+        //~ NetConnections.cpp
+
+        // Opens the world's transport, which listens on a host and dials or adopts a carried connection on a client.
+        void StartSession(CWorld* World, FNetWorldState& State, bool bServer);
+
+        void HandleConnected(CWorld* World, FNetWorldState& State, bool bServer, FConnectionHandle Connection);
+        void HandleDisconnected(CWorld* World, FNetWorldState& State, bool bServer, FConnectionHandle Connection, uint32 Code);
+
+        // The joining handshake. False when Type is not part of it and the message is someone else's.
+        bool HandleSessionMessage(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, bool bServer, FConnectionHandle Connection,
+            ENetMessage Type, const uint8* Data, SIZE_T Size);
+
+        // Host, whether a client finished joining, which is when the host starts taking gameplay messages from it.
+        bool HasJoined(const FNetWorldState& State, uint32 Connection);
+
+        // Host, closes a client's connection and tells it why.
+        void RefuseClient(FNetWorldState& State, uint32 Connection, ENetLeaveReason Reason);
+
+        // Host, drops connections that never finished joining.
+        void TickHostSession(FNetWorldState& State);
+
+        // Client, gives up on a host that never answers and finishes joining one that does.
+        void TickClientSession(CWorld* World, FNetWorldState& State);
+
+        // Runs the tick after the leave event, so its readers and the scripts it fans out to still see what the player held.
+        void ReleaseDepartedConnections(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State);
+    }
+}

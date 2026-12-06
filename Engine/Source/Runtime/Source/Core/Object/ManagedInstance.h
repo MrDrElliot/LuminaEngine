@@ -28,8 +28,8 @@ namespace Lumina
         // Find and IsScriptTwin under one lock, since every script event dispatch asks both. A collected weak twin reads as none.
         RUNTIME_API void* FindScriptTwin(const CObjectBase* Object);
 
-        // C# owns an object nothing native owns, so its twin is held weakly and lives as long as C# keeps it.
-        RUNTIME_API bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle);
+        // C# owns an object native holds only through the references being handed to it, so its twin is held weakly.
+        RUNTIME_API bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle, int32 HandedReferences = 0);
 
         // Moves whenever a cached handle is freed or replaced, so a caller holding one can tell it is still good.
         RUNTIME_API uint32 GetHandleGeneration();

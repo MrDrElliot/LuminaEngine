@@ -103,9 +103,9 @@ TEST(MaterialStaticSwitch, TheKeyIsAUint64SoTheSixtyFifthSwitchIsRefused)
 TEST(MaterialStaticSwitch, ReachabilityDropsTheBranchTheSwitchDidNotTake)
 {
     // Any expression node would do; a switch is the one class this suite can construct across modules.
-    CMaterialExpression_StaticSwitch* Switch  = NewObject<CMaterialExpression_StaticSwitch>();
-    CMaterialExpression_StaticSwitch* OnTrue  = NewObject<CMaterialExpression_StaticSwitch>();
-    CMaterialExpression_StaticSwitch* OnFalse = NewObject<CMaterialExpression_StaticSwitch>();
+    CMaterialExpression_StaticSwitch* Switch  = NewObjectUnowned<CMaterialExpression_StaticSwitch>();
+    CMaterialExpression_StaticSwitch* OnTrue  = NewObjectUnowned<CMaterialExpression_StaticSwitch>();
+    CMaterialExpression_StaticSwitch* OnFalse = NewObjectUnowned<CMaterialExpression_StaticSwitch>();
     ASSERT_NE(Switch, nullptr);
 
     Switch->BuildNode();

@@ -1,29 +1,22 @@
 #include "EditorPCH.h"
 #include "AudioGraphSchema.h"
 
-#include "AudioGraphPin.h"
-#include "Core/Object/Cast.h"
-#include "UI/Tools/NodeGraph/EdGraphNode.h"
+#include "Audio/Graph/AudioGraphTypes.h"
 
 namespace Lumina
 {
-    bool FAudioGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To) const
+    FAudioGraphSchema::FAudioGraphSchema()
     {
-        if (!FEdGraphSchema::CanCreateConnection(From, To))
+        auto Declare = [this](EAudioGraphType Type, ImU32 Color)
         {
-            return false;
-        }
-
-        CAudioGraphPin* AudioFrom = Cast<CAudioGraphPin>(From);
-        CAudioGraphPin* AudioTo   = Cast<CAudioGraphPin>(To);
-
-        // A reroute carries an untyped pin, and the compiler resolves through it to the real producer.
-        if (AudioFrom == nullptr || AudioTo == nullptr)
-        {
-            return true;
-        }
-
-        return AudioFrom->GetPinType() == AudioTo->GetPinType();
+            AddPinType({ FName(ToString(Type)), Color, EGraphPinShape::Circle, Type == EAudioGraphType::Trigger });
+        };
+        Declare(EAudioGraphType::Audio,   IM_COL32(120, 200, 255, 255));
+        Declare(EAudioGraphType::Float,   IM_COL32(160, 230, 130, 255));
+        Declare(EAudioGraphType::Int32,   IM_COL32(120, 200, 190, 255));
+        Declare(EAudioGraphType::Bool,    IM_COL32(220, 110, 110, 255));
+        Declare(EAudioGraphType::Trigger, IM_COL32(255, 200, 90, 255));
+        Declare(EAudioGraphType::Wave,    IM_COL32(210, 140, 240, 255));
     }
 
     const FAudioGraphSchema& GetAudioGraphSchema()

@@ -64,6 +64,7 @@ namespace Lumina
     class CEnvironmentSubsystem;
     class CSaveGameSubsystem;
     class CSplineSubsystem;
+    class CSessionSubsystem;
     class CTexture;
     class CTextureRenderTarget;
     class FImmediateLineRenderer;
@@ -179,10 +180,10 @@ namespace Lumina
         void PreLoad() override;
         void PostLoad() override;
         void PreSave() override;
-
         bool IsAsset() const override { return true; }
 
-        static CWorld* DuplicateWorld(CWorld* OwningWorld);
+
+        static TStrongObjectPtr<CWorld> DuplicateWorld(CWorld* OwningWorld);
 
         //~ Lifecycle, from creation through the per-frame stages to teardown.
 
@@ -626,6 +627,9 @@ namespace Lumina
         FUNCTION()
         void SetSystemEnabled(TSubclassOf<CEntitySystem> System, bool bEnabled);
 
+        // Nonzero while ParallelUpdate scripts run, which sends every managed component lookup through the checked native path.
+        NODISCARD std::atomic<int32>& GetParallelScriptPasses() { return ParallelScriptPasses; }
+
         // Reconfigures the systems whose members learned of new access, then reschedules, at the top of the next update stage. Any thread.
         void RequestSystemRedeclare() { bSystemRedeclareRequested.store(true, std::memory_order_release); }
 
@@ -705,6 +709,9 @@ namespace Lumina
 
         FUNCTION(ScriptProperty)
         CSplineSubsystem* GetSplines();
+
+        FUNCTION(ScriptProperty)
+        CSessionSubsystem* GetSessions();
 
         //~ Physics.
 
@@ -810,7 +817,7 @@ namespace Lumina
         using FEngineSubsystems = TTuple<CPhysicsSubsystem*, CInputSubsystem*, CTweenSubsystem*, CTimerSubsystem*,
             CMessageSubsystem*, CAnimationSubsystem*, CCameraSubsystem*, CNavigationSubsystem*, CPerceptionSubsystem*,
             CSequenceSubsystem*, CNetSubsystem*, CUISubsystem*, CDebugSubsystem*, CSpawnSubsystem*,
-            CEnvironmentSubsystem*, CSaveGameSubsystem*, CSplineSubsystem*>;
+            CEnvironmentSubsystem*, CSaveGameSubsystem*, CSplineSubsystem*, CSessionSubsystem*>;
 
         template<typename T>
         T* GetCachedSubsystem();
@@ -934,6 +941,7 @@ namespace Lumina
         THashSet<FName>         PendingDisabledSystems;
         bool                    bSystemsDirty = false;
         std::atomic<bool>       bSystemRedeclareRequested{ false };
+        std::atomic<int32>      ParallelScriptPasses{ 0 };
 
         //~ Debug drawing and render target painting.
 

@@ -106,8 +106,8 @@ namespace Lumina
         void PushCreatePrefabModalForEntity(ECS::FEntity Entity);
 
         // The modal's Create button, also reached from agent tools so both take one path.
-        CPrefab* CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError);
-        CPrefab* CreatePrefabFromRoots(const TVector<ECS::FEntity>& Roots, const FVector3& Pivot, FStringView Folder, FStringView Name, FFixedString& OutError);
+        TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError);
+        TStrongObjectPtr<CPrefab> CreatePrefabFromRoots(const TVector<ECS::FEntity>& Roots, const FVector3& Pivot, FStringView Folder, FStringView Name, FFixedString& OutError);
         TVector<ECS::FEntity> GatherPrefabSelectionRoots() const;
         void ResyncPrefabInstance(ECS::FEntity InstanceRoot);
         void DetachPrefabInstance(ECS::FEntity InstanceRoot);

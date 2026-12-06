@@ -14,6 +14,9 @@ namespace Lumina
         Object,     // an asset reference (animation, blend space) a sampler node can swap at runtime
     };
 
+    // The name the animation schema declares each kind under.
+    FName GetAnimPinTypeName(EAnimPinType Type);
+
     // Typed pin for the animation node graph, connectable only to the same EAnimPinType.
     REFLECT()
     class CAnimGraphPin : public CEdNodeGraphPin
@@ -21,11 +24,11 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        void SetPinType(EAnimPinType InType);
+        void SetPinType(EAnimPinType InType) { PinType = InType; SetSchemaType(GetAnimPinTypeName(InType)); }
         EAnimPinType GetPinType() const { return PinType; }
 
         // Draws the inline editor for an unconnected input pin, bound via the node's BindFloatPinEditor or BindEnumPinEditor.
-        float DrawPin() override;
+        void DrawPin() override;
         bool HasInlineEditor() const override { return (bool)InlineEditor; }
 
         /** Compact widget drawn in the pin row when this input pin is unconnected.

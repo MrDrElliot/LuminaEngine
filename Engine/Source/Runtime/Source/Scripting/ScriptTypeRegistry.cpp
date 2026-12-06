@@ -6,6 +6,7 @@
 #include "Core/Object/Class.h"
 #include "Core/Object/ScriptEnum.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Core/Object/ObjectArray.h"
 #include "Core/Object/ObjectIteration.h"
 #include "Core/Object/ObjectUtils.h"
 #include "Core/Object/Package/Package.h"
@@ -138,6 +139,9 @@ namespace Lumina
         template<typename TType>
         void RetireUnreferencedTypes(TVector<TStrongObjectPtr<TType>>& Superseded)
         {
+            // An instance waiting on the drain still holds its type, so the counts below would keep a dead type for another reload.
+            Object::Internal::FlushPendingDestroys();
+
             THashSet<const CField*> Unreferenced;
             for (const TStrongObjectPtr<TType>& Type : Superseded)
             {
@@ -184,6 +188,9 @@ namespace Lumina
             });
 
             Superseded.RemoveAll([&](const TStrongObjectPtr<TType>& Type) { return Unreferenced.Contains(Type.Get()); });
+
+            // A reload hands back a finished world, so what it retired is destroyed before it returns.
+            Object::Internal::FlushPendingDestroys();
         }
     }
 

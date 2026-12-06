@@ -105,7 +105,7 @@ namespace Lumina
     {
         FScopedShaderLibrary Scope;
 
-        CMaterial* Material = NewObject<CMaterial>();
+        TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>();
         ASSERT_NE(Material, nullptr);
 
         const uint32 Start = Material->GetShaderRevision();
@@ -134,7 +134,7 @@ namespace Lumina
     {
         FScopedShaderLibrary Scope;
 
-        CMaterial* Material = NewObject<CMaterial>();
+        CMaterial* Material = NewObjectUnowned<CMaterial>();
         ASSERT_NE(Material, nullptr);
 
         const TVector<uint32> BlobA = MakeBlob(7);

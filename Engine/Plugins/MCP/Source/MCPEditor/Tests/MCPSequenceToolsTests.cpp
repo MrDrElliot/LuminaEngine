@@ -21,7 +21,7 @@ namespace MCPSequenceToolsTestsInternal
         {
             RegisterPendingTypes();
             FRegisteredToolsTest::SetUp();
-            Sequence = NewObject<CSequence>(CPackage::CreatePackage("/MCPSequenceToolsTests/Scratch"), "Scratch");
+            Sequence = NewObjectUnowned<CSequence>(CPackage::CreatePackage("/MCPSequenceToolsTests/Scratch"), "Scratch");
             Guid = FString(*Sequence->GetGUID().ToString());
         }
 

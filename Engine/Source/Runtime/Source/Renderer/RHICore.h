@@ -101,7 +101,6 @@ namespace Lumina::RHI
         return { Alloc.Gpu, Bytes };
     }
     
-    RUNTIME_API void Retire(const FGPUAllocation& Memory);
     RUNTIME_API void Retire(FTextureH Texture);
     RUNTIME_API void Retire(FPipelineH Pipeline);
     RUNTIME_API void Retire(FSemaphoreH Semaphore);

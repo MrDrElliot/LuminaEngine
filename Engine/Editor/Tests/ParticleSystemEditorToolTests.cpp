@@ -31,7 +31,7 @@ using namespace Lumina;
 // Removing an earlier emitter used to leave SelectedEmitter at its old raw index, now naming a different emitter.
 TEST(ParticleSystemEditorTool, RemovingAnEarlierEmitterKeepsSelectionOnTheSameEmitter)
 {
-    CParticleSystem* PS = NewObject<CParticleSystem>();
+    CParticleSystem* PS = NewObjectUnowned<CParticleSystem>();
     CParticleEmitter* First  = PS->AddEmitter();
     PS->AddEmitter();
     CParticleEmitter* Third  = PS->AddEmitter();
@@ -55,7 +55,7 @@ TEST(ParticleSystemEditorTool, DeletingTheSelectedGraphNodeClearsSelection)
 {
     FImGuiTestHarness Harness;
 
-    CParticleSystem* PS = NewObject<CParticleSystem>(CPackage::CreatePackage("/ParticleSystemEditorToolTests/Scratch"), "Scratch");
+    CParticleSystem* PS = NewObjectUnowned<CParticleSystem>(CPackage::CreatePackage("/ParticleSystemEditorToolTests/Scratch"), "Scratch");
     PS->AddEmitter();
 
     FParticleSystemEditorTool Tool(nullptr, PS);

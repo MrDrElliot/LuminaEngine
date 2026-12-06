@@ -61,7 +61,7 @@ TEST(AnimationMontageEditorTool, DeletingASlotTrackDoesNotIndexPastTheShrunkArra
 {
     FImGuiTestHarness Harness;
 
-    CAnimationMontage* Montage = NewObject<CAnimationMontage>();
+    CAnimationMontage* Montage = NewObjectUnowned<CAnimationMontage>();
     Montage->SlotTracks.EmplaceGetRef().SlotName = "First";
     Montage->SlotTracks.EmplaceGetRef().SlotName = "Second";
 

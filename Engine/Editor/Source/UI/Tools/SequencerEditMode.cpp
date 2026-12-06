@@ -2011,7 +2011,7 @@ namespace Lumina
         }
 
         // Outered to the sequence's package so the track is an export and survives a save.
-        CSequenceTrack_Transform* Created = NewObject<CSequenceTrack_Transform>(Sequence->GetPackage(), "TransformTrack");
+        TStrongObjectPtr<CSequenceTrack_Transform> Created = NewObject<CSequenceTrack_Transform>(Sequence->GetPackage(), "TransformTrack");
         Created->BindingIndex = BindingIndex;
 
         // Keying is the usual way a track gets made, and a track that drives nothing is a trap.
@@ -2020,7 +2020,7 @@ namespace Lumina
         Created->Scale.bEnabled = true;
 
         Sequence->Tracks.Add(Created);
-        return Created;
+        return Created.Get();
     }
 
     void FSequencerEditMode::KeyTransform(CWorld* World, int32 BindingIndex)
@@ -2188,9 +2188,9 @@ namespace Lumina
         }
 
         // Cuts are one exclusive choice over time, so a second track would just fight for the same slot.
-        CSequenceTrack_CameraCut* Created = NewObject<CSequenceTrack_CameraCut>(Sequence->GetPackage(), "CameraCutTrack");
+        TStrongObjectPtr<CSequenceTrack_CameraCut> Created = NewObject<CSequenceTrack_CameraCut>(Sequence->GetPackage(), "CameraCutTrack");
         Sequence->Tracks.Add(Created);
-        return Created;
+        return Created.Get();
     }
 
     void FSequencerEditMode::AddCameraCutAtPlayhead(CWorld* World)
@@ -2247,11 +2247,11 @@ namespace Lumina
         }
 
         // Outered to the sequence's package so the track is an export and survives a save.
-        CSequenceTrack* Track = NewObject<CSequenceTrack>(Class, Sequence->GetPackage());
+        TStrongObjectPtr<CSequenceTrack> Track = NewObject<CSequenceTrack>(Class, Sequence->GetPackage());
         Track->BindingIndex = BindingIndex;
 
         // A camera's lens is what a property track drives most, so a camera binding starts on its FOV.
-        if (CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track))
+        if (CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track.Get()))
         {
             const ECS::FEntity Entity = BindingIndex >= 0 && BindingIndex < Instance.BoundEntities.Num() ? Instance.BoundEntities[BindingIndex] : ECS::NullEntity;
             if (Entity != ECS::NullEntity && World != nullptr && World->IsValidEntity(Entity) && World->TryGetComponent<SCameraComponent>(Entity) != nullptr)
@@ -2266,11 +2266,11 @@ namespace Lumina
         SelectedTrackKey = Constants::kIndexNone;
         MarkSequenceDirty();
 
-        if (SequencerEditModeInternal::FindCurve(Track) != nullptr)
+        if (SequencerEditModeInternal::FindCurve(Track.Get()) != nullptr)
         {
-            KeyTrackAtPlayhead(World, Track);
+            KeyTrackAtPlayhead(World, Track.Get());
         }
-        return Track;
+        return Track.Get();
     }
 
     void FSequencerEditMode::KeyTrackAtPlayhead(CWorld* World, CSequenceTrack* Track)

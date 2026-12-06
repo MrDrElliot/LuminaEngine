@@ -19,7 +19,7 @@ namespace Lumina
     {
         // Only a host judges shots, and a world with no hitboxes has nothing to remember.
         const CWorld* World = GetOwningWorld();
-        return World != nullptr && World->IsNetServer() && !Hitboxes.View().IsEmpty();
+        return World != nullptr && World->IsNetServer() && !Hitboxes.IsEmpty();
     }
 
     void CLagCompensationSystem::OnUpdate(const SSystemContext& Context)

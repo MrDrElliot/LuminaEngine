@@ -19,7 +19,7 @@ namespace
     // A standalone layout, which is what a script reload mints fresh for every live type.
     CScriptStruct* BuildLayout(const FScriptExportSchema& Schema)
     {
-        CScriptStruct* Layout = NewObject<CScriptStruct>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CScriptStruct* Layout = NewObjectUnowned<CScriptStruct>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         if (Layout == nullptr || !Layout->BuildFromSchema(Schema))
         {
             return nullptr;

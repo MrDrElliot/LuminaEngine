@@ -12,9 +12,10 @@ namespace Lumina
         explicit FGraphNodeBuilder(FGraphEditor& InEditor) : Editor(&InEditor) {}
 
         void Begin(int64 InNodeID, ImVec2& InOutPosition);
-        void End(bool bWantsTitlebar);
+        void End();
 
-        void Header(ImU32 Color);
+        // The band is drawn behind whatever the header lays out, as tall as that turns out to be.
+        void Header(ImU32 Color, bool bDrawBand);
         void EndHeader();
 
         void Input(uint32 PinID, ImU32 Color);
@@ -31,7 +32,7 @@ namespace Lumina
         // A chevron bar along the bottom edge, true on the frame it is clicked.
         bool ExpandToggle(bool bExpanded);
 
-        // A shape in a 24 unit square, filled once the pin has a wire.
+        // A shape in a square one row tall, filled once the pin has a wire.
         static void PinIcon(const FGraphPinIcon& Icon);
 
     private:
@@ -58,6 +59,8 @@ namespace Lumina
         EStage        Stage = EStage::Invalid;
         ImU32         HeaderColor = 0;
         bool          bHasHeader = false;
+        bool          bHeaderBand = false;
+        float         HeaderBottom = 0.0f;
         bool          bHasExpandBar = false;
         bool          bExpandBarHovered = false;
         bool          bExpanded = false;

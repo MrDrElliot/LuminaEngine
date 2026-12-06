@@ -4,6 +4,7 @@
 #include "ENetTransport.h"
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
+#include "Containers/StringFormat.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Log/Log.h"
 #include "Core/CommandLine/CommandLine.h"
@@ -393,6 +394,7 @@ namespace Lumina
                     FNetworkEvent& Out = OutEvents.EmplaceGetRef();
                     Out.Type       = ENetworkEventType::Disconnected;
                     Out.Connection = FConnectionHandle{ Id };
+                    Out.Reason     = Event.data;
 
                     Impl->Peers.Remove(Id);
                     Event.peer->data = nullptr;
@@ -419,6 +421,17 @@ namespace Lumina
     {
         ENetPeer* Peer = Impl->FindPeer(Connection);
         return Peer != nullptr ? static_cast<uint32>(Peer->reliableDataInTransit) : 0;
+    }
+
+    FString FENetTransport::GetRemoteAddress(FConnectionHandle Connection) const
+    {
+        ENetPeer* Peer = Impl->FindPeer(Connection);
+        char Ip[64] = {};
+        if (Peer == nullptr || enet_address_get_host_ip(&Peer->address, Ip, sizeof(Ip)) != 0)
+        {
+            return {};
+        }
+        return Format("{}:{}", static_cast<const char*>(Ip), Peer->address.port);
     }
 
     FNetworkStats FENetTransport::GetStats() const

@@ -8,8 +8,9 @@ namespace Lumina
     {
         FString Title = "Lumina";
         FUIntVector2 Extent{};              // zero sizes the window off the primary monitor
-        bool bFullscreen = false;
+        bool bStartMaximized = false;       // fills the monitor's work area, and Extent is ignored
         bool bShowTitlebar = true;
+        bool bStartHidden = false;          // the owner calls Show once there is a frame to see
     };
 
     enum class ECursorMode

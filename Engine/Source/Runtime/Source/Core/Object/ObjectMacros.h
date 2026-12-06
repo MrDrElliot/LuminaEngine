@@ -91,9 +91,10 @@ public: \
     static constexpr Lumina::FCompiledInTypes CONCAT(IntrinsicTypes_, TClass){ .Classes = CONCAT(IntrinsicClass_, TClass), .NumClasses = 1 }; \
     static const Lumina::FTypeRegistrar CONCAT(IntrinsicRegistrar_, TClass)(CONCAT(IntrinsicTypes_, TClass));
 
-// The trailing metadata fields of a generated descriptor, whose runtime entries lead so a build without the editor keeps only those.
+// The trailing metadata fields of a generated descriptor, absent from a build without the editor when every entry is the editor's.
+#define LUMINA_METADATA(Array) , .Metadata = Array, .NumMetadata = (Lumina::uint16)std::size(Array)
 #if USING(WITH_EDITOR)
-    #define LUMINA_METADATA(Array, NumRuntime) , .Metadata = Array, .NumMetadata = (Lumina::uint16)std::size(Array)
+    #define LUMINA_EDITOR_METADATA(Array) LUMINA_METADATA(Array)
 #else
-    #define LUMINA_METADATA(Array, NumRuntime) , .Metadata = Array, .NumMetadata = NumRuntime
+    #define LUMINA_EDITOR_METADATA(Array)
 #endif

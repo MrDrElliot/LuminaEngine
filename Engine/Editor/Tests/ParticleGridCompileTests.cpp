@@ -15,7 +15,7 @@ namespace
     template<typename T>
     T* AddGridModule(CParticleEmitterStack* Stack, TVector<TStrongObjectPtr<CParticleModule>>& Modules)
     {
-        T* Module = NewObject<T>(Stack->GetPackage());
+        T* Module = NewObjectUnowned<T>(Stack->GetPackage());
         Modules.Add(Module);
         return Module;
     }
@@ -30,7 +30,7 @@ namespace
     CParticleEmitterStack* MakeStack(const char* PackagePath)
     {
         CPackage* Package = CPackage::CreatePackage(PackagePath);
-        return NewObject<CParticleEmitterStack>(Package, "Stack");
+        return NewObjectUnowned<CParticleEmitterStack>(Package, "Stack");
     }
 
     bool Contains(const FString& Source, const char* Text)

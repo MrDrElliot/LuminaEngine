@@ -996,9 +996,9 @@ namespace Lumina
             return;
         }
 
-        CWorld* DemoWorld = NewObject<CWorld>(nullptr, "Shadow Range Demo", FGuid::New(), OF_Transient);
-        OpenWorld(DemoWorld);
-        DefaultScene::PopulateShadowRangeDemo(DemoWorld);
+        TStrongObjectPtr<CWorld> DemoWorld = NewObject<CWorld>(nullptr, "Shadow Range Demo", FGuid::New(), OF_Transient);
+        OpenWorld(DemoWorld.Get());
+        DefaultScene::PopulateShadowRangeDemo(DemoWorld.Get());
 
         const DefaultScene::FCameraPose Pose = DefaultScene::GetShadowRangeCameraPose();
         const ECS::FEntity Camera = DemoWorld->GetCamera()->GetActiveCameraEntity();
@@ -2846,7 +2846,7 @@ namespace Lumina
                 return Result == WorldEditorToolInternal::ENewAssetDialogResult::Cancel;
             }
 
-            if (CPrefab* Prefab = CreatePrefabFromRoots(Req.Roots, Req.Pivot, FStringView(*State.Folder), FStringView(*State.Name), State.Error))
+            if (TStrongObjectPtr<CPrefab> Prefab = CreatePrefabFromRoots(Req.Roots, Req.Pivot, FStringView(*State.Folder), FStringView(*State.Name), State.Error))
             {
                 ImGuiX::Notifications::NotifySuccess("Created prefab: \"{0}\"", Prefab->GetPackage()->GetPackagePath());
                 return true;
@@ -2855,7 +2855,7 @@ namespace Lumina
         });
     }
 
-    CPrefab* FWorldEditorTool::CreatePrefabFromRoots(const TVector<ECS::FEntity>& Roots, const FVector3& Pivot, FStringView Folder, FStringView Name, FFixedString& OutError)
+    TStrongObjectPtr<CPrefab> FWorldEditorTool::CreatePrefabFromRoots(const TVector<ECS::FEntity>& Roots, const FVector3& Pivot, FStringView Folder, FStringView Name, FFixedString& OutError)
     {
         ECS::FRegistry& WorkingRegistry = World->GetEntityRegistry();
         for (ECS::FEntity Entity : Roots)
@@ -2877,7 +2877,7 @@ namespace Lumina
         if (NewPackage == nullptr) { OutError = "Failed to create package."; return nullptr; }
 
         const FStringView FileName = VFS::FileName(Path, true);
-        CPrefab* Prefab = NewObject<CPrefab>(NewPackage, FName(FileName));
+        TStrongObjectPtr<CPrefab> Prefab = NewObject<CPrefab>(NewPackage, FName(FileName));
         if (Prefab == nullptr)
         {
             OutError = "Failed to create prefab object.";
@@ -2903,7 +2903,7 @@ namespace Lumina
             if (ScratchRoot == ECS::NullEntity)
             {
                 OutError = "Failed to create scratch parent.";
-                CFactory::DiscardNew(Prefab);
+                CFactory::DiscardNew(Prefab.Get());
                 return nullptr;
             }
 
@@ -2959,14 +2959,14 @@ namespace Lumina
         if (!CPackage::SavePackage(NewPackage, Path))
         {
             OutError = "Failed to save prefab to disk.";
-            CFactory::DiscardNew(Prefab);
+            CFactory::DiscardNew(Prefab.Get());
             return nullptr;
         }
-        FAssetRegistry::Get().AssetCreated(Prefab);
+        FAssetRegistry::Get().AssetCreated(Prefab.Get());
         return Prefab;
     }
 
-    CPrefab* FWorldEditorTool::CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError)
+    TStrongObjectPtr<CPrefab> FWorldEditorTool::CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError)
     {
         if (World == nullptr || World->IsSimulating())
         {

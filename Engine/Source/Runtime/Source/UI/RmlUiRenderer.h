@@ -218,8 +218,8 @@ namespace Lumina
         // Grown device buffers rather than the transient ring, which UI churn thrashes, re-uploaded only on change.
         struct FTargetBatch
         {
-            RHI::FGPUAllocation VertexBuffer = {};
-            RHI::FGPUAllocation IndexBuffer = {};
+            RHI::FUniqueGPUAllocation VertexBuffer;
+            RHI::FUniqueGPUAllocation IndexBuffer;
             uint64            VertexCapacity = 0;
             uint64            IndexCapacity = 0;
             TVector<FUiDraw>      Draws;        // cached per-draw data; re-uploaded to transient each draw

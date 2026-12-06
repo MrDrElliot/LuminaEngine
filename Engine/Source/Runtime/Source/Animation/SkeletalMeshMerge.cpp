@@ -477,7 +477,7 @@ namespace Lumina::SkeletalMeshMerge
 
         const FName MeshName = Settings.Name.IsNone() ? FName("MergedSkeletalMesh") : Settings.Name;
 
-        CSkeleton* OutSkeleton = SharedSkeleton;
+        TStrongObjectPtr<CSkeleton> OutSkeleton(SharedSkeleton);
         if (OutSkeleton == nullptr)
         {
             OutSkeleton = NewObject<CSkeleton>(nullptr, FName(MeshName.ToString() + "_Skeleton"), FGuid::New(),
@@ -503,7 +503,7 @@ namespace Lumina::SkeletalMeshMerge
             }
         }
 
-        CSkeletalMesh* OutMesh = NewObject<CSkeletalMesh>(nullptr, MeshName, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CSkeletalMesh> OutMesh = NewObject<CSkeletalMesh>(nullptr, MeshName, FGuid::New(), OF_Transient);
         OutMesh->Skeleton  = OutSkeleton;
 
         // Mesh sockets stay on the mesh, so they keep overriding the skeleton's after the merge.

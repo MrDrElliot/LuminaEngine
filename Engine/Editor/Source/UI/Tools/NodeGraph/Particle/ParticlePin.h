@@ -19,8 +19,6 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        float DrawPin() override;
-
         void SetPinType(EParticlePinType InType) { PinType = InType; }
         EParticlePinType GetPinType() const { return PinType; }
 
@@ -43,8 +41,6 @@ namespace Lumina
     {
         GENERATED_BODY()
     public:
-
-        float DrawPin() override;
 
         void SetPinType(EParticlePinType InType) { PinType = InType; }
         EParticlePinType GetPinType() const { return PinType; }

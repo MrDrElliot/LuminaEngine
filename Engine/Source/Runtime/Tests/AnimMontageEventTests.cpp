@@ -10,10 +10,10 @@ namespace
 {
     CAnimationMontage* MakeMontage(FName Slot, float Duration)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        TStrongObjectPtr<CAnimation> Clip = NewObject<CAnimation>();
         Clip->GetAnimationResource()->Duration = Duration;
 
-        CAnimationMontage* Montage = NewObject<CAnimationMontage>();
+        CAnimationMontage* Montage = NewObjectUnowned<CAnimationMontage>();
         Montage->BlendInTime  = 0.1f;
         Montage->BlendOutTime = 0.2f;
 

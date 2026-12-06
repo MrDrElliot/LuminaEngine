@@ -474,13 +474,20 @@ namespace Lumina::MCP
             {
                 return "Points is an array of [x,z] pairs.";
             }
+
+            // Only a playing or simulating world has collision, and without it every point would read as open air.
+            CWorld* World = FindGameWorld();
+            if (World == nullptr)
+            {
+                return "No game is playing. Start one with editor.play first, since only a playing world has collision to probe.";
+            }
             for (const FJsonValue& Point : Points.AsArray())
             {
                 if (!Point.IsArray() || Point.Num() < 2 || !Point[0].IsNumber() || !Point[1].IsNumber() || !Point[Point.Num() - 1].IsNumber())
                 {
                     return "Each point is [x,z].";
                 }
-                Out.Heights.Add(GroundHeightAt(Point[0].AsFloat(), Point[Point.Num() - 1].AsFloat()));
+                Out.Heights.Add(GroundHeightAt(World, Point[0].AsFloat(), Point[Point.Num() - 1].AsFloat()));
             }
             return {};
         }

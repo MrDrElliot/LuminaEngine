@@ -29,18 +29,6 @@ namespace Lumina
             return Upscalers;
         }
 
-        float Halton(uint32 Index, uint32 Base)
-        {
-            float Result   = 0.0f;
-            float Fraction = 1.0f;
-            while (Index > 0)
-            {
-                Fraction /= (float)Base;
-                Result   += Fraction * (float)(Index % Base);
-                Index    /= Base;
-            }
-            return Result;
-        }
     }
 
     uint32 IUpscaler::GetJitterPhaseCount(const FUIntVector2& RenderSize, const FUIntVector2& DisplaySize) const
@@ -138,6 +126,19 @@ namespace Lumina
             Request.Resolution = Settings != nullptr ? Settings->RenderResolution : ERenderResolution::Native;
             Request.Scale      = GetResolutionScale(Request.Resolution, Settings != nullptr ? Settings->ScreenPercentage / 100.0f : 1.0f);
             return Request;
+        }
+
+        float Halton(uint32 Index, uint32 Base)
+        {
+            float Result   = 0.0f;
+            float Fraction = 1.0f;
+            while (Index > 0)
+            {
+                Fraction /= (float)Base;
+                Result   += Fraction * (float)(Index % Base);
+                Index    /= Base;
+            }
+            return Result;
         }
 
         FVector2 HaltonJitter(uint32 Index, uint32 PhaseCount)

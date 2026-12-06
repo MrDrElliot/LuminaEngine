@@ -37,7 +37,7 @@ TEST(GLTFImportSkin, ZeroCountInverseBindMatricesImportsIdentityBindPose)
                                             static_cast<int64>(strlen(kZeroCountSkinGLTF)));
     ASSERT_TRUE(Filesystem::WriteFile(FStringView(*SourcePath, SourcePath.Len()), SourceBytes));
 
-    CGLTFImporter* Importer = NewObject<CGLTFImporter>(nullptr, FName("ZeroCountSkinImporter"), FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CGLTFImporter> Importer = NewObject<CGLTFImporter>(nullptr, FName("ZeroCountSkinImporter"), FGuid::New(), OF_Transient);
     ASSERT_NE(Importer, nullptr);
 
     FImportRequest Request;

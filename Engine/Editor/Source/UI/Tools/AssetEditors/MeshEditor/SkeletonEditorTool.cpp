@@ -28,7 +28,7 @@ namespace Lumina
 
 
     FSkeletonEditorTool::FSkeletonEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
     {
     }
 

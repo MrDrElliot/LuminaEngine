@@ -31,7 +31,7 @@ namespace
         FBuoyancyTestWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("BuoyancySystemTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("BuoyancySystemTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
             if (Physics::GetPhysicsContext() == nullptr)
@@ -40,7 +40,7 @@ namespace
             }
             World->EnsurePhysicsScene();
 
-            System = NewObject<CBuoyancySystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CBuoyancySystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
             World->Systems.Add(System);

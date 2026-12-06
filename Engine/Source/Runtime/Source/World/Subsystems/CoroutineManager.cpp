@@ -107,7 +107,7 @@ namespace Lumina
         // Swapped out, so a coroutine resumed here that waits again lands in the next tick rather than this one.
         {
             TScopeLock Guard(WaitLock);
-            ElementOps::SwapElements(Waits, TickingWaits);
+            Memory::Swap(Waits, TickingWaits);
         }
 
         TickingWaits.RemoveAll([this, bPaused](FWait& Wait)

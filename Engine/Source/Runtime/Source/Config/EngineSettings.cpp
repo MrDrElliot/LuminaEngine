@@ -3,9 +3,21 @@
 
 #include "Renderer/RenderManager.h"
 #include "Renderer/RHI.h"
+#include "Platform/CrashReporter.h"
 
 namespace Lumina
 {
+    void CEditorSettings::PostInitSettings()
+    {
+        Super::PostInitSettings();
+
+        // Applied the moment the setting is read, so a crash during startup still carries it.
+        if (!CrashReportContactEmail.IsEmpty())
+        {
+            CrashReporting::SetUser("", CrashReportContactEmail);
+        }
+    }
+
     void CRendererSettings::PostInitSettings()
     {
         Super::PostInitSettings();

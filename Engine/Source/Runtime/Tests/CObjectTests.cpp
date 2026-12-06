@@ -15,13 +15,13 @@ namespace
 {
     CObject* NewTransientTestObject()
     {
-        return NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     // A parent holding the only other reference to its child, the shape a release-then-adopt assign breaks.
     CObjectRefTest* NewParentOwningChild(CObject*& OutChild)
     {
-        auto* Parent = NewObject<CObjectRefTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        auto* Parent = NewObjectUnowned<CObjectRefTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         OutChild = NewTransientTestObject();
         Parent->Child = OutChild;
         return Parent;
@@ -62,7 +62,7 @@ TEST(CObjectLifetime, ForEachObjectStopsWhenCallbackReturnsFalse)
         return false;
     });
     EXPECT_EQ(Visits, 1);
-    Object->ConditionalBeginDestroy();
+    Object->DestroyIfUnreferenced();
 }
 
 // The import teardown shape, where a later entry holds the only other reference to an earlier one.
@@ -87,6 +87,7 @@ TEST(CObjectLifetime, PoppingAPinnedListDestroysEachEntryExactlyOnce)
     EXPECT_EQ(Created.Last().Get(), Child);
 
     Created.Pop();
+    Object::Internal::FlushPendingDestroys();
     EXPECT_FALSE(WeakChild.IsValid());
 }
 
@@ -141,10 +142,10 @@ TEST(CObjectLifetime, SelfAssignmentLeavesTheReferenceIntact)
     EXPECT_EQ(Ref.Get(), Object) << "assigning a raw pointer the reference already holds must be a no-op";
 }
 
-// A strong reference carries its own array entry, so refcounting never reaches through the object.
+// A strong reference carries its own array entry in one word, so refcounting never reaches through the object.
 TEST(CObjectLifetime, AStrongReferenceCarriesItsOwnSlot)
 {
-    EXPECT_EQ(sizeof(TStrongObjectPtr<CObject>), 2 * sizeof(void*));
+    EXPECT_EQ(sizeof(TStrongObjectPtr<CObject>), sizeof(uint64));
 }
 
 TEST(CObjectLifetime, AStrongReferenceKeepsItsObjectAlive)
@@ -263,11 +264,11 @@ TEST(CObjectLifetime, OnDestroyIsNotReenteredByADestroyItTriggers)
 {
     CDestroyCountTest::DestroyCount = 0;
 
-    auto* Object = NewObject<CDestroyCountTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    auto* Object = NewObjectUnowned<CDestroyCountTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     Object->bReenterOnDestroy = true;
 
-    Object->ConditionalBeginDestroy();
+    Object->DestroyIfUnreferenced();
 
     EXPECT_EQ(CDestroyCountTest::DestroyCount, 1) << "OnDestroy ran more than once for a single destruction";
 }
@@ -277,13 +278,13 @@ TEST(CObjectLifetime, MarkingForDestroyDoesNotBlockTheActualDestroy)
 {
     CDestroyCountTest::DestroyCount = 0;
 
-    auto* Object = NewObject<CDestroyCountTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    auto* Object = NewObjectUnowned<CDestroyCountTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     const FObjectHandle Handle = Object::Internal::GetHandleByObject(Object);
 
     // What DestroyPackage and the failed-cook path do to take an asset out of identity lookups early.
     Object->SetFlag(OF_MarkedDestroy);
-    Object->ConditionalBeginDestroy();
+    Object->DestroyIfUnreferenced();
 
     EXPECT_EQ(CDestroyCountTest::DestroyCount, 1) << "a pre-marked object must still be torn down";
     EXPECT_EQ(Object::Internal::ResolveHandle(Handle), nullptr) << "and its slot must be released";
@@ -297,14 +298,47 @@ TEST(CObject, APureVirtualMakesAClassAbstract)
     EXPECT_FALSE(Shape->CanInstantiate());
     EXPECT_EQ(Shape->GetDefaultObject(), nullptr);
     static_assert(!Concept::IsAConcreteCObject<CAbstractShapeTest>, "NewObject<CAbstractShapeTest>() must not compile");
-    EXPECT_EQ(NewObject(Shape, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
+    EXPECT_EQ(NewObjectUnowned(Shape, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
 
     CClass* Square = CSquareShapeTest::StaticClass();
     EXPECT_FALSE(Square->IsAbstract());
     EXPECT_TRUE(Square->IsChildOf(Shape));
     ASSERT_NE(Square->GetDefaultObject(), nullptr);
 
-    CAbstractShapeTest* Object = NewObject<CSquareShapeTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CAbstractShapeTest* Object = NewObjectUnowned<CSquareShapeTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     EXPECT_FLOAT_EQ(Object->Area(), 18.0f) << "the subclass body runs through the base, with the base's own property default";
+}
+
+TEST(CObjectLifetime, RootingHoldsOneReferenceUntilUnrooted)
+{
+    TStrongObjectPtr<CObject> Owner(NewTransientTestObject());
+    ASSERT_TRUE(Owner.IsValid());
+    const TWeakObjectPtr<CObject> Watch(Owner);
+
+    Owner->AddToRoot();
+    Owner->AddToRoot();
+    EXPECT_EQ(Owner->GetStrongRefCount(), 2) << "rooting twice must still hold a single reference";
+
+    Owner.Reset();
+    Object::Internal::FlushPendingDestroys();
+    ASSERT_TRUE(Watch.IsValid()) << "the root alone must keep the object alive";
+
+    Watch.Get()->RemoveFromRoot();
+    Object::Internal::FlushPendingDestroys();
+    EXPECT_FALSE(Watch.IsValid()) << "unrooting the last holder must free the object";
+}
+
+TEST(CObjectLifetime, AStrongReferenceSurvivesManySlotGenerations)
+{
+    TStrongObjectPtr<CObject> Held(NewTransientTestObject());
+    ASSERT_TRUE(Held.IsValid());
+    const Object::Internal::FCObjectEntry* Entry = Object::Internal::GetEntry(Held.Get());
+    ASSERT_NE(Entry, nullptr);
+
+    const uint64 Packed = Object::Internal::PackStrongRef(Entry, 70000);
+    EXPECT_EQ(Object::Internal::UnpackStrongRefEntry(Packed), Entry);
+    EXPECT_EQ(Object::Internal::UnpackStrongRefGeneration(Packed), Object::Internal::MakeGenerationTag(70000))
+        << "a generation past 16 bits must round trip, or a slot reused 65536 times aliases a stale reference";
+    EXPECT_NE(Object::Internal::MakeGenerationTag(70000), Object::Internal::MakeGenerationTag(70000 - 65536));
 }

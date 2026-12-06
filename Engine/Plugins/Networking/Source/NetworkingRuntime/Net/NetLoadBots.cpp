@@ -227,7 +227,10 @@ namespace Lumina
                         Bot.bLost = true;
                         return;
                     }
-                    if (!Bot.bReadySent)
+                    // A host that changed map welcomes again, and expects the join to be asked for again.
+                    uint8 Reload = 0;
+                    Reader << Reload;
+                    if (!Bot.bReadySent || Reload != 0)
                     {
                         Bot.bReadySent = true;
                         TVector<uint8> Ready;

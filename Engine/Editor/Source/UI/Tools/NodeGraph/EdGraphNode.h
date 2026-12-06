@@ -4,6 +4,7 @@
 #include <imgui.h>
 #include "Containers/StaticArray.h"
 #include "Containers/Vector.h"
+#include "Containers/HashTable.h"
 #include "Containers/Name.h"
 #include "Core/Math/Math.h"
 #include "Core/Object/Object.h"
@@ -34,6 +35,20 @@ namespace Lumina
         };
     }
 
+    // A pin's earlier name, kept so links saved under it still find the pin.
+    struct FGraphPinRename
+    {
+        FStringView OldName;
+        FStringView NewName;
+    };
+
+    // A tagged member of this type is a pin that takes the type of whatever is wired to the node's other wildcard pins.
+    REFLECT()
+    struct EDITOR_API SGraphWildcard
+    {
+        GENERATED_BODY()
+    };
+
     // One palette entry of a node class that offers several, such as a formula node per formula.
     struct FGraphNodeVariant
     {
@@ -54,32 +69,19 @@ namespace Lumina
 
         void PostCreateCDO() override;
         
-        virtual void BuildNode() { }
+        // A node whose pins are all tagged members needs no override.
+        virtual void BuildNode() { BuildMemberPins(); }
 
-        /**
-         * The graph class this node belongs to, or null for "no graph".
-         *
-         * This is how a node is FOUND: FGraphNodeRegistry walks every reflected CEdGraphNode subclass and
-         * asks its CDO, so there is no registration list to add to. Declare it once on a family base --
-         * CMaterialGraphNode answers CMaterialNodeGraph -- and every node in that family inherits the
-         * answer, including ones a game or plugin module declares, which an engine-side list could never
-         * have named. Override it lower down to narrow the answer (FunctionInput -> function graphs only).
-         *
-         * A node is offered in that graph class and in any graph deriving from it, so a material function
-         * graph gets the whole material node library for free.
-         *
-         * Null is the base's answer rather than "every graph" on purpose: a node opts IN by answering, so
-         * a CEdGraphNode subclass that is not part of any palette needs no marker.
-         */
+        // One pin per member tagged PROPERTY(Pin = Input) or PROPERTY(Pin = Output), in declaration order.
+        void BuildMemberPins();
+
+        // Runs BuildNode again and puts each wire back on the pin that kept its name or is listed as its rename.
+        void RebuildPins();
+
+        // A node family answers once on its base with its graph class, and null keeps a node out of every palette.
         virtual CClass* GetSupportedGraphClass() const { return nullptr; }
 
-        /**
-         * Whether this node should be offered in a graph of GraphClass. Defaults to the class test above.
-         *
-         * Must depend only on GraphClass, never on a particular graph instance or its asset: results are
-         * cached per graph class. A rule that needs the asset (a node valid only on terrain materials)
-         * belongs in the node's compile step as an error, not here.
-         */
+        // Cached per graph class, so a rule that needs the asset belongs in the node's compile step as an error.
         virtual bool IsSupportedInGraph(CClass* GraphClass) const;
 
         virtual FFixedString GetNodeCategory() const { return "General"; }
@@ -100,8 +102,6 @@ namespace Lumina
         virtual FStringView GetNodeTooltip() const { return "No Tooltip"; }
         // Neutral, because a red default would make every unstyled node look like it failed to compile.
         virtual uint32 GetNodeTitleColor() const { return IM_COL32(72, 80, 96, 255); }
-        virtual ImVec2 GetMinNodeBodySize() const { return ImVec2(80, 150); }
-        virtual ImVec2 GetMinNodeTitleBarSize() const;
 
         virtual void DrawNodeBody() { }
 
@@ -131,6 +131,9 @@ namespace Lumina
         // Title-bar text. Separate from GetNodeDisplayName, which pin ids hash and a rename must not move.
         virtual FString GetNodeTitleText() const;
 
+        // A quieter second line under the title, which the header grows to hold.
+        virtual FString GetNodeSubtitle() const { return FString(); }
+
         // F2 rename: fills OutText and returns true for a node with an editable name. Default is no.
         virtual bool GetRenameText(FString& OutText) const { return false; }
 
@@ -149,15 +152,14 @@ namespace Lumina
         virtual void DrawContextMenu() { }
         virtual void DrawNodeTitleBar();
 
-        void SetError(const EdNodeGraph::FError& InError) { Error = InError; }
-        const EdNodeGraph::FError& GetError() const { return Error.GetValue(); }
-        bool HasError() const { return Error.IsSet(); }
-        void ClearError() { Error = NullOpt; }
-
-        void SetWarning(const EdNodeGraph::FError& InWarning) { Warning = InWarning; }
-        const EdNodeGraph::FError& GetWarning() const { return Warning.GetValue(); }
-        bool HasWarning() const { return Warning.IsSet(); }
-        void ClearWarning() { Warning = NullOpt; }
+        // A compile reports every problem it finds on a node, and the canvas lists them all under it.
+        void AddError(const EdNodeGraph::FError& InError) { AddDiagnostic(Errors, InError); }
+        void AddWarning(const EdNodeGraph::FError& InWarning) { AddDiagnostic(Warnings, InWarning); }
+        const TVector<EdNodeGraph::FError>& GetErrors() const { return Errors; }
+        const TVector<EdNodeGraph::FError>& GetWarnings() const { return Warnings; }
+        bool HasError() const { return !Errors.IsEmpty(); }
+        bool HasWarning() const { return !Warnings.IsEmpty(); }
+        void ClearDiagnostics() { Errors.Reset(); Warnings.Reset(); }
         
         CEdNodeGraphPin* GetPin(uint32 ID, ENodePinDirection Direction);
         CEdNodeGraphPin* GetPinByIndex(uint32 Index, ENodePinDirection Direction);
@@ -173,6 +175,18 @@ namespace Lumina
 
         CEdNodeGraphPin* CreatePin(CClass* InClass, const FString& Name, ENodePinDirection Direction);
         CEdNodeGraphPin* CreateExecutionPin(const FString& Name, ENodePinDirection Direction);
+
+        // A pin of a type the graph's schema declares, which is all a graph with no pin data of its own needs.
+        CEdNodeGraphPin* CreateTypedPin(const FString& Name, ENodePinDirection Direction, FName SchemaType);
+
+        // Pins this class renamed since assets were saved with it. Without an entry a renamed pin loses its links on load.
+        virtual void GetPinRenames(TVector<FGraphPinRename>& OutRenames) const {}
+
+        // Display names this class once had, which pin ids were hashed from just as they are from the current one.
+        virtual void GetFormerDisplayNames(TVector<FStringView>& OutNames) const {}
+
+        // Every id a saved link may know one of this node's pins by, other than the id the pin has now.
+        void CollectFormerPinIDs(THashMap<uint32, CEdNodeGraphPin*>& OutPins) const;
 
         // True when a pin on this node already uses this id, in either direction.
         bool IsPinIDTaken(uint32 ID) const;
@@ -205,6 +219,9 @@ namespace Lumina
         
     protected:
 
+        // A node family overrides this to make its own pin class from a tagged member.
+        virtual CEdNodeGraphPin* CreateMemberPin(FProperty* Member, ENodePinDirection Direction);
+
         TArray<TVector<TStrongObjectPtr<CEdNodeGraphPin>>, static_cast<uint32>(ENodePinDirection::Count)> NodePins;
 
         uint32 DebugExecutionOrder;
@@ -215,8 +232,11 @@ namespace Lumina
         // Pin IDs hash this rather than FullName so sanitizing the emitted identifier never drops serialized links.
         FString                             PinHashName;
 
-        TOptional<EdNodeGraph::FError>      Error;
-        TOptional<EdNodeGraph::FError>      Warning;
+        // A compile that reports again without clearing first must not stack the same line twice.
+        static void AddDiagnostic(TVector<EdNodeGraph::FError>& List, const EdNodeGraph::FError& Diagnostic);
+
+        TVector<EdNodeGraph::FError>        Errors;
+        TVector<EdNodeGraph::FError>        Warnings;
         bool                                bWasBuild = false;
 
         // Set by CEdNodeGraph::AddNode and non-owning.

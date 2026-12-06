@@ -22,7 +22,7 @@ namespace
     CPrefab* NewPrefab()
     {
         RegisterPendingTypes();
-        return NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     FName StableIDOf(ECS::FRegistry& Registry, ECS::FEntity E)
@@ -241,7 +241,7 @@ namespace
     CWorld* MakeWorld()
     {
         RegisterPendingTypes();
-        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     // What the end of a frame does, so a later refresh reads current world matrices.

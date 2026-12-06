@@ -48,8 +48,8 @@ TEST_F(MCPLookDevToolsTest, BuildRefusesAnElevationOutsideTheSky)
 // SessionOps finds no world editor in this headless harness, so this calls the shared cleanup both tools use instead.
 TEST(MCPLookDevFixture, ClearFixtureTargetsItsOwnWorldEvenWhileAnotherWorldIsCurrent)
 {
-    CWorld* FixtureWorld = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CWorld* OtherWorld   = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> FixtureWorld = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> OtherWorld   = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
 
     const ECS::FEntity Sun = FixtureWorld->ConstructEntity("Sun");
     FixtureWorld->EmplaceComponent<SDirectionalLightComponent>(Sun);

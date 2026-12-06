@@ -48,9 +48,8 @@ namespace Lumina
         static FOnceFlag Flag;
         CallOnce(Flag, []()
         {
-            FontManagerSingleton = NewObject<CFontManager>();
-            FontManagerSingleton->Initialize();
-            FontManagerSingleton->AddToRoot();
+            FontManagerSingleton = NewRootedObject<CFontManager>();
+            FontManagerSingleton->Initialize();
         });
 
         return *FontManagerSingleton;

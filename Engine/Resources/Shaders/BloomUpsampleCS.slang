@@ -19,7 +19,7 @@ struct FPushConstants
     float        SrcMip;
 
     float  Scatter;
-    uint   _Pad0;
+    uint   bBlend;       // 1 crossfades toward the coarser level, which keeps the chain's total energy
     uint   _Pad1;
     uint   _Pad2;
 };
@@ -61,5 +61,6 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     // Scatter below 1 makes each coarser octave contribute geometrically less, which sets the halo's reach.
     float3 Prev = Pass().Dst[DstP].rgb;
-    Pass().Dst[DstP] = float4(Prev + Tent * Pass().Scatter, 0);
+    float3 Sum  = Pass().bBlend != 0 ? lerp(Prev, Tent, Pass().Scatter) : Prev + Tent * Pass().Scatter;
+    Pass().Dst[DstP] = float4(Sum, 0);
 }

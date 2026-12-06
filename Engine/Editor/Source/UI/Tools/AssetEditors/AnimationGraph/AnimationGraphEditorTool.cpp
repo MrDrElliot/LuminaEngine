@@ -201,7 +201,7 @@ namespace Lumina::AnimationGraphEditorToolInternal
 namespace Lumina
 {
     FAnimationGraphEditorTool::FAnimationGraphEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
         , NodeGraph(nullptr)
     {
     }
@@ -1976,5 +1976,13 @@ namespace Lumina
     CEdNodeGraph* FAnimationGraphEditorTool::GetActiveNodeGraph()
     {
         return GraphStack.IsEmpty() ? nullptr : GraphStack.Last().Graph;
+    }
+
+    bool FAnimationGraphEditorTool::CompileNodeGraph(bool& bOutSucceeded, FString& OutLog)
+    {
+        Compile();
+        bOutSucceeded = !bHasCompilationErrors;
+        OutLog = CompilationLog;
+        return true;
     }
 }

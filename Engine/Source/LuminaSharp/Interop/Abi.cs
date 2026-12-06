@@ -15,6 +15,7 @@ public enum ELogLevel : byte
 }
 
 // The native function pointers handed over at bootstrap, mirroring Lumina::DotNet::FExporterTable.
+[NativeLayout("DotNet.ExporterTable")]
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FExporterTable
 {
@@ -24,6 +25,7 @@ public unsafe struct FExporterTable
 }
 
 // The handshake payload Host.Bootstrap receives, mirroring Lumina::DotNet::FBootstrapArgs. Managed exports are resolved by name instead.
+[NativeLayout("DotNet.BootstrapArgs")]
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FBootstrapArgs
 {
@@ -33,6 +35,7 @@ public unsafe struct FBootstrapArgs
 }
 
 // One script source read through the engine VFS, mirroring Lumina::DotNet::FSourceFile.
+[NativeLayout("DotNet.SourceFile")]
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FSourceFile
 {
@@ -43,6 +46,7 @@ public unsafe struct FSourceFile
 }
 
 // One compilation unit, mirroring Lumina::DotNet::FSourceAssembly, a prebuilt DllPath standing in for sources and Deps naming its siblings.
+[NativeLayout("DotNet.SourceAssembly")]
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct FSourceAssembly
 {

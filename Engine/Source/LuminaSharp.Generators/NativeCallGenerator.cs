@@ -71,6 +71,9 @@ namespace LuminaSharp
         /// <summary>Skip the GC-mode switch on the call. Only valid for a short, non-blocking native leaf that
         /// never re-enters managed, blocks, or runs long; otherwise it can stall or deadlock the GC.</summary>
         public bool SuppressGCTransition { get; set; }
+
+        /// <summary>The native side returns a TStrongObjectPtr by value, whose reference the wrapper takes over.</summary>
+        public bool HandsOverReturn { get; set; }
     }
 }
 ";
@@ -135,6 +138,7 @@ namespace LuminaSharp
         string? module = null;
         string? entry = null;
         bool suppressGCTransition = false;
+        bool handsOverReturn = false;
         AttributeData attr = ctx.Attributes[0];
         if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ctorEntry)
         {
@@ -153,6 +157,10 @@ namespace LuminaSharp
             else if (named.Key == "SuppressGCTransition" && named.Value.Value is bool s)
             {
                 suppressGCTransition = s;
+            }
+            else if (named.Key == "HandsOverReturn" && named.Value.Value is bool h)
+            {
+                handsOverReturn = h;
             }
         }
         module ??= DefaultModule;
@@ -414,7 +422,7 @@ namespace LuminaSharp
             if (arrayReturn && arrayElemIsCObject)
             {
                 string prefix = callArgs.Count > 0 ? coreArgs + ", " : string.Empty;
-                string wrap = "global::LuminaSharp.Wrapper<" + arrayElemFq + ">.ForObject";
+                string wrap = "global::LuminaSharp.Wrapper<" + arrayElemFq + ">." + (handsOverReturn ? "ForHandedReference" : "ForObject");
                 // An element whose managed instance could not be rebuilt is dropped rather than left null.
                 return pad + "int __cap = 1024 / global::System.IntPtr.Size;\n"
                      + pad + "global::System.IntPtr* __sb = stackalloc global::System.IntPtr[__cap];\n"
@@ -479,7 +487,7 @@ namespace LuminaSharp
                 // An object return goes through the per-object wrapper cache, so a repeated getter keeps identity.
                 string build = handleReturnBuild.Length > 0
                     ? handleReturnBuild
-                    : "global::LuminaSharp.Wrapper<" + nativeRefRetType + ">.ForObject(__p)";
+                    : "global::LuminaSharp.Wrapper<" + nativeRefRetType + ">." + (handsOverReturn ? "ForHandedReference" : "ForObject") + "(__p)";
 
                 return pad + "global::System.IntPtr __p = " + field + "(" + coreArgs + ");\n"
                      + pad + "return " + build + ";\n";

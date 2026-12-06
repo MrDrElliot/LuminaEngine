@@ -15,9 +15,9 @@ TEST(NodeGraphZipTie, TyingAWireMarksTheGraphUnsaved)
     CMaterialExpression_StaticSwitch::StaticClass()->GetDefaultObject();
 
     CPackage* Package = CPackage::CreatePackage("/GraphZipTie/Dirty");
-    CEdNodeGraph* Graph = NewObject<CEdNodeGraph>(Package, "Graph");
-    CMaterialExpression_StaticSwitch* Switch = NewObject<CMaterialExpression_StaticSwitch>(Package, "Switch");
-    CMaterialExpression_StaticSwitch* Feed   = NewObject<CMaterialExpression_StaticSwitch>(Package, "Feed");
+    CEdNodeGraph* Graph = NewObjectUnowned<CEdNodeGraph>(Package, "Graph");
+    CMaterialExpression_StaticSwitch* Switch = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Switch");
+    CMaterialExpression_StaticSwitch* Feed   = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Feed");
     Graph->AddNode(Switch);
     Graph->AddNode(Feed);
     ASSERT_TRUE(Graph->ConnectPins(Feed->Output, Switch->True));

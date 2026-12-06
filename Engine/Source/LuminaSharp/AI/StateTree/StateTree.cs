@@ -73,6 +73,7 @@ internal enum EStateTreeScriptOp
 }
 
 // Mirrors StateTreeScript::FCall in DotNetStateTree.h field for field.
+[NativeLayout("StateTree.ScriptCall")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct FStateTreeScriptCall
 {

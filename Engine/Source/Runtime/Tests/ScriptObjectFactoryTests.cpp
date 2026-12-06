@@ -40,7 +40,7 @@ TEST(ScriptObjectFactory, ScriptCanConstructAnObject)
     EXPECT_NE(Cast<CScriptableTest>(Made), nullptr) << "the object is of the class that was asked for";
     EXPECT_EQ(Made->GetClass(), CScriptableTest::StaticClass());
 
-    Made->ConditionalBeginDestroy();
+    Made->DestroyIfUnreferenced();
 }
 
 // Nothing a script makes should land in something that gets saved unless it says otherwise.
@@ -55,7 +55,7 @@ TEST(ScriptObjectFactory, AnObjectWithNoPackageGoesToTheTransientOne)
     EXPECT_EQ(Made->GetPackage(), CPackage::GetTransientPackage());
     EXPECT_TRUE(Made->GetPackage()->IsTransientPackage());
 
-    Made->ConditionalBeginDestroy();
+    Made->DestroyIfUnreferenced();
 }
 
 TEST(ScriptObjectFactory, ANamedObjectKeepsTheNameItWasGiven)
@@ -69,7 +69,7 @@ TEST(ScriptObjectFactory, ANamedObjectKeepsTheNameItWasGiven)
 
     EXPECT_EQ(Made->GetName(), FName(Name));
 
-    Made->ConditionalBeginDestroy();
+    Made->DestroyIfUnreferenced();
 }
 
 TEST(ScriptObjectFactory, AnUnnamedObjectGetsAUniqueName)
@@ -84,8 +84,8 @@ TEST(ScriptObjectFactory, AnUnnamedObjectGetsAUniqueName)
 
     EXPECT_NE(First->GetName(), Second->GetName()) << "two unnamed objects must not collide";
 
-    First->ConditionalBeginDestroy();
-    Second->ConditionalBeginDestroy();
+    First->DestroyIfUnreferenced();
+    Second->DestroyIfUnreferenced();
 }
 
 TEST(ScriptObjectFactory, ANullClassIsRefusedRatherThanCrashing)

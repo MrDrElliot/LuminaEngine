@@ -3,6 +3,7 @@
 #include <imgui_internal.h>
 #include "Asset/AssetOps.h"
 #include "Config/Config.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Core/Delegates/CoreDelegates.h"
 #include "FileSystem/FileSystem.h"
 #include "FileSystem/FileInfo.h"
@@ -18,6 +19,7 @@
 #include "UI/CodeEditor/Languages/RmlLanguage.h"
 #include "UI/CodeEditor/Languages/SlangLanguage.h"
 #include "UI/Tools/EditorToolContext.h"
+#include "UI/Tools/EditorToolRegistry.h"
 
 #if !defined(_WIN32)
 #include <strings.h>
@@ -309,6 +311,20 @@ namespace Lumina
         AddRoot("Scripts", "/Game/Scripts");
         AddRoot("Content", "/Game/Content");
         AddRoot("Shaders", "/Game/Shaders");
+        for (const MountRoots::FRoot& Root : MountRoots::Gather())
+        {
+            if (Root.Kind != MountRoots::EKind::Plugin)
+            {
+                continue;
+            }
+            for (const FStringView Folder : { MountRoots::kScripts, MountRoots::kContent, MountRoots::kShaders })
+            {
+                if (Root.bHasContent || Folder != MountRoots::kContent)
+                {
+                    AddRoot(*(FString("Plugins/") + Root.Label + "/" + FString(Folder)), Root.Alias + "/" + FString(Folder));
+                }
+            }
+        }
         AddRoot("Engine Scripts", "/Engine/Resources/Scripts");
         AddRoot("Engine Shaders", "/Engine/Resources/Shaders");
         RebuildIndex();
@@ -453,6 +469,7 @@ namespace Lumina
         {
             Document.CSharp->Warm(Document.Editor.GetDocument());
         }
+        Document.View = FEditorToolRegistry::Get().CreateCodeDocumentView(VirtualPath);
         Documents.Add(Move(Created));
         return Raw;
     }
@@ -774,44 +791,50 @@ namespace Lumina
 
         TreeNodes.Reset();
         RootNodes.Reset();
+        // Node zero is the unseen top of the tree, whose children keep the order the roots were added in.
+        TreeNodes.Add({});
+        auto FolderUnder = [this](int32 Node, FStringView Folder)
+        {
+            for (const int32 Candidate : TreeNodes[Node].Children)
+            {
+                if (TreeNodes[Candidate].File < 0 && TreeNodes[Candidate].Name.View() == Folder)
+                {
+                    return Candidate;
+                }
+            }
+            const int32 Child = TreeNodes.Num();
+            TreeNodes.Add({ FString(Folder), -1, {} });
+            TreeNodes[Node].Children.Add(Child);
+            return Child;
+        };
+        auto DescendFolders = [&FolderUnder](int32 Node, FStringView& Rest)
+        {
+            for (int32 Slash = Rest.Find('/'); Slash != Constants::kIndexNone; Slash = Rest.Find('/'))
+            {
+                Node = FolderUnder(Node, Rest.Mid(0, Slash));
+                Rest = Rest.Mid(Slash + 1);
+            }
+            return Node;
+        };
+        // A slash in a root's label nests it in group folders, which is how every plugin lands under Plugins.
         for (const FRoot& Root : Roots)
         {
-            RootNodes.Add(TreeNodes.Num());
-            TreeNodes.Add({ Root.Label, -1, {} });
+            FStringView Rest = Root.Label.View();
+            const int32 Group = DescendFolders(0, Rest);
+            RootNodes.Add(FolderUnder(Group, Rest));
         }
         for (int32 FileIndex = 0; FileIndex < Files.Num(); ++FileIndex)
         {
             const FFileEntry& Entry = Files[FileIndex];
-            int32 Node = RootNodes[Entry.Root];
             FStringView Rest = Entry.Relative.View();
-            for (int32 Slash = Rest.Find('/'); Slash != Constants::kIndexNone; Slash = Rest.Find('/'))
-            {
-                const FStringView Folder = Rest.Mid(0, Slash);
-                int32 Child = -1;
-                for (int32 Candidate : TreeNodes[Node].Children)
-                {
-                    if (TreeNodes[Candidate].File < 0 && TreeNodes[Candidate].Name.View() == Folder)
-                    {
-                        Child = Candidate;
-                        break;
-                    }
-                }
-                if (Child < 0)
-                {
-                    Child = TreeNodes.Num();
-                    TreeNodes.Add({ FString(Folder), -1, {} });
-                    TreeNodes[Node].Children.Add(Child);
-                }
-                Node = Child;
-                Rest = Rest.Mid(Slash + 1);
-            }
+            const int32 Node = DescendFolders(RootNodes[Entry.Root], Rest);
             const int32 Leaf = TreeNodes.Num();
             TreeNodes.Add({ Entry.Name, FileIndex, {} });
             TreeNodes[Node].Children.Add(Leaf);
         }
-        for (FTreeNode& Node : TreeNodes)
+        for (int32 Index = 1; Index < TreeNodes.Num(); ++Index)
         {
-            Algo::Sort(Node.Children, [this](int32 A, int32 B)
+            Algo::Sort(TreeNodes[Index].Children, [this](int32 A, int32 B)
             {
                 const bool bFolderA = TreeNodes[A].File < 0;
                 const bool bFolderB = TreeNodes[B].File < 0;
@@ -1357,9 +1380,9 @@ namespace Lumina
         }
         else if (Filter.IsEmpty())
         {
-            for (int32 RootIndex = 0; RootIndex < RootNodes.Num(); ++RootIndex)
+            for (const int32 Top : TreeNodes[0].Children)
             {
-                DrawTree(RootNodes[RootIndex], Roots[RootIndex].VirtualPath);
+                DrawTree(Top, {});
             }
         }
         else
@@ -1394,7 +1417,7 @@ namespace Lumina
         DrawNewFilePopup();
     }
 
-    void FCodeWorkspaceTool::DrawTree(int32 NodeIndex, const FString& Folder)
+    void FCodeWorkspaceTool::DrawTree(int32 NodeIndex, const FString& InheritedFolder)
     {
         const FTreeNode& Node = TreeNodes[NodeIndex];
         if (Node.File >= 0)
@@ -1432,10 +1455,13 @@ namespace Lumina
             return;
         }
 
-        const bool bRoot = Algo::Contains(RootNodes, NodeIndex);
+        const int32 RootIndex = Algo::IndexOf(RootNodes, NodeIndex);
+        const bool bRoot = RootIndex != Constants::kIndexNone;
+        // A group folder above the roots has no path, so it stays empty and offers no file commands.
+        const FString& Folder = bRoot ? Roots[RootIndex].VirtualPath : InheritedFolder;
         const ImGuiTreeNodeFlags Flags = ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick | ImGuiTreeNodeFlags_SpanAvailWidth | (bRoot ? ImGuiTreeNodeFlags_DefaultOpen : 0);
         const bool bOpen = ImGui::TreeNodeEx(*Node.Name, Flags, "%s %s", bRoot ? LE_ICON_FOLDER : LE_ICON_FOLDER_OUTLINE, *Node.Name);
-        if (ImGui::BeginPopupContextItem())
+        if (!Folder.IsEmpty() && ImGui::BeginPopupContextItem())
         {
             if (ImGui::MenuItem(LE_ICON_FILE_PLUS_OUTLINE " New File..."))
             {
@@ -1458,7 +1484,7 @@ namespace Lumina
             for (const int32 Child : Node.Children)
             {
                 const FTreeNode& ChildNode = TreeNodes[Child];
-                DrawTree(Child, ChildNode.File >= 0 ? Folder : Folder + "/" + ChildNode.Name);
+                DrawTree(Child, ChildNode.File >= 0 || Folder.IsEmpty() ? Folder : Folder + "/" + ChildNode.Name);
             }
             ImGui::TreePop();
         }
@@ -1610,6 +1636,11 @@ namespace Lumina
         {
             Platform::LaunchURL(UTF8_TO_TCHAR(*Active->DiskPath));
         }
+        if (Active != nullptr && Active->View != nullptr)
+        {
+            Divider();
+            DrawViewSwitch(*Active);
+        }
         ImGui::NewLine();
 
         if (ImGui::BeginPopup("##CodeView"))
@@ -1726,7 +1757,7 @@ namespace Lumina
             const ImVec2 Avail = ImGui::GetContentRegionAvail();
             const float StatusHeight = ImGui::GetFrameHeightWithSpacing();
             ImGui::PushID(*Active->VirtualPath);
-            Active->Editor.Render("##code", ImVec2(Avail.x, Math::Max(32.0f, Avail.y - StatusHeight)));
+            DrawDocumentBody(*Active, ImVec2(Avail.x, Math::Max(32.0f, Avail.y - StatusHeight)));
             ImGui::PopID();
             DrawStatusBar(*Active);
         }
@@ -1744,6 +1775,55 @@ namespace Lumina
         DrawPicker();
         DrawRenamePopup();
         DrawClosePrompt();
+    }
+
+    void FCodeWorkspaceTool::DrawViewSwitch(FDocument& Document)
+    {
+        const FString ViewLabel(Document.View->GetLabel());
+        const TPair<EViewMode, const char*> Modes[] =
+        {
+            { EViewMode::Code, "Code" },
+            { EViewMode::Split, "Split" },
+            { EViewMode::View, *ViewLabel },
+        };
+        for (const auto& [Mode, Label] : Modes)
+        {
+            const bool bCurrent = Document.ViewMode == Mode;
+            ImGui::PushStyleColor(ImGuiCol_Button, ImGui::GetStyleColorVec4(bCurrent ? ImGuiCol_ButtonActive : ImGuiCol_Button));
+            if (ImGui::Button(Label))
+            {
+                Document.ViewMode = Mode;
+            }
+            ImGui::PopStyleColor();
+            ImGui::SameLine(0.0f, 1.0f);
+        }
+        ImGui::SameLine();
+        Document.View->DrawToolbar(Document.Editor);
+        ImGui::SameLine();
+    }
+
+    void FCodeWorkspaceTool::DrawDocumentBody(FDocument& Document, const ImVec2& Size)
+    {
+        const bool bView = Document.View != nullptr && Document.ViewMode != EViewMode::Code;
+        const bool bCode = !bView || Document.ViewMode == EViewMode::Split;
+        if (bCode)
+        {
+            const float Width = bView ? (Size.x - ImGui::GetStyle().ItemSpacing.x) * 0.5f : Size.x;
+            Document.Editor.Render("##code", ImVec2(Width, Size.y));
+        }
+        if (!bView)
+        {
+            return;
+        }
+        if (bCode)
+        {
+            ImGui::SameLine();
+        }
+        if (ImGui::BeginChild("##view", ImVec2(0.0f, Size.y)))
+        {
+            Document.View->Draw(Document.Editor, ImGui::GetContentRegionAvail());
+        }
+        ImGui::EndChild();
     }
 
     void FCodeWorkspaceTool::DrawStatusBar(FDocument& Document)

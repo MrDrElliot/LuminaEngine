@@ -181,7 +181,7 @@ TEST(MaterialPermutationSeed, AnOverBudgetSeedEntryIsDropped)
 // The key is what an instance carries, so the compile has to be able to read switch values back out of it.
 TEST(MaterialPermutationTarget, AKeyInvertsBackIntoTheSwitchValuesThatBuiltIt)
 {
-    CMaterial* Material = NewObject<CMaterial>();
+    CMaterial* Material = NewObjectUnowned<CMaterial>();
     ASSERT_NE(Material, nullptr);
 
     Material->StaticSwitches.Add(MakeSwitch("Detail", false, 0));
@@ -209,7 +209,7 @@ TEST(MaterialPermutationTarget, AKeyInvertsBackIntoTheSwitchValuesThatBuiltIt)
 
 TEST(MaterialPermutationTarget, AMaterialWithNoSwitchesHasNoPermutationToBuild)
 {
-    CMaterial* Material = NewObject<CMaterial>();
+    CMaterial* Material = NewObjectUnowned<CMaterial>();
     ASSERT_NE(Material, nullptr);
 
     FMaterialCompileTarget Target;

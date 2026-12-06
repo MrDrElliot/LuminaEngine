@@ -156,12 +156,14 @@
   </Type>
 
   <Type Name="Lumina::TStrongObjectPtr&lt;*&gt;">
-    <SmartPointer Usage="Minimal">Object</SmartPointer>
-    <DisplayString Condition="Object == nullptr">null</DisplayString>
-    <DisplayString>{*Object}</DisplayString>
+    <Intrinsic Name="Ptr" Expression="Bits == 0 ? ($T1*)0 : ((Bits &amp; 1) ? ($T1*)(Bits &amp; ~1ull) : ($T1*)((Lumina::Object::Internal::FCObjectEntry*)(Bits &amp; 0xFFFFFFFFFFFFull))-&gt;Object)"/>
+    <SmartPointer Usage="Minimal">Ptr()</SmartPointer>
+    <DisplayString Condition="Ptr() == 0">null</DisplayString>
+    <DisplayString>{*Ptr()}</DisplayString>
     <Expand>
-      <Item Name="[ptr]">Object</Item>
-      <ExpandedItem Condition="Object != nullptr">*Object</ExpandedItem>
+      <Item Name="[ptr]">Ptr()</Item>
+      <Item Name="[generation tag]">(unsigned short)(Bits &gt;&gt; 48)</Item>
+      <ExpandedItem Condition="Ptr() != 0">*Ptr()</ExpandedItem>
     </Expand>
   </Type>
 

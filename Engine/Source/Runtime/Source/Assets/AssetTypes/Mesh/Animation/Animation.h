@@ -312,7 +312,8 @@ namespace Lumina
         // The skeleton this clip was authored against, which sampling compares binds with when posing another.
         const FSkeletonResource* GetSourceSkeletonResource() const;
 
-        float GetDuration() const { return AnimationResource->Duration; }
+        FUNCTION()
+        float GetDuration() const { return AnimationResource ? AnimationResource->Duration : 0.0f; }
         FAnimationResource* GetAnimationResource() const { return AnimationResource.get(); }
 
         const TVector<FAnimationNotify>& GetNotifies() const { return AnimationResource->Notifies; }

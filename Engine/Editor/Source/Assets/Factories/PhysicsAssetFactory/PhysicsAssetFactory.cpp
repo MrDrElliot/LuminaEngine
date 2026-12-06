@@ -35,9 +35,9 @@ namespace Lumina
         return bConfirm;
     }
 
-    CObject* CPhysicsAssetFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CPhysicsAssetFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CPhysicsAsset* NewPhysicsAsset = NewObject<CPhysicsAsset>(Package, Name);
+        TStrongObjectPtr<CPhysicsAsset> NewPhysicsAsset = NewObject<CPhysicsAsset>(Package, Name);
 
         if (SelectedSkeletonGUID.IsValid())
         {

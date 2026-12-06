@@ -69,27 +69,6 @@ namespace Lumina
         Super::Shutdown();
     }
 
-    void CAnimationGraphNodeGraph::ValidateGraph()
-    {
-        // PostLoad reads this pair list back to rewire the pins on open.
-        Connections.Reset();
-        Connections.Reserve(16);
-
-        for (const auto& NodeRef : Nodes)
-        {
-            CEdGraphNode* Node = NodeRef.Get();
-            for (const auto& InputPinRef : Node->GetInputPins())
-            {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
-                {
-                    Connections.Add(InputPin->PinID);
-                    Connections.Add(Connection->PinID);
-                }
-            }
-        }
-    }
-
     const FEdGraphSchema& CAnimationGraphNodeGraph::GetSchema() const
     {
         return GetAnimGraphSchema();
@@ -102,7 +81,7 @@ namespace Lumina
         for (const auto& NodeRef : Nodes)
         {
             CEdGraphNode* Node = NodeRef.Get();
-            Node->ClearError();
+            Node->ClearDiagnostics();
         }
 
         if (Nodes.IsEmpty())
@@ -385,7 +364,7 @@ namespace Lumina
         {
             if (Error.Node)
             {
-                Error.Node->SetError(Error);
+                Error.Node->AddError(Error);
             }
         }
     }

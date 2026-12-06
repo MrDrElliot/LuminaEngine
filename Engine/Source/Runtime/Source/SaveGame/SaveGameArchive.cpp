@@ -103,7 +103,7 @@ namespace Lumina
             {
                 uint32 Index = 0;
                 *this << Index;
-                Value = Index < static_cast<uint32>(ReadObjects.Num()) ? ReadObjects[Index] : nullptr;
+                Value = Index < static_cast<uint32>(ReadObjects.Num()) ? ReadObjects[Index].Get() : nullptr;
                 break;
             }
         case EObjectRecord::Inline:
@@ -114,18 +114,18 @@ namespace Lumina
                 const int64 Start = Tell();
 
                 CClass* Class = FScriptableRegistry::ResolveClass(ClassName);
-                CObject* Object = Class != nullptr ? NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient) : nullptr;
+                const TStrongObjectPtr<CObject> Object = Class != nullptr ? NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient) : TStrongObjectPtr<CObject>();
                 ReadObjects.Add(Object);
                 if (Object != nullptr)
                 {
-                    SaveGame::SerializeObjectState(*this, Object);
+                    SaveGame::SerializeObjectState(*this, Object.Get());
                 }
                 else
                 {
                     LOG_WARN("Save game: class '{}' no longer exists, so an object of it loads as null.", *ClassName);
                 }
                 Seek(Start + Size);
-                Value = Object;
+                Value = Object.Get();
                 break;
             }
         default:

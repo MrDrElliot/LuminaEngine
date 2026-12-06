@@ -14,7 +14,7 @@ namespace
 {
     FWorldUIContext& NewWorldUI(CWorld*& OutWorld)
     {
-        OutWorld = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        OutWorld = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         FWorldTestAccess::CreateUIContext(*OutWorld);
         return *OutWorld->GetUIContext();
     }

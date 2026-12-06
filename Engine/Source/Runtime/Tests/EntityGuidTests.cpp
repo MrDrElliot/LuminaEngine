@@ -24,7 +24,7 @@ namespace
         SEntityGuidComponent::StaticStruct();
         SPrefabComponent::StaticStruct();
         SPrefabInstanceComponent::StaticStruct();
-        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     FName GuidOf(const ECS::FRegistry& Registry, ECS::FEntity Entity)

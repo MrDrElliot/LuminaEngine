@@ -19,7 +19,8 @@ namespace Lumina
         {
             ForEachObject([&](CObjectBase* Object, int32)
             {
-                if (!Object)
+                // Waiting on the destroy drain reads as gone, matching FindObject.
+                if (!Object || Object->HasAnyFlag(OF_MarkedDestroy))
                 {
                     return;
                 }

@@ -27,40 +27,15 @@ namespace Lumina
             return Image;
         }
 
-        template<typename TFree>
-        void FreeCullBuffers(FTerrainGPUState& State, TFree&& Free)
+        void FreeCullBuffers(FTerrainGPUState& State)
         {
-            State.ForEachBuffer([&](RHI::FGPUAllocation& Buffer)
-            {
-                if (Buffer)
-                {
-                    Free(Buffer);
-                    Buffer = {};
-                }
-            });
+            State.ForEachBuffer([](RHI::FUniqueGPUAllocation& Buffer) { Buffer.Release(); });
             State.AllocatedNodeCount = 0u;
             State.PageTableCount     = 0u;
         }
 
         // A grass block's first size, which the scatter's readback then grows toward the terrain's budget.
         constexpr uint32 kInitialGrassCapacity = 1u << 16;
-
-        void RetireGrassState(FGrassGPUState& State)
-        {
-            if (State.PrevCursorBuffer.Gpu != 0)
-            {
-                RHI::Retire(State.PrevCursorBuffer);
-                State.PrevCursorBuffer = {};
-            }
-            for (RHI::FGPUAllocation& Readback : State.CursorReadback)
-            {
-                if (Readback.Gpu != 0)
-                {
-                    RHI::Retire(Readback);
-                    Readback = {};
-                }
-            }
-        }
     }
 
     void FDefaultSceneRenderer::PruneTerrainStates()
@@ -78,8 +53,6 @@ namespace Lumina
             {
                 if (!IsLive(It->Key))
                 {
-                    FTerrainGPUState& Dead = It->Value;
-                    TerrainPassInternal::FreeCullBuffers(Dead, [this](const RHI::FGPUAllocation& Buffer) { DeferFree(Buffer); });
                     It = TerrainGPUStates.Remove(It);
                 }
                 else
@@ -92,10 +65,6 @@ namespace Lumina
             {
                 if (!IsLive(It->Key))
                 {
-                    for (FGrassGPUState& Dead : It->Value)
-                    {
-                        TerrainPassInternal::RetireGrassState(Dead);
-                    }
                     It = GrassGPUStates.Remove(It);
                 }
                 else
@@ -161,7 +130,7 @@ namespace Lumina
             bool bAllBounds = State.BoundsStore.Get() != Store;
             if (State.AllocatedNodeCount != NodeCount)
             {
-                TerrainPassInternal::FreeCullBuffers(State, [this](const RHI::FGPUAllocation& Buffer) { DeferFree(Buffer); });
+                TerrainPassInternal::FreeCullBuffers(State);
 
                 const uint32 LeafCount = 1u << (2 * TreeDepth);
                 State.ListCapacity     = Math::Min(LeafCount, GTerrainMaxCullNodes);
@@ -217,10 +186,6 @@ namespace Lumina
             const bool   bRealloc   = !State.PageTableBuffer || State.PageTableCount != TableCount;
             if (bRealloc)
             {
-                if (State.PageTableBuffer)
-                {
-                    DeferFree(State.PageTableBuffer);
-                }
                 State.PageTableBuffer = CreateSceneBuffer(uint64(TableCount) * sizeof(uint32), "Terrain.PageTable");
                 State.PageTableCount  = TableCount;
             }
@@ -577,10 +542,6 @@ namespace Lumina
             const uint32 TerrainIndex = (uint32)(&TerrainItem - Frame.Extracts.TerrainExtracts.GetData());
 
             TVector<FGrassGPUState>& States = GrassGPUStates.FindOrAdd(TerrainItem.Entity);
-            for (int32 Removed = TerrainItem.Grass.Num(); Removed < States.Num(); ++Removed)
-            {
-                TerrainPassInternal::RetireGrassState(States[Removed]);
-            }
             States.SetNum(TerrainItem.Grass.Num());
 
             // One scratch cursor per species, in extract order, matching what BeginFrameScratch sized.

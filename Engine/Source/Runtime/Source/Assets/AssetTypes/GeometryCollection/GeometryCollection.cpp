@@ -334,7 +334,7 @@ namespace Lumina
         }
     }
 
-    CStaticMesh* Fracture::BuildPieceMesh(const FFracturePiece& Piece, const TVector<TStrongObjectPtr<CMaterialInterface>>& Materials, const char* DebugName)
+    TStrongObjectPtr<CStaticMesh> Fracture::BuildPieceMesh(const FFracturePiece& Piece, const TVector<TStrongObjectPtr<CMaterialInterface>>& Materials, const char* DebugName)
     {
         if (Piece.Vertices.IsEmpty() || Piece.Indices.IsEmpty())
         {
@@ -370,7 +370,7 @@ namespace Lumina
             AddSurface(Section.MaterialIndex, Section.FirstIndex, Section.IndexCount);
         }
 
-        CStaticMesh* Mesh = NewObject<CStaticMesh>(CPackage::GetTransientPackage(), DebugName);
+        TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>(CPackage::GetTransientPackage(), DebugName);
         Mesh->Materials = Materials;
         uint32 MaxSlot = 0;
         for (const FFracturePieceSection& Section : Piece.Sections)
@@ -525,7 +525,7 @@ namespace Lumina
         return GetNumPieces();
     }
 
-    CGeometryCollection* CGeometryCollection::GenerateFromMesh(CStaticMesh* Source, const FFractureSettings& Settings, CObject* Outer)
+    TStrongObjectPtr<CGeometryCollection> CGeometryCollection::GenerateFromMesh(CStaticMesh* Source, const FFractureSettings& Settings, CObject* Outer)
     {
         if (Source == nullptr)
         {
@@ -533,7 +533,7 @@ namespace Lumina
         }
 
         CPackage* Package = Outer ? Outer->GetPackage() : CPackage::GetTransientPackage();
-        CGeometryCollection* Collection = NewObject<CGeometryCollection>(Package, "GeometryCollection");
+        TStrongObjectPtr<CGeometryCollection> Collection = NewObject<CGeometryCollection>(Package, "GeometryCollection");
 
         Collection->SourceMesh       = Source;
         Collection->NumPieces        = Settings.NumPieces;

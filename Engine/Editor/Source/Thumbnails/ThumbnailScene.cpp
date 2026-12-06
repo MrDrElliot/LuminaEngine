@@ -157,7 +157,7 @@ namespace Lumina
     // GPU-side state of a capture that has been submitted but not yet read back.
     struct FThumbnailScene::FPendingCapture
     {
-        RHI::FGPUAllocation Readback = {};
+        RHI::FUniqueGPUAllocation Readback;
         uint32           Width     = 0;
         uint32           Height    = 0;
         RHI::FSemaphoreH Semaphore = {};
@@ -241,8 +241,7 @@ namespace Lumina
                 In.Width, In.Height, (size_t)In.Width * 4u);
         }
 
-        RHI::Retire(In.Readback);
-        In.Readback = {};
+        In.Readback.Release();
         return MappedMemory != nullptr;
     }
 
@@ -251,10 +250,6 @@ namespace Lumina
         FPendingCapture Local;
         if (!RecordCapture(Local))
         {
-            if (Local.Readback.Gpu != 0)
-            {
-                RHI::Retire(Local.Readback);
-            }
             return false;
         }
 
@@ -273,10 +268,6 @@ namespace Lumina
         TUniquePtr<FPendingCapture> New = MakeUnique<FPendingCapture>();
         if (!RecordCapture(*New))
         {
-            if (New->Readback.Gpu != 0)
-            {
-                RHI::Retire(New->Readback);
-            }
             return false;
         }
 
@@ -321,10 +312,6 @@ namespace Lumina
 
         // Freeing the destination now would hand a live GPU write freed memory.
         RHI::WaitSemaphore(Pending->Semaphore, Pending->Value);
-        if (Pending->Readback.Gpu != 0)
-        {
-            RHI::Retire(Pending->Readback);
-        }
         Pending = nullptr;
     }
 }

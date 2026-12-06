@@ -31,7 +31,7 @@ namespace Lumina
             const uint64 TexelCount   = (uint64)SourceWidth * SourceHeight;
             const uint64 BytesPerTexel = bHalfFloat ? 8u : 4u;
 
-            const RHI::FGPUAllocation Readback = RHI::Malloc(TexelCount * BytesPerTexel, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
+            const RHI::FUniqueGPUAllocation Readback = RHI::Malloc(TexelCount * BytesPerTexel, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
             if (Readback.Gpu == 0)
             {
                 return;
@@ -74,18 +74,16 @@ namespace Lumina
                     ThumbnailUtils::StoreDownsampledRGBA(*Package->GetPackageThumbnail(), static_cast<const uint8*>(MappedMemory), SourceWidth, SourceHeight, (size_t)SourceWidth * 4u);
                 }
             }
-
-            RHI::Retire(Readback);
         }
     }
 
-    CObject* CTextureRenderTargetFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CTextureRenderTargetFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CTextureRenderTarget* RenderTarget = NewObject<CTextureRenderTarget>(Package, Name);
+        TStrongObjectPtr<CTextureRenderTarget> RenderTarget = NewObject<CTextureRenderTarget>(Package, Name);
         // Allocate + clear the GPU image now so the asset is sampleable the moment it's created.
         RenderTarget->BuildResource();
         // Capture the freshly-built image so the content browser has a thumbnail instead of the generic icon.
-        GenerateRenderTargetThumbnail(RenderTarget, Package);
+        GenerateRenderTargetThumbnail(RenderTarget.Get(), Package);
         return RenderTarget;
     }
 }

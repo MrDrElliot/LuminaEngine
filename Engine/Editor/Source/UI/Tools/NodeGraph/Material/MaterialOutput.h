@@ -12,7 +12,6 @@ namespace Lumina
         GENERATED_BODY()
     public:
         
-        float DrawPin() override;
         FString GetPinTypeName() const override;
 
         // A color set on the pin wins, otherwise the type picks one, so wires read by what they carry.

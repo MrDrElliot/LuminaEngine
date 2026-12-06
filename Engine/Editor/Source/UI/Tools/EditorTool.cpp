@@ -196,7 +196,7 @@ namespace Lumina
         const RHI::FTextureDesc Desc = RHI::GetTextureDesc(RenderTarget);
         const uint32 SourceWidth  = Desc.Dimension.x;
         const uint32 SourceHeight = Desc.Dimension.y;
-        const RHI::FGPUAllocation Readback = RHI::Malloc((uint64)SourceWidth * SourceHeight * 4u, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
+        const RHI::FUniqueGPUAllocation Readback = RHI::Malloc((uint64)SourceWidth * SourceHeight * 4u, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
         RHI::SetDebugName(Readback.Gpu, "Readback.ToolPreview");
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
@@ -226,8 +226,6 @@ namespace Lumina
                 Thumbnail.ImageData[Alpha] = 255;
             }
         }
-
-        RHI::Retire(Readback);
     }
 
     void FEditorTool::Initialize()
@@ -2895,11 +2893,7 @@ namespace Lumina
         }
 
         // A dropped prefab pulls in its whole closure, which the inline path resolves depth-first here.
-        CObject* Loaded = FindObject<CObject>(AssetData->AssetGUID);
-        if (Loaded == nullptr)
-        {
-            Loaded = LoadObjectGraph<CObject>(AssetData->AssetGUID);
-        }
+        CObject* Loaded = LoadObject<CObject>(AssetData->AssetGUID);
         if (Loaded == nullptr)
         {
             LOG_WARN("Asset drop: failed to load '{}'", *FString(VirtualPath.GetData(), VirtualPath.Len()));

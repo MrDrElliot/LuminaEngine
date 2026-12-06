@@ -297,7 +297,7 @@ namespace Lumina
         struct FInFlightWindowCapture
         {
             uint64              Ticket     = 0;
-            RHI::FGPUAllocation Readback   = {};
+            RHI::FUniqueGPUAllocation Readback = {};
             FUIntVector2        Extent     = FUIntVector2(0, 0);
             uint8               FrameIndex = 0;
         };

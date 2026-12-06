@@ -160,12 +160,13 @@ namespace Lumina::ECS
 
         NODISCARD FORCEINLINE T* TryGet(FEntity Entity) const requires CDataComponent<T>
         {
-            T* Value = TryGetUntracked(Entity);
-            if (Value != nullptr)
+            const uint32 DenseIndex = Set->FindLiveDense(Entity);
+            if (DenseIndex == FSparseSet::InvalidDenseIndex)
             {
-                Set->StampIfTracked(Set->GetDenseIndex(Entity));
+                return nullptr;
             }
-            return Value;
+            Set->StampIfTracked(DenseIndex);
+            return &GetAtDense(DenseIndex);
         }
 
         // Const access, which never counts as a change, the way a Bevy &T reads.

@@ -126,7 +126,7 @@ namespace Lumina
         }
 
         // This slot's last frame finished before the slot came round again, so its count is settled.
-        RHI::FGPUAllocation& Readback = ImpostorShadowReadback[CurrentFrameSlot];
+        RHI::FUniqueGPUAllocation& Readback = ImpostorShadowReadback[CurrentFrameSlot];
         if (Readback.Gpu == 0)
         {
             Readback = RHI::Malloc(sizeof(uint32), RHI::kDefaultAlign, RHI::EMemoryType::CPURead);

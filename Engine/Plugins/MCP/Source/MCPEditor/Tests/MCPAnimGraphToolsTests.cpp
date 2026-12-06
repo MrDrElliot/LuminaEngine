@@ -26,7 +26,7 @@ namespace MCPAnimGraphToolsTestsInternal
             RegisterPendingTypes();
             FRegisteredToolsTest::SetUp();
             const FString Package = Format("/MCPAnimGraphToolsTests/{}", testing::UnitTest::GetInstance()->current_test_info()->name());
-            Graph = NewObject<CAnimationGraph>(CPackage::CreatePackage(Package), "Scratch");
+            Graph = NewObjectUnowned<CAnimationGraph>(CPackage::CreatePackage(Package), "Scratch");
             Guid = FString(*Graph->GetGUID().ToString());
         }
 

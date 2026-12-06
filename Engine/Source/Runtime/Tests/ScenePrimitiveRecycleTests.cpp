@@ -13,7 +13,7 @@ TEST(ScenePrimitiveRecycle, MeshAtARecycledIndexReplacesTheDestroyedOnesPrimitiv
 {
     SStaticMeshComponent::StaticStruct();
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, FName("PrimitiveRecycleTestWorld"), FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, FName("PrimitiveRecycleTestWorld"), FGuid::New(), OF_Transient);
     TStrongObjectPtr<CWorld> WorldOwner = World;
     ECS::FRegistry& Registry = World->GetEntityRegistry();
 

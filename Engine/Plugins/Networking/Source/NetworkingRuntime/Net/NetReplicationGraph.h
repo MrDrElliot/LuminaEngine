@@ -148,6 +148,9 @@ namespace Lumina
         THashMap<uint32 /*guid*/, FRelevantEntry> Relevant;
         bool bForceBaseline = true; // re-send every relevant pose (set on join / map travel)
 
+        // The client finished joining, and until then the host takes nothing from it but its request to.
+        bool bJoined = false;
+
         // Clients are serviced at the send rate on staggered ticks, so each tick carries only a share of them.
         double NextServiceTime = -1.0;
         double LastServiceTime = -1.0;

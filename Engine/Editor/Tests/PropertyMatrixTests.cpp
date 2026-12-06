@@ -35,9 +35,9 @@ namespace
         {
             RegisterPendingTypes();
             CPackage* Package = CPackage::CreatePackage(PackagePath);
-            A = NewObject<CSequenceTrack_Event>(Package, "A");
-            B = NewObject<CSequenceTrack_Event>(Package, "B");
-            C = NewObject<CSequenceTrack_Event>(Package, "C");
+            A = NewObjectUnowned<CSequenceTrack_Event>(Package, "A");
+            B = NewObjectUnowned<CSequenceTrack_Event>(Package, "B");
+            C = NewObjectUnowned<CSequenceTrack_Event>(Package, "C");
             Property = CSequenceTrack_Event::StaticClass()->GetProperty("BindingIndex");
 
             Tool = MakeUnique<FPropertyMatrixTool>(nullptr, TVector<FGuid>{ A->GetGUID(), B->GetGUID() });

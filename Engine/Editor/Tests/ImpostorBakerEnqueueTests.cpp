@@ -9,7 +9,7 @@ using namespace Lumina;
 
 TEST(ImpostorBakerEnqueue, DoesNotRequeueAMeshAlreadyActive)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>(CPackage::CreatePackage("/ImpostorBakerEnqueueTests/Active"), "Active");
+    CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>(CPackage::CreatePackage("/ImpostorBakerEnqueueTests/Active"), "Active");
     FImpostorBaker Baker;
     FImpostorBakerTestAccess::MarkActive(Baker, Mesh);
 
@@ -21,7 +21,7 @@ TEST(ImpostorBakerEnqueue, DoesNotRequeueAMeshAlreadyActive)
 
 TEST(ImpostorBakerEnqueue, DoesNotRequeueAMeshAlreadyBuilding)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>(CPackage::CreatePackage("/ImpostorBakerEnqueueTests/Building"), "Building");
+    CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>(CPackage::CreatePackage("/ImpostorBakerEnqueueTests/Building"), "Building");
     FImpostorBaker Baker;
     FImpostorBakerTestAccess::MarkBuilding(Baker, Mesh);
 

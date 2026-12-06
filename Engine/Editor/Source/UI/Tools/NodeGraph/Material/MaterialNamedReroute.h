@@ -37,9 +37,6 @@ namespace Lumina
 
         uint32 GetNodeTitleColor() const override { return IM_COL32(60, 105, 145, 255); }
 
-        // The base width is added a second time as filler, which doubles long names.
-        ImVec2 GetMinNodeTitleBarSize() const override { return ImVec2(0.0f, 28.0f); }
-
         void DrawNodeBody() override;
 
         FStringView GetRerouteName() const { return FStringView(*Name, Name.Len()); }
@@ -77,9 +74,6 @@ namespace Lumina
         }
 
         uint32 GetNodeTitleColor() const override { return IM_COL32(60, 105, 145, 255); }
-
-        // The base width is added a second time as filler, which doubles long names.
-        ImVec2 GetMinNodeTitleBarSize() const override { return ImVec2(0.0f, 28.0f); }
 
         void DrawNodeBody() override;
 

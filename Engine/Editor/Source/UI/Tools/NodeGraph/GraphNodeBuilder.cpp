@@ -10,12 +10,9 @@ namespace Lumina
 {
     namespace
     {
-        constexpr float kPinIconSize     = 24.0f;
-        constexpr float kPinRadius       = 5.0f;
         constexpr float kPinRingWidth    = 1.75f;
         constexpr float kPinOutline      = 1.5f;
         constexpr ImU32 kPinOutlineColor = IM_COL32(10, 11, 13, 255);
-        constexpr float kHeaderHeight    = 30.0f;
         constexpr float kHeaderLeadFade  = 0.3f;
         constexpr float kHeaderTrailFade = 0.85f;
         constexpr ImU32 kHeaderSeparator = IM_COL32(0, 0, 0, 110);
@@ -111,42 +108,45 @@ namespace Lumina
 
     void FGraphNodeBuilder::PinIcon(const FGraphPinIcon& Icon)
     {
-        const ImVec2 Min = ImGui::GetCursorScreenPos();
-        if (ImGui::IsRectVisible(ImVec2(kPinIconSize, kPinIconSize)))
+        const ImVec2 Min  = ImGui::GetCursorScreenPos();
+        const float  Size = FGraphNodeStyle::RowHeight();
+        if (ImGui::IsRectVisible(ImVec2(Size, Size)))
         {
             ImDrawList*  DrawList = ImGui::GetWindowDrawList();
-            const ImVec2 Center(Min.x + kPinIconSize * 0.5f - 0.5f, Min.y + kPinIconSize * 0.5f);
+            const ImVec2 Center(Min.x + Size * 0.5f - 0.5f, Min.y + Size * 0.5f);
+            const float  Radius  = Icon.Radius;
             const float  Fade    = Icon.Highlight == EGraphPinHighlight::Refuses ? kRefusedPinFade : 1.0f;
             const ImU32  Color   = EditorColors::ScaleAlpha(Icon.Color, Fade);
             const ImU32  Outline = EditorColors::ScaleAlpha((kPinOutlineColor & ~IM_COL32_A_MASK) | (Icon.Color & IM_COL32_A_MASK), Fade);
 
             if (Icon.Highlight == EGraphPinHighlight::Accepts)
             {
-                DrawList->AddCircle(Center, kPinRadius + kAcceptRingGap, EditorColors::U32(EditorColors::Success()), 0, kPinRingWidth);
+                DrawList->AddCircle(Center, Radius + kAcceptRingGap, EditorColors::U32(EditorColors::Success()), 0, kPinRingWidth);
             }
 
             // A dark rim keeps the pin readable where wires and headers of the same color run behind it.
-            DrawPinShape(DrawList, Icon.Shape, Center, kPinRadius + kPinOutline, Outline, 0.0f);
+            DrawPinShape(DrawList, Icon.Shape, Center, Radius + kPinOutline, Outline, 0.0f);
             if (Icon.bConnected)
             {
-                DrawPinShape(DrawList, Icon.Shape, Center, kPinRadius, Color, 0.0f);
+                DrawPinShape(DrawList, Icon.Shape, Center, Radius, Color, 0.0f);
             }
             else
             {
                 if ((Icon.InnerColor & IM_COL32_A_MASK) != 0)
                 {
-                    DrawPinShape(DrawList, Icon.Shape, Center, kPinRadius, EditorColors::ScaleAlpha(Icon.InnerColor, Fade), 0.0f);
+                    DrawPinShape(DrawList, Icon.Shape, Center, Radius, EditorColors::ScaleAlpha(Icon.InnerColor, Fade), 0.0f);
                 }
-                DrawPinShape(DrawList, Icon.Shape, Center, kPinRadius - kPinRingWidth * 0.5f, Color, kPinRingWidth);
+                DrawPinShape(DrawList, Icon.Shape, Center, Radius - kPinRingWidth * 0.5f, Color, kPinRingWidth);
             }
         }
-        ImGui::Dummy(ImVec2(kPinIconSize, kPinIconSize));
+        ImGui::Dummy(ImVec2(Size, Size));
     }
 
     void FGraphNodeBuilder::Begin(int64 InNodeID, ImVec2& InOutPosition)
     {
         NodeID        = InNodeID;
         bHasHeader    = false;
+        bHeaderBand   = false;
         bHasExpandBar = false;
 
         Editor->BeginNode(NodeID, InOutPosition);
@@ -155,7 +155,7 @@ namespace Lumina
         SetStage(EStage::Begin);
     }
 
-    void FGraphNodeBuilder::End(bool bWantsTitlebar)
+    void FGraphNodeBuilder::End()
     {
         SetStage(EStage::End);
         Editor->EndNode();
@@ -166,12 +166,12 @@ namespace Lumina
             DrawExpandBar(Editor->GetNodeBackgroundDrawList(NodeID), NodeMax);
         }
 
-        if (bWantsTitlebar && ImGui::IsItemVisible())
+        if (bHeaderBand && ImGui::IsItemVisible())
         {
             const FGraphNodeStyle Style;
             const float  Inset   = Style.BorderWidth * 0.5f;
             const ImVec2 Min     = NodePosition + ImVec2(Inset, Inset);
-            const ImVec2 Max(NodeMax.x - Inset, NodePosition.y + kHeaderHeight);
+            const ImVec2 Max(NodeMax.x - Inset, HeaderBottom + Style.Padding.y);
 
             // The category color leads at the left and settles into the body color across the title.
             const ImVec4 Category = ImGui::ColorConvertU32ToFloat4(HeaderColor);
@@ -190,9 +190,10 @@ namespace Lumina
         SetStage(EStage::Invalid);
     }
 
-    void FGraphNodeBuilder::Header(ImU32 Color)
+    void FGraphNodeBuilder::Header(ImU32 Color, bool bDrawBand)
     {
         HeaderColor = Color;
+        bHeaderBand = bDrawBand;
         SetStage(EStage::Header);
     }
 
@@ -314,7 +315,10 @@ namespace Lumina
             case EStage::Header:
             {
                 ImGui::EndHorizontal();
-                ImGui::Spring(0, ImGui::GetStyle().ItemSpacing.y * 2.0f);
+                HeaderBottom = ImGui::GetItemRectMax().y;
+
+                // The band keeps the padding under the title that the node has above it.
+                ImGui::Spring(0, ImGui::GetStyle().ItemSpacing.y * 2.0f + (bHeaderBand ? FGraphNodeStyle().Padding.y : 0.0f));
                 break;
             }
             case EStage::Input:

@@ -36,6 +36,7 @@ namespace Lumina::ECS
         LayoutEpoch = FComponentTypeRegistry::Get().AcquireLayoutEpochSlot();
         LayoutGeneration = FComponentTypeRegistry::Get().GetLayoutGeneration();
         ChangeClock = FComponentTypeRegistry::Get().GetChangeClock();
+        PublishLookup();
         // From the present, so a pool made after the clock passed 2^31 never reads its empty summary as a recent stamp.
         const uint32 BeforeCreation = ChangeClock->load(std::memory_order_relaxed) - 1u;
         LastStampTick.store(BeforeCreation, std::memory_order_relaxed);
@@ -244,6 +245,7 @@ namespace Lumina::ECS
             }
         }
 
+        PublishLookup();
         BumpLayoutEpoch();
         BumpWriteEpoch();
         if (bTrackChanges)
@@ -265,6 +267,10 @@ namespace Lumina::ECS
         AddedTicks.Reserve(Dense.Max());
         AddedTicks.Init(Tick, Dense.Num());
         NoteStampTick(Tick);
+
+        // A holder of an untracked pointer writes without stamping, so it has to resolve again.
+        PublishLookup();
+        BumpLayoutEpoch();
     }
 
     void FSparseSet::StampEntity(FEntity Entity)
@@ -345,6 +351,7 @@ namespace Lumina::ECS
             }
         }
         PayloadPages.Reset();
+        PublishLookup();
     }
 
     void FSparseSet::DestroyLiveElements()
@@ -368,12 +375,10 @@ namespace Lumina::ECS
         const uint32 Page = EntityIndex / SparsePageSize;
         if (Page >= static_cast<uint32>(SparsePages.Num()))
         {
-            const FEntity* const* PreviousPages = SparsePages.GetData();
+            // A hoisted probe holds the page count, so the epoch moves even when the table stays where it is.
             SparsePages.SetNum(Page + 1u, nullptr);
-            if (SparsePages.GetData() != PreviousPages)
-            {
-                BumpLayoutEpoch();
-            }
+            PublishLookup();
+            BumpLayoutEpoch();
         }
 
         FEntity*& Slots = SparsePages[Page];
@@ -386,6 +391,14 @@ namespace Lumina::ECS
         }
 
         return Slots[EntityIndex % SparsePageSize];
+    }
+
+    void FSparseSet::PublishLookup()
+    {
+        Lookup.Row = FRowProbe{ { SparsePages.GetData(), static_cast<size_t>(SparsePages.Num()) }, PayloadPages.GetData(), PackedData,
+                                ElementSize, PayloadPageShift, PayloadPageMask, bPaged };
+        Lookup.LayoutEpoch = LayoutEpoch;
+        Lookup.bTracksChanges = bTrackChanges;
     }
 
     void FSparseSet::BumpLayoutEpoch()
@@ -414,6 +427,7 @@ namespace Lumina::ECS
             }
             if (PayloadPages.GetData() != PreviousPages)
             {
+                PublishLookup();
                 BumpLayoutEpoch();
             }
             return;
@@ -457,6 +471,7 @@ namespace Lumina::ECS
 
         if (PackedData != PreviousBlock)
         {
+            PublishLookup();
             BumpLayoutEpoch();
         }
 

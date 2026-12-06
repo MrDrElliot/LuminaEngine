@@ -141,7 +141,7 @@ internal static class ElementKind<T>
         return Expression.Lambda<Func<nint, nint, T>>(Expression.New(Ctor, Instance, Ops), Instance, Ops).Compile();
     }
 
-    // Built once per T from the same IntPtr constructor Wrapper uses.
+    // Built once per slot view type from the same IntPtr constructor Wrapper uses.
     public static readonly Func<nint, T>? MakeView = BuildView();
 
     // The reflected struct name StructAssign resolves, empty for every other kind.
@@ -166,15 +166,6 @@ internal static class ElementKind<T>
 
     private static Func<nint, T>? BuildView()
     {
-        // A struct handle is one NativeRef, so viewing an element is a reinterpretation rather than a constructor call.
-        if (Kind == EElementKind.StructView)
-        {
-            return Address =>
-            {
-                NativeRef Ref = new(Address);
-                return Unsafe.As<NativeRef, T>(ref Ref);
-            };
-        }
         if (Kind != EElementKind.SlotView)
         {
             return null;
@@ -214,9 +205,14 @@ public static unsafe class ElementMarshal
                 return Unsafe.As<IntPtr, T>(ref Live);
             }
 
+            // The handle points at the slot, so a mutation through it edits the element in place.
             case EElementKind.StructView:
+            {
+                NativeRef Ref = new(Address);
+                return Unsafe.As<NativeRef, T>(ref Ref);
+            }
+
             case EElementKind.SlotView:
-                // The wrapper points at the slot, so a mutation through it edits the array in place.
                 return ElementKind<T>.MakeView!(Address);
 
             case EElementKind.SoftRef:

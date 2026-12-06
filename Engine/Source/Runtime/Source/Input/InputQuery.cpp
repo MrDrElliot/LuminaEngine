@@ -181,6 +181,12 @@ namespace Lumina::Input
         return Context != nullptr && Context->ConsumeBufferedPress(FInputActionMap::Get().ResolveIndex(Action));
     }
 
+    bool ConsumeAction(const CWorld* World, const SInputActionHandle& Action)
+    {
+        FInputContext* Context = GetReceivingContext(World) != nullptr ? FindOwnContext(World) : nullptr;
+        return Context != nullptr && Context->ConsumeAction(FInputActionMap::Get().ResolveIndex(Action));
+    }
+
     EInputDevice GetLastUsedDevice(const CWorld* World)
     {
         const FInputContext* Context = FindOwnContext(World);

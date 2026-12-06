@@ -1,9 +1,11 @@
 ﻿#include "DotNetExport.h"
 #include "ExportSignature.h"
+#include "LayoutRegistry.h"
 #include "Memory/Construct.h"
 #include "World/ECS/Registry.h"
 #include "Containers/Vector.h"
 #include "Memory/Memory.h"
+#include "Scripting/EntityScript.h"
 #include "World/World.h"
 #include "World/Entity/Components/Component.h"
 #include "World/Entity/Systems/SystemContext.h"
@@ -31,7 +33,39 @@ namespace Lumina::DotNetViewInternal
 
         // Set when the snapshot is the driver's dense array as it stood, so an unmoved driver finds each row at its snapshot slot.
         bool                       bSnapshotIsDriver = false;
+
+        // Keeps every allocation, so a query that hands its state back walks again without one.
+        void Reset()
+        {
+            Entities.Reset();
+            IncludeStorages.Reset();
+            ExcludeStorages.Reset();
+            RequireStorages.Reset();
+            Remaining = 0;
+            Driver = nullptr;
+            DriverInclude = 0;
+            StampMask = 0;
+            StampTick = 0;
+            bSnapshotIsDriver = false;
+        }
     };
+
+    // Mirrors WalkHeader in QueryWalk.cs, everything a walk needs from its one crossing.
+    struct FManagedWalk
+    {
+        const uint32* Entities;
+        const uint32* Generation;
+        int32 Count;
+        int32 DriverInclude;
+        uint32 StampTick;
+        uint32 SeenGeneration;
+        int32 NumProbes;
+        int32 NumExcludes;
+        int32 NumRequires;
+        int32 Pad;
+    };
+
+    LE_REGISTER_LAYOUT_FIELDS("ECS.WalkHeader", FManagedWalk, Entities, Generation, Count, DriverInclude, StampTick, SeenGeneration, NumProbes, NumExcludes, NumRequires, Pad);
 
     // Mirrors RowProbe in View.cs, one pool's lookup, payload and stamp layout for a walk that finds its rows in C#.
     struct FManagedRowProbe
@@ -50,7 +84,18 @@ namespace Lumina::DotNetViewInternal
         uint32 Epoch;
     };
 
-    static_assert(sizeof(FManagedRowProbe) == 72, "RowProbe in View.cs mirrors this layout");
+    LE_REGISTER_LAYOUT_FIELDS("ECS.RowProbe", FManagedRowProbe, Pages, PageCount, PayloadPages, Packed, TickBase, EpochSlot, ElementSize, PageShift, PageMask, TickStride, bPaged, Epoch);
+
+    // PoolView in PoolLookup.cs reads a pool's own lookup block in place, through these three.
+    LE_REGISTER_LAYOUT_FIELDS("ECS.MembershipProbe", ECS::FMembershipProbe, Pages, PageCount);
+    LE_REGISTER_LAYOUT_FIELDS("ECS.RowLookup", ECS::FRowProbe, Membership, PayloadPages, Packed, ElementSize, PageShift, PageMask, bPaged);
+    LE_REGISTER_LAYOUT_FIELDS("ECS.PoolLookup", ECS::FPoolLookup, Row, LayoutEpoch, bTracksChanges);
+
+    LE_REGISTER_CONSTANT("ECS.EntityIndexBits", ECS::FEntity::IndexBits);
+    LE_REGISTER_CONSTANT("ECS.TombstoneVersion", ECS::FEntity::TombstoneVersion);
+    LE_REGISTER_CONSTANT("ECS.InvalidDense", ECS::FSparseSet::InvalidDenseIndex);
+    LE_REGISTER_CONSTANT("ECS.SparsePageSize", ECS::FSparseSet::SparsePageSize);
+    LE_REGISTER_CONSTANT("ECS.DeadLayoutEpoch", ECS::FSparseSet::DeadLayoutEpoch);
 
     // Written in place, since a packed pool reads as one page whose pointer is the probe's own Packed field.
     void WriteManagedProbe(FManagedRowProbe& Out, const ECS::FSparseSet& Pool, uint32* TickBase, uint32 TickStride)
@@ -75,10 +120,11 @@ namespace Lumina::DotNetViewInternal
     }
 
     // Leaves IncludeStorages empty when an include or a required pool is missing or empty, which reads as an empty view.
-    NODISCARD FViewState* BeginView(ECS::FRegistry& Registry, const void* const* IncludeOps, int NInc, uint32 WriteMask, const void* const* ExcludeOps, int NExc,
+    NODISCARD FViewState* BeginView(FViewState* Reuse, ECS::FRegistry& Registry, const void* const* IncludeOps, int NInc, uint32 WriteMask, const void* const* ExcludeOps, int NExc,
                                     const void* const* RequireOps, int NReq)
     {
-        FViewState* State = Memory::ConstructAt(static_cast<FViewState*>(Memory::Malloc(sizeof(FViewState), alignof(FViewState))));
+        FViewState* State = Reuse != nullptr ? Reuse : Memory::ConstructAt(static_cast<FViewState*>(Memory::Malloc(sizeof(FViewState), alignof(FViewState))));
+        State->Reset();
         State->IncludeStorages.Reserve(NInc);
 
         for (int i = 0; i < NInc; ++i)
@@ -108,9 +154,10 @@ namespace Lumina::DotNetViewInternal
             }
         }
 
+        // An empty excluded pool rejects nothing, so the walk skips its probe as a native view skips inert filters.
         for (int i = 0; i < NExc; ++i)
         {
-            if (ECS::FSparseSet* Storage = ExcludeOps != nullptr ? FindStorage(Registry, ExcludeOps[i]) : nullptr)
+            if (ECS::FSparseSet* Storage = ExcludeOps != nullptr ? FindStorage(Registry, ExcludeOps[i]) : nullptr; Storage != nullptr && Storage->Num() != 0)
             {
                 State->ExcludeStorages.Add(Storage);
             }
@@ -192,19 +239,12 @@ namespace Lumina::DotNetViewInternal
 
     // Every pool's layout is read once per chunk into locals, so the output writes cannot force a reload per row.
     template<int N>
-    int GatherChunk(FViewState& State, uint32* RESTRICT OutEntities, void** RESTRICT OutPtrs, uint32** RESTRICT OutTicks, int MaxCount)
+    int GatherChunk(FViewState& State, uint32* RESTRICT OutEntities, void** RESTRICT OutPtrs, int MaxCount)
     {
         ECS::FRowProbe Probes[N];
-        uint32* TickBases[N];
-        uint32 TickStrides[N];
         for (int k = 0; k < N; ++k)
         {
-            ECS::FSparseSet* Pool = State.IncludeStorages[k];
-            Probes[k] = Pool->MakeRowProbe();
-            const bool bStamps = (State.StampMask & (1u << k)) != 0;
-            uint32* Tracked = bStamps ? Pool->GetChangeTickSlot(0, State.TickSink) : nullptr;
-            TickBases[k] = Tracked;
-            TickStrides[k] = bStamps && Pool->IsTrackingChanges() ? 1u : 0u;
+            Probes[k] = State.IncludeStorages[k]->MakeRowProbe();
         }
 
         constexpr int32 MaxMembershipProbes = 4;
@@ -263,20 +303,55 @@ namespace Lumina::DotNetViewInternal
             {
                 Row[k] = Probes[k].PayloadAt(Dense[k]);
             }
-            if (OutTicks != nullptr)
-            {
-                uint32** TickRow = OutTicks + static_cast<size_t>(Count) * N;
-                for (int k = 0; k < N; ++k)
-                {
-                    TickRow[k] = TickBases[k] != nullptr ? TickBases[k] + static_cast<size_t>(Dense[k]) * TickStrides[k] : nullptr;
-                }
-            }
             OutEntities[Count] = static_cast<uint32>(Entity.Value);
             ++Count;
         }
 
         State.Remaining = Remaining;
         return Count;
+    }
+
+    int WriteRowProbes(FViewState* State, void* OutProbes, int MaxProbes, int* OutExcludes, int* OutRequires, const uint32** OutGeneration, uint32* OutSeenGeneration)
+    {
+        FManagedRowProbe* Out = static_cast<FManagedRowProbe*>(OutProbes);
+        *OutExcludes = 0;
+        *OutRequires = 0;
+
+        // Read before the probes, so a move while they are built still shows as a newer generation.
+        std::atomic<uint32>* Generation = ECS::FComponentTypeRegistry::Get().GetLayoutGeneration();
+        *OutGeneration = reinterpret_cast<const uint32*>(Generation);
+        *OutSeenGeneration = Generation->load(std::memory_order_relaxed);
+        if (State == nullptr || State->Driver == nullptr)
+        {
+            return 0;
+        }
+
+        const int Includes = State->IncludeStorages.Num();
+        const int Excludes = State->ExcludeStorages.Num();
+        const int Requires = State->RequireStorages.Num();
+        if (Includes + Excludes + Requires > MaxProbes)
+        {
+            return 0;
+        }
+
+        int Written = 0;
+        for (int k = 0; k < Includes; ++k)
+        {
+            ECS::FSparseSet* Pool = State->IncludeStorages[k];
+            const bool bStamps = (State->StampMask & (1u << k)) != 0;
+            WriteManagedProbe(Out[Written++], *Pool, bStamps ? Pool->GetChangeTickSlot(0, State->TickSink) : nullptr, bStamps && Pool->IsTrackingChanges() ? 1u : 0u);
+        }
+        for (ECS::FSparseSet* Pool : State->ExcludeStorages)
+        {
+            WriteManagedProbe(Out[Written++], *Pool, nullptr, 0);
+        }
+        for (ECS::FSparseSet* Pool : State->RequireStorages)
+        {
+            WriteManagedProbe(Out[Written++], *Pool, nullptr, 0);
+        }
+        *OutExcludes = Excludes;
+        *OutRequires = Requires;
+        return Written;
     }
 }
 
@@ -289,7 +364,7 @@ LUMINA_DOTNET_EXPORT(void*, ViewBegin)(uint64 World, const void* const* IncludeO
         return nullptr;
     }
 
-    Lumina::DotNetViewInternal::FViewState* State = Lumina::DotNetViewInternal::BeginView(W->GetEntityRegistry(), IncludeOps, NInc, Lumina::DotNetViewInternal::AllIncludes(NInc), ExcludeOps, NExc, nullptr, 0);
+    Lumina::DotNetViewInternal::FViewState* State = Lumina::DotNetViewInternal::BeginView(nullptr, W->GetEntityRegistry(), IncludeOps, NInc, Lumina::DotNetViewInternal::AllIncludes(NInc), ExcludeOps, NExc, nullptr, 0);
     if (!State->IncludeStorages.IsEmpty())
     {
         Lumina::DotNetViewInternal::SnapshotDriver(*State);
@@ -297,42 +372,155 @@ LUMINA_DOTNET_EXPORT(void*, ViewBegin)(uint64 World, const void* const* IncludeO
     return State;
 }
 
-// A C# query field's view, whose Write includes hand out tick slots stamped with OutStampTick, and which with filters holds just the rows written or added after Since.
-LUMINA_DOTNET_EXPORT(void*, QueryViewBegin)(uint64 World, const void* const* IncludeOps, int NInc, uint32 WriteMask, const void* const* ExcludeOps, int NExc,
-                                            const void* const* RequireOps, int NReq, const void* const* FilterOps, int NFilter, uint32 AddedMask, uint32 Since, uint32* OutStampTick)
+// One crossing hands a C# query field its entities, its pools' probes and the tick its Write terms stamp, a filtered one only the rows written or added after Since. Without bSnapshot an unfiltered walk reads the driver in place.
+LUMINA_DOTNET_EXPORT(void*, QueryWalkBegin)(void* Reuse, uint64 World, const void* const* IncludeOps, int NInc, uint32 WriteMask, const void* const* ExcludeOps, int NExc,
+                                            const void* const* RequireOps, int NReq, const void* const* FilterOps, int NFilter, uint32 AddedMask, uint32 Since,
+                                            int bSnapshot, void* OutWalk, void* OutProbes, int MaxProbes)
 {
+    using namespace Lumina::DotNetViewInternal;
+    FManagedWalk& Walk = *static_cast<FManagedWalk*>(OutWalk);
+    Walk = FManagedWalk{};
+    Walk.DriverInclude = -1;
+
     Lumina::CWorld* W = Lumina::DotNet::AsWorld(World);
     if (W == nullptr || IncludeOps == nullptr || NInc <= 0)
     {
-        return nullptr;
+        return Reuse;
     }
 
     Lumina::ECS::FRegistry& Registry = W->GetEntityRegistry();
-    Lumina::DotNetViewInternal::FViewState* State = Lumina::DotNetViewInternal::BeginView(Registry, IncludeOps, NInc, WriteMask, ExcludeOps, NExc, RequireOps, NReq);
-    *OutStampTick = State->StampTick;
-    if (State->IncludeStorages.IsEmpty())
+    FViewState* State = BeginView(static_cast<FViewState*>(Reuse), Registry, IncludeOps, NInc, WriteMask, ExcludeOps, NExc, RequireOps, NReq);
+    Walk.StampTick = State->StampTick;
+    if (!State->IncludeStorages.IsEmpty())
     {
-        return State;
-    }
-    if (FilterOps != nullptr && NFilter > 0)
-    {
-        Lumina::DotNetViewInternal::SnapshotFiltered(Registry, *State, FilterOps, NFilter, AddedMask, Since);
+        const bool bFiltered = FilterOps != nullptr && NFilter > 0;
+        if (bFiltered)
+        {
+            SnapshotFiltered(Registry, *State, FilterOps, NFilter, AddedMask, Since);
+        }
+        else if (bSnapshot != 0)
+        {
+            SnapshotDriver(*State);
+        }
+
+        if (bFiltered || bSnapshot != 0)
+        {
+            Walk.Entities = reinterpret_cast<const Lumina::uint32*>(State->Entities.GetData());
+            Walk.Count = static_cast<Lumina::int32>(State->Remaining);
+            Walk.DriverInclude = State->bSnapshotIsDriver ? State->DriverInclude : -1;
+        }
+        else
+        {
+            // A walk that forbids structural changes reads the driver's dense array where it lies.
+            Walk.Entities = reinterpret_cast<const Lumina::uint32*>(State->Driver->GetDenseData());
+            Walk.Count = static_cast<Lumina::int32>(State->Driver->GetDenseSize());
+            Walk.DriverInclude = State->DriverInclude;
+        }
     }
     else
     {
-        Lumina::DotNetViewInternal::SnapshotDriver(*State);
+        State->Driver = nullptr;
     }
+    Walk.NumProbes = WriteRowProbes(State, OutProbes, MaxProbes, &Walk.NumExcludes, &Walk.NumRequires, &Walk.Generation, &Walk.SeenGeneration);
     return State;
 }
 
-// What a filtered query's CompleteRun does: the tick its next run reads changes after.
+// Whether any entity holds every include and With and no exclude, stopping at the first, for a query asked if it is empty.
+LUMINA_DOTNET_EXPORT(int, QueryHasMatch)(uint64 World, const void* const* IncludeOps, int NInc, const void* const* ExcludeOps, int NExc, const void* const* RequireOps, int NReq)
+{
+    using namespace Lumina::DotNetViewInternal;
+    Lumina::CWorld* W = Lumina::DotNet::AsWorld(World);
+    if (W == nullptr || IncludeOps == nullptr || NInc <= 0)
+    {
+        return 0;
+    }
+
+    Lumina::ECS::FRegistry& Registry = W->GetEntityRegistry();
+    Lumina::ECS::FRuntimeView View;
+    for (int i = 0; i < NInc + NReq; ++i)
+    {
+        const Lumina::ECS::FSparseSet* Storage = FindStorage(Registry, i < NInc ? IncludeOps[i] : RequireOps[i - NInc]);
+        if (Storage == nullptr)
+        {
+            return 0;
+        }
+        View.AddInclude(*Storage);
+    }
+    for (int i = 0; i < NExc; ++i)
+    {
+        if (const Lumina::ECS::FSparseSet* Storage = FindStorage(Registry, ExcludeOps[i]))
+        {
+            View.AddExclude(*Storage);
+        }
+    }
+    return View.begin() != View.end() ? 1 : 0;
+}
+
+// Moves with every pool's layout epoch, so a lookup that found a pool missing knows when to ask again.
+LUMINA_DOTNET_EXPORT(const void*, LayoutGeneration)()
+{
+    return Lumina::ECS::FComponentTypeRegistry::Get().GetLayoutGeneration();
+}
+
+// Whether one entity matches a query, and its row of the pool TermOps names, for the random access that has to stamp or reads a filter's component.
+LUMINA_DOTNET_EXPORT(int, QueryFind)(uint64 World, uint32 Entity, const void* const* IncludeOps, int NInc, const void* const* ExcludeOps, int NExc, const void* const* RequireOps, int NReq,
+                                     const void* TermOps, int bWrite, void** OutComponent)
+{
+    using namespace Lumina::DotNetViewInternal;
+    const Lumina::ECS::FEntity Handle = static_cast<Lumina::ECS::FEntity>(Entity);
+    Lumina::EntityScripts::CheckParallelAccess(Handle, "QueryFind");
+    Lumina::CWorld* W = Lumina::DotNet::AsWorld(World);
+    if (W == nullptr)
+    {
+        return 0;
+    }
+
+    Lumina::ECS::FRegistry& Registry = W->GetEntityRegistry();
+    for (int i = 0; i < NInc + NReq; ++i)
+    {
+        const Lumina::ECS::FSparseSet* Storage = FindStorage(Registry, i < NInc ? IncludeOps[i] : RequireOps[i - NInc]);
+        if (Storage == nullptr || !Storage->Contains(Handle))
+        {
+            return 0;
+        }
+    }
+    for (int i = 0; i < NExc; ++i)
+    {
+        if (const Lumina::ECS::FSparseSet* Storage = FindStorage(Registry, ExcludeOps[i]); Storage != nullptr && Storage->Contains(Handle))
+        {
+            return 0;
+        }
+    }
+    if (TermOps == nullptr)
+    {
+        return 1;
+    }
+
+    Lumina::ECS::FSparseSet* Pool = FindStorage(Registry, TermOps);
+    if (Pool == nullptr || !Pool->Contains(Handle))
+    {
+        return 0;
+    }
+    if (bWrite != 0)
+    {
+        Pool->MarkPointersEscaped();
+        *OutComponent = Pool->GetRawForWrite(Handle);
+    }
+    else
+    {
+        *OutComponent = Pool->GetRaw(Handle);
+    }
+    return 1;
+}
+
+// A filtered query's CompleteRun, handing back the tick its next run reads changes after.
 LUMINA_DOTNET_EXPORT(uint32, AdvanceChangeTick)()
 {
     return Lumina::ECS::FSparseSet::AdvanceChangeTick();
 }
 
-// Pointers resolve fresh per chunk, so a storage realloc between chunks is harmless. OutTicks, when given, gets each row's change-tick slot per include, null where nothing stamps.
-LUMINA_DOTNET_EXPORT(int, ViewNextChunk)(void* StatePtr, uint32* OutEntities, void** OutPtrs, uint32** OutTicks, int MaxCount, int NInclude)
+// Pointers resolve fresh per chunk, so a storage realloc between chunks is harmless.
+LUMINA_DOTNET_EXPORT(int, ViewNextChunk)(void* StatePtr, uint32* OutEntities, void** OutPtrs, int MaxCount, int NInclude)
 {
     using namespace Lumina::DotNetViewInternal;
     FViewState* State = static_cast<FViewState*>(StatePtr);
@@ -343,72 +531,22 @@ LUMINA_DOTNET_EXPORT(int, ViewNextChunk)(void* StatePtr, uint32* OutEntities, vo
 
     switch (NInclude)
     {
-    case 1: return GatherChunk<1>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 2: return GatherChunk<2>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 3: return GatherChunk<3>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 4: return GatherChunk<4>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 5: return GatherChunk<5>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 6: return GatherChunk<6>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 7: return GatherChunk<7>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
-    case 8: return GatherChunk<8>(*State, OutEntities, OutPtrs, OutTicks, MaxCount);
+    case 1: return GatherChunk<1>(*State, OutEntities, OutPtrs, MaxCount);
+    case 2: return GatherChunk<2>(*State, OutEntities, OutPtrs, MaxCount);
+    case 3: return GatherChunk<3>(*State, OutEntities, OutPtrs, MaxCount);
+    case 4: return GatherChunk<4>(*State, OutEntities, OutPtrs, MaxCount);
+    case 5: return GatherChunk<5>(*State, OutEntities, OutPtrs, MaxCount);
+    case 6: return GatherChunk<6>(*State, OutEntities, OutPtrs, MaxCount);
+    case 7: return GatherChunk<7>(*State, OutEntities, OutPtrs, MaxCount);
+    case 8: return GatherChunk<8>(*State, OutEntities, OutPtrs, MaxCount);
     default: return 0;
     }
-}
-
-// The entities a walk that finds its own rows visits, back to front, valid until ViewEnd. OutDriverInclude is the include whose dense slots they are, or -1.
-LUMINA_DOTNET_EXPORT(int, ViewSnapshot)(void* StatePtr, const uint32** OutEntities, int* OutDriverInclude)
-{
-    const Lumina::DotNetViewInternal::FViewState* State = static_cast<const Lumina::DotNetViewInternal::FViewState*>(StatePtr);
-    const bool bLive = State != nullptr && State->Driver != nullptr;
-    *OutEntities = bLive ? reinterpret_cast<const uint32*>(State->Entities.GetData()) : nullptr;
-    *OutDriverInclude = bLive && State->bSnapshotIsDriver ? State->DriverInclude : -1;
-    return bLive ? static_cast<int>(State->Remaining) : 0;
 }
 
 // Every include's probe, then every exclude's, then every With pool's, fetched again once any of their epochs moves.
 LUMINA_DOTNET_EXPORT(int, ViewRowProbes)(void* StatePtr, void* OutProbes, int MaxProbes, int* OutExcludes, int* OutRequires, const uint32** OutGeneration, uint32* OutSeenGeneration)
 {
-    using namespace Lumina::DotNetViewInternal;
-    FViewState* State = static_cast<FViewState*>(StatePtr);
-    FManagedRowProbe* Out = static_cast<FManagedRowProbe*>(OutProbes);
-    *OutExcludes = 0;
-    *OutRequires = 0;
-
-    // Read before the probes, so a move while they are built still shows as a newer generation.
-    std::atomic<Lumina::uint32>* Generation = Lumina::ECS::FComponentTypeRegistry::Get().GetLayoutGeneration();
-    *OutGeneration = reinterpret_cast<const Lumina::uint32*>(Generation);
-    *OutSeenGeneration = Generation->load(std::memory_order_relaxed);
-    if (State == nullptr || State->Driver == nullptr)
-    {
-        return 0;
-    }
-
-    const int Includes = State->IncludeStorages.Num();
-    const int Excludes = State->ExcludeStorages.Num();
-    const int Requires = State->RequireStorages.Num();
-    if (Includes + Excludes + Requires > MaxProbes)
-    {
-        return 0;
-    }
-
-    int Written = 0;
-    for (int k = 0; k < Includes; ++k)
-    {
-        Lumina::ECS::FSparseSet* Pool = State->IncludeStorages[k];
-        const bool bStamps = (State->StampMask & (1u << k)) != 0;
-        WriteManagedProbe(Out[Written++], *Pool, bStamps ? Pool->GetChangeTickSlot(0, State->TickSink) : nullptr, bStamps && Pool->IsTrackingChanges() ? 1u : 0u);
-    }
-    for (Lumina::ECS::FSparseSet* Pool : State->ExcludeStorages)
-    {
-        WriteManagedProbe(Out[Written++], *Pool, nullptr, 0);
-    }
-    for (Lumina::ECS::FSparseSet* Pool : State->RequireStorages)
-    {
-        WriteManagedProbe(Out[Written++], *Pool, nullptr, 0);
-    }
-    *OutExcludes = Excludes;
-    *OutRequires = Requires;
-    return Written;
+    return Lumina::DotNetViewInternal::WriteRowProbes(static_cast<Lumina::DotNetViewInternal::FViewState*>(StatePtr), OutProbes, MaxProbes, OutExcludes, OutRequires, OutGeneration, OutSeenGeneration);
 }
 
 // Each include's layout epoch, so a handle the view hands out can tell when its pool has moved.
@@ -435,11 +573,13 @@ LUMINA_DOTNET_EXPORT(void, ViewEnd)(void* StatePtr)
 
 LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(ViewBegin),
-    LUMINA_DOTNET_SIG(QueryViewBegin),
+    LUMINA_DOTNET_SIG(QueryWalkBegin),
+    LUMINA_DOTNET_SIG(QueryHasMatch),
+    LUMINA_DOTNET_SIG(LayoutGeneration),
+    LUMINA_DOTNET_SIG(QueryFind),
     LUMINA_DOTNET_SIG(AdvanceChangeTick),
     LUMINA_DOTNET_SIG(ViewNextChunk),
     LUMINA_DOTNET_SIG(ViewIncludeEpochs),
-    LUMINA_DOTNET_SIG(ViewSnapshot),
     LUMINA_DOTNET_SIG(ViewRowProbes),
     LUMINA_DOTNET_SIG(ViewEnd)
 );

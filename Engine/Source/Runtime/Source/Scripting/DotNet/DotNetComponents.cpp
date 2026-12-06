@@ -106,6 +106,31 @@ LUMINA_DOTNET_EXPORT(void*, GetComponentTracked)(uint64 World, uint32 Entity, co
     return Component;
 }
 
+// The pool's lookup block, which managed code reads in place while its layout epoch holds, or null before any entity held the component.
+LUMINA_DOTNET_EXPORT(const void*, FindPoolLookup)(uint64 World, const void* Ops)
+{
+    const Lumina::ECS::FSparseSet* Pool = LmFindPool(World, Ops);
+    return Pool != nullptr ? Pool->GetLookup() : nullptr;
+}
+
+// The index a world keys its pools by, or -1 for a null token.
+LUMINA_DOTNET_EXPORT(int, ComponentTypeId)(const void* Ops)
+{
+    const auto* O = static_cast<const Lumina::FComponentOps*>(Ops);
+    return O != nullptr ? static_cast<int>(O->GetTypeID()) : -1;
+}
+
+// Nonzero while the world runs ParallelUpdate scripts, when a managed lookup crosses for the access check. Null in a shipping build, which has no check.
+LUMINA_DOTNET_EXPORT(const void*, ParallelScriptPassFlag)(uint64 World)
+{
+#if defined(LE_SHIPPING)
+    return nullptr;
+#else
+    Lumina::CWorld* W = reinterpret_cast<Lumina::CWorld*>(World);
+    return W != nullptr ? &W->GetParallelScriptPasses() : nullptr;
+#endif
+}
+
 // A reflected function hands back a bare component pointer, so this finds its owner for the view to track.
 LUMINA_DOTNET_EXPORT(int, TrackComponentPointer)(const void* Payload, const void* Ops, uint64* OutWorld, uint32* OutEntity, const uint32** OutEpoch)
 {
@@ -272,6 +297,9 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(GetComponent),
     LUMINA_DOTNET_SIG(GetComponentRead),
     LUMINA_DOTNET_SIG(GetComponentTracked),
+    LUMINA_DOTNET_SIG(FindPoolLookup),
+    LUMINA_DOTNET_SIG(ComponentTypeId),
+    LUMINA_DOTNET_SIG(ParallelScriptPassFlag),
     LUMINA_DOTNET_SIG(TrackComponentPointer),
     LUMINA_DOTNET_SIG(HasComponent),
     LUMINA_DOTNET_SIG(EmplaceComponent),

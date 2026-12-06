@@ -27,7 +27,7 @@ namespace
 
     CSkeleton* MakeOneBoneSkeleton()
     {
-        CSkeleton* Skeleton = NewObject<CSkeleton>();
+        CSkeleton* Skeleton = NewObjectUnowned<CSkeleton>();
         Skeleton->SetSkeletonResource(MakeOneBoneRig());
         return Skeleton;
     }
@@ -51,7 +51,7 @@ namespace
 
     CSkeletalMesh* MakeMergeableSkeletalMesh(CSkeleton* Skeleton)
     {
-        CSkeletalMesh* Mesh = NewObject<CSkeletalMesh>();
+        CSkeletalMesh* Mesh = NewObjectUnowned<CSkeletalMesh>();
         Mesh->Skeleton = Skeleton;
         Mesh->SetMeshResource(MakeMergeableSkinnedResource());
         return Mesh;

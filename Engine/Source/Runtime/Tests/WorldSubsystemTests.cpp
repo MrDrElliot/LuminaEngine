@@ -16,7 +16,7 @@ namespace
     // Never initialized, so the engine's own subsystems find no world resources and stay inert.
     CWorld& BareWorld()
     {
-        static CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        static TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         return *World;
     }
 
@@ -142,8 +142,8 @@ TEST(WorldSubsystem, DropScriptedLeavesNativeSubsystemsAlone)
 TEST(WorldSubsystem, NetSessionEventsBroadcastThroughDelegates)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CNetSubsystem* Net = NewObject<CNetSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CNetSubsystem* Net = NewObjectUnowned<CNetSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Net->SetOwningWorld(World);
 
     FString Log;
@@ -178,8 +178,8 @@ TEST(WorldSubsystem, NetSessionEventsBroadcastThroughDelegates)
 TEST(WorldSubsystem, NetEntityEventsBroadcastThroughDelegates)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CNetSubsystem* Net = NewObject<CNetSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CNetSubsystem* Net = NewObjectUnowned<CNetSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Net->SetOwningWorld(World);
 
     FString Log;

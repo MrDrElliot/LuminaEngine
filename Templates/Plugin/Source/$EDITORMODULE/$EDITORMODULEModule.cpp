@@ -11,11 +11,7 @@ void F$EDITORMODULEModule::StartupModule()
 {
     LOG_INFO("[$PLUGINNAME] Editor module ready");
 
-    // Customize the editor here. For example, register an editor tool for one
-    // of your asset types via the editor tool registry:
-    //
-    //   #include "UI/Tools/EditorToolRegistry.h"
-    //   FEditorToolRegistry::Get().RegisterAssetEditor<CMyAsset, FMyAssetEditorTool>();
+    // Customize the editor here, such as FEditorToolRegistry::Get().RegisterAssetEditor<CMyAsset, FMyAssetEditorTool>("$PLUGINNAME").
 }
 
 void F$EDITORMODULEModule::ShutdownModule()

@@ -36,7 +36,7 @@ namespace Lumina
         return bConfirm;
     }
 
-    CObject* CDataAssetFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CDataAssetFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         // The dialogue is the only way in, so a null selection means it was dismissed without a pick.
         CClass* Class = SelectedClass != nullptr ? SelectedClass : CDataAsset::StaticClass();

@@ -3,7 +3,7 @@
 
 namespace Lumina
 {
-    CObject* CSoundAttenuationFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CSoundAttenuationFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CSoundAttenuation>(Package, Name);
     }

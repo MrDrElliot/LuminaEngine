@@ -118,7 +118,7 @@ TEST(LagCompensation, TheSystemRecordsHitboxesOnAHost)
     RegisterPendingTypes();
     for (const ENetMode Mode : { ENetMode::ListenServer, ENetMode::Standalone })
     {
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         TStrongObjectPtr<CWorld> Owner = World;
         FWorldContext Context;
         Context.NetMode = Mode;
@@ -188,7 +188,7 @@ TEST(LagCompensation, RaycastCostWithThousandsOfHitboxes)
 TEST(LagCompensation, RecordingIsCappedAtTheRecordRate)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     TStrongObjectPtr<CWorld> Owner = World;
     FWorldContext Context;
     Context.NetMode = ENetMode::ListenServer;

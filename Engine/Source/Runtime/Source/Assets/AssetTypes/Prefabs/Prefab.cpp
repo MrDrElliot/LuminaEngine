@@ -179,7 +179,7 @@ namespace Lumina
                 {
                     if (bAdded)
                     {
-                        if (CEntityScript* Clone = EntityScripts::Clone(AuthoredScript))
+                        if (TStrongObjectPtr<CEntityScript> Clone = EntityScripts::Clone(AuthoredScript))
                         {
                             Dest.Scripts.Add(Clone);
                         }

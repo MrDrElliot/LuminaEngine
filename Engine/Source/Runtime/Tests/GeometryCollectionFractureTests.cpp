@@ -35,7 +35,7 @@ namespace
         Surface.IndexCount = static_cast<uint32>(Resource->Indices.Num());
         Resource->GeometrySurfaces.Add(Surface);
 
-        CStaticMesh* Mesh = NewObject<CStaticMesh>();
+        CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>();
         Mesh->SetMeshResource(Move(Resource));
         return Mesh;
     }
@@ -253,7 +253,7 @@ namespace
             Resource->GeometrySurfaces.Add(Second);
         }
 
-        CStaticMesh* Mesh = NewObject<CStaticMesh>();
+        CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>();
         Mesh->Materials.SetNum(Split < (uint32)Indices.Num() ? 2 : 1);
         Mesh->SetMeshResource(Move(Resource));
         return Mesh;
@@ -442,7 +442,7 @@ TEST(GeometryCollectionFracture, PieceMeshCarriesItsHullCollision)
     const FFractureData Data = FractureWith(MakeMesh(Vertices, Indices), 6);
     ASSERT_FALSE(Data.Pieces.IsEmpty());
 
-    CStaticMesh* Piece = Fracture::BuildPieceMesh(Data.Pieces[0], {}, "TestPiece");
+    TStrongObjectPtr<CStaticMesh> Piece = Fracture::BuildPieceMesh(Data.Pieces[0], {}, "TestPiece");
     ASSERT_NE(Piece, nullptr);
     const SMeshCollision* Collision = Piece->GetCollision();
     ASSERT_NE(Collision, nullptr);

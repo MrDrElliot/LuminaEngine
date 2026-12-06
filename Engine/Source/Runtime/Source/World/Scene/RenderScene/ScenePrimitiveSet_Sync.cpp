@@ -283,7 +283,7 @@ namespace Lumina
         if (!Work.bAwaitingUpload)
         {
             Component->SyncedRenderDataVersion = Version;
-            ElementOps::SwapElements(Prim.DynamicRenderData, Latest);
+            Memory::Swap(Prim.DynamicRenderData, Latest);
         }
         Work.OldDynamicData = Move(Latest);
 

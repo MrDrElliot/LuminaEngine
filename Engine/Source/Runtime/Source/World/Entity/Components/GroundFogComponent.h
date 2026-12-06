@@ -53,16 +53,44 @@ namespace Lumina
         PROPERTY(Editable, Category = "Simulation", ToolTip = "Lets skinned meshes and moving bodies part the fog. The layer nearest the camera sets the shared simulation's response.")
         bool bInteractive = true;
 
-        PROPERTY(Editable, Category = "Simulation", ClampMin = 0.0f, ClampMax = 4.0f, Delta = 0.01f, EditCondition = "bInteractive", ToolTip = "How hard a body moving through the layer pushes the fog away.")
+        PROPERTY(Editable, Category = "Simulation", ClampMin = 0.0f, ClampMax = 4.0f, Delta = 0.01f, EditCondition = "bInteractive", ToolTip = "How much fog a body standing in the layer pushes out from under itself. Above one it clears more than its own bulk.")
         float DisplacementStrength = 1.0f;
 
-        PROPERTY(Editable, Category = "Simulation", ClampMin = 0.1f, ClampMax = 60.0f, Delta = 0.1f, Units = "s", EditCondition = "bInteractive", ToolTip = "Time for a parted path to fill back in.")
-        float RefillTime = 3.5f;
+        PROPERTY(Editable, Category = "Simulation", ClampMin = 0.1f, ClampMax = 4.0f, Delta = 0.05f, Units = "m/s", EditCondition = "bInteractive", ToolTip = "Speed at which fog pours back into a gap and a swell rolls outward. Low is syrupy, high is thin and quick.")
+        float FlowSpeed = 1.6f;
+
+        PROPERTY(Editable, Category = "Simulation", ClampMin = 0.1f, ClampMax = 60.0f, Delta = 0.1f, Units = "s", EditCondition = "bInteractive", ToolTip = "Time the layer takes to regain fog that was blown out of it, or to shed fog that was poured in.")
+        float RefillTime = 6.0f;
 
         PROPERTY(Editable, Category = "Simulation", ClampMin = 0.0f, ClampMax = 2.0f, Delta = 0.01f, EditCondition = "bInteractive", ToolTip = "Curl kept in the wake, so it rolls into eddies rather than closing smoothly.")
         float Swirl = 0.5f;
 
         PROPERTY(Editable, Category = "Simulation", ClampMin = 0.05f, ClampMax = 20.0f, Delta = 0.05f, Units = "s", EditCondition = "bInteractive", ToolTip = "Time the flow a body stirred up takes to die down.")
         float FlowLifetime = 1.6f;
+    };
+
+    // Moves the ground fog around it without touching it, for fans, blasts, vents, drains and spells.
+    REFLECT(Component, Category = "Environment")
+    struct RUNTIME_API SGroundFogForceComponent
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable, Category = "Fog Force")
+        bool bEnabled = true;
+
+        PROPERTY(Editable, Category = "Fog Force", ClampMin = 0.1f, Delta = 0.1f, Units = "m", ToolTip = "Reach of the force around the entity. It fades to nothing at this distance, and as the entity rises above the layer or sinks below it.")
+        float Radius = 3.0f;
+
+        PROPERTY(Editable, Category = "Fog Force", Delta = 0.1f, ToolTip = "Pushes fog away from the entity. Negative draws it in.")
+        float Push = 6.0f;
+
+        PROPERTY(Editable, Category = "Fog Force", Delta = 0.1f, ToolTip = "Blows fog along the entity's forward direction.")
+        float Blow = 0.0f;
+
+        PROPERTY(Editable, Category = "Fog Force", Delta = 0.1f, ToolTip = "Spins fog around the entity. Negative turns it the other way.")
+        float Spin = 0.0f;
+
+        PROPERTY(Editable, Category = "Fog Force", ClampMin = -8.0f, ClampMax = 8.0f, Delta = 0.05f, ToolTip = "Fog poured into the layer each second, as a fraction of its thickness. Negative burns it off.")
+        float FogRate = 0.0f;
     };
 }

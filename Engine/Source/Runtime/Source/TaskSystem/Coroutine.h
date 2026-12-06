@@ -127,7 +127,7 @@ namespace Lumina
             explicit FStateRef(FCoroutineState* In, bool bAddRef = true) : State(In) { if (State && bAddRef) { State->AddRef(); } }
             FStateRef(const FStateRef& Other) : State(Other.State) { if (State) { State->AddRef(); } }
             FStateRef(FStateRef&& Other) noexcept : State(Other.State) { Other.State = nullptr; }
-            FStateRef& operator=(FStateRef Other) noexcept { ElementOps::SwapElements(State, Other.State); return *this; }
+            FStateRef& operator=(FStateRef Other) noexcept { Memory::Swap(State, Other.State); return *this; }
             ~FStateRef() { if (State) { State->Release(); } }
 
             FCoroutineState* Get() const { return State; }

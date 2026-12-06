@@ -8,7 +8,7 @@
 #include "Paths/Paths.h"
 #include "Platform/Platform.h"
 #include "Platform/Process/PlatformProcess.h"
-#include "Platform/Filesystem/FileHelper.h"
+#include "Platform/Filesystem/PlatformFilesystem.h"
 #include <cstring>
 #include "Log/Log.h"
 #include "Core/Json/Json.h"
@@ -22,8 +22,9 @@ namespace Lumina
         FString ReadModuleBuildId(FStringView BinaryPath, FStringView ModuleName)
         {
             const FString ManifestPath = Paths::Parent(BinaryPath) + "/Lumina" LUMINA_BINARY_SUFFIX ".modules";
+            // A package ships without the manifest, and with none to read the check is skipped.
             FString Json;
-            if (!FileHelper::LoadFileIntoString(Json, ManifestPath))
+            if (!Filesystem::ReadFile(Json, ManifestPath))
             {
                 return {};
             }

@@ -22,7 +22,6 @@ namespace
     {
         TVector<TVector<uint8>> Sent;
 
-        ENetworkBackend GetBackend() const override { return ENetworkBackend::ENet; }
         bool StartServer(const FListenParams&) override { return false; }
         FConnectionHandle ConnectToServer(const FConnectParams&) override { return {}; }
         bool IsServer() const override { return false; }

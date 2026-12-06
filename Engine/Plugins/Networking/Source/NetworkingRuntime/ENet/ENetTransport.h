@@ -50,8 +50,6 @@ namespace Lumina
         FENetTransport(FENetTransport&&) = delete;
         FENetTransport& operator=(FENetTransport&&) = delete;
 
-        ENetworkBackend GetBackend() const override { return ENetworkBackend::ENet; }
-
         bool StartServer(const FListenParams& Params) override;
         FConnectionHandle ConnectToServer(const FConnectParams& Params) override;
         bool IsServer() const override;
@@ -67,6 +65,7 @@ namespace Lumina
         EConnectionState GetConnectionState(FConnectionHandle Connection) const override;
 
         uint32 GetReliableBacklogBytes(FConnectionHandle Connection) const override;
+        FString GetRemoteAddress(FConnectionHandle Connection) const override;
 
         FNetworkStats GetStats() const override;
         void          GetConnectionStats(TVector<FConnectionStats>& OutStats) const override;

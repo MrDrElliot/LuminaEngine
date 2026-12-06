@@ -66,7 +66,7 @@ namespace
             for (uint32 Player = 0; Player < NumPlayers; ++Player)
             {
                 FPeer& Peer = Peers.EmplaceGetRef();
-                Peer.World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+                Peer.World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
                 Peer.Owner = Peer.World;
                 FWorldTestAccess::KeepOnlySystems(*Peer.World, { FName("CSimTestSystem") });
                 for (const TStrongObjectPtr<CEntitySystem>& System : Peer.World->Systems)

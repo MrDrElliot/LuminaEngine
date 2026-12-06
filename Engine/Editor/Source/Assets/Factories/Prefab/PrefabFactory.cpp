@@ -15,9 +15,9 @@ namespace Lumina
         return CPrefab::StaticClass();
     }
 
-    CObject* CPrefabFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CPrefabFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CPrefab* Prefab = NewObject<CPrefab>(Package, Name);
+        TStrongObjectPtr<CPrefab> Prefab = NewObject<CPrefab>(Package, Name);
 
         // Seeded with one root so a new prefab is instantiable, since Instantiate refuses an empty registry.
         ECS::FEntity Root = Prefab->Registry.Create();

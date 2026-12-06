@@ -28,7 +28,7 @@ namespace LuminaStateTreeTests
 
         static CStateTree* NewTree()
         {
-            return NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            return NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         }
 
         SStateTreeState& State(const char* Name, CStateTree* Owner = nullptr)

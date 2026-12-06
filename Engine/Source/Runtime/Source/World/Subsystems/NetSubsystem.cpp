@@ -86,6 +86,34 @@ namespace Lumina
         }
     }
 
+    FString CNetSubsystem::GetConnectionAddress(uint32 ConnectionId)
+    {
+        CWorld* World = GetWorld();
+        INetworkRuntime* Net = GetNetworkRuntime();
+        return Net != nullptr && World != nullptr ? Net->GetConnectionAddress(World, ConnectionId) : FString();
+    }
+
+    uint32 CNetSubsystem::GetPing(uint32 ConnectionId)
+    {
+        CWorld* World = GetWorld();
+        INetworkRuntime* Net = GetNetworkRuntime();
+        return Net != nullptr && World != nullptr ? Net->GetConnectionPing(World, ConnectionId) : 0u;
+    }
+
+    FString CNetSubsystem::GetConnectionOption(uint32 ConnectionId, const FString& Key)
+    {
+        CWorld* World = GetWorld();
+        INetworkRuntime* Net = GetNetworkRuntime();
+        return Net != nullptr && World != nullptr ? Net->GetConnectionOption(World, ConnectionId, Key) : FString();
+    }
+
+    bool CNetSubsystem::Kick(uint32 ConnectionId, bool bBan)
+    {
+        CWorld* World = GetWorld();
+        INetworkRuntime* Net = GetNetworkRuntime();
+        return Net != nullptr && World != nullptr && Net->KickConnection(World, ConnectionId, bBan);
+    }
+
     bool CNetSubsystem::IsEntityNetworked(ECS::FEntity Entity)
     {
         CWorld* World = GetWorld();

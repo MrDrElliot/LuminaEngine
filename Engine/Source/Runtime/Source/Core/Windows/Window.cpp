@@ -273,10 +273,25 @@ namespace Lumina
 			GLFWmonitor* Monitor = glfwGetPrimaryMonitor();
 			const GLFWvidmode* Mode = glfwGetVideoMode(Monitor);
 
-			if (Impl->Specs.Extent.x == 0 || Impl->Specs.Extent.y == 0)
+			int PosX = 0;
+			int PosY = 0;
+			if (Impl->Specs.bStartMaximized)
 			{
-				Impl->Specs.Extent.x = Mode->width - 300;
-				Impl->Specs.Extent.y = Mode->height - 300;
+				// Made at the size it maximizes to, so the frame drawn while it is hidden is the one that fits when it shows.
+				int Width = 0;
+				int Height = 0;
+				glfwGetMonitorWorkarea(Monitor, &PosX, &PosY, &Width, &Height);
+				Impl->Specs.Extent = FUIntVector2((uint32)Width, (uint32)Height);
+			}
+			else
+			{
+				if (Impl->Specs.Extent.x == 0 || Impl->Specs.Extent.y == 0)
+				{
+					Impl->Specs.Extent.x = Mode->width - 300;
+					Impl->Specs.Extent.y = Mode->height - 300;
+				}
+				PosX = (Mode->width  - (int)Impl->Specs.Extent.x) / 2;
+				PosY = (Mode->height - (int)Impl->Specs.Extent.y) / 2;
 			}
 
 			Impl->Window = glfwCreateWindow(Impl->Specs.Extent.x, Impl->Specs.Extent.y, *Impl->Specs.Title, nullptr, nullptr);
@@ -285,9 +300,11 @@ namespace Lumina
 			glfwSetWindowSizeLimits(Impl->Window, 640, 360, GLFW_DONT_CARE, GLFW_DONT_CARE);
 			
 
-			const int PosX = (Mode->width  - (int)Impl->Specs.Extent.x) / 2;
-			const int PosY = (Mode->height - (int)Impl->Specs.Extent.y) / 2;
 			glfwSetWindowPos(Impl->Window, PosX, PosY);
+			if (Impl->Specs.bStartMaximized)
+			{
+				glfwSetWindowSize(Impl->Window, (int)Impl->Specs.Extent.x, (int)Impl->Specs.Extent.y);
+			}
 
 			LOG_TRACE("Initializing Window: {} (Width: {}p Height: {}p)", Impl->Specs.Title, Impl->Specs.Extent.x, Impl->Specs.Extent.y);
 
@@ -297,7 +314,10 @@ namespace Lumina
 				SetIcon(Paths::GetEngineResourceDirectory() + "/Textures/Lumina.png");
 			}
 
-			glfwShowWindow(Impl->Window);
+			if (!Impl->Specs.bStartHidden)
+			{
+				Show();
+			}
 
 			glfwSetWindowUserPointer(Impl->Window, Impl.get());
 			glfwSetMouseButtonCallback(Impl->Window, MouseButtonCallback);
@@ -314,6 +334,19 @@ namespace Lumina
 				// Route title-bar hit-test through OS for native Aero Snap / drag-to-maximize.
 				glfwSetTitlebarHitTestCallback(Impl->Window, TitleBarHitTestCallback);
 			}
+		}
+	}
+
+	void FWindow::Show()
+	{
+		// Maximizing shows the window as well.
+		if (Impl->Specs.bStartMaximized)
+		{
+			glfwMaximizeWindow(Impl->Window);
+		}
+		else
+		{
+			glfwShowWindow(Impl->Window);
 		}
 	}
 
@@ -777,6 +810,11 @@ namespace Lumina
 			Memory::Memcpy(Out.Buttons, State.buttons, sizeof(Out.Buttons));
 			Out.Name = glfwGetGamepadName(Joystick);
 			return true;
+		}
+
+		void ScanGamepads()
+		{
+			glfwJoystickPresent(GLFW_JOYSTICK_1);
 		}
 	}
 }

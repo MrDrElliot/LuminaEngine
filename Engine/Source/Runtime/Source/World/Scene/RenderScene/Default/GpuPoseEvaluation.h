@@ -98,7 +98,5 @@ namespace Lumina
 
         // Index of the clip baked against this skeleton, or kGpuPoseBindClip for a clip the GPU cannot play.
         uint32 ResolveClip(const CAnimation* Clip, FSkeletonResource& Skeleton);
-
-        void Release();
     };
 }

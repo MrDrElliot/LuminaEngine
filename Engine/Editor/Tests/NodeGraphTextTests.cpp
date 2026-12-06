@@ -39,7 +39,7 @@ namespace
     // Material nodes only build in a material graph, which needs no material behind it for these tests.
     CEdNodeGraph* NewMaterialGraph(CPackage* Package, const char* Name)
     {
-        return NewObject<CEdNodeGraph>(FindTestClass("CMaterialNodeGraph"), Package, Name);
+        return NewObjectUnowned<CEdNodeGraph>(FindTestClass("CMaterialNodeGraph"), Package, Name);
     }
 
     FJsonValue Parse(FStringView Text)
@@ -65,8 +65,8 @@ TEST(NodeGraphText, PastedNodesKeepLinksSettingsAndLayout)
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Material");
     CEdNodeGraph* Source = NewMaterialGraph(Package, "Source");
-    CMaterialExpression_StaticSwitch* Switch = NewObject<CMaterialExpression_StaticSwitch>(Package, "Switch");
-    CMaterialExpression_StaticSwitch* Feed   = NewObject<CMaterialExpression_StaticSwitch>(Package, "Feed");
+    CMaterialExpression_StaticSwitch* Switch = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Switch");
+    CMaterialExpression_StaticSwitch* Feed   = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Feed");
     Source->AddNode(Switch);
     Source->AddNode(Feed);
     Switch->SetGridPos(300.0f, 100.0f);
@@ -101,8 +101,8 @@ TEST(NodeGraphText, LinksLeavingTheCopiedSetAreDropped)
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Partial");
     CEdNodeGraph* Source = NewMaterialGraph(Package, "Source");
-    CMaterialExpression_StaticSwitch* Switch = NewObject<CMaterialExpression_StaticSwitch>(Package, "Switch");
-    CMaterialExpression_StaticSwitch* Feed   = NewObject<CMaterialExpression_StaticSwitch>(Package, "Feed");
+    CMaterialExpression_StaticSwitch* Switch = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Switch");
+    CMaterialExpression_StaticSwitch* Feed   = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package, "Feed");
     Source->AddNode(Switch);
     Source->AddNode(Feed);
     ASSERT_TRUE(Source->ConnectPins(Feed->Output, Switch->True));
@@ -122,7 +122,7 @@ TEST(NodeGraphText, AssetReferencesSurviveAsGuids)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Texture");
-    CTexture* Texture = NewObject<CTexture>(Package, "Checker");
+    TStrongObjectPtr<CTexture> Texture = NewObject<CTexture>(Package, "Checker");
     ASSERT_TRUE(Texture->GetGUID().IsValid());
     const FString Guid = Texture->GetGUID().ToString();
 
@@ -143,7 +143,7 @@ TEST(NodeGraphText, PastedStatesCarryBlendTreesAndTransitions)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/States");
-    CEdNodeGraph* Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
+    TStrongObjectPtr<CEdNodeGraph> Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
 
     // Hand-written text, as someone would paste from a file, builds the source machine.
     const THashMap<int64, CEdGraphNode*> Built = Machine->ImportNodes(Parse(R"({
@@ -169,7 +169,7 @@ TEST(NodeGraphText, PastedStatesCarryBlendTreesAndTransitions)
     ASSERT_EQ(Exported["Extras"]["Transitions"].Num(), 1);
     EXPECT_EQ(Exported["Nodes"][0]["Properties"].Find("BlendTree"), nullptr);
 
-    CEdNodeGraph* Other = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Other");
+    TStrongObjectPtr<CEdNodeGraph> Other = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Other");
     const THashMap<int64, CEdGraphNode*> Created = Other->ImportNodes(ThroughText(Exported), ImVec2(0.0f, 0.0f), EGraphImport::Paste);
     ASSERT_EQ(Created.Num(), 2);
 
@@ -220,7 +220,7 @@ TEST(NodeGraphText, CloneNodesMapsSourcesToCopies)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Clone");
-    CEdNodeGraph* Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
+    TStrongObjectPtr<CEdNodeGraph> Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
     const THashMap<int64, CEdGraphNode*> Built = Machine->ImportNodes(Parse(
         R"({"Type":"LuminaGraphNodes","Nodes":[{"Class":"CAnimGraphNode_State","Id":1,"X":10,"Y":20,"Properties":{"StateName":"Walk"}}]})"),
         ImVec2(0.0f, 0.0f), EGraphImport::Whole);
@@ -243,8 +243,8 @@ TEST(NodeGraphText, FloatsAreWrittenInShortestForm)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Floats");
-    CEdNodeGraph* Tree = NewObject<CAnimationGraphNodeGraph>(Package, "Tree");
-    CAnimGraphNode_FloatConstant* Constant = NewObject<CAnimGraphNode_FloatConstant>(Package, "Constant");
+    CEdNodeGraph* Tree = NewObjectUnowned<CAnimationGraphNodeGraph>(Package, "Tree");
+    CAnimGraphNode_FloatConstant* Constant = NewObjectUnowned<CAnimGraphNode_FloatConstant>(Package, "Constant");
     Tree->AddNode(Constant);
     Constant->Value = 0.1f;
     Constant->SetGridPos(0.3f, 0.0f);
@@ -317,8 +317,8 @@ TEST(NodeGraphText, PastesBetweenIncompatibleGraphsBuildNothing)
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Incompatible");
     CEdNodeGraph* Material = NewMaterialGraph(Package, "Material");
-    CEdNodeGraph* Tree     = NewObject<CAnimationGraphNodeGraph>(Package, "Tree");
-    CEdNodeGraph* Machine  = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
+    TStrongObjectPtr<CEdNodeGraph> Tree     = NewObject<CAnimationGraphNodeGraph>(Package, "Tree");
+    TStrongObjectPtr<CEdNodeGraph> Machine  = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
 
     const FJsonValue MaterialText = Parse(R"({"Type":"LuminaGraphNodes","Nodes":[{"Class":"CMaterialExpression_StaticSwitch","Id":1}]})");
     const FJsonValue BlendText    = Parse(R"({"Type":"LuminaGraphNodes","Nodes":[{"Class":"CAnimGraphNode_FloatConstant","Id":1}]})");
@@ -349,7 +349,7 @@ TEST(NodeGraphText, NestedCanvasesOnlyBuildTheirOwnFamily)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Nested");
-    CEdNodeGraph* Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
+    TStrongObjectPtr<CEdNodeGraph> Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
     const THashMap<int64, CEdGraphNode*> Created = Machine->ImportNodes(Parse(R"({
         "Type": "LuminaGraphNodes",
         "Nodes": [ { "Class": "CAnimGraphNode_State", "Id": 1, "Properties": { "StateName": "Mixed" },
@@ -371,7 +371,7 @@ TEST(NodeGraphText, PastedMachineKeepsItsEntry)
     LinkTestClasses();
 
     CPackage* Package = CPackage::CreatePackage("/GraphText/Entry");
-    CEdNodeGraph* Tree = NewObject<CAnimationGraphNodeGraph>(Package, "Tree");
+    TStrongObjectPtr<CEdNodeGraph> Tree = NewObject<CAnimationGraphNodeGraph>(Package, "Tree");
     const THashMap<int64, CEdGraphNode*> Created = Tree->ImportNodes(Parse(R"({
         "Type": "LuminaGraphNodes",
         "Nodes": [ { "Class": "CAnimGraphNode_StateMachine", "Id": 1, "Properties": { "MachineName": "Gait" },
@@ -389,7 +389,7 @@ TEST(NodeGraphText, PastedMachineKeepsItsEntry)
     ASSERT_TRUE(Entry->GetOutputPins()[0]->HasConnection());
 
     // A pasted Entry on its own is refused, since a machine has exactly one and the canvas makes it.
-    CEdNodeGraph* Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
+    TStrongObjectPtr<CEdNodeGraph> Machine = NewObject<CEdNodeGraph>(FindTestClass("CAnimStateMachineGraph"), Package, "Machine");
     EXPECT_EQ(Machine->ImportNodes(Parse(R"({"Type":"LuminaGraphNodes","Nodes":[{"Class":"CAnimGraphNode_StateEntry","Id":2}]})"),
         ImVec2(0.0f, 0.0f), EGraphImport::Paste).Num(), 0);
 }

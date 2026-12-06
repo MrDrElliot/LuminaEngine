@@ -7,7 +7,7 @@
 
 #include "ContainerAllocator.h"
 #include "ContainerTraits.h"
-#include "ElementOps.h"
+#include "Memory/Swap.h"
 #include "Memory/Construct.h"
 #include "Invoke.h"
 #include "Lumina.h"
@@ -107,7 +107,7 @@ namespace Lumina::Algo
             {
                 if !consteval
                 {
-                    ElementOps::SwapElements(*Left, *Right);
+                    Memory::Swap(*Left, *Right);
                     return;
                 }
             }

@@ -12,6 +12,20 @@ namespace Lumina
     class CAudioGraphPin;
     class CAudioStream;
 
+    // A member of this type is an audio pin, which carries a block of samples and has no value to type in.
+    REFLECT()
+    struct EDITOR_API SAudioSignal
+    {
+        GENERATED_BODY()
+    };
+
+    // A member of this type is a trigger pin.
+    REFLECT()
+    struct EDITOR_API SAudioTrigger
+    {
+        GENERATED_BODY()
+    };
+
     /** Base for every audio graph node, mapping declared pins onto the operator the compiler emits. */
     REFLECT(NotPlaceable)
     class EDITOR_API CAudioGraphNode : public CEdGraphNode
@@ -23,7 +37,6 @@ namespace Lumina
         CClass* GetSupportedGraphClass() const override;
 
         uint32 GetNodeTitleColor() const override { return IM_COL32(38, 92, 130, 255); }
-        ImVec2 GetMinNodeBodySize() const override { return ImVec2(120, 30); }
 
         /** Runtime operator this node compiles to. Empty for a node the compiler handles itself. */
         virtual FName GetOperatorName() const { return FName(); }
@@ -32,6 +45,9 @@ namespace Lumina
         virtual void GetNodeWaves(TVector<CAudioStream*>& OutWaves) const {}
 
     protected:
+
+        // A tagged member becomes the pin its type names, and a value member doubles as the pin's default.
+        CEdNodeGraphPin* CreateMemberPin(FProperty* Member, ENodePinDirection Direction) override;
 
         // Binds the pin to the node property whose name matches, spaces removed, when one exists.
         CAudioGraphPin* CreateInputPin(const char* PinName, EAudioGraphType Type);
@@ -62,7 +78,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Input")
         FName ParameterName = "Parameter";
 
-        /** Value kind this parameter carries. Changing it rebuilds the pin and drops its wire. */
+        // Changing it rebuilds the pin, and a wire the new kind cannot feed comes off.
         PROPERTY(Editable, Category = "Input")
         EAudioGraphType Type = EAudioGraphType::Float;
 

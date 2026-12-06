@@ -69,7 +69,9 @@ namespace Lumina::AnimGraphOps
 
         if (Graph == nullptr)
         {
-            Graph = NewObject<CAnimationGraphNodeGraph>(Package, GraphName);
+            const TStrongObjectPtr<CAnimationGraphNodeGraph> Made = NewObject<CAnimationGraphNodeGraph>(Package, GraphName);
+            Package->HoldUnsaved(Made.Get());
+            Graph = Made.Get();
         }
 
         Graph->SetAnimationGraph(Asset);

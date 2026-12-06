@@ -107,13 +107,6 @@ namespace Lumina
             return true;
         }
 
-        for (FSceneBuffer* Buffer : { &Res.Pages, &Res.Masks, &Res.FreeStack, &Res.Counters, &Res.StaticList, &Res.RequestedList, &Res.FillArgs,
-                                      &Res.ComputeRasterList })
-        {
-            Buffer->Release();
-        }
-        RetireSceneImage(Res.Pool);
-
         const uint32 PoolPages = Virtual.PoolPages;
         const uint32 PoolRows  = PoolPages / VSM_POOL_PAGES_X;
         Res.Pages.Allocate((uint64)kTotalPages * sizeof(FVirtualShadowPageGPU));
@@ -279,7 +272,7 @@ namespace Lumina
         const uint32 PoolPages = Res.PoolPages;
 
         // This slot's last frame finished on the GPU before the slot could be reused, so its counters are settled.
-        RHI::FGPUAllocation& Readback = Res.StatsReadback[CurrentFrameSlot];
+        RHI::FUniqueGPUAllocation& Readback = Res.StatsReadback[CurrentFrameSlot];
         if (Readback.Gpu == 0)
         {
             Readback = RHI::Malloc(sizeof(uint32) * kCounterSlots, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);

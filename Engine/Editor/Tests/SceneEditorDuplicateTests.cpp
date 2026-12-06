@@ -44,7 +44,7 @@ TEST(SceneEditorDuplicate, ParentAndChildSelectedTogetherCopyTheSubtreeOnce)
     STransformComponent::StaticStruct();
     SNameComponent::StaticStruct();
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
 
@@ -78,7 +78,7 @@ TEST(SceneEditorDuplicate, PastingACopiedParentAndChildCopiesTheSubtreeOnce)
     STransformComponent::StaticStruct();
     SNameComponent::StaticStruct();
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
 

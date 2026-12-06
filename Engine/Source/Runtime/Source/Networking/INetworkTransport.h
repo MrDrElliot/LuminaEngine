@@ -12,8 +12,6 @@ namespace Lumina
 
         virtual ~INetworkTransport() = default;
 
-        virtual ENetworkBackend GetBackend() const = 0;
-
         // Bind + listen. Returns false on failure (port in use, socket error).
         virtual bool StartServer(const FListenParams& Params) = 0;
 
@@ -41,6 +39,9 @@ namespace Lumina
 
         // Used as a backpressure signal for property replication, and defaults to 0 for backends that do not expose it.
         virtual uint32 GetReliableBacklogBytes(FConnectionHandle Connection) const { return 0; }
+
+        // Who is on the other end, as an address a client could dial, or empty when the backend cannot tell.
+        virtual FString GetRemoteAddress(FConnectionHandle Connection) const { return {}; }
 
         //~ Debug/telemetry (optional; default empty for backends that don't track it).
         virtual FNetworkStats GetStats() const { return {}; }

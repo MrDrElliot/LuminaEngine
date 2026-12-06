@@ -86,6 +86,8 @@ namespace Lumina
         FVector4 Emissive      = FVector4(0.0f, 0.0f, 0.0f, 0.0f);
         // x = shape (0 box, 1 sphere), y = edge softness, z = scatter intensity, w unused
         FVector4 Params        = FVector4(0.0f, 0.2f, 1.0f, 0.0f);
+        // x = noise strength, y = inverse noise scale, z = height falloff, w unused
+        FVector4 Detail        = FVector4(0.0f, 0.25f, 0.0f, 0.0f);
     };
     VERIFY_SSBO_ALIGNMENT(FGPUFogVolume);
 
@@ -130,13 +132,31 @@ namespace Lumina
         // Fractions of the flow and of the wisp offset that survive one step.
         float       VelocityKeep = 1.0f;
         float       SwirlKeep    = 1.0f;
-        // Fraction of a parted path that fills back in per step.
+        // Fraction of the fog a column lost or gained that it recovers per step.
         float       RefillRate   = 0.0f;
         float       Displacement = 0.0f;
         float       Vorticity    = 0.0f;
         float       MaxSpeed     = 0.0f;
+        // Square of the speed a swell travels at, and the share of a column's difference from its neighbors that spreads per step.
+        float       Gravity      = 0.0f;
+        float       Spread       = 0.0f;
+        // A cleared state takes whatever already stands in the fog as having always stood there.
+        uint32      bSettle      = 0;
+        uint32      _Pad0        = 0;
     };
     VERIFY_SSBO_ALIGNMENT(FGPUGroundFogSim);
+
+    // Mirrors FGroundFogForce in GroundFog.slang.
+    struct alignas(16) FGPUGroundFogForce
+    {
+        // xy = center along x and z, z = inverse radius, w = fog poured in per second as a fraction of the thickness
+        FVector4 Center = FVector4(0.0f);
+        // xy = acceleration along x and z, z = acceleration away from the center, w = acceleration around it
+        FVector4 Push   = FVector4(0.0f);
+    };
+    VERIFY_SSBO_ALIGNMENT(FGPUGroundFogForce);
+
+    inline constexpr uint32 GGroundFogMaxForces = 16;
 
     // Mirrors GROUND_FOG_MAX_LAYERS in GroundFog.slang.
     inline constexpr uint32 GGroundFogMaxLayers = 8;

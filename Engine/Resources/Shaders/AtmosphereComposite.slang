@@ -40,8 +40,8 @@ struct FPushConstants
 
     FTexture2D GroundFog;            // kAtmosphereTermOff when no ground fog layer is in view
     FTexture2D GroundFogDepth;       // raw depth each half-res ground fog texel was marched against
-    uint       _Pad0;
-    uint       _Pad1;
+    FTexture2D FogScatter;           // kAtmosphereTermOff when the fog returns none of the scene light it scatters out
+    float      FogScatterIntensity;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
@@ -160,8 +160,12 @@ float4 UpsampleHalfRes(FTexture2D Source, FTexture2D SourceDepth, float2 UV, flo
 [vk::constant_id(16)] const uint SPEC_ATMOS_VOLUMETRIC = 1;
 [vk::constant_id(17)] const uint SPEC_ATMOS_SHAFTS     = 1;
 [vk::constant_id(18)] const uint SPEC_ATMOS_GROUND_FOG = 1;
+[vk::constant_id(19)] const uint SPEC_ATMOS_SCATTER    = 1;
 
-float4 IntegrateFog(float2 UV, float2 PixelPos, float Depth, float3 SurfaceViewPos)
+// Mirrors kFogScatterTopMip in SceneRenderer_Atmosphere.cpp.
+static const float kFogScatterMip = 1.0;
+
+float4 IntegrateFog(float2 UV, float Depth, float3 SurfaceViewPos)
 {
     FExponentialHeightFogParams uFog = Scene().FogParams;
 
@@ -189,8 +193,7 @@ float4 IntegrateFog(float2 UV, float2 PixelPos, float Depth, float3 SurfaceViewP
     if (SPEC_ATMOS_VOLUMETRIC != 0 && Pass().bVolumetric != 0)
     {
         float W = bSky ? 1.0 : Froxel_DistanceToW(ViewDist, Pass().NearPlane, Pass().FogRange);
-        // Dithering the depth sample by under half a slice breaks exponential-Z banding into grain.
-        W = saturate(W + (InterleavedGradientNoise(PixelPos) - 0.5) / float(Pass().GridZ));
+        W = Froxel_LookupW(W, float(Pass().GridZ));
 
         float4 Froxel = Pass().FroxelIntegrated.SampleLevel(Samplers::LinearClamp, float3(UV, W), 0.0);
         InScatter = Froxel.rgb;
@@ -216,6 +219,7 @@ float4 IntegrateFog(float2 UV, float2 PixelPos, float Depth, float3 SurfaceViewP
     float VolEndZ = Pass().bVolumetric != 0 ? Pass().FogRange : 0.0;
     float T0      = VolEndZ / ZPerT;
     float T1      = bSky ? 0.0 : ViewDist / ZPerT;
+    const float Cap = Fog_OpacityCap(uFog, CamPos, RayDir, bSky ? T0 : min(T0, T1), Trans);
 
     // Marched at half resolution by FogShafts, because the closed form cannot carry a shadow term.
     float TMarchEnd = T0;
@@ -257,7 +261,7 @@ float4 IntegrateFog(float2 UV, float2 PixelPos, float Depth, float3 SurfaceViewP
 
     // Rescale the in-scatter so FogMaxOpacity dims the fog instead of bleeding the scene through it.
     float Opacity = 1.0 - Trans;
-    float Clamped = min(Opacity, uFog.HeightParams.w);
+    float Clamped = min(Opacity, Cap);
     InScatter    *= Opacity > 1e-4 ? Clamped / Opacity : 0.0;
 
     return float4(InScatter, Clamped);
@@ -307,6 +311,9 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         }
     }
 
+    // What survives the fog in front of this pixel, the rest being how much of the scattered glow it can show.
+    float FogKept = 1.0;
+
     // Nearer than the clouds and inside the height fog, so it composes between the two.
     if (SPEC_ATMOS_GROUND_FOG != 0 && Pass().GroundFog.IsValid())
     {
@@ -314,13 +321,22 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         if (Ground.a <= 0.999)
         {
             ComposeTerm(Total, float3(Ground.a), Ground.rgb);
+            FogKept *= Ground.a;
         }
     }
 
     if (SPEC_ATMOS_FOG != 0 && Pass().bFog != 0)
     {
-        float4 Fog = IntegrateFog(UV, PixelPos, Depth, ViewPos);
+        float4 Fog = IntegrateFog(UV, Depth, ViewPos);
         ComposeTerm(Total, float3(1.0 - Fog.a), Fog.rgb);
+        FogKept *= 1.0 - Fog.a;
+    }
+
+    // Scene light the fog scattered out of its path returns as a glow, seen only through fog thick enough to redirect it here.
+    if (SPEC_ATMOS_SCATTER != 0 && Pass().FogScatter.IsValid())
+    {
+        const float3 Glow = Pass().FogScatter.SampleLevel(Samplers::LinearClamp, UV, kFogScatterMip).rgb;
+        Total.Offset += Glow * ((1.0 - FogKept) * Pass().FogScatterIntensity);
     }
 
     // HDR is only read and written where some term changes it.

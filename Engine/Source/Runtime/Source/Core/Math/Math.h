@@ -36,7 +36,7 @@ namespace Lumina::Math
     }
 
     // Generic lerp for any type with +, - and scalar multiply, while vectors resolve to the overload in VectorMath.h.
-    template<typename T>
+    template<typename T> requires (!CVec<T>)
     [[nodiscard]] constexpr T Lerp(const T& A, const T& B, float Alpha)
     {
         return A + (B - A) * Alpha;

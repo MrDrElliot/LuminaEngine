@@ -15,7 +15,7 @@ namespace Lumina
         FString GetAssetName() const override { return "Prefab"; }
         FStringView GetDefaultAssetCreationName() override { return "NewPrefab"; }
         
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
     
     };
 }

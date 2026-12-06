@@ -803,7 +803,7 @@ namespace Lumina
         return Watts * PunctualLightCalibration;
     }
 
-    CPrefab* CMeshImporter::BuildScenePrefab(const FFixedString& PackagePath, FStringView PrefabName,
+    TStrongObjectPtr<CPrefab> CMeshImporter::BuildScenePrefab(const FFixedString& PackagePath, FStringView PrefabName,
                                              const TVector<CMesh*>& ResourceToMesh) const
     {
         const TVector<FSourceSceneNode>& Nodes = SourceData.SceneNodes;
@@ -846,7 +846,7 @@ namespace Lumina
             return nullptr;
         }
 
-        CPrefab* Prefab = CFactory::CreateNewOf<CPrefab>(PackagePath);
+        TStrongObjectPtr<CPrefab> Prefab = CFactory::CreateNewOf<CPrefab>(PackagePath);
         if (Prefab == nullptr)
         {
             return nullptr;
@@ -1345,7 +1345,7 @@ namespace Lumina
 
             const FFixedString SkeletonPath = bMultipleSkeletons ? BuildPath(SkeletonRes->Name.ToString()) : BuildPath("Skeleton");
 
-            CSkeleton* NewSkeleton = CFactory::CreateNewOf<CSkeleton>(SkeletonPath);
+            TStrongObjectPtr<CSkeleton> NewSkeleton = CFactory::CreateNewOf<CSkeleton>(SkeletonPath);
             if (NewSkeleton == nullptr)
             {
                 AppendCreateFailure(OutResult, SkeletonPath);
@@ -1400,14 +1400,14 @@ namespace Lumina
             }
             const FFixedString MeshPath = Paths.Claim(MeshDesiredPath);
 
-            CMesh* NewMesh = nullptr;
+            TStrongObjectPtr<CMesh> NewMesh;
             if (!MeshResource->bSkinnedMesh)
             {
                 NewMesh = CFactory::CreateNewOf<CStaticMesh>(MeshPath);
             }
             else
             {
-                CSkeletalMesh* NewSkeletalMesh = CFactory::CreateNewOf<CSkeletalMesh>(MeshPath);
+                TStrongObjectPtr<CSkeletalMesh> NewSkeletalMesh = CFactory::CreateNewOf<CSkeletalMesh>(MeshPath);
 
                 CSkeleton* MeshSkeleton = bBoundToTargetSkeleton ? TargetSkeleton.Get() : PrimarySkeleton.Get();
                 if (NewSkeletalMesh != nullptr && MeshSkeleton != nullptr)
@@ -1440,7 +1440,7 @@ namespace Lumina
             NewMesh->GenerateBoundingBox();
 
             CreatedObjects.Add(NewMesh);
-            ResourceToMesh[i] = NewMesh;
+            ResourceToMesh[i] = NewMesh.Get();
         }
 
         const bool bMultipleAnims = SourceData.Animations.Num() > 1;
@@ -1465,7 +1465,7 @@ namespace Lumina
             }
 
             const FFixedString AnimationPath = BuildPath(AnimSuffix);
-            CAnimation* NewAnimation = CFactory::CreateNewOf<CAnimation>(AnimationPath);
+            TStrongObjectPtr<CAnimation> NewAnimation = CFactory::CreateNewOf<CAnimation>(AnimationPath);
             if (NewAnimation == nullptr)
             {
                 AppendCreateFailure(OutResult, AnimationPath);
@@ -1533,7 +1533,7 @@ namespace Lumina
                 Work.Emplace(Move(PackagePath), (uint32)i, !bAlreadyExists);
             }
 
-            TVector<CTexture*> Cooked(Work.Num(), nullptr);
+            TVector<TStrongObjectPtr<CTexture>> Cooked(Work.Num());
 
             Jobs::ParallelFor((uint32)Work.Num(), [&](uint32 i)
             {
@@ -1562,7 +1562,7 @@ namespace Lumina
             for (int32 i = 0; i < Work.Num(); ++i)
             {
                 const FTextureWork& W = Work[i];
-                CTexture* Texture = Cooked[i];
+                CTexture* Texture = Cooked[i].Get();
                 if (Texture != nullptr)
                 {
                     CreatedObjects.Add(Texture);
@@ -1747,7 +1747,7 @@ namespace Lumina
             }
 
             const FFixedString PrefabPath = BuildPath("Prefab");
-            if (CPrefab* Prefab = BuildScenePrefab(PrefabPath, FStringView(*BaseName, BaseName.Len()), ResourceToMesh))
+            if (TStrongObjectPtr<CPrefab> Prefab = BuildScenePrefab(PrefabPath, FStringView(*BaseName, BaseName.Len()), ResourceToMesh))
             {
                 CreatedObjects.Add(Prefab);
             }

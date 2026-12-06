@@ -1,6 +1,5 @@
 ﻿#include "RuntimePCH.h"
 #include "PakArchive.h"
-#include <fstream>
 #include "miniz.h"
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Templates/LuminaTemplate.h"
@@ -12,7 +11,7 @@ namespace Lumina
 {
     namespace
     {
-        // Bounds-checked POD read; truncated PAKs fail cleanly.
+        // Bounds checked, so a truncated pak fails cleanly.
         template<typename T>
         bool ReadPOD(const uint8* Data, int64 Size, int64& Offset, T& Out)
         {
@@ -37,54 +36,29 @@ namespace Lumina
                 : FString(Path.GetData(), Path.GetData() + Second);
         }
 
-        struct FParsedEntry
+        uint64 HashOf(TSpan64<const uint8> Bytes)
         {
-            FFixedString Path;
-            uint64 Offset;
-            uint64 CompressedSize;
-            uint64 UncompressedSize;
-            uint64 ContentHash;     // verified on load
-            uint8  Method;
-        };
+            return Hash::XXHash::GetHash64(Bytes.GetData(), static_cast<size_t>(Bytes.Num()));
+        }
     }
 
     TSharedPtr<FPakArchive> FPakArchive::Open(FStringView NativeFilePath)
     {
-        // Native IO; PAK is read before VFS mounts exist.
-        std::ifstream File(*FString(NativeFilePath.GetData(), NativeFilePath.Len()), std::ios::binary | std::ios::ate);
-        if (!File)
+        // Native IO, since a pak is opened before any mount exists.
+        TSharedPtr<FPakArchive> Archive(new FPakArchive{});
+        Archive->File = Filesystem::FMappedFile::OpenRead(NativeFilePath);
+        if (!Archive->File || Archive->File.Size() < static_cast<int64>(sizeof(FPakHeader)))
         {
-            LOG_ERROR("FPakArchive: cannot open '{}'", *FString(NativeFilePath.GetData(), NativeFilePath.Len()));
+            LOG_ERROR("FPakArchive: '{}' is missing or too small to be a pak", NativeFilePath);
             return nullptr;
         }
 
-        const std::streamsize FileSize = File.tellg();
-        if (FileSize < (std::streamsize)sizeof(FPakHeader))
-        {
-            LOG_ERROR("FPakArchive: '{}' is too small to be a PAK", *FString(NativeFilePath.GetData(), NativeFilePath.Len()));
-            return nullptr;
-        }
-
-        TVector64<uint8> Compressed;
-        Compressed.SetNum(static_cast<int64>(FileSize));
-
-        File.seekg(0, std::ios::beg);
-        if (!File.read(reinterpret_cast<char*>(Compressed.GetData()), FileSize))
-        {
-            LOG_ERROR("FPakArchive: read failed for '{}'", *FString(NativeFilePath.GetData(), NativeFilePath.Len()));
-            return nullptr;
-        }
-
-        const uint8* Data = Compressed.GetData();
-        const int64 Size = Compressed.Num();
+        const uint8* Data = Archive->File.Data();
+        const int64 Size = Archive->File.Size();
 
         FPakHeader Header{};
         int64 Cursor = 0;
-        if (!ReadPOD(Data, Size, Cursor, Header))
-        {
-            LOG_ERROR("FPakArchive: header read failed");
-            return nullptr;
-        }
+        ReadPOD(Data, Size, Cursor, Header);
 
         if (Header.Magic != PAK_MAGIC)
         {
@@ -93,34 +67,39 @@ namespace Lumina
         }
         if (Header.Version != PAK_VERSION)
         {
-            LOG_ERROR("FPakArchive: version {} not supported (expected {})", Header.Version, PAK_VERSION);
+            LOG_ERROR("FPakArchive: '{}' is version {} and this build reads version {}, so the project needs packaging again",
+                NativeFilePath, Header.Version, PAK_VERSION);
             return nullptr;
         }
-        if (Header.TocOffset >= static_cast<uint64>(Size))
+        if (Header.TocOffset < sizeof(FPakHeader) || Header.TocOffset >= static_cast<uint64>(Size))
         {
-            LOG_ERROR("FPakArchive: TOC offset {} past end of file ({})", Header.TocOffset, Size);
+            LOG_ERROR("FPakArchive: TOC offset {} is outside the file ({} bytes)", Header.TocOffset, Size);
             return nullptr;
         }
 
-        Cursor = static_cast<int64>(Header.TocOffset);
+        const int64 TocOffset = static_cast<int64>(Header.TocOffset);
+        Cursor = TocOffset;
 
-        // Each entry is at least its fixed fields, so a count the table could not hold is caught before it allocates.
-        constexpr int64 MinEntryBytes = sizeof(uint32) + sizeof(uint64) * 4 + sizeof(uint8) + 7;
-        if (Header.EntryCount > (Size - Cursor) / MinEntryBytes)
+        // Each record is at least its fixed fields, so a count the table could not hold is caught before it allocates.
+        constexpr int64 MinEntryBytes = sizeof(uint32) + sizeof(uint64) * 2;
+        const int64 TocBytes = Size - TocOffset;
+        if (Header.EntryCount > TocBytes / MinEntryBytes || Header.BlockCount > TocBytes / static_cast<int64>(sizeof(FPakBlock)))
         {
-            LOG_ERROR("FPakArchive: TOC claims {} entries, more than its {} bytes can hold", Header.EntryCount, Size - Cursor);
+            LOG_ERROR("FPakArchive: TOC claims {} entries and {} blocks, more than its {} bytes can hold",
+                Header.EntryCount, Header.BlockCount, TocBytes);
             return nullptr;
         }
 
-        TVector<FParsedEntry> Parsed;
-        Parsed.Reserve(Header.EntryCount);
+        Archive->Entries.Reserve(static_cast<int32>(Header.EntryCount));
 
-        uint64 TotalUncompressed = 0;
-
+        int64 NextBlock = 0;
+        int64 TotalUncompressed = 0;
         for (uint32 i = 0; i < Header.EntryCount; ++i)
         {
             uint32 PathLen = 0;
-            if (!ReadPOD(Data, Size, Cursor, PathLen) || Cursor + PathLen > Size)
+            uint64 Offset = 0;
+            uint64 EntryBytes = 0;
+            if (!ReadPOD(Data, Size, Cursor, PathLen) || PathLen > Size - Cursor)
             {
                 LOG_ERROR("FPakArchive: TOC entry {} path read failed", i);
                 return nullptr;
@@ -129,139 +108,173 @@ namespace Lumina
             FFixedString Path(reinterpret_cast<const char*>(Data + Cursor), PathLen);
             Cursor += PathLen;
 
-            FParsedEntry P{};
-            P.Path = Move(Path);
-            uint8 Pad[7] = {};
-            if (!ReadPOD(Data, Size, Cursor, P.Offset)
-             || !ReadPOD(Data, Size, Cursor, P.CompressedSize)
-             || !ReadPOD(Data, Size, Cursor, P.UncompressedSize)
-             || !ReadPOD(Data, Size, Cursor, P.ContentHash)
-             || !ReadPOD(Data, Size, Cursor, P.Method)
-             || Cursor + static_cast<int64>(sizeof(Pad)) > Size)
+            if (!ReadPOD(Data, Size, Cursor, Offset) || !ReadPOD(Data, Size, Cursor, EntryBytes))
             {
                 LOG_ERROR("FPakArchive: TOC entry {} fields read failed", i);
                 return nullptr;
             }
-            Cursor += sizeof(Pad);
 
-            // Compared without adding, so a huge size cannot wrap past the check.
-            if (P.Offset >= (uint64)Size || P.CompressedSize > (uint64)Size - P.Offset)
+            // An entry is handed out as one int32-counted buffer, and its bytes sit between the header and the TOC.
+            if (EntryBytes > static_cast<uint64>(TNumericLimits<int32>::Max()) || Offset < sizeof(FPakHeader) || Offset > Header.TocOffset)
             {
-                LOG_ERROR("FPakArchive: entry '{}' points outside the file (offset={}, comp={}, file size={})",
-                    P.Path, P.Offset, P.CompressedSize, Size);
+                LOG_ERROR("FPakArchive: entry '{}' is outside the file (offset={}, size={})", Path, Offset, EntryBytes);
                 return nullptr;
             }
 
-            // Deflate expands at most about 1032 to 1, so anything claiming more is corrupt rather than a large asset.
-            constexpr uint64 MaxDeflateRatio = 1032;
-            if (P.UncompressedSize > P.CompressedSize * MaxDeflateRatio + 64 || TotalUncompressed + P.UncompressedSize < TotalUncompressed)
+            FPakEntry Entry;
+            Entry.Offset     = static_cast<int64>(Offset);
+            Entry.Size       = static_cast<int32>(EntryBytes);
+            Entry.FirstBlock = static_cast<int32>(NextBlock);
+
+            NextBlock += PakBlockCount(Entry.Size);
+            if (NextBlock > Header.BlockCount)
             {
-                LOG_ERROR("FPakArchive: entry '{}' claims {} bytes from {} compressed; PAK is corrupt",
-                    P.Path, P.UncompressedSize, P.CompressedSize);
+                LOG_ERROR("FPakArchive: entry '{}' needs more blocks than the {} the pak holds", Path, Header.BlockCount);
                 return nullptr;
             }
 
-            // The archive itself counts in int64, but every entry is handed out as one int32-counted buffer.
-            if (P.UncompressedSize > static_cast<uint64>(TNumericLimits<int32>::Max()))
-            {
-                LOG_ERROR("FPakArchive: entry '{}' is {} bytes, more than one entry can hold", P.Path, P.UncompressedSize);
-                return nullptr;
-            }
-
-            TotalUncompressed += P.UncompressedSize;
-            Parsed.Emplace(Move(P));
+            TotalUncompressed += Entry.Size;
+            Archive->Entries.TryAdd(Move(Path), Entry);
         }
 
-        TSharedPtr<FPakArchive> Archive(new FPakArchive{});
-        Archive->RawData.SetNum(static_cast<int64>(TotalUncompressed));
-        Archive->Entries.Reserve(Parsed.Num());
-
-        uint64 DestCursor = 0;
-        for (const FParsedEntry& P : Parsed)
+        if (NextBlock != Header.BlockCount)
         {
-            const uint8* Src = Data + P.Offset;
-            uint8* Dst = Archive->RawData.GetData() + DestCursor;
-
-            if (P.Method == (uint8)EPakCompression::None)
-            {
-                if (P.CompressedSize != P.UncompressedSize)
-                {
-                    LOG_ERROR("FPakArchive: entry '{}' uncompressed but sizes differ (comp={}, uncomp={})",
-                        *P.Path, P.CompressedSize, P.UncompressedSize);
-                    return nullptr;
-                }
-                if (P.UncompressedSize > 0)
-                {
-                    Memory::Memcpy(Dst, Src, (size_t)P.UncompressedSize);
-                }
-            }
-            else if (P.Method == (uint8)EPakCompression::Deflate)
-            {
-                mz_ulong OutLen = (mz_ulong)P.UncompressedSize;
-                int Ret = mz_uncompress(Dst, &OutLen, Src, (mz_ulong)P.CompressedSize);
-                if (Ret != MZ_OK || OutLen != P.UncompressedSize)
-                {
-                    LOG_ERROR("FPakArchive: decompress failed for '{}' (ret={}, got={}, expected={})",
-                        *P.Path, Ret, (uint64)OutLen, P.UncompressedSize);
-                    return nullptr;
-                }
-            }
-            else
-            {
-                LOG_ERROR("FPakArchive: entry '{}' has unknown compression method {}",
-                    *P.Path, (uint32)P.Method);
-                return nullptr;
-            }
-
-            // A hash of 0 means not set, from a legacy or empty entry, and is accepted silently.
-            if (P.ContentHash != 0 && P.UncompressedSize > 0)
-            {
-                const uint64 Actual = Hash::XXHash::GetHash64(Dst, (size_t)P.UncompressedSize);
-                if (Actual != P.ContentHash)
-                {
-                    LOG_ERROR("FPakArchive: content hash mismatch for '{}' (expected 0x{:016X}, got 0x{:016X}); PAK is corrupt",
-                        *P.Path, P.ContentHash, Actual);
-                    return nullptr;
-                }
-            }
-
-            FPakEntry Entry{};
-            Entry.Offset = static_cast<int64>(DestCursor);
-            Entry.Size   = static_cast<int64>(P.UncompressedSize);
-            Archive->Entries.TryAdd(P.Path, Entry);
-
-            DestCursor += P.UncompressedSize;
+            LOG_ERROR("FPakArchive: the block table holds {} blocks and the entries need {}", Header.BlockCount, NextBlock);
+            return nullptr;
+        }
+        if (NextBlock * static_cast<int64>(sizeof(FPakBlock)) > Size - Cursor)
+        {
+            LOG_ERROR("FPakArchive: the block table runs past the end of the file, so the pak is truncated");
+            return nullptr;
         }
 
-        LOG_INFO("FPakArchive: loaded '{}' ({} entries, {} bytes on disk, {} bytes uncompressed)",
-            *FString(NativeFilePath.GetData(), NativeFilePath.Len()),
-            Header.EntryCount, Size, TotalUncompressed);
+        Archive->Blocks.SetNum(static_cast<int32>(NextBlock));
+        if (NextBlock > 0)
+        {
+            Memory::Memcpy(Archive->Blocks.GetData(), Data + Cursor, static_cast<size_t>(NextBlock) * sizeof(FPakBlock));
+        }
+
+        // Checked once here, so a read never has to doubt where a block's bytes lie.
+        for (const auto& [Path, Entry] : Archive->Entries)
+        {
+            uint32 Begin = 0;
+            for (int32 Block = 0; Block < PakBlockCount(Entry.Size); ++Block)
+            {
+                const uint32 End = Archive->Blocks[Entry.FirstBlock + Block].End;
+                const int64 BlockBytes = Math::Min<int64>(PAK_BLOCK_SIZE, Entry.Size - Block * PAK_BLOCK_SIZE);
+                if (End <= Begin || End - Begin > BlockBytes || Entry.Offset + End > TocOffset)
+                {
+                    LOG_ERROR("FPakArchive: entry '{}' has a malformed block {} (begin={}, end={})", Path, Block, Begin, End);
+                    return nullptr;
+                }
+                Begin = End;
+            }
+        }
+
+        LOG_INFO("FPakArchive: opened '{}' ({} entries, {} bytes on disk, {} bytes uncompressed)",
+            NativeFilePath, Header.EntryCount, Size, TotalUncompressed);
 
         return Archive;
     }
 
-    TSpan<const uint8> FPakArchive::ReadEntry(FStringView VirtualPath) const
+    const FPakEntry* FPakArchive::FindEntry(FStringView VirtualPath) const
     {
-        FFixedString Key(VirtualPath.GetData(), VirtualPath.Len());
-        auto It = Entries.Find(Key);
-        if (It == nullptr)
+        return Entries.Find(FFixedString(VirtualPath.GetData(), VirtualPath.Len()));
+    }
+
+    bool FPakArchive::CopyRange(const FPakEntry& Entry, int64 Offset, int64 Size, uint8* Dst) const
+    {
+        const uint8* EntryData = File.Data() + Entry.Offset;
+        TVector<uint8> Whole;
+
+        for (int64 Block = Offset / PAK_BLOCK_SIZE; Size > 0; ++Block)
         {
-            return {};
+            const int64 BlockStart = Block * PAK_BLOCK_SIZE;
+            const int64 BlockBytes = Math::Min<int64>(PAK_BLOCK_SIZE, Entry.Size - BlockStart);
+            const int32 Index      = Entry.FirstBlock + static_cast<int32>(Block);
+            const uint32 Begin     = Block == 0 ? 0u : Blocks[Index - 1].End;
+            const TSpan64<const uint8> Stored(EntryData + Begin, Blocks[Index].End - Begin);
+
+            if (HashOf(Stored) != Blocks[Index].Hash)
+            {
+                LOG_ERROR("FPakArchive: block {} of an entry at offset {} fails its hash, so the pak is corrupt", Block, Entry.Offset);
+                return false;
+            }
+
+            const int64 Skip = Math::Max<int64>(0, Offset - BlockStart);
+            const int64 Take = Math::Min(BlockBytes - Skip, Size);
+
+            if (Stored.Num() == BlockBytes)
+            {
+                Memory::Memcpy(Dst, Stored.GetData() + Skip, static_cast<size_t>(Take));
+            }
+            else
+            {
+                // A read covering the whole block inflates straight into the caller's buffer.
+                uint8* Target = Dst;
+                if (Take != BlockBytes)
+                {
+                    Whole.SetNum(static_cast<int32>(BlockBytes));
+                    Target = Whole.GetData();
+                }
+
+                const size_t Inflated = tinfl_decompress_mem_to_mem(Target, static_cast<size_t>(BlockBytes),
+                    Stored.GetData(), static_cast<size_t>(Stored.Num()), TINFL_FLAG_PARSE_ZLIB_HEADER);
+                if (Inflated != static_cast<size_t>(BlockBytes))
+                {
+                    LOG_ERROR("FPakArchive: block {} of an entry at offset {} did not inflate to {} bytes", Block, Entry.Offset, BlockBytes);
+                    return false;
+                }
+
+                if (Target != Dst)
+                {
+                    Memory::Memcpy(Dst, Target + Skip, static_cast<size_t>(Take));
+                }
+            }
+
+            Dst  += Take;
+            Size -= Take;
         }
-        return TSpan<const uint8>(RawData.GetData() + It->Offset, static_cast<int32>(It->Size));
+        return true;
+    }
+
+    bool FPakArchive::ReadEntry(FStringView VirtualPath, TVector<uint8>& Out) const
+    {
+        return ReadEntryRange(VirtualPath, 0, TNumericLimits<int32>::Max(), Out);
+    }
+
+    bool FPakArchive::ReadEntryRange(FStringView VirtualPath, int64 Offset, int64 Size, TVector<uint8>& Out) const
+    {
+        Out.Reset();
+
+        const FPakEntry* Entry = FindEntry(VirtualPath);
+        if (Entry == nullptr)
+        {
+            return false;
+        }
+        if (Offset < 0 || Size <= 0 || Offset >= Entry->Size)
+        {
+            return true;
+        }
+
+        Out.SetNum(static_cast<int32>(Math::Min<int64>(Size, Entry->Size - Offset)));
+        if (!CopyRange(*Entry, Offset, Out.Num(), Out.GetData()))
+        {
+            Out.Reset();
+            return false;
+        }
+        return true;
     }
 
     bool FPakArchive::HasEntry(FStringView VirtualPath) const
     {
-        FFixedString Key(VirtualPath.GetData(), VirtualPath.Len());
-        return Entries.Contains(Key);
+        return FindEntry(VirtualPath) != nullptr;
     }
 
     int64 FPakArchive::EntrySize(FStringView VirtualPath) const
     {
-        FFixedString Key(VirtualPath.GetData(), VirtualPath.Len());
-        auto It = Entries.Find(Key);
-        return It == nullptr ? 0 : It->Size;
+        const FPakEntry* Entry = FindEntry(VirtualPath);
+        return Entry == nullptr ? 0 : Entry->Size;
     }
 
     TVector<FString> FPakArchive::GetTopLevelAliases() const

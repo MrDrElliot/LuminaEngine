@@ -71,6 +71,11 @@ internal sealed class ScriptManager
     private ScriptLanguageService? LanguageService;
     private IReadOnlyList<ScriptAssemblyUnit> LastUnits = Array.Empty<ScriptAssemblyUnit>();
 
+    public IReadOnlyList<ScriptAssemblyUnit> Units => LastUnits;
+
+    // Raised once a generation is swapped in. Emptied at each unload, since a handler lives in the generation that added it.
+    public event Action? Reloaded;
+
     // Kept apart from the load path, so loading prebuilt scripts never touches the language service type.
     public void RememberUnits(IReadOnlyList<ScriptAssemblyUnit> Units)
     {
@@ -262,7 +267,24 @@ internal sealed class ScriptManager
         Native.Log(ELogLevel.Info,
             $"Loaded C# scripts [generation {Generation}]: {Pending.Count} assembl(ies), {AllTypes.Count} type(s), " +
             $"{Library.ScriptableTypeNames.Count} script class(es).");
+        RaiseReloaded();
         return true;
+    }
+
+    // One handler at a time, so a tool that throws does not cost the others their turn.
+    private void RaiseReloaded()
+    {
+        foreach (Delegate Handler in Reloaded?.GetInvocationList() ?? Array.Empty<Delegate>())
+        {
+            try
+            {
+                ((Action)Handler)();
+            }
+            catch (Exception Exception)
+            {
+                Interop.LogException(Exception);
+            }
+        }
     }
 
     // Kept out of LoadOrReload, whose JIT would otherwise load Roslyn in a packaged game that ships only prebuilt scripts.
@@ -610,6 +632,7 @@ internal sealed class ScriptManager
 
         // This generation's managed exports point into the context about to unload, and the next one's initializers register them again.
         ManagedExportRegistry.ClearScriptExports();
+        Reloaded = null;
 
         // The only strong reference stays inside a method that returns before collecting, or a spilled frame would keep the context alive.
         WeakReference Weak = UnloadContextLocked();

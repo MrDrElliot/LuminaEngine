@@ -45,6 +45,19 @@ namespace Lumina
         }
     }
 
+    void CInteropTestLibrary::MakeOwnedObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestLibrary>>& Out)
+    {
+        for (int32 Index = 0; Index < Count; ++Index)
+        {
+            Out.Add(NewObject<CInteropTestLibrary>());
+        }
+    }
+
+    TStrongObjectPtr<CInteropTestLibrary> CInteropTestLibrary::MakeOwnedObject()
+    {
+        return TStrongObjectPtr<CInteropTestLibrary>(NewObject<CInteropTestLibrary>());
+    }
+
     FName CInteropTestLibrary::ReadClassName(TSubclassOf<CInteropTestLibrary> Class)
     {
         return Class.IsValid() ? Class.Get()->GetName() : FName();

@@ -20,7 +20,7 @@ namespace LuminaStateTreeCompileTests
     CStateTree* NewTree()
     {
         RegisterPendingTypes();
-        return NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     bool HasError(const FStateTreeCompiler& Compiler, const char* Fragment)

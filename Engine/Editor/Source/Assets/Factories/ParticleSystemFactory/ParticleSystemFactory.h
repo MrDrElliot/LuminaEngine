@@ -12,7 +12,7 @@ namespace Lumina
 		GENERATED_BODY()
 	public:
 
-		CObject* CreateNew(const FName& Name, CPackage* Package) override;
+		TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
 		FString GetAssetName() const override { return "Particle System"; }
 		FStringView GetDefaultAssetCreationName() override { return "NewParticleSystem"; }
@@ -27,7 +27,7 @@ namespace Lumina
 		GENERATED_BODY()
 	public:
 
-		CObject* CreateNew(const FName& Name, CPackage* Package) override;
+		TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
 		FString GetAssetName() const override { return "Particle Emitter"; }
 		FStringView GetDefaultAssetCreationName() override { return "NewParticleEmitter"; }

@@ -132,32 +132,32 @@ namespace Lumina
         uint64                    BoundsSerial = 0;
 
         // The page slot of each page node, which shaders look a sample's page up in.
-        RHI::FGPUAllocation    PageTableBuffer;
+        RHI::FUniqueGPUAllocation    PageTableBuffer;
         uint32                 PageTableCount = 0;
 
         // Normalized min and max height under every quadtree node.
-        RHI::FGPUAllocation    NodeBoundsBuffer;
+        RHI::FUniqueGPUAllocation    NodeBoundsBuffer;
         // The cull walks one depth at a time, reading one list and filling the other with the children it splits into.
-        RHI::FGPUAllocation    NodeLists[2];
+        RHI::FUniqueGPUAllocation    NodeLists[2];
         // Per depth, the indirect group count and the node count the depth above appended.
-        RHI::FGPUAllocation    LevelArgsBuffer;
-        RHI::FGPUAllocation    VisibleNodeBuffer;
+        RHI::FUniqueGPUAllocation    LevelArgsBuffer;
+        RHI::FUniqueGPUAllocation    VisibleNodeBuffer;
 
         // One FTerrainDrawArgs, whose counts the cull atomically increments.
-        RHI::FGPUAllocation    IndirectDrawBuffer;
+        RHI::FUniqueGPUAllocation    IndirectDrawBuffer;
 
         uint32  AllocatedNodeCount  = 0;
         uint32  ListCapacity        = 0;
         uint32  VisibleCapacity     = 0;
         int32   TreeDepth           = 0;
 
-        // Every free path walks this, so a buffer added to the state cannot leak from one of them.
+        // The cull buffers a change of node count frees together, sized again from the new count.
         template<typename TFunc>
         void ForEachBuffer(TFunc&& Func)
         {
-            RHI::FGPUAllocation* Buffers[] = { &NodeBoundsBuffer, &NodeLists[0], &NodeLists[1], &LevelArgsBuffer, &VisibleNodeBuffer, &IndirectDrawBuffer,
+            RHI::FUniqueGPUAllocation* Buffers[] = { &NodeBoundsBuffer, &NodeLists[0], &NodeLists[1], &LevelArgsBuffer, &VisibleNodeBuffer, &IndirectDrawBuffer,
                                                &PageTableBuffer };
-            for (RHI::FGPUAllocation* Buffer : Buffers)
+            for (RHI::FUniqueGPUAllocation* Buffer : Buffers)
             {
                 Func(*Buffer);
             }
@@ -168,10 +168,10 @@ namespace Lumina
     struct FGrassGPUState
     {
         // Last frame's cursor, so the retire pass can deactivate exactly the slots that fell out of use.
-        RHI::FGPUAllocation PrevCursorBuffer;
+        RHI::FUniqueGPUAllocation PrevCursorBuffer;
 
         // Blades the scatter wanted last time, which grows the block toward the budget.
-        TArray<RHI::FGPUAllocation, RHI::kFramesInFlight> CursorReadback = {};
+        TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight> CursorReadback = {};
 
         // The block size asked for, grown from the readback toward the terrain's MaxInstancesPerSpecies.
         uint32 WantedCapacity = 0;

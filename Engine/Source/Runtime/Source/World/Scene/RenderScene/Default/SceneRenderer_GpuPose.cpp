@@ -114,18 +114,6 @@ namespace Lumina
         return Index;
     }
 
-    void FGpuPoseRegistry::Release()
-    {
-        Clips.Buffer.Release();
-        Rotations.Buffer.Release();
-        Translations.Buffer.Release();
-        Skeletons.Buffer.Release();
-        BoneInfo.Buffer.Release();
-        InvBind.Buffer.Release();
-        BindLocal.Buffer.Release();
-        *this = FGpuPoseRegistry();
-    }
-
     void FDefaultSceneRenderer::PrepareGpuPoses(RHI::FCmdListH CL, const FFrameData& Frame)
     {
         FGpuPoseRegistry& Registry = GpuPoses;

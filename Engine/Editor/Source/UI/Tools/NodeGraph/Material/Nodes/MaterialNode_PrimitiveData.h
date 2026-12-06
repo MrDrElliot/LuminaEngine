@@ -13,7 +13,6 @@ namespace Lumina
         
     public:
         
-        ImVec2 GetMinNodeTitleBarSize() const override { return ImVec2(60, 28); }
         FFixedString GetNodeCategory() const override { return "Utility"; }
         FStringView GetNodeDisplayName() const override { return "CustomPrimitiveData"; }
         FStringView GetNodeTooltip() const override;

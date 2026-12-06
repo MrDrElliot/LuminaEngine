@@ -93,12 +93,12 @@ namespace Lumina
                 continue;
             }
 
-            CObject* Snapshot = NewObject<CObject>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
+            TStrongObjectPtr<CObject> Snapshot = NewObject<CObject>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
             if (Snapshot)
             {
                 Snapshot->AddToRoot();
             }
-            SettingsDefaults[Class] = Snapshot;
+            SettingsDefaults[Class] = Snapshot.Get();
             DiscoveredSettings.Add(Class);
         }
         
@@ -184,7 +184,23 @@ namespace Lumina
         }
 
         const FString Section = GetSettingsSection(SettingsClass);
-        FJsonStructuredArchive::SaveStruct(FileJson.FindOrAdd(Section.View()), SettingsClass, CDO);
+        FJsonValue& Saved = FileJson.FindOrAdd(Section.View());
+        FJsonStructuredArchive::SaveStruct(Saved, SettingsClass, CDO);
+
+        // A value the code already defaults to stays out of the file, so a later change to that default still reaches the project.
+        if (CObject* Pristine = GetSettingsDefault(SettingsClass))
+        {
+            FJsonValue Defaults = FJsonValue::MakeObject();
+            FJsonStructuredArchive::SaveStruct(Defaults, SettingsClass, Pristine);
+            for (const FJsonMember& Default : Defaults.Members())
+            {
+                const FJsonValue* Value = Saved.Find(Default.Key.View());
+                if (Value != nullptr && *Value == Default.Value)
+                {
+                    Saved.Remove(Default.Key.View());
+                }
+            }
+        }
 
         const FString Dumped = FileJson.ToString(4);
         if (!VFS::WriteFile(FilePath, Dumped.View()))

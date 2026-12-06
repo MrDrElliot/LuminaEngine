@@ -249,6 +249,53 @@ namespace Lumina
         TVector<FString> Warnings;
     };
 
+    REFLECT()
+    struct MCPEDITOR_API SCreateMaterialInstanceParams
+    {
+        GENERATED_BODY()
+
+        // Folder to create it in, such as /Game/Content/Materials.
+        PROPERTY()
+        FString Folder;
+
+        PROPERTY()
+        FString Name;
+
+        // GUID or content path of the parent, a material or another instance.
+        PROPERTY()
+        FString Parent;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SMaterialInstanceResult
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        FString Guid;
+
+        PROPERTY()
+        FString Path;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SSetMaterialParameterParams
+    {
+        GENERATED_BODY()
+
+        // GUID or content path of a material instance.
+        PROPERTY()
+        FString Instance;
+
+        // Parameter name the root material declares.
+        PROPERTY()
+        FString Parameter;
+
+        // A number for a scalar, [x,y,z,w] for a vector, or a quoted texture GUID or content path.
+        PROPERTY(RawJson)
+        FString Value;
+    };
+
     // Material graphs, their nodes and links, and compiles.
     REFLECT(NoCSharp)
     class MCPEDITOR_API CMaterialToolset : public CAgentToolset
@@ -284,5 +331,13 @@ namespace Lumina
         // Compile a material's graph into its shaders and report what the graph got wrong.
         FUNCTION()
         static FString Compile(const SMaterialRefParams& Params, SCompileMaterialResult& Result);
+
+        // Create a material instance of Parent and save it. Its values are the parent's until material.set_parameter overrides one.
+        FUNCTION()
+        static FString Instance(const SCreateMaterialInstanceParams& Params, SMaterialInstanceResult& Result);
+
+        // Override one parameter on a material instance, as its editor does. The instance stays unsaved until assets.save.
+        FUNCTION()
+        static FString SetParameter(const SSetMaterialParameterParams& Params);
     };
 }

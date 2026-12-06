@@ -56,7 +56,7 @@ namespace Lumina::Math
     }
 
     template<typename T, int N>
-    [[nodiscard]] constexpr TVec<T, N> Lerp(const TVec<T, N>& A, const TVec<T, N>& B, T Alpha)
+    [[nodiscard]] constexpr TVec<T, N> Lerp(const TVec<T, N>& A, const TVec<T, N>& B, std::type_identity_t<T> Alpha)
     {
         return A + (B - A) * Alpha;
     }

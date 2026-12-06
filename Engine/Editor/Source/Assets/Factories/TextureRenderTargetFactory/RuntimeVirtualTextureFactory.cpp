@@ -3,9 +3,9 @@
 
 namespace Lumina
 {
-    CObject* CRuntimeVirtualTextureFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CRuntimeVirtualTextureFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CRuntimeVirtualTexture* Texture = NewObject<CRuntimeVirtualTexture>(Package, Name);
+        TStrongObjectPtr<CRuntimeVirtualTexture> Texture = NewObject<CRuntimeVirtualTexture>(Package, Name);
         Texture->Width  = 1024;
         Texture->Height = 1024;
         Texture->BuildResource();

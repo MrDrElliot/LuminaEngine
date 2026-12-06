@@ -14,7 +14,7 @@ namespace
 {
     FAssetDataPtr CreateAsset(FAssetRegistry& Registry, const char* Path, const char* Name)
     {
-        CDataTable* Table = NewObject<CDataTable>(CPackage::CreatePackage(Path), Name);
+        CDataTable* Table = NewObjectUnowned<CDataTable>(CPackage::CreatePackage(Path), Name);
         Registry.AssetCreated(Table);
         return Registry.GetAssetByGUID(Table->GetGUID());
     }

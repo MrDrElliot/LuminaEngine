@@ -47,7 +47,7 @@ TEST(MaterialEditorTool, DeletingTheSelectedNodeClearsSelectionAndCodeEditorBind
 {
     FImGuiTestHarness Harness;
 
-    CMaterial* Material = NewObject<CMaterial>(CPackage::CreatePackage("/MaterialEditorToolSelectionTests/Scratch"), "Scratch");
+    CMaterial* Material = NewObjectUnowned<CMaterial>(CPackage::CreatePackage("/MaterialEditorToolSelectionTests/Scratch"), "Scratch");
     FMaterialEditorTool Tool(nullptr, Material);
     Tool.OnInitialize();
 
@@ -88,7 +88,7 @@ TEST(MaterialEditorTool, DeletingTheSelectedNodeClearsSelectionAndCodeEditorBind
 TEST(MaterialEditorTool, AutoCompileTracksTheGraphFeedingTheOutput)
 {
     FImGuiTestHarness Harness;
-    CMaterial* Material = NewObject<CMaterial>(CPackage::CreatePackage("/MaterialEditorToolSelectionTests/AutoCompile"), "AutoCompile");
+    CMaterial* Material = NewObjectUnowned<CMaterial>(CPackage::CreatePackage("/MaterialEditorToolSelectionTests/AutoCompile"), "AutoCompile");
     FMaterialEditorTool Tool(nullptr, Material);
     Tool.OnInitialize();
 

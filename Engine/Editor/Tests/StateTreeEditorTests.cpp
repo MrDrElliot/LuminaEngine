@@ -43,9 +43,9 @@ namespace LuminaStateTreeEditorTests
         RegisterPendingTypes();
         if (PackagePath != nullptr)
         {
-            return NewObject<CStateTree>(CPackage::CreatePackage(PackagePath), "Tree");
+            return NewObjectUnowned<CStateTree>(CPackage::CreatePackage(PackagePath), "Tree");
         }
-        return NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     int32 IndexOf(const CStateTree& Tree, const char* Name)

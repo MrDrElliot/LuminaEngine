@@ -89,6 +89,14 @@ namespace Lumina::ECS
         }
     };
 
+    // What a lookup of one entity reads, published in one block so C# reads a pool in place as PoolView.
+    struct FPoolLookup
+    {
+        FRowProbe Row;
+        const uint32* LayoutEpoch = nullptr;
+        bool bTracksChanges = false;
+    };
+
     // Bevy's MAX_CHANGE_AGE and CHECK_TICK_THRESHOLD, sized so the oldest stamp between checks stays under 2^31.
     inline constexpr uint32 kMaxChangeAge = 1u << 30;
     inline constexpr uint32 kChangeTickCheckInterval = 1u << 28;
@@ -135,12 +143,13 @@ namespace Lumina::ECS
         // The packed slot, so a caller that needs both the membership test and the index pays one load.
         NODISCARD FORCEINLINE FEntity FindSlot(uint32 EntityIndex) const
         {
+            const FMembershipProbe& Sparse = Lookup.Row.Membership;
             const uint32 Page = EntityIndex / SparsePageSize;
-            if (Page >= static_cast<uint32>(SparsePages.Num()))
+            if (Page >= Sparse.PageCount)
             {
                 return NullEntity;
             }
-            const FEntity* Slots = SparsePages[Page];
+            const FEntity* Slots = Sparse.Pages[Page];
             return Slots != nullptr ? Slots[EntityIndex % SparsePageSize] : NullEntity;
         }
 
@@ -501,13 +510,16 @@ namespace Lumina::ECS
 
         NODISCARD FORCEINLINE FMembershipProbe MakeProbe() const
         {
-            return FMembershipProbe{ SparsePages.GetData(), static_cast<size_t>(SparsePages.Num()) };
+            return Lookup.Row.Membership;
         }
 
         NODISCARD FORCEINLINE FRowProbe MakeRowProbe() const
         {
-            return FRowProbe{ MakeProbe(), PayloadPages.GetData(), PackedData, ElementSize, PayloadPageShift, PayloadPageMask, bPaged };
+            return Lookup.Row;
         }
+
+        // Stable while the pool lives, and current without a refresh, since every read here goes through it too.
+        NODISCARD FORCEINLINE const FPoolLookup* GetLookup() const { return &Lookup; }
 
         // The block a typed accessor reinterprets. Only one of these is meaningful, per IsPaged.
         NODISCARD FORCEINLINE uint8* GetPackedBlock() const { return PackedData; }
@@ -610,6 +622,7 @@ namespace Lumina::ECS
         void ApplyLayout(const FComponentTypeInfo& InTypeInfo);
         RUNTIME_API void GrowPayloadTo(int32 ElementCount);
         RUNTIME_API void BumpLayoutEpoch();
+        void PublishLookup();
         RUNTIME_API void DestroyLiveElements();
         RUNTIME_API void FreePayload();
 
@@ -627,6 +640,7 @@ namespace Lumina::ECS
         bool bTrackChanges = false;
         std::atomic<bool> bPointersEscaped{ false };
 
+        FPoolLookup Lookup;
         TVector<FEntity*> SparsePages;
         TVector<FEntity> Dense;
 

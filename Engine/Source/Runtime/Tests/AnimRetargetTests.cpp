@@ -65,7 +65,7 @@ namespace
         AnimPose::GetBindLocalTRS(&Rig, 0, RootT, RootR, RootS);
         AnimPose::GetBindLocalTRS(&Rig, 1, SpineT, SpineR, SpineS);
 
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         Clip->Skeleton = Source;
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = RetargetDuration;
@@ -115,9 +115,9 @@ namespace
         const FMatrix4 SourceRoot = AnimPose::ComposeTRS(FVector3(0.0f), FQuat(FVector3(Math::Radians(-90.0f), 0.0f, 0.0f)), FVector3(0.01f));
 
         FRetargetRigs Rigs;
-        Rigs.Source = NewObject<CSkeleton>();
+        Rigs.Source = NewObjectUnowned<CSkeleton>();
         Rigs.Source->SetSkeletonResource(MakeRig(SourceRoot, FVector3(0.0f, 25.0f, 0.0f)));
-        Rigs.Target = NewObject<CSkeleton>();
+        Rigs.Target = NewObjectUnowned<CSkeleton>();
         Rigs.Target->SetSkeletonResource(MakeRig(FMatrix4::Identity(), FVector3(0.0f, 0.25f, 0.0f)));
         return Rigs;
     }
@@ -180,7 +180,7 @@ TEST(AnimRetarget, MatrixAndSingleBonePathsAgreeWithLocalPose)
 // A target whose joint sits off the source bone's direction keeps its own offset at rest, not a rescaled source one.
 TEST(AnimRetarget, RestTranslationLandsOnTargetBindNotRescaledSource)
 {
-    CSkeleton* Source = NewObject<CSkeleton>();
+    CSkeleton* Source = NewObjectUnowned<CSkeleton>();
     Source->SetSkeletonResource(MakeRig(FMatrix4::Identity(), FVector3(0.0f, 0.5f, 0.0f)));
     CAnimation* Clip = MakeClipOn(Source);
 

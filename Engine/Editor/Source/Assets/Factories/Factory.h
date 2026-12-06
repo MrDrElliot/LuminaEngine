@@ -45,18 +45,18 @@ namespace Lumina
         void PostCreateCDO() override;
 
         template<Concept::IsACObject T>
-        T* TryCreateNew(FStringView Path)
+        [[nodiscard]] TStrongObjectPtr<T> TryCreateNew(FStringView Path)
         {
-            return Cast<T>(TryCreateNew(Path));
+            return TStrongObjectPtr<T>(Cast<T>(TryCreateNew(Path).Get()));
         }
         
-        CObject* TryCreateNew(FStringView Path);
-        static CObject* CreateNewOf(CClass* Class, FStringView Path);
+        [[nodiscard]] TStrongObjectPtr<CObject> TryCreateNew(FStringView Path);
+        [[nodiscard]] static TStrongObjectPtr<CObject> CreateNewOf(CClass* Class, FStringView Path);
         
         template<Concept::IsACObject T>
-        static T* CreateNewOf(FStringView Path)
+        [[nodiscard]] static TStrongObjectPtr<T> CreateNewOf(FStringView Path)
         {
-            return Cast<T>(CreateNewOf(T::StaticClass(), Path));
+            return TStrongObjectPtr<T>(Cast<T>(CreateNewOf(T::StaticClass(), Path).Get()));
         }
 
         // Creates, saves and registers one Class asset, through Factory when it makes Class, and takes it down again when the save fails.
@@ -75,7 +75,7 @@ namespace Lumina
         virtual FString GetCategory() const { return "Miscellaneous"; }
         virtual FStringView GetDefaultAssetCreationName() { return "New_Asset"; }
         
-        virtual CObject* CreateNew(const FName& Name, CPackage* Package) = 0;
+        virtual TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) = 0;
 
         // Importing source files is CImporter's job, a factory only mints empty assets.
 

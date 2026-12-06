@@ -33,10 +33,10 @@ namespace Lumina
         FAssetTilePainterRegistry::Get().Register(CStateTree::StaticClass(), &PaintStateTreeTile);
     }
 
-    CObject* CStateTreeFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CStateTreeFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         // Starts with one state, since a tree with none does not compile.
-        CStateTree* Tree = NewObject<CStateTree>(Package, Name);
+        TStrongObjectPtr<CStateTree> Tree = NewObject<CStateTree>(Package, Name);
         Tree->States.AddDefaultedGetRef().Name = FName("Root");
         Tree->Compile();
         return Tree;

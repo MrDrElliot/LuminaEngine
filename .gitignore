@@ -84,6 +84,11 @@ bin/
 # Reflector-emitted C# bindings, written into the owning unit's script tree so they compile with it.
 **/Scripts/Generated/
 
+# Each developer installs their own Steamworks SDK, which Valve's agreement keeps out of public repositories.
+Engine/Source/ThirdParty/Steamworks/include/
+Engine/Source/ThirdParty/Steamworks/lib/
+Engine/Source/ThirdParty/Steamworks/Readme.txt
+
 # Local assistant notes
 /.claude/
 CLAUDE.md

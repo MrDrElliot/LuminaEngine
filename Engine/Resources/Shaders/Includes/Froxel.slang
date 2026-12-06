@@ -13,3 +13,9 @@ float Froxel_DistanceToW(float ViewDist, float NearP, float Range)
 {
     return saturate(log(max(ViewDist, NearP) / NearP) / log(Range / NearP));
 }
+
+// A texel holds the fog out to its slice's far face, so the lookup sits half a slice nearer than the distance.
+float Froxel_LookupW(float W, float GridZ)
+{
+    return saturate(W - 0.5 / GridZ);
+}

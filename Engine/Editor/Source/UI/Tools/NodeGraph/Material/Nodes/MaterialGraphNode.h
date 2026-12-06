@@ -21,6 +21,13 @@ namespace Lumina
 
         virtual void GenerateDefinition(FMaterialCompiler& Compiler) = 0;
         virtual void* GetNodeDefaultValue() { return nullptr; }
+
+        // The float an unwired input edits in place, which is the pin's slot in the node's defaults unless a node says otherwise.
+        virtual float* GetPinDefaultValue(uint32 PinIndex)
+        {
+            float* Defaults = static_cast<float*>(GetNodeDefaultValue());
+            return Defaults != nullptr ? Defaults + PinIndex : nullptr;
+        }
         virtual void SetNodeValue(void* Value) { }
 
         #if USING(WITH_EDITOR)

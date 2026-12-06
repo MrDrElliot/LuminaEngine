@@ -95,7 +95,7 @@ namespace
         void SetUp() override
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry = &World->GetEntityRegistry();
             Scene = MakeUnique<Physics::FBox3DPhysicsScene>(World);
@@ -122,7 +122,7 @@ namespace
                 BindGlobals.Add(Global);
             }
 
-            Asset = NewObject<CPhysicsAsset>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            Asset = NewObjectUnowned<CPhysicsAsset>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             AssetOwner = Asset;
             for (const FMannequinBody& Source : kMannequinBodies)
             {

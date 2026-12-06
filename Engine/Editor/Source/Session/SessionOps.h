@@ -111,7 +111,7 @@ namespace Lumina::SessionOps
     // The world editor's prefab menu actions, each its own undo step as the menus make them.
     EDITOR_API bool ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
     EDITOR_API bool DetachPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
-    EDITOR_API CPrefab* CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError);
+    EDITOR_API TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError);
     // One component's undo step, recorded as a prefab override on a placed instance the way the inspector's edits are.
     EDITOR_API bool RunComponentTransacted(FName Label, ECS::FEntity Entity, CStruct* ComponentType,
         const TFunction<void()>& Mutate, FString& OutError);
@@ -186,6 +186,12 @@ namespace Lumina::SessionOps
     };
 
     NODISCARD EDITOR_API bool GetGraphView(FStringView Tab, FGraphView& Out, FString& OutError);
+
+    // The canvas a tab shows, or the nested one node ids in GraphPath lead into, which is how a tool reaches any graph, a plugin's included.
+    NODISCARD EDITOR_API CEdNodeGraph* FindTabNodeGraph(FStringView Tab, const TVector<int64>& GraphPath, FString& OutError);
+
+    // Runs the tab's own compile, failing for a tab whose graph has no compile step.
+    EDITOR_API bool CompileGraph(FStringView Tab, bool& bOutSucceeded, FString& OutLog, FString& OutError);
 
     // Focuses the tab and frames these nodes on its next draw, or every node when the list is empty.
     EDITOR_API bool FrameGraph(FStringView Tab, const TVector<int64>& Nodes, FString& OutError);

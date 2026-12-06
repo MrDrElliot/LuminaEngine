@@ -15,10 +15,6 @@ namespace Lumina
 
     public:
 
-        // The native size behind a hand-written C# mirror's key, or -1 when nothing registered that key.
-        FUNCTION(ScriptInternal)
-        static int32 GetMirrorSize(const FString& Key);
-
         // An EPropertyTypeFlags enumerator's value by its plain name, or -1 when there is none.
         FUNCTION(ScriptInternal)
         static int32 GetPropertyTypeValue(const FString& Name);
@@ -37,5 +33,13 @@ namespace Lumina
         // The layout hash a loaded module registered, or zero when none by that name is loaded.
         FUNCTION(ScriptInternal)
         static uint64 GetModuleLayoutHash(const FString& Module);
+
+        // Where a script unit keeps its sources, or empty for a name no unit has.
+        FUNCTION(ScriptInternal)
+        static FString GetScriptUnitDirectory(const FString& Unit);
+
+        // Asks for a script reload on behalf of a tool that wrote Path, as the file watcher does for a saved script.
+        FUNCTION(ScriptInternal)
+        static void NotifyScriptSourceChanged(const FString& Path);
     };
 }

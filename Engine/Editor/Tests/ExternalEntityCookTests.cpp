@@ -44,7 +44,7 @@ namespace
             SDefaultWorldSettings::StaticStruct();
             SBoxColliderComponent::StaticStruct();
 
-            World = NewObject<CWorld>(CPackage::CreatePackage(kWorldPath), "Level");
+            World = NewObjectUnowned<CWorld>(CPackage::CreatePackage(kWorldPath), "Level");
             WorldGuid = World->GetGUID();
             FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
             FWorldTestAccess::CreateSingletonEntity(*World);
@@ -112,8 +112,9 @@ namespace
             const FString PakPath = Mount.Dir + "/Cooked.pak";
             EXPECT_TRUE(Writer.Finalize(PakPath));
             const TSharedPtr<FPakArchive> Pak = FPakArchive::Open(PakPath);
-            const TSpan<const uint8> Bytes = Pak != nullptr ? Pak->ReadEntry(kWorldPath) : TSpan<const uint8>();
-            return TVector<uint8>(Bytes.begin(), Bytes.end());
+            TVector<uint8> Bytes;
+            EXPECT_TRUE(Pak != nullptr && Pak->ReadEntry(kWorldPath, Bytes));
+            return Bytes;
         }
 
         // Each crate's guid and half extent, sorted so two worlds compare whatever order their entities load in.

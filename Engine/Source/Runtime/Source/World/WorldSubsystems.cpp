@@ -127,4 +127,9 @@ namespace Lumina
     {
         return GetCachedSubsystem<CSplineSubsystem>();
     }
+
+    CSessionSubsystem* CWorld::GetSessions()
+    {
+        return GetCachedSubsystem<CSessionSubsystem>();
+    }
 }

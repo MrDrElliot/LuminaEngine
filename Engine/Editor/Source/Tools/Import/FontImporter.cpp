@@ -73,16 +73,16 @@ namespace Lumina
         FFixedString PackagePath = Request.DestinationPath;
         CPackage::AddPackageExt(PackagePath);
 
-        CFont* Font = CFactory::CreateNewOf<CFont>(PackagePath);
+        TStrongObjectPtr<CFont> Font = CFactory::CreateNewOf<CFont>(PackagePath);
         if (Font == nullptr)
         {
             OutResult.Error = FString("A package already exists at ") + FString(*PackagePath);
             return;
         }
 
-        if (!LoadFontFromFile(Font, Request.SourcePath, OutResult.Error))
+        if (!LoadFontFromFile(Font.Get(), Request.SourcePath, OutResult.Error))
         {
-            CFactory::DiscardNew(Font);
+            CFactory::DiscardNew(Font.Get());
             return;
         }
 
@@ -95,11 +95,11 @@ namespace Lumina
         if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
         {
             OutResult.Error = FString("Could not save ") + FString(*Package->GetPackagePath());
-            CFactory::DiscardNew(Font);
+            CFactory::DiscardNew(Font.Get());
             return;
         }
 
-        FAssetRegistry::Get().AssetCreated(Font);
+        FAssetRegistry::Get().AssetCreated(Font.Get());
         OutResult.CreatedObjects.Add(Font);
     }
 

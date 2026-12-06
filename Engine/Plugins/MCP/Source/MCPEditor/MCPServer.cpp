@@ -4,6 +4,7 @@
 #include "Agent/AgentToolRegistry.h"
 #include "Agent/AgentToolSchema.h"
 #include "Asset/AssetOps.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Containers/Algorithm.h"
 #include "Core/Delegates/CoreDelegates.h"
 #include "Core/Object/Package/Package.h"
@@ -260,9 +261,9 @@ namespace Lumina::MCP
             return false;
         }
 
-        if (!AssetOps::IsAssetLocation(FStringView(Folder)))
+        if (!MountRoots::IsInFolder(FStringView(Folder), MountRoots::kContent))
         {
-            OutError = "Assets belong under /Game/Content, since nothing scans for assets elsewhere.";
+            OutError = "Assets belong under a Content folder such as /Game/Content, since nothing scans for assets elsewhere.";
             return false;
         }
 

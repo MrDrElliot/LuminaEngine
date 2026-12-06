@@ -63,7 +63,6 @@ namespace Lumina
         // Moves the selection into a new material function beside this material, wired in through one call node.
         bool CollapseSelectionToFunction(FString& OutPath, FString& OutError);
 
-        void ValidateGraph() override;
 
         // Hold-and-click quick-place, with the digit dispatch table in HandleQuickPlace.
         void HandleQuickPlace(int Digit, ImVec2 CanvasPos) override;

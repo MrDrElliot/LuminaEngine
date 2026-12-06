@@ -22,7 +22,6 @@ namespace Lumina
         // Reads every sink's inputs before any sink writes, so each one sees the values from before the module, top to bottom on the canvas.
         void CompileModule(FParticleCompiler& Compiler, EParticleContext Context);
 
-        void ValidateGraph() override;
         bool ShouldDrawInlinePinEditors() const override { return true; }
     };
 }

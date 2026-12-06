@@ -26,7 +26,7 @@ namespace Lumina::WorldSubsystems
         }
 
         // Null when the class is abstract, the world's realm excludes it, or it declines the world.
-        CWorldSubsystem* Instantiate(CWorld& World, CClass* Class)
+        TStrongObjectPtr<CWorldSubsystem> Instantiate(CWorld& World, CClass* Class)
         {
             if (!Class->CanInstantiate() || !NetRealm::Allows(Class, &World))
             {
@@ -39,7 +39,7 @@ namespace Lumina::WorldSubsystems
                 return nullptr;
             }
 
-            CWorldSubsystem* Subsystem = NewObject<CWorldSubsystem>(Class);
+            TStrongObjectPtr<CWorldSubsystem> Subsystem = NewObject<CWorldSubsystem>(Class);
             if (Subsystem == nullptr)
             {
                 LOG_WARN("World subsystem '{}' could not be created.", *Class->GetName().ToString());
@@ -72,14 +72,14 @@ namespace Lumina::WorldSubsystems
 
     CWorldSubsystem* Create(CWorld& World, TVector<TStrongObjectPtr<CWorldSubsystem>>& Out, CClass* Class)
     {
-        CWorldSubsystem* Subsystem = Class != nullptr && Class->IsChildOf(CWorldSubsystem::StaticClass()) ? Instantiate(World, Class) : nullptr;
+        TStrongObjectPtr<CWorldSubsystem> Subsystem = Class != nullptr && Class->IsChildOf(CWorldSubsystem::StaticClass()) ? Instantiate(World, Class) : nullptr;
         if (Subsystem != nullptr)
         {
             Out.Add(Subsystem);
             Subsystem->OnInitialize();
             Subsystem->OnWorldReady();
         }
-        return Subsystem;
+        return Subsystem.Get();
     }
 
     int32 CreateMissing(CWorld& World, TVector<TStrongObjectPtr<CWorldSubsystem>>& Out)
@@ -106,7 +106,7 @@ namespace Lumina::WorldSubsystems
 
         for (CClass* Class : Candidates)
         {
-            if (CWorldSubsystem* Subsystem = Instantiate(World, Class))
+            if (TStrongObjectPtr<CWorldSubsystem> Subsystem = Instantiate(World, Class))
             {
                 Out.Add(Subsystem);
             }

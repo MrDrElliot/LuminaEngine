@@ -79,7 +79,7 @@ TEST(PhysicsAssetSoftLimitCopy, SubtreeReachesOnlyJointsBelowTheSource)
     AddBone(Skeleton, "forearm", 2);
     AddBone(Skeleton, "thigh", 0);
 
-    CPhysicsAsset* Asset = NewObject<CPhysicsAsset>();
+    TStrongObjectPtr<CPhysicsAsset> Asset = NewObject<CPhysicsAsset>();
     AddConstraint(*Asset, "pelvis", "spine");
     SPhysicsConstraintSetup& Source = AddConstraint(*Asset, "spine", "upperarm");
     AddConstraint(*Asset, "upperarm", "forearm");

@@ -24,8 +24,7 @@ namespace Lumina
         static FOnceFlag Flag;
         CallOnce(Flag, []()
         {
-            FactoryRegistry = NewObject<CFactoryRegistry>();
-            FactoryRegistry->AddToRoot();
+            FactoryRegistry = NewRootedObject<CFactoryRegistry>();
         });
 
         return *FactoryRegistry;
@@ -59,7 +58,7 @@ namespace Lumina
     {
         // Every new asset starts as the one public export of a fresh package, which is discarded again when nothing comes of it.
         template<typename TMake>
-        CObject* CreateInNewPackage(FStringView Path, TMake&& Make)
+        TStrongObjectPtr<CObject> CreateInNewPackage(FStringView Path, TMake&& Make)
         {
             CPackage* Package = CPackage::CreatePackage(Path);
             if (Package == nullptr)
@@ -67,33 +66,32 @@ namespace Lumina
                 return nullptr;
             }
 
-            CObject* New = Make(FName(VFS::FileName(Path, true)), Package);
+            TStrongObjectPtr<CObject> New = Make(FName(VFS::FileName(Path, true)), Package);
             if (New == nullptr)
             {
                 CFactory::DiscardNewPackage(Package);
                 return nullptr;
             }
 
-            Package->ExportTable.Emplace(New);
+            Package->ExportTable.Emplace(New.Get());
             New->SetFlag(OF_Public);
             return New;
         }
     }
 
-    CObject* CFactory::TryCreateNew(FStringView Path)
+    TStrongObjectPtr<CObject> CFactory::TryCreateNew(FStringView Path)
     {
         return CreateInNewPackage(Path, [this](const FName& Name, CPackage* Package) { return CreateNew(Name, Package); });
     }
 
-    CObject* CFactory::CreateNewOf(CClass* Class, FStringView Path)
+    TStrongObjectPtr<CObject> CFactory::CreateNewOf(CClass* Class, FStringView Path)
     {
         return CreateInNewPackage(Path, [Class](const FName& Name, CPackage* Package) { return NewObject(Class, Package, Name, FGuid::New(), OF_Public); });
     }
 
     TStrongObjectPtr<CObject> CFactory::CreateAsset(CFactory* Factory, CClass* Class, FStringView Path, FString& OutError)
     {
-        // Held through the save, since a fresh object nothing holds dies at the first transient strong reference.
-        TStrongObjectPtr<CObject> Asset(Factory != nullptr && Factory->GetAssetClass() == Class ? Factory->TryCreateNew(Path) : CreateNewOf(Class, Path));
+        TStrongObjectPtr<CObject> Asset = Factory != nullptr && Factory->GetAssetClass() == Class ? Factory->TryCreateNew(Path) : CreateNewOf(Class, Path);
         if (!Asset)
         {
             OutError = "it could not be created";
@@ -116,7 +114,7 @@ namespace Lumina
     void CFactory::DiscardNew(CObject* Asset)
     {
         CPackage* Package = Asset->GetPackage();
-        Asset->ConditionalBeginDestroy();
+        Asset->DestroyIfUnreferenced();
         DiscardNewPackage(Package);
     }
 

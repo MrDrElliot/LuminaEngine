@@ -16,7 +16,7 @@ using namespace Lumina;
 
 TEST(MeshGeometryUpload, StagedResourceLeavesTheLiveOneInPlaceUntilPublished)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
     Mesh->SetMeshResource(MakeUnique<FMeshResource>());
     const FMeshResource* Live = Mesh->TryGetMeshResource();
     ASSERT_NE(Live, nullptr);
@@ -36,7 +36,7 @@ TEST(MeshGeometryUpload, StagedResourceLeavesTheLiveOneInPlaceUntilPublished)
 
 TEST(MeshGeometryUpload, BatchedReplacementKeepsTheLiveResourceUntilTheBatchUploads)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
     Mesh->SetMeshResource(MakeUnique<FMeshResource>());
     const FMeshResource* Live = Mesh->TryGetMeshResource();
     const uint32 LiveVersion = Mesh->GetGeometryVersion();
@@ -58,7 +58,7 @@ TEST(MeshGeometryUpload, BatchedReplacementKeepsTheLiveResourceUntilTheBatchUplo
 
 TEST(MeshGeometryUpload, FirstResourcePublishesAtOnce)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
     TUniquePtr<FMeshResource> First = MakeUnique<FMeshResource>();
     const FMeshResource* Staged = First.get();
 
@@ -69,7 +69,7 @@ TEST(MeshGeometryUpload, FirstResourcePublishesAtOnce)
 
 TEST(MeshGeometryUpload, ResolvingAMeshWhoseFirstResourceHasNotPublishedWaitsForThePublish)
 {
-    CSkeletalMesh* Mesh = NewObject<CSkeletalMesh>();
+    CSkeletalMesh* Mesh = NewObjectUnowned<CSkeletalMesh>();
     ASSERT_EQ(Mesh->TryGetMeshResource(), nullptr);
 
     FMeshResolveCache& Cache = FMeshResolveCache::Get();
@@ -102,7 +102,7 @@ namespace
         }
         Rig->BuildBindPoseCache();
 
-        CSkeleton* Skeleton = NewObject<CSkeleton>();
+        CSkeleton* Skeleton = NewObjectUnowned<CSkeleton>();
         Skeleton->SetSkeletonResource(Move(Rig));
         return Skeleton;
     }
@@ -110,7 +110,7 @@ namespace
 
 TEST(MeshGeometryUpload, SkeletonRetargetStagesARemappedResourceRatherThanRebuildingTheLiveOne)
 {
-    CSkeletalMesh* Mesh = NewObject<CSkeletalMesh>();
+    TStrongObjectPtr<CSkeletalMesh> Mesh = NewObject<CSkeletalMesh>();
     Mesh->Skeleton = MakeChainSkeleton({ "Root", "Spine" });
     Mesh->RemapJointIndicesToSkeleton();
 
@@ -131,7 +131,7 @@ TEST(MeshGeometryUpload, SkeletonRetargetStagesARemappedResourceRatherThanRebuil
 
 TEST(MeshGeometryUpload, RestagingReplacesTheUnpublishedResource)
 {
-    CStaticMesh* Mesh = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
     Mesh->SetMeshResource(MakeUnique<FMeshResource>());
     const FMeshResource* Live = Mesh->TryGetMeshResource();
 

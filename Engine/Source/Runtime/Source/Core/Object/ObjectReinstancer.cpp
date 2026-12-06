@@ -46,7 +46,8 @@ namespace Lumina
         Old->Rename(MakeRetiredName(Name), CPackage::GetTransientPackage());
         Old->HandleGUIDChange(FGuid::New());
 
-        CObject* New = NewObject(NewClass, Package, Name, Guid, Flags);
+        // Born unowned because the walk hands it to whoever held the original, and an original nothing held stays that way.
+        CObject* New = NewObjectUnowned(NewClass, Package, Name, Guid, Flags);
         if (New == nullptr)
         {
             Old->HandleGUIDChange(Guid);

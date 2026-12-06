@@ -3,7 +3,7 @@
 
 namespace Lumina
 {
-    CObject* CAudioGraphFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CAudioGraphFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CAudioGraph>(Package, Name);
     }

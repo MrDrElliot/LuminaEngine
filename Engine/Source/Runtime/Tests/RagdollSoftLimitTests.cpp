@@ -35,7 +35,7 @@ namespace
         void SetUp() override
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry = &World->GetEntityRegistry();
             Scene = MakeUnique<Physics::FBox3DPhysicsScene>(World);
@@ -76,7 +76,7 @@ namespace
                 Globals.Add(Math::Translate(FMatrix4(1.0f), Positions[Index]));
             }
 
-            CPhysicsAsset* Asset = NewObject<CPhysicsAsset>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            CPhysicsAsset* Asset = NewObjectUnowned<CPhysicsAsset>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Assets.Emplace(Asset);
 
             SPhysicsBodySetup& Torso = Asset->Bodies.EmplaceGetRef();

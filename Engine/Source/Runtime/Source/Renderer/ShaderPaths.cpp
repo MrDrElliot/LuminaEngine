@@ -53,7 +53,7 @@ namespace Lumina::Shaders
 
         for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
         {
-            if (!Plugin->IsEnabled() || !Plugin->IsContentMounted())
+            if (!Plugin->IsEnabled() || !Plugin->IsMounted())
             {
                 continue;
             }

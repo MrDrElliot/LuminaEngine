@@ -22,7 +22,7 @@ namespace MCPDataTableToolsTestsInternal
             RegisterPendingTypes();
             FRegisteredToolsTest::SetUp();
             const FString Package = Format("/MCPDataTableToolsTests/{}", testing::UnitTest::GetInstance()->current_test_info()->name());
-            Table = NewObject<CDataTable>(CPackage::CreatePackage(Package), "Scratch");
+            Table = NewObjectUnowned<CDataTable>(CPackage::CreatePackage(Package), "Scratch");
             Table->SetRowStruct(SInteropTestDerivedRow::StaticStruct());
             Guid = FString(*Table->GetGUID().ToString());
         }

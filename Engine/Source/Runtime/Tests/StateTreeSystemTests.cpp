@@ -28,7 +28,7 @@ namespace LuminaStateTreeSystemTests
         void SetUp() override
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
             FWorldTestAccess::KeepOnlySystems(*World, { "CStateTreeSystem" });
         }
@@ -36,7 +36,7 @@ namespace LuminaStateTreeSystemTests
         // One state running one test task, which the caller configures.
         CStateTree* MakeTree(bool bNeedsTick, float WakeAfter, FStateTreeTestLog* Log = nullptr)
         {
-            CStateTree* Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            CStateTree* Tree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             AddState(*Tree, "Root");
             SStateTreeTestTask& Task = AddNode<SStateTreeTestTask>(Tree->States[0].Tasks, "Task");
             Task.bNeedsTick = bNeedsTick;
@@ -138,7 +138,7 @@ namespace LuminaStateTreeSystemTests
 
     TEST_F(FStateTreeSystemTest, TasksDestroyingTheirOwnerFromWorkerChunksApplyAtTheSyncPoint)
     {
-        CStateTree* DestroyTree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CStateTree* DestroyTree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         AddState(*DestroyTree, "Root");
         AddNode<SStateTreeDestroyOwnerTask>(DestroyTree->States[0].Tasks, "Destroy");
         ASSERT_TRUE(DestroyTree->Compile());

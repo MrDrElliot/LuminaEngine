@@ -2,6 +2,7 @@
 
 #include "ConstructObjectParams.h"
 #include "ObjectFlags.h"
+#include "ObjectHandleTyped.h"
 #include "PropertyFlags.h"
 #include "Core/Reflection/ReflectionDesc.h"
 #include "Containers/Vector.h"
@@ -37,24 +38,30 @@ namespace Lumina
     
     RUNTIME_API CObject* StaticAllocateObject(const FConstructCObjectParams& Params);
 
+    // Memory only, so it never loads, and null for an object of another class when Class is given.
     RUNTIME_API CObject* FindObjectImpl(const FGuid& ObjectGUID);
+    RUNTIME_API CObject* FindObjectImpl(const FGuid& ObjectGUID, const CClass* Class);
     RUNTIME_API CObject* FindObjectImpl(const FName& Name, CClass* Class);
-    RUNTIME_API CObject* StaticLoadObject(const FGuid& GUID);
-    RUNTIME_API CObject* StaticLoadObject(FStringView Name);
 
-    // Parallel load of an asset and its dependency closure, which must not be called inside a load to resolve one reference.
-    RUNTIME_API CObject* StaticLoadObjectGraph(const FGuid& GUID);
-    RUNTIME_API CObject* StaticLoadObjectGraph(FStringView Name);
+    // The object, read from its file with its hard dependencies when not in memory, and null when no file holds it or it is of another class.
+    RUNTIME_API CObject* StaticLoadObject(const FGuid& GUID, const CClass* Class = nullptr);
+    RUNTIME_API CObject* StaticLoadObject(FStringView Path, const CClass* Class = nullptr);
 
     RUNTIME_API FFixedString SanitizeObjectName(FStringView Name);
 
     RUNTIME_API bool IsValid(const CObjectBase* Obj);
-    RUNTIME_API bool IsValid(CObjectBase* Obj);
     
     template<Concept::IsACObject T>
     T* FindObject(const FGuid& GUID)
     {
-        return static_cast<T*>(FindObjectImpl(GUID));
+        if constexpr (std::is_same_v<T, CObject>)
+        {
+            return FindObjectImpl(GUID);
+        }
+        else
+        {
+            return static_cast<T*>(FindObjectImpl(GUID, T::StaticClass()));
+        }
     }
 
     template<Concept::IsACObject T>
@@ -72,57 +79,73 @@ namespace Lumina
     template<Concept::IsACObject T>
     T* LoadObject(const FGuid& GUID)
     {
-        return static_cast<T*>(StaticLoadObject(GUID));
-    }
-    
-    template<Concept::IsACObject T>
-    T* LoadObject(FStringView Name)
-    {
-        return static_cast<T*>(StaticLoadObject(Name));
+        return static_cast<T*>(StaticLoadObject(GUID, T::StaticClass()));
     }
 
     template<Concept::IsACObject T>
-    T* LoadObjectGraph(const FGuid& GUID)
+    T* LoadObject(FStringView Path)
     {
-        return static_cast<T*>(StaticLoadObjectGraph(GUID));
+        return static_cast<T*>(StaticLoadObject(Path, T::StaticClass()));
     }
 
-    template<Concept::IsACObject T>
-    T* LoadObjectGraph(FStringView Name)
-    {
-        return static_cast<T*>(StaticLoadObjectGraph(Name));
-    }
+    // Alive with nothing holding it, for an object whose owner arrives later, as a package export's does.
+    RUNTIME_API CObject* NewObjectUnowned(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None);
 
-    RUNTIME_API CObject* NewObject(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None);
+    [[nodiscard]] RUNTIME_API TStrongObjectPtr<CObject> NewObject(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None);
 
     // Seeds the new object's reflected properties from Template rather than from the class CDO.
-    RUNTIME_API CObject* NewObjectFromTemplate(const CObject* Template, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None);
+    [[nodiscard]] RUNTIME_API TStrongObjectPtr<CObject> NewObjectFromTemplate(const CObject* Template, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None);
 
     RUNTIME_API void GetObjectsWithPackage(const CPackage* Package, TVector<CObject*>& OutObjects);
 
 
     template<Concept::IsAConcreteCObject T>
-    T* NewObject(EObjectFlags Flags)
+    T* NewObjectUnowned(CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
     {
-        return static_cast<T*>(NewObject(T::StaticClass(), nullptr, NAME_None, FGuid::New(), Flags));
+        return static_cast<T*>(NewObjectUnowned(T::StaticClass(), Package, Name, GUID, Flags));
+    }
+
+    template<Concept::IsACObject T>
+    T* NewObjectUnowned(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
+    {
+        return static_cast<T*>(NewObjectUnowned(InClass, Package, Name, GUID, Flags));
+    }
+
+    template<Concept::IsAConcreteCObject T>
+    [[nodiscard]] TStrongObjectPtr<T> NewObject(EObjectFlags Flags)
+    {
+        return TStrongObjectPtr<T>(NewObjectUnowned<T>(nullptr, NAME_None, FGuid::New(), Flags));
     }
     
     template<Concept::IsAConcreteCObject T>
-    T* NewObject(CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
+    [[nodiscard]] TStrongObjectPtr<T> NewObject(CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
     {
-        return static_cast<T*>(NewObject(T::StaticClass(), Package, Name, GUID, Flags));
+        return TStrongObjectPtr<T>(NewObjectUnowned<T>(Package, Name, GUID, Flags));
     }
 
     template<Concept::IsACObject T>
-    T* NewObject(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
+    [[nodiscard]] TStrongObjectPtr<T> NewObject(CClass* InClass, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
     {
-        return static_cast<T*>(NewObject(InClass, Package, Name, GUID, Flags));
+        return TStrongObjectPtr<T>(NewObjectUnowned<T>(InClass, Package, Name, GUID, Flags));
     }
 
     template<Concept::IsACObject T>
-    T* NewObjectFromTemplate(const T* Template, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
+    [[nodiscard]] TStrongObjectPtr<T> NewObjectFromTemplate(const T* Template, CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
     {
-        return static_cast<T*>(NewObjectFromTemplate(static_cast<const CObject*>(Template), Package, Name, GUID, Flags));
+        const TStrongObjectPtr<CObject> Made = NewObjectFromTemplate(static_cast<const CObject*>(Template), Package, Name, GUID, Flags);
+        return TStrongObjectPtr<T>(static_cast<T*>(Made.Get()));
+    }
+
+    // The root set is the owner, so the plain pointer stays good until RemoveFromRoot.
+    template<Concept::IsACObject T>
+    T* NewRootedObject(CClass* InClass = T::StaticClass(), CPackage* Package = nullptr, const FName& Name = NAME_None, const FGuid& GUID = FGuid::New(), EObjectFlags Flags = OF_None)
+    {
+        const TStrongObjectPtr<T> Made = NewObject<T>(InClass, Package, Name, GUID, Flags);
+        if (Made)
+        {
+            Made->AddToRoot();
+        }
+        return Made.Get();
     }
 
     template<Concept::IsACObject T>

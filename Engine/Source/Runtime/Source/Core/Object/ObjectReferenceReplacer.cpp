@@ -80,12 +80,12 @@ namespace Lumina
 
         auto Soft = [this](FSoftObjectPath& Path)
         {
+            const FGuid CurrentGUID = Path.GetGUID();
+            const FString CurrentPath = Path.GetPath();
             for (const FSoftEntry& Entry : SoftEntries)
             {
-                const bool bGUIDMatch = Entry.ToReplaceGUID.IsValid()
-                    && Path.GetCachedGUID() == Entry.ToReplaceGUID;
-                const bool bPathMatch = !Entry.ToReplacePath.IsEmpty()
-                    && Path.GetPath() == FStringView(*Entry.ToReplacePath, Entry.ToReplacePath.Len());
+                const bool bGUIDMatch = Entry.ToReplaceGUID.IsValid() && CurrentGUID == Entry.ToReplaceGUID;
+                const bool bPathMatch = !Entry.ToReplacePath.IsEmpty() && CurrentPath.View() == Entry.ToReplacePath.View();
                 if (!bGUIDMatch && !bPathMatch)
                 {
                     continue;

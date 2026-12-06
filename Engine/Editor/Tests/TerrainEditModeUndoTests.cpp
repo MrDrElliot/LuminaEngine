@@ -71,7 +71,7 @@ TEST(TerrainEditModeUndo, UndoAfterCreatingDefaultTerrainRemovesTheEntity)
     STerrainComponent::StaticStruct();
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
 

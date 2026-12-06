@@ -49,7 +49,7 @@ namespace Lumina
     static const char* CustomCodeName              = "Custom Code";
 
     FMaterialEditorTool::FMaterialEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
         , MeshEntity()
         , DirectionalLightEntity()
         , CompilationResult()
@@ -1468,5 +1468,13 @@ namespace Lumina
     CEdNodeGraph* FMaterialEditorTool::GetActiveNodeGraph()
     {
         return NodeGraph.Get();
+    }
+
+    bool FMaterialEditorTool::CompileNodeGraph(bool& bOutSucceeded, FString& OutLog)
+    {
+        Compile(false);
+        bOutSucceeded = !CompilationResult.bIsError;
+        OutLog = CompilationResult.CompilationLog;
+        return true;
     }
 }

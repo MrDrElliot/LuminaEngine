@@ -4,21 +4,12 @@
 
 namespace Lumina
 {
-    bool FAnimGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To) const
+    FAnimGraphSchema::FAnimGraphSchema()
     {
-        if (!FEdGraphSchema::CanCreateConnection(From, To))
-        {
-            return false;
-        }
-
-        CAnimGraphPin* FromAnim = Cast<CAnimGraphPin>(From);
-        CAnimGraphPin* ToAnim   = Cast<CAnimGraphPin>(To);
-        if (FromAnim == nullptr || ToAnim == nullptr)
-        {
-            return false;
-        }
-
-        return FromAnim->GetPinType() == ToAnim->GetPinType();
+        AddPinType({ GetAnimPinTypeName(EAnimPinType::Pose),      IM_COL32(120, 220, 130, 255) });
+        AddPinType({ GetAnimPinTypeName(EAnimPinType::Value),     IM_COL32(110, 170, 240, 255) });
+        AddPinType({ GetAnimPinTypeName(EAnimPinType::StateFlow), IM_COL32(240, 200, 100, 255) });
+        AddPinType({ GetAnimPinTypeName(EAnimPinType::Object),    IM_COL32(210, 130, 235, 255) });
     }
 
     bool FAnimGraphSchema::AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const

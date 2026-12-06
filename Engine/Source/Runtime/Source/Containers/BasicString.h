@@ -72,6 +72,12 @@ namespace Lumina::Containers
         static constexpr int32 MaxLength           = static_cast<int32>(kCapacityMask);
         static constexpr int32 InlineCapacityChars = static_cast<int32>(SsoCapacity);
 
+        // Where code that reads a string in place from another language finds its mode byte and heap header.
+        static constexpr uint32 InteropModeByte = static_cast<uint32>(kModeByte);
+        static constexpr uint32 InteropHeapFlag = kHeapFlag;
+        static uint32 GetHeapDataOffsetForInterop() noexcept { return static_cast<uint32>(offsetof(FHeapLayout, Data)); }
+        static uint32 GetHeapSizeOffsetForInterop() noexcept { return static_cast<uint32>(offsetof(FHeapLayout, Size)); }
+
         TBasicString() noexcept { InitializeEmpty(); }
 
         TBasicString(const TChar* Text)

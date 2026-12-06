@@ -53,6 +53,10 @@ namespace Lumina
         PROPERTY()
         FString Direction;
 
+        // The pin's type as its graph names it, empty for a pin that connects to anything.
+        PROPERTY()
+        FString Type;
+
         // Every pin this one is wired to; an output can feed several inputs.
         PROPERTY()
         TVector<SGraphPinConnection> Connections;
@@ -85,6 +89,13 @@ namespace Lumina
         // Current values of this node's settable fields, as JSON.
         PROPERTY()
         FString Values;
+
+        // What the last compile or validation got wrong on this node.
+        PROPERTY()
+        TVector<FString> Errors;
+
+        PROPERTY()
+        TVector<FString> Warnings;
     };
 
     REFLECT()

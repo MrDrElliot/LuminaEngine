@@ -42,7 +42,7 @@ namespace Lumina
                     && CSaveGameLibrary::SaveGameToSlot(Request.SaveGame.Get(), Request.SlotName, Request.UserIndex);
             }
         }
-        else if (CSaveGame* Loaded = CSaveGameLibrary::LoadGameFromSlot(Request.SlotName, Request.UserIndex))
+        else if (const TStrongObjectPtr<CSaveGame> Loaded = CSaveGameLibrary::LoadGameFromSlot(Request.SlotName, Request.UserIndex))
         {
             Done.SaveGame = Loaded;
             Done.bSucceeded = !Loaded->HasWorldState(World) || Loaded->RestoreWorld(World);

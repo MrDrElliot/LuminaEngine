@@ -465,8 +465,7 @@ namespace Lumina::Reflection
 
         case EPropertyTypeFlags::SoftObject:
             {
-                const FStringView Path = static_cast<const FSoftObjectPath*>(Value)->GetPath();
-                return FString(Path.GetData(), Path.Len());
+                return static_cast<const FSoftObjectPath*>(Value)->GetPath();
             }
 
         // Members are written by name, so the text still reads back after the struct reorders or gains fields.
@@ -592,7 +591,7 @@ namespace Lumina::Reflection
 
                 // Resolving finds the asset without loading it, so a mistyped path fails at import rather than in game.
                 FSoftObjectPath Candidate(Text);
-                if (!Candidate.TryResolve())
+                if (!Candidate.GetGUID().IsValid())
                 {
                     return false;
                 }

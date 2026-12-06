@@ -54,6 +54,7 @@ namespace Lumina
         void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const override;
 
         CEdNodeGraph* GetActiveNodeGraph() override;
+        bool CompileNodeGraph(bool& bOutSucceeded, FString& OutLog) override;
         void AdoptNodeGraph(CEdNodeGraph* Graph) override { EnsureGraphReady(Graph); }
 
     private:

@@ -5,6 +5,7 @@
 #include <Core/LuminaMacros.h>
 #include <Core/Assertions/Assert.h>
 #include <Platform/GenericPlatform.h>
+#include "Core/Threading/Atomic.h"
 #include "ObjectFlags.h"
 #include "GUID/GUID.h"
 #include "ConstructObjectParams.h"
@@ -52,25 +53,29 @@ namespace Lumina
 
         CObjectBase& operator=(const CObjectBase&) = delete;
         CObjectBase& operator=(CObjectBase&&) = delete;
-        
-        RUNTIME_API CObjectBase(EObjectFlags InFlags);
-        RUNTIME_API CObjectBase(CClass* InClass, EObjectFlags InFlags, CPackage* Package, FName InName, const FGuid& GUID);
-        
-        RUNTIME_API void BeginRegister();
-        RUNTIME_API void FinishRegister(CClass* InClass, const TCHAR* InName);
 
-        RUNTIME_API EObjectFlags GetFlags() const { return ObjectFlags; }
+        RUNTIME_API CObjectBase(CClass* InClass, EObjectFlags InFlags, CPackage* Package, FName InName, const FGuid& GUID);
+
+        RUNTIME_API void BeginRegister();
+        RUNTIME_API void FinishRegister(CClass* InClass);
+
+        EObjectFlags GetFlags() const { return (EObjectFlags)ObjectFlags.load(std::memory_order_relaxed); }
 
         // The managed wrapper reads this flag in place rather than crossing back to ask whether an object died.
         static size_t GetFlagsOffsetForInterop() { return offsetof(CObjectBase, ObjectFlags); }
 
-        RUNTIME_API void ClearFlags(EObjectFlags Flags) const { EnumRemoveFlags(ObjectFlags, Flags); }
-        RUNTIME_API void SetFlag(EObjectFlags Flags) const { EnumAddFlags(ObjectFlags, Flags); }
-        RUNTIME_API bool HasAnyFlag(EObjectFlags Flag) const { return EnumHasAnyFlags(ObjectFlags, Flag); }
-        RUNTIME_API bool HasAllFlags(EObjectFlags Flags) const { return EnumHasAllFlags(ObjectFlags, Flags); }
+        void ClearFlags(EObjectFlags Flags) const { ObjectFlags.fetch_and(~(uint32)Flags, std::memory_order_relaxed); }
+        void SetFlag(EObjectFlags Flags) const { ObjectFlags.fetch_or((uint32)Flags, std::memory_order_relaxed); }
+        bool HasAnyFlag(EObjectFlags Flags) const { return (ObjectFlags.load(std::memory_order_relaxed) & (uint32)Flags) != 0; }
+        bool HasAllFlags(EObjectFlags Flags) const { return (ObjectFlags.load(std::memory_order_relaxed) & (uint32)Flags) == (uint32)Flags; }
+
+        // False for a shell a load has made but not finished reading or post-loading.
+        NODISCARD bool IsFullyLoaded() const { return !HasAnyFlag(OF_NeedsLoad | OF_Loading | OF_NeedsPostLoad); }
 
         RUNTIME_API void ForceDestroyNow();
-        RUNTIME_API void ConditionalBeginDestroy();
+
+        // Frees right away when nothing holds a strong reference, where a last release frees at the next drain instead.
+        RUNTIME_API void DestroyIfUnreferenced();
         RUNTIME_API int32 GetStrongRefCount() const;
 
         // Rewires hash buckets without any safety checks, which the caller must guarantee.
@@ -98,13 +103,16 @@ namespace Lumina
 
     private:
 
+        // True for the one caller that changed the flag, so two threads setting it race to a single winner.
+        bool TrySetFlag(EObjectFlags Flag) const { return (ObjectFlags.fetch_or((uint32)Flag, std::memory_order_acq_rel) & (uint32)Flag) == 0; }
+        bool TryClearFlag(EObjectFlags Flag) const { return (ObjectFlags.fetch_and(~(uint32)Flag, std::memory_order_acq_rel) & (uint32)Flag) != 0; }
 
-        RUNTIME_API void RunOnDestroyOnce();
+        // Marks the object and runs OnDestroy once, which the shutdown sweep does a phase before it frees.
+        void RunOnDestroy();
 
-        RUNTIME_API void DestroyInternal();
-        
-        RUNTIME_API void BeginDestroyForShutdown();
-        RUNTIME_API void FinishDestroyForShutdown();
+        void DestroyInternal();
+
+        void FinishDestroyForShutdown();
 
     public:
 
@@ -136,29 +144,12 @@ namespace Lumina
             return LoaderIndex;
         }
     
-    private:
-        
+        // Takes anything that converts to a class pointer, and is templated so the check compiles where CClass is complete.
         template<typename TClassType>
-        static bool IsAHelper(const TClassType* Class, const TClassType* TestClass)
+        bool IsA(TClassType Base) const
         {
-            return Class->IsChildOf(TestClass);
-        }
-        
-    public:
-
-        // Templated to break the cyclic dep between CObjectBase and CClass.
-        template<typename OtherClassType>
-        bool IsA(OtherClassType Base) const
-        {
-            const CClass* SomeBase = Base;
-            (void)SomeBase;
-
-            const CClass* ThisClass = GetClass();
-
-            ASSUME(SomeBase);
-            ASSUME(ThisClass);
-
-            return IsAHelper(ThisClass, SomeBase);
+            const CClass* Target = Base;
+            return IsChildOf(GetClass(), Target);
         }
         
         template<typename T>
@@ -168,8 +159,14 @@ namespace Lumina
         }
 
     private:
-        
-        mutable EObjectFlags    ObjectFlags = OF_None;
+
+        template<typename TClass>
+        static bool IsChildOf(const TClass* Class, const TClass* Base)
+        {
+            return Class->IsChildOf(Base);
+        }
+
+        mutable TAtomic<uint32> ObjectFlags{ OF_None };
         int32                   ManagedInstanceSlot = -1;
         CClass*                 ClassPrivate = nullptr;
         CPackage*               PackagePrivate = nullptr;

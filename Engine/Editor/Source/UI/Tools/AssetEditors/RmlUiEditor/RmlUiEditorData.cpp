@@ -183,7 +183,7 @@ namespace Lumina
 
             // A transient instance of the class, bound the way the game binds it, so the preview shows the class's own defaults.
             FUIDesignModel Model;
-            CObject* Preview = nullptr;
+            TStrongObjectPtr<CObject> Preview;
             if (CClass* Class = UIBinding::FindModelClass(FStringView(*Name, Name.Len())))
             {
                 Preview = NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
@@ -198,14 +198,14 @@ namespace Lumina
                     {
                         void* Container = nullptr;
                         const FStringView Member(*Key + Prefix.Len(), Key.Len() - Prefix.Len());
-                        if (const FProperty* Property = UIBinding::ResolvePath(Preview, Member, Container))
+                        if (const FProperty* Property = UIBinding::ResolvePath(Preview.Get(), Member, Container))
                         {
                             Reflection::FromText(Property, Container, FStringView(*Value, Value.Len()));
                         }
                     }
                 }
-                RmlDataPanel::FillPreviewLists(Preview, Name, DesignRowCounts);
-                UIBinding::Describe(Preview, Model);
+                RmlDataPanel::FillPreviewLists(Preview.Get(), Name, DesignRowCounts);
+                UIBinding::Describe(Preview.Get(), Model);
                 Model.Name = Name;
             }
             else

@@ -15,7 +15,7 @@ namespace
     CWorld* NewWorld()
     {
         STransformComponent::StaticStruct();
-        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 }
 

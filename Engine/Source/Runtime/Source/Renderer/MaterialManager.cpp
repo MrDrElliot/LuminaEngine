@@ -85,7 +85,7 @@ namespace Lumina::RHI
 
     bool FMirroredGPUBuffer::Stage(const void* Image, uint64 Bytes)
     {
-        const FGPUAllocation NewBuffer = Malloc(Bytes, kDefaultAlign, EMemoryType::GPUOnly);
+        FUniqueGPUAllocation NewBuffer = Malloc(Bytes, kDefaultAlign, EMemoryType::GPUOnly);
         if (NewBuffer.Gpu == 0)
         {
             LOG_ERROR("MaterialManager: failed to allocate {} KiB for a grown material buffer.", Bytes / 1024);
@@ -96,11 +96,10 @@ namespace Lumina::RHI
         {
             // Nothing was queued, so no batch names this copy and publishing would swap in raw Malloc bytes.
             LOG_ERROR("MaterialManager: the image copy into a {} KiB buffer was dropped, so the grow is abandoned.", Bytes / 1024);
-            Retire(NewBuffer);
             return false;
         }
 
-        Pending      = NewBuffer;
+        Pending      = Move(NewBuffer);
         PendingBytes = Bytes;
         // Read after the upload is queued, so it names that upload's batch or a later one.
         PendingBatch = Upload::BatchForQueuedOps();
@@ -115,40 +114,23 @@ namespace Lumina::RHI
         }
 
         // The old address only lives in scene roots, which are rebuilt every frame.
-        Retire(Live);
-        Live         = Pending;
+        Live         = Move(Pending);
         LiveBytes    = PendingBytes;
-        Pending      = {};
         PendingBytes = 0;
         PendingBatch = 0;
     }
 
     void FMirroredGPUBuffer::DropPending()
     {
-        Retire(Pending);
-        Pending      = {};
+        Pending.Release();
         PendingBytes = 0;
         PendingBatch = 0;
-    }
-
-    void FMirroredGPUBuffer::Release()
-    {
-        DropPending();
-        Retire(Live);
-        Live      = {};
-        LiveBytes = 0;
     }
 
     FMaterialManager::FMaterialManager()
     {
         GrowLocked(kInitialMaterialSlots);
         GrowPoolLocked(kInitialPoolUnits);
-    }
-
-    FMaterialManager::~FMaterialManager()
-    {
-        Headers.Release();
-        Pool.Release();
     }
 
     FMaterialTableGPU FMaterialManager::GetMaterialTable()
@@ -555,12 +537,6 @@ namespace Lumina::RHI
 
         // Zeroed up front, which is also what makes reserved slot 0 read as an absent collection.
         UploadBuffer(CollectionBuffer, Mirror.GetData(), ByteSize);
-    }
-
-    FMaterialCollectionManager::~FMaterialCollectionManager()
-    {
-        Retire(CollectionBuffer);
-        CollectionBuffer = {};
     }
 
     int32 FMaterialCollectionManager::Acquire()

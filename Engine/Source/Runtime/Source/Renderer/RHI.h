@@ -115,6 +115,60 @@ namespace Lumina::RHI
         explicit operator bool() const { return Gpu != 0; }
     };
 
+    RUNTIME_API void Retire(const FGPUAllocation& Memory);
+
+    // Retires its allocation when it goes out of scope, and only a move hands it on.
+    struct FUniqueGPUAllocation : FGPUAllocation
+    {
+        FUniqueGPUAllocation() = default;
+
+        // From a temporary only, so a named allocation someone else may free is never taken by accident.
+        FUniqueGPUAllocation(FGPUAllocation&& Allocation) noexcept
+            : FGPUAllocation(Allocation)
+        {
+        }
+
+        ~FUniqueGPUAllocation() { Release(); }
+
+        FUniqueGPUAllocation(const FUniqueGPUAllocation&) = delete;
+        FUniqueGPUAllocation& operator=(const FUniqueGPUAllocation&) = delete;
+
+        FUniqueGPUAllocation(FUniqueGPUAllocation&& Other) noexcept
+            : FGPUAllocation(Other)
+        {
+            Other.Forget();
+        }
+
+        FUniqueGPUAllocation& operator=(FUniqueGPUAllocation&& Other) noexcept
+        {
+            if (this != &Other)
+            {
+                Release();
+                static_cast<FGPUAllocation&>(*this) = Other;
+                Other.Forget();
+            }
+            return *this;
+        }
+
+        void Release()
+        {
+            if (Gpu != 0)
+            {
+                Retire(static_cast<const FGPUAllocation&>(*this));
+            }
+            Forget();
+        }
+
+    private:
+        void Forget()
+        {
+            static_cast<FGPUAllocation&>(*this) = {};
+        }
+    };
+
+    // An owned allocation retires itself, so retiring it here would retire it twice once it releases.
+    void Retire(const FUniqueGPUAllocation& Memory) = delete;
+
     enum class EQueueType : uint8
     {
         Graphics,
@@ -637,6 +691,9 @@ namespace Lumina::RHI
 
     // The most one of SliceCount ring slices may take of a small CPU-visible aperture, or no limit with ReBAR.
     RUNTIME_API uint64         GetCPUWriteSliceCap(uint32 SliceCount);
+
+    // Has the loader find and load the GPU drivers, from any thread, so the CreateDevice that follows meets them already in memory.
+    RUNTIME_API void        PreloadDriver();
 
     RUNTIME_API void        CreateDevice(const FDeviceDesc& Desc = {});
     RUNTIME_API void        FreeDevice();

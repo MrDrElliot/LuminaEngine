@@ -33,7 +33,7 @@ namespace Lumina
         static FOnceFlag Flag;
         CallOnce(Flag, []()
         {
-            Singleton = NewObject<CComponentVisualizerRegistry>();
+            Singleton = NewRootedObject<CComponentVisualizerRegistry>();
         });
 
         return *Singleton;

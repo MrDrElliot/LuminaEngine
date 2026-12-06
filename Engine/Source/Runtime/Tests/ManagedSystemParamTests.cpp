@@ -113,7 +113,7 @@ TEST_F(FManagedSystemParamTest, CSharpFieldsDeclareBindAndIterateLikeCppMembers)
     ECS::SendEvent(World->GetEvents(), Jump);
     World->FlushCommands();
 
-    int32 Results[12] = {};
+    int32 Results[17] = {};
     ASSERT_EQ(Run(Managed, (uint32)Mover, (uint32)Disabled, Results), 1);
     EXPECT_EQ(Results[0], 1) << "ForEach visits only the entity that has every include, and skips the disabled one by default";
     EXPECT_EQ(Results[1], 1) << "ParallelForEach sees the same matches";
@@ -127,6 +127,12 @@ TEST_F(FManagedSystemParamTest, CSharpFieldsDeclareBindAndIterateLikeCppMembers)
     EXPECT_EQ(Results[9], 0) << "Contains honours With";
     EXPECT_EQ(Results[10], 1) << "a struct callback walks the same rows and its count comes back through the ref";
     EXPECT_EQ(Results[11], 2) << "Allow walks the disabled entity too";
+    EXPECT_EQ(Results[12], 1) << "foreach deconstructs the same single row";
+    EXPECT_EQ(Results[13], 1) << "a struct callback's parallel walk sees the same matches";
+    EXPECT_EQ(Results[14], 1) << "leaving a foreach early releases its walk";
+    EXPECT_EQ(Results[15], 0) << "IsEmpty answers for the whole match, With included";
+    EXPECT_EQ(Results[16], 0) << "TryGet refuses an entity the query does not match, though it holds the component";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Mover).GetLocation().y, 2.0f, 1e-4f) << "a foreach row's Write term writes the pool in place";
     EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Mover).GetLocation().x, 1.0f, 1e-4f) << "a Write term writes the pool in place";
     EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Disabled).GetLocation().x, 0.0f, 1e-4f);
 
@@ -212,4 +218,112 @@ TEST_F(FManagedSystemParamTest, CSharpQuerySurvivesMidWalkStructuralChanges)
     EXPECT_EQ(Visited, ExpectedVisits);
     EXPECT_DOUBLE_EQ(Sum, Expected);
     EXPECT_TRUE(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Spawned[0])).GetLocation().x == 0.0f) << "an entity the walk never matched is untouched";
+}
+
+// A cached probe that outlived a pool's growth, a removal or a pool made later would read stale memory or a stale answer.
+TEST_F(FManagedSystemParamTest, CSharpQueryLookupFollowsItsPoolsBetweenCalls)
+{
+    using FLookupFn = void(*)(void*, void*, uint32, uint32*, int32, int32*);
+    auto* Lookup = (FLookupFn)DotNet::ResolveManagedExport("Test_QueryLookupFollowsItsPools");
+    ASSERT_NE(Lookup, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ManagedQueryLookupWorld"), FGuid::New(), OF_Transient));
+    TStrongObjectPtr<CEntitySystemTest> System(NewObject<CEntitySystemTest>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    System->SetOwningWorld(World.Get());
+    System->ConfigureSystem();
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    ASSERT_EQ(Registry.FindStorage(ECS::GetComponentTypeID<SLifetimeComponent>()), nullptr) << "the With pool has to be missing when the first lookup caches its probes";
+
+    const ECS::FEntity Probe = Registry.Create();
+    Registry.Emplace<STransformComponent>(Probe).SetLocation(FVector3(3.0f, 0.0f, 0.0f));
+    Registry.Emplace<SNameComponent>(Probe);
+
+    // Bare and far past the first sparse page, so giving them transforms moves that pool's page table and payload.
+    constexpr int32 kSparsePagesToCross = 3;
+    while (Registry.Create().GetIndex() < (uint32)(ECS::FSparseSet::SparsePageSize * kSparsePagesToCross))
+    {
+    }
+    TVector<uint32> Spawned;
+    for (int32 i = 0; i < 1024; ++i)
+    {
+        const ECS::FEntity Entity = Registry.Create();
+        Registry.Emplace<SNameComponent>(Entity);
+        Spawned.Add((uint32)Entity);
+    }
+
+    int32 Results[9] = {};
+    Lookup(System.Get(), World.Get(), (uint32)Probe, Spawned.GetData(), Spawned.Num(), Results);
+    EXPECT_EQ(Results[0], 0) << "no entity matches while the With pool does not exist";
+    EXPECT_EQ(Results[1], 3) << "a read lookup reaches the entity's own row";
+    EXPECT_EQ(Results[2], 1) << "a pool made after the probes were cached is found";
+    EXPECT_EQ(Results[3], 3) << "the row is read from where the pool moved to";
+    EXPECT_EQ(Results[4], 0) << "an include removed since the last lookup ends the match";
+    EXPECT_EQ(Results[5], 0);
+    EXPECT_EQ(Results[6], 1) << "and adding it back restores it";
+    EXPECT_EQ(Results[7], 0) << "disabling the entity takes it out of a default query";
+    EXPECT_EQ(Results[8], 1) << "while Allow still reaches it";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Spawned[0])).GetLocation().x, 9.0f, 1e-4f) << "a write lookup lands in the grown pool";
+}
+
+// A world lookup resolves a pool once and then reads it in place, so growth, removal, tracking starting and a registry swap all have to reach it.
+TEST_F(FManagedSystemParamTest, CSharpWorldLookupsFollowTheirPools)
+{
+    using FLookupFn = void(*)(void*, uint32, uint32*, int32, int32, int32*);
+    auto* Lookup = (FLookupFn)DotNet::ResolveManagedExport("Test_WorldLookupsFollowTheirPools");
+    ASSERT_NE(Lookup, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ManagedWorldLookupWorld"), FGuid::New(), OF_Transient));
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    ASSERT_EQ(Registry.FindStorage(ECS::GetComponentTypeID<SLifetimeComponent>()), nullptr);
+
+    const ECS::FEntity Probe = Registry.Create();
+    Registry.Emplace<STransformComponent>(Probe).SetLocation(FVector3(3.0f, 0.0f, 0.0f));
+    Registry.Emplace<SNameComponent>(Probe);
+
+    constexpr int32 kSparsePagesToCross = 3;
+    while (Registry.Create().GetIndex() < (uint32)(ECS::FSparseSet::SparsePageSize * kSparsePagesToCross))
+    {
+    }
+    TVector<uint32> Spawned;
+    for (int32 i = 0; i < 1024; ++i)
+    {
+        Spawned.Add((uint32)Registry.Create());
+    }
+
+    int32 Results[9] = {};
+    Lookup(World.Get(), (uint32)Probe, Spawned.GetData(), Spawned.Num(), 0, Results);
+    EXPECT_EQ(Results[0], 0) << "no entity has a component whose pool does not exist";
+    EXPECT_EQ(Results[1], 3);
+    EXPECT_EQ(Results[2], 1) << "a pool made after the first lookup is found";
+    EXPECT_EQ(Results[3], 3) << "the row is read from where the pool moved to";
+    EXPECT_EQ(Results[4], 3) << "a kept reference finds the moved row";
+    EXPECT_EQ(Results[5], 0) << "a removal is seen by the next lookup";
+    EXPECT_EQ(Results[6], 0);
+    EXPECT_EQ(Results[7], 0);
+    EXPECT_EQ(Results[8], 1) << "a tag's pool answers too";
+    EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(ECS::FEntity(Spawned[0])).GetLocation().x, 9.0f, 1e-4f) << "a write lands in the grown pool";
+
+    // Tracking starts after the lookup resolved the pool as untracked, and the next write still has to stamp.
+    ECS::FSparseSet* Transforms = Registry.FindStorage(ECS::GetComponentTypeID<STransformComponent>());
+    Registry.TrackChanges<STransformComponent>();
+    const uint32 StampBefore = Transforms->GetChangeTickData()[Transforms->FindLiveDense(Probe)];
+    ECS::FSparseSet::AdvanceChangeTick();
+    Lookup(World.Get(), (uint32)Probe, Spawned.GetData(), Spawned.Num(), 1, Results);
+    EXPECT_EQ(Results[0], 5);
+    EXPECT_NE(Transforms->GetChangeTickData()[Transforms->FindLiveDense(Probe)], StampBefore) << "a write through a pool that began tracking is stamped";
+
+    // The swapped-out pools stay alive here, so only the swap itself can tell the lookup to resolve again.
+    ECS::FRegistry Loaded;
+    ECS::FEntity Twin = Loaded.Create();
+    while (Twin != Probe)
+    {
+        Twin = Loaded.Create();
+    }
+    Loaded.Emplace<STransformComponent>(Twin).SetLocation(FVector3(7.0f, 0.0f, 0.0f));
+    Registry.Swap(Loaded);
+    Lookup(World.Get(), (uint32)Probe, Spawned.GetData(), Spawned.Num(), 2, Results);
+    EXPECT_EQ(Results[0], 7) << "a lookup made before a registry swap reads the swapped-in pool";
+    Registry.Swap(Loaded);
 }

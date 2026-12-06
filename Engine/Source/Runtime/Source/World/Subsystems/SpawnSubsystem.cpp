@@ -25,7 +25,7 @@ namespace Lumina
             return ECS::NullEntity;
         }
 
-        FStringView Path = Prefab.GetPath();
+        const FString Path = Prefab.GetPath();
         FAssetDataPtr AssetData = FAssetRegistry::Get().GetAssetByPath(Path);
         if (AssetData == nullptr)
         {
@@ -34,11 +34,7 @@ namespace Lumina
         }
 
         // A cold spawn fans the prefab's closure across the swarm; a resident one takes the lookup.
-        CPrefab* PrefabObject = FindObject<CPrefab>(AssetData->AssetGUID);
-        if (PrefabObject == nullptr)
-        {
-            PrefabObject = LoadObjectGraph<CPrefab>(AssetData->AssetGUID);
-        }
+        CPrefab* PrefabObject = LoadObject<CPrefab>(AssetData->AssetGUID);
         if (PrefabObject == nullptr)
         {
             LOG_WARN("SpawnPrefab: asset '{}' is not a CPrefab", Path);

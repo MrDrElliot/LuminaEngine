@@ -13,49 +13,52 @@ namespace Lumina
 
 namespace Lumina::Object::Internal
 {
-    // Global CObject control block that never reallocates.
-    class FChunkedFixedCObjectArray
+    // Address space for every entry is reserved up front and committed as indices reach it, so an entry never moves and a lookup is one offset.
+    class FCObjectEntryTable
     {
     public:
 
-        static constexpr int32 NumElementsPerChunk = 64 * 1024;
+        // Committed a 64 KB run at a time, a whole number of pages on every platform.
+        static constexpr int32 EntriesPerCommit = 4096;
 
     private:
 
-        FCObjectEntry** Objects = nullptr;
-    
+        FCObjectEntry* Entries = nullptr;
+        void* Reservation = nullptr;
+        size_t ReservedBytes = 0;
         int32 MaxElements = 0;
         std::atomic<int32> NumElements = 0;
-        int32 MaxChunks = 0;
-        int32 NumChunks = 0;
-    
-        FMutex AllocationMutex;
-    
+        std::atomic<int32> NumCommitted = 0;
+        FMutex CommitMutex;
+
     public:
-        
-        FChunkedFixedCObjectArray() = default;
-        ~FChunkedFixedCObjectArray()
+
+        FCObjectEntryTable() = default;
+        ~FCObjectEntryTable()
         {
             Shutdown();
         }
 
-        LE_NO_COPYMOVE(FChunkedFixedCObjectArray);
+        LE_NO_COPYMOVE(FCObjectEntryTable);
 
-        
         void Initialize(int32 InMaxElements);
-        
+
         void Shutdown();
-    
-        // Chunks are allocated as indices reach them, so the cap costs only the chunk pointer table up front.
-        void EnsureChunkFor(int32 Index);
-    
-        const FCObjectEntry* GetItem(int32 Index) const;
-    
-        FCObjectEntry* GetItem(int32 Index);
-    
+
+        void EnsureCommitted(int32 Index);
+
+        FORCEINLINE const FCObjectEntry* GetItem(int32 Index) const
+        {
+            return (uint32)Index < (uint32)NumCommitted.load(std::memory_order_acquire) ? &Entries[Index] : nullptr;
+        }
+
+        FORCEINLINE FCObjectEntry* GetItem(int32 Index)
+        {
+            return (uint32)Index < (uint32)NumCommitted.load(std::memory_order_acquire) ? &Entries[Index] : nullptr;
+        }
+
         FORCEINLINE int32 GetMaxElements() const { return MaxElements; }
         FORCEINLINE int32 GetNumElements() const { return NumElements.load(std::memory_order_acquire); }
-        FORCEINLINE int32 GetNumChunks() const { return NumChunks; }
 
         // An index never handed out before, or kIndexNone once every slot has been.
         int32 ClaimFreshIndex()
@@ -76,7 +79,10 @@ namespace Lumina::Object::Internal
     class FCObjectArray
     {
     private:
-        
+
+        // Reserved as address space up front, so the cap costs nothing until objects reach it.
+        static constexpr int32      MaxObjects = 4'194'304;
+
         // Delays slot reuse so a stale reference meets an empty slot, not an address-identical stranger.
         static constexpr int32      QuarantineCapacity = 1024;
 
@@ -91,14 +97,21 @@ namespace Lumina::Object::Internal
             int32           QuarantineCursor = 0;
         };
 
-        FRecursiveMutex             Mutex;
-        FChunkedFixedCObjectArray   ChunkedArray;
+        FCObjectEntryTable          EntryTable;
         mutable FSlotShard          SlotShards[SlotShardCount];
 
+        // Objects whose last strong reference went, destroyed at the next drain on the game thread rather than inside the release.
+        FMutex                      PendingDestroyMutex;
+        TVector<CObjectBase*>       PendingDestroys;
+
+        // Written by a script reload on the game thread and read by weak resolves on any thread.
+        mutable FSharedMutex        RedirectMutex;
         THashMap<FObjectHandle, FObjectHandle> ReinstanceRedirects;
+        TAtomic<bool>               bHasRedirects{ false };
+
         TVector<IObjectReferenceProvider*> ReferenceProviders;
         bool                        bInitialized = false;
-        bool                        bShuttingDown = false;
+        TAtomic<bool>               bShuttingDown{ false };
     
     public:
         FCObjectArray() = default;
@@ -106,7 +119,7 @@ namespace Lumina::Object::Internal
 
         LE_NO_COPYMOVE(FCObjectArray);
 
-        void AllocateObjectPool(int32 InMaxCObjects);
+        void AllocateObjectPool();
 
         // Arms the shutdown guard so releasing the root set stops destroying objects individually. Idempotent.
         void BeginShutdown();
@@ -126,6 +139,8 @@ namespace Lumina::Object::Internal
 
         CObjectBase* ResolveRedirect(const FObjectHandle& Handle) const;
 
+        bool IsGone(const FCObjectEntry* Item, const CObjectBase* Object) const;
+
         FSlotShard& SlotShardForThisThread() const;
 
         // Only once no fresh index is left, since capacity beats the quarantine window.
@@ -144,34 +159,28 @@ namespace Lumina::Object::Internal
 
         void ReportUnbalancedRelease(const char* Site, const CObjectBase* Object) const;
 
+        // Frees Object once its claim is won, which unforced needs no strong reference left and forced takes regardless.
         bool DestroyClaimed(CObjectBase* Object, bool bForced, const char* Site);
 
         // What a release that left no strong reference does, which spares an export its package still has to save.
         bool DestroyReleased(CObjectBase* Object);
 
+        // Destroys until nothing is queued, cascades included.
+        void FlushPendingDestroys();
+
         // Entries outlive every object, so a reference caching one refcounts without touching object memory.
         FCObjectEntry* GetEntry(const CObjectBase* Object) const;
 
         // Releases through the entry rather than the object, and destroys at zero.
-        bool ReleaseStrongRefEntry(FCObjectEntry* Entry, const CObjectBase* Expected);
-
-        void AddStrongRef(CObjectBase* Object);
+        bool ReleaseStrongRefEntry(FCObjectEntry* Entry, uint32 GenerationTag);
 
         bool ReleaseStrongRef(CObjectBase* Object);
 
         // The only safe weak to strong upgrade, serialized with the destroy decision, and null once the slot was freed or reused.
         CObjectBase* TryAddStrongRef(const FObjectHandle& Handle);
 
-        // Frees Object iff nothing holds a strong ref, via one atomic claim only one caller can win.
-        bool ConditionalDestroy(CObjectBase* Object);
-
-        // Frees Object whatever its strong count says, still exactly once, for shutdown and reinstancing only.
-        bool ForceDestroy(CObjectBase* Object);
-
         // Claims the destroy for the shutdown sweep, which frees the object itself rather than via ForceDestroy.
         bool TryClaimDestroyForShutdown(CObjectBase* Object);
-
-        bool IsReferencedByIndex(int32 Index) const;
 
         int32 GetStrongRefCountByIndex(int32 Index) const;
 
@@ -179,7 +188,7 @@ namespace Lumina::Object::Internal
 
         int32 GetMaxObjects() const;
 
-        FORCEINLINE bool IsShuttingDown() const { return bShuttingDown; }
+        FORCEINLINE bool IsShuttingDown() const { return bShuttingDown.load(std::memory_order_acquire); }
 
         // The holders the reflected graph cannot reach on its own, such as an ECS registry or an editor selection.
         NODISCARD TVector<IObjectReferenceProvider*>& GetReferenceProviders() { return ReferenceProviders; }
@@ -188,10 +197,10 @@ namespace Lumina::Object::Internal
         requires std::is_invocable_v<Func, CObjectBase*, int32>
         void ForEachObject(Func&& Function) const
         {
-            const int32 MaxElements = ChunkedArray.GetNumElements();
+            const int32 MaxElements = EntryTable.GetNumElements();
             for (int32 Index = 0; Index < MaxElements; ++Index)
             {
-                const FCObjectEntry* Entry = ChunkedArray.GetItem(Index);
+                const FCObjectEntry* Entry = EntryTable.GetItem(Index);
                 if (!Entry || !Entry->GetObj())
                 {
                     continue;
@@ -211,7 +220,7 @@ namespace Lumina::Object::Internal
         }
     };
 
-    RUNTIME_API void AllocateObjectPool(int32 MaxObjects);
+    RUNTIME_API void AllocateObjectPool();
     RUNTIME_API void BeginShutdown();
     RUNTIME_API void Shutdown();
     RUNTIME_API FObjectHandle AllocateObject(CObjectBase* Object);
@@ -219,6 +228,7 @@ namespace Lumina::Object::Internal
     RUNTIME_API void AddReinstanceRedirects(const THashMap<FObjectHandle, FObjectHandle>& Redirects);
     RUNTIME_API FObjectHandle GetHandleByIndex(int32 Index);
     RUNTIME_API bool ReleaseStrongRef(CObjectBase* Object);
+    RUNTIME_API void FlushPendingDestroys();
     RUNTIME_API bool ConditionalDestroy(CObjectBase* Object);
     RUNTIME_API bool ForceDestroy(CObjectBase* Object);
     RUNTIME_API bool TryClaimDestroyForShutdown(CObjectBase* Object);

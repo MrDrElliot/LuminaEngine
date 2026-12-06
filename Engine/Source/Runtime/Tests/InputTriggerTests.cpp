@@ -191,6 +191,29 @@ TEST_F(InputTriggerTests, BufferedPressOutlivesTheReleaseUntilConsumedOrExpired)
     EXPECT_FALSE(Context.ConsumeBufferedPress(JumpIndex));
 }
 
+TEST_F(InputTriggerTests, ConsumedActionHidesItsEdgesForTheFrameAndStaysDown)
+{
+    SInputAction Pause = MakeDigital("Pause", Lumina::EKey::Escape);
+    Pause.BufferTime = 0.25f;
+    Author({ Pause });
+    FInputContext Context;
+    const int32 PauseIndex = FInputActionMap::Get().FindActionIndex(FName("Pause"));
+
+    PressKey(Context, Lumina::EKey::Escape);
+    Tick(Context);
+    ASSERT_TRUE(ActionState("Pause", Context).IsPressed());
+
+    EXPECT_TRUE(Context.ConsumeAction(PauseIndex));
+    EXPECT_FALSE(ActionState("Pause", Context).IsPressed());
+    EXPECT_FALSE(ActionState("Pause", Context).IsBuffered());
+    EXPECT_TRUE(ActionState("Pause", Context).IsDown()) << "only the edges are taken";
+    EXPECT_FALSE(Context.ConsumeAction(PauseIndex)) << "nothing is left to take";
+
+    ReleaseKey(Context, Lumina::EKey::Escape);
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Pause", Context).IsReleased()) << "the next frame's release still arrives";
+}
+
 TEST_F(InputTriggerTests, ChordActionNeedsItsPartnerDown)
 {
     SInputAction Special = MakeDigital("Special", Lumina::EKey::E);

@@ -55,44 +55,6 @@ namespace Lumina
         return true;
     }
 
-    CObject* CObject::Duplicate()
-    {
-        CObject* Duplicate = NewObject(GetClass(), GetPackage());
-        if (Duplicate == nullptr)
-        {
-            return nullptr;
-        }
-        if (CClass* Class = GetClass())
-        {
-            for (FProperty* Current : Class->GetProperties())
-            {
-                if (Current->IsDuplicateTransient())
-                {
-                    continue;
-                }
-                
-                
-                TVector<uint8> Bytes;
-                
-                {
-                    void* ValuePtr = Current->GetValuePtr<void>(this);
-                    FMemoryWriter Writer(Bytes);
-                    FObjectProxyArchiver WriterProxy(Writer, true);
-                    Current->Serialize(WriterProxy, ValuePtr);
-                }
-
-                {
-                    void* ValuePtr = Current->GetValuePtr<void>(Duplicate);
-                    FMemoryReader Reader(Bytes);
-                    FObjectProxyArchiver ReaderProxy(Reader, true);
-                    Current->Serialize(ReaderProxy, ValuePtr);
-                }
-            }
-        }
-        
-        return Duplicate;
-    }
-
     void CObject::CopyPropertiesTo(CObject* Other, const THashMap<CObject*, CObject*>* Remap)
     {
         ASSERT(Other->GetClass() == GetClass());

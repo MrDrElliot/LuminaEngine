@@ -133,7 +133,7 @@ namespace
             : Scenario(InScenario), Count(InCount)
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("CharacterCrowdBenchWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("CharacterCrowdBenchWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);

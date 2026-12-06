@@ -5,11 +5,14 @@
 #include "Core/Object/Class.h"
 #include "Memory/Memory.h"
 #include "Scripting/DotNet/DotNetHost.h"
+#include "Scripting/DotNet/LayoutRegistry.h"
 #include "World/ECS/CommandBus.h"
 #include "World/ECS/Registry.h"
 
 namespace Lumina
 {
+    LE_REGISTER_LAYOUT_FIELDS("FGameplayMessage", FGameplayMessage, Type, Payload, Size, Kind, Channel, Source, Target, Pad);
+
     namespace
     {
         constexpr uint32 kMaxTagDepth = 32;

@@ -287,7 +287,7 @@ namespace
             ASSERT_NE(Package, nullptr) << Tag;
 
             CParticleEmitter* Emitter = Cast<CParticleEmitter>(
-                NewObject(CParticleEmitter::StaticClass(), Package, ExportName, Guid));
+                NewObjectUnowned(CParticleEmitter::StaticClass(), Package, ExportName, Guid));
             ASSERT_NE(Emitter, nullptr) << Tag;
 
             Emitter->NoiseScale          = 7.25f;
@@ -347,7 +347,7 @@ TEST(PackageNameTable, AContainerReaderDecodesTheExportTableWithoutAPackage)
         CPackage* Package = CPackage::CreatePackage(Path);
         ASSERT_NE(Package, nullptr);
 
-        CObject* Emitter = NewObject(CParticleEmitter::StaticClass(), Package, ExportName, FGuid::New());
+        CObject* Emitter = NewObjectUnowned(CParticleEmitter::StaticClass(), Package, ExportName, FGuid::New());
         ASSERT_NE(Emitter, nullptr);
         Guid = Emitter->GetGUID();
 
@@ -407,7 +407,7 @@ namespace
 
         {
             CPackage* Package = CPackage::CreatePackage(Path);
-            EXPECT_NE(NewObject(CParticleEmitter::StaticClass(), Package, "Graph", Guid), nullptr) << Tag;
+            EXPECT_NE(NewObjectUnowned(CParticleEmitter::StaticClass(), Package, "Graph", Guid), nullptr) << Tag;
             EXPECT_TRUE(CPackage::SavePackage(Package, Path)) << Tag;
             Package->Unload();
         }
@@ -452,7 +452,7 @@ TEST(PackageNameTable, AContainerReadWithoutItsNameTableDoesNotInventNames)
     {
         CPackage* Package = CPackage::CreatePackage(Path);
         ASSERT_NE(Package, nullptr);
-        ASSERT_NE(NewObject(CParticleEmitter::StaticClass(), Package, "Unscanned", FGuid::New()), nullptr);
+        ASSERT_NE(NewObjectUnowned(CParticleEmitter::StaticClass(), Package, "Unscanned", FGuid::New()), nullptr);
         ASSERT_TRUE(CPackage::SavePackage(Package, Path));
         Package->Unload();
     }
@@ -484,8 +484,8 @@ namespace
 
         CPackage* Package = CPackage::CreatePackage(Path);
         ASSERT_NE(Package, nullptr) << Path;
-        CWorld* World = Cast<CWorld>(NewObject(CWorld::StaticClass(), Package, "Map", WorldGuid));
-        CPhysicsMaterial* Material = Cast<CPhysicsMaterial>(NewObject(CPhysicsMaterial::StaticClass(), Package, "Shape", MaterialGuid));
+        CWorld* World = Cast<CWorld>(NewObjectUnowned(CWorld::StaticClass(), Package, "Map", WorldGuid));
+        CPhysicsMaterial* Material = Cast<CPhysicsMaterial>(NewObjectUnowned(CPhysicsMaterial::StaticClass(), Package, "Shape", MaterialGuid));
         ASSERT_NE(World, nullptr) << Path;
         ASSERT_NE(Material, nullptr) << Path;
 
@@ -620,7 +620,7 @@ TEST(WorldLoad, ComponentsWithRemovedPropertiesStillLoad)
     STransformComponent::StaticStruct();
     RegisterPendingTypes();
 
-    CWorld* Source = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* Source = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ECS::FRegistry& SourceRegistry = Source->GetEntityRegistry();
     const ECS::FEntity Entity = SourceRegistry.Create();
     SSphereColliderComponent& Sphere = SourceRegistry.Emplace<SSphereColliderComponent>(Entity);
@@ -642,7 +642,7 @@ TEST(WorldLoad, ComponentsWithRemovedPropertiesStillLoad)
     }
 
     Logging::ClearLogQueue();
-    CWorld* Loaded = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* Loaded = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     {
         FMemoryReader Reader(Bytes);
         FInProcessObjectArchiver Proxy(Reader);

@@ -232,7 +232,7 @@ namespace Lumina
          * Builds the scene prefab from SourceData.SceneNodes and the meshes just created. ResourceToMesh is
          * indexed by FMeshImportData::Resources index. Returns null when the source has no usable hierarchy.
          */
-        CPrefab* BuildScenePrefab(const FFixedString& PackagePath, FStringView PrefabName,
+        TStrongObjectPtr<CPrefab> BuildScenePrefab(const FFixedString& PackagePath, FStringView PrefabName,
                                   const TVector<CMesh*>& ResourceToMesh) const;
 
         /** Source directional intensity -> engine directional intensity, including the LightIntensityScale trim. */

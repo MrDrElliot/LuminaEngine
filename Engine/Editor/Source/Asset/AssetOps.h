@@ -41,11 +41,6 @@ namespace Lumina::AssetOps
         }
     };
 
-    // Mount roots the editor refuses to rename, move or delete.
-    NODISCARD EDITOR_API bool IsProtectedRoot(FStringView VirtualPath);
-
-    // A mount root holds Content and Scripts, so an asset placed directly in one lands where nothing scans.
-    NODISCARD EDITOR_API bool IsAssetLocation(FStringView VirtualPath);
 
     // Every file at or under VirtualPath that is read-only on disk, which move, rename and delete leave alone.
     NODISCARD EDITOR_API TVector<FString> FindReadOnlyFiles(FStringView VirtualPath);

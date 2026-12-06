@@ -42,9 +42,9 @@ namespace Lumina
         return bConfirm;
     }
 
-    CObject* CBlendSpaceFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CBlendSpaceFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CBlendSpace* NewBlendSpace = NewObject<CBlendSpace>(Package, Name);
+        TStrongObjectPtr<CBlendSpace> NewBlendSpace = NewObject<CBlendSpace>(Package, Name);
 
         if (SelectedSkeletonGUID.IsValid())
         {

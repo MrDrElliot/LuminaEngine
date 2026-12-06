@@ -57,7 +57,7 @@ namespace LuminaSaveGameTests
         RegisterPendingTypes();
         FLevel Level;
         // One name for every load, since a save game keys a world's state by its level name.
-        Level.World = NewObject<CWorld>(nullptr, FName("SaveGameTestLevel"), FGuid::New(), OF_Transient);
+        Level.World = NewObjectUnowned<CWorld>(nullptr, FName("SaveGameTestLevel"), FGuid::New(), OF_Transient);
         ECS::FRegistry& R = Level.Registry();
 
         // What InitializeWorld gives a real world, so scripts find it and the save events reach them.
@@ -127,8 +127,8 @@ namespace LuminaSaveGameTests
         Chest.NotSaved    = 99;
 
         // Two objects that point at each other, so the inline writer has a cycle to keep.
-        CSaveGameTestObject* Sword = NewObject<CSaveGameTestObject>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-        CSaveGameTestObject* Sheath = NewObject<CSaveGameTestObject>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CSaveGameTestObject> Sword = NewObject<CSaveGameTestObject>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CSaveGameTestObject> Sheath = NewObject<CSaveGameTestObject>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         Sword->Label = "Sword";
         Sword->Count = 2;
         Sword->Next = Sheath;
@@ -327,7 +327,7 @@ TEST(SaveGame, ADamagedWorldStateFailsWithoutTouchingTheWorld)
 TEST(SaveGame, ARespawnedComponentThatNoLongerExistsWarnsAndTheRestOfTheRecordStillReads)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTest"), FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTest"), FGuid::New(), OF_Transient);
     ECS::FRegistry& R = World->GetEntityRegistry();
 
     const ECS::FEntity Orphan = Spawn(R, "Orphan");
@@ -352,7 +352,7 @@ TEST(SaveGame, ARespawnedComponentThatNoLongerExistsWarnsAndTheRestOfTheRecordSt
     ASSERT_NE(FoundAt, Constants::kIndexNone);
     Memory::Memcpy(Bytes.GetData() + FoundAt, Replacement.GetData(), Replacement.Len());
 
-    CWorld* Fresh = NewObject<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTestFresh"), FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> Fresh = NewObject<CWorld>(nullptr, FName("SaveGameRespawnMissingComponentTestFresh"), FGuid::New(), OF_Transient);
     ECS::FRegistry& FR = Fresh->GetEntityRegistry();
 
     Logging::ClearLogQueue();
@@ -374,7 +374,7 @@ TEST(SaveGame, SaveGameObjectRoundTripsWithItsWorlds)
     FLevel Session = LoadLevel();
     Play(Session);
 
-    CSaveGameTest* Game = NewObject<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Game->Score = 4200;
     Game->PlayerName = "Ada";
     Game->SessionOnly = 9;
@@ -387,10 +387,10 @@ TEST(SaveGame, SaveGameObjectRoundTripsWithItsWorlds)
     EXPECT_EQ(Game->BeforeSaveCount, 1);
     EXPECT_GT(Game->SavedUnixTime, 0);
 
-    CSaveGame* LoadedBase = CSaveGameLibrary::LoadGameFromBytes(Bytes);
+    TStrongObjectPtr<CSaveGame> LoadedBase = CSaveGameLibrary::LoadGameFromBytes(Bytes);
     ASSERT_NE(LoadedBase, nullptr);
     ASSERT_EQ(LoadedBase->GetClass(), CSaveGameTest::StaticClass());
-    CSaveGameTest* Loaded = static_cast<CSaveGameTest*>(LoadedBase);
+    CSaveGameTest* Loaded = static_cast<CSaveGameTest*>(LoadedBase.Get());
     EXPECT_EQ(Loaded->Score, 4200);
     EXPECT_EQ(Loaded->PlayerName, "Ada");
     EXPECT_EQ(Loaded->SessionOnly, 9);
@@ -413,7 +413,7 @@ TEST(SaveGame, BytesThatAreNotASaveAreRefused)
     EXPECT_EQ(CSaveGameLibrary::LoadGameFromBytes(Garbage), nullptr);
     EXPECT_EQ(CSaveGameLibrary::LoadGameFromBytes(TVector<uint8>()), nullptr);
 
-    CSaveGameTest* Game = NewObject<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     TVector<uint8> Bytes;
     ASSERT_TRUE(CSaveGameLibrary::SaveGameToBytes(Game, Bytes));
     Bytes.SetNum(Bytes.Num() / 2);
@@ -452,8 +452,8 @@ namespace LuminaSaveGameTests
 
         FRunningWorld()
         {
-            Listener = NewObject<CSaveGameTestSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-            Saver = NewObject<CSaveGameSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            Listener = NewObjectUnowned<CSaveGameTestSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            Saver = NewObjectUnowned<CSaveGameSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             for (CEntitySystem* System : { (CEntitySystem*)Listener, (CEntitySystem*)Saver })
             {
                 System->SetOwningWorld(Level.World);
@@ -491,7 +491,7 @@ TEST(SaveGame, RequestsRunAtTheSystemUpdateAndReportThroughEventsAndSystems)
 
     FRunningWorld Session;
     Play(Session.Level);
-    CSaveGameTest* Game = NewObject<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Game->Score = 77;
 
     Session.Level.World->GetSaveGames()->RequestSaveGame(Game, Slot, 0);

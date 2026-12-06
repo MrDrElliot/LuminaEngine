@@ -23,7 +23,7 @@ namespace
         CComponentRefScriptTest::StaticClass()->GetDefaultObject();
 
         // InitializeWorld is what registers the world with its registry, and a bare test world never runs it.
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
         return World;
     }

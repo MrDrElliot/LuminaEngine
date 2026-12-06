@@ -6,7 +6,7 @@
 
 namespace Lumina
 {
-    CObject* CMaterialFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CMaterialFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CMaterial>(Package, Name);
     }

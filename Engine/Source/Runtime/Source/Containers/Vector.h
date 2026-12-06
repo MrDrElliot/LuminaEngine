@@ -9,6 +9,7 @@
 #include "ContainerTraits.h"
 #include "ElementOps.h"
 #include "Memory/Construct.h"
+#include "Memory/Swap.h"
 
 namespace Lumina::Containers
 {
@@ -791,7 +792,7 @@ namespace Lumina::Containers
             LUMINA_CONTAINER_CHECK(IsValidIndex(FirstIndex) && IsValidIndex(SecondIndex));
             if (FirstIndex != SecondIndex)
             {
-                ElementOps::SwapElements(Elements[FirstIndex], Elements[SecondIndex]);
+                Memory::Swap(Elements[FirstIndex], Elements[SecondIndex]);
             }
         }
 

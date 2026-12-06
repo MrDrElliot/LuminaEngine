@@ -46,7 +46,7 @@ TEST(NamelessAsset, AFileWhoseObjectDoesNotCarryItsNameCanStillBeDeleted)
 
     CPackage* Package = CPackage::CreatePackage(kSaved);
     ASSERT_NE(Package, nullptr);
-    NewObject<CStaticMesh>(Package, FName("SM_Mech"));
+    NewObjectUnowned<CStaticMesh>(Package, FName("SM_Mech"));
     ASSERT_TRUE(CPackage::SavePackage(Package, "/NamelessAssetTests/Mech01/SM_Mech.lasset"));
 
     TVector<uint8> Bytes;

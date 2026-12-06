@@ -19,7 +19,7 @@ namespace
         FEmitterFixture()
         {
             RegisterPendingTypes();
-            Emitter = NewObject<CParticleEmitter>(CPackage::CreatePackage("/Game/Tests/EditConditionEmitter"), "Emitter");
+            Emitter = NewObjectUnowned<CParticleEmitter>(CPackage::CreatePackage("/Game/Tests/EditConditionEmitter"), "Emitter");
         }
 
         bool Shown(const char* Name) const
@@ -113,7 +113,7 @@ TEST(PropertyValidation, AnEmitterRefusesAMaterialOutsideTheParticleDomain)
     FProperty* Property = CParticleEmitter::StaticClass()->GetProperty("Material");
     ASSERT_NE(Property, nullptr);
 
-    CMaterial* Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationMaterial"), "Material");
+    TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationMaterial"), "Material");
     const TStrongObjectPtr<CObject> Candidate(Material);
 
     Material->MaterialType = EMaterialType::PBR;
@@ -134,7 +134,7 @@ TEST(PropertyValidation, CheckCurrentReadsTheHeldValue)
     FProperty* Property = CParticleEmitter::StaticClass()->GetProperty("Material");
     ASSERT_NE(Property, nullptr);
 
-    CMaterial* Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationHeldMaterial"), "Material");
+    TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationHeldMaterial"), "Material");
     F.Emitter->Material = Material;
     EXPECT_FALSE(PropertyValidation::CheckCurrent(Property, F.Emitter).IsEmpty()) << "a new material is PBR";
 
@@ -146,7 +146,7 @@ TEST(PropertyValidation, CheckCurrentReadsTheHeldValue)
 TEST(PropertyValidation, AnEmitterHoldingARefusedMaterialIsNotSimulated)
 {
     FEmitterFixture F;
-    CMaterial* Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationSimulatedMaterial"), "Material");
+    TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>(CPackage::CreatePackage("/Game/Tests/ValidationSimulatedMaterial"), "Material");
     F.Emitter->Material = Material;
 
     Material->MaterialType = EMaterialType::PBR;

@@ -255,7 +255,7 @@ namespace Lumina
 
     CParticleEmitter* CParticleSystem::AddEmitter()
     {
-        CParticleEmitter* Emitter = NewObject<CParticleEmitter>(GetPackage());
+        TStrongObjectPtr<CParticleEmitter> Emitter = NewObject<CParticleEmitter>(GetPackage());
         if (Emitter == nullptr)
         {
             return nullptr;
@@ -283,7 +283,7 @@ namespace Lumina
         Emitter->EmitterName = Candidate;
 
         Emitters.Add(Emitter);
-        return Emitter;
+        return Emitter.Get();
     }
 
     bool CParticleSystem::RemoveEmitter(CParticleEmitter* Emitter)

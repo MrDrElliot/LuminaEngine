@@ -16,7 +16,7 @@ namespace
     {
         FInputViewportRegistry& Registry = FInputViewportRegistry::Get();
         FInputViewport Viewport;
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
 
         FLeaseFixture()
         {
@@ -99,5 +99,20 @@ TEST(InputModeLeases, ScopedLeaseReleasesOnDestructionAndClearDropsAll)
     Fixture.Leases().AcquireInputMode(EInputMode::GameAndUI, EMouseMode::Hidden);
     Fixture.Leases().ClearInputModes();
     EXPECT_EQ(Fixture.Leases().NumInputModeLeases(), 0);
+    Fixture.ExpectModes(EInputMode::Game, EMouseMode::Captured);
+}
+
+TEST(InputModeLeases, AModeSetUnderALeaseTakesEffectWhenTheLeaseCloses)
+{
+    FLeaseFixture Fixture;
+    Fixture.Leases().SetInputMode(EInputMode::GameAndUI);
+    Fixture.Leases().SetMouseMode(EMouseMode::Normal);
+
+    const uint64 Menu = Fixture.Leases().AcquireInputMode(EInputMode::GameAndUI, EMouseMode::Normal);
+    Fixture.Leases().SetInputMode(EInputMode::Game);
+    Fixture.Leases().SetMouseMode(EMouseMode::Captured);
+    Fixture.ExpectModes(EInputMode::GameAndUI, EMouseMode::Normal);
+
+    EXPECT_TRUE(Fixture.Leases().ReleaseInputMode(Menu));
     Fixture.ExpectModes(EInputMode::Game, EMouseMode::Captured);
 }

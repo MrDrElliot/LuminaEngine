@@ -297,9 +297,8 @@ namespace Lumina
         static FOnceFlag Flag;
         CallOnce(Flag, []()
         {
-            ThumbnailManagerSingleton = NewObject<CThumbnailManager>();
-            ThumbnailManagerSingleton->Initialize();
-            ThumbnailManagerSingleton->AddToRoot();
+            ThumbnailManagerSingleton = NewRootedObject<CThumbnailManager>();
+            ThumbnailManagerSingleton->Initialize();
         });
 
         return *ThumbnailManagerSingleton;
@@ -712,7 +711,7 @@ namespace Lumina
             if (Asset == nullptr && !Request.bLoadAttempted && Loaded < kLoadsPerFrame)
             {
                 Request.bLoadAttempted = true;
-                Request.Pin = LoadObjectGraph<CObject>(Request.GUID);
+                Request.Pin = LoadObject<CObject>(Request.GUID);
                 ++Loaded;
                 Asset = Request.Pin.Get();
                 if (Asset == nullptr)

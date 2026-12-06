@@ -19,9 +19,6 @@
 
 using namespace Lumina;
 
-
-
-
 int LuminaMain(int ArgC, char** ArgV)  // NOLINT(misc-use-internal-linkage)
 {
     // Reversed, the uploader would swallow the crash before anything was written to disk.
@@ -97,7 +94,7 @@ int LuminaMain(int ArgC, char** ArgV)  // NOLINT(misc-use-internal-linkage)
     if (EdEngine.ClaimStartupProject())
     #endif
     {
-        Result = Application.Run(ArgC, ArgV);
+        Result = Application.Run();
     }
 
     #if WITH_EDITOR

@@ -120,6 +120,9 @@ namespace Lumina
         // Clears a buffered press so it acts once, returning whether there was one.
         RUNTIME_API bool ConsumeBufferedPress(int32 ActionIndex);
 
+        // Hides this frame's press, release and tap from whoever reads next, while the action still reads as down.
+        RUNTIME_API bool ConsumeAction(int32 ActionIndex);
+
         // Pushed mapping layers, innermost last, held by name so re-authoring the settings cannot leave a dangling entry.
         const TVector<FName>& GetInputLayers() const { return InputLayers; }
 

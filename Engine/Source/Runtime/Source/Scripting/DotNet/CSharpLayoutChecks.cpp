@@ -49,22 +49,25 @@ namespace Lumina
     LE_REGISTER_LAYOUT("FUIArg",       RmlUi::FUIArg);
     LE_REGISTER_LAYOUT("FUIDataSet",   RmlUi::FUIDataSet);
     LE_REGISTER_LAYOUT("FUIDataEvent", RmlUi::FUIDataEvent);
+    LE_REGISTER_LAYOUT_FIELDS("FUIEventData", RmlUi::FUIEventData, Id, Phase, CurrentElement, TargetElement, MouseX, MouseY, MouseButton, KeyIdentifier, Modifiers, Pad);
     LE_REGISTER_LAYOUT("FIntVector2",  FIntVector2);
     LE_REGISTER_LAYOUT("FIntVector3",  FIntVector3);
 
-    // The managed marshal reads these containers in place by hard-coding their byte layout.
+    // NativeMarshal.cs reads a string and a vector in place, from consts the validator compares with these.
     static_assert(sizeof(size_t) == 8, "NativeMarshal assumes a 64-bit pointer.");
-    static_assert(sizeof(FString) == 16, "NativeMarshal assumes a 16-byte FString (update NativeMarshal.cs).");
-    static_assert(sizeof(TVector<int32>) == 16, "NativeMarshal assumes a 16-byte TVector (update NativeMarshal.cs).");
+    LE_REGISTER_CONSTANT("FString.ModeByte",       FString::InteropModeByte);
+    LE_REGISTER_CONSTANT("FString.HeapFlag",       FString::InteropHeapFlag);
+    LE_REGISTER_CONSTANT("FString.InlineCapacity", FString::InlineCapacityChars);
+    LE_REGISTER_CONSTANT("FString.HeapData",       FString::GetHeapDataOffsetForInterop());
+    LE_REGISTER_CONSTANT("FString.HeapSize",       FString::GetHeapSizeOffsetForInterop());
+    LE_REGISTER_CONSTANT("TVector.Data",           TVector<int32>::GetDataOffsetForInterop());
+    LE_REGISTER_CONSTANT("TVector.Count",          TVector<int32>::GetCountOffsetForInterop());
 
-    // LuminaSharp.VectorOps (ContainerOps.cs) overlays FVectorOps, and TVector.cs calls these three by offset.
-    static_assert(offsetof(FVectorOps, Add) == 16, "VectorOps.Add offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FVectorOps, RemoveAt) == 24, "VectorOps.RemoveAt offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FVectorOps, Reset)    == 32, "VectorOps.Reset offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FVectorOps, DataOffset)   == 100, "VectorOps.DataOffset offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FVectorOps, CountDivisor) == 108, "VectorOps.CountDivisor offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FMapOps, At)   == 72,  "MapOps.At offset drift (update ContainerOps.cs).");
-    static_assert(offsetof(FMapOps, Next) == 120, "MapOps.Next offset drift (update ContainerOps.cs).");
+    // VectorOps and MapOps in ContainerOps.cs overlay these tables and call through them by field.
+    LE_REGISTER_LAYOUT_FIELDS("FVectorOps", FVectorOps, Num, GetData, Add, RemoveAt, Reset, SetNum, Reserve, Swap, ElementSize, ConstructContainer, DestructContainer,
+                              ContainerContext, ContainerSize, DataOffset, CountOffset, CountDivisor);
+    LE_REGISTER_LAYOUT_FIELDS("FMapOps", FMapOps, Num, Add, Find, Remove, Reset, Reserve, ForEach, ConstructKey, DestructKey, At, KeySize, ValueSize, ConstructContainer,
+                              DestructContainer, ContainerContext, ContainerSize, Next);
 
 #if defined(LE_DEBUG) || defined(LE_DEVELOPMENT)
     namespace

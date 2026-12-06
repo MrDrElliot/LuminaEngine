@@ -83,7 +83,7 @@ namespace Lumina::NavTest
         void Create(float Size, float GroundSlab = 256.0f, bool bTerrain = false)
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("NavTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("NavTestWorld"), FGuid::New(), OF_Transient);
             ECS::FRegistry& R = Registry();
             const float Slab = Math::Min(GroundSlab, Size);
             const int32 Slabs = bTerrain ? 0 : Math::Max(1, (int32)(Size / Slab));
@@ -112,14 +112,14 @@ namespace Lumina::NavTest
         void Start(bool bWithPathFollow = false)
         {
             Nav().bBakeRequested = true;
-            System = NewObject<CNavMeshSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CNavMeshSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
             World->Systems.Add(System);
             System->OnStartup(SExclusiveContext(FWorldTestAccess::SystemContext(*World)));
             if (bWithPathFollow)
             {
-                Follow = NewObject<CPathFollowSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+                Follow = NewObjectUnowned<CPathFollowSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
                 Follow->SetOwningWorld(World);
                 Follow->ConfigureSystem();
                 World->Systems.Add(Follow);

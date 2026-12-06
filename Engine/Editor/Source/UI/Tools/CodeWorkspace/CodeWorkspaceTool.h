@@ -3,6 +3,7 @@
 #include "Core/Threading/Atomic.h"
 #include "Core/Threading/Thread.h"
 #include "Platform/Filesystem/DirectoryWatcher.h"
+#include "UI/CodeEditor/CodeDocumentView.h"
 #include "UI/CodeEditor/CodeEditor.h"
 #include "UI/CodeEditor/Languages/CSharpScriptLanguage.h"
 #include "UI/Tools/EditorTool.h"
@@ -40,6 +41,13 @@ namespace Lumina
 
     private:
 
+        enum class EViewMode : uint8
+        {
+            Code,
+            Split,
+            View,
+        };
+
         struct FDocument
         {
             FString                   VirtualPath;
@@ -54,6 +62,9 @@ namespace Lumina
             uint64                    OutlineVersion = ~0ull;
             double                    OutlineCheckedAt = -1.0;
             TVector<FCodeSymbolInfo>  Outline;
+            // What a plugin registered for this kind of file, null for a document that is text alone.
+            TUniquePtr<ICodeDocumentView> View;
+            EViewMode                 ViewMode = EViewMode::Split;
             bool                      bDirty = false;
         };
 
@@ -150,11 +161,13 @@ namespace Lumina
 
         void HandleShortcuts();
         void DrawExplorer();
-        void DrawTree(int32 Node, const FString& Folder);
+        void DrawTree(int32 Node, const FString& InheritedFolder);
         void DrawNewFilePopup();
         void DrawEditorArea();
         void DrawToolbar();
         void DrawStatusBar(FDocument& Document);
+        void DrawViewSwitch(FDocument& Document);
+        void DrawDocumentBody(FDocument& Document, const ImVec2& Size);
         void DrawProblems();
         void DrawSearch();
         void DrawOutline();

@@ -137,11 +137,11 @@ namespace Lumina
 
     void FPose::Swap(FPose& Other)
     {
-        ElementOps::SwapElements(Data, Other.Data);
-        ElementOps::SwapElements(NumBones, Other.NumBones);
-        ElementOps::SwapElements(Stride, Other.Stride);
-        ElementOps::SwapElements(Capacity, Other.Capacity);
-        ElementOps::SwapElements(AdditiveSpace, Other.AdditiveSpace);
+        Memory::Swap(Data, Other.Data);
+        Memory::Swap(NumBones, Other.NumBones);
+        Memory::Swap(Stride, Other.Stride);
+        Memory::Swap(Capacity, Other.Capacity);
+        Memory::Swap(AdditiveSpace, Other.AdditiveSpace);
     }
 
     void FPose::FillIdentity(int32 First, int32 Last)

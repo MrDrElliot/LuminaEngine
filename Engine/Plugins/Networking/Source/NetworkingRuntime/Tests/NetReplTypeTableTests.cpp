@@ -73,7 +73,7 @@ TEST(NetReplTypeTable, ANewSessionSeesATypeReboundAfterTheLastOne)
     const FComponentOps* Ops = Original->GetComponentOps();
     const ECS::FComponentTypeID TypeId = Ops->GetTypeID();
 
-    CStruct* Rebound = NewObject<CStruct>(nullptr, "SNetReplTypeTableReboundComponent");
+    CStruct* Rebound = NewObjectUnowned<CStruct>(nullptr, "SNetReplTypeTableReboundComponent");
     Rebound->AddToRoot();
     Rebound->Size = Original->Size;
     Rebound->Link();

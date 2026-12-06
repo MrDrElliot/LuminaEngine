@@ -14,19 +14,6 @@ namespace Lumina
         }
     }
 
-    FImmediateLineRenderer::~FImmediateLineRenderer()
-    {
-        // Scene teardown already waited the device, so every slot is idle.
-        for (FChannel& Channel : Channels)
-        {
-            Channel.bOpen.store(false, std::memory_order_release);
-            for (uint32 Slot = 0; Slot < kSlots; ++Slot)
-            {
-                FreeSlot(Channel, Slot);
-            }
-        }
-    }
-
     void FImmediateLineRenderer::BeginFrame()
     {
         CurrentSlot = (CurrentSlot + 1) % kSlots;
@@ -261,7 +248,7 @@ namespace Lumina
             FreeSlot(Channel, Slot);
 
             const uint64 Bytes = (uint64)NeededVerts * sizeof(FSimpleElementVertex);
-            const RHI::FGPUAllocation Memory = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::CPUWrite);
+            RHI::FUniqueGPUAllocation Memory = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::CPUWrite);
             if (Memory.Gpu == 0)
             {
                 LOG_ERROR("ImmediateLines: {} KiB CPU-visible allocation failed; debug lines are off this frame.", Bytes / 1024);
@@ -269,7 +256,7 @@ namespace Lumina
             }
 
             RHI::SetDebugName(Memory.Gpu, "Lines.VertexSlot");
-            Channel.SlotMemory[Slot]   = Memory;
+            Channel.SlotMemory[Slot]   = Move(Memory);
             Channel.SlotCapacity[Slot] = NeededVerts;
             Channel.SlotLowUsage[Slot] = 0;
             Channel.bWarnedOverflow    = false;
@@ -283,11 +270,11 @@ namespace Lumina
                 const uint32 Target = Math::Max(NeededVerts, kMinVerts);
                 FreeSlot(Channel, Slot);
 
-                const RHI::FGPUAllocation Memory = RHI::Malloc((uint64)Target * sizeof(FSimpleElementVertex), RHI::kDefaultAlign, RHI::EMemoryType::CPUWrite);
+                RHI::FUniqueGPUAllocation Memory = RHI::Malloc((uint64)Target * sizeof(FSimpleElementVertex), RHI::kDefaultAlign, RHI::EMemoryType::CPUWrite);
                 if (Memory.Gpu != 0)
                 {
                     RHI::SetDebugName(Memory.Gpu, "Lines.VertexSlot");
-                    Channel.SlotMemory[Slot]   = Memory;
+                    Channel.SlotMemory[Slot]   = Move(Memory);
                     Channel.SlotCapacity[Slot] = Target;
                 }
                 Channel.SlotLowUsage[Slot] = 0;
@@ -301,11 +288,7 @@ namespace Lumina
 
     void FImmediateLineRenderer::FreeSlot(FChannel& Channel, uint32 Slot)
     {
-        if (Channel.SlotMemory[Slot].Gpu != 0)
-        {
-            RHI::Retire(Channel.SlotMemory[Slot]);
-        }
-        Channel.SlotMemory[Slot]   = {};
+        Channel.SlotMemory[Slot].Release();
         Channel.SlotCapacity[Slot] = 0;
     }
 }

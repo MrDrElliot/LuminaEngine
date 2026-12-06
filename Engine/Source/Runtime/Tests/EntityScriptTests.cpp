@@ -335,7 +335,7 @@ TEST(EntityScriptUnification, PrefabOverridesTrackAScriptComponentAsOneAtomicVal
     auto MakeScript = []
     {
         return static_cast<CEntityScript*>(
-            NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
+            NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
     };
     auto ValueOf = [](const SEntityScriptComponent& Component)
     {
@@ -374,7 +374,7 @@ TEST(EntityScriptUnification, DetachSkipsAScriptThatNeverAttached)
     ECS::FRegistry Registry{};
     const ECS::FEntity Entity = Registry.Create();
 
-    CObject* Created = NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Created = NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
     CEntityScriptTest* Unadopted = static_cast<CEntityScriptTest*>(Created);
     ASSERT_NE(Unadopted, nullptr);
     Registry.GetOrEmplace<SEntityScriptComponent>(Entity).Scripts.Add(Unadopted);
@@ -576,6 +576,32 @@ TEST(EntityScriptUnification, AMintedClassOptsInThroughItsFlag)
     {
         EXPECT_EQ(Script->UpdateCount, 2);
     }
+}
+
+// A pause menu's script keeps updating while every other script in the paused world waits.
+TEST(EntityScriptUnification, OnlyAClassThatOptsInUpdatesWhilePaused)
+{
+    ECS::FRegistry Registry{};
+    CEntityScriptTest*         Waiting = AttachMintedTestScript(Registry, Registry.Create(), "EntityScript_GTestPausedWaits");
+    CParallelEntityScriptTest* Menu    = AttachParallelTestScript(Registry, Registry.Create());
+    ASSERT_NE(Waiting, nullptr);
+    ASSERT_NE(Menu, nullptr);
+
+    EntityScripts::Tick(Registry, 0.5f);
+    ASSERT_EQ(Waiting->UpdateCount, 1);
+    ASSERT_EQ(Menu->UpdateCount, 1);
+
+    EntityScripts::TickPaused(Registry, 0.25f);
+    EXPECT_EQ(Menu->UpdateCount, 1) << "nothing runs paused until its class asks to";
+
+    const FName UpdateWhilePausedName("UpdateWhilePaused");
+    Menu->GetClass()->Metadata.SetValue(UpdateWhilePausedName, FString());
+    EntityScripts::TickPaused(Registry, 0.25f);
+    Menu->GetClass()->Metadata.RemoveValue(UpdateWhilePausedName);
+
+    EXPECT_EQ(Menu->UpdateCount, 2);
+    EXPECT_FLOAT_EQ(Menu->AccumulatedTime, 0.75f) << "the paused update is handed the unscaled time";
+    EXPECT_EQ(Waiting->UpdateCount, 1);
 }
 
 // Priority, not attach order, decides which of an entity's scripts updates first, a C# one and a C++ one alike, on either path.
@@ -782,7 +808,7 @@ extern "C" void* LuminaSharp_EmplaceComponent(uint64 World, uint32 Entity, const
 // GetOrEmplaceComponent from a worker leaves the live pool to its sibling chunks and adds the configured value at the sync point.
 TEST(EntityScriptUnification, AParallelScriptEmplaceWaitsForTheSyncPoint)
 {
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     const TVector<CParallelEntityScriptTest*> Scripts = AttachReadiedParallelScripts(Registry, kParallelTestEntities);
     for (CParallelEntityScriptTest* Script : Scripts)
@@ -837,7 +863,7 @@ TEST(EntityScriptUnification, AParallelScriptSignalSubscriptionWaitsForTheSyncPo
     constexpr int32 Construct = static_cast<int32>(EComponentSignal::Construct);
     const FComponentOps* Ops = &Meta::GetComponentOps<SLifetimeComponent>();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     const TVector<CParallelEntityScriptTest*> Scripts = AttachReadiedParallelScripts(Registry, kParallelTestEntities);
     TVector<FSubscription> Subscriptions;
@@ -1690,7 +1716,7 @@ TEST(EntityScriptUnification, AnUnresolvableScriptClassSkipsOnlyItself)
 TEST(EntityScriptUnification, AHeldScriptKeepsItsObjectsThroughAProxyArchive)
 {
     RegisterPendingTypes();
-    CEntityScriptTest* Target = NewObject<CEntityScriptTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CEntityScriptTest> Target = NewObject<CEntityScriptTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Target, nullptr);
 
     SEntityScriptComponent Source;
@@ -1768,7 +1794,7 @@ TEST(ScriptClassInheritance, ASubclassExtendsItsScriptParentsLayout)
     *ParentValue->GetValuePtr<int32>(Child->GetDefaultObject()) = 41;
     *ChildValue->GetValuePtr<int32>(Child->GetDefaultObject()) = 42;
 
-    CObject* Instance = NewObject(Child, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Child, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
     EXPECT_EQ(*ParentValue->GetValuePtr<int32>(Instance), 41) << "an instance takes its inherited defaults from its own class default object";
     EXPECT_EQ(*ChildValue->GetValuePtr<int32>(Instance), 42);
@@ -1783,12 +1809,12 @@ TEST(ScriptClassInheritance, AnAbstractClassIsNeverInstantiated)
 
     EXPECT_TRUE(Abstract->IsAbstract());
     EXPECT_FALSE(CEntityScript::StaticClass()->IsAbstract()) << "a native class is never abstract by this flag";
-    EXPECT_EQ(NewObject(Abstract, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
+    EXPECT_EQ(NewObjectUnowned(Abstract, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
 
     CScriptClass* Concrete = FScriptableRegistry::Mint("Inherit_GTestConcrete", "Inherit_GTestAbstract");
     ASSERT_NE(Concrete, nullptr);
     RegisterPendingTypes();
-    EXPECT_NE(NewObject(Concrete, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
+    EXPECT_NE(NewObjectUnowned(Concrete, nullptr, NAME_None, FGuid::New(), OF_Transient), nullptr);
 }
 
 namespace
@@ -1866,7 +1892,7 @@ TEST(ScriptClassInheritance, ARemovedParentOutlivesTheSubclassStillOnIt)
     ASSERT_EQ(OldChild->GetSuperClass(), FindObject<CClass>(FName("Retire_GTestParent")));
 
     // Held by a strong reference no walk can reach, so the reload cannot move it onto the replacement.
-    TStrongObjectPtr<CEntityScript> Script(static_cast<CEntityScript*>(NewObject(OldChild, nullptr, NAME_None, FGuid::New(), OF_Transient)));
+    TStrongObjectPtr<CEntityScript> Script(static_cast<CEntityScript*>(NewObjectUnowned(OldChild, nullptr, NAME_None, FGuid::New(), OF_Transient)));
     ASSERT_NE(Script.Get(), nullptr);
     *OldChild->GetProperty(FName("ChildValue"))->GetValuePtr<int32>(Script.Get()) = 77;
 
@@ -1964,7 +1990,7 @@ namespace
     // Added the way a loaded scene arrives, unattached, so the tick's lifecycle pass is what attaches it.
     CEntityScriptTest* AddUnattached(ECS::FRegistry& Registry, ECS::FEntity Entity, const char* Label, TVector<FString>& Log)
     {
-        auto* Script = static_cast<CEntityScriptTest*>(NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
+        auto* Script = static_cast<CEntityScriptTest*>(NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient));
         Script->Label = Label;
         Script->EventLog = &Log;
         Registry.GetOrEmplace<SEntityScriptComponent>(Entity).Scripts.Add(Script);
@@ -2073,7 +2099,7 @@ namespace
             Previous = GetNetworkRuntime();
             SetNetworkRuntime(&Runtime);
             Context.NetMode = Mode;
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             FWorldTestAccess::SetOwningContext(*World, &Context);
         }
 
@@ -2087,7 +2113,7 @@ namespace
         template<typename TScript>
         TScript* MakeScript()
         {
-            TScript* Script = NewObject<TScript>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            TScript* Script = NewObjectUnowned<TScript>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             ECS::FRegistry& Registry = World->GetEntityRegistry();
             const ECS::FEntity Entity = Registry.Create();
             Registry.Emplace<SEntityScriptComponent>(Entity).Scripts.Add(Script);
@@ -2119,7 +2145,7 @@ TEST(EntityScriptRpc, CallingANativeRpcRoutesItThroughTheGeneratedOverride)
 TEST(EntityScriptRpc, AStandaloneCallRunsTheBodyOnce)
 {
     RegisterPendingTypes();
-    CEntityScriptRpcTest* Script = NewObject<CEntityScriptRpcTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CEntityScriptRpcTest> Script = NewObject<CEntityScriptRpcTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
 
     Script->Ping(7, "seven");
 
@@ -2139,7 +2165,7 @@ TEST(EntityScriptRpc, AnInheritedRpcRoutesAndReachesTheMostDerivedBody)
     }
 
     RegisterPendingTypes();
-    CEntityScriptRpcTest* Local = NewObject<CEntityScriptRpcDerivedTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CEntityScriptRpcTest> Local = NewObject<CEntityScriptRpcDerivedTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Local->Ping(3, "three");
     ASSERT_EQ(Local->Received.Num(), 1);
     EXPECT_EQ(Local->Received[0], FString("derived 3 three"));

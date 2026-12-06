@@ -20,7 +20,7 @@ namespace
         {
             STransformComponent::StaticStruct();
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
 
             ECS::FRegistry& Registry = World->GetEntityRegistry();

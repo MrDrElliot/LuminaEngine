@@ -25,6 +25,6 @@ public sealed class ExampleScript : CEntityScript
     public override void OnUpdate(float DeltaTime)
     {
         // Spin the entity. Transform is this entity's STransformComponent, resolved once and cached.
-        Transform.AddLocalRotationFromEuler(new FVector3(0.0f, SpinSpeed * DeltaTime, 0.0f));
+        Transform.AddRotationFromEuler(new FVector3(0.0f, SpinSpeed * DeltaTime, 0.0f));
     }
 }

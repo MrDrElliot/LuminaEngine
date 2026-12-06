@@ -398,7 +398,7 @@ TEST(AgentToolMarshal, ASoftObjectPathIsAppliedAndWrittenBack)
     FSoftObjectPath Path;
     const FMarshalResult Read = ReadProperty("/Game/Content/Maps/GameWorld.lasset", Property, &Path, "GameStartupMap");
     ASSERT_TRUE(Read.IsValid()) << *Read.Error;
-    EXPECT_EQ(Path.GetPath(), FStringView("/Game/Content/Maps/GameWorld.lasset"));
+    EXPECT_EQ(Path.GetPath(), FString("/Game/Content/Maps/GameWorld.lasset"));
 
     FJsonValue Out;
     ASSERT_TRUE(WriteProperty(Property, &Path, Out).IsValid());

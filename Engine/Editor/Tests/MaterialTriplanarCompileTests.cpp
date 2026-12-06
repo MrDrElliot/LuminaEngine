@@ -19,7 +19,7 @@ namespace
 
         FTriplanarFixture()
         {
-            Node = NewObject<CMaterialExpression_TriplanarSample>();
+            Node = NewObjectUnowned<CMaterialExpression_TriplanarSample>();
             Node->BuildNode();
             Inputs.TextureHandle = Node->TextureHandle;
             Inputs.Position  = Node->Position;
@@ -99,7 +99,7 @@ TEST(MaterialTriplanar, RejectedInUIMaterials)
 TEST(MaterialTriplanar, ConnectedTextureHandleOverridesTheBoundIndex)
 {
     FTriplanarFixture F;
-    auto* Source = NewObject<CMaterialExpression_TriplanarSample>();
+    auto Source = NewObject<CMaterialExpression_TriplanarSample>();
     Source->BuildNode();
     CMaterialOutput* HandleOut = static_cast<CMaterialOutput*>(Source->GetOutputPins()[0].Get());
     HandleOut->SetInputType(EMaterialInputType::TextureHandle);

@@ -9,12 +9,12 @@ namespace Lumina
 {
     CMaterialInstance* SStaticMeshComponent::CreateDynamicMaterialInstance(uint32 Slot)
     {
-        CMaterialInstance* Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForSlot(Slot));
+        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForSlot(Slot));
         if (Dynamic != nullptr)
         {
-            SetMaterialAtSlot(Dynamic, Slot);
+            SetMaterialAtSlot(Dynamic.Get(), Slot);
         }
-        return Dynamic;
+        return Dynamic.Get();
     }
 
     CMaterialInterface* SStaticMeshComponent::GetMaterialForSlot(uint32 Slot) const

@@ -4,10 +4,10 @@
 
 namespace Lumina
 {
-    // Connection rules that let a pin connect only to another of the same EAnimPinType.
+    // Declares one pin type per EAnimPinType, so a pin connects only to another of its own kind.
     struct FAnimGraphSchema : public FEdGraphSchema
     {
-        bool CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To) const override;
+        FAnimGraphSchema();
 
         // Honors bAllowMultipleConnections so the State Machine's States pin can collect every state.
         bool AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const override;

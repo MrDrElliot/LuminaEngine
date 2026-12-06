@@ -434,7 +434,7 @@ namespace Lumina
         {
             for (FSceneImage& Level : WorldDFLevels)
             {
-                RetireSceneImage(Level);
+                Level.Release();
             }
             WorldDFGrid.Release();
             DFAOMoverGrid.Release();

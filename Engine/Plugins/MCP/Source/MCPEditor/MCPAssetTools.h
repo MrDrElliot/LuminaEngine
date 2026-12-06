@@ -239,7 +239,7 @@ namespace Lumina
         PROPERTY()
         FString Name;
 
-        // Existing folder under /Game/Content.
+        // Existing folder under /Game/Content or a plugin's Content folder.
         PROPERTY()
         FString Folder;
     };
@@ -356,7 +356,7 @@ namespace Lumina
         FUNCTION(ReadOnly)
         static FString ListFolders(const SListFoldersParams& Params, SListFoldersResult& Result);
 
-        // Create a content folder under /Game/Content, including any missing folders above it.
+        // Create a content folder under /Game/Content or a plugin's Content folder, including any missing folders above it.
         FUNCTION()
         static FString CreateFolder(const SAssetPathParams& Params, SPathOpResult& Result);
 
@@ -366,7 +366,7 @@ namespace Lumina
 
         // Copy an asset beside itself as Name_Copy, as the Content Browser's Duplicate does, and save the copy.
         FUNCTION()
-        static FString Duplicate(const SAssetPathParams& Params, SPathOpResult& Result);
+        static FString Duplicate(const SAssetRefParams& Params, SPathOpResult& Result);
 
         // Write an asset's package to disk, so edits survive a restart.
         FUNCTION()

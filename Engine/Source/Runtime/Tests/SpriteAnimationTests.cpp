@@ -107,7 +107,7 @@ TEST(SpriteAnimation, FrameIsClampedIntoTheClip)
 
 TEST(SpriteSheet, FindAnimationFallsBackToTheFirst)
 {
-    CSpriteSheet* Sheet = NewObject<CSpriteSheet>();
+    TStrongObjectPtr<CSpriteSheet> Sheet = NewObject<CSpriteSheet>();
     ASSERT_NE(Sheet, nullptr);
 
     SSpriteAnimation& Idle = Sheet->Animations.EmplaceGetRef();

@@ -8,6 +8,7 @@
 #include "MCPServer.h"
 #include "MCPTextMatch.h"
 #include "Asset/AssetOps.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Assets/AssetEvents.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/Factories/Factory.h"
@@ -29,7 +30,7 @@ namespace Lumina::MCP
     namespace MCPAssetToolsInternal
     {
         constexpr const char* GAssetSaveHint = " Save with assets.save to persist.";
-        constexpr const char* GAssetLocationHint = "Assets belong under /Game/Content, since nothing scans for them elsewhere.";
+        constexpr const char* GAssetLocationHint = "Assets belong under a Content folder such as /Game/Content, since nothing scans for them elsewhere.";
 
         SAssetInfo DescribeAssetData(const FAssetData& Data)
         {
@@ -409,9 +410,9 @@ namespace Lumina
             return Error;
         }
 
-        if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
+        if (!MountRoots::IsInFolder(FStringView(In.Path), MountRoots::kContent))
         {
-            return "Folders belong under /Game/Content, since nothing scans for assets elsewhere.";
+            return "Folders belong under a Content folder such as /Game/Content, since nothing scans for assets elsewhere.";
         }
 
         size_t Missing = 0;
@@ -445,7 +446,7 @@ namespace Lumina
             return Error;
         }
 
-        if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
+        if (!MountRoots::IsInFolder(FStringView(In.Path), MountRoots::kContent))
         {
             return GAssetLocationHint;
         }
@@ -462,7 +463,7 @@ namespace Lumina
                 return Error;
             }
 
-            if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
+            if (!MountRoots::IsInFolder(FStringView(In.DestinationFolder), MountRoots::kContent))
             {
                 return GAssetLocationHint;
             }
@@ -489,20 +490,21 @@ namespace Lumina
         return {};
     }
 
-    FString CAssetsToolset::Duplicate(const SAssetPathParams& In, SPathOpResult& Out)
+    FString CAssetsToolset::Duplicate(const SAssetRefParams& In, SPathOpResult& Out)
     {
         using namespace MCP;
         using namespace MCP::MCPAssetToolsInternal;
+        CObject* Source = nullptr;
         FString Error;
-        if (!IsWellFormedAssetPath(In.Path, Error))
+        if (!Agent::ResolveAssetObject(FStringView(In.Asset), Source, Error))
         {
             return Error;
         }
 
         FFixedString NewPath;
-        if (DuplicateAsset(FStringView(In.Path), NewPath) == nullptr)
+        if (DuplicateAsset(FStringView(*Source->GetPackage()->GetPackagePath()), NewPath) == nullptr)
         {
-            return Lumina::Format("Could not duplicate {}.", In.Path);
+            return Lumina::Format("Could not duplicate {}.", In.Asset);
         }
 
         Out.Path = *NewPath;
@@ -540,7 +542,7 @@ namespace Lumina
             return Error;
         }
 
-        if (!AssetOps::IsAssetLocation(FStringView(In.DestinationFolder)))
+        if (!MountRoots::IsInFolder(FStringView(In.DestinationFolder), MountRoots::kContent))
         {
             return GAssetLocationHint;
         }

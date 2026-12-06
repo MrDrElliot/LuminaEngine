@@ -1,6 +1,7 @@
 #include "CppReflectionGenerator.h"
 
 #include <algorithm>
+#include <set>
 #include <string>
 #include <unordered_set>
 #include <vector>
@@ -21,6 +22,9 @@ namespace Lumina::Reflection
         constexpr size_t kGeneratedSourcesPerShard = 20;
 
         constexpr const char* kModuleTableFile = "ReflectionModule.gen.cpp";
+
+        constexpr const char* kEditorGuardOpen  = "#if USING(WITH_EDITOR)";
+        constexpr const char* kEditorGuardClose = "#endif";
 
         constexpr const char* kUnityStubContents =
             "// Reflection unity stub.\n"
@@ -309,6 +313,62 @@ namespace Lumina::Reflection
             }
         }
 
+        // What a struct registers with the ECS once built, and the header that declares the call.
+        struct FMetaRegistration
+        {
+            const char* Function = nullptr;
+            const char* Header   = nullptr;
+        };
+
+        FMetaRegistration MetaRegistrationFor(const FTypeView& Type)
+        {
+            if (Type.Kind() != ETypeKind::Struct) { return {}; }
+            if (Type.HasMetadata("Component"))    { return { "RegisterComponentMeta", "World/Entity/Components/Component.h" }; }
+            if (Type.HasMetadata("Event"))        { return { "RegisterEventMeta", "World/ECS/EventMeta.h" }; }
+            if (Type.IsResource())                { return { "RegisterResourceMeta", "World/Entity/Systems/SystemResources.h" }; }
+            return {};
+        }
+
+        // Only what the code generated for these types names, since the descriptors arrive with the reflected header's own generated one.
+        void EmitSourceIncludes(FCodeWriter& Writer, const TViewRange<FTypeView>& Types)
+        {
+            std::set<std::string> Includes;
+            for (const FTypeView Type : Types)
+            {
+                // Every descriptor table is counted with std::size.
+                Includes.insert("<iterator>");
+
+                // MakeStructOps for a struct and AllocateStaticClass for a class.
+                if (Type.Kind() != ETypeKind::Enum)
+                {
+                    Includes.insert("\"Core/Object/Class.h\"");
+                }
+                if (HasOwnProperties(Type) || HasNativeFunctions(Type))
+                {
+                    Includes.insert("\"Core/Reflection/PropertyTypeTraits.h\"");
+                }
+
+                // A thunk moves an rvalue parameter into the call.
+                if (HasNativeFunctions(Type))
+                {
+                    Includes.insert("<utility>");
+                }
+                if (const char* MetaHeader = MetaRegistrationFor(Type).Header)
+                {
+                    Includes.insert(std::string("\"") + MetaHeader + "\"");
+                }
+                if (Type.Kind() == ETypeKind::Class && !RpcShim::CollectFunctions(Type).empty())
+                {
+                    Includes.insert("\"Scripting/ScriptNet.h\"");
+                }
+            }
+
+            for (const std::string& Include : Includes)
+            {
+                Writer.Linef("#include %s", Include.c_str());
+            }
+        }
+
         void WriteHeaderContent(FCodeWriter& Writer, const FSpecifierRegistry& Specifiers, const FHeaderView& Header)
         {
             const std::string FileID = Names::MakeFileIDForHeaderPath(Header.Path());
@@ -361,31 +421,8 @@ namespace Lumina::Reflection
             }
 
             Writer.Linef("#include \"%s\"", HeaderIncludePath(Header).c_str());
-            Writer.Line("#include \"World/Entity/Components/Component.h\"");
-            Writer.Line("#include \"World/ECS/EventMeta.h\"");
-            // Engine modules get this through their PCH, but a game project's chain does not reach it.
-            Writer.Line("#include \"World/Entity/Systems/EntitySystem.h\"");
-            Writer.Line("#include \"Core/Profiler/Profile.h\"");
-            Writer.Line("#include \"Core/Math/Hash/Hash.h\"");
-            Writer.Line("#include \"Core/Object/Class.h\"");
-            Writer.Line("#include \"Core/Object/ObjectCore.h\"");
-            Writer.Line("#include \"Core/Reflection/Type/Function.h\"");
-            Writer.Line("#include \"Core/Reflection/PropertyTypeTraits.h\"");
-            Writer.Line("#include \"Scripting/ScriptReturn.h\"");
-            Writer.Line("#include <utility>");
-            // Pull the headers and placement-new only when the header actually declares a Scriptable class.
             const auto Types = Header.Types();
-            if (std::any_of(Types.begin(), Types.end(), [](const FTypeView& Type) { return Type.Kind() == ETypeKind::Class && Type.HasMetadata("Scriptable"); }))
-            {
-                Writer.Line("#include \"Core/Object/ScriptClass.h\"");
-                Writer.Line("#include \"Scripting/ScriptableObject.h\"");
-                Writer.Line("#include \"Scripting/DotNet/DotNetHost.h\"");
-                Writer.Line("#include <new>");
-            }
-            if (std::any_of(Types.begin(), Types.end(), [](const FTypeView& Type) { return Type.Kind() == ETypeKind::Class && !RpcShim::CollectFunctions(Type).empty(); }))
-            {
-                Writer.Line("#include \"Scripting/ScriptNet.h\"");
-            }
+            EmitSourceIncludes(Writer, Types);
             Writer.BlankLines(2);
 
             Emitter.EmitTypeLinks(Types);
@@ -403,7 +440,7 @@ namespace Lumina::Reflection
         }
     }
 
-    // Entries every build keeps, then the editor's, which a build without the editor counts off the end.
+    // Entries every build keeps, then the editor's.
     std::vector<FMetadataView> FCppEmitter::StoredMetadata(const FMetadataRange& Metadata, ESpecifierTarget Target, size_t& OutNumRuntime) const
     {
         std::vector<FMetadataView> Stored;
@@ -424,7 +461,7 @@ namespace Lumina::Reflection
         return Stored;
     }
 
-    // A static FMetadataEntry array named after SymbolBase, holding what Target stores as metadata.
+    // A static FMetadataEntry array named after SymbolBase, whose editor entries a build without the editor compiles out.
     void FCppEmitter::EmitMetadataArray(std::string_view SymbolBase, const FMetadataRange& Metadata, ESpecifierTarget Target)
     {
         size_t NumRuntime = 0;
@@ -434,15 +471,33 @@ namespace Lumina::Reflection
             return;
         }
 
-        Writer->Linef("static constexpr Lumina::FMetadataEntry %.*s_Metadata[] = {", static_cast<int>(SymbolBase.size()), SymbolBase.data());
-        for (const FMetadataView& Pair : Stored)
+        // An array of nothing is ill-formed, so one holding only editor entries is guarded whole.
+        const bool bEditorOnly = NumRuntime == 0;
+        if (bEditorOnly)
         {
-            Writer->Linef("\t{ \"%s\", \"%s\" },", Pair.Key().c_str(), Pair.Value().c_str());
+            Writer->Line(kEditorGuardOpen);
+        }
+        Writer->Linef("static constexpr Lumina::FMetadataEntry %.*s_Metadata[] = {", static_cast<int>(SymbolBase.size()), SymbolBase.data());
+        for (size_t Index = 0; Index < Stored.size(); ++Index)
+        {
+            if (Index == NumRuntime && !bEditorOnly)
+            {
+                Writer->Line(kEditorGuardOpen);
+            }
+            Writer->Linef("\t{ \"%s\", \"%s\" },", Stored[Index].Key().c_str(), Stored[Index].Value().c_str());
+        }
+        if (NumRuntime < Stored.size() && !bEditorOnly)
+        {
+            Writer->Line(kEditorGuardClose);
         }
         Writer->Line("};");
+        if (bEditorOnly)
+        {
+            Writer->Line(kEditorGuardClose);
+        }
     }
 
-    // The trailing LUMINA_METADATA field of a descriptor, or nothing when Target stores no metadata.
+    // The trailing metadata field of a descriptor, or nothing when Target stores no metadata.
     std::string FCppEmitter::MetadataField(std::string_view SymbolBase, const FMetadataRange& Metadata, ESpecifierTarget Target) const
     {
         size_t NumRuntime = 0;
@@ -450,7 +505,7 @@ namespace Lumina::Reflection
         {
             return {};
         }
-        return " LUMINA_METADATA(" + std::string(SymbolBase) + "_Metadata, " + std::to_string(NumRuntime) + ")";
+        return (NumRuntime == 0 ? " LUMINA_EDITOR_METADATA(" : " LUMINA_METADATA(") + std::string(SymbolBase) + "_Metadata)";
     }
 
     void FCppEmitter::OpenNamespace(const FTypeView& Type)
@@ -1115,20 +1170,8 @@ namespace Lumina::Reflection
         CloseNamespace(Type);
 
         // Components register their ops and events their queue type, so both are reachable by name from a script.
-        std::string Registration;
-        if (Type.HasMetadata("Component"))
-        {
-            Registration = "Lumina::Meta::RegisterComponentMeta<" + Cpp + ">();";
-        }
-        else if (Type.HasMetadata("Event"))
-        {
-            Registration = "Lumina::Meta::RegisterEventMeta<" + Cpp + ">();";
-        }
-        else if (Type.IsResource())
-        {
-            Registration = "Lumina::Meta::RegisterResourceMeta<" + Cpp + ">();";
-        }
-        EmitTypeFunctions(Type, Registration);
+        const char* MetaFunction = MetaRegistrationFor(Type).Function;
+        EmitTypeFunctions(Type, MetaFunction != nullptr ? "Lumina::Meta::" + std::string(MetaFunction) + "<" + Cpp + ">();" : std::string());
 
         // An alias has no StaticStruct member to define.
         if (!Type.IsAlias())

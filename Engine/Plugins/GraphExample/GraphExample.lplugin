@@ -1,0 +1,26 @@
+{
+    "FormatVersion": 1,
+    "Name": "GraphExample",
+    "Version": 1,
+    "VersionName": "0.1.0",
+    "Author": "Lumina Team",
+    "Description": "An example node graph a plugin adds to the editor. A Formula asset is edited as a graph of number nodes and compiled into a small program its runtime module evaluates. Off by default; only its own tests enable it.",
+    "Category": "Examples",
+    "EnabledByDefault": false,
+    "EditorOnly": false,
+    "ContainsContent": false,
+    "SupportedPlatforms": [],
+    "Dependencies": [],
+    "Modules": [
+        {
+            "Name": "GraphExampleRuntime",
+            "Type": "Runtime",
+            "LoadingPhase": "PreEngineInit"
+        },
+        {
+            "Name": "GraphExampleEditor",
+            "Type": "Editor",
+            "LoadingPhase": "EditorInit"
+        }
+    ]
+}

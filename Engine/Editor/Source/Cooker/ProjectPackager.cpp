@@ -5,6 +5,8 @@
 #include "AssetCooker.h"
 #include "ExecutableIconStamp.h"
 #include "Core/Engine/Engine.h"
+#include "Core/Plugin/Plugin.h"
+#include "Core/Plugin/PluginManager.h"
 #include "Core/Windows/Window.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
@@ -426,7 +428,7 @@ namespace Lumina
                 }
             }
 
-            const FStringView StagedDirectories[] = { "Managed", "Runtime", "Plugins" };
+            const FStringView StagedDirectories[] = { "Managed", "Runtime", "Plugins", "Engine/Plugins" };
             for (const FStringView Directory : StagedDirectories)
             {
                 const FFixedString Path = Paths::Combine(DataDir, Directory);
@@ -447,6 +449,41 @@ namespace Lumina
             for (const FString& Path : ThirdParty)
             {
                 Filesystem::RemoveFile(FStringView(*Path, Path.Len()));
+            }
+        }
+
+        // Descriptors go where the packaged game looks for engine plugins, and module binaries beside them unless the exe links them in.
+        void StagePlugins(const FPackagePlatformRules& Rules, const TVector<FPackagedPlugin>& Plugins, FStringView DataDir, const FString& BinaryTail,
+                          bool bMonolithic, const TFunction<void(FStringView)>& LogFunc)
+        {
+            for (const FPackagedPlugin& Plugin : Plugins)
+            {
+                const FFixedString StagedDir = Paths::Combine(DataDir, "Engine/Plugins", Plugin.Name);
+                if (!CopyFileTo(Plugin.DescriptorPath, Paths::Combine(StagedDir, Plugin.Name + ".lplugin")))
+                {
+                    LogPackager(LogFunc, *Format("  [warn] failed to stage plugin {}, so the game runs without it", Plugin.Name));
+                    continue;
+                }
+                LogPackager(LogFunc, *Format("  + plugin {}", Plugin.Name));
+
+                for (const FString& Module : Plugin.Modules)
+                {
+                    if (bMonolithic)
+                    {
+                        break;
+                    }
+
+                    const FString FileName = Rules.LibraryFileName(Module + "-" + BinaryTail);
+                    const FFixedString Source = Paths::Combine(Rules.BinariesDirectory(Plugin.Directory), FileName);
+                    if (Filesystem::Exists(Source) && CopyFileTo(Source, Paths::Combine(Rules.BinariesDirectory(StagedDir), FileName)))
+                    {
+                        LogPackager(LogFunc, *Format("  + {} -> Engine/Plugins/{}", FileName, Plugin.Name));
+                    }
+                    else
+                    {
+                        LogPackager(LogFunc, *Format("  (plugin {} has no {}, so the game loads without that module)", Plugin.Name, FileName));
+                    }
+                }
             }
         }
 
@@ -694,6 +731,7 @@ namespace Lumina
         }
         LogPackager(LogFunc, *Format("Copied {} runtime files.", Copied));
         RemoveStaleBinaries(Rules, DestDir, WrittenStems, FStringView(*Tail, Tail.Len()), LogFunc);
+        StagePlugins(Rules, Options.Plugins, DataDir, Tail, Monolithic.bEnabled, LogFunc);
 
         if (Options.Platform == EPackagePlatform::Windows64 && !ProjectDir.IsEmpty())
         {
@@ -712,9 +750,9 @@ namespace Lumina
     {
         if (Platform == EPackagePlatform::Linux64)
         {
-            return { "Linux64", "", "lib", ".so", "linux-x64", false };
+            return { "Linux64", "Linux", "", "lib", ".so", "linux-x64", false };
         }
-        return { "Windows64", ".exe", "", ".dll", "win-x64", true };
+        return { "Windows64", "Windows", ".exe", "", ".dll", "win-x64", true };
     }
 
     FFixedString FPackagePlatformRules::BinariesDirectory(FStringView Root) const
@@ -797,6 +835,41 @@ namespace Lumina
         return Path;
     }
 
+    void FProjectPackager::GatherMainThreadInputs(FPackageBuildOptions& Options)
+    {
+        DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits);
+
+        const FStringView SystemName = FPackagePlatformRules::For(Options.Platform).SystemName;
+        const auto Supports = [SystemName](const TVector<FString>& Platforms)
+        {
+            return Platforms.IsEmpty() || Algo::AnyOf(Platforms, [SystemName](const FString& Platform) { return FStringView(Platform) == SystemName; });
+        };
+
+        Options.Plugins.Reset();
+        for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
+        {
+            const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
+            if (!Plugin->IsEnabled() || Descriptor.bEditorOnly || !Supports(Descriptor.SupportedPlatforms))
+            {
+                continue;
+            }
+
+            const auto ToString = [](FStringView Text) { return FString(Text.GetData(), Text.Len()); };
+            FPackagedPlugin& Packaged = Options.Plugins.AddDefaultedGetRef();
+            Packaged.Name           = ToString(Plugin->GetName());
+            Packaged.Directory      = ToString(Plugin->GetDirectory());
+            Packaged.DescriptorPath = ToString(Plugin->GetDescriptorPath());
+            for (const FPluginModuleDescriptor& Module : Descriptor.Modules)
+            {
+                const bool bGameModule = Module.Type == EPluginModuleType::Runtime || Module.Type == EPluginModuleType::Developer;
+                if (bGameModule && Supports(Module.SupportedPlatforms))
+                {
+                    Packaged.Modules.Add(Module.Name);
+                }
+            }
+        }
+    }
+
     size_t FProjectPackager::ExtractLooseScripts(const FString& OutDir, const TFunction<void(FStringView)>& LogFunc)
     {
         return CopyLooseScripts(OutDir, LogFunc);
@@ -867,7 +940,7 @@ namespace Lumina
                 LocalOpts.ProjectDirectory =
                     FString(Global::GEngine->GetProjectPath().GetData(), Global::GEngine->GetProjectPath().Len());
             }
-            DotNet::GatherScriptUnitsForPackaging(LocalOpts.ScriptUnits);
+            GatherMainThreadInputs(LocalOpts);
             const FPackageBuildResult Sub = BuildAndCopyOnly(LocalOpts, ProjectName, PakPath, LogFunc);
             if (!Sub.bSuccess)
             {

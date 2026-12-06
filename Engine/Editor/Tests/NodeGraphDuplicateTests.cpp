@@ -16,16 +16,13 @@ TEST(NodeGraphDuplicate, ACopiedGraphKeepsItsLinksAndLayout)
     CMaterialExpression_StaticSwitch::StaticClass()->GetDefaultObject();
 
     CPackage* Source = CPackage::CreatePackage("/GraphDuplicate/Source");
-    CEdNodeGraph* Graph = NewObject<CEdNodeGraph>(Source, "Graph");
-    CMaterialExpression_StaticSwitch* Switch = NewObject<CMaterialExpression_StaticSwitch>(Source, "Switch");
-    CMaterialExpression_StaticSwitch* Feed   = NewObject<CMaterialExpression_StaticSwitch>(Source, "Feed");
+    CEdNodeGraph* Graph = NewObjectUnowned<CEdNodeGraph>(Source, "Graph");
+    CMaterialExpression_StaticSwitch* Switch = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Source, "Switch");
+    CMaterialExpression_StaticSwitch* Feed   = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Source, "Feed");
     Graph->AddNode(Switch);
     Graph->AddNode(Feed);
     Switch->SetGridPos(120.0f, 340.0f);
     ASSERT_TRUE(Graph->ConnectPins(Feed->Output, Switch->True));
-
-    // The base graph keeps no saved link list of its own, which the material graph builds in ValidateGraph.
-    Graph->Connections = { Switch->True->GetPinGUID(), Feed->Output->GetPinGUID() };
 
     CObject* Sources[] = { Graph, Switch, Feed };
     const THashMap<CObject*, CObject*> Remap = CopyObjectsInto(Sources, CPackage::CreatePackage("/GraphDuplicate/Copy"),

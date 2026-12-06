@@ -6,13 +6,26 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/PropertyFlags.h"
 #include "Core/Reflection/Type/PropertyRegistry.h"
-#include "Scripting/DotNet/LayoutRegistry.h"
+#include "Scripting/DotNet/DotNetHost.h"
+#include "Scripting/DotNet/ScriptUnits.h"
 
 namespace Lumina
 {
-    int32 CScriptInteropLibrary::GetMirrorSize(const FString& Key)
+    FString CScriptInteropLibrary::GetScriptUnitDirectory(const FString& Unit)
     {
-        return DotNet::GetLayoutSize(*Key, Key.Len());
+        for (const DotNet::FScriptUnit& Candidate : DotNet::BuildScriptUnits())
+        {
+            if (Candidate.Name == Unit)
+            {
+                return Candidate.DiskDir;
+            }
+        }
+        return FString();
+    }
+
+    void CScriptInteropLibrary::NotifyScriptSourceChanged(const FString& Path)
+    {
+        DotNet::NotifyScriptSourceChanged(Path);
     }
 
     int32 CScriptInteropLibrary::GetPropertyTypeValue(const FString& Name)

@@ -31,7 +31,7 @@ namespace
         FCallbackWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Registry = &World->GetEntityRegistry();
             Registry->Ctx().Emplace<CWorld*>(World);
             Registry->Ctx().GetOrEmplace<FTimerManager>();

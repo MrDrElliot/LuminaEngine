@@ -27,21 +27,14 @@ namespace Lumina
 
         Global::GConfig->LoadPath("/Editor/Config");
 
-        bool bSuccess = FEngine::Init();
-
-        // Project settings under /Config load on a later pass, once a project mounts it.
-        Global::GConfig->DiscoverAndLoadSettings();
-
-
-        return bSuccess;
+        return FEngine::Init();
     }
 
-    bool FEditorEngine::Shutdown()
+    void FEditorEngine::Shutdown()
     {
         StopGeneratingProjectFiles();
-        const bool bResult = FEngine::Shutdown();
+        FEngine::Shutdown();
         Platform::ReleaseInstanceLock(ProjectLock);
-        return bResult;
     }
 
     bool FEditorEngine::ClaimStartupProject()
@@ -81,11 +74,6 @@ namespace Lumina
         ProjectLock = NewLock;
         LockedProjectDirectory = FStringView(ProjectDirectory.GetData(), ProjectDirectory.Len());
         return true;
-    }
-
-    CWorld* FEditorEngine::GetCurrentEditorWorld() const
-    {
-        return nullptr;
     }
 
     IDevelopmentToolUI* FEditorEngine::CreateDevelopmentTools()

@@ -6,8 +6,12 @@
 #include "Containers/StringFormat.h"
 #include "Core/CommandLine/CommandLine.h"
 #include "Core/Console/ConsoleVariable.h"
+#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
+#include "Core/Object/Class.h"
+#include "Core/Windows/Window.h"
+#include "Core/Windows/WindowInput.h"
 #include "Events/Event.h"
 #include "Input/InputViewport.h"
 #include "Paths/Paths.h"
@@ -111,11 +115,18 @@ namespace Lumina
             SetOpen(Global::GCommandLine->Has("devui"));
         }
 
+        // With the input pump, so a scripted key reaches the game the way a real one does, ahead of the frame that reads it.
+        if (!PendingExecLines.IsEmpty())
+        {
+            ExecPumpHandle = FCoreDelegates::Get().OnInputPumped.AddMember(this, &FGameDevUI::RunPendingExecLines);
+        }
+
         ApplyImGuiInputFlags();
     }
 
     void FGameDevUI::Deinitialize(const FUpdateContext& UpdateContext)
     {
+        FCoreDelegates::Get().OnInputPumped.Remove(ExecPumpHandle);
         SetOpen(false);
     }
 
@@ -171,7 +182,6 @@ namespace Lumina
     void FGameDevUI::OnEndFrame(const FUpdateContext& UpdateContext)
     {
         FinishPendingScreenshot();
-        RunPendingExecLines();
 
         if (bOpen)
         {
@@ -211,10 +221,62 @@ namespace Lumina
             return;
         }
 
+        if (ExecWaitSeconds > 0.0)
+        {
+            ExecWaitSeconds -= Global::GEngine->GetDeltaTime();
+            return;
+        }
+
         // One line a frame, so each sees the frame the line before it changed.
         const FString Line = Move(PendingExecLines[0]);
         PendingExecLines.RemoveAt(0);
-        FConsoleRegistry::Get().ExecuteLine(Line, true);
+
+        const FConsoleLineParts Parts = FConsoleRegistry::SplitLine(Line);
+        if (RunExecDirective(Parts.Name, Parts.Value))
+        {
+            LOG_INFO("> {}", Parts.Line);
+        }
+        else
+        {
+            FConsoleRegistry::Get().ExecuteLine(Line, true);
+        }
+    }
+
+    bool FGameDevUI::RunExecDirective(FStringView Name, FStringView Value)
+    {
+        if (Name == "wait")
+        {
+            ExecWaitSeconds = std::strtod(*FString(Value), nullptr);
+            return true;
+        }
+
+        const bool bDown = Name == "keydown";
+        if (!bDown && Name != "keyup")
+        {
+            return false;
+        }
+
+        // The reflected names are qualified, so W is matched as the tail of EKey::W.
+        const FString Tail = Lumina::Format("::{}", Value);
+        const TVector<TPair<FName, uint64>>& Keys = StaticEnum<EKey>()->Names;
+        const auto Key = Algo::FindIf(Keys.begin(), Keys.end(), [&](const TPair<FName, uint64>& Entry)
+        {
+            const FString Qualified = Entry.Key.ToString();
+            return Qualified == Value || Qualified.EndsWith(Tail);
+        });
+
+        FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
+        if (Key == Keys.end() || Window == nullptr)
+        {
+            LOG_WARN("-exec found no key named '{}', so '{}' did nothing.", Value, Name);
+            return true;
+        }
+
+        FKeyInput Input;
+        Input.Key      = static_cast<EKey>(Key->Value);
+        Input.bPressed = bDown;
+        Window->OnKey.Broadcast(Window, Input);
+        return true;
     }
 
     void FGameDevUI::FinishPendingScreenshot()

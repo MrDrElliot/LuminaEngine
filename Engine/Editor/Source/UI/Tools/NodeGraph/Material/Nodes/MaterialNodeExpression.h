@@ -56,6 +56,9 @@ namespace Lumina
         CMaterialInput* A = nullptr;
         CMaterialInput* B = nullptr;
 
+        // ConstA and ConstB hold the first two pins' values, so a third pin's value is a member of the node that adds it.
+        static constexpr uint32 kThirdPin = 2;
+
         /** Constant value used for the A input when no pin is connected. */
         PROPERTY(Editable, Category = "Value")
         float ConstA = 0;

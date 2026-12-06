@@ -783,3 +783,34 @@ TEST(ECSTests, PropagationStampsOnlyTheWorldTransformsThatChanged)
     EXPECT_TRUE(Seen.IsEmpty());
     EXPECT_FALSE(ECS::Utils::HasUnpropagatedTransforms(Registry));
 }
+
+// A hoisted probe holds the sparse page count, so a table that grows in place still has to move the layout epoch.
+TEST(ECSTests, LayoutEpochMovesWheneverTheSparsePageCountGrows)
+{
+    struct FSparsePageProbe
+    {
+        int32 Value = 0;
+    };
+
+    ECS::FRegistry Registry;
+    Registry.Emplace<FSparsePageProbe>(Registry.Create());
+    const ECS::FSparseSet& Pool = *Registry.FindStorage(ECS::GetComponentTypeID<FSparsePageProbe>());
+
+    constexpr uint32 kPagesToGrow = 12;
+    uint32 SeenEpoch = *Pool.GetLayoutEpoch();
+    size_t SeenPages = Pool.MakeProbe().PageCount;
+    for (uint32 Index = 1; Index < ECS::FSparseSet::SparsePageSize * kPagesToGrow; ++Index)
+    {
+        const ECS::FEntity Entity = Registry.Create();
+        if (Entity.GetIndex() % ECS::FSparseSet::SparsePageSize != 0)
+        {
+            continue;
+        }
+        Registry.Emplace<FSparsePageProbe>(Entity);
+        ASSERT_NE(Pool.MakeProbe().PageCount, SeenPages);
+        EXPECT_NE(*Pool.GetLayoutEpoch(), SeenEpoch) << "page count " << Pool.MakeProbe().PageCount;
+        EXPECT_TRUE(Pool.MakeRowProbe().FindLiveDense(Entity) != ECS::FRowProbe::InvalidDense);
+        SeenEpoch = *Pool.GetLayoutEpoch();
+        SeenPages = Pool.MakeProbe().PageCount;
+    }
+}

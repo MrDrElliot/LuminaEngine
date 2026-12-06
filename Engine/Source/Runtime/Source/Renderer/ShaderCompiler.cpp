@@ -821,22 +821,42 @@ namespace Lumina
         // Hoisted, since rebuilding per shader costs a plugin walk and an existence check per root.
         const TVector<FString> CacheSearchRoots = BuildShaderSearchRoots();
 
-        uint32 NumHits = 0;
-        for (uint32 i = 0; i < NumInputs; ++i)
+        struct FProbe
         {
-            const uint64 SrcHash = FShaderCache::ComputeSourceSetHash(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CacheSearchRoots, CompileOptions[i].EntryPoint);
+            uint64  SourceHash = 0;
+            bool    bHit = false;
+        };
+
+        // A hit is all file reads and hashing, so the shaders are probed side by side and each calls back from its worker as a compile would.
+        TVector<FProbe> Probes;
+        Probes.SetNum(NumInputs);
+        Jobs::ParallelForOrSerial(NumInputs, 2, [&](uint32 i)
+        {
+            FProbe& Probe = Probes[i];
+            Probe.SourceHash = FShaderCache::ComputeSourceSetHash(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CacheSearchRoots, CompileOptions[i].EntryPoint);
+
             FShaderHeader Cached;
-            if (SrcHash != 0 && FShaderCache::TryLoad(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CompileOptions[i].EntryPoint, SrcHash, Cached))
+            Probe.bHit = Probe.SourceHash != 0
+                && FShaderCache::TryLoad(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CompileOptions[i].EntryPoint, Probe.SourceHash, Cached);
+            if (Probe.bHit)
             {
                 RHI::GetCrashTracker().RegisterShader(Cached.Binaries, Cached.DebugName);
                 OnCompleted(Move(Cached));
+            }
+        });
+
+        uint32 NumHits = 0;
+        for (uint32 i = 0; i < NumInputs; ++i)
+        {
+            if (Probes[i].bHit)
+            {
                 ++NumHits;
                 continue;
             }
 
             Paths.Emplace(ShaderPaths[i]);
             Options.Emplace(CompileOptions[i]);
-            SourceHashes.Add(SrcHash);
+            SourceHashes.Add(Probes[i].SourceHash);
         }
 
         if (NumHits > 0)

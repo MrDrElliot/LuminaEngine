@@ -6,6 +6,7 @@
 #include "ModuleAPI.h"
 #include "Memory/SmartPtr.h"
 #include "Containers/Vector.h"
+#include "Networking/NetSession.h"
 #include "Networking/NetworkTypes.h"
 
 // The ECS registry is reached through its own header, which is already in the Runtime PCH.
@@ -15,8 +16,8 @@ namespace Lumina
     class CWorld;
     class CStruct;
     class CEntityScript;
-    class INetworkTransport;
     class FNetArchive;
+    enum class ENetMode : uint8;
 
     // Every method has an empty default, so with no implementation installed the engine runs as if networking were disabled.
     class INetworkRuntime
@@ -36,15 +37,8 @@ namespace Lumina
         // Clients currently connected to this world, for anything that reports it. Zero without netcode.
         virtual int32 GetConnectedClientCount(const CWorld* World) const { return 0; }
 
-        // The engine owns the transport across a map change so a seamless travel does not reconnect, and false means nothing to carry.
-        virtual bool TakeClientConnection(
-            CWorld* OldWorld,
-            TUniquePtr<INetworkTransport>& OutTransport,
-            FConnectionHandle& OutConnection,
-            uint32& OutLocalPeerId)
-        {
-            return false;
-        }
+        // A map change is about to replace OldWorld with NewWorld, so the netcode can move live connections across instead of dropping them.
+        virtual void OnWorldTraveling(CWorld* OldWorld, CWorld* NewWorld, ENetMode NewMode) {}
 
         // A client drops server-owned entities here, and the netcode decides which those are.
         virtual void OnWorldEntitiesLoaded(CWorld* World) {}
@@ -59,6 +53,18 @@ namespace Lumina
 
         // Server, the remote connections that finished joining, in join order.
         virtual void GetConnectionIds(const CWorld* World, TVector<uint32>& OutIds) const {}
+
+        // Where ConnectionId comes from, such as an IP and port or a Steam address. A client asking with 0 gets its host.
+        virtual FString GetConnectionAddress(const CWorld* World, uint32 ConnectionId) const { return {}; }
+
+        // Round trip to ConnectionId in milliseconds. A client asking with 0 gets its host.
+        virtual uint32 GetConnectionPing(const CWorld* World, uint32 ConnectionId) const { return 0; }
+
+        // Host only. A URL option the client joined with, such as its name, or empty when it gave none.
+        virtual FString GetConnectionOption(const CWorld* World, uint32 ConnectionId, FStringView Key) const { return {}; }
+
+        // Host only. Removes a client and tells it why, and with bBan refuses it for the rest of this run.
+        virtual bool KickConnection(CWorld* World, uint32 ConnectionId, bool bBan) { return false; }
 
         virtual bool IsEntityNetworked(const CWorld* World, ECS::FEntity Entity) const { return false; }
 
@@ -102,6 +108,27 @@ namespace Lumina
 
         // Binds the entity ids every peer shares onto Ar, so a reflected value carrying an entity reads alike on every peer.
         virtual void BindEntityIds(const CWorld* World, FNetArchive& Ar) const {}
+
+        //~ Sessions, which belong to the process and outlive any one world. CSessionSubsystem is the gameplay face of these.
+
+        // Lists a session and, when its settings name a map, has World open it as a listen server.
+        virtual bool CreateSession(CWorld* World, const SNetSessionSettings& Settings) { return false; }
+
+        // Takes a created session off every list, or leaves a joined one.
+        virtual void LeaveSession() {}
+
+        // The session this process created or joined, or null when it is in none.
+        virtual const SNetSessionInfo* GetSession() const { return nullptr; }
+
+        // Starts a search on the named service, or on all of them when Service is empty.
+        virtual bool FindSessions(FStringView Service) { return false; }
+        virtual bool IsFindingSessions() const { return false; }
+
+        // What the last search found, nearest first, good until the next search starts.
+        virtual TSpan<const SNetSessionInfo> GetFoundSessions() const { return {}; }
+
+        // Has World dial a found session, with Options going to the host as the joining player's URL options.
+        virtual bool JoinSession(CWorld* World, const SNetSessionInfo& Session, FStringView Options) { return false; }
     };
 
     // Null until something installs one, which is a supported state and not an error.

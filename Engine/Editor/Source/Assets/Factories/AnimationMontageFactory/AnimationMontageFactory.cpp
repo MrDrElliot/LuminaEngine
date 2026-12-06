@@ -63,9 +63,9 @@ namespace Lumina
         Montage.EnsureNotifyTracks();
     }
 
-    CObject* CAnimationMontageFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CAnimationMontageFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CAnimationMontage* NewMontage = NewObject<CAnimationMontage>(Package, Name);
+        TStrongObjectPtr<CAnimationMontage> NewMontage = NewObject<CAnimationMontage>(Package, Name);
 
         CSkeleton* Skeleton = SelectedSkeletonGUID.IsValid() ? Cast<CSkeleton>(LoadObject<CObject>(SelectedSkeletonGUID)) : nullptr;
         CAnimation* Animation = SelectedAnimationGUID.IsValid() ? Cast<CAnimation>(LoadObject<CObject>(SelectedAnimationGUID)) : nullptr;

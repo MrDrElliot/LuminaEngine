@@ -40,9 +40,10 @@ namespace Lumina
 
         bool bWasChanged = false;
 
-        const FStringView PathView = Path.GetPath();
+        const FString CurrentPath = Path.GetPath();
+        const FStringView PathView = CurrentPath.View();
         const bool bHasPath = !PathView.IsEmpty();
-        const FName PathName = bHasPath ? FName(FString(PathView.GetData(), PathView.Len())) : NAME_None;
+        const FName PathName = bHasPath ? FName(CurrentPath) : NAME_None;
 
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
         ImGui::PushID(this);

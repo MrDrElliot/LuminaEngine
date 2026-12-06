@@ -105,7 +105,7 @@ namespace Lumina
         return !Writer.HasError();
     }
 
-    CSaveGame* CSaveGameLibrary::LoadGameFromBytes(const TVector<uint8>& Bytes)
+    TStrongObjectPtr<CSaveGame> CSaveGameLibrary::LoadGameFromBytes(const TVector<uint8>& Bytes)
     {
         FMemoryReader Reader(Bytes);
         uint32 Magic       = 0;
@@ -136,9 +136,9 @@ namespace Lumina
             return nullptr;
         }
 
-        CSaveGame* SaveGame = NewObject<CSaveGame>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CSaveGame> SaveGame = NewObject<CSaveGame>(Class, nullptr, NAME_None, FGuid::New(), OF_Transient);
         FSaveGameArchive Ar(Reader);
-        SaveGame::SerializeObjectState(Ar, SaveGame);
+        SaveGame::SerializeObjectState(Ar, SaveGame.Get());
         if (Reader.HasError())
         {
             LOG_ERROR("The save game is damaged and could not be read to the end.");
@@ -168,7 +168,7 @@ namespace Lumina
         return true;
     }
 
-    CSaveGame* CSaveGameLibrary::LoadGameFromSlot(const FString& SlotName, int32 UserIndex)
+    TStrongObjectPtr<CSaveGame> CSaveGameLibrary::LoadGameFromSlot(const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
         if (Path.IsEmpty() || !Filesystem::IsFile(View(Path)))

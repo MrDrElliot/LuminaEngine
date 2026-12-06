@@ -27,6 +27,9 @@ namespace Lumina::DotNet
     
     RUNTIME_API void ReloadScripts();
 
+    // Gathers the sources now and compiles them on a worker, for the next frame start or a ReloadScripts of the same sources to swap in.
+    RUNTIME_API bool BeginBackgroundReload();
+
     // How many reloads have run to completion, successful or not, and the host result of the latest, where 0 is success.
     RUNTIME_API int32 GetFinishedScriptReloads();
     RUNTIME_API int32 GetLastScriptReloadResult();

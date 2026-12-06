@@ -266,6 +266,7 @@ namespace Lumina
         return (ELightFlags)((uint32)(Flags | ELightFlags::ContactShadow) | (Centimeters << LIGHT_CONTACT_LENGTH_SHIFT));
     }
 
+    // Frees its texture when it goes out of scope, unless it is a borrow of an image owned elsewhere.
     struct FSceneImage
     {
         RHI::FTextureH      Texture;
@@ -274,6 +275,58 @@ namespace Lumina
         RHI::FTextureDesc   Desc;
 
         bool                bOwned = false;
+
+        FSceneImage() = default;
+        ~FSceneImage() { Release(); }
+
+        FSceneImage(const FSceneImage&) = delete;
+        FSceneImage& operator=(const FSceneImage&) = delete;
+
+        FSceneImage(FSceneImage&& Other) noexcept
+        {
+            *this = Move(Other);
+        }
+
+        FSceneImage& operator=(FSceneImage&& Other) noexcept
+        {
+            if (this != &Other)
+            {
+                Release();
+                Texture     = Other.Texture;
+                SampledSlot = Other.SampledSlot;
+                MipUAVSlots = Move(Other.MipUAVSlots);
+                Desc        = Other.Desc;
+                bOwned      = Other.bOwned;
+                Other.Forget();
+            }
+            return *this;
+        }
+
+        // The same texture and slots, which the owner alone frees.
+        NODISCARD FSceneImage Borrow() const
+        {
+            FSceneImage Copy;
+            Copy.Texture     = Texture;
+            Copy.SampledSlot = SampledSlot;
+            Copy.MipUAVSlots = MipUAVSlots;
+            Copy.Desc        = Desc;
+            return Copy;
+        }
+
+        // Hands an owned texture and its heap slots to the RHI's retirement queue, and empties the image either way.
+        void Release()
+        {
+            if (bOwned && IsValid())
+            {
+                RHI::RetireSampledSlot(SampledSlot);
+                for (uint32 Slot : MipUAVSlots)
+                {
+                    RHI::RetireStorageSlot(Slot);
+                }
+                RHI::Retire(Texture);
+            }
+            Forget();
+        }
 
         bool IsValid() const { return RHI::IsValid(Texture); }
         explicit operator bool() const { return IsValid(); }
@@ -284,6 +337,16 @@ namespace Lumina
         uint32 GetSizeX() const { return Desc.Dimension.x; }
         uint32 GetSizeY() const { return Desc.Dimension.y; }
         uint32 GetNumMips() const { return Desc.MipCount; }
+
+    private:
+        void Forget()
+        {
+            Texture     = {};
+            SampledSlot = RHI::kInvalidHeapSlot;
+            MipUAVSlots.Reset();
+            Desc        = {};
+            bOwned      = false;
+        }
     };
 
     inline FSceneImage CreateSceneImage(const RHI::FTextureDesc& Desc, bool bSampled = true, bool bMipUAVs = false)
@@ -305,30 +368,6 @@ namespace Lumina
             }
         }
         return Out;
-    }
-
-    NODISCARD inline FSceneImage BorrowSceneImage(const FSceneImage& Owner)
-    {
-        FSceneImage Copy = Owner;
-        Copy.bOwned = false;
-        return Copy;
-    }
-
-    // Hands the texture and its heap slots to the RHI's retirement queue and clears the source.
-    inline void RetireSceneImage(FSceneImage& Image)
-    {
-        if (!Image.IsValid())
-        {
-            Image = {};
-            return;
-        }
-        RHI::RetireSampledSlot(Image.SampledSlot);
-        for (uint32 Slot : Image.MipUAVSlots)
-        {
-            RHI::RetireStorageSlot(Slot);
-        }
-        RHI::Retire(Image.Texture);
-        Image = {};
     }
 
     // Reached only by device address, so without a name a GPU fault in one is an unattributed number.
@@ -371,14 +410,8 @@ namespace Lumina
             FreeTiles();
         }
 
-        ~FShadowAtlas()
-        {
-            RetireSceneImage(ShadowAtlas);
-        }
         FShadowAtlas(const FShadowAtlas&) = delete;
         FShadowAtlas& operator=(const FShadowAtlas&) = delete;
-        FShadowAtlas(FShadowAtlas&&) = delete;
-        FShadowAtlas& operator=(FShadowAtlas&&) = delete;
 
         // Created on the first frame a spot or point light casts, so a scene lit only by the sun never holds it.
         void InitImage()

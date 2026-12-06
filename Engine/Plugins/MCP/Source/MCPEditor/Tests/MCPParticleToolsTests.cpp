@@ -25,7 +25,7 @@ namespace MCPParticleToolsTestsInternal
 
             // CreatePackage refuses a path already in memory, so each test gets its own.
             const char* TestName = testing::UnitTest::GetInstance()->current_test_info()->name();
-            System = NewObject<CParticleSystem>(CPackage::CreatePackage(FStringView(Format("/MCPParticleToolsTests/{}", TestName))), TestName);
+            System = NewObjectUnowned<CParticleSystem>(CPackage::CreatePackage(FStringView(Format("/MCPParticleToolsTests/{}", TestName))), TestName);
             System->AddEmitter();
             Guid = FString(*System->GetGUID().ToString());
         }

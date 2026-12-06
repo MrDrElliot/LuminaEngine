@@ -60,6 +60,10 @@ namespace Lumina
         FUNCTION()
         bool ConsumeBufferedPress(const FName& Action);
 
+        // Hides this frame's press, release and tap from every later read, so one press closes a menu without also reaching the game.
+        FUNCTION()
+        bool ConsumeAction(const FName& Action);
+
         FUNCTION()
         float GetActionAxis(const FName& Action);
 

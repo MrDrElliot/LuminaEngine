@@ -103,7 +103,8 @@ namespace Lumina
             const uint64 Hash = HashOf(ObjectGUID);
             FShard& Shard = GuidShards[ShardOf(Hash)];
             FWriteScopeLock Lock(Shard.Mutex);
-            ASSERT(Shard.Objects.FindFirst(Hash, [&](const CObjectBase* Other) { return Other->GetGUID() == ObjectGUID; }) == nullptr);
+            // One waiting on the destroy drain may still share the GUID, as when a released asset is loaded again before it.
+            ASSERT(Shard.Objects.FindFirst(Hash, [&](const CObjectBase* Other) { return Other->GetGUID() == ObjectGUID && !Other->HasAnyFlag(OF_MarkedDestroy); }) == nullptr);
             Shard.Objects.Insert(Object, Hash);
         }
         {
@@ -141,8 +142,10 @@ namespace Lumina
         const FShard& Shard = GuidShards[ShardOf(Hash)];
         FReadScopeLock Lock(Shard.Mutex);
 
-        CObjectBase* Found = Shard.Objects.FindFirst(Hash, [&](const CObjectBase* Object) { return Object->GetGUID() == GUID; });
-        return (Found != nullptr && !Found->HasAnyFlag(OF_MarkedDestroy)) ? Found : nullptr;
+        return Shard.Objects.FindFirst(Hash, [&](const CObjectBase* Object)
+        {
+            return Object->GetGUID() == GUID && !Object->HasAnyFlag(OF_MarkedDestroy);
+        });
     }
 
     CObjectBase* FObjectHashTables::FindObject(const FName& Name, CClass* Class)

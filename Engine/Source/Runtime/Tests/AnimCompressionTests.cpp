@@ -268,7 +268,7 @@ namespace
 
     CAnimation* MakeAnimatedClip()
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = 1.0f;
 
@@ -567,7 +567,7 @@ TEST(AnimCompressionSampler, ConstantOverlayMatchesPerTrackDecodeBitForBit)
     }
     Skeleton.BuildBindPoseCache();
 
-    CAnimation* Clip = NewObject<CAnimation>();
+    TStrongObjectPtr<CAnimation> Clip = NewObject<CAnimation>();
     FAnimationResource& Resource = *Clip->GetAnimationResource();
     Resource.Duration = 1.0f;
     AddTranslation(Resource, FName("B", 0), 1.0f, 31, FVector3(0.0f, 0.0f, 4.0f));

@@ -8,7 +8,6 @@
 #include "ObjectAllocator.h"
 #include "ObjectArray.h"
 #include "ObjectHash.h"
-#include "Core/Console/ConsoleVariable.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "Log/Log.h"
 #include "Memory/Memory.h"
@@ -16,8 +15,6 @@
 
 namespace Lumina
 {
-
-    static TConsoleVar MaxCObjectCount("Core.CObject.MaxCount", 4'194'304, "Maximum number of allowed CObjects");
 
     struct FPendingTypes
     {
@@ -44,8 +41,6 @@ namespace Lumina
     {
         // The currently constructing context of a CObject.
         static thread_local const FConstructCObjectParams*  GConstructing{};
-        static THashSet<TStrongObjectPtr<CObjectBase>>      GRootedObjects{};
-        static FMutex                                       GRootMutex{};
     }
 
     FScopedObjectConstruction::FScopedObjectConstruction(const FConstructCObjectParams& Params)
@@ -65,12 +60,12 @@ namespace Lumina
     }
 
     CObjectBase::CObjectBase()
-        : ObjectFlags()
-        , InternalIndex(Constants::kIndexNone)
+        : InternalIndex(Constants::kIndexNone)
     {
         if (const FConstructCObjectParams* Params = FScopedObjectConstruction::Current())
         {
-            ObjectFlags    = Params->Flags;
+            // Rooting and destruction each own state of their own, so a flag copied from another object must not claim either.
+            ObjectFlags.store(Params->Flags & ~(OF_Rooted | OF_MarkedDestroy | OF_DestroyStarted), std::memory_order_relaxed);
             ClassPrivate   = const_cast<CClass*>(Params->Class);
             PackagePrivate = Params->Package;
             NamePrivate    = Params->Name;
@@ -103,12 +98,6 @@ namespace Lumina
         }
     }
 
-    CObjectBase::CObjectBase(EObjectFlags InFlags)
-        : ObjectFlags(InFlags)
-        , InternalIndex(Constants::kIndexNone)
-    {
-    }
-
     CObjectBase::CObjectBase(CClass* InClass, EObjectFlags InFlags, CPackage* Package, FName InName, const FGuid& GUID)
         : ObjectFlags(InFlags)
         , ClassPrivate(InClass)
@@ -124,7 +113,7 @@ namespace Lumina
         PendingTypes().Registrants.Add(this);
     }
 
-    void CObjectBase::FinishRegister(CClass* InClass, const TCHAR* InName)
+    void CObjectBase::FinishRegister(CClass* InClass)
     {
         ASSERT(ClassPrivate == nullptr);
         ClassPrivate = InClass;
@@ -133,47 +122,29 @@ namespace Lumina
         AddToRoot();
     }
     
-    // The shutdown sweep runs OnDestroy a phase before the free, so this, not the claim, keeps it single.
-    void CObjectBase::RunOnDestroyOnce()
+    // The shutdown sweep runs OnDestroy a phase before the free, so the flag, not the claim, keeps it single.
+    void CObjectBase::RunOnDestroy()
     {
-        if (HasAnyFlag(OF_DestroyStarted))
+        SetFlag(OF_MarkedDestroy);
+        if (TrySetFlag(OF_DestroyStarted))
         {
-            return;
+            OnDestroy();
         }
-
-        SetFlag(OF_DestroyStarted);
-        OnDestroy();
     }
 
     void CObjectBase::DestroyInternal()
     {
-        SetFlag(OF_MarkedDestroy);
-
-        RunOnDestroyOnce();
-
+        RunOnDestroy();
         Global::GCObjectAllocator.FreeCObject(this);
-    }
-
-    void CObjectBase::BeginDestroyForShutdown()
-    {
-        SetFlag(OF_MarkedDestroy);
-
-        RunOnDestroyOnce();
     }
 
     void CObjectBase::FinishDestroyForShutdown()
     {
-        // The claim is what keeps this exactly once even though the sweep does no other bookkeeping.
-        if (!Object::Internal::TryClaimDestroyForShutdown(this))
+        // The claim is what keeps this exactly once, and an object created during the OnDestroy pass gets its OnDestroy here.
+        if (Object::Internal::TryClaimDestroyForShutdown(this))
         {
-            return;
+            DestroyInternal();
         }
-
-        // An object created during the OnDestroy pass was never visited, so give it the same teardown.
-        SetFlag(OF_MarkedDestroy);
-        RunOnDestroyOnce();
-
-        Global::GCObjectAllocator.FreeCObject(this);
     }
 
     void CObjectBase::ForceDestroyNow()
@@ -185,7 +156,7 @@ namespace Lumina
         Object::Internal::ForceDestroy(this);
     }
 
-    void CObjectBase::ConditionalBeginDestroy()
+    void CObjectBase::DestroyIfUnreferenced()
     {
         // Serialized against weak-to-strong upgrades, so this cannot race a resurrection into a free.
         Object::Internal::ConditionalDestroy(this);
@@ -230,27 +201,26 @@ namespace Lumina
         FObjectHashTables::Get().AddObject(this);
     }
 
+    // Rooting holds one strong reference for as long as the flag is set, which the flag's single winner takes and drops.
     void CObjectBase::AddToRoot()
     {
-        FScopeLock Lock(Object::Internal::GRootMutex);
-        Object::Internal::GRootedObjects.TryAdd(this);
-        SetFlag(OF_Rooted);
-    }
-
-    void CObjectBase::RemoveFromRoot()
-    {
-        // OF_Rooted tracks membership exactly, so an unrooted object is never pinned by the line below.
-        if (!HasAnyFlag(OF_Rooted))
+        if (!TrySetFlag(OF_Rooted))
         {
             return;
         }
 
-        // The root set often holds the ONLY strong ref, so Remove would free this before the flags clear.
-        TStrongObjectPtr<CObjectBase> Pinned(this);
+        Object::Internal::FCObjectEntry* Entry = Object::Internal::GetEntry(this);
+        if (Entry == nullptr || !Entry->AddStrongRefIfAlive())
         {
-            FScopeLock Lock(Object::Internal::GRootMutex);
-            Object::Internal::GRootedObjects.Remove(this);
             ClearFlags(OF_Rooted);
+        }
+    }
+
+    void CObjectBase::RemoveFromRoot()
+    {
+        if (TryClearFlag(OF_Rooted))
+        {
+            Object::Internal::ReleaseStrongRef(this);
         }
     }
 
@@ -276,7 +246,7 @@ namespace Lumina
         if (Index != Constants::kIndexNone)
         {
             Pending.RemoveAt(Index);
-            Object->FinishRegister(static_cast<CClass*>(Object)->GetMetaClass(), TEXT(""));
+            Object->FinishRegister(static_cast<CClass*>(Object)->GetMetaClass());
         }
     }
 
@@ -389,17 +359,13 @@ namespace Lumina
 
     void InitializeCObjectSystem()
     {
-        Object::Internal::AllocateObjectPool(MaxCObjectCount.GetValue());
+        Object::Internal::AllocateObjectPool();
         Memory::RegisterCountedCategory("CObject", [] { return Global::GCObjectAllocator.GetStats(); });
     }
 
     void ShutdownCObjectSystem()
     {
-        // Otherwise dropping the last ref on each rooted object destroys it immediately.
         Object::Internal::BeginShutdown();
-
-        Object::Internal::GRootedObjects.Reset();
-
         Object::Internal::Shutdown();
 
         FObjectHashTables::Get().Clear();

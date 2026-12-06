@@ -111,6 +111,18 @@ internal sealed class ScriptLanguageService
         }
     }
 
+    // The unit's compilation as the editor last left it, generated sources included, built here when none is kept. Null for a unit with no sources.
+    public CSharpCompilation? CompilationOf(string UnitName)
+    {
+        lock (Lock)
+        {
+            ScriptAssemblyUnit? Unit = Units.FirstOrDefault(Candidate => string.Equals(Candidate.Name, UnitName, StringComparison.OrdinalIgnoreCase));
+
+            // Any of its sources names the unit's workspace.
+            return Unit is { Sources.Count: > 0 } ? (CSharpCompilation)WithGenerators(GetWorkspace(Normalize(Unit.Sources[0].Path))) : null;
+        }
+    }
+
     // The answer as records of fields, or null while the unit's compilation is still being built.
     public string? Query(EScriptQuery Kind, string FilePath, string Text, int Position)
     {

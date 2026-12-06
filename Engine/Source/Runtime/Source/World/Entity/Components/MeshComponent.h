@@ -20,7 +20,7 @@ namespace Lumina
     namespace MeshComponentUtils
     {
         /** Current itself when it is already a transient instance, else a new one parented to it. */
-        RUNTIME_API CMaterialInstance* MakeDynamicMaterialInstance(CMaterialInterface* Current);
+        RUNTIME_API TStrongObjectPtr<CMaterialInstance> MakeDynamicMaterialInstance(CMaterialInterface* Current);
     }
 
     REFLECT(OnScriptWrite = MarkRenderStateDirty)

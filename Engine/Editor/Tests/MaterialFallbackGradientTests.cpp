@@ -18,7 +18,7 @@ namespace
 
         FFallbackFixture()
         {
-            Node = NewObject<CMaterialExpression_TriplanarSample>();
+            Node = NewObjectUnowned<CMaterialExpression_TriplanarSample>();
             Node->BuildNode();
         }
 

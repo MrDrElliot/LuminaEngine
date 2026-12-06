@@ -55,7 +55,7 @@ namespace Lumina
 
         // When true, the light scatters through participating media such as fog and atmosphere.
         PROPERTY(Editable, Category = "Advanced")
-        bool bVolumetric = false;
+        bool bVolumetric = true;
 
         // Strength of the volumetric scattering contribution.
         PROPERTY(Editable, Category = "Advanced")
@@ -63,7 +63,7 @@ namespace Lumina
 
         // Fraction of the attenuation radius that softens volumetric in-scatter near the light so it never forms a pixelated hot spot, 0 for a hard inverse square.
         PROPERTY(Editable, Category = "Advanced", ClampMin = 0.0f, ClampMax = 1.0f)
-        float VolumetricScatteringRadius = 0.1f;
+        float VolumetricScatteringRadius = 0.03f;
 
         // LightFunction-domain material whose Emissive color masks this light, as a gobo or flicker.
         PROPERTY(Editable, Category = "Light Function")
@@ -123,7 +123,7 @@ namespace Lumina
 
         // When true, the light scatters through participating media such as fog and atmosphere.
         PROPERTY(Editable, Category = "Advanced")
-        bool bVolumetric = false;
+        bool bVolumetric = true;
 
         // Strength of the volumetric scattering contribution.
         PROPERTY(Editable, Category = "Advanced")
@@ -131,7 +131,7 @@ namespace Lumina
 
         // Fraction of the attenuation radius that softens volumetric in-scatter near the light so it never forms a pixelated hot spot, 0 for a hard inverse square.
         PROPERTY(Editable, Category = "Advanced", ClampMin = 0.0f, ClampMax = 1.0f)
-        float VolumetricScatteringRadius = 0.1f;
+        float VolumetricScatteringRadius = 0.03f;
 
         // LightFunction-domain material whose Emissive color masks this light, as a gobo or flicker.
         PROPERTY(Editable, Category = "Light Function")
@@ -186,7 +186,7 @@ namespace Lumina
         float ContactShadowLength = 0.15f;
 
         PROPERTY(Editable, Category = "Advanced")
-        bool bVolumetric = false;
+        bool bVolumetric = true;
 
         PROPERTY(Editable, Category = "Advanced")
         float VolumetricIntensity = 0.5f;

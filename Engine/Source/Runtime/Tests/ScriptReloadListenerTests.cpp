@@ -65,7 +65,7 @@ TEST(ScriptReload, AListenerFollowsADataAssetOntoItsReshapedClass)
 
     CPackage* Package = CPackage::CreatePackage("/ScriptReload/DA_Hero");
     ASSERT_NE(Package, nullptr);
-    CObject* Asset = NewObject(Before, Package, FName("DA_Hero"));
+    CObject* Asset = NewObjectUnowned(Before, Package, FName("DA_Hero"));
     ASSERT_NE(Asset, nullptr);
     *FindInt(Asset, "Health") = 42;
 
@@ -93,7 +93,7 @@ TEST(ScriptReload, ARetiredOriginalStillHeldNeverLandsInItsPackageSave)
 
     CPackage* Package = CPackage::CreatePackage("/ScriptReload/DA_Retired");
     ASSERT_NE(Package, nullptr);
-    CObject* Asset = NewObject(Before, Package, FName("DA_Retired"));
+    TStrongObjectPtr<CObject> Asset = NewObject(Before, Package, FName("DA_Retired"));
     ASSERT_NE(Asset, nullptr);
 
     // A holder that never heard of the reload keeps the original alive, as a stale tool would.

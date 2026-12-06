@@ -24,7 +24,7 @@ TEST(Scriptable, MintInstantiateAndNativeDefaultDispatch)
     EXPECT_TRUE(Sub->IsChildOf(Base));
     EXPECT_EQ(FindObject<CClass>(FName("ScriptableTest_GTestSub")), Sub);
 
-    CObject* Obj = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Obj = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Obj, nullptr);
     CScriptableTest* Inst = Cast<CScriptableTest>(Obj);
     ASSERT_NE(Inst, nullptr) << "minted instance is not a CScriptableTest (wrong shim vtable / base)";
@@ -156,7 +156,7 @@ TEST(Scriptable, UnoverriddenSlotResolvesNoManagedInstance)
     RegisterPendingTypes();
     Sub->GetDefaultObject();
 
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
 
     const int32 LiveBefore = ManagedInstances::GetLiveCount();
@@ -181,7 +181,7 @@ TEST(Scriptable, DispatchFallsBackToNativeWhenNoManagedInstanceExists)
     Sub->GetDefaultObject();
     ASSERT_NE(FindScriptOverride(Sub, FName("OnTest")), nullptr);
 
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     CScriptableTest* Typed = Cast<CScriptableTest>(Object);
     ASSERT_NE(Typed, nullptr);

@@ -165,7 +165,7 @@ static void ExpectConcaveShelfCarves(bool bMeshFromStaticMeshComponent)
 {
     const bool bWasHeadless = Global::GIsHeadless;
     Global::GIsHeadless = true;
-    CStaticMesh* Shelf = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Shelf = NewObject<CStaticMesh>();
     Shelf->SetMeshResource(MakeUnique<FMeshResource>());
     Global::GIsHeadless = bWasHeadless;
 
@@ -636,7 +636,7 @@ static void ExpectTwoBlockGap(bool bConvex, bool bGapWalkable)
 {
     const bool bWasHeadless = Global::GIsHeadless;
     Global::GIsHeadless = true;
-    CStaticMesh* Blocks = NewObject<CStaticMesh>();
+    TStrongObjectPtr<CStaticMesh> Blocks = NewObject<CStaticMesh>();
     Blocks->SetMeshResource(MakeTwoBlockResource());
     Global::GIsHeadless = bWasHeadless;
     ASSERT_EQ(Blocks->GetCollision(), nullptr);

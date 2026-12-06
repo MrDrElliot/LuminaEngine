@@ -142,9 +142,6 @@ namespace Lumina
         // The bundles a property names for the soft references inside it, returning the ones it replaces so nesting restores them.
         virtual FStringView SetSoftReferenceBundles(FStringView Bundles) { return {}; }
 
-        // Offered its resolved path+GUID on write so a fixup archive can retarget a soft ref in place.
-        virtual bool RewriteSoftAssetReference(FString& Path, FGuid& AssetGUID) { return false; }
-
         /** True when WriteBulkData will actually do something. Only the package saver has somewhere to put a
          *  bulk region; every other archive (duplication, transient, network) must keep payloads inline, so
          *  a serializer that can split has to branch on this rather than assume. */

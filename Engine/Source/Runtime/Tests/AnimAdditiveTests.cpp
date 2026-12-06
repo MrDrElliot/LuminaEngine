@@ -125,7 +125,7 @@ namespace
 
     CAnimation* MakeAdditiveTestClip(float Duration, float SweepDegrees, const FVector3& Travel)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = Duration;
 

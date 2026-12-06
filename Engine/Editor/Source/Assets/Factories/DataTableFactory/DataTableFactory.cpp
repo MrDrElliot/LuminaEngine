@@ -40,9 +40,9 @@ namespace Lumina
         return bConfirm;
     }
 
-    CObject* CDataTableFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CDataTableFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CDataTable* NewTable = NewObject<CDataTable>(Package, Name);
+        TStrongObjectPtr<CDataTable> NewTable = NewObject<CDataTable>(Package, Name);
         NewTable->SetRowStruct(SelectedRowStruct);
 
         SelectedRowStruct = nullptr;

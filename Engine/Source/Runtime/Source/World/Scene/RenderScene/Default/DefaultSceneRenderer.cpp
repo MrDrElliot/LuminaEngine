@@ -217,221 +217,13 @@ namespace Lumina
         {
             SceneViews[0].Upscaler->ReleaseViewResources(this);
         }
+        SceneViews.Reset();
 
         if (World != nullptr)
         {
             ScenePrimitives.Reset();
             LightSet.Detach();
         }
-
-        RetireSceneImage(LightFunctionAtlas);
-        RetireSceneImage(WidgetDepth);
-
-        // Per-view images and light grids.
-        for (FSceneView& View : SceneViews)
-        {
-            ReleaseViewImages(View);
-            View.ViewLightBuffer.Release();
-            View.LightTileMaskBuffer.Release();
-            View.LightGridBuffer.Release();
-        }
-        RetainedLightBuffer.Release();
-        RetainedLightBoundsBuffer.Release();
-        RetainedLightLayerBuffer.Release();
-        SceneViews.Reset();
-        CurrentView = nullptr;
-
-        for (FSceneImage& Image : NamedImages)
-        {
-            if (Image.bOwned)
-            {
-                RetireSceneImage(Image);
-            }
-        }
-        RetireSceneImage(VirtualShadowResources.Pool);
-        for (RHI::FGPUAllocation& Readback : VirtualShadowResources.StatsReadback)
-        {
-            if (Readback.Gpu != 0)
-            {
-                RHI::Retire(Readback);
-                Readback = {};
-            }
-        }
-
-        // Persistent GPU buffers + rings.
-        auto FreeBuffer = [](RHI::FGPUAllocation& Buffer)
-        {
-            if (Buffer)
-            {
-                RHI::Retire(Buffer);
-                Buffer = {};
-            }
-        };
-        PreSkinnedVerticesBuffer.Release();
-        PreSkinnedPrevPositionsBuffer.Release();
-        MaterialPairList.Release();
-
-        RetainedCullEntryBuffer.Release();
-        RetainedTransformBuffer.Release();
-        RetainedStaticBuffer.Release();
-        RetainedProxyBuffer.Release();
-        ImpostorPointBuffer.Release();
-        ImpostorTypeBuffer.Release();
-        ImpostorBlockBuffer.Release();
-        ImpostorShadowList.Release();
-        ImpostorShadowArgs.Release();
-        ImpostorPointsLive = 0u;
-        bImpostorResendAll.store(true, std::memory_order_release);
-        for (RHI::FGPUAllocation& Readback : ImpostorShadowReadback)
-        {
-            if (Readback.Gpu != 0)
-            {
-                RHI::Retire(Readback);
-                Readback = {};
-            }
-        }
-        WorldDFGrid.Release();
-        DFAOMoverGrid.Release();
-        for (FSceneImage& Level : WorldDFLevels)
-        {
-            RetireSceneImage(Level);
-        }
-        WorldDistanceField.RequestReset();
-        DistanceFieldBlockListBuffer.Release();
-        SkinnedMeshletBoundsBuffer.Release();
-        SkinnedMeshletConeBuffer.Release();
-        GpuPoses.Release();
-        SurfaceDescBuffer.Release();
-        for (FSceneBuffer& Arena : BoneArenaRing)
-        {
-            Arena.Release();
-        }
-        BoneArenaSyncedSerial = {};
-        LastBoneUploadRanges.Reset();
-        SkinnedFrameDataBuffer.Release();
-        SkinnedSlotListBuffer.Release();
-        InstanceVisibilityBuffers[0].Release();
-        InstanceVisibilityBuffers[1].Release();
-        MeshletVisibilityBuffer.Release();
-
-        for (auto& [Entity, States] : GrassGPUStates)
-        {
-            for (FGrassGPUState& State : States)
-            {
-                FreeBuffer(State.PrevCursorBuffer);
-                for (RHI::FGPUAllocation& Readback : State.CursorReadback)
-                {
-                    if (Readback.Gpu != 0)
-                    {
-                        RHI::Retire(Readback);
-                        Readback = {};
-                    }
-                }
-            }
-        }
-
-        for (FSceneBuffer& Slice : TransformStreamRing)
-        {
-            Slice.Release();
-        }
-        for (uint32 Slot = 0; Slot < RHI::kFramesInFlight; ++Slot)
-        {
-            RenderBucketRing[Slot].Release();
-            ViewDrawBaseRing[Slot].Release();
-            MeshletDrawListRing[Slot].Release();
-            MeshDrawArgsRing[Slot].Release();
-            FrameScratchRing[Slot].Release();
-            MeshletBlockRing[Slot].Release();
-            BlockDispatchArgsRing[Slot].Release();
-            MeshletCullDispatchArgsRing[Slot].Release();
-            SkinDispatchArgsRing[Slot].Release();
-            SkinWorkBaseRing[Slot].Release();
-            SkinWorkEntryRing[Slot].Release();
-            InstanceViewRangeRing[Slot].Release();
-            MaterialClassifyRing[Slot].Release();
-            VisibleInstanceRing[Slot].Release();
-            TotalsRing[Slot].Release();
-            ProxyListRing[Slot].Release();
-            ProxyDrawArgsRing[Slot].Release();
-
-            // Raw GPUPtr rather than an RHI::FGPUAllocation (CPURead allocation, persistently mapped).
-            if (MeshletBoundReadback[Slot].Gpu != 0)
-            {
-                RHI::Retire(MeshletBoundReadback[Slot]);
-                MeshletBoundReadback[Slot] = {};
-            }
-        }
-
-        // Render-phase-owned terrain / particle GPU state.
-        for (auto& [Entity, State] : TerrainGPUStates)
-        {
-            State.ForEachBuffer([&](RHI::FGPUAllocation& Buffer) { FreeBuffer(Buffer); });
-        }
-        TerrainGPUStates.Reset();
-        RetireSceneImage(TerrainHeightAtlas);
-        RetireSceneImage(TerrainNormalAtlas);
-        RetireSceneImage(TerrainWeightAtlas);
-
-        // Through the same release as a dying emitter, so a buffer added to the state cannot be missed here.
-        for (auto& [Entity, States] : ParticleGPUStates)
-        {
-            for (FParticleGPUState& State : States)
-            {
-                ReleaseParticleState(State);
-            }
-        }
-        ParticleGPUStates.Reset();
-
-        for (auto& [Size, Pooled] : ParticleBufferPool)
-        {
-            for (RHI::FGPUAllocation& Allocation : Pooled)
-            {
-                FreeBuffer(Allocation);
-            }
-        }
-        ParticleBufferPool.Reset();
-        ParticlePoolBytes = 0;
-        FreeBuffer(ParticleCounterArena);
-        ParticleCounterArenaSlots = 0;
-        FreeBuffer(ParticleDrawArgsArena);
-        ParticleDrawArgsArenaSlots = 0;
-
-        FreeBuffer(StreamingFeedbackBuffer);
-        for (RHI::FGPUAllocation& Readback : StreamingFeedbackReadback)
-        {
-            FreeBuffer(Readback);
-        }
-
-        FreeBuffer(PrevRetainedTransformBuffer);
-
-        for (FParticleCollisionReadback& Readback : ParticleCollisionReadback)
-        {
-            if (Readback.Buffer)
-            {
-                RHI::Retire(Readback.Buffer);
-            }
-            Readback = {};
-        }
-        ParticleCollisionResults.Reset();
-
-        for (FParticleGridReadback& Readback : ParticleGridReadback)
-        {
-            if (Readback.Buffer)
-            {
-                RHI::Retire(Readback.Buffer);
-            }
-            Readback = {};
-        }
-        ParticleGridResults.Reset();
-
-        #if USING(WITH_EDITOR)
-        for (FPickerReadbackSlot& Slot : PickerReadbackRing)
-        {
-            ReleasePickerSlot(Slot);
-        }
-        ReleasePickerSlot(SurfaceSnapshot);
-        #endif
-
     }
 
     void FDefaultSceneRenderer::PrepareRender(uint8 /*FrameIndex*/)
@@ -889,6 +681,8 @@ namespace Lumina
             CaptureScreenSpaceGIHistory(CL);
         }
 
+        FogScatterPass(CL);
+
         // Before translucency, which fogs itself in BasePixelPass; this sees only opaque depth.
         {
             SCENE_GPU_SCOPE(CL, "Atmosphere Composite");
@@ -1311,11 +1105,8 @@ namespace Lumina
 
         #if USING(WITH_EDITOR)
         // Drop old readback slots; sized to previous extent so pixel grid no longer matches clicks.
-        for (FPickerReadbackSlot& Slot : PickerReadbackRing)
-        {
-            ReleasePickerSlot(Slot);
-        }
-        ReleasePickerSlot(SurfaceSnapshot);
+        PickerReadbackRing = {};
+        SurfaceSnapshot = {};
         #endif
     }
 
@@ -1466,25 +1257,14 @@ namespace Lumina
         return r;
     }
 
-            void FDefaultSceneRenderer::ReleaseViewImages(FSceneView& View)
+    void FDefaultSceneRenderer::ReleaseViewImages(FSceneView& View)
     {
-        auto Release = [](FSceneImage& Image)
-        {
-            RetireSceneImage(Image);
-        };
-
         for (FSceneImage& Image : View.Images)
         {
-            if (Image.bOwned)
-            {
-                Release(Image);
-            }
+            Image.Release();
         }
-        Release(View.Output);
-        Release(View.BloomChainImage);
-
-        // Shared aliases, so just drop the copies and let the owners release them.
-        View.Images.Fill(FSceneImage{});
+        View.Output.Release();
+        View.BloomChainImage.Release();
         View.ImageLastUsedTick.Fill(0);
         View.SkyViewLUTKey = 0;
         View.AtmosphereLUTAerosol = -1.0f;
@@ -1527,6 +1307,7 @@ namespace Lumina
         case ENamedImage::FogShaftDepth:      return "Scene.FogShaftDepth";
         case ENamedImage::GroundFog:          return "Scene.GroundFog";
         case ENamedImage::GroundFogDepth:     return "Scene.GroundFogDepth";
+        case ENamedImage::GroundFogRaw:       return "Scene.GroundFogRaw";
         case ENamedImage::DepthAttachment:    return "Scene.DepthAttachment";
         case ENamedImage::DepthPyramid:       return "Scene.DepthPyramid";
         case ENamedImage::Picker:             return "Scene.Picker";
@@ -1549,6 +1330,7 @@ namespace Lumina
         case ENamedImage::DBufferD:           return "Scene.DBufferD";
         case ENamedImage::AdaptedLuminance:   return "Scene.AdaptedLuminance";
         case ENamedImage::FroxelScatter:      return "Scene.FroxelScatter";
+        case ENamedImage::FroxelScatterHistory: return "Scene.FroxelScatterHistory";
         case ENamedImage::FroxelIntegrated:   return "Scene.FroxelIntegrated";
         case ENamedImage::AerialInScatter:    return "Scene.AerialInScatter";
         case ENamedImage::AerialTransmittance: return "Scene.AerialTransmittance";
@@ -1649,6 +1431,7 @@ namespace Lumina
         case ENamedImage::FogShaftDepth:
         case ENamedImage::GroundFog:
         case ENamedImage::GroundFogDepth:
+        case ENamedImage::GroundFogRaw:
         case ENamedImage::CustomDepth:
         case ENamedImage::CustomDepthVis:
         case ENamedImage::CustomStencil:
@@ -1814,8 +1597,9 @@ namespace Lumina
         case ENamedImage::FogShaftDepth:
         case ENamedImage::GroundFog:
         case ENamedImage::GroundFogDepth:
+        case ENamedImage::GroundFogRaw:
             OutDesc.Dimension = FUIntVector3((Extent.x + 1u) / 2u, (Extent.y + 1u) / 2u, 1);
-            OutDesc.Format    = (Image == ENamedImage::FogShaft || Image == ENamedImage::GroundFog) ? EFormat::RGBA16_FLOAT : EFormat::R32_FLOAT;
+            OutDesc.Format    = (Image == ENamedImage::FogShaftDepth || Image == ENamedImage::GroundFogDepth) ? EFormat::R32_FLOAT : EFormat::RGBA16_FLOAT;
             OutDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
             return true;
 
@@ -1864,7 +1648,6 @@ namespace Lumina
         {
             RHI::FTextureDesc Desc = Normals.Desc;
             Desc.Format = NormalFormat;
-            RetireSceneImage(Normals);
             Normals = CreateSceneImage(Desc, /*bSampled*/ true, /*bMipUAVs*/ true);
             RHI::SetDebugName(Normals.Texture, ENamedImageToString(ENamedImage::GBufferB));
         }
@@ -1898,14 +1681,10 @@ namespace Lumina
             }
 
             FSceneImage& Slot = View.Images[(int)Image];
-            if (Slot.IsValid())
+            // GTAO's and SSR's trace resolutions follow their quality levels, so a level change resizes those targets here.
+            if (Slot.IsValid() && Slot.GetSizeX() == Desc.Dimension.x && Slot.GetSizeY() == Desc.Dimension.y)
             {
-                // GTAO's and SSR's trace resolutions follow their quality levels, so a level change resizes those targets here.
-                if (Slot.GetSizeX() == Desc.Dimension.x && Slot.GetSizeY() == Desc.Dimension.y)
-                {
-                    return;
-                }
-                RetireSceneImage(Slot);
+                return;
             }
 
             Slot = CreateSceneImage(Desc, /*bSampled*/ true, bMipUAVs);
@@ -1990,6 +1769,7 @@ namespace Lumina
         const bool bGroundFog = !Frame.GroundFog.Layers.IsEmpty();
         Want(ENamedImage::GroundFog,        bGroundFog, /*bMipUAVs*/ true);
         Want(ENamedImage::GroundFogDepth,   bGroundFog, /*bMipUAVs*/ true);
+        Want(ENamedImage::GroundFogRaw,     bGroundFog, /*bMipUAVs*/ true);
 
         const bool bCustomDepth = View.bIsPrimary && Frame.Views.CustomDepthCullView != Constants::kIndexNoneU32;
         Want(ENamedImage::CustomDepth,      bCustomDepth);
@@ -2032,7 +1812,7 @@ namespace Lumina
             if (OptionalImageTick - View.ImageLastUsedTick[i] >= kIdleTicksBeforeRelease)
             {
                 // Frame-deferred, since a frame already recorded against this image is still in flight.
-                RetireSceneImage(Slot);
+                Slot.Release();
             }
         }
     }
@@ -2049,11 +1829,9 @@ namespace Lumina
         const FUIntVector2 Extent        = View.Size;
         const FUIntVector2 DisplayExtent = View.DisplaySize;
 
-        View.Images = NamedImages;
-
-        for (FSceneImage& Seeded : View.Images)
+        for (int i = 0; i < (int)ENamedImage::Num; ++i)
         {
-            Seeded.bOwned = false;
+            View.Images[i] = NamedImages[i].Borrow();
         }
 
         RHI::FTextureDesc Desc;
@@ -2169,6 +1947,12 @@ namespace Lumina
             FroxelDesc.Usage     = RHI::EImageUsageFlags::Sampled | RHI::EImageUsageFlags::Storage;
             View.Images[(int)ENamedImage::FroxelScatter]    = CreateSceneImage(FroxelDesc, true, true);
             View.Images[(int)ENamedImage::FroxelIntegrated] = CreateSceneImage(FroxelDesc, true, true);
+            // Only the primary view carries a previous view projection to reproject through.
+            if (View.bIsPrimary)
+            {
+                View.Images[(int)ENamedImage::FroxelScatterHistory] = CreateSceneImage(FroxelDesc, true, true);
+            }
+            View.bFroxelHistoryValid = false;
         }
 
         {
@@ -2375,7 +2159,7 @@ namespace Lumina
             return;
         }
 
-        RetireSceneImage(NamedImages[(int)ENamedImage::ProbePrefiltered]);
+        NamedImages[(int)ENamedImage::ProbePrefiltered].Release();
         ProbeArrayFaceSize = FaceSize;
         ProbeArrayProbes   = NumProbes;
 
@@ -2422,7 +2206,7 @@ namespace Lumina
             return;
         }
 
-        RetireSceneImage(NamedImages[(int)ENamedImage::ProbeCaptureCube]);
+        NamedImages[(int)ENamedImage::ProbeCaptureCube].Release();
 
         RHI::FTextureDesc Desc;
         Desc.Type       = RHI::ETextureType::TexCube;
@@ -2445,18 +2229,18 @@ namespace Lumina
             return;
         }
 
-        RetireSceneImage(NamedImages[(int)ENamedImage::SkyCube]);
-        RetireSceneImage(NamedImages[(int)ENamedImage::SkyIrradiance]);
-        RetireSceneImage(NamedImages[(int)ENamedImage::SkyPrefilter]);
+        NamedImages[(int)ENamedImage::SkyCube].Release();
+        NamedImages[(int)ENamedImage::SkyIrradiance].Release();
+        NamedImages[(int)ENamedImage::SkyPrefilter].Release();
 
         InitSkyCube(Resolution.SkyCube);
         InitIBLConvolutionTargets(Resolution);
 
         for (FSceneView& View : SceneViews)
         {
-            View.Images[(int)ENamedImage::SkyCube]       = BorrowSceneImage(NamedImages[(int)ENamedImage::SkyCube]);
-            View.Images[(int)ENamedImage::SkyIrradiance] = BorrowSceneImage(NamedImages[(int)ENamedImage::SkyIrradiance]);
-            View.Images[(int)ENamedImage::SkyPrefilter]  = BorrowSceneImage(NamedImages[(int)ENamedImage::SkyPrefilter]);
+            View.Images[(int)ENamedImage::SkyCube]       = NamedImages[(int)ENamedImage::SkyCube].Borrow();
+            View.Images[(int)ENamedImage::SkyIrradiance] = NamedImages[(int)ENamedImage::SkyIrradiance].Borrow();
+            View.Images[(int)ENamedImage::SkyPrefilter]  = NamedImages[(int)ENamedImage::SkyPrefilter].Borrow();
         }
 
         AppliedIBLResolution = Resolution;
@@ -2572,7 +2356,6 @@ namespace Lumina
             {
                 return false;
             }
-            Buffer.Release();
             Buffer.Allocate(Buffer.SlackedBytes(Bytes));
             return true;
         };
@@ -3546,7 +3329,7 @@ namespace Lumina
 
             if (Previous.Gpu != 0)
             {
-                DeferFree(Previous);
+                RHI::Retire(Previous);
             }
             return true;
         };
@@ -3578,11 +3361,6 @@ namespace Lumina
         {
             Buffer.LowUsageFrames = 0;
         }
-    }
-
-    void FDefaultSceneRenderer::DeferFree(const RHI::FGPUAllocation& Allocation)
-    {
-        RHI::Retire(Allocation);
     }
 
     //~ End new-RHI helpers

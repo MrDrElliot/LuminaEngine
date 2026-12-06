@@ -38,9 +38,9 @@ namespace Lumina
         return bConfirm;
     }
 
-    CObject* CMaterialInstanceFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CMaterialInstanceFactory::CreateNew(const FName& Name, CPackage* Package)
     {
-        CMaterialInstance* NewInstance = NewObject<CMaterialInstance>(Package, Name);
+        TStrongObjectPtr<CMaterialInstance> NewInstance = NewObject<CMaterialInstance>(Package, Name);
 
         if (SelectedMaterialGUID.IsValid())
         {

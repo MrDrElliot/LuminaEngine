@@ -15,7 +15,7 @@ namespace
 {
     CAnimation* MakeStateClip(float Duration)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         Clip->GetAnimationResource()->Duration = Duration;
         return Clip;
     }
@@ -127,7 +127,7 @@ namespace
         if (bSkipInactive) { Compiler.FinishStateMachineCode(EnterOp); }
         Compiler.EmitOutput(Compiler.EmitEvalStateMachine(Move(Machine)));
 
-        Out.Graph = NewObject<CAnimationGraph>();
+        Out.Graph = NewObjectUnowned<CAnimationGraph>();
         Compiler.BuildGraph(Out.Graph);
         return Out;
     }
@@ -182,7 +182,7 @@ TEST(AnimationStateMachine, PlayOnceStateRestartsOnReEntry)
     const int32 GoParam = Compiler.AddParameter(FName("Go"), EAnimGraphParamType::Float, 0.0f);
     Compiler.EmitOutput(Compiler.EmitEvalStateMachine(Move(Machine)));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     FSkeletonResource Skeleton;
@@ -244,7 +244,7 @@ TEST(AnimationStateMachine, TimeInStateTransitionFiresAfterItsDwellTime)
     const uint16 CurrentStateSlot = Machine.CurrentStateSlot;
     Compiler.EmitOutput(Compiler.EmitEvalStateMachine(Move(Machine)));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     FSkeletonResource Skeleton;
@@ -326,7 +326,7 @@ TEST(AnimationStateMachine, NestedMachineKeepsItsStateWhileItsOwnerIsInactive)
     const int32 AirborneParam = Compiler.AddParameter(FName("Airborne"), EAnimGraphParamType::Float, 0.0f);
     Compiler.EmitOutput(Compiler.EmitEvalStateMachine(Move(Outer)));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     FSkeletonResource Skeleton;

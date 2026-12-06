@@ -18,7 +18,7 @@ namespace
     {
         STransformComponent::StaticStruct();
         SEntityScriptComponent::StaticStruct();
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         ECS::FRegistry& Registry = World->GetEntityRegistry();
         Registry.Ctx().Emplace<CWorld*>(World);
         return World;
@@ -230,7 +230,7 @@ TEST(Coroutine, OwnerDestructionEndsItsCoroutines)
 {
     CWorld* World = NewCoroutineWorld();
     ECS::FRegistry& Registry = World->GetEntityRegistry();
-    CEntityScript* Script = NewObject<CEntityScript>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CEntityScript* Script = NewObjectUnowned<CEntityScript>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FEntityScriptAccess::SetOwner(*Script, Registry.Create(), World);
 
     int32 Ticks = 0;
@@ -246,7 +246,7 @@ TEST(Coroutine, OwnerDestructionEndsItsCoroutines)
     Advance(World, 2);
     EXPECT_EQ(Ticks, 2);
 
-    Script->ConditionalBeginDestroy();
+    Script->DestroyIfUnreferenced();
     Advance(World, 2);
     EXPECT_EQ(Ticks, 2);
     EXPECT_TRUE(Coroutine.IsDone());

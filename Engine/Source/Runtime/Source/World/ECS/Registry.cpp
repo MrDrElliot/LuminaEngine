@@ -566,17 +566,17 @@ namespace Lumina::ECS
     {
         swap(EntityRecords, Other.EntityRecords);
         swap(CreationSerials, Other.CreationSerials);
-        ElementOps::SwapElements(LastCreationSerial, Other.LastCreationSerial);
+        Memory::Swap(LastCreationSerial, Other.LastCreationSerial);
         swap(OwnedStorages, Other.OwnedStorages);
         swap(Groups, Other.Groups);
         swap(StoragesByTypeID, Other.StoragesByTypeID);
         swap(ActiveStorages, Other.ActiveStorages);
         swap(NamedStorages, Other.NamedStorages);
-        ElementOps::SwapElements(LastChangeTickCheck, Other.LastChangeTickCheck);
+        Memory::Swap(LastChangeTickCheck, Other.LastChangeTickCheck);
         Context.Swap(Other.Context);
         // Its listener is the transform propagation state held in Context, which would otherwise stop hearing about reparents.
-        ElementOps::SwapElements(HierarchyChanged, Other.HierarchyChanged);
-        ElementOps::SwapElements(Hierarchy, Other.Hierarchy);
+        Memory::Swap(HierarchyChanged, Other.HierarchyChanged);
+        Memory::Swap(Hierarchy, Other.Hierarchy);
 
         const uint32 FreeHead = FreeEntityHead;
         FreeEntityHead = Other.FreeEntityHead;
@@ -587,6 +587,15 @@ namespace Lumina::ECS
         const int32 LiveCount = LiveEntityCount;
         LiveEntityCount = Other.LiveEntityCount;
         Other.LiveEntityCount = LiveCount;
+
+        // Whoever resolved a pool through either registry now names the other one's, so each has to look again.
+        for (FRegistry* Side : { this, &Other })
+        {
+            for (FSparseSet* Storage : Side->ActiveStorages)
+            {
+                Storage->BumpLayoutEpoch();
+            }
+        }
 
         // Both pool tables now belong to whoever swapped them, rather than to whichever loader filled one.
         PoolTableOwner = 0;

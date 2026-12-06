@@ -192,6 +192,9 @@ namespace Lumina
         // Binds a canvas of this tool's asset that it has not opened yet, so edits made there join its history.
         virtual void AdoptNodeGraph(CEdNodeGraph* Graph) {}
 
+        // Compiles the graph this tool shows and reports the outcome, or returns false when it has no compile step.
+        virtual bool CompileNodeGraph(bool& bOutSucceeded, FString& OutLog) { return false; }
+
         virtual void OnSave() {}
         NODISCARD virtual bool IsUnsavedDocument() { return false; }
 

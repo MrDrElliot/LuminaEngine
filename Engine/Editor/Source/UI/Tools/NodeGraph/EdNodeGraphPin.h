@@ -5,12 +5,15 @@
 #include "Containers/String.h"
 #include "Core/Math/Color.h"
 #include "Core/Object/Object.h"
+#include "Containers/Name.h"
 #include "GraphEditor.h"
 #include "EdNodeGraphPin.generated.h"
 
 namespace Lumina
 {
     class CEdGraphNode;
+    class FProperty;
+    struct FGraphPinType;
 
     REFLECT()
     class EDITOR_API CEdNodeGraphPin : public CObject
@@ -30,24 +33,51 @@ namespace Lumina
             , bDisabled(false)
         {}
         
-        virtual float DrawPin() { return 1.5f; }
+        // Draws the bound member's editor on an unwired input.
+        virtual void DrawPin();
 
         // True for a compact inline editor on an unconnected input, which the draw loop right-aligns into a column.
-        virtual bool HasInlineEditor() const { return false; }
+        virtual bool HasInlineEditor() const;
+
+        // The owning node's member that holds this pin's value while no wire drives it.
+        void BindDefaultProperty(FProperty* Property) { DefaultProperty = Property; }
+        FProperty* GetDefaultProperty() const { return DefaultProperty; }
+
+        // What a compiler bakes in for an unconnected pin, zero when the pin binds no member.
+        float ReadFloatDefault() const;
+        int32 ReadIntDefault() const;
+        bool ReadBoolDefault() const;
+        CObject* ReadObjectDefault() const;
         
         void SetPinName(const FString& Name) { PinName = Name; }
         const FString& GetPinName() const { return PinName; }
-        const FString& GetPinTooltip() const { return PinName; }
+
+        // Shown under the name and type when the pin is hovered.
+        void SetPinTooltip(const FString& Tooltip) { PinTooltip = Tooltip; }
+        const FString& GetPinTooltip() const { return PinTooltip; }
+
+        // Names a type the graph's schema declares, which then supplies the pin's color, shape and connection rule.
+        void SetSchemaType(FName Type) { SchemaType = Type; }
+
+        // A wildcard pin answers with the type wired to its group, none while nothing is.
+        FName GetSchemaType() const;
+
+        // Untyped pins of one group on a node all take the type of whatever is wired to any of them.
+        void SetWildcardGroup(FName Group) { WildcardGroup = Group; }
+        FName GetWildcardGroup() const { return WildcardGroup; }
+
+        // Null for an untyped pin, or one whose node is in no graph yet.
+        const FGraphPinType* FindSchemaType() const;
 
         bool ShouldHideDuringConnection() const { return bHidePinDuringConnection; }
         void SetHideDuringConnection(bool bHide) { bHidePinDuringConnection = bHide; }
         
-        virtual uint32 GetPinColor() const { return PinColor; }
-        virtual bool IsExecutionPin() const { return bExecutionPin; }
-        virtual EGraphPinShape GetPinShape() const { return IsExecutionPin() ? EGraphPinShape::Execution : EGraphPinShape::Circle; }
+        virtual uint32 GetPinColor() const;
+        virtual bool IsExecutionPin() const;
+        virtual EGraphPinShape GetPinShape() const;
 
-        // Shader type this pin carries ("float2", ...); empty for graphs whose pins are untyped.
-        virtual FString GetPinTypeName() const { return FString(); }
+        // What the tooltip calls the value this pin carries, empty for an untyped pin.
+        virtual FString GetPinTypeName() const;
         void SetPinColor(uint32 Color) { PinColor = Color;}
                 
         void AddConnection(CEdNodeGraphPin* Pin) { Connections.Add(Pin); }
@@ -87,6 +117,9 @@ namespace Lumina
     public:
 
         FString                         PinName;
+        FString                         PinTooltip;
+        FName                           SchemaType;
+        FName                           WildcardGroup;
         uint32                          PinColor = IM_COL32(255, 255, 255, 255);
 
         /** Stable per-pin id, hashed from the owning node's name + pin name + direction. 32-bit: a
@@ -104,6 +137,10 @@ namespace Lumina
 
     private:
 
-        bool bExecutionPin = false;
+        void* GetDefaultValuePtr() const;
+        void DrawEnumButton(void* Value);
+
+        FProperty* DefaultProperty = nullptr;
+        bool       bExecutionPin = false;
     };
 }

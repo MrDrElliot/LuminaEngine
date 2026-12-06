@@ -60,34 +60,24 @@ namespace Lumina
             return false;
         }
 
-        // Reserve header; patched with real TocOffset at end.
+        // The header is written again at the end, once the table's offset and block count are known.
         FPakHeader Header{};
         Header.Magic      = PAK_MAGIC;
         Header.Version    = PAK_VERSION;
         Header.EntryCount = (uint32)Entries.Num();
-        Header.TocOffset  = 0;
-        Header._Pad       = 0;
 
         File.write(reinterpret_cast<const char*>(&Header), sizeof(Header));
 
-        struct FWriteRecord
-        {
-            uint64 Offset;
-            uint64 CompressedSize;
-            uint64 UncompressedSize;
-            uint64 ContentHash;     // xxh64 of UNCOMPRESSED bytes; v3 integrity check.
-            uint8  Method;
-        };
-
         struct FEncoded
         {
-            TVector<uint8> Compressed;
-            uint64         ContentHash = 0;
-            uint8          Method = (uint8)EPakCompression::None;
+            // Empty for an entry whose blocks are all stored, which is written from its own bytes.
+            TVector<uint8>      Bytes;
+            TVector<FPakBlock>  Blocks;
         };
 
-        TVector<FWriteRecord> Records;
-        Records.Reserve(Entries.Num());
+        TVector<uint64> Offsets;
+        TVector<FPakBlock> Blocks;
+        Offsets.Reserve(Entries.Num());
         int64 TotalCompressed = 0;
 
         // Encoded in parallel batches and written in order, so the file is deterministic and only one batch of output is held at once.
@@ -103,49 +93,55 @@ namespace Lumina
             {
                 const FPendingEntry& Entry = Entries[First + i];
                 FEncoded& Out = Batch[i];
-                const uint64 Original = (uint64)Entry.Data.Num();
-                Out.ContentHash = Original > 0 ? Hash::XXHash::GetHash64(Entry.Data.GetData(), Entry.Data.Num()) : 0;
+                const int64 Original = Entry.Data.Num();
+                const bool bDeflate = !Entry.bPrecompressed && static_cast<size_t>(Original) >= PAK_COMPRESSION_MIN_SIZE;
 
-                if (Entry.bPrecompressed || static_cast<size_t>(Original) < PAK_COMPRESSION_MIN_SIZE)
+                Out.Blocks.SetNum(PakBlockCount(Original));
+                TVector<uint8> Deflated;
+                if (bDeflate)
                 {
-                    return;
+                    Deflated.SetNum(IntCastChecked<int32>(mz_compressBound((mz_ulong)PAK_BLOCK_SIZE)));
+                    Out.Bytes.Reserve(Entry.Data.Num());
                 }
 
-                mz_ulong OutLen = mz_compressBound((mz_ulong)Original);
-                Out.Compressed.SetNum(IntCastChecked<int32>(OutLen));
-                const int Ret = mz_compress2(Out.Compressed.GetData(), &OutLen, Entry.Data.GetData(), (mz_ulong)Original, MZ_DEFAULT_COMPRESSION);
-                if (Ret == MZ_OK && OutLen < static_cast<mz_ulong>(Original))
+                uint32 End = 0;
+                for (int32 Block = 0; Block < Out.Blocks.Num(); ++Block)
                 {
-                    Out.Compressed.SetNum(IntCastChecked<int32>(OutLen));
-                    Out.Method = (uint8)EPakCompression::Deflate;
-                }
-                else
-                {
-                    Out.Compressed.Reset();
+                    const uint8* Raw = Entry.Data.GetData() + Block * PAK_BLOCK_SIZE;
+                    const int64 RawBytes = Math::Min<int64>(PAK_BLOCK_SIZE, Original - Block * PAK_BLOCK_SIZE);
+                    const uint8* Stored = Raw;
+                    int64 StoredBytes = RawBytes;
+
+                    if (bDeflate)
+                    {
+                        // A block that deflate cannot shrink is kept raw, which is also how the reader tells the two apart.
+                        mz_ulong OutLen = (mz_ulong)Deflated.Num();
+                        if (mz_compress2(Deflated.GetData(), &OutLen, Raw, (mz_ulong)RawBytes, MZ_DEFAULT_COMPRESSION) == MZ_OK && OutLen < (mz_ulong)RawBytes)
+                        {
+                            Stored = Deflated.GetData();
+                            StoredBytes = OutLen;
+                        }
+                        Out.Bytes.Append(Stored, static_cast<int32>(StoredBytes));
+                    }
+
+                    End += static_cast<uint32>(StoredBytes);
+                    Out.Blocks[Block].Hash = Hash::XXHash::GetHash64(Stored, static_cast<size_t>(StoredBytes));
+                    Out.Blocks[Block].End  = End;
                 }
             }, 1);
 
             for (int32 i = 0; i < Count; ++i)
             {
-                const FPendingEntry& Entry = Entries[First + i];
-                const FEncoded& Encoded = Batch[i];
-                const bool bDeflated = Encoded.Method == (uint8)EPakCompression::Deflate;
+                const TVector<uint8>& Bytes = Batch[i].Bytes.IsEmpty() ? Entries[First + i].Data : Batch[i].Bytes;
 
-                FWriteRecord Rec{};
-                Rec.Offset           = (uint64)File.tellp();
-                Rec.UncompressedSize = (uint64)Entry.Data.Num();
-                Rec.ContentHash      = Encoded.ContentHash;
-                Rec.Method           = Encoded.Method;
-                Rec.CompressedSize   = bDeflated ? (uint64)Encoded.Compressed.Num() : Rec.UncompressedSize;
-
-                const uint8* WritePtr = bDeflated ? Encoded.Compressed.GetData() : Entry.Data.GetData();
-                if (Rec.CompressedSize > 0)
+                Offsets.Add((uint64)File.tellp());
+                if (!Bytes.IsEmpty())
                 {
-                    File.write(reinterpret_cast<const char*>(WritePtr), (std::streamsize)Rec.CompressedSize);
+                    File.write(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
                 }
 
-                TotalCompressed += Rec.CompressedSize;
-                Records.Emplace(Rec);
+                TotalCompressed += Bytes.Num();
+                Blocks.Append(Batch[i].Blocks);
             }
         }
 
@@ -153,27 +149,22 @@ namespace Lumina
         for (int32 i = 0; i < Entries.Num(); ++i)
         {
             const FPendingEntry& Entry = Entries[i];
-            const FWriteRecord& Rec = Records[i];
-
             const uint32 PathLen = (uint32)Entry.VirtualPath.Len();
+            const uint64 Size = (uint64)Entry.Data.Num();
+
             File.write(reinterpret_cast<const char*>(&PathLen), sizeof(PathLen));
-            if (PathLen > 0)
-            {
-                File.write(*Entry.VirtualPath, PathLen);
-            }
-
-            File.write(reinterpret_cast<const char*>(&Rec.Offset),           sizeof(Rec.Offset));
-            File.write(reinterpret_cast<const char*>(&Rec.CompressedSize),   sizeof(Rec.CompressedSize));
-            File.write(reinterpret_cast<const char*>(&Rec.UncompressedSize), sizeof(Rec.UncompressedSize));
-            File.write(reinterpret_cast<const char*>(&Rec.ContentHash),      sizeof(Rec.ContentHash));
-            File.write(reinterpret_cast<const char*>(&Rec.Method),           sizeof(Rec.Method));
-
-            const uint8 Pad[7] = {};
-            File.write(reinterpret_cast<const char*>(Pad), sizeof(Pad));
+            File.write(*Entry.VirtualPath, PathLen);
+            File.write(reinterpret_cast<const char*>(&Offsets[i]), sizeof(uint64));
+            File.write(reinterpret_cast<const char*>(&Size), sizeof(Size));
         }
 
-        // Patch header with TocOffset.
-        Header.TocOffset = TocOffset;
+        if (!Blocks.IsEmpty())
+        {
+            File.write(reinterpret_cast<const char*>(Blocks.GetData()), (std::streamsize)Blocks.Num() * sizeof(FPakBlock));
+        }
+
+        Header.TocOffset  = TocOffset;
+        Header.BlockCount = (uint32)Blocks.Num();
         File.seekp(0);
         File.write(reinterpret_cast<const char*>(&Header), sizeof(Header));
 

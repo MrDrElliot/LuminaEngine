@@ -362,7 +362,7 @@ TEST(SystemSchedule, TheEngineTransformSystemsBeforePhysicsDeclareTheirOrder)
 {
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     EntitySystems::CreateMissing(*World, {}, World->Systems);
 
     TVector<CEntitySystem*> InStage;
@@ -392,7 +392,7 @@ TEST(SystemSchedule, SocketAttachmentsFollowTheRagdollAfterPhysics)
 {
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     EntitySystems::CreateMissing(*World, {}, World->Systems);
 
     TVector<CEntitySystem*> InStage;
@@ -422,7 +422,7 @@ TEST(SystemSchedule, TheEngineSystemSetReportsEverySystemItSchedules)
 {
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     EntitySystems::CreateMissing(*World, {}, World->Systems);
     FWorldTestAccess::RebuildSystemSchedule(*World);
 
@@ -449,7 +449,7 @@ TEST(SystemSchedule, AnimationTakesNoTransformAccess)
 {
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     EntitySystems::CreateMissing(*World, {}, World->Systems);
 
     const auto Find = [World](const char* Name) -> const CEntitySystem*
@@ -481,7 +481,7 @@ TEST(SystemSchedule, LookupOnlyQueriesDoNotGiveASystemWork)
 {
     RegisterPendingTypes();
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     EntitySystems::CreateMissing(*World, {}, World->Systems);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     const ECS::FEntity Target = Registry.Create();
@@ -561,10 +561,10 @@ TEST(SystemSchedule, ASetsConditionGatesEveryMember)
 TEST(SystemSchedule, TransformWritersPrecedePropagationAndReadersFollowIt)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     const auto Make = [&](CClass* Class)
     {
-        CEntitySystem* System = NewObject<CEntitySystem>(Class);
+        CEntitySystem* System = NewObjectUnowned<CEntitySystem>(Class);
         System->SetOwningWorld(World);
         System->ConfigureSystem();
         return System;

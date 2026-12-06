@@ -32,6 +32,7 @@ internal enum PayloadKind : uint
 }
 
 // Mirrors FGameplayMessage.
+[NativeLayout("FGameplayMessage")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct GameplayMessageData
 {

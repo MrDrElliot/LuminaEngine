@@ -155,11 +155,6 @@ namespace Lumina
         }
         Textures.Reset();
 
-        for (auto& [Target, Batch] : TargetBatches)
-        {
-            RHI::Retire(Batch.VertexBuffer);
-            RHI::Retire(Batch.IndexBuffer);
-        }
         TargetBatches.Reset();
 
         Filters.Reset();
@@ -678,13 +673,7 @@ namespace Lumina
 
     void FRmlUiRenderer::ReleaseTargetBatch(RHI::FTextureH Target)
     {
-        auto It = TargetBatches.Find(Target.Handle);
-        if (It != nullptr)
-        {
-            RHI::Retire(It->VertexBuffer);
-            RHI::Retire(It->IndexBuffer);
-            TargetBatches.Remove(Target.Handle);
-        }
+        TargetBatches.Remove(Target.Handle);
     }
 
     void FRmlUiRenderer::NoteTargetStable(RHI::FTextureH Target, bool bStable)
@@ -721,7 +710,6 @@ namespace Lumina
     {
         if (Batch.VertexBuffer.Gpu == 0 || Batch.VertexCapacity < VertexBytes)
         {
-            RHI::Retire(Batch.VertexBuffer);
             Batch.VertexCapacity = Math::Max<uint64>(VertexBytes + VertexBytes / 2, 4096);
             Batch.VertexBuffer   = RHI::Malloc(Batch.VertexCapacity, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
             RHI::SetDebugName(Batch.VertexBuffer.Gpu, "RmlUi.BatchVertices");
@@ -729,7 +717,6 @@ namespace Lumina
 
         if (Batch.IndexBuffer.Gpu == 0 || Batch.IndexCapacity < IndexBytes)
         {
-            RHI::Retire(Batch.IndexBuffer);
             Batch.IndexCapacity = Math::Max<uint64>(IndexBytes + IndexBytes / 2, 4096);
             Batch.IndexBuffer   = RHI::Malloc(Batch.IndexCapacity, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
             RHI::SetDebugName(Batch.IndexBuffer.Gpu, "RmlUi.BatchIndices");
@@ -750,8 +737,6 @@ namespace Lumina
         {
             if (It->Value.LastUsedFrame + StaleFrames < FrameCounter)
             {
-                RHI::Retire(It->Value.VertexBuffer);
-                RHI::Retire(It->Value.IndexBuffer);
                 It = TargetBatches.Remove(It);
             }
             else

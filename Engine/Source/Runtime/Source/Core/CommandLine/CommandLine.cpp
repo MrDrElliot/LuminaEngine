@@ -24,10 +24,10 @@ namespace Lumina
 
     namespace Detail
     {
-        // A negative number is a value, so "--offset -5" reads -5 rather than an option named "5".
+        // A negative number is a value, so "--offset -5" reads -5 rather than an option named "5". Steam passes its own options with a plus.
         static bool IsOptionToken(FStringView Token)
         {
-            if (Token.Len() < 2 || Token[0] != '-')
+            if (Token.Len() < 2 || (Token[0] != '-' && Token[0] != '+'))
             {
                 return false;
             }

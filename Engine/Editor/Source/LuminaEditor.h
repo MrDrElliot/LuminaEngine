@@ -6,12 +6,6 @@
 
 namespace Lumina
 {
-    class CWorld;
-    class FCamera;
-    class FEditorSettings;
-    class FEditorLayer;
-    class FEditorPanel;
-
     class FEditorEngine;
 
     namespace Global
@@ -23,9 +17,7 @@ namespace Lumina
     {
     public:
         bool Init() override;
-        bool Shutdown() override;
-
-        CWorld* GetCurrentEditorWorld() const;
+        void Shutdown() override;
 
         #if WITH_EDITOR
         IDevelopmentToolUI* CreateDevelopmentTools() override;

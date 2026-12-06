@@ -27,6 +27,11 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
     float3 Accum = float3(0.0);
     float  Trans = 1.0;
 
+    // Slices are spaced in view depth, and a ray off the view axis crosses more medium for each unit of it.
+    const float2 UV           = (float2(DispatchID.xy) + 0.5) / float2(Pass().GridSize.xy);
+    const float3 ViewRay      = GetCameraViewRay(UV);
+    const float  PathPerDepth = length(ViewRay) / max(ViewRay.z, 1e-4);
+
     // Adjacent slices share a boundary, so carrying DFar forward costs one pow per slice instead of two.
     float DNear = Pass().NearPlane;
 
@@ -36,7 +41,7 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
         float  SigmaT = max(S.a, 0.0);
 
         float DFar = Froxel_SliceDistance(float(z + 1), float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange);
-        float Dz   = max(DFar - DNear, 0.0);
+        float Dz   = max(DFar - DNear, 0.0) * PathPerDepth;
 
         float  SliceTrans = exp(-SigmaT * Dz);
         // Analytic integral of in-scatter across the slice, which conserves energy.

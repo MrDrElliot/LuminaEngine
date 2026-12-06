@@ -12,6 +12,8 @@ namespace Lumina::DotNet
     {
         FString Path;
         FString Text;
+
+        bool operator==(const FGatheredSource&) const = default;
     };
 
     // One assembly the engine compiles, the single description both the compile and the IDE projects are built from.
@@ -25,7 +27,13 @@ namespace Lumina::DotNet
         TVector<FString> Deps;            // sibling unit names this one references
         TVector<FString> References;      // absolute paths to third-party assemblies, packages and declared DLLs
         FScriptReferenceSet Declared;     // kept so the generated project can name the packages rather than their DLLs
+        FString          ExcludedDir;     // a folder under DiskDir that another unit compiles, the editor half's
+        bool             bEditorOnly = false; // built in the editor alone, never packaged, free to use the compiler the engine ships
     };
+
+    // A unit's Scripts/Editor folder compiles into a second assembly named with this suffix, as does every script of an EditorOnly plugin.
+    inline constexpr const char* kEditorScriptFolder = "Editor";
+    inline constexpr const char* kEditorUnitSuffix   = ".Editor";
 
     // The engine's example scripts, which a game without scripts of its own never ships.
     inline constexpr const char* kEngineScriptUnitName = "Engine";
@@ -33,7 +41,7 @@ namespace Lumina::DotNet
     // A path the OS accepts, with native separators.
     FString NativePath(FStringView Path);
 
-    void GatherSourcesUnder(const FString& DiskDir, TVector<FGatheredSource>& Out);
+    RUNTIME_API void GatherSources(const FScriptUnit& Unit, TVector<FGatheredSource>& Out);
 
     // A hand-written script or an authored prebuilt assembly, which generated bindings alone are not.
     bool HasAuthoredScripts(const FScriptUnit& Unit);
@@ -41,7 +49,7 @@ namespace Lumina::DotNet
     // Tells a stale emitted artifact apart from an authored prebuilt assembly at the same path.
     FString CompiledMarkerPath(const FString& DllPath);
 
-    TVector<FScriptUnit> BuildScriptUnits();
+    RUNTIME_API TVector<FScriptUnit> BuildScriptUnits();
     TVector<FScriptUnit> BuildCookedScriptUnits();
     FString CookedScriptManifestPath();
 }

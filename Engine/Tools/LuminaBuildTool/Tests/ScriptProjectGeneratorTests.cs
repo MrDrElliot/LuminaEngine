@@ -29,12 +29,18 @@ public sealed class ScriptProjectGeneratorTests : IDisposable
 
     private void AddPlugin(string Name, bool bHasScripts, params string[] Dependencies)
     {
+        AddPlugin(Name, bHasScripts, bEditorOnly: false, Dependencies);
+    }
+
+    private void AddPlugin(string Name, bool bHasScripts, bool bEditorOnly, params string[] Dependencies)
+    {
         string Root = Path.Combine(ProjectRoot, "Plugins", Name);
         Directory.CreateDirectory(bHasScripts ? Path.Combine(Root, "Scripts") : Root);
 
         Fixture.Target.EnabledPlugins.Add(new PluginDescriptor
         {
             Name = Name,
+            EditorOnly = bEditorOnly,
             RootDirectory = Root,
             Dependencies = Dependencies.Select(Dependency => new PluginDependency { Name = Dependency }).ToList(),
         });
@@ -47,7 +53,8 @@ public sealed class ScriptProjectGeneratorTests : IDisposable
     }
 
     private static ScriptProject MakeProject(
-        string Name, string[]? Dependencies = null, string OutputPath = "C:/Out/", string IntermediateOutputPath = "C:/Obj/")
+        string Name, string[]? Dependencies = null, string OutputPath = "C:/Out/", string IntermediateOutputPath = "C:/Obj/",
+        bool bEditorOnly = false)
     {
         return new ScriptProject
         {
@@ -58,6 +65,7 @@ public sealed class ScriptProjectGeneratorTests : IDisposable
             OutputPath = OutputPath,
             IntermediateOutputPath = IntermediateOutputPath,
             Dependencies = Dependencies ?? Array.Empty<string>(),
+            bEditorOnly = bEditorOnly,
         };
     }
 
@@ -133,5 +141,65 @@ public sealed class ScriptProjectGeneratorTests : IDisposable
         Assert.Single(Xml.Split("<ProjectReference ").Skip(1));
         Assert.Contains($"""<ProjectReference Include="{Plugin.ProjectPath}" />""", Xml);
         Assert.DoesNotContain("<ProjectReference", ScriptProjectGenerator.BuildCsprojXml(Directories, Plugin, new[] { Plugin, Game }, BuildPlatform.Windows64));
+    }
+
+    [Fact]
+    public void AnEditorFolderBecomesAProjectThatSeesItsUnit()
+    {
+        AddPlugin("Graphs", bHasScripts: true, "Core");
+        Directory.CreateDirectory(Path.Combine(ProjectRoot, "Plugins", "Graphs", "Scripts", "Editor"));
+        Directory.CreateDirectory(Path.Combine(ProjectRoot, "Game", "Scripts"));
+
+        IReadOnlyList<ScriptProject> Projects = Discover();
+
+        Assert.Equal(new[] { "Graphs", "Graphs.Editor", "Game" }, Projects.Select(Project => Project.Name));
+        Assert.False(Projects[0].bEditorOnly);
+        Assert.True(Projects[1].bEditorOnly);
+        Assert.Equal(new[] { "Core", "Core.Editor", "Graphs" }, Projects[1].Dependencies);
+        Assert.Equal(PathUtils.Normalize(Path.Combine(ProjectRoot, "Plugins", "Graphs", "Scripts", "Editor")), Projects[1].ScriptsDirectory);
+        Assert.Equal(Projects[0].OutputPath, Projects[1].OutputPath);
+        Assert.NotEqual(Projects[0].IntermediateOutputPath, Projects[1].IntermediateOutputPath);
+        Assert.Equal(new[] { "Graphs" }, Projects[2].Dependencies);
+    }
+
+    [Fact]
+    public void AnEditorOnlyPluginIsOneEditorProjectTheGameNeverSees()
+    {
+        AddPlugin("Tooling", bHasScripts: true, bEditorOnly: true, "Core");
+        Directory.CreateDirectory(Path.Combine(ProjectRoot, "Plugins", "Tooling", "Scripts", "Editor"));
+        Directory.CreateDirectory(Path.Combine(ProjectRoot, "Game", "Scripts", "Editor"));
+
+        IReadOnlyList<ScriptProject> Projects = Discover();
+
+        Assert.Equal(new[] { "Tooling", "Game", "Game.Editor" }, Projects.Select(Project => Project.Name));
+        Assert.True(Projects[0].bEditorOnly);
+        Assert.Equal(new[] { "Core", "Core.Editor" }, Projects[0].Dependencies);
+        Assert.Empty(Projects[1].Dependencies);
+        Assert.Equal(new[] { "Game", "Tooling" }, Projects[2].Dependencies);
+    }
+
+    [Fact]
+    public void AnEditorModulesBindingsJoinTheEditorHalf()
+    {
+        string Scripts = Path.Combine(ProjectRoot, "Plugins", "Graphs", "Scripts");
+
+        Assert.Equal(Path.Combine(Scripts, "Generated"), ScriptProjectGenerator.BindingsDirectory(Scripts, bEditorModule: false));
+        Assert.Equal(Path.Combine(Scripts, "Editor", "Generated"), ScriptProjectGenerator.BindingsDirectory(Scripts, bEditorModule: true));
+    }
+
+    [Fact]
+    public void OnlyAnEditorProjectReferencesTheCompiler()
+    {
+        ScriptProject Game = MakeProject("Game");
+        ScriptProject Editor = MakeProject("Game.Editor", new[] { "Game" }, bEditorOnly: true);
+
+        string GameXml = ScriptProjectGenerator.BuildCsprojXml(Directories, Game, new[] { Game, Editor }, BuildPlatform.Windows64);
+        string EditorXml = ScriptProjectGenerator.BuildCsprojXml(Directories, Editor, new[] { Game, Editor }, BuildPlatform.Windows64);
+
+        Assert.DoesNotContain("Microsoft.CodeAnalysis", GameXml);
+        Assert.Contains("""<Compile Remove="Editor/**" />""", GameXml);
+        Assert.Contains("""<Reference Include="Microsoft.CodeAnalysis.CSharp">""", EditorXml);
+        Assert.DoesNotContain("<Compile Remove", EditorXml);
+        Assert.Contains($"""<ProjectReference Include="{Game.ProjectPath}" />""", EditorXml);
     }
 }

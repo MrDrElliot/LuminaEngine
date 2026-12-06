@@ -173,7 +173,20 @@ TEST_F(MCPEngineToolsetTest, SettingsSetAppliesSavesAndRestores)
     const FJsonValue Restored = SetTickRate(Original);
     EXPECT_EQ(FString(Restored["Previous"].AsString()), Format("{}", Changed));
     EXPECT_EQ(ProjectSettings()->HeadlessTickRate, Original);
-    EXPECT_EQ(SavedTickRate(), Original);
+}
+
+TEST_F(MCPEngineToolsetTest, SettingsSaveLeavesCodeDefaultsOutOfTheFile)
+{
+    const int32 Original = ProjectSettings()->HeadlessTickRate;
+    const int32 Default = static_cast<CProjectSettings*>(Config.GetSettingsDefault(CProjectSettings::StaticClass()))->HeadlessTickRate;
+
+    SetTickRate(Default + 1);
+    EXPECT_EQ(SavedTickRate(), Default + 1);
+
+    SetTickRate(Default);
+    EXPECT_EQ(SavedTickRate(), -1) << "a field back at its code default is no longer an override";
+
+    SetTickRate(Original);
 }
 
 TEST_F(MCPEngineToolsetTest, SettingsRefuseUnknownClassPathAndValue)

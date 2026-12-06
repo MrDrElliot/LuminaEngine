@@ -353,9 +353,9 @@ namespace Lumina
             PendingMutation = [Component, Class]
             {
                 // The driver adopts an owner-less script next tick, the same path a deserialized script takes.
-                if (CObject* Created = NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient))
+                if (TStrongObjectPtr<CObject> Created = NewObject(Class, nullptr, NAME_None, FGuid::New(), OF_Transient))
                 {
-                    Component->Scripts.Add(static_cast<CEntityScript*>(Created));
+                    Component->Scripts.Add(static_cast<CEntityScript*>(Created.Get()));
                 }
             };
             bWasChanged = true;

@@ -227,7 +227,7 @@ namespace
     {
         static CStruct* Struct = []
         {
-            CStruct* New = NewObject<CStruct>(nullptr, "FFunctionTestSubject");
+            CStruct* New = NewObjectUnowned<CStruct>(nullptr, "FFunctionTestSubject");
             New->AddToRoot();
             InitializeAndCreateFFunctions(New, GAllFunctions, (uint32)std::size(GAllFunctions));
             New->Link();

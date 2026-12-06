@@ -378,7 +378,7 @@ namespace Lumina
             }
         }
 
-        ElementOps::SwapElements(StreamedLastFrame, StreamedThisFrame);
+        Memory::Swap(StreamedLastFrame, StreamedThisFrame);
         StreamedThisFrame.Clear();
 
         if (!StoppedScratch.IsEmpty())

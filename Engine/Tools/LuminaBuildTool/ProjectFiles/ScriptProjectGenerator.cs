@@ -19,11 +19,18 @@ public sealed class ScriptProject
     public required string IntermediateOutputPath { get; init; }
 
     public required IReadOnlyList<string> Dependencies { get; init; }
+
+    // The half compiled from Scripts/Editor, which the editor alone loads and which may use the compiler LuminaSharp ships.
+    public bool bEditorOnly { get; init; }
 }
 
 public static class ScriptProjectGenerator
 {
     public const string ProjectSuffix = ".Scripts.csproj";
+
+    // Match kEditorScriptFolder and kEditorUnitSuffix in ScriptUnits.h.
+    private const string EditorFolder = "Editor";
+    private const string EditorSuffix = ".Editor";
 
     // Mirrors BuildScriptUnits in DotNetHost.cpp, every enabled plugin, the game, the engine library.
     public static IReadOnlyList<ScriptProject> Discover(
@@ -33,6 +40,9 @@ public static class ScriptProjectGenerator
     {
         List<ScriptProject> Discovered = new();
         List<string> PluginsWithScripts = new();
+
+        // Projects of EditorOnly plugins, which the game's own scripts must not see since a package leaves them out.
+        List<string> EditorPlugins = new();
 
         // A standalone tool loads no scripts, and the Reflector's target enables every plugin to build their generators.
         IEnumerable<PluginDescriptor> Plugins = Targets
@@ -51,8 +61,9 @@ public static class ScriptProjectGenerator
             }
 
             bool bUnderProject = Directories.IsProjectOwned(Plugin.RootDirectory);
+            List<string> Dependencies = Plugin.Dependencies.Select(Dependency => Dependency.Name).ToList();
 
-            Discovered.Add(new ScriptProject
+            ScriptProject Project = new()
             {
                 Name = Plugin.Name,
                 ScriptsDirectory = PathUtils.Normalize(ScriptsDirectory),
@@ -62,9 +73,20 @@ public static class ScriptProjectGenerator
                     : "Plugins/" + Plugin.Name,
                 OutputPath = PathUtils.Combine(Plugin.RootDirectory, "Binaries/DotNet") + "/",
                 IntermediateOutputPath = PathUtils.Combine(Plugin.RootDirectory, "Intermediates/DotNet", Plugin.Name) + "/",
-                Dependencies = Plugin.Dependencies.Select(Dependency => Dependency.Name).ToList(),
-            });
+                Dependencies = Plugin.EditorOnly
+                    ? Dependencies.Concat(Dependencies.Select(Dependency => Dependency + EditorSuffix)).ToList()
+                    : Dependencies,
+                bEditorOnly = Plugin.EditorOnly,
+            };
 
+            if (Plugin.EditorOnly)
+            {
+                Discovered.Add(Project);
+                EditorPlugins.Add(Plugin.Name);
+                continue;
+            }
+
+            AddWithEditorHalf(Discovered, Project, Array.Empty<string>());
             PluginsWithScripts.Add(Plugin.Name);
         }
 
@@ -74,7 +96,7 @@ public static class ScriptProjectGenerator
 
             if (Directory.Exists(ScriptsDirectory))
             {
-                Discovered.Add(new ScriptProject
+                AddWithEditorHalf(Discovered, new ScriptProject
                 {
                     Name = "Game",
                     ScriptsDirectory = PathUtils.Normalize(ScriptsDirectory),
@@ -83,7 +105,7 @@ public static class ScriptProjectGenerator
                     OutputPath = PathUtils.Combine(Directories.ProjectRoot, "Binaries/DotNet") + "/",
                     IntermediateOutputPath = PathUtils.Combine(Directories.ProjectRoot, "Intermediates/DotNet/Game") + "/",
                     Dependencies = PluginsWithScripts,
-                });
+                }, EditorPlugins);
             }
         }
 
@@ -94,7 +116,7 @@ public static class ScriptProjectGenerator
             // Engine scripts are emitted beside the editor executable, not under an Engine/Binaries/DotNet root.
             string EngineDotNet = PathUtils.Combine(EngineBinariesDirectory(Directories, Platform), "DotNet");
 
-            Discovered.Add(new ScriptProject
+            AddWithEditorHalf(Discovered, new ScriptProject
             {
                 Name = "Engine",
                 ScriptsDirectory = PathUtils.Normalize(EngineScriptsDirectory),
@@ -103,10 +125,47 @@ public static class ScriptProjectGenerator
                 OutputPath = EngineDotNet + "/",
                 IntermediateOutputPath = PathUtils.Combine(EngineDotNet, "obj/Engine") + "/",
                 Dependencies = Array.Empty<string>(),
-            });
+            }, Array.Empty<string>());
         }
 
         return Discovered;
+    }
+
+    // Where a module's generated bindings go under a Scripts folder. An editor module's join the editor half, so no package compiles types its modules lack.
+    public static string BindingsDirectory(string ScriptsDirectory, bool bEditorModule)
+    {
+        return bEditorModule
+            ? Path.Combine(ScriptsDirectory, EditorFolder, "Generated")
+            : Path.Combine(ScriptsDirectory, "Generated");
+    }
+
+    // Mirrors AddUnitWithEditorHalf in ScriptUnits.cpp, the editor project seeing its own unit, what that sees, and their editor halves.
+    private static void AddWithEditorHalf(List<ScriptProject> Discovered, ScriptProject Project, IReadOnlyList<string> EditorOnlyDependencies)
+    {
+        Discovered.Add(Project);
+
+        string EditorDirectory = Path.Combine(Project.ScriptsDirectory, EditorFolder);
+        if (!Directory.Exists(EditorDirectory))
+        {
+            return;
+        }
+
+        string Name = Project.Name + EditorSuffix;
+        Discovered.Add(new ScriptProject
+        {
+            Name = Name,
+            ScriptsDirectory = PathUtils.Normalize(EditorDirectory),
+            ProjectPath = MakeProjectPath(EditorDirectory, Name),
+            SolutionFolder = Project.SolutionFolder,
+            OutputPath = Project.OutputPath,
+            IntermediateOutputPath = Project.IntermediateOutputPath.TrimEnd('/') + EditorSuffix + "/",
+            Dependencies = Project.Dependencies
+                .Concat(Project.Dependencies.Select(Dependency => Dependency + EditorSuffix))
+                .Append(Project.Name)
+                .Concat(EditorOnlyDependencies)
+                .ToList(),
+            bEditorOnly = true,
+        });
     }
 
     // Bootstrap only, since the editor owns these files and rewrites them on load, so an existing one is left alone.
@@ -169,6 +228,22 @@ public static class ScriptProjectGenerator
         // The generator the runtime compile loads; without it partial NativeCall bodies are missing.
         string Generators = PathUtils.Combine(Path.GetDirectoryName(LuminaSharp)!, "LuminaSharp.Generators.dll");
         Xml.AppendLine($"""    <Analyzer Include="{Escape(Generators)}" />""");
+
+        if (Project.bEditorOnly)
+        {
+            foreach (string Tooling in new[] { "Microsoft.CodeAnalysis", "Microsoft.CodeAnalysis.CSharp" })
+            {
+                Xml.AppendLine($"""    <Reference Include="{Tooling}">""");
+                Xml.AppendLine($"      <HintPath>{Escape(PathUtils.Combine(Path.GetDirectoryName(LuminaSharp)!, Tooling + ".dll"))}</HintPath>");
+                Xml.AppendLine("      <Private>false</Private>");
+                Xml.AppendLine("    </Reference>");
+            }
+        }
+        else
+        {
+            // The editor half has a project of its own in that folder.
+            Xml.AppendLine($"""    <Compile Remove="{EditorFolder}/**" />""");
+        }
         Xml.AppendLine("  </ItemGroup>");
 
         List<ScriptProject> References = Project.Dependencies

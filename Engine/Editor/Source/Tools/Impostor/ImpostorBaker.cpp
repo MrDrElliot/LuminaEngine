@@ -281,7 +281,7 @@ namespace Lumina
         uint32                       Frames = 0;
 
         FMatrix4                     ViewProjection = FMatrix4(1.0f);
-        RHI::FGPUAllocation          Readbacks[ImpostorBakerInternal::kReadCount] = {};
+        RHI::FUniqueGPUAllocation    Readbacks[ImpostorBakerInternal::kReadCount];
         bool                         bWideNormals  = false;
         uint64                       CopyValue     = 0;
         bool                         bBuildStarted = false;
@@ -324,10 +324,6 @@ namespace Lumina
             else
             {
                 RHI::WaitSemaphore(RHI::GetQueueTimeline(RHI::EQueueType::Graphics), Job->CopyValue);
-            }
-            for (RHI::FGPUAllocation& Readback : Job->Readbacks)
-            {
-                RHI::Retire(Readback);
             }
         }
     }
@@ -768,9 +764,9 @@ namespace Lumina
     {
         using namespace ImpostorBakerInternal;
 
-        for (RHI::FGPUAllocation& Readback : Job.Readbacks)
+        for (RHI::FUniqueGPUAllocation& Readback : Job.Readbacks)
         {
-            RHI::Retire(Readback);
+            Readback.Release();
         }
 
         CStaticMesh* Mesh = Job.Mesh.Get();

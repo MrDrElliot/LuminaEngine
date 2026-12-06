@@ -112,7 +112,9 @@ namespace Lumina::ParticleOps
         CParticleEmitterStack* Stack = StackOf(Emitter);
         if (Stack == nullptr)
         {
-            Stack = NewObject<CParticleEmitterStack>(Emitter->GetPackage(), Emitter->AuthoringStackName);
+            const TStrongObjectPtr<CParticleEmitterStack> Made = NewObject<CParticleEmitterStack>(Emitter->GetPackage(), Emitter->AuthoringStackName);
+            Emitter->GetPackage()->HoldUnsaved(Made.Get());
+            Stack = Made.Get();
             Stack->EnsureDefaultStack();
         }
 

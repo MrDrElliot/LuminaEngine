@@ -159,7 +159,7 @@ TEST(TextureStreaming, PackageSaveWritesRecoverableBulkMips)
     CPackage* Package = CPackage::CreatePackage("/StreamTest/BulkTexture");
     ASSERT_NE(Package, nullptr);
 
-    CTexture* Texture = NewObject<CTexture>(Package, "BulkTexture");
+    CTexture* Texture = NewObjectUnowned<CTexture>(Package, "BulkTexture");
     ASSERT_NE(Texture, nullptr);
 
     Texture->TextureResource = MakeUnique<FTextureResource>();
@@ -229,7 +229,7 @@ TEST(TextureStreaming, ReSaveAfterStreamOutPreservesMips)
     CPackage* Package = CPackage::CreatePackage("/StreamTest/ResaveTexture");
     ASSERT_NE(Package, nullptr);
 
-    CTexture* Texture = NewObject<CTexture>(Package, "ResaveTexture");
+    CTexture* Texture = NewObjectUnowned<CTexture>(Package, "ResaveTexture");
     ASSERT_NE(Texture, nullptr);
 
     Texture->TextureResource = MakeUnique<FTextureResource>();
@@ -272,7 +272,7 @@ TEST(TextureStreaming, PendingLoadReadsThroughItsPinnedPackage)
     CPackage* Package = CPackage::CreatePackage("/StreamTest/PinnedTexture");
     ASSERT_NE(Package, nullptr);
 
-    CTexture* Texture = NewObject<CTexture>(Package, "PinnedTexture");
+    CTexture* Texture = NewObjectUnowned<CTexture>(Package, "PinnedTexture");
     ASSERT_NE(Texture, nullptr);
 
     Texture->TextureResource = MakeUnique<FTextureResource>();

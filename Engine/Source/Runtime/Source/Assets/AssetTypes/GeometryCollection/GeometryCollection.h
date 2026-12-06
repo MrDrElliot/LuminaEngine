@@ -143,7 +143,7 @@ namespace Lumina
 
         void InvalidatePieceMeshes() { PieceMeshes.Reset(); }
 
-        static CGeometryCollection* GenerateFromMesh(CStaticMesh* Source, const FFractureSettings& Settings, CObject* Outer = nullptr);
+        static TStrongObjectPtr<CGeometryCollection> GenerateFromMesh(CStaticMesh* Source, const FFractureSettings& Settings, CObject* Outer = nullptr);
 
         PROPERTY(Editable, Category = "Fracture")
         TStrongObjectPtr<CStaticMesh> SourceMesh;
@@ -201,6 +201,6 @@ namespace Lumina
         RUNTIME_API void ComputeHullPlanes(const TVector<FVector3>& Positions, const TVector<FUIntVector3>& Triangles, float Tol, TVector<FVector4>& OutPlanes);
 
         // A transient mesh for one piece, recentered on its center of mass and carrying its convex collision.
-        RUNTIME_API CStaticMesh* BuildPieceMesh(const FFracturePiece& Piece, const TVector<TStrongObjectPtr<CMaterialInterface>>& Materials, const char* DebugName);
+        RUNTIME_API TStrongObjectPtr<CStaticMesh> BuildPieceMesh(const FFracturePiece& Piece, const TVector<TStrongObjectPtr<CMaterialInterface>>& Materials, const char* DebugName);
     }
 }

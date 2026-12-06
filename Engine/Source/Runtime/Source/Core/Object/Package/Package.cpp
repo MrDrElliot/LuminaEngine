@@ -462,6 +462,16 @@ namespace Lumina
         FConditionVariable               GClaimSignal;
         THashMap<const CObject*, uint64> GClaimOwners[2];
 
+        thread_local int32 GLoadDepth = 0;
+
+        struct FLoadDepthScope
+        {
+            FLoadDepthScope() { ++GLoadDepth; }
+            ~FLoadDepthScope() { --GLoadDepth; }
+            FLoadDepthScope(const FLoadDepthScope&) = delete;
+            FLoadDepthScope& operator=(const FLoadDepthScope&) = delete;
+        };
+
         EClaim ClaimPhase(CObject* Object, ELoadPhase Phase)
         {
             const uint64       ThisThread = Threading::GetThreadID();
@@ -524,6 +534,7 @@ namespace Lumina
             ELoadPhase           Phase;
             EObjectFlags         ClearOnRelease;
             Jobs::FTaskIsolation Isolation;
+            FLoadDepthScope      Depth;
         };
     }
 
@@ -799,13 +810,14 @@ namespace Lumina
 
         ClearDirty();
 
-        // An export a holder keeps alive would otherwise point at this package after it is freed.
-        TVector<CObject*> Survivors;
-        GetObjectsWithPackage(this, Survivors);
-        for (CObject* Survivor : Survivors)
+        // Marked exports too, since one an editor holds after Unload would otherwise point at this package once it is freed.
+        ForEachObject([this](CObjectBase* Object, int32)
         {
-            Survivor->ClearPackage();
-        }
+            if (Object->GetPackage() == this)
+            {
+                Object->ClearPackage();
+            }
+        });
     }
 
     void CPackage::ClearDirty()
@@ -820,6 +832,12 @@ namespace Lumina
 
         // Released outside the lock, since each release asks RetainUnsavedExport, which takes it.
         Released.Reset();
+    }
+
+    void CPackage::HoldUnsaved(CObject* Object)
+    {
+        FScopeLock Lock(UnsavedExportsMutex);
+        UnsavedExports.Add(TStrongObjectPtr<CObject>(Object));
     }
 
     bool CPackage::RetainUnsavedExport(CObjectBase* Object)
@@ -926,7 +944,7 @@ namespace Lumina
             return Existing;
         }
 
-        CPackage* Package = NewObject<CPackage>(nullptr, ObjectName);
+        TStrongObjectPtr<CPackage> Package = NewObject<CPackage>(nullptr, ObjectName);
         Package->AddToRoot();
 
         // Everything it holds lives in memory, so a load of this path must not read a file that may not exist yet.
@@ -936,7 +954,7 @@ namespace Lumina
 
         Package->MarkDirty();
 
-        return Package;
+        return Package.Get();
     }
 
     CPackage* CPackage::GetTransientPackage()
@@ -944,7 +962,7 @@ namespace Lumina
         static CPackage* TransientPackage = nullptr;
         if (TransientPackage == nullptr)
         {
-            TransientPackage = NewObject<CPackage>(nullptr, "EngineTransient");
+            TransientPackage = NewObjectUnowned<CPackage>(nullptr, "EngineTransient");
             TransientPackage->AddToRoot();
             TransientPackage->SetFlag(OF_Transient);
             TransientPackage->LoadState.store(ELoadState::Loaded, std::memory_order_release);
@@ -1134,7 +1152,7 @@ namespace Lumina
 
             // Flagged first, so one a holder keeps alive can no longer be found by name and reused by a recreate at this path.
             ExportObject->SetFlag(OF_MarkedDestroy);
-            ExportObject->ConditionalBeginDestroy();
+            ExportObject->DestroyIfUnreferenced();
         }
 
         ExportTable.Reset();
@@ -1248,7 +1266,7 @@ namespace Lumina
             
             if (Package == nullptr)
             {
-                Package = NewObject<CPackage>(nullptr, ObjectName);
+                Package = NewObjectUnowned<CPackage>(nullptr, ObjectName);
             }
         }
         
@@ -2095,8 +2113,26 @@ namespace Lumina
 
     void CPackage::LoadObject(CObject* Object)
     {
+        LoadHardImports();
         FLoadRequest Request;
         LoadObject(Object, Request);
+    }
+
+    void CPackage::LoadHardImports()
+    {
+        // One that exists is loaded or in another load's hands, and waiting on that from inside a PostLoad could deadlock.
+        TVector<FGuid> Missing;
+        for (const FObjectImport& Import : ImportTable)
+        {
+            if (Import.Type == EDependencyType::Hard && FindObjectImpl(Import.ObjectGUID) == nullptr)
+            {
+                Missing.Add(Import.ObjectGUID);
+            }
+        }
+        if (!Missing.IsEmpty())
+        {
+            LoadAssetGraph(Missing);
+        }
     }
 
     void CPackage::LoadObject(CObject* Object, FLoadRequest& Request)
@@ -2135,7 +2171,7 @@ namespace Lumina
                 return nullptr;
             }
 
-            Object = NewObject(ObjectClass, this, Export.ObjectName, Export.ObjectGUID);
+            Object = NewObjectUnowned(ObjectClass, this, Export.ObjectName, Export.ObjectGUID);
             if (Object == nullptr)
             {
                 LOG_ERROR("CreateExportShell: class '{}' for export '{}' in package '{}' can no longer be instantiated", Export.ClassName, Export.ObjectName, GetName());
@@ -2187,6 +2223,7 @@ namespace Lumina
 
     CObject* CPackage::LoadObject(const FGuid& GUID)
     {
+        LoadHardImports();
         FLoadRequest Request;
         return LoadObject(GUID, Request);
     }
@@ -2253,6 +2290,7 @@ namespace Lumina
     void CPackage::LoadAssetGraph(TSpan<const FGuid> Roots)
     {
         LUMINA_PROFILE_SCOPE();
+        FLoadDepthScope Depth;
 
         FAssetRegistry& Registry = FAssetRegistry::Get();
 
@@ -2260,7 +2298,7 @@ namespace Lumina
         const auto IsLoaded = [](const FGuid& Guid)
         {
             const CObject* Object = FindObjectImpl(Guid);
-            return Object != nullptr && !Object->HasAnyFlag(OF_NeedsLoad | OF_Loading | OF_NeedsPostLoad);
+            return Object != nullptr && Object->IsFullyLoaded();
         };
 
         THashMap<FGuid, int32>      GuidToNode;
@@ -2285,54 +2323,96 @@ namespace Lumina
         TVector<FGuid>  Queue;
         for (const FGuid& Root : Roots)
         {
-            if (Registry.GetAssetByGUID(Root) == nullptr)
-            {
-                // Not a registered asset (transient), take the inline path.
-                StaticLoadObject(Root);
-                continue;
-            }
             Queue.Add(Root);
         }
 
-        while (!Queue.IsEmpty())
+        // The registry names the closure before a file is opened, and each opened package then adds what the registry missed.
+        TVector<CPackage*> Packages;
+        int32 FirstNew = 0;
+        while (!Queue.IsEmpty() || FirstNew < NodePaths.Num())
         {
-            const FGuid Guid = Queue.Last();
-            Queue.Pop();
-
-            if (!Visited.TryAdd(Guid) || IsLoaded(Guid))
+            while (!Queue.IsEmpty())
             {
-                continue;
-            }
+                const FGuid Guid = Queue.Last();
+                Queue.Pop();
 
-            const FAssetDataPtr Data = Registry.GetAssetByGUID(Guid);
-            if (Data == nullptr)
-            {
-                continue; // unresolvable ref; the inline fallback during serialize handles it
-            }
-
-            const int32 NodeIdx = GetOrAddNode(Guid, Data);
-
-            for (const FAssetDependency& Dep : Data->Dependencies)
-            {
-                // Only eagerly load the always-resident graph; Soft/Script/EditorOnly/Generated stream lazily.
-                if (Dep.Type != EDependencyType::Hard && Dep.Type != EDependencyType::Owned)
-                {
-                    continue;
-                }
-                if (IsLoaded(Dep.TargetGUID))
+                if (!Visited.TryAdd(Guid) || IsLoaded(Guid))
                 {
                     continue;
                 }
 
-                if (const FAssetDataPtr DepData = Registry.GetAssetByGUID(Dep.TargetGUID))
+                // Nothing on disk answers to it, so it is found in memory when a reference to it is read or not at all.
+                const FAssetDataPtr Data = Registry.GetAssetByGUID(Guid);
+                if (Data == nullptr)
                 {
-                    const int32 DepIdx = GetOrAddNode(Dep.TargetGUID, DepData);
-                    if (DepIdx != NodeIdx)
+                    continue;
+                }
+
+                const int32 NodeIdx = GetOrAddNode(Guid, Data);
+
+                for (const FAssetDependency& Dep : Data->Dependencies)
+                {
+                    // Only what a reference reads back as a live object loads here, and the rest streams when asked for.
+                    if (Dep.Type != EDependencyType::Hard && Dep.Type != EDependencyType::Owned)
                     {
-                        NodeDeps[NodeIdx].Add(DepIdx);
+                        continue;
+                    }
+                    if (IsLoaded(Dep.TargetGUID))
+                    {
+                        continue;
+                    }
+
+                    if (const FAssetDataPtr DepData = Registry.GetAssetByGUID(Dep.TargetGUID))
+                    {
+                        const int32 DepIdx = GetOrAddNode(Dep.TargetGUID, DepData);
+                        if (DepIdx != NodeIdx)
+                        {
+                            NodeDeps[NodeIdx].Add(DepIdx);
+                        }
+                    }
+                    Queue.Add(Dep.TargetGUID);
+                }
+            }
+
+            const int32 NumOpened = NodePaths.Num();
+            Packages.SetNum(NumOpened, nullptr);
+            if (NumOpened > FirstNew)
+            {
+                Jobs::ParallelFor((uint32)(NumOpened - FirstNew), [&](uint32 i)
+                {
+                    Packages[FirstNew + i] = LoadPackage(NodePaths[FirstNew + i]);
+                }, 1);
+            }
+
+            const int32 FirstOpened = FirstNew;
+            FirstNew = NumOpened;
+            for (int32 NodeIdx = FirstOpened; NodeIdx < NumOpened; ++NodeIdx)
+            {
+                if (Packages[NodeIdx] == nullptr)
+                {
+                    continue;
+                }
+                for (const FObjectImport& Import : Packages[NodeIdx]->ImportTable)
+                {
+                    if (Import.Type != EDependencyType::Hard || IsLoaded(Import.ObjectGUID))
+                    {
+                        continue;
+                    }
+                    if (const int32* DepIdx = GuidToNode.Find(Import.ObjectGUID))
+                    {
+                        if (*DepIdx != NodeIdx)
+                        {
+                            NodeDeps[NodeIdx].Add(*DepIdx);
+                        }
+                    }
+                    else if (const FAssetDataPtr DepData = Registry.GetAssetByGUID(Import.ObjectGUID))
+                    {
+                        // Taken first, since adding the node can move the list this one's edges live in.
+                        const int32 AddedIdx = GetOrAddNode(Import.ObjectGUID, DepData);
+                        NodeDeps[NodeIdx].Add(AddedIdx);
+                        Queue.Add(Import.ObjectGUID);
                     }
                 }
-                Queue.Add(Dep.TargetGUID);
             }
         }
 
@@ -2341,13 +2421,6 @@ namespace Lumina
         {
             return;
         }
-
-        TVector<CPackage*> Packages;
-        Packages.SetNum(NumNodes, nullptr);
-        Jobs::ParallelFor((uint32)NumNodes, [&](uint32 i)
-        {
-            Packages[i] = LoadPackage(NodePaths[i]);
-        }, 1);
 
         // Need to create the shells to assets actually have a live pointer reference.
         Jobs::ParallelFor((uint32)NumNodes, [&](uint32 i)
@@ -2441,8 +2514,14 @@ namespace Lumina
         }
     }
 
+    bool CPackage::IsLoadingOnThisThread()
+    {
+        return GLoadDepth > 0;
+    }
+
     bool CPackage::FullyLoad()
     {
+        LoadHardImports();
         bool bAllOk = true;
         for (int32 i = 0; i < ExportTable.Num(); ++i)
         {
@@ -2475,22 +2554,6 @@ namespace Lumina
         return IndexToObject(Index, Request);
     }
 
-    CObject* CPackage::LoadImport(const FGuid& GUID, FLoadRequest& Request)
-    {
-        if (CObject* Existing = FindObjectImpl(GUID))
-        {
-            return Existing;
-        }
-        if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(GUID))
-        {
-            if (CPackage* Package = LoadPackage(Data->Path))
-            {
-                return Package->LoadObject(GUID, Request);
-            }
-        }
-        return nullptr;
-    }
-
     CObject* CPackage::IndexToObject(const FObjectPackageIndex& Index, FLoadRequest& Request)
     {
         if (Index.IsNull())
@@ -2515,9 +2578,10 @@ namespace Lumina
                 return Resolved;
             }
 
-            CObject* Loaded = LoadImport(Import.ObjectGUID, Request);
-            Import.Object = Loaded;
-            return Loaded;
+            // Reading a reference loads nothing, since whoever started this load brought the hard imports in first.
+            CObject* Found = FindObjectImpl(Import.ObjectGUID);
+            Import.Object = Found;
+            return Found;
         }
 
         if (Index.IsExport())

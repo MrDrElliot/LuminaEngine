@@ -33,7 +33,7 @@ TEST_F(ParticleArtifact, EditorSaveLeavesBinariesOutOfTheAsset)
 
     CPackage* Package = CPackage::CreatePackage(Path);
     ASSERT_NE(Package, nullptr);
-    CParticleEmitter* Emitter = Cast<CParticleEmitter>(NewObject(CParticleEmitter::StaticClass(), Package, "ArtifactEmitter", Guid));
+    CParticleEmitter* Emitter = Cast<CParticleEmitter>(NewObjectUnowned(CParticleEmitter::StaticClass(), Package, "ArtifactEmitter", Guid));
     ASSERT_NE(Emitter, nullptr);
     Emitter->ShaderMode            = EParticleShaderMode::Custom;
     Emitter->ComputeShaderBinaries = Binaries;
@@ -62,7 +62,7 @@ TEST_F(ParticleArtifact, MissingCacheEntryLeavesTheEmitterWaitingForACompile)
 
     CPackage* Package = CPackage::CreatePackage(Path);
     ASSERT_NE(Package, nullptr);
-    CParticleEmitter* Emitter = Cast<CParticleEmitter>(NewObject(CParticleEmitter::StaticClass(), Package, "WaitingEmitter", Guid));
+    CParticleEmitter* Emitter = Cast<CParticleEmitter>(NewObjectUnowned(CParticleEmitter::StaticClass(), Package, "WaitingEmitter", Guid));
     ASSERT_NE(Emitter, nullptr);
     Emitter->ShaderMode            = EParticleShaderMode::Custom;
     Emitter->ComputeShaderBinaries = { 0x07230203u, 1u };
@@ -86,7 +86,7 @@ TEST_F(ParticleArtifact, MissingCacheEntryLeavesTheEmitterWaitingForACompile)
 // An emitter on the built-in simulation has nothing to compile and is never queued.
 TEST_F(ParticleArtifact, BuiltInSimulationNeverNeedsACompile)
 {
-    CParticleEmitter* Emitter = NewObject<CParticleEmitter>();
+    TStrongObjectPtr<CParticleEmitter> Emitter = NewObject<CParticleEmitter>();
     Emitter->ShaderMode = EParticleShaderMode::Default;
     EXPECT_FALSE(Emitter->NeedsShaderCompile());
 }

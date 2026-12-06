@@ -12,6 +12,12 @@ public static class NativeObjectMarshal
         return Object == IntPtr.Zero ? null : Wrapper<T>.ForObject(Object);
     }
 
+    // For a pointer that carries a reference of its own, as a strong native return does.
+    public static T? FromHandedReference<T>(IntPtr Object) where T : NativeObject
+    {
+        return Wrapper<T>.ForHandedReference(Object);
+    }
+
     // The same for a type only known at runtime, its generic instantiation cached.
     private static readonly global::System.Collections.Generic.Dictionary<Type, Func<IntPtr, NativeObject?>> FromHandleByType = new();
 

@@ -15,6 +15,7 @@
 #include "ScriptClass.h"
 #include "ObjectHash.h"
 #include "ObjectIterator.h"
+#include "Assets/AssetManager/AssetManager.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Math/Math.h"
@@ -41,7 +42,7 @@
 namespace Lumina
 {
     /** Raw allocation only; does not construct. */
-    static void* AllocateCObjectMemory(const CClass* InClass, EObjectFlags InFlags)
+    static void* AllocateCObjectMemory(const CClass* InClass)
     {
         uint32 Alignment = Math::Max<uint32>(16, InClass->GetAlignment());
 
@@ -97,7 +98,7 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
 
-        void* ObjectMemory = AllocateCObjectMemory(Params.Class, Params.Flags);
+        void* ObjectMemory = AllocateCObjectMemory(Params.Class);
         Memory::Memzero(ObjectMemory, Params.Class->GetSize());
 
         CObject* NewObject = nullptr;
@@ -129,56 +130,36 @@ namespace Lumina
         return static_cast<CObject*>(FObjectHashTables::Get().FindObject(ObjectGUID));
     }
 
+    CObject* FindObjectImpl(const FGuid& ObjectGUID, const CClass* Class)
+    {
+        CObject* Found = FindObjectImpl(ObjectGUID);
+        return Found != nullptr && (Class == nullptr || Found->IsA(Class)) ? Found : nullptr;
+    }
+
     CObject* FindObjectImpl(const FName& Name, CClass* Class)
     {
         return static_cast<CObject*>(FObjectHashTables::Get().FindObject(Name, Class));
     }
 
-    CObject* StaticLoadObject(const FGuid& GUID)
+    CObject* StaticLoadObject(const FGuid& GUID, const CClass* Class)
     {
         LUMINA_PROFILE_SCOPE();
 
-        // Transient-package objects have stable GUIDs but no registry entry; in-memory lookup is the only path.
-        if (CObject* Existing = FindObjectImpl(GUID))
+        // Through the asset manager, so a load already running for it is not started a second time.
+        CObject* Loaded = GUID.IsValid() ? FAssetManager::Get().LoadSynchronous(GUID) : nullptr;
+        if (Loaded == nullptr || Class == nullptr || Loaded->IsA(Class))
         {
-            return Existing;
+            return Loaded;
         }
 
-        if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(GUID))
-        {
-            if (CPackage* Package = CPackage::LoadPackage(Data->Path))
-            {
-                return Package->LoadObject(GUID);
-            }
-        }
-
+        LOG_WARN("StaticLoadObject: '{}' is a {}, not the {} asked for.", Loaded->GetName(), Loaded->GetClass()->GetName(), Class->GetName());
         return nullptr;
     }
 
-    CObject* StaticLoadObject(FStringView Name)
+    CObject* StaticLoadObject(FStringView Path, const CClass* Class)
     {
-        if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(Name))
-        {
-            return StaticLoadObject(Data->AssetGUID);
-        }
-
-        return nullptr;
-    }
-
-    CObject* StaticLoadObjectGraph(const FGuid& GUID)
-    {
-        return CPackage::LoadAssetGraph(GUID);
-    }
-
-    CObject* StaticLoadObjectGraph(FStringView Name)
-    {
-        if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(Name))
-        {
-            return CPackage::LoadAssetGraph(Data->AssetGUID);
-        }
-
-        // Not a registered asset, so there is nothing to fan out and the plain inline load stands.
-        return StaticLoadObject(Name);
+        const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(Path);
+        return Data != nullptr ? StaticLoadObject(Data->AssetGUID, Class) : nullptr;
     }
 
     FFixedString SanitizeObjectName(FStringView Name)
@@ -224,53 +205,46 @@ namespace Lumina
         return Obj != nullptr && !Obj->HasAnyFlag(OF_MarkedDestroy);
     }
 
-    bool IsValid(CObjectBase* Obj)
+    static CObject* ConstructNewObject(CClass* InClass, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags, const CObject* Template)
     {
-        return IsValid(static_cast<const CObjectBase*>(Obj));
-    }
-    
-    CObject* NewObject(CClass* InClass, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags)
-    {
-        if (InClass != nullptr && InClass->IsAbstract())
+        if (InClass == nullptr)
+        {
+            return nullptr;
+        }
+        if (InClass->IsAbstract())
         {
             LOG_ERROR("NewObject: '{}' is abstract, so only its subclasses can be created.", *InClass->GetName());
             return nullptr;
         }
-        if (InClass != nullptr && InClass->IsSuperseded())
+        if (InClass->IsSuperseded())
         {
             LOG_WARN("NewObject: '{}' was replaced or removed by a script reload, so nothing new is built on it.", *InClass->GetName());
             return nullptr;
         }
 
         FConstructCObjectParams Params(InClass);
-
-        Params.Name = (Name == NAME_None) ? MakeUniqueObjectName(InClass) : Name;
-
-        
-        Params.Guid = GUID;
-        Params.Flags = Flags;
-        Params.Package = Package;
-
-        return StaticAllocateObject(Params);
-    }
-
-    CObject* NewObjectFromTemplate(const CObject* Template, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags)
-    {
-        if (Template == nullptr || Template->GetClass() == nullptr)
-        {
-            return nullptr;
-        }
-
-        FConstructCObjectParams Params(Template->GetClass());
-
-        Params.Name = (Name == NAME_None) ? MakeUniqueObjectName(Template->GetClass()) : Name;
-
+        Params.Name     = (Name == NAME_None) ? MakeUniqueObjectName(InClass) : Name;
         Params.Guid     = GUID;
         Params.Flags    = Flags;
         Params.Package  = Package;
         Params.Template = Template;
 
         return StaticAllocateObject(Params);
+    }
+
+    CObject* NewObjectUnowned(CClass* InClass, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags)
+    {
+        return ConstructNewObject(InClass, Package, Name, GUID, Flags, nullptr);
+    }
+
+    TStrongObjectPtr<CObject> NewObject(CClass* InClass, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags)
+    {
+        return TStrongObjectPtr<CObject>(ConstructNewObject(InClass, Package, Name, GUID, Flags, nullptr));
+    }
+
+    TStrongObjectPtr<CObject> NewObjectFromTemplate(const CObject* Template, CPackage* Package, const FName& Name, const FGuid& GUID, EObjectFlags Flags)
+    {
+        return TStrongObjectPtr<CObject>(Template != nullptr ? ConstructNewObject(Template->GetClass(), Package, Name, GUID, Flags, Template) : nullptr);
     }
 
     void GetObjectsWithPackage(const CPackage* Package, TVector<CObject*>& OutObjects)
@@ -587,7 +561,7 @@ namespace Lumina
             Package = FindObject<CPackage>(PackageName);
             if (Package == nullptr)
             {
-                Package = NewObject<CPackage>(nullptr, PackageName);
+                Package = NewObjectUnowned<CPackage>(nullptr, PackageName);
             }
         }
 

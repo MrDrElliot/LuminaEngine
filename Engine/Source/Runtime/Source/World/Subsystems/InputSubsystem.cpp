@@ -88,6 +88,11 @@ namespace Lumina
         return Input::ConsumeBufferedPress(GetWorld(), SInputActionHandle{ Action });
     }
 
+    bool CInputSubsystem::ConsumeAction(const FName& Action)
+    {
+        return Input::ConsumeAction(GetWorld(), SInputActionHandle{ Action });
+    }
+
     float CInputSubsystem::GetActionAxis(const FName& Action)
     {
         return Input::GetActionState(GetWorld(), SInputActionHandle{ Action }).X;
@@ -221,6 +226,12 @@ namespace Lumina
 
     void CInputSubsystem::SetInputMode(EInputMode Mode)
     {
+        // An open lease outranks this, so the mode waits underneath for the last lease to close.
+        if (!Leases.IsEmpty())
+        {
+            BaseInputMode = Mode;
+            return;
+        }
         Input::SetInputMode(GetWorld(), Mode);
     }
 
@@ -231,6 +242,11 @@ namespace Lumina
 
     void CInputSubsystem::SetMouseMode(EMouseMode Mode)
     {
+        if (!Leases.IsEmpty())
+        {
+            BaseMouseMode = Mode;
+            return;
+        }
         Input::SetMouseMode(GetWorld(), Mode);
     }
 

@@ -6,75 +6,94 @@
 
 namespace Lumina
 {
-
-    template <typename T, int = sizeof(T)>
-    char (&ResolveTypeIsComplete(int))[2];
-
-    template <typename T>
-    char (&ResolveTypeIsComplete(...))[1];
     
-    // Owning reference that refcounts through the object's array entry, which outlives the object itself.
+    // Owning reference packed into one word, the object's array entry and a generation tag, so it outlives a freed object safely.
     template<typename T>
     class TStrongObjectPtr
     {
     private:
-        T*             Object = nullptr;
-        Object::Internal::FCObjectEntry* Entry  = nullptr;
+        uint64 Bits = 0;
+
+        using FCObjectEntry = Object::Internal::FCObjectEntry;
+
+        static FCObjectEntry* EntryOf(uint64 InBits)
+        {
+            return (InBits & Object::Internal::kStrongRefUnregisteredBit) != 0
+                ? nullptr
+                : Object::Internal::UnpackStrongRefEntry(InBits);
+        }
+
+        FCObjectEntry* GetEntry() const { return EntryOf(Bits); }
+
+        // No CObject class has a second base, so the object base sits at offset zero and this cast holds even where T is only declared.
+        static T* AsT(CObjectBase* Object) { return (T*)Object; }
+        static CObjectBase* AsBase(T* Object) { return (CObjectBase*)Object; }
+
+        uint32 GetGenerationTag() const { return Object::Internal::UnpackStrongRefGeneration(Bits); }
 
         // Adopts a strong ref the object array already incremented, as the weak to strong upgrade does.
         struct FAdoptRef {};
-        TStrongObjectPtr(T* InObject, Object::Internal::FCObjectEntry* InEntry, FAdoptRef) : Object(InObject), Entry(InEntry) {}
+        TStrongObjectPtr(FCObjectEntry* InEntry, int32 Generation, FAdoptRef) : Bits(Object::Internal::PackStrongRef(InEntry, Generation)) {}
 
         // Resolved once, so every later add and release goes through the entry instead of the object.
-        void AcquireInternal(T* InObject)
+        void AcquireInternal(CObjectBase* InObject)
         {
-            Object = InObject;
-            Entry  = (InObject != nullptr) ? Object::Internal::GetEntry((const CObjectBase*)InObject) : nullptr;
+            Bits = 0;
+            if (InObject == nullptr)
+            {
+                return;
+            }
 
             // An entry-less object is pre-registration, so there is nothing to refcount and nothing to refuse.
-            if (Entry != nullptr && !Entry->AddStrongRefIfAlive())
+            FCObjectEntry* Entry = Object::Internal::GetEntry(InObject);
+            if (Entry == nullptr)
             {
-                Object = nullptr;
-                Entry  = nullptr;
+                Bits = (uint64)(uintptr_t)InObject | Object::Internal::kStrongRefUnregisteredBit;
+            }
+            else if (Entry->AddStrongRefIfAlive())
+            {
+                Bits = Object::Internal::PackStrongRef(Entry, Entry->GetGeneration());
             }
         }
 
         // Copying a source that outlived its object yields null, never a claim on the slot's new occupant.
-        void AdoptInternal(T* InObject, Object::Internal::FCObjectEntry* InEntry)
+        void AdoptInternal(uint64 OtherBits)
         {
-            if (InEntry != nullptr && InEntry->GetObj() != (const CObjectBase*)InObject)
+            Bits = OtherBits;
+            if (FCObjectEntry* Entry = GetEntry())
             {
-                Object = nullptr;
-                Entry  = nullptr;
-                return;
-            }
-
-            Object = InObject;
-            Entry  = InEntry;
-            if (Entry != nullptr && !Entry->AddStrongRefIfAlive())
-            {
-                Object = nullptr;
-                Entry  = nullptr;
+                if (IsLiveEntry(Entry))
+                {
+                    Entry->AddStrongRefFromHolder();
+                }
+                else
+                {
+                    Bits = 0;
+                }
             }
         }
 
-        // Takes the pair by value so an assignment can drop its old reference after adopting the new one.
-        static void ReleaseRef(T* InObject, Object::Internal::FCObjectEntry* InEntry)
+        // A claimed destroy reads as gone at once, though the object is only freed at the next drain.
+        bool IsLiveEntry(const FCObjectEntry* Entry) const
         {
-            if (InEntry != nullptr)
+            return Object::Internal::MakeGenerationTag(Entry->Generation.load(std::memory_order_relaxed)) == GetGenerationTag() && !Entry->IsDestroyClaimed();
+        }
+
+        // Takes the bits by value so an assignment can drop its old reference after adopting the new one.
+        static void ReleaseRef(uint64 OldBits)
+        {
+            if (FCObjectEntry* Entry = EntryOf(OldBits))
             {
-                Object::Internal::ReleaseStrongRefEntry(InEntry, (const CObjectBase*)InObject);
+                Object::Internal::ReleaseStrongRefEntry(Entry, Object::Internal::UnpackStrongRefGeneration(OldBits));
             }
         }
 
         // Cleared before releasing, since the release can destroy this pointer's owner and run this destructor again.
         void ReleaseInternal()
         {
-            T* const             OldObject = Object;
-            Object::Internal::FCObjectEntry* const OldEntry  = Entry;
-            Object = nullptr;
-            Entry  = nullptr;
-            ReleaseRef(OldObject, OldEntry);
+            const uint64 OldBits = Bits;
+            Bits = 0;
+            ReleaseRef(OldBits);
         }
 
     public:
@@ -82,25 +101,31 @@ namespace Lumina
 
         TStrongObjectPtr(T* InObject)
         {
-            AcquireInternal(InObject);
+            AcquireInternal(AsBase(InObject));
         }
 
         TStrongObjectPtr(const TStrongObjectPtr& Other)
         {
-            AdoptInternal(Other.Object, Other.Entry);
+            AdoptInternal(Other.Bits);
         }
 
-        TStrongObjectPtr(TStrongObjectPtr&& Other) noexcept : Object(Other.Object), Entry(Other.Entry)
+        TStrongObjectPtr(TStrongObjectPtr&& Other) noexcept : Bits(Other.Bits)
         {
-            Other.Object = nullptr;
-            Other.Entry  = nullptr;
+            Other.Bits = 0;
         }
 
         template<typename U>
         requires std::is_base_of_v<T, U>
         TStrongObjectPtr(const TStrongObjectPtr<U>& Other)
         {
-            AdoptInternal(Other.Object, Other.Entry);
+            AdoptInternal(Other.Bits);
+        }
+
+        template<typename U>
+        requires std::is_base_of_v<T, U>
+        TStrongObjectPtr(TStrongObjectPtr<U>&& Other) noexcept : Bits(Other.Bits)
+        {
+            Other.Bits = 0;
         }
 
         ~TStrongObjectPtr()
@@ -112,12 +137,11 @@ namespace Lumina
         TStrongObjectPtr& operator=(const TStrongObjectPtr& Other)
         {
             // Reassigning what is already held is common in per-frame code and would otherwise cost two atomics.
-            if (this != &Other && (Object != Other.Object || Entry != Other.Entry))
+            if (Bits != Other.Bits)
             {
-                T* const             OldObject = Object;
-                Object::Internal::FCObjectEntry* const OldEntry  = Entry;
-                AdoptInternal(Other.Object, Other.Entry);
-                ReleaseRef(OldObject, OldEntry);
+                const uint64 OldBits = Bits;
+                AdoptInternal(Other.Bits);
+                ReleaseRef(OldBits);
             }
             return *this;
         }
@@ -126,25 +150,21 @@ namespace Lumina
         {
             if (this != &Other)
             {
-                T* const             OldObject = Object;
-                Object::Internal::FCObjectEntry* const OldEntry  = Entry;
-                Object = Other.Object;
-                Entry  = Other.Entry;
-                Other.Object = nullptr;
-                Other.Entry  = nullptr;
-                ReleaseRef(OldObject, OldEntry);
+                const uint64 OldBits = Bits;
+                Bits = Other.Bits;
+                Other.Bits = 0;
+                ReleaseRef(OldBits);
             }
             return *this;
         }
 
         TStrongObjectPtr& operator=(T* InObject)
         {
-            if (Object != InObject)
+            if (Get() != InObject)
             {
-                T* const             OldObject = Object;
-                Object::Internal::FCObjectEntry* const OldEntry  = Entry;
-                AcquireInternal(InObject);
-                ReleaseRef(OldObject, OldEntry);
+                const uint64 OldBits = Bits;
+                AcquireInternal(AsBase(InObject));
+                ReleaseRef(OldBits);
             }
             return *this;
         }
@@ -158,15 +178,13 @@ namespace Lumina
         // Null once the slot has moved on, which means this reference outlived what it pointed at.
         T* Get() const noexcept
         {
-            if (Entry == nullptr)
+            if ((Bits & Object::Internal::kStrongRefUnregisteredBit) != 0)
             {
-                return Object;
+                return AsT((CObjectBase*)(uintptr_t)(Bits & ~Object::Internal::kStrongRefUnregisteredBit));
             }
-            return (Entry->GetObj() == (const CObjectBase*)Object) ? Object : nullptr;
+            const FCObjectEntry* Entry = GetEntry();
+            return Entry != nullptr && IsLiveEntry(Entry) ? AsT(Entry->GetObj()) : nullptr;
         }
-
-        // True while the target has no array entry, so nothing refcounts it and Get cannot check it.
-        bool IsUnregistered() const noexcept { return Object != nullptr && Entry == nullptr; }
 
         T* operator->() const noexcept { return Get(); }
         T& operator*() const noexcept { return *Get(); }
@@ -186,6 +204,14 @@ namespace Lumina
             ReleaseInternal();
         }
 
+        // Gives the reference up without releasing it, so the caller owes one ReleaseStrongRef.
+        [[nodiscard]] T* Detach() noexcept
+        {
+            T* const Object = Get();
+            Bits = 0;
+            return Object;
+        }
+
         // All routed through Get, so equality agrees with what a dereference gives, stale slot or not.
         bool operator==(const TStrongObjectPtr& Other) const noexcept { return Get() == Other.Get(); }
         bool operator==(T* Other) const noexcept { return Get() == Other; }
@@ -195,8 +221,8 @@ namespace Lumina
         template<typename U> friend class TWeakObjectPtr;
     };
 
+    static_assert(sizeof(TStrongObjectPtr<CObject>) == sizeof(uint64));
 
-    
     template<typename T>
     class TWeakObjectPtr
     {
@@ -281,9 +307,8 @@ namespace Lumina
             {
                 return TStrongObjectPtr<T>();
             }
-            // TryAddStrongRef already incremented the strong count; adopt it without a second AddRef.
-            return TStrongObjectPtr<T>(static_cast<T*>(Obj), Object::Internal::GetEntry(Obj),
-                typename TStrongObjectPtr<T>::FAdoptRef{});
+            // TryAddStrongRef already incremented the strong count, so this adopts it without a second one.
+            return TStrongObjectPtr<T>(Object::Internal::GetEntry(Obj), Handle.Generation, typename TStrongObjectPtr<T>::FAdoptRef{});
         }
 
         T* Get() const

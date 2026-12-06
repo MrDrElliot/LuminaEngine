@@ -56,8 +56,8 @@ namespace Lumina
         // Load one plugin module: resolve binary path, FModuleManager, StartupModule, record.
         bool LoadPluginModule(FPlugin& Plugin, const FPluginModuleDescriptor& Module);
 
-        // Skipped when the plugin has no content or its Content/ dir is missing.
-        void MountPluginContent(FPlugin& Plugin);
+        // Skipped for a plugin with no Content, Scripts or Shaders folder.
+        void MountPlugin(FPlugin& Plugin);
 
         // False means skip this module in this build (editor module in non-editor, developer in shipping, or platform mismatch).
         bool IsModuleApplicable(const FPluginModuleDescriptor& Module) const;

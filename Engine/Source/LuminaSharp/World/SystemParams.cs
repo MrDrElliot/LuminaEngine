@@ -1,16 +1,17 @@
 using System;
-using System.Buffers;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
+using System.Threading;
 using Lumina;
 
 namespace LuminaSharp;
 
 // Mirrors FManagedSystemParam in EntitySystem.cpp, which binds it to the world and asks it for work.
+[NativeLayout("ECS.SystemParam")]
 [StructLayout(LayoutKind.Sequential)]
 internal unsafe struct SystemParamBlock
 {
@@ -18,9 +19,9 @@ internal unsafe struct SystemParamBlock
     public const int MaxExcludes = 4;
     public const int MaxFilters = 4;
     public const int MaxRequires = 4;
-    public const uint KindBound = 0;
-    public const uint KindQuery = 1;
-    public const uint KindEventReader = 2;
+    [NativeConstant("ECS.SystemParam.KindBound")] public const uint KindBound = 0;
+    [NativeConstant("ECS.SystemParam.KindQuery")] public const uint KindQuery = 1;
+    [NativeConstant("ECS.SystemParam.KindEventReader")] public const uint KindEventReader = 2;
 
     public IntPtr World;
     public ulong Cursor;
@@ -327,12 +328,20 @@ internal readonly record struct QueryArgInfo(IntPtr Token, QueryArgKind Kind, st
 public abstract unsafe class QueryParam : SystemParam
 {
     private IntPtr[] Tokens = Array.Empty<IntPtr>();
-    private IntPtr[] ExcludeTokens = Array.Empty<IntPtr>();
-    private IntPtr[] RequireTokens = Array.Empty<IntPtr>();
     private IntPtr[] FilterTokens = Array.Empty<IntPtr>();
+    private uint WriteMask;
+
+    // What the last walk left, a WalkScratch the next one takes so it allocates nothing.
+    private IntPtr SpareScratch;
 
     private protected QueryParam()
     {
+    }
+
+    ~QueryParam()
+    {
+        WalkScratch.Free(SpareScratch);
+        SpareScratch = IntPtr.Zero;
     }
 
     private protected abstract QueryArgInfo[] Args { get; }
@@ -355,8 +364,9 @@ public abstract unsafe class QueryParam : SystemParam
             Into->Includes[Index] = Named[Index].Token;
             Into->WriteMask |= Named[Index].Kind == QueryArgKind.Write ? 1u << Index : 0u;
         }
+        WriteMask = Into->WriteMask;
 
-        ExcludeTokens = TokensOf(QueryArgKind.Without);
+        IntPtr[] ExcludeTokens = TokensOf(QueryArgKind.Without);
         IntPtr Disabling = Native.FindDisablingComponentOps();
         if (Disabling != IntPtr.Zero && !Args.Any(Arg => Arg.Token == Disabling))
         {
@@ -372,7 +382,7 @@ public abstract unsafe class QueryParam : SystemParam
             Into->Excludes[Index] = ExcludeTokens[Index];
         }
 
-        RequireTokens = TokensOf(QueryArgKind.With);
+        IntPtr[] RequireTokens = TokensOf(QueryArgKind.With);
         if (RequireTokens.Length > SystemParamBlock.MaxRequires)
         {
             throw new InvalidOperationException($"Query field '{Field.Name}' requires {RequireTokens.Length} components through With; at most {SystemParamBlock.MaxRequires} are supported.");
@@ -409,9 +419,30 @@ public abstract unsafe class QueryParam : SystemParam
 
     private bool HasFilters => FilterTokens.Length > 0;
 
-    private QueryWalk OpenWalk() => Block != null ? new QueryWalk(Block, bApplyFilters: true) : default;
+    private QueryWalk OpenWalk(bool bSnapshot = true) => Block != null ? new QueryWalk(Block, bSnapshot, WalkScratch.Take(ref SpareScratch)) : default;
 
-    private protected ViewCursor Open(bool bApplyFilters = true) => Block != null ? new ViewCursor(Block, bApplyFilters) : new ViewCursor(0, Tokens, default);
+    private void CloseWalk(ref QueryWalk Walk) => WalkScratch.Return(ref SpareScratch, Walk.Release());
+
+    // A foreach's walk, kept in the scratch it was opened on; null for a query no system has bound.
+    internal QueryWalk* OpenRows()
+    {
+        if (Block == null)
+        {
+            return null;
+        }
+        WalkScratch* Scratch = WalkScratch.Take(ref SpareScratch);
+        Scratch->Walk = new QueryWalk(Block, bSnapshot: true, Scratch);
+        return &Scratch->Walk;
+    }
+
+    internal void CloseRows(QueryWalk* Walk)
+    {
+        if (Walk != null)
+        {
+            CloseWalk(ref *Walk);
+            CompleteRun();
+        }
+    }
 
     // After the visits, so their writes carry this run's tick and are not reported back to the next run.
     private protected void CompleteRun()
@@ -422,153 +453,112 @@ public abstract unsafe class QueryParam : SystemParam
         }
     }
 
-    public bool IsEmpty
-    {
-        get
-        {
-            using ViewCursor Cursor = Open(bApplyFilters: false);
-            return !Cursor.MoveNext();
-        }
-    }
+    // Exact, so a query whose every candidate is filtered out reads as empty. Ignores the Changed and Added filters.
+    public bool IsEmpty => Block == null || Native.QueryHasMatch((ulong)Block->World, (IntPtr*)Block->Includes, Block->NumIncludes, (IntPtr*)Block->Excludes, Block->NumExcludes,
+                                                                 (IntPtr*)Block->Requires, Block->NumRequires) == 0;
 
-    public bool Contains(FEntity Entity)
-    {
-        ulong World = WorldHandle;
-        if (World == 0)
-        {
-            return false;
-        }
-        foreach (IntPtr Token in Tokens)
-        {
-            if (Native.HasComponent(World, Entity.Id, Token) == 0)
-            {
-                return false;
-            }
-        }
-        foreach (IntPtr Token in ExcludeTokens)
-        {
-            if (Native.HasComponent(World, Entity.Id, Token) != 0)
-            {
-                return false;
-            }
-        }
-        foreach (IntPtr Token in RequireTokens)
-        {
-            if (Native.HasComponent(World, Entity.Id, Token) == 0)
-            {
-                return false;
-            }
-        }
-        return true;
-    }
+    public bool Contains(FEntity Entity) => FindCached(Entity, NoTerm, false, out _);
 
-    // Random access, only to the components the query names and only as it names them.
+    // Random access, only to the components the query names, only as it names them, and only on an entity the query matches.
     public bool TryGet<TTerm>(FEntity Entity, out TTerm Term) where TTerm : struct, IQueryTerm<TTerm>
     {
-        RequireTerm<TTerm>();
-        Term = default;
-        ulong World = WorldHandle;
-        if (World == 0)
+        int Include = RequireTerm<TTerm>();
+        nint Found;
+        bool bFound;
+        if (Include == NoTerm)
         {
-            return false;
+            // Kept apart from Found, whose address would otherwise escape and home it on the stack.
+            bFound = FindNative(Entity, TTerm.Token, false, out nint Crossed);
+            Found = Crossed;
         }
-        nint Found = TTerm.IsWrite ? Native.GetComponent(World, Entity.Id, TTerm.Token) : Native.GetComponentRead(World, Entity.Id, TTerm.Token, null);
-        if (Found == 0 && Native.HasComponent(World, Entity.Id, TTerm.Token) == 0)
+        else
         {
-            return false;
+            bFound = FindCached(Entity, Include, TTerm.IsWrite, out Found);
         }
-        Term = TTerm.At(Found, null, 0);
-        return true;
+        Term = bFound ? TTerm.At(Found, null, 0) : default;
+        return bFound;
+    }
+
+    private const int NoTerm = -1;
+
+    // The pools random access reads in place, replaced when one of them is no longer the pool it names.
+    private QueryLookup? Lookup;
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool FindCached(FEntity Entity, int Include, bool bWrite, out nint Found)
+    {
+        QueryLookup? Cached = Lookup;
+        Found = 0;
+        int Result = Cached != null ? Cached.Find(Entity.Id, Include, bWrite, out Found) : QueryLookup.Stale;
+        if (Result < 0)
+        {
+            Result = FindRefreshed(Cached, Entity, Include, bWrite, out nint Refreshed);
+            Found = Refreshed;
+        }
+        return Result > 0;
+    }
+
+    // Looks again at the pools that moved, and hands a write to a tracked pool to native, which stamps it.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int FindRefreshed(QueryLookup? Cached, FEntity Entity, int Include, bool bWrite, out nint Found)
+    {
+        Found = 0;
+        if (Block == null)
+        {
+            return QueryLookup.NoMatch;
+        }
+
+        QueryLookup Fresh = QueryLookup.Resolve(Block, Cached);
+        if (!ReferenceEquals(Fresh, Cached))
+        {
+            Volatile.Write(ref Lookup, Fresh);
+        }
+        int Result = Fresh.Find(Entity.Id, Include, bWrite, out Found);
+        if (Result >= 0)
+        {
+            return Result;
+        }
+        return FindNative(Entity, Include == NoTerm ? IntPtr.Zero : Tokens[Include], bWrite, out Found) ? QueryLookup.Match : QueryLookup.NoMatch;
+    }
+
+    // A filter's component is no include and a tracked pool stamps a write as it is handed out, so both ask native.
+    private bool FindNative(FEntity Entity, IntPtr Term, bool bWrite, out nint Found)
+    {
+        nint Component = 0;
+        bool bMatches = Block != null && Native.QueryFind((ulong)Block->World, Entity.Id, (IntPtr*)Block->Includes, Block->NumIncludes, (IntPtr*)Block->Excludes, Block->NumExcludes,
+                                                          (IntPtr*)Block->Requires, Block->NumRequires, Term, bWrite ? 1 : 0, &Component) != 0;
+        Found = Component;
+        return bMatches;
     }
 
     public TTerm Get<TTerm>(FEntity Entity) where TTerm : struct, IQueryTerm<TTerm>
         => TryGet(Entity, out TTerm Term) ? Term : throw new InvalidOperationException($"{Entity} has no {TTerm.ComponentName}.");
 
-    private void RequireTerm<TTerm>() where TTerm : struct, IQueryTerm<TTerm>
+    // The include the term reads or writes, or NoTerm for a component only a Changed or Added filter names.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private int RequireTerm<TTerm>() where TTerm : struct, IQueryTerm<TTerm>
     {
-        foreach (QueryArgInfo Term in Args)
+        IntPtr Token = TTerm.Token;
+        IntPtr[] Named = Tokens;
+        for (int Index = 0; Index < Named.Length; ++Index)
         {
-            if (Term.bTerm && Term.Token == TTerm.Token && (Term.Kind == QueryArgKind.Write || !TTerm.IsWrite))
+            if (Named[Index] == Token && (!TTerm.IsWrite || (WriteMask & (1u << Index)) != 0))
             {
-                return;
+                return Index;
             }
         }
+        return RequireFilterTerm<TTerm>();
+    }
+
+    // No include names the term, which leaves a filter's component, readable through native, or a mistake.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private int RequireFilterTerm<TTerm>() where TTerm : struct, IQueryTerm<TTerm>
+    {
         if (!TTerm.IsWrite && Array.IndexOf(FilterTokens, TTerm.Token) >= 0)
         {
-            return;
+            return NoTerm;
         }
         throw new InvalidOperationException($"This query does not name {TTerm.ComponentName} with {(TTerm.IsWrite ? "write" : "read")} access.");
-    }
-
-    // The rows a parallel walk gathered, each include's component beside the tick slot its Write term stamps.
-    private protected readonly struct GatheredRows(nint[] Pointers, nint[] Ticks, uint Now)
-    {
-        public TTerm At<TTerm>(int Slot) where TTerm : struct, IQueryTerm<TTerm> => TTerm.At(Pointers[Slot], (uint*)Ticks[Slot], Now);
-    }
-
-    private protected delegate void RowFunc(FEntity Entity, GatheredRows Rows, int Row);
-
-    private protected void RunParallel(int MinRange, RowFunc Body)
-    {
-        int Includes = Tokens.Length;
-        uint[] Entities = ArrayPool<uint>.Shared.Rent(256);
-        nint[] Pointers = ArrayPool<nint>.Shared.Rent(256 * Includes);
-        nint[] Ticks = ArrayPool<nint>.Shared.Rent(256 * Includes);
-        uint Now = 0;
-        int Count = 0;
-        try
-        {
-            using (ViewCursor Cursor = Open())
-            {
-                while (Cursor.MoveNext())
-                {
-                    if (Count == Entities.Length)
-                    {
-                        Grow(ref Entities, Count * 2);
-                        Grow(ref Pointers, Count * 2 * Includes);
-                        Grow(ref Ticks, Count * 2 * Includes);
-                    }
-                    Entities[Count] = Cursor.Entity.Id;
-                    for (int Include = 0; Include < Includes; ++Include)
-                    {
-                        Pointers[Count * Includes + Include] = (nint)Cursor.At(Include);
-                        Ticks[Count * Includes + Include] = (nint)Cursor.TickAt(Include);
-                    }
-                    ++Count;
-                }
-                Now = Cursor.Shared->StampTick;
-            }
-
-            GatheredRows Rows = new(Pointers, Ticks, Now);
-
-            int Range = Math.Max(MinRange, 1);
-            if (Count <= Range)
-            {
-                for (int Row = 0; Row < Count; ++Row)
-                {
-                    Body(new FEntity(Entities[Row]), Rows, Row * Includes);
-                }
-            }
-            else
-            {
-                CTaskLibrary.ParallelFor((uint)Count, (uint)Range, ScriptCallback.Bind(new RowBody(Body, Entities, Rows, Includes)), 1);
-            }
-            CompleteRun();
-        }
-        finally
-        {
-            ArrayPool<uint>.Shared.Return(Entities);
-            ArrayPool<nint>.Shared.Return(Pointers);
-            ArrayPool<nint>.Shared.Return(Ticks);
-        }
-    }
-
-    private static void Grow<T>(ref T[] Array, int Size)
-    {
-        T[] Larger = ArrayPool<T>.Shared.Rent(Size);
-        Array.AsSpan().CopyTo(Larger);
-        ArrayPool<T>.Shared.Return(Array);
-        Array = Larger;
     }
 
     internal void Each<T1, TFunc>(ref TFunc Func) where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
@@ -576,240 +566,525 @@ public abstract unsafe class QueryParam : SystemParam
         QueryWalk Walk = OpenWalk();
         try
         {
-            uint* Snapshot = Walk.Snapshot;
-            RowProbe* Probes = Walk.Probes;
-            int InPlace = Walk.InPlaceInclude;
-            uint* Generation = Walk.GenerationSlot;
-            uint Seen = Walk.Seen;
-            bool bMembership = Walk.HasMembershipProbes;
-            for (int Slot = Walk.Count; Slot-- > 0;)
-            {
-                uint Entity = Snapshot[Slot];
-                if (Entity >> RowProbe.EntityIndexBits == RowProbe.TombstoneVersion)
-                {
-                    continue;
-                }
-                if (*Generation != Seen)
-                {
-                    if (Walk.Revalidate())
-                    {
-                        InPlace = Walk.InPlaceInclude;
-                    }
-                    Seen = Walk.Seen;
-                }
-                uint Dense1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
-                if (Dense1 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                if (!bMembership || Walk.PassesMembership(Entity))
-                {
-                    Func.Invoke(new FEntity(Entity), T1.At(Probes[0].PayloadAt(Dense1), Probes[0].TickAt(Dense1), Walk.Now));
-                }
-            }
+            WalkRows<T1, TFunc>(ref Walk, 0, Walk.Count, false, ref Func);
         }
         finally
         {
-            Walk.Dispose();
+            CloseWalk(ref Walk);
         }
         CompleteRun();
     }
 
-    internal void EachParallel<T1>(QueryFunc<T1> Func, int MinRange) where T1 : struct, IQueryTerm<T1>
-        => RunParallel(MinRange, (Entity, Rows, Row) => Func(Entity, Rows.At<T1>(Row)));
+    // Each worker runs its slice of the pools as they stand on its own copy of Func, so nothing is gathered or copied first and a structural change mid-walk throws.
+    internal void EachParallel<T1, TFunc>(TFunc Func, int MinRange) where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
+    {
+        QueryWalk Walk = OpenWalk(bSnapshot: false);
+        try
+        {
+            uint Range = (uint)Math.Max(MinRange, 1);
+            if (Walk.Count <= Range)
+            {
+                WalkRows<T1, TFunc>(ref Walk, 0, Walk.Count, true, ref Func);
+            }
+            else
+            {
+                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, TFunc>(Walk, Func)), 1);
+            }
+        }
+        finally
+        {
+            CloseWalk(ref Walk);
+        }
+        CompleteRun();
+    }
+
+    private static void WalkRows<T1, TFunc>(ref QueryWalk Walk, int Begin, int End, bool bShared, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
+    {
+        uint Seen = Walk.Seen;
+        int InPlace = Walk.InPlaceInclude;
+        for (int Slot = End; Slot > Begin;)
+        {
+            Slot = WalkSpan<T1, TFunc>(ref Walk, Begin, Slot, Seen, InPlace, ref Func);
+            if (Slot > Begin)
+            {
+                if (bShared)
+                {
+                    Seen = Walk.CheckUnmoved();
+                }
+                else
+                {
+                    Walk.Revalidate();
+                    Seen = Walk.Seen;
+                    InPlace = Walk.InPlaceInclude;
+                }
+            }
+        }
+    }
+
+    // The rows from End down to Begin, stopping early at the slot count left once any pool moved. Kept out of line and free of calls, so its state stays in registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WalkSpan<T1, TFunc>(ref QueryWalk Walk, int Begin, int End, uint Seen, int InPlace, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
+    {
+        uint* Snapshot = Walk.Snapshot;
+        RowProbe* Probes = Walk.Probes;
+        uint* Generation = Walk.GenerationSlot;
+        uint Now = Walk.Now;
+        bool bMembership = Walk.HasMembershipProbes;
+        byte** Table1 = Probes[0].Table;
+        int Shift1 = Probes[0].Shift;
+        uint Mask1 = Probes[0].Mask;
+        nuint Stride1 = Probes[0].Stride;
+        uint* Ticks1 = Probes[0].Ticks;
+        for (int Slot = End; Slot > Begin; --Slot)
+        {
+            if (*Generation != Seen)
+            {
+                return Slot;
+            }
+            uint Entity = Snapshot[Slot - 1];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Dense1 = InPlace == 0 ? (uint)(Slot - 1) : Probes[0].FindLiveDense(Entity);
+            if (Dense1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (!bMembership || Walk.PassesMembership(Entity))
+            {
+                Func.Invoke(new FEntity(Entity), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now));
+            }
+        }
+        return Begin;
+    }
+
+    private sealed class RangeBody<T1, TFunc> : ScriptClosure where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
+    {
+        private QueryWalk Walk;
+        private readonly TFunc Func;
+
+        public RangeBody(QueryWalk Walk, TFunc Func)
+        {
+            this.Walk = Walk;
+            this.Func = Func;
+        }
+
+        public override ulong Invoke(ulong Payload)
+        {
+            TFunc Local = Func;
+            WalkRows<T1, TFunc>(ref Walk, (int)(uint)Payload, (int)(Payload >> 32), true, ref Local);
+            return 0;
+        }
+    }
 
     internal void Each<T1, T2, TFunc>(ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
     {
         QueryWalk Walk = OpenWalk();
         try
         {
-            uint* Snapshot = Walk.Snapshot;
-            RowProbe* Probes = Walk.Probes;
-            int InPlace = Walk.InPlaceInclude;
-            uint* Generation = Walk.GenerationSlot;
-            uint Seen = Walk.Seen;
-            bool bMembership = Walk.HasMembershipProbes;
-            for (int Slot = Walk.Count; Slot-- > 0;)
-            {
-                uint Entity = Snapshot[Slot];
-                if (Entity >> RowProbe.EntityIndexBits == RowProbe.TombstoneVersion)
-                {
-                    continue;
-                }
-                if (*Generation != Seen)
-                {
-                    if (Walk.Revalidate())
-                    {
-                        InPlace = Walk.InPlaceInclude;
-                    }
-                    Seen = Walk.Seen;
-                }
-                uint Dense1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
-                if (Dense1 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
-                if (Dense2 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                if (!bMembership || Walk.PassesMembership(Entity))
-                {
-                    Func.Invoke(new FEntity(Entity), T1.At(Probes[0].PayloadAt(Dense1), Probes[0].TickAt(Dense1), Walk.Now), T2.At(Probes[1].PayloadAt(Dense2), Probes[1].TickAt(Dense2), Walk.Now));
-                }
-            }
+            WalkRows<T1, T2, TFunc>(ref Walk, 0, Walk.Count, false, ref Func);
         }
         finally
         {
-            Walk.Dispose();
+            CloseWalk(ref Walk);
         }
         CompleteRun();
     }
 
-    internal void EachParallel<T1, T2>(QueryFunc<T1, T2> Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
-        => RunParallel(MinRange, (Entity, Rows, Row) => Func(Entity, Rows.At<T1>(Row), Rows.At<T2>(Row + 1)));
+    // Each worker runs its slice of the pools as they stand on its own copy of Func, so nothing is gathered or copied first and a structural change mid-walk throws.
+    internal void EachParallel<T1, T2, TFunc>(TFunc Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
+    {
+        QueryWalk Walk = OpenWalk(bSnapshot: false);
+        try
+        {
+            uint Range = (uint)Math.Max(MinRange, 1);
+            if (Walk.Count <= Range)
+            {
+                WalkRows<T1, T2, TFunc>(ref Walk, 0, Walk.Count, true, ref Func);
+            }
+            else
+            {
+                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, TFunc>(Walk, Func)), 1);
+            }
+        }
+        finally
+        {
+            CloseWalk(ref Walk);
+        }
+        CompleteRun();
+    }
+
+    private static void WalkRows<T1, T2, TFunc>(ref QueryWalk Walk, int Begin, int End, bool bShared, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
+    {
+        uint Seen = Walk.Seen;
+        int InPlace = Walk.InPlaceInclude;
+        for (int Slot = End; Slot > Begin;)
+        {
+            Slot = WalkSpan<T1, T2, TFunc>(ref Walk, Begin, Slot, Seen, InPlace, ref Func);
+            if (Slot > Begin)
+            {
+                if (bShared)
+                {
+                    Seen = Walk.CheckUnmoved();
+                }
+                else
+                {
+                    Walk.Revalidate();
+                    Seen = Walk.Seen;
+                    InPlace = Walk.InPlaceInclude;
+                }
+            }
+        }
+    }
+
+    // The rows from End down to Begin, stopping early at the slot count left once any pool moved. Kept out of line and free of calls, so its state stays in registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WalkSpan<T1, T2, TFunc>(ref QueryWalk Walk, int Begin, int End, uint Seen, int InPlace, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
+    {
+        uint* Snapshot = Walk.Snapshot;
+        RowProbe* Probes = Walk.Probes;
+        uint* Generation = Walk.GenerationSlot;
+        uint Now = Walk.Now;
+        bool bMembership = Walk.HasMembershipProbes;
+        byte** Table1 = Probes[0].Table;
+        int Shift1 = Probes[0].Shift;
+        uint Mask1 = Probes[0].Mask;
+        nuint Stride1 = Probes[0].Stride;
+        uint* Ticks1 = Probes[0].Ticks;
+        byte** Table2 = Probes[1].Table;
+        int Shift2 = Probes[1].Shift;
+        uint Mask2 = Probes[1].Mask;
+        nuint Stride2 = Probes[1].Stride;
+        uint* Ticks2 = Probes[1].Ticks;
+        for (int Slot = End; Slot > Begin; --Slot)
+        {
+            if (*Generation != Seen)
+            {
+                return Slot;
+            }
+            uint Entity = Snapshot[Slot - 1];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Dense1 = InPlace == 0 ? (uint)(Slot - 1) : Probes[0].FindLiveDense(Entity);
+            if (Dense1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense2 = InPlace == 1 ? (uint)(Slot - 1) : Probes[1].FindLiveDense(Entity);
+            if (Dense2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (!bMembership || Walk.PassesMembership(Entity))
+            {
+                Func.Invoke(new FEntity(Entity), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now));
+            }
+        }
+        return Begin;
+    }
+
+    private sealed class RangeBody<T1, T2, TFunc> : ScriptClosure where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
+    {
+        private QueryWalk Walk;
+        private readonly TFunc Func;
+
+        public RangeBody(QueryWalk Walk, TFunc Func)
+        {
+            this.Walk = Walk;
+            this.Func = Func;
+        }
+
+        public override ulong Invoke(ulong Payload)
+        {
+            TFunc Local = Func;
+            WalkRows<T1, T2, TFunc>(ref Walk, (int)(uint)Payload, (int)(Payload >> 32), true, ref Local);
+            return 0;
+        }
+    }
 
     internal void Each<T1, T2, T3, TFunc>(ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
     {
         QueryWalk Walk = OpenWalk();
         try
         {
-            uint* Snapshot = Walk.Snapshot;
-            RowProbe* Probes = Walk.Probes;
-            int InPlace = Walk.InPlaceInclude;
-            uint* Generation = Walk.GenerationSlot;
-            uint Seen = Walk.Seen;
-            bool bMembership = Walk.HasMembershipProbes;
-            for (int Slot = Walk.Count; Slot-- > 0;)
-            {
-                uint Entity = Snapshot[Slot];
-                if (Entity >> RowProbe.EntityIndexBits == RowProbe.TombstoneVersion)
-                {
-                    continue;
-                }
-                if (*Generation != Seen)
-                {
-                    if (Walk.Revalidate())
-                    {
-                        InPlace = Walk.InPlaceInclude;
-                    }
-                    Seen = Walk.Seen;
-                }
-                uint Dense1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
-                if (Dense1 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
-                if (Dense2 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense3 = InPlace == 2 ? (uint)Slot : Probes[2].FindLiveDense(Entity);
-                if (Dense3 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                if (!bMembership || Walk.PassesMembership(Entity))
-                {
-                    Func.Invoke(new FEntity(Entity), T1.At(Probes[0].PayloadAt(Dense1), Probes[0].TickAt(Dense1), Walk.Now), T2.At(Probes[1].PayloadAt(Dense2), Probes[1].TickAt(Dense2), Walk.Now), T3.At(Probes[2].PayloadAt(Dense3), Probes[2].TickAt(Dense3), Walk.Now));
-                }
-            }
+            WalkRows<T1, T2, T3, TFunc>(ref Walk, 0, Walk.Count, false, ref Func);
         }
         finally
         {
-            Walk.Dispose();
+            CloseWalk(ref Walk);
         }
         CompleteRun();
     }
 
-    internal void EachParallel<T1, T2, T3>(QueryFunc<T1, T2, T3> Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
-        => RunParallel(MinRange, (Entity, Rows, Row) => Func(Entity, Rows.At<T1>(Row), Rows.At<T2>(Row + 1), Rows.At<T3>(Row + 2)));
+    // Each worker runs its slice of the pools as they stand on its own copy of Func, so nothing is gathered or copied first and a structural change mid-walk throws.
+    internal void EachParallel<T1, T2, T3, TFunc>(TFunc Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+    {
+        QueryWalk Walk = OpenWalk(bSnapshot: false);
+        try
+        {
+            uint Range = (uint)Math.Max(MinRange, 1);
+            if (Walk.Count <= Range)
+            {
+                WalkRows<T1, T2, T3, TFunc>(ref Walk, 0, Walk.Count, true, ref Func);
+            }
+            else
+            {
+                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, TFunc>(Walk, Func)), 1);
+            }
+        }
+        finally
+        {
+            CloseWalk(ref Walk);
+        }
+        CompleteRun();
+    }
+
+    private static void WalkRows<T1, T2, T3, TFunc>(ref QueryWalk Walk, int Begin, int End, bool bShared, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+    {
+        uint Seen = Walk.Seen;
+        int InPlace = Walk.InPlaceInclude;
+        for (int Slot = End; Slot > Begin;)
+        {
+            Slot = WalkSpan<T1, T2, T3, TFunc>(ref Walk, Begin, Slot, Seen, InPlace, ref Func);
+            if (Slot > Begin)
+            {
+                if (bShared)
+                {
+                    Seen = Walk.CheckUnmoved();
+                }
+                else
+                {
+                    Walk.Revalidate();
+                    Seen = Walk.Seen;
+                    InPlace = Walk.InPlaceInclude;
+                }
+            }
+        }
+    }
+
+    // The rows from End down to Begin, stopping early at the slot count left once any pool moved. Kept out of line and free of calls, so its state stays in registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WalkSpan<T1, T2, T3, TFunc>(ref QueryWalk Walk, int Begin, int End, uint Seen, int InPlace, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+    {
+        uint* Snapshot = Walk.Snapshot;
+        RowProbe* Probes = Walk.Probes;
+        uint* Generation = Walk.GenerationSlot;
+        uint Now = Walk.Now;
+        bool bMembership = Walk.HasMembershipProbes;
+        byte** Table1 = Probes[0].Table;
+        int Shift1 = Probes[0].Shift;
+        uint Mask1 = Probes[0].Mask;
+        nuint Stride1 = Probes[0].Stride;
+        uint* Ticks1 = Probes[0].Ticks;
+        byte** Table2 = Probes[1].Table;
+        int Shift2 = Probes[1].Shift;
+        uint Mask2 = Probes[1].Mask;
+        nuint Stride2 = Probes[1].Stride;
+        uint* Ticks2 = Probes[1].Ticks;
+        byte** Table3 = Probes[2].Table;
+        int Shift3 = Probes[2].Shift;
+        uint Mask3 = Probes[2].Mask;
+        nuint Stride3 = Probes[2].Stride;
+        uint* Ticks3 = Probes[2].Ticks;
+        for (int Slot = End; Slot > Begin; --Slot)
+        {
+            if (*Generation != Seen)
+            {
+                return Slot;
+            }
+            uint Entity = Snapshot[Slot - 1];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Dense1 = InPlace == 0 ? (uint)(Slot - 1) : Probes[0].FindLiveDense(Entity);
+            if (Dense1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense2 = InPlace == 1 ? (uint)(Slot - 1) : Probes[1].FindLiveDense(Entity);
+            if (Dense2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense3 = InPlace == 2 ? (uint)(Slot - 1) : Probes[2].FindLiveDense(Entity);
+            if (Dense3 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (!bMembership || Walk.PassesMembership(Entity))
+            {
+                Func.Invoke(new FEntity(Entity), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now), T3.At((nint)(Table3[Dense3 >> Shift3] + (Dense3 & Mask3) * Stride3), Ticks3 != null ? Ticks3 + Dense3 : null, Now));
+            }
+        }
+        return Begin;
+    }
+
+    private sealed class RangeBody<T1, T2, T3, TFunc> : ScriptClosure where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+    {
+        private QueryWalk Walk;
+        private readonly TFunc Func;
+
+        public RangeBody(QueryWalk Walk, TFunc Func)
+        {
+            this.Walk = Walk;
+            this.Func = Func;
+        }
+
+        public override ulong Invoke(ulong Payload)
+        {
+            TFunc Local = Func;
+            WalkRows<T1, T2, T3, TFunc>(ref Walk, (int)(uint)Payload, (int)(Payload >> 32), true, ref Local);
+            return 0;
+        }
+    }
 
     internal void Each<T1, T2, T3, T4, TFunc>(ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
     {
         QueryWalk Walk = OpenWalk();
         try
         {
-            uint* Snapshot = Walk.Snapshot;
-            RowProbe* Probes = Walk.Probes;
-            int InPlace = Walk.InPlaceInclude;
-            uint* Generation = Walk.GenerationSlot;
-            uint Seen = Walk.Seen;
-            bool bMembership = Walk.HasMembershipProbes;
-            for (int Slot = Walk.Count; Slot-- > 0;)
-            {
-                uint Entity = Snapshot[Slot];
-                if (Entity >> RowProbe.EntityIndexBits == RowProbe.TombstoneVersion)
-                {
-                    continue;
-                }
-                if (*Generation != Seen)
-                {
-                    if (Walk.Revalidate())
-                    {
-                        InPlace = Walk.InPlaceInclude;
-                    }
-                    Seen = Walk.Seen;
-                }
-                uint Dense1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
-                if (Dense1 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
-                if (Dense2 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense3 = InPlace == 2 ? (uint)Slot : Probes[2].FindLiveDense(Entity);
-                if (Dense3 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                uint Dense4 = InPlace == 3 ? (uint)Slot : Probes[3].FindLiveDense(Entity);
-                if (Dense4 == RowProbe.InvalidDense)
-                {
-                    continue;
-                }
-                if (!bMembership || Walk.PassesMembership(Entity))
-                {
-                    Func.Invoke(new FEntity(Entity), T1.At(Probes[0].PayloadAt(Dense1), Probes[0].TickAt(Dense1), Walk.Now), T2.At(Probes[1].PayloadAt(Dense2), Probes[1].TickAt(Dense2), Walk.Now), T3.At(Probes[2].PayloadAt(Dense3), Probes[2].TickAt(Dense3), Walk.Now), T4.At(Probes[3].PayloadAt(Dense4), Probes[3].TickAt(Dense4), Walk.Now));
-                }
-            }
+            WalkRows<T1, T2, T3, T4, TFunc>(ref Walk, 0, Walk.Count, false, ref Func);
         }
         finally
         {
-            Walk.Dispose();
+            CloseWalk(ref Walk);
         }
         CompleteRun();
     }
 
-    internal void EachParallel<T1, T2, T3, T4>(QueryFunc<T1, T2, T3, T4> Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
-        => RunParallel(MinRange, (Entity, Rows, Row) => Func(Entity, Rows.At<T1>(Row), Rows.At<T2>(Row + 1), Rows.At<T3>(Row + 2), Rows.At<T4>(Row + 3)));
-
-    private sealed class RowBody : ScriptClosure
+    // Each worker runs its slice of the pools as they stand on its own copy of Func, so nothing is gathered or copied first and a structural change mid-walk throws.
+    internal void EachParallel<T1, T2, T3, T4, TFunc>(TFunc Func, int MinRange) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
     {
-        private readonly RowFunc Body;
-        private readonly uint[] Entities;
-        private readonly GatheredRows Rows;
-        private readonly int Includes;
-
-        public RowBody(RowFunc Body, uint[] Entities, GatheredRows Rows, int Includes)
+        QueryWalk Walk = OpenWalk(bSnapshot: false);
+        try
         {
-            this.Body = Body;
-            this.Entities = Entities;
-            this.Rows = Rows;
-            this.Includes = Includes;
+            uint Range = (uint)Math.Max(MinRange, 1);
+            if (Walk.Count <= Range)
+            {
+                WalkRows<T1, T2, T3, T4, TFunc>(ref Walk, 0, Walk.Count, true, ref Func);
+            }
+            else
+            {
+                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, T4, TFunc>(Walk, Func)), 1);
+            }
+        }
+        finally
+        {
+            CloseWalk(ref Walk);
+        }
+        CompleteRun();
+    }
+
+    private static void WalkRows<T1, T2, T3, T4, TFunc>(ref QueryWalk Walk, int Begin, int End, bool bShared, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+    {
+        uint Seen = Walk.Seen;
+        int InPlace = Walk.InPlaceInclude;
+        for (int Slot = End; Slot > Begin;)
+        {
+            Slot = WalkSpan<T1, T2, T3, T4, TFunc>(ref Walk, Begin, Slot, Seen, InPlace, ref Func);
+            if (Slot > Begin)
+            {
+                if (bShared)
+                {
+                    Seen = Walk.CheckUnmoved();
+                }
+                else
+                {
+                    Walk.Revalidate();
+                    Seen = Walk.Seen;
+                    InPlace = Walk.InPlaceInclude;
+                }
+            }
+        }
+    }
+
+    // The rows from End down to Begin, stopping early at the slot count left once any pool moved. Kept out of line and free of calls, so its state stays in registers.
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static int WalkSpan<T1, T2, T3, T4, TFunc>(ref QueryWalk Walk, int Begin, int End, uint Seen, int InPlace, ref TFunc Func) where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+    {
+        uint* Snapshot = Walk.Snapshot;
+        RowProbe* Probes = Walk.Probes;
+        uint* Generation = Walk.GenerationSlot;
+        uint Now = Walk.Now;
+        bool bMembership = Walk.HasMembershipProbes;
+        byte** Table1 = Probes[0].Table;
+        int Shift1 = Probes[0].Shift;
+        uint Mask1 = Probes[0].Mask;
+        nuint Stride1 = Probes[0].Stride;
+        uint* Ticks1 = Probes[0].Ticks;
+        byte** Table2 = Probes[1].Table;
+        int Shift2 = Probes[1].Shift;
+        uint Mask2 = Probes[1].Mask;
+        nuint Stride2 = Probes[1].Stride;
+        uint* Ticks2 = Probes[1].Ticks;
+        byte** Table3 = Probes[2].Table;
+        int Shift3 = Probes[2].Shift;
+        uint Mask3 = Probes[2].Mask;
+        nuint Stride3 = Probes[2].Stride;
+        uint* Ticks3 = Probes[2].Ticks;
+        byte** Table4 = Probes[3].Table;
+        int Shift4 = Probes[3].Shift;
+        uint Mask4 = Probes[3].Mask;
+        nuint Stride4 = Probes[3].Stride;
+        uint* Ticks4 = Probes[3].Ticks;
+        for (int Slot = End; Slot > Begin; --Slot)
+        {
+            if (*Generation != Seen)
+            {
+                return Slot;
+            }
+            uint Entity = Snapshot[Slot - 1];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Dense1 = InPlace == 0 ? (uint)(Slot - 1) : Probes[0].FindLiveDense(Entity);
+            if (Dense1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense2 = InPlace == 1 ? (uint)(Slot - 1) : Probes[1].FindLiveDense(Entity);
+            if (Dense2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense3 = InPlace == 2 ? (uint)(Slot - 1) : Probes[2].FindLiveDense(Entity);
+            if (Dense3 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Dense4 = InPlace == 3 ? (uint)(Slot - 1) : Probes[3].FindLiveDense(Entity);
+            if (Dense4 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (!bMembership || Walk.PassesMembership(Entity))
+            {
+                Func.Invoke(new FEntity(Entity), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now), T3.At((nint)(Table3[Dense3 >> Shift3] + (Dense3 & Mask3) * Stride3), Ticks3 != null ? Ticks3 + Dense3 : null, Now), T4.At((nint)(Table4[Dense4 >> Shift4] + (Dense4 & Mask4) * Stride4), Ticks4 != null ? Ticks4 + Dense4 : null, Now));
+            }
+        }
+        return Begin;
+    }
+
+    private sealed class RangeBody<T1, T2, T3, T4, TFunc> : ScriptClosure where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+    {
+        private QueryWalk Walk;
+        private readonly TFunc Func;
+
+        public RangeBody(QueryWalk Walk, TFunc Func)
+        {
+            this.Walk = Walk;
+            this.Func = Func;
         }
 
         public override ulong Invoke(ulong Payload)
         {
-            for (int Row = (int)(uint)Payload, End = (int)(Payload >> 32); Row < End; ++Row)
-            {
-                Body(new FEntity(Entities[Row]), Rows, Row * Includes);
-            }
+            TFunc Local = Func;
+            WalkRows<T1, T2, T3, T4, TFunc>(ref Walk, (int)(uint)Payload, (int)(Payload >> 32), true, ref Local);
             return 0;
         }
     }
@@ -858,8 +1133,8 @@ public sealed class TQuery<T1, T2, T3, T4, T5, T6> : QueryParam where T1 : struc
     private protected override QueryArgInfo[] Args => ArgList;
 }
 
-// ForEach and ParallelForEach for each split of a TQuery into terms then filters, the callback taking only the terms. One class per term count, since the struct overloads differ only in their constraints.
-public static class QueryOneTermWalks
+// ForEach, ParallelForEach and foreach for each split of a TQuery into terms then filters, the callback or row taking only the terms. One class per term count, since the struct overloads differ only in their constraints.
+public static unsafe class QueryOneTermWalks
 {
     public static void ForEach<T1>(this TQuery<T1> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1>
@@ -874,7 +1149,15 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1>(this TQuery<T1> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, TFunc>(this TQuery<T1> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1>(this TQuery<T1> Query)
+        where T1 : struct, IQueryTerm<T1>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, F1>(this TQuery<T1, F1> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1>
@@ -889,7 +1172,15 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1, F1>(this TQuery<T1, F1> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, F1, TFunc>(this TQuery<T1, F1> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1, F1>(this TQuery<T1, F1> Query)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, F1, F2>(this TQuery<T1, F1, F2> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
@@ -904,7 +1195,15 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1, F1, F2>(this TQuery<T1, F1, F2> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, F1, F2, TFunc>(this TQuery<T1, F1, F2> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1, F1, F2>(this TQuery<T1, F1, F2> Query)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, F1, F2, F3>(this TQuery<T1, F1, F2, F3> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
@@ -919,7 +1218,15 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1, F1, F2, F3>(this TQuery<T1, F1, F2, F3> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, F1, F2, F3, TFunc>(this TQuery<T1, F1, F2, F3> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1, F1, F2, F3>(this TQuery<T1, F1, F2, F3> Query)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, F1, F2, F3, F4>(this TQuery<T1, F1, F2, F3, F4> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
@@ -934,7 +1241,15 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1, F1, F2, F3, F4>(this TQuery<T1, F1, F2, F3, F4> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, F1, F2, F3, F4, TFunc>(this TQuery<T1, F1, F2, F3, F4> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1, F1, F2, F3, F4>(this TQuery<T1, F1, F2, F3, F4> Query)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, F1, F2, F3, F4, F5>(this TQuery<T1, F1, F2, F3, F4, F5> Query, QueryFunc<T1> Func)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where F5 : struct, IQueryFilter<F5>
@@ -949,10 +1264,18 @@ public static class QueryOneTermWalks
 
     public static void ParallelForEach<T1, F1, F2, F3, F4, F5>(this TQuery<T1, F1, F2, F3, F4, F5> Query, QueryFunc<T1> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where F5 : struct, IQueryFilter<F5>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, DelegateFunc<T1>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, F1, F2, F3, F4, F5, TFunc>(this TQuery<T1, F1, F2, F3, F4, F5> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where F5 : struct, IQueryFilter<F5> where TFunc : struct, IQueryFunc<T1>
+        => Query.EachParallel<T1, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1> GetEnumerator<T1, F1, F2, F3, F4, F5>(this TQuery<T1, F1, F2, F3, F4, F5> Query)
+        where T1 : struct, IQueryTerm<T1> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where F5 : struct, IQueryFilter<F5>
+        => new(Query, Query.OpenRows());
 }
 
-public static class QueryTwoTermWalks
+public static unsafe class QueryTwoTermWalks
 {
     public static void ForEach<T1, T2>(this TQuery<T1, T2> Query, QueryFunc<T1, T2> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
@@ -967,7 +1290,15 @@ public static class QueryTwoTermWalks
 
     public static void ParallelForEach<T1, T2>(this TQuery<T1, T2> Query, QueryFunc<T1, T2> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, DelegateFunc<T1, T2>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, TFunc>(this TQuery<T1, T2> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where TFunc : struct, IQueryFunc<T1, T2>
+        => Query.EachParallel<T1, T2, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2> GetEnumerator<T1, T2>(this TQuery<T1, T2> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, F1>(this TQuery<T1, T2, F1> Query, QueryFunc<T1, T2> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1>
@@ -982,7 +1313,15 @@ public static class QueryTwoTermWalks
 
     public static void ParallelForEach<T1, T2, F1>(this TQuery<T1, T2, F1> Query, QueryFunc<T1, T2> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, DelegateFunc<T1, T2>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, F1, TFunc>(this TQuery<T1, T2, F1> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where TFunc : struct, IQueryFunc<T1, T2>
+        => Query.EachParallel<T1, T2, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2> GetEnumerator<T1, T2, F1>(this TQuery<T1, T2, F1> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, F1, F2>(this TQuery<T1, T2, F1, F2> Query, QueryFunc<T1, T2> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
@@ -997,7 +1336,15 @@ public static class QueryTwoTermWalks
 
     public static void ParallelForEach<T1, T2, F1, F2>(this TQuery<T1, T2, F1, F2> Query, QueryFunc<T1, T2> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, DelegateFunc<T1, T2>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, F1, F2, TFunc>(this TQuery<T1, T2, F1, F2> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where TFunc : struct, IQueryFunc<T1, T2>
+        => Query.EachParallel<T1, T2, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2> GetEnumerator<T1, T2, F1, F2>(this TQuery<T1, T2, F1, F2> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, F1, F2, F3>(this TQuery<T1, T2, F1, F2, F3> Query, QueryFunc<T1, T2> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
@@ -1012,7 +1359,15 @@ public static class QueryTwoTermWalks
 
     public static void ParallelForEach<T1, T2, F1, F2, F3>(this TQuery<T1, T2, F1, F2, F3> Query, QueryFunc<T1, T2> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, DelegateFunc<T1, T2>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, F1, F2, F3, TFunc>(this TQuery<T1, T2, F1, F2, F3> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where TFunc : struct, IQueryFunc<T1, T2>
+        => Query.EachParallel<T1, T2, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2> GetEnumerator<T1, T2, F1, F2, F3>(this TQuery<T1, T2, F1, F2, F3> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, F1, F2, F3, F4>(this TQuery<T1, T2, F1, F2, F3, F4> Query, QueryFunc<T1, T2> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
@@ -1027,10 +1382,18 @@ public static class QueryTwoTermWalks
 
     public static void ParallelForEach<T1, T2, F1, F2, F3, F4>(this TQuery<T1, T2, F1, F2, F3, F4> Query, QueryFunc<T1, T2> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, DelegateFunc<T1, T2>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, F1, F2, F3, F4, TFunc>(this TQuery<T1, T2, F1, F2, F3, F4> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4> where TFunc : struct, IQueryFunc<T1, T2>
+        => Query.EachParallel<T1, T2, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2> GetEnumerator<T1, T2, F1, F2, F3, F4>(this TQuery<T1, T2, F1, F2, F3, F4> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where F4 : struct, IQueryFilter<F4>
+        => new(Query, Query.OpenRows());
 }
 
-public static class QueryThreeTermWalks
+public static unsafe class QueryThreeTermWalks
 {
     public static void ForEach<T1, T2, T3>(this TQuery<T1, T2, T3> Query, QueryFunc<T1, T2, T3> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
@@ -1045,7 +1408,15 @@ public static class QueryThreeTermWalks
 
     public static void ParallelForEach<T1, T2, T3>(this TQuery<T1, T2, T3> Query, QueryFunc<T1, T2, T3> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, DelegateFunc<T1, T2, T3>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, TFunc>(this TQuery<T1, T2, T3> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+        => Query.EachParallel<T1, T2, T3, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3> GetEnumerator<T1, T2, T3>(this TQuery<T1, T2, T3> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, T3, F1>(this TQuery<T1, T2, T3, F1> Query, QueryFunc<T1, T2, T3> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1>
@@ -1060,7 +1431,15 @@ public static class QueryThreeTermWalks
 
     public static void ParallelForEach<T1, T2, T3, F1>(this TQuery<T1, T2, T3, F1> Query, QueryFunc<T1, T2, T3> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, DelegateFunc<T1, T2, T3>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, F1, TFunc>(this TQuery<T1, T2, T3, F1> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where TFunc : struct, IQueryFunc<T1, T2, T3>
+        => Query.EachParallel<T1, T2, T3, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3> GetEnumerator<T1, T2, T3, F1>(this TQuery<T1, T2, T3, F1> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, T3, F1, F2>(this TQuery<T1, T2, T3, F1, F2> Query, QueryFunc<T1, T2, T3> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
@@ -1075,7 +1454,15 @@ public static class QueryThreeTermWalks
 
     public static void ParallelForEach<T1, T2, T3, F1, F2>(this TQuery<T1, T2, T3, F1, F2> Query, QueryFunc<T1, T2, T3> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, DelegateFunc<T1, T2, T3>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, F1, F2, TFunc>(this TQuery<T1, T2, T3, F1, F2> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where TFunc : struct, IQueryFunc<T1, T2, T3>
+        => Query.EachParallel<T1, T2, T3, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3> GetEnumerator<T1, T2, T3, F1, F2>(this TQuery<T1, T2, T3, F1, F2> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, T3, F1, F2, F3>(this TQuery<T1, T2, T3, F1, F2, F3> Query, QueryFunc<T1, T2, T3> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
@@ -1090,10 +1477,18 @@ public static class QueryThreeTermWalks
 
     public static void ParallelForEach<T1, T2, T3, F1, F2, F3>(this TQuery<T1, T2, T3, F1, F2, F3> Query, QueryFunc<T1, T2, T3> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, DelegateFunc<T1, T2, T3>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, F1, F2, F3, TFunc>(this TQuery<T1, T2, T3, F1, F2, F3> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3> where TFunc : struct, IQueryFunc<T1, T2, T3>
+        => Query.EachParallel<T1, T2, T3, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3> GetEnumerator<T1, T2, T3, F1, F2, F3>(this TQuery<T1, T2, T3, F1, F2, F3> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where F3 : struct, IQueryFilter<F3>
+        => new(Query, Query.OpenRows());
 }
 
-public static class QueryFourTermWalks
+public static unsafe class QueryFourTermWalks
 {
     public static void ForEach<T1, T2, T3, T4>(this TQuery<T1, T2, T3, T4> Query, QueryFunc<T1, T2, T3, T4> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
@@ -1108,7 +1503,15 @@ public static class QueryFourTermWalks
 
     public static void ParallelForEach<T1, T2, T3, T4>(this TQuery<T1, T2, T3, T4> Query, QueryFunc<T1, T2, T3, T4> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, T4, DelegateFunc<T1, T2, T3, T4>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, T4, TFunc>(this TQuery<T1, T2, T3, T4> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+        => Query.EachParallel<T1, T2, T3, T4, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3, T4> GetEnumerator<T1, T2, T3, T4>(this TQuery<T1, T2, T3, T4> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, T3, T4, F1>(this TQuery<T1, T2, T3, T4, F1> Query, QueryFunc<T1, T2, T3, T4> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1>
@@ -1123,7 +1526,15 @@ public static class QueryFourTermWalks
 
     public static void ParallelForEach<T1, T2, T3, T4, F1>(this TQuery<T1, T2, T3, T4, F1> Query, QueryFunc<T1, T2, T3, T4> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, T4, DelegateFunc<T1, T2, T3, T4>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, T4, F1, TFunc>(this TQuery<T1, T2, T3, T4, F1> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+        => Query.EachParallel<T1, T2, T3, T4, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3, T4> GetEnumerator<T1, T2, T3, T4, F1>(this TQuery<T1, T2, T3, T4, F1> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1>
+        => new(Query, Query.OpenRows());
 
     public static void ForEach<T1, T2, T3, T4, F1, F2>(this TQuery<T1, T2, T3, T4, F1, F2> Query, QueryFunc<T1, T2, T3, T4> Func)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
@@ -1138,7 +1549,564 @@ public static class QueryFourTermWalks
 
     public static void ParallelForEach<T1, T2, T3, T4, F1, F2>(this TQuery<T1, T2, T3, T4, F1, F2> Query, QueryFunc<T1, T2, T3, T4> Func, int MinRange = 64)
         where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
-        => Query.EachParallel(Func, MinRange);
+        => Query.EachParallel<T1, T2, T3, T4, DelegateFunc<T1, T2, T3, T4>>(new(Func), MinRange);
+
+    public static void ParallelForEach<T1, T2, T3, T4, F1, F2, TFunc>(this TQuery<T1, T2, T3, T4, F1, F2> Query, TFunc Func, int MinRange = 64)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2> where TFunc : struct, IQueryFunc<T1, T2, T3, T4>
+        => Query.EachParallel<T1, T2, T3, T4, TFunc>(Func, MinRange);
+
+    public static QueryRows<T1, T2, T3, T4> GetEnumerator<T1, T2, T3, T4, F1, F2>(this TQuery<T1, T2, T3, T4, F1, F2> Query)
+        where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4> where F1 : struct, IQueryFilter<F1> where F2 : struct, IQueryFilter<F2>
+        => new(Query, Query.OpenRows());
+}
+
+// One row of a foreach over a query, the entity and its terms, for example foreach (var (Entity, Transform, Velocity) in Movers). Breaking out early still ends the run, as a filtered query in Bevy does.
+public readonly struct QueryRow<T1> where T1 : struct, IQueryTerm<T1>
+{
+    public readonly FEntity Entity;
+    public readonly T1 First;
+
+    internal QueryRow(FEntity Entity, T1 First)
+    {
+        this.Entity = Entity;
+        this.First = First;
+    }
+
+    public void Deconstruct(out FEntity Entity, out T1 First)
+    {
+        Entity = this.Entity;
+        First = this.First;
+    }
+}
+
+public unsafe ref struct QueryRows<T1> where T1 : struct, IQueryTerm<T1>
+{
+    private readonly QueryParam Owner;
+    private readonly QueryWalk* Walk;
+    private readonly uint* Snapshot;
+    private readonly uint* Generation;
+    private readonly uint Now;
+    private RowProbe* Probes;
+    private uint Seen;
+    private int InPlace;
+    private int Slot;
+    private bool bMembership;
+    private uint Row;
+    private byte** Table1;
+    private nuint Stride1;
+    private uint* Ticks1;
+    private int Shift1;
+    private uint Mask1;
+    private uint Dense1;
+
+    internal QueryRows(QueryParam Owner, QueryWalk* Walk)
+    {
+        this.Owner = Owner;
+        this.Walk = Walk;
+        if (Walk != null && Walk->Count > 0)
+        {
+            Snapshot = Walk->Snapshot;
+            Generation = Walk->GenerationSlot;
+            Now = Walk->Now;
+            Slot = Walk->Count;
+            Load();
+        }
+    }
+
+    // Everything a pool move can change, read again from the walk after it revalidated.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Load()
+    {
+        Probes = Walk->Probes;
+        Seen = Walk->Seen;
+        InPlace = Walk->InPlaceInclude;
+        bMembership = Walk->HasMembershipProbes;
+        Table1 = Probes[0].Table;
+        Stride1 = Probes[0].Stride;
+        Ticks1 = Probes[0].Ticks;
+        Shift1 = Probes[0].Shift;
+        Mask1 = Probes[0].Mask;
+    }
+
+    public QueryRow<T1> Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => new(new FEntity(Row), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool MoveNext()
+    {
+        while (Slot > 0)
+        {
+            if (*Generation != Seen)
+            {
+                Walk->Revalidate();
+                Load();
+            }
+            uint Entity = Snapshot[--Slot];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Found1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
+            if (Found1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (bMembership && !Walk->PassesMembership(Entity))
+            {
+                continue;
+            }
+            Row = Entity;
+            Dense1 = Found1;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose() => Owner.CloseRows(Walk);
+}
+
+public readonly struct QueryRow<T1, T2> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
+{
+    public readonly FEntity Entity;
+    public readonly T1 First;
+    public readonly T2 Second;
+
+    internal QueryRow(FEntity Entity, T1 First, T2 Second)
+    {
+        this.Entity = Entity;
+        this.First = First;
+        this.Second = Second;
+    }
+
+    public void Deconstruct(out FEntity Entity, out T1 First, out T2 Second)
+    {
+        Entity = this.Entity;
+        First = this.First;
+        Second = this.Second;
+    }
+}
+
+public unsafe ref struct QueryRows<T1, T2> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2>
+{
+    private readonly QueryParam Owner;
+    private readonly QueryWalk* Walk;
+    private readonly uint* Snapshot;
+    private readonly uint* Generation;
+    private readonly uint Now;
+    private RowProbe* Probes;
+    private uint Seen;
+    private int InPlace;
+    private int Slot;
+    private bool bMembership;
+    private uint Row;
+    private byte** Table1;
+    private nuint Stride1;
+    private uint* Ticks1;
+    private int Shift1;
+    private uint Mask1;
+    private uint Dense1;
+    private byte** Table2;
+    private nuint Stride2;
+    private uint* Ticks2;
+    private int Shift2;
+    private uint Mask2;
+    private uint Dense2;
+
+    internal QueryRows(QueryParam Owner, QueryWalk* Walk)
+    {
+        this.Owner = Owner;
+        this.Walk = Walk;
+        if (Walk != null && Walk->Count > 0)
+        {
+            Snapshot = Walk->Snapshot;
+            Generation = Walk->GenerationSlot;
+            Now = Walk->Now;
+            Slot = Walk->Count;
+            Load();
+        }
+    }
+
+    // Everything a pool move can change, read again from the walk after it revalidated.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Load()
+    {
+        Probes = Walk->Probes;
+        Seen = Walk->Seen;
+        InPlace = Walk->InPlaceInclude;
+        bMembership = Walk->HasMembershipProbes;
+        Table1 = Probes[0].Table;
+        Stride1 = Probes[0].Stride;
+        Ticks1 = Probes[0].Ticks;
+        Shift1 = Probes[0].Shift;
+        Mask1 = Probes[0].Mask;
+        Table2 = Probes[1].Table;
+        Stride2 = Probes[1].Stride;
+        Ticks2 = Probes[1].Ticks;
+        Shift2 = Probes[1].Shift;
+        Mask2 = Probes[1].Mask;
+    }
+
+    public QueryRow<T1, T2> Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => new(new FEntity(Row), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool MoveNext()
+    {
+        while (Slot > 0)
+        {
+            if (*Generation != Seen)
+            {
+                Walk->Revalidate();
+                Load();
+            }
+            uint Entity = Snapshot[--Slot];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Found1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
+            if (Found1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
+            if (Found2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (bMembership && !Walk->PassesMembership(Entity))
+            {
+                continue;
+            }
+            Row = Entity;
+            Dense1 = Found1;
+            Dense2 = Found2;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose() => Owner.CloseRows(Walk);
+}
+
+public readonly struct QueryRow<T1, T2, T3> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
+{
+    public readonly FEntity Entity;
+    public readonly T1 First;
+    public readonly T2 Second;
+    public readonly T3 Third;
+
+    internal QueryRow(FEntity Entity, T1 First, T2 Second, T3 Third)
+    {
+        this.Entity = Entity;
+        this.First = First;
+        this.Second = Second;
+        this.Third = Third;
+    }
+
+    public void Deconstruct(out FEntity Entity, out T1 First, out T2 Second, out T3 Third)
+    {
+        Entity = this.Entity;
+        First = this.First;
+        Second = this.Second;
+        Third = this.Third;
+    }
+}
+
+public unsafe ref struct QueryRows<T1, T2, T3> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3>
+{
+    private readonly QueryParam Owner;
+    private readonly QueryWalk* Walk;
+    private readonly uint* Snapshot;
+    private readonly uint* Generation;
+    private readonly uint Now;
+    private RowProbe* Probes;
+    private uint Seen;
+    private int InPlace;
+    private int Slot;
+    private bool bMembership;
+    private uint Row;
+    private byte** Table1;
+    private nuint Stride1;
+    private uint* Ticks1;
+    private int Shift1;
+    private uint Mask1;
+    private uint Dense1;
+    private byte** Table2;
+    private nuint Stride2;
+    private uint* Ticks2;
+    private int Shift2;
+    private uint Mask2;
+    private uint Dense2;
+    private byte** Table3;
+    private nuint Stride3;
+    private uint* Ticks3;
+    private int Shift3;
+    private uint Mask3;
+    private uint Dense3;
+
+    internal QueryRows(QueryParam Owner, QueryWalk* Walk)
+    {
+        this.Owner = Owner;
+        this.Walk = Walk;
+        if (Walk != null && Walk->Count > 0)
+        {
+            Snapshot = Walk->Snapshot;
+            Generation = Walk->GenerationSlot;
+            Now = Walk->Now;
+            Slot = Walk->Count;
+            Load();
+        }
+    }
+
+    // Everything a pool move can change, read again from the walk after it revalidated.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Load()
+    {
+        Probes = Walk->Probes;
+        Seen = Walk->Seen;
+        InPlace = Walk->InPlaceInclude;
+        bMembership = Walk->HasMembershipProbes;
+        Table1 = Probes[0].Table;
+        Stride1 = Probes[0].Stride;
+        Ticks1 = Probes[0].Ticks;
+        Shift1 = Probes[0].Shift;
+        Mask1 = Probes[0].Mask;
+        Table2 = Probes[1].Table;
+        Stride2 = Probes[1].Stride;
+        Ticks2 = Probes[1].Ticks;
+        Shift2 = Probes[1].Shift;
+        Mask2 = Probes[1].Mask;
+        Table3 = Probes[2].Table;
+        Stride3 = Probes[2].Stride;
+        Ticks3 = Probes[2].Ticks;
+        Shift3 = Probes[2].Shift;
+        Mask3 = Probes[2].Mask;
+    }
+
+    public QueryRow<T1, T2, T3> Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => new(new FEntity(Row), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now), T3.At((nint)(Table3[Dense3 >> Shift3] + (Dense3 & Mask3) * Stride3), Ticks3 != null ? Ticks3 + Dense3 : null, Now));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool MoveNext()
+    {
+        while (Slot > 0)
+        {
+            if (*Generation != Seen)
+            {
+                Walk->Revalidate();
+                Load();
+            }
+            uint Entity = Snapshot[--Slot];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Found1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
+            if (Found1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
+            if (Found2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found3 = InPlace == 2 ? (uint)Slot : Probes[2].FindLiveDense(Entity);
+            if (Found3 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (bMembership && !Walk->PassesMembership(Entity))
+            {
+                continue;
+            }
+            Row = Entity;
+            Dense1 = Found1;
+            Dense2 = Found2;
+            Dense3 = Found3;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose() => Owner.CloseRows(Walk);
+}
+
+public readonly struct QueryRow<T1, T2, T3, T4> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
+{
+    public readonly FEntity Entity;
+    public readonly T1 First;
+    public readonly T2 Second;
+    public readonly T3 Third;
+    public readonly T4 Fourth;
+
+    internal QueryRow(FEntity Entity, T1 First, T2 Second, T3 Third, T4 Fourth)
+    {
+        this.Entity = Entity;
+        this.First = First;
+        this.Second = Second;
+        this.Third = Third;
+        this.Fourth = Fourth;
+    }
+
+    public void Deconstruct(out FEntity Entity, out T1 First, out T2 Second, out T3 Third, out T4 Fourth)
+    {
+        Entity = this.Entity;
+        First = this.First;
+        Second = this.Second;
+        Third = this.Third;
+        Fourth = this.Fourth;
+    }
+}
+
+public unsafe ref struct QueryRows<T1, T2, T3, T4> where T1 : struct, IQueryTerm<T1> where T2 : struct, IQueryTerm<T2> where T3 : struct, IQueryTerm<T3> where T4 : struct, IQueryTerm<T4>
+{
+    private readonly QueryParam Owner;
+    private readonly QueryWalk* Walk;
+    private readonly uint* Snapshot;
+    private readonly uint* Generation;
+    private readonly uint Now;
+    private RowProbe* Probes;
+    private uint Seen;
+    private int InPlace;
+    private int Slot;
+    private bool bMembership;
+    private uint Row;
+    private byte** Table1;
+    private nuint Stride1;
+    private uint* Ticks1;
+    private int Shift1;
+    private uint Mask1;
+    private uint Dense1;
+    private byte** Table2;
+    private nuint Stride2;
+    private uint* Ticks2;
+    private int Shift2;
+    private uint Mask2;
+    private uint Dense2;
+    private byte** Table3;
+    private nuint Stride3;
+    private uint* Ticks3;
+    private int Shift3;
+    private uint Mask3;
+    private uint Dense3;
+    private byte** Table4;
+    private nuint Stride4;
+    private uint* Ticks4;
+    private int Shift4;
+    private uint Mask4;
+    private uint Dense4;
+
+    internal QueryRows(QueryParam Owner, QueryWalk* Walk)
+    {
+        this.Owner = Owner;
+        this.Walk = Walk;
+        if (Walk != null && Walk->Count > 0)
+        {
+            Snapshot = Walk->Snapshot;
+            Generation = Walk->GenerationSlot;
+            Now = Walk->Now;
+            Slot = Walk->Count;
+            Load();
+        }
+    }
+
+    // Everything a pool move can change, read again from the walk after it revalidated.
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private void Load()
+    {
+        Probes = Walk->Probes;
+        Seen = Walk->Seen;
+        InPlace = Walk->InPlaceInclude;
+        bMembership = Walk->HasMembershipProbes;
+        Table1 = Probes[0].Table;
+        Stride1 = Probes[0].Stride;
+        Ticks1 = Probes[0].Ticks;
+        Shift1 = Probes[0].Shift;
+        Mask1 = Probes[0].Mask;
+        Table2 = Probes[1].Table;
+        Stride2 = Probes[1].Stride;
+        Ticks2 = Probes[1].Ticks;
+        Shift2 = Probes[1].Shift;
+        Mask2 = Probes[1].Mask;
+        Table3 = Probes[2].Table;
+        Stride3 = Probes[2].Stride;
+        Ticks3 = Probes[2].Ticks;
+        Shift3 = Probes[2].Shift;
+        Mask3 = Probes[2].Mask;
+        Table4 = Probes[3].Table;
+        Stride4 = Probes[3].Stride;
+        Ticks4 = Probes[3].Ticks;
+        Shift4 = Probes[3].Shift;
+        Mask4 = Probes[3].Mask;
+    }
+
+    public QueryRow<T1, T2, T3, T4> Current
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => new(new FEntity(Row), T1.At((nint)(Table1[Dense1 >> Shift1] + (Dense1 & Mask1) * Stride1), Ticks1 != null ? Ticks1 + Dense1 : null, Now), T2.At((nint)(Table2[Dense2 >> Shift2] + (Dense2 & Mask2) * Stride2), Ticks2 != null ? Ticks2 + Dense2 : null, Now), T3.At((nint)(Table3[Dense3 >> Shift3] + (Dense3 & Mask3) * Stride3), Ticks3 != null ? Ticks3 + Dense3 : null, Now), T4.At((nint)(Table4[Dense4 >> Shift4] + (Dense4 & Mask4) * Stride4), Ticks4 != null ? Ticks4 + Dense4 : null, Now));
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public bool MoveNext()
+    {
+        while (Slot > 0)
+        {
+            if (*Generation != Seen)
+            {
+                Walk->Revalidate();
+                Load();
+            }
+            uint Entity = Snapshot[--Slot];
+            if (Entity >> EcsLayout.EntityIndexBits == EcsLayout.TombstoneVersion)
+            {
+                continue;
+            }
+            uint Found1 = InPlace == 0 ? (uint)Slot : Probes[0].FindLiveDense(Entity);
+            if (Found1 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found2 = InPlace == 1 ? (uint)Slot : Probes[1].FindLiveDense(Entity);
+            if (Found2 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found3 = InPlace == 2 ? (uint)Slot : Probes[2].FindLiveDense(Entity);
+            if (Found3 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            uint Found4 = InPlace == 3 ? (uint)Slot : Probes[3].FindLiveDense(Entity);
+            if (Found4 == EcsLayout.InvalidDense)
+            {
+                continue;
+            }
+            if (bMembership && !Walk->PassesMembership(Entity))
+            {
+                continue;
+            }
+            Row = Entity;
+            Dense1 = Found1;
+            Dense2 = Found2;
+            Dense3 = Found3;
+            Dense4 = Found4;
+            return true;
+        }
+        return false;
+    }
+
+    public void Dispose() => Owner.CloseRows(Walk);
 }
 
 // A system field that reads every T sent since it last read, like ECS::TEventReader. Read and ReadViews come from SystemEvents.

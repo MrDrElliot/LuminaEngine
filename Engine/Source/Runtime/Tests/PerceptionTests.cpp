@@ -30,7 +30,7 @@ namespace
         FSightWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("PerceptionTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("PerceptionTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             ECS::FRegistry& R = Registry();
             R.Ctx().Emplace<CWorld*>(World);
@@ -52,7 +52,7 @@ namespace
             R.Emplace<STransformComponent>(Target);
             R.Emplace<SAIStimuliSourceComponent>(Target).SightTargetOffset = FVector3(0.0f);
 
-            System = NewObject<CPerceptionSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CPerceptionSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
             System->OnStartup(SExclusiveContext(FWorldTestAccess::SystemContext(*World)));

@@ -27,6 +27,9 @@ public class Editor : LuminaModuleRules
         // The graph canvas tests run ImGui frames of their own.
         TestDependencyModuleNames.Add("ImGui");
 
+        // The node graph tests declare a graph and a node of their own.
+        bEnableTestReflection = true;
+
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",

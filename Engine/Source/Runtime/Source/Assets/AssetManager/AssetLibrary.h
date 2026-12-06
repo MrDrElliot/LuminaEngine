@@ -53,7 +53,11 @@ namespace Lumina
         static FString GetGroupNames(const FName& Group);
 
         FUNCTION(ScriptInternal)
-        static uint64 LoadSynchronous(const FString& Path);
+        static uint64 LoadSynchronous(const FString& Path, TSubclassOf<CObject> Class);
+
+        // Memory only, so null while the asset is unloaded or mid-load.
+        FUNCTION(ScriptInternal)
+        static uint64 Find(const FString& Path, TSubclassOf<CObject> Class);
 
         // Asks the registry, so nothing loads.
         FUNCTION(ScriptInternal)

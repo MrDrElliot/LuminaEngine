@@ -237,4 +237,12 @@ namespace Lumina
     {
         return NodeGraph.Get();
     }
+
+    bool FMaterialFunctionEditorTool::CompileNodeGraph(bool& bOutSucceeded, FString& OutLog)
+    {
+        CompileAndSyncSignature();
+        bOutSucceeded = !bHasErrors;
+        OutLog = CompilationLog;
+        return true;
+    }
 }

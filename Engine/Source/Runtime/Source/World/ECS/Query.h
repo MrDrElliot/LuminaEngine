@@ -164,20 +164,7 @@ namespace Lumina::ECS
         template<typename C>
         NODISCARD auto* TryGet(FEntity Entity) const
         {
-            static_assert(GrantOf<C> != 0, "TryGet reaches only the components this query names");
-            using TResult = std::conditional_t<GrantOf<C> == 2, C, const C>;
-            if (!Matches(BoundRegistry(), Entity))
-            {
-                return static_cast<TResult*>(nullptr);
-            }
-            if constexpr (GrantOf<C> == 2)
-            {
-                return BoundRegistry().template TryGet<Write<C>>(Entity);
-            }
-            else
-            {
-                return std::as_const(BoundRegistry()).template TryGet<C>(Entity);
-            }
+            return TryGet<C>(BoundRegistry(), Entity);
         }
 
         // Bevy's get_mut followed by bypass_change_detection, for runtime bookkeeping no Changed<C> reader should see.
@@ -185,12 +172,9 @@ namespace Lumina::ECS
         NODISCARD C* TryGetUntracked(FEntity Entity) const
         {
             static_assert(GrantOf<C> == 2, "TryGetUntracked writes, so the query must name C as Write");
-            if (!Matches(BoundRegistry(), Entity))
-            {
-                return nullptr;
-            }
             const TComponentStorage<C> Storage = BoundRegistry().template FindStorage<C>();
-            return Storage ? Storage.TryGetUntracked(Entity) : nullptr;
+            C* Found = Storage ? Storage.TryGetUntracked(Entity) : nullptr;
+            return Found != nullptr && MatchesBeside<C>(BoundRegistry(), Entity) ? Found : nullptr;
         }
 
         // Bevy's Ref<C>::is_changed, against a tick the caller keeps, only for a component the query names.
@@ -242,6 +226,24 @@ namespace Lumina::ECS
             return FViewMaker::Assure(Registry, FindDefaultFiltered(Registry));
         }
 
+        template<typename C>
+        NODISCARD auto* TryGet(FRegistry& Registry, FEntity Entity) const
+        {
+            static_assert(GrantOf<C> != 0, "TryGet reaches only the components this query names");
+            using TResult = std::conditional_t<GrantOf<C> == 2, C, const C>;
+            const TComponentStorage<C> Storage = Registry.template FindStorage<C>();
+            const uint32 DenseIndex = Storage ? Storage.GetSet()->FindLiveDense(Entity) : FSparseSet::InvalidDenseIndex;
+            if (DenseIndex == FSparseSet::InvalidDenseIndex || !MatchesBeside<C>(Registry, Entity))
+            {
+                return static_cast<TResult*>(nullptr);
+            }
+            if constexpr (GrantOf<C> == 2)
+            {
+                Storage.GetSet()->StampIfTracked(DenseIndex);
+            }
+            return static_cast<TResult*>(&Storage.GetAtDense(DenseIndex));
+        }
+
         // Never creates a pool, so HasWork can ask from any thread. Ignores the Changed and Added filters.
         NODISCARD bool IsEmpty(const FRegistry& Registry) const
         {
@@ -251,7 +253,8 @@ namespace Lumina::ECS
         // Bevy's DefaultQueryFilters, the disabling pool this query skips unless one of its terms names that component.
         NODISCARD static const FSparseSet* FindDefaultFiltered(const FRegistry& Registry)
         {
-            return NamesComponent(FComponentTypeRegistry::Get().GetDisablingComponent()) ? nullptr : Registry.FindDisablingStorage();
+            const FComponentTypeID Disabling = Registry.GetDisablingComponent();
+            return Disabling == InvalidComponentTypeID || NamesComponent(Disabling) ? nullptr : Registry.FindStorage(Disabling);
         }
 
         template<typename TFunc>
@@ -393,12 +396,17 @@ namespace Lumina::ECS
             }
         }
 
-        // Holds every include and With, and no Without; Changed and Added only order the walk, so they never decide membership.
-        NODISCARD static bool Matches(const FRegistry& Registry, FEntity Entity)
+        // Holds every include and With besides C, which the caller already found, and no Without. Changed and Added never decide membership.
+        template<typename C>
+        NODISCARD static bool MatchesBeside(const FRegistry& Registry, FEntity Entity)
         {
             const FSparseSet* DefaultFiltered = FindDefaultFiltered(Registry);
-            return (TermMatches<TTerms>(Registry, Entity) && ...) && (DefaultFiltered == nullptr || !DefaultFiltered->Contains(Entity));
+            return ((bIsHeldInclude<TTerms, C> || TermMatches<TTerms>(Registry, Entity)) && ...) && (DefaultFiltered == nullptr || !DefaultFiltered->Contains(Entity));
         }
+
+        template<typename TTerm, typename C>
+        static constexpr bool bIsHeldInclude = !QueryInternal::bIsFilter<TTerm> && !bIsOptionalTerm<TTerm> && !bIsAllowTerm<TTerm> && !bIsWithoutTerm<TTerm>
+                                               && std::is_same_v<typename QueryInternal::TMembershipOf<TTerm>::Component, C>;
 
         NODISCARD static bool NamesComponent(FComponentTypeID TypeID)
         {

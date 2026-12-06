@@ -27,9 +27,6 @@ namespace Lumina
         FFixedString GetNodeCategory() const override { return "Utility"; }
         FStringView GetNodeTooltip() const override { return "Reroute -- visual wire passthrough."; }
 
-        ImVec2 GetMinNodeBodySize() const override { return ImVec2(0, 0); }
-        ImVec2 GetMinNodeTitleBarSize() const override { return ImVec2(0, 0); }
-
         // Called from BuildNode at construction, so changing the return value afterward has no effect.
         virtual CClass* GetInputPinClass() const;
         virtual CClass* GetOutputPinClass() const;

@@ -27,7 +27,6 @@ namespace
 
         FLoopbackTransport(FLoopNetwork& InNetwork, uint32 InEndpoint) : Network(&InNetwork), Endpoint(InEndpoint) {}
 
-        ENetworkBackend GetBackend() const override { return ENetworkBackend::ENet; }
         bool StartServer(const FListenParams&) override { return true; }
         FConnectionHandle ConnectToServer(const FConnectParams&) override { return FConnectionHandle{ 1 }; }
         bool IsServer() const override { return Endpoint == 0; }
@@ -97,7 +96,7 @@ TEST(NetSimulation, HostRelaysASessionToEveryClient)
     {
         FEndpoint& Endpoint = *Endpoints.EmplaceGetRef(MakeUnique<FEndpoint>());
         Endpoint.bServer = Index == 0;
-        Endpoint.World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        Endpoint.World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         Endpoint.Owner = Endpoint.World;
         Endpoint.Context.NetMode = Endpoint.bServer ? ENetMode::ListenServer : ENetMode::Client;
         FWorldTestAccess::SetOwningContext(*Endpoint.World, &Endpoint.Context);

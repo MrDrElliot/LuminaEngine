@@ -21,7 +21,7 @@ namespace Lumina
 
         CMaterial* MaterialWithSwitches()
         {
-            CMaterial* Material = NewObject<CMaterial>();
+            CMaterial* Material = NewObjectUnowned<CMaterial>();
             Material->StaticSwitches.Add(MakeSwitch("Detail", false, 0));
             Material->StaticSwitches.Add(MakeSwitch("Parallax", true, 1));
             Material->StaticSwitches.Add(MakeSwitch("Tint", false, 2));
@@ -63,7 +63,7 @@ namespace Lumina
 
     TEST(MaterialStaticSwitchKey, AMaterialWithNoSwitchesHasOneEmptyPermutation)
     {
-        CMaterial* Material = NewObject<CMaterial>();
+        TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>();
 
         THashMap<FName, bool> Overrides;
         Overrides["Anything"] = true;

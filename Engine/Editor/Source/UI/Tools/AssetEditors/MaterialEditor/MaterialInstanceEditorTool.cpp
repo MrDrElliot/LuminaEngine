@@ -31,7 +31,7 @@ namespace Lumina
     static const char* MaterialInstanceParametersName = "Material Parameters";
 
     FMaterialInstanceEditorTool::FMaterialInstanceEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
         , MeshEntity()
         , DirectionalLightEntity()
     {

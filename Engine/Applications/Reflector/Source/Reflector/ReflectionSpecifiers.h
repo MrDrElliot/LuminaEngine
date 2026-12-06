@@ -16,11 +16,12 @@ namespace Lumina::Reflection
     X(ReflectedName,        Value,  Reflector, "Registers the type under this name instead of its C++ spelling. Required on a REFLECT'd alias or template instantiation.") \
     X(MinimalAPI,           Flag,   Reflector, "Exports only StaticStruct()/StaticClass() across the module boundary instead of force-exporting every member.") \
     X(Component,            Flag,   Runtime,   "Marks the struct as an ECS component. Registers component meta.") \
-    X(System,               Flag,   Runtime,   "Marks the struct as an ECS system and registers it with the system registry.") \
-    X(Event,                Flag,   Runtime,   "Documents the struct as an ECS event. The dispatcher is type-driven, so this emits no registration.") \
+    X(System,               Flag,   Reflector,   "Marks the struct as an ECS system and registers it with the system registry.") \
+    X(Event,                Flag,   Reflector,   "Documents the struct as an ECS event. The dispatcher is type-driven, so this emits no registration.") \
     X(BitMask,              Flag,   Runtime,   "Marks an enum as a set of bit flags. CEnum::IsBitmaskEnum() reports it and the editor draws checkboxes.") \
     X(Abstract,             Flag,   Runtime,   "A base other classes derive from. It is never instantiated, created as a system or subsystem, or listed in a class picker; its subclasses are unaffected. C# spells it with the abstract keyword. A C++ class that leaves a pure virtual unimplemented must carry it, or the build stops.") \
     X(ParallelUpdate,       Flag,   Runtime,   "An entity script's promise that its OnUpdate and OnFixedUpdate read and write only its own entity, so the driver runs it in parallel with other such scripts. Inherited by subclasses.") \
+    X(UpdateWhilePaused,    Flag,   Runtime,   "An entity script whose OnUpdate keeps running while its world is paused, with unscaled time, as a pause menu needs. Inherited, and spelled [Reflect(UpdateWhilePaused = true)] in C#.") \
     X(HostOnly,             Flag,   Runtime,   "A script, system or world subsystem that runs only on the host, a dedicated server or a standalone game. Inherited, and spelled [Reflect(HostOnly = true)] in C#.") \
     X(ClientOnly,           Flag,   Runtime,   "A script, system or world subsystem that runs only on a client joined to a host. Inherited, and spelled [Reflect(ClientOnly = true)] in C#.") \
     X(Networked,            Flag,   Runtime,   "A script, system or world subsystem that runs only in a networked session, host or client, never in a standalone game. With HostOnly it runs only on a listen or dedicated server. Inherited, and spelled [Reflect(Networked = true)] in C#.") \
@@ -87,6 +88,7 @@ namespace Lumina::Reflection
     X(EditConditionReason,  Value,  Editor,    "Tooltip shown on the property while its EditCondition disables it, saying how to enable it.") \
     X(EditValidate,         Value,  Editor,    "Names a FUNCTION on the owning type that takes one value of the property's type and returns why it is not allowed, or an empty FString when it is.") \
     X(RequiresRecook,       Flag,   Editor,    "Editing the property triggers a recook of the owning asset.") \
+    X(Pin,                  Value,  Editor,    "Makes the member a pin on its node graph node, Pin = Input or Pin = Output, typed from the member's type by the graph's schema.") \
     X(ScriptReadOnly,       Flag,   Script,    "The generated C# wrapper emits a getter only, whatever the editor flags say.") \
     X(ScriptWritable,       Flag,   Script,    "The generated C# wrapper emits a setter, whatever the editor flags say.") \
     X(ScriptHidden,         Flag,   Script,    "Emits no C# wrapper member and no native accessor for the property.") \
@@ -98,9 +100,9 @@ namespace Lumina::Reflection
     X(Button,                   Either, Editor, "Draws a parameterless function as a button in the object's inspector, labeled with the value when one is given.") \
     X(ReadOnly,                 Flag,  Editor, "An agent tool on a CAgentToolset that changes nothing, so an MCP client may run it alongside others and retry it.") \
     X(AnyThread,                Flag,  Editor, "An agent tool on a CAgentToolset that reaches nothing the game thread owns, or waits on frames itself, so it runs where the request arrived.") \
-    X(Rpc,                      Value, Runtime, "Broadcast, Host or Owner, the C++ spelling of C# [Rpc.*]. The function must be virtual, and calling it routes the call.") \
-    X(NetFlags,                 Value, Runtime, "Unreliable and AnyCaller, joined with |, the C++ spelling of C# NetFlags.") \
-    X(Bind,                     Flag,  Runtime, "A command a UI document runs from data-event-*, or a computed {{ value }} when it takes nothing and returns one.") \
+    X(Rpc,                      Value, Reflector, "Broadcast, Host or Owner, the C++ spelling of C# [Rpc.*]. The function must be virtual, and calling it routes the call.") \
+    X(NetFlags,                 Value, Reflector, "Unreliable and AnyCaller, joined with |, the C++ spelling of C# NetFlags.") \
+    X(Bind,                     Flag,  Reflector, "A command a UI document runs from data-event-*, or a computed {{ value }} when it takes nothing and returns one.") \
     X(SuppressGCTransition,     Flag,  Script, "Skips the GC transition on the generated C# call. Only valid on a short leaf function that never calls back into managed code.") \
     X(NoSuppressGCTransition,   Flag,  Script, "Opts one function back out of a type-wide REFLECT(ScriptFastCalls).") \
     X(ScriptInternal,           Flag,  Script, "Binds the generated C# method as internal, for plumbing only a typed C# helper calls.") \

@@ -13,7 +13,7 @@
 namespace Lumina
 {
 
-    CStaticMesh* CSpawnSubsystem::CreateStaticMesh(const float* Positions, int32 PositionFloats,
+    TStrongObjectPtr<CStaticMesh> CSpawnSubsystem::CreateStaticMesh(const float* Positions, int32 PositionFloats,
         const float* Normals, int32 NormalFloats, const float* UVs, int32 UVFloats,
         const float* Colors, int32 ColorFloats, const uint32* Indices, int32 IndexCount,
         CMaterialInterface* Material, bool bLODHierarchy)
@@ -63,7 +63,7 @@ namespace Lumina
 
         TUniquePtr<FMeshResource> Resource = BuildMeshResource(Data, Options);
 
-        CStaticMesh* Mesh = NewObject<CStaticMesh>(CPackage::GetTransientPackage());
+        TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>(CPackage::GetTransientPackage());
 
         // An empty slot never reports ready, which would keep the mesh from ever drawing.
         Mesh->Materials.SetNum(1);

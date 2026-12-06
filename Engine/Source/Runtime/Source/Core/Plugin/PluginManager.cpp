@@ -2,6 +2,7 @@
 #include "PluginManager.h"
 #include "Plugin.h"
 #include "PluginDescriptor.h"
+#include "MountRoots.h"
 
 #include "Core/Module/ModuleManager.h"
 #include "FileSystem/FileSystem.h"
@@ -354,35 +355,37 @@ namespace Lumina
         return Result;
     }
 
-    void FPluginManager::MountPluginContent(FPlugin& Plugin)
+    void FPluginManager::MountPlugin(FPlugin& Plugin)
     {
-        if (!Plugin.GetDescriptor().bContainsContent)
-        {
-            return;
-        }
-        if (Plugin.IsContentMounted())
+        if (Plugin.IsMounted())
         {
             return;
         }
 
-        FString ContentDir = Plugin.GetContentDirectory();
-        if (!Filesystem::IsDirectory(ContentDir))
-        {
-            return;
-        }
+        // A plugin of native code alone has nothing to browse, so it stays out of the mounts and the content browser.
+        const FString Directory(Plugin.GetDirectory());
+        constexpr FStringView BrowsableFolders[] = { MountRoots::kContent, MountRoots::kScripts, MountRoots::kShaders };
+        const bool bHasFolders = Algo::AnyOf(BrowsableFolders, [&Directory](FStringView Folder) { return Filesystem::IsDirectory(Directory + "/" + FString(Folder)); });
 
         FString Alias = Plugin.GetMountAlias();
-        if (VFS::DoesAliasExists(FName(Alias)))
+        const bool bAliasTaken = VFS::DoesAliasExists(FName(Alias));
+        if (!bHasFolders)
+        {
+            // A package carries the plugin's folders in a pak that is already mounted at the alias.
+            Plugin.SetMounted(bAliasTaken && Paths::IsPackagedGame());
+            return;
+        }
+        if (bAliasTaken)
         {
             LOG_WARN("[PluginManager] VFS alias '{}' already exists; refusing to remount for plugin '{}'",
                 Alias, Plugin.GetName());
             return;
         }
 
-        VFS::Mount<VFS::FNativeFileSystem>(FFixedString(*Alias), ContentDir);
-        Plugin.SetContentMounted(true);
+        VFS::Mount<VFS::FNativeFileSystem>(FFixedString(*Alias), Directory);
+        Plugin.SetMounted(true);
 
-        LOG_INFO("[PluginManager] Mounted plugin content {} -> {}", Alias, ContentDir);
+        LOG_INFO("[PluginManager] Mounted plugin {} -> {}", Alias, Directory);
     }
 
     bool FPluginManager::LoadPluginModule(FPlugin& Plugin, const FPluginModuleDescriptor& Module)
@@ -466,7 +469,7 @@ namespace Lumina
         {
             if (Phase != EPluginLoadingPhase::Earliest)
             {
-                MountPluginContent(*Plugin);
+                MountPlugin(*Plugin);
             }
 
             for (const FPluginModuleDescriptor& Module : Plugin->GetDescriptor().Modules)

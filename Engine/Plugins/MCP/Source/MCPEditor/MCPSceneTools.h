@@ -661,7 +661,7 @@ namespace Lumina
         FUNCTION()
         static FString CreateEntity(const SCreateEntityParams& Params, SCreateEntityResult& Result);
 
-        // Report the height of the first surface under each [x,z] point, in the game world when one runs, else the editor's.
+        // Report the height of the first surface under each [x,z] point. Needs play or simulate, since collision exists only then.
         FUNCTION(ReadOnly)
         static FString GroundHeight(const SGroundHeightParams& Params, SGroundHeightResult& Result);
 

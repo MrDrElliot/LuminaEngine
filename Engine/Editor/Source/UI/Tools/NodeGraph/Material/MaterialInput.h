@@ -15,7 +15,7 @@ namespace Lumina
         
     public:
         
-        float DrawPin() override;
+        void DrawPin() override;
         FString GetPinTypeName() const override;
 
         // Scalar inputs only, since every node lays its scalar defaults out as floats indexed by pin.

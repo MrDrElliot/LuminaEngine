@@ -98,7 +98,7 @@ namespace
 
         void OpenEditorWorld(bool bExternal)
         {
-            World = NewObject<CWorld>(CPackage::CreatePackage(WorldPath()), "Level");
+            World = NewObjectUnowned<CWorld>(CPackage::CreatePackage(WorldPath()), "Level");
             FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
             FWorldTestAccess::CreateSingletonEntity(*World);
             World->GetDefaultWorldSettings().bExternalEntities = bExternal;
@@ -631,7 +631,7 @@ TEST_F(ExternalEntityDirty, UndoingAConvertBeforeSavingRestoresTheModeAndKeepsTh
 
 TEST_F(ExternalEntityDirty, AnUnsavedWorldIgnoresTheConvert)
 {
-    CWorld* Unsaved = NewObject<CWorld>(nullptr, "Unsaved", FGuid::New(), OF_Transient);
+    CWorld* Unsaved = NewObjectUnowned<CWorld>(nullptr, "Unsaved", FGuid::New(), OF_Transient);
     FWorldTestAccess::SetWorldType(*Unsaved, EWorldType::Editor);
     FWorldTestAccess::CreateSingletonEntity(*Unsaved);
     FDirtyTestWorldTool UnsavedTool(Unsaved);

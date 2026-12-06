@@ -51,12 +51,12 @@ namespace Lumina
 
     CMaterialInstance* SParticleSystemComponent::CreateDynamicMaterialInstance(int32 EmitterIndex)
     {
-        CMaterialInstance* Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForEmitter(EmitterIndex));
+        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForEmitter(EmitterIndex));
         if (Dynamic != nullptr)
         {
-            SetMaterialForEmitter(Dynamic, EmitterIndex);
+            SetMaterialForEmitter(Dynamic.Get(), EmitterIndex);
         }
-        return Dynamic;
+        return Dynamic.Get();
     }
 
     static FVector4 PromoteToVec4(const FVector2& V) { return FVector4(V, 0.0f, 0.0f); }

@@ -22,7 +22,7 @@ namespace
         SCameraFollowComponent::StaticStruct();
         SEntityScriptComponent::StaticStruct();
         STagComponent::StaticStruct();
-        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     ECS::FEntity MakeEntity(ECS::FRegistry& Registry, FVector3 Location)

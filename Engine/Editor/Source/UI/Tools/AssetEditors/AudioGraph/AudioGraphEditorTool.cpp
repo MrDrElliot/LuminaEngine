@@ -14,96 +14,44 @@
 
 namespace Lumina
 {
-    static const char* AudioGraphWindowName      = "Audio Graph";
-    static const char* AudioPropertiesWindowName = "Properties";
     static const char* AudioTransportWindowName  = "Preview";
 
     static const char* GAudioNodeGraphObjectName = "AudioNodeGraph";
 
     FAudioGraphEditorTool::FAudioGraphEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset)
+        : FNodeGraphAssetEditorTool(Context, InAsset, CAudioNodeGraph::StaticClass(), GAudioNodeGraphObjectName)
     {
     }
 
     void FAudioGraphEditorTool::OnInitialize()
     {
-        FAssetEditorTool::OnInitialize();
+        FNodeGraphAssetEditorTool::OnInitialize();
+        CreateToolWindow(AudioTransportWindowName, [&](bool) { DrawTransportWindow(); });
+    }
 
-        CreateToolWindow(AudioGraphWindowName,      [&](bool) { DrawGraphWindow(); });
-        CreateToolWindow(AudioPropertiesWindowName, [&](bool) { DrawPropertiesWindow(); });
-        CreateToolWindow(AudioTransportWindowName,  [&](bool) { DrawTransportWindow(); });
-
-        NodeGraph = Cast<CAudioNodeGraph>(Asset->GetPackage()->LoadObjectByName(FName(GAudioNodeGraphObjectName)));
-        if (NodeGraph == nullptr)
-        {
-            NodeGraph = NewObject<CAudioNodeGraph>(Asset->GetPackage(), FName(GAudioNodeGraphObjectName));
-        }
-
-        NodeGraph->SetAudioGraph(GetAsset<CAudioGraph>());
-        NodeGraph->Initialize();
-        NodeGraph->SetTransactionManager(&GetTransactionManager());
-
-        NodeGraph->SetNodeSelectedCallback([this](CEdGraphNode* Node)
-        {
-            if (Node == SelectedNode)
-            {
-                return;
-            }
-
-            SelectedNode = Node;
-
-            if (SelectedNode == nullptr)
-            {
-                GetPropertyTable()->SetObject(Asset.Get(), Asset->GetClass());
-            }
-            else
-            {
-                GetPropertyTable()->SetObject(Node, Node->GetClass());
-            }
-        });
-
-        NodeGraph->SetPreNodeDeletedCallback([this](const CEdGraphNode* Node)
-        {
-            if (Node == SelectedNode)
-            {
-                SelectedNode = nullptr;
-                GetPropertyTable()->SetObject(nullptr, nullptr);
-            }
-        });
+    void FAudioGraphEditorTool::OnGraphCreated(CEdNodeGraph* Graph)
+    {
+        static_cast<CAudioNodeGraph*>(Graph)->SetAudioGraph(GetAsset<CAudioGraph>());
     }
 
     void FAudioGraphEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
         StopPreview();
+        FNodeGraphAssetEditorTool::OnDeinitialize(UpdateContext);
+    }
 
-        if (NodeGraph)
+    void FAudioGraphEditorTool::OnGraphCompiled(bool bSucceeded)
+    {
+        // A live preview keeps rendering the program it was built from, so a compile has to rebuild it.
+        if (PreviewHandle.IsValid())
         {
-            NodeGraph->Shutdown();
-            NodeGraph = nullptr;
+            StartPreview();
         }
     }
 
     void FAudioGraphEditorTool::Update(const FUpdateContext& UpdateContext)
     {
-        FAssetEditorTool::Update(UpdateContext);
-
-        if (NodeGraph == nullptr)
-        {
-            return;
-        }
-
-        // A live preview keeps rendering the program it was built from, so an edit has to rebuild it.
-        if (NodeGraph->NeedsCompile())
-        {
-            const bool bWasPreviewing = PreviewHandle.IsValid();
-
-            Compile(false);
-
-            if (bWasPreviewing)
-            {
-                StartPreview();
-            }
-        }
+        FNodeGraphAssetEditorTool::Update(UpdateContext);
 
         if (PreviewHandle.IsValid() && Audio::HasDevice()
             && Audio::Context().GetVoiceState(PreviewHandle) == EAudioVoiceState::Free)
@@ -113,23 +61,7 @@ namespace Lumina
         }
     }
 
-    void FAudioGraphEditorTool::DrawToolMenu(const FUpdateContext& UpdateContext)
-    {
-        if (ImGui::MenuItem(LE_ICON_RECEIPT_TEXT " Compile"))
-        {
-            Compile();
-        }
-    }
-
-    void FAudioGraphEditorTool::DrawGraphWindow()
-    {
-        if (NodeGraph)
-        {
-            NodeGraph->DrawGraph();
-        }
-    }
-
-    void FAudioGraphEditorTool::DrawPropertiesWindow()
+    void FAudioGraphEditorTool::DrawDetails()
     {
         GetPropertyTable()->DrawTree();
     }
@@ -157,20 +89,7 @@ namespace Lumina
 
         ImGui::Separator();
 
-        if (bHasErrors)
-        {
-            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.45f, 0.45f, 1.0f));
-        }
-
-        for (const FString& Message : CompileMessages)
-        {
-            ImGui::TextWrapped("%s", *Message);
-        }
-
-        if (bHasErrors)
-        {
-            ImGui::PopStyleColor();
-        }
+        DrawCompileLog();
 
         if (!PreviewInstance)
         {
@@ -268,42 +187,23 @@ namespace Lumina
         }
     }
 
-    bool FAudioGraphEditorTool::Compile(bool bMarkPackageDirty)
+    bool FAudioGraphEditorTool::CompileGraph(CEdNodeGraph* Graph, FString& OutLog)
     {
-        CAudioGraph* Graph = GetAsset<CAudioGraph>();
-        if (Graph == nullptr || NodeGraph == nullptr)
-        {
-            return false;
-        }
-
-        FAudioGraphCompileResult Result = FAudioGraphCompiler::Compile(NodeGraph.Get());
-
-        CompileMessages.Reset();
+        FAudioGraphCompileResult Result = FAudioGraphCompiler::Compile(static_cast<CAudioNodeGraph*>(Graph));
         for (const FString& Error : Result.Errors)
         {
-            CompileMessages.Add(Error);
+            OutLog += Error + "\n";
         }
         for (const FString& Warning : Result.Warnings)
         {
-            CompileMessages.Add(Warning);
+            OutLog += Warning + "\n";
         }
 
-        bHasErrors = !Result.bSuccess;
-        NodeGraph->MarkCompiled();
-
-        if (!Result.bSuccess)
+        if (Result.bSuccess)
         {
-            return false;
+            GetAsset<CAudioGraph>()->SetProgram(Move(Result.Program), Move(Result.Waves));
         }
-
-        Graph->SetProgram(Move(Result.Program), Move(Result.Waves));
-
-        if (bMarkPackageDirty)
-        {
-            NotifyAssetDataChanged();
-        }
-
-        return true;
+        return Result.bSuccess;
     }
 
     void FAudioGraphEditorTool::StartPreview()
@@ -384,12 +284,6 @@ namespace Lumina
         MeterLevels[1] = 0.0f;
     }
 
-    void FAudioGraphEditorTool::OnSave()
-    {
-        Compile();
-        FAssetEditorTool::OnSave();
-    }
-
     void FAudioGraphEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const
     {
         ImGui::DockBuilderRemoveNodeChildNodes(InDockspaceID);
@@ -401,13 +295,8 @@ namespace Lumina
         ImGui::DockBuilderSplitNode(InDockspaceID, ImGuiDir_Right, 0.30f, &RightDockID, &LeftDockID);
         ImGui::DockBuilderSplitNode(RightDockID, ImGuiDir_Down, 0.45f, &RightBottomDockID, &RightDockID);
 
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(AudioGraphWindowName),      LeftDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(AudioPropertiesWindowName), RightDockID);
-        ImGui::DockBuilderDockWindow(*GetToolWindowName(AudioTransportWindowName),  RightBottomDockID);
-    }
-
-    CEdNodeGraph* FAudioGraphEditorTool::GetActiveNodeGraph()
-    {
-        return NodeGraph.Get();
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(GetGraphWindowName()),     LeftDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(GetDetailsWindowName()),   RightDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(AudioTransportWindowName), RightBottomDockID);
     }
 }

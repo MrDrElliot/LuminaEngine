@@ -14,6 +14,18 @@ public sealed class NativeLayoutAttribute : Attribute
     }
 }
 
+// Marks a const that repeats a native one registered with LE_REGISTER_CONSTANT under Key, which bootstrap compares.
+[AttributeUsage(AttributeTargets.Field, Inherited = false)]
+public sealed class NativeConstantAttribute : Attribute
+{
+    public string Key { get; }
+
+    public NativeConstantAttribute(string Key)
+    {
+        this.Key = Key;
+    }
+}
+
 // Stamped by the reflector on every assembly that compiles a module's bindings, with the layout hash the native module registers.
 [AttributeUsage(AttributeTargets.Assembly, AllowMultiple = true)]
 public sealed class NativeModuleLayoutAttribute : Attribute

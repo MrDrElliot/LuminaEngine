@@ -19,13 +19,27 @@ namespace Lumina
             uint32   ScatterUAV;          // bindless 3D UAV index of the scatter volume
 
             uint32   LocalLightSamples;   // 0 skips local lights, 1 is the froxel center, 4 supersamples
-            uint32   _PadNumFogVolumes;
+            uint32   HistoryIndex;        // bindless 3D SRV of last frame's scatter volume, read only while HistoryWeight is above zero
             uint32   CloudShadowIndex;    // bindless 2D SRV, ~0u when no cloud shadow was built
             float    CloudShadowExtent;
 
             float    CloudShadowCenter[2];
             RHI::TGPUSpan<FGPUFogVolume> FogVolumes;   // offset 56, 8-aligned
+
+            float    Jitter[3];           // where inside each froxel this frame samples
+            float    HistoryWeight;
+            uint32   SunShadowTaps;
+            uint32   _Pad0;
         };
+        static_assert(sizeof(FFroxelInjectPushConstants) == 96, "FFroxelInjectPushConstants must match VolumetricFogInject.slang::FPushConstants.");
+
+        // Frames the froxel jitter takes to repeat, long enough that the history averages every point of it.
+        constexpr uint32 kFroxelJitterPhases = 16u;
+        // Share of the reprojected history each frame keeps, about ten frames of memory.
+        constexpr float  kFroxelHistoryWeight = 0.9f;
+        // An accumulating volume sees its taps move every frame, so it needs fewer of them each frame.
+        constexpr uint32 kSunShadowTapsStill      = 4u;
+        constexpr uint32 kSunShadowTapsAccumulate = 2u;
         static_assert(sizeof(FFroxelInjectPushConstants) <= 128, "Froxel inject PC must fit 128B");
         static_assert(offsetof(FFroxelInjectPushConstants, FogVolumes) % 8 == 0, "PC pointer must be 8-aligned");
 
@@ -102,8 +116,8 @@ namespace Lumina
 
             uint32 GroundFogIndex;      // bindless 2D SRV of the half-res ground fog, ~0u when no layer is in view
             uint32 GroundFogDepthIndex; // bindless 2D SRV of the depth each ground fog texel was marched against
-            uint32 _Pad0;
-            uint32 _Pad1;
+            uint32 FogScatterIndex;     // bindless 2D SRV of the blurred scene light the fog scattered out, ~0u when off
+            float  FogScatterIntensity;
         };
         static_assert(sizeof(FAtmosphereCompositePushConstants) == 96,
             "FAtmosphereCompositePushConstants must match AtmosphereComposite.slang::FPushConstants.");
@@ -136,6 +150,29 @@ namespace Lumina
             "FFogShaftPushConstants must match FogShafts.slang::FPushConstants.");
 
         constexpr uint32 FogShaftTileSize = 8;
+
+        struct FFogScatterSourcePushConstants
+        {
+            uint32       HDRIndex;
+            uint32       DepthIndex;
+            uint32       OutputUAV;
+            uint32       GroundFogIndex;
+
+            FUIntVector2 OutputSize;
+            FUIntVector2 ScreenSize;
+
+            FVector3     Tint;
+            float        _Pad0;
+        };
+        static_assert(sizeof(FFogScatterSourcePushConstants) == 48,
+            "FFogScatterSourcePushConstants must match FogScatterSource.slang::FPushConstants.");
+
+        constexpr uint32 FogScatterTileSize = 8;
+        // Share each coarser level of the blur takes, from a tight glow to one that fills the view.
+        constexpr float  kFogScatterSpreadMin = 0.6f;
+        constexpr float  kFogScatterSpreadMax = 0.95f;
+        // The composite reads the blur from this level, since the one below it is sharp enough to show the scene through the fog.
+        constexpr uint32 kFogScatterTopMip    = 1u;
     }
 
     namespace AtmosphereInternal
@@ -338,6 +375,8 @@ namespace Lumina
         const FFrameData& Frame = *RenderFrame;
         if (!Frame.Volumetrics.bHasFog || !Frame.Volumetrics.bVolumetricFog)
         {
+            // Off for a while means whatever the history holds is stale by the time the fog returns.
+            CurrentView->bFroxelHistoryValid = false;
             return;
         }
 
@@ -355,6 +394,18 @@ namespace Lumina
         {
             return;
         }
+
+        const CRendererSettings* RS = GetDefault<CRendererSettings>();
+
+        // Probe faces and pooled captures share their views between cameras, so only the primary view accumulates.
+        const bool bAccumulate = (RS == nullptr || RS->bTemporalVolumetricFog) && CurrentView->bIsPrimary && !bCapturingProbe
+                              && CurrentView->Images[(int)ENamedImage::FroxelScatterHistory].IsValid();
+        if (bAccumulate)
+        {
+            Memory::Swap(CurrentView->Images[(int)ENamedImage::FroxelScatter], CurrentView->Images[(int)ENamedImage::FroxelScatterHistory]);
+        }
+        const bool bHistory = bAccumulate && CurrentView->bFroxelHistoryValid && CameraCutFramesLeft == 0u;
+        CurrentView->bFroxelHistoryValid = bAccumulate;
 
         const FSceneImage& Scatter = GetNamedImage(ENamedImage::FroxelScatter);
 
@@ -376,7 +427,18 @@ namespace Lumina
         PC.CloudShadowExtent    = Fog.CloudShadowExtent;
         PC.CloudShadowCenter[0] = Fog.CloudShadowCenter.x;
         PC.CloudShadowCenter[1] = Fog.CloudShadowCenter.y;
-        const CRendererSettings* RS = GetDefault<CRendererSettings>();
+        PC.HistoryIndex  = bHistory ? (uint32)GetNamedImage(ENamedImage::FroxelScatterHistory).GetResourceID() : Constants::kIndexNoneU32;
+        PC.HistoryWeight = bHistory ? kFroxelHistoryWeight : 0.0f;
+        PC.SunShadowTaps = bAccumulate ? kSunShadowTapsAccumulate : kSunShadowTapsStill;
+        PC.Jitter[0] = PC.Jitter[1] = PC.Jitter[2] = 0.5f;
+        if (bAccumulate)
+        {
+            const uint32 Phase = (CurrentView->FroxelFrame++ % kFroxelJitterPhases) + 1u;
+            PC.Jitter[0] = Upscaling::Halton(Phase, 2u);
+            PC.Jitter[1] = Upscaling::Halton(Phase, 3u);
+            PC.Jitter[2] = Upscaling::Halton(Phase, 5u);
+        }
+
         const bool bSupersample = RS == nullptr || RS->bSupersampleVolumetricLights;
         PC.LocalLightSamples    = 0u;
         if (Frame.Volumetrics.bLocalVolumetricLights)
@@ -500,6 +562,53 @@ namespace Lumina
         AtmosphereTerms.FogShaftDepthIndex = (uint32)ShaftDepth.GetResourceID();
     }
 
+    void FDefaultSceneRenderer::FogScatterPass(RHI::FCmdListH CL)
+    {
+        const FFrameData& Frame = *RenderFrame;
+
+        AtmosphereTerms.FogScatterIndex     = Constants::kIndexNoneU32;
+        AtmosphereTerms.FogScatterIntensity = 0.0f;
+
+        const float Intensity = Frame.Volumetrics.ScreenScatterIntensity;
+        if (!Frame.Volumetrics.bHasFog || Intensity <= 0.0f)
+        {
+            return;
+        }
+
+        // Finished before the bloom reuses the same chain later in the frame.
+        static const FShaderH SourceCS = FShaderLibrary::Get("FogScatterSource.slang");
+        const FSceneImage& Chain = CurrentView->BloomChainImage;
+        if (!SourceCS || !Chain.IsValid() || Chain.GetMipUAVIndex(0) < 0)
+        {
+            return;
+        }
+
+        SCENE_GPU_SCOPE(CL, "Fog Scatter");
+
+        const FSceneImage& HDR = GetNamedImage(ENamedImage::HDR);
+
+        FFogScatterSourcePushConstants PC = {};
+        PC.HDRIndex       = (uint32)HDR.GetResourceID();
+        PC.DepthIndex     = (uint32)GetNamedImage(ENamedImage::DepthAttachment).GetResourceID();
+        PC.OutputUAV      = (uint32)Chain.GetMipUAVIndex(0);
+        PC.GroundFogIndex = AtmosphereTerms.GroundFogIndex;
+        PC.OutputSize     = FUIntVector2(Chain.GetSizeX(), Chain.GetSizeY());
+        PC.ScreenSize     = FUIntVector2(HDR.GetSizeX(), HDR.GetSizeY());
+        PC.Tint           = FVector3(Frame.Volumetrics.FogParams.InscatteringColor);
+
+        DispatchCompute(CL, SourceCS, PC,
+                        RenderUtils::GetGroupCount(PC.OutputSize.x, FogScatterTileSize),
+                        RenderUtils::GetGroupCount(PC.OutputSize.y, FogScatterTileSize), 1);
+
+        const float Spread = Math::Lerp(kFogScatterSpreadMin, kFogScatterSpreadMax, Math::Saturate(Frame.Volumetrics.ScreenScatterRadius));
+        BlurMipChain(CL, Chain, GetBlurChainMipCount(Chain), Spread, /*bBlend*/ true, kFogScatterTopMip);
+
+        RHI::Barriers::ComputeToCompute(CL);
+
+        AtmosphereTerms.FogScatterIndex     = (uint32)Chain.GetResourceID();
+        AtmosphereTerms.FogScatterIntensity = Intensity;
+    }
+
     void FDefaultSceneRenderer::AtmosphereCompositePass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame = *RenderFrame;
@@ -563,6 +672,8 @@ namespace Lumina
         PC.CloudFloor         = Math::Max(Frame.Volumetrics.Clouds.LayerBottom, 100.0f);
         PC.GroundFogIndex      = AtmosphereTerms.GroundFogIndex;
         PC.GroundFogDepthIndex = AtmosphereTerms.GroundFogDepthIndex;
+        PC.FogScatterIndex     = AtmosphereTerms.FogScatterIndex;
+        PC.FogScatterIntensity = AtmosphereTerms.FogScatterIntensity;
 
         auto Spec = [](uint32 Id, bool bOn)
         {
@@ -576,6 +687,7 @@ namespace Lumina
             Spec(16u, PC.bVolumetric != 0u),
             Spec(17u, PC.FogShaftIndex != Constants::kIndexNoneU32),
             Spec(18u, bGroundFog),
+            Spec(19u, PC.FogScatterIndex != Constants::kIndexNoneU32),
         };
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(CS, TSpan<const RHI::FSpecializationConstant>(CompositeConsts, std::size(CompositeConsts))));
 
@@ -793,8 +905,8 @@ namespace Lumina
         }
 
         // Last frame's targets become the history, so the march writes into the pair the composite read two frames ago.
-        ElementOps::SwapElements(CurrentView->Images[(int)ENamedImage::CloudScatter], CurrentView->Images[(int)ENamedImage::CloudScatterHistory]);
-        ElementOps::SwapElements(CurrentView->Images[(int)ENamedImage::CloudDepth], CurrentView->Images[(int)ENamedImage::CloudDepthHistory]);
+        Memory::Swap(CurrentView->Images[(int)ENamedImage::CloudScatter], CurrentView->Images[(int)ENamedImage::CloudScatterHistory]);
+        Memory::Swap(CurrentView->Images[(int)ENamedImage::CloudDepth], CurrentView->Images[(int)ENamedImage::CloudDepthHistory]);
 
         // Cleared until this frame's clouds are written, so a bail below leaves no half-swapped history to reproject.
         const bool bHistoryValid = CurrentView->bCloudHistoryValid;

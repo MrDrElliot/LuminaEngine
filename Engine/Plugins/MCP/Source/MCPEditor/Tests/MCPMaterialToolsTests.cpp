@@ -25,7 +25,7 @@ namespace MCPMaterialToolsTestsInternal
             RegisterPendingTypes();
             FRegisteredToolsTest::SetUp();
             const FString Package = Format("/MCPMaterialToolsTests/{}", testing::UnitTest::GetInstance()->current_test_info()->name());
-            Material = NewObject<CMaterial>(CPackage::CreatePackage(Package), "Scratch");
+            Material = NewObjectUnowned<CMaterial>(CPackage::CreatePackage(Package), "Scratch");
             Guid = FString(*Material->GetGUID().ToString());
         }
 

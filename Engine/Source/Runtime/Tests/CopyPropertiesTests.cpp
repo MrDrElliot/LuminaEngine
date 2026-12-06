@@ -30,7 +30,7 @@ namespace
 
         static CStruct* Struct = []
         {
-            CStruct* New = NewObject<CStruct>(nullptr, "FCopyPropertiesMixed");
+            CStruct* New = NewObjectUnowned<CStruct>(nullptr, "FCopyPropertiesMixed");
             New->AddToRoot();
             New->Size = sizeof(FMixed);
             InitializeAndCreateFProperties(New, Properties, (uint32)std::size(Properties));

@@ -28,9 +28,9 @@ TEST(ObjectReferenceReplacer, RepointsAHardReferenceAndClearsWhenTheReplacementI
     CScriptClass* Holder = ScriptTest::MintWith("Replacer_Holder", Schema);
     ASSERT_NE(Holder, nullptr);
 
-    CObject* Owner  = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Target = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Other  = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Owner  = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Target = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Other  = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Owner, nullptr);
 
     FProperty* Ref = Holder->GetProperty(FName("Ref"));
@@ -59,7 +59,7 @@ TEST(ObjectReferenceReplacer, RewritesASoftReferenceByGuidWithoutLoadingIt)
     CScriptClass* Holder = ScriptTest::MintWith("Replacer_SoftHolder", Schema);
     ASSERT_NE(Holder, nullptr);
 
-    CObject* Owner = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Owner = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Owner, nullptr);
 
     FProperty* Soft = Holder->GetProperty(FName("Soft"));
@@ -74,8 +74,8 @@ TEST(ObjectReferenceReplacer, RewritesASoftReferenceByGuidWithoutLoadingIt)
     EXPECT_GT(Replacer.ApplyToAllObjects(), 0u);
 
     const FSoftObjectPath* Result = Soft->GetValuePtr<FSoftObjectPath>(Owner);
-    EXPECT_EQ(Result->GetCachedGUID(), NewGuid);
-    EXPECT_EQ(FString(Result->GetPath().GetData(), Result->GetPath().Len()), FString("/Game/New"));
+    EXPECT_EQ(Result->GetGUID(), NewGuid);
+    EXPECT_EQ(Result->GetPath(), FString("/Game/New"));
 }
 
 // A deleted skeletal mesh and its skeleton own each other, so clearing the skeleton's preview mesh freed the skeleton mid-visit.
@@ -87,8 +87,8 @@ TEST(ObjectReferenceReplacer, SurvivesFreeingTheObjectItIsVisitingThroughACycle)
     CScriptClass* Holder = ScriptTest::MintWith("Replacer_CycleHolder", Schema);
     ASSERT_NE(Holder, nullptr);
 
-    CObject* Skeleton = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Mesh     = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Skeleton = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Mesh     = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Skeleton, nullptr);
     ASSERT_NE(Mesh, nullptr);
 
@@ -102,8 +102,10 @@ TEST(ObjectReferenceReplacer, SurvivesFreeingTheObjectItIsVisitingThroughACycle)
 
     FObjectReferenceReplacer Replacer(Mesh, nullptr);
     EXPECT_EQ(Replacer.ApplyTo(Skeleton), 1u);
-
     EXPECT_EQ(Object::Internal::ResolveHandle(MeshHandle), nullptr) << "the mesh lost its only owner";
+
+    // The mesh's own release of the skeleton runs at the drain, never inside the visit.
+    Object::Internal::FlushPendingDestroys();
     EXPECT_EQ(Object::Internal::ResolveHandle(SkeletonHandle), nullptr) << "the skeleton went with it, and the visit stopped touching it";
 }
 
@@ -123,9 +125,9 @@ TEST(ObjectReferenceReplacer, ReachesAReferenceInsideAContainer)
     CScriptClass* Holder = ScriptTest::MintWith("Replacer_ListHolder", Schema);
     ASSERT_NE(Holder, nullptr);
 
-    CObject* Owner  = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Target = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Other  = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Owner  = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Target = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Other  = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Owner, nullptr);
 
     auto* Array = static_cast<FArrayProperty*>(Holder->GetProperty(FName("Refs")));
@@ -166,7 +168,7 @@ TEST(ObjectReferenceReplacer, ClearsAReferenceHeldOnlyByAProvider)
     CScriptClass* Holder = ScriptTest::MintWith("Replacer_ProviderHolder", Schema);
     ASSERT_NE(Holder, nullptr);
 
-    CObject* Target = NewObject(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Target = NewObjectUnowned(Holder, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Target, nullptr);
 
     FReplacerTestProvider Provider;

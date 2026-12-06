@@ -76,9 +76,9 @@ namespace Lumina
         bool ShatterMesh(CStaticMesh* Mesh, FTransform Transform, FVector3 Origin, float Strength = 6.0f,
                                 int32 Pieces = 12, float Lifetime = 8.0f);
 
-        // Script geometry as a real mesh, so it can be instanced, used as foliage or fractured. The world keeps it alive.
+        // Script geometry as a real mesh, so it can be instanced, used as foliage or fractured. It lives as long as something holds it.
         FUNCTION()
-        CStaticMesh* CreateStaticMesh(const float* Positions, int32 PositionFloats,
+        TStrongObjectPtr<CStaticMesh> CreateStaticMesh(const float* Positions, int32 PositionFloats,
             const float* Normals, int32 NormalFloats, const float* UVs, int32 UVFloats,
             const float* Colors, int32 ColorFloats, const uint32* Indices, int32 IndexCount,
             CMaterialInterface* Material, bool bLODHierarchy = true);

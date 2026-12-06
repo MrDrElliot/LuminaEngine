@@ -1,14 +1,10 @@
 ﻿#include "MaterialInput.h"
 #include "MaterialCompiler.h"
 #include "Nodes/MaterialGraphNode.h"
+#include "UI/Tools/NodeGraph/GraphEditor.h"
 
 namespace Lumina
 {
-    namespace
-    {
-        constexpr float kInlineFloatWidth = 64.0f;
-    }
-
     FString CMaterialInput::GetPinTypeName() const
     {
         return FMaterialCompiler::GetHLSLTypeName(InputType);
@@ -47,66 +43,20 @@ namespace Lumina
         }
     }
 
-    float CMaterialInput::DrawPin()
+    void CMaterialInput::DrawPin()
     {
-        float ReturnSize = 1.5f;
         CMaterialGraphNode* MaterialNode = static_cast<CMaterialGraphNode*>(OwningNode);
-        void* NodeValue = ShouldDrawEditor() ? MaterialNode->GetNodeDefaultValue() : nullptr;
-        if (NodeValue != nullptr)
+        float* NodeValue = MaterialNode->GetPinDefaultValue(Index);
+        if (NodeValue == nullptr)
         {
-            switch (InputType)
-            {
-            // Each writes the value in place, so each must report the edit or nothing marks a recompile.
-            case EMaterialInputType::Float:
-                {
-                    ImGui::SetNextItemWidth(kInlineFloatWidth);
-                    if (ImGui::DragFloat("##Value", (float*)NodeValue + Index, 0.01f, 0.0f, 0.0f, "%.3g"))
-                    {
-                        MaterialNode->NotifyValueEdited();
-                    }
-                    ReturnSize = kInlineFloatWidth;
-                }
-                break;
-            case EMaterialInputType::Float2:
-                {
-                    ImGui::SetNextItemWidth(150.0f);
-                    if (ImGui::DragFloat2("##Value", (float*)NodeValue, 0.01f))
-                    {
-                        MaterialNode->NotifyValueEdited();
-                    }
-                    ReturnSize = 150.0f;
-                }
-                break;
-            case EMaterialInputType::Float3:
-                {
-                    ImGui::SetNextItemWidth(150.0f);
-                    if (ImGui::ColorEdit3("##Value", (float*)NodeValue))
-                    {
-                        MaterialNode->NotifyValueEdited();
-                    }
-                    ReturnSize = 150.0f;
-                }
-                break;
-            case EMaterialInputType::Float4:
-                {
-                    ImGui::SetNextItemWidth(200.0f);
-                    if (ImGui::ColorEdit4("##Value", (float*)NodeValue))
-                    {
-                        MaterialNode->NotifyValueEdited();
-                    }
-                    ReturnSize = 200.0f;
-                }
-                break;
+            return;
+        }
 
-            // Texture pins carry no inline editor; they keep the default pin width.
-            default:
-                break;
-            }
-        }
-        else
+        // The value is written in place, so the edit must be reported or nothing marks a recompile.
+        ImGui::SetNextItemWidth(FGraphNodeStyle::EditorWidth(1));
+        if (ImGui::DragFloat("##Value", NodeValue, 0.01f, 0.0f, 0.0f, "%.3g"))
         {
-            ImGui::Dummy(ImVec2(1.5f, 1.5f));
+            MaterialNode->NotifyValueEdited();
         }
-        return ReturnSize;
     }
 }

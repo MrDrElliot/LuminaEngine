@@ -2285,13 +2285,20 @@ namespace Lumina::RHI
             && Memory::Memcmp(Header.pipelineCacheUUID, Props.pipelineCacheUUID, VK_UUID_SIZE) == 0;
     }
 
-    static void CreatePipelineCache(const FString& Path)
+    static void ReadPipelineCache(const FString& Path, TVector<uint8>& Data)
+    {
+        const FStringView PathView(*Path, Path.Len());
+        if (Path.IsEmpty() || !Paths::Exists(PathView) || !FileHelper::LoadFileToArray(Data, PathView))
+        {
+            Data.Reset();
+        }
+    }
+
+    static void CreatePipelineCache(const FString& Path, TVector<uint8>& Data)
     {
         GDevice->PipelineCachePath = Path;
 
-        TVector<uint8> Data;
-        const FStringView PathView(*Path, Path.Len());
-        if (!Path.IsEmpty() && Paths::Exists(PathView) && FileHelper::LoadFileToArray(Data, PathView) && !IsPipelineCacheCompatible(Data))
+        if (!Data.IsEmpty() && !IsPipelineCacheCompatible(Data))
         {
             LOG_INFO("RHI: the pipeline cache at {} was written by another driver or GPU and is ignored.", Path);
             Data.Reset();
@@ -2524,6 +2531,17 @@ namespace Lumina::RHI
             "Failed to load the Vulkan loader's entry points. The Vulkan runtime appears to be missing or corrupted.");
         std::abort();
     }
+    }
+
+    void Internal::PreloadDriver()
+    {
+        // Left open, since closing the only handle on the loader would unload the drivers its first enumeration just brought in.
+        Vulkan::FApi Api;
+        if (Api.OpenLoader())
+        {
+            uint32 Count = 0;
+            Api.EnumerateInstanceExtensionProperties(nullptr, &Count, nullptr);
+        }
     }
 
     // Returns the validation layer's spec version, or 0 when the layer is not enabled.
@@ -3196,6 +3214,13 @@ namespace Lumina::RHI
 
         GLogCopies = Global::GCommandLine != nullptr && Global::GCommandLine->Has("logcopies");
 
+        // The cache file can run to hundreds of megabytes, so it is read while the driver builds the instance and the device.
+        TVector<uint8> PipelineCacheData;
+        FThread PipelineCacheRead(FThreadOptions{ "Pipeline Cache Read" }, [&PipelineCacheData, &DeviceDesc]
+        {
+            ReadPipelineCache(DeviceDesc.PipelineCachePath, PipelineCacheData);
+        });
+
         CheckVulkanLoader(DeviceDesc);
 
         const uint32 ValidationLayerVersion = CreateInstance(DeviceDesc);
@@ -3626,7 +3651,8 @@ namespace Lumina::RHI
         }
 
         CreateBindlessLayout();
-        CreatePipelineCache(DeviceDesc.PipelineCachePath);
+        PipelineCacheRead.Join();
+        CreatePipelineCache(DeviceDesc.PipelineCachePath, PipelineCacheData);
 
         CreateTransientCommandPools();
 

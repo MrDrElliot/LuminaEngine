@@ -164,7 +164,7 @@ TEST(EntityChangeTracking, ChangedFilterSeesExactlyTheWrittenRows)
 TEST(EntityChangeTracking, SettledCameraRigLeavesItsTransformUnchanged)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, FName("CameraRigChangeTestWorld"), FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, FName("CameraRigChangeTestWorld"), FGuid::New(), OF_Transient);
     TStrongObjectPtr<CWorld> WorldOwner = World;
     ECS::FRegistry& Registry = World->GetEntityRegistry();
     Registry.Ctx().Emplace<CWorld*>(World);
@@ -176,7 +176,7 @@ TEST(EntityChangeTracking, SettledCameraRigLeavesItsTransformUnchanged)
     const ECS::FEntity Arm = CreatePlaced(Registry);
     Registry.Emplace<SSpringArmComponent>(Arm).Target = Target;
 
-    CCameraRigSystem* System = NewObject<CCameraRigSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CCameraRigSystem* System = NewObjectUnowned<CCameraRigSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     System->SetOwningWorld(World);
     System->ConfigureSystem();
     System->OnStartup(SExclusiveContext(FWorldTestAccess::SystemContext(*World)));

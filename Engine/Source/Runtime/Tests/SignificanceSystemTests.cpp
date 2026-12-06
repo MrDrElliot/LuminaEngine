@@ -29,11 +29,11 @@ namespace
         FSignificanceTestWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("SignificanceSystemTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("SignificanceSystemTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
 
-            System = NewObject<CSignificanceSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CSignificanceSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
 

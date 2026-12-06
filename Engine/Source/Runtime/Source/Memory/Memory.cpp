@@ -14,6 +14,13 @@
 #include "Paths/Paths.h"
 #include "Platform/Process/PlatformProcess.h"
 
+#if defined(LE_PLATFORM_WINDOWS)
+    #include <Windows.h>
+#else
+    #include <sys/mman.h>
+    #include <unistd.h>
+#endif
+
 namespace Lumina
 {
     static void RPMallocAssert(const char* pMessage)
@@ -350,6 +357,51 @@ namespace Lumina
         void* FrameAllocate(size_t Size, size_t Alignment)
         {
             return GetThreadFrameAllocator().Allocate(Size, Alignment);
+        }
+
+        void* VirtualReserve(size_t Bytes)
+        {
+        #if defined(LE_PLATFORM_WINDOWS)
+            return VirtualAlloc(nullptr, Bytes, MEM_RESERVE, PAGE_NOACCESS);
+        #else
+            void* Address = mmap(nullptr, Bytes, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_NORESERVE, -1, 0);
+            return Address == MAP_FAILED ? nullptr : Address;
+        #endif
+        }
+
+        bool VirtualCommit(void* Address, size_t Bytes)
+        {
+        #if defined(LE_PLATFORM_WINDOWS)
+            return VirtualAlloc(Address, Bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
+        #else
+            return mprotect(Address, Bytes, PROT_READ | PROT_WRITE) == 0;
+        #endif
+        }
+
+        void VirtualRelease(void* Address, size_t Bytes)
+        {
+            if (Address == nullptr)
+            {
+                return;
+            }
+        #if defined(LE_PLATFORM_WINDOWS)
+            (void)Bytes;
+            VirtualFree(Address, 0, MEM_RELEASE);
+        #else
+            munmap(Address, Bytes);
+        #endif
+        }
+
+        size_t GetVirtualPageSize()
+        {
+        #if defined(LE_PLATFORM_WINDOWS)
+            SYSTEM_INFO Info;
+            GetSystemInfo(&Info);
+            return Info.dwPageSize;
+        #else
+            const long Size = sysconf(_SC_PAGESIZE);
+            return Size > 0 ? static_cast<size_t>(Size) : 4096;
+        #endif
         }
     }
 

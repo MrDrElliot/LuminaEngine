@@ -100,7 +100,6 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "MaterialFunction"; }
         FStringView GetNodeTooltip() const override { return "Inlines a Material Function asset, exposing its inputs and outputs as pins."; }
         uint32 GetNodeTitleColor() const override { return IM_COL32(80, 110, 170, 255); }
-        ImVec2 GetMinNodeBodySize() const override { return ImVec2(120, 60); }
 
         void DrawNodeBody() override;
         void DrawNodeTitleBar() override;

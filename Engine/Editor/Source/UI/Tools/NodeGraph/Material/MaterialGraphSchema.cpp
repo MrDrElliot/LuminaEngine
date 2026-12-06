@@ -4,6 +4,7 @@
 #include "MaterialOutput.h"
 #include "Core/Object/Cast.h"
 #include "UI/Tools/NodeGraph/EdGraphNode.h"
+#include "Containers/StringFormat.h"
 
 namespace Lumina
 {
@@ -30,9 +31,9 @@ namespace Lumina
         }
     }
 
-    bool FMaterialGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To) const
+    bool FMaterialGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To, FString* OutReason) const
     {
-        if (!FEdGraphSchema::CanCreateConnection(From, To))
+        if (!FEdGraphSchema::CanCreateConnection(From, To, OutReason))
         {
             return false;
         }
@@ -47,7 +48,15 @@ namespace Lumina
         {
             return Type == EMaterialInputType::TextureHandle || Type == EMaterialInputType::Surface ? Type : EMaterialInputType::Float;
         };
-        return Kind(PinInputType(From)) == Kind(PinInputType(To));
+        if (Kind(PinInputType(From)) == Kind(PinInputType(To)))
+        {
+            return true;
+        }
+        if (OutReason != nullptr)
+        {
+            *OutReason = Format("{} does not convert to {}.", From->GetPinTypeName(), To->GetPinTypeName());
+        }
+        return false;
     }
 
     const FMaterialGraphSchema& GetMaterialGraphSchema()

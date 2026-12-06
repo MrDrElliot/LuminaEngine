@@ -14,6 +14,7 @@
 #include "Memory/MemoryTracking.h"
 #include "Paths/Paths.h"
 #include "Platform/Process/PlatformProcess.h"
+#include "Renderer/GPUProfiler.h"
 #include "Renderer/MeshletHeaderSlab.h"
 #include "Renderer/RendererUtils.h"
 #include "Renderer/ShaderCompiler.h"
@@ -302,6 +303,18 @@ namespace Lumina
         FScopedGPUMarker(FScopedGPUMarker&&) = delete;
         FScopedGPUMarker& operator=(FScopedGPUMarker&&) = delete;
     };
+    // Scopes finer than a pass cost timestamps every frame, so they are recorded only while a profiler reads them.
+    inline bool IsGPUTimingObserved()
+    {
+        #if defined(TRACY_ENABLE)
+        if (TracyIsConnected)
+        {
+            return true;
+        }
+        #endif
+        return FGPUProfiler::Get().IsEnabled();
+    }
+
     #define SCENE_MARKER_CONCAT_INNER(A, B) A##B
     #define SCENE_MARKER_CONCAT(A, B) SCENE_MARKER_CONCAT_INNER(A, B)
     #if !defined(LE_SHIPPING)

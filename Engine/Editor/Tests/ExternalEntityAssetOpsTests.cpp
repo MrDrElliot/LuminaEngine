@@ -54,7 +54,7 @@ namespace
         // Saves an unloaded world at Path whose camera entity follows its target, which sits in another entity file.
         static TVector<FName> SaveWorldWithEntities(FStringView Path)
         {
-            CWorld* World = NewObject<CWorld>(CPackage::CreatePackage(Path), FName(VFS::FileName(Path, true)));
+            TStrongObjectPtr<CWorld> World = NewObject<CWorld>(CPackage::CreatePackage(Path), FName(VFS::FileName(Path, true)));
             FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
             FWorldTestAccess::CreateSingletonEntity(*World);
             World->GetDefaultWorldSettings().bExternalEntities = true;
@@ -196,7 +196,7 @@ TEST_F(ExternalEntityAssetOps, DuplicatingAWorldGivesTheCopyItsOwnEntities)
     ASSERT_NE(Package, nullptr);
     CObject* Source = Package->LoadObjectByName("Level");
     ASSERT_NE(Source, nullptr);
-    CObject* Copy = DuplicateAssetPackage(Source, CopyPath);
+    TStrongObjectPtr<CObject> Copy = DuplicateAssetPackage(Source, CopyPath);
     ASSERT_NE(Copy, nullptr);
     Copy->GetPackage()->Unload();
     Package->Unload();

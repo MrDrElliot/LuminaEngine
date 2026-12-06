@@ -93,7 +93,7 @@ namespace
             : Scenario(InScenario), Count(InCount)
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("RigidBodyBenchWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("RigidBodyBenchWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
             if (Physics::GetPhysicsContext() == nullptr)

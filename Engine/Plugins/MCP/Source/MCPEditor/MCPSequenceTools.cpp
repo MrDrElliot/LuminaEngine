@@ -148,10 +148,10 @@ namespace Lumina::MCP
 
         CSequenceTrack* NewSequenceTrack(CSequence* Sequence, CClass* Class, int32 Binding)
         {
-            CSequenceTrack* Track = NewObject<CSequenceTrack>(Class, Sequence->GetPackage());
+            TStrongObjectPtr<CSequenceTrack> Track = NewObject<CSequenceTrack>(Class, Sequence->GetPackage());
             Track->BindingIndex = Binding;
             Sequence->Tracks.Add(Track);
-            return Track;
+            return Track.Get();
         }
 
         template<typename T>

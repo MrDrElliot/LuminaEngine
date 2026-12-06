@@ -14,6 +14,7 @@ Gameplay is written in **C#** with `LuminaSharp`. Scripts live in `Game/Scripts/
 - A script is a class deriving from `EntityScript` (see `Game/Scripts/ExampleScript.cs`). It gets `Entity`, `World`, `Registry`, a cached `Transform`, and lifecycle hooks (`OnAttach` / `OnReady` / `OnUpdate` / `OnDetach`) plus input and collision callbacks.
 - Attach a script to an entity by adding a **C# Script** component and selecting the script class. Fields marked `[Property]` show up in the inspector.
 - `Game/Scripts/<...>.Scripts.csproj` is **generated** for IDE IntelliSense only. It is recreated whenever the project loads, so never commit it.
+- A `Scripts/Editor/` folder, here or in a plugin, compiles into a second assembly (`Game.Editor`) that only the editor loads and no package ships. Tools written there may use Roslyn and `LuminaSharp.ScriptWorkspace` to read, generate and reload scripts.
 
 ## Iterating
 

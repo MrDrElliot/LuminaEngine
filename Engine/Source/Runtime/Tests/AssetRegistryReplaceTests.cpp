@@ -20,12 +20,12 @@ TEST(AssetRegistryReplace, ANewAssetAtAKnownPathReplacesTheOldEntry)
 
     FAssetRegistry& Registry = FAssetRegistry::Get();
 
-    CDataTable* Original = NewObject<CDataTable>(Package, "Table");
+    CDataTable* Original = NewObjectUnowned<CDataTable>(Package, "Table");
     ASSERT_NE(Original, nullptr);
     Registry.AssetCreated(Original);
     ASSERT_NE(Registry.GetAssetByPath(Path), nullptr);
 
-    CDataTable* Replacement = NewObject<CDataTable>(Package, "TableReplacement");
+    CDataTable* Replacement = NewObjectUnowned<CDataTable>(Package, "TableReplacement");
     ASSERT_NE(Replacement, nullptr);
     ASSERT_NE(Original->GetGUID(), Replacement->GetGUID());
     Registry.AssetCreated(Replacement);
@@ -53,7 +53,7 @@ TEST(AssetRegistryReplace, ReRegisteringAnAssetKeepsOneEntry)
 
     FAssetRegistry& Registry = FAssetRegistry::Get();
 
-    CDataTable* Table = NewObject<CDataTable>(Package, "Again");
+    CDataTable* Table = NewObjectUnowned<CDataTable>(Package, "Again");
     ASSERT_NE(Table, nullptr);
     Registry.AssetCreated(Table);
     Registry.AssetCreated(Table);
@@ -77,7 +77,7 @@ TEST(AssetRegistryReplace, ARenameOnAnotherThreadLeavesAHeldEntryUnchanged)
 
     FAssetRegistry& Registry = FAssetRegistry::Get();
 
-    CDataTable* Table = NewObject<CDataTable>(Package, "Renamed");
+    CDataTable* Table = NewObjectUnowned<CDataTable>(Package, "Renamed");
     ASSERT_NE(Table, nullptr);
     Registry.AssetCreated(Table);
 
@@ -131,11 +131,11 @@ TEST(AssetRegistryReplace, AnAssetUnderADottedFolderKeepsItsLookalikeSibling)
     FAssetRegistry& Registry = FAssetRegistry::Get();
 
     const char* SiblingPath = "/RegistryDotted/v1";
-    CDataTable* Sibling = NewObject<CDataTable>(CPackage::CreatePackage(SiblingPath), "v1");
+    CDataTable* Sibling = NewObjectUnowned<CDataTable>(CPackage::CreatePackage(SiblingPath), "v1");
     ASSERT_NE(Sibling, nullptr);
     Registry.AssetCreated(Sibling);
 
-    CDataTable* Nested = NewObject<CDataTable>(CPackage::CreatePackage("/RegistryDotted/v1.2/Mesh"), "Mesh");
+    CDataTable* Nested = NewObjectUnowned<CDataTable>(CPackage::CreatePackage("/RegistryDotted/v1.2/Mesh"), "Mesh");
     ASSERT_NE(Nested, nullptr);
     Registry.AssetCreated(Nested);
 

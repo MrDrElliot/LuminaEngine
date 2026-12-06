@@ -6,8 +6,10 @@
 #include "Containers/Function.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
+#include "Containers/Vector.h"
 #include "Memory/Memory.h"
 #include "Memory/SmartPtr.h"
+#include "UI/CodeEditor/CodeDocumentView.h"
 
 namespace Lumina
 {
@@ -98,6 +100,9 @@ namespace Lumina
 
         void UnregisterFileEditors(std::initializer_list<FStringView> Extensions);
 
+        // Offers a view beside the text of every code workspace document with this extension. Several may share one extension.
+        void RegisterCodeDocumentView(FStringView Extension, FCodeDocumentViewFactory Factory, FName Owner);
+
         // Drops everything registered under this owner and returns the count. A default-constructed owner is refused.
         int32 UnregisterAll(FName Owner);
 
@@ -105,6 +110,9 @@ namespace Lumina
         FEditorToolPtr CreateAssetEditor(IEditorToolContext* Context, CObject* Asset) const;
 
         FEditorToolPtr CreateFileEditor(IEditorToolContext* Context, FStringView VirtualPath) const;
+
+        // The newest registration that accepts the file wins, and null means the document is text alone.
+        TUniquePtr<ICodeDocumentView> CreateCodeDocumentView(FStringView VirtualPath) const;
 
         // Exact class only, ignoring base classes.
         bool HasAssetEditor(CClass* AssetClass) const;
@@ -127,7 +135,15 @@ namespace Lumina
         using FAssetRegistration = TRegistration<FAssetEditorFactory>;
         using FFileRegistration  = TRegistration<FFileEditorFactory>;
 
+        struct FCodeViewRegistration
+        {
+            FString                  Extension;
+            FCodeDocumentViewFactory Factory;
+            FName                    Owner;
+        };
+
         THashMap<CClass*, FAssetRegistration> AssetEditors;
         THashMap<FString, FFileRegistration>  FileEditors;
+        TVector<FCodeViewRegistration>        CodeViews;
     };
 }

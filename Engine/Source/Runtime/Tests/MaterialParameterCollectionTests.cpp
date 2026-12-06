@@ -15,7 +15,7 @@ namespace Lumina
     {
         CMaterialParameterCollection* MakeCollection()
         {
-            CMaterialParameterCollection* Collection = NewObject<CMaterialParameterCollection>();
+            CMaterialParameterCollection* Collection = NewObjectUnowned<CMaterialParameterCollection>();
             if (Collection == nullptr)
             {
                 return nullptr;
@@ -114,7 +114,7 @@ namespace Lumina
         EXPECT_EQ(sizeof(FMaterialUniforms), 592u) << "the collection indices reused reserved words";
         static_assert(sizeof(FMaterialUniforms) % 16 == 0, "block stride must stay 16-byte aligned");
 
-        CMaterial* Material = NewObject<CMaterial>();
+        TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>();
         ASSERT_NE(Material, nullptr);
         EXPECT_TRUE(Material->ParameterCollections.IsEmpty());
 

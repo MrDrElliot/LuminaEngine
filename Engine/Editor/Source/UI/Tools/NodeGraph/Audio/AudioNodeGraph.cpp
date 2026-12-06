@@ -33,10 +33,10 @@ namespace Lumina
         if (FindOnPlayNode() == nullptr)
         {
             // Typed before AddNode, because AddNode builds the pin from the type.
-            CAudioGraphInputNode* OnPlay = NewObject<CAudioGraphInputNode>(GetNodeOuter());
+            TStrongObjectPtr<CAudioGraphInputNode> OnPlay = NewObject<CAudioGraphInputNode>(GetNodeOuter());
             OnPlay->ParameterName = FName(kAudioGraphOnPlayInput);
             OnPlay->Type          = EAudioGraphType::Trigger;
-            AddNode(OnPlay);
+            AddNode(OnPlay.Get());
             OnPlay->SetGridPos(-400.0f, 0.0f);
         }
     }
@@ -146,25 +146,6 @@ namespace Lumina
             if (Destination != nullptr && Source != nullptr && !Destination->HasConnection())
             {
                 ConnectPins(Source, Destination);
-            }
-        }
-    }
-
-    void CAudioNodeGraph::ValidateGraph()
-    {
-        Connections.Reset();
-
-        for (const auto& NodeRef : Nodes)
-        {
-            CEdGraphNode* Node = NodeRef.Get();
-            for (const auto& InputPinRef : Node->GetInputPins())
-            {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
-                {
-                    Connections.Add(InputPin->PinID);
-                    Connections.Add(Connection->PinID);
-                }
             }
         }
     }

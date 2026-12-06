@@ -190,39 +190,30 @@ namespace Lumina
             && (Item.Resolved.RenderMode != EParticleRenderMode::Mesh || Item.MeshletHeaderSlot != 0u);
     }
 
-    RHI::FGPUAllocation FDefaultSceneRenderer::AcquireParticleBuffer(uint64 Size, const char* DebugName)
+    RHI::FUniqueGPUAllocation FDefaultSceneRenderer::AcquireParticleBuffer(uint64 Size, const char* DebugName)
     {
         auto It = ParticleBufferPool.Find(Size);
         if (It != nullptr && !It->IsEmpty())
         {
-            const RHI::FGPUAllocation Reused = It->Last();
+            RHI::FUniqueGPUAllocation Reused = Move(It->Last());
             It->Pop();
             ParticlePoolBytes -= Size;
             return Reused;
         }
 
-        const RHI::FGPUAllocation Allocation = RHI::Malloc(Size, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
+        RHI::FUniqueGPUAllocation Allocation = RHI::Malloc(Size, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
         RHI::SetDebugName(Allocation.Gpu, DebugName);
         return Allocation;
     }
 
-    void FDefaultSceneRenderer::ReleaseParticleBuffer(RHI::FGPUAllocation& Allocation, uint64 Size)
+    void FDefaultSceneRenderer::ReleaseParticleBuffer(RHI::FUniqueGPUAllocation& Allocation, uint64 Size)
     {
-        if (!Allocation)
+        if (Allocation && ParticlePoolBytes + Size <= ParticlePoolByteBudget)
         {
-            return;
-        }
-
-        if (ParticlePoolBytes + Size <= ParticlePoolByteBudget)
-        {
-            ParticleBufferPool[Size].Add(Allocation);
+            ParticleBufferPool[Size].Add(Move(Allocation));
             ParticlePoolBytes += Size;
         }
-        else
-        {
-            DeferFree(Allocation);
-        }
-        Allocation = {};
+        Allocation.Release();
     }
 
     void FDefaultSceneRenderer::ReleaseParticleState(FParticleGPUState& State)
@@ -890,10 +881,6 @@ namespace Lumina
         const uint32 SlotsNeeded = (uint32)Frame.Extracts.ParticleExtracts.Num();
         if (SlotsNeeded > ParticleCounterArenaSlots)
         {
-            if (ParticleCounterArena)
-            {
-                DeferFree(ParticleCounterArena);
-            }
             ParticleCounterArenaSlots = Math::Max(SlotsNeeded + SlotsNeeded / 2u, 256u);
             ParticleCounterArena = RHI::Malloc((uint64)ParticleCounterArenaSlots * ParticleCounterBytes, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
             RHI::SetDebugName(ParticleCounterArena.Gpu, "Particles.CounterArena");
@@ -1346,10 +1333,6 @@ namespace Lumina
 
         if (Readback.Buffer.Size < Bytes)
         {
-            if (Readback.Buffer)
-            {
-                DeferFree(Readback.Buffer);
-            }
             // Rounded up to a whole megabyte, so a grid that grows a little does not reallocate every frame.
             Readback.Buffer = RHI::Malloc(Math::AlignUp(Bytes, 1ull << 20), RHI::kDefaultAlign, RHI::EMemoryType::CPURead);
             if (!Readback.Buffer)
@@ -1871,10 +1854,6 @@ namespace Lumina
         {
             if (NumDraws > ParticleDrawArgsArenaSlots)
             {
-                if (ParticleDrawArgsArena)
-                {
-                    DeferFree(ParticleDrawArgsArena);
-                }
                 ParticleDrawArgsArenaSlots = Math::Max(NumDraws + NumDraws / 2u, 256u);
                 ParticleDrawArgsArena = RHI::Malloc((uint64)ParticleDrawArgsArenaSlots * sizeof(RHI::FDrawIndirectArguments), RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);
                 RHI::SetDebugName(ParticleDrawArgsArena.Gpu, "Particles.DrawArgs");

@@ -5,6 +5,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Object/Package/Package.h"
 #include "Renderer/MeshDistanceField.h"
+#include "TaskSystem/TaskSystem.h"
 #include "Tools/Import/ImportHelpers.h"
 #include "World/Scene/RenderScene/SceneMeshes.h"
 
@@ -18,55 +19,76 @@ namespace Lumina
 
     void CPrimitiveManager::Initialize()
     {
-        // Transient package with stable GUIDs so worlds reference them across save/load without disk files.
-        CPackage* TransientPackage = CPackage::GetTransientPackage();
-
-        auto BuildPrimitive = [TransientPackage](TStrongObjectPtr<CStaticMesh>& OutMesh,
-                                                 const char* ObjectName,
-                                                 const char* SurfaceID,
-                                                 const char* DeterministicTag,
-                                                 bool bDistanceField,
-                                                 auto&& Generate)
+        struct FPrimitive
         {
-            TUniquePtr<FMeshResource> Resource = MakeUnique<FMeshResource>();
-
-            // Scatters the interleaved build array into the resource's structure-of-arrays streams.
-            TVector<FSourceVertex> GeneratedVerts;
-            Generate(GeneratedVerts, Resource->Indices);
-            Resource->ReserveVertices(GeneratedVerts.Num());
-            for (const FSourceVertex& V : GeneratedVerts)
-            {
-                Resource->AppendVertex(V);
-            }
-
-            FGeometrySurface Surface;
-            Surface.ID = SurfaceID;
-            Surface.IndexCount = (uint32)Resource->Indices.Num();
-            Surface.StartIndex = 0;
-            Surface.MaterialIndex = 0;
-            Resource->GeometrySurfaces.Add(Surface);
-
-            OutMesh = NewObject<CStaticMesh>(TransientPackage, ObjectName, FGuid::NewDeterministic(DeterministicTag));
-            OutMesh->Materials.SetNum(1);
-
-            // Baked before staging, since the live resource only publishes once its upload lands, and the field rides that upload.
-            if (bDistanceField && !Global::GIsHeadless)
-            {
-                OutMesh->DistanceFieldSettings.bEnabled   = true;
-                OutMesh->DistanceFieldSettings.Resolution = 32;
-                Import::Mesh::GenerateMeshlets(*Resource);
-                DistanceField::Build(*Resource, OutMesh->DistanceFieldSettings, Resource->DistanceField);
-            }
-            OutMesh->SetMeshResource(Move(Resource));
+            TStrongObjectPtr<CStaticMesh>&  Mesh;
+            const char*                     ObjectName;
+            const char*                     SurfaceID;
+            const char*                     DeterministicTag;
+            bool                            bDistanceField;
+            void                            (*Generate)(TVector<FSourceVertex>&, TVector<uint32>&);
+            TUniquePtr<FMeshResource>       Resource;
         };
 
         // The plane is a single sheet, which a signed field cannot describe.
-        BuildPrimitive(CubeMesh,     "EngineCubeMesh",     "CubeMesh",     "Engine.PrimitiveMesh.Cube",     true,  PrimitiveMeshes::GenerateCube);
-        BuildPrimitive(SphereMesh,   "EngineSphereMesh",   "SphereMesh",   "Engine.PrimitiveMesh.Sphere",   true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateSphere(V, I); });
-        BuildPrimitive(PlaneMesh,    "EnginePlaneMesh",    "PlaneMesh",    "Engine.PrimitiveMesh.Plane",    false, PrimitiveMeshes::GeneratePlane);
-        BuildPrimitive(CylinderMesh, "EngineCylinderMesh", "CylinderMesh", "Engine.PrimitiveMesh.Cylinder", true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCylinder(V, I); });
-        BuildPrimitive(ConeMesh,     "EngineConeMesh",     "ConeMesh",     "Engine.PrimitiveMesh.Cone",     true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCone(V, I); });
-        BuildPrimitive(CapsuleMesh,  "EngineCapsuleMesh",  "CapsuleMesh",  "Engine.PrimitiveMesh.Capsule",  true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCapsule(V, I); });
+        FPrimitive Primitives[] =
+        {
+            { CubeMesh,     "EngineCubeMesh",     "CubeMesh",     "Engine.PrimitiveMesh.Cube",     true,  PrimitiveMeshes::GenerateCube },
+            { SphereMesh,   "EngineSphereMesh",   "SphereMesh",   "Engine.PrimitiveMesh.Sphere",   true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateSphere(V, I); } },
+            { PlaneMesh,    "EnginePlaneMesh",    "PlaneMesh",    "Engine.PrimitiveMesh.Plane",    false, PrimitiveMeshes::GeneratePlane },
+            { CylinderMesh, "EngineCylinderMesh", "CylinderMesh", "Engine.PrimitiveMesh.Cylinder", true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCylinder(V, I); } },
+            { ConeMesh,     "EngineConeMesh",     "ConeMesh",     "Engine.PrimitiveMesh.Cone",     true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCone(V, I); } },
+            { CapsuleMesh,  "EngineCapsuleMesh",  "CapsuleMesh",  "Engine.PrimitiveMesh.Capsule",  true,  [](auto& V, auto& I) { PrimitiveMeshes::GenerateCapsule(V, I); } },
+        };
+
+        SDistanceFieldBuildSettings FieldSettings;
+        FieldSettings.bEnabled   = true;
+        FieldSettings.Resolution = 32;
+
+        // Meshlets and the distance field are the whole cost and touch only their own resource, so the primitives build side by side.
+        Jobs::ParallelFor((uint32)std::size(Primitives), [&](uint32 Index)
+        {
+            FPrimitive& Primitive = Primitives[Index];
+            Primitive.Resource = MakeUnique<FMeshResource>();
+            FMeshResource& Resource = *Primitive.Resource;
+
+            // Scatters the interleaved build array into the resource's structure-of-arrays streams.
+            TVector<FSourceVertex> GeneratedVerts;
+            Primitive.Generate(GeneratedVerts, Resource.Indices);
+            Resource.ReserveVertices(GeneratedVerts.Num());
+            for (const FSourceVertex& V : GeneratedVerts)
+            {
+                Resource.AppendVertex(V);
+            }
+
+            FGeometrySurface Surface;
+            Surface.ID = Primitive.SurfaceID;
+            Surface.IndexCount = (uint32)Resource.Indices.Num();
+            Surface.StartIndex = 0;
+            Surface.MaterialIndex = 0;
+            Resource.GeometrySurfaces.Add(Surface);
+
+            // Baked before staging, since the live resource only publishes once its upload lands, and the field rides that upload.
+            if (Primitive.bDistanceField && !Global::GIsHeadless)
+            {
+                Import::Mesh::GenerateMeshlets(Resource);
+                DistanceField::Build(Resource, FieldSettings, Resource.DistanceField);
+            }
+        }, 1);
+
+        // Transient package with stable GUIDs so worlds reference them across save/load without disk files.
+        CPackage* TransientPackage = CPackage::GetTransientPackage();
+        for (FPrimitive& Primitive : Primitives)
+        {
+            Primitive.Mesh = NewObject<CStaticMesh>(TransientPackage, Primitive.ObjectName, FGuid::NewDeterministic(Primitive.DeterministicTag));
+            Primitive.Mesh->Materials.SetNum(1);
+            if (Primitive.bDistanceField && !Global::GIsHeadless)
+            {
+                Primitive.Mesh->DistanceFieldSettings.bEnabled   = FieldSettings.bEnabled;
+                Primitive.Mesh->DistanceFieldSettings.Resolution = FieldSettings.Resolution;
+            }
+            Primitive.Mesh->SetMeshResource(Move(Primitive.Resource));
+        }
     }
 
     CPrimitiveManager& CPrimitiveManager::Get()
@@ -74,7 +96,7 @@ namespace Lumina
         static FOnceFlag Flag;
         CallOnce(Flag, []()
         {
-            PrimitiveManagerSingleton = NewObject<CPrimitiveManager>();
+            PrimitiveManagerSingleton = NewRootedObject<CPrimitiveManager>();
             PrimitiveManagerSingleton->Initialize();
         });
 

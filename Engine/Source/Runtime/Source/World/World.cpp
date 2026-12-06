@@ -332,6 +332,9 @@ namespace Lumina
     {
         DebugInterface.World = this;
         ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+
+        // Made up front, so a query's cached probes of its pools are complete before anything is disabled.
+        EntityRegistry.AssureStorage(ECS::GetComponentTypeID<SDisabledTag>());
         RenderTargetPaintQueue.Initialize(kRenderTargetPaintQueueCapacity);
         VirtualTextureStampQueue.Initialize(kVirtualTextureStampQueueCapacity);
     }
@@ -1705,7 +1708,7 @@ namespace Lumina
         return !Global::GIsHeadless && GetNetMode() != ENetMode::DedicatedServer;
     }
 
-    CWorld* CWorld::DuplicateWorld(CWorld* OwningWorld)
+    TStrongObjectPtr<CWorld> CWorld::DuplicateWorld(CWorld* OwningWorld)
     {
         LUMINA_PROFILE_SCOPE();
         CPackage* OuterPackage = OwningWorld->GetPackage();
@@ -1725,7 +1728,7 @@ namespace Lumina
         FMemoryReader Reader(Data);
         FInProcessObjectArchiver ReaderProxy(Reader);
         
-        CWorld* PIEWorld = NewObject<CWorld>(nullptr, OwningWorld->GetName(), FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CWorld> PIEWorld = NewObject<CWorld>(nullptr, OwningWorld->GetName(), FGuid::New(), OF_Transient);
 
         PIEWorld->PreLoad();
         {

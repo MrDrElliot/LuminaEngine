@@ -3,7 +3,7 @@
 
 namespace Lumina
 {
-    CObject* CGrassTypeFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CGrassTypeFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CGrassType>(Package, Name);
     }

@@ -6,7 +6,6 @@
 
 namespace Lumina
 {
-    // Client-side proxy-smoothing preferences.
     REFLECT(MinimalAPI, ConfigFile = "/Config/NetworkSettings.json", DisplayName = "Networking", Category = "Engine")
     class CNetworkSettings : public CDeveloperSettings
     {
@@ -21,21 +20,35 @@ namespace Lumina
         PROPERTY(Editable, Category = "Session", ClampMin = 1.0f, Units = "s")
         float ConnectTimeout = 10.0f;
 
-        // Shared with the null-fallback at NetMovementInterpSystem's call site, so a rename can't silently diverge.
+        // Seconds a host gives a connected client to load the map and join before it drops the connection.
+        PROPERTY(Editable, Category = "Session", ClampMin = 1.0f, Units = "s")
+        float JoinTimeout = 60.0f;
+
+        // The UDP port hosts answer local network session searches on. Every copy of the game on the network must agree on it.
+        PROPERTY(Editable, Category = "Session", ClampMin = 1, ClampMax = 65535)
+        int32 DiscoveryPort = 7776;
+
+        // A dedicated server lists itself as a session once it is hosting, with no script having to create one.
+        PROPERTY(Editable, Category = "Server")
+        bool bListDedicatedServers = true;
+
+        // What a dedicated server calls its session. Empty uses the project's name.
+        PROPERTY(Editable, Category = "Server")
+        FString ServerName;
+
+        // The kDefault values are what NetMovementInterpSystem falls back to when it runs with no settings object.
         static constexpr float kDefaultInterpDelay = 0.04f;
 
-        /** Floor for how many seconds a SimulatedProxy renders behind the newest received server time. */
+        // Floor for how many seconds a simulated proxy renders behind the newest received server time.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0.0f, ClampMax = 1.0f)
         float InterpDelay = kDefaultInterpDelay;
 
-        // Shared with the null-fallback at NetMovementInterpSystem's call site, so a rename can't silently diverge.
         static constexpr bool kDefaultEnableExtrapolation = false;
 
-        /** Dead-reckon a proxy's position from its last velocity when render time runs past the newest sample. */
+        // Dead-reckons a proxy's position from its last velocity when render time runs past the newest sample.
         PROPERTY(Editable, Category = "Replication")
         bool bEnableExtrapolation = kDefaultEnableExtrapolation;
 
-        // Shared with the null-fallback at NetMovementInterpSystem's call site, so a rename can't silently diverge.
         static constexpr float kDefaultTeleportDistance = 3.0f;
 
         // A proxy that moved farther than this between two updates snaps instead of interpolating, so a teleport stays a teleport.
@@ -70,17 +83,15 @@ namespace Lumina
         PROPERTY(Editable, Category = "Replication", ClampMin = 1.0f, ClampMax = 120.0f, Units = "Hz")
         float MoveAckRate = 20.0f;
 
-        // Shared with the null-fallback at NetMovementInterpSystem's call site, so a rename can't silently diverge.
         static constexpr float kDefaultMaxExtrapolation = 0.25f;
 
-        /** Maximum seconds to extrapolate past the newest sample before clamping. */
+        // Most seconds a proxy extrapolates past the newest sample before it holds still.
         PROPERTY(Editable, Category = "Replication", ClampMin = 0.0f, ClampMax = 1.0f)
         float MaxExtrapolation = kDefaultMaxExtrapolation;
 
-        // Shared with the null-fallback at NetMovementInterpSystem's call site, so a rename can't silently diverge.
         static constexpr float kDefaultInterpBufferIntervals = 1.5f;
 
-        /** Per-entity interpolation buffer depth, in multiples of the entity's measured send interval. */
+        // Interpolation buffer depth per entity, in multiples of its measured send interval.
         PROPERTY(Editable, Category = "Replication", ClampMin = 1.0f, ClampMax = 3.0f)
         float InterpBufferIntervals = kDefaultInterpBufferIntervals;
 

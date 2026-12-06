@@ -138,7 +138,7 @@ namespace LuminaStateTreeScriptTests
             }
             RegisterPendingTypes();
             ASSERT_TRUE(LoadScripts(ProbeSource(1, false))) << "the test script compiles";
-            World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
             FWorldTestAccess::KeepOnlySystems(*World, { "CStateTreeSystem" });
         }
@@ -192,7 +192,7 @@ namespace LuminaStateTreeScriptTests
         // Wait holds a C# task and a native task bound to it, and leaves for Go once a C# condition on a C# evaluator passes.
         static CStateTree* MakeTree(int32 Threshold)
         {
-            CStateTree* Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            CStateTree* Tree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Tree->Parameters.InitializeAs<SStateTreeTestParameters>().Speed = 3;
             AddScriptNode(Tree->Evaluators, "ProbeEvaluator", "Eval");
 
@@ -320,7 +320,7 @@ namespace LuminaStateTreeScriptTests
 
     TEST_F(FStateTreeScriptTest, AReloadThatAddsATickWakesTheStateItLetSleep)
     {
-        CStateTree* Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        TStrongObjectPtr<CStateTree> Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         AddScriptNode(Tree->States[AddState(*Tree, "Sleep")].Tasks, "ProbeSleeperTask", "Sleeper");
         ASSERT_TRUE(Tree->Compile());
         const TSharedPtr<const FStateTreeRuntime> SleepingRuntime = Tree->GetRuntime();
@@ -347,7 +347,7 @@ namespace LuminaStateTreeScriptTests
 
     TEST_F(FStateTreeScriptTest, CSharpDrivesTheComponentAndDefersItsChangesToTheCommandBus)
     {
-        CStateTree* Tree = NewObject<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CStateTree* Tree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         Tree->Parameters.InitializeAs<SStateTreeTestParameters>().Speed = 3;
         SStateTreeState& Wait = Tree->States[AddState(*Tree, "Wait")];
         AddScriptNode(Wait.Tasks, "ProbeEmplaceTask", "Emplace");

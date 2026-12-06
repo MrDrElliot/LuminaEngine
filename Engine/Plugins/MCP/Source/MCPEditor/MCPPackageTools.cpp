@@ -442,8 +442,7 @@ namespace Lumina
         Out.DefaultOutputDirectory = PackageDefaultOutputDirectory(false);
         if (const CProjectSettings* Settings = GetDefault<CProjectSettings>())
         {
-            const FStringView Map = Settings->GameStartupMap.GetPath();
-            Out.StartupMap = FStringView(Map.GetData(), Map.Len());
+            Out.StartupMap = Settings->GameStartupMap.GetPath();
         }
         for (const FCookRoot& Root : Global::GEngine->GetCookRoots())
         {
@@ -561,7 +560,7 @@ namespace Lumina
         Options.bExtractScriptsAsLooseFiles = In.bExtractScriptsAsLooseFiles;
         Options.bServer = In.bServer;
         Options.Platform = Platform.GetValue();
-        DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits);
+        FProjectPackager::GatherMainThreadInputs(Options);
 
         S.Stage.store(EPackageStage::Building);
         S.Worker = FThread([&Worker = S, Options, Name, PackageName, PakPath]()

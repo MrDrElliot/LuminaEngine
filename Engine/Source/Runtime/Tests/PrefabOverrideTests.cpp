@@ -136,7 +136,7 @@ namespace
     CPrefab* MakePrefab()
     {
         RegisterPendingTypes();
-        return NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     ECS::FEntity AddNode(ECS::FRegistry& Registry, const char* StableID)
@@ -236,7 +236,7 @@ namespace
     CWorld* MakeWorld()
     {
         RegisterPendingTypes();
-        return NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     // Stamps one entity as belonging to Source, the way Instantiate does.

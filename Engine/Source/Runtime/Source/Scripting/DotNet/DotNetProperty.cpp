@@ -139,7 +139,7 @@ LUMINA_DOTNET_EXPORT(void*, FindClassByName)(const char* Name, int Len)
     return FScriptableRegistry::ResolveClass(FName(FStringView(Name, (size_t)Len)));
 }
 
-// Constructs a CObject from script, in the transient package when Package is null, with no reference held for the caller.
+// Constructs a CObject from script, in the transient package when Package is null, and hands the caller its one reference.
 LUMINA_DOTNET_EXPORT(void*, NewObject)(void* Class, void* Package, const char* Name, int NameLen)
 {
     CClass* ObjectClass = static_cast<CClass*>(Class);
@@ -162,7 +162,7 @@ LUMINA_DOTNET_EXPORT(void*, NewObject)(void* Class, void* Package, const char* N
         ? FName(FStringView(Name, (size_t)NameLen))
         : NAME_None;
 
-    return NewObject(ObjectClass, Outer, ObjectName, FGuid::New());
+    return NewObject(ObjectClass, Outer, ObjectName, FGuid::New()).Detach();
 }
 
 // Reflected functions, which the managed dispatcher walks to read a call frame like any other container.
@@ -355,7 +355,7 @@ LUMINA_DOTNET_EXPORT(int32, SoftPathGet)(const void* PathPtr, char* Buf, int Cap
     {
         return 0;
     }
-    return CopyOut(static_cast<const FSoftObjectPath*>(PathPtr)->GetPath(), Buf, Cap);
+    return CopyOut(static_cast<const FSoftObjectPath*>(PathPtr)->GetPath().View(), Buf, Cap);
 }
 
 LUMINA_DOTNET_EXPORT(void, SoftPathSet)(void* PathPtr, const char* Utf8, int Len)
@@ -382,6 +382,31 @@ LUMINA_DOTNET_EXPORT(void, StructAssign)(void* Dst, const void* Src, const char*
     }
 
     Struct->CopyStruct(Dst, Src);
+}
+
+// A reflected struct value for a script to own, built with its defaults, which StructDelete must be given back to.
+LUMINA_DOTNET_EXPORT(void*, StructNew)(const char* TypeName, int32 Len)
+{
+    CStruct* Struct = (TypeName != nullptr && Len > 0) ? ResolveStructByName(FName(FStringView(TypeName, (size_t)Len))) : nullptr;
+    if (Struct == nullptr)
+    {
+        LOG_ERROR("StructNew: no reflected struct named '{}'.", FStringView(TypeName ? TypeName : "", (size_t)Math::Max(Len, 0)));
+        return nullptr;
+    }
+
+    void* Value = Memory::Malloc(Struct->GetSize(), Struct->GetAlignment());
+    Struct->InitializeStruct(Value);
+    return Value;
+}
+
+LUMINA_DOTNET_EXPORT(void, StructDelete)(void* Value, const char* TypeName, int32 Len)
+{
+    CStruct* Struct = (Value != nullptr && TypeName != nullptr && Len > 0) ? ResolveStructByName(FName(FStringView(TypeName, (size_t)Len))) : nullptr;
+    if (Struct != nullptr)
+    {
+        Struct->DestroyStruct(Value);
+        Memory::Free(Value);
+    }
 }
 
 // TOptional accessors take the optional member itself, so every one of these resolves the offset first.
@@ -610,6 +635,8 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(SoftPathGet),
     LUMINA_DOTNET_SIG(SoftPathSet),
     LUMINA_DOTNET_SIG(StructAssign),
+    LUMINA_DOTNET_SIG(StructNew),
+    LUMINA_DOTNET_SIG(StructDelete),
     LUMINA_DOTNET_SIG(PropOptionalInner),
     LUMINA_DOTNET_SIG(PropOptionalGetValue),
     LUMINA_DOTNET_SIG(PropOptionalSetValue),

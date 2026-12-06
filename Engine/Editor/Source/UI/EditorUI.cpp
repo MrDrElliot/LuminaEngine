@@ -5523,8 +5523,7 @@ namespace Lumina
 
     bool FEditorUI::TryOpenEditorStartupMap()
     {
-        const FStringView EditorMapView = GetDefault<CProjectSettings>()->EditorStartupMap.GetPath();
-        const FString RawEditorStartupMap(EditorMapView.GetData(), EditorMapView.Len());
+        const FString RawEditorStartupMap = GetDefault<CProjectSettings>()->EditorStartupMap.GetPath();
         if (RawEditorStartupMap.IsEmpty())
         {
             LOG_INFO("No Project.EditorStartupMap set; opening no map.");

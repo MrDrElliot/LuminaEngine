@@ -131,7 +131,7 @@ namespace Lumina
         B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Y", ENodePinDirection::Input));
         B->SetPinName("Y"); B->SetShouldDrawEditor(true); B->SetIndex(1);
         C = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "A", ENodePinDirection::Input));
-        C->SetPinName("A"); C->SetShouldDrawEditor(true); C->SetIndex(2);
+        C->SetPinName("A"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
     }
     void CMaterialExpression_Lerp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Lerp(A, B, C); }
 
@@ -139,11 +139,11 @@ namespace Lumina
     {
         Super::BuildNode();
         X = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
-        X->SetPinName("X"); X->SetShouldDrawEditor(true); X->SetIndex(0);
+        X->SetPinName("X");
         A = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "A", ENodePinDirection::Input));
-        A->SetPinName("A"); A->SetShouldDrawEditor(true); A->SetIndex(1);
+        A->SetPinName("A"); A->SetShouldDrawEditor(true); A->SetIndex(0);
         B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "B", ENodePinDirection::Input));
-        B->SetPinName("B"); B->SetShouldDrawEditor(true); B->SetIndex(2);
+        B->SetPinName("B"); B->SetShouldDrawEditor(true); B->SetIndex(1);
     }
     void CMaterialExpression_Clamp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Clamp(A, B, X); }
 
@@ -155,7 +155,7 @@ namespace Lumina
         B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Edge1", ENodePinDirection::Input));
         B->SetPinName("Edge1"); B->SetShouldDrawEditor(true); B->SetIndex(1);
         C = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
-        C->SetPinName("X"); C->SetShouldDrawEditor(true); C->SetIndex(2);
+        C->SetPinName("X"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
     }
     void CMaterialExpression_SmoothStep::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.SmoothStep(A, B, C); }
 

@@ -4,10 +4,10 @@
 
 namespace Lumina
 {
-    /** Audio graph wires connect matching value kinds only, with the converter nodes as the bridge. */
+    // Audio graph wires connect matching value kinds only, with the converter nodes as the bridge.
     struct FAudioGraphSchema : public FEdGraphSchema
     {
-        bool CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To) const override;
+        FAudioGraphSchema();
     };
 
     const FAudioGraphSchema& GetAudioGraphSchema();

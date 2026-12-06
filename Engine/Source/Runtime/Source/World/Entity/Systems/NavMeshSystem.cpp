@@ -1542,6 +1542,17 @@ namespace Lumina
         int32                                   Counts[4] = {};
         int32                                   Refreshed = 0;
 
+        // Started on the first rebake, since each named thread pins memory for the life of the process and an asset preview world never bakes.
+        FNavBuildPool& GetBuildPool()
+        {
+            if (!BuildPool)
+            {
+                // A few threads keep up with a world full of moving obstacles, and every extra one is a thread the frame's workers share cores with.
+                BuildPool = MakeUnique<FNavBuildPool>(Math::Clamp(Jobs::GetNumWorkers() / 8, 1u, 4u));
+            }
+            return *BuildPool;
+        }
+
         // Last, so it joins its threads before anything a queued rebake might still read goes away.
         TUniquePtr<FNavBuildPool>               BuildPool;
     };
@@ -2324,7 +2335,7 @@ namespace Lumina
             if (++Comp.Runtime.TicksSinceRelabel >= kRelabelTicks && Comp.Runtime.Mesh->TryBeginClusterRelabel())
             {
                 Comp.Runtime.TicksSinceRelabel = 0;
-                Sources.BuildPool->Enqueue([Mesh = Comp.Runtime.Mesh.get()] { Mesh->RelabelClusters(); });
+                Sources.GetBuildPool().Enqueue([Mesh = Comp.Runtime.Mesh.get()] { Mesh->RelabelClusters(); });
             }
             
             Comp.Runtime.PendingRebakes.RemoveAll([](const TSharedPtr<FNavTileRebake>& J) { return !J || J->bConsumed.load(std::memory_order_acquire); });
@@ -2503,7 +2514,7 @@ namespace Lumina
                 }
 
                 // The whole batch runs on the build pool, so a tile that takes milliseconds never holds a worker the frame waits on.
-                FNavBuildPool* Pool = Sources.BuildPool.get();
+                FNavBuildPool* Pool = &Sources.GetBuildPool();
                 Pool->Enqueue([Snap, Jobs = Move(BatchJobs), bLogRebakeTimings, Pool, Cache = Comp.Runtime.TileCache]() mutable
                 {
                     PlatformTime::FStopwatch EmitWatch;
@@ -2617,8 +2628,6 @@ namespace Lumina
         if (!Tracker)
         {
             Tracker = MakeUnique<FNavSourceTracker>();
-            // A few threads keep up with a world full of moving obstacles, and every extra one is a thread the frame's workers share cores with.
-            Tracker->BuildPool = MakeUnique<FNavBuildPool>(Math::Clamp(Jobs::GetNumWorkers() / 8, 1u, 4u));
             NavMeshSystemInternal::WatchSourceComponents(Registry, Tracker.get(), true);
         }
 

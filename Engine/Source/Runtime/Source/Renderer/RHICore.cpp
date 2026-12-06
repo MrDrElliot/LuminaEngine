@@ -545,6 +545,11 @@ namespace Lumina::RHI
         PushRetire(Item);
     }
 
+    void PreloadDriver()
+    {
+        Internal::PreloadDriver();
+    }
+
     void CreateDevice(const FDeviceDesc& Desc)
     {
         Internal::CreateDevice(Desc);

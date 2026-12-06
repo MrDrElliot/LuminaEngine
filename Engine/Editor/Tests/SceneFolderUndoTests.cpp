@@ -39,7 +39,7 @@ TEST(SceneFolderUndo, DeletingAFolderWithContentsIsOneUndoStep)
     SNameComponent::StaticStruct();
     SSceneFolderComponent::StaticStruct();
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
     FWorldTestAccess::CreateSingletonEntity(*World);
     ECS::FRegistry& Registry = World->GetEntityRegistry();
@@ -79,7 +79,7 @@ TEST(SceneFolderUndo, UndoingADeleteFilesTheEntityBackInItsFolder)
     SNameComponent::StaticStruct();
     SSceneFolderComponent::StaticStruct();
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
     FWorldTestAccess::CreateSingletonEntity(*World);
     ECS::FRegistry& Registry = World->GetEntityRegistry();

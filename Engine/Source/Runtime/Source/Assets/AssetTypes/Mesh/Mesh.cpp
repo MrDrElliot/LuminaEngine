@@ -1129,7 +1129,7 @@ namespace Lumina
             ForEachObject([&Meshes](CObjectBase* Object, int32)
             {
                 CMesh* Mesh = Object != nullptr ? Cast<CMesh>(static_cast<CObject*>(Object)) : nullptr;
-                if (Mesh != nullptr && !Mesh->HasAnyFlag(OF_NeedsLoad) && Mesh->GetPackage() != nullptr
+                if (Mesh != nullptr && !Mesh->HasAnyFlag(OF_NeedsLoad | OF_MarkedDestroy) && Mesh->GetPackage() != nullptr
                     && !Mesh->GetPackage()->IsTransientPackage())
                 {
                     Meshes.Add(Mesh);

@@ -30,10 +30,6 @@ namespace Lumina
         DEFINE_CLASS_FACTORY(CObject)
 
         CObject() = default;
-        
-        RUNTIME_API CObject(EObjectFlags InFlags)
-            : CObjectBase(InFlags)
-        {}
 
         RUNTIME_API CObject(CClass* InClass, EObjectFlags InFlags, CPackage* Package, const FName& InName, const FGuid& GUID)
             :CObjectBase(InClass, InFlags, Package, InName, GUID)
@@ -67,9 +63,6 @@ namespace Lumina
         RUNTIME_API virtual void OnReinstanced(CObject& Previous) {}
 
         RUNTIME_API virtual bool Rename(const FName& NewName, CPackage* NewPackage = nullptr);
-
-        // Copies reflected properties only.
-        RUNTIME_API CObject* Duplicate();
 
         // Remap rewrites references into a duplicated package, or the copy keeps pointing at the source's sub-objects.
         RUNTIME_API void CopyPropertiesTo(CObject* Other, const THashMap<CObject*, CObject*>* Remap = nullptr);

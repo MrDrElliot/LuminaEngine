@@ -447,8 +447,7 @@ namespace Lumina
             CEdGraphNode* Node = NodeRef.Get();
             if (PreviewPin == nullptr)
             {
-                Node->ClearError();
-                Node->ClearWarning();
+                Node->ClearDiagnostics();
             }
         }
 
@@ -814,12 +813,12 @@ namespace Lumina
         constexpr float BoundarySpacing = 140.0f;
         for (int32 Index = 0; Index < Incoming.Num(); ++Index)
         {
-            CMaterialExpression_FunctionInput* Input = NewObject<CMaterialExpression_FunctionInput>(FunctionGraph->GetNodeOuter());
+            TStrongObjectPtr<CMaterialExpression_FunctionInput> Input = NewObject<CMaterialExpression_FunctionInput>(FunctionGraph->GetNodeOuter());
             Input->InputName    = PinIdentifier(Incoming[Index].Source);
             Input->InputType    = ToMaterialValueType(InferOutputPinType(Cast<CMaterialOutput>(Incoming[Index].Source)));
             Input->SortPriority = Index;
             Input->SetGridPos(MinX - BoundaryGap, MinY + BoundarySpacing * (float)Index);
-            FunctionGraph->AddNode(Input);
+            FunctionGraph->AddNode(Input.Get());
             for (CEdNodeGraphPin* Target : Incoming[Index].Targets)
             {
                 if (CEdNodeGraphPin* Copied = CopiedPin(Target, true))
@@ -831,12 +830,12 @@ namespace Lumina
 
         for (int32 Index = 0; Index < Outgoing.Num(); ++Index)
         {
-            CMaterialFunctionOutput* Output = NewObject<CMaterialFunctionOutput>(FunctionGraph->GetNodeOuter());
+            TStrongObjectPtr<CMaterialFunctionOutput> Output = NewObject<CMaterialFunctionOutput>(FunctionGraph->GetNodeOuter());
             Output->OutputName   = PinIdentifier(Outgoing[Index].Source);
             Output->OutputType   = ToMaterialValueType(InferOutputPinType(Cast<CMaterialOutput>(Outgoing[Index].Source)));
             Output->SortPriority = Index;
             Output->SetGridPos(MaxX + BoundaryGap, MinY + BoundarySpacing * (float)Index);
-            FunctionGraph->AddNode(Output);
+            FunctionGraph->AddNode(Output.Get());
             if (CEdNodeGraphPin* Copied = CopiedPin(Outgoing[Index].Source, false))
             {
                 FunctionGraph->ConnectPins(Copied, Output->Input);
@@ -1101,12 +1100,11 @@ namespace Lumina
 
     void CMaterialNodeGraph::ApplyDiagnosticsToNodes(const FMaterialCompiler& Compiler)
     {
-        // Warnings first, so a node carrying both keeps the error as its status.
         for (const EdNodeGraph::FError& Warning : Compiler.GetWarnings())
         {
             if (Warning.Node)
             {
-                Warning.Node->SetWarning(Warning);
+                Warning.Node->AddWarning(Warning);
             }
         }
 
@@ -1114,27 +1112,7 @@ namespace Lumina
         {
             if (Error.Node)
             {
-                Error.Node->SetError(Error);
-            }
-        }
-    }
-
-    void CMaterialNodeGraph::ValidateGraph()
-    {
-        Connections.Reset();
-        Connections.Reserve(16);
-
-        for (const auto& NodeRef : Nodes)
-        {
-            CEdGraphNode* Node = NodeRef.Get();
-            for (const auto& InputPinRef : Node->GetInputPins())
-            {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
-                {
-                    Connections.Add(InputPin->PinID);
-                    Connections.Add(Connection->PinID);
-                }
+                Error.Node->AddError(Error);
             }
         }
     }

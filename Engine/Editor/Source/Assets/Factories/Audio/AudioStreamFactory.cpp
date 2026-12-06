@@ -5,7 +5,7 @@
 
 namespace Lumina
 {
-    CObject* CAudioStreamFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CAudioStreamFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CAudioStream>(Package, Name);
     }

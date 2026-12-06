@@ -16,7 +16,7 @@ namespace
     FAssetDataPtr CreateAssetAt(FAssetRegistry& Registry, const char* Path)
     {
         CPackage* Package = CPackage::CreatePackage(Path);
-        CDataTable* Table = NewObject<CDataTable>(Package, "Table");
+        CDataTable* Table = NewObjectUnowned<CDataTable>(Package, "Table");
         Registry.AssetCreated(Table);
         return Registry.GetAssetByPath(Path);
     }

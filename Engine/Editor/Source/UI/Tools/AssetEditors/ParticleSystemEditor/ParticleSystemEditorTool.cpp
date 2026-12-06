@@ -51,7 +51,7 @@ namespace Lumina
     // Built lazily so reflected classes are registered by the time it runs. Add new stock modules here.
 
     FParticleSystemEditorTool::FParticleSystemEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
         , ParticleEntity()
         , DirectionalLightEntity()
         , System(Cast<CParticleEmitter>(InAsset) != nullptr ? ParticleOps::WrapEmitter(Cast<CParticleEmitter>(InAsset)) : TStrongObjectPtr<CParticleSystem>(Cast<CParticleSystem>(InAsset)))

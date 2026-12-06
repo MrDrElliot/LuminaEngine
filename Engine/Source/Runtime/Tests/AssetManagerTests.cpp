@@ -97,7 +97,7 @@ TEST(AssetBundles, AnImportFromBeforeBundlesReadsWithNone)
 
 TEST(ProxyArchive, APlainProxyForwardsAnObjectReferenceAndASoftReferenceToTheImportTable)
 {
-    CDataAsset* Target = NewObject<CDataAsset>(CPackage::CreatePackage("/ProxyArchiveTests/Target"), "Target");
+    CDataAsset* Target = NewObjectUnowned<CDataAsset>(CPackage::CreatePackage("/ProxyArchiveTests/Target"), "Target");
     const FGuid SoftGuid = FGuid::New();
 
     TVector<uint8> Bytes;
@@ -121,7 +121,7 @@ TEST(ProxyArchive, APlainProxyForwardsAnObjectReferenceAndASoftReferenceToTheImp
 
 TEST(AssetHandles, AnObjectStaysExactlyAsLongAsAHandleHoldsIt)
 {
-    CDataAsset* Object = NewObject<CDataAsset>();
+    CDataAsset* Object = NewObjectUnowned<CDataAsset>();
     const TWeakObjectPtr<CDataAsset> Weak(Object);
 
     FAssetHandle First = FAssetManager::Get().Load(Object->GetGUID());
@@ -141,7 +141,7 @@ TEST(AssetHandles, AnObjectStaysExactlyAsLongAsAHandleHoldsIt)
 
 TEST(AssetHandles, OnReadyRunsForWhatIsAlreadyLoaded)
 {
-    CDataAsset* Object = NewObject<CDataAsset>();
+    CDataAsset* Object = NewObjectUnowned<CDataAsset>();
     const FAssetHandle Handle = FAssetManager::Get().Load(Object->GetGUID());
 
     CObject* Seen = nullptr;
@@ -220,7 +220,7 @@ TEST(AssetHandles, EveryRequestRacingTheDrainCompletes)
 
 TEST(AssetCoroutines, AResidentObjectLoadsWithoutSuspendingAndStaysWhileHeld)
 {
-    CDataAsset* Object = NewObject<CDataAsset>();
+    CDataAsset* Object = NewObjectUnowned<CDataAsset>();
     const TWeakObjectPtr<CDataAsset> Weak(Object);
 
     TCoroutine<TStrongObjectPtr<CDataAsset>> Load = Coro::LoadObject<CDataAsset>(Object->GetGUID());
@@ -236,7 +236,7 @@ TEST(AssetCoroutines, AResidentObjectLoadsWithoutSuspendingAndStaysWhileHeld)
 
 TEST(AssetCoroutines, AMissingPathOrTheWrongTypeLoadsNull)
 {
-    CDataAsset* Object = NewObject<CDataAsset>();
+    CDataAsset* Object = NewObjectUnowned<CDataAsset>();
 
     TCoroutine<TStrongObjectPtr<CDataAsset>> Missing = Coro::LoadObject<CDataAsset>(FStringView("/Game/Content/NoSuchAsset"));
     ASSERT_TRUE(Missing.IsDone());
@@ -253,7 +253,7 @@ TEST(AssetCoroutines, AMissingPathOrTheWrongTypeLoadsNull)
 
 TEST(AssetCoroutines, AParentAwaitsTheLoadedObject)
 {
-    CDataAsset* Object = NewObject<CDataAsset>();
+    CDataAsset* Object = NewObjectUnowned<CDataAsset>();
 
     auto Parent = [](FGuid Asset) -> TCoroutine<CDataAsset*>
     {

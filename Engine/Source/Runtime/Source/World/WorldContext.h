@@ -34,6 +34,9 @@ namespace Lumina
         FString                 NetHost         = "127.0.0.1";
         uint16                  NetPort         = 7777;
 
+        // The URL options this world was opened with, which a client sends its host on joining and a host holds its clients to.
+        FString                 NetOptions;
+
         // PIE-only: the editor-side source world this was duplicated from.
         TWeakObjectPtr<CWorld>  SourceWorld;
 

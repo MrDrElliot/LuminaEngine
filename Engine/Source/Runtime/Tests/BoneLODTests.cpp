@@ -214,7 +214,7 @@ namespace
 {
     CAnimation* MakeSwingClip(const FSkeletonResource& Skeleton, float SweepRadians)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         FAnimationResource& Resource = *Clip->GetAnimationResource();
         Resource.Duration = 1.0f;
         for (const FSkeletonResource::FBoneInfo& Bone : Skeleton.Bones)

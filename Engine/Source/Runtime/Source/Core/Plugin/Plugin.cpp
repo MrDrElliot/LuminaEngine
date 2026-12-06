@@ -26,6 +26,11 @@ namespace Lumina
         return Result;
     }
 
+    FString FPlugin::GetScriptsDirectory() const
+    {
+        return PluginDirectory + "/Scripts";
+    }
+
     FString FPlugin::ResolveModuleBinaryPath(FStringView ModuleName) const
     {
         // PLATFORM_NAME keys the folder and carries arch, while SYSTEM_NAME matches SupportedPlatforms.

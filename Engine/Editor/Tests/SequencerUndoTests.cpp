@@ -15,14 +15,14 @@ TEST(SequencerUndo, UndoRestoresTheTrackListAndTheKeysOnEachTrack)
     CSequenceTrack_Event::StaticClass()->GetDefaultObject();
 
     CPackage* Package = CPackage::CreatePackage("/SequencerUndo/Sequence");
-    CSequence* Sequence = NewObject<CSequence>(Package, "Sequence");
-    CSequenceTrack_Event* Events = NewObject<CSequenceTrack_Event>(Package, "Events");
+    CSequence* Sequence = NewObjectUnowned<CSequence>(Package, "Sequence");
+    CSequenceTrack_Event* Events = NewObjectUnowned<CSequenceTrack_Event>(Package, "Events");
     Events->Keys.EmplaceGetRef().Time = 1.0f;
     Sequence->Tracks.Add(Events);
 
     FObjectSnapshotCommand Command(Sequence, FName("Edit"), &FSequencerEditMode::SerializeForUndo);
     Events->Keys[0].Time = 2.0f;
-    Sequence->Tracks.Add(NewObject<CSequenceTrack_Event>(Package, "Added"));
+    Sequence->Tracks.Add(NewObjectUnowned<CSequenceTrack_Event>(Package, "Added"));
     Command.Finalize();
     ASSERT_FALSE(Command.IsNoOp());
 

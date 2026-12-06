@@ -17,60 +17,23 @@ namespace Lumina::VFS
 
     bool FPakFileSystem::ReadFile(TVector<uint8>& Result, FStringView Path)
     {
-        if (!Archive)
-        {
-            return false;
-        }
-        TSpan<const uint8> Data = Archive->ReadEntry(Path);
-        if (Data.IsEmpty() && !Archive->HasEntry(Path))
-        {
-            return false;
-        }
-        Result.Reset();
-        Result.Append(Data.begin(), Data.end());
-        return true;
+        return Archive && Archive->ReadEntry(Path, Result);
     }
 
-    // The archive already holds the whole pak, so a ranged read avoids copying the whole entry.
     bool FPakFileSystem::ReadFileRange(TVector<uint8>& Result, FStringView Path, int64 Offset, int64 Size)
     {
         Result.Reset();
-
-        if (!Archive)
-        {
-            return false;
-        }
-
-        TSpan<const uint8> Data = Archive->ReadEntry(Path);
-        if (Data.IsEmpty() && !Archive->HasEntry(Path))
-        {
-            return false;
-        }
-
-        Result.Reset();
-        if (Offset < 0 || Size <= 0 || Offset >= Data.Num())
-        {
-            return true;
-        }
-
-        const int64 Remaining = Data.Num() - Offset;
-        const int64 ToRead    = Size < Remaining ? Size : Remaining;
-        Result.Append(Data.GetData() + Offset, static_cast<int32>(ToRead));
-        return true;
+        return Archive && Archive->ReadEntryRange(Path, Offset, Size, Result);
     }
 
     bool FPakFileSystem::ReadFile(FString& OutString, FStringView Path)
     {
-        if (!Archive)
+        TVector<uint8> Bytes;
+        if (!ReadFile(Bytes, Path))
         {
             return false;
         }
-        TSpan<const uint8> Data = Archive->ReadEntry(Path);
-        if (Data.IsEmpty() && !Archive->HasEntry(Path))
-        {
-            return false;
-        }
-        OutString = FStringView(reinterpret_cast<const char*>(Data.GetData()), Data.Num());
+        OutString = FStringView(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
         return true;
     }
 

@@ -618,4 +618,28 @@ namespace Lumina
         PROPERTY(Editable, Category = "General")
         bool bAutoReload = true;
     };
+
+    // Pin and wire sizes on every node graph canvas.
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Node Graph", Category = "Editor")
+    class CNodeGraphSettings : public CDeveloperSettings
+    {
+        GENERATED_BODY()
+    public:
+
+        // Radius of a data pin, in canvas units.
+        PROPERTY(Editable, Category = "Pins", ClampMin = 3.0f, ClampMax = 8.0f)
+        float PinRadius = 5.0f;
+
+        // Radius of an execution pin, which reads best a little larger than the data pins beside it.
+        PROPERTY(Editable, Category = "Pins", ClampMin = 3.0f, ClampMax = 8.0f)
+        float ExecutionPinRadius = 6.5f;
+
+        // Width of a wire between data pins, in canvas units.
+        PROPERTY(Editable, Category = "Wires", ClampMin = 1.0f, ClampMax = 6.0f)
+        float WireThickness = 2.5f;
+
+        // Width of a wire between execution pins.
+        PROPERTY(Editable, Category = "Wires", ClampMin = 1.0f, ClampMax = 6.0f)
+        float ExecutionWireThickness = 3.25f;
+    };
 }

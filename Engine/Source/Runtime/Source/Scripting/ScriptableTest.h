@@ -195,7 +195,7 @@ namespace Lumina
             ++DestroyCount;
             if (bReenterOnDestroy)
             {
-                ConditionalBeginDestroy();
+                DestroyIfUnreferenced();
             }
         }
 

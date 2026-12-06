@@ -12,7 +12,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "Data Table"; }
         FStringView GetDefaultAssetCreationName() override { return "NewDataTable"; }

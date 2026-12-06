@@ -28,6 +28,6 @@ public static class ObjectFactory
         }
 
         IntPtr Object = Native.NewObject(Class.ClassPtr, IntPtr.Zero, Name ?? string.Empty);
-        return Object == IntPtr.Zero ? null : NativeObjectMarshal.FromHandle<T>(Object);
+        return NativeObjectMarshal.FromHandedReference<T>(Object);
     }
 }

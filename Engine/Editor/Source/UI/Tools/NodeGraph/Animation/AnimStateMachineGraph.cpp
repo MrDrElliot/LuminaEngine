@@ -334,23 +334,7 @@ namespace Lumina
 
     void CAnimStateMachineGraph::ValidateGraph()
     {
-        // PostLoad reads the serialized list back to rewire pins on open, as in the other graphs.
-        Connections.Reset();
-        Connections.Reserve(16);
-
-        for (const auto& NodeRef : Nodes)
-        {
-            CEdGraphNode* Node = NodeRef.Get();
-            for (const auto& InputPinRef : Node->GetInputPins())
-            {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
-                {
-                    Connections.Add(InputPin->PinID);
-                    Connections.Add(Connection->PinID);
-                }
-            }
-        }
+        Super::ValidateGraph();
 
         // Entry wires carry no transition data, while Any State wires compile to a from-anywhere edge.
         THashSet<uint64> LiveKeys;
@@ -403,7 +387,7 @@ namespace Lumina
 
             if (FindTransition(FromNodeID, ToNodeID) == nullptr)
             {
-                CAnimStateTransition* NewTransition = NewObject<CAnimStateTransition>(GetPackage());
+                TStrongObjectPtr<CAnimStateTransition> NewTransition = NewObject<CAnimStateTransition>(GetPackage());
                 NewTransition->FromStateNodeID = FromNodeID;
                 NewTransition->ToStateNodeID   = ToNodeID;
                 Transitions.Add(NewTransition);

@@ -50,6 +50,9 @@ namespace Lumina::Input
     // Takes the action's buffered press so it acts once, returning whether there was one.
     RUNTIME_API bool ConsumeBufferedPress(const CWorld* World, const SInputActionHandle& Action);
 
+    // What a menu calls on the press that closed it, so the game below does not act on the same press later in the frame.
+    RUNTIME_API bool ConsumeAction(const CWorld* World, const SInputActionHandle& Action);
+
     //~ Prompts, which follow whichever device the player touched last.
 
     RUNTIME_API EInputDevice   GetLastUsedDevice(const CWorld* World);

@@ -35,16 +35,45 @@ namespace Lumina::DotNet
         return Result;
     }
 
+    // Whether Path lies inside Folder, however either spells its separators.
+    bool IsInFolder(FStringView Path, FStringView Folder)
+    {
+        if (Folder.IsEmpty() || Path.Len() <= Folder.Len())
+        {
+            return false;
+        }
+        auto IsSeparator = [](char Character) { return Character == '/' || Character == '\\'; };
+        // The walk reports a folder as the disk spells it, which on Windows need not be how the unit names it.
+        auto Fold = [](char Character)
+        {
+        #if defined(_WIN32)
+            return (Character >= 'A' && Character <= 'Z') ? char(Character - 'A' + 'a') : Character;
+        #else
+            return Character;
+        #endif
+        };
+        for (size_t Index = 0; Index < Folder.Len(); ++Index)
+        {
+            const char A = Path.GetData()[Index];
+            const char B = Folder.GetData()[Index];
+            if (Fold(A) != Fold(B) && !(IsSeparator(A) && IsSeparator(B)))
+            {
+                return false;
+            }
+        }
+        return IsSeparator(Path.GetData()[Folder.Len()]);
+    }
+
     // Scripts are source rather than VFS content, so a code-only plugin still gets its scripts compiled.
     template<typename TVisit>
-    void ForEachScriptSource(const FString& DiskDir, TVisit&& Visit)
+    void ForEachScriptSource(const FString& DiskDir, FStringView ExcludedDir, TVisit&& Visit)
     {
         if (DiskDir.IsEmpty() || !Filesystem::IsDirectory(DiskDir))
         {
             return;
         }
 
-        Filesystem::IterateDirectoryRecursive(DiskDir, [&Visit](const Filesystem::FDirectoryEntry& Entry)
+        Filesystem::IterateDirectoryRecursive(DiskDir, [&Visit, ExcludedDir](const Filesystem::FDirectoryEntry& Entry)
         {
             if (Entry.IsDirectory() || Entry.GetExtension() != FStringView(".cs"))
             {
@@ -52,7 +81,7 @@ namespace Lumina::DotNet
             }
 
             const FStringView P = Entry.FullPath;
-            if (P.Find("/obj/") != Constants::kIndexNone || P.Find("/bin/") != Constants::kIndexNone)
+            if (P.Find("/obj/") != Constants::kIndexNone || P.Find("/bin/") != Constants::kIndexNone || IsInFolder(P, ExcludedDir))
             {
                 return;
             }
@@ -64,7 +93,7 @@ namespace Lumina::DotNet
     {
         // Reflector bindings only mirror C++ types for scripts to use, so alone they are not scripts.
         bool bAuthoredSource = false;
-        ForEachScriptSource(Unit.DiskDir, [&bAuthoredSource](FStringView Path)
+        ForEachScriptSource(Unit.DiskDir, Unit.ExcludedDir, [&bAuthoredSource](FStringView Path)
         {
             bAuthoredSource |= !Path.EndsWith(".generated.cs");
         });
@@ -75,9 +104,9 @@ namespace Lumina::DotNet
         return !Unit.AssemblyPath.IsEmpty() && Filesystem::Exists(Unit.AssemblyPath) && !Filesystem::Exists(CompiledMarkerPath(Unit.AssemblyPath));
     }
 
-    void GatherSourcesUnder(const FString& DiskDir, TVector<FGatheredSource>& Out)
+    void GatherSources(const FScriptUnit& Unit, TVector<FGatheredSource>& Out)
     {
-        ForEachScriptSource(DiskDir, [&Out](FStringView P)
+        ForEachScriptSource(Unit.DiskDir, Unit.ExcludedDir, [&Out](FStringView P)
         {
             FGatheredSource Src;
             if (!Filesystem::ReadFile(Src.Text, P))
@@ -129,11 +158,65 @@ namespace Lumina::DotNet
         return Found;
     }
 
+    // The compiler assemblies LuminaSharp ships, which only code that never reaches a package may use.
+    void AddToolingReferences(FScriptUnit& Unit)
+    {
+        const FString ManagedDir(Paths::Combine(Paths::Parent(Platform::GetCurrentProcessPath()), "DotNet/Managed"));
+        for (const char* Assembly : { "Microsoft.CodeAnalysis.dll", "Microsoft.CodeAnalysis.CSharp.dll" })
+        {
+            FString Path = NativePath(Paths::Combine(ManagedDir, Assembly));
+            if (Filesystem::Exists(Path))
+            {
+                Unit.Declared.Assemblies.Add(Path);
+                Unit.References.Add(Move(Path));
+            }
+        }
+    }
+
+    // Adds Unit, then in the editor the unit its Scripts/Editor folder compiles into, which sees Unit, what Unit sees, and their editor halves.
+    void AddUnitWithEditorHalf(TVector<FScriptUnit>& Units, FScriptUnit Unit, const TVector<FString>& EditorOnlyDeps)
+    {
+        if (Unit.DiskDir.IsEmpty())
+        {
+            Units.Add(Move(Unit));
+            return;
+        }
+        Unit.ExcludedDir = Unit.DiskDir + "/" + kEditorScriptFolder;
+
+    #if WITH_EDITOR
+        FScriptUnit Editor;
+        Editor.Name            = Unit.Name + kEditorUnitSuffix;
+        Editor.DiskDir         = Unit.ExcludedDir;
+        Editor.BinaryDir       = Unit.BinaryDir;
+        Editor.IntermediateDir = Unit.IntermediateDir.IsEmpty() ? FString() : Unit.IntermediateDir + kEditorUnitSuffix;
+        Editor.AssemblyPath    = Unit.BinaryDir.IsEmpty() ? FString() : Unit.BinaryDir + "/" + Editor.Name + ".dll";
+        Editor.Deps            = Unit.Deps;
+        for (const FString& Dep : Unit.Deps)
+        {
+            Editor.Deps.Add(Dep + kEditorUnitSuffix);
+        }
+        Editor.Deps.Add(Unit.Name);
+        Editor.Deps.Append(EditorOnlyDeps);
+        Editor.References      = Unit.References;
+        Editor.Declared        = Unit.Declared;
+        Editor.bEditorOnly     = true;
+        AddToolingReferences(Editor);
+
+        Units.Add(Move(Unit));
+        Units.Add(Move(Editor));
+    #else
+        Units.Add(Move(Unit));
+    #endif
+    }
+
     // Each unit compiles into its OWN DLL, and a disabled plugin produces no unit at all.
     TVector<FScriptUnit> BuildScriptUnits()
     {
         TVector<FScriptUnit> Units;
         TVector<FString>     PluginNames;
+
+        // Units of EditorOnly plugins, which game scripts must not see since a package leaves them out.
+        TVector<FString>     EditorPluginNames;
 
         for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
         {
@@ -145,7 +228,7 @@ namespace Lumina::DotNet
             FScriptUnit Unit;
             Unit.Name = FString(Plugin->GetName());
             const FString PluginDir(Plugin->GetDirectory().GetData(), Plugin->GetDirectory().Len());
-            Unit.DiskDir         = PluginDir + "/Scripts";
+            Unit.DiskDir         = Plugin->GetScriptsDirectory();
             Unit.BinaryDir       = PluginDir + "/Binaries/DotNet";
             Unit.IntermediateDir = PluginDir + "/Intermediates/DotNet/" + Unit.Name;
             Unit.AssemblyPath    = Unit.BinaryDir + "/" + Unit.Name + ".dll";
@@ -156,8 +239,21 @@ namespace Lumina::DotNet
 
             ApplyScriptReferences(Unit, Plugin->GetDescriptorPath(), PluginDir);
 
+            if (Plugin->GetDescriptor().bEditorOnly)
+            {
+                for (const FPluginDependency& Dep : Plugin->GetDescriptor().Dependencies)
+                {
+                    Unit.Deps.Add(Dep.Name + kEditorUnitSuffix);
+                }
+                Unit.bEditorOnly = true;
+                AddToolingReferences(Unit);
+                EditorPluginNames.Add(Unit.Name);
+                Units.Add(Move(Unit));
+                continue;
+            }
+
             PluginNames.Add(Unit.Name);
-            Units.Add(Move(Unit));
+            AddUnitWithEditorHalf(Units, Move(Unit), {});
         }
 
         {
@@ -180,7 +276,7 @@ namespace Lumina::DotNet
                 }
             }
             Game.Deps = PluginNames;
-            Units.Add(Move(Game));
+            AddUnitWithEditorHalf(Units, Move(Game), EditorPluginNames);
         }
 
         {
@@ -192,7 +288,7 @@ namespace Lumina::DotNet
             Engine.BinaryDir       = NativePath(Paths::Combine(ExeDir, "DotNet"));
             Engine.IntermediateDir = NativePath(Paths::Combine(ExeDir, "DotNet/obj/Engine"));
             Engine.AssemblyPath    = Engine.BinaryDir + "/Engine.dll";
-            Units.Add(Move(Engine));
+            AddUnitWithEditorHalf(Units, Move(Engine), {});
         }
 
         return Units;
@@ -340,6 +436,11 @@ namespace Lumina::DotNet
         // Matches the imports ScriptCompiler adds to every runtime compile, so LoadObject<T> and bare specifiers resolve the same in the IDE.
         Xml += "    <Using Include=\"LuminaSharp.ObjectCore\" Static=\"true\" />\n";
         Xml += "    <Using Include=\"LuminaSharp.ESpecifier\" Static=\"true\" />\n";
+        // The editor half has a project of its own in that folder.
+        if (!Unit.ExcludedDir.IsEmpty())
+        {
+            Xml += "    <Compile Remove=\"" + FString(kEditorScriptFolder) + "/**\" />\n";
+        }
         Xml += "  </ItemGroup>\n";
 
         // Named as packages rather than as their restored DLLs, so the IDE restores them the usual way.
@@ -438,10 +539,11 @@ namespace Lumina::DotNet
     {
         Out.Reset();
 
+        // An editor unit holds tools rather than scripts an entity could run, so a picker never lists its files.
         TVector<FScriptUnit> Units;
         for (FScriptUnit& Unit : BuildScriptUnits())
         {
-            if (!Unit.DiskDir.IsEmpty() && Filesystem::Exists(Unit.DiskDir))
+            if (!Unit.bEditorOnly && !Unit.DiskDir.IsEmpty() && Filesystem::Exists(Unit.DiskDir))
             {
                 Units.Add(Move(Unit));
             }
@@ -465,7 +567,8 @@ namespace Lumina::DotNet
             Filesystem::IterateDirectoryRecursive(Units[UnitIndex].DiskDir, [&](const Filesystem::FDirectoryEntry& Entry)
             {
                 const FStringView Name(Entry.Name);
-                if (Entry.IsDirectory() || Name.Len() <= 3 || !EqualsIgnoreCase(Name.Mid(Name.Len() - 3), FStringView(".cs")))
+                if (Entry.IsDirectory() || Name.Len() <= 3 || !EqualsIgnoreCase(Name.Mid(Name.Len() - 3), FStringView(".cs"))
+                    || IsInFolder(Entry.FullPath, Units[UnitIndex].ExcludedDir))
                 {
                     return true;
                 }
@@ -513,7 +616,7 @@ namespace Lumina::DotNet
         {
             if (Plugin != nullptr && Plugin->IsEnabled())
             {
-                Roots.Add(FString(Plugin->GetDirectory().GetData(), Plugin->GetDirectory().Len()) + "/Scripts");
+                Roots.Add(Plugin->GetScriptsDirectory());
             }
         }
         if (Global::GEngine != nullptr)
@@ -525,7 +628,7 @@ namespace Lumina::DotNet
 
         for (const FString& Root : Roots)
         {
-            ForEachScriptSource(Root, [&OutPaths](FStringView P) { OutPaths.Emplace(P.GetData(), P.Len()); });
+            ForEachScriptSource(Root, {}, [&OutPaths](FStringView P) { OutPaths.Emplace(P.GetData(), P.Len()); });
         }
     }
 

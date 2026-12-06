@@ -17,11 +17,11 @@ namespace Lumina::RHI
     // A GPU buffer kept equal to a CPU image, so a grow is a staged verbatim copy and every offset survives it.
     struct FMirroredGPUBuffer
     {
-        FGPUAllocation  Live = {};
-        uint64          LiveBytes = 0;
+        FUniqueGPUAllocation Live = {};
+        uint64               LiveBytes = 0;
 
         // A grown copy still queued; publishing before it runs would read recycled VRAM.
-        FGPUAllocation  Pending = {};
+        FUniqueGPUAllocation Pending = {};
         uint64          PendingBytes = 0;
         uint64          PendingBatch = 0;
 
@@ -30,7 +30,6 @@ namespace Lumina::RHI
         bool Stage(const void* Image, uint64 Bytes);
         void Publish();
         void DropPending();
-        void Release();
     };
 
     // Owns the GPU material table and hands out the slot index each CMaterialInterface carries.
@@ -39,7 +38,6 @@ namespace Lumina::RHI
     public:
 
         FMaterialManager();
-        ~FMaterialManager();
         LE_NO_COPYMOVE(FMaterialManager);
 
         RUNTIME_API void AddMaterial(CMaterialInterface* Material);
@@ -112,7 +110,6 @@ namespace Lumina::RHI
     public:
 
         FMaterialCollectionManager();
-        ~FMaterialCollectionManager();
         LE_NO_COPYMOVE(FMaterialCollectionManager);
 
         // Constants::kIndexNone when the table is full; the slot reads zero until Update.
@@ -134,7 +131,7 @@ namespace Lumina::RHI
         mutable FSharedMutex                        Mutex;
         TVector<int32>                              FreeList;
         TVector<FMaterialCollectionUniforms>        Mirror;
-        FGPUAllocation                              CollectionBuffer = {};
+        FUniqueGPUAllocation                        CollectionBuffer = {};
 
         // Starts at 1, since slot 0 is the reserved zero collection.
         int32                                       HighWater = 1;

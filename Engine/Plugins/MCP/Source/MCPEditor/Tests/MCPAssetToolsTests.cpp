@@ -189,7 +189,7 @@ TEST_F(MCPAssetToolsTest, DuplicateCopiesTheSavedAssetBesideItself)
     ExpectSucceeded("assets.save", FStringView(Format(R"({{"Asset":"{}"}})", Guid)));
 
     const FString CopyPath = Format("/Game/Content/Props/{}_Copy.lasset", Name);
-    const FJsonValue Result = ExpectSucceeded("assets.duplicate", FStringView(Format(R"({{"Path":"/Game/Content/Props/{}.lasset"}})", Name)))["structuredContent"];
+    const FJsonValue Result = ExpectSucceeded("assets.duplicate", FStringView(Format(R"({{"Asset":"{}"}})", Guid)))["structuredContent"];
     EXPECT_EQ(FString(Result["Path"].AsString()), CopyPath);
     EXPECT_TRUE(VFS::Exists(FStringView(CopyPath)));
 

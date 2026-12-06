@@ -27,11 +27,6 @@ namespace Lumina
             20.0f,
             "Half width in meters of the flow that parts the ground fog around the camera.");
 
-        TConsoleVar<int32> CVarGroundFogPressureIterations(
-            "r.GroundFog.PressureIterations",
-            12,
-            "Relaxation sweeps that keep the flow from compressing the fog. Warm started, so a few go a long way.");
-
         // Fixed so a wake spreads at the same speed whatever the frame rate.
         constexpr float  kStepRate               = 60.0f;
         constexpr uint32 kMaxStepsPerFrame       = 4u;
@@ -44,31 +39,29 @@ namespace Lumina
         constexpr float  kObstacleAbove          = 0.25f;
         // Turns the swirl slider into the confinement gain the flow uses per unit of curl.
         constexpr float  kSwirlGain              = 8.0f;
-        // Texels the flow may cross in one step before the semi-Lagrangian trace starts to smear.
-        constexpr float  kMaxTexelsPerStep       = 3.0f;
+        // Texels the flow may cross in one step, held under what the column update can carry across one face.
+        constexpr float  kMaxTexelsPerStep       = 0.35f;
+        // Texels a swell may cross in one step before the centered scheme stops damping it.
+        constexpr float  kMaxSwellTexelsPerStep  = 0.5f;
+        constexpr float  kColumnSpread           = 0.08f;
         constexpr uint32 kSimGroupSize           = 8u;
         constexpr uint32 kMarchGroupSize         = 8u;
 
         enum ESimStage : uint32
         {
-            Advect     = 0,
-            Divergence = 1,
-            Jacobi     = 2,
-            Project    = 3,
+            Flow   = 0,
+            Height = 1,
         };
 
         struct FGroundFogSimPC
         {
-            RHI::TGPUSpan<FGPUGroundFogSim> Params;
+            RHI::TGPUSpan<FGPUGroundFogSim>   Params;
+            RHI::TGPUSpan<FGPUGroundFogForce> Forces;
             uint32 Stage;
             uint32 FlowIn;
             uint32 FillIn;
             uint32 FlowOut;
             uint32 FillOut;
-            uint32 PressureIn;
-            uint32 PressureOut;
-            uint32 DivCurlIn;
-            uint32 DivCurlOut;
             uint32 Obstacles;
             uint32 _Pad0;
             uint32 _Pad1;
@@ -100,6 +93,20 @@ namespace Lumina
         };
         static_assert(sizeof(FGroundFogMarchPC) == 80, "FGroundFogMarchPC must match GroundFogMarch.slang.");
 
+        struct FGroundFogFilterPC
+        {
+            uint32 Source;
+            uint32 SourceDepth;
+            uint32 Output;
+            uint32 Width;
+
+            uint32 Height;
+            uint32 _Pad0;
+            uint32 _Pad1;
+            uint32 _Pad2;
+        };
+        static_assert(sizeof(FGroundFogFilterPC) == 32, "FGroundFogFilterPC must match GroundFogFilter.slang.");
+
         FVector4 MatrixRow(const FMatrix4& Matrix, int32 Row)
         {
             return FVector4(Matrix[0][Row], Matrix[1][Row], Matrix[2][Row], Matrix[3][Row]);
@@ -120,7 +127,7 @@ namespace Lumina
             {
                 return;
             }
-            RetireSceneImage(Image);
+            Image.Release();
 
             RHI::FTextureDesc Desc;
             Desc.Type      = RHI::ETextureType::Tex2D;
@@ -138,6 +145,7 @@ namespace Lumina
 
         FFrameData::FGroundFog& Out = Frame.GroundFog;
         Out.Layers.Reset();
+        Out.Forces.Reset();
         Out.bSimulate               = false;
         Out.bReset                  = false;
         Out.Steps                   = 0u;
@@ -266,9 +274,30 @@ namespace Lumina
         Sim.Displacement = Driver->DisplacementStrength;
         Sim.Vorticity    = Driver->Swirl * kSwirlGain;
         Sim.MaxSpeed     = kMaxTexelsPerStep * State.TexelWorld / Dt;
+        const float SwellSpeed = Math::Min(Driver->FlowSpeed, kMaxSwellTexelsPerStep * State.TexelWorld / Dt);
+        Sim.Gravity      = SwellSpeed * SwellSpeed;
+        Sim.Spread       = kColumnSpread;
+        Sim.bSettle      = Out.bReset ? 1u : 0u;
+
+        const float BandMiddle = DriverBase + Driver->Thickness * 0.5f;
+        Registry.View<ECS::Read<SGroundFogForceComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
+            [&](const SGroundFogForceComponent& Force, const SGlobalTransformComponent& Transform)
+        {
+            const FVector3 Location = Transform.GetLocation();
+            const float    Radius   = Math::Max(Force.Radius, 0.1f);
+            const float    Reach    = 1.0f - Math::Abs(Location.y - BandMiddle) / (Radius + Driver->Thickness * 0.5f);
+            if (!Force.bEnabled || Reach <= 0.0f || (uint32)Out.Forces.Num() >= GGroundFogMaxForces)
+            {
+                return;
+            }
+
+            const FVector3 Forward = Transform.GetForward();
+            FGPUGroundFogForce& Item = Out.Forces.EmplaceGetRef();
+            Item.Center = FVector4(Location.x, Location.z, 1.0f / Radius, Force.FogRate * Reach);
+            Item.Push   = FVector4(Forward.x * Force.Blow, Forward.z * Force.Blow, Force.Push, Force.Spin) * Reach;
+        });
 
         Out.Steps            = Steps;
-        Out.JacobiIterations = (uint32)Math::Clamp(CVarGroundFogPressureIterations.GetValue(), 1, 64);
         Out.InputParity      = State.Parity;
         Out.OutputParity     = State.Parity ^ (Steps & 1u);
         State.Parity         = Out.OutputParity;
@@ -323,7 +352,7 @@ namespace Lumina
 
         if (!State.Obstacles.IsValid() || State.Obstacles.GetSizeX() != Fog.Sim.Resolution)
         {
-            RetireSceneImage(State.Obstacles);
+            State.Obstacles.Release();
 
             RHI::FTextureDesc Desc;
             Desc.Type      = RHI::ETextureType::Tex2D;
@@ -387,9 +416,6 @@ namespace Lumina
         EnsureImage(State.Flow[1],     Resolution, EFormat::RGBA16_FLOAT, "GroundFog.Flow1");
         EnsureImage(State.Fill[0],     Resolution, EFormat::RGBA16_FLOAT, "GroundFog.Fill0");
         EnsureImage(State.Fill[1],     Resolution, EFormat::RGBA16_FLOAT, "GroundFog.Fill1");
-        EnsureImage(State.Pressure[0], Resolution, EFormat::R16_FLOAT,    "GroundFog.Pressure0");
-        EnsureImage(State.Pressure[1], Resolution, EFormat::R16_FLOAT,    "GroundFog.Pressure1");
-        EnsureImage(State.DivCurl,     Resolution, EFormat::RG16_FLOAT,   "GroundFog.DivCurl");
 
         SCENE_GPU_SCOPE(CL, "Ground Fog Flow");
 
@@ -397,14 +423,12 @@ namespace Lumina
         {
             // Rest is still air with the layer standing at its full thickness and nothing in it.
             constexpr float Still[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            constexpr float Full[4]  = { 1.0f, 0.0f, 0.0f, 0.0f };
+            constexpr float Full[4]  = { 1.0f, 0.0f, 0.0f, 1.0f };
             for (uint32 Index = 0; Index < 2u; ++Index)
             {
                 RHI::CmdClearTexture(CL, State.Flow[Index].Texture, Still);
                 RHI::CmdClearTexture(CL, State.Fill[Index].Texture, Full);
-                RHI::CmdClearTexture(CL, State.Pressure[Index].Texture, Still);
             }
-            State.PressureParity = 0u;
             Barriers::TransferToCompute(CL);
         }
 
@@ -412,14 +436,14 @@ namespace Lumina
                                ? (uint32)State.Obstacles.GetResourceID() : Constants::kIndexNoneU32;
         const uint32 Groups    = Resolution / kSimGroupSize;
 
-        FGPUGroundFogSim FirstStep = Fog.Sim;
-        // A cleared state has no last occupancy, so whatever already stands in the fog would read as having just stepped in.
-        FirstStep.Displacement = Fog.bReset ? 0.0f : Fog.Sim.Displacement;
         FGPUGroundFogSim LaterStep = Fog.Sim;
         LaterStep.Shift   = FIntVector2(0);
         LaterStep.bIngest = 0u;
-        const RHI::TGPUSpan<FGPUGroundFogSim> FirstParams(RHI::CopyTransientArray(&FirstStep, 1));
-        const RHI::TGPUSpan<FGPUGroundFogSim> LaterParams(RHI::CopyTransientArray(&LaterStep, 1));
+        LaterStep.bSettle = 0u;
+        const RHI::TGPUSpan<FGPUGroundFogSim>   FirstParams(RHI::CopyTransientArray(&Fog.Sim, 1));
+        const RHI::TGPUSpan<FGPUGroundFogSim>   LaterParams(RHI::CopyTransientArray(&LaterStep, 1));
+        const RHI::TGPUSpan<FGPUGroundFogForce> Forces = Fog.Forces.IsEmpty() ? RHI::TGPUSpan<FGPUGroundFogForce>()
+                                                       : RHI::TGPUSpan<FGPUGroundFogForce>(RHI::CopyTransientArray(Fog.Forces.GetData(), Fog.Forces.Num()));
 
         const auto Dispatch = [&](FGroundFogSimPC& PC)
         {
@@ -434,33 +458,18 @@ namespace Lumina
 
             FGroundFogSimPC PC = {};
             PC.Params    = Step == 0u ? FirstParams : LaterParams;
+            PC.Forces    = Forces;
             PC.Obstacles = Step == 0u ? Obstacles : Constants::kIndexNoneU32;
 
-            PC.Stage   = ESimStage::Advect;
+            PC.Stage   = ESimStage::Flow;
             PC.FlowIn  = (uint32)State.Flow[Input].GetResourceID();
             PC.FillIn  = (uint32)State.Fill[Input].GetResourceID();
             PC.FlowOut = (uint32)State.Flow[Output].GetMipUAVIndex(0);
             PC.FillOut = (uint32)State.Fill[Output].GetMipUAVIndex(0);
             Dispatch(PC);
 
-            PC.Stage      = ESimStage::Divergence;
-            PC.FlowIn     = (uint32)State.Flow[Output].GetResourceID();
-            PC.FillIn     = (uint32)State.Fill[Output].GetResourceID();
-            PC.DivCurlOut = (uint32)State.DivCurl.GetMipUAVIndex(0);
-            Dispatch(PC);
-
-            PC.Stage     = ESimStage::Jacobi;
-            PC.DivCurlIn = (uint32)State.DivCurl.GetResourceID();
-            for (uint32 Iteration = 0; Iteration < Fog.JacobiIterations; ++Iteration)
-            {
-                PC.PressureIn  = (uint32)State.Pressure[State.PressureParity].GetResourceID();
-                PC.PressureOut = (uint32)State.Pressure[State.PressureParity ^ 1u].GetMipUAVIndex(0);
-                Dispatch(PC);
-                State.PressureParity ^= 1u;
-            }
-
-            PC.Stage      = ESimStage::Project;
-            PC.PressureIn = (uint32)State.Pressure[State.PressureParity].GetResourceID();
+            PC.Stage  = ESimStage::Height;
+            PC.FlowIn = (uint32)State.Flow[Output].GetResourceID();
             Dispatch(PC);
 
             Input = Output;
@@ -484,10 +493,13 @@ namespace Lumina
             return;
         }
 
-        static const FShaderH CS = FShaderLibrary::Get("GroundFogMarch.slang");
-        const FSceneImage& Output      = GetNamedImage(ENamedImage::GroundFog);
+        static const FShaderH CS       = FShaderLibrary::Get("GroundFogMarch.slang");
+        static const FShaderH FilterCS = FShaderLibrary::Get("GroundFogFilter.slang");
+        const FSceneImage& Output      = GetNamedImage(ENamedImage::GroundFogRaw);
         const FSceneImage& OutputDepth = GetNamedImage(ENamedImage::GroundFogDepth);
-        if (!CS || !Output.IsValid() || !OutputDepth.IsValid() || Output.GetMipUAVIndex(0) < 0 || OutputDepth.GetMipUAVIndex(0) < 0)
+        const FSceneImage& Filtered    = GetNamedImage(ENamedImage::GroundFog);
+        if (!CS || !FilterCS || !Output.IsValid() || !OutputDepth.IsValid() || !Filtered.IsValid()
+            || Output.GetMipUAVIndex(0) < 0 || OutputDepth.GetMipUAVIndex(0) < 0 || Filtered.GetMipUAVIndex(0) < 0)
         {
             return;
         }
@@ -521,7 +533,19 @@ namespace Lumina
 
         RHI::Barriers::ComputeToCompute(CL);
 
-        AtmosphereTerms.GroundFogIndex      = (uint32)Output.GetResourceID();
+        FGroundFogFilterPC FilterPC = {};
+        FilterPC.Source      = (uint32)Output.GetResourceID();
+        FilterPC.SourceDepth = (uint32)OutputDepth.GetResourceID();
+        FilterPC.Output      = (uint32)Filtered.GetMipUAVIndex(0);
+        FilterPC.Width       = PC.TraceW;
+        FilterPC.Height      = PC.TraceH;
+        DispatchCompute(CL, FilterCS, FilterPC,
+                        RenderUtils::GetGroupCount(PC.TraceW, kMarchGroupSize),
+                        RenderUtils::GetGroupCount(PC.TraceH, kMarchGroupSize), 1);
+
+        RHI::Barriers::ComputeToCompute(CL);
+
+        AtmosphereTerms.GroundFogIndex      = (uint32)Filtered.GetResourceID();
         AtmosphereTerms.GroundFogDepthIndex = (uint32)OutputDepth.GetResourceID();
     }
 
@@ -537,11 +561,9 @@ namespace Lumina
 
         for (uint32 Index = 0; Index < 2u; ++Index)
         {
-            RetireSceneImage(State.Flow[Index]);
-            RetireSceneImage(State.Fill[Index]);
-            RetireSceneImage(State.Pressure[Index]);
+            State.Flow[Index].Release();
+            State.Fill[Index].Release();
         }
-        RetireSceneImage(State.DivCurl);
-        RetireSceneImage(State.Obstacles);
+        State.Obstacles.Release();
     }
 }

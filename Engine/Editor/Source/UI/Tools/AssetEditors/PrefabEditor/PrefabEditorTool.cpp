@@ -42,7 +42,7 @@
 namespace Lumina
 {
     FPrefabEditorTool::FPrefabEditorTool(IEditorToolContext* Context, CObject* InAsset)
-        : FSceneEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>())
+        : FSceneEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
     {
     }
 

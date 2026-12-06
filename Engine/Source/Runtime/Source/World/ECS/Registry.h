@@ -396,9 +396,11 @@ namespace Lumina::ECS
         // The pool of the registered disabling component, whose holders every system query skips by default.
         NODISCARD FORCEINLINE const FSparseSet* FindDisablingStorage() const
         {
-            const FComponentTypeID Disabling = FComponentTypeRegistry::Get().GetDisablingComponent();
+            const FComponentTypeID Disabling = GetDisablingComponent();
             return Disabling != InvalidComponentTypeID ? FindStorage(Disabling) : nullptr;
         }
+
+        NODISCARD FORCEINLINE FComponentTypeID GetDisablingComponent() const { return ComponentTypes->GetDisablingComponent(); }
 
         NODISCARD FORCEINLINE bool IsDisabled(FEntity Entity) const
         {
@@ -706,6 +708,9 @@ namespace Lumina::ECS
         THashMap<uint64, TUniquePtr<FSparseSet>> NamedStorages;
 
         uint32 LastChangeTickCheck = 0;
+
+        // Held so the disabling component reads inline, where asking the process's type registry is a call per query lookup.
+        const FComponentTypeRegistry* ComponentTypes = &FComponentTypeRegistry::Get();
 
         FRegistryContext Context;
 

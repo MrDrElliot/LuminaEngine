@@ -39,7 +39,7 @@ namespace
 
     CScriptableTest* NewTransientScriptable()
     {
-        return NewObject<CScriptableTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        return NewObjectUnowned<CScriptableTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 }
 
@@ -62,7 +62,7 @@ TEST(ObjectTemplateInit, NewObjectTakesContainerDefaultsFromTheCDO)
 
     TScopedDefault<CEntityScriptTest, TVector<FName>> Default(&CEntityScriptTest::Values, Seeded);
 
-    CEntityScriptTest* Fresh = NewObject<CEntityScriptTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CEntityScriptTest> Fresh = NewObject<CEntityScriptTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
 
     ASSERT_EQ(Fresh->Values.Num(), 2) << "a container default did not reach the new object";
     EXPECT_EQ(Fresh->Values[0], FName("Alpha"));
@@ -80,7 +80,7 @@ TEST(ObjectTemplateInit, AnExplicitTemplateBeatsTheCDO)
     CScriptableTest* Archetype = NewTransientScriptable();
     Archetype->NativeValue = 7.0f;
 
-    CScriptableTest* Fresh = NewObjectFromTemplate<CScriptableTest>(Archetype, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CScriptableTest> Fresh = NewObjectFromTemplate<CScriptableTest>(Archetype, nullptr, NAME_None, FGuid::New(), OF_Transient);
 
     ASSERT_NE(Fresh, nullptr);
     EXPECT_FLOAT_EQ(Fresh->NativeValue, 7.0f) << "the explicit template was ignored in favor of the CDO";
@@ -102,7 +102,7 @@ TEST(ObjectConstruction, AConstructorSeesItsOwnClassNameAndPackage)
     CPackage* Package = FindObject<CPackage>("/Types/Engine");
     ASSERT_NE(Package, nullptr) << "no package to construct into, so the assertion below proves nothing";
 
-    CConstructorIdentityTest* Object = NewObject<CConstructorIdentityTest>(
+    TStrongObjectPtr<CConstructorIdentityTest> Object = NewObject<CConstructorIdentityTest>(
         Package, FName("IdentityProbe"), FGuid::New(), OF_Transient);
 
     ASSERT_NE(Object, nullptr);
@@ -141,7 +141,7 @@ TEST(ObjectDefaults, AConstructorAskingForItsOwnDefaultObjectGetsNothingRatherTh
         << "the default object's own constructor was handed one mid-build";
 
     // An ordinary instance runs the same constructor, and by then the default object is finished.
-    CSelfDefaultTest* Fresh = NewObject<CSelfDefaultTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CSelfDefaultTest> Fresh = NewObject<CSelfDefaultTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Fresh, nullptr);
     EXPECT_EQ(Fresh->OwnDefault, Cdo) << "an instance's constructor could not see the finished default object";
     EXPECT_EQ(CountDefaultObjectsOf(Class), 1) << "constructing an instance built a second default object";

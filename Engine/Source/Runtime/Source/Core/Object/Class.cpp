@@ -21,7 +21,7 @@ namespace Lumina
         CPackage* PackageObject = FindObject<CPackage>(Package);
         if (PackageObject == nullptr)
         {
-            PackageObject = NewObject<CPackage>(nullptr, Package);
+            PackageObject = NewObjectUnowned<CPackage>(nullptr, Package);
         }
         return PackageObject;
     }

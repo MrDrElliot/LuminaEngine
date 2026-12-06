@@ -23,5 +23,13 @@ namespace Lumina
         // True for a dedicated server or load-test process, which never opens a window or an audio device.
         FUNCTION()
         static bool IsHeadless();
+
+        // Named without its dashes and in any case, so -SkipTitle on the command line answers to "skiptitle".
+        FUNCTION()
+        static bool HasCommandLineSwitch(const FString& Name);
+
+        // What followed the switch, as in -map=Docks or -map Docks, and empty when the switch is absent or bare.
+        FUNCTION()
+        static FString GetCommandLineValue(const FString& Name);
     };
 }

@@ -15,6 +15,7 @@
 #include "Core/Json/Json.h"
 #include "Core/Object/Object.h"
 #include "Core/Object/Package/Package.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Core/Plugin/Plugin.h"
 #include "Core/Plugin/PluginManager.h"
 #include "Core/Serialization/Package/PackageSaver.h"
@@ -480,11 +481,33 @@ namespace Lumina
             }
         }
 
+        // All of /Game, since scripts keep the JSON they read beside them, but of a plugin only the folders a game reads, never its Source or Binaries.
+        TVector<FString> GatherLooseRoots()
+        {
+            TVector<FString> Roots;
+            Roots.Emplace("/Game");
+            for (const MountRoots::FRoot& Root : MountRoots::Gather())
+            {
+                if (Root.Kind != MountRoots::EKind::Plugin)
+                {
+                    continue;
+                }
+                for (const FStringView Folder : { MountRoots::kContent, MountRoots::kScripts, MountRoots::kShaders })
+                {
+                    if (Root.bHasContent || Folder != MountRoots::kContent)
+                    {
+                        Roots.Add(Root.Alias + "/" + FString(Folder));
+                    }
+                }
+            }
+            return Roots;
+        }
+
         // Picks up loose files loaded by name at runtime, which carry no asset-reflected references.
         int32 BundleLooseContent(FPakWriter& Writer, const TFunction<void(FStringView)>& LogFunc)
         {
             int32 Count = 0;
-            auto Walk = [&](FStringView Root)
+            for (const FString& Root : GatherLooseRoots())
             {
                 VFS::RecursiveDirectoryIterator(Root, [&](const VFS::FFileInfo& Info)
                 {
@@ -496,14 +519,6 @@ namespace Lumina
                         ++Count;
                     }
                 });
-            };
-
-            Walk("/Game"); // /Game is the project root; walking it covers loose files under both Content/ and Scripts/.
-            for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
-            {
-                if (!Plugin->IsEnabled())          continue;
-                if (!Plugin->IsContentMounted())   continue;
-                Walk(Plugin->GetMountAlias());
             }
             return Count;
         }
@@ -775,16 +790,7 @@ namespace Lumina
             }
         }
 
-        // The project root subdirs plus every enabled plugin's mount.
-        TVector<FString> ContentRoots;
-        // All of /Game, since scripts keep the JSON they read beside them or in a data folder outside Content.
-        ContentRoots.Emplace("/Game");
-        for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
-        {
-            if (!Plugin->IsEnabled())        continue;
-            if (!Plugin->IsContentMounted()) continue;
-            ContentRoots.Emplace(Plugin->GetMountAlias());
-        }
+        const TVector<FString> ContentRoots = GatherLooseRoots();
 
         // VFS walk order is OS-dependent, so sort resolved paths before adding to keep the cook reproducible.
         {

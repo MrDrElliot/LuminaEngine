@@ -9,6 +9,8 @@
 #include "MCPTextMatch.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Material/Material.h"
+#include "Assets/AssetTypes/Material/MaterialInstance.h"
+#include "Assets/AssetTypes/Textures/Texture.h"
 #include "Assets/AssetTypes/MaterialFunction/MaterialFunction.h"
 #include "Assets/Factories/Factory.h"
 #include "Core/Object/Cast.h"
@@ -146,22 +148,7 @@ namespace Lumina
                 continue;
             }
 
-            SGraphNodeInfo Info;
-            Info.Id          = Node->GetNodeID();
-            Info.Type        = FString(*Node->GetClass()->GetName().ToString());
-            Info.DisplayName = FString(Node->GetNodeDisplayName());
-            Info.X           = Node->GetNodeX();
-            Info.Y           = Node->GetNodeY();
-
-            CollectPins(Node.Get(), Info.Pins);
-
-            FJsonValue Values;
-            if (Agent::WriteStruct(Node->GetClass(), Node.Get(), Values).IsValid())
-            {
-                Info.Values = Values.ToString();
-            }
-
-            Out.Nodes.Add(Move(Info));
+            DescribeNode(Node.Get(), Out.Nodes.EmplaceGetRef());
         }
 
         return {};
@@ -305,6 +292,105 @@ namespace Lumina
 
         MarkAssetDirty(Target.Asset);
 
+        return {};
+    }
+
+    FString CMaterialToolset::Instance(const SCreateMaterialInstanceParams& In, SMaterialInstanceResult& Out)
+    {
+        using namespace MCP;
+        FFixedString Path;
+        FString Error;
+        if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
+        {
+            return Error;
+        }
+
+        CMaterialInterface* Parent = nullptr;
+        if (!ResolveEditableAsset(FStringView(In.Parent), Parent, Error))
+        {
+            return Error;
+        }
+
+        const TStrongObjectPtr<CMaterialInstance> Instance(CFactory::CreateNewOf<CMaterialInstance>(FStringView(*Path, Path.Len())));
+        if (!Instance)
+        {
+            return Lumina::Format("Could not create a material instance at {}.", Path);
+        }
+
+        if (!Instance->SetParentMaterial(Parent))
+        {
+            CFactory::DiscardNew(Instance.Get());
+            return Lumina::Format("'{}' cannot be the parent of a new instance.", In.Parent);
+        }
+
+        // A new instance never loaded, so this is what fills its parameters as a reload would.
+        Instance->PostLoad();
+
+        if (!CPackage::SavePackage(Instance->GetPackage(), Path))
+        {
+            CFactory::DiscardNew(Instance.Get());
+            return Lumina::Format("Could not save {}.", Path);
+        }
+
+        FAssetRegistry::Get().AssetCreated(Instance.Get());
+
+        Out.Path = FString(*Path);
+        Out.Guid = FString(*Instance->GetGUID().ToString());
+        return {};
+    }
+
+    FString CMaterialToolset::SetParameter(const SSetMaterialParameterParams& In)
+    {
+        using namespace MCP;
+        CMaterialInstance* Instance = nullptr;
+        FString Error;
+        if (!ResolveEditableAsset(FStringView(In.Instance), Instance, Error))
+        {
+            return Error;
+        }
+
+        FJsonValue Value;
+        if (!FJsonValue::Parse(In.Value, Value))
+        {
+            return "Value is not JSON. A texture path needs quotes.";
+        }
+
+        const FName Name(In.Parameter);
+        bool bSet = false;
+        if (Value.IsNumber())
+        {
+            bSet = Instance->SetScalarValue(Name, Value.AsFloat());
+        }
+        else if (Value.IsArray())
+        {
+            FVector4 Vector(0.0f, 0.0f, 0.0f, 1.0f);
+            const int32 Count = Math::Min(Value.Num(), 4);
+            for (int32 i = 0; i < Count; ++i)
+            {
+                Vector[i] = Value[i].AsFloat();
+            }
+            bSet = Instance->SetVectorValue(Name, Vector);
+        }
+        else if (Value.IsString())
+        {
+            CTexture* Texture = nullptr;
+            if (!ResolveEditableAsset(Value.AsString(), Texture, Error))
+            {
+                return Error;
+            }
+            bSet = Instance->SetTextureValue(Name, Texture);
+        }
+        else
+        {
+            return "Value has to be a number, an array of up to four numbers, or a quoted texture reference.";
+        }
+
+        if (!bSet)
+        {
+            return Lumina::Format("'{}' declares no parameter named '{}' of that kind.", In.Instance, In.Parameter);
+        }
+
+        MarkAssetDirty(Instance);
         return {};
     }
 

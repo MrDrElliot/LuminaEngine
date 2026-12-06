@@ -38,7 +38,17 @@ namespace Lumina
         ImU32              InnerColor = 0;
         EGraphPinShape     Shape      = EGraphPinShape::Circle;
         EGraphPinHighlight Highlight  = EGraphPinHighlight::None;
+        float              Radius     = 5.0f;
         bool               bConnected = false;
+    };
+
+    // Pin and wire sizes shared by everything a canvas draws.
+    struct FGraphStyle
+    {
+        float PinRadius              = 5.0f;
+        float ExecutionPinRadius     = 6.5f;
+        float WireThickness          = 2.5f;
+        float ExecutionWireThickness = 3.25f;
     };
 
     enum class EGraphItem : uint8
@@ -78,6 +88,12 @@ namespace Lumina
         float  SelectedBorderWidth = 2.5f;
         ImU32  Background          = IM_COL32(29, 31, 35, 245);
         ImU32  Border              = IM_COL32(255, 255, 255, 30);
+
+        // A pin row, its inline editor and a one line title share this height, so all three follow the font.
+        static float RowHeight() { return ImGui::GetFrameHeight(); }
+
+        // The width of an inline editor showing this many numbers side by side.
+        static float EditorWidth(int32 Components) { return ImGui::GetFontSize() * 2.5f * (float)(Components + 1); }
     };
 
     struct FGraphContextRequest

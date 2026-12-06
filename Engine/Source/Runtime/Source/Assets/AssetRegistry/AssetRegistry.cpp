@@ -8,6 +8,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Object/Package/Package.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Core/Plugin/Plugin.h"
 #include "Core/Plugin/PluginManager.h"
 #include "Core/Serialization/Archiver.h"
@@ -186,25 +187,10 @@ namespace Lumina
             }
         };
 
-        WalkedRoots.Emplace(FFixedString("/Engine/Resources/Content"));
-        VFS::RecursiveDirectoryIterator("/Engine/Resources/Content", Callback);
-
-        WalkedRoots.Emplace(FFixedString("/Game/Content"));
-        VFS::RecursiveDirectoryIterator("/Game/Content", Callback);
-        
-        for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
+        for (const FString& Root : MountRoots::Folders(MountRoots::kContent))
         {
-            if (!Plugin->IsEnabled())
-            {
-                continue;
-            }
-            if (!Plugin->IsContentMounted())
-            {
-                continue;
-            }
-            const FString MountAlias = Plugin->GetMountAlias();
-            WalkedRoots.Emplace(FFixedString(*MountAlias));
-            VFS::RecursiveDirectoryIterator(MountAlias, Callback);
+            WalkedRoots.Emplace(FFixedString(*Root));
+            VFS::RecursiveDirectoryIterator(Root, Callback);
         }
 
         // Snapshotted so completion can reap cache entries whose files no longer exist under a walked root.
@@ -797,15 +783,7 @@ namespace Lumina
         LUMINA_MEMORY_SCOPE("Asset Registry");
         LUMINA_PROFILE_SCOPE();
 
-        TVector<FFixedString> Roots;
-        Roots.Emplace(FFixedString("/Engine/Resources/Content"));
-        Roots.Emplace(FFixedString("/Game/Content"));
-        for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
-        {
-            if (!Plugin->IsEnabled())        continue;
-            if (!Plugin->IsContentMounted()) continue;
-            Roots.Emplace(FFixedString(*Plugin->GetMountAlias()));
-        }
+        const TVector<FString> Roots = MountRoots::Folders(MountRoots::kContent);
 
         FTextAssetMap Rebuilt;
         const TextAssetSidecar::FContentRootList SidecarRoots = TextAssetSidecar::GatherContentRoots();
@@ -837,9 +815,9 @@ namespace Lumina
             }
         };
 
-        for (const FFixedString& Root : Roots)
+        for (const FString& Root : Roots)
         {
-            VFS::RecursiveDirectoryIterator(FStringView(*Root, Root.Len()), Callback);
+            VFS::RecursiveDirectoryIterator(Root, Callback);
         }
 
         FWriteScopeLock Lock(TextAssetsMutex);

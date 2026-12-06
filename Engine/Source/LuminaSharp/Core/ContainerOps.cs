@@ -1,10 +1,11 @@
 namespace LuminaSharp;
 
-// Prefixes of the native FVectorOps and FMapOps, kept at the same offsets since native only appends to them.
+// The native FVectorOps and FMapOps tables field for field, which the layout validator checks at boot.
 
 #pragma warning disable CS0649 // fields are populated by overlaying native memory, not managed assignment
 
 // Mirror of native Lumina::FVectorOps. Num is a plain read on every table, so it skips the GC transition.
+[NativeLayout("FVectorOps")]
 internal unsafe struct VectorOps
 {
     public delegate* unmanaged[Cdecl, SuppressGCTransition]<void*, int> Num;
@@ -26,6 +27,7 @@ internal unsafe struct VectorOps
 }
 
 // Mirror of native Lumina::FMapOps, where a C++ bool return is one byte.
+[NativeLayout("FMapOps")]
 internal unsafe struct MapOps
 {
     public delegate* unmanaged[Cdecl, SuppressGCTransition]<void*, int> Num;

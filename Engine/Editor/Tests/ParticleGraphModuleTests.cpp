@@ -14,7 +14,7 @@ namespace
     template<typename T>
     T* MakeModule(const char* PackagePath)
     {
-        return NewObject<T>(CPackage::CreatePackage(PackagePath));
+        return NewObjectUnowned<T>(CPackage::CreatePackage(PackagePath));
     }
 
     template<typename T>

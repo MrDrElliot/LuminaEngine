@@ -61,6 +61,7 @@ namespace Lumina
         void OnInitialize() override;
         void Update(const FUpdateContext& UpdateContext) override;
         CEdNodeGraph* GetActiveNodeGraph() override;
+        bool CompileNodeGraph(bool& bOutSucceeded, FString& OutLog) override;
         void OnDeinitialize(const FUpdateContext& UpdateContext) override;
         void SetupWorldForTool() override;
 

@@ -347,8 +347,8 @@ TEST(CommandBus, ThreadOutsideTheSchedulerRecordsWhileTheMainThreadFlushes)
 TEST(CommandBus, AttachDetachAndReparentFromAParallelSystemWaitForTheFlush)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CAnimationSubsystem* Animation = NewObject<CAnimationSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CAnimationSubsystem* Animation = NewObjectUnowned<CAnimationSubsystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Animation->SetOwningWorld(World);
 
     ECS::FRegistry& Registry = World->GetEntityRegistry();

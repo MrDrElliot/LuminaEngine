@@ -67,8 +67,6 @@ namespace Lumina
         uint32                  _Pad    = 0;
     };
 
-    static_assert(sizeof(FGameplayMessage) == 40, "FGameplayMessage must match GameplayMessageBus.cs");
-
     struct FGameplayMessagePayloadRef
     {
         uint64                  Type   = 0;

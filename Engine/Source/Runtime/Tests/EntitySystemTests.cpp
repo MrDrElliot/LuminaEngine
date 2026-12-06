@@ -53,7 +53,7 @@ namespace
     template<typename TSystem>
     CEntitySystem* AddSystem(CWorld* World)
     {
-        CEntitySystem* System = NewObject<TSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CEntitySystem* System = NewObjectUnowned<TSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         System->SetOwningWorld(World);
         System->ConfigureSystem();
         World->Systems.Add(System);
@@ -63,7 +63,7 @@ namespace
     // Both systems write the transform, so only a declared order keeps the pair out of the ambiguity report.
     CWorld* ScheduleTwoTransformWriters(bool bDeclareOrder)
     {
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         AddSystem<CEntitySystemTest>(World);
         CEntitySystem* SecondWriter = AddSystem<CEntitySystemTransformReaderTest>(World);
 
@@ -100,7 +100,7 @@ TEST(EntitySystem, ASystemAddedAfterTheFirstScheduleStillReportsItsConflict)
 {
     FCreationGate Gate;
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     AddSystem<CEntitySystemTest>(World);
     AddSystem<CEntitySystemReaderTest>(World);
     FWorldTestAccess::RebuildSystemSchedule(*World);
@@ -123,10 +123,10 @@ TEST(EntitySystem, RunsAfterASetOrdersAfterEveryMember)
 {
     FCreationGate Gate;
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CEntitySystem* Writer = NewObject<CEntitySystemTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CEntitySystem* TransformReader = NewObject<CEntitySystemTransformReaderTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CEntitySystem* Reader = NewObject<CEntitySystemReaderTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CEntitySystem* Writer = NewObjectUnowned<CEntitySystemTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CEntitySystem* TransformReader = NewObjectUnowned<CEntitySystemTransformReaderTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CEntitySystem* Reader = NewObjectUnowned<CEntitySystemReaderTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     for (CEntitySystem* System : { Writer, TransformReader, Reader })
     {
         System->SetOwningWorld(World);
@@ -151,7 +151,7 @@ TEST(EntitySystem, AnOrderNameNoSystemHasIsWarnedAboutOnce)
 {
     FCreationGate Gate;
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     CEntitySystem* System = AddSystem<CEntitySystemTest>(World);
     System->RunsAfterSystem("SEntitySystemRenamedAway");
     System->RunsAfter<CEntitySystemReaderTest>();
@@ -170,7 +170,7 @@ TEST(EntitySystem, TheFullScheduleListsIdleSystemsInDeclaredOrder)
 {
     FCreationGate Gate;
 
-    CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     CEntitySystem* Writer = AddSystem<CEntitySystemTest>(World);
     AddSystem<CEntitySystemReaderTest>(World);
     Writer->RunsAfter<CEntitySystemReaderTest>();

@@ -40,11 +40,11 @@ namespace
         FBlockoutTestWorld()
         {
             RegisterPendingTypes();
-            World = NewObject<CWorld>(nullptr, FName("BlockoutSystemTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("BlockoutSystemTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
 
-            System = NewObject<CBlockoutSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CBlockoutSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
         }

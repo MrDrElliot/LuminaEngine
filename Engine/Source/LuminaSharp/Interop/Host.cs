@@ -20,6 +20,7 @@ public static unsafe partial class Host
 
     // The loaded generation's types, for code that turns a runtime type name back into a C# type.
     internal static TypeLibrary? Library => Scripts?.Library;
+    internal static ScriptManager? Manager => Scripts;
 
     // A reload compiling on a worker thread, which the game thread swaps in once it finishes.
     private static Task<FCompiledGeneration?>? PendingCompile;

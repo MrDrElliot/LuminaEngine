@@ -10,7 +10,7 @@ namespace Lumina
     namespace Import::Textures
     {
         // Creates and cooks a texture but leaves saving and registering to the caller, so a batch import saves in one pass.
-        EDITOR_API CTexture* ImportTextureAsset(const FFixedString& PackagePath, const FTextureCookRequest& Request, ETextureGroup Group = ETextureGroup::World);
+        EDITOR_API TStrongObjectPtr<CTexture> ImportTextureAsset(const FFixedString& PackagePath, const FTextureCookRequest& Request, ETextureGroup Group = ETextureGroup::World);
     }
 
     REFLECT()

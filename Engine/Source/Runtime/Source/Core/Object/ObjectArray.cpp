@@ -5,8 +5,10 @@
 #include "Class.h"          // CField, for the shutdown type-object ordering below
 #include "Package/Package.h"
 #include "Containers/HashPrimitives.h"
+#include "Core/Templates/Align.h"
 #include "Memory/Memory.h"
 #include "Memory/MemoryTracking.h"
+#include "Memory/Swap.h"
 
 
 namespace Lumina::Object::Internal
@@ -16,7 +18,7 @@ namespace Lumina::Object::Internal
         FCObjectArray GObjectArray;
     }
 
-    void AllocateObjectPool(int32 MaxObjects) { GObjectArray.AllocateObjectPool(MaxObjects); }
+    void AllocateObjectPool() { GObjectArray.AllocateObjectPool(); }
     void BeginShutdown() { GObjectArray.BeginShutdown(); }
     void Shutdown() { GObjectArray.Shutdown(); }
     FObjectHandle AllocateObject(CObjectBase* Object) { return GObjectArray.AllocateObject(Object); }
@@ -26,11 +28,12 @@ namespace Lumina::Object::Internal
     FObjectHandle GetHandleByObject(const CObjectBase* Object) { return GObjectArray.GetHandleByObject(Object); }
     FObjectHandle GetHandleByIndex(int32 Index) { return GObjectArray.GetHandleByIndex(Index); }
     FCObjectEntry* GetEntry(const CObjectBase* Object) { return GObjectArray.GetEntry(Object); }
-    bool ReleaseStrongRefEntry(FCObjectEntry* Entry, const CObjectBase* Expected) { return GObjectArray.ReleaseStrongRefEntry(Entry, Expected); }
+    bool ReleaseStrongRefEntry(FCObjectEntry* Entry, uint32 GenerationTag) { return GObjectArray.ReleaseStrongRefEntry(Entry, GenerationTag); }
     bool ReleaseStrongRef(CObjectBase* Object) { return GObjectArray.ReleaseStrongRef(Object); }
+    void FlushPendingDestroys() { GObjectArray.FlushPendingDestroys(); }
     CObjectBase* TryAddStrongRef(const FObjectHandle& Handle) { return GObjectArray.TryAddStrongRef(Handle); }
-    bool ConditionalDestroy(CObjectBase* Object) { return GObjectArray.ConditionalDestroy(Object); }
-    bool ForceDestroy(CObjectBase* Object) { return GObjectArray.ForceDestroy(Object); }
+    bool ConditionalDestroy(CObjectBase* Object) { return GObjectArray.DestroyClaimed(Object, false, "ConditionalDestroy"); }
+    bool ForceDestroy(CObjectBase* Object) { return GObjectArray.DestroyClaimed(Object, true, "ForceDestroy"); }
     bool TryClaimDestroyForShutdown(CObjectBase* Object) { return GObjectArray.TryClaimDestroyForShutdown(Object); }
     int32 GetStrongRefCountByIndex(int32 Index) { return GObjectArray.GetStrongRefCountByIndex(Index); }
     int32 GetNumAliveObjects() { return GObjectArray.GetNumAliveObjects(); }
@@ -38,107 +41,71 @@ namespace Lumina::Object::Internal
     bool IsShuttingDown() { return GObjectArray.IsShuttingDown(); }
     TVector<IObjectReferenceProvider*>& GetReferenceProviders() { return GObjectArray.GetReferenceProviders(); }
 
-    void FChunkedFixedCObjectArray::Initialize(int32 InMaxElements)
+    void FCObjectEntryTable::Initialize(int32 InMaxElements)
     {
-        DEBUG_ASSERT(Objects == nullptr, "Already initialized!");
+        DEBUG_ASSERT(Entries == nullptr, "Already initialized!");
         DEBUG_ASSERT(InMaxElements > 100);
-    
-        MaxElements = InMaxElements;
-        MaxChunks   = (InMaxElements + NumElementsPerChunk - 1) / NumElementsPerChunk;
-        NumChunks   = 0;
+
+        MaxElements = Align(InMaxElements, EntriesPerCommit);
         NumElements = 0;
-    
-        Objects = Memory::NewArray<FCObjectEntry*>(MaxChunks);
-        Memory::Memzero(Objects, MaxChunks * sizeof(FCObjectEntry*));  // NOLINT(bugprone-multi-level-implicit-pointer-conversion)
+        NumCommitted = 0;
+
+        const size_t Bytes = (size_t)MaxElements * sizeof(FCObjectEntry);
+        ASSERT(Bytes <= (1ull << kEntryOffsetBits), "{} CObjects do not fit the offset bits a strong reference keeps.", MaxElements);
+
+        // Over-reserved by the alignment, which costs address space only, so the table can start on it.
+        constexpr size_t Alignment = 1ull << kEntryTableAlignShift;
+        ReservedBytes = Bytes + Alignment;
+        Reservation = Memory::VirtualReserve(ReservedBytes);
+        ASSERT(Reservation != nullptr, "Could not reserve address space for {} CObjects.", MaxElements);
+
+        Entries = reinterpret_cast<FCObjectEntry*>(Align((uintptr_t)Reservation, (uintptr_t)Alignment));
+        ASSERT((uintptr_t)Entries + Bytes <= (1ull << kUserAddressBits), "The CObject entry table was reserved above the range a strong reference packs.");
     }
 
-    void FChunkedFixedCObjectArray::Shutdown()
+    void FCObjectEntryTable::Shutdown()
     {
-        if (Objects)
-        {
-            for (int32 i = 0; i < NumChunks; ++i)
-            {
-                if (Objects[i])
-                {
-                    Memory::DeleteArray(Objects[i]);
-                    Objects[i] = nullptr;
-                }
-            }
-    
-            Memory::DeleteArray(Objects);
-            Objects = nullptr;
-        }
-    
+        Memory::VirtualRelease(Reservation, ReservedBytes);
+        Reservation = nullptr;
+        ReservedBytes = 0;
+        Entries = nullptr;
         MaxElements = 0;
         NumElements = 0;
-        MaxChunks = 0;
-        NumChunks = 0;
+        NumCommitted = 0;
     }
 
-    void FChunkedFixedCObjectArray::EnsureChunkFor(int32 Index)
+    void FCObjectEntryTable::EnsureCommitted(int32 Index)
     {
-        const int32 ChunkIndex = Index / NumElementsPerChunk;
-        if (ChunkIndex < NumChunks)
+        if (Index < NumCommitted.load(std::memory_order_acquire))
         {
             return;
         }
 
-        LUMINA_MEMORY_SCOPE("CObject");
-        FScopeLock Lock(AllocationMutex);
-        while (NumChunks <= ChunkIndex && NumChunks < MaxChunks)
+        FScopeLock Lock(CommitMutex);
+        int32 Committed = NumCommitted.load(std::memory_order_relaxed);
+        while (Committed <= Index && Committed < MaxElements)
         {
-            Objects[NumChunks] = Memory::NewArray<FCObjectEntry>(NumElementsPerChunk);
-            // A reader that sees the count must also see the zeroed chunk behind the pointer.
-            std::atomic_thread_fence(std::memory_order_release);
-            ++NumChunks;
+            FCObjectEntry* Run = Entries + Committed;
+            if (!Memory::VirtualCommit(Run, EntriesPerCommit * sizeof(FCObjectEntry)))
+            {
+                PANIC("Could not commit memory for CObject entries {} to {}.", Committed, Committed + EntriesPerCommit);
+            }
+            for (int32 Offset = 0; Offset < EntriesPerCommit; ++Offset)
+            {
+                new (Run + Offset) FCObjectEntry();
+            }
+            Committed += EntriesPerCommit;
+            NumCommitted.store(Committed, std::memory_order_release);
         }
     }
 
-    const FCObjectEntry* FChunkedFixedCObjectArray::GetItem(int32 Index) const
-    {
-        if (Index < 0 || Index >= MaxElements)
-        {
-            return nullptr;
-        }
-    
-        const int32 ChunkIndex = Index / NumElementsPerChunk;
-        const int32 SubIndex = Index % NumElementsPerChunk;
-    
-        if (ChunkIndex >= NumChunks || !Objects[ChunkIndex])
-        {
-            return nullptr;
-        }
-    
-        return &Objects[ChunkIndex][SubIndex];
-    }
-
-    FCObjectEntry* FChunkedFixedCObjectArray::GetItem(int32 Index)
-    {
-        if (Index < 0 || Index >= MaxElements)
-        {
-            return nullptr;
-        }
-    
-        const int32 ChunkIndex = Index / NumElementsPerChunk;
-        const int32 SubIndex = Index % NumElementsPerChunk;
-            
-        if (ChunkIndex >= NumChunks || !Objects[ChunkIndex])
-        {
-            return nullptr;
-        }
-            
-        return &Objects[ChunkIndex][SubIndex];
-    }
-
-    void FCObjectArray::AllocateObjectPool(int32 InMaxCObjects)
+    void FCObjectArray::AllocateObjectPool()
     {
         LUMINA_MEMORY_SCOPE("CObject");
         DEBUG_ASSERT(!bInitialized && "Object pool already allocated!");
 
-        const int32 MaxObjects = Math::Max(1000, InMaxCObjects);
-        
-        ChunkedArray.Initialize(MaxObjects);
-            
+        EntryTable.Initialize(MaxObjects);
+
         for (FSlotShard& Shard : SlotShards)
         {
             Shard.QuarantinedIndices.Reserve(QuarantineCapacity);
@@ -149,15 +116,14 @@ namespace Lumina::Object::Internal
 
     void FCObjectArray::BeginShutdown()
     {
-        FRecursiveScopeLock Lock(Mutex);
-        bShuttingDown = true;
+        FlushPendingDestroys();
+        bShuttingDown.store(true, std::memory_order_release);
     }
 
     void FCObjectArray::Shutdown()
     {
-        FRecursiveScopeLock Lock(Mutex);
-
-        bShuttingDown = true;
+        FlushPendingDestroys();
+        bShuttingDown.store(true, std::memory_order_release);
 
         // Freed indices are recycled, so index order alone cannot keep a class alive past its instances.
         auto DestroyPass = [this](bool bTypeObjects)
@@ -177,7 +143,7 @@ namespace Lumina::Object::Internal
             {
                 if (GetObjectByIndex(Entry.Key) == Entry.Value)
                 {
-                    Entry.Value->BeginDestroyForShutdown();
+                    Entry.Value->RunOnDestroy();
                 }
             }
 
@@ -196,7 +162,7 @@ namespace Lumina::Object::Internal
         // Anything the two passes created on their way out (a type object minted during an OnDestroy, say).
         ForEachObject([](CObjectBase* Object, int32)
         {
-            Object->BeginDestroyForShutdown();
+            Object->RunOnDestroy();
         });
 
         ForEachObject([](CObjectBase* Object, int32)
@@ -204,7 +170,7 @@ namespace Lumina::Object::Internal
             Object->FinishDestroyForShutdown();
         });
 
-        ChunkedArray.Shutdown();
+        EntryTable.Shutdown();
         for (FSlotShard& Shard : SlotShards)
         {
             FScopeLock ShardLock(Shard.Mutex);
@@ -260,12 +226,12 @@ namespace Lumina::Object::Internal
 
         if (Index == Constants::kIndexNone)
         {
-            Index = ChunkedArray.ClaimFreshIndex();
+            Index = EntryTable.ClaimFreshIndex();
             if (Index != Constants::kIndexNone)
             {
-                ChunkedArray.EnsureChunkFor(Index);
+                EntryTable.EnsureCommitted(Index);
 
-                FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+                FCObjectEntry* Item = EntryTable.GetItem(Index);
                 DEBUG_ASSERT(Item != nullptr);
 
                 constexpr int32 Generation = 1;
@@ -279,7 +245,7 @@ namespace Lumina::Object::Internal
             ASSERT(Index != Constants::kIndexNone, "Object pool capacity exceeded!");
         }
 
-        FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+        FCObjectEntry* Item = EntryTable.GetItem(Index);
         DEBUG_ASSERT(Item != nullptr);
         DEBUG_ASSERT(Item->GetObj() == nullptr);
 
@@ -297,7 +263,7 @@ namespace Lumina::Object::Internal
         DEBUG_ASSERT(bInitialized, "Object pool not initialized!");
 
         // Nothing else can reach the slot until it is pushed below, so the entry is reset outside the lock.
-        FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+        FCObjectEntry* Item = EntryTable.GetItem(Index);
         DEBUG_ASSERT(Item != nullptr);
         DEBUG_ASSERT(Item->GetObj() != nullptr);
 
@@ -321,7 +287,7 @@ namespace Lumina::Object::Internal
 
     void FCObjectArray::AddReinstanceRedirects(const THashMap<FObjectHandle, FObjectHandle>& Redirects)
     {
-        TScopeLock<FRecursiveMutex> Lock(Mutex);
+        FWriteScopeLock Lock(RedirectMutex);
 
         // Every entry stays one hop, and one whose target died without being reinstanced can never resolve again.
         ReinstanceRedirects.RemoveAll([&](auto& Entry)
@@ -331,7 +297,7 @@ namespace Lumina::Object::Internal
                 Entry.Value = *Next;
                 return false;
             }
-            const FCObjectEntry* Item = ChunkedArray.GetItem(Entry.Value.Index);
+            const FCObjectEntry* Item = EntryTable.GetItem(Entry.Value.Index);
             return Item == nullptr || Item->GetGeneration() != Entry.Value.Generation;
         });
 
@@ -342,29 +308,46 @@ namespace Lumina::Object::Internal
                 ReinstanceRedirects.Add(From, To);
             }
         }
+        bHasRedirects.store(!ReinstanceRedirects.IsEmpty(), std::memory_order_release);
+    }
+
+    // The claim is set before any free and the entry is never freed, so reading it never touches object memory.
+    bool FCObjectArray::IsGone(const FCObjectEntry* Item, const CObjectBase* Object) const
+    {
+        if (Object == nullptr || Item->IsDestroyClaimed())
+        {
+            return true;
+        }
+        // The shutdown sweep marks objects a phase before it claims them, and it runs on one thread.
+        return IsShuttingDown() && Object->HasAnyFlag(OF_MarkedDestroy);
     }
 
     CObjectBase* FCObjectArray::ResolveRedirect(const FObjectHandle& Handle) const
     {
-        if (ReinstanceRedirects.IsEmpty())
+        if (!bHasRedirects.load(std::memory_order_acquire))
         {
             return nullptr;
         }
 
-        const FObjectHandle* Target = ReinstanceRedirects.Find(Handle);
-        if (Target == nullptr)
+        FObjectHandle Target;
         {
-            return nullptr;
+            FReadScopeLock Lock(RedirectMutex);
+            const FObjectHandle* Found = ReinstanceRedirects.Find(Handle);
+            if (Found == nullptr)
+            {
+                return nullptr;
+            }
+            Target = *Found;
         }
 
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Target->Index);
-        if (Item == nullptr || Item->GetGeneration() != Target->Generation)
+        const FCObjectEntry* Item = EntryTable.GetItem(Target.Index);
+        if (Item == nullptr || Item->GetGeneration() != Target.Generation)
         {
             return nullptr;
         }
 
         CObjectBase* Object = Item->GetObj();
-        return (Object != nullptr && !Object->HasAnyFlag(OF_MarkedDestroy)) ? Object : nullptr;
+        return IsGone(Item, Object) ? nullptr : Object;
     }
 
     CObjectBase* FCObjectArray::ResolveHandle(const FObjectHandle& Handle) const
@@ -374,7 +357,7 @@ namespace Lumina::Object::Internal
             return nullptr;
         }
     
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Handle.Index);
+        const FCObjectEntry* Item = EntryTable.GetItem(Handle.Index);
         if (!Item)
         {
             return nullptr;
@@ -386,18 +369,14 @@ namespace Lumina::Object::Internal
             return ResolveRedirect(Handle);
         }
 
-        // An object already marked for destruction reads as gone, matching FindObject.
+        // An object already claimed for destruction reads as gone, matching FindObject, unless a reinstance replaced it.
         CObjectBase* Object = Item->GetObj();
-        if (Object == nullptr || Object->HasAnyFlag(OF_MarkedDestroy))
-        {
-            return nullptr;
-        }
-        return Object;
+        return IsGone(Item, Object) ? ResolveRedirect(Handle) : Object;
     }
 
     CObjectBase* FCObjectArray::GetObjectByIndex(int32 Index) const
     {
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+        const FCObjectEntry* Item = EntryTable.GetItem(Index);
         return Item ? Item->GetObj() : nullptr;
     }
 
@@ -408,7 +387,7 @@ namespace Lumina::Object::Internal
 
     FObjectHandle FCObjectArray::GetHandleByIndex(int32 Index) const
     {
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+        const FCObjectEntry* Item = EntryTable.GetItem(Index);
         if (!Item || !Item->GetObj())
         {
             return FObjectHandle();
@@ -455,34 +434,36 @@ namespace Lumina::Object::Internal
             return nullptr;
         }
 
-        FCObjectEntry* Item = const_cast<FCObjectArray*>(this)->ChunkedArray.GetItem(Object->GetInternalIndex());
+        FCObjectEntry* Item = const_cast<FCObjectEntry*>(EntryTable.GetItem(Object->GetInternalIndex()));
         return (Item != nullptr && Item->GetObj() == Object) ? Item : nullptr;
     }
 
-    bool FCObjectArray::ReleaseStrongRefEntry(FCObjectEntry* Entry, const CObjectBase* Expected)
+    bool FCObjectArray::ReleaseStrongRefEntry(FCObjectEntry* Entry, uint32 GenerationTag)
     {
-        // Shutdown destroys all objects manually; skip individual release.
-        if (bShuttingDown || Entry == nullptr)
+        // The shutdown sweep frees every object itself, so a release then has nothing to decide.
+        if (IsShuttingDown() || Entry == nullptr)
         {
             return false;
         }
 
-        // Comparing addresses never dereferences Expected, so a dangling one is safe to ask about.
-        if (Entry->GetObj() != Expected)
+        // A claimed entry is as good as freed, so releasing it is the same stale reference it would be after the drain.
+        if (MakeGenerationTag(Entry->GetGeneration()) != GenerationTag || Entry->GetObj() == nullptr || Entry->IsDestroyClaimed())
         {
             const CObjectBase* Occupant = Entry->GetObj();
             const CClass* OccupantClass = Occupant != nullptr ? Occupant->GetClass() : nullptr;
-            LOG_ERROR("FCObjectArray::ReleaseStrongRefEntry: reference to freed object {} whose slot now holds "
+            LOG_ERROR("FCObjectArray::ReleaseStrongRefEntry: reference to a freed object whose slot now holds "
                       "{} ('{}'). Dropped rather than charged to the new occupant.",
-                (const void*)Expected, (const void*)Occupant,
-                OccupantClass != nullptr ? *OccupantClass->GetName() : "empty");
+                (const void*)Occupant, OccupantClass != nullptr ? *OccupantClass->GetName() : "empty");
+
+            DEBUG_ASSERT(FScopedStaleReferenceTolerance::IsTolerated(),
+                "Stale strong reference released; something outlived the object it owned a reference to.");
             return false;
         }
 
         int32 NewCount = 0;
         if (!Entry->ReleaseStrongRef(NewCount))
         {
-            ReportUnbalancedRelease("ReleaseStrongRefEntry", Expected);
+            ReportUnbalancedRelease("ReleaseStrongRefEntry", Entry->GetObj());
             return false;
         }
 
@@ -502,25 +483,48 @@ namespace Lumina::Object::Internal
         {
             return false;
         }
-        return ConditionalDestroy(Object);
+
+        FCObjectEntry* Item = EntryTable.GetItem(Object->GetInternalIndex());
+        if (!OwnsSlot(Object, Item, "DestroyReleased") || !Item->TryClaimDestroyIfUnreferenced())
+        {
+            return false;
+        }
+
+        // Claimed now, so a weak upgrade or a raw pointer cannot take it back while it waits.
+        Object->SetFlag(OF_MarkedDestroy);
+        FScopeLock Lock(PendingDestroyMutex);
+        PendingDestroys.Add(Object);
+        return true;
     }
 
-    void FCObjectArray::AddStrongRef(CObjectBase* Object)
+    void FCObjectArray::FlushPendingDestroys()
     {
-        if (Object)
+        // Swapped rather than moved, so both vectors keep their capacity across frames.
+        TVector<CObjectBase*> Batch;
+        while (true)
         {
-            FCObjectEntry* Item = ChunkedArray.GetItem(Object->GetInternalIndex());
-            if (Item != nullptr && OwnsSlot(Object, Item, "AddStrongRef"))
             {
-                Item->AddStrongRefIfAlive();
+                FScopeLock Lock(PendingDestroyMutex);
+                if (PendingDestroys.IsEmpty())
+                {
+                    return;
+                }
+                Memory::Swap(Batch, PendingDestroys);
             }
+
+            // A destroy that releases another object queues it, and the next pass takes it.
+            for (CObjectBase* Object : Batch)
+            {
+                Object->DestroyInternal();
+            }
+            Batch.Reset();
         }
     }
 
     bool FCObjectArray::ReleaseStrongRef(CObjectBase* Object)
     {
-        // Shutdown destroys all objects manually; skip individual release.
-        if (bShuttingDown)
+        // The shutdown sweep frees every object itself, so a release then has nothing to decide.
+        if (IsShuttingDown())
         {
             return false;
         }
@@ -528,7 +532,7 @@ namespace Lumina::Object::Internal
         if (Object)
         {
             // The caller still holds the ref being dropped, so reading the index is safe and only the free locks.
-            FCObjectEntry* Item = ChunkedArray.GetItem(Object->GetInternalIndex());
+            FCObjectEntry* Item = EntryTable.GetItem(Object->GetInternalIndex());
             if (Item != nullptr && OwnsSlot(Object, Item, "ReleaseStrongRef"))
             {
                 int32 NewCount = 0;
@@ -554,16 +558,16 @@ namespace Lumina::Object::Internal
             return nullptr;
         }
 
-        FCObjectEntry* Item = ChunkedArray.GetItem(Handle.Index);
+        FCObjectEntry* Item = EntryTable.GetItem(Handle.Index);
         if (!Item || Item->GetGeneration() != Handle.Generation)
         {
-            return nullptr; // freed and the slot moved on (or never existed)
+            return nullptr;
         }
 
         CObjectBase* Object = Item->GetObj();
-        if (Object == nullptr || Object->HasAnyFlag(OF_MarkedDestroy))
+        if (Object == nullptr)
         {
-            return nullptr; // being destroyed
+            return nullptr;
         }
 
         // Refused outright once the destroy is claimed, so there is no resurrection after free.
@@ -572,24 +576,14 @@ namespace Lumina::Object::Internal
             return nullptr;
         }
 
-        // No lock orders this against a free, so the slot could have changed hands since the checks above.
-        if (Item->GetGeneration() != Handle.Generation || Item->GetObj() != Object)
+        // Held now, so the object cannot be freed under the checks below, but the slot may have changed hands before the claim.
+        if (Item->GetGeneration() != Handle.Generation || Item->GetObj() != Object || IsGone(Item, Object))
         {
             int32 Unused = 0;
             (void)Item->ReleaseStrongRef(Unused);
             return nullptr;
         }
         return Object;
-    }
-
-    bool FCObjectArray::ConditionalDestroy(CObjectBase* Object)
-    {
-        return DestroyClaimed(Object, false, "ConditionalDestroy");
-    }
-
-    bool FCObjectArray::ForceDestroy(CObjectBase* Object)
-    {
-        return DestroyClaimed(Object, true, "ForceDestroy");
     }
 
     bool FCObjectArray::TryClaimDestroyForShutdown(CObjectBase* Object)
@@ -599,7 +593,7 @@ namespace Lumina::Object::Internal
             return false;
         }
 
-        FCObjectEntry* Item = ChunkedArray.GetItem(Object->GetInternalIndex());
+        FCObjectEntry* Item = EntryTable.GetItem(Object->GetInternalIndex());
         if (Item == nullptr)
         {
             return true; // never registered, so the sweep is the only thing that can reach it
@@ -620,7 +614,7 @@ namespace Lumina::Object::Internal
             return false;
         }
 
-        FCObjectEntry* Item = ChunkedArray.GetItem(Object->GetInternalIndex());
+        FCObjectEntry* Item = EntryTable.GetItem(Object->GetInternalIndex());
         if (!OwnsSlot(Object, Item, Site))
         {
             return false; // freed already, and the slot has moved on
@@ -632,20 +626,13 @@ namespace Lumina::Object::Internal
             return false;
         }
 
-        Object->SetFlag(OF_MarkedDestroy);
         Object->DestroyInternal();
         return true;
     }
 
-    bool FCObjectArray::IsReferencedByIndex(int32 Index) const
-    {
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Index);
-        return Item && Item->IsReferenced();
-    }
-
     int32 FCObjectArray::GetStrongRefCountByIndex(int32 Index) const
     {
-        const FCObjectEntry* Item = ChunkedArray.GetItem(Index);
+        const FCObjectEntry* Item = EntryTable.GetItem(Index);
         return Item ? Item->GetStrongRefCount() : 0;
     }
 
@@ -658,12 +645,12 @@ namespace Lumina::Object::Internal
             FScopeLock Lock(Shard.Mutex);
             Empty += Shard.FreeIndices.Num() + Shard.QuarantinedIndices.Num();
         }
-        return ChunkedArray.GetNumElements() - Empty;
+        return EntryTable.GetNumElements() - Empty;
     }
 
     int32 FCObjectArray::GetMaxObjects() const
     {
-        return ChunkedArray.GetMaxElements();
+        return EntryTable.GetMaxElements();
     }
 
     namespace

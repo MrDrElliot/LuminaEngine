@@ -5,22 +5,18 @@
 namespace Lumina
 {
     REFLECT()
-    class CMaterialExpression_ComponentMask : public CMaterialExpression
+    class EDITOR_API CMaterialExpression_ComponentMask : public CMaterialExpression
     {
         GENERATED_BODY()
     public:
         void BuildNode() override;
         FFixedString GetNodeCategory() const override { return "Vector"; }
-        FStringView GetNodeDisplayName() const override;
-
-    private:
-        // Mutable so the const getter can refresh it, with inline storage costing no allocation per frame.
-        mutable FFixedString CachedDisplayName;
-    public:
+        FStringView GetNodeDisplayName() const override { return "Component Mask"; }
+        FString GetNodeTitleText() const override;
+        void GetFormerDisplayNames(TVector<FStringView>& OutNames) const override;
         FStringView GetNodeTooltip() const override { return "Selects a subset of the input vector's channels (R/G/B/A)."; }
         void* GetNodeDefaultValue() override { return nullptr; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        ImVec2 GetMinNodeTitleBarSize() const override;
 
         CMaterialInput* InputPin = nullptr;
 

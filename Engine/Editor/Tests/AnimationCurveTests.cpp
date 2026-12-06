@@ -15,7 +15,7 @@ namespace
 {
     CAnimation* MakeClip(float Duration)
     {
-        CAnimation* Clip = NewObject<CAnimation>();
+        CAnimation* Clip = NewObjectUnowned<CAnimation>();
         Clip->GetAnimationResource()->Duration = Duration;
         return Clip;
     }
@@ -70,7 +70,7 @@ TEST(AnimationCurves, BlendLerpsCurveValues)
     const uint16 AlphaReg = Compiler.EmitLoadConst(0.25f);
     Compiler.EmitOutput(Compiler.EmitBlend(PoseA, PoseB, AlphaReg));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     // Walk sits at 0.5 half way through its ramp; run is a flat 10.
@@ -92,7 +92,7 @@ TEST(AnimationCurves, CurveMissingFromOneSideFadesWithTheBlend)
     const uint16 AlphaReg = Compiler.EmitLoadConst(0.25f);
     Compiler.EmitOutput(Compiler.EmitBlend(PoseA, PoseB, AlphaReg));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     EXPECT_NEAR(RunGraph(Graph, FName("HandIK")), 0.75f, 1e-4f);
@@ -110,7 +110,7 @@ TEST(AnimationCurves, GetCurveReadsTheValueOffThePose)
     const uint16 ValueReg = Compiler.EmitGetCurve(Pose, 0);
     Compiler.EmitOutput(Pose);
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     ASSERT_EQ(Graph->FindCurveIndex(FName("Speed")), 0);
@@ -140,7 +140,7 @@ TEST(AnimationCurves, SetCurveOverridesTheSampledValue)
     const uint16 Overriden = Compiler.EmitSetCurve(Pose, 0, ValueReg);
     Compiler.EmitOutput(Overriden);
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     EXPECT_NEAR(RunGraph(Graph, FName("Speed")), -2.0f, 1e-4f);
@@ -163,7 +163,7 @@ TEST(AnimationCurves, ApplyAdditiveAddsCurvesScaledByAlpha)
     const uint16 AlphaReg = Compiler.EmitLoadConst(0.5f);
     Compiler.EmitOutput(Compiler.EmitApplyAdditive(Base, Delta, AlphaReg));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     EXPECT_NEAR(RunGraph(Graph, FName("Lean")), 1.0f + 2.0f * 0.5f, 1e-4f);
@@ -206,7 +206,7 @@ TEST(AnimationCurves, StateTransitionEasesCurvesAcrossTheBlend)
     const int32 GoParam = Compiler.AddParameter(FName("Go"), EAnimGraphParamType::Float, 0.0f);
     Compiler.EmitOutput(Compiler.EmitEvalStateMachine(Move(Machine)));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     const int32 Slot = Graph->FindCurveIndex(FName("Speed"));
@@ -249,7 +249,7 @@ TEST(AnimationCurves, GraphWithoutCurvesCarriesNoCurveState)
     const uint16 TimeReg = Compiler.EmitLoadConst(0.0f);
     Compiler.EmitOutput(Compiler.EmitSampleAnim(Compiler.AddClip(Clip), TimeReg));
 
-    CAnimationGraph* Graph = NewObject<CAnimationGraph>();
+    CAnimationGraph* Graph = NewObjectUnowned<CAnimationGraph>();
     Compiler.BuildGraph(Graph);
 
     EXPECT_TRUE(Graph->CurveNames.IsEmpty());

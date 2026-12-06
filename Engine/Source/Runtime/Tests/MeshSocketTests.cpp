@@ -28,11 +28,11 @@ namespace
     FSocketRig MakeSocketRig()
     {
         FSocketRig Rig;
-        Rig.Skeleton = NewObject<CSkeleton>();
+        Rig.Skeleton = NewObjectUnowned<CSkeleton>();
         Rig.Skeleton->Sockets.Add(MakeSocket("Grip", "Hand", 1.0f));
         Rig.Skeleton->Sockets.Add(MakeSocket("Back", "Spine", 2.0f));
 
-        Rig.Mesh = NewObject<CSkeletalMesh>();
+        Rig.Mesh = NewObjectUnowned<CSkeletalMesh>();
         Rig.Mesh->Skeleton = Rig.Skeleton;
         Rig.Mesh->Sockets.Add(MakeSocket("Back", "Chest", 3.0f));
         Rig.Mesh->Sockets.Add(MakeSocket("Muzzle", "Hand", 4.0f));
@@ -77,7 +77,7 @@ TEST(MeshSocket, ActiveSocketsListTheMeshFirstAndDropShadowedSkeletonSockets)
 
 TEST(MeshSocket, MeshWithoutSkeletonResolvesOnlyItsOwnSockets)
 {
-    CSkeletalMesh* Mesh = NewObject<CSkeletalMesh>();
+    TStrongObjectPtr<CSkeletalMesh> Mesh = NewObject<CSkeletalMesh>();
     Mesh->Sockets.Add(MakeSocket("Muzzle", "Hand", 1.0f));
 
     EXPECT_NE(Mesh->FindSocket(FName("Muzzle")), nullptr);

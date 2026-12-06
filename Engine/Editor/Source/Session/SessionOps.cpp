@@ -370,7 +370,7 @@ namespace Lumina::SessionOps
         return Tool != nullptr;
     }
 
-    CPrefab* CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError)
+    TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError)
     {
         FWorldEditorTool* Tool = RequireSceneEditor(OutError);
         if (Tool == nullptr)
@@ -378,7 +378,7 @@ namespace Lumina::SessionOps
             return nullptr;
         }
         FFixedString Error;
-        CPrefab* Prefab = Tool->CreatePrefabFromSelection(Folder, Name, Error);
+        TStrongObjectPtr<CPrefab> Prefab = Tool->CreatePrefabFromSelection(Folder, Name, Error);
         OutError = FString(*Error);
         return Prefab;
     }
@@ -548,30 +548,46 @@ namespace Lumina::SessionOps
             }
             return Graph;
         }
+    }
 
-        // Walks node ids from the canvas the tab shows into nested canvases, as the animgraph tools' GraphPath does.
-        CEdNodeGraph* FindTabCanvas(FStringView Tab, const TVector<int64>& GraphPath, FString& OutError)
+    CEdNodeGraph* FindTabNodeGraph(FStringView Tab, const TVector<int64>& GraphPath, FString& OutError)
+    {
+        FEditorTool* Tool = nullptr;
+        CEdNodeGraph* Graph = FindTabGraph(Tab, OutError, &Tool);
+        for (int64 NodeID : GraphPath)
         {
-            FEditorTool* Tool = nullptr;
-            CEdNodeGraph* Graph = FindTabGraph(Tab, OutError, &Tool);
-            for (int64 NodeID : GraphPath)
+            CEdGraphNode* Node = Graph != nullptr ? Graph->FindNode(NodeID) : nullptr;
+            CEdNodeGraph* Inner = Node != nullptr ? Node->GetEnterableSubGraph() : nullptr;
+            if (Graph != nullptr && Inner == nullptr)
             {
-                CEdGraphNode* Node = Graph != nullptr ? Graph->FindNode(NodeID) : nullptr;
-                CEdNodeGraph* Inner = Node != nullptr ? Node->GetEnterableSubGraph() : nullptr;
-                if (Graph != nullptr && Inner == nullptr)
-                {
-                    OutError = Lumina::Format("Node {} is not a node with a canvas inside it.", NodeID);
-                }
-                Graph = Inner;
+                OutError = Lumina::Format("Node {} is not a node with a canvas inside it.", NodeID);
             }
-
-            // A canvas never opened has no history of its own until the tab adopts it, so its edits would not undo.
-            if (Graph != nullptr && !GraphPath.IsEmpty())
-            {
-                Tool->AdoptNodeGraph(Graph);
-            }
-            return Graph;
+            Graph = Inner;
         }
+
+        // A canvas never opened has no history of its own until the tab adopts it, so its edits would not undo.
+        if (Graph != nullptr && !GraphPath.IsEmpty())
+        {
+            Tool->AdoptNodeGraph(Graph);
+        }
+        return Graph;
+    }
+
+    bool CompileGraph(FStringView Tab, bool& bOutSucceeded, FString& OutLog, FString& OutError)
+    {
+        FEditorUI* UI = RequireUI(OutError);
+        FEditorTool* Tool = UI != nullptr ? UI->FindTab(Tab, OutError) : nullptr;
+        if (Tool == nullptr)
+        {
+            return false;
+        }
+
+        if (!Tool->CompileNodeGraph(bOutSucceeded, OutLog))
+        {
+            OutError = Lumina::Format("Tab '{}' has no graph that compiles.", Tab);
+            return false;
+        }
+        return true;
     }
 
     bool GetGraphView(FStringView Tab, FGraphView& Out, FString& OutError)
@@ -643,7 +659,7 @@ namespace Lumina::SessionOps
 
     bool CopyGraphNodes(FStringView Tab, const TVector<int64>& GraphPath, const TVector<int64>& Nodes, FString& OutText, FString& OutError)
     {
-        CEdNodeGraph* Graph = FindTabCanvas(Tab, GraphPath, OutError);
+        CEdNodeGraph* Graph = FindTabNodeGraph(Tab, GraphPath, OutError);
         if (Graph == nullptr)
         {
             return false;
@@ -669,7 +685,7 @@ namespace Lumina::SessionOps
 
     bool PasteGraphNodes(FStringView Tab, const TVector<int64>& GraphPath, FStringView Text, float X, float Y, TVector<int64>& OutNodes, FString& OutError)
     {
-        CEdNodeGraph* Graph = FindTabCanvas(Tab, GraphPath, OutError);
+        CEdNodeGraph* Graph = FindTabNodeGraph(Tab, GraphPath, OutError);
         if (Graph == nullptr)
         {
             return false;

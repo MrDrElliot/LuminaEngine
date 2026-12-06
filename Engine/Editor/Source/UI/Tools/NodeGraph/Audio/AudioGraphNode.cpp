@@ -5,6 +5,7 @@
 #include "AudioNodeGraph.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Class.h"
+#include "Core/Reflection/Type/LuminaTypes.h"
 #include "UI/Tools/NodeGraph/EdNodeGraph.h"
 #include <imgui.h>
 
@@ -32,6 +33,35 @@ namespace Lumina
         return CAudioNodeGraph::StaticClass();
     }
 
+    CEdNodeGraphPin* CAudioGraphNode::CreateMemberPin(FProperty* Member, ENodePinDirection Direction)
+    {
+        CAudioGraphPin* Pin = static_cast<CAudioGraphPin*>(CreatePin(CAudioGraphPin::StaticClass(), FString(Member->GetPropertyDisplayName()), Direction));
+        const FStringView Tooltip = Member->GetMetadata("ToolTip");
+        Pin->SetPinTooltip(FString(Tooltip));
+
+        const EPropertyTypeFlags Kind = Member->GetType();
+        switch (Kind)
+        {
+        case EPropertyTypeFlags::Float:  Pin->SetPinType(EAudioGraphType::Float); break;
+        case EPropertyTypeFlags::Bool:   Pin->SetPinType(EAudioGraphType::Bool); break;
+        case EPropertyTypeFlags::Object: Pin->SetPinType(EAudioGraphType::Wave); break;
+        case EPropertyTypeFlags::Struct:
+            Pin->SetPinType(Member->GetDesc().Type->GetStruct() == SAudioTrigger::StaticStruct() ? EAudioGraphType::Trigger : EAudioGraphType::Audio);
+            break;
+        default:                         Pin->SetPinType(EAudioGraphType::Int32); break;
+        }
+
+        if (Direction == ENodePinDirection::Input)
+        {
+            Pin->SetShouldDrawEditor(true);
+            if (Kind != EPropertyTypeFlags::Struct)
+            {
+                Pin->BindDefaultProperty(Member);
+            }
+        }
+        return Pin;
+    }
+
     CAudioGraphPin* CAudioGraphNode::CreateInputPin(const char* PinName, EAudioGraphType Type)
     {
         CAudioGraphPin* Pin = static_cast<CAudioGraphPin*>(
@@ -39,7 +69,15 @@ namespace Lumina
 
         Pin->SetPinType(Type);
         Pin->SetShouldDrawEditor(true);
-        Pin->BindDefaultProperty(GetClass()->GetProperty(PropertyNameForPin(PinName)));
+
+        // The comment on the member a pin edits says what the pin is for, so it serves as the tooltip too.
+        FProperty* Default = GetClass()->GetProperty(PropertyNameForPin(PinName));
+        Pin->BindDefaultProperty(Default);
+        if (Default != nullptr)
+        {
+            const FStringView Tooltip = Default->GetMetadata("ToolTip");
+            Pin->SetPinTooltip(FString(Tooltip));
+        }
 
         return Pin;
     }
@@ -61,26 +99,9 @@ namespace Lumina
 
     void CAudioGraphInputNode::DrawNodeBody()
     {
-        if (BuiltType == Type)
+        if (BuiltType != Type)
         {
-            return;
-        }
-
-        for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : NodePins[(uint32)ENodePinDirection::Output])
-        {
-            if (Pin.IsValid())
-            {
-                Pin->ClearConnections();
-            }
-        }
-
-        NodePins[(uint32)ENodePinDirection::Output].Reset();
-        BuildNode();
-
-        if (CEdNodeGraph* Graph = GetOwningGraph())
-        {
-            Graph->ValidateGraph();
-            Graph->NotifyContentChanged();
+            RebuildPins();
         }
     }
 

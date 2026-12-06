@@ -7,7 +7,7 @@
 #include "Agent/AgentToolMarshal.h"
 #include "Agent/AgentToolRegistry.h"
 #include "Agent/AgentToolSchema.h"
-#include "Asset/AssetOps.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/ParticleSystem/ParticleSystem.h"
 #include "Assets/Factories/Factory.h"
@@ -428,9 +428,9 @@ namespace Lumina::MCP
                 return Error;
             }
 
-            if (!AssetOps::IsAssetLocation(FStringView(In.Path)))
+            if (!MountRoots::IsInFolder(FStringView(In.Path), MountRoots::kContent))
             {
-                return "Assets belong under /Game/Content, since nothing scans for assets elsewhere.";
+                return "Assets belong under a Content folder such as /Game/Content, since nothing scans for assets elsewhere.";
             }
 
             CParticleEmitter* Asset = ParticleOps::SaveEmitterAsAsset(System, In.Emitter, FStringView(*In.Path, In.Path.Len()));

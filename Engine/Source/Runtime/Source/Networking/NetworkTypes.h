@@ -22,12 +22,6 @@ namespace Lumina
         static constexpr FConnectionHandle Invalid() { return FConnectionHandle{}; }
     };
 
-    enum class ENetworkBackend : uint8
-    {
-        ENet,
-        Steam,
-    };
-
     enum class ESendMode : uint8
     {
         Reliable,            // Guaranteed, ordered.
@@ -52,6 +46,11 @@ namespace Lumina
         TimedOut         = 2, // the host never answered within the connect timeout
         HostClosed       = 3, // the session was up and the host went away
         ProtocolMismatch = 4, // the host runs a different build
+        Kicked           = 5, // the host removed this player
+        Banned           = 6, // the host refuses this player for the rest of its run
+        ServerFull       = 7, // every player slot is taken
+        WrongPassword    = 8, // the host needs a password this player did not give
+        HostTraveling    = 9, // the host changed map and this player could not follow
     };
 
     // How an RPC travels, spelled the same in FUNCTION(NetFlags = ...).
@@ -127,6 +126,8 @@ namespace Lumina
         ENetworkEventType Type       = ENetworkEventType::Data;
         FConnectionHandle Connection;
         uint8             Channel    = 0;
+        // Disconnected only, the code the other end closed with, 0 when it gave none or the link just dropped.
+        uint32            Reason     = 0;
         TVector<uint8>    Data;
     };
 

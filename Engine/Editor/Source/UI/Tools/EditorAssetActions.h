@@ -57,10 +57,10 @@ namespace Lumina
 
     EDITOR_API FFixedString MakeSiblingAssetPath(FStringView SourceVirtualPath, const char* Suffix);
     
-    EDITOR_API CObject* DuplicateAssetPackage(CObject* PrimaryAsset, FStringView DestPath);
+    EDITOR_API TStrongObjectPtr<CObject> DuplicateAssetPackage(CObject* PrimaryAsset, FStringView DestPath);
 
     // Saves a copy of the asset at SourcePath as a free Name_Copy beside it and registers it, null when that fails.
-    EDITOR_API CObject* DuplicateAsset(FStringView SourcePath, FFixedString& OutPath);
+    EDITOR_API TStrongObjectPtr<CObject> DuplicateAsset(FStringView SourcePath, FFixedString& OutPath);
 
     // A whole copy that keeps DuplicateTransient ids such as graph node ids, which only need be unique within the set, repointing references between Sources to the copies.
     EDITOR_API THashMap<CObject*, CObject*> CopyObjectsInto(TSpan<CObject* const> Sources, CPackage* Dest, const TFunction<FName(CObject*)>& NameFor);

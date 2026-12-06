@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    CMaterialInstance* MeshComponentUtils::MakeDynamicMaterialInstance(CMaterialInterface* Current)
+    TStrongObjectPtr<CMaterialInstance> MeshComponentUtils::MakeDynamicMaterialInstance(CMaterialInterface* Current)
     {
         if (Current == nullptr)
         {
@@ -19,7 +19,7 @@ namespace Lumina
         // Already transient, and wrapping again adds a chain level per call up to the depth limit.
         if (CMaterialInstance* Existing = Cast<CMaterialInstance>(Current); Existing != nullptr && !Existing->IsAsset())
         {
-            return Existing;
+            return TStrongObjectPtr<CMaterialInstance>(Existing);
         }
 
         return CMaterialInstance::CreateDynamic(Current);

@@ -11,7 +11,7 @@ using namespace Lumina;
 TEST(FoliageRendered, UnrenderedFoliageLeavesTheSceneAndKeepsItsVersion)
 {
     RegisterPendingTypes();
-    CWorld* World = NewObject<CWorld>(nullptr, FName("FoliageRenderedTestWorld"), FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, FName("FoliageRenderedTestWorld"), FGuid::New(), OF_Transient);
     TStrongObjectPtr<CWorld> WorldOwner = World;
     ECS::FRegistry& Registry = World->GetEntityRegistry();
 

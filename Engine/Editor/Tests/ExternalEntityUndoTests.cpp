@@ -50,7 +50,7 @@ TEST(ExternalEntityUndo, AWholeRegistryUndoKeepsAnUnreadableEntityFileThroughThe
     GetMutableDefault<CProjectSettings>()->bNewWorldsUseExternalEntities = true;
 
     const FString WorldPath = Format("{}/Level.lasset", kDirectory);
-    CWorld* World = NewObject<CWorld>(CPackage::CreatePackage(WorldPath), FName("Level"));
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(CPackage::CreatePackage(WorldPath), FName("Level"));
     World->ConstructEntity("Kept");
     const FName CorruptGuid = World->GetEntityRegistry().Get<SEntityGuidComponent>(World->ConstructEntity("Corrupt")).Guid;
     ASSERT_TRUE(CPackage::SavePackage(World->GetPackage(), WorldPath));

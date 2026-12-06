@@ -2,30 +2,37 @@
 #include "Includes/GroundFog.slang"
 #include "Includes/GlobalRHI.slang"
 
-// A 2D incompressible flow over the ground fog around the camera. Bodies entering a column push fog out of it and bodies leaving draw it back in.
+// The ground fog around the camera as a shallow layer of heavy gas, which runs off whatever stands in it, piles up where it is pushed and pours back into the gaps.
 
 struct FPushConstants
 {
-    GPUSpan<FGroundFogSim> Params;
+    GPUSpan<FGroundFogSim>   Params;
+    GPUSpan<FGroundFogForce> Forces;
     uint         Stage;
     FTexture2D   FlowIn;
     FTexture2D   FillIn;
     FRWTexture2D FlowOut;
     FRWTexture2D FillOut;
-    FTexture2D   PressureIn;
-    FRWTexture2D PressureOut;
-    FTexture2D   DivCurlIn;
-    FRWTexture2D DivCurlOut;
     FTexture2D   Obstacles;
     uint         _Pad0;
     uint         _Pad1;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
-static const uint kStageAdvect     = 0u;
-static const uint kStageDivergence = 1u;
-static const uint kStageJacobi     = 2u;
-static const uint kStageProject    = 3u;
+static const uint kStageFlow   = 0u;
+static const uint kStageHeight = 1u;
+
+// Share of the flow and of a swell kept per step at the very edge of the window, so nothing reflects off it.
+static const float kSpongeKeep = 0.85;
+
+// Most of a column that may cross one face in a step, which keeps the four faces together from draining more than it holds.
+static const float kMaxFaceShare = 0.45;
+
+static const int2 kFaces[4]   = { int2(-1, 0), int2(1, 0), int2(0, -1), int2(0, 1) };
+static const int2 kCorners[4] = { int2(-1, -1), int2(1, -1), int2(-1, 1), int2(1, 1) };
+
+static const float4 kRestFlow = float4(0.0, 0.0, 0.0, 0.0);
+static const float4 kRestFill = float4(1.0, 0.0, 0.0, 1.0);
 
 FGroundFogSim Sim() { return Pass().Params.Get(0u); }
 
@@ -48,6 +55,13 @@ float4 SampleOr(FTexture2D Image, float2 TexelCoord, uint Resolution, float4 Res
         return Rest;
     }
     return Image.SampleLevel(Samplers::LinearClamp, UV, 0.0);
+}
+
+float SpongeKeep(int2 Texel, uint Resolution)
+{
+    const float2 UV   = (float2(Texel) + 0.5) / float(Resolution);
+    const float2 Edge = min(UV, 1.0 - UV);
+    return lerp(kSpongeKeep, 1.0, saturate(min(Edge.x, Edge.y) * 12.0));
 }
 
 float ObstacleOccupancyAt(FGroundFogSim S, int2 Texel, int2 Size)
@@ -85,113 +99,130 @@ float ObstacleOccupancy(FGroundFogSim S, float2 WorldXZ)
     return lerp(lerp(O00, O10, Frac.x), lerp(O01, O11, Frac.x), Frac.y);
 }
 
-void Advect(FGroundFogSim S, int2 Texel)
+// Height the fog and the bodies standing in it reach together, which the fog flows to level.
+float Surface(FGroundFogSim S, int2 Texel)
+{
+    const float4 Fill = LoadOr(Pass().FillIn, Texel, S.Resolution, kRestFill);
+    return Fill.x + Fill.y * S.Displacement;
+}
+
+// Fog cannot stand where a body is, however much of it the flow has yet to carry away.
+float Standing(float4 Fill)
+{
+    return min(Fill.x, 1.0 - Fill.y);
+}
+
+float ForceWeight(FGroundFogForce Force, float2 Offset)
+{
+    const float T = saturate(length(Offset) * Force.Center.z);
+    const float W = 1.0 - T * T;
+    return W * W;
+}
+
+// Reads the last step's flow and columns, and writes the flow that carries this step's columns.
+void StepFlow(FGroundFogSim S, int2 Texel)
 {
     const float  H      = S.TexelWorld;
     const float2 World  = S.Origin + (float2(Texel) + 0.5) * H;
     const int2   Source = Texel + S.Shift;
 
-    const float4 RestFlow = float4(0.0, 0.0, 0.0, 0.0);
-    const float4 RestFill = float4(1.0, 0.0, 0.0, 0.0);
-
     // Back along the flow the fog drifts with, in the texel space of the state as it was written.
-    const float4 Here     = LoadOr(Pass().FlowIn, Source, S.Resolution, RestFlow);
-    const float2 Carry    = Here.xy + S.Wind;
-    const float2 FromCoord = float2(Source) + 0.5 - Carry * (S.Dt / H);
+    const float4 Here      = LoadOr(Pass().FlowIn, Source, S.Resolution, kRestFlow);
+    const float2 FromCoord = float2(Source) + 0.5 - (Here.xy + S.Wind) * (S.Dt / H);
+    const float4 Carried   = SampleOr(Pass().FlowIn, FromCoord, S.Resolution, kRestFlow);
 
-    const float4 Flow = SampleOr(Pass().FlowIn, FromCoord, S.Resolution, RestFlow);
-    float4       Fill = SampleOr(Pass().FillIn, FromCoord, S.Resolution, RestFill);
-
-    float2 Velocity   = Flow.xy * S.VelocityKeep;
-    float2 WispOffset = (Flow.zw + Flow.xy * S.Dt) * S.SwirlKeep;
-
-    float Column = Fill.x + (1.0 - Fill.x) * S.RefillRate;
-
-    // Occupancy belongs to the ground, not to the fog drifting over it, so it is read in place rather than advected.
-    const float LastOccupancy = LoadOr(Pass().FillIn, Source, S.Resolution, RestFill).y;
-    float Occupancy = LastOccupancy;
-    float Displaced = 0.0;
-    if (S.bIngest != 0u)
-    {
-        Occupancy = ObstacleOccupancy(S, World);
-        Displaced = (Occupancy - LastOccupancy) / max(S.Dt, 1.0e-4) * S.Displacement;
-    }
-    Column = min(Column, 1.0 - Occupancy);
-
-    const float Speed = length(Velocity);
-    if (Speed > S.MaxSpeed)
-    {
-        Velocity *= S.MaxSpeed / Speed;
-    }
-
-    Pass().FlowOut[Texel] = float4(Velocity, WispOffset);
-    Pass().FillOut[Texel] = float4(saturate(Column), Occupancy, Displaced, 0.0);
-}
-
-// The divergence the projection must leave is the rate bodies push fog out, so the right-hand side subtracts it.
-void Divergence(FGroundFogSim S, int2 Texel)
-{
-    const float4 Rest = float4(0.0, 0.0, 0.0, 0.0);
-    const float2 L = LoadOr(Pass().FlowIn, Texel + int2(-1, 0), S.Resolution, Rest).xy;
-    const float2 R = LoadOr(Pass().FlowIn, Texel + int2(1, 0), S.Resolution, Rest).xy;
-    const float2 B = LoadOr(Pass().FlowIn, Texel + int2(0, -1), S.Resolution, Rest).xy;
-    const float2 T = LoadOr(Pass().FlowIn, Texel + int2(0, 1), S.Resolution, Rest).xy;
-
-    const float InvTwoH   = 0.5 / S.TexelWorld;
-    const float Div       = ((R.x - L.x) + (T.y - B.y)) * InvTwoH;
-    const float Curl      = ((R.y - L.y) - (T.x - B.x)) * InvTwoH;
-    const float Displaced = Pass().FillIn.Load(int3(Texel, 0)).z;
-
-    Pass().DivCurlOut[Texel] = float4(Div - Displaced, Curl, 0.0, 0.0);
-}
-
-void Jacobi(FGroundFogSim S, int2 Texel)
-{
-    const float4 Rest = float4(0.0, 0.0, 0.0, 0.0);
-    const float Sum = LoadOr(Pass().PressureIn, Texel + int2(-1, 0), S.Resolution, Rest).x
-                    + LoadOr(Pass().PressureIn, Texel + int2(1, 0), S.Resolution, Rest).x
-                    + LoadOr(Pass().PressureIn, Texel + int2(0, -1), S.Resolution, Rest).x
-                    + LoadOr(Pass().PressureIn, Texel + int2(0, 1), S.Resolution, Rest).x;
-    const float Rhs = Pass().DivCurlIn.Load(int3(Texel, 0)).x;
-    Pass().PressureOut[Texel] = float4((Sum - S.TexelWorld * S.TexelWorld * Rhs) * 0.25, 0.0, 0.0, 0.0);
-}
-
-void Project(FGroundFogSim S, int2 Texel)
-{
-    const float4 Rest = float4(0.0, 0.0, 0.0, 0.0);
-    const float InvTwoH = 0.5 / S.TexelWorld;
-
-    const float PL = LoadOr(Pass().PressureIn, Texel + int2(-1, 0), S.Resolution, Rest).x;
-    const float PR = LoadOr(Pass().PressureIn, Texel + int2(1, 0), S.Resolution, Rest).x;
-    const float PB = LoadOr(Pass().PressureIn, Texel + int2(0, -1), S.Resolution, Rest).x;
-    const float PT = LoadOr(Pass().PressureIn, Texel + int2(0, 1), S.Resolution, Rest).x;
-
-    float4 Flow = Pass().FlowOut[Texel];
-    float2 Velocity = Flow.xy - float2(PR - PL, PT - PB) * InvTwoH;
+    const float InvTwoH = 0.5 / H;
+    const float2 Slope  = float2(Surface(S, Source + int2(1, 0)) - Surface(S, Source + int2(-1, 0)),
+                                 Surface(S, Source + int2(0, 1)) - Surface(S, Source + int2(0, -1))) * InvTwoH;
+    float2 Velocity = Carried.xy - Slope * (S.Gravity * S.Dt);
 
     // Vorticity confinement feeds back the curl the coarse grid smears away, which is what rolls a wake into eddies.
     if (S.Vorticity > 0.0)
     {
-        const float  Curl = Pass().DivCurlIn.Load(int3(Texel, 0)).y;
-        const float  CL = abs(LoadOr(Pass().DivCurlIn, Texel + int2(-1, 0), S.Resolution, Rest).y);
-        const float  CR = abs(LoadOr(Pass().DivCurlIn, Texel + int2(1, 0), S.Resolution, Rest).y);
-        const float  CB = abs(LoadOr(Pass().DivCurlIn, Texel + int2(0, -1), S.Resolution, Rest).y);
-        const float  CT = abs(LoadOr(Pass().DivCurlIn, Texel + int2(0, 1), S.Resolution, Rest).y);
+        const float  Curl = LoadOr(Pass().FillIn, Source, S.Resolution, kRestFill).z;
+        const float  CL = abs(LoadOr(Pass().FillIn, Source + int2(-1, 0), S.Resolution, kRestFill).z);
+        const float  CR = abs(LoadOr(Pass().FillIn, Source + int2(1, 0), S.Resolution, kRestFill).z);
+        const float  CB = abs(LoadOr(Pass().FillIn, Source + int2(0, -1), S.Resolution, kRestFill).z);
+        const float  CT = abs(LoadOr(Pass().FillIn, Source + int2(0, 1), S.Resolution, kRestFill).z);
         const float2 Gradient = float2(CR - CL, CT - CB) * InvTwoH;
         const float  Length   = length(Gradient);
         if (Length > 1.0e-5)
         {
             const float2 N = Gradient / Length;
-            Velocity += float2(N.y, -N.x) * Curl * S.Vorticity * S.TexelWorld * S.Dt;
+            Velocity += float2(N.y, -N.x) * Curl * S.Vorticity * H * S.Dt;
         }
     }
 
+    for (uint Index = 0u; Index < Pass().Forces.Count; ++Index)
+    {
+        const FGroundFogForce Force = Pass().Forces.Get(Index);
+        const float2 Offset   = World - Force.Center.xy;
+        const float  Distance = length(Offset);
+        const float2 Away     = Distance > 1.0e-4 ? Offset / Distance : float2(0.0, 0.0);
+        const float2 Push     = Force.Push.xy + Away * Force.Push.z + float2(-Away.y, Away.x) * Force.Push.w;
+        Velocity += Push * (ForceWeight(Force, Offset) * S.Dt);
+    }
+
+    Velocity *= S.VelocityKeep * SpongeKeep(Texel, S.Resolution);
     const float Speed = length(Velocity);
     if (Speed > S.MaxSpeed)
     {
         Velocity *= S.MaxSpeed / Speed;
     }
-    Pass().FlowOut[Texel] = float4(Velocity, Flow.zw);
+
+    const float2 WispOffset = (Carried.zw + Velocity * S.Dt) * S.SwirlKeep;
+    Pass().FlowOut[Texel] = float4(Velocity, WispOffset);
+}
+
+// Carries the columns along the flow this step wrote, which is already in the moved window's texel space.
+void StepHeight(FGroundFogSim S, int2 Texel)
+{
+    const float  H      = S.TexelWorld;
+    const float2 World  = S.Origin + (float2(Texel) + 0.5) * H;
+    const int2   Source = Texel + S.Shift;
+
+    const float4 Last = LoadOr(Pass().FillIn, Source, S.Resolution, kRestFill);
+    const float2 Here = Pass().FlowIn.Load(int3(Texel, 0)).xy;
+
+    // Each face passes fog from whichever side the flow comes from, so what one column loses its neighbor gains and a front stays soft.
+    float2 Beside[4];
+    float  Leaving = 0.0;
+    float  Around  = 0.0;
+    // A front is a texel wide in the columns, so the fog shown is their blur, which draws it as a slope instead of as steps.
+    float  Shown   = Standing(Last) * 0.25;
+    [unroll]
+    for (int Face = 0; Face < 4; ++Face)
+    {
+        Beside[Face] = LoadOr(Pass().FlowIn, Texel + kFaces[Face], S.Resolution, kRestFlow).xy;
+        const float4 Neighbor = LoadOr(Pass().FillIn, Source + kFaces[Face], S.Resolution, kRestFill);
+        const float4 Corner   = LoadOr(Pass().FillIn, Source + kCorners[Face], S.Resolution, kRestFill);
+        const float  Across   = clamp(dot((Here + Beside[Face]) * 0.5 + S.Wind, float2(kFaces[Face])) * (S.Dt / H), -kMaxFaceShare, kMaxFaceShare);
+        Leaving += Across * (Across > 0.0 ? Last.x : Neighbor.x);
+        Around  += Neighbor.x * 0.25;
+        Shown   += Standing(Neighbor) * 0.125 + Standing(Corner) * 0.0625;
+    }
+    const float Curl = ((Beside[1].y - Beside[0].y) - (Beside[3].x - Beside[2].x)) * (0.5 / H);
+
+    // Centered pressure lets odd and even texels drift apart, which a little spreading between neighbors holds together.
+    float Column = Last.x - Leaving + (Around - Last.x) * S.Spread;
+
+    // Occupancy belongs to the ground, not to the fog drifting over it, so it is read in place rather than advected.
+    const float Occupancy = S.bIngest != 0u ? ObstacleOccupancy(S, World) : Last.y;
+    const float Room      = saturate(1.0 - Occupancy * S.Displacement);
+    Column += (Room - Column) * S.RefillRate;
+    if (S.bSettle != 0u)
+    {
+        Column = min(Column, Room);
+    }
+
+    for (uint Index = 0u; Index < Pass().Forces.Count; ++Index)
+    {
+        const FGroundFogForce Force = Pass().Forces.Get(Index);
+        Column += Force.Center.w * ForceWeight(Force, World - Force.Center.xy) * S.Dt;
+    }
+
+    Column = lerp(1.0, Column, SpongeKeep(Texel, S.Resolution));
+    Pass().FillOut[Texel] = float4(clamp(Column, 0.0, kGroundFogMaxRise), Occupancy, Curl, Shown);
 }
 
 [shader("compute")]
@@ -205,11 +236,12 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         return;
     }
 
-    switch (Pass().Stage)
+    if (Pass().Stage == kStageFlow)
     {
-    case kStageAdvect:     Advect(S, Texel);     break;
-    case kStageDivergence: Divergence(S, Texel); break;
-    case kStageJacobi:     Jacobi(S, Texel);     break;
-    default:               Project(S, Texel);    break;
+        StepFlow(S, Texel);
+    }
+    else
+    {
+        StepHeight(S, Texel);
     }
 }

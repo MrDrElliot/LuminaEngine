@@ -94,7 +94,8 @@ public readonly ref struct EventViews<T> where T : struct, INativeStruct<T>, IEv
     }
 }
 
-// Mirrors ECS::FEventRuns, which EventQueueLibrary.cpp checks the size and offsets of.
+// One run of ECS::FEventRuns, a span of events in one buffer.
+[NativeLayout("ECS.EventRun")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct EventRun
 {
@@ -102,6 +103,7 @@ internal struct EventRun
     public uint Count;
 }
 
+[NativeLayout("ECS.EventRuns")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct EventRuns
 {

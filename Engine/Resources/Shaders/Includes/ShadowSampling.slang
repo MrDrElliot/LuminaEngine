@@ -63,6 +63,34 @@ float SampleDirectionalCloudShadow(float3 FragmentPos)
     return CloudShadow_Sample(Scene().FogCloudShadow, FragmentPos, Scene().FogCloudShadowCenter, Scene().FogCloudShadowExtent);
 }
 
+// One compare in a local light's own map, where a spot light has one atlas tile and a point light six picked by the ray from it.
+float SampleLocalShadowPoint(FLight Light, float3 WorldPos)
+{
+    if (Light.ShadowDataIndex == INDEX_NONE)
+    {
+        return 1.0;
+    }
+    uint Face = HasFlag(Light.Flags, ELightFlags::Spot)
+              ? 0u
+              : uint(DirectionToCubemapCoord(WorldPos - Light.Position).Face);
+
+    FLightShadow Tile = GetShadowTile(Light.ShadowDataIndex, Face);
+    if (Tile.ShadowMapIndex < 0)
+    {
+        return 1.0;
+    }
+    float4x4 VP = GetShadowViewProjection(Light.ShadowDataIndex, Face);
+    float4   SC = mul(VP, float4(WorldPos, 1.0));
+    float3   P  = SC.xyz / max(SC.w, 1e-6);
+    if (P.z < 0.0 || P.z > 1.0)
+    {
+        return 1.0;
+    }
+    float2 UV  = saturate(P.xy * 0.5 + 0.5);
+    float2 AUV = Tile.AtlasUVOffset + UV * Tile.AtlasUVScale;
+    return ShadowAtlas().SampleCmpLevelZero(AUV, P.z - 0.0005);
+}
+
 // One compare at the finest resident shadow level, for fog, particles and other points with no surface to filter across.
 float SampleSunShadowPoint(FLight Light, float3 WorldPos)
 {

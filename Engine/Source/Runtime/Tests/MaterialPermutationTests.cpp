@@ -54,7 +54,7 @@ namespace Lumina
         // Detail defaults off and Parallax on, so the default key is 0b010.
         CMaterial* MakeSwitchedMaterial()
         {
-            CMaterial* Material = NewObject<CMaterial>();
+            CMaterial* Material = NewObjectUnowned<CMaterial>();
             if (Material == nullptr)
             {
                 return nullptr;
@@ -67,7 +67,7 @@ namespace Lumina
         // Parented by assignment, since SetParentMaterial refreshes a GPU slot this fixture has none of.
         CMaterialInstance* MakeInstanceOf(CMaterialInterface* Parent)
         {
-            CMaterialInstance* Instance = NewObject<CMaterialInstance>();
+            CMaterialInstance* Instance = NewObjectUnowned<CMaterialInstance>();
             if (Instance != nullptr)
             {
                 Instance->Material = Parent;
@@ -326,7 +326,7 @@ namespace Lumina
 
         constexpr int32 kStageCount = (int32)EMaterialShaderStage::Count;
 
-        CMaterial* Material = NewObject<CMaterial>();
+        TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>();
         ASSERT_NE(Material, nullptr);
 
         TVector<TVector<uint32>> Blobs;
@@ -368,7 +368,7 @@ namespace Lumina
     // A material with no switches must not pay for any of this, and keys as zero.
     TEST(MaterialPermutation, AMaterialWithNoSwitchesKeysAsZero)
     {
-        CMaterial* Material = NewObject<CMaterial>();
+        CMaterial* Material = NewObjectUnowned<CMaterial>();
         ASSERT_NE(Material, nullptr);
 
         CMaterialInstance* Instance = MakeInstanceOf(Material);

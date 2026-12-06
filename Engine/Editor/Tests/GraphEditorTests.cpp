@@ -12,7 +12,7 @@ using namespace Lumina;
 TEST(GraphEditor, ExecutionPinsRejectDataLinks)
 {
     CPackage* Package = CPackage::CreatePackage("/GraphEditor/ExecutionPins");
-    CEdNodeGraph* Graph = NewObject<CEdNodeGraph>(Package, "Graph");
+    TStrongObjectPtr<CEdNodeGraph> Graph = NewObject<CEdNodeGraph>(Package, "Graph");
     CEdGraphNode* Source = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* Target = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdNodeGraphPin* ExecutionOutput = Source->CreateExecutionPin("Then", ENodePinDirection::Output);

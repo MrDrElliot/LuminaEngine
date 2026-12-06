@@ -191,7 +191,7 @@ namespace Lumina
         RUNTIME_API void AdoptSpawned(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Spawned);
 
         // A detached copy of Source's values with no owner and no lifecycle, for script data held outside a world.
-        RUNTIME_API CEntityScript* Clone(CEntityScript* Source);
+        RUNTIME_API TStrongObjectPtr<CEntityScript> Clone(CEntityScript* Source);
 
         #if USING(WITH_EDITOR)
         // Runs OnDebugDraw on every script in the registry's world, lending one the editor never attached its owner for the call.
@@ -216,6 +216,9 @@ namespace Lumina
 
         // Runs OnFixedUpdate on every ready script. Driven at the physics rate.
         RUNTIME_API void TickFixed(ECS::FRegistry& Registry, float FixedDeltaTime);
+
+        // Runs OnUpdate on the ready scripts whose class declares UpdateWhilePaused, with unscaled time, since the world's clock is stopped.
+        RUNTIME_API void TickPaused(ECS::FRegistry& Registry, float RealDeltaTime);
 
         // Runs OnDetach and drops every script on Entity.
         RUNTIME_API void DetachAll(ECS::FRegistry& Registry, ECS::FEntity Entity);

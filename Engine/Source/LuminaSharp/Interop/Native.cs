@@ -101,6 +101,10 @@ public static unsafe partial class Native
     // Copies one reflected struct value over another, for a container element whose type owns heap members.
     [NativeCall] public static partial void StructAssign(IntPtr Dst, IntPtr Src, string TypeName);
 
+    // A reflected struct value built with its native defaults, which the caller owns until it hands it to StructDelete.
+    [NativeCall] public static partial IntPtr StructNew(string TypeName);
+    [NativeCall] public static partial void StructDelete(IntPtr Value, string TypeName);
+
     // TOptional members, the get returning the payload address or zero when unset.
     [NativeCall] public static partial IntPtr PropOptionalGetValue(IntPtr Container, IntPtr Prop);
     [NativeCall] public static partial IntPtr PropOptionalInner(IntPtr Prop);
@@ -114,6 +118,10 @@ public static unsafe partial class Native
 
     // A component type's ops token, resolved once per type and handed to every component call after.
     [NativeCall] public static partial IntPtr FindComponentOps(string TypeName);
+    [NativeCall] public static partial int ComponentTypeId(IntPtr Ops);
+    [NativeCall] public static partial int FindLayoutValue(string Key, int* OutValue);
+    [NativeCall] public static partial void* ParallelScriptPassFlag(ulong World);
+    [NativeCall(SuppressGCTransition = true)] public static partial void* FindPoolLookup(ulong World, IntPtr Ops);
     [NativeCall] public static partial IntPtr FindDisablingComponentOps();
 
     // Pure reads with no managed re-entry, so they skip the GC transition.
@@ -149,11 +157,13 @@ public static unsafe partial class Native
 
     // View iteration gathers a chunk of entities and their component pointers per crossing, see DotNetView.cpp.
     [NativeCall] public static partial IntPtr ViewBegin(ulong World, IntPtr* IncludeOps, int NInc, IntPtr* ExcludeOps, int NExc);
-    [NativeCall] public static partial IntPtr QueryViewBegin(ulong World, IntPtr* IncludeOps, int NInc, uint WriteMask, IntPtr* ExcludeOps, int NExc, IntPtr* RequireOps, int NReq, IntPtr* FilterOps, int NFilter, uint AddedMask, uint Since, uint* OutStampTick);
+    [NativeCall] public static partial IntPtr QueryWalkBegin(IntPtr Reuse, ulong World, IntPtr* IncludeOps, int NInc, uint WriteMask, IntPtr* ExcludeOps, int NExc, IntPtr* RequireOps, int NReq, IntPtr* FilterOps, int NFilter, uint AddedMask, uint Since, int bSnapshot, void* OutWalk, void* OutProbes, int MaxProbes);
+    [NativeCall(SuppressGCTransition = true)] public static partial int QueryHasMatch(ulong World, IntPtr* IncludeOps, int NInc, IntPtr* ExcludeOps, int NExc, IntPtr* RequireOps, int NReq);
+    [NativeCall(SuppressGCTransition = true)] public static partial void* LayoutGeneration();
+    [NativeCall(SuppressGCTransition = true)] public static partial int QueryFind(ulong World, uint Entity, IntPtr* IncludeOps, int NInc, IntPtr* ExcludeOps, int NExc, IntPtr* RequireOps, int NReq, IntPtr TermOps, int bWrite, nint* OutComponent);
     [NativeCall(SuppressGCTransition = true)] public static partial uint AdvanceChangeTick();
-    [NativeCall] public static partial int ViewNextChunk(IntPtr State, uint* OutEntities, IntPtr* OutPtrs, uint** OutTicks, int MaxCount, int NInclude);
+    [NativeCall] public static partial int ViewNextChunk(IntPtr State, uint* OutEntities, IntPtr* OutPtrs, int MaxCount, int NInclude);
     [NativeCall] public static partial void ViewIncludeEpochs(IntPtr State, uint** OutSlots, int NInclude);
-    [NativeCall(SuppressGCTransition = true)] public static partial int ViewSnapshot(IntPtr State, uint** OutEntities, int* OutDriverInclude);
     [NativeCall(SuppressGCTransition = true)] public static partial int ViewRowProbes(IntPtr State, void* OutProbes, int MaxProbes, int* OutExcludes, int* OutRequires, uint** OutGeneration, uint* OutSeenGeneration);
     [NativeCall] public static partial void ViewEnd(IntPtr State);
 
@@ -178,7 +188,8 @@ public static unsafe partial class Native
     // The managed instance each object keeps, see Core/Object/ManagedInstance.h. The table locks and frees GC handles, so no suppressed transition.
     [NativeCall] public static partial IntPtr ObjectGetManagedInstance(IntPtr Object);
     [NativeCall] public static partial void ObjectSetManagedInstance(IntPtr Object, IntPtr Handle);
-    [NativeCall] public static partial int ObjectAdoptScriptTwin(IntPtr Object, IntPtr WeakHandle);
+    [NativeCall] public static partial int ObjectAdoptScriptTwin(IntPtr Object, IntPtr WeakHandle, int HandedReferences);
+    [NativeCall] public static partial void ReleaseHandedReference(IntPtr Object);
 
     // Frees every managed instance before the collectible context unloads, since a subclass instance's strong handle would pin it.
     [NativeCall] public static partial void ReleaseAllManagedInstances();

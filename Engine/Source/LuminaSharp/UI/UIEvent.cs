@@ -4,6 +4,7 @@ using System.Runtime.InteropServices;
 namespace LuminaSharp;
 
 // Mirrors Lumina::RmlUi::FUIEventData byte for byte.
+[NativeLayout("FUIEventData")]
 [StructLayout(LayoutKind.Sequential)]
 internal struct UIEventData
 {

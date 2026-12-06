@@ -1266,6 +1266,7 @@ struct FFogVolume
     float4   Albedo;      // rgb = albedo, w = extinction added at full strength
     float4   Emissive;    // rgb = emissive in-scatter, w = unused
     float4   Params;      // x = shape (0 box, 1 sphere), y = edge softness, z = scatter intensity, w unused
+    float4   Detail;      // x = noise strength, y = inverse noise scale, z = height falloff, w unused
 };
 
 // Matches GFogMaxVolumes on the CPU side; the loop is bounded so a malformed count cannot run away.

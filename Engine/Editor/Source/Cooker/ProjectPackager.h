@@ -27,6 +27,9 @@ namespace Lumina
     struct EDITOR_API FPackagePlatformRules
     {
         FStringView Name;
+
+        // The name a plugin descriptor lists under SupportedPlatforms.
+        FStringView SystemName;
         FStringView ExecutableExtension;
         FStringView LibraryPrefix;
         FStringView LibraryExtension;
@@ -50,6 +53,17 @@ namespace Lumina
 
         // A binary the build leaves beside the game's that belongs to another configuration, target or the editor alone.
         bool         IsSkippedBinary(FStringView FileName, FStringView BinaryTail) const;
+    };
+
+    // A plugin the packaged game loads, copied out of the plugin manager so a worker thread can stage it.
+    struct FPackagedPlugin
+    {
+        FString          Name;
+        FString          Directory;
+        FString          DescriptorPath;
+
+        // Runtime and Developer modules, each staged when the build produced its binary.
+        TVector<FString> Modules;
     };
 
     struct FPackageBuildOptions
@@ -78,8 +92,9 @@ namespace Lumina
         TVector<FString> ExtraFiles;
         TVector<FString> ExtraDirectories;
 
-        // Gathered on the main thread with DotNet::GatherScriptUnitsForPackaging, since it reloads the scripts the live worlds run.
+        // Both filled by GatherMainThreadInputs.
         TVector<DotNet::FPackagedScriptUnit> ScriptUnits;
+        TVector<FPackagedPlugin>             Plugins;
     };
 
     /** Cook + (optional) build + binary copy for shipping a project.
@@ -95,6 +110,9 @@ namespace Lumina
 
         // The executable and data folder name, which a server package suffixes so it never mixes with the game's.
         static FString GetPackageName(FStringView ProjectName, bool bServer);
+
+        // Reads the script units and enabled plugins for Options.Platform, on the main thread since both come from live engine state.
+        static void GatherMainThreadInputs(FPackageBuildOptions& Options);
 
         // Worker-safe build and copy of an already cooked pak, where raising Stop kills the build tool and fails the build.
         static FPackageBuildResult BuildAndCopyOnly(

@@ -3,7 +3,7 @@
 
 namespace Lumina
 {
-    CObject* CCurveAssetFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CCurveAssetFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CCurveAsset>(Package, Name);
     }

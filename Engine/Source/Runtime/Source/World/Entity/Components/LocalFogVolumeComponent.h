@@ -46,5 +46,17 @@ namespace Lumina
         /** Multiplies the in-scattered light inside this volume, on top of the fog's own intensity. */
         PROPERTY(Editable, Category = "Fog Volume", ClampMin = 0.0f)
         float ScatteringIntensity = 1.0f;
+
+        // How far the volume gathers toward its floor, from an even fill to a pool that thins out before the top.
+        PROPERTY(Editable, Category = "Shape", ClampMin = 0.0f, ClampMax = 1.0f, Delta = 0.01f)
+        float HeightFalloff = 0.0f;
+
+        // How much drifting noise breaks the volume into wisps and banks, eating in from its soft edge.
+        PROPERTY(Editable, Category = "Shape", ClampMin = 0.0f, ClampMax = 1.0f, Delta = 0.01f)
+        float NoiseStrength = 0.4f;
+
+        // Size of the largest wisps. The noise drifts with the height fog's noise wind.
+        PROPERTY(Editable, Category = "Shape", ClampMin = 0.1f, Delta = 0.1f, Units = "m")
+        float NoiseScale = 4.0f;
     };
 }

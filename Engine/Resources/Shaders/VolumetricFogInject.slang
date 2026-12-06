@@ -16,23 +16,49 @@ struct FPushConstants
     FRWTexture3D Scatter;
 
     uint       LocalLightSamples;   // 0 skips local lights, 1 is the froxel center, 4 supersamples
-    uint       _PadNumFogVolumes;
+    FTexture3D History;        // last frame's scatter volume, read only while HistoryWeight is above zero
     FTexture2D CloudShadow;    // invalid when no cloud shadow was built
     float      CloudShadowExtent;
 
     float2 CloudShadowCenter;
     GPUSpan<FFogVolume> FogVolumes;
+
+    float3 Jitter;             // where inside each froxel this frame samples, the center when nothing accumulates
+    float  HistoryWeight;      // share of the reprojected history kept, zero without one
+    uint   SunShadowTaps;
+    uint   _Pad0;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
+static const float kUnbounded = 1.0e30;
+
+// Share of a surface's distance a sample held in front of it keeps, enough to clear the surface's own shadow bias.
+static const float kSurfaceStandoff = 0.98;
+
 // View space is +Z forward, so visible rays have ViewRay.z > 0; slices match the clustered light grid.
-float3 FroxelToWorld(uint3 Coord, float3 Jitter)
+float3 FroxelToWorld(uint3 Coord, float3 Jitter, float Reach = kUnbounded)
 {
     float2 UV      = (float2(Coord.xy) + Jitter.xy) / float2(Pass().GridSize.xy);
     float3 ViewRay = GetCameraViewRay(UV);
-    float  Dist    = Froxel_SliceDistance(float(Coord.z) + Jitter.z, float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange);
+    float  Dist    = min(Froxel_SliceDistance(float(Coord.z) + Jitter.z, float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange), Reach);
     float3 ViewPos = ViewRay * (Dist / max(ViewRay.z, 1e-4));
     return mul(GetInverseCameraView(), float4(ViewPos, 1.0)).xyz;
+}
+
+// Farthest this frame's samples may sit, which keeps a froxel a surface cuts lit from the camera's side so a wall's dark face takes no light from behind it.
+float VisibleReach(uint3 Coord, float MaxTileDist)
+{
+    const float2 UV    = (float2(Coord.xy) + Pass().Jitter.xy) / float2(Pass().GridSize.xy);
+    const float  Depth = Scene().CullData.DepthPyramid.SampleLevel(Samplers::MinReduction, UV, 0.0).x;
+    if (Depth <= 0.0)
+    {
+        return kUnbounded;
+    }
+
+    const float Surface = ReconstructViewPos(UV, Depth, GetInverseCameraProjection()).z;
+    const float Near    = Froxel_SliceDistance(float(Coord.z), float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange);
+    // A froxel wholly behind this pixel's surface still shows beside it, unless the whole tile hides it.
+    return (Near < Surface || Near > MaxTileDist) ? Surface * kSurfaceStandoff : kUnbounded;
 }
 
 // Shadow is the only high-frequency term across a froxel, so only it is supersampled.
@@ -41,56 +67,63 @@ float SampleCloudShadow(float3 WorldPos)
     return CloudShadow_Sample(Pass().CloudShadow, WorldPos, Pass().CloudShadowCenter, Pass().CloudShadowExtent);
 }
 
-static const uint kSunShadowTaps = 4;
+static const uint kMaxSunShadowTaps = 4;
 
 // Taps stratified across the slab's depth too, which smooths exponential-Z stepping in shafts without grain.
-static const float3 kSunShadowOffsets[kSunShadowTaps] = { float3(0.25, 0.25, 0.2), float3(0.75, 0.25, 0.4),
-                                                          float3(0.25, 0.75, 0.6), float3(0.75, 0.75, 0.8) };
+static const float3 kSunShadowOffsets[kMaxSunShadowTaps] = { float3(0.25, 0.25, 0.2), float3(0.75, 0.75, 0.8),
+                                                             float3(0.75, 0.25, 0.4), float3(0.25, 0.75, 0.6) };
 
-float SampleSunShadow(FLight Sun, uint3 Coord)
+// The frame's jitter moves every tap, so an accumulating volume sees many more than it pays for each frame.
+float SampleSunShadow(FLight Sun, uint3 Coord, float Reach)
 {
-    const float Rotation = InterleavedGradientNoise(float2(Coord.xy) + float2(Coord.z * 7.0, Coord.z * 3.0));
+    const float Rotation = FixedInterleavedGradientNoise(float2(Coord.xy) + float2(Coord.z * 7.0, Coord.z * 3.0));
+    const uint  Taps     = clamp(Pass().SunShadowTaps, 1u, kMaxSunShadowTaps);
 
     float S = 0.0;
     // Each copy holds a whole virtual shadow lookup plus a cloud shadow tap live.
     [loop]
-    for (uint i = 0; i < kSunShadowTaps; ++i)
+    for (uint i = 0; i < Taps; ++i)
     {
-        float3 P = FroxelToWorld(Coord, frac(kSunShadowOffsets[i] + Rotation));
+        float3 P = FroxelToWorld(Coord, frac(kSunShadowOffsets[i] + Rotation + Pass().Jitter), Reach);
         S += SampleSunShadowPoint(Sun, P) * SampleCloudShadow(P);
     }
-    return S / float(kSunShadowTaps);
+    return S / float(Taps);
 }
 
-// Spot lights rasterize one atlas tile; point lights rasterize six, picked by the light-to-froxel ray.
-float SampleLocalShadow(FLight Light, float3 WorldPos)
+// How far last frame's value at a froxel can be trusted, zero where it was off screen, out of range or hidden.
+float4 BlendHistory(uint3 Coord, float4 Current)
 {
-    if (Light.ShadowDataIndex == INDEX_NONE)
+    if (Pass().HistoryWeight <= 0.0)
     {
-        return 1.0;
+        return Current;
     }
-    uint Face = HasFlag(Light.Flags, ELightFlags::Spot)
-              ? 0u
-              : uint(DirectionToCubemapCoord(WorldPos - Light.Position).Face);
 
-    FLightShadow Tile = GetShadowTile(Light.ShadowDataIndex, Face);
-    if (Tile.ShadowMapIndex < 0)
+    // The froxel's center rather than its jittered sample, or the reprojection would wander with the jitter.
+    const float3 Center   = FroxelToWorld(Coord, float3(0.5, 0.5, 0.5));
+    const float4 PrevClip = mul(GetPrevViewProjection(), float4(Center, 1.0));
+    if (PrevClip.w <= Pass().NearPlane || PrevClip.w >= Pass().FogRange)
     {
-        return 1.0;
+        return Current;
     }
-    float4x4 VP = GetShadowViewProjection(Light.ShadowDataIndex, Face);
-    float4   SC = mul(VP, float4(WorldPos, 1.0));
-    float3   P  = SC.xyz / max(SC.w, 1e-6);
-    if (P.z < 0.0 || P.z > 1.0)
+
+    const float2 PrevUV = PrevClip.xy / PrevClip.w * 0.5 + 0.5;
+    if (any(PrevUV <= 0.0) || any(PrevUV >= 1.0))
     {
-        return 1.0;
+        return Current;
     }
-    float2 UV  = saturate(P.xy * 0.5 + 0.5);
-    float2 AUV = Tile.AtlasUVOffset + UV * Tile.AtlasUVScale;
-    return ShadowAtlas().SampleCmpLevelZero(AUV, P.z - 0.0005);
+
+    const float  PrevW = Froxel_DistanceToW(PrevClip.w, Pass().NearPlane, Pass().FogRange);
+    const float4 Past  = Pass().History.SampleLevel(Samplers::LinearClamp, float3(PrevUV, PrevW), 0.0);
+
+    // A froxel that was behind geometry last frame was written empty, which reads as far less medium than is here now.
+    const float Agreement = Current.a > 1.0e-7 ? smoothstep(0.1, 0.4, Past.a / Current.a) : 1.0;
+    return lerp(Current, Past, Pass().HistoryWeight * Agreement);
 }
 
 static const uint kMaxLocalSamples = 4;
+
+// Share of the fog between a lamp and a froxel that dims the lamp there, the rest being light other bounces carry on.
+static const float kLocalPathScale = 0.5;
 
 static const float2 kLocalSampleOffsets[kMaxLocalSamples] = { float2(-0.25, -0.25), float2(0.25, -0.25),
                                                                float2(-0.25,  0.25), float2(0.25,  0.25) };
@@ -144,6 +177,8 @@ float3 LocalLightsInScatter(FExponentialHeightFogParams Fog, FLightCell Cell, fl
                 float  Atten = 1.0 / max(Dist * Dist + R0 * R0, 1e-6);
                 float  DistR = Dist / L.Radius;
                 Atten *= 1.0 - smoothstep(clamp(L.Falloff, 0.0, 1.0), 1.0, DistR);
+                // Dense fog scatters a lamp's light out before it gets far, which is what holds the glow close around the lamp.
+                Atten *= exp(-Fog_OpticalDepth(Fog, WorldPos, Ldir, Dist) * kLocalPathScale);
 
                 float Cone = 1.0;
                 if (bArea)
@@ -164,7 +199,7 @@ float3 LocalLightsInScatter(FExponentialHeightFogParams Fog, FLightCell Cell, fl
                     }
                 }
 
-                float Shadow = SampleLocalShadow(L, WorldPos);
+                float Shadow = SampleLocalShadowPoint(L, WorldPos);
 
                 // Negated because Ldir points at the light while the photon travels away from it, as the sun's phase expects.
                 float PhaseShadow = Fog_MultiScatterPhaseShadow(Fog, dot(-Ldir, normalize(CamPos - WorldPos)), G, Shadow);
@@ -193,7 +228,8 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
         return;
     }
 
-    // Froxels behind opaque geometry (with a 2-slice margin for the apply pass's dither and filter) are never sampled.
+    // Froxels behind opaque geometry (with a 2-slice margin for the apply pass's filter) are never sampled.
+    float MaxTileDist = kUnbounded;
     {
         float2 TileUV  = (float2(DispatchID.xy) + 0.5) / float2(Pass().GridSize.xy);
         float  TexelsX = Scene().CullData.PyramidWidth / float(Pass().GridSize.x);
@@ -202,7 +238,7 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
         float  TileDepth = Scene().CullData.DepthPyramid.SampleLevel(Samplers::MinReduction, TileUV, Level).x;
         if (TileDepth > 0.0)   // 0 means sky somewhere in the tile, so nothing to skip
         {
-            float MaxTileDist = ReconstructViewPos(TileUV, TileDepth, GetInverseCameraProjection()).z;
+            MaxTileDist = ReconstructViewPos(TileUV, TileDepth, GetInverseCameraProjection()).z;
             if (Froxel_SliceDistance(float(DispatchID.z) - 2.0, float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange) > MaxTileDist)
             {
                 Pass().Scatter[DispatchID] = float4(0.0);
@@ -213,7 +249,8 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     FExponentialHeightFogParams uFog = Scene().FogParams;
 
-    float3 WorldPos = FroxelToWorld(DispatchID, float3(0.5, 0.5, 0.5));
+    const float Reach = VisibleReach(DispatchID, MaxTileDist);
+    float3 WorldPos = FroxelToWorld(DispatchID, Pass().Jitter, Reach);
     float3 ToCamVec = GetCameraPosition() - WorldPos;
     float  CamDist  = length(ToCamVec);
     float3 ToCam    = ToCamVec / max(CamDist, 1e-4);
@@ -225,11 +262,14 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     // Global height profile times its noise, plus any local volumes, ramped past FogStartDistance.
     FFogMedium Medium = Fog_BeginMedium(uFog, WorldPos, Pass().Time, CamDist);
+    const float HeightExtinction = Medium.Extinction;
 
+    // Volume noise rides the height fog's wind, so the banks and the fog around them drift together.
+    const float3 Drift = uFog.NoiseWind.xyz * Pass().Time;
     uint NumVolumes = min(Pass().FogVolumes.Count, (uint)FOG_MAX_VOLUMES);
     for (uint vi = 0; vi < NumVolumes; ++vi)
     {
-        Fog_AddVolume(Medium, Pass().FogVolumes.Get(vi), WorldPos);
+        Fog_AddVolume(Medium, Pass().FogVolumes.Get(vi), WorldPos, Drift);
     }
     Fog_FinalizeMedium(Medium);
 
@@ -247,7 +287,7 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
     if (Pass().bSunVolumetric != 0)
     {
         FLight Sun      = GetLightAt(0);
-        float  Shadow   = SampleSunShadow(Sun, DispatchID);
+        float  Shadow   = SampleSunShadow(Sun, DispatchID, Reach);
         float3 SunColor = UnpackColor(Sun.Color).rgb;
         InScatter += SunColor * Sun.Intensity * Fog_MultiScatterPhaseShadow(uFog, CosSun, G, Shadow) * Sun.VolumetricIntensity
                    * LightFunctionMask(Sun, Sun.Direction, WorldPos);
@@ -255,14 +295,16 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     // Supersampled because one center sample aliases the near-light core and cone edge into froxel-sized blocks.
     const uint NumSamples = min(Pass().LocalLightSamples, kMaxLocalSamples);
+    float3 Lamps = float3(0.0);
     if (NumSamples > 0)
     {
         const float3 AxisX = FroxelToWorld(DispatchID, float3(1.0, 0.5, 0.5)) - FroxelToWorld(DispatchID, float3(0.0, 0.5, 0.5));
         const float3 AxisY = FroxelToWorld(DispatchID, float3(0.5, 1.0, 0.5)) - FroxelToWorld(DispatchID, float3(0.5, 0.0, 0.5));
-        InScatter += LocalLightsInScatter(uFog, FroxelLightCell(DispatchID), WorldPos, AxisX, AxisY, NumSamples);
+        Lamps = LocalLightsInScatter(uFog, FroxelLightCell(DispatchID), WorldPos, AxisX, AxisY, NumSamples);
     }
 
     // Emissive volumes glow on their own, so it rides outside the extinction-weighted scattering term.
-    float3 Scatter = SigmaS * InScatter * Intensity + Medium.Emissive * Ramp;
-    Pass().Scatter[DispatchID] = float4(Scatter, SigmaT);
+    const float3 LampSigmaS = Fog_LampAlbedo(uFog, Medium, HeightExtinction) * SigmaT;
+    float3 Scatter = (SigmaS * InScatter + LampSigmaS * Lamps) * Intensity + Medium.Emissive * Ramp;
+    Pass().Scatter[DispatchID] = BlendHistory(DispatchID, float4(Scatter, SigmaT));
 }

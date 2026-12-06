@@ -31,7 +31,7 @@ namespace
         SSphereColliderComponent::StaticStruct();
         RegisterPendingTypes();
 
-        CWorld* World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
         World->GetEntityRegistry().Ctx().Emplace<CWorld*>(World);
         return World;
     }
@@ -39,7 +39,7 @@ namespace
     template<typename T>
     T* NewTransientAsset(const char* Name)
     {
-        return NewObject<T>(nullptr, FName(Name), FGuid::New(), OF_Transient);
+        return NewObjectUnowned<T>(nullptr, FName(Name), FGuid::New(), OF_Transient);
     }
 
     ECS::FEntity Drop(CWorld* World, CObject* Asset, ECS::FEntity Target, bool bAttachToTarget = false)

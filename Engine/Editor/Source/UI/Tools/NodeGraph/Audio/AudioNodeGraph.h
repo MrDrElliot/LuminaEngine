@@ -19,7 +19,6 @@ namespace Lumina
     public:
 
         void Initialize() override;
-        void ValidateGraph() override;
 
         const FEdGraphSchema& GetSchema() const override;
 

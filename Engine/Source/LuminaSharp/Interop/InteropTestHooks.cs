@@ -39,7 +39,7 @@ internal sealed class FrameMarshalTarget : NativeObject
         Length = In == null ? -1 : In.Length;
     }
 
-    // An opaque struct wrapper, which stays on the reflection path and is read through a view over the slot.
+    // An opaque struct wrapper, read through a view over its frame slot.
     [Function]
     public void MarshalStructView(Lumina.SAnimGraphBoneMaskBone Bone, out float Weight)
     {
@@ -415,6 +415,44 @@ internal static unsafe class InteropTestHooks
         return Values.Length;
     }
 
+    // A strong return holds the only reference, so the object has to live until the wrapper lets go and no longer.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_StrongReturnHandsItsReferenceOver(long* OutHandle)
+    {
+        Lumina.CInteropTestLibrary? Made = CInteropTestLibrary.MakeOwnedObject();
+        if (Made == null || !Made.IsValid)
+        {
+            return 0;
+        }
+        *OutHandle = Native.ObjectGetHandle(Made.Handle);
+        Made.Dispose();
+        return 1;
+    }
+
+    // Each element of a strong out container holds the only reference to its object, in the stack buffer or the overflow stash.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_StrongRangeHandsItsReferencesOver(int Count, long* OutFirst, long* OutLast)
+    {
+        Lumina.CInteropTestLibrary[] Made = CInteropTestLibrary.MakeOwnedObjectRange(Count);
+        int Alive = 0;
+        foreach (Lumina.CInteropTestLibrary Element in Made)
+        {
+            Alive += Element.IsValid ? 1 : 0;
+        }
+        if (Made.Length > 0)
+        {
+            *OutFirst = Native.ObjectGetHandle(Made[0].Handle);
+            *OutLast = Native.ObjectGetHandle(Made[Made.Length - 1].Handle);
+        }
+        foreach (Lumina.CInteropTestLibrary Element in Made)
+        {
+            Element.Dispose();
+        }
+        return Alive;
+    }
+
     // A class handle resolved from the C# type has to name the same class on the native side.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -532,6 +570,7 @@ internal static unsafe class InteropTestHooks
             0 => nameof(FrameMarshalTarget.MarshalOut),
             1 => nameof(FrameMarshalTarget.MarshalRef),
             2 => nameof(FrameMarshalTarget.MarshalText),
+            3 => nameof(FrameMarshalTarget.MarshalStructView),
             _ => nameof(FrameMarshalTarget.OnAppendSum),
         };
         return ScriptInvokerRegistry.Find(typeof(FrameMarshalTarget), Name) != 0 ? 1 : 0;
@@ -1494,6 +1533,25 @@ internal static unsafe class InteropTestHooks
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static void Test_ComponentReadsRelease(IntPtr Handle) => GCHandle.FromIntPtr(Handle).Free();
+
+    // Bits are an invalid handle, wrong native defaults, a string that did not read back, then a later write lost.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_OwnedStruct(IntPtr OutCopy)
+    {
+        using var Settings = new TOwnedStruct<SNetSessionSettings>();
+        int Failures = Settings.Value.IsValid ? 0 : 1;
+        Failures |= Settings.Value.MaxPlayers == 8 && Settings.Value.Port == 7777 ? 0 : 1 << 1;
+
+        Settings.Value.Name = "Kokiri";
+        Settings.Value.MaxPlayers = 3;
+        SNetSessionSettings Passed = Settings;
+        Failures |= Passed.Name == "Kokiri" ? 0 : 1 << 2;
+        Failures |= Passed.MaxPlayers == 3 ? 0 : 1 << 3;
+
+        new SNetSessionSettings(OutCopy).CopyFrom(Passed);
+        return Failures;
+    }
 }
 
 // A script event with no native counterpart, laid out from C# alone and padded so its alignment is not four.

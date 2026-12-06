@@ -78,7 +78,6 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Custom Slang"; }
         FStringView GetNodeTooltip() const override { return "Write raw Slang with your own declared inputs and outputs."; }
         uint32 GetNodeTitleColor() const override { return IM_COL32(140, 65, 140, 255); }
-        ImVec2 GetMinNodeBodySize() const override { return ImVec2(190, 74); }
 
         void DrawNodeBody() override;
         void DrawNodeTitleBar() override;

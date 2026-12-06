@@ -40,7 +40,7 @@ namespace
 
     FAssetDataPtr CreateStream(const char* Path, const char* Name)
     {
-        CAudioStream* Stream = NewObject<CAudioStream>(CPackage::CreatePackage(Path), Name);
+        CAudioStream* Stream = NewObjectUnowned<CAudioStream>(CPackage::CreatePackage(Path), Name);
         FAssetRegistry::Get().AssetCreated(Stream);
         return FAssetRegistry::Get().GetAssetByGUID(Stream->GetGUID());
     }

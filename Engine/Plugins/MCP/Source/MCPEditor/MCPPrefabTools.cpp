@@ -83,7 +83,7 @@ namespace Lumina::MCP
             {
                 return Error;
             }
-            CPrefab* Prefab = SessionOps::CreatePrefabFromSelection(FStringView(In.Folder.IsEmpty() ? FString("/Game/Content") : In.Folder),
+            TStrongObjectPtr<CPrefab> Prefab = SessionOps::CreatePrefabFromSelection(FStringView(In.Folder.IsEmpty() ? FString("/Game/Content") : In.Folder),
                 FStringView(In.Name), Error);
             if (Prefab == nullptr)
             {

@@ -40,18 +40,17 @@ namespace Lumina
     namespace
     {
         // Cloned, never shared, since one object on two entities carries the first's state into the second.
-        CEntityScript* CloneScript(CEntityScript* Source)
+        TStrongObjectPtr<CEntityScript> CloneScript(CEntityScript* Source)
         {
             if (Source == nullptr || Source->GetClass() == nullptr)
             {
                 return nullptr;
             }
 
-            CObject* Created = NewObject(Source->GetClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
-            CEntityScript* Clone = static_cast<CEntityScript*>(Created);
+            TStrongObjectPtr<CEntityScript> Clone = NewObject<CEntityScript>(Source->GetClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
             if (Clone != nullptr)
             {
-                Source->CopyPropertiesTo(Clone);
+                Source->CopyPropertiesTo(Clone.Get());
             }
             return Clone;
         }
@@ -62,7 +61,7 @@ namespace Lumina
             Out.Reserve(Source.Num());
             for (const TStrongObjectPtr<CEntityScript>& Held : Source)
             {
-                if (CEntityScript* Clone = CloneScript(Held.Get()))
+                if (TStrongObjectPtr<CEntityScript> Clone = CloneScript(Held.Get()))
                 {
                     Out.Add(Clone);
                 }
@@ -284,7 +283,7 @@ namespace Lumina
     namespace
     {
         // Null while the class is still not loaded.
-        CEntityScript* RestoreHeldScript(const SHeldValue& Held)
+        TStrongObjectPtr<CEntityScript> RestoreHeldScript(const SHeldValue& Held)
         {
             CClass* ScriptClass = FScriptableRegistry::ResolveClass(Held.TypeName);
             if (ScriptClass == nullptr || !ScriptClass->IsChildOf(CEntityScript::StaticClass()))
@@ -292,13 +291,12 @@ namespace Lumina
                 return nullptr;
             }
 
-            CEntityScript* Script = static_cast<CEntityScript*>(
-                NewObject(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient));
+            TStrongObjectPtr<CEntityScript> Script = NewObject<CEntityScript>(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient);
             if (Script != nullptr && !Held.Data.IsEmpty())
             {
                 const TUniquePtr<FArchive> Reader = Held.Data.MakeReader();
-                ScriptClass->SerializeProperties(*Reader, Script);
-                Held.ApplyEntityRemap(ScriptClass, Script);
+                ScriptClass->SerializeProperties(*Reader, Script.Get());
+                Held.ApplyEntityRemap(ScriptClass, Script.Get());
             }
             return Script;
         }
@@ -377,11 +375,10 @@ namespace Lumina
 
                 // Resolved through the redirect registry, since an alias is what carries a renamed class across.
                 CClass* ScriptClass = FScriptableRegistry::ResolveClass(ClassName);
-                CEntityScript* Script = nullptr;
+                TStrongObjectPtr<CEntityScript> Script;
                 if (ScriptClass != nullptr && ScriptClass->IsChildOf(CEntityScript::StaticClass()))
                 {
-                    Script = static_cast<CEntityScript*>(
-                        NewObject(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient));
+                    Script = NewObject<CEntityScript>(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient);
                 }
 
                 if (Script == nullptr)
@@ -411,7 +408,7 @@ namespace Lumina
                     continue;
                 }
 
-                ScriptClass->SerializeProperties(Ar, Script);
+                ScriptClass->SerializeProperties(Ar, Script.Get());
 
                 // Trusted over wherever the property reader stopped, so drift cannot shift the next script.
                 if (bLengthPrefixed)
@@ -428,7 +425,7 @@ namespace Lumina
                 Ar << Held;
                 for (SHeldValue& Value : Held)
                 {
-                    if (CEntityScript* Script = RestoreHeldScript(Value))
+                    if (TStrongObjectPtr<CEntityScript> Script = RestoreHeldScript(Value))
                     {
                         Scripts.Add(Script);
                         continue;
@@ -462,18 +459,23 @@ namespace Lumina
         constexpr uint32 kParallelMinScripts   = 512;
         constexpr uint32 kParallelChunkScripts = 256;
 
-        // Inherited, so a subclass keeps its parent's promise.
-        bool IsParallelUpdate(const CClass* Class)
+        // Inherited, so a subclass keeps what its parent declared.
+        bool HasInheritedMeta(const CClass* Class, const FName& Name)
         {
-            static const FName ParallelUpdateName("ParallelUpdate");
             for (const CClass* Current = Class; Current != nullptr; Current = Current->GetSuperClass())
             {
-                if (Current->HasMeta(ParallelUpdateName))
+                if (Current->HasMeta(Name))
                 {
                     return true;
                 }
             }
             return false;
+        }
+
+        bool IsParallelUpdate(const CClass* Class)
+        {
+            static const FName ParallelUpdateName("ParallelUpdate");
+            return HasInheritedMeta(Class, ParallelUpdateName);
         }
 
         // Cut on entity boundaries, so every script of one entity runs on one thread in its usual order.
@@ -656,14 +658,31 @@ namespace Lumina
             {
                 Run.Reports = Registry.Ctx().Find<TUniquePtr<FParallelPromiseReports>>()->Get();
                 GParallelScriptRun = &Run;
+
+                // Managed lookups read a pool in place, and cross for CheckParallelAccess only while this counts a pass.
+                CWorld** World = Registry.Ctx().Find<CWorld*>();
+                Passes = World != nullptr ? &(*World)->GetParallelScriptPasses() : nullptr;
+                if (Passes != nullptr)
+                {
+                    Passes->fetch_add(1, std::memory_order_relaxed);
+                }
             }
-            ~FParallelScriptPassScope() { GParallelScriptRun = nullptr; }
+
+            ~FParallelScriptPassScope()
+            {
+                GParallelScriptRun = nullptr;
+                if (Passes != nullptr)
+                {
+                    Passes->fetch_sub(1, std::memory_order_relaxed);
+                }
+            }
 
             LE_NO_COPYMOVE(FParallelScriptPassScope);
 
         private:
 
-            FParallelScriptRun Run;
+            FParallelScriptRun  Run;
+            std::atomic<int32>* Passes = nullptr;
         };
 #endif
 
@@ -1343,7 +1362,7 @@ namespace Lumina
         }
         #endif
 
-        CEntityScript* Clone(CEntityScript* Source)
+        TStrongObjectPtr<CEntityScript> Clone(CEntityScript* Source)
         {
             return CloneScript(Source);
         }
@@ -1370,8 +1389,7 @@ namespace Lumina
                 return nullptr;
             }
 
-            CObject* Created = NewObject(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient);
-            CEntityScript* Script = static_cast<CEntityScript*>(Created);
+            const TStrongObjectPtr<CEntityScript> Script = NewObject<CEntityScript>(ScriptClass, nullptr, NAME_None, FGuid::New(), OF_Transient);
             if (Script == nullptr)
             {
                 return nullptr;
@@ -1389,7 +1407,7 @@ namespace Lumina
                 FEntityScriptAccess::BindComponentRefs(*Script);
                 Script->OnAttach();
             }
-            return Script;
+            return Script.Get();
         }
 
         void NoteStructureChange()
@@ -1765,6 +1783,58 @@ namespace Lumina
             Scripts.Reset();
         }
 
+        void TickPaused(ECS::FRegistry& Registry, float RealDeltaTime)
+        {
+            static const FName UpdateWhilePausedName("UpdateWhilePaused");
+
+            TVector<ECS::FEntity> Entities;
+            SnapshotScriptedEntities(Registry, Entities);
+
+            FTickScratchGuard ScratchGuard;
+            FScriptSnapshot&  Scripts = ScratchGuard.Get().Scripts;
+
+            // The opt-in is class data, so a run of one class resolves it once.
+            const CClass* SeenClass   = nullptr;
+            bool          bSeenOptsIn = false;
+            auto UpdatesWhilePaused = [&](const CEntityScript* Script)
+            {
+                if (Script == nullptr || !FEntityScriptAccess::ShouldTick(*Script))
+                {
+                    return false;
+                }
+                if (Script->GetClass() != SeenClass)
+                {
+                    SeenClass   = Script->GetClass();
+                    bSeenOptsIn = HasInheritedMeta(SeenClass, UpdateWhilePausedName);
+                }
+                return bSeenOptsIn;
+            };
+
+            for (const ECS::FEntity Entity : Entities)
+            {
+                // Read in place first, since most entities hold nothing that runs paused and a snapshot copies strong references.
+                const SEntityScriptComponent* Component = Registry.IsValid(Entity) ? Registry.TryGet<SEntityScriptComponent>(Entity) : nullptr;
+                if (Component == nullptr || !Algo::AnyOf(Component->Scripts, [&](const TStrongObjectPtr<CEntityScript>& Held) { return UpdatesWhilePaused(Held.Get()); }))
+                {
+                    continue;
+                }
+
+                SnapshotScripts(Registry, Entity, Scripts);
+                for (TStrongObjectPtr<CEntityScript>& Held : Scripts)
+                {
+                    CEntityScript* Script = Held.Get();
+                    if (UpdatesWhilePaused(Script) && IsStillAttached(Registry, Entity, Script))
+                    {
+                        LUMINA_PROFILE_SECTION_NAMED(*Script->GetClass()->GetName());
+                        Script->OnUpdate(RealDeltaTime);
+                    }
+                }
+            }
+
+            // Parked storage would otherwise hold the last entity's scripts alive until the next tick.
+            Scripts.Reset();
+        }
+
         CEntityScript* Find(ECS::FRegistry& Registry, ECS::FEntity Entity, const CClass* ScriptClass)
         {
             if (ScriptClass == nullptr)
@@ -1922,7 +1992,7 @@ namespace Lumina
                     {
                         Restored += Component.Pending.RemoveAll([&Component](const SHeldValue& Held)
                         {
-                            CEntityScript* Script = RestoreHeldScript(Held);
+                            TStrongObjectPtr<CEntityScript> Script = RestoreHeldScript(Held);
                             if (Script != nullptr)
                             {
                                 Component.Scripts.Add(Script);

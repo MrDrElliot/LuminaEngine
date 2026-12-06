@@ -53,7 +53,7 @@ public unsafe class NativeObject : IDisposable
     }
 
     // A handout from the instance cache. A twin of an object nothing native owns becomes C#'s, held like any wrapper.
-    internal void Acquire(IntPtr Pointer)
+    internal void Acquire(IntPtr Pointer, int HandedReferences)
     {
         if (References != null)
         {
@@ -62,7 +62,7 @@ public unsafe class NativeObject : IDisposable
         }
 
         GCHandle Weak = GCHandle.Alloc(this, GCHandleType.Weak);
-        if (Native.ObjectAdoptScriptTwin(Pointer, GCHandle.ToIntPtr(Weak)) != 0)
+        if (Native.ObjectAdoptScriptTwin(Pointer, GCHandle.ToIntPtr(Weak), HandedReferences) != 0)
         {
             StartCountingReferences();
             return;

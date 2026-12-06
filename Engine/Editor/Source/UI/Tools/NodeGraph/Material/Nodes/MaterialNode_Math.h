@@ -74,6 +74,9 @@ namespace Lumina
     {
         GENERATED_BODY()
     public:
+        // A new node wraps at one, since a constant zero divisor is a shader compile error rather than a value.
+        CMaterialExpression_Mod() { ConstB = 1.0f; }
+
         void BuildNode() override;
         FStringView GetNodeDisplayName() const override { return "Mod"; }
         FStringView GetNodeTooltip() const override { return "Returns the floating-point remainder of A / B."; }
@@ -494,7 +497,7 @@ namespace Lumina
     // Ternary
 
     REFLECT()
-    class CMaterialExpression_Lerp : public CMaterialExpression_Math
+    class EDITOR_API CMaterialExpression_Lerp : public CMaterialExpression_Math
     {
         GENERATED_BODY()
     public:
@@ -502,6 +505,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Lerp"; }
         FStringView GetNodeTooltip() const override { return "Linearly interpolates between A and B by alpha C. Returns A when C=0, B when C=1."; }
         void* GetNodeDefaultValue() override { return &ConstA; }
+        float* GetPinDefaultValue(uint32 PinIndex) override { return PinIndex == kThirdPin ? &Alpha : Super::GetPinDefaultValue(PinIndex); }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
         /** Constant alpha used for the C input when the pin is not connected (0 = A, 1 = B). */
@@ -512,10 +516,13 @@ namespace Lumina
     };
 
     REFLECT()
-    class CMaterialExpression_Clamp : public CMaterialExpression_Math
+    class EDITOR_API CMaterialExpression_Clamp : public CMaterialExpression_Math
     {
         GENERATED_BODY()
     public:
+        // A new node clamps to zero through one, since a zero through zero range turns every input black.
+        CMaterialExpression_Clamp() { ConstB = 1.0f; }
+
         void BuildNode() override;
         FStringView GetNodeDisplayName() const override { return "Clamp"; }
         FStringView GetNodeTooltip() const override { return "Clamps X to the inclusive range [A, B]."; }
@@ -526,14 +533,18 @@ namespace Lumina
     };
 
     REFLECT()
-    class CMaterialExpression_SmoothStep : public CMaterialExpression_Math
+    class EDITOR_API CMaterialExpression_SmoothStep : public CMaterialExpression_Math
     {
         GENERATED_BODY()
     public:
+        // A new node ramps from zero to one, since equal edges divide by zero.
+        CMaterialExpression_SmoothStep() { ConstB = 1.0f; }
+
         void BuildNode() override;
         FStringView GetNodeDisplayName() const override { return "SmoothStep"; }
         FStringView GetNodeTooltip() const override { return "Hermite-interpolates between 0 and 1 as X moves from A to B."; }
         void* GetNodeDefaultValue() override { return &ConstA; }
+        float* GetPinDefaultValue(uint32 PinIndex) override { return PinIndex == kThirdPin ? &X : Super::GetPinDefaultValue(PinIndex); }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
         CMaterialInput* C = nullptr;

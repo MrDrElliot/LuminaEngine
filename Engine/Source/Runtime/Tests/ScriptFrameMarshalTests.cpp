@@ -17,6 +17,7 @@
 #include "Core/Reflection/Type/Function.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Serialization/NetArchive.h"
+#include "Networking/NetSession.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
 #include "Core/Reflection/Type/Properties/OptionalProperty.h"
 #include "Paths/Paths.h"
@@ -72,6 +73,7 @@ namespace
     using FHandleRoundTripFn = uint64(*)(uint64);
     using FObjectArrayFn     = int32(*)(int32, int32*);
     using FClassHandleFn     = int32(*)();
+    using FStrongReturnFn    = int32(*)(int64*);
     using FBindCallbackFn  = uint64(*)();
     using FCallbackResFn   = uint64(*)(int32*);
     using FBindWrapperFn   = void*(*)(void*);
@@ -1021,6 +1023,38 @@ TEST_F(FFrameMarshalTest, AnOutContainerOfObjectsRebuildsTheCanonicalWrapper)
     EXPECT_EQ(Objects(0, &bIdentical), 0);
 }
 
+// The wrapper takes over the one reference a strong return carries, so the object neither dies early nor leaks.
+TEST_F(FFrameMarshalTest, AStrongReturnLivesExactlyAsLongAsItsWrapper)
+{
+    auto* StrongReturn = (FStrongReturnFn)DotNet::ResolveManagedExport("Test_StrongReturnHandsItsReferenceOver");
+    ASSERT_NE(StrongReturn, nullptr);
+
+    int64 Packed = 0;
+    ASSERT_EQ(StrongReturn(&Packed), 1) << "the object was gone before C# could hold it";
+
+    Object::Internal::FlushPendingDestroys();
+    EXPECT_EQ(FObjectHandle((int32)(uint32)Packed, (int32)(Packed >> 32)).Resolve(), nullptr) << "the handed reference was never released";
+}
+
+// Three fit the caller's stack buffer and three hundred overflow into the stash, and both have to hand every reference over.
+TEST_F(FFrameMarshalTest, AStrongOutContainerHandsEachReferenceToItsWrapper)
+{
+    using FStrongRangeFn = int (*)(int, int64*, int64*);
+    auto* StrongRange = (FStrongRangeFn)DotNet::ResolveManagedExport("Test_StrongRangeHandsItsReferencesOver");
+    ASSERT_NE(StrongRange, nullptr);
+
+    for (const int Count : { 3, 300 })
+    {
+        int64 First = 0;
+        int64 Last = 0;
+        ASSERT_EQ(StrongRange(Count, &First, &Last), Count) << "an object was gone before C# could hold it";
+
+        Object::Internal::FlushPendingDestroys();
+        EXPECT_EQ(FObjectHandle((int32)(uint32)First, (int32)(First >> 32)).Resolve(), nullptr) << "a handed reference was never released";
+        EXPECT_EQ(FObjectHandle((int32)(uint32)Last, (int32)(Last >> 32)).Resolve(), nullptr) << "a handed reference was never released";
+    }
+}
+
 // A class handle is a CClass pointer at offset zero, so a TSubclassOf argument crosses without a name.
 TEST_F(FFrameMarshalTest, AClassHandleArgumentNamesTheSameClassNatively)
 {
@@ -1133,7 +1167,10 @@ TEST_F(FFrameMarshalTest, AWrapperToADestroyedObjectStillThrows)
     ASSERT_NE(Probe, nullptr);
     ASSERT_NE(Free, nullptr);
 
-    CObject* Doomed = NewObject(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
+    // Declared before Owner, which drops its now stale reference on the way out.
+    Object::Internal::FScopedStaleReferenceTolerance Tolerance;
+
+    CObject* Doomed = NewObjectUnowned(CEntityScriptTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Doomed, nullptr);
 
     // A strong reference, so the release below is the one that actually frees it.
@@ -1145,7 +1182,6 @@ TEST_F(FFrameMarshalTest, AWrapperToADestroyedObjectStillThrows)
     EXPECT_EQ(Probe(Wrapper, &bValid), 1) << "a live object must read through the fast path";
     EXPECT_EQ(bValid, 1);
 
-    Object::Internal::FScopedStaleReferenceTolerance Tolerance;
     Object::Internal::ReleaseStrongRef(Doomed);
     ASSERT_EQ(Owner.Get(), nullptr) << "the object under test was not actually freed";
 
@@ -1164,7 +1200,8 @@ TEST_F(FFrameMarshalTest, AGeneratedInvokerCoversABlittableSignatureAndDeclinesT
     EXPECT_EQ(Has(0), 1) << "an (int, out int) signature is exactly what the generator is for";
     EXPECT_EQ(Has(1), 1) << "a ref parameter writes back through the same generated path";
     EXPECT_EQ(Has(2), 1) << "a string slot crosses through the element marshaller rather than reflection";
-    EXPECT_EQ(Has(3), 0) << "a container view needs a token the invoker has no argument for";
+    EXPECT_EQ(Has(3), 1) << "a struct view argument is read in place from its slot";
+    EXPECT_EQ(Has(4), 0) << "a container view needs a token the invoker has no argument for";
 }
 
 // Alternating two functions misses the direct-mapped line every call, and would run the wrong method if its identity check broke.
@@ -1262,7 +1299,7 @@ TEST_F(FFrameMarshalTest, ASoftReferenceElementRoundTripsItsPath)
 
     EXPECT_EQ(ReadLength, 10) << "the managed read handed back an empty path instead of /Game/Read";
     EXPECT_EQ(WrittenLength, 13);
-    EXPECT_EQ(FString(Slot.GetPath().GetData(), Slot.GetPath().Len()), FString("/Game/Written"));
+    EXPECT_EQ(Slot.GetPath(), FString("/Game/Written"));
 }
 
 // The kinds the frame lane needs beyond a blittable copy, driven through the one element marshaller.
@@ -1988,4 +2025,21 @@ TEST_F(FFrameMarshalTest, ScriptStructStrategiesDispatchThroughTheirInterface)
     auto* Probe = (FProbeFn)DotNet::ResolveManagedExport("Test_ScriptStructStrategies");
     ASSERT_NE(Probe, nullptr);
     EXPECT_EQ(Probe(), 0);
+}
+
+// Every other handle views engine memory, so this is the one way a script fills in a reflected struct that holds strings and hands it to a call.
+TEST_F(FFrameMarshalTest, AScriptOwnsAReflectedStructItBuilt)
+{
+    auto* Build = (int32(*)(void*))DotNet::ResolveManagedExport("Test_OwnedStruct");
+    ASSERT_NE(Build, nullptr);
+
+    // The engine registers every type at startup, which this fixture leaves out.
+    ASSERT_NE(SNetSessionSettings::StaticStruct(), nullptr);
+
+    SNetSessionSettings Copy;
+    const int32 Failures = Build(&Copy);
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+    EXPECT_EQ(Copy.Name, FString("Kokiri"));
+    EXPECT_EQ(Copy.MaxPlayers, 3);
+    EXPECT_EQ(Copy.Port, 7777);
 }

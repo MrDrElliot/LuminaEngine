@@ -3,7 +3,7 @@
 
 namespace Lumina
 {
-    CObject* CMaterialParameterCollectionFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CMaterialParameterCollectionFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CMaterialParameterCollection>(Package, Name);
     }

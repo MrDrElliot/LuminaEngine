@@ -38,7 +38,7 @@ namespace
 
     CStruct* MakeNumericStruct(const char* Name, uint32 Size, FProperty* const* Properties, uint32 Count)
     {
-        CStruct* Struct = NewObject<CStruct>(nullptr, Name);
+        CStruct* Struct = NewObjectUnowned<CStruct>(nullptr, Name);
         Struct->AddToRoot();
         Struct->Size = Size;
         for (uint32 Index = 0; Index < Count; ++Index)

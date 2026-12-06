@@ -23,7 +23,9 @@ namespace Lumina
     class INetworkTransport;
     class IDevelopmentToolUI;
     struct FCookRoot;
+    struct FWorldContext;
     enum class EInputLayer : int32;
+    enum class EPluginLoadingPhase : uint8;
 }
 
 namespace Lumina
@@ -44,8 +46,13 @@ namespace Lumina
         FEngine& operator = (const FEngine&) = delete;
         FEngine& operator = (FEngine&&) = delete;
         
+        // Names each part of Init as it begins, for whatever shows startup progress.
+        TMulticastDelegate<void, FStringView> OnStartupStage;
+
         RUNTIME_API virtual bool Init();
-        RUNTIME_API virtual bool Shutdown();
+        RUNTIME_API virtual void Shutdown();
+
+        // For a game started without a project path, which runs from the paks beside its executable.
         void EnableCookedRuntimeStartup() { bStartCookedRuntime = true; }
 
         /** Opens the frame clock at the true top of the loop, so the frame-rate cap absorbs the GPU wait. */
@@ -61,18 +68,6 @@ namespace Lumina
         /** Opens a project at runtime, which is MountProject followed by StartProject. */
         RUNTIME_API virtual void LoadProject(FStringView Path);
 
-        /** Cooked-runtime entry: mounts .pak next to exe, loads config/scripts/DLL, spawns game instance, loads startup map. */
-        RUNTIME_API bool LoadCookedRuntime();
-
-        /** Cooked-runtime: mount the .pak + loose overlay so VFS reads work during engine init. */
-        RUNTIME_API bool MountCookedRuntime();
-
-        /** Cooked-runtime: post-init half, asset discovery, project DLL, game instance, startup map. */
-        RUNTIME_API bool StartCookedGame();
-
-        // The player's saved window, vsync, frame limit and quality, applied before the first level renders.
-        RUNTIME_API void ApplyUserSettings();
-
         #if USING(WITH_DEV_UI)
         // The editor supplies its whole UI, while a game build gets the developer overlay and console.
         RUNTIME_API virtual IDevelopmentToolUI* CreateDevelopmentTools();
@@ -80,8 +75,6 @@ namespace Lumina
         #endif
 
 
-        RUNTIME_API void SetReadyToClose(bool bReadyToClose) { bEngineReadyToClose = bReadyToClose; }
-        
         NODISCARD RUNTIME_API double GetDeltaTime() const { return UpdateContext.DeltaTime; }
         
         NODISCARD RUNTIME_API bool HasLoadedProject() const { return !ProjectName.IsEmpty(); }
@@ -142,10 +135,6 @@ namespace Lumina
         /** Convenience: connect to Host:Port as a client. The server tells us which level to load (Welcome). */
         RUNTIME_API void ConnectToServer(FStringView Host, uint16 Port = 7777);
 
-        //~ Client connection carried across a Welcome-driven travel so it does not reconnect.
-        RUNTIME_API bool HasCarriedConnection() const { return bHasCarriedConnection; }
-        RUNTIME_API TUniquePtr<INetworkTransport> TakeCarriedConnection(FConnectionHandle& OutConnection, uint32& OutLocalPeerId);
-
     protected:
 
         /** Loads Project.GameStartupMap as a Game world. Editor overrides to no-op. */
@@ -163,6 +152,9 @@ namespace Lumina
         // The game's name, followed by engine and frame details in any build but Shipping.
         void RefreshWindowTitle(double AverageFrameSeconds = 0.0);
         void ApplyProjectIcon();
+
+        // The player's saved window, vsync, frame limit and quality, applied before the first level renders.
+        void ApplyUserSettings();
         double                        TitleSampleStart = 0.0;
         uint32                        TitleSampleFrames = 0;
 
@@ -172,14 +164,11 @@ namespace Lumina
         // False refuses the mount, which the editor does for a project another editor already has open.
         virtual bool ClaimProject(FStringView /*ProjectDirectory*/) { return true; }
 
-        // Settings, the project module, assets, scripts and the game instance, once the engine is up.
+        // Settings, the project module, assets, scripts and the startup map, once the engine is up.
         RUNTIME_API void StartProject();
 
-        /** Drains a queued Travel request; called at FrameStart. */
+        // Runs every queued travel, open and connect, at FrameStart.
         RUNTIME_API void ProcessPendingTravel();
-
-        /** Drains a queued OpenLevel/Host/Connect request; called at FrameStart (before ProcessPendingTravel). */
-        RUNTIME_API void ProcessPendingOpenLevel();
 
     protected:
 
@@ -195,9 +184,22 @@ namespace Lumina
         double                  RefreshInterval = 0.0;
         double                  RefreshCheckTime = -1.0;
 
-        FString                 PendingTravelPath;
-        TWeakObjectPtr<CWorld>  PendingTravelWorld;
-        bool                    bHasPendingTravel = false;
+        // One queued map change, and with bOpen the URL whose role, port and options the new world takes.
+        struct FPendingTravel
+        {
+            FString                 Path;
+            TWeakObjectPtr<CWorld>  FromWorld;
+            bool                    bOpen = false;
+            FURL                    URL;
+        };
+
+        // One per world, so several worlds in one process, such as the clients of a play session, can each change map in a frame.
+        TVector<FPendingTravel> PendingTravels;
+
+        void QueueTravel(FPendingTravel&& Travel);
+        void TravelNow(FPendingTravel& Pending);
+        void ConnectNow(const FURL& URL, CWorld* FromWorld);
+        FWorldContext* FindTravelContext(CWorld* FromWorld) const;
 
         // Engine time the current level began, so a travel can report how the level it leaves ran.
         double                  LevelStartSeconds = 0.0;
@@ -211,23 +213,6 @@ namespace Lumina
         // Caps a trim request at the game thread's cache size when it arrived, so refills during play cannot keep it trimming.
         size_t                  GameThreadTrimSpansLeft = 0;
 
-        // Deferred OpenLevel/Host/Connect, drained at FrameStart.
-        FURL                    PendingOpenURL;
-        TWeakObjectPtr<CWorld>  PendingOpenWorld;
-        bool                    bHasPendingOpen = false;
-
-        // Host-level OpenLevel travels to a map, then applies this role/port to the new world's context.
-        bool                    bPendingHostOverride  = false;
-        bool                    bPendingHostListen    = false;
-        bool                    bPendingHostDedicated = false;
-        uint16                  PendingHostPort       = 7777;
-        bool                    bPendingStartGame     = false;
-
-        // Set during a Welcome-driven client travel so the new world's net system adopts this transport.
-        TUniquePtr<INetworkTransport> CarriedTransport;
-        FConnectionHandle             CarriedServerConnection;
-        uint32                        CarriedLocalPeerId = 0;
-        bool                          bHasCarriedConnection = false;
 
         #if USING(WITH_DEV_UI)
         TUniquePtr<IDevelopmentToolUI> DeveloperToolUI;
@@ -252,16 +237,24 @@ namespace Lumina
     private:
 
         struct FBootTimer;
-        struct FStartupProject;
 
-        FStartupProject ResolveStartupProject(FBootTimer& Boot);
-        bool MountStartupFilesystems(FStartupProject& Startup, FBootTimer& Boot);
+        // The stages of Init in the order they run. The first is false when no project was mounted.
+        bool MountStartupFilesystems(FBootTimer& Boot);
         void InitializeCoreSystems(FBootTimer& Boot);
-        void InitializeRendererAndParallelSubsystems(FBootTimer& Boot);
+        void InitializeRendererAndParallelSubsystems(FBootTimer& Boot, bool bProjectMounted);
         void InitializeReflectionAndWorld(FBootTimer& Boot);
         void InitializeEditorTools(FBootTimer& Boot);
         void InitializeUserInterface(FBootTimer& Boot);
-        bool FinishBoot(bool bStartupSucceeded, FBootTimer& Boot);
+
+        // Loads a phase's plugin modules, then registers the types and reads the settings they brought.
+        void LoadPluginPhase(EPluginLoadingPhase Phase);
+
+        // The package beside the executable for a cooked game, and otherwise the project the launch names.
+        bool MountStartupProject();
+
+        // Mounts every pak in the data folder and the loose overlay, then loads the package's config.
+        bool MountCookedRuntime();
+
         bool LoadProjectModule();
 
         FUIntVector2 EngineViewportSize = FUIntVector2(0, 0);

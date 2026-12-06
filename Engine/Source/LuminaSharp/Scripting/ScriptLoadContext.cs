@@ -12,6 +12,8 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
     // hostfxr loads LuminaSharp into its own context (NOT Default), so a script referencing CEntityScript must be pointed at that exact assembly.
     private static readonly Assembly EngineAssembly = typeof(Host).Assembly;
     private static readonly string EngineAssemblyName = EngineAssembly.GetName().Name!;
+    private static readonly AssemblyLoadContext EngineContext = GetLoadContext(EngineAssembly) ?? Default;
+    private static readonly string EngineDirectory = Path.GetDirectoryName(EngineAssembly.Location) ?? string.Empty;
 
     // Script units in THIS generation, keyed by simple name; lets a dependent unit resolve a sibling dependency to the in-ALC assembly.
     private readonly Dictionary<string, Assembly> ScriptAssemblies = new(StringComparer.OrdinalIgnoreCase);
@@ -70,6 +72,12 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
         if (ScriptAssemblies.TryGetValue(Simple, out Assembly? Sibling))
         {
             return Sibling;
+        }
+
+        // What LuminaSharp ships beside itself is shared, the compiler above all, so a type an engine API hands out is the type a script names.
+        if (EngineDirectory.Length != 0 && File.Exists(Path.Combine(EngineDirectory, Simple + ".dll")))
+        {
+            return EngineContext.LoadFromAssemblyName(Name);
         }
         if (ReferencePaths.TryGetValue(Simple, out string? ReferencePath))
         {

@@ -45,7 +45,6 @@ namespace Lumina
         };
 
         FImmediateLineRenderer();
-        ~FImmediateLineRenderer();
 
         FImmediateLineRenderer(const FImmediateLineRenderer&) = delete;
         FImmediateLineRenderer& operator=(const FImmediateLineRenderer&) = delete;
@@ -136,7 +135,7 @@ namespace Lumina
 
             TVector<FReservation>   Reservations;
 
-            RHI::FGPUAllocation     SlotMemory[kSlots]   = {};
+            RHI::FUniqueGPUAllocation SlotMemory[kSlots];
             uint32                  SlotCapacity[kSlots] = {};
             uint32                  SlotLowUsage[kSlots] = {};
         };

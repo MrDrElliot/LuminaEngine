@@ -133,9 +133,9 @@ namespace Lumina
             return View.IsEmpty() ? nullptr : &Registry.Get<SDefaultWorldSettings>(*View.begin());
         }
 
-        CExternalEntity* NewExport(CPackage* Package, const FName& Guid, ECS::FRegistry& Registry, FExternalEntityFile& File)
+        TStrongObjectPtr<CExternalEntity> NewExport(CPackage* Package, const FName& Guid, ECS::FRegistry& Registry, FExternalEntityFile& File)
         {
-            CExternalEntity* Export = NewObject<CExternalEntity>(Package, Guid, FGuid::NewDeterministic(*Guid));
+            TStrongObjectPtr<CExternalEntity> Export = NewObject<CExternalEntity>(Package, Guid, FGuid::NewDeterministic(*Guid));
             Export->Registry = &Registry;
             Export->File = &File;
             return Export;
@@ -149,12 +149,12 @@ namespace Lumina
 
             FExternalEntityFile File;
             File.Self = Entity;
-            CExternalEntity* Export = NewExport(Package, Guid, Registry, File);
+            const TStrongObjectPtr<CExternalEntity> Export = NewExport(Package, Guid, Registry, File);
 
             const bool bSaved = CPackage::SavePackage(Package, Path);
             if (bSaved)
             {
-                FAssetRegistry::Get().AssetSaved(Export);
+                FAssetRegistry::Get().AssetSaved(Export.Get());
             }
             else
             {
@@ -199,9 +199,9 @@ namespace Lumina
             }
 
             // Made before the read, since the shell the package would make has no registry to read into.
-            CExternalEntity* Export = NewExport(Package, Guid, Registry, File);
+            const TStrongObjectPtr<CExternalEntity> Export = NewExport(Package, Guid, Registry, File);
             Export->SetFlag(OF_NeedsLoad);
-            const bool bRead = Package->LoadObject(Export->GetGUID()) == Export && File.bRead;
+            const bool bRead = Package->LoadObject(Export->GetGUID()) == Export.Get() && File.bRead;
 
             Package->Unload();
             return bRead;

@@ -11,7 +11,7 @@ internal static class Wrapper<T> where T : class
     public static readonly Func<IntPtr, T?> Create = Build();
 
     // The canonical wrapper, cached by a weak handle so identity holds and nothing pins the script context, each hand-out holding a reference.
-    public static T? ForObject(IntPtr Pointer)
+    public static T? ForObject(IntPtr Pointer, int HandedReferences = 0)
     {
         if (Pointer == IntPtr.Zero)
         {
@@ -26,7 +26,7 @@ internal static class Wrapper<T> where T : class
             {
                 if (Cached is NativeObject Object)
                 {
-                    Object.Acquire(Pointer);
+                    Object.Acquire(Pointer, HandedReferences);
                 }
                 return Cached;
             }
@@ -42,6 +42,19 @@ internal static class Wrapper<T> where T : class
         // Set frees the handle it replaces, so the stale one above is not leaked.
         GCHandle Weak = GCHandle.Alloc(Instance, GCHandleType.Weak);
         Native.ObjectSetManagedInstance(Pointer, GCHandle.ToIntPtr(Weak));
+        return Instance;
+    }
+
+    // A strong native return arrives holding one reference, dropped once the wrapper holds the object itself.
+    public static T? ForHandedReference(IntPtr Pointer)
+    {
+        if (Pointer == IntPtr.Zero)
+        {
+            return null;
+        }
+
+        T? Instance = ForObject(Pointer, 1);
+        Native.ReleaseHandedReference(Pointer);
         return Instance;
     }
 

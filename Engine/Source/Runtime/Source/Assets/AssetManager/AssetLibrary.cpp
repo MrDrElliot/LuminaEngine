@@ -3,6 +3,7 @@
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Core/Object/ObjectCore.h"
+#include "Core/Object/SoftObjectPtr.h"
 #include "Core/Threading/Thread.h"
 #include "TaskSystem/ThreadedCallback.h"
 
@@ -100,9 +101,14 @@ namespace Lumina
         return Names;
     }
 
-    uint64 CAssetLibrary::LoadSynchronous(const FString& Path)
+    uint64 CAssetLibrary::LoadSynchronous(const FString& Path, TSubclassOf<CObject> Class)
     {
-        return reinterpret_cast<uint64>(StaticLoadObject(ViewOf(Path)));
+        return reinterpret_cast<uint64>(StaticLoadObject(ViewOf(Path), Class.Get()));
+    }
+
+    uint64 CAssetLibrary::Find(const FString& Path, TSubclassOf<CObject> Class)
+    {
+        return reinterpret_cast<uint64>(FSoftObjectPath(ViewOf(Path)).Get(Class.Get()));
     }
 
     bool CAssetLibrary::Exists(const FString& Path)

@@ -39,7 +39,7 @@ namespace
 
         static CObject* NewTestObject()
         {
-            return NewObject(CScriptableTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
+            return NewObjectUnowned(CScriptableTest::StaticClass(), nullptr, NAME_None, FGuid::New(), OF_Transient);
         }
 
         static void* FakeHandle(uintptr_t Value)
@@ -218,6 +218,16 @@ TEST_F(FManagedInstanceFixture, AnUnownedTwinIsAdoptedAndHeldWeakly)
     EXPECT_EQ(GManagedInstanceFreeCount, 1) << "adopting swaps the strong handle out and frees it";
     EXPECT_EQ(ManagedInstances::FindScriptTwin(Object), FakeHandle(0x3001));
     EXPECT_FALSE(ManagedInstances::AdoptScriptTwin(Object, FakeHandle(0x3002))) << "a twin is adopted once";
+}
+
+TEST_F(FManagedInstanceFixture, ATwinHeldOnlyByTheReferenceHandedToCSharpIsAdopted)
+{
+    CObject* Object = NewTestObject();
+    TStrongObjectPtr<CObject> Handed(Object);
+    ManagedInstances::Set(Object, FakeHandle(0x3100), /*bScriptTwin*/ true);
+
+    EXPECT_TRUE(ManagedInstances::AdoptScriptTwin(Object, FakeHandle(0x3101), 1));
+    EXPECT_EQ(ManagedInstances::FindScriptTwin(Object), FakeHandle(0x3101));
 }
 
 TEST_F(FManagedInstanceFixture, AnOwnedTwinStaysStrong)

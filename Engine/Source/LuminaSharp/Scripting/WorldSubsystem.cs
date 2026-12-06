@@ -5,6 +5,8 @@ namespace Lumina;
 // A service owned by one world, and the place world scoped gameplay data belongs.
 public partial class CWorldSubsystem
 {
-    // Valid from OnInitialize onwards, read from the native object that owns the value for both languages.
-    protected CWorld World => GetWorld();
+    private CWorld? CachedWorld;
+
+    // Valid from OnInitialize onwards. A subsystem keeps its world for life, so only the first read crosses.
+    protected CWorld World => CachedWorld ??= GetWorld();
 }

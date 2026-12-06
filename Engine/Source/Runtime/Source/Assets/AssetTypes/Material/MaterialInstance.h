@@ -63,7 +63,7 @@ namespace Lumina
     public:
 
         // A transient instance parented to Parent, with its own GPU slot seeded from Parent's values.
-        static CMaterialInstance* CreateDynamic(CMaterialInterface* Parent);
+        static TStrongObjectPtr<CMaterialInstance> CreateDynamic(CMaterialInterface* Parent);
 
         // A dynamic instance has no package, and must stay out of the registry and the save path.
         bool IsAsset() const override { return GetPackage() != nullptr; }

@@ -14,7 +14,7 @@ namespace Lumina
     };
 
     // A GPU-only scene buffer that carries its growth policy, so every reserve of it reads the same numbers.
-    struct FSceneBuffer : RHI::FGPUAllocation
+    struct FSceneBuffer : RHI::FUniqueGPUAllocation
     {
         const char* DebugName      = nullptr;
         float       Slack          = 1.5f;
@@ -26,17 +26,19 @@ namespace Lumina
         // The most the slack may reach, for a buffer whose readers never address past a fixed count.
         uint64      MaxBytes       = ~0ull;
 
-        constexpr FSceneBuffer() = default;
-        constexpr FSceneBuffer(const char* InDebugName, float InSlack, EBufferInit InInit = EBufferInit::Undefined, bool bInAllowShrink = true)
+        FSceneBuffer() = default;
+        FSceneBuffer(const char* InDebugName, float InSlack, EBufferInit InInit = EBufferInit::Undefined, bool bInAllowShrink = true)
             : DebugName(InDebugName), Slack(InSlack), Init(InInit), bAllowShrink(bInAllowShrink)
         {
         }
 
         void Allocate(uint64 Bytes)
         {
+            Release();
             Adopt(CreateSceneBuffer(Bytes, DebugName));
         }
 
+        // Takes the allocation without retiring the held one, which the caller still needs, as a grow copying out of it does.
         void Adopt(const RHI::FGPUAllocation& Allocation)
         {
             static_cast<RHI::FGPUAllocation&>(*this) = Allocation;
@@ -45,11 +47,8 @@ namespace Lumina
 
         void Release()
         {
-            if (Gpu != 0)
-            {
-                RHI::Retire(*this);
-            }
-            Adopt({});
+            FUniqueGPUAllocation::Release();
+            LowUsageFrames = 0;
         }
 
         NODISCARD uint64 SlackedBytes(uint64 NeededBytes) const
@@ -84,7 +83,7 @@ namespace Lumina
     inline constexpr float kSceneBufferGrowth = 1.5f;
 
     template<size_t N>
-    constexpr TArray<FSceneBuffer, N> MakeSceneRing(const char* DebugName, float Slack, EBufferInit Init = EBufferInit::Undefined, bool bAllowShrink = true)
+    TArray<FSceneBuffer, N> MakeSceneRing(const char* DebugName, float Slack, EBufferInit Init = EBufferInit::Undefined, bool bAllowShrink = true)
     {
         TArray<FSceneBuffer, N> Ring = {};
         for (FSceneBuffer& Buffer : Ring)

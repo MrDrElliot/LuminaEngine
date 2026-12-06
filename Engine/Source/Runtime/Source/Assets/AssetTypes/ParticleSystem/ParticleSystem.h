@@ -824,7 +824,7 @@ namespace Lumina
     struct FParticleGPUState
     {
         // The one allocation every buffer below is a region of, so an emitter costs one allocation and one clear to set up.
-        RHI::FGPUAllocation Block = {};
+        RHI::FUniqueGPUAllocation Block = {};
         uint64          BlockSize = 0;
         RHI::FGPUAllocation ParticleBuffer = {};  // RW structured buffer of FGPUParticle
         uint64          ParticleBufferSize = 0;

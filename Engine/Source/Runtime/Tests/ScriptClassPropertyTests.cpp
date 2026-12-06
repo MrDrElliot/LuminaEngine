@@ -92,7 +92,7 @@ TEST(ScriptClassProperties, SchemaFieldsBecomeRealPropertiesPastTheShim)
     // The native base property is still reachable through the chain.
     ASSERT_NE(Sub->GetProperty(FName("NativeValue")), nullptr);
 
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
 
     // Zero-initialized by StaticAllocateObject's memzero over the enlarged size.
@@ -129,7 +129,7 @@ TEST(ScriptClassProperties, ScriptPropertiesRoundTripThroughTheStockSerializer)
     ASSERT_NE(Speed, nullptr);
     ASSERT_NE(Health, nullptr);
 
-    CObject* Source = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Source = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Source, nullptr);
     Speed->SetValue<float>(Source, 3.5f);
     Health->SetValue<int32>(Source, 42);
@@ -143,7 +143,7 @@ TEST(ScriptClassProperties, ScriptPropertiesRoundTripThroughTheStockSerializer)
     }
     ASSERT_FALSE(Bytes.IsEmpty());
 
-    CObject* Restored = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Restored = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Restored, nullptr);
     {
         FMemoryReader Reader(Bytes);
@@ -175,8 +175,8 @@ TEST(ScriptClassProperties, StorageOwningFieldsAreConstructedPerInstance)
     EXPECT_TRUE(Label->OwnsStorage());
     EXPECT_GE(Label->Offset, ShimSize);
 
-    CObject* First  = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Second = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* First  = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Second = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(First, nullptr);
     ASSERT_NE(Second, nullptr);
 
@@ -209,7 +209,7 @@ TEST(ScriptClassProperties, StringPropertiesRoundTripThroughTheStockSerializer)
     ASSERT_NE(Label, nullptr);
     ASSERT_NE(Health, nullptr);
 
-    CObject* Source = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Source = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Source, nullptr);
     *Label->GetValuePtr<FString>(Source) = "round trip me";
     Health->SetValue<int32>(Source, 17);
@@ -222,7 +222,7 @@ TEST(ScriptClassProperties, StringPropertiesRoundTripThroughTheStockSerializer)
     }
     ASSERT_FALSE(Bytes.IsEmpty());
 
-    CObject* Restored = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Restored = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Restored, nullptr);
     {
         FMemoryReader Reader(Bytes);
@@ -257,7 +257,7 @@ TEST(ScriptClassProperties, ValuesOnTheDefaultObjectSeedEveryInstance)
     Speed->SetValue<float>(Cdo, 6.5f);
     *Label->GetValuePtr<FString>(Cdo) = "declared default";
 
-    CObject* Instance = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
     EXPECT_FLOAT_EQ(*Speed->GetValuePtr<float>(Instance), 6.5f) << "instance was not seeded from the CDO";
     EXPECT_STREQ(*(*Label->GetValuePtr<FString>(Instance)), "declared default");
@@ -370,8 +370,8 @@ TEST(ScriptClassProperties, EveryReflectedKindIsAppendedPastTheShim)
     // The native base property still resolves through the chain, so nothing about the append disturbed it.
     ASSERT_NE(Sub->GetProperty(FName("NativeValue")), nullptr);
 
-    CObject* First  = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
-    CObject* Second = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* First  = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Second = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(First, nullptr);
     ASSERT_NE(Second, nullptr);
 
@@ -402,7 +402,7 @@ TEST(ScriptClassProperties, AppendedContainersAreUsableThroughTheStockPropertyAp
     CScriptClass* Sub = MintWithSchema("ScriptProps_Containers", MakeEveryKindSchema(), ShimSize);
     ASSERT_NE(Sub, nullptr);
 
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
 
     FArrayProperty* Strings = static_cast<FArrayProperty*>(Sub->GetProperty(FName("AStringArray")));
@@ -453,7 +453,7 @@ TEST(ScriptClassProperties, AppendedContainersRoundTripThroughTheStockSerializer
     ASSERT_NE(Ints, nullptr);
     ASSERT_NE(Text, nullptr);
 
-    CObject* Source = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Source = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Source, nullptr);
 
     void* SourceArray = Ints->GetValuePtr<uint8>(Source);
@@ -471,7 +471,7 @@ TEST(ScriptClassProperties, AppendedContainersRoundTripThroughTheStockSerializer
     }
     ASSERT_FALSE(Bytes.IsEmpty());
 
-    CObject* Restored = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Restored = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Restored, nullptr);
     {
         FMemoryReader Reader(Bytes);
@@ -608,7 +608,7 @@ TEST(ScriptClassReload, AddingAPropertyRebuildsTheBlock)
     ASSERT_NE(Sub->GetProperty(FName("NativeValue")), nullptr) << "Unlink lost the base class's properties";
 
     // A fresh CDO at the new size, and instances built from it carry the new field.
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     Health->SetValue<int32>(Object, 77);
     Speed->SetValue<float>(Object, 4.5f);
@@ -646,7 +646,7 @@ TEST(ScriptClassReload, RemovingAndRetypingAPropertyRebuildTheBlock)
     ASSERT_NE(Speed, nullptr);
     EXPECT_EQ(Speed->TypeFlags, EPropertyTypeFlags::Double) << "the retyped property kept its old kind";
 
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     Speed->SetValue<double>(Object, -2.25);
     EXPECT_DOUBLE_EQ(*Speed->GetValuePtr<double>(Object), -2.25);
@@ -664,7 +664,7 @@ TEST(ScriptClassReload, ValuesSurviveARebuildThroughTheStockSerializer)
     CScriptClass* Sub = MintWithSchema("ScriptReload_Values", Before, ShimSize);
     ASSERT_NE(Sub, nullptr);
 
-    CObject* Authored = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Authored = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Authored, nullptr);
     Sub->GetProperty(FName("Speed"))->SetValue<float>(Authored, 12.5f);
     Sub->GetProperty(FName("Doomed"))->SetValue<int32>(Authored, 7);
@@ -689,7 +689,7 @@ TEST(ScriptClassReload, ValuesSurviveARebuildThroughTheStockSerializer)
     Sub = ScriptTest::Reshape(Sub, "ScriptReshape_V3", After);
     ASSERT_NE(Sub, nullptr);
 
-    CObject* Restored = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Restored = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Restored, nullptr);
     {
         FMemoryReader Reader(Buffer);
@@ -718,7 +718,7 @@ TEST(ScriptClassReload, ALiveInstanceIsCarriedOntoTheReshapedClass)
     CScriptClass* Sub = MintWithSchema("ScriptReload_Live", Before, ShimSize);
     ASSERT_NE(Sub, nullptr);
 
-    CObject* Live = NewObject(Sub, nullptr, FName("ReshapeSubject"), FGuid::New(), OF_Transient);
+    CObject* Live = NewObjectUnowned(Sub, nullptr, FName("ReshapeSubject"), FGuid::New(), OF_Transient);
     ASSERT_NE(Live, nullptr);
     Sub->GetProperty(FName("Speed"))->SetValue<float>(Live, 3.0f);
 
@@ -771,7 +771,7 @@ TEST(ScriptClassReload, ContainersSurviveARebuild)
     EXPECT_EQ(Values->GetOps()->ElementSize, sizeof(float)) << "the rebuilt array kept the old element size";
 
     // Usable through the stock API, which proves the new element description was wired in.
-    CObject* Object = NewObject(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Object = NewObjectUnowned(Sub, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Object, nullptr);
     void* Array = Values->GetValuePtr<void>(Object);
     ASSERT_NE(Array, nullptr);
@@ -793,7 +793,7 @@ TEST(ScriptClassReload, AReshapeLeavesTheOldClassWithNoInstances)
 
     for (int32 Index = 0; Index < 4; ++Index)
     {
-        NewObject(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
+        NewObjectUnowned(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
     }
 
     auto CountInstancesOf = [](const CClass* Class)

@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "Assets/AssetManager/AssetManager.h"
+#include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/ObjectBase.h"
 #include "Core/Object/ObjectCore.h"
@@ -32,7 +34,7 @@ namespace
         GetObjectsWithPackage(Package, Objects);
         for (CObject* Object : Objects)
         {
-            Object->ConditionalBeginDestroy();
+            Object->DestroyIfUnreferenced();
         }
         Package->ExportTable.Reset();
         Package->ImportTable.Reset();
@@ -44,8 +46,8 @@ namespace
     {
         CPackage* Package = CPackage::CreatePackage(Path);
         ASSERT_NE(Package, nullptr);
-        NewObject<CScriptableTest>(Package, FName("Asset"))->NativeValue = AssetValue;
-        NewObject<CScriptableTest>(Package, FName("Extra"))->NativeValue = ExtraValue;
+        NewObjectUnowned<CScriptableTest>(Package, FName("Asset"))->NativeValue = AssetValue;
+        NewObjectUnowned<CScriptableTest>(Package, FName("Extra"))->NativeValue = ExtraValue;
         ASSERT_TRUE(CPackage::SavePackage(Package, Path));
         RetirePackage(Package);
     }
@@ -109,7 +111,7 @@ TEST(PackageLifetime, AnObjectNeverSavedIsNotKeptForTheSave)
     ASSERT_NE(Package, nullptr);
     ASSERT_TRUE(Package->FullyLoad());
 
-    CScriptableTest* Scratch = NewObject<CScriptableTest>(Package, FName("Scratch"));
+    CScriptableTest* Scratch = NewObjectUnowned<CScriptableTest>(Package, FName("Scratch"));
     const FGuid ScratchGuid = Scratch->GetGUID();
     Package->MarkDirty();
     DropLastReference(Scratch);
@@ -169,7 +171,7 @@ TEST(PackageLifetime, AFailedSaveKeepsTheLayoutOnDisk)
     ASSERT_TRUE(Package->FullyLoad());
     const TVector<FObjectExport> SavedExports = Package->ExportTable;
 
-    CScriptableTest* Added = NewObject<CScriptableTest>(Package, FName("Added"));
+    CScriptableTest* Added = NewObjectUnowned<CScriptableTest>(Package, FName("Added"));
     TStrongObjectPtr<CScriptableTest> HoldAdded(Added);
     Package->MarkDirty();
 
@@ -218,7 +220,7 @@ TEST(PackageLifetime, AFailedLoadDoesNotClaimThePath)
     EXPECT_EQ(CPackage::LoadPackage(Fresh), nullptr);
     CPackage* Created = CPackage::CreatePackage(Fresh);
     ASSERT_NE(Created, nullptr) << "a failed load left a package that blocks creating an asset at its path";
-    NewObject<CScriptableTest>(Created, FName("Fresh"));
+    NewObjectUnowned<CScriptableTest>(Created, FName("Fresh"));
     ASSERT_TRUE(CPackage::SavePackage(Created, Fresh));
     RetirePackage(Created);
     CPackage* Reloaded = CPackage::LoadPackage(Fresh);
@@ -246,4 +248,37 @@ TEST(PackageLifetime, DecodingReadBytesMatchesReadingTheFile)
 
     EXPECT_EQ(FromBytes, FromFile);
     EXPECT_EQ(BytesHeader.ExportCount, FileHeader.ExportCount);
+}
+
+// A load another request already started is finished here rather than handed back half done or missing.
+TEST(PackageLifetime, ASynchronousLoadOfOneInFlightReturnsItFullyLoaded)
+{
+    EnsureLifetimeMount();
+    constexpr const char* Path = "/PkgLife/InFlight.lasset";
+
+    FGuid Guid;
+    {
+        CPackage* Package = CPackage::CreatePackage(Path);
+        ASSERT_NE(Package, nullptr);
+        CScriptableTest* Asset = NewObjectUnowned<CScriptableTest>(Package, FName("InFlight"));
+        Asset->NativeValue = 11.0f;
+        Guid = Asset->GetGUID();
+        ASSERT_TRUE(CPackage::SavePackage(Package, Path));
+        FAssetRegistry::Get().AssetCreated(Asset);
+        RetirePackage(Package);
+    }
+    ASSERT_EQ(FindObjectImpl(Guid), nullptr);
+
+    FAssetHandle Handle = FAssetManager::Get().Load(Guid);
+    CScriptableTest* Loaded = Cast<CScriptableTest>(StaticLoadObject(Guid));
+    ASSERT_NE(Loaded, nullptr) << "a load already in flight answered with nothing";
+    EXPECT_TRUE(Loaded->IsFullyLoaded());
+    EXPECT_FLOAT_EQ(Loaded->NativeValue, 11.0f);
+
+    Handle.Wait();
+    EXPECT_EQ(Handle.Get(), Loaded);
+
+    Handle = FAssetHandle();
+    FAssetRegistry::Get().AssetDeleted(Guid);
+    RetirePackage(CPackage::FindPackageByPath(Path));
 }

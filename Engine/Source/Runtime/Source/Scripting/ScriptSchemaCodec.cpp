@@ -106,15 +106,24 @@ namespace Lumina::Scripting
         {
             const FRecordScope Scope(R, EScriptSchemaRecord::Meta);
 
+            // Only the property grid reads these, so a build without the editor reads past them.
+            auto SetEditorMeta = [&Meta](const char* Key, const FString& Value)
+            {
+                if constexpr (USING(WITH_EDITOR))
+                {
+                    Meta.Set(Key, Value);
+                }
+            };
+
             const FString Category = R.Str();
             const FString Tooltip  = R.Str();
             const FString Units    = R.Str();
-            if (!Category.IsEmpty()) { Meta.Set("Category", Category); }
-            if (!Tooltip.IsEmpty())  { Meta.Set("ToolTip", Tooltip); }
-            if (!Units.IsEmpty())    { Meta.Set("Units", Units); }
-            if (R.U8()) { Meta.Set("ClampMin", NumberToString(R.F64())); }
-            if (R.U8()) { Meta.Set("ClampMax", NumberToString(R.F64())); }
-            if (R.U8()) { Meta.Set("Color", FString()); }
+            if (!Category.IsEmpty()) { SetEditorMeta("Category", Category); }
+            if (!Tooltip.IsEmpty())  { SetEditorMeta("ToolTip", Tooltip); }
+            if (!Units.IsEmpty())    { SetEditorMeta("Units", Units); }
+            if (R.U8()) { SetEditorMeta("ClampMin", NumberToString(R.F64())); }
+            if (R.U8()) { SetEditorMeta("ClampMax", NumberToString(R.F64())); }
+            if (R.U8()) { SetEditorMeta("Color", FString()); }
             // A [Property(Hidden)], which is stored and saved but gets no inspector row.
             if (R.U8()) { Meta.Set("ScriptHidden", FString()); }
 

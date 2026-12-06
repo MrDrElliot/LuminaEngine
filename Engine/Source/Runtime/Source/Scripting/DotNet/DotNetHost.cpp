@@ -147,6 +147,11 @@ namespace Lumina::DotNet
             int32              ReferencesLen;
         };
 
+        LE_REGISTER_LAYOUT_FIELDS("DotNet.ExporterTable", FExporterTable, Log, LogThreshold, ScriptScopesActive);
+        LE_REGISTER_LAYOUT_FIELDS("DotNet.BootstrapArgs", FBootstrapArgs, AbiVersion, Exports, NativeModule);
+        LE_REGISTER_LAYOUT_FIELDS("DotNet.SourceFile", FSourceFile, Path, PathLength, Text, TextLength);
+        LE_REGISTER_LAYOUT_FIELDS("DotNet.SourceAssembly", FSourceAssembly, Name, NameLength, Deps, DepsLength, Sources, SourceCount, DllPath, DllPathLength, References, ReferencesLength);
+
         typedef int32 (CORECLR_DELEGATE_CALLTYPE* BootstrapFn)(const FBootstrapArgs*);
         // Native resolves this one entry by name, then uses it to look up every other managed entry.
         typedef void* (CORECLR_DELEGATE_CALLTYPE* ResolveManagedExportFn)(const char*, int32);
@@ -526,6 +531,8 @@ namespace Lumina::DotNet
         TVector<FGatheredSource> Sources;
         FString                  DllPath;  // emit target, or load source
         FString                  References; // ';'-joined third-party assembly paths
+
+        bool operator==(const FSourceBucket&) const = default;
     };
 
     // Everything a load needs from disk, kept until the swap so the post-load steps can see what was built.
@@ -534,6 +541,8 @@ namespace Lumina::DotNet
         TVector<FSourceBucket> Buckets;
         size_t                 TotalFiles = 0;
         bool                   bEditorFollowups = false;
+
+        bool operator==(const FScriptLoadRequest&) const = default;
     };
 
     // A background compile in flight, which ProcessPendingScriptReload swaps in once managed reports it done.
@@ -564,7 +573,7 @@ namespace Lumina::DotNet
             Bucket.Name    = Unit.Name;
             Bucket.DllPath = Unit.AssemblyPath;
 
-            GatherSourcesUnder(Unit.DiskDir, Bucket.Sources);
+            GatherSources(Unit, Bucket.Sources);
 
             // Loading the emitted DLL would resurrect every deleted class, so the marker identifies and deletes it.
             if (Bucket.Sources.IsEmpty() && !Unit.DiskDir.IsEmpty() && !Unit.AssemblyPath.IsEmpty())
@@ -771,16 +780,25 @@ namespace Lumina::DotNet
             return -1;
         }
 
-        DiscardBackgroundCompile();
-
         FScriptLoadRequest Request;
         GatherScriptLoad(UnitList, bEditorFollowups, Request);
 
-        LOG_DISPLAY("C#: {} {} script unit(s), {} file(s)...",
-            bEditorFollowups ? "compiling" : "loading", Request.Buckets.Num(), Request.TotalFiles);
+        // A build already running from these exact sources is waited for and swapped in, which is how the one started during boot gets used.
+        const bool bTakeRunningBuild = GCompileInFlight && Request == GCompileRequest;
+        if (bTakeRunningBuild)
+        {
+            GCompileInFlight = false;
+            GCompileRequest = FScriptLoadRequest{};
+        }
+        else
+        {
+            DiscardBackgroundCompile();
+            LOG_DISPLAY("C#: {} {} script unit(s), {} file(s)...",
+                bEditorFollowups ? "compiling" : "loading", Request.Buckets.Num(), Request.TotalFiles);
+        }
 
         const int32 PreviousGeneration = PrepareGenerationSwap();
-        const int32 Result = WithMarshaledUnits(Request, [](const FSourceAssembly* Units, int32 Count)
+        const int32 Result = bTakeRunningBuild ? GCommitScriptCompile.Get()() : WithMarshaledUnits(Request, [](const FSourceAssembly* Units, int32 Count)
         {
             return GManaged.LoadScripts(Units, Count);
         });
@@ -792,7 +810,6 @@ namespace Lumina::DotNet
         RecordFinishedReload(LoadScriptUnitsCore(BuildScriptUnits(), /*bEditorFollowups*/true));
     }
 
-    // Gathers sources now and hands them to a worker, so the frame that asked for the reload does not wait on Roslyn.
     bool BeginBackgroundReload()
     {
         if (!bInitialized || !GBeginScriptCompile)
@@ -999,6 +1016,9 @@ namespace Lumina::DotNet
             return;
         }
 
+        // A build still running was compiled without the optimization forced below, so the reload must not take it.
+        DiscardBackgroundCompile();
+
         // The cooked game loads these prebuilt rather than running the compiler at boot.
         if (GManaged.SetScriptCompileOptimization != nullptr)
         {
@@ -1010,7 +1030,7 @@ namespace Lumina::DotNet
         for (const FScriptUnit& Unit : BuildScriptUnits())
         {
             // The reload above deleted the DLL of every unit left with no sources and no authored prebuilt.
-            if (Unit.AssemblyPath.IsEmpty() || !Filesystem::Exists(Unit.AssemblyPath))
+            if (Unit.bEditorOnly || Unit.AssemblyPath.IsEmpty() || !Filesystem::Exists(Unit.AssemblyPath))
             {
                 continue;
             }

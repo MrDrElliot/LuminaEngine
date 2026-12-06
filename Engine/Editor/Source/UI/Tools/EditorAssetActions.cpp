@@ -78,7 +78,7 @@ namespace Lumina
         return Path;
     }
 
-    CObject* DuplicateAssetPackage(CObject* PrimaryAsset, FStringView DestPath)
+    TStrongObjectPtr<CObject> DuplicateAssetPackage(CObject* PrimaryAsset, FStringView DestPath)
     {
         CPackage* SourcePackage = PrimaryAsset != nullptr ? PrimaryAsset->GetPackage() : nullptr;
         if (SourcePackage == nullptr)
@@ -119,10 +119,11 @@ namespace Lumina
         {
             return Source == PrimaryAsset ? DestAssetName : Source->GetName();
         });
-        CObject* Copy = Remap.IsEmpty() ? nullptr : Remap.FindChecked(PrimaryAsset);
+        // Taken before the save, which releases what the package held for it.
+        const TStrongObjectPtr<CObject> Copy(Remap.IsEmpty() ? nullptr : Remap.FindChecked(PrimaryAsset));
 
         // The copy's entities are new entities, so its save writes them under new ids into its own entity files.
-        if (CWorld* World = Cast<CWorld>(Copy))
+        if (CWorld* World = Cast<CWorld>(Copy.Get()))
         {
             World->AssignNewEntityGuids();
         }
@@ -136,7 +137,7 @@ namespace Lumina
         return Copy;
     }
 
-    CObject* DuplicateAsset(FStringView SourcePath, FFixedString& OutPath)
+    TStrongObjectPtr<CObject> DuplicateAsset(FStringView SourcePath, FFixedString& OutPath)
     {
         const FAssetDataPtr Data   = FAssetRegistry::Get().GetAssetByPath(SourcePath);
         CObject*          Source = Data != nullptr ? LoadObject<CObject>(Data->AssetGUID) : nullptr;
@@ -147,10 +148,10 @@ namespace Lumina
 
         // A material keeps its node graph as a second export, so the whole package is copied and rewritten.
         OutPath = MakeSiblingAssetPath(SourcePath, "_Copy");
-        CObject* Copy = DuplicateAssetPackage(Source, FStringView(*OutPath, OutPath.Len()));
+        TStrongObjectPtr<CObject> Copy = DuplicateAssetPackage(Source, FStringView(*OutPath, OutPath.Len()));
         if (Copy != nullptr)
         {
-            FAssetRegistry::Get().AssetCreated(Copy);
+            FAssetRegistry::Get().AssetCreated(Copy.Get());
         }
         return Copy;
     }
@@ -163,14 +164,15 @@ namespace Lumina
 
         for (CObject* Source : Sources)
         {
-            CObject* Copy = NewObject(Source->GetClass(), Dest, NameFor(Source), FGuid::New(), OF_Public);
+            TStrongObjectPtr<CObject> Copy = NewObject(Source->GetClass(), Dest, NameFor(Source), FGuid::New(), OF_Public);
             if (Copy == nullptr)
             {
                 return {};
             }
 
             // The saver rebuilds ExportTable, so being outered to Dest is what makes a copy an export.
-            Remap.TryAdd(Source, Copy);
+            Dest->HoldUnsaved(Copy.Get());
+            Remap.TryAdd(Source, Copy.Get());
         }
 
         // Copying reflected properties alone loses state a class serializes by hand, such as a mesh resource.

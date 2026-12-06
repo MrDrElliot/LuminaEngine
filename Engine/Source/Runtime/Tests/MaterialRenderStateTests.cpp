@@ -15,7 +15,7 @@ namespace Lumina
     {
         CMaterial* MakeMaterial(EBlendMode Blend)
         {
-            CMaterial* Material = NewObject<CMaterial>();
+            CMaterial* Material = NewObjectUnowned<CMaterial>();
             if (Material != nullptr)
             {
                 Material->BlendMode = Blend;
@@ -25,7 +25,7 @@ namespace Lumina
 
         CMaterialInstance* MakeInstanceOf(CMaterialInterface* Parent)
         {
-            CMaterialInstance* Instance = NewObject<CMaterialInstance>();
+            CMaterialInstance* Instance = NewObjectUnowned<CMaterialInstance>();
             if (Instance != nullptr)
             {
                 Instance->Material = Parent;

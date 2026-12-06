@@ -1,5 +1,6 @@
 #pragma once
 #include "SceneGlobals.slang"
+#include "ShadowSampling.slang"
 
 // Asymmetry of the forward lobe a falling drop throws light into, the glint seen looking toward a lamp through rain.
 static const float kForwardScatterG = 0.75;
@@ -11,8 +12,8 @@ float ForwardScatterRatio(float CosTheta)
     return (1.0 - G2) / pow(max(1.0 + G2 - 2.0 * kForwardScatterG * CosTheta, 1e-4), 1.5);
 }
 
-// Irradiance from the point and spot lights the cluster grid lists at WorldPos, with no facing term unless ForwardScatter adds a lobe toward ToEye.
-float3 ClusteredLocalIrradiance(float3 WorldPos, float MinDistance = 0.01, float3 ToEye = float3(0.0, 0.0, 0.0), float ForwardScatter = 0.0)
+// Irradiance from the cluster grid's local lights at WorldPos, with no facing term unless ForwardScatter adds a lobe toward ToEye, and through fog only from volumetric lights behind their shadows.
+float3 ClusteredLocalIrradiance(float3 WorldPos, float MinDistance = 0.01, float3 ToEye = float3(0.0, 0.0, 0.0), float ForwardScatter = 0.0, bool bThroughFog = false)
 {
     const float4 Clip = WorldToClip(WorldPos);
     if (Clip.w <= 0.0)
@@ -39,7 +40,7 @@ float3 ClusteredLocalIrradiance(float3 WorldPos, float MinDistance = 0.01, float
             }
 
             const FLight L = GetLightAt(LightIndex);
-            if (HasFlag(L.Flags, ELightFlags::Directional))
+            if (HasFlag(L.Flags, ELightFlags::Directional) || (bThroughFog && !HasFlag(L.Flags, ELightFlags::Volumetric)))
             {
                 continue;
             }
@@ -67,6 +68,11 @@ float3 ClusteredLocalIrradiance(float3 WorldPos, float MinDistance = 0.01, float
             if (ForwardScatter > 0.0)
             {
                 Attenuation *= 1.0 + ForwardScatter * ForwardScatterRatio(dot(-ToLight / max(Distance, 1e-4), ToEye));
+            }
+
+            if (bThroughFog)
+            {
+                Attenuation *= L.VolumetricIntensity * SampleLocalShadowPoint(L, WorldPos);
             }
 
             Irradiance += UnpackColor(L.Color).rgb * L.Intensity * Attenuation;

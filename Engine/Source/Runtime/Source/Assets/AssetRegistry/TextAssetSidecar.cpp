@@ -1,8 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "TextAssetSidecar.h"
 
-#include "Core/Plugin/Plugin.h"
-#include "Core/Plugin/PluginManager.h"
+#include "Core/Plugin/MountRoots.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
@@ -103,15 +102,17 @@ namespace Lumina::TextAssetSidecar
     FContentRootList GatherContentRoots()
     {
         FContentRootList Roots;
-        Roots.Emplace(FFixedString("/Engine/Resources/Content"));
-        Roots.Emplace(FFixedString("/Game/Content"));
-        Roots.Emplace(FFixedString("/Game/Scripts"));
-
-        for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
+        for (const MountRoots::FRoot& Root : MountRoots::Gather())
         {
-            if (Plugin == nullptr)            continue;
-            if (!Plugin->IsContentMounted())  continue;
-            Roots.Emplace(FFixedString(*Plugin->GetMountAlias()));
+            if (Root.bHasContent)
+            {
+                Roots.Emplace(FFixedString(*(Root.Alias + "/Content")));
+            }
+            // Engine scripts ship with the engine and carry no identity of their own.
+            if (Root.Kind != MountRoots::EKind::Engine)
+            {
+                Roots.Emplace(FFixedString(*(Root.Alias + "/Scripts")));
+            }
         }
         return Roots;
     }

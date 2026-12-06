@@ -62,9 +62,15 @@ LUMINA_DOTNET_EXPORT(void, ObjectSetManagedInstance)(void* Object, void* Handle)
 }
 
 // Nonzero when C# took ownership, after which the table holds WeakHandle and C# keeps the object alive.
-LUMINA_DOTNET_EXPORT(int32, ObjectAdoptScriptTwin)(void* Object, void* WeakHandle)
+LUMINA_DOTNET_EXPORT(int32, ObjectAdoptScriptTwin)(void* Object, void* WeakHandle, int32 HandedReferences)
 {
-    return Lumina::ManagedInstances::AdoptScriptTwin(static_cast<Lumina::CObjectBase*>(static_cast<Lumina::CObject*>(Object)), WeakHandle) ? 1 : 0;
+    return Lumina::ManagedInstances::AdoptScriptTwin(static_cast<Lumina::CObjectBase*>(static_cast<Lumina::CObject*>(Object)), WeakHandle, HandedReferences) ? 1 : 0;
+}
+
+// Drops the reference a strong native return passed across, once the C# wrapper holds its own.
+LUMINA_DOTNET_EXPORT(void, ReleaseHandedReference)(void* Object)
+{
+    Lumina::Object::Internal::ReleaseStrongRef(static_cast<Lumina::CObjectBase*>(static_cast<Lumina::CObject*>(Object)));
 }
 
 // Called before the collectible load context unloads, since Scriptable instances are held strongly.
@@ -166,5 +172,6 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(ReleaseAllManagedInstances),
     LUMINA_DOTNET_SIG(PinObject),
     LUMINA_DOTNET_SIG(ObjectAdoptScriptTwin),
+    LUMINA_DOTNET_SIG(ReleaseHandedReference),
     LUMINA_DOTNET_SIG(UnpinObject)
 );

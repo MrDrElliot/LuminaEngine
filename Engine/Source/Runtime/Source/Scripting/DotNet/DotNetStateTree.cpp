@@ -3,6 +3,7 @@
 
 #include "DotNetExport.h"
 #include "DotNetHost.h"
+#include "LayoutRegistry.h"
 #include "AI/StateTree/StateTree.h"
 #include "AI/StateTree/StateTreeExecution.h"
 #include "Containers/Algorithm.h"
@@ -12,7 +13,7 @@
 
 namespace Lumina::StateTreeScript
 {
-    static_assert(sizeof(FCall) == 48, "FStateTreeScriptCall in LuminaSharp mirrors this layout.");
+    LE_REGISTER_LAYOUT_FIELDS("StateTree.ScriptCall", FCall, Context, World, NodeData, Time, Owner, DeltaTime, EventTag, Default);
 
     bool IsScriptNode(const CStruct* Type)
     {

@@ -57,7 +57,7 @@ TEST(ObjectReinstancer, MovesInstancesOntoTheReplacementAndKeepsMatchingValues)
     CScriptClass* Old = ScriptTest::MintWith("Reinst_Before", Before);
     ASSERT_NE(Old, nullptr);
 
-    CObject* Instance = NewObject(Old, nullptr, FName("ReinstSubject"), FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Old, nullptr, FName("ReinstSubject"), FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
     int32* KeptBefore = FindInt(Instance, "Kept");
     ASSERT_NE(KeptBefore, nullptr);
@@ -104,7 +104,7 @@ TEST(ObjectReinstancer, RepointsAReferenceHeldOutsideTheObjectGraph)
     ASSERT_NE(Old, nullptr);
     ASSERT_NE(New, nullptr);
 
-    CObject* Instance = NewObject(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
 
     FTestReferenceProvider Provider;
@@ -133,7 +133,7 @@ TEST(ObjectReinstancer, AWeakReferenceFollowsTheInstanceOntoTheReplacement)
     ASSERT_NE(Old, nullptr);
     ASSERT_NE(New, nullptr);
 
-    CObject* Instance = NewObject(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
 
     TWeakObjectPtr<CObject> Weak(Instance);
@@ -165,8 +165,8 @@ TEST(ObjectReinstancer, ThePostReplaceHookSeesEveryReplacementBeforeAnythingPoin
     CScriptClass* Old = ScriptTest::MintWith("Reinst_HookBefore", Before);
     ASSERT_NE(Old, nullptr);
 
-    CObject* First  = NewObject(Old, nullptr, FName("HookOne"), FGuid::New(), OF_Transient);
-    CObject* Second = NewObject(Old, nullptr, FName("HookTwo"), FGuid::New(), OF_Transient);
+    CObject* First  = NewObjectUnowned(Old, nullptr, FName("HookOne"), FGuid::New(), OF_Transient);
+    CObject* Second = NewObjectUnowned(Old, nullptr, FName("HookTwo"), FGuid::New(), OF_Transient);
     ASSERT_NE(First, nullptr);
     ASSERT_NE(Second, nullptr);
     *FindInt(First, "Value")  = 11;
@@ -211,7 +211,7 @@ TEST(ObjectReinstancer, CommitWithNoHookIsUnaffected)
     CScriptClass* Old = ScriptTest::MintWith("Reinst_NoHookBefore", Before);
     ASSERT_NE(Old, nullptr);
 
-    CObject* Instance = NewObject(Old, nullptr, FName("NoHookSubject"), FGuid::New(), OF_Transient);
+    CObject* Instance = NewObjectUnowned(Old, nullptr, FName("NoHookSubject"), FGuid::New(), OF_Transient);
     ASSERT_NE(Instance, nullptr);
     *FindInt(Instance, "Value") = 7;
 
@@ -323,7 +323,7 @@ TEST(ObjectReinstancer, AManagedPinMovesOntoTheReplacement)
     ASSERT_NE(Old, nullptr);
     ASSERT_NE(New, nullptr);
 
-    CObject* Original = NewObject(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CObject* Original = NewObjectUnowned(Old, nullptr, NAME_None, FGuid::New(), OF_Transient);
     *FindInt(Original, "Value") = 5;
     void* Pin = LuminaSharp_PinObject(Original);
     auto* Held = static_cast<TStrongObjectPtr<CObject>*>(Pin);

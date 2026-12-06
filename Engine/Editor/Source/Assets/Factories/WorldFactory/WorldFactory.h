@@ -17,7 +17,7 @@ namespace Lumina
         FString GetAssetName() const override { return "World"; }
         FStringView GetDefaultAssetCreationName() override { return "NewWorld"; }
         
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
     
     };
 }

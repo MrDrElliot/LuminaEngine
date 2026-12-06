@@ -42,6 +42,9 @@ public sealed class ReflectAttribute : Attribute
     // OnUpdate and OnFixedUpdate touch only this entity and change no structure, so the driver runs it in parallel.
     public bool ParallelUpdate { get; set; }
 
+    // OnUpdate keeps running while the world is paused, with unscaled time, as a pause menu needs.
+    public bool UpdateWhilePaused { get; set; }
+
     // Runs only on the host, a dedicated server or a standalone game. Every realm set must hold.
     public bool HostOnly { get; set; }
 
@@ -156,6 +159,10 @@ public sealed class ReflectAttribute : Attribute
         if (ParallelUpdate)
         {
             yield return new(nameof(ParallelUpdate), "");
+        }
+        if (UpdateWhilePaused)
+        {
+            yield return new(nameof(UpdateWhilePaused), "");
         }
         if (HostOnly)
         {

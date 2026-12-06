@@ -15,7 +15,7 @@ namespace Lumina
         // Also gives state tree tiles their outline, since this is where the editor first learns of the type.
         void PostCreateCDO() override;
 
-        CObject* CreateNew(const FName& Name, CPackage* Package) override;
+        TStrongObjectPtr<CObject> CreateNew(const FName& Name, CPackage* Package) override;
 
         FString GetAssetName() const override { return "State Tree"; }
         FStringView GetDefaultAssetCreationName() override { return "NewStateTree"; }

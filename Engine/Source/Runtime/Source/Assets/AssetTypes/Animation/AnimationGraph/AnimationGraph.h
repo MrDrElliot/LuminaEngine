@@ -96,7 +96,7 @@ namespace Lumina
         const uint8* Base = Binding.Input == kAnimInstanceInput ? InstanceBase : InputBases[Binding.Input];
         if (Base != nullptr && Binding.HopOffset != kAnimNoHop)
         {
-            Base = reinterpret_cast<const uint8*>(*reinterpret_cast<CObject* const*>(Base + Binding.HopOffset));
+            Base = reinterpret_cast<const uint8*>(reinterpret_cast<const TStrongObjectPtr<CObject>*>(Base + Binding.HopOffset)->Get());
         }
         return Base;
     }
@@ -145,10 +145,9 @@ namespace Lumina
         }
     }
 
-    // TStrongObjectPtr<T> holds exactly one T*, so an object property reads as a plain pointer at its offset.
     FORCEINLINE CObject* ReadAnimParamObject(const uint8* Base, const FAnimGraphParamBinding& Binding)
     {
-        return *reinterpret_cast<CObject* const*>(Base + Binding.Offset);
+        return reinterpret_cast<const TStrongObjectPtr<CObject>*>(Base + Binding.Offset)->Get();
     }
 
     // A named value the editor or a script tweaks at runtime to drive blend weights, playback speeds, etc.

@@ -36,7 +36,7 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
 
     private sealed record Model(string OwnerFullyQualified, string OwnerHint, string Function, string Body, Diagnostic? Error = null);
 
-    // Null for anything FrameMarshal would not bind as plain blittable slots, which keeps the reflection path.
+    // Null for anything the frame cannot hand over without its property, which keeps the reflection path.
     private static Model? BuildModel(GeneratorAttributeSyntaxContext Context, CancellationToken Token)
     {
         if (Context.TargetSymbol is not IMethodSymbol Method || Method.IsStatic)
@@ -70,7 +70,9 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
         for (int Index = 0; Index < Method.Parameters.Length; ++Index)
         {
             IParameterSymbol Parameter = Method.Parameters[Index];
-            if (!TryFrameType(Parameter.Type, Qualified, out string TypeName, out bool bIsBool))
+            // A struct view reads in place from its slot, but writing one back is a copy only the property can make.
+            bool bViewable = Parameter.RefKind is RefKind.None or RefKind.In or RefKind.RefReadOnlyParameter;
+            if (!TryFrameType(Parameter.Type, Qualified, bViewable, out string TypeName, out bool bIsBool))
             {
                 return null;
             }
@@ -116,7 +118,7 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
         string ReturnWrite = string.Empty;
         if (!Method.ReturnsVoid)
         {
-            if (!TryFrameType(Method.ReturnType, Qualified, out string ReturnType, out bool bReturnIsBool))
+            if (!TryFrameType(Method.ReturnType, Qualified, false, out string ReturnType, out bool bReturnIsBool))
             {
                 return null;
             }
@@ -192,7 +194,7 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
     }
 
     // The shared classifier decides the kind, and this narrows it to the slots a frame binds without a token.
-    private static bool TryFrameType(ITypeSymbol Type, SymbolDisplayFormat Qualified, out string Name, out bool bIsBool)
+    private static bool TryFrameType(ITypeSymbol Type, SymbolDisplayFormat Qualified, bool bViewable, out string Name, out bool bIsBool)
     {
         Name = string.Empty;
         bIsBool = Type.SpecialType == SpecialType.System_Boolean;
@@ -202,8 +204,15 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
             return false;
         }
 
-        switch (ScriptPropertyClassifier.Classify(Type).Access)
+        EScriptAccess Access = ScriptPropertyClassifier.Classify(Type).Access;
+        if (Access == EScriptAccess.NativeStruct && !bViewable)
         {
+            return false;
+        }
+
+        switch (Access)
+        {
+            case EScriptAccess.NativeStruct:
             case EScriptAccess.Blittable:
             case EScriptAccess.Enum:
             case EScriptAccess.String:
@@ -227,7 +236,7 @@ public sealed class ScriptFunctionInvokerGenerator : IIncrementalGenerator
         }
 
         EScriptAccess Access = ScriptPropertyClassifier.Classify(Type).Access;
-        return Access is EScriptAccess.String or EScriptAccess.Object;
+        return Access is EScriptAccess.String or EScriptAccess.Object or EScriptAccess.NativeStruct;
     }
 
     // A frame binds a managed string but not the FString handle, which the property classifier calls one kind.

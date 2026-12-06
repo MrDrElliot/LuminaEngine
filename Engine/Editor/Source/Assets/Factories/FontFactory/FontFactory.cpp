@@ -5,7 +5,7 @@
 
 namespace Lumina
 {
-    CObject* CFontFactory::CreateNew(const FName& Name, CPackage* Package)
+    TStrongObjectPtr<CObject> CFontFactory::CreateNew(const FName& Name, CPackage* Package)
     {
         return NewObject<CFont>(Package, Name);
     }

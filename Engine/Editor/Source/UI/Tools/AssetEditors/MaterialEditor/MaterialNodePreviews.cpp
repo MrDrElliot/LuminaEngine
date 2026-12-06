@@ -66,17 +66,6 @@ namespace Lumina
         return true;
     }
 
-    FViewportPixelProbe::~FViewportPixelProbe()
-    {
-        for (FSlot& Slot : Slots)
-        {
-            if (Slot.Readback.Gpu != 0)
-            {
-                RHI::Retire(Slot.Readback);
-            }
-        }
-    }
-
     void FViewportPixelProbe::Tick(IRenderScene* Scene, bool bWanted, ImVec2 UV)
     {
         for (FSlot& Slot : Slots)

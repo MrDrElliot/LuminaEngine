@@ -83,7 +83,6 @@ internal unsafe struct ViewCursor : IDisposable
     private ViewHeader* Header;
     private uint* Entities;
     private nint* Pointers;
-    private uint** Ticks;
     private IntPtr State;
     private int Count;
     private int Index;
@@ -106,27 +105,11 @@ internal unsafe struct ViewCursor : IDisposable
         ReadEpochs();
     }
 
-    // A query field's view, whose Write terms stamp a row only on mutable access and whose filters, when applied, keep only rows changed since its last run.
-    public ViewCursor(SystemParamBlock* Query, bool bApplyFilters)
-        : this((ulong)Query->World, Query->NumIncludes, Query->WriteMask)
-    {
-        for (int i = 0; i < Query->NumIncludes; ++i)
-        {
-            Header->Tokens[i] = Query->Includes[i];
-        }
-        Ticks = (uint**)NativeMemory.Alloc((nuint)(ChunkSize * Query->NumIncludes) * (nuint)sizeof(uint*));
-        State = Native.QueryViewBegin((ulong)Query->World, (IntPtr*)Query->Includes, Query->NumIncludes, Query->WriteMask, (IntPtr*)Query->Excludes, Query->NumExcludes,
-                                      (IntPtr*)Query->Requires, Query->NumRequires, (IntPtr*)Query->Filters, bApplyFilters ? Query->NumFilters : 0, Query->AddedMask, Query->LastRunTick,
-                                      &Header->StampTick);
-        ReadEpochs();
-    }
-
     private ViewCursor(ulong World, int Includes, uint WriteMask)
     {
         Header = (ViewHeader*)NativeMemory.AllocZeroed((nuint)sizeof(ViewHeader));
         Entities = (uint*)NativeMemory.Alloc(ChunkSize * sizeof(uint));
         Pointers = (nint*)NativeMemory.Alloc((nuint)(ChunkSize * Includes) * (nuint)sizeof(nint));
-        Ticks = null;
         State = IntPtr.Zero;
         Count = 0;
         Index = -1;
@@ -200,7 +183,7 @@ internal unsafe struct ViewCursor : IDisposable
 
     private int NextChunk()
     {
-        Count = State != IntPtr.Zero ? Native.ViewNextChunk(State, Entities, Pointers, Ticks, ChunkSize, Header->Includes) : 0;
+        Count = State != IntPtr.Zero ? Native.ViewNextChunk(State, Entities, Pointers, ChunkSize, Header->Includes) : 0;
         for (int i = 0; i < Header->Includes; ++i)
         {
             uint* Slot = (uint*)Header->EpochSlots[i];
@@ -238,11 +221,6 @@ internal unsafe struct ViewCursor : IDisposable
                 return false;
             }
             Row[i] = Found;
-            if (Ticks != null)
-            {
-                // GetComponent stamped a written row already, and the slot the chunk gathered may have moved with its pool.
-                Ticks[Index * Includes + i] = null;
-            }
         }
         return true;
     }
@@ -254,10 +232,6 @@ internal unsafe struct ViewCursor : IDisposable
     public nint* Row => Pointers + Index * Header->Includes;
 
     public void* At(int Include) => (void*)Pointers[Index * Header->Includes + Include];
-
-    public uint* TickAt(int Include) => Ticks != null ? Ticks[Index * Header->Includes + Include] : null;
-
-    public TTerm Term<TTerm>(int Include) where TTerm : struct, IQueryTerm<TTerm> => TTerm.At((nint)At(Include), TickAt(Include), Header->StampTick);
 
     public void Dispose()
     {
@@ -271,11 +245,9 @@ internal unsafe struct ViewCursor : IDisposable
             NativeMemory.Free(Header);
             NativeMemory.Free(Entities);
             NativeMemory.Free(Pointers);
-            NativeMemory.Free(Ticks);
             Header = null;
             Entities = null;
             Pointers = null;
-            Ticks = null;
         }
     }
 }

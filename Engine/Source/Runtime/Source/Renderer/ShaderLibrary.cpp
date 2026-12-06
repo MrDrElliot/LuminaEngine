@@ -477,23 +477,36 @@ namespace Lumina
     {
         LUMINA_MEMORY_SCOPE("Shaders");
         FShaderLibrary* Library = Global::GShaderLibrary;
+
+        // Everything that walks the bytecode runs ahead of the lock, so shaders committing from many threads queue only for the table update.
+        const FName Path(*Header.DebugName);
+        const ERHIShaderType Type = Header.Reflection.ShaderType;
+        const TSpan<const uint32> Words(Header.Binaries.GetData(), Header.Binaries.Num());
+        const uint64 SlotHash    = EntryHash(Path, TSpan<const FString>(Header.Defines.GetData(), Header.Defines.Num()));
+        const uint64 ContentHash = SpirvContentHash(Type, Words);
+        TVector<uint32> Spirv = Header.Binaries;
+#if USING(WITH_EDITOR)
+        uint32 LocalArrayCount = 0;
+        uint32 LocalArrayScalars = 0;
+        ScanSpirvLocalArrays(Words, LocalArrayCount, LocalArrayScalars);
+#endif
+
         FScopeLock Lock(Library->Mutex);
 
-        const FName Path(*Header.DebugName);
-        const FShaderH Handle = Library->FindOrCreate(EntryHash(Path, TSpan<const FString>(Header.Defines.GetData(), Header.Defines.Num())));
+        const FShaderH Handle = Library->FindOrCreate(SlotHash);
         FShaderEntry& Entry   = Library->Entries[Handle];
         Entry.Path    = Path;
         Entry.Defines = Header.Defines;
-        Entry.Type    = Header.Reflection.ShaderType;
-        Entry.Spirv   = Header.Binaries;
+        Entry.Type    = Type;
+        Entry.Spirv   = Move(Spirv);
         Entry.Generation++;
 
         Library->IndexShaderName(Path);
-        Library->IndexContent(Handle, Entry, SpirvContentHash(Entry.Type, TSpan<const uint32>(Entry.Spirv.GetData(), Entry.Spirv.Num())));
+        Library->IndexContent(Handle, Entry, ContentHash);
 #if USING(WITH_EDITOR)
         Entry.GPUStats.Pipeline.Reset();
-        ScanSpirvLocalArrays(TSpan<const uint32>(Entry.Spirv.GetData(), Entry.Spirv.Num()),
-                             Entry.GPUStats.LocalArrayCount, Entry.GPUStats.LocalArrayScalars);
+        Entry.GPUStats.LocalArrayCount   = LocalArrayCount;
+        Entry.GPUStats.LocalArrayScalars = LocalArrayScalars;
 #endif
     }
 }

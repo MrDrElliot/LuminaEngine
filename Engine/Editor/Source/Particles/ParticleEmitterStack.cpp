@@ -76,14 +76,14 @@ namespace Lumina
             return nullptr;
         }
 
-        CParticleModule* Module = NewObject<CParticleModule>(ModuleClass, GetPackage());
+        TStrongObjectPtr<CParticleModule> Module = NewObject<CParticleModule>(ModuleClass, GetPackage());
         if (Module == nullptr)
         {
             return nullptr;
         }
 
         GetStack(Module->GetStage()).Add(Module);
-        return Module;
+        return Module.Get();
     }
 
     void CParticleEmitterStack::RemoveModule(CParticleModule* Module)

@@ -118,16 +118,16 @@ namespace Lumina
         FFixedString PackagePath = Request.DestinationPath;
         CPackage::AddPackageExt(PackagePath);
 
-        CAudioStream* Stream = CFactory::CreateNewOf<CAudioStream>(PackagePath);
+        TStrongObjectPtr<CAudioStream> Stream = CFactory::CreateNewOf<CAudioStream>(PackagePath);
         if (Stream == nullptr)
         {
             OutResult.Error = FString("A package already exists at ") + FString(*PackagePath);
             return;
         }
 
-        if (!LoadStreamFromFile(Stream, Request.SourcePath, OutResult.Error))
+        if (!LoadStreamFromFile(Stream.Get(), Request.SourcePath, OutResult.Error))
         {
-            CFactory::DiscardNew(Stream);
+            CFactory::DiscardNew(Stream.Get());
             return;
         }
 
@@ -140,11 +140,11 @@ namespace Lumina
         if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
         {
             OutResult.Error = FString("Could not save ") + FString(*Package->GetPackagePath());
-            CFactory::DiscardNew(Stream);
+            CFactory::DiscardNew(Stream.Get());
             return;
         }
 
-        FAssetRegistry::Get().AssetCreated(Stream);
+        FAssetRegistry::Get().AssetCreated(Stream.Get());
         OutResult.CreatedObjects.Add(Stream);
     }
 

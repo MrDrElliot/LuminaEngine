@@ -1,4 +1,8 @@
 #include "LuminaNetworkRuntime.h"
+#include "Core/Engine/EngineURL.h"
+#include "Net/NetMultiTransport.h"
+#include "Net/NetworkSystemInternal.h"
+#include "Net/NetTransportProvider.h"
 #include "Networking/NetworkEvents.h"
 #include "Net/NetSimulation.h"
 #include "World/ECS/Registry.h"
@@ -8,6 +12,7 @@
 #include "Net/NetReplication.h"
 #include "World/World.h"
 #include "World/WorldContext.h"
+#include "World/WorldManager.h"
 #include "Net/NetWorldState.h"
 #include "Net/NetLoadBots.h"
 #include "Config/NetworkSettings.h"
@@ -35,15 +40,128 @@ namespace Lumina
     void FLuminaNetworkRuntime::Shutdown()
     {
         BotSwarm.reset();
+        TravelCarries.Reset();
+        Sessions.Leave();
         Network::Shutdown();
     }
 
     void FLuminaNetworkRuntime::Update()
     {
+        for (INetTransportProvider* Provider : TransportProviders)
+        {
+            Provider->Tick();
+        }
         if (BotSwarm != nullptr)
         {
             BotSwarm->Tick();
         }
+        Sessions.Tick();
+    }
+
+    void FLuminaNetworkRuntime::RegisterSessionService(INetSessionService* Service)
+    {
+        Sessions.AddService(Service);
+    }
+
+    void FLuminaNetworkRuntime::UnregisterSessionService(INetSessionService* Service)
+    {
+        Sessions.RemoveService(Service);
+    }
+
+    bool FLuminaNetworkRuntime::CreateSession(CWorld* World, const SNetSessionSettings& Settings)
+    {
+        return Sessions.Create(World, Settings);
+    }
+
+    void FLuminaNetworkRuntime::LeaveSession()
+    {
+        Sessions.Leave();
+    }
+
+    const SNetSessionInfo* FLuminaNetworkRuntime::GetSession() const
+    {
+        return Sessions.GetSession();
+    }
+
+    bool FLuminaNetworkRuntime::FindSessions(FStringView Service)
+    {
+        return Sessions.Find(Service);
+    }
+
+    bool FLuminaNetworkRuntime::IsFindingSessions() const
+    {
+        return Sessions.IsFinding();
+    }
+
+    TSpan<const SNetSessionInfo> FLuminaNetworkRuntime::GetFoundSessions() const
+    {
+        return Sessions.GetFound();
+    }
+
+    bool FLuminaNetworkRuntime::JoinSession(CWorld* World, const SNetSessionInfo& Session, FStringView Options)
+    {
+        return Sessions.Join(World, Session, Options);
+    }
+
+    void FLuminaNetworkRuntime::RegisterTransportProvider(INetTransportProvider* Provider)
+    {
+        if (FindTransportProvider(Provider->GetName()) != nullptr)
+        {
+            LOG_ERROR("[Net] Transport '{}' is already registered, so a second plugin providing it is ignored.", Provider->GetName());
+            return;
+        }
+        TransportProviders.Add(Provider);
+        LOG_INFO("[Net] Transport '{}' registered.", Provider->GetName());
+    }
+
+    void FLuminaNetworkRuntime::UnregisterTransportProvider(INetTransportProvider* Provider)
+    {
+        TransportProviders.Remove(Provider);
+    }
+
+    INetTransportProvider* FLuminaNetworkRuntime::FindTransportProvider(FStringView Name) const
+    {
+        for (INetTransportProvider* Provider : TransportProviders)
+        {
+            if (Provider->GetName() == Name)
+            {
+                return Provider;
+            }
+        }
+        return nullptr;
+    }
+
+    TUniquePtr<INetworkTransport> FLuminaNetworkRuntime::CreateClientTransport(FStringView Host)
+    {
+        for (INetTransportProvider* Provider : TransportProviders)
+        {
+            if (Provider->HandlesAddress(Host))
+            {
+                return Provider->CreateClientTransport(Host);
+            }
+        }
+        return TUniquePtr<INetworkTransport>(Network::CreateTransport());
+    }
+
+    TUniquePtr<INetworkTransport> FLuminaNetworkRuntime::CreateServerTransport(const FWorldContext* Context)
+    {
+        TVector<TUniquePtr<INetworkTransport>> Transports;
+        Transports.Emplace(Network::CreateTransport());
+        if (Context != nullptr)
+        {
+            for (INetTransportProvider* Provider : TransportProviders)
+            {
+                if (TUniquePtr<INetworkTransport> Transport = Provider->CreateServerTransport(*Context))
+                {
+                    Transports.Add(Move(Transport));
+                }
+            }
+        }
+        if (Transports.Num() == 1)
+        {
+            return Move(Transports[0]);
+        }
+        return MakeUnique<FNetMultiTransport>(Move(Transports));
     }
 
     void FLuminaNetworkRuntime::OnWorldEntitiesLoaded(CWorld* World)
@@ -144,19 +262,45 @@ namespace Lumina
         return State != nullptr ? State->ReadyClientIds.Num() : 0;
     }
 
-    bool FLuminaNetworkRuntime::TakeClientConnection(CWorld* OldWorld, TUniquePtr<INetworkTransport>& OutTransport,
-        FConnectionHandle& OutConnection, uint32& OutLocalPeerId)
+    void FLuminaNetworkRuntime::OnWorldTraveling(CWorld* OldWorld, CWorld* NewWorld, ENetMode NewMode)
     {
         FNetWorldState* State = StateOf(OldWorld);
-        if (State == nullptr || OldWorld->GetNetMode() != ENetMode::Client || !State->bClientConnected || State->Transport == nullptr)
+        if (State == nullptr || State->Transport == nullptr)
         {
-            return false;
+            return;
         }
-        OutTransport   = Move(State->Transport);
-        OutConnection  = State->ServerConnection;
-        OutLocalPeerId = State->LocalPeerId;
-        State->bClientConnected = false;
-        return true;
+
+        // A world that changes role, such as a client leaving for a menu, lets its connections close with it.
+        FNetTravelCarry Carry;
+        const bool bStaysServer = NewMode == ENetMode::ListenServer || NewMode == ENetMode::DedicatedServer;
+        if (IsServerWorld(OldWorld) && bStaysServer)
+        {
+            const FWorldContext* Context = Global::GWorldManager->FindContext(OldWorld);
+            Carry.bServer = true;
+            Carry.Port    = Context != nullptr ? Context->NetPort : 0;
+            for (const auto& [Connection, View] : State->ClientViews)
+            {
+                Carry.Clients.Add(Connection);
+            }
+        }
+        else if (OldWorld->GetNetMode() == ENetMode::Client && NewMode == ENetMode::Client && State->bClientConnected)
+        {
+            Carry.ServerConnection  = State->ServerConnection;
+            Carry.LocalPeerId       = State->LocalPeerId;
+            State->bClientConnected = false;
+        }
+        else
+        {
+            return;
+        }
+        Carry.Transport         = Move(State->Transport);
+        Carry.CountingTransport = State->CountingTransport;
+        TravelCarries.Add(NewWorld, Move(Carry));
+    }
+
+    bool FLuminaNetworkRuntime::TakeTravelCarry(const CWorld* World, FNetTravelCarry& OutCarry)
+    {
+        return TravelCarries.RemoveAndCopyValue(World, OutCarry);
     }
 
     bool FLuminaNetworkRuntime::IsJoined(const CWorld* World) const
@@ -235,6 +379,76 @@ namespace Lumina
         {
             OutIds = State->ReadyClientIds;
         }
+    }
+
+    FString FLuminaNetworkRuntime::GetConnectionAddress(const CWorld* World, uint32 ConnectionId) const
+    {
+        const FNetWorldState* State = StateOf(World);
+        if (State == nullptr || State->Transport == nullptr)
+        {
+            return {};
+        }
+        const FConnectionHandle Connection = ConnectionId == 0 && !IsServerWorld(World) ? State->ServerConnection : FConnectionHandle{ ConnectionId };
+        return State->Transport->GetRemoteAddress(Connection);
+    }
+
+    uint32 FLuminaNetworkRuntime::GetConnectionPing(const CWorld* World, uint32 ConnectionId) const
+    {
+        const FNetWorldState* State = StateOf(World);
+        if (State == nullptr || State->Transport == nullptr)
+        {
+            return 0;
+        }
+        const uint32 Wanted = ConnectionId == 0 && !IsServerWorld(World) ? State->ServerConnection.Value : ConnectionId;
+        State->Transport->GetConnectionStats(StatsScratch);
+        for (const FConnectionStats& Stats : StatsScratch)
+        {
+            if (Stats.ConnectionId == Wanted)
+            {
+                return Stats.RoundTripTimeMs;
+            }
+        }
+        return 0;
+    }
+
+    FString FLuminaNetworkRuntime::GetConnectionOption(const CWorld* World, uint32 ConnectionId, FStringView Key) const
+    {
+        const FNetWorldState* State = StateOf(World);
+        const FString* Options = State != nullptr ? State->ClientOptions.Find(ConnectionId) : nullptr;
+        // The password a client joined with is the host's to check and nobody's to read back.
+        return Options != nullptr && Key != FStringView("password") ? FURL::FindOption(*Options, Key) : FString();
+    }
+
+    bool FLuminaNetworkRuntime::KickConnection(CWorld* World, uint32 ConnectionId, bool bBan)
+    {
+        FNetWorldState* State = StateOf(World);
+        if (State == nullptr || !IsServerWorld(World) || State->Transport == nullptr || !State->ClientViews.Contains(ConnectionId))
+        {
+            return false;
+        }
+        if (bBan)
+        {
+            const FString Host = FURL::Parse(State->Transport->GetRemoteAddress(FConnectionHandle{ ConnectionId })).Host;
+            if (!Host.IsEmpty() && !IsBanned(Host))
+            {
+                BannedHosts.Add(Host);
+            }
+        }
+        LOG_DISPLAY("[Net][Server] {} client {}", bBan ? "Banning" : "Kicking", ConnectionId);
+        NetworkSystemInternal::RefuseClient(*State, ConnectionId, bBan ? ENetLeaveReason::Banned : ENetLeaveReason::Kicked);
+        return true;
+    }
+
+    bool FLuminaNetworkRuntime::IsBanned(FStringView Host) const
+    {
+        for (const FString& Banned : BannedHosts)
+        {
+            if (FStringView(*Banned, Banned.Len()) == Host)
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     bool FLuminaNetworkRuntime::IsEntityNetworked(const CWorld* World, ECS::FEntity Entity) const

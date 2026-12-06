@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Delegates/Delegate.h"
 #include "Tools/UI/DevelopmentToolUI.h"
 #include "Tools/UI/DevUI/DevConsole.h"
 
@@ -27,11 +28,16 @@ namespace Lumina
         void ApplyImGuiInputFlags();
 
         void RunPendingExecLines();
+
+        // The -exec lines the console cannot express, wait with seconds and keydown or keyup with a key name. False for any other line.
+        bool RunExecDirective(FStringView Name, FStringView Value);
         void FinishPendingScreenshot();
 
         FDevConsole      Console;
         // Lines from -exec, run one a frame once a game world has had time to come up.
         TVector<FString> PendingExecLines;
+        FDelegateHandle  ExecPumpHandle;
+        double           ExecWaitSeconds = 0.0;
         int32            FramesWithGameWorld = 0;
         uint64           PendingScreenshotTicket = 0;
         bool             bScreenshotPending = false;

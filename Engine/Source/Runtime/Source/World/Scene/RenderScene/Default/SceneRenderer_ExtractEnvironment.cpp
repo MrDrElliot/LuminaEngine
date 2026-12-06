@@ -208,6 +208,7 @@ namespace Lumina
 
         Frame.Volumetrics.bVolumetricFog = false;
         Frame.Volumetrics.FogParams      = FExponentialHeightFogParams{};
+        Frame.Volumetrics.ScreenScatterIntensity = 0.0f;
 
         FogView.ForEach([&Frame, &Transforms] (ECS::FEntity Entity, const SExponentialHeightFogComponent& Fog)
         {
@@ -255,6 +256,9 @@ namespace Lumina
                                               Math::Max(Fog.VolumetricMaxDistance, 1.0f));
             P.NoiseWind = FVector4(NoiseWind, NoiseFade);
 
+            Frame.Volumetrics.ScreenScatterIntensity = Fog.bScreenSpaceScattering ? Math::Max(Fog.ScreenScatteringIntensity, 0.0f) : 0.0f;
+            Frame.Volumetrics.ScreenScatterRadius    = Math::Saturate(Fog.ScreenScatteringRadius);
+
             Frame.Volumetrics.FarShaftSteps    = (uint32)Math::Clamp(Fog.FarShaftSteps, 0, 64);
             Frame.Volumetrics.FarShaftDistance = Math::Max(Fog.FarShaftDistance, 1.0f);
 
@@ -300,6 +304,10 @@ namespace Lumina
             Item.Params        = FVector4(Volume.bSphere ? 1.0f : 0.0f,
                                           Math::Clamp(Volume.EdgeSoftness, 0.001f, 1.0f),
                                           Math::Max(Volume.ScatteringIntensity, 0.0f),
+                                          0.0f);
+            Item.Detail        = FVector4(Math::Saturate(Volume.NoiseStrength),
+                                          1.0f / Math::Max(Volume.NoiseScale, 0.1f),
+                                          Math::Saturate(Volume.HeightFalloff),
                                           0.0f);
         });
     }

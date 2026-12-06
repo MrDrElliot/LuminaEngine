@@ -190,7 +190,7 @@ namespace Lumina
             float      SrcMip;
 
             float      Scatter;
-            uint32     _Pad0;
+            uint32     bBlend;
             uint32     _Pad1;
             uint32     _Pad2;
         };
@@ -213,60 +213,86 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, "Bloom");
 
         static const FShaderH DownCS = FShaderLibrary::Get("BloomDownsample.slang");
-        static const FShaderH UpCS = FShaderLibrary::Get("BloomUpsampleCS.slang");
-        if (!DownCS || !UpCS)
+        if (!DownCS)
         {
             return;
         }
 
         const FSceneImage& HDR   = GetNamedImage(ENamedImage::HDR);
         const FSceneImage& Bloom = CurrentView->BloomChainImage;
-        const uint32 HDRWidth = HDR.GetSizeX();
-        const uint32 HDRHght  = HDR.GetSizeY();
-        const uint32 Mip0W    = Math::Max<uint32>(HDRWidth >> 1u, 1u);
-        const uint32 Mip0H    = Math::Max<uint32>(HDRHght  >> 1u, 1u);
-
-        const uint32 MinDim  = Math::Min(Mip0W, Mip0H);
-        const uint32 Octaves = MinDim >= 8u ? (uint32)Math::Log2((float)MinDim) - 2u : 1u;
-        const uint32 NumMips = Math::Clamp(Octaves, 1u, Math::Max(Bloom.GetNumMips(), 1u));
 
         const FSceneImage& AdaptedLum = GetNamedImage(ENamedImage::AdaptedLuminance);
 
-        // Threshold is now post-exposure; the shader divides it by the same scale ColorGrading applies.
-        const float Threshold = ActivePostProcess->BloomThreshold;
+        // Mip 0 prefilters from HDR, with a threshold that is post-exposure and so divided by the scale ColorGrading applies.
+        FBloomDownPushConstants PC = {};
+        PC.SrcTexelSize       = FVector2(1.0f / (float)HDR.GetSizeX(), 1.0f / (float)HDR.GetSizeY());
+        PC.SrcIndex           = (uint32)HDR.GetResourceID();
+        PC.DstSize            = FUIntVector2(Bloom.GetSizeX(), Bloom.GetSizeY());
+        PC.DstUAV             = (uint32)Bloom.GetMipUAVIndex(0);
+        PC.bFirstPass         = 1u;
+        PC.Threshold          = ActivePostProcess->BloomThreshold;
+        PC.SoftKnee           = ActivePostProcess->BloomSoftKnee;
+        PC.AdaptedLumIndex    = (uint32)AdaptedLum.GetResourceID();
+        PC.Exposure           = std::exp2(ActivePostProcess->ExposureCompensation);
+        PC.AutoExposureKey    = ActivePostProcess->bAutoExposure ? 0.18f : 0.0f;
+        PC.AutoExposureMinMul = std::exp2(ActivePostProcess->AutoExposureMinEV);
+        PC.AutoExposureMaxMul = std::exp2(Math::Max(ActivePostProcess->AutoExposureMaxEV, ActivePostProcess->AutoExposureMinEV));
 
-        // Down chain does a 13-tap filtered reduction per mip, prefiltering on the first.
+        DispatchCompute(CL, DownCS, PC,
+                        RenderUtils::GetGroupCount(PC.DstSize.x, BloomTileSize),
+                        RenderUtils::GetGroupCount(PC.DstSize.y, BloomTileSize), 1);
+
+        BlurMipChain(CL, Bloom, GetBlurChainMipCount(Bloom), Math::Clamp(ActivePostProcess->BloomScatter, 0.0f, 1.0f), /*bBlend*/ false);
+
+        RHI::CmdBarrier(CL,
+            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
+            RHI::EStageFlags::PixelShader,
+            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+    }
+
+    uint32 FDefaultSceneRenderer::GetBlurChainMipCount(const FSceneImage& Chain)
+    {
+        const uint32 MinDim  = Math::Min(Chain.GetSizeX(), Chain.GetSizeY());
+        const uint32 Octaves = MinDim >= 8u ? (uint32)Math::Log2((float)MinDim) - 2u : 1u;
+        return Math::Clamp(Octaves, 1u, Math::Max(Chain.GetNumMips(), 1u));
+    }
+
+    void FDefaultSceneRenderer::BlurMipChain(RHI::FCmdListH CL, const FSceneImage& Chain, uint32 NumMips, float Scatter, bool bBlend, uint32 TopMip)
+    {
+        static const FShaderH DownCS = FShaderLibrary::Get("BloomDownsample.slang");
+        static const FShaderH UpCS   = FShaderLibrary::Get("BloomUpsampleCS.slang");
+        if (!DownCS || !UpCS)
+        {
+            return;
+        }
+
+        const uint32 Mip0W = Chain.GetSizeX();
+        const uint32 Mip0H = Chain.GetSizeY();
+        const auto OrderAgainstLastMip = [CL]()
+        {
+            RHI::CmdBarrier(CL,
+                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
+                RHI::EStageFlags::Compute,
+                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        };
+
+        // Down chain does a 13-tap filtered reduction per mip.
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(DownCS));
-        for (uint32 Mip = 0; Mip < NumMips; ++Mip)
+        for (uint32 Mip = 1; Mip < NumMips; ++Mip)
         {
             const uint32 DstW = Math::Max<uint32>(Mip0W >> Mip, 1u);
             const uint32 DstH = Math::Max<uint32>(Mip0H >> Mip, 1u);
-            const uint32 SrcW = (Mip == 0) ? HDRWidth : Math::Max<uint32>(Mip0W >> (Mip - 1u), 1u);
-            const uint32 SrcH = (Mip == 0) ? HDRHght  : Math::Max<uint32>(Mip0H >> (Mip - 1u), 1u);
+            const uint32 SrcW = Math::Max<uint32>(Mip0W >> (Mip - 1u), 1u);
+            const uint32 SrcH = Math::Max<uint32>(Mip0H >> (Mip - 1u), 1u);
 
-            if (Mip > 0)
-            {
-                // Order against the previous mip's writes.
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                    RHI::EStageFlags::Compute,
-                    RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
-            }
+            OrderAgainstLastMip();
 
             FBloomDownPushConstants PC = {};
             PC.SrcTexelSize = FVector2(1.0f / (float)SrcW, 1.0f / (float)SrcH);
-            PC.SrcIndex     = (Mip == 0) ? (uint32)HDR.GetResourceID() : (uint32)Bloom.GetResourceID();
-            PC.SrcMip       = (Mip == 0) ? 0.0f : (float)(Mip - 1u);
+            PC.SrcIndex     = (uint32)Chain.GetResourceID();
+            PC.SrcMip       = (float)(Mip - 1u);
             PC.DstSize      = FUIntVector2(DstW, DstH);
-            PC.DstUAV       = (uint32)Bloom.GetMipUAVIndex(Mip);
-            PC.bFirstPass   = (Mip == 0) ? 1u : 0u;
-            PC.Threshold          = Threshold;
-            PC.SoftKnee           = ActivePostProcess->BloomSoftKnee;
-            PC.AdaptedLumIndex    = (uint32)AdaptedLum.GetResourceID();
-            PC.Exposure           = std::exp2(ActivePostProcess->ExposureCompensation);
-            PC.AutoExposureKey    = ActivePostProcess->bAutoExposure ? 0.18f : 0.0f;
-            PC.AutoExposureMinMul = std::exp2(ActivePostProcess->AutoExposureMinEV);
-            PC.AutoExposureMaxMul = std::exp2(Math::Max(ActivePostProcess->AutoExposureMaxEV, ActivePostProcess->AutoExposureMinEV));
+            PC.DstUAV       = (uint32)Chain.GetMipUAVIndex(Mip);
 
             RHI::CmdDispatch(CL, MakeArgs(PC),
                              RenderUtils::GetGroupCount(DstW, BloomTileSize),
@@ -275,7 +301,7 @@ namespace Lumina
 
         // Up chain does tent-filtered progressive accumulation, scatter-weighted.
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(UpCS));
-        for (uint32 i = NumMips - 1; i > 0; --i)
+        for (uint32 i = NumMips - 1; i > TopMip; --i)
         {
             const uint32 SrcMip = i;
             const uint32 DstMip = i - 1;
@@ -284,30 +310,22 @@ namespace Lumina
             const uint32 DstW   = Math::Max<uint32>(Mip0W >> DstMip, 1u);
             const uint32 DstH   = Math::Max<uint32>(Mip0H >> DstMip, 1u);
 
-            // Order against the previous mip's writes (down chain, then each up step).
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            OrderAgainstLastMip();
 
             FBloomUpCSPushConstants PC = {};
             PC.SrcTexelSize = FVector2(1.0f / (float)SrcW, 1.0f / (float)SrcH);
             PC.Radius       = 1.0f;
-            PC.SrcIndex     = (uint32)Bloom.GetResourceID();
+            PC.SrcIndex     = (uint32)Chain.GetResourceID();
             PC.DstSize      = FUIntVector2(DstW, DstH);
-            PC.DstUAV       = (uint32)Bloom.GetMipUAVIndex(DstMip);
+            PC.DstUAV       = (uint32)Chain.GetMipUAVIndex(DstMip);
             PC.SrcMip       = (float)SrcMip;
-            PC.Scatter      = Math::Clamp(ActivePostProcess->BloomScatter, 0.0f, 1.0f);
+            PC.Scatter      = Scatter;
+            PC.bBlend       = bBlend ? 1u : 0u;
 
             RHI::CmdDispatch(CL, MakeArgs(PC),
                              RenderUtils::GetGroupCount(DstW, BloomTileSize),
                              RenderUtils::GetGroupCount(DstH, BloomTileSize), 1);
         }
-
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
     }
 
     namespace
@@ -710,7 +728,7 @@ namespace Lumina
             RHI::CmdEndRenderPass(CL);
             Barriers::RasterToRead(CL);
 
-            ElementOps::SwapElements(Source, Dest);
+            Memory::Swap(Source, Dest);
         }
 
         const FSceneImage& LDR = GetNamedImage(ENamedImage::LDR);
@@ -1036,7 +1054,7 @@ namespace Lumina
         const bool bWantsObjectMotion = IsSMAAT2xEnabledFor(SceneViews[0]) || IsTemporalUpscalerFor(SceneViews[0]);
         if (!bWantsObjectMotion || !RetainedTransformBuffer || RetainedTransformBuffer.Size == 0)
         {
-            if (PrevRetainedTransformBuffer) { DeferFree(PrevRetainedTransformBuffer); PrevRetainedTransformBuffer = {}; }
+            PrevRetainedTransformBuffer.Release();
             bPrevMotionStateValid = false;
             return;
         }
@@ -1050,10 +1068,6 @@ namespace Lumina
                             || Upload.bFull;
         if (!PrevRetainedTransformBuffer || PrevRetainedTransformBuffer.Size != Bytes)
         {
-            if (PrevRetainedTransformBuffer)
-            {
-                DeferFree(PrevRetainedTransformBuffer);
-            }
             PrevRetainedTransformBuffer = CreateSceneBuffer(Bytes, "Motion.PrevRetainedTransforms");
             if (!PrevRetainedTransformBuffer)
             {
