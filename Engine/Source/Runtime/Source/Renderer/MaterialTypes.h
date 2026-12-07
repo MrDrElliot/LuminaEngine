@@ -26,6 +26,9 @@ namespace Lumina
 
         // The graph drives an extended lobe, so the deferred path writes and reads the GBuffer extension for it.
         Extended    = 1 << 7,
+
+        // A two-sided surface keeps the normal its mesh carries when seen from behind, for crowns shaded by painted normals.
+        AuthoredNormals = 1 << 8,
     };
 
     ENUM_CLASS_FLAGS(EMaterialGPUFlags);

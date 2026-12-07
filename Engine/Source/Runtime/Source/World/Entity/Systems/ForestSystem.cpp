@@ -11,7 +11,11 @@
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/ForestComponent.h"
+#include "World/Entity/Components/SplineComponent.h"
+#include "World/Entity/Components/TerrainAreaComponent.h"
 #include "World/Entity/Components/TerrainComponent.h"
+#include "World/Entity/Components/TerrainSplineComponent.h"
+#include "World/Terrain/TerrainSplineStroke.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/CameraSubsystem.h"
 
@@ -29,6 +33,9 @@ namespace Lumina
         constexpr uint16 kMaxDrawWaitFrames     = 120;
         // A sculpt stroke bumps the heightmap every frame, so the forest waits for the terrain to settle.
         constexpr uint32 kTerrainSettleFrames   = 30;
+        // Coarser than the terrain's own samples of a spline, since a trunk's place is nowhere near that exact.
+        constexpr float  kClearingStep          = 4.0f;
+        constexpr int32  kEllipseSides          = 32;
         // Tiles nearer than this hold every species, and further ones leave out the plants that vanish before them.
         constexpr int32  kNearBand              = 0;
         constexpr int32  kMidBand               = 1;
@@ -205,6 +212,129 @@ namespace Lumina
         State.Tiles.Reset();
     }
 
+    TSharedPtr<const TVector<Forest::FClearing>> CForestSystem::RefreshClearings(CWorld& World, ForestSystemInternal::FForestState& State, TVector<Forest::FArea>& OutChanged)
+    {
+        using namespace ForestSystemInternal;
+        const auto Add = [](uint64 Seed, const auto& Value) { return Containers::CombineHash(Seed, Containers::HashBytes(&Value, sizeof(Value))); };
+
+        uint64 Hash = 0;
+        for (ECS::FEntity Entity : World.View<ECS::Read<STerrainSplineComponent>, ECS::Read<SSplineComponent>, ECS::Read<SGlobalTransformComponent>>())
+        {
+            const STerrainSplineComponent& Shape = World.GetComponent<ECS::Read<STerrainSplineComponent>>(Entity);
+            if (Shape.bEnabled && Shape.bClearFoliage)
+            {
+                const FMatrix4 LocalToWorld = World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix();
+                Hash = Add(Add(Add(Hash, TerrainModifier::HashPath(World.GetComponent<ECS::Read<SSplineComponent>>(Entity), LocalToWorld, kClearingStep)), Shape.Width), Shape.FoliageMargin);
+            }
+        }
+        for (ECS::FEntity Entity : World.View<ECS::Read<STerrainAreaComponent>, ECS::Read<SGlobalTransformComponent>>())
+        {
+            const STerrainAreaComponent& Shape = World.GetComponent<ECS::Read<STerrainAreaComponent>>(Entity);
+            if (Shape.bEnabled && Shape.bClearFoliage)
+            {
+                const FMatrix4 LocalToWorld = World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix();
+                Hash = Add(Add(Add(Add(Add(Hash, LocalToWorld), Shape.Shape), Shape.Size), Shape.FoliageMargin), uint32(Entity));
+                if (const SSplineComponent* Outline = Shape.Shape == ETerrainAreaShape::Spline ? World.TryGetComponent<const SSplineComponent>(Entity) : nullptr)
+                {
+                    Hash = Add(Hash, TerrainModifier::HashPath(*Outline, LocalToWorld, kClearingStep));
+                }
+            }
+        }
+
+        State.ClearingFrames = Hash == State.ClearingSeen ? State.ClearingFrames + 1u : 0u;
+        State.ClearingSeen   = Hash;
+        TSharedPtr<const TVector<Forest::FClearing>> Previous = State.Rules ? State.Rules->Clearings : nullptr;
+        if (Hash == State.ClearingHash || (Previous && State.ClearingFrames < kTerrainSettleFrames))
+        {
+            return Previous;
+        }
+        State.ClearingHash = Hash;
+
+        TSharedPtr<TVector<Forest::FClearing>> Clearings = MakeShared<TVector<Forest::FClearing>>();
+        TVector<FSplineSample> Samples;
+        for (ECS::FEntity Entity : World.View<ECS::Read<STerrainSplineComponent>, ECS::Read<SSplineComponent>, ECS::Read<SGlobalTransformComponent>>())
+        {
+            const STerrainSplineComponent& Shape  = World.GetComponent<ECS::Read<STerrainSplineComponent>>(Entity);
+            const SSplineComponent&        Spline = World.GetComponent<ECS::Read<SSplineComponent>>(Entity);
+            if (!Shape.bEnabled || !Shape.bClearFoliage || Spline.GetNumSegments() <= 0)
+            {
+                continue;
+            }
+            TerrainModifier::SamplePath(Spline, World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix(), kClearingStep, Samples);
+            Forest::FClearing& Clearing = Clearings->EmplaceGetRef();
+            for (const FSplineSample& Sample : Samples)
+            {
+                Clearing.Points.Add(FVector2(Sample.Position.x, Sample.Position.z));
+                Clearing.Reach.Add(Shape.Width * 0.5f * Math::Max(Sample.Scale.x, 0.0f) + Shape.FoliageMargin);
+            }
+            Clearing.Seal();
+        }
+        for (ECS::FEntity Entity : World.View<ECS::Read<STerrainAreaComponent>, ECS::Read<SGlobalTransformComponent>>())
+        {
+            const STerrainAreaComponent& Shape = World.GetComponent<ECS::Read<STerrainAreaComponent>>(Entity);
+            if (!Shape.bEnabled || !Shape.bClearFoliage)
+            {
+                continue;
+            }
+            const FMatrix4 LocalToWorld = World.GetComponent<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix();
+            Forest::FClearing Clearing;
+            Clearing.bFilled = true;
+            const auto AddCorner = [&](float X, float Z)
+            {
+                const FVector3 Corner = FVector3(LocalToWorld * FVector4(X * Shape.Size.x * 0.5f, 0.0f, Z * Shape.Size.y * 0.5f, 1.0f));
+                Clearing.Points.Add(FVector2(Corner.x, Corner.z));
+                Clearing.Reach.Add(Shape.FoliageMargin);
+            };
+            if (Shape.Shape == ETerrainAreaShape::Box)
+            {
+                AddCorner(-1.0f, -1.0f);
+                AddCorner(1.0f, -1.0f);
+                AddCorner(1.0f, 1.0f);
+                AddCorner(-1.0f, 1.0f);
+            }
+            else if (Shape.Shape == ETerrainAreaShape::Ellipse)
+            {
+                for (int32 Side = 0; Side < kEllipseSides; ++Side)
+                {
+                    const float Angle = Math::TwoPi<float>() * float(Side) / float(kEllipseSides);
+                    AddCorner(Math::Cos(Angle), Math::Sin(Angle));
+                }
+            }
+            else if (const SSplineComponent* Outline = World.TryGetComponent<const SSplineComponent>(Entity); Outline != nullptr && Outline->GetNumSegments() > 0)
+            {
+                TerrainModifier::SamplePath(*Outline, LocalToWorld, kClearingStep, Samples);
+                for (const FSplineSample& Sample : Samples)
+                {
+                    Clearing.Points.Add(FVector2(Sample.Position.x, Sample.Position.z));
+                    Clearing.Reach.Add(Shape.FoliageMargin);
+                }
+            }
+            if (Clearing.Points.Num() >= 3)
+            {
+                Clearing.Seal();
+                Clearings->Add(Move(Clearing));
+            }
+        }
+
+        // Only what moved, appeared or went rebuilds, which is the ground under the clearings one list has and the other lacks.
+        const auto Diff = [&](const TVector<Forest::FClearing>& From, const TVector<Forest::FClearing>* Against)
+        {
+            for (const Forest::FClearing& Clearing : From)
+            {
+                if (Against == nullptr || !Algo::AnyOf(*Against, [&](const Forest::FClearing& Other) { return Other.Hash == Clearing.Hash; }))
+                {
+                    OutChanged.Add(Clearing.Bounds);
+                }
+            }
+        };
+        Diff(*Clearings, Previous.get());
+        if (Previous)
+        {
+            Diff(*Previous, Clearings.get());
+        }
+        return Clearings;
+    }
+
     bool CForestSystem::RefreshState(CWorld& World, const SForestComponent& Forest, const FVector3& Center, bool bWritten, ForestSystemInternal::FForestState& State)
     {
         using namespace ForestSystemInternal;
@@ -265,9 +395,19 @@ namespace Lumina
                                                | ((uint64)Type.bShadowWorldPositionOffset << 3));
         }
 
+        TVector<Forest::FArea> Cleared;
+        Rules->Clearings = RefreshClearings(World, State, Cleared);
+
         const uint64 PaintHash = bWritten ? Forest::HashPaint(Forest) : State.PaintHash;
         if (Hash == State.StateHash)
         {
+            if (!Cleared.IsEmpty())
+            {
+                TSharedPtr<Forest::FRules> Recleared = MakeShared<Forest::FRules>(*State.Rules);
+                Recleared->Clearings = Rules->Clearings;
+                State.Rules = Recleared;
+                RebuildUnder(State, Cleared);
+            }
             if (PaintHash == State.PaintHash)
             {
                 return false;

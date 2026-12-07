@@ -129,7 +129,7 @@ TEST(TerrainStore, CoarseWeightsAverageTheirFootprint)
         Weights[Y * Res + 1] = 255u;
     }
     TSharedPtr<FTerrainStore> Store = FTerrainStore::CreateFromArrays(Res, MakeHeights(Res), Weights, 1);
-    uint32 Mip1 = 0u, Mip2 = 0u;
+    uint64 Mip1 = 0u, Mip2 = 0u;
     Store->ReadWeights(1, FIntVector2(0, 4), FIntVector2(1, 1), &Mip1);
     Store->ReadWeights(2, FIntVector2(0, 4), FIntVector2(1, 1), &Mip2);
     EXPECT_NEAR(float(Mip1 & 0xFFu), 127.5f, 1.0f);
@@ -294,9 +294,53 @@ TEST(TerrainStore, ShortWeightDecompressIsRejectedNotKeptAsGarbage)
 
     TSharedPtr<FTerrainStore> Reopened = FTerrainStore::Open(Path);
     ASSERT_NE(Reopened, nullptr);
-    uint32 Weight = 0xFFFFFFFFu;
+    uint64 Weight = ~0ull;
     Reopened->ReadWeights(0, FIntVector2(0, 0), FIntVector2(1, 1), &Weight);
     EXPECT_EQ(Weight, 0u) << "a short weight decompress must read back as unpainted, not garbage";
+    Reopened = nullptr;
+    Filesystem::RemoveFile(Path);
+}
+
+// A tile painted with the first four layers alone keeps the 32-bit words older stores hold, and a later layer widens only its own tile.
+TEST(TerrainStore, HighLayersSurviveSaveBesideNarrowTiles)
+{
+    constexpr int32 Res = 129;
+    TVector<uint8> Weights(2 * Res * Res, uint8(0));
+    Weights[Res * Res + 5] = 180u;
+    const FString Path = TempStorePath("HighLayers");
+    uint32 NarrowBytes = 0u;
+    {
+        TSharedPtr<FTerrainStore> Store = FTerrainStore::CreateFromArrays(Res, MakeHeights(Res), Weights, 2);
+        ASSERT_TRUE(Store->Save(Path));
+        TVector<uint8> Bytes;
+        ASSERT_TRUE(Filesystem::ReadFile(Bytes, Path));
+        const auto* Header = reinterpret_cast<const FOnDiskHeader*>(Bytes.GetData());
+        NarrowBytes = reinterpret_cast<const FOnDiskTileEntry*>(Bytes.GetData() + Header->DirectoryOffset)[1].WeightBytes;
+        ASSERT_GT(NarrowBytes, 0u);
+    }
+    {
+        TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(Path);
+        ASSERT_NE(Store, nullptr);
+        uint64 Low = 0u;
+        Store->ReadWeights(0, FIntVector2(5, 0), FIntVector2(1, 1), &Low);
+        EXPECT_EQ(Low, uint64(180u) << 8);
+
+        const uint64 High = Low | (uint64(77u) << 48) | (uint64(201u) << 56);
+        Store->WriteWeights(FIntVector2(100, 100), FIntVector2(1, 1), &High);
+        ASSERT_TRUE(Store->Save(Path));
+    }
+    TSharedPtr<FTerrainStore> Reopened = FTerrainStore::Open(Path);
+    ASSERT_NE(Reopened, nullptr);
+    uint64 Low = 0u, High = 0u;
+    Reopened->ReadWeights(0, FIntVector2(5, 0), FIntVector2(1, 1), &Low);
+    Reopened->ReadWeights(0, FIntVector2(100, 100), FIntVector2(1, 1), &High);
+    EXPECT_EQ(Low, uint64(180u) << 8);
+    EXPECT_EQ(High, (uint64(180u) << 8) | (uint64(77u) << 48) | (uint64(201u) << 56));
+
+    int32 Source[GTerrainMaxLayers] = { 6, 1, 2, 3, 4, 5, 0, 7 };
+    Reopened->RemapLayers(Source);
+    Reopened->ReadWeights(0, FIntVector2(100, 100), FIntVector2(1, 1), &High);
+    EXPECT_EQ(High, uint64(77u) | (uint64(180u) << 8) | (uint64(201u) << 56));
     Reopened = nullptr;
     Filesystem::RemoveFile(Path);
 }
@@ -334,7 +378,7 @@ TEST(TerrainStore, OffsetRectsClampLikeSingleSamples)
 TEST(TerrainStore, CoarseWeightsMatchTheScalarAverageExactly)
 {
     constexpr int32 Res = 513;
-    constexpr int32 Layers = 4;
+    constexpr int32 Layers = (int32)GTerrainMaxLayers;
     TVector<uint8> Weights((size_t)Res * Res * Layers);
     uint32 Seed = 17u;
     for (uint8& Weight : Weights)
@@ -347,8 +391,8 @@ TEST(TerrainStore, CoarseWeightsMatchTheScalarAverageExactly)
     {
         const int32 Side = Store->GetMipLast(Mip) + 1;
         const int32 FineSide = Store->GetMipLast(Mip - 1) + 1;
-        TVector<uint32> Coarse((size_t)Side * Side);
-        TVector<uint32> Fine((size_t)FineSide * FineSide);
+        TVector<uint64> Coarse((size_t)Side * Side);
+        TVector<uint64> Fine((size_t)FineSide * FineSide);
         Store->ReadWeights(Mip, FIntVector2(0), FIntVector2(Side), Coarse.GetData());
         Store->ReadWeights(Mip - 1, FIntVector2(0), FIntVector2(FineSide), Fine.GetData());
         for (int32 Y = 0; Y < Side; ++Y)
@@ -356,12 +400,12 @@ TEST(TerrainStore, CoarseWeightsMatchTheScalarAverageExactly)
             for (int32 X = 0; X < Side; ++X)
             {
                 auto At = [&](int32 FX, int32 FY) { return Fine[Math::Min(FY, FineSide - 1) * FineSide + Math::Min(FX, FineSide - 1)]; };
-                const uint32 Quad[4] = { At(2 * X, 2 * Y), At(2 * X + 1, 2 * Y), At(2 * X, 2 * Y + 1), At(2 * X + 1, 2 * Y + 1) };
-                uint32 Want = 0u;
-                for (uint32 Shift = 0; Shift < 32u; Shift += 8u)
+                const uint64 Quad[4] = { At(2 * X, 2 * Y), At(2 * X + 1, 2 * Y), At(2 * X, 2 * Y + 1), At(2 * X + 1, 2 * Y + 1) };
+                uint64 Want = 0u;
+                for (uint32 Shift = 0; Shift < 64u; Shift += 8u)
                 {
-                    uint32 Sum = 0u;
-                    for (uint32 Sample : Quad)
+                    uint64 Sum = 0u;
+                    for (uint64 Sample : Quad)
                     {
                         Sum += (Sample >> Shift) & 0xFFu;
                     }

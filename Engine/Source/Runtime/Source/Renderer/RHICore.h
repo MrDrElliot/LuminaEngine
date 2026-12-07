@@ -101,6 +101,21 @@ namespace Lumina::RHI
         return { Alloc.Gpu, Bytes };
     }
     
+    // Each element passes through Edit on its way up, for data the CPU keeps in one space and the GPU wants in another.
+    template<typename T, typename TEdit>
+    FGPURange CopyTransientArray(const T* Data, uint64 Count, TEdit&& Edit)
+    {
+        const uint64 Bytes = sizeof(T) * Count;
+        FTransientAlloc Alloc = AllocTransient(Bytes, alignof(T) > kDefaultAlign ? alignof(T) : kDefaultAlign);
+        for (uint64 Index = 0; Index < Count; ++Index)
+        {
+            T Item = Data[Index];
+            Edit(Item);
+            Memory::Memcpy(static_cast<uint8*>(Alloc.Cpu) + Index * sizeof(T), &Item, sizeof(T));
+        }
+        return { Alloc.Gpu, Bytes };
+    }
+
     RUNTIME_API void Retire(FTextureH Texture);
     RUNTIME_API void Retire(FPipelineH Pipeline);
     RUNTIME_API void Retire(FSemaphoreH Semaphore);

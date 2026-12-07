@@ -49,30 +49,91 @@ namespace
                 Edit();
             }
         }
-        void RecordModeCommand(TUniquePtr<IUndoableCommand> Command) override
-        {
-            if (Tool->GetTransactionManager().IsRecording())
-            {
-                Tool->GetTransactionManager().Record(Move(Command));
-            }
-        }
+        void RecordModeCommand(TUniquePtr<IUndoableCommand> Command) override { Tool->RecordCommand(Move(Command)); }
         ECS::FEntity GetModeSelectionFocus() const override { return ECS::NullEntity; }
         void SetModeSelection(ECS::FEntity) override {}
 
     private:
         FTerrainUndoTestSceneTool* Tool;
     };
+
+    CWorld* MakeTerrainTestWorld()
+    {
+        STransformComponent::StaticStruct();
+        SNameComponent::StaticStruct();
+        STerrainComponent::StaticStruct();
+        RegisterPendingTypes();
+
+        CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
+        return World;
+    }
+}
+
+TEST(TerrainEditModeUndo, UndoAfterEnteringAnEmptyWorldRemovesTheTerrain)
+{
+    CWorld* World = MakeTerrainTestWorld();
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+
+    FTerrainUndoTestSceneTool Tool(World);
+    FTestEditorModeContext ModeContext(Tool);
+
+    FTerrainEditMode Mode;
+    Mode.SetContext(&ModeContext);
+    Mode.OnEnter(World);
+
+    ECS::FEntity Created = ECS::NullEntity;
+    Registry.View<STerrainComponent>().ForEach([&](ECS::FEntity Entity, STerrainComponent&) { Created = Entity; });
+    ASSERT_TRUE(Registry.IsValid(Created));
+
+    ASSERT_TRUE(Tool.Undo());
+    EXPECT_FALSE(Registry.IsValid(Created));
+}
+
+TEST(TerrainEditModeUndo, UndoAfterASculptOutsideTheModePutsTheGroundBack)
+{
+    CWorld* World = MakeTerrainTestWorld();
+    FTerrainUndoTestSceneTool Tool(World);
+
+    const ECS::FEntity Entity = FTerrainEditMode::CreateDefaultTerrain(World);
+    const FVector3 Origin = World->GetEntityTransform(Entity).GetLocation();
+
+    FTerrainSculptDab Dab;
+    Dab.TerrainOrigin = Origin;
+    Dab.WorldPosition = Origin;
+    Dab.Radius        = 200.0f;
+    Dab.Strength      = 1.0f;
+    Dab.DeltaSeconds  = 1.0f;
+
+    const FName Label("Sculpt Terrain");
+    Tool.RunTransacted(Label, [&]
+    {
+        STerrainComponent& Terrain = World->GetComponent<STerrainComponent>(Entity);
+        const TSharedPtr<FTerrainStore> Store = Terrain.Store;
+        Store->BeginEdit();
+        FTerrainSculptSystem::ApplyDab(Terrain, Dab);
+        Tool.RecordCommand(FTerrainEditMode::MakeStoreEditCommand(Label, Store, Store->EndEdit()));
+    }, { Entity });
+
+    const auto HeightAtOrigin = [&]
+    {
+        float Height = 0.0f;
+        FTerrainSculptSystem::SampleHeight(World->GetComponent<STerrainComponent>(Entity), Origin, Origin.x, Origin.z, Height);
+        return Height;
+    };
+    const float Raised = HeightAtOrigin();
+    ASSERT_GT(Raised, 1.0f);
+
+    ASSERT_TRUE(Tool.Undo());
+    EXPECT_NEAR(HeightAtOrigin(), 0.0f, 0.01f);
+
+    ASSERT_TRUE(Tool.Redo());
+    EXPECT_NEAR(HeightAtOrigin(), Raised, 0.01f);
 }
 
 TEST(TerrainEditModeUndo, UndoAfterCreatingDefaultTerrainRemovesTheEntity)
 {
-    STransformComponent::StaticStruct();
-    SNameComponent::StaticStruct();
-    STerrainComponent::StaticStruct();
-    RegisterPendingTypes();
-
-    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
+    CWorld* World = MakeTerrainTestWorld();
     ECS::FRegistry& Registry = World->GetEntityRegistry();
 
     FTerrainUndoTestSceneTool Tool(World);

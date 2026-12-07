@@ -98,7 +98,8 @@ bool IsParticleAlive(FGPUParticle P)
 // Where the particle would be now, when a fixed-rate emitter last stepped ExtrapolateTime ago.
 float3 ParticleDrawPosition(FGPUParticle P)
 {
-    return P.Position + P.Velocity * Pass().ExtrapolateTime;
+    // Particle state is kept in world space, and is drawn from here on in render space.
+    return WorldToRender(P.Position + P.Velocity * Pass().ExtrapolateTime);
 }
 
 // The frame sprites face, which is the camera's except in the shadow pass, where it is the sun's.
@@ -284,9 +285,10 @@ FParticleSprite ExpandParticleSprite(uint VertexIndex, out FGPUParticle OutParti
     // A declared PrevPos attribute means a Trail module, a different primitive that beats FacingMode.
     if (Pass().AttrSlotPrevPosX >= 0)
     {
-        const float3 Prev = float3(ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosX, P.Position.x),
-                                   ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosY, P.Position.y),
-                                   ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosZ, P.Position.z));
+        const float3 Here = RenderToWorld(P.Position);
+        const float3 Prev = WorldToRender(float3(ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosX, Here.x),
+                                                 ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosY, Here.y),
+                                                 ReadParticleAttr(ParticleIndex, Pass().AttrSlotPrevPosZ, Here.z)));
 
         const float3 Delta = P.Position - Prev;
         const float  Len   = length(Delta);

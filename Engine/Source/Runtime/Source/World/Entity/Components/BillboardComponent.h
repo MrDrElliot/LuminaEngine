@@ -9,7 +9,7 @@ namespace Lumina
     class CTexture;
     
     REFLECT(Component, Category = "Rendering")
-    struct SBillboardComponent
+    struct RUNTIME_API SBillboardComponent
     {
         GENERATED_BODY()
         
@@ -23,6 +23,6 @@ namespace Lumina
 
         /** RGBA tint multiplied with the billboard texture color. */
         PROPERTY(Editable, Color)
-        FVector4 Tint;
+        FVector4 Tint = FVector4(1.0f);
     };
 }

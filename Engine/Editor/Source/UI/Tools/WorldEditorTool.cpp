@@ -51,6 +51,7 @@
 #include "ModelingEditMode.h"
 #include "SequencerEditMode.h"
 #include "World/Entity/Components/TerrainComponent.h"
+#include "World/Terrain/TerrainStore.h"
 #include "UI/Tools/EditorEntityUtils.h"
 #include "Scene/DefaultScene.h"
 #include "UI/Properties/PropertyEditContexts.h"
@@ -368,6 +369,7 @@ namespace Lumina
         {
             DrawSystemsPanel(bFocused);
         });
+
         
         const CWorldEditorSettings* Settings = GetDefault<CWorldEditorSettings>();
         bGuizmoSnapEnabled  = Settings->bGizmoSnapEnabled;

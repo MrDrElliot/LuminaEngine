@@ -18,6 +18,9 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
     const uint Sorted  = LightGrid().At(LIGHT_GRID_BIN_STARTS + Bin)[0] + (BinRank & ((1u << LIGHT_GRID_RANK_BITS) - 1u));
     if (RetainedLights().Contains(Slot) && ViewLights().Contains(Sorted))
     {
-        ViewLights().At(Sorted)[0] = RetainedLights().GetAligned(Slot);
+        // The retained set stays in world space, so a moving origin never resends it.
+        FLight Light = RetainedLights().GetAligned(Slot);
+        Light.Position = WorldToRender(Light.Position);
+        ViewLights().At(Sorted)[0] = Light;
     }
 }

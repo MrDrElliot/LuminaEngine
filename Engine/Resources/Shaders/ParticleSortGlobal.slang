@@ -63,7 +63,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 DispatchID : SV_DispatchThrea
                 if (P.Lifetime > 0.0 && P.Age < P.Lifetime && P.Size > 0.0)
                 {
                     const uint MaxKey = (1u << PARTICLE_GLOBAL_SORT_KEY_BITS) - 2u;
-                    const uint Value  = (uint)(saturate(ParticleSortValue(P, GetCameraPosition(), Pass().SortMode)) * (float)MaxKey);
+                    const uint Value  = (uint)(saturate(ParticleSortValue(P, RenderToWorld(GetCameraPosition()), Pass().SortMode)) * (float)MaxKey);
                     Key = (Value << PARTICLE_GLOBAL_SORT_INDEX_BITS) | Index;
                     WaveInterlockedAddNoReturn(Pass().Counters.At(kLiveCounter), 1u);
                 }

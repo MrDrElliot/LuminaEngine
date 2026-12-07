@@ -460,7 +460,7 @@ namespace Lumina
         // Terrain-only helpers (emit an error on non-terrain materials so the graph reports it).
         void TerrainLayerWeight(const FString& ID, uint32 LayerIndex, CMaterialGraphNode* Node);
         void TerrainLayerWeights(const FString& ID, CMaterialGraphNode* Node);
-        void TerrainLayerBlend(CMaterialInput* Layer0, CMaterialInput* Layer1, CMaterialInput* Layer2, CMaterialInput* Layer3);
+        void TerrainLayerBlend(CMaterialInput* const (&Layers)[8]);
 
         void SetMaterialType(EMaterialType InType) { CurrentMaterialType = InType; }
         EMaterialType GetMaterialType() const { return CurrentMaterialType; }

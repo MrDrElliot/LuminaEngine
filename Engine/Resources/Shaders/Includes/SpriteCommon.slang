@@ -7,8 +7,8 @@
 struct FGPUSprite
 {
     float3 Origin;   float _p0;   // world anchor, the entity origin
-    float3 Right;    float _p1;   // world right axis, unit length
-    float3 Up;       float _p2;   // world up axis, unit length
+    float3 Right;    float _p1;   // world right axis, unit length, unread by a billboard
+    float3 Up;       float _p2;   // world up axis, unit length, unread by a billboard
     float4 UVRect;                // u0, v0 top-left, then u1, v1 bottom-right
     float2 PlaneMin;              // quad min in world units, relative to Origin
     float2 PlaneMax;              // quad max in world units, relative to Origin
@@ -18,11 +18,14 @@ struct FGPUSprite
     float  AlphaCutThreshold;
 };
 
-static const uint SPRITE_FLAG_ALPHA_CUT = 1u << 0;
+static const uint SPRITE_FLAG_ALPHA_CUT   = 1u << 0;
+static const uint SPRITE_FLAG_BILLBOARD   = 1u << 1;
+static const uint SPRITE_FLAG_Y_BILLBOARD = 1u << 2;
 
 struct FSpritePushConstants
 {
-    GPUSpan<FGPUSprite> Instances;   // per-frame sprite array, indexed by instance
+    GPUSpan<FGPUSprite> Instances;   // retained, in no particular order
+    GPUSpan<uint>       Order;       // sprite index for each draw slot, far to near
     FTexture2D          Texture;
     uint                _p0;
 };

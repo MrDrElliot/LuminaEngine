@@ -47,7 +47,7 @@ FGlobalWind SampleGlobalWind(float3 WorldPos)
     const float  Speed  = Steady.z;
 
     // A gust reaches points downwind later, so each one rolls across the world at the speed of the wind.
-    const float Phase = Gusts.x - dot(WorldPos.xz, Steady.xy) * Gusts.y / max(Speed, 0.5);
+    const float Phase = Gusts.x - dot(RenderToWorld(WorldPos).xz, Steady.xy) * Gusts.y / max(Speed, 0.5);
     const float Noise = GlobalWindGustNoise(Phase);
     const float Veer  = Steady.w * 0.3 * GlobalWindGustNoise(Phase * 0.37 + 11.0);
     const float2 Dir  = float2(Steady.x * cos(Veer) - Steady.y * sin(Veer), Steady.x * sin(Veer) + Steady.y * cos(Veer));

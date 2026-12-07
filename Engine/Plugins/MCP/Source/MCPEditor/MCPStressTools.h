@@ -78,6 +78,18 @@ namespace Lumina
         PROPERTY()
         FString ParticleSystems;
 
+        // Camera-facing icon entities at random heights up to Height, sharing BillboardTexture.
+        PROPERTY()
+        int32 Billboards = 0;
+
+        // Camera-facing sprite entities placed the same way, which sort back to front every frame.
+        PROPERTY()
+        int32 Sprites = 0;
+
+        // Texture asset GUID or path for Billboards and Sprites.
+        PROPERTY()
+        FString BillboardTexture;
+
         // The same seed places everything the same way, so a before and after compare the same scene.
         PROPERTY()
         int32 Seed = 1;
@@ -120,6 +132,12 @@ namespace Lumina
 
         PROPERTY()
         int32 Particles = 0;
+
+        PROPERTY()
+        int32 Billboards = 0;
+
+        PROPERTY()
+        int32 Sprites = 0;
 
         // Every stress entity now in that world, including ones from earlier calls.
         PROPERTY()

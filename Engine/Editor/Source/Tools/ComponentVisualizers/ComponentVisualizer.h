@@ -360,4 +360,52 @@ namespace Lumina
 
         bool bShowPointIndices = true;
     };
+
+    // Outlines the bed and the falloff a terrain spline carves, so its footprint reads before the ground settles.
+    REFLECT()
+    class EDITOR_API CComponentVisualizer_TerrainSpline : public CComponentVisualizer
+    {
+        GENERATED_BODY()
+    public:
+        CStruct* GetSupportedComponentType() const override;
+        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void DrawVisualization(FComponentVisualizerContext& Context) override;
+        bool HasVisualization() const override { return true; }
+    };
+
+    // Rings the foot, the flat top and the crater of a terrain landform, and stands a line to its summit height.
+    REFLECT()
+    class EDITOR_API CComponentVisualizer_TerrainLandform : public CComponentVisualizer
+    {
+        GENERATED_BODY()
+    public:
+        CStruct* GetSupportedComponentType() const override;
+        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void DrawVisualization(FComponentVisualizerContext& Context) override;
+        bool HasVisualization() const override { return true; }
+    };
+
+    // Outlines a terrain area and where its falloff ends, with handles on its sides.
+    REFLECT()
+    class EDITOR_API CComponentVisualizer_TerrainArea : public CComponentVisualizer
+    {
+        GENERATED_BODY()
+    public:
+        CStruct* GetSupportedComponentType() const override;
+        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void DrawVisualization(FComponentVisualizerContext& Context) override;
+        bool HasVisualization() const override { return true; }
+    };
+
+    // Outlines an erosion box and where its wear reaches full strength, with handles on its sides.
+    REFLECT()
+    class EDITOR_API CComponentVisualizer_TerrainErosion : public CComponentVisualizer
+    {
+        GENERATED_BODY()
+    public:
+        CStruct* GetSupportedComponentType() const override;
+        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void DrawVisualization(FComponentVisualizerContext& Context) override;
+        bool HasVisualization() const override { return true; }
+    };
 }

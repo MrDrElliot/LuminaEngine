@@ -8,9 +8,16 @@
 
 #include "Platform/Process/PlatformProcess.h"
 #include "Renderer/Format.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "World/Terrain/TerrainHeightImage.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "World/Entity/Components/NameComponent.h"
+#include "World/Entity/Components/SplineComponent.h"
+#include "World/Entity/Components/TerrainAreaComponent.h"
 #include "World/Entity/Components/TerrainComponent.h"
+#include "World/Entity/Components/TerrainErosionComponent.h"
+#include "World/Entity/Components/TerrainLandformComponent.h"
+#include "World/Entity/Components/TerrainPaintRuleComponent.h"
+#include "World/Entity/Components/TerrainSplineComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Scene/RenderScene/TerrainRenderTypes.h"
 #include "World/Subsystems/TerrainSculptSystem.h"
@@ -41,13 +48,17 @@ namespace Lumina
         constexpr const char* kFlattenSideNames[] = { "Raise and lower", "Raise only", "Lower only" };
         static_assert(IM_ARRAYSIZE(kFlattenSideNames) == size_t(ETerrainFlattenSide::Num));
 
-        // Capped at the shader's four-layer maximum, so the editor cannot paint a slot nothing reads.
+        // Capped at the shader's layer maximum, so the editor cannot paint a slot nothing reads.
         constexpr ImU32 kLayerSwatchColors[GTerrainMaxLayers] =
         {
             IM_COL32(220,  80,  80, 255),
             IM_COL32( 80, 200, 110, 255),
             IM_COL32( 80, 140, 230, 255),
             IM_COL32(220, 200,  80, 255),
+            IM_COL32(200, 110, 220, 255),
+            IM_COL32( 80, 210, 210, 255),
+            IM_COL32(230, 140,  60, 255),
+            IM_COL32(170, 170, 180, 255),
         };
 
         constexpr ImU32 kLowerColor = IM_COL32(90, 150, 255, 255);
@@ -87,11 +98,10 @@ namespace Lumina
         Terrain.MaxHeight       = 256.0f;
 
         // Weights start at zero, painting raises them, and the shader normalizes at sample time.
-        static const char* LayerNames[4] = { "Layer0", "Layer1", "Layer2", "Layer3" };
-        for (int i = 0; i < 4; ++i)
+        for (int32 i = 0; i < 4; ++i)
         {
             STerrainLayer& L = Terrain.Layers.EmplaceGetRef();
-            L.Name    = LayerNames[i];
+            L.Name    = Format("Layer{}", i);
             L.UVScale = 1.0f / 16.0f;
         }
 
@@ -157,7 +167,8 @@ namespace Lumina
         }
 
         FTerrainStore::FRowSource Rows;
-        TOptional<Import::Textures::FTextureImportResult> Decoded;
+        FTerrainHeightImage Image;
+        const int32 OldResolution = Terrain.Resolution;
         Filesystem::FFileHandle RawFile;
         TVector<uint16> RawRow;
         bool bReadFailed = false;
@@ -184,83 +195,20 @@ namespace Lumina
         }
         else
         {
-            // Read as-is with no flip and no sRGB curve, so the stored sample maps directly to height.
-            Decoded = Import::Textures::ImportTexture(FStringView(FilePath), /*bFlipVertical*/ false);
-            if (!Decoded.IsSet() || Decoded->Pixels.IsEmpty())
+            if (!Image.Load(FStringView(FilePath), OutError))
             {
-                OutError = "Could not decode image (unsupported, corrupt, or empty file).";
                 return false;
             }
-
-            const Import::Textures::FTextureImportResult& Img = *Decoded;
-            const int32 W = (int32)Img.Dimensions.x;
-            const int32 H = (int32)Img.Dimensions.y;
-            OutSrcW = W;
-            OutSrcH = H;
-
-            if (W < 2 || H < 2)
-            {
-                OutError = "Image is too small to be a heightmap (needs at least 2x2).";
-                return false;
-            }
-
-            // The height is the red channel.
-            enum class EKind { U8, U16, F32 };
-            EKind Kind     = EKind::U8;
-            int32 Channels = 1;
-            switch (Img.Format)
-            {
-                case EFormat::R8_UNORM:                          Kind = EKind::U8;  Channels = 1; break;
-                case EFormat::RG8_UNORM:                         Kind = EKind::U8;  Channels = 2; break;
-                case EFormat::RGBA8_UNORM: case EFormat::SRGBA8_UNORM: Kind = EKind::U8;  Channels = 4; break;
-                case EFormat::R16_UNORM:                         Kind = EKind::U16; Channels = 1; break;
-                case EFormat::RG16_UNORM:                        Kind = EKind::U16; Channels = 2; break;
-                case EFormat::RGBA16_UNORM:                      Kind = EKind::U16; Channels = 4; break;
-                case EFormat::R32_FLOAT:                         Kind = EKind::F32; Channels = 1; break;
-                case EFormat::RG32_FLOAT:                        Kind = EKind::F32; Channels = 2; break;
-                case EFormat::RGB32_FLOAT:                       Kind = EKind::F32; Channels = 3; break;
-                case EFormat::RGBA32_FLOAT:                      Kind = EKind::F32; Channels = 4; break;
-                default:
-                    OutError = "Unsupported pixel format for a heightmap.";
-                    return false;
-            }
-
-            const int64 ElemSize = (Kind == EKind::U8) ? 1 : (Kind == EKind::U16 ? 2 : 4);
-            if (Img.Pixels.Num() < static_cast<int64>(W) * Channels * ElemSize * H)
-            {
-                OutError = "Decoded pixel buffer is smaller than its reported dimensions.";
-                return false;
-            }
-
-            const uint8* Base = Img.Pixels.GetData();
-            auto ReadHeight = [=](int32 px, int32 py) -> float
-            {
-                const int64 Sample = (static_cast<int64>(py) * W + px) * Channels;
-                switch (Kind)
-                {
-                    case EKind::U8:  return (float)Base[Sample] / 255.0f;
-                    case EKind::U16: return (float)reinterpret_cast<const uint16*>(Base)[Sample] / 65535.0f;
-                    case EKind::F32: return Math::Clamp(reinterpret_cast<const float*>(Base)[Sample], 0.0f, 1.0f);
-                }
-                return 0.0f;
-            };
+            OutSrcW = Image.Width;
+            OutSrcH = Image.Height;
 
             // Bilinear resampling means any image size works.
-            const int32 Res = Terrain.Resolution;
-            Rows = [=](int32 ty, float* Out)
+            const float Step = 1.0f / (float)Math::Max(Terrain.Resolution - 1, 1);
+            Rows = [&Image, Step, Side = Terrain.Resolution](int32 Row, float* Out)
             {
-                const float Fy = (float)ty / (float)(Res - 1) * (float)(H - 1);
-                const int32 Y0 = (int32)Fy;
-                const int32 Y1 = Math::Min(Y0 + 1, H - 1);
-                const float Dy = Fy - (float)Y0;
-                for (int32 tx = 0; tx < Res; ++tx)
+                for (int32 X = 0; X < Side; ++X)
                 {
-                    const float Fx = (float)tx / (float)(Res - 1) * (float)(W - 1);
-                    const int32 X0 = (int32)Fx;
-                    const int32 X1 = Math::Min(X0 + 1, W - 1);
-                    const float Dx = Fx - (float)X0;
-                    const float Height = Math::Mix(Math::Mix(ReadHeight(X0, Y0), ReadHeight(X1, Y0), Dx), Math::Mix(ReadHeight(X0, Y1), ReadHeight(X1, Y1), Dx), Dy);
-                    Out[tx] = Math::Clamp(Height, 0.0f, 1.0f);
+                    Out[X] = Image.Sample((float)X * Step, (float)Row * Step);
                 }
             };
         }
@@ -269,6 +217,7 @@ namespace Lumina
         if (Res < 2)
         {
             OutError = "Terrain resolution is invalid.";
+            Terrain.Resolution = OldResolution;
             return false;
         }
 
@@ -296,6 +245,7 @@ namespace Lumina
             if (Imported == nullptr || bReadFailed)
             {
                 OutError = "Could not write the imported terrain data.";
+                Terrain.Resolution = OldResolution;
                 return false;
             }
             Terrain.SetStore(Imported, DataFile);
@@ -303,6 +253,7 @@ namespace Lumina
         if (bReadFailed)
         {
             OutError = "The raw heightmap ended early.";
+            Terrain.Resolution = OldResolution;
             return false;
         }
 
@@ -315,7 +266,7 @@ namespace Lumina
         // Spawning a default terrain makes the mode self-bootstrapping, with something to paint on.
         if (World && FindPreferredTerrain(World) == ECS::NullEntity)
         {
-            CreateDefaultTerrain(World);
+            CreateTerrainTransacted(World);
         }
     }
 
@@ -343,13 +294,10 @@ namespace Lumina
     {
         if (EditingStore != nullptr)
         {
-            TSharedPtr<FTerrainStore::FEdit> Edit = MakeShared<FTerrainStore::FEdit>(EditingStore->EndEdit());
-            if (Context && !Edit->Nodes.IsEmpty())
+            TUniquePtr<IUndoableCommand> Command = MakeStoreEditCommand(FName(Name), EditingStore, EditingStore->EndEdit());
+            if (Context && Command != nullptr)
             {
-                TSharedPtr<FTerrainStore> Store = EditingStore;
-                Context->RecordModeCommand(MakeUnique<FCustomCommand>(FName(Name),
-                    [Store, Edit] { Store->ApplyEdit(*Edit, true); },
-                    [Store, Edit] { Store->ApplyEdit(*Edit, false); }));
+                Context->RecordModeCommand(Move(Command));
             }
             EditingStore = nullptr;
         }
@@ -357,6 +305,18 @@ namespace Lumina
         {
             Context->EndModeTransaction(Name);
         }
+    }
+
+    TUniquePtr<IUndoableCommand> FTerrainEditMode::MakeStoreEditCommand(FName Name, const TSharedPtr<FTerrainStore>& Store, FTerrainStore::FEdit&& Done)
+    {
+        if (Done.Nodes.IsEmpty())
+        {
+            return nullptr;
+        }
+        TSharedPtr<FTerrainStore::FEdit> Edit = MakeShared<FTerrainStore::FEdit>(Move(Done));
+        return MakeUnique<FCustomCommand>(Name,
+            [Store, Edit] { Store->ApplyEdit(*Edit, true); },
+            [Store, Edit] { Store->ApplyEdit(*Edit, false); });
     }
 
     void FTerrainEditMode::RunStoreTransaction(const char* Name, STerrainComponent& Terrain, const TFunction<void()>& Edit)
@@ -428,6 +388,11 @@ namespace Lumina
                 int32 SrcW = 0;
                 int32 SrcH = 0;
                 bool bOk = false;
+                // The image becomes the ground modifiers shape, so what they did to the old ground comes out first.
+                if (Terrain.Store != nullptr)
+                {
+                    Terrain.Store->GetModifierLayer().RemoveAll(*Terrain.Store);
+                }
                 RunStoreTransaction("Import Heightmap", Terrain, [&] { bOk = ImportHeightmap(Terrain, *File, Error, SrcW, SrcH); });
 
                 if (bOk)
@@ -455,19 +420,53 @@ namespace Lumina
         // Four tool buttons a row with their labels set the width.
         BrushUI::BeginPanel("##TerrainBrushSettings", 400.0f);
 
-        int32 Tool = int32(Brush.Mode);
-        if (BrushUI::ToolPalette(kTerrainTools, IM_ARRAYSIZE(kTerrainTools), Tool))
+        const ECS::FEntity TerrainEntity = FindPreferredTerrain(World);
+        STerrainComponent* Terrain = TerrainEntity != ECS::NullEntity ? World->TryGetComponent<STerrainComponent>(TerrainEntity) : nullptr;
+
+        EPage Shown = Page;
+        if (ImGui::BeginTabBar("##TerrainPages"))
         {
-            Brush.Mode    = ETerrainBrushMode(Tool);
+            if (ImGui::BeginTabItem(LE_ICON_BRUSH " Sculpt"))
+            {
+                Shown = EPage::Sculpt;
+                int32 Tool = int32(Brush.Mode);
+                if (BrushUI::ToolPalette(kTerrainTools, IM_ARRAYSIZE(kTerrainTools), Tool))
+                {
+                    Brush.Mode    = ETerrainBrushMode(Tool);
+                    bRampStarted  = false;
+                    bHasStrokeHit = false;
+                }
+                BrushUI::BrushSection(Brush.Radius, kMaxRadius, Brush.Strength, Brush.Falloff, Brush.FalloffShape, GetTerrainTool(Brush.Mode).Color);
+
+                DrawToolSettings(World);
+
+                ImGui::Separator();
+                BrushUI::Hint("[ ] size   Shift+[ ] strength   Shift smooths   Alt inverts");
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem(LE_ICON_LAYERS " Layers"))
+            {
+                Shown = EPage::Layers;
+                if (Terrain != nullptr)
+                {
+                    DrawLayersPage(*Terrain);
+                }
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem(LE_ICON_IMAGE_FILTER_HDR " Modifiers"))
+            {
+                Shown = EPage::Modifiers;
+                DrawModifiersPage(World);
+                ImGui::EndTabItem();
+            }
+            ImGui::EndTabBar();
+        }
+        if (Shown != Page)
+        {
+            Page          = Shown;
             bRampStarted  = false;
             bHasStrokeHit = false;
         }
-        BrushUI::BrushSection(Brush.Radius, kMaxRadius, Brush.Strength, Brush.Falloff, Brush.FalloffShape, GetTerrainTool(Brush.Mode).Color);
-
-        DrawToolSettings(World);
-
-        ImGui::Separator();
-        BrushUI::Hint("[ ] size   Shift+[ ] strength   Shift smooths   Alt inverts");
 
         ImGui::End();
     }
@@ -552,104 +551,398 @@ namespace Lumina
         }
     }
 
+    void FTerrainEditMode::AddLayer(STerrainComponent& Terrain)
+    {
+        RunModeTransaction("Add Terrain Layer", [&]
+        {
+            STerrainLayer& L = Terrain.Layers.EmplaceGetRef();
+            L.Name    = Format("Layer{}", Terrain.Layers.Num() - 1);
+            L.UVScale = 1.0f / 16.0f;
+            Terrain.CPUState.bFullWeightsDirty = true;
+        });
+    }
+
     void FTerrainEditMode::DrawLayerPanel(STerrainComponent& Terrain)
     {
         const int32 LayerCount = Terrain.Layers.Num();
+        Brush.ActiveLayer = Math::Clamp(Brush.ActiveLayer, 0, Math::Max(LayerCount - 1, 0));
 
         ImGui::Separator();
-        ImGui::TextUnformatted("Layers");
-
         const ImVec2 SwatchSize(28, 28);
         for (int32 i = 0; i < LayerCount; ++i)
         {
             ImGui::PushID(i);
             const bool bSelected = (Brush.ActiveLayer == i);
             const ImU32 Border  = bSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(80, 80, 80, 255);
-            const ImU32 Fill    = kLayerSwatchColors[i % GTerrainMaxLayers];
 
             ImVec2 Pos = ImGui::GetCursorScreenPos();
-            ImGui::InvisibleButton("##Swatch", SwatchSize);
-            if (ImGui::IsItemClicked())
+            if (ImGui::InvisibleButton("##Swatch", SwatchSize))
             {
                 Brush.ActiveLayer = i;
             }
             ImDrawList* Dl = ImGui::GetWindowDrawList();
-            Dl->AddRectFilled(Pos, ImVec2(Pos.x + SwatchSize.x, Pos.y + SwatchSize.y), Fill, 4.0f);
+            Dl->AddRectFilled(Pos, ImVec2(Pos.x + SwatchSize.x, Pos.y + SwatchSize.y), kLayerSwatchColors[i % GTerrainMaxLayers], 4.0f);
             Dl->AddRect(Pos, ImVec2(Pos.x + SwatchSize.x, Pos.y + SwatchSize.y), Border, 4.0f, bSelected ? 2.5f : 1.0f, 0);
-
-            if (ImGui::IsItemHovered() && !Terrain.Layers[i].Name.IsEmpty())
-            {
-                ImGui::SetTooltip("%s", *Terrain.Layers[i].Name);
-            }
+            ImGui::SetItemTooltip("%d  %s", i, *Terrain.Layers[i].Name);
             ImGui::PopID();
-            if (i + 1 < LayerCount)
-            {
-                ImGui::SameLine();
-            }
+            ImGui::SameLine();
         }
-
         if (LayerCount < (int32)GTerrainMaxLayers)
         {
-            if (LayerCount > 0) ImGui::SameLine();
-            if (ImGui::Button("+", SwatchSize))
+            if (ImGui::Button(LE_ICON_PLUS, SwatchSize))
             {
-                RunModeTransaction("Add Terrain Layer", [&]
-                {
-                    STerrainLayer& L = Terrain.Layers.EmplaceGetRef();
-                    L.Name = Format("Layer{}", LayerCount);
-                    L.UVScale = 1.0f / 16.0f;
-                    Terrain.CPUState.bFullWeightsDirty = true;
-                });
+                AddLayer(Terrain);
             }
+            ImGui::SetItemTooltip("Add a layer");
         }
         else
         {
-            if (LayerCount > 0) ImGui::SameLine();
-            ImGui::TextDisabled("(max %d)", GTerrainMaxLayers);
+            ImGui::NewLine();
+        }
+        if (Brush.ActiveLayer < LayerCount)
+        {
+            ImGui::Text("Painting %d  %s", Brush.ActiveLayer, *Terrain.Layers[Brush.ActiveLayer].Name);
+        }
+    }
+
+    void FTerrainEditMode::DrawLayersPage(STerrainComponent& Terrain)
+    {
+        BrushUI::Hint("A layer's number is what modifiers and grass refer to, and the terrain material decides how each one looks. Layer 0 shows wherever nothing else is painted.");
+
+        // Reorder and removal remap the weight channels, so paint follows its layer instead of swapping under it.
+        int32 MoveFrom = -1, MoveTo = -1, Remove = -1;
+        if (ImGui::BeginTable("##TerrainLayers", 4, ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingFixedFit))
+        {
+            ImGui::TableSetupColumn("##Pick");
+            ImGui::TableSetupColumn("Name", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("UV scale", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+            ImGui::TableSetupColumn("##Order");
+            ImGui::TableHeadersRow();
+
+            const int32 LayerCount = Terrain.Layers.Num();
+            for (int32 i = 0; i < LayerCount; ++i)
+            {
+                STerrainLayer& L = Terrain.Layers[i];
+                ImGui::PushID(i);
+                ImGui::TableNextRow();
+
+                ImGui::TableNextColumn();
+                ImGui::PushStyleColor(ImGuiCol_Text, kLayerSwatchColors[i % GTerrainMaxLayers]);
+                char Label[16];
+                snprintf(Label, sizeof(Label), LE_ICON_SQUARE " %d", i);
+                if (ImGui::Selectable(Label, Brush.ActiveLayer == i))
+                {
+                    Brush.ActiveLayer = i;
+                }
+                ImGui::PopStyleColor();
+                ImGui::SetItemTooltip("Paint with this layer");
+
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGuiX::InputText("##LayerName", L.Name, ImGuiInputTextFlags_AutoSelectAll);
+                TrackLayerEditTransaction("Rename Terrain Layer");
+
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::DragFloat("##UVScale", &L.UVScale, 0.001f, 1.0f / 1024.0f, 1.0f, "%.4f", ImGuiSliderFlags_Logarithmic);
+                TrackLayerEditTransaction("Edit Terrain Layer UV Scale");
+
+                ImGui::TableNextColumn();
+                ImGui::BeginDisabled(i == 0);
+                if (ImGui::SmallButton(LE_ICON_ARROW_UP))
+                {
+                    MoveFrom = i;
+                    MoveTo   = i - 1;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::BeginDisabled(i + 1 >= LayerCount);
+                if (ImGui::SmallButton(LE_ICON_ARROW_DOWN))
+                {
+                    MoveFrom = i;
+                    MoveTo   = i + 1;
+                }
+                ImGui::EndDisabled();
+                ImGui::SameLine();
+                ImGui::BeginDisabled(LayerCount <= 1);
+                if (ImGui::SmallButton(LE_ICON_TRASH_CAN_OUTLINE))
+                {
+                    Remove = i;
+                }
+                ImGui::SetItemTooltip("Remove the layer and its paint");
+                ImGui::EndDisabled();
+                ImGui::PopID();
+            }
+            ImGui::EndTable();
         }
 
-        Brush.ActiveLayer = Math::Clamp(Brush.ActiveLayer, 0, Math::Max(LayerCount - 1, 0));
-
-        // Reorder also remaps the weight channels, so weights follow the layer rather than swapping under it.
-        if (Brush.ActiveLayer >= 0 && Brush.ActiveLayer < LayerCount)
+        if (MoveFrom >= 0)
         {
-            STerrainLayer& L = Terrain.Layers[Brush.ActiveLayer];
+            RunStoreTransaction("Move Terrain Layer", Terrain, [&] { SwapLayers(Terrain, MoveFrom, MoveTo); });
+            Brush.ActiveLayer = Brush.ActiveLayer == MoveFrom ? MoveTo : (Brush.ActiveLayer == MoveTo ? MoveFrom : Brush.ActiveLayer);
+        }
+        if (Remove >= 0)
+        {
+            RunStoreTransaction("Remove Terrain Layer", Terrain, [&] { RemoveLayer(Terrain, Remove); });
+        }
+        Brush.ActiveLayer = Math::Clamp(Brush.ActiveLayer, 0, Math::Max(Terrain.Layers.Num() - 1, 0));
 
-            BrushUI::RowLabel("Name");
-            ImGuiX::InputText("##LayerName", L.Name, ImGuiInputTextFlags_AutoSelectAll);
-            TrackLayerEditTransaction("Rename Terrain Layer");
+        ImGui::BeginDisabled(Terrain.Layers.Num() >= (int32)GTerrainMaxLayers);
+        if (ImGui::Button(LE_ICON_PLUS " Add Layer"))
+        {
+            AddLayer(Terrain);
+        }
+        ImGui::EndDisabled();
+        ImGui::SameLine();
+        ImGui::TextDisabled("%d of %d", Terrain.Layers.Num(), GTerrainMaxLayers);
+    }
 
-            BrushUI::Slider("UV scale", &L.UVScale, 1.0f / 1024.0f, 1.0f, "%.4f", kLayerSwatchColors[Brush.ActiveLayer % GTerrainMaxLayers], true);
-            TrackLayerEditTransaction("Edit Terrain Layer UV Scale");
+    template<typename T, typename TSetup>
+    void FTerrainEditMode::AddModifier(CWorld* World, const char* Name, TSetup&& Setup)
+    {
+        if (Context)
+        {
+            Context->BeginModeCreationTransaction();
+        }
+        FTransform Transform;
+        Transform.SetLocation(SpawnPoint);
+        const ECS::FEntity Entity = World->ConstructEntity(Name, Transform);
+        Setup(World->EmplaceComponent<T>(Entity), Entity);
+        if (Context)
+        {
+            Context->EndModeTransaction("Add Terrain Modifier");
+            Context->SetModeSelection(Entity);
+        }
+    }
 
-            const bool bCanUp   = Brush.ActiveLayer > 0;
-            const bool bCanDown = Brush.ActiveLayer + 1 < LayerCount;
+    void FTerrainEditMode::DrawModifiersPage(CWorld* World)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
 
-            ImGui::BeginDisabled(!bCanUp);
-            if (ImGui::Button("Up"))
+        constexpr const char* kLandformPresets[] = { "Mountain", "Alpine Peak", "Hill", "Mesa", "Volcano", "Crater", "Basin", "Dunes", "Badlands" };
+        constexpr const char* kSplinePresets[]   = { "Road", "Path", "River", "Stream", "Trench", "Embankment", "Ridge" };
+        constexpr const char* kAreaShapes[]      = { "Box", "Ellipse" };
+
+        // A straight run along X through the spawn point, which the spline handles then bend into place.
+        const auto LayPath = [World](ECS::FEntity Entity, float HalfLength)
+        {
+            SSplineComponent& Spline = World->GetOrEmplaceComponent<SSplineComponent>(Entity);
+            Spline.Points.Reset();
+            for (int32 i = -1; i <= 1; ++i)
             {
-                RunStoreTransaction("Move Terrain Layer Up", Terrain, [&] { SwapLayers(Terrain, Brush.ActiveLayer, Brush.ActiveLayer - 1); });
-                --Brush.ActiveLayer;
+                Spline.Points.EmplaceGetRef().Location = FVector3(float(i) * HalfLength, 0.0f, 0.0f);
             }
-            ImGui::EndDisabled();
+            Spline.UpdateTangents();
+        };
 
+        ImGui::SeparatorText("Add");
+        if (ImGui::Button(LE_ICON_IMAGE_FILTER_HDR " Landform"))
+        {
+            ImGui::OpenPopup("##AddLandform");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_VECTOR_POLYLINE " Spline"))
+        {
+            ImGui::OpenPopup("##AddSpline");
+        }
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_SQUARE_OUTLINE " Area"))
+        {
+            ImGui::OpenPopup("##AddArea");
+        }
+        if (ImGui::Button(LE_ICON_WEATHER_POURING " Erosion"))
+        {
+            AddModifier<STerrainErosionComponent>(World, "Terrain Erosion", [](STerrainErosionComponent&, ECS::FEntity) {});
+        }
+        ImGui::SetItemTooltip("Wears the ground inside a box with simulated rain, after the landforms, areas and splines have shaped it.");
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_BRUSH " Paint Rule"))
+        {
+            AddModifier<STerrainPaintRuleComponent>(World, "Terrain Paint Rule", [this](STerrainPaintRuleComponent& Rule, ECS::FEntity) { Rule.Layer = Brush.ActiveLayer; });
+        }
+        ImGui::SetItemTooltip("Paints the layer picked on the Layers page wherever the finished ground matches a slope, altitude or relief.");
+
+        if (ImGui::BeginPopup("##AddLandform"))
+        {
+            for (int32 i = 0; i < IM_ARRAYSIZE(kLandformPresets); ++i)
+            {
+                if (ImGui::MenuItem(kLandformPresets[i]))
+                {
+                    AddModifier<STerrainLandformComponent>(World, kLandformPresets[i], [i](STerrainLandformComponent& Landform, ECS::FEntity)
+                    {
+                        Landform.Preset = ETerrainLandformPreset(i + 1);
+                        Landform.ApplyPreset();
+                    });
+                }
+            }
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopup("##AddSpline"))
+        {
+            for (int32 i = 0; i < IM_ARRAYSIZE(kSplinePresets); ++i)
+            {
+                if (ImGui::MenuItem(kSplinePresets[i]))
+                {
+                    AddModifier<STerrainSplineComponent>(World, kSplinePresets[i], [i, &LayPath](STerrainSplineComponent& Shape, ECS::FEntity Entity)
+                    {
+                        Shape.Preset = ETerrainSplinePreset(i + 1);
+                        Shape.ApplyPreset();
+                        LayPath(Entity, 60.0f);
+                    });
+                }
+            }
+            ImGui::EndPopup();
+        }
+        if (ImGui::BeginPopup("##AddArea"))
+        {
+            for (int32 i = 0; i < IM_ARRAYSIZE(kAreaShapes); ++i)
+            {
+                if (ImGui::MenuItem(kAreaShapes[i]))
+                {
+                    AddModifier<STerrainAreaComponent>(World, "Terrain Area", [i](STerrainAreaComponent& Area, ECS::FEntity) { Area.Shape = ETerrainAreaShape(i); });
+                }
+            }
+            if (ImGui::MenuItem("Spline Outline"))
+            {
+                AddModifier<STerrainAreaComponent>(World, "Terrain Area", [&LayPath](STerrainAreaComponent& Area, ECS::FEntity Entity)
+                {
+                    Area.Shape = ETerrainAreaShape::Spline;
+                    LayPath(Entity, 30.0f);
+                });
+            }
+            ImGui::EndPopup();
+        }
+        BrushUI::Hint("A new modifier lands on the ground in the middle of the view. Pick one in the list or the viewport, then move it with the gizmo and edit it in Details.");
+
+        struct FRow
+        {
+            ECS::FEntity Entity;
+            const char*  Icon;
+            const char*  Kind;
+            int32        Pass;
+            int32        Priority;
+            bool         bEnabled;
+            // Writes the row's edited values back to its component.
+            TFunction<void(ECS::FRegistry&, const FRow&)> Write;
+        };
+        TVector<FRow> Rows;
+        const auto Gather = [&]<typename T>(const char* Icon, const char* Kind, int32 Pass)
+        {
+            Registry.View<ECS::Read<T>>().ForEach([&](ECS::FEntity Entity, const T& Shape)
+            {
+                Rows.Add({ Entity, Icon, Kind, Pass, Shape.Priority, Shape.bEnabled, [](ECS::FRegistry& Target, const FRow& Row)
+                {
+                    T& Edited = Target.Get<T>(Row.Entity);
+                    Edited.Priority = Row.Priority;
+                    Edited.bEnabled = Row.bEnabled;
+                } });
+            });
+        };
+        Gather.template operator()<STerrainLandformComponent>(LE_ICON_IMAGE_FILTER_HDR, "Landform", 0);
+        Gather.template operator()<STerrainAreaComponent>(LE_ICON_SQUARE_OUTLINE, "Area", 1);
+        Gather.template operator()<STerrainSplineComponent>(LE_ICON_VECTOR_POLYLINE, "Spline", 1);
+        Gather.template operator()<STerrainErosionComponent>(LE_ICON_WEATHER_POURING, "Erosion", 2);
+        Gather.template operator()<STerrainPaintRuleComponent>(LE_ICON_BRUSH, "Paint Rule", 3);
+        // The order the ground is shaped in, where a later row works on what the rows above it left.
+        Algo::Sort(Rows, [](const FRow& A, const FRow& B)
+        {
+            return A.Priority != B.Priority ? A.Priority < B.Priority : A.Pass != B.Pass ? A.Pass < B.Pass : uint32(A.Entity) < uint32(B.Entity);
+        });
+
+        ImGui::SeparatorText("Stack");
+        Registry.View<STerrainComponent>().ForEach([&](ECS::FEntity Entity, STerrainComponent& Terrain)
+        {
+            FTerrainStore* Store = Terrain.GetStore();
+            if (Store == nullptr)
+            {
+                return;
+            }
+            FTerrainModifierLayer& Layer = Store->GetModifierLayer();
+            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            ImGui::PushID((int)Entity.GetPacked());
+            ImGui::Text(LE_ICON_TERRAIN " %s", Name != nullptr ? *Name->Name.ToString() : "Terrain");
             ImGui::SameLine();
-            ImGui::BeginDisabled(!bCanDown);
-            if (ImGui::Button("Down"))
+            ImGui::TextDisabled("%d blocks shaped", Layer.NumBlocks());
+            if (Layer.IsSealed())
             {
-                RunStoreTransaction("Move Terrain Layer Down", Terrain, [&] { SwapLayers(Terrain, Brush.ActiveLayer, Brush.ActiveLayer + 1); });
-                ++Brush.ActiveLayer;
+                ImGui::TextWrapped(LE_ICON_LOCK " The record of this terrain's modifiers is missing, so the ground stays as it was saved and modifiers leave it alone.");
+                if (ImGui::Button("Shape It Again") && Context)
+                {
+                    RunModeTransaction("Shape Terrain Again", [&]
+                    {
+                        Layer.Unseal();
+                        TSharedPtr<FTerrainStore> Shaped = Terrain.Store;
+                        Context->RecordModeCommand(MakeUnique<FCustomCommand>(FName("Shape Terrain Again"),
+                            [Shaped] { Shaped->GetModifierLayer().RemoveAll(*Shaped); Shaped->GetModifierLayer().Seal(); },
+                            [Shaped] { Shaped->GetModifierLayer().Unseal(); }));
+                    });
+                }
+                ImGui::SetItemTooltip("Modifiers apply on top of the saved ground, which already holds what they did before. Sculpt out what doubles up.");
             }
-            ImGui::EndDisabled();
+            ImGui::PopID();
+        });
 
-            ImGui::SameLine();
-            ImGui::BeginDisabled(LayerCount <= 1);
-            if (ImGui::Button("Remove"))
+        if (Rows.IsEmpty())
+        {
+            BrushUI::Hint("No terrain modifiers in this world yet.");
+            return;
+        }
+
+        ECS::FEntity Doomed = ECS::NullEntity;
+        const ECS::FEntity Focus = Context ? Context->GetModeSelectionFocus() : ECS::NullEntity;
+        if (ImGui::BeginTable("##TerrainModifiers", 5, ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersInnerV | ImGuiTableFlags_SizingFixedFit))
+        {
+            ImGui::TableSetupColumn("On");
+            ImGui::TableSetupColumn("Kind");
+            ImGui::TableSetupColumn("Entity", ImGuiTableColumnFlags_WidthStretch);
+            ImGui::TableSetupColumn("Priority", ImGuiTableColumnFlags_WidthFixed, 80.0f);
+            ImGui::TableSetupColumn("##Remove");
+            ImGui::TableHeadersRow();
+
+            for (FRow& Row : Rows)
             {
-                RunStoreTransaction("Remove Terrain Layer", Terrain, [&] { RemoveLayer(Terrain, Brush.ActiveLayer); });
-                Brush.ActiveLayer = Math::Min(Brush.ActiveLayer, Terrain.Layers.Num() - 1);
+                ImGui::PushID((int)Row.Entity.GetPacked());
+                ImGui::PushID(Row.Kind);
+                ImGui::TableNextRow();
+
+                ImGui::TableNextColumn();
+                bool bWrite = ImGui::Checkbox("##On", &Row.bEnabled);
+
+                ImGui::TableNextColumn();
+                ImGui::Text("%s %s", Row.Icon, Row.Kind);
+
+                ImGui::TableNextColumn();
+                const SNameComponent* Name = Registry.TryGet<SNameComponent>(Row.Entity);
+                if (ImGui::Selectable(Name != nullptr ? *Name->Name.ToString() : "Entity", Focus == Row.Entity) && Context)
+                {
+                    Context->SetModeSelection(Row.Entity);
+                }
+
+                ImGui::TableNextColumn();
+                ImGui::SetNextItemWidth(-FLT_MIN);
+                ImGui::InputInt("##Priority", &Row.Priority, 0, 0);
+                bWrite = bWrite || ImGui::IsItemDeactivatedAfterEdit();
+                ImGui::SetItemTooltip("Higher priorities shape the ground the lower ones left.");
+
+                ImGui::TableNextColumn();
+                if (ImGui::SmallButton(LE_ICON_TRASH_CAN_OUTLINE))
+                {
+                    Doomed = Row.Entity;
+                }
+                ImGui::SetItemTooltip("Delete the modifier, which takes its shape back out of the ground");
+
+                if (bWrite)
+                {
+                    RunModeTransaction("Edit Terrain Modifier", [&] { Row.Write(Registry, Row); });
+                }
+                ImGui::PopID();
+                ImGui::PopID();
             }
-            ImGui::EndDisabled();
+            ImGui::EndTable();
+        }
+        if (Doomed != ECS::NullEntity)
+        {
+            RunModeTransaction("Delete Terrain Modifier", [&] { World->DestroyEntity(Doomed); });
         }
     }
 
@@ -661,7 +954,11 @@ namespace Lumina
             return;
         }
         Terrain.Layers.Swap(A, B);
-        int32 Source[GTerrainMaxLayers] = { 0, 1, 2, 3 };
+        int32 Source[GTerrainMaxLayers];
+        for (int32 Channel = 0; Channel < (int32)GTerrainMaxLayers; ++Channel)
+        {
+            Source[Channel] = Channel;
+        }
         Source[A] = B;
         Source[B] = A;
         Terrain.EnsureStore()->RemapLayers(Source);
@@ -717,6 +1014,21 @@ namespace Lumina
 
         // The renderer centers on the entity transform, so sculpting needs that origin to match.
         const FVector3 TerrainOrigin = World->GetEntityTransform(TerrainEntity).GetLocation();
+
+        if (Page == EPage::Modifiers)
+        {
+            FVisualizerView CenterView;
+            CenterView.SetFromCamera(Camera, ViewportScreenOrigin, ViewportSize);
+            FVector3 CenterOrigin, CenterDir;
+            CenterView.ScreenToRay(ImVec2(ViewportScreenOrigin.x + ViewportSize.x * 0.5f, ViewportScreenOrigin.y + ViewportSize.y * 0.5f), CenterOrigin, CenterDir);
+            if (!FTerrainSculptSystem::Raycast(Terrain, TerrainOrigin, CenterOrigin, CenterDir, SpawnPoint))
+            {
+                SpawnPoint = CenterOrigin + CenterDir * 100.0f;
+            }
+            bRampStarted  = false;
+            bHasStrokeHit = false;
+            return;
+        }
 
         if (BrushUI::HandleBrushKeys(Brush.Radius, kMaxRadius, Brush.Strength))
         {

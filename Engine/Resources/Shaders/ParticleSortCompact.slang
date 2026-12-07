@@ -42,7 +42,7 @@ void ComputeMain(uint Lane : SV_GroupIndex, uint3 GroupId : SV_GroupID)
     const FParticleSortEmitter Emitter = Pass().Emitters.Get(GroupId.x);
     const uint SortCount     = min(Emitter.SortCount, PARTICLE_SORT_CAPACITY);
     const uint ParticleCount = min(Emitter.Particles.Count, SortCount);
-    const float3 CameraPos   = GetCameraPosition();
+    const float3 CameraPos   = RenderToWorld(GetCameraPosition());
 
     if (Lane == 0u)
     {

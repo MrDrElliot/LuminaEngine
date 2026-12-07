@@ -295,7 +295,8 @@ float LocalContactShadow(FLight Light, float3 FragmentPos, float3 Normal)
     const float3 ViewL = normalize(NormalWorldToView(normalize(Light.Position - FragmentPos)));
 
     // Unjittered, since nothing filters this per-light march afterward and noise would stay on screen.
-    return ContactGrazingFade(ContactShadow(ViewP, ViewN, ViewL, 0.5, Reach, Steps), dot(ViewN, ViewL));
+    const float2 Contact = ContactShadow(ViewP, ViewN, ViewL, 0.5, Reach, Steps);
+    return lerp(1.0, Contact.x * Contact.y, ContactGrazingWeight(dot(ViewN, ViewL)));
 }
 
 // Debug visualizers stay out of the compute lane; the deferred renderer resolves them in SceneDebugViewPixel.slang.

@@ -1234,6 +1234,7 @@ namespace Lumina
         Flags |= BlendMode == EBlendMode::Additive    ? EMaterialGPUFlags::Additive    : EMaterialGPUFlags::None;
         Flags |= bReceivesDecals                      ? EMaterialGPUFlags::None        : EMaterialGPUFlags::NoDecals;
         Flags |= bExtendedSurface                     ? EMaterialGPUFlags::Extended    : EMaterialGPUFlags::None;
+        Flags |= bKeepAuthoredNormals                 ? EMaterialGPUFlags::AuthoredNormals : EMaterialGPUFlags::None;
 
         // A 3-bit field, so the GBuffer stamps the model at runtime rather than specializing the shader.
         const uint32 ShadingModelBits = ((uint32)ShadingModel & kMaterialShadingModelMask) << kMaterialShadingModelShift;
@@ -1405,12 +1406,16 @@ namespace Lumina
         Material->MaterialType = EMaterialType::Terrain;
         GDefaultTerrainMaterial = Material;
 
-        // A four-layer weighted albedo through the shared TerrainData.slang blend, so unpainted terrain reads as distinct regions.
+        // A weighted albedo per layer through the shared TerrainData.slang blend, so painted terrain reads as distinct regions.
         FString PixelInputs;
-        PixelInputs += "\tfloat3 _TerrainAlbedo = BlendTerrainLayers4(float3(0.45, 0.40, 0.30),\n";
+        PixelInputs += "\tfloat3 _TerrainAlbedo = BlendTerrainLayers8(float3(0.45, 0.40, 0.30),\n";
         PixelInputs += "\t                                           float3(0.25, 0.45, 0.15),\n";
         PixelInputs += "\t                                           float3(0.55, 0.55, 0.55),\n";
-        PixelInputs += "\t                                           float3(0.85, 0.80, 0.60), HeightUV);\n";
+        PixelInputs += "\t                                           float3(0.85, 0.80, 0.60),\n";
+        PixelInputs += "\t                                           float3(0.30, 0.22, 0.16),\n";
+        PixelInputs += "\t                                           float3(0.60, 0.35, 0.25),\n";
+        PixelInputs += "\t                                           float3(0.20, 0.30, 0.22),\n";
+        PixelInputs += "\t                                           float3(0.92, 0.93, 0.95), HeightUV);\n";
         PixelInputs += MakeSurfaceInputs("_TerrainAlbedo", 0.9f);
 
         const FString NoOffset = "Material.WorldPositionOffset = float3(0.0);\n";

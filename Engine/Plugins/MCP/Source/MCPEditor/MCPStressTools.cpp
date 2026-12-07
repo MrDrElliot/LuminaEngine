@@ -9,12 +9,15 @@
 #include "Core/Object/Cast.h"
 #include "Session/SessionOps.h"
 #include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Textures/Texture.h"
+#include "World/Entity/Components/BillboardComponent.h"
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/InterpolatingMovementComponent.h"
 #include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/ParticleSystemComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
+#include "World/Entity/Components/Sprite3DComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/World.h"
@@ -43,6 +46,8 @@ namespace Lumina::MCP
         constexpr const char* StressBodyName = "StressBody";
         constexpr const char* StressMoverName = "StressMover";
         constexpr const char* StressParticleName = "StressParticles";
+        constexpr const char* StressBillboardName = "StressBillboard";
+        constexpr const char* StressSpriteName = "StressSprite";
 
         CWorld* ResolveStressWorld(bool bEditorWorld, FString& OutLabel, FString& OutError)
         {
@@ -236,6 +241,21 @@ namespace Lumina::MCP
                 return Error;
             }
 
+            CTexture* BillboardTexture = nullptr;
+            if (In.Billboards > 0 || In.Sprites > 0)
+            {
+                CObject* Object = nullptr;
+                if (!Agent::ResolveAssetObject(FStringView(In.BillboardTexture), Object, Error))
+                {
+                    return Error;
+                }
+                BillboardTexture = Cast<CTexture>(Object);
+                if (BillboardTexture == nullptr)
+                {
+                    return Lumina::Format("'{}' is not a texture.", In.BillboardTexture);
+                }
+            }
+
             constexpr int32 MaxPerCall = 20000;
             const int32 LightCount = Math::Clamp(In.PointLights, 0, MaxPerCall) + Math::Clamp(In.SpotLights, 0, MaxPerCall);
             FRandomStream Random((uint64)(uint32)In.Seed, 7u);
@@ -366,6 +386,39 @@ namespace Lumina::MCP
                 }
                 World->EmplaceComponent<SParticleSystemComponent>(Entity).ParticleSystem = ParticleSystems[Index % ParticleSystems.Num()];
                 ++Out.Particles;
+            }
+
+            // Far cheaper per entity than the rest and placed without a ground trace, so a call may ask for many more.
+            constexpr int32 MaxFlatPerCall = 1000000;
+            constexpr float SpritePixelSize = 0.001f;
+            const int32 BillboardCount = Math::Clamp(In.Billboards, 0, MaxFlatPerCall);
+            const int32 FlatCount      = BillboardCount + Math::Clamp(In.Sprites, 0, MaxFlatPerCall);
+            for (int32 Index = 0; Index < FlatCount; ++Index)
+            {
+                const bool     bBillboard = Index < BillboardCount;
+                const FVector2 Spot       = StressPointInDisc(Random, Center, In.AreaRadius);
+                const FVector3 Location(Spot.x, Random.NextFloat() * In.Height, Spot.y);
+
+                const ECS::FEntity Entity = World->ConstructEntity(FName(bBillboard ? StressBillboardName : StressSpriteName), FTransform(Location, FVector3(0.0f), FVector3(1.0f)));
+                if (Entity == ECS::NullEntity)
+                {
+                    continue;
+                }
+                if (bBillboard)
+                {
+                    SBillboardComponent& Billboard = World->EmplaceComponent<SBillboardComponent>(Entity);
+                    Billboard.Texture = BillboardTexture;
+                    Billboard.Scale   = VaryStress(Random, 0.5f);
+                    ++Out.Billboards;
+                }
+                else
+                {
+                    SSprite3DComponent& Sprite = World->EmplaceComponent<SSprite3DComponent>(Entity);
+                    Sprite.Texture       = BillboardTexture;
+                    Sprite.PixelSize     = SpritePixelSize;
+                    Sprite.BillboardMode = ESpriteBillboardMode::Enabled;
+                    ++Out.Sprites;
+                }
             }
 
             Out.Center = { Center.x, Center.y };

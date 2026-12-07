@@ -36,7 +36,7 @@ VSOutput VertexMain(uint VertexID : SV_VulkanVertexID)
         return Output;
     }
 
-    Output.Position = mul(GetCameraProjection(), mul(GetCameraView(), float4(V.Position, 1.0f)));
+    Output.Position = mul(GetCameraProjection(), mul(GetCameraView(), float4(WorldToRender(V.Position), 1.0f)));
     Output.Color    = UnpackColor(V.Color);
     return Output;
 }

@@ -889,8 +889,8 @@ namespace Lumina
     void FDefaultSceneRenderer::WaterPass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame = *RenderFrame;
-        const TVector<FGPUWater>& Waters = Frame.Water.Surfaces;
-        if (Waters.IsEmpty())
+        const TVector<uint32>& GridResolutions = Frame.Water.GridResolutions;
+        if (GridResolutions.IsEmpty() || WaterRecords.Table.Count != (uint32)GridResolutions.Num())
         {
             return;
         }
@@ -957,7 +957,7 @@ namespace Lumina
 
         struct FWaterPushConstants
         {
-            RHI::TGPUSpan<FGPUWater> Waters;
+            RHI::TGPUSpan<FWaterBodyGPU> Waters;
             uint32 SceneColorIndex;
             uint32 SceneDepthIndex;
             uint32 AerialInScatterIndex;
@@ -968,7 +968,7 @@ namespace Lumina
         static_assert(sizeof(FWaterPushConstants) == 40, "FWaterPushConstants must match Includes/Water.slang.");
 
         FWaterPushConstants PC = {};
-        PC.Waters          = RHI::CopyTransientArray(Waters.GetData(), Waters.Num());
+        PC.Waters          = WaterRecords.Table;
         PC.SceneColorIndex = (uint32)SceneColor.GetResourceID();
         PC.AerialInScatterIndex     = AtmosphereTerms.AerialInScatterIndex;
         PC.AerialTransmittanceIndex = AtmosphereTerms.AerialTransmittanceIndex;
@@ -978,9 +978,9 @@ namespace Lumina
 
         const RHI::GPUPtr Args = MakeArgs(PC);
 
-        for (int32 i = 0; i < Waters.Num(); ++i)
+        for (int32 i = 0; i < GridResolutions.Num(); ++i)
         {
-            const uint32 Res = Waters[i].GridResolution;
+            const uint32 Res = GridResolutions[i];
             const uint32 VertexCount = (Res > 1u) ? (Res - 1u) * (Res - 1u) * 6u : 0u;
             if (VertexCount == 0u)
             {
@@ -1048,7 +1048,9 @@ namespace Lumina
         static_assert(sizeof(FUnderwaterPushConstants) == 16, "FUnderwaterPushConstants must match WaterUnderwater.slang.");
 
         FUnderwaterPushConstants PC = {};
-        PC.ParamsAddr      = RHI::CopyTransient(Frame.Water.Underwater);
+        FWaterUnderwaterParams Underwater = Frame.Water.Underwater;
+        Underwater.PlaneNormalAndHeight.w -= Frame.Origin.Value.y;
+        PC.ParamsAddr      = RHI::CopyTransient(Underwater);
         PC.SceneColorIndex = (uint32)SceneColor.GetResourceID();
         PC.SceneDepthIndex = (uint32)SceneDepth.GetResourceID();
 

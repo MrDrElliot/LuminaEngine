@@ -190,6 +190,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR")
         bool bTwoSided = false;
 
+        // Seen from behind, the surface keeps its mesh normal instead of turning it to the camera, for leaf crowns whose normals are painted to point outward.
+        PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR && bTwoSided")
+        bool bKeepAuthoredNormals = false;
+
         PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR")
         bool bDisableDepthTest = false;
 

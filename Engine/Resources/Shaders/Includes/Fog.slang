@@ -205,7 +205,7 @@ float Fog_NoiseScale(FExponentialHeightFogParams Fog, float3 WorldPos, float Tim
     }
 
     int   Octaves = clamp(int(Fog.NoiseParams.z + 0.5), 1, 4);
-    float3 P      = (WorldPos - Fog.NoiseWind.xyz * Time) * Fog.NoiseParams.y;
+    float3 P      = (RenderToWorld(WorldPos) - Fog.NoiseWind.xyz * Time) * Fog.NoiseParams.y;
     float  N      = Fog_FBM(P, Octaves, saturate(Fog.NoiseParams.w));
 
     // Centered on 1 so raising the strength adds contrast without changing the average density.
@@ -240,7 +240,7 @@ float Fog_VolumeCoverage(FFogVolume V, float3 WorldPos, float3 Drift)
     }
 
     // The noise eats in from the soft edge and thins the core, so the volume reads as a drifting bank rather than a shape.
-    float N     = Fog_FBM((WorldPos - Drift) * V.Detail.y, 3, 0.5);
+    float N     = Fog_FBM((RenderToWorld(WorldPos) - Drift) * V.Detail.y, 3, 0.5);
     float Eaten = N * V.Detail.x;
     Cover = saturate((Cover - Eaten) / max(1.0 - Eaten, 1e-3));
     return Cover * Pool * lerp(1.0, saturate(N * 1.8), V.Detail.x * 0.6);

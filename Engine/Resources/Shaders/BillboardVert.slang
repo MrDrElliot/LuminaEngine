@@ -23,6 +23,9 @@ static const float2 UVs[6] =
     float2(0.0, 1.0)
 };
 
+// The pass block is the span itself, drawn once for the retained table and once for the frame's own list.
+GPUSpan<FBillboardInstance>* Pass() { return GetPassArgs<GPUSpan<FBillboardInstance>>(); }
+
 struct VertexOutput
 {
     float2 UV                                    : TEXCOORD0;
@@ -37,7 +40,7 @@ VertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint InstanceIndex
 {
     float2 QuadPos = Positions[VertexIndex];
 
-    FBillboardInstance Billboard = Billboards().Get(InstanceIndex);
+    FBillboardInstance Billboard = Pass().Get(InstanceIndex);
 
     float4x4 ViewMatrix = GetCameraView();
 

@@ -1236,7 +1236,7 @@ namespace Lumina
                         continue;
                     }
                     const int32 Indent = CodeText::LeadingWhitespace(LineText);
-                    Results.Add({ Entry.VirtualPath, Entry.DiskPath, { { Line, Found }, { Line, End } }, Trimmed(LineText), false, Found - Indent, End - Found });
+                    Results.Add({ Entry.VirtualPath, Entry.DiskPath, { { Line, Found }, { Line, End } }, CodeWorkspaceInternal::Trimmed(LineText), false, Found - Indent, End - Found });
                     bAny = true;
                 }
                 ++Line;

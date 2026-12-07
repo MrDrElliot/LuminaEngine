@@ -169,7 +169,7 @@ namespace Lumina
         const float  Extent     = Math::Max(CVarWeatherOcclusionExtent.GetValue(), 4.0f);
         const float  TexelWorld = (Extent * 2.0f) / (float)Resolution;
         const FVector3 Up       = Math::Abs(Fall.z) < 0.99f ? FVector3(0.0f, 0.0f, 1.0f) : FVector3(1.0f, 0.0f, 0.0f);
-        const FVector3 Camera   = ExtractFrame->ViewVolume.GetViewPosition();
+        const FVector3 Camera   = ExtractFrame->RenderView.GetViewPosition();
 
         // Snapped to whole texels, so the map does not crawl as the camera moves.
         const FMatrix4 Rotation = Math::LookAt(-Fall * kOcclusionHalfDepth, FVector3(0.0f), Up);
@@ -215,46 +215,32 @@ namespace Lumina
             return;
         }
 
+        FSceneRecordContext Context;
+        SyncRecords(WindBlockerRecords, Context, Frame);
+        const TSpan<const FWindBlockerSource::FRecord> Records = WindBlockerRecords.Set.GetRecords();
+        if ((uint32)Records.Num() <= MaxBlockers)
+        {
+            return;
+        }
+
+        // More than the cap, so this frame sends only the nearest and the retained table sits unused.
         struct FCandidate
         {
-            FWindBlockerGPU Box;
-            float           Distance;
+            uint32 Index;
+            float  Distance;
         };
         TVector<FCandidate> Candidates;
-
-        const FVector3 Camera = ExtractFrame->ViewVolume.GetViewPosition();
-        Registry.View<ECS::Read<SWindBlockerComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
-            [&](const SWindBlockerComponent& Blocker, const SGlobalTransformComponent& Transform)
+        Candidates.Reserve((int32)Records.Num());
+        const FVector3 Camera = Frame.ViewVolume.GetViewPosition();
+        for (uint32 Index = 0; Index < (uint32)Records.Num(); ++Index)
         {
-            if (!Blocker.bEnabled || Blocker.Strength <= 0.0f)
-            {
-                return;
-            }
-
-            const FTransform& World = Transform.Transform;
-            const FVector3 Location = World.GetLocation();
-            const FVector3 Half     = Math::Abs(Blocker.Extent * World.GetScale());
-            const FVector3 AxisX    = World.TransformDirection(FVector3(1.0f, 0.0f, 0.0f));
-            const FVector3 AxisY    = World.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
-            const FVector3 AxisZ    = World.TransformDirection(FVector3(0.0f, 0.0f, 1.0f));
-
-            FCandidate& Candidate = Candidates.EmplaceGetRef();
-            Candidate.Box.WorldToBoxX = FVector4(AxisX, -Math::Dot(AxisX, Location));
-            Candidate.Box.WorldToBoxY = FVector4(AxisY, -Math::Dot(AxisY, Location));
-            Candidate.Box.WorldToBoxZ = FVector4(AxisZ, -Math::Dot(AxisZ, Location));
-            Candidate.Box.HalfExtent  = FVector4(Half, Math::Max(Blocker.Falloff, 0.001f));
-            Candidate.Box.Params      = FVector4(Math::Saturate(Blocker.Strength), 0.0f, 0.0f, 0.0f);
-            Candidate.Distance        = Math::Max(Math::Length(Location - Camera) - Math::Length(Half), 0.0f);
-        });
-
-        if ((uint32)Candidates.Num() > MaxBlockers)
-        {
-            Algo::Sort(Candidates, [](const FCandidate& A, const FCandidate& B) { return A.Distance < B.Distance; });
-            Candidates.SetNum((int32)MaxBlockers);
+            const FWindBlockerSource::FRecord& Record = Records[Index];
+            Candidates.Add({ Index, Math::Max(Math::Length(FVector3(Record.Location) - Camera) - Math::Length(FVector3(Record.HalfExtent)), 0.0f) });
         }
-        for (const FCandidate& Candidate : Candidates)
+        Algo::Sort(Candidates, [](const FCandidate& A, const FCandidate& B) { return A.Distance < B.Distance; });
+        for (uint32 Index = 0; Index < MaxBlockers; ++Index)
         {
-            Frame.WindBlockers.Add(Candidate.Box);
+            Frame.WindBlockers.Add(FWindBlockerSource::ToGPU(Records[Candidates[Index].Index], Frame.Origin));
         }
     }
 
@@ -291,7 +277,14 @@ namespace Lumina
         const uint32   Resolution = (uint32)Math::Clamp(CVarWeatherFieldResolution.GetValue(), 128, 2048) & ~7u;
         const float    HalfExtent = Math::Max(CVarWeatherFieldExtent.GetValue(), 4.0f);
         const float    TexelWorld = HalfExtent * 2.0f / (float)Resolution;
-        const FVector3 Camera     = ExtractFrame->ViewVolume.GetViewPosition();
+        // The field and what disturbs it are in render space, so its scrolled window follows the origin when that moves.
+        const FRenderOrigin& Origin = ExtractFrame->Origin;
+        const FVector3 Camera     = ExtractFrame->RenderView.GetViewPosition();
+        if (WeatherFieldTexelWorld > 0.0f)
+        {
+            const FVector3 Shift = ExtractFrame->OriginShift;
+            WeatherFieldOriginTexel += FIntVector2((int32)std::round(Shift.x / WeatherFieldTexelWorld), (int32)std::round(Shift.z / WeatherFieldTexelWorld));
+        }
         const FIntVector2 OriginTexel((int32)Math::Floor((Camera.x - HalfExtent) / TexelWorld),
                                       (int32)Math::Floor((Camera.z - HalfExtent) / TexelWorld));
         const FVector2 Min((float)OriginTexel.x * TexelWorld, (float)OriginTexel.y * TexelWorld);
@@ -306,16 +299,18 @@ namespace Lumina
         {
             for (const FWeatherContact& Contact : State->Contacts)
             {
-                if (!InsideWindow(Contact.Position, Contact.Radius) && !InsideWindow(Contact.PrevPosition, Contact.Radius))
+                const FVector3 Position     = Origin.ToRender(Contact.Position);
+                const FVector3 PrevPosition = Origin.ToRender(Contact.PrevPosition);
+                if (!InsideWindow(Position, Contact.Radius) && !InsideWindow(PrevPosition, Contact.Radius))
                 {
                     continue;
                 }
                 FWeatherContactGPU& GPU = Out.Contacts.EmplaceGetRef();
-                GPU.Position       = Contact.Position;
+                GPU.Position       = Position;
                 GPU.Radius         = Contact.Radius;
-                GPU.PrevPosition   = Contact.PrevPosition;
-                GPU.SurfaceY       = Contact.SurfaceY;
-                GPU.PrevSurfaceY   = Contact.PrevSurfaceY;
+                GPU.PrevPosition   = PrevPosition;
+                GPU.SurfaceY       = Contact.SurfaceY - Origin.Value.y;
+                GPU.PrevSurfaceY   = Contact.PrevSurfaceY - Origin.Value.y;
                 GPU.RippleStrength = Contact.RippleStrength;
                 GPU.FoamStrength   = Contact.FoamStrength;
                 GPU.TrailStrength  = Contact.TrailStrength;
@@ -330,12 +325,13 @@ namespace Lumina
                     LOG_WARN_ONCE("ExtractWeatherInteraction: more than {} weather impacts in one frame, the rest are dropped, have fewer weather interactors land in water or puddles at once to avoid this.",kWeatherImpactSplashCapacity / 4u);
                     break;
                 }
-                if (!InsideWindow(Impact.Position, 0.0f))
+                const FVector3 Position = Origin.ToRender(Impact.Position);
+                if (!InsideWindow(Position, 0.0f))
                 {
                     continue;
                 }
                 FWeatherImpactGPU& GPU = Out.Impacts.EmplaceGetRef();
-                GPU.Position = Impact.Position;
+                GPU.Position = Position;
                 GPU.Scale    = Impact.Scale;
                 GPU.Normal   = Impact.Normal;
                 GPU.Surface  = (uint32)Impact.Surface;
@@ -355,7 +351,7 @@ namespace Lumina
                         Slot = (Slot + 1u) & (Capacity - 1u);
                     }
                     Out.InteractorTable[Slot] = FUIntVector2(Interactor.EntityID, (uint32)Out.InteractorRecords.Num());
-                    Out.InteractorRecords.Emplace(Interactor.RootY, Interactor.Soak, Interactor.WaterlineHeight, Interactor.WaterlineWetness);
+                    Out.InteractorRecords.Emplace(Interactor.RootY - Origin.Value.y, Interactor.Soak, Interactor.WaterlineHeight, Interactor.WaterlineWetness);
                 }
             }
         }
@@ -420,12 +416,12 @@ namespace Lumina
                 return;
             }
             const SGlobalTransformComponent& Transform = Transforms.Read(Entity);
-            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Transform.Transform.GetMatrix()));
+            const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Origin.ToRender(Transform.Transform.GetMatrix())));
 
             FWeatherWaterBodyGPU& Body = Out.WaterBodies.EmplaceGetRef();
             Body.WorldToWaterX = MatrixRow(WorldToWater, 0);
             Body.WorldToWaterZ = MatrixRow(WorldToWater, 2);
-            Body.Params        = FVector4(Transform.Transform.GetLocation().y,
+            Body.Params        = FVector4(Transform.Transform.GetLocation().y - Origin.Value.y,
                                           Water.bInteractive ? Water.InteractionRippleScale : 0.0f,
                                           Water.bInteractive ? Water.InteractionFoamScale : 0.0f,
                                           Water.RainRippleScale);

@@ -95,18 +95,18 @@ namespace Lumina
         Context.Time      = Global.Time;
         Context.DeltaTime = Global.DeltaTime;
 
-        Context.Camera.View              = CameraData.View;
-        Context.Camera.InverseView       = CameraData.InverseView;
+        Context.Camera.View              = Frame.Origin.ViewToWorld(CameraData.View);
+        Context.Camera.InverseView       = Frame.Origin.InverseViewToWorld(CameraData.InverseView);
         Context.Camera.Projection        = CameraData.Projection;
         Context.Camera.InverseProjection = CameraData.InverseProjection;
-        Context.Camera.Location          = FVector3(CameraData.Location);
+        Context.Camera.Location          = Frame.Origin.ToWorld(FVector3(CameraData.Location));
         Context.Camera.NearPlane         = Global.NearPlane;
         Context.Camera.FarPlane          = Global.FarPlane;
 
         const FSceneImage& HDR = View.Images[(int)ENamedImage::HDR];
 
-        Context.View.ViewProjection        = CameraData.Projection * CameraData.View;
-        Context.View.InverseViewProjection = CameraData.InverseView * CameraData.InverseProjection;
+        Context.View.ViewProjection        = CameraData.Projection * Context.Camera.View;
+        Context.View.InverseViewProjection = Context.Camera.InverseView * CameraData.InverseProjection;
         Context.View.Extent                = HDR.GetExtent();
         Context.View.bReverseZ             = true;
 
@@ -239,8 +239,8 @@ namespace Lumina
                                                          const FMatrix4& ViewProjection, const RHI::FRect& Tile, EFormat DepthFormat)
     {
         FRenderContext Context = MakeRenderContext(CL, ERenderStage::ShadowDepth);
-        Context.View.ViewProjection        = ViewProjection;
-        Context.View.InverseViewProjection = Math::Inverse(ViewProjection);
+        Context.View.ViewProjection        = RenderFrame->Origin.ViewToWorld(ViewProjection);
+        Context.View.InverseViewProjection = Math::Inverse(Context.View.ViewProjection);
         Context.View.Extent                = FUIntVector2((uint32)(Tile.MaxX - Tile.MinX), (uint32)(Tile.MaxY - Tile.MinY));
         Context.View.bReverseZ             = false;
         Context.Shadow.Type                = Type;

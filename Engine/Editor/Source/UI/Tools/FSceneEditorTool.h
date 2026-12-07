@@ -49,6 +49,8 @@ namespace Lumina
 
         // Mutations from outside the tool, so an agent edit lands on the same undo stack as a panel edit.
         void RunTransacted(FName Label, const TFunction<void()>& Mutate, TVector<ECS::FEntity> Edited = {});
+        // Joins the open transaction, and is dropped when none is open.
+        void RecordCommand(TUniquePtr<IUndoableCommand> Command) { GetTransactionManager().Record(Move(Command)); }
         void RunCreationTransacted(FName Label, const TFunction<void()>& Mutate);
         void RunDestroyTransacted(FName Label, const TVector<ECS::FEntity>& Doomed, const TFunction<void()>& Mutate);
         void RunComponentTransacted(FName Label, ECS::FEntity Entity, CStruct* ComponentType, const TFunction<void()>& Mutate);

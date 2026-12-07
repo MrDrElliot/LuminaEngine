@@ -849,6 +849,7 @@ namespace Lumina
             {
                 ShadowAtlas.InitImage();
             }
+            UploadRecordTables(CL);
             PublishSceneRoot(CL, Frame);
             DispatchGPUSceneCull(CL, Frame);
         }
@@ -1166,11 +1167,6 @@ namespace Lumina
             }
         }
 
-        const auto& BillboardInstances = Frame.Primitives.BillboardInstances;
-        if (!BillboardInstances.IsEmpty())
-        {
-            SceneRootShared.Billboards = RHI::CopyTransientArray(BillboardInstances.GetData(), BillboardInstances.Num());
-        }
         const auto& CullViews = Frame.Views.CullViews;
         if (!CullViews.IsEmpty())
         {
@@ -1207,7 +1203,8 @@ namespace Lumina
         }
         if (!Frame.Primitives.WidgetInstances.IsEmpty())
         {
-            SceneRootShared.Widgets = RHI::CopyTransientArray(Frame.Primitives.WidgetInstances.GetData(), Frame.Primitives.WidgetInstances.Num());
+            SceneRootShared.Widgets = RHI::CopyTransientArray(Frame.Primitives.WidgetInstances.GetData(), Frame.Primitives.WidgetInstances.Num(),
+                [&](FWidgetInstance& Widget) { Widget.Transform = Frame.Origin.ToRender(Widget.Transform); });
         }
 
         // Splines are small and bounded, so the shared transient ring is the right home.
@@ -1233,7 +1230,12 @@ namespace Lumina
         if (NumActiveProbes > 0)
         {
             SyncReflectionProbeArray(Frame.ReflectionProbes.ArrayFaceSize, Frame.ReflectionProbes.ArrayProbes);
-            ProbeBufferSpan = RHI::CopyTransientArray(Frame.ReflectionProbes.Probes.GetData(), Frame.ReflectionProbes.Probes.Num());
+            ProbeBufferSpan = RHI::CopyTransientArray(Frame.ReflectionProbes.Probes.GetData(), Frame.ReflectionProbes.Probes.Num(),
+                [&](FGPUReflectionProbe& Probe)
+                {
+                    Frame.Origin.ToRender(Probe.ProbeToWorld, Probe.WorldToProbe);
+                    Probe.CapturePosition -= FVector4(Frame.Origin.Value, 0.0f);
+                });
         }
 
         SceneRootShared.Materials            = Render().GetMaterialManager().GetMaterialTable();
@@ -1287,7 +1289,7 @@ namespace Lumina
         SceneGlobalData.GBufferEUAV   = bExtension ? (uint32)GBufferE.GetMipUAVIndex(0) : Constants::kIndexNoneU32;
         SceneGlobalData.GBufferFUAV   = bExtension ? (uint32)GBufferF.GetMipUAVIndex(0) : Constants::kIndexNoneU32;
 
-        const bool bDecals = !Frame.Primitives.DecalExtracts.IsEmpty();
+        const bool bDecals = !Frame.Primitives.DecalBatches.IsEmpty();
         SceneGlobalData.DBufferAIndex = bDecals ? (uint32)Images[(int)ENamedImage::DBufferA].GetResourceID() : Constants::kIndexNoneU32;
         SceneGlobalData.DBufferBIndex = bDecals ? (uint32)Images[(int)ENamedImage::DBufferB].GetResourceID() : Constants::kIndexNoneU32;
         SceneGlobalData.DBufferCIndex = bDecals ? (uint32)Images[(int)ENamedImage::DBufferC].GetResourceID() : Constants::kIndexNoneU32;

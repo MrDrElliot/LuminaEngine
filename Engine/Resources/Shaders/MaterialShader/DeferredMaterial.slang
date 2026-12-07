@@ -47,7 +47,7 @@ float4x4 PrevModelMatrixOf(FGPUInstance* Inst, float4x4 Fallback)
     }
 
     // The cull widened a thinned instance across the ground, so the previous pose takes the same widening or a still blade reports motion.
-    FTransform3x4 Prev = PrevRetainedTransforms().Get(Slot);
+    FTransform3x4 Prev = RetainedToRender(PrevRetainedTransforms().Get(Slot));
     if (RetainedTransforms().Contains(Slot))
     {
         const float3 Retained   = RetainedTransforms().Get(Slot).Row0.xyz;

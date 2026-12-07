@@ -43,6 +43,12 @@ namespace Lumina
             return FIntVector2((int32)Math::Floor(CenterXZ.x / TexelSize) - Resolution / 2, (int32)Math::Floor(CenterXZ.y / TexelSize) - Resolution / 2);
         }
 
+        // A window's first texel measured from the render origin, in texels, kept exact far from the world's own origin.
+        inline FVector2 RenderOffset(const FIntVector2& Origin, float TexelSize, const FVector3& RenderOrigin)
+        {
+            return FVector2((float)((double)Origin.x - (double)RenderOrigin.x / (double)TexelSize), (float)((double)Origin.y - (double)RenderOrigin.z / (double)TexelSize));
+        }
+
         // The world texel rects, as min x, min y, width and height, that a window moving from Old to New uncovers. The corner a diagonal move uncovers is listed twice.
         inline void ExposedRects(const FIntVector2& Old, const FIntVector2& New, int32 Resolution, TVector<FIntVector4>& Out)
         {

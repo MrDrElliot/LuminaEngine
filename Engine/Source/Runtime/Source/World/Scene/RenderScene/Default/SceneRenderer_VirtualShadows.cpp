@@ -325,7 +325,8 @@ namespace Lumina
         if (!Virtual.InvalidSpheres.IsEmpty())
         {
             SCENE_GPU_SCOPE(CL, "Invalidate Pages");
-            PC.Spheres = RHI::CopyTransientArray(Virtual.InvalidSpheres.GetData(), Virtual.InvalidSpheres.Num());
+            PC.Spheres = RHI::CopyTransientArray(Virtual.InvalidSpheres.GetData(), Virtual.InvalidSpheres.Num(),
+                [&](FVector4& Sphere) { Sphere -= FVector4(RenderFrame->Origin.Value, 0.0f); });
             Run(kModeInvalidate, (uint32)Virtual.InvalidSpheres.Num() * VSM_MAX_LEVELS);
         }
 

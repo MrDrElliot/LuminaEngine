@@ -219,6 +219,12 @@ namespace Lumina
         const bool     bHasCamera = View.bHasView;
         const FVector3 Camera     = bHasCamera ? View.ViewVolume.GetViewPosition() : FVector3(0.0f);
 
+        FWaterBeds Beds;
+        Terrains.ForEach([&](ECS::FEntity, const STerrainComponent& Terrain, const SGlobalTransformComponent& Transform)
+        {
+            Beds.Add(Terrain, Transform.GetLocation());
+        });
+
         TInlineVector<FWaterSurfaceSource, kMaxWaterBodies> Waters;
         WaterSources.ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water, const SGlobalTransformComponent& Transform)
         {
@@ -299,7 +305,7 @@ namespace Lumina
                     {
                         continue;
                     }
-                    const float SurfaceY = Water.PlaneY + WaterWaveHeight(*Water.Water, Position.x, Position.z, Time);
+                    const float SurfaceY = Water.PlaneY + WaterWaveHeight(*Water.Water, Position.x, Position.z, Time) * Beds.Swell(*Water.Water, Water.PlaneY, Position.x, Position.z);
                     if (Hit.Surface != EWeatherSurface::Water || SurfaceY > Hit.Y)
                     {
                         Hit.Surface = EWeatherSurface::Water;

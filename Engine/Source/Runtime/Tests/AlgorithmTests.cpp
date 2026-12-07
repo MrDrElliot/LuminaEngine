@@ -154,6 +154,39 @@ namespace LuminaAlgorithmTests
         }
     }
 
+    TEST(AlgoRadixSort, SortsByKeyAndKeepsEqualKeysInOrder)
+    {
+        struct FEntry
+        {
+            uint64 Key;
+            uint32 Index;
+        };
+
+        for (size_t Count : { size_t(0), size_t(1), size_t(2), size_t(1000), size_t(70000) })
+        {
+            // Odd counts keep to a few low digits, so some passes move nothing and the result ends in the scratch half.
+            uint64 State = Count + 5;
+            std::vector<FEntry> Values;
+            for (size_t Index = 0; Index < Count; ++Index)
+            {
+                const uint64 Random = NextRandom(State);
+                Values.push_back(FEntry{ (Index % 2 == 0) ? Random : (Random % 16) << 20, static_cast<uint32>(Index) });
+            }
+            std::vector<FEntry> Scratch(Count);
+
+            Algo::RadixSort(Values.data(), Scratch.data(), static_cast<uint64>(Count), [](const FEntry& Entry) { return Entry.Key; });
+
+            for (size_t Index = 1; Index < Values.size(); ++Index)
+            {
+                ASSERT_LE(Values[Index - 1].Key, Values[Index].Key);
+                if (Values[Index - 1].Key == Values[Index].Key)
+                {
+                    ASSERT_LT(Values[Index - 1].Index, Values[Index].Index);
+                }
+            }
+        }
+    }
+
     TEST(AlgoStableSort, DestroysEveryElementItMovedThroughTheBuffer)
     {
         TVector<FString> Values;

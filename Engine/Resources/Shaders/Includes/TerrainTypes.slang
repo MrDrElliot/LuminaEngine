@@ -20,7 +20,8 @@ struct FTerrainRenderParams
     // Pages sit at depths 0 through this, the deepest holding mip 0.
     int     PageDepth;
     uint    Flags;
-    uint    _Pad0;
+    // Weights of layers 4 through 7, invalid until some terrain has a fifth layer.
+    FTexture2D HighWeightAtlas;
 };
 
 // Mirrors GTerrainFlag* in TerrainRenderTypes.h.

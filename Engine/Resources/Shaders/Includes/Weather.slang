@@ -274,7 +274,7 @@ float PuddleAmountAt(FWeatherData W, float3 WorldPos, float Flat, float Depressi
 
     // Water finds the low spots first, so a few centimeters of dip counts like a much higher patch of noise.
     const float kPoolingPerMeter = 12.0;
-    const float2 Pattern   = WorldPos.xz / max(W.Surface.w, 0.25);
+    const float2 Pattern   = RenderToWorld(WorldPos).xz / max(W.Surface.w, 0.25);
     const float  Height    = PuddleHeight(Pattern) + clamp(Depression * kPoolingPerMeter, -0.3, 0.3);
     const float  Threshold = 1.0 - W.Surface.z * W.Surface.y;
     return smoothstep(Threshold, Threshold + 0.06, Height) * Flat * Exposure;
@@ -290,7 +290,7 @@ float SnowCoverAt(FWeatherData W, float3 WorldPos, float Up, float Exposure)
     }
 
     const float Facing = saturate((Up - 0.3) / 0.4);
-    const float Drift  = PuddleHeight(WorldPos.xz / max(W.SnowSurface.y, 0.25));
+    const float Drift  = PuddleHeight(RenderToWorld(WorldPos).xz / max(W.SnowSurface.y, 0.25));
     return saturate((Cover * 1.3 - (1.0 - Drift) * 0.6) * 2.5) * Facing * Exposure;
 }
 
@@ -335,7 +335,7 @@ void ApplyWeatherSurface(inout FGBufferData G, float3 WorldPos, float3 GeoNormal
     if (Steep > 0.0 && W.Surface2.y > 0.0)
     {
         const float3 Across = normalize(cross(float3(0.0, 1.0, 0.0), GeoNormal) + float3(1e-5, 0.0, 0.0));
-        uint Seed = PCGHash(asuint(floor(dot(WorldPos, Across) * 14.0)));
+        uint Seed = PCGHash(asuint(floor(dot(RenderToWorld(WorldPos), Across) * 14.0)));
         const float Column = WeatherRandom(Seed);
         const float Flow   = frac(WorldPos.y * 0.7 + Time * (0.3 + 0.6 * Column) + Column * 7.0);
         const float Rivulet = smoothstep(0.7, 1.0, Flow) * step(0.5, Column) * (0.4 + 0.6 * Rain);
@@ -390,7 +390,7 @@ void ApplyWeatherSurface(inout FGBufferData G, float3 WorldPos, float3 GeoNormal
     {
         // Feet pack the snow into firmer, grayer prints and press a dent into it.
         const float  Pressed = saturate(Field.Trail * W.SnowSurface.z);
-        const float  Grain   = 0.94 + 0.06 * WeatherValueNoise(WorldPos.xz * 0.9);
+        const float  Grain   = 0.94 + 0.06 * WeatherValueNoise(RenderToWorld(WorldPos).xz * 0.9);
         const float3 Albedo  = lerp(float3(0.9, 0.92, 0.95), float3(0.6, 0.64, 0.7), Pressed) * Grain;
         G.BaseColor = lerp(G.BaseColor, Albedo, Snow);
         G.Roughness = lerp(G.Roughness, lerp(0.75, 0.45, Pressed), Snow);
@@ -399,7 +399,7 @@ void ApplyWeatherSurface(inout FGBufferData G, float3 WorldPos, float3 GeoNormal
 
         // Deep cover buries the shape beneath, thin cover only softens it, and the snow's own surface is gently lumpy.
         const float  Bury  = lerp(0.6, 0.95, W.SnowSurface.x);
-        const float2 Lumps = float2(WeatherValueNoise(WorldPos.xz * 2.7), WeatherValueNoise(WorldPos.xz * 2.7 + 19.1)) - 0.5;
+        const float2 Lumps = float2(WeatherValueNoise(RenderToWorld(WorldPos).xz * 2.7), WeatherValueNoise(RenderToWorld(WorldPos).xz * 2.7 + 19.1)) - 0.5;
         float3 SnowNormal = normalize(lerp(G.WorldNormal, float3(0.0, 1.0, 0.0), Bury));
         SnowNormal = normalize(SnowNormal + float3(Lumps.x, 0.0, Lumps.y) * 0.12
                              + float3(Field.TrailSlope.x, 0.0, Field.TrailSlope.y) * (kSnowPrintDepth * W.SnowSurface.z));
@@ -427,7 +427,7 @@ void ApplyWeatherSurface(inout FGBufferData G, float3 WorldPos, float3 GeoNormal
     const float RippleWeight = Rain * W.Surface2.x * Flat * Exposure * max(Puddle, Wet * 0.35) * (1.0 - Snow);
     if (RippleWeight > 0.01)
     {
-        const float2 Slope = RainRipples(WorldPos.xz, Time, Rain);
+        const float2 Slope = RainRipples(RenderToWorld(WorldPos).xz, Time, Rain);
         G.WorldNormal = normalize(G.WorldNormal + float3(Slope.x, 0.0, Slope.y) * RippleWeight);
     }
 

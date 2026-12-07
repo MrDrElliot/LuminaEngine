@@ -107,6 +107,18 @@ namespace Lumina
         constexpr float  kDFAOConeTanHalf = 0.55f;
 
         // The field update reads a built grid's spans, and a grid of no cells, which no brick column falls inside, when there is none.
+        void CopyRenderLevelBoxes(float (*Out)[4], const float (*World)[4], const FRenderOrigin& Origin)
+        {
+            for (uint32 Level = 0; Level < FWorldDistanceField::kLevels; ++Level)
+            {
+                const FVector3 Min = Origin.ToRender(FVector3(World[Level][0], World[Level][1], World[Level][2]));
+                Out[Level][0] = Min.x;
+                Out[Level][1] = Min.y;
+                Out[Level][2] = Min.z;
+                Out[Level][3] = World[Level][3];
+            }
+        }
+
         FDFObjectGrid MakeGridArgs(const FDistanceFieldGrid& Grid, const FDistanceFieldGridPlacement& Placement)
         {
             FDFObjectGrid Args = {};
@@ -159,13 +171,9 @@ namespace Lumina
             uint32   FarMaskIndex;
             uint32   OutputUAV;
             uint32   Steps;
-            float    MinPixels;
-            uint32   _Pad[3];
+            uint32   _Pad[4];
         };
         static_assert(sizeof(FSunContactShadowArgs) == 64);
-
-        // Past this distance the reach covers too few pixels for the march to find a gap the shadow map misses.
-        constexpr float kSunContactMinPixels = 2.0f;
 
         // Matches the trace's numthreads in SunContactShadow.slang.
         constexpr uint32 kSunContactTraceGroup = 8u;
@@ -286,7 +294,6 @@ namespace Lumina
         Args.FarMaskIndex   = WantsSunFarShadowTrace() ? (uint32)Mask.GetResourceID() : RHI::kInvalidHeapSlot;
         Args.OutputUAV      = (uint32)OutputSlot;
         Args.Steps          = Settings.ContactSteps;
-        Args.MinPixels      = kSunContactMinPixels;
 
         DispatchCompute(CL, ContactCS, Args,
             RenderUtils::GetGroupCount(Args.ScreenSize[0], kSunContactTraceGroup),
@@ -367,7 +374,7 @@ namespace Lumina
             }
             Args.Levels[Level] = (uint32)Index;
         }
-        Memory::Memcpy(Args.LevelBoxes, RenderFrame->WorldDF.Update.LevelBoxes, sizeof(Args.LevelBoxes));
+        CopyRenderLevelBoxes(Args.LevelBoxes, RenderFrame->WorldDF.Update.LevelBoxes, RenderFrame->Origin);
         Args.NumLevels = FWorldDistanceField::kLevels;
         return Args;
     }
@@ -498,12 +505,12 @@ namespace Lumina
             }
             Args.Levels[Level] = (uint32)UAV;
         }
-        Memory::Memcpy(Args.LevelBoxes, Update.LevelBoxes, sizeof(Args.LevelBoxes));
+        CopyRenderLevelBoxes(Args.LevelBoxes, Update.LevelBoxes, RenderFrame->Origin);
 
         if (Update.CompositeLevel < FWorldDistanceField::kLevels)
         {
             const uint32 Level = Update.CompositeLevel;
-            const float* Box = Update.LevelBoxes[Level];
+            const float* Box = Args.LevelBoxes[Level];
             FDistanceFieldGridPlacement Placement;
             Placement.Right     = FVector3(1.0f, 0.0f, 0.0f);
             Placement.Up        = FVector3(0.0f, 0.0f, 1.0f);
@@ -734,7 +741,7 @@ namespace Lumina
         // The world field leaves out whatever is still moving, so those casters are traced from their own fields where they are this frame.
         if (Args.Field.NumLevels > 0u && !RenderFrame->WorldDF.Update.MoverBits.IsEmpty())
         {
-            const FVector3 Camera = RenderFrame->ViewVolume.GetViewPosition();
+            const FVector3 Camera = RenderFrame->RenderView.GetViewPosition();
             FDistanceFieldGridPlacement Placement;
             Placement.Right     = FVector3(1.0f, 0.0f, 0.0f);
             Placement.Up        = FVector3(0.0f, 0.0f, 1.0f);

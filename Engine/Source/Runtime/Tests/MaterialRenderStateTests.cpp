@@ -102,6 +102,9 @@ namespace Lumina
         EXPECT_FALSE(Material->WritesDepth());
         EXPECT_FALSE(Material->IsShadowOnly());
         EXPECT_TRUE(Material->DoesCastShadows());
+        EXPECT_FALSE(Material->bKeepAuthoredNormals);
+        EXPECT_EQ((uint32)EMaterialGPUFlags::AuthoredNormals >> kMaterialShadingModelShift & kMaterialShadingModelMask, 0u)
+            << "the flag must not land in the shading model field";
     }
 
     // An instance never declares render state; it reports whatever its root compiled with.

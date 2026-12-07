@@ -148,15 +148,17 @@ void main(uint3 Tid : SV_DispatchThreadID)
 
     // One page walk serves the weights, normal and height below.
     const FTerrainMipPair Pages = TerrainFindMipPair(Terrain, SamplePos, 0.0);
-    const float4 Weights = TerrainPairWeights(Terrain, Pages, SamplePos);
-    float Weight = Weights[min(P->LayerIndex, 3u)];
+    const float4 Weights     = TerrainPairWeights(Terrain, Pages, SamplePos);
+    const float4 HighWeights = TerrainPairHighWeights(Terrain, Pages, SamplePos);
+    const uint LayerIndex = min(P->LayerIndex, 7u);
+    float Weight = LayerIndex < 4u ? Weights[LayerIndex] : HighWeights[LayerIndex - 4u];
     // A missing page zeroes Weights too, so gate on bValid or this would read absent data as unpainted ground and still fill base grass.
-    if (P->LayerIndex == 0u && Pages.Near.bValid)
+    if (LayerIndex == 0u && Pages.Near.bValid)
     {
         float Painted = 0.0;
-        for (uint Layer = 1u; Layer < min(P->LayerCount, 4u); ++Layer)
+        for (uint Layer = 1u; Layer < min(P->LayerCount, 8u); ++Layer)
         {
-            Painted += Weights[Layer];
+            Painted += Layer < 4u ? Weights[Layer] : HighWeights[Layer - 4u];
         }
         Weight = max(Weight, 1.0 - Painted);
     }
@@ -192,7 +194,7 @@ void main(uint3 Tid : SV_DispatchThreadID)
     if (P->MaskTexture != ~0u)
     {
         // Outside the texture's window Valid is zero, so blades there keep their full size.
-        const FVirtualTextureSample Mask = SampleVirtualTexture(P->MaskTexture, WorldXZ);
+        const FVirtualTextureSample Mask = SampleVirtualTexture(P->MaskTexture, WorldXZ - GetRenderOrigin().xz);
         Scale *= saturate(1.0 - Mask.Value[P->MaskChannel] * Mask.Valid * P->MaskStrength);
     }
     if (Scale <= 0.001)

@@ -89,7 +89,7 @@ FVisProxy LoadProxyEntry(uint Entry)
         {
             return Out;
         }
-        const FImpostorPoint Point = ImpostorPoints().GetAligned(Index);
+        const FImpostorPoint Point = RetainedToRender(ImpostorPoints().GetAligned(Index));
         if (!ImpostorTypes().Contains(Point.Type))
         {
             return Out;
@@ -110,7 +110,7 @@ FVisProxy LoadProxyEntry(uint Entry)
     }
     Out.Proxy  = RetainedProxies().GetAligned(Entry);
     Out.Static = RetainedStatic().GetAligned(Entry);
-    Out.Model  = RetainedTransforms().Get(Entry - Out.Static.TransformOffset).ToMatrix();
+    Out.Model  = RetainedToRender(RetainedTransforms().Get(Entry - Out.Static.TransformOffset)).ToMatrix();
     Out.bValid = true;
     return Out;
 }
@@ -435,7 +435,7 @@ void TerrainVisWorldVertices(FTerrainVisTriangle T, out FMeshletWorldVertex W[3]
 // There is no SV_IsFrontFace outside the rasterizer, so the triangle's own face, turned to its authored side, decides which side the camera sees.
 float3 OrientVisNormal(FMeshletRef Ref, float3 NormalWS, float3 WorldPosition, float3 Corners[3], float3 CornerNormals[3])
 {
-    if (!Ref.InstHasFlag(EInstanceFlags::TwoSided))
+    if (!Ref.InstHasFlag(EInstanceFlags::TwoSided) || (GetMaterialFlags(Ref.Inst.MaterialIndex) & MatFlag_AuthoredNormals) != 0u)
     {
         return NormalWS;
     }

@@ -20,7 +20,7 @@ namespace Lumina
             switch (Default)
             {
                 case ECustomSlangInputDefault::UV0:           return "float2(UV0)";
-                case ECustomSlangInputDefault::WorldPosition: return "WorldPosition";
+                case ECustomSlangInputDefault::WorldPosition: return "RenderToWorld(WorldPosition)";
                 case ECustomSlangInputDefault::WorldNormal:   return "WorldNormal";
                 case ECustomSlangInputDefault::VertexColor:   return "VertexColor";
                 case ECustomSlangInputDefault::Zero:

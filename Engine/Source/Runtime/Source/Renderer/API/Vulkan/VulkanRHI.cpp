@@ -618,6 +618,9 @@ namespace Lumina::RHI
         // A failed bind leaves the previous pipeline live, and running it with this pass's arguments loses the device.
         bool bGraphicsPipelineBound = false;
         bool bComputePipelineBound  = false;
+        // What the driver holds per bind point, so binding the same pipeline again records nothing.
+        VkPipeline BoundGraphicsPipeline = VK_NULL_HANDLE;
+        VkPipeline BoundComputePipeline  = VK_NULL_HANDLE;
 
 #if !defined(LE_SHIPPING)
         // As recorded, an indirect command counting once, for RHI::Submit to sum while stats are collected.
@@ -652,6 +655,8 @@ namespace Lumina::RHI
         CommandList.CurrentViewport           = kUnsetViewport;
         CommandList.CurrentScissor            = kUnsetScissor;
         CommandList.bDepthStencilSet          = false;
+        CommandList.BoundGraphicsPipeline     = VK_NULL_HANDLE;
+        CommandList.BoundComputePipeline      = VK_NULL_HANDLE;
     }
 
     static void SetViewport(FCommandList& List, const VkViewport& Viewport)
@@ -8361,15 +8366,14 @@ namespace Lumina::RHI
             List.bComputePipelineBound  = false;
             return;
         }
-        Vk().CmdBindPipeline(List.CommandBuffer, PL.BindPoint, PL.Pipeline);
-        if (PL.BindPoint == VK_PIPELINE_BIND_POINT_COMPUTE)
+        const bool bCompute = PL.BindPoint == VK_PIPELINE_BIND_POINT_COMPUTE;
+        VkPipeline& Bound = bCompute ? List.BoundComputePipeline : List.BoundGraphicsPipeline;
+        if (Bound != PL.Pipeline)
         {
-            List.bComputePipelineBound = true;
+            Vk().CmdBindPipeline(List.CommandBuffer, PL.BindPoint, PL.Pipeline);
+            Bound = PL.Pipeline;
         }
-        else
-        {
-            List.bGraphicsPipelineBound = true;
-        }
+        (bCompute ? List.bComputePipelineBound : List.bGraphicsPipelineBound) = true;
     }
 
     void CmdSetScissor(FCmdListH CL, const FRect& Rect)

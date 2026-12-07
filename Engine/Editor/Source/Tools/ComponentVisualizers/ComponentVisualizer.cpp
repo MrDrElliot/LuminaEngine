@@ -20,6 +20,10 @@
 #include "World/Entity/Components/PerceptionComponent.h"
 #include "World/Entity/Components/ReflectionProbeComponent.h"
 #include "World/Entity/Components/SplineComponent.h"
+#include "World/Entity/Components/TerrainAreaComponent.h"
+#include "World/Entity/Components/TerrainErosionComponent.h"
+#include "World/Entity/Components/TerrainLandformComponent.h"
+#include "World/Entity/Components/TerrainSplineComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WindBlockerComponent.h"
 
@@ -1323,6 +1327,309 @@ namespace Lumina
                 PDI->DrawSphere(Leave, MarkerRadius * 0.6f, LeaveColor, 8, 1.5f, false, 0.0f);
             }
         }
+    }
+
+    CStruct* CComponentVisualizer_TerrainSpline::GetSupportedComponentType() const
+    {
+        return STerrainSplineComponent::StaticStruct();
+    }
+
+    void CComponentVisualizer_TerrainSpline::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const ECS::TComponentStorage<SSplineComponent> Splines = Registry.FindStorage<SSplineComponent>();
+        const SSplineComponent* Spline = Splines ? Splines.TryRead(Entity) : nullptr;
+        if (Spline == nullptr || Spline->GetNumSegments() == 0)
+        {
+            return;
+        }
+        const STerrainSplineComponent&   Shape     = Registry.Get<ECS::Read<STerrainSplineComponent>>(Entity);
+        const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
+        const FTransform LocalToWorld = Transform.Transform;
+
+        const FVector4 BedColor(0.30f, 0.85f, 1.00f, 1.0f);
+        const FVector4 FalloffColor(0.30f, 0.85f, 1.00f, 0.45f);
+
+        constexpr int32 kStepsPerSegment = 12;
+        const int32 TotalSteps = Spline->GetNumSegments() * kStepsPerSegment;
+        FVector3 Previous[4];
+        for (int32 Step = 0; Step <= TotalSteps; ++Step)
+        {
+            const float    Key     = float(Step) / float(kStepsPerSegment);
+            const FVector3 Center  = LocalToWorld.TransformPosition(Spline->EvaluatePosition(Key));
+            const FVector3 Along   = LocalToWorld.TransformVector(Spline->EvaluateTangent(Key));
+            const FVector3 Scale   = Spline->EvaluateScale(Key);
+            const FVector3 Flat    = FVector3(Along.z, 0.0f, -Along.x);
+            const FVector3 Side    = Math::Length(Flat) > 1e-4f ? Math::Normalize(Flat) : FVector3(1.0f, 0.0f, 0.0f);
+            const float    Bed     = 0.5f * Shape.Width * Math::Max(Scale.x, 0.0f);
+            const float    Outer   = Bed + Shape.Falloff * Math::Max(Scale.z, 0.0f);
+            const FVector3 Edges[4] = { Center - Side * Bed, Center + Side * Bed, Center - Side * Outer, Center + Side * Outer };
+            for (int32 Edge = 0; Step > 0 && Edge < 4; ++Edge)
+            {
+                // The bed shows through the ground, since a cut buries the line that would mark it.
+                PDI->DrawLine(Previous[Edge], Edges[Edge], Edge < 2 ? BedColor : FalloffColor, Edge < 2 ? 2.0f : 1.0f, Edge >= 2, 0.0f);
+            }
+            if (Step % kStepsPerSegment == 0)
+            {
+                PDI->DrawLine(Edges[2], Edges[3], FalloffColor, 1.0f, true, 0.0f);
+            }
+            Memory::Memcpy(Previous, Edges, sizeof(Edges));
+        }
+    }
+
+    void CComponentVisualizer_TerrainSpline::DrawVisualization(FComponentVisualizerContext& Context)
+    {
+        STerrainSplineComponent& Shape = Context.Get<STerrainSplineComponent>();
+        const ECS::TComponentStorage<SSplineComponent> Splines = Context.GetRegistry().FindStorage<SSplineComponent>();
+        const SSplineComponent* Spline = Splines ? Splines.TryRead(Context.GetEntity()) : nullptr;
+        if (Spline == nullptr || Spline->GetNumSegments() == 0)
+        {
+            return;
+        }
+        const FTransform LocalToWorld = Context.Get<ECS::Read<SGlobalTransformComponent>>().Transform;
+
+        // The handles ride the middle of the spline, where they are least likely to sit on a point's own.
+        const float    Key    = float(Spline->GetNumSegments()) * 0.5f;
+        const FVector3 Center = LocalToWorld.TransformPosition(Spline->EvaluatePosition(Key));
+        const FVector3 Along  = LocalToWorld.TransformVector(Spline->EvaluateTangent(Key));
+        const FVector3 Scale  = Math::Max(Spline->EvaluateScale(Key), FVector3(1e-3f));
+        const FVector3 Flat   = FVector3(Along.z, 0.0f, -Along.x);
+        const FVector3 Side   = Math::Length(Flat) > 1e-4f ? Math::Normalize(Flat) : FVector3(1.0f, 0.0f, 0.0f);
+        const float    Bed    = 0.5f * Shape.Width * Scale.x;
+        const float    Outer  = Bed + Shape.Falloff * Scale.z;
+
+        const FVisualizerHandleResult WidthResult = Context.AxisHandle(0, Center + Side * Bed, Side, ScalarStyle("Drag to set the bed width."));
+        if (WidthResult.bChanged)
+        {
+            Context.NameEdit("Set Terrain Spline Width");
+            Shape.Width  = Math::Max(Shape.Width + 2.0f * WidthResult.ScalarDelta / Scale.x, 0.0f);
+            Shape.Preset = ETerrainSplinePreset::Custom;
+            Context.MarkDirty();
+        }
+        const FVisualizerHandleResult FalloffResult = Context.AxisHandle(1, Center + Side * Outer, Side, ScalarStyle("Drag to set the falloff."));
+        if (FalloffResult.bChanged)
+        {
+            Context.NameEdit("Set Terrain Spline Falloff");
+            Shape.Falloff = Math::Max(Shape.Falloff + FalloffResult.ScalarDelta / Scale.z, 0.0f);
+            Shape.Preset  = ETerrainSplinePreset::Custom;
+            Context.MarkDirty();
+        }
+
+        const FVector4 Color(0.30f, 0.85f, 1.00f, 1.0f);
+        if (WidthResult.bHovered || WidthResult.bActive)
+        {
+            Context.Measurement(Center - Side * Bed, Center + Side * Bed, Color, "%.1f m wide", Shape.Width * Scale.x);
+        }
+        else if (FalloffResult.bHovered || FalloffResult.bActive)
+        {
+            Context.Measurement(Center + Side * Bed, Center + Side * Outer, Color, "%.1f m falloff", Shape.Falloff * Scale.z);
+        }
+    }
+
+    CStruct* CComponentVisualizer_TerrainLandform::GetSupportedComponentType() const
+    {
+        return STerrainLandformComponent::StaticStruct();
+    }
+
+    void CComponentVisualizer_TerrainLandform::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const STerrainLandformComponent& Shape     = Registry.Get<ECS::Read<STerrainLandformComponent>>(Entity);
+        const SGlobalTransformComponent& Transform = Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity);
+        const FMatrix4 LocalToWorld = Transform.GetMatrix();
+        const FVector3 Center = FVector3(LocalToWorld[3]);
+        const FVector3 AxisX(LocalToWorld[0].x, 0.0f, LocalToWorld[0].z);
+        const FVector3 AxisZ(LocalToWorld[2].x, 0.0f, LocalToWorld[2].z);
+        const FVector3 Summit = Center + FVector3(0.0f, Shape.Height * Math::Length(FVector3(LocalToWorld[1])), 0.0f);
+
+        const FVector4 FootColor(1.00f, 0.72f, 0.25f, 1.0f);
+        const FVector4 InnerColor(1.00f, 0.72f, 0.25f, 0.45f);
+
+        constexpr int32 kRingSteps = 64;
+        const auto DrawRing = [&](float Radius, const FVector3& Origin, const FVector4& Color, float Thickness)
+        {
+            FVector3 Previous = Origin + AxisX * Radius;
+            for (int32 Step = 1; Step <= kRingSteps; ++Step)
+            {
+                const float    Angle = Math::TwoPi<float>() * float(Step) / float(kRingSteps);
+                const FVector3 Point = Origin + (AxisX * std::cos(Angle) + AxisZ * std::sin(Angle)) * Radius;
+                PDI->DrawLine(Previous, Point, Color, Thickness, false, 0.0f);
+                Previous = Point;
+            }
+        };
+
+        DrawRing(Shape.Radius, Center, FootColor, 2.0f);
+        if (Shape.TopSize > 0.0f)
+        {
+            DrawRing(Shape.Radius * Shape.TopSize, Summit, InnerColor, 1.0f);
+        }
+        if (Shape.CraterSize > 0.0f)
+        {
+            DrawRing(Shape.Radius * Shape.CraterSize, Summit, InnerColor, 1.0f);
+        }
+        PDI->DrawLine(Center, Summit, FootColor, 2.0f, false, 0.0f);
+    }
+
+    void CComponentVisualizer_TerrainLandform::DrawVisualization(FComponentVisualizerContext& Context)
+    {
+        STerrainLandformComponent& Shape = Context.Get<STerrainLandformComponent>();
+        const FMatrix4 LocalToWorld = Context.Get<ECS::Read<SGlobalTransformComponent>>().GetMatrix();
+        const FVector3 Center = FVector3(LocalToWorld[3]);
+        const FVector3 AxisX(LocalToWorld[0].x, 0.0f, LocalToWorld[0].z);
+        const float    ScaleX = Math::Max(Math::Length(AxisX), 1e-4f);
+        const float    ScaleY = Math::Max(Math::Length(FVector3(LocalToWorld[1])), 1e-4f);
+        const FVector3 Out    = AxisX / ScaleX;
+        const FVector3 Up(0.0f, 1.0f, 0.0f);
+        const FVector3 Summit = Center + Up * (Shape.Height * ScaleY);
+        const FVector4 Color(1.00f, 0.72f, 0.25f, 1.0f);
+
+        const FVisualizerHandleResult RadiusResult = Context.AxisHandle(0, Center + Out * (Shape.Radius * ScaleX), Out, ScalarStyle("Drag to set the radius."));
+        if (RadiusResult.bChanged)
+        {
+            Context.NameEdit("Set Landform Radius");
+            Shape.Radius = Math::Max(Shape.Radius + RadiusResult.ScalarDelta / ScaleX, 1.0f);
+            Shape.Preset = ETerrainLandformPreset::Custom;
+            Context.MarkDirty();
+        }
+        const FVisualizerHandleResult HeightResult = Context.AxisHandle(1, Summit, Up, ScalarStyle("Drag to set the height."));
+        if (HeightResult.bChanged)
+        {
+            Context.NameEdit("Set Landform Height");
+            Shape.Height = Shape.Height + HeightResult.ScalarDelta / ScaleY;
+            Shape.Preset = ETerrainLandformPreset::Custom;
+            Context.MarkDirty();
+        }
+
+        if (RadiusResult.bHovered || RadiusResult.bActive)
+        {
+            Context.Measurement(Center, Center + Out * (Shape.Radius * ScaleX), Color, "%.0f m radius", Shape.Radius * ScaleX);
+        }
+        else if (HeightResult.bHovered || HeightResult.bActive)
+        {
+            Context.Measurement(Center, Summit, Color, "%.0f m high", Shape.Height * ScaleY);
+        }
+    }
+
+    namespace
+    {
+        // A box on the ground under an entity, as terrain areas and erosion boxes both lay one out.
+        struct FGroundBox
+        {
+            FVector3 Center;
+            FVector3 AxisX;
+            FVector3 AxisZ;
+            FVector2 Scale;
+
+            explicit FGroundBox(const FMatrix4& LocalToWorld)
+                : Center(LocalToWorld[3])
+            {
+                const FVector3 X(LocalToWorld[0].x, 0.0f, LocalToWorld[0].z);
+                const FVector3 Z(LocalToWorld[2].x, 0.0f, LocalToWorld[2].z);
+                Scale = FVector2(Math::Max(Math::Length(X), 1e-4f), Math::Max(Math::Length(Z), 1e-4f));
+                AxisX = X / Scale.x;
+                AxisZ = Z / Scale.y;
+            }
+
+            void Draw(IPrimitiveDrawInterface* PDI, const FVector2& Half, bool bEllipse, const FVector4& Color, float Thickness) const
+            {
+                constexpr int32 kSteps = 64;
+                const auto At = [&](int32 Step)
+                {
+                    if (bEllipse)
+                    {
+                        const float Angle = Math::TwoPi<float>() * float(Step) / float(kSteps);
+                        return Center + AxisX * (std::cos(Angle) * Half.x) + AxisZ * (std::sin(Angle) * Half.y);
+                    }
+                    const int32    Corner = (Step * 4) / kSteps;
+                    const FVector2 Signs[] = { FVector2(-1.0f, -1.0f), FVector2(1.0f, -1.0f), FVector2(1.0f, 1.0f), FVector2(-1.0f, 1.0f), FVector2(-1.0f, -1.0f) };
+                    const FVector2 Point = Math::Mix(Signs[Corner % 4], Signs[Corner % 4 + 1], FVector2(float((Step * 4) % kSteps) / float(kSteps)));
+                    return Center + AxisX * (Point.x * Half.x) + AxisZ * (Point.y * Half.y);
+                };
+                for (int32 Step = 0; Step < kSteps; ++Step)
+                {
+                    PDI->DrawLine(At(Step), At(Step + 1), Color, Thickness, false, 0.0f);
+                }
+            }
+
+            // Handles on the +X and +Z sides, which grow the box about its center.
+            bool SizeHandles(FComponentVisualizerContext& Context, FVector2& Size, const char* EditName, const FVector4& Color) const
+            {
+                bool bChanged = false;
+                const FVector3 Axes[] = { AxisX, AxisZ };
+                for (int32 Axis = 0; Axis < 2; ++Axis)
+                {
+                    const float Half = Size[Axis] * 0.5f * Scale[Axis];
+                    const FVisualizerHandleResult Result = Context.AxisHandle(uint32(Axis), Center + Axes[Axis] * Half, Axes[Axis], ScalarStyle("Drag to set the size."));
+                    if (Result.bChanged)
+                    {
+                        Context.NameEdit(EditName);
+                        Size[Axis] = Math::Max(Size[Axis] + 2.0f * Result.ScalarDelta / Scale[Axis], 1.0f);
+                        Context.MarkDirty();
+                        bChanged = true;
+                    }
+                    if (Result.bHovered || Result.bActive)
+                    {
+                        Context.Measurement(Center - Axes[Axis] * Half, Center + Axes[Axis] * Half, Color, "%.0f m", Size[Axis] * Scale[Axis]);
+                    }
+                }
+                return bChanged;
+            }
+        };
+
+        constexpr FVector4 kAreaColor(0.55f, 1.00f, 0.45f, 1.0f);
+        constexpr FVector4 kErosionColor(0.75f, 0.60f, 1.00f, 1.0f);
+    }
+
+    CStruct* CComponentVisualizer_TerrainArea::GetSupportedComponentType() const
+    {
+        return STerrainAreaComponent::StaticStruct();
+    }
+
+    void CComponentVisualizer_TerrainArea::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const STerrainAreaComponent& Shape = Registry.Get<ECS::Read<STerrainAreaComponent>>(Entity);
+        if (Shape.Shape == ETerrainAreaShape::Spline)
+        {
+            return;
+        }
+        const FGroundBox Box(Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix());
+        const FVector2 Half    = Shape.Size * 0.5f * Box.Scale;
+        const bool     bRound  = Shape.Shape == ETerrainAreaShape::Ellipse;
+        Box.Draw(PDI, Half, bRound, kAreaColor, 2.0f);
+        Box.Draw(PDI, Half + FVector2(Shape.Falloff), bRound, kAreaColor * FVector4(1.0f, 1.0f, 1.0f, 0.45f), 1.0f);
+    }
+
+    void CComponentVisualizer_TerrainArea::DrawVisualization(FComponentVisualizerContext& Context)
+    {
+        STerrainAreaComponent& Shape = Context.Get<STerrainAreaComponent>();
+        if (Shape.Shape != ETerrainAreaShape::Spline)
+        {
+            const FGroundBox Box(Context.Get<ECS::Read<SGlobalTransformComponent>>().GetMatrix());
+            Box.SizeHandles(Context, Shape.Size, "Set Terrain Area Size", kAreaColor);
+        }
+    }
+
+    CStruct* CComponentVisualizer_TerrainErosion::GetSupportedComponentType() const
+    {
+        return STerrainErosionComponent::StaticStruct();
+    }
+
+    void CComponentVisualizer_TerrainErosion::Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        const STerrainErosionComponent& Shape = Registry.Get<ECS::Read<STerrainErosionComponent>>(Entity);
+        const FGroundBox Box(Registry.Get<ECS::Read<SGlobalTransformComponent>>(Entity).GetMatrix());
+        const FVector2 Half  = Shape.Size * 0.5f * Box.Scale;
+        const FVector2 Inner = Half - FVector2(Shape.Falloff);
+        Box.Draw(PDI, Half, false, kErosionColor, 2.0f);
+        if (Inner.x > 0.0f && Inner.y > 0.0f)
+        {
+            Box.Draw(PDI, Inner, false, kErosionColor * FVector4(1.0f, 1.0f, 1.0f, 0.45f), 1.0f);
+        }
+    }
+
+    void CComponentVisualizer_TerrainErosion::DrawVisualization(FComponentVisualizerContext& Context)
+    {
+        STerrainErosionComponent& Shape = Context.Get<STerrainErosionComponent>();
+        const FGroundBox Box(Context.Get<ECS::Read<SGlobalTransformComponent>>().GetMatrix());
+        Box.SizeHandles(Context, Shape.Size, "Set Terrain Erosion Size", kErosionColor);
     }
 
     CStruct* CComponentVisualizer_AudioSource::GetSupportedComponentType() const

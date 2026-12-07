@@ -12,9 +12,11 @@ struct FGPUGlyph
     float2 PlaneMax;              // quad max in the text plane (em units)
     uint   Color;                 // packed RGBA
     uint   EntityID;              // for the picker pass
-    uint   _p4;
+    uint   Flags;
     uint   _p5;
 };
+
+static const uint GLYPH_FLAG_BILLBOARD = 1u << 0;
 
 struct FTextPushConstants
 {

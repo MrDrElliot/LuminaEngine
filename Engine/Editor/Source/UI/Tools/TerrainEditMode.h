@@ -9,6 +9,7 @@
 
 #include "WorldEditorMode.h"
 #include "World/Subsystems/TerrainSculptSystem.h"
+#include "World/Terrain/TerrainStore.h"
 
 namespace Lumina
 {
@@ -24,10 +25,13 @@ namespace Lumina
         const char* GetIcon() const override { return LE_ICON_TERRAIN; }
         const char* GetTooltip() const override
         {
-            return "Sculpt, smooth, flatten, ramp, erode, terrace and paint layers on the active terrain.";
+            return "Sculpt and paint the active terrain, manage its layers, and add modifiers that shape it without baking.";
         }
 
         void OnEnter(CWorld* World) override;
+
+        // The modifiers page hands the viewport back, so a modifier is picked and moved with the ordinary gizmo.
+        bool ConsumesViewportInput() const override { return Page != EPage::Modifiers; }
 
         /** Closes any in-flight sculpt transaction if the user leaves the mode mid-stroke. */
         void OnExit(CWorld* World) override;
@@ -47,13 +51,27 @@ namespace Lumina
         // CreateDefaultTerrain wrapped in a mode creation transaction, so Ctrl+Z removes the entity.
         ECS::FEntity CreateTerrainTransacted(CWorld* World);
 
+        // Null when the edit touched no tile.
+        static TUniquePtr<IUndoableCommand> MakeStoreEditCommand(FName Name, const TSharedPtr<FTerrainStore>& Store, FTerrainStore::FEdit&& Done);
+
         /** Decode an image file (PNG/TGA/HDR/16-bit) and resample its luminance into the terrain's heightmap
          *  grid. Returns false with a human-readable reason in OutError; on success OutSrcW/H report the source
          *  image size. Marks the terrain fully dirty so the next frame re-uploads + re-chunks. */
         static bool ImportHeightmap(STerrainComponent& Terrain, const char* FilePath, FString& OutError, int32& OutSrcW, int32& OutSrcH);
 
     private:
+        enum class EPage : uint8
+        {
+            Sculpt,
+            Layers,
+            Modifiers,
+        };
+
         bool  bShowSettings = true;
+        EPage Page = EPage::Sculpt;
+
+        // The ground under the middle of the viewport, where a new modifier lands.
+        FVector3 SpawnPoint = FVector3(0.0f);
 
         // Every tool's settings, which each tick stamps with the cursor and frame time to make the dab.
         FTerrainSculptDab Brush;
@@ -100,7 +118,15 @@ namespace Lumina
         // Shift held over a sculpt tool, which then smooths for as long as it is down.
         bool IsMomentarySmooth() const;
         void DrawToolSettings(CWorld* World);
+        // The swatch row the paint tool picks its layer from.
         void DrawLayerPanel(STerrainComponent& Terrain);
+        void DrawLayersPage(STerrainComponent& Terrain);
+        void DrawModifiersPage(CWorld* World);
+        void AddLayer(STerrainComponent& Terrain);
+
+        // Spawns an entity holding T at SpawnPoint and selects it, as one undo step.
+        template<typename T, typename TSetup>
+        void AddModifier(CWorld* World, const char* Name, TSetup&& Setup);
         static void SwapLayers(STerrainComponent& Terrain, int32 A, int32 B);
         static void RemoveLayer(STerrainComponent& Terrain, int32 Index);
     };

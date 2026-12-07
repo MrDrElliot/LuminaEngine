@@ -110,6 +110,12 @@ namespace Lumina
             TerrainNormalAtlas = TerrainPassInternal::CreateTerrainImage(AtlasSize, 1u, EFormat::RG8_UNORM, false, false, "Terrain.NormalAtlas");
             TerrainWeightAtlas = TerrainPassInternal::CreateTerrainImage(AtlasSize, 1u, EFormat::RGBA8_UNORM, false, false, "Terrain.WeightAtlas");
         }
+        // A terrain gaining its fifth layer re-uploads every page that same frame, so the atlas never shows texels it was not given.
+        if (!TerrainHighWeightAtlas && Algo::AnyOf(Frame.Extracts.TerrainExtracts, [](const FFrameData::FTerrainExtract& Item) { return Item.LayerCount > (int32)GTerrainLowLayers; }))
+        {
+            TerrainHighWeightAtlas = TerrainPassInternal::CreateTerrainImage(GTerrainPageAtlasSlotsPerSide * (uint32)GTerrainPageTexels, 1u, EFormat::RGBA8_UNORM, false, false,
+                                                                           "Terrain.HighWeightAtlas");
+        }
 
         for (const FFrameData::FTerrainExtract& TerrainItem : Frame.Extracts.TerrainExtracts)
         {
@@ -211,6 +217,8 @@ namespace Lumina
             const RHI::FGPURange Heights = RHI::CopyTransientArray(TerrainPageStreamer.UploadHeights.GetData(), TerrainPageStreamer.UploadHeights.Num());
             const RHI::FGPURange Normals = RHI::CopyTransientArray(TerrainPageStreamer.UploadNormals.GetData(), TerrainPageStreamer.UploadNormals.Num());
             const RHI::FGPURange Weights = RHI::CopyTransientArray(TerrainPageStreamer.UploadWeights.GetData(), TerrainPageStreamer.UploadWeights.Num());
+            const RHI::FGPURange HighWeights = TerrainHighWeightAtlas
+                ? RHI::CopyTransientArray(TerrainPageStreamer.UploadHighWeights.GetData(), TerrainPageStreamer.UploadHighWeights.Num()) : RHI::FGPURange{};
             const uint64 HeightBytes = uint64(GTerrainPageTexelCount) * sizeof(uint16);
             const uint64 WeightBytes = uint64(GTerrainPageTexelCount) * sizeof(uint32);
             for (uint32 Page = 0; Page < PageCount; ++Page)
@@ -223,11 +231,16 @@ namespace Lumina
                 RHI::CmdCopyMemoryToTexture(CL, Heights.Sub(Page * HeightBytes, HeightBytes), (uint32)GTerrainPageTexels, TerrainHeightAtlas.Texture, Slice);
                 RHI::CmdCopyMemoryToTexture(CL, Normals.Sub(Page * HeightBytes, HeightBytes), (uint32)GTerrainPageTexels, TerrainNormalAtlas.Texture, Slice);
                 RHI::CmdCopyMemoryToTexture(CL, Weights.Sub(Page * WeightBytes, WeightBytes), (uint32)GTerrainPageTexels, TerrainWeightAtlas.Texture, Slice);
+                if (TerrainHighWeightAtlas)
+                {
+                    RHI::CmdCopyMemoryToTexture(CL, HighWeights.Sub(Page * WeightBytes, WeightBytes), (uint32)GTerrainPageTexels, TerrainHighWeightAtlas.Texture, Slice);
+                }
             }
             TerrainPageStreamer.UploadSlots.Reset();
             TerrainPageStreamer.UploadHeights.Reset();
             TerrainPageStreamer.UploadNormals.Reset();
             TerrainPageStreamer.UploadWeights.Reset();
+            TerrainPageStreamer.UploadHighWeights.Reset();
         }
 
         if (bAnyUpload)
@@ -253,7 +266,7 @@ namespace Lumina
             const FTerrainGPUState* State = TerrainGPUStates.Find(Item.Entity);
             if (State != nullptr && State->AllocatedNodeCount != 0u && State->PageTableCount != 0u && TerrainHeightAtlas)
             {
-                const FVector3 WorldOrigin = FVector3(Item.WorldMatrix[3]);
+                const FVector3 WorldOrigin = Frame.Origin.ToRender(FVector3(Item.WorldMatrix[3]));
                 const float    HalfSize    = Item.TileWorldSize * 0.5f;
 
                 FTerrainRenderParams& Params = Record.Params;
@@ -269,6 +282,7 @@ namespace Lumina
                 Params.MaterialIndex = Item.MaterialIndex;
                 Params.PageDepth     = GetTerrainPageDepth(State->TreeDepth);
                 Params.Flags         = Item.bCastShadow ? GTerrainFlagCastShadow : 0u;
+                Params.HighWeightAtlasIndex = TerrainHighWeightAtlas ? (uint32)TerrainHighWeightAtlas.GetResourceID() : ~0u;
 
                 Record.NodeBounds        = { State->NodeBoundsBuffer, State->AllocatedNodeCount };
                 Record.Visible           = { State->VisibleNodeBuffer, State->VisibleCapacity };
@@ -520,7 +534,7 @@ namespace Lumina
 
         SCENE_GPU_SCOPE(CL, "Grass Scatter");
 
-        const FVector3 CameraPos = FVector3(Frame.SceneGlobalData.CameraData.Location);
+        const FVector3 CameraPos = Frame.ViewVolume.GetViewPosition();
         bool bAnyDispatched = false;
         uint64 BladesWanted  = 0;
         uint64 BladesDropped = 0;
@@ -717,24 +731,23 @@ namespace Lumina
                 RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
         }
 
-        RetireGrassBlades(CL);
-        if (bAnyDispatched && (IsSMAAT2xEnabledFor(*CurrentView) || IsTemporalUpscalerFor(*CurrentView)))
-        {
-            SnapshotGrassMotionState(CL);
-        }
+        RetireGrassBlades(CL, bAnyDispatched && (IsSMAAT2xEnabledFor(*CurrentView) || IsTemporalUpscalerFor(*CurrentView)));
         LUMINA_PROFILE_VALUE("Grass/BladesWanted",  BladesWanted);
         LUMINA_PROFILE_VALUE("Grass/BladesDropped", BladesDropped);
     }
 
-    void FDefaultSceneRenderer::RetireGrassBlades(RHI::FCmdListH CL)
+    void FDefaultSceneRenderer::RetireGrassBlades(RHI::FCmdListH CL, bool bSnapshotMotion)
     {
-        if (GrassRetireScratch.IsEmpty())
+        // The cursor copies and the motion snapshot share one transfer section, so they cost one copy command between one pair of barriers.
+        TVector<RHI::FBufferCopy>& Copies = UploadCopyScratch;
+        Copies.Reset();
+        if (bSnapshotMotion)
         {
-            return;
+            GatherGrassMotionCopies(Copies);
         }
 
         static const FShaderH RetireShader = FShaderLibrary::Get("GrassRetire.slang");
-        if (RetireShader)
+        if (RetireShader && !GrassRetireScratch.IsEmpty())
         {
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(RetireShader));
             for (const FGrassRetireItem& Item : GrassRetireScratch)
@@ -751,24 +764,27 @@ namespace Lumina
             }
 
             // Four bytes each, kept on the GPU for the retire and copied out for the budget warning.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
             for (const FGrassRetireItem& Item : GrassRetireScratch)
             {
-                RHI::CmdMemcpy(CL, { Item.PrevCursor.Gpu, sizeof(uint32) }, Item.Cursor);
+                Copies.Add(RHI::FBufferCopy{ { Item.PrevCursor.Gpu, sizeof(uint32) }, Item.Cursor });
                 if (Item.CursorReadback.Gpu != 0)
                 {
-                    RHI::CmdMemcpy(CL, { Item.CursorReadback.Gpu, sizeof(uint32) }, Item.Cursor);
+                    Copies.Add(RHI::FBufferCopy{ { Item.CursorReadback.Gpu, sizeof(uint32) }, Item.Cursor });
                 }
             }
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
         }
         GrassRetireScratch.Reset();
+
+        if (Copies.IsEmpty())
+        {
+            return;
+        }
+        RHI::CmdBarrier(CL,
+            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
+            RHI::EStageFlags::Transfer,
+            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdMemcpyBatch(CL, TSpan<const RHI::FBufferCopy>(Copies.GetData(), Copies.Num()));
+        Barriers::TransferToCompute(CL);
     }
 
     void FDefaultSceneRenderer::DrawTerrainVisBuffer(RHI::FCmdListH CL, EFormat VisFormat)

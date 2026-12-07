@@ -82,7 +82,7 @@ struct FCloudWeather
 // Plays the part of Unreal's cloud layout map and Nubis' weather map, read from the shared noise volume instead of a texture.
 FCloudWeather Cloud_SampleWeather(FCloudMedium M, float3 WorldPos)
 {
-    float2 Drifted = WorldPos.xz + M.WindOffset * 0.5;
+    float2 Drifted = RenderToWorld(WorldPos).xz + M.WindOffset * 0.5;
     float2 P = mul(kWeatherRotation, Drifted) / max(M.ShapeScale * kWeatherScaleRatio, 1.0);
     float4 Layout = M.Weather.SampleLevel(Samplers::LinearWrap, P, 0.0);
 
@@ -119,7 +119,7 @@ float Cloud_SampleDensityEnvelopeM(FCloudMedium M, float3 WorldPos, float Height
         return 0.0;
     }
 
-    float2 ShapeXZ = WorldPos.xz + M.WindOffset + Weather.Warp;
+    float2 ShapeXZ = RenderToWorld(WorldPos).xz + M.WindOffset + Weather.Warp;
     float3 ShapeUVW = float3(ShapeXZ.x, WorldPos.y, ShapeXZ.y) / max(M.ShapeScale, 1.0);
 
     // Explicit level, since this runs in compute and the noise volume has a single mip.
@@ -141,7 +141,7 @@ float Cloud_SampleDensityEnvelopeM(FCloudMedium M, float3 WorldPos, float Height
         return Density * M.Density * kCloudExtinctionPerMeter;
     }
 
-    float3 DetailUVW = (WorldPos + float3(M.DetailWindOffset.x, 0.0, M.DetailWindOffset.y))
+    float3 DetailUVW = (RenderToWorld(WorldPos) + float3(M.DetailWindOffset.x, 0.0, M.DetailWindOffset.y))
                      / max(M.DetailScale, 1.0)
                      + (Shape.gba - 0.5) * kDetailWarp;
 

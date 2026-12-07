@@ -119,7 +119,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
 {
     // The group's slots are one block, and the same answer for every lane keeps the barrier below uniform.
     const uint BlockIdx = GroupID.x + GroupID.y * MAX_DISPATCH_AXIS;
-    if (Pass().BlockBounds.Contains(BlockIdx) && !IsBlockInReach(Pass().BlockBounds.Get(BlockIdx), GetCullCameraPosition()))
+    if (Pass().BlockBounds.Contains(BlockIdx) && !IsBlockInReach(RetainedToRender(Pass().BlockBounds.Get(BlockIdx)), GetCullCameraPosition()))
     {
         return;
     }
@@ -167,7 +167,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
         }
     }
 
-    float3       Center = Cull.SphereBounds.xyz;
+    float3       Center = WorldToRender(Cull.SphereBounds.xyz);
     float        Radius = Cull.SphereBounds.w;
     const bool   bNoCull = Cull.HasFlag(EInstanceFlags::NoCull);
 
@@ -192,7 +192,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     if (Keep < 1.0)
     {
         // Hashed on the pivot, the one position the proxy pass rebuilds bit for bit from the same transform. Only foliage thins, and it holds its own.
-        Transform = Pass().RetainedTransforms.Get(SlotIdx);
+        Transform = RetainedToRender(Pass().RetainedTransforms.Get(SlotIdx));
         bHasTransform = true;
         const float3 Pivot = float3(Transform.Row0.w, Transform.Row1.w, Transform.Row2.w);
         const float3 Scale = ThinningScale(Keep, Pivot);
@@ -223,7 +223,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
         // Every surface measures the mesh's whole sphere and hashes the pivot, so the instance swaps to its one impostor at once.
         if (!bHasTransform)
         {
-            Transform = Pass().RetainedTransforms.Get(SlotIdx - Pass().RetainedStatic.At(SlotIdx).TransformOffset);
+            Transform = RetainedToRender(Pass().RetainedTransforms.Get(SlotIdx - Pass().RetainedStatic.At(SlotIdx).TransformOffset));
             bHasTransform = true;
         }
         const FInstanceProxy Proxy = Pass().RetainedProxies.GetAligned(SlotIdx);
@@ -236,7 +236,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     }
     else if (bProxyCandidate && Scene().CullData.ProxyTransitionPixels > 0.0)
     {
-        bProxied = IsProxySized(Center, Radius, Cull.SphereBounds.xyz, Scene().CullData.ProxyTransitionPixels);
+        bProxied = IsProxySized(Center, Radius, WorldToRender(Cull.SphereBounds.xyz), Scene().CullData.ProxyTransitionPixels);
     }
     if (bProxied && bDrawsProxy)
     {
@@ -337,7 +337,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     const uint TransformOffset = Static.TransformOffset;
     if (!bHasTransform)
     {
-        Transform = Pass().RetainedTransforms.Get(SlotIdx - TransformOffset);
+        Transform = RetainedToRender(Pass().RetainedTransforms.Get(SlotIdx - TransformOffset));
     }
     const float MaxScale = TransformMaxScale(Transform);
 

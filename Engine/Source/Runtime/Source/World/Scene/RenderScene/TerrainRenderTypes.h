@@ -14,7 +14,9 @@
 namespace Lumina
 {
     // Paintable layers the terrain pixel shader blends.
-    constexpr uint32 GTerrainMaxLayers = 4;
+    constexpr uint32 GTerrainMaxLayers = 8;
+    // Layers past this many live in a second weight atlas, made only once a terrain has that many.
+    constexpr uint32 GTerrainLowLayers = 4;
 
     // The shaders size their mesh outputs from the same constants, in SharedConstants.h.
     constexpr int32 GTerrainMeshletQuads        = (int32)TERRAIN_MESHLET_QUADS;
@@ -108,7 +110,7 @@ namespace Lumina
         // Pages sit at depths 0 through this, the deepest holding mip 0.
         int32       PageDepth       = 0;
         uint32      Flags           = 0u;
-        uint32      _Pad0           = 0u;
+        uint32      HighWeightAtlasIndex = ~0u;
     };
     VERIFY_SSBO_ALIGNMENT(FTerrainRenderParams);
 

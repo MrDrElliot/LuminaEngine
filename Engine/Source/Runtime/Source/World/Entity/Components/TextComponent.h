@@ -31,7 +31,6 @@ namespace Lumina
     struct FTextRenderCache
     {
         TVector<FShapedGlyph> Glyphs;
-        float                 EmExtent = 0.0f;   // max |x|,|y| over Glyphs; sizes the cull bounding sphere
 
         // Signature of the inputs that affect layout. A mismatch triggers a reshape.
         uint64                TextHash    = 0;

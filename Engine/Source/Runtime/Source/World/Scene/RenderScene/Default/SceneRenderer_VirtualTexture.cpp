@@ -57,8 +57,10 @@ namespace Lumina
             FUIntVector2 RectSize;
             uint32       Layout;
             float        Mip;
+            FIntVector2  WindowOrigin;
+            FVector2     RenderOffset;
         };
-        static_assert(sizeof(FVirtualTextureCaptureArgs) == 40, "FVirtualTextureCaptureArgs must match TerrainVirtualTextureCapture.slang.");
+        static_assert(sizeof(FVirtualTextureCaptureArgs) == 56, "FVirtualTextureCaptureArgs must match TerrainVirtualTextureCapture.slang.");
 
         enum class EWriteMode : uint32 { Clear = 0, Decay = 1, Stamp = 2 };
 
@@ -68,7 +70,7 @@ namespace Lumina
             {
                 return Texture.FixedCenter;
             }
-            const FVector4& Camera = Frame.SceneGlobalData.CameraData.Location;
+            const FVector3 Camera = Frame.ViewVolume.GetViewPosition();
             return FVector2(Camera.x, Camera.z);
         }
 
@@ -342,6 +344,8 @@ namespace Lumina
                 CaptureArgs.TerrainIndex = (uint32)Capture.TerrainExtract;
                 CaptureArgs.Layout       = Capture.Layout;
                 CaptureArgs.Mip          = Mip;
+                CaptureArgs.WindowOrigin = Out.Origin;
+                CaptureArgs.RenderOffset = VirtualTextureMath::RenderOffset(Out.Origin, Out.TexelSize, Frame.Origin.Value);
                 for (const FIntVector4& Rect : Out.CaptureRects)
                 {
                     CaptureArgs.RectMin  = FIntVector2(Rect.x, Rect.y);
@@ -386,6 +390,7 @@ namespace Lumina
             GPU.Resolution = Out.Resolution;
             GPU.TexelSize  = Out.TexelSize;
             GPU.Origin     = Out.Origin;
+            GPU.RenderOffset = VirtualTextureMath::RenderOffset(Out.Origin, Out.TexelSize, Frame.Origin.Value);
             GPU.Clear      = Out.Clear;
         }
         Globals.VirtualTextures = RHI::CopyTransientArray(Published.GetData(), Published.Num());

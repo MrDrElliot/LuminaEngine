@@ -20,6 +20,8 @@ struct FVirtualTextureCaptureArgs
     uint2        RectSize;
     uint         Layout;
     float        Mip;
+    int2         WindowOrigin;
+    float2       RenderOffset;
 };
 FVirtualTextureCaptureArgs* Pass() { return GetPassArgs<FVirtualTextureCaptureArgs>(); }
 
@@ -47,7 +49,8 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     FTerrainRecord* Terrain = TerrainArgs();
     const int2   WorldTexel = Pass().RectMin + int2(DTid.xy);
     const float  Texel      = Pass().TexelSize;
-    const float2 XZ         = (float2(WorldTexel) + 0.5) * Texel;
+    const float2 XZ         = (float2(WorldTexel - Pass().WindowOrigin) + 0.5 + Pass().RenderOffset) * Texel;
+    const float2 WorldXZ    = RenderToWorld(float3(XZ.x, 0.0, XZ.y)).xz;
     if (!TerrainCovers(Terrain, XZ))
     {
         return;
@@ -70,8 +73,8 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     Input.TangentWS     = float4(TerrainTangent(NormalWS), 1.0);
     Input.FragPos       = CameraViewPosition(Position);
     Input.WorldPosNoWPO = Position;
-    Input.UV            = XZ;
-    Input.UV1           = XZ;
+    Input.UV            = WorldXZ;
+    Input.UV1           = WorldXZ;
     Input.InstanceIndex = 0u;
     Input.EntityID      = Params.EntityID;
     Input.MaterialIndex = Params.MaterialIndex;
@@ -87,8 +90,8 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     float3 WorldPositionExcludingOffsets = Position;
     float3 WorldNormal    = NormalWS;
     float4 WorldTangent   = Input.TangentWS;
-    float2 UV0            = XZ;
-    float2 UV1            = XZ;
+    float2 UV0            = WorldXZ;
+    float2 UV1            = WorldXZ;
     float4 VertexColor    = Input.FragColor;
     float3 ViewPosition   = Input.FragPos.xyz;
     float2 UV0_DDX        = float2(Texel, 0.0);

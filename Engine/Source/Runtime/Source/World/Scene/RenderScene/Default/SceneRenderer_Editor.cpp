@@ -655,9 +655,9 @@ namespace Lumina
             RHI::EAccessFlags::HostRead);
 
         const FCameraData& Camera  = RenderFrame->SceneGlobalData.CameraData;
-        Slot.InverseViewProjection = Camera.InverseView * Camera.InverseProjection;
-        Slot.InverseView           = Camera.InverseView;
-        Slot.CameraLocation        = FVector3(Camera.Location);
+        Slot.InverseView           = RenderFrame->Origin.InverseViewToWorld(Camera.InverseView);
+        Slot.InverseViewProjection = Slot.InverseView * Camera.InverseProjection;
+        Slot.CameraLocation        = RenderFrame->Origin.ToWorld(FVector3(Camera.Location));
         Slot.ImageWidth            = PickerImage.GetSizeX();
         Slot.ImageHeight           = PickerImage.GetSizeY();
         Slot.OriginX               = OriginX;

@@ -36,7 +36,9 @@ namespace Lumina::SunShadow
     };
 
     // Centered on the camera snapped to whole pages in the light's plane, so a page keeps its texels while the level slides.
-    inline FVirtualShadowLevelBox MakeVirtualShadowLevel(const FVector3& Camera, int32 Level, float MinHalfDepth, const FVector3& LightDir, const FVector3& Up)
+    // Camera is in render space and Origin is what that space leaves out, which keeps the pages where a moving origin would otherwise slide them.
+    inline FVirtualShadowLevelBox MakeVirtualShadowLevel(const FVector3& Camera, int32 Level, float MinHalfDepth, const FVector3& LightDir, const FVector3& Up,
+                                                         const FVector3& Origin = FVector3(0.0f))
     {
         FVirtualShadowLevelBox Box;
         const float Radius    = VirtualShadowLevelRadius(Level);
@@ -48,10 +50,27 @@ namespace Lumina::SunShadow
 
         const FMatrix4 LightRotation = Math::LookAt(LightDir, FVector3(0.0f), Up);
         const FVector4 CameraLS      = LightRotation * FVector4(Camera, 1.0f);
-        const int64 PageX = (int64)std::floor(CameraLS.x / PageWorld + 0.5f);
-        const int64 PageY = (int64)std::floor(CameraLS.y / PageWorld + 0.5f);
-        Box.DepthKey      = (int64)std::floor(CameraLS.z / DepthStep + 0.5f);
-        const FVector4 SnappedLS((float)PageX * PageWorld, (float)PageY * PageWorld, (float)Box.DepthKey * DepthStep, 1.0f);
+
+        // The origin's own place on each grid, split into whole steps and the part of a step left over.
+        const double Steps[3] = { PageWorld, PageWorld, DepthStep };
+        int64  Whole[3];
+        double Part[3];
+        for (int32 Axis = 0; Axis < 3; ++Axis)
+        {
+            const double OriginLS = (double)LightRotation[0][Axis] * Origin.x + (double)LightRotation[1][Axis] * Origin.y + (double)LightRotation[2][Axis] * Origin.z;
+            const double InSteps  = OriginLS / Steps[Axis];
+            Whole[Axis] = (int64)std::floor(InSteps);
+            Part[Axis]  = InSteps - (double)Whole[Axis];
+        }
+
+        const int64 LocalX   = (int64)std::floor((double)CameraLS.x / PageWorld + Part[0] + 0.5);
+        const int64 LocalY   = (int64)std::floor((double)CameraLS.y / PageWorld + Part[1] + 0.5);
+        const int64 LocalKey = (int64)std::floor((double)CameraLS.z / DepthStep + Part[2] + 0.5);
+        const int64 PageX    = LocalX + Whole[0];
+        const int64 PageY    = LocalY + Whole[1];
+        Box.DepthKey         = LocalKey + Whole[2];
+        const FVector4 SnappedLS((float)(((double)LocalX - Part[0]) * PageWorld), (float)(((double)LocalY - Part[1]) * PageWorld),
+                                 (float)(((double)LocalKey - Part[2]) * DepthStep), 1.0f);
         const FVector3 Snapped = FVector3(Math::Inverse(LightRotation) * SnappedLS);
 
         const FMatrix4 LightView = Math::LookAt(Snapped + LightDir * HalfDepth, Snapped, Up);

@@ -222,8 +222,8 @@ namespace Lumina
         {
         case EShadowQuality::Low:    return { 0.0f, 0u, 1.5f };
         case EShadowQuality::Medium: return { 1.0f, 12u, 1.5f };
-        case EShadowQuality::High:   return { 1.0f, 24u, 2.5f };
-        case EShadowQuality::Ultra:  return { 1.5f, 32u, 3.5f };
+        case EShadowQuality::High:   return { 1.0f, 20u, 2.5f };
+        case EShadowQuality::Ultra:  return { 1.5f, 24u, 3.5f };
         }
         return { 1.0f, 12u, 2.5f };
     }

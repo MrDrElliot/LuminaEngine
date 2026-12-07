@@ -16,7 +16,7 @@ namespace Lumina
         TStrongObjectPtr<CGrassType> GrassType;
 
         /** Index into the terrain's Layers array; only that layer's painted weight grows this species. */
-        PROPERTY(Editable, Category = "Grass", ClampMin = 0, ClampMax = 3)
+        PROPERTY(Editable, Category = "Grass", ClampMin = 0, ClampMax = 7)
         uint32 LayerIndex = 0;
 
         PROPERTY(Editable, Category = "Grass", ClampMin = 0.0f, NoDrag, Delta = 0.1f)

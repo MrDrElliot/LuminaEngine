@@ -155,7 +155,7 @@ float GroundFog_Extinction(FGroundFogLayer Layer, FGroundFogColumn Column, float
     if (WispStrength > 0.0)
     {
         // Slow boil through y keeps the banks changing shape as they drift, and the stirred flow drags them along.
-        const float2 Drifted = WorldPos.xz - Layer.Wisps.zw - Column.WispOffset;
+        const float2 Drifted = RenderToWorld(WorldPos).xz - Layer.Wisps.zw - Column.WispOffset;
         const float3 P = float3(Drifted.x, Height * 2.5 - Time * 0.08, Drifted.y) * Layer.Wisps.y;
         Wisp = saturate((FBM3DNormalized(P, 3, 0.5, 2.03, kGroundFogHashOffset) - 0.5) * kGroundFogBankContrast + 0.5);
     }

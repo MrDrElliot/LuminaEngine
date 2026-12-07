@@ -234,3 +234,44 @@ TEST(ForestPaint, OnlyTheChunkWhosePaintChangedIsDiffed)
     EXPECT_EQ(Changed[0].Min, FVector2(Size, 0.0f));
     EXPECT_EQ(Changed[0].Max, FVector2(Size * 2.0f, Size));
 }
+
+TEST(Forest, ClearingsKeepPlantsOffRoadsAndOutOfAreas)
+{
+    Forest::FRules Rules = MakeRules(1.0f);
+    TVector<Forest::FPlant> Open;
+    Forest::ScatterRect(Rules, FVector2(-128.0f), FVector2(128.0f), Open);
+
+    TSharedPtr<TVector<Forest::FClearing>> Clearings = MakeShared<TVector<Forest::FClearing>>();
+    Forest::FClearing& Road = Clearings->EmplaceGetRef();
+    Road.Points = { FVector2(-100.0f, -40.0f), FVector2(0.0f, -40.0f), FVector2(100.0f, -60.0f) };
+    Road.Reach  = { 6.0f, 6.0f, 6.0f };
+    Road.Seal();
+    Forest::FClearing& Pad = Clearings->EmplaceGetRef();
+    Pad.bFilled = true;
+    Pad.Points  = { FVector2(20.0f, 20.0f), FVector2(60.0f, 20.0f), FVector2(60.0f, 70.0f), FVector2(20.0f, 70.0f) };
+    Pad.Reach   = { 2.0f, 2.0f, 2.0f, 2.0f };
+    Pad.Seal();
+
+    EXPECT_TRUE(Road.Contains(-50.0f, -44.0f));
+    EXPECT_FALSE(Road.Contains(-50.0f, -48.0f));
+    EXPECT_TRUE(Pad.Contains(40.0f, 45.0f));
+    EXPECT_TRUE(Pad.Contains(61.0f, 45.0f));
+    EXPECT_FALSE(Pad.Contains(64.0f, 45.0f));
+
+    Rules.Clearings = Clearings;
+    TVector<Forest::FPlant> Cleared;
+    Forest::ScatterRect(Rules, FVector2(-128.0f), FVector2(128.0f), Cleared);
+    EXPECT_LT(Cleared.Num(), Open.Num());
+
+    int32 Kept = 0;
+    for (const Forest::FPlant& Plant : Open)
+    {
+        Kept += Road.Contains(Plant.Position.x, Plant.Position.z) || Pad.Contains(Plant.Position.x, Plant.Position.z) ? 0 : 1;
+    }
+    EXPECT_EQ(Cleared.Num(), Kept);
+    for (const Forest::FPlant& Plant : Cleared)
+    {
+        EXPECT_FALSE(Road.Contains(Plant.Position.x, Plant.Position.z));
+        EXPECT_FALSE(Pad.Contains(Plant.Position.x, Plant.Position.z));
+    }
+}

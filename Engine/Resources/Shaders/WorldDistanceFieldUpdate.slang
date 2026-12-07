@@ -48,7 +48,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, u
     const float Band  = Voxel * kWorldDFBandVoxels;
 
     const int3   VoxelIndex = Brick.Brick * int(kWorldDFBrickSize) + int3(LocalID);
-    const float3 P          = (float3(VoxelIndex) + 0.5) * Voxel;
+    const float3 P          = (float3(VoxelIndex - int3(round(GetRenderOrigin() / Voxel))) + 0.5) * Voxel;
 
     float Distance = Band;
     if ((Brick.LevelAndMode & kWorldDFComposite) != 0u)
@@ -61,7 +61,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint3 LocalID : SV_GroupThreadID, u
 
         FDFObjectGrid* Grid = &Pass().Grid;
         const float  BrickWorld = Voxel * float(kWorldDFBrickSize);
-        const float3 BoxMin     = float3(Brick.Brick) * BrickWorld;
+        const float3 BoxMin     = float3(Brick.Brick - int3(round(GetRenderOrigin() / BrickWorld))) * BrickWorld;
         const float3 BoxMax     = BoxMin + BrickWorld;
         const int2   Cell       = Grid.CellAt((BoxMin + BoxMax) * 0.5);
         if (all(Cell >= 0) && all(Cell < int(Grid.Dimension)))

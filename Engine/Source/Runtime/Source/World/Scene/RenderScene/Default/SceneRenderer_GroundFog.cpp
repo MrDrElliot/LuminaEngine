@@ -167,8 +167,13 @@ namespace Lumina
 
         LUMINA_PROFILE_SECTION("Ground Fog Extract");
 
-        const FVector3 Camera = ExtractFrame->ViewVolume.GetViewPosition();
+        // Everything below is in render space, the simulation's scrolled window included.
+        const FVector3 Camera = Frame.RenderView.GetViewPosition();
         const float    Time   = Frame.SceneGlobalData.Time;
+        if (State.TexelWorld > 0.0f)
+        {
+            State.OriginTexel += FIntVector2((int32)std::round(Frame.OriginShift.x / State.TexelWorld), (int32)std::round(Frame.OriginShift.z / State.TexelWorld));
+        }
         const ECS::TComponentStorage<SGlobalTransformComponent> Transforms = Registry.GetStorage<SGlobalTransformComponent>();
 
         const SGroundFogComponent* Driver = nullptr;
@@ -193,8 +198,8 @@ namespace Lumina
             }
 
             const FVector2 Extent(Math::Max(Fog.Extent.x, 0.5f), Math::Max(Fog.Extent.y, 0.5f));
-            const FMatrix4 WorldToLayer = Math::Inverse(Math::Scale(Transform->GetMatrix(), FVector3(Extent.x, 1.0f, Extent.y)));
-            const float    Base         = Transform->GetLocation().y;
+            const FMatrix4 WorldToLayer = Math::Inverse(Math::Scale(Frame.Origin.ToRender(Transform->GetMatrix()), FVector3(Extent.x, 1.0f, Extent.y)));
+            const float    Base         = Transform->GetLocation().y - Frame.Origin.Value.y;
             const float    ViewDistance = Math::Max(Fog.ViewDistance, 1.0f);
 
             FGPUGroundFogLayer Layer;
@@ -283,7 +288,7 @@ namespace Lumina
         Registry.View<ECS::Read<SGroundFogForceComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
             [&](const SGroundFogForceComponent& Force, const SGlobalTransformComponent& Transform)
         {
-            const FVector3 Location = Transform.GetLocation();
+            const FVector3 Location = Frame.Origin.ToRender(Transform.GetLocation());
             const float    Radius   = Math::Max(Force.Radius, 0.1f);
             const float    Reach    = 1.0f - Math::Abs(Location.y - BandMiddle) / (Radius + Driver->Thickness * 0.5f);
             if (!Force.bEnabled || Reach <= 0.0f || (uint32)Out.Forces.Num() >= GGroundFogMaxForces)

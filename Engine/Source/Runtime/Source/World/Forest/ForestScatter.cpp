@@ -267,6 +267,19 @@ namespace Lumina::Forest
             return;
         }
 
+        TVector<const FClearing*> Clearings;
+        if (Rules.Clearings)
+        {
+            const FArea Clip{ ClipMin, ClipMax };
+            for (const FClearing& Clearing : *Rules.Clearings)
+            {
+                if (Clearing.Bounds.Overlaps(Clip))
+                {
+                    Clearings.Add(&Clearing);
+                }
+            }
+        }
+
         const bool bFollowTerrain = !Rules.Terrains.IsEmpty();
         const bool bPainted = Rules.Paint && !Rules.Paint->Chunks.IsEmpty();
         const FVector3 Up(0.0f, 1.0f, 0.0f);
@@ -328,7 +341,7 @@ namespace Lumina::Forest
                             const float Painted = Lookup.Weight(s, ForestMin.x + ((float)X + 0.5f) * Cell, ForestMin.y + ((float)Z + 0.5f) * Cell);
                             Edge = Painted < 0.0f ? Edge * (1.0f + Painted) : Math::Mix(Edge, 1.0f, Painted);
                         }
-                        if (Keep >= Edge)
+                        if (Keep >= Edge || Algo::AnyOf(Clearings, [&](const FClearing* Clearing) { return Clearing->Contains(PX, PZ); }))
                         {
                             continue;
                         }
@@ -400,5 +413,48 @@ namespace Lumina::Forest
                 }
             }
         }
+    }
+
+    void FClearing::Seal()
+    {
+        Bounds = { FVector2(TNumericLimits<float>::Max()), FVector2(-TNumericLimits<float>::Max()) };
+        Hash   = bFilled ? 1ull : 0ull;
+        for (int32 Index = 0; Index < Points.Num(); ++Index)
+        {
+            Bounds.Min = Math::Min(Bounds.Min, Points[Index] - FVector2(Reach[Index]));
+            Bounds.Max = Math::Max(Bounds.Max, Points[Index] + FVector2(Reach[Index]));
+            const float Values[] = { Points[Index].x, Points[Index].y, Reach[Index] };
+            Hash = Containers::CombineHash(Hash, Containers::HashBytes(Values, sizeof(Values)));
+        }
+    }
+
+    bool FClearing::Contains(float X, float Z) const
+    {
+        if (X < Bounds.Min.x || Z < Bounds.Min.y || X > Bounds.Max.x || Z > Bounds.Max.y)
+        {
+            return false;
+        }
+        const FVector2 Point(X, Z);
+        const int32 Count = Points.Num();
+        bool bInside = false;
+        for (int32 Index = bFilled ? 0 : 1; Index < Count; ++Index)
+        {
+            const int32    Other = Index == 0 ? Count - 1 : Index - 1;
+            const FVector2 A     = Points[Other];
+            const FVector2 Span  = Points[Index] - A;
+            const float    Along = Math::Saturate(Math::Dot(Point - A, Span) / Math::Max(Math::Dot(Span, Span), 1e-8f));
+            const float    Near  = Math::Mix(Reach[Other], Reach[Index], Along);
+            const FVector2 Away  = Point - (A + Span * Along);
+            if (Math::Dot(Away, Away) <= Near * Near)
+            {
+                return true;
+            }
+            // Counts the outline's crossings of a ray toward +X, where an odd count is inside.
+            if ((A.y > Z) != (Points[Index].y > Z) && X < A.x + Span.x * (Z - A.y) / Span.y)
+            {
+                bInside = !bInside;
+            }
+        }
+        return bFilled && bInside;
     }
 }

@@ -9,17 +9,18 @@ struct VSOutput
     float4 Position : SV_Position;
 };
 
-// The decal index is the draw's FirstInstance, since a per-draw push value lays out differently across stages.
+// The draw slot is the draw's FirstInstance, since a per-draw push value lays out differently across stages.
 [shader("vertex")]
-VSOutput VertexMain(uint VertexID : SV_VulkanVertexID, uint DecalIndex : SV_VulkanInstanceID)
+VSOutput VertexMain(uint VertexID : SV_VulkanVertexID, uint Slot : SV_VulkanInstanceID)
 {
-    FGPUDecal Decal = Pass().Decals.Get(DecalIndex);
+    uint      DecalIndex = Pass().Order.Get(Slot);
+    FGPUDecal Decal      = Pass().Decals.Get(DecalIndex);
 
     VSOutput Output;
     Output.DecalIndex   = DecalIndex;
-    Output.DistanceFade = DecalDistanceFade(Decal, GetCameraPosition());
+    Output.DistanceFade = DecalDistanceFade(Decal, GetCameraPosition()) * DecalLifetimeFade(Decal);
 
-    // A decal faded out by distance collapses to a point, so it costs no pixels at all.
+    // A decal faded out by distance or age collapses to a point, so it costs no pixels at all.
     if (Output.DistanceFade <= 0.0)
     {
         Output.Position = float4(0.0, 0.0, 0.0, 1.0);

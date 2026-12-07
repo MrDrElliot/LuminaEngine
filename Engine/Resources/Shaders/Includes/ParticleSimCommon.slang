@@ -398,12 +398,13 @@ bool CollideWithShapes(inout float3 Position, inout float3 Velocity, float Resti
     for (uint Index = 0u; Index < TerrainCount; ++Index)
     {
         FTerrainRecord* Terrain = Terrains.At(Index);
-        if (Terrain.PageTable.IsEmpty() || !TerrainCovers(Terrain, Position.xz))
+        const float2 RenderXZ = WorldToRender(Position).xz;
+        if (Terrain.PageTable.IsEmpty() || !TerrainCovers(Terrain, RenderXZ))
         {
             continue;
         }
 
-        const float2       SamplePos = TerrainSamplePos(Terrain, Position.xz);
+        const float2       SamplePos = TerrainSamplePos(Terrain, RenderXZ);
         const FTerrainPage Page      = TerrainFindPage(Terrain, int2(floor(SamplePos)), 0u);
         if (!Page.bValid)
         {
@@ -533,7 +534,7 @@ bool CollideWithSceneDepth(inout float3 Position, inout float3 Velocity, float D
         return false;
     }
 
-    const float3 ViewPos = WorldToView(Position + Velocity * DeltaTime);
+    const float3 ViewPos = WorldToView(WorldToRender(Position + Velocity * DeltaTime));
     const float4 Clip    = mul(GetCameraProjection(), float4(ViewPos, 1.0));
     if (Clip.w <= 0.0)
     {
@@ -580,7 +581,7 @@ bool CollideWithSceneDepth(inout float3 Position, inout float3 Velocity, float D
         Velocity = Along * (1.0 - Friction) - Normal * (Into * Restitution);
     }
 
-    Position = mul(GetInverseCameraView(), float4(SurfaceP, 1.0)).xyz + Normal * 0.02;
+    Position = RenderToWorld(mul(GetInverseCameraView(), float4(SurfaceP, 1.0)).xyz) + Normal * 0.02;
     HitNormal = Normal;
     return true;
 }

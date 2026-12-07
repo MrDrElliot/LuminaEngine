@@ -4,50 +4,13 @@
 
 namespace Lumina
 {
-    namespace SceneRendererExtractPrimitivesInternal
-    {
-        float DecalLifetimeFade(const SDecalComponent& Decal, float WorldTime)
-        {
-            if (Decal.Lifetime <= 0.0f)
-            {
-                return 1.0f;
-            }
-            const float SpawnTime = Decal.SpawnTime >= 0.0f ? Decal.SpawnTime : WorldTime;
-            const float Remaining = Decal.Lifetime + Decal.FadeOutDuration - (WorldTime - SpawnTime);
-            if (Decal.FadeOutDuration <= 0.0f)
-            {
-                return Remaining > 0.0f ? 1.0f : 0.0f;
-            }
-            return Math::Clamp(Remaining / Decal.FadeOutDuration, 0.0f, 1.0f);
-        }
-
-        FVector4 DecalAtlasTransform(const SDecalComponent& Decal)
-        {
-            const int32 Columns = Math::Max(Decal.AtlasColumns, 1);
-            const int32 Rows    = Math::Max(Decal.AtlasRows, 1);
-            const int32 Cell    = Math::Clamp(Decal.AtlasCell, 0, Columns * Rows - 1);
-            return FVector4(1.0f / (float)Columns, 1.0f / (float)Rows,
-                            (float)(Cell % Columns) / (float)Columns, (float)(Cell / Columns) / (float)Rows);
-        }
-
-        uint64 DecalBoxKey(const FTransform& World, const FVector3& Size)
-        {
-            return HashExtractValue(Size, HashExtractValue(World, 0));
-        }
-    }
-
     void FDefaultSceneRenderer::SchedulePrimitiveExtracts(ECS::FRegistry& Registry, FFrameData& Frame)
     {
         LUMINA_PROFILE_SCOPE();
         auto Transforms   = Registry.GetStorage<SGlobalTransformComponent>();
         auto TriangleView = Registry.View<FTriangleBatcherComponent>();
         auto WidgetView   = Registry.View<ECS::Write<SWidgetComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
-        auto TextView     = Registry.View<ECS::Read<STextComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
-        auto SpriteView   = Registry.View<ECS::Read<SSprite3DComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
-        auto DecalView    = Registry.View<ECS::Read<SDecalComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
-        auto WaterView    = Registry.View<ECS::Read<SWaterComponent>, ECS::Without<SDisabledTag>>();
 
-        const bool bTextMayHaveChanged  = PoolMayHaveChanged(Registry, ECS::GetComponentTypeID<STextComponent>(), TextPoolWatch);
 
         #if USING(WITH_EDITOR)
         auto SelectedView = Registry.View<FSelectedInEditorComponent>();
@@ -57,13 +20,13 @@ namespace Lumina
         {
             co_await Jobs::Fork([this, TriangleView]                                    { ExtractBatchedTriangles(TriangleView); });
             co_await Jobs::Fork([this, &Frame, WidgetView, Transforms]                  { ExtractWidgets(Frame, WidgetView, Transforms); });
-            co_await Jobs::Fork([this, &Frame, TextView, Transforms, bTextMayHaveChanged] { ExtractText(Frame, TextView, Transforms, bTextMayHaveChanged); });
-            co_await Jobs::Fork([this, &Frame, SpriteView, Transforms]                  { ExtractSprites(Frame, SpriteView, Transforms); });
+            co_await Jobs::Fork([this, &Frame]                                          { ExtractText(Frame); });
+            co_await Jobs::Fork([this, &Frame]                                          { ExtractSprites(Frame); });
             #if USING(WITH_EDITOR)
             co_await Jobs::Fork([this, &Frame, SelectedView]                            { ExtractSelection(Frame, SelectedView); });
             #endif
-            co_await Jobs::Fork([this, &Frame, DecalView, Transforms]                   { ExtractDecals(Frame, DecalView, Transforms); });
-            co_await Jobs::Call([this, &Frame, WaterView, Transforms]                   { ExtractWater(Frame, WaterView, Transforms); });
+            co_await Jobs::Fork([this, &Frame]                                          { ExtractDecals(Frame); });
+            co_await Jobs::Call([this, &Frame]                                          { ExtractWater(Frame); });
             co_await Jobs::Join();
         });
     }
@@ -118,351 +81,253 @@ namespace Lumina
         });
     }
 
-    void FDefaultSceneRenderer::ExtractText(FFrameData& Frame, const auto& TextView, const auto& Transforms, bool bTextMayHaveChanged)
+    void FDefaultSceneRenderer::ExtractText(FFrameData& Frame)
     {
         LUMINA_PROFILE_SECTION("Process Text Primitives");
 
-        const FSceneGlobalData& SceneGlobalData = Frame.SceneGlobalData;
-        auto& GlyphInstances = Frame.Primitives.GlyphInstances;
-        auto& TextBatches    = Frame.Primitives.TextBatches;
+        FSceneRecordContext Context;
+        TextSet.Sync(Context);
 
-        const FFrustum& TextFrustum = Frame.CameraFrustum;
-        const bool      bCullText   = SceneGlobalData.CullData.bFrustumCull != 0u;
-        const FVector3  CamRight    = FVector3(SceneGlobalData.CameraData.Right);
-        const FVector3  CamUp       = FVector3(SceneGlobalData.CameraData.Up);
-
-        uint32 TextVisited = 0;
-        TextView.ForEach([&](ECS::FEntity Entity, const STextComponent& TextComponent)
+        // Fall back to the engine default font when none is set, or its atlas failed to bake.
+        CFont* const DefaultFont = CFontManager::Get().GetDefaultFont();
+        const auto ResolveFont = [DefaultFont](CFont* Font) -> CFont*
         {
-            if (TextComponent.Text.IsEmpty() || !Frame.ViewLayers.Draws(TextComponent.RenderLayers))
+            Font = (Font != nullptr && Font->HasAtlas()) ? Font : DefaultFont;
+            return (Font != nullptr && Font->HasAtlas() && Font->GetAtlasResourceID() >= 0) ? Font : nullptr;
+        };
+
+        // A font rebakes with no tick on the text, so what each record's font is now goes into the key.
+        const TSpan<const FTextSource::FRecord> Records  = TextSet.GetRecords();
+        const TSpan<const ECS::FEntity>         Entities = TextSet.GetEntities();
+        uint64 Key = HashExtractValue(Frame.Origin.Value, HashExtractValue(Frame.ViewLayers.CullMask, TextSet.GetRevision()));
+        for (const FTextSource::FRecord& Record : Records)
+        {
+            CFont* Font = ResolveFont(Record.Font);
+            Key = HashExtractValue(Font, Key);
+            if (Font != nullptr)
             {
-                return;
+                Key = HashExtractValue(Font->GetAtlasResourceID(), HashExtractValue(Font->GetShapeVersion(), Key));
             }
+        }
 
-            // Fall back to the engine default font when none is set, or its atlas failed to bake.
-            CFont* Font = TextComponent.Font.Get();
-            if (Font == nullptr || !Font->HasAtlas())
+        if (Key != TextKey || TextGlyphTable.bLost.exchange(false, std::memory_order_acq_rel))
+        {
+            TextKey = Key;
+            TextGlyphs.Reset();
+            TextBatchesRetained.Reset();
+
+            ECS::FRegistry& Registry = *TextSet.GetRegistry();
+            for (int32 Index = 0; Index < Entities.Num(); ++Index)
             {
-                Font = CFontManager::Get().GetDefaultFont();
-            }
-            if (Font == nullptr || !Font->HasAtlas())
-            {
-                return;
-            }
-
-            const int32 AtlasID = Font->GetAtlasResourceID();
-            if (AtlasID < 0)
-            {
-                return;
-            }
-
-            const FMatrix4 WorldMatrix = Transforms.Read(Entity).GetMatrix();
-            const FVector3 Origin = FVector3(WorldMatrix[3]);
-
-            const float HAlign = (TextComponent.HorizontalAlign == ETextHorizontalAlign::Left)   ? 0.0f
-                               : (TextComponent.HorizontalAlign == ETextHorizontalAlign::Center) ? 0.5f : 1.0f;
-            // Top places the text above the origin, Bottom below (block bottom/top anchored at origin).
-            const float VAlign = (TextComponent.VerticalAlign == ETextVerticalAlign::Top)        ? 1.0f
-                               : (TextComponent.VerticalAlign == ETextVerticalAlign::Middle)     ? 0.5f : 0.0f;
-
-            FTextRenderCache& Cache = TextCache.FindOrAdd(Entity);
-            Cache.SeenSerial = ExtractSerial;
-            ++TextVisited;
-            // A pool nothing wrote cannot hold a new string, so only a possible write pays for the hash.
-            const uint64      TextHash = (bTextMayHaveChanged || !Cache.bValid) ? Hash::GetHash64(TextComponent.Text) : Cache.TextHash;
-
-            const bool bCacheValid =
-                   Cache.bValid
-                && Cache.Font        == Font
-                && Cache.FontVersion == Font->GetShapeVersion()
-                && Cache.TextHash    == TextHash
-                && Cache.TextLength  == (uint32)TextComponent.Text.Len()
-                && Cache.HAlign      == TextComponent.HorizontalAlign
-                && Cache.VAlign      == TextComponent.VerticalAlign
-                && Cache.LineSpacing == TextComponent.LineSpacing;
-
-            if (!bCacheValid)
-            {
-                Cache.bValid = false;
-                if (!Font->ShapeText(TextComponent.Text, HAlign, VAlign, TextComponent.LineSpacing, Cache.Glyphs))
+                const ECS::FEntity               Entity        = Entities[Index];
+                const STextComponent*            TextComponent = Registry.GetStorage<STextComponent>().TryGetUntracked(Entity);
+                const SGlobalTransformComponent* Transform     = Registry.GetStorage<SGlobalTransformComponent>().TryGetUntracked(Entity);
+                CFont*                           Font          = ResolveFont(Records[Index].Font);
+                if (TextComponent == nullptr || Transform == nullptr || Font == nullptr || !Frame.ViewLayers.Draws(TextComponent->RenderLayers))
                 {
-                    return;
+                    continue;
                 }
 
-                float EmExtent = 0.0f;
-                for (const FShapedGlyph& S : Cache.Glyphs)
+                const float HAlign = (TextComponent->HorizontalAlign == ETextHorizontalAlign::Left)   ? 0.0f
+                                   : (TextComponent->HorizontalAlign == ETextHorizontalAlign::Center) ? 0.5f : 1.0f;
+                // Top places the text above the origin, Bottom below (block bottom/top anchored at origin).
+                const float VAlign = (TextComponent->VerticalAlign == ETextVerticalAlign::Top)        ? 1.0f
+                                   : (TextComponent->VerticalAlign == ETextVerticalAlign::Middle)     ? 0.5f : 0.0f;
+
+                FTextRenderCache& Cache    = TextCache.FindOrAdd(Entity);
+                Cache.SeenSerial           = ExtractSerial;
+                const uint64      TextHash = Hash::GetHash64(TextComponent->Text);
+
+                const bool bCacheValid =
+                       Cache.bValid
+                    && Cache.Font        == Font
+                    && Cache.FontVersion == Font->GetShapeVersion()
+                    && Cache.TextHash    == TextHash
+                    && Cache.TextLength  == (uint32)TextComponent->Text.Len()
+                    && Cache.HAlign      == TextComponent->HorizontalAlign
+                    && Cache.VAlign      == TextComponent->VerticalAlign
+                    && Cache.LineSpacing == TextComponent->LineSpacing;
+
+                if (!bCacheValid)
                 {
-                    EmExtent = Math::Max(EmExtent, Math::Max(Math::Abs(S.Min.x), Math::Abs(S.Max.x)));
-                    EmExtent = Math::Max(EmExtent, Math::Max(Math::Abs(S.Min.y), Math::Abs(S.Max.y)));
+                    Cache.bValid = false;
+                    if (!Font->ShapeText(TextComponent->Text, HAlign, VAlign, TextComponent->LineSpacing, Cache.Glyphs))
+                    {
+                        continue;
+                    }
+
+                    Cache.TextHash    = TextHash;
+                    Cache.TextLength  = (uint32)TextComponent->Text.Len();
+                    Cache.Font        = Font;
+                    Cache.FontVersion = Font->GetShapeVersion();
+                    Cache.HAlign      = TextComponent->HorizontalAlign;
+                    Cache.VAlign      = TextComponent->VerticalAlign;
+                    Cache.LineSpacing = TextComponent->LineSpacing;
+                    Cache.bValid      = true;
                 }
 
-                Cache.EmExtent    = EmExtent;
-                Cache.TextHash    = TextHash;
-                Cache.TextLength  = (uint32)TextComponent.Text.Len();
-                Cache.Font        = Font;
-                Cache.FontVersion = Font->GetShapeVersion();
-                Cache.HAlign      = TextComponent.HorizontalAlign;
-                Cache.VAlign      = TextComponent.VerticalAlign;
-                Cache.LineSpacing = TextComponent.LineSpacing;
-                Cache.bValid      = true;
-            }
-
-            const TVector<FShapedGlyph>& Shaped = Cache.Glyphs;
-            if (Shaped.IsEmpty())
-            {
-                return;
-            }
-
-            if (bCullText && !TextFrustum.IntersectsSphere(Origin, Cache.EmExtent * TextComponent.WorldSize * 1.5f))
-            {
-                return;
-            }
-
-            FVector3 RightDir;
-            FVector3 UpDir;
-            if (TextComponent.bBillboard)
-            {
-                RightDir = CamRight;
-                UpDir    = CamUp;
-            }
-            else
-            {
-                RightDir = Math::Normalize(FVector3(WorldMatrix[0]));
-                UpDir    = Math::Normalize(FVector3(WorldMatrix[1]));
-            }
-
-            const FVector3 RightScaled = RightDir * TextComponent.WorldSize;
-            const FVector3 UpScaled    = UpDir    * TextComponent.WorldSize;
-            const uint32   Color       = PackColor(TextComponent.Color);
-            const uint32   First       = (uint32)GlyphInstances.Num();
-
-            for (const FShapedGlyph& S : Shaped)
-            {
-                FGPUGlyph& G = GlyphInstances.EmplaceGetRef();
-                G.Origin    = Origin;
-                G.Intensity = TextComponent.Intensity;
-                G.Right     = RightScaled;
-                G.Pad1      = 0.0f;
-                G.Up        = UpScaled;
-                G.Pad2      = 0.0f;
-                G.UVRect    = S.UV;
-                G.PlaneMin  = S.Min;
-                G.PlaneMax  = S.Max;
-                G.ColorPack = Color;
-                G.EntityID  = Entity.Value;
-            }
-
-            const uint32 GlyphCount = (uint32)GlyphInstances.Num() - First;
-
-            // Extending the open batch never reorders anything, and same-font neighbors are common.
-            if (!TextBatches.IsEmpty())
-            {
-                FFrameData::FTextBatch& Last = TextBatches.Last();
-                if (Last.AtlasIndex == (uint32)AtlasID
-                    && Last.bDepthTest == TextComponent.bDepthTest
-                    && Last.FirstInstance + Last.Count == First)
+                const TVector<FShapedGlyph>& Shaped = Cache.Glyphs;
+                if (Shaped.IsEmpty())
                 {
-                    Last.Count += GlyphCount;
-                    return;
+                    continue;
                 }
+
+                // A billboard keeps only the em size here, and the vertex shader supplies the camera's axes.
+                const FMatrix4 WorldMatrix = Transform->GetMatrix();
+                const FVector3 RightDir    = TextComponent->bBillboard ? FVector3(1.0f, 0.0f, 0.0f) : Math::Normalize(FVector3(WorldMatrix[0]));
+                const FVector3 UpDir       = TextComponent->bBillboard ? FVector3(0.0f, 1.0f, 0.0f) : Math::Normalize(FVector3(WorldMatrix[1]));
+                const uint32   Color       = PackColor(TextComponent->Color);
+                const uint32   First       = (uint32)TextGlyphs.Num();
+
+                for (const FShapedGlyph& S : Shaped)
+                {
+                    FGPUGlyph& G = TextGlyphs.EmplaceGetRef();
+                    G.Origin    = FVector3(WorldMatrix[3]);
+                    G.Intensity = TextComponent->Intensity;
+                    G.Right     = RightDir * TextComponent->WorldSize;
+                    G.Pad1      = 0.0f;
+                    G.Up        = UpDir * TextComponent->WorldSize;
+                    G.Pad2      = 0.0f;
+                    G.UVRect    = S.UV;
+                    G.PlaneMin  = S.Min;
+                    G.PlaneMax  = S.Max;
+                    G.ColorPack = Color;
+                    G.EntityID  = Entity.Value;
+                    G.Flags     = TextComponent->bBillboard ? GLYPH_FLAG_BILLBOARD : 0u;
+                    G.Pad5      = 0u;
+                }
+
+                const uint32 GlyphCount = (uint32)TextGlyphs.Num() - First;
+                const int32  AtlasID    = Font->GetAtlasResourceID();
+
+                // Extending the open batch never reorders anything, and same-font neighbors are common.
+                if (!TextBatchesRetained.IsEmpty())
+                {
+                    FFrameData::FTextBatch& Last = TextBatchesRetained.Last();
+                    if (Last.AtlasIndex == (uint32)AtlasID && Last.bDepthTest == TextComponent->bDepthTest)
+                    {
+                        Last.Count += GlyphCount;
+                        continue;
+                    }
+                }
+
+                FFrameData::FTextBatch& Batch = TextBatchesRetained.EmplaceGetRef();
+                Batch.AtlasIndex    = (uint32)AtlasID;
+                Batch.AtlasWidth    = Font->GetAtlasWidth();
+                Batch.AtlasHeight   = Font->GetAtlasHeight();
+                Batch.DistanceRange = Font->GetDistanceRange();
+                Batch.FirstInstance = First;
+                Batch.Count         = GlyphCount;
+                Batch.bDepthTest    = TextComponent->bDepthTest;
             }
 
-            FFrameData::FTextBatch& Batch = TextBatches.EmplaceGetRef();
-            Batch.AtlasIndex    = (uint32)AtlasID;
-            Batch.AtlasWidth    = Font->GetAtlasWidth();
-            Batch.AtlasHeight   = Font->GetAtlasHeight();
-            Batch.DistanceRange = Font->GetDistanceRange();
-            Batch.FirstInstance = First;
-            Batch.Count         = GlyphCount;
-            Batch.bDepthTest    = TextComponent.bDepthTest;
-        });
+            SweepUnseenExtractCache(TextCache, ExtractSerial, 0u);
 
-        SweepUnseenExtractCache(TextCache, ExtractSerial, TextVisited);
+            TextGlyphTable.Upload.Reset();
+            TextGlyphTable.Upload.Count = (uint32)TextGlyphs.Num();
+            for (int32 Index = 0; Index < TextGlyphs.Num(); ++Index)
+            {
+                FGPUGlyph Glyph = TextGlyphs[Index];
+                Glyph.Origin = Frame.Origin.ToRender(Glyph.Origin);
+                TextGlyphTable.Upload.Indices.Add((uint32)Index);
+                TextGlyphTable.Upload.Records.Add(Glyph);
+            }
+        }
+
+        Frame.Primitives.TextBatches = TextBatchesRetained;
     }
 
-    void FDefaultSceneRenderer::ExtractSprites(FFrameData& Frame, const auto& SpriteView, const auto& Transforms)
+    void FDefaultSceneRenderer::ExtractSprites(FFrameData& Frame)
     {
         LUMINA_PROFILE_SECTION("Process Sprite Primitives");
 
-        const FSceneGlobalData& SceneGlobalData = Frame.SceneGlobalData;
-        auto& SpriteInstances = Frame.Primitives.SpriteInstances;
-        auto& SpriteBatches   = Frame.Primitives.SpriteBatches;
+        FSceneRecordContext Context;
+        SpriteRecords.Set.Sync(Context);
 
-        const FFrustum& SpriteFrustum  = Frame.CameraFrustum;
-        const bool      bCullSprites   = SceneGlobalData.CullData.bFrustumCull != 0u;
-        const FVector3  SpriteCamRight = FVector3(SceneGlobalData.CameraData.Right);
-        const FVector3  SpriteCamUp    = FVector3(SceneGlobalData.CameraData.Up);
-        const FVector3  SpriteCamPos   = FVector3(SceneGlobalData.CameraData.Location);
-
-        SpriteSortScratch.Reset();
-
-        SpriteView.ForEach([&](ECS::FEntity Entity, const SSprite3DComponent& Sprite)
+        // A texture streams or reloads with no tick on the sprite, and runs of one texture are checked once.
         {
-            CTexture* Texture = Sprite.Texture.Get();
-            if (Texture == nullptr || Texture->GetResourceID() < 0 || Texture->GetNumMips() == 0 || !Frame.ViewLayers.Draws(Sprite.RenderLayers))
+            const TSpan<const FSpriteSource::FRecord> Records  = SpriteRecords.Set.GetRecords();
+            const TSpan<const ECS::FEntity>           Entities = SpriteRecords.Set.GetEntities();
+            const CTexture* LastTexture = nullptr;
+            int32           LastID      = -1;
+            for (int32 Index = 0; Index < Records.Num(); ++Index)
             {
-                return;
-            }
-
-            const FTextureResource::FMip& Base = Texture->GetTextureResource().Mips[0];
-            const float TexW = (float)Base.Width;
-            const float TexH = (float)Base.Height;
-            if (TexW <= 0.0f || TexH <= 0.0f)
-            {
-                return;
-            }
-
-            float U0, V0, U1, V1, FrameW, FrameH;
-            if (Sprite.bRegionEnabled)
-            {
-                FrameW = Sprite.RegionRect.z;
-                FrameH = Sprite.RegionRect.w;
-                if (FrameW <= 0.0f || FrameH <= 0.0f)
+                if (Records[Index].Texture != LastTexture)
                 {
-                    return;
+                    LastTexture = Records[Index].Texture;
+                    LastID      = LastTexture->GetResourceID();
                 }
-                U0 = Sprite.RegionRect.x / TexW;
-                V0 = Sprite.RegionRect.y / TexH;
-                U1 = (Sprite.RegionRect.x + FrameW) / TexW;
-                V1 = (Sprite.RegionRect.y + FrameH) / TexH;
-            }
-            else
-            {
-                const int32 HF    = Math::Max(Sprite.HFrames, 1);
-                const int32 VF    = Math::Max(Sprite.VFrames, 1);
-                const int32 Index = Math::Clamp(Sprite.Frame, 0, HF * VF - 1);
-                const int32 Cx    = Index % HF;
-                const int32 Cy    = Index / HF;
-
-                FrameW = TexW / (float)HF;
-                FrameH = TexH / (float)VF;
-                U0 = (float)Cx / (float)HF;
-                V0 = (float)Cy / (float)VF;
-                U1 = (float)(Cx + 1) / (float)HF;
-                V1 = (float)(Cy + 1) / (float)VF;
-            }
-
-            if (Sprite.bFlipH)
-            {
-                const float SwapU = U0; U0 = U1; U1 = SwapU;
-            }
-            if (Sprite.bFlipV)
-            {
-                const float SwapV = V0; V0 = V1; V1 = SwapV;
-            }
-
-            const FMatrix4 WorldMatrix = Transforms.Read(Entity).GetMatrix();
-            const FVector3 Origin      = FVector3(WorldMatrix[3]);
-
-            const float ScaleX = Math::Length(FVector3(WorldMatrix[0]));
-            const float ScaleY = Math::Length(FVector3(WorldMatrix[1]));
-            const float QuadW  = FrameW * Sprite.PixelSize * ScaleX;
-            const float QuadH  = FrameH * Sprite.PixelSize * ScaleY;
-
-            // Uncentered anchors the frame's top-left at the origin, so it hangs right and down.
-            FVector2 PlaneMin = Sprite.bCentered ? FVector2(-QuadW * 0.5f, -QuadH * 0.5f) : FVector2(0.0f, -QuadH);
-            FVector2 PlaneMax = Sprite.bCentered ? FVector2( QuadW * 0.5f,  QuadH * 0.5f) : FVector2(QuadW, 0.0f);
-
-            // Offset is authored in texture pixels with y running down, as the 2D sprite editors do.
-            const FVector2 OffsetWorld( Sprite.Offset.x * Sprite.PixelSize * ScaleX,
-                                       -Sprite.Offset.y * Sprite.PixelSize * ScaleY);
-            PlaneMin += OffsetWorld;
-            PlaneMax += OffsetWorld;
-
-            const float Radius = Math::Max(Math::Abs(PlaneMin.x), Math::Abs(PlaneMax.x))
-                               + Math::Max(Math::Abs(PlaneMin.y), Math::Abs(PlaneMax.y));
-            if (bCullSprites && !SpriteFrustum.IntersectsSphere(Origin, Radius))
-            {
-                return;
-            }
-
-            FVector3 RightDir;
-            FVector3 UpDir;
-            switch (Sprite.BillboardMode)
-            {
-            case ESpriteBillboardMode::Enabled:
-                RightDir = SpriteCamRight;
-                UpDir    = SpriteCamUp;
-                break;
-
-            case ESpriteBillboardMode::YBillboard:
-            {
-                UpDir = FVector3(0.0f, 1.0f, 0.0f);
-                FVector3 ToCamera = SpriteCamPos - Origin;
-                ToCamera.y = 0.0f;
-                // Directly overhead leaves no yaw to resolve, so any stable axis will do.
-                RightDir = Math::LengthSquared(ToCamera) > 1e-8f
-                         ? Math::Normalize(Math::Cross(UpDir, ToCamera))
-                         : SpriteCamRight;
-                break;
-            }
-
-            default:
-                RightDir = Math::Normalize(FVector3(WorldMatrix[0]));
-                UpDir    = Math::Normalize(FVector3(WorldMatrix[1]));
-                break;
-            }
-
-            FSpriteSortEntry& Entry = SpriteSortScratch.EmplaceGetRef();
-            Entry.TextureIndex = (uint32)Texture->GetResourceID();
-            Entry.SortOrder    = Sprite.SortOrder;
-            Entry.ViewDepthSq  = Math::LengthSquared(Origin - SpriteCamPos);
-            Entry.bDepthTest   = Sprite.bDepthTest;
-            Entry.bDoubleSided = Sprite.bDoubleSided;
-
-            FGPUSprite& Out = Entry.Gpu;
-            Out.Origin   = Origin;   Out.Pad0 = 0.0f;
-            Out.Right    = RightDir; Out.Pad1 = 0.0f;
-            Out.Up       = UpDir;    Out.Pad2 = 0.0f;
-            Out.UVRect   = FVector4(U0, V0, U1, V1);
-            Out.PlaneMin = PlaneMin;
-            Out.PlaneMax = PlaneMax;
-            Out.ColorPack = PackColor(Sprite.Modulate);
-            Out.EntityID  = Entity.Value;
-            Out.Flags     = (Sprite.AlphaCut == ESpriteAlphaCut::Discard) ? SPRITE_FLAG_ALPHA_CUT : 0u;
-            Out.AlphaCutThreshold = Sprite.AlphaCutThreshold;
-        });
-
-        if (SpriteSortScratch.IsEmpty())
-        {
-            return;
-        }
-
-        Algo::StableSort(SpriteSortScratch, [](const FSpriteSortEntry& A, const FSpriteSortEntry& B)
-        {
-            if (A.SortOrder != B.SortOrder)
-            {
-                return A.SortOrder < B.SortOrder;
-            }
-            return A.ViewDepthSq > B.ViewDepthSq;
-        });
-
-        SpriteInstances.Reserve(SpriteSortScratch.Num());
-        for (const FSpriteSortEntry& Entry : SpriteSortScratch)
-        {
-            const uint32 First = (uint32)SpriteInstances.Num();
-            SpriteInstances.Add(Entry.Gpu);
-
-            if (!SpriteBatches.IsEmpty())
-            {
-                FFrameData::FSpriteBatch& Last = SpriteBatches.Last();
-                if (Last.TextureIndex == Entry.TextureIndex
-                    && Last.bDepthTest == Entry.bDepthTest
-                    && Last.bDoubleSided == Entry.bDoubleSided
-                    && Last.FirstInstance + Last.Count == First)
+                if (LastID != (int32)Records[Index].TextureIndex)
                 {
-                    ++Last.Count;
+                    SpriteRecords.Set.Touch(Entities[Index]);
+                }
+            }
+        }
+        SyncRecords(SpriteRecords, Context, Frame);
+
+        const TSpan<const FSpriteSource::FRecord> Records = SpriteRecords.Set.GetRecords();
+        const bool     bCullSprites = Frame.SceneGlobalData.CullData.bFrustumCull != 0u;
+        const FVector3 SpriteCamPos = Frame.ViewVolume.GetViewPosition();
+
+        // The order depends on the camera, so a still view over unchanged sprites keeps the one it has.
+        uint64 OrderKey = HashExtractValue(Frame.ViewVolume.GetViewProjectionMatrix(), SpriteRecords.Set.GetRevision());
+        OrderKey = HashExtractValue(SpriteCamPos, HashExtractValue(Frame.ViewLayers.CullMask, HashExtractValue(bCullSprites, OrderKey)));
+        if (OrderKey != SpriteOrderKey || SpriteOrder.bLost.exchange(false, std::memory_order_acq_rel))
+        {
+            SpriteOrderKey = OrderKey;
+
+            const FFrustum& SpriteFrustum = Frame.CameraFrustum;
+            SpriteSortScratch.Reset();
+            for (int32 Index = 0; Index < Records.Num(); ++Index)
+            {
+                const FSpriteSource::FRecord& Record = Records[Index];
+                if (!Frame.ViewLayers.Draws(SRenderLayerMask(Record.LayerBits)) || (bCullSprites && !SpriteFrustum.IntersectsSphere(Record.Gpu.Origin, Record.Radius)))
+                {
                     continue;
                 }
+                // A squared distance is never negative, so its bits order the way its value does.
+                const float  DepthSq = Math::LengthSquared(Record.Gpu.Origin - SpriteCamPos);
+                uint32       DepthBits;
+                Memory::Memcpy(&DepthBits, &DepthSq, sizeof(DepthBits));
+                const uint64 Order   = (uint64)((uint32)Record.SortOrder ^ 0x80000000u);
+                SpriteSortScratch.Add(FSpriteSortEntry{ (Order << 32) | (uint64)~DepthBits, (uint32)Index, 0u });
             }
 
-            FFrameData::FSpriteBatch& Batch = SpriteBatches.EmplaceGetRef();
-            Batch.TextureIndex  = Entry.TextureIndex;
-            Batch.FirstInstance = First;
-            Batch.Count         = 1;
-            Batch.bDepthTest    = Entry.bDepthTest;
-            Batch.bDoubleSided  = Entry.bDoubleSided;
+            SpriteSortSwap.SetNum(SpriteSortScratch.Num());
+            Algo::RadixSort(SpriteSortScratch.GetData(), SpriteSortSwap.GetData(), (uint64)SpriteSortScratch.Num(), [](const FSpriteSortEntry& Entry) { return Entry.Key; });
+
+            SpriteOrder.Upload.Reset();
+            SpriteOrder.Upload.Count = (uint32)SpriteSortScratch.Num();
+            SpriteBatchesRetained.Reset();
+            for (int32 Slot = 0; Slot < SpriteSortScratch.Num(); ++Slot)
+            {
+                const uint32                  Index        = SpriteSortScratch[Slot].Index;
+                const FSpriteSource::FRecord& Record       = Records[Index];
+                const bool                    bDepthTest   = (Record.StateBits & FSpriteSource::kDepthTest) != 0u;
+                const bool                    bDoubleSided = (Record.StateBits & FSpriteSource::kDoubleSided) != 0u;
+                SpriteOrder.Upload.Indices.Add((uint32)Slot);
+                SpriteOrder.Upload.Records.Add(Index);
+
+                if (!SpriteBatchesRetained.IsEmpty())
+                {
+                    FFrameData::FSpriteBatch& Last = SpriteBatchesRetained.Last();
+                    if (Last.TextureIndex == Record.TextureIndex && Last.bDepthTest == bDepthTest && Last.bDoubleSided == bDoubleSided)
+                    {
+                        ++Last.Count;
+                        continue;
+                    }
+                }
+
+                FFrameData::FSpriteBatch& Batch = SpriteBatchesRetained.EmplaceGetRef();
+                Batch.TextureIndex  = Record.TextureIndex;
+                Batch.FirstInstance = (uint32)Slot;
+                Batch.Count         = 1;
+                Batch.bDepthTest    = bDepthTest;
+                Batch.bDoubleSided  = bDoubleSided;
+            }
         }
+
+        Frame.Primitives.SpriteBatches = SpriteBatchesRetained;
     }
 
     // In the draw tasks, since the editor icons reuse what the light pass read instead of walking the lights again.
@@ -470,7 +335,6 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
         auto Transforms    = Registry.GetStorage<SGlobalTransformComponent>();
-        auto BillboardView = Registry.View<ECS::Read<SBillboardComponent>, ECS::Without<SDisabledTag>>();
 
         #if USING(WITH_EDITOR)
         if (bRecordLightIcons)
@@ -483,11 +347,10 @@ namespace Lumina
             auto AudioListenerView = Registry.View<ECS::Read<SAudioListenerComponent>, ECS::Without<SDisabledTag>>();
 
             Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch,
-                [this, &Frame, Transforms, BillboardView, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView]() -> Jobs::TTask<void>
+                [this, &Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView]() -> Jobs::TTask<void>
             {
-                ExtractBillboards(Frame, BillboardView, Transforms);
+                ExtractBillboards(Frame);
 
-                // After the component billboards, so the icons keep their place at the end of the list.
                 co_await LightsReady;
                 ExtractEditorIcons(Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView);
             });
@@ -495,30 +358,38 @@ namespace Lumina
         }
         #endif
 
-        Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [this, &Frame, BillboardView, Transforms]
+        Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [this, &Frame]
         {
-            ExtractBillboards(Frame, BillboardView, Transforms);
+            ExtractBillboards(Frame);
         });
     }
 
-    void FDefaultSceneRenderer::ExtractBillboards(FFrameData& Frame, const auto& BillboardView, const auto& Transforms)
+    void FDefaultSceneRenderer::ExtractBillboards(FFrameData& Frame)
     {
         LUMINA_PROFILE_SECTION("Process Billboard Primitives");
 
-        auto& BillboardInstances = Frame.Primitives.BillboardInstances;
-        BillboardView.ForEach([&](ECS::FEntity Entity, const SBillboardComponent& BillboardComponent)
-        {
-            if (!BillboardComponent.Texture.IsValid() || BillboardComponent.Texture->GetResourceID() < 0)
-            {
-                return;
-            }
+        FSceneRecordContext Context;
+        BillboardRecords.Set.Sync(Context);
 
-            FBillboardInstance& Billboard   = BillboardInstances.EmplaceGetRef();
-            Billboard.TextureIndex          = BillboardComponent.Texture->GetResourceID();
-            Billboard.Position              = Transforms.Read(Entity).GetLocation();
-            Billboard.Size                  = BillboardComponent.Scale;
-            Billboard.EntityID              = Entity.Value;
-        });
+        // A texture streams or reloads with no tick on the billboard, and runs of one texture are checked once.
+        const TSpan<const FBillboardSource::FRecord> Records  = BillboardRecords.Set.GetRecords();
+        const TSpan<const ECS::FEntity>              Entities = BillboardRecords.Set.GetEntities();
+        const CTexture* LastTexture = nullptr;
+        int32           LastID      = -1;
+        for (int32 Index = 0; Index < Records.Num(); ++Index)
+        {
+            const FBillboardSource::FRecord& Record = Records[Index];
+            if (Record.Texture != LastTexture)
+            {
+                LastTexture = Record.Texture;
+                LastID      = Record.Texture->GetResourceID();
+            }
+            if (LastID != (int32)Record.Gpu.TextureIndex)
+            {
+                BillboardRecords.Set.Touch(Entities[Index]);
+            }
+        }
+        SyncRecords(BillboardRecords, Context, Frame);
     }
 
 #if USING(WITH_EDITOR)
@@ -689,213 +560,122 @@ namespace Lumina
 #endif
     }
 
-    FDefaultSceneRenderer::FDecalMaterialState FDefaultSceneRenderer::FindOrResolveDecalMaterial(CMaterialInterface* Material)
+    void FDefaultSceneRenderer::ExtractDecals(FFrameData& Frame)
     {
-        if (Material == nullptr)
-        {
-            return {};
-        }
-        if (const int32* Found = DecalMaterialLookup.Find(Material))
-        {
-            return DecalMaterialStates[*Found];
-        }
-
-        FDecalMaterialState State;
-        FShaderH DecalVS;
-        FShaderH DecalPS;
-        // Textures load on demand, and a decal drawn on the placeholder would stamp the missing-texture color onto the world.
-        if (Material->ResolveDomainShaders(EMaterialType::Decal, DecalVS, DecalPS) && Material->RequestTexturesResolved())
-        {
-            State.ShaderOwner   = Material->GetMaterial();
-            State.MaterialIndex = Material->GetMaterialIndex();
-            State.bUsable       = State.MaterialIndex >= 0;
-        }
-
-        DecalMaterialLookup.Add(Material, DecalMaterialStates.Add(State));
-        return State;
-    }
-
-    void FDefaultSceneRenderer::ExtractDecals(FFrameData& Frame, const auto& DecalView, const auto& Transforms)
-    {
-        using namespace SceneRendererExtractPrimitivesInternal;
-
         LUMINA_PROFILE_SECTION("Extract Decals");
 
-        Frame.Primitives.DecalExtracts.Reset();
         Frame.Primitives.DecalBatches.Reset();
-        DecalSortScratch.Reset();
-        DecalMaterialStates.Reset();
-        DecalMaterialLookup.Reset();
+        Frame.Primitives.DecalWorldTime = (float)World->GetTimeSinceWorldCreation();
+        DecalMaterials.Reset();
 
-        const float WorldTime = (float)World->GetTimeSinceWorldCreation();
+        FSceneRecordContext Context;
+        Context.DecalMaterials = &DecalMaterials;
+        DecalRecords.Set.Sync(Context);
 
-        uint32 Visited = 0;
-        DecalView.ForEach([&](ECS::FEntity Entity, const SDecalComponent& Decal)
+        // A material recompiles, reloads or finishes streaming with no tick on the decal, so each record is checked against what it resolves to now.
         {
-            ++Visited;
-            FDecalExtractCache& Cache = DecalCache.FindOrAdd(Entity);
-            Cache.SeenSerial = ExtractSerial;
-
-            if (!Frame.ViewLayers.Draws(Decal.RenderLayers))
+            const TSpan<const FDecalSource::FRecord> Records  = DecalRecords.Set.GetRecords();
+            const TSpan<const ECS::FEntity>          Entities = DecalRecords.Set.GetEntities();
+            for (int32 Index = 0; Index < Records.Num(); ++Index)
             {
-                return;
+                const FDecalSource::FRecord&         Record = Records[Index];
+                const FDecalMaterialResolver::FState State  = DecalMaterials.Resolve(Record.Material);
+                if (!State.bUsable || State.ShaderOwner != Record.ShaderOwner || (uint32)State.MaterialIndex != Record.Gpu.MaterialIndex)
+                {
+                    DecalRecords.Set.Touch(Entities[Index]);
+                }
             }
+        }
+        SyncRecords(DecalRecords, Context, Frame);
 
-            const float LifetimeFade = DecalLifetimeFade(Decal, WorldTime);
-            if (LifetimeFade <= 0.0f)
-            {
-                return;
-            }
-
-            const FDecalMaterialState Material = FindOrResolveDecalMaterial(Decal.DecalMaterial.Get());
-            if (!Material.bUsable)
-            {
-                return;
-            }
-
-            // Transforms carry no change ticks, so the cheap key is checked every frame and only the inverse is cached.
-            const FTransform& WorldTransform = Transforms.Read(Entity).Transform;
-            const uint64      Key            = DecalBoxKey(WorldTransform, Decal.Size);
-            if (!Cache.bValid || Cache.Key != Key)
-            {
-                Cache.DecalToWorld = Math::Scale(WorldTransform.GetMatrix(), Decal.Size);
-                Cache.WorldToDecal = Math::Inverse(Cache.DecalToWorld);
-                Cache.Key          = Key;
-                Cache.bValid       = true;
-            }
-
-            FGPUDecal Item;
-            Item.DecalToWorld   = Cache.DecalToWorld;
-            Item.WorldToDecal   = Cache.WorldToDecal;
-            Item.FadeAngleCos   = Math::Cos(Math::Radians(Math::Clamp(Decal.FadeAngle, 0.0f, 89.9f)));
-            Item.Opacity        = Math::Clamp(Decal.Opacity * Decal.Modulate.w, 0.0f, 1.0f) * LifetimeFade;
-            Item.MaterialIndex  = (uint32)Material.MaterialIndex;
-            Item.EmissionEnergy = Math::Max(Decal.EmissionEnergy, 0.0f);
-            Item.UVTransform    = DecalAtlasTransform(Decal);
-            Item.Modulate       = FVector4(Decal.Modulate.x, Decal.Modulate.y, Decal.Modulate.z, Math::Clamp(Decal.AlbedoMix, 0.0f, 1.0f));
-            Item.Fades          = FVector4(Decal.bDistanceFade ? Math::Max(Decal.DistanceFadeBegin, 0.0f) : -1.0f,
-                                           Math::Max(Decal.DistanceFadeLength, 0.0f),
-                                           Math::Clamp(Decal.UpperFade, 0.0f, 1.0f), Math::Clamp(Decal.LowerFade, 0.0f, 1.0f));
-
-            DecalSortScratch.Emplace(Material.ShaderOwner, Decal.SortOrder, Item);
-        });
-
-        SweepUnseenExtractCache(DecalCache, ExtractSerial, Visited);
-
-        // Sort order decides first, so materials interleave exactly, and runs of one material within an order still batch.
-        Algo::StableSort(DecalSortScratch, [](const FDecalSortEntry& A, const FDecalSortEntry& B)
+        const TSpan<const FDecalSource::FRecord> Records  = DecalRecords.Set.GetRecords();
+        const TSpan<const ECS::FEntity>          Entities = DecalRecords.Set.GetEntities();
+        uint64 OrderKey = HashExtractValue(Frame.ViewLayers.CullMask, (uint64)Records.Num());
+        for (int32 Index = 0; Index < Records.Num(); ++Index)
         {
-            if (A.SortOrder != B.SortOrder)
-            {
-                return A.SortOrder < B.SortOrder;
-            }
-            return A.ShaderOwner < B.ShaderOwner;
-        });
+            const FDecalSource::FRecord& Record = Records[Index];
+            OrderKey = HashExtractValue(Entities[Index].Value, HashExtractValue(Record.ShaderOwner, HashExtractValue(Record.SortOrder, HashExtractValue(Record.LayerBits, OrderKey))));
+        }
 
-        Frame.Primitives.DecalExtracts.Reserve(DecalSortScratch.Num());
-        CMaterial* PrevOwner = nullptr;
-        for (int32 i = 0; i < DecalSortScratch.Num(); ++i)
+        if (OrderKey != DecalOrderKey || DecalOrder.bLost.exchange(false, std::memory_order_acq_rel))
         {
-            Frame.Primitives.DecalExtracts.Add(DecalSortScratch[i].Gpu);
+            DecalOrderKey = OrderKey;
 
-            CMaterial* Owner = DecalSortScratch[i].ShaderOwner;
-            if (Owner == PrevOwner && !Frame.Primitives.DecalBatches.IsEmpty())
+            TVector<uint32>& Order = DecalOrderScratch;
+            Order.Reset();
+            for (int32 Index = 0; Index < Records.Num(); ++Index)
             {
-                Frame.Primitives.DecalBatches.Last().Count++;
+                if (Frame.ViewLayers.Draws(SRenderLayerMask(Records[Index].LayerBits)))
+                {
+                    Order.Add((uint32)Index);
+                }
             }
-            else
+
+            // Sort order decides first, so materials interleave exactly, and runs of one material within an order still batch.
+            Algo::StableSort(Order, [&](uint32 A, uint32 B)
             {
-                FFrameData::FDecalBatch& Batch = Frame.Primitives.DecalBatches.EmplaceGetRef();
-                Batch.Shaders.VertexShader = Owner->GetVertexShader();
-                Batch.Shaders.PixelShader  = Owner->GetPixelShader();
-                Batch.FirstInstance        = i;
-                Batch.Count                = 1u;
-                PrevOwner                  = Owner;
+                if (Records[A].SortOrder != Records[B].SortOrder)
+                {
+                    return Records[A].SortOrder < Records[B].SortOrder;
+                }
+                return Records[A].ShaderOwner < Records[B].ShaderOwner;
+            });
+
+            DecalOrder.Upload.Reset();
+            DecalOrder.Upload.Count = (uint32)Order.Num();
+            DecalRuns.Reset();
+            for (int32 Slot = 0; Slot < Order.Num(); ++Slot)
+            {
+                DecalOrder.Upload.Indices.Add((uint32)Slot);
+                DecalOrder.Upload.Records.Add(Order[Slot]);
+
+                CMaterial* Owner = Records[Order[Slot]].ShaderOwner;
+                if (!DecalRuns.IsEmpty() && DecalRuns.Last().ShaderOwner == Owner)
+                {
+                    DecalRuns.Last().Count++;
+                }
+                else
+                {
+                    DecalRuns.Add(FDecalRun{ Owner, (uint32)Slot, 1u });
+                }
             }
+        }
+
+        // Shader handles are read every frame, since a recompile swaps them under an unchanged order.
+        for (const FDecalRun& Run : DecalRuns)
+        {
+            FFrameData::FDecalBatch& Batch = Frame.Primitives.DecalBatches.EmplaceGetRef();
+            Batch.Shaders.VertexShader = Run.ShaderOwner->GetVertexShader();
+            Batch.Shaders.PixelShader  = Run.ShaderOwner->GetPixelShader();
+            Batch.FirstInstance        = Run.First;
+            Batch.Count                = Run.Count;
         }
     }
 
-    void FDefaultSceneRenderer::ExtractWater(FFrameData& Frame, const auto& WaterView, const auto& Transforms)
+    void FDefaultSceneRenderer::ExtractWater(FFrameData& Frame)
     {
         LUMINA_PROFILE_SECTION("Extract Water");
 
-        Frame.Water.Surfaces.Reset();
+        FSceneRecordContext Context;
+        SyncRecords(WaterRecords, Context, Frame);
+
+        Frame.Water.GridResolutions.Reset();
         Frame.Water.bUnderwaterActive = false;
 
-        const FVector4& CamLoc = Frame.SceneGlobalData.CameraData.Location;
-        const FVector3  CameraPos = FVector3(CamLoc.x, CamLoc.y, CamLoc.z);
-
-        // Track the nearest water surface above the camera (largest local.y still below the plane).
-        float BestUnderwaterLocalY = -1.0e30f;
-
-        auto ResolveTexture = [](const TStrongObjectPtr<CTexture>& Tex) -> uint32
+        // The nearest surface above the camera is the largest local height still below the plane.
+        const FVector3 CameraPos            = Frame.ViewVolume.GetViewPosition();
+        float          BestUnderwaterLocalY = -1.0e30f;
+        for (const FWaterSource::FRecord& Water : WaterRecords.Set.GetRecords())
         {
-            const CTexture* T = Tex.Get();
-            const int32 ID = T ? T->GetResourceID() : -1;
-            return ID >= 0 ? (uint32)ID : Constants::kIndexNoneU32;
-        };
+            Frame.Water.GridResolutions.Add(Water.Body.Surface.GridResolution);
 
-        WaterView.ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water)
-        {
-            const SGlobalTransformComponent& Transform = Transforms.Read(Entity);
-
-            FGPUWater Item    = {};
-            Item.WaterToWorld = WaterToWorld(Water, Transform.GetMatrix());
-            Item.WorldToWater = Math::Inverse(Item.WaterToWorld);
-
-            Item.ShallowColor = FVector4(Water.ShallowColor, 1.0f);
-            Item.DeepColor    = FVector4(Water.DeepColor, 1.0f);
-            Item.FoamColor    = FVector4(Water.FoamColor, 1.0f);
-
-            FVector2    Wind    = Water.WindDirection;
-            const float WindLen = Math::Sqrt(Wind.x * Wind.x + Wind.y * Wind.y);
-            Wind = (WindLen > 1e-4f) ? FVector2(Wind.x / WindLen, Wind.y / WindLen) : FVector2(1.0f, 0.0f);
-
-            Item.WindAndWave    = FVector4(Wind.x, Wind.y, Water.WindSpeed, Water.WaveAmplitude);
-            Item.WaveParams     = FVector4(Math::Clamp(Water.Choppiness, 0.0f, 1.0f),
-                                           Math::Max(Water.WaveLength, 0.5f),
-                                           (float)Math::Clamp(Water.WaveCount, 1, 8),
-                                           Math::Clamp(Water.DetailStrength, 0.0f, 1.0f));
-            Item.RefractReflect = FVector4(Math::Max(Water.RefractionStrength, 0.0f),
-                                           Math::Clamp(Water.ReflectionStrength, 0.0f, 1.0f),
-                                           Math::Clamp(Water.Roughness, 0.0f, 1.0f),
-                                           Math::Max(Water.FresnelPower, 1.0f));
-            Item.FoamAbsorb     = FVector4(Math::Max(Water.ShorelineFoamWidth, 0.0f),
-                                           Math::Clamp(Water.CrestFoamAmount, 0.0f, 1.0f),
-                                           Math::Max(Water.DepthFadeDistance, 0.01f),
-                                           Math::Max(Water.AbsorptionScale, 0.0f));
-            Item.SSRSpecOpacity = FVector4(Math::Max(Water.SSRMaxDistance, 1.0f),
-                                           (float)Math::Clamp(Water.SSRStepCount, 8, 128),
-                                           Math::Max(Water.SpecularIntensity, 0.0f),
-                                           Math::Clamp(Water.Opacity, 0.0f, 1.0f));
-            Item.DetailParams   = FVector4(Math::Max(Water.DetailTileSize, 0.01f),
-                                           Math::Max(Water.DetailScrollSpeed, 0.0f),
-                                           Math::Max(Water.FoamTiling, 0.01f),
-                                           Math::Max(Water.FoamIntensity, 0.0f));
-
-            Item.InteractionParams = FVector4(Water.bInteractive ? Math::Max(Water.InteractionRippleScale, 0.0f) : 0.0f,
-                                              Water.bInteractive ? Math::Max(Water.InteractionFoamScale, 0.0f) : 0.0f,
-                                              Math::Max(Water.RainRippleScale, 0.0f), 0.0f);
-            Item.DetailNormalIndex = ResolveTexture(Water.DetailNormalMap);
-            Item.FoamTextureIndex  = ResolveTexture(Water.FoamTexture);
-            Item.GridResolution    = (uint32)Math::Clamp(Water.GridResolution, 2, 512);
-            const float BodyWidth  = Math::Max(Math::Max(Water.Extent.x, Water.Extent.y), 1.0f);
-            Item.HorizonScale      = Math::Max(Water.HorizonExtent / BodyWidth, 1.0f);
-
-            Frame.Water.Surfaces.Add(Item);
-            const FVector4 LocalCam = Item.WorldToWater * FVector4(CameraPos, 1.0f);
-            if (Math::Abs(LocalCam.x) <= 0.5f && Math::Abs(LocalCam.z) <= 0.5f &&
-                LocalCam.y < 0.0f && LocalCam.y > BestUnderwaterLocalY)
+            const FVector4 LocalCam = Water.Body.Surface.WorldToWater * FVector4(CameraPos, 1.0f);
+            if (Math::Abs(LocalCam.x) <= 0.5f && Math::Abs(LocalCam.z) <= 0.5f && LocalCam.y < 0.0f && LocalCam.y > BestUnderwaterLocalY)
             {
-                BestUnderwaterLocalY = LocalCam.y;
-
-                const FVector3 SurfaceCenter = Transform.GetLocation();
+                BestUnderwaterLocalY          = LocalCam.y;
                 Frame.Water.bUnderwaterActive = true;
-                Frame.Water.Underwater.PlaneNormalAndHeight = FVector4(0.0f, 1.0f, 0.0f, SurfaceCenter.y);
-                Frame.Water.Underwater.FogColorDensity      = FVector4(Water.UnderwaterFogColor, Math::Max(Water.UnderwaterFogDensity, 0.0f));
-                Frame.Water.Underwater.TintDistortion       = FVector4(Water.UnderwaterTint, Math::Max(Water.UnderwaterDistortion, 0.0f));
-                Frame.Water.Underwater.DeepColor            = FVector4(Water.DeepColor, 0.0f);
+                Frame.Water.Underwater        = Water.Underwater;
             }
-        });
+        }
     }
 }

@@ -8,6 +8,7 @@
 namespace Lumina
 {
     class CTexture;
+    struct STerrainComponent;
 
     REFLECT(Component, Category = "Rendering")
     struct RUNTIME_API SWaterComponent
@@ -93,6 +94,18 @@ namespace Lumina
         PROPERTY(Editable, Category = "Water|Refraction", ClampMin = 0.0f, ClampMax = 0.5f, Delta = 0.001f)
         float RefractionStrength = 0.04f;
 
+        // Depth over terrain, in wave amplitudes, inside which the swell dies away toward the waterline, and 0 lets waves ignore the shore.
+        PROPERTY(Editable, Category = "Water|Shore", ClampMin = 0.0f, ClampMax = 16.0f)
+        float ShoalDepthScale = 4.0f;
+
+        // Height, in wave amplitudes, of the breakers that roll in along a shore's depth contours.
+        PROPERTY(Editable, Category = "Water|Shore", ClampMin = 0.0f, ClampMax = 2.0f)
+        float BreakerScale = 0.3f;
+
+        // How strongly sunlight focused by the waves patterns a bed seen through shallow water, and 0 turns it off.
+        PROPERTY(Editable, Category = "Water|Refraction", ClampMin = 0.0f, ClampMax = 4.0f)
+        float CausticStrength = 1.0f;
+
         /** Overall reflection intensity (SSR + sky fallback). */
         PROPERTY(Editable, Category = "Water|Reflection", ClampMin = 0.0f, ClampMax = 1.0f)
         float ReflectionStrength = 1.0f;
@@ -111,7 +124,7 @@ namespace Lumina
 
         /** SSR ray-march step count; higher resolves more but costs more. */
         PROPERTY(Editable, Category = "Water|Reflection", ClampMin = 8, ClampMax = 128)
-        int32 SSRStepCount = 32;
+        int32 SSRStepCount = 16;
 
 
         // Strength of the sun glint on the wave normals, which the sun's shadow darkens.
@@ -183,8 +196,57 @@ namespace Lumina
     // The body's plane spans half a unit either side of its origin, so its extent is folded into the entity's XZ scale.
     RUNTIME_API FMatrix4 WaterToWorld(const SWaterComponent& Water, const FMatrix4& EntityWorld);
 
-    // Height above the plane of the swell the water mesh carries at a world point, matching WaterDisplacement in Includes/Water.slang.
+    // One wave of a body's series, byte-identical to FWaterWave in Includes/Water.slang.
+    struct FWaterWave
+    {
+        FVector2 Direction    = FVector2(1.0f, 0.0f);
+        float    K            = 0.0f;
+        float    Amplitude    = 0.0f;
+        float    Omega        = 0.0f;
+        float    Phase        = 0.0f;
+        float    Chop         = 0.0f;
+        float    TailVariance = 0.0f;
+    };
+    static_assert(sizeof(FWaterWave) == 32, "FWaterWave layout must match Includes/Water.slang");
+
+    // Waves in a body's whole series, of which the mesh carries the longest and the rest only shade.
+    constexpr int32 kWaterMaxWaves = 40;
+
+    // Breaker crests standing across the shoal band at once, and the seconds between two reaching the waterline.
+    constexpr float kWaterBreakerTurns  = 3.0f;
+    constexpr float kWaterBreakerPeriod = 5.0f;
+
+    RUNTIME_API int32 WaterGeometryWaveCount(const SWaterComponent& Water);
+
+    // The series the shaders draw and floating bodies ride, longest wave first, filling as many as OutWaves holds.
+    RUNTIME_API void BuildWaterWaves(const SWaterComponent& Water, TSpan<FWaterWave> OutWaves);
+
+    // Height above the plane of the swell the water mesh carries at a world point.
     RUNTIME_API float WaterWaveHeight(const SWaterComponent& Water, float WorldX, float WorldZ, float Time);
 
     RUNTIME_API FVector3 WaterWaveNormal(const SWaterComponent& Water, float WorldX, float WorldZ, float Time);
+
+    // Depth of water over terrain inside which the swell dies away, zero when the body ignores its shore.
+    RUNTIME_API float WaterShoalDepth(const SWaterComponent& Water);
+
+    // Share of the open-water swell left over a bed this deep, matching ShoreSwell in Includes/Water.slang.
+    RUNTIME_API float WaterShoreSwell(const SWaterComponent& Water, float BedDepth);
+
+    // The terrains of one update, gathered once so wave queries can damp the swell toward a shore as the shaders do.
+    struct RUNTIME_API FWaterBeds
+    {
+        void Add(const STerrainComponent& Terrain, const FVector3& Origin);
+
+        // Share of the swell left at a point of a body whose plane stands at PlaneY.
+        float Swell(const SWaterComponent& Water, float PlaneY, float WorldX, float WorldZ) const;
+
+    private:
+
+        struct FBed
+        {
+            const STerrainComponent* Terrain;
+            FVector3                 Origin;
+        };
+        TInlineVector<FBed, 8> Beds;
+    };
 }

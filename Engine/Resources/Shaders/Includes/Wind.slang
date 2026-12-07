@@ -79,10 +79,10 @@ FWindResult ComputeWind(
     Dir = DirLen2 > 1e-6 ? Dir * rsqrt(DirLen2) : float3(1.0, 0.0, 0.0);
 
     // Keying phase on dot(WorldPos, Dir) makes a field ripple in bands instead of swelling together.
-    float Gust    = 0.5 + 0.5 * sin(dot(WorldPos, Dir) * Frequency * 0.25 - T * 0.6 + Phase);
+    float Gust    = 0.5 + 0.5 * sin(dot(RenderToWorld(WorldPos), Dir) * Frequency * 0.25 - T * 0.6 + Phase);
     float GustAmp = lerp(1.0, Gust, saturate(Gustiness));
 
-    Result.Noise = WindTurbulence(WorldPos, T, Frequency, Lacunarity, Gain, Octaves, Phase);
+    Result.Noise = WindTurbulence(RenderToWorld(WorldPos), T, Frequency, Lacunarity, Gain, Octaves, Phase);
 
     float Bend = Result.Noise * GustAmp;
 

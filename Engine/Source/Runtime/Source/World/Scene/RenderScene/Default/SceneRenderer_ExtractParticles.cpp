@@ -12,25 +12,6 @@ namespace Lumina
             return (Mesh != nullptr && Mesh->IsGeometryResident()) ? Mesh->GetMeshBuffers().MeshletHeaderSlot : 0u;
         }
 
-        // Rigid, so the axes stay unit length and the entity's scale moves into the extent.
-        FParticleShapeGPU MakeParticleShape(const SGlobalTransformComponent& Transform, EParticleShapeType Shape, const FVector3& Extent)
-        {
-            const FTransform& World = Transform.Transform;
-            const FVector3 Scale = World.GetScale();
-
-            // Scaled then normalized, so a negative scale flips its axis the way the matrix column does.
-            FParticleShapeGPU Out;
-            Out.Center = FVector4(World.GetLocation(), (float)Shape);
-            Out.AxisX  = FVector4(Math::Normalize(World.TransformVector(FVector3(1.0f, 0.0f, 0.0f))), 0.0f);
-            Out.AxisY  = FVector4(Math::Normalize(World.TransformVector(FVector3(0.0f, 1.0f, 0.0f))), 0.0f);
-            Out.AxisZ  = FVector4(Math::Normalize(World.TransformVector(FVector3(0.0f, 0.0f, 1.0f))), 0.0f);
-            Out.Extent = Shape == EParticleShapeType::Sphere
-                ? FVector4(Extent.x * Math::Max(Math::Max(Scale.x, Scale.y), Scale.z), 0.0f, 0.0f, 0.0f)
-                : FVector4(Extent * Scale, 0.0f);
-            Out.Params = FVector4(0.0f);
-            return Out;
-        }
-
         // A grid copy replaces only that emitter's last one, since a frame with no new copy keeps the old.
         void MergeGridSnapshots(SParticleSystemComponent& Component, TVector<FParticleGridSnapshot>& Grids)
         {
@@ -61,17 +42,15 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
         auto Transforms      = Registry.GetStorage<SGlobalTransformComponent>();
-        auto AttractorView   = Registry.View<ECS::Read<SParticleAttractorComponent>, ECS::Without<SDisabledTag>>();
-        auto ColliderView    = Registry.View<ECS::Read<SParticleColliderComponent>, ECS::Without<SDisabledTag>>();
         auto ParticleAllView = Registry.View<ECS::Read<SParticleSystemComponent>>();
         auto ParticleView    = Registry.View<ECS::Write<SParticleSystemComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [=, this, &Frame]() -> Jobs::TTask<void>
         {
 
-            co_await Jobs::Fork([this, &Frame, AttractorView, ColliderView, Transforms]
+            co_await Jobs::Fork([this, &Frame]
             {
-                ExtractParticleFields(Frame, AttractorView, ColliderView, Transforms);
+                ExtractParticleFields(Frame);
             });
             co_await Jobs::Call([this, &Frame, ParticleAllView, ParticleView, Transforms]
             {
@@ -83,30 +62,12 @@ namespace Lumina
         });
     }
 
-    void FDefaultSceneRenderer::ExtractParticleFields(FFrameData& Frame, const auto& AttractorView, const auto& ColliderView, const auto& Transforms)
+    void FDefaultSceneRenderer::ExtractParticleFields(FFrameData& Frame)
     {
-        using namespace SceneRendererExtractParticlesInternal;
-
         LUMINA_PROFILE_SECTION("Extract Particle Fields");
-
-        Frame.Extracts.ParticleAttractors.Reset();
-        AttractorView.ForEach([&](ECS::FEntity Entity, const SParticleAttractorComponent& Attractor)
-        {
-            if (Attractor.bEnabled && Attractor.Strength != 0.0f)
-            {
-                FParticleShapeGPU& Shape = Frame.Extracts.ParticleAttractors.EmplaceGetRef(MakeParticleShape(Transforms.Read(Entity), Attractor.Shape, Attractor.Extent));
-                Shape.Params = FVector4(Attractor.Strength, Attractor.Attenuation, Attractor.Directionality, 0.0f);
-            }
-        });
-
-        Frame.Extracts.ParticleColliders.Reset();
-        ColliderView.ForEach([&](ECS::FEntity Entity, const SParticleColliderComponent& Collider)
-        {
-            if (Collider.bEnabled)
-            {
-                Frame.Extracts.ParticleColliders.Add(MakeParticleShape(Transforms.Read(Entity), Collider.Shape, Collider.Extent));
-            }
-        });
+        FSceneRecordContext Context;
+        SyncRecords(ParticleAttractorRecords, Context, Frame);
+        SyncRecords(ParticleColliderRecords, Context, Frame);
     }
 
     void FDefaultSceneRenderer::ExtractParticles(FFrameData& Frame, const auto& ParticleView, const auto& Transforms)

@@ -7,11 +7,13 @@
 #include "Containers/Vector.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "GUID/GUID.h"
+#include "Memory/SmartPtr.h"
 #include "World/ECS/Registry.h"
 
 namespace Lumina
 {
     class CEdNodeGraph;
+    class IUndoableCommand;
     class CObject;
     class CPrefab;
     class CStruct;
@@ -88,6 +90,8 @@ namespace Lumina::SessionOps
 
     EDITOR_API bool RunTransacted(FName Label, const TFunction<void()>& Mutate, FString& OutError, TVector<ECS::FEntity> Edited = {});
     EDITOR_API bool RunCreationTransacted(FName Label, const TFunction<void()>& Mutate, FString& OutError);
+    // Adds a step of its own to the transaction a Run call has open, for state the scene snapshot does not hold.
+    EDITOR_API void RecordCommand(TUniquePtr<IUndoableCommand> Command);
     EDITOR_API bool RunDestroyTransacted(FName Label, const TVector<ECS::FEntity>& Doomed,
         const TFunction<void()>& Mutate, FString& OutError);
     // Runs the target editor's own setup on an entity created inside RunCreationTransacted, as its create menu would.

@@ -20,6 +20,7 @@ struct FTerrainShadingCache
     float           Mip;
     FTerrainMipPair Pair;
     float4          Weights;
+    float4          HighWeights;
     bool            bPair;
     bool            bWeights;
 };
@@ -43,15 +44,25 @@ float3 TerrainSampleNormalAt(float2 HeightUV)
     return TerrainPairNormal(TerrainArgs(), TerrainShadingPair(HeightUV), TerrainHeightUVToSample(HeightUV));
 }
 
-float4 TerrainSampleWeightsAt(float2 HeightUV)
+struct FTerrainLayerWeights
+{
+    float4 Low;
+    float4 High;
+};
+
+FTerrainLayerWeights TerrainSampleWeightsAt(float2 HeightUV)
 {
     const FTerrainMipPair Pair = TerrainShadingPair(HeightUV);
     if (!GTerrainShading.bWeights)
     {
-        GTerrainShading.Weights  = TerrainPairWeights(TerrainArgs(), Pair, TerrainHeightUVToSample(HeightUV));
-        GTerrainShading.bWeights = true;
+        GTerrainShading.Weights     = TerrainPairWeights(TerrainArgs(), Pair, TerrainHeightUVToSample(HeightUV));
+        GTerrainShading.HighWeights = TerrainPairHighWeights(TerrainArgs(), Pair, TerrainHeightUVToSample(HeightUV));
+        GTerrainShading.bWeights    = true;
     }
-    return GTerrainShading.Weights;
+    FTerrainLayerWeights Out;
+    Out.Low  = GTerrainShading.Weights;
+    Out.High = GTerrainShading.HighWeights;
+    return Out;
 }
 
 // A border vertex the coarser neighbor across its edge skips moves onto that neighbor's edge, so the two meet without a crack.
@@ -78,26 +89,43 @@ void TerrainSnapToNeighbor(uint NeighborLevel, uint Level, int2 Sample, int2 Axi
 }
 
 // Layer 0 fills unpainted weight, else a tiny edge weight would renormalize to 100% and leave hard stroke edges.
-float4 GetTerrainLayerWeights4(float2 HeightUV)
+FTerrainLayerWeights GetTerrainLayerWeights8(float2 HeightUV)
 {
-    const float4 Painted = TerrainSampleWeightsAt(HeightUV);
-    float4 W = float4(0.0, 0.0, 0.0, 0.0);
-    int Count = min(GetTerrainLayerCount(), 4);
+    const FTerrainLayerWeights Painted = TerrainSampleWeightsAt(HeightUV);
+    FTerrainLayerWeights W;
+    W.Low  = float4(0.0, 0.0, 0.0, 0.0);
+    W.High = float4(0.0, 0.0, 0.0, 0.0);
+    const int Count = min(GetTerrainLayerCount(), 8);
     [unroll] for (int i = 0; i < 4; ++i)
     {
         if (i < Count)
         {
-            W[i] = Painted[i];
+            W.Low[i] = Painted.Low[i];
+        }
+        if (i + 4 < Count)
+        {
+            W.High[i] = Painted.High[i];
         }
     }
-    float Total = W.x + W.y + W.z + W.w;
+    float Total = dot(W.Low, float4(1.0, 1.0, 1.0, 1.0)) + dot(W.High, float4(1.0, 1.0, 1.0, 1.0));
     if (Total < 1.0)
     {
-        W[0] += 1.0 - Total;
+        W.Low[0] += 1.0 - Total;
         Total = 1.0;
     }
-    W /= Total;
+    W.Low  /= Total;
+    W.High /= Total;
     return W;
+}
+
+float4 GetTerrainLayerWeights4(float2 HeightUV)
+{
+    return GetTerrainLayerWeights8(HeightUV).Low;
+}
+
+float4 GetTerrainLayerWeightsHigh4(float2 HeightUV)
+{
+    return GetTerrainLayerWeights8(HeightUV).High;
 }
 
 struct FTerrainVertex
@@ -213,4 +241,11 @@ float3 BlendTerrainLayers4(float3 Layer0, float3 Layer1, float3 Layer2, float3 L
 {
     float4 W = GetTerrainLayerWeights4(HeightUV);
     return Layer0 * W.x + Layer1 * W.y + Layer2 * W.z + Layer3 * W.w;
+}
+
+float3 BlendTerrainLayers8(float3 Layer0, float3 Layer1, float3 Layer2, float3 Layer3, float3 Layer4, float3 Layer5, float3 Layer6, float3 Layer7, float2 HeightUV)
+{
+    const FTerrainLayerWeights W = GetTerrainLayerWeights8(HeightUV);
+    return Layer0 * W.Low.x + Layer1 * W.Low.y + Layer2 * W.Low.z + Layer3 * W.Low.w
+         + Layer4 * W.High.x + Layer5 * W.High.y + Layer6 * W.High.z + Layer7 * W.High.w;
 }

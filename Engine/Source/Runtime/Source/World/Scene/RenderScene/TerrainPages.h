@@ -59,8 +59,9 @@ namespace Lumina
         RUNTIME_API void SelectWanted(const FTerrainPageLayout& Layout, const TVector<FVector2>& NodeBounds, const FTerrainPageView& View,
                                       TVector<FTerrainPageRequest>& Out);
 
-        // Heights as 16-bit UNORM, normals as RG8 XZ and the first four layer weights as RGBA8, border included and clamped at the map edge.
-        RUNTIME_API void Build(const FTerrainStore& Store, const FTerrainPageLayout& Layout, uint32 Node, uint16* OutHeights, uint16* OutNormals, uint32* OutWeights);
+        // Heights as 16-bit UNORM, normals as RG8 XZ and layer weights as two RGBA8 texels of four layers each, border included and clamped at the map edge.
+        RUNTIME_API void Build(const FTerrainStore& Store, const FTerrainPageLayout& Layout, uint32 Node, uint16* OutHeights, uint16* OutNormals,
+                               uint32* OutWeights, uint32* OutHighWeights);
     }
 
     // One terrain's page table, mirrored to the GPU by the renderer.
@@ -104,6 +105,7 @@ namespace Lumina
         TVector<uint16> UploadHeights;
         TVector<uint16> UploadNormals;
         TVector<uint32> UploadWeights;
+        TVector<uint32> UploadHighWeights;
 
     private:
 

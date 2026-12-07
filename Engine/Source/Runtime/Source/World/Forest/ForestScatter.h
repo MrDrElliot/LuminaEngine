@@ -46,6 +46,21 @@ namespace Lumina::Forest
         bool Overlaps(const FArea& Other) const { return Min.x < Other.Max.x && Other.Min.x < Max.x && Min.y < Other.Max.y && Other.Min.y < Max.y; }
     };
 
+    // Ground a terrain modifier keeps bare, as a line with a reach at each point or as a closed outline with a reach past it.
+    struct RUNTIME_API FClearing
+    {
+        TVector<FVector2> Points;
+        TVector<float>    Reach;
+        bool              bFilled = false;
+        FArea             Bounds;
+        // Changes with anything above, which is how a moved clearing is told from one that stayed.
+        uint64            Hash = 0;
+
+        // Fills Bounds and Hash from the points.
+        void Seal();
+        bool Contains(float X, float Z) const;
+    };
+
     // One painted square of ground, copied out of the component so workers can read it.
     struct FPaintChunk
     {
@@ -97,6 +112,8 @@ namespace Lumina::Forest
         uint64                            Hash      = 0;
         // Left out of Hash, since a stroke only rebuilds the tiles under the chunks DiffPaint finds changed.
         TSharedPtr<const FPaint>          Paint;
+        // Left out of Hash as well, since a moved clearing only rebuilds the tiles under where it was and is.
+        TSharedPtr<const TVector<FClearing>> Clearings;
 
         FVector2 GetMinCorner() const { return FVector2(Center.x - Extent * 0.5f, Center.z - Extent * 0.5f); }
     };

@@ -21,7 +21,7 @@ struct FMippedTextureCubeArray
     uint MipCount()             { return Packed >> 24; }
 };
 
-// Must match FSceneRoot in SceneRenderTypes.h (672 B, scalar layout).
+// Must match FSceneRoot in SceneRenderTypes.h (656 B, scalar layout).
 struct FSceneRoot
 {
     GPUSpan<FBoneTransform>      Bones;
@@ -41,7 +41,6 @@ struct FSceneRoot
     GPUSpan<uint>                LightGrid;
     FMaterialTable               Materials;
     GPUSpan<FMaterialCollection> Collections;
-    GPUSpan<FBillboardInstance>  Billboards;
     GPUSpan<FCullView>           CullViews;
     GPUSpan<FMeshletDraw>        MeshletDrawList;
     GPUSpan<FPreSkinnedVertex>   PreSkinnedVertices;
@@ -134,7 +133,6 @@ GPUSpan<uint>                LightTileMasks()        { return GetSceneRoot().Lig
 GPUSpan<uint>                LightGrid()             { return GetSceneRoot().LightGrid; }
 FMaterialTable               Materials()             { return GetSceneRoot().Materials; }
 GPUSpan<FMaterialCollection> Collections()           { return GetSceneRoot().Collections; }
-GPUSpan<FBillboardInstance>  Billboards()            { return GetSceneRoot().Billboards; }
 GPUSpan<FCullView>           CullViews()             { return GetSceneRoot().CullViews; }
 
 // One word, where Get would fetch all 128 bytes of the view to test a flag.
@@ -594,7 +592,8 @@ float2 LightFunctionTileUV(FLight Light, FLightFunction Function, float3 L, floa
 {
     if (HasFlag(Light.Flags, ELightFlags::Directional))
     {
-        return frac(float2(dot(WorldPos, Function.Right.xyz), dot(WorldPos, Function.Up.xyz)) * Function.Right.w);
+        const float3 Absolute = WorldPos + Scene().RenderOrigin.xyz;
+        return frac(float2(dot(Absolute, Function.Right.xyz), dot(Absolute, Function.Up.xyz)) * Function.Right.w);
     }
 
     // L points at the light, so the light sees the surface along -L.
@@ -696,6 +695,40 @@ uint2    GetScreenSize()            { return Scene().ScreenSize.xy; }
 uint2    GetDisplaySize()           { return Scene().ScreenSize.zw; }
 
 float3   GetCameraPosition()        { return Scene().CameraView.CameraPosition.xyz; }
+// Every position a shader works with is in render space, which is world space minus this.
+float3   GetRenderOrigin()          { return Scene().RenderOrigin.xyz; }
+float3   WorldToRender(float3 World)   { return World - GetRenderOrigin(); }
+float3   RenderToWorld(float3 Render)  { return Render + GetRenderOrigin(); }
+// World XZ in tiles, where the origin adds only its fraction of a tile so a far position keeps its precision.
+float2   RenderToWorldTiles(float2 RenderXZ, float InvTile) { return RenderXZ * InvTile + frac(GetRenderOrigin().xz * InvTile); }
+
+// The retained scene stays in world space on the GPU, so a moving origin never rewrites it, and each reader brings what it loads across.
+FTransform3x4 RetainedToRender(FTransform3x4 Transform)
+{
+    const float3 Origin = GetRenderOrigin();
+    Transform.Row0.w -= Origin.x;
+    Transform.Row1.w -= Origin.y;
+    Transform.Row2.w -= Origin.z;
+    return Transform;
+}
+
+float4 RetainedToRender(float4 Sphere)
+{
+    return float4(WorldToRender(Sphere.xyz), Sphere.w);
+}
+
+FInstanceBlockBounds RetainedToRender(FInstanceBlockBounds Block)
+{
+    Block.Min = WorldToRender(Block.Min);
+    Block.Max = WorldToRender(Block.Max);
+    return Block;
+}
+
+FImpostorPoint RetainedToRender(FImpostorPoint Point)
+{
+    Point.Position = WorldToRender(Point.Position);
+    return Point;
+}
 float3   GetCameraUp()              { return Scene().CameraView.CameraUp.xyz;       }
 float3   GetCameraRight()           { return Scene().CameraView.CameraRight.xyz;    }
 float3   GetCameraForward()         { return Scene().CameraView.CameraForward.xyz;  }

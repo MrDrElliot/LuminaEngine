@@ -22,6 +22,17 @@ namespace Lumina
 	static_assert((uint8)EMaterialValueType::Float4        == MaterialValueOrdinal::Float4);
 	static_assert((uint8)EMaterialValueType::TextureHandle == MaterialValueOrdinal::TextureHandle);
 
+	namespace
+	{
+		// A graph sees true world positions, and the engine's own helpers take render-space ones.
+		constexpr const char* kAbsoluteWorldPosition = "RenderToWorld(WorldPosition)";
+
+		FString RenderPositionArg(const CMaterialInput* Input, const FString& Wired)
+		{
+			return Input->HasConnection() ? "WorldToRender(" + Wired + ")" : FString("WorldPosition");
+		}
+	}
+
 	FMaterialCompiler::FMaterialCompiler()
 	{
 		PixelChunks.Reserve(2000);
@@ -499,6 +510,10 @@ namespace Lumina
 		if (Fallback == "UV0" || Fallback == "float2(UV0)")
 		{
 			Alias = "UV0";
+		}
+		else if (Fallback == kAbsoluteWorldPosition)
+		{
+			Alias = "WorldPosition";
 		}
 		else if (Fallback == "WorldPosition" || Fallback == "WorldPositionExcludingOffsets" || Fallback == "VertexColor")
 		{
@@ -2676,7 +2691,7 @@ namespace Lumina
 			return;
 		}
 
-		FInputValue PositionValue  = GetTypedInputValue(Inputs.Position, "WorldPosition");
+		FInputValue PositionValue  = GetTypedInputValue(Inputs.Position, kAbsoluteWorldPosition);
 		FInputValue NormalValue    = GetTypedInputValue(Inputs.Normal, "WorldNormal");
 		FInputValue TilingValue    = GetTypedInputValue(Inputs.Tiling, 1.0f);
 		FInputValue SharpnessValue = GetTypedInputValue(Inputs.Sharpness, 4.0f);
@@ -2807,7 +2822,8 @@ namespace Lumina
 			}
 			else
 			{
-				FString Default = "WorldPosition";
+				FString Default = kAbsoluteWorldPosition;
+				const bool bPivot = bObjectOrigin && CurrentMaterialType == EMaterialType::PBR;
 				if (bObjectOrigin && CurrentMaterialType == EMaterialType::PBR)
 				{
 					ObjectPosition(Prefix + "_Pivot", Node);
@@ -2816,7 +2832,7 @@ namespace Lumina
 				const FInputValue PositionValue = GetTypedInputValue(Position, Default);
 				const FString PositionStr = PositionValue.ComponentCount >= 3 ? PositionValue.Value + ".xyz" : "float3(" + PositionValue.Value + ")";
 				AddRaw("FVirtualTextureSample " + Prefix + "_S = SampleVirtualTexture(GetMaterialTexture(MaterialIndex, " + Format("{}", Index) + "), ("
-					+ PositionStr + ").xz);\n");
+					+ (bPivot ? "WorldToRender(" + PositionStr + ")" : RenderPositionArg(Position, PositionStr)) + ").xz);\n");
 				AddRaw(ValueVar + " = " + Prefix + "_S.Value;\n");
 				AddRaw(ValidVar + " = " + Prefix + "_S.Valid;\n");
 			}
@@ -2861,7 +2877,7 @@ namespace Lumina
 		EmitDistanceFieldPreamble(*this, Node);
 
 		AddRaw("FDistanceFieldQuery " + Prefix + "_Q = QueryDistanceField(" + Prefix + "_Vol, "
-			+ Prefix + "_W2L, " + Prefix + "_Scale, " + PositionStr + ");\n");
+			+ Prefix + "_W2L, " + Prefix + "_Scale, " + RenderPositionArg(Position, PositionStr) + ");\n");
 		AddRaw(DistanceVar + " = " + Prefix + "_Q.Distance;\n");
 		AddRaw(ValidVar + " = " + Prefix + "_Q.bValid ? 1.0 : 0.0;\n");
 		// The gradient is zero on a saturated plateau, so keep the default and avoid a NaN downstream.
@@ -3025,7 +3041,7 @@ namespace Lumina
 		                           ? DirectionValue.Value + ".xyz"
 		                           : "float3(" + DirectionValue.Value + ")";
 
-		AddRaw("float3 " + Prefix + "_P = " + PositionStr + ";\n");
+		AddRaw("float3 " + Prefix + "_P = " + RenderPositionArg(Inputs.Position, PositionStr) + ";\n");
 
 		// The weather's gusts already ride in its speed, so the node's own gust envelope stays out of the way.
 		FString WindDirectionStr = DirectionStr;
@@ -3162,7 +3178,7 @@ namespace Lumina
 		                          ? PositionValue.Value + ".xyz"
 		                          : "float3(" + PositionValue.Value + ")";
 
-		GetActiveChunk().Append("FGlobalWind " + Prefix + "_W = SampleGlobalWind(" + PositionStr + ");\n");
+		GetActiveChunk().Append("FGlobalWind " + Prefix + "_W = SampleGlobalWind(" + RenderPositionArg(Position, PositionStr) + ");\n");
 		GetActiveChunk().Append(DirectionVar + " = " + Prefix + "_W.Direction;\n");
 		GetActiveChunk().Append(SpeedVar + " = " + Prefix + "_W.Speed;\n");
 		GetActiveChunk().Append(GustVar + " = " + Prefix + "_W.Gust;\n");
@@ -3207,7 +3223,7 @@ namespace Lumina
 		const FString Source = bExcludeOffsets ? FString("WorldPositionExcludingOffsets") : FString("WorldPosition");
 
 		// The camera position is frame-uniform, so subtracting it leaves the screen-space derivative alone.
-		const FString Value = bCameraRelative ? Source + " - GetCameraPosition()" : Source;
+		const FString Value = bCameraRelative ? Source + " - GetCameraPosition()" : "RenderToWorld(" + Source + ")";
 		GetActiveChunk().Append("float3 " + ID + " = " + Value + ";\n");
 
 		// Every pixel template declares this pair, exact in the deferred lane and ddx/ddy in the forward ones.
@@ -3221,7 +3237,7 @@ namespace Lumina
 			GetActiveChunk().Append("float3 " + ID + " = float3(0.0, 0.0, 0.0);\n");
 			return;
 		}
-		GetActiveChunk().Append("float3 " + ID + " = GetCameraPosition();\n");
+		GetActiveChunk().Append("float3 " + ID + " = RenderToWorld(GetCameraPosition());\n");
 		RegisterDeriv(ID, EDerivState::Zero);
 		}
 
@@ -3268,7 +3284,7 @@ namespace Lumina
 		}
 
 		const FString M = EmitInstanceModelMatrix(ID);
-		GetActiveChunk().Append("float3 " + ID + " = mul(" + M + ", float4(0.0, 0.0, 0.0, 1.0)).xyz;\n");
+		GetActiveChunk().Append("float3 " + ID + " = RenderToWorld(mul(" + M + ", float4(0.0, 0.0, 0.0, 1.0)).xyz);\n");
 		RegisterDeriv(ID, EDerivState::Zero);
 		}
 
@@ -3320,7 +3336,7 @@ namespace Lumina
 	void FMaterialCompiler::TransformPosition(const FString& ID, CMaterialGraphNode* Node, CMaterialInput* Position,
 	                                          EMaterialCoordinateSpace SourceSpace, EMaterialCoordinateSpace DestinationSpace)
 	{
-		const FInputValue PositionValue = GetTypedInputValue(Position, "WorldPosition");
+		const FInputValue PositionValue = GetTypedInputValue(Position, kAbsoluteWorldPosition);
 		const FString Source = PositionValue.ComponentCount >= 3
 		                     ? PositionValue.Value + ".xyz"
 		                     : "float3(" + PositionValue.Value + ")";
@@ -3363,7 +3379,7 @@ namespace Lumina
 		{
 		case EMaterialCoordinateSpace::Local: ToWorld = "mul(" + ModelMatrix + ", float4(" + Source + ", 1.0)).xyz"; break;
 		case EMaterialCoordinateSpace::View:  ToWorld = "mul(GetInverseCameraView(), float4(" + Source + ", 1.0)).xyz"; break;
-		default:                              ToWorld = Source; break;
+		default:                              ToWorld = RenderPositionArg(Position, Source); break;
 		}
 
 		const FString WorldVar = ID + "_W";
@@ -3380,7 +3396,7 @@ namespace Lumina
 			FromWorld = "mul(GetCameraView(), float4(" + WorldVar + ", 1.0)).xyz";
 			break;
 		default:
-			FromWorld = WorldVar;
+			FromWorld = "RenderToWorld(" + WorldVar + ")";
 			break;
 		}
 
@@ -4323,7 +4339,7 @@ namespace Lumina
 			GetActiveChunk().Append("float3 " + ID + " = float3(0.0, 0.0, 0.0);\n");
 			return;
 		}
-		GetActiveChunk().Append("float3 " + ID + " = ParticlePosition;\n");
+		GetActiveChunk().Append("float3 " + ID + " = RenderToWorld(ParticlePosition);\n");
 		RegisterDeriv(ID, EDerivState::Zero);
 		}
 
@@ -4410,20 +4426,10 @@ namespace Lumina
 			return;
 		}
 
-		if (LayerIndex > 3)
-		{
-			LayerIndex = 3;
-		}
-
-		const char* Swizzle = "x";
-		switch (LayerIndex)
-		{
-			case 0: Swizzle = "x"; break;
-			case 1: Swizzle = "y"; break;
-			case 2: Swizzle = "z"; break;
-			case 3: Swizzle = "w"; break;
-		}
-		GetActiveChunk().Append("float " + ID + " = GetTerrainLayerWeights4(HeightUV)." + FString(Swizzle) + ";\n");
+		LayerIndex = Math::Min(LayerIndex, 7u);
+		constexpr const char* kSwizzles[4] = { "x", "y", "z", "w" };
+		const char* Half = LayerIndex < 4u ? "Low." : "High.";
+		GetActiveChunk().Append("float " + ID + " = GetTerrainLayerWeights8(HeightUV)." + FString(Half) + FString(kSwizzles[LayerIndex % 4u]) + ";\n");
 	}
 
 	void FMaterialCompiler::TerrainLayerWeights(const FString& ID, CMaterialGraphNode* Node)
@@ -4442,25 +4448,20 @@ namespace Lumina
 		GetActiveChunk().Append("float4 " + ID + " = GetTerrainLayerWeights4(HeightUV);\n");
 	}
 
-	void FMaterialCompiler::TerrainLayerBlend(CMaterialInput* Layer0, CMaterialInput* Layer1, CMaterialInput* Layer2, CMaterialInput* Layer3)
+	void FMaterialCompiler::TerrainLayerBlend(CMaterialInput* const (&Layers)[8])
 	{
-		FString OwningNode = Layer0->GetOwningNode()->GetNodeFullName();
+		FString OwningNode = Layers[0]->GetOwningNode()->GetNodeFullName();
 
 		if (CurrentMaterialType != EMaterialType::Terrain)
 		{
 			EdNodeGraph::FError Error;
-			Error.Node = Layer0->GetOwningNode<CMaterialGraphNode>();
+			Error.Node = Layers[0]->GetOwningNode<CMaterialGraphNode>();
 			Error.Name = "Invalid Material Type";
 			Error.Description = "TerrainLayerBlend is only usable in Terrain materials.";
 			AddError(Error);
 			GetActiveChunk().Append("float3 " + OwningNode + " = float3(0.0);\n");
 			return;
 		}
-
-		FInputValue L0 = GetTypedInputValue(Layer0, "float3(0.0)");
-		FInputValue L1 = GetTypedInputValue(Layer1, "float3(0.0)");
-		FInputValue L2 = GetTypedInputValue(Layer2, "float3(0.0)");
-		FInputValue L3 = GetTypedInputValue(Layer3, "float3(0.0)");
 
 		auto Coerce = [](const FInputValue& V) -> FString
 		{
@@ -4479,14 +4480,13 @@ namespace Lumina
 			return "float3(" + V.Value + GetSwizzleForMask(V.Mask) + ")";
 		};
 
-		FString L0Str = Coerce(L0);
-		FString L1Str = Coerce(L1);
-		FString L2Str = Coerce(L2);
-		FString L3Str = Coerce(L3);
-
-		// Blend formula lives once, in TerrainData.slang::BlendTerrainLayers4 (shared with the default terrain material).
-		GetActiveChunk().Append("float3 " + OwningNode + " = BlendTerrainLayers4("
-			+ L0Str + ", " + L1Str + ", " + L2Str + ", " + L3Str + ", HeightUV);\n");
+		// The blend formula lives once, in BlendTerrainLayers8 of TerrainData.slang, shared with the default terrain material.
+		FString Call = "float3 " + OwningNode + " = BlendTerrainLayers8(";
+		for (CMaterialInput* Layer : Layers)
+		{
+			Call += Coerce(GetTypedInputValue(Layer, "float3(0.0)")) + ", ";
+		}
+		GetActiveChunk().Append(Call + "HeightUV);\n");
 	}
 
 	void FMaterialCompiler::GetBoundTextures(TVector<TStrongObjectPtr<CTexture>>& Images)

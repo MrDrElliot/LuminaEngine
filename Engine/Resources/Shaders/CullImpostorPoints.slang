@@ -89,7 +89,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
         return;
     }
 
-    const FInstanceBlockBounds Block = Pass().Blocks.GetAligned(BlockIdx);
+    const FInstanceBlockBounds Block = RetainedToRender(Pass().Blocks.GetAligned(BlockIdx));
     if (!IsBlockInReach(Block, GetCullCameraPosition()))
     {
         return;
@@ -113,7 +113,7 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
     }
 #endif
 
-    const FImpostorPoint Point = Pass().Points.GetAligned(Index);
+    const FImpostorPoint Point = RetainedToRender(Pass().Points.GetAligned(Index));
     if (!Pass().Types.Contains(Point.Type))
     {
         return;

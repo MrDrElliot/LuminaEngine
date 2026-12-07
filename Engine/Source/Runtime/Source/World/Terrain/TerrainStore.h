@@ -10,6 +10,7 @@
 #include "Memory/SmartPtr.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "World/Scene/RenderScene/TerrainRenderTypes.h"
+#include "World/Terrain/TerrainModifierLayer.h"
 
 namespace Lumina
 {
@@ -34,7 +35,7 @@ namespace Lumina
         {
             TVector<float>  Heights;
             // Empty when nothing is painted, which reads as zero weight.
-            TVector<uint32> Weights;
+            TVector<uint64> Weights;
         };
         using FTileRef = TSharedPtr<const FTile>;
 
@@ -44,6 +45,10 @@ namespace Lumina
             TVector<uint32>   Nodes;
             TVector<FTileRef> Before;
             TVector<FTileRef> After;
+            // The modifier records those tiles were written under, which did not change while the edit ran.
+            FTerrainModifierLayer::FCapture Modifiers;
+            // Filled only by an edit that rewrote the records themselves, which undo puts back in place of Modifiers.
+            FTerrainModifierLayer::FCapture ModifiersBefore;
         };
 
         static TSharedPtr<FTerrainStore> CreateFlat(int32 Resolution, float Height01);
@@ -74,14 +79,14 @@ namespace Lumina
 
         // Normalized heights over Mip's grid samples [Min, Min + Size), clamped at the map edge as the GPU pages are.
         void ReadHeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, float* Out) const;
-        void ReadWeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, uint32* Out) const;
+        void ReadWeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, uint64* Out) const;
         float GetHeight(int32 X, int32 Y) const;
         // Bilinear between finest samples, at a position in samples.
         float SampleHeight(float X, float Y) const;
 
         // Finest samples, after which the coarser mips and the bounds over the rect follow.
         void WriteHeights(const FIntVector2& Min, const FIntVector2& Size, const float* In);
-        void WriteWeights(const FIntVector2& Min, const FIntVector2& Size, const uint32* In);
+        void WriteWeights(const FIntVector2& Min, const FIntVector2& Size, const uint64* In);
         // Weight channel i of every painted tile takes channel Source[i], or zero when Source[i] is negative.
         void RemapLayers(const int32 (&Source)[GTerrainMaxLayers]);
 
@@ -89,6 +94,7 @@ namespace Lumina
         void   BeginEdit();
         FEdit  EndEdit();
         void   ApplyEdit(const FEdit& Edit, bool bUndo);
+        bool   IsEditing() const { return bEditing; }
 
         // Normalized min and max over every finest sample under each page node, root first.
         const TVector<FVector2>& GetBounds() const { return Bounds; }
@@ -97,6 +103,9 @@ namespace Lumina
         // Bumped on every write and undo, bounds changed or not.
         uint64 GetEditSerial() const { return EditSerial; }
         bool   GetChangedNodes(uint64 Serial, TVector<uint32>& OutNodes) const;
+
+        // What terrain modifiers have done to these heights, saved beside the file so they can be taken back out.
+        FTerrainModifierLayer& GetModifierLayer() { return ModifierLayer; }
 
     private:
 
@@ -164,6 +173,14 @@ namespace Lumina
         uint64 ChangeSerial = 0;
         uint64 EditSerial   = 0;
         uint64 ChangeLogBase = 0;
+        FTerrainModifierLayer ModifierLayer;
+        // What the file's header holds, zero for a store saved with no modifiers in it.
+        uint32 ModifierStamp = 0;
+
+        // Calls Func for each modifier block an edit's tiles own, and has the modifiers rework those blocks and the ones sharing their edges.
+        template<typename TFunc>
+        void ForEachEditedBlock(const FEdit& Edit, TFunc&& Func);
+        bool WriteModifierStamp(uint32 Stamp);
         TVector<uint32> ChangeLog;
     };
 }

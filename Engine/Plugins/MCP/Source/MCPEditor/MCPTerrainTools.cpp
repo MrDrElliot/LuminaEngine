@@ -50,7 +50,7 @@ namespace Lumina::MCP
 
             FTerrainStore* Store = Terrain.EnsureStore();
             const int32 Res = Store->GetResolution();
-            TVector<uint32> Packed(GTerrainTileSamples * Res);
+            TVector<uint64> Packed(GTerrainTileSamples * Res);
             for (int32 Layer = 0; Layer < Paths.Num(); ++Layer)
             {
                 TOptional<Import::Textures::FTextureImportResult> Image = Import::Textures::ImportTexture(FStringView(Paths[Layer]), false);
@@ -82,9 +82,9 @@ namespace Lumina::MCP
                         for (int32 X = 0; X < Res; ++X)
                         {
                             const uint32 SrcX = Math::Min((uint32)((uint64)X * Width / Res), Width - 1);
-                            const uint32 Weight = Image->Pixels[(static_cast<int64>(SrcY) * Width + SrcX) * TexelBytes + ByteOffset];
-                            uint32& Texel = Packed[Z * Res + X];
-                            Texel = (Texel & ~(0xFFu << (Layer * 8))) | (Weight << (Layer * 8));
+                            const uint64 Weight = Image->Pixels[(static_cast<int64>(SrcY) * Width + SrcX) * TexelBytes + ByteOffset];
+                            uint64& Texel = Packed[Z * Res + X];
+                            Texel = (Texel & ~(0xFFull << (Layer * 8))) | (Weight << (Layer * 8));
                         }
                     }
                     Store->WriteWeights(Min, Size, Packed.GetData());
@@ -275,7 +275,16 @@ namespace Lumina
         Dab.SculptSign    = In.bInvert ? int8(-1) : int8(1);
         Dab.FlattenHeight = In.FlattenHeight;
 
-        if (!SessionOps::RunTransacted("Sculpt Terrain (agent)", [&] { FTerrainSculptSystem::ApplyDab(*Terrain, Dab); }, Error, { Entity }))
+        const FName Label("Sculpt Terrain (agent)");
+        const auto Sculpt = [&]
+        {
+            Terrain->EnsureStore();
+            const TSharedPtr<FTerrainStore> Store = Terrain->Store;
+            Store->BeginEdit();
+            FTerrainSculptSystem::ApplyDab(*Terrain, Dab);
+            SessionOps::RecordCommand(FTerrainEditMode::MakeStoreEditCommand(Label, Store, Store->EndEdit()));
+        };
+        if (!SessionOps::RunTransacted(Label, Sculpt, Error, { Entity }))
         {
             return Error;
         }

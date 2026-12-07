@@ -91,6 +91,9 @@ namespace Lumina
     };
     VERIFY_SSBO_ALIGNMENT(FGPUFogVolume);
 
+    // Koschmieder extinction ln(50)/V, where contrast falls to 2%.
+    inline constexpr float FogContrastThreshold = 3.912f;
+
     // Mirrors FOG_MAX_VOLUMES in Fog.slang.
     inline constexpr uint32 GFogMaxVolumes = 32;
 

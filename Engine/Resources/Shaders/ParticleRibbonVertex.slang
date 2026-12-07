@@ -19,7 +19,7 @@ float3 RibbonPoint(uint Slot, float3 Head, uint Point)
 
     const uint Segments = Pass().RibbonSegments;
     const uint Sample   = (Pass().RibbonHead + Segments - ((Point - 1u) % Segments)) % Segments;
-    return Pass().RibbonHistory.Get(Slot * Segments + Sample).xyz;
+    return WorldToRender(Pass().RibbonHistory.Get(Slot * Segments + Sample).xyz);
 }
 
 [shader("vertex")]
@@ -66,6 +66,6 @@ FParticleVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Draw
     Out.DrawIndex    = DrawIndex;
     Out.Position     = ParticleToClip(Position + Side * (Width * 0.5 * SideSign));
     Out.Normal       = normalize(ToEye);
-    LightParticleVertex(Out, P.Position, P.Size);
+    LightParticleVertex(Out, Head, P.Size);
     return Out;
 }

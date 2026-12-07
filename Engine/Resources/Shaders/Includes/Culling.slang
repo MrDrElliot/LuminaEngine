@@ -149,7 +149,8 @@ float3 ThinningScale(float Keep, float3 Pivot)
     {
         return 1.0;
     }
-    const float Fade  = ThinningFade(Keep, PositionHash(Pivot));
+    // Hashed in world space, so an instance keeps its answer when the render origin moves.
+    const float Fade  = ThinningFade(Keep, PositionHash(RenderToWorld(Pivot)));
     const float Widen = rsqrt(Keep);
     return float3(Widen, 1.0, Widen) * Fade;
 }
@@ -163,7 +164,7 @@ static const uint kProxyTransitionSeed = 0x9e3779b9u;
 // Whether the camera sees an instance as its proxy, each instance crossing at its own size inside the band so no row of them swaps together.
 bool IsProxySized(float3 Center, float Radius, float3 Position, float TransitionPixels)
 {
-    const float Dither    = 2.0 * PositionHash(Position, kProxyTransitionSeed) - 1.0;
+    const float Dither    = 2.0 * PositionHash(RenderToWorld(Position), kProxyTransitionSeed) - 1.0;
     const float Threshold = TransitionPixels * (1.0 + kProxyTransitionBand * Dither);
     return ProjectedDiameterPixels(Center, Radius) < Threshold;
 }

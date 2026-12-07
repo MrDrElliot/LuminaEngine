@@ -310,6 +310,8 @@ static const uint MatFlag_Unlit       = BIT(3);
 static const uint MatFlag_NoDecals    = BIT(6);
 // The graph drives an extended lobe, so its pixels may carry GBufferE and GBufferF.
 static const uint MatFlag_Extended    = BIT(7);
+// A two-sided surface keeps its mesh normal when seen from behind.
+static const uint MatFlag_AuthoredNormals = BIT(8);
 
 #define MATERIAL_SHADING_MODEL_SHIFT 3u
 #define MATERIAL_SHADING_MODEL_MASK  7u
@@ -1342,13 +1344,16 @@ struct FVirtualTextureData
     float  _Pad0;
     // The window's first texel in world texels.
     int2   Origin;
-    uint2  _Pad1;
+    // Where Origin sits from the render origin, in texels.
+    float2 RenderOffset;
     float4 Clear;
 };
 
 struct FSceneGlobalData
 {
     FCameraView       CameraView;
+    // What render space leaves out of world space.
+    float4            RenderOrigin;
     uint4             ScreenSize;
     uint4             GridSize;
     float             Time;

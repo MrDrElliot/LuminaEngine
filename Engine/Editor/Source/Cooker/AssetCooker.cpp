@@ -69,6 +69,12 @@ namespace Lumina
             return true;
         }
 
+        // A terrain saved with its modifiers in its heights plays without the record of them, which only editing needs.
+        if (VirtualPath.EndsWith(".lterrain.modifiers"))
+        {
+            return true;
+        }
+
         constexpr FStringView Folders[] = { "/obj/", "/bin/", "/.idea/", "/.vs/", "/.git/" };
         for (const FStringView Folder : Folders)
         {

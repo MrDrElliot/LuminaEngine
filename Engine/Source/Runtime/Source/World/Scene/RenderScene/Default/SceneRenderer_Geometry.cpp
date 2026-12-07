@@ -998,10 +998,8 @@ namespace Lumina
     void FDefaultSceneRenderer::DecalPass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame = *RenderFrame;
-        const TVector<FGPUDecal>& Decals = Frame.Primitives.DecalExtracts;
-
         // With no decals the DBuffers do not exist and the base pass publishes the sentinel.
-        if (Decals.IsEmpty())
+        if (Frame.Primitives.DecalBatches.IsEmpty())
         {
             return;
         }
@@ -1059,13 +1057,16 @@ namespace Lumina
         struct FDecalPushConstants
         {
             RHI::TGPUSpan<FGPUDecal> Decals;
+            RHI::TGPUSpan<uint32>    Order;
             uint32 DepthIndex;
-            uint32 Pad;
+            float  WorldTime;
         };
-        static_assert(sizeof(FDecalPushConstants) == 24, "FDecalPushConstants must match the slang pass block.");
+        static_assert(sizeof(FDecalPushConstants) == 40, "FDecalPushConstants must match the slang pass block.");
 
         FDecalPushConstants PC = {};
-        PC.Decals = RHI::CopyTransientArray(Decals.GetData(), Decals.Num());
+        PC.Decals    = DecalRecords.Table;
+        PC.Order     = DecalOrder.Table;
+        PC.WorldTime = Frame.Primitives.DecalWorldTime;
         PC.DepthIndex = (uint32)SceneDepth.GetResourceID();
 
         // One instanced draw per shader batch.
@@ -1092,7 +1093,11 @@ namespace Lumina
             }
             RHI::CmdSetPipeline(CL, Pipeline);
 
-            RHI::CmdDraw(CL, MakeArgs(PC), 36, Batch.Count, 0, Batch.FirstInstance);
+            // A table that found no room this frame draws nothing rather than a stale order.
+            if (Batch.FirstInstance + Batch.Count <= PC.Order.Count && PC.Decals.Count != 0u)
+            {
+                RHI::CmdDraw(CL, MakeArgs(PC), 36, Batch.Count, 0, Batch.FirstInstance);
+            }
         }
 
         RHI::CmdEndRenderPass(CL);

@@ -115,88 +115,121 @@ float OrderedContactJitter(int2 Pixel)
 static const float kContactGrazingNdotL = 0.2;
 
 // The surface's own lighting is already dark at grazing angles, so the contact term fades out there rather than etching its facets.
-float ContactGrazingFade(float Contact, float NdotL)
+float ContactGrazingWeight(float NdotL)
 {
-    return lerp(1.0, Contact, smoothstep(0.0, kContactGrazingNdotL, NdotL));
+    return smoothstep(0.0, kContactGrazingNdotL, NdotL);
 }
 
-// Depth an occluder in contact may extend behind its front face, as a fraction of view depth so precision loss far away is covered.
-static const float kContactThicknessPerMeter = 0.02;
+// Depth an occluder may extend behind its front face, as a fraction of view depth, never under the pixels a depth edge smears across.
+static const float kContactThicknessPerMeter = 0.005;
+static const float kContactThicknessPixels   = 2.0;
 
-// Traces in view space off the opaque depth buffer, so no derivatives and either lane can call it.
-float ContactShadow(float3 ViewPos, float3 ViewN, float3 ViewL, float Jitter, float Reach, uint Steps)
+// Extra occluder depth allowed per meter the ray has traveled, which is how far a solid's face stands in front of a ray passing behind it.
+static const float kContactThicknessSlope = 1.0;
+
+// Share of the reach over which a hit fades out, so the far end of the march draws no line.
+static const float kContactFadeStart = 0.5;
+
+// Strides up to this many pixels still land on every pixel the ray crosses, so they take no jitter and need no filter.
+static const float kContactUnitStride = 1.5;
+
+// The least occlusion a march with jittered strides reports, one step of an 8-bit mask.
+static const float kContactJitteredMark = 1.0 / 255.0;
+
+// Marches the depth buffer a pixel at a time near the receiver, whose plane PlaneN the ray may leave on either side so a card never shadows itself.
+float2 ContactShadow(float3 ViewPos, float3 PlaneN, float3 ViewL, float Jitter, float Reach, uint Steps)
 {
     const FTexture2D SceneDepth = Scene().SceneDepth;
     if (Reach <= 0.0 || Steps == 0u || !SceneDepth.IsValid())
     {
-        return 1.0;
+        return float2(1.0);
     }
 
-    const float4x4 InvProj    = GetInverseCameraProjection();
-    const float2   ScreenSize = float2(GetScreenSize());
-    const float    StepLength = Reach / float(Steps);
-    const float3   Step       = ViewL * StepLength;
+    const float4x4 Proj    = GetCameraProjection();
+    const float4x4 InvProj = GetInverseCameraProjection();
+    const float2   Size    = float2(GetScreenSize());
 
-    // Jitter is a start offset in steps from 0 to 1, and the normal offset keeps a grazing surface off its own ray.
-    float3 RayPos = ViewPos + ViewN * StepLength + Step * (0.5 + Jitter);
-
-    // A hit farther behind the ray than this is a separate surface, so a background pixel beside a silhouette stays lit.
-    const float Thickness = clamp(abs(ViewPos.z) * kContactThicknessPerMeter, StepLength, Reach);
-
-    // Projection is linear in homogeneous space, so the clip position advances by a fixed step too.
-    float4       Clip     = mul(GetCameraProjection(), float4(RayPos, 1.0));
-    const float4 ClipStep = mul(GetCameraProjection(), float4(Step, 0.0));
-
-    float Occlusion = 0.0;
-    float PrevDelta = -StepLength;
-    [loop]
-    for (uint i = 0u; i < Steps; ++i)
+    // Both ends in clip space, the far one pulled in front of the eye when the ray comes toward the camera.
+    const float4 Clip0    = mul(Proj, float4(ViewPos, 1.0));
+    const float4 ClipStep = mul(Proj, float4(ViewL, 0.0));
+    const float  MinW     = 0.25 * Clip0.w;
+    const float  Length   = ClipStep.w < 0.0 ? min(Reach, (Clip0.w - MinW) / -ClipStep.w) : Reach;
+    const float4 Clip1    = Clip0 + ClipStep * Length;
+    if (Clip0.w <= 0.0)
     {
-        if (Clip.w <= 0.0)
-        {
-            break;
-        }
+        return float2(1.0);
+    }
 
-        const float2 UV = (Clip.xy / Clip.w) * 0.5 + 0.5;
-        if (any(saturate(UV) != UV))
+    const float3 Ndc0   = Clip0.xyz / Clip0.w;
+    const float3 Ndc1   = Clip1.xyz / Clip1.w;
+    const float2 Pixel0 = (Ndc0.xy * 0.5 + 0.5) * Size;
+    const float2 Span   = (Ndc1.xy - Ndc0.xy) * 0.5 * Size;
+
+    // Counted along the longer screen axis, so unit steps visit every pixel column or row the ray crosses.
+    const float Major = max(abs(Span.x), abs(Span.y));
+    if (Major < 1.0)
+    {
+        return float2(1.0);
+    }
+    const float2 PixelStep = Span / Major;
+    const float  RawStep   = (Ndc1.z - Ndc0.z) / Major;
+
+    // Sample i sits i * (1 + Growth * i) pixels out, which is every pixel when the ray is short and a widening stride when it is long.
+    const uint  Count  = min(Steps, uint(Major));
+    const float Growth = (Major - float(Count)) / float(Count * Count);
+
+    const float3 N         = dot(PlaneN, ViewL) < 0.0 ? -PlaneN : PlaneN;
+    const float  NdotL     = dot(N, ViewL);
+    const float  PixelSize = 2.0 * Clip0.w / (abs(Proj[1][1]) * Size.y);
+    const float  Thickness = max(Clip0.w * kContactThicknessPerMeter, PixelSize * kContactThicknessPixels);
+
+    // Hits on the unit strides go in x and hits on the jittered ones in y, which starts just short of open to tell a filter it has noise to average.
+    float2 Occlusion = float2(0.0, 1.0 + 2.0 * Growth * float(Count) > kContactUnitStride ? kContactJitteredMark : 0.0);
+    [loop]
+    for (uint i = 1u; i <= Count; ++i)
+    {
+        // Jitter only spreads a stride that skips pixels, so the unit steps beside the receiver stay free of noise.
+        const bool  bWide = 1.0 + 2.0 * Growth * float(i) > kContactUnitStride;
+        const float Index = float(i) - (bWide ? Jitter : 0.0);
+        const float T     = Index * (1.0 + Growth * Index);
+
+        const float2 At = Pixel0 + PixelStep * T;
+        if (any(At < 0.0) || any(At >= Size))
         {
             break;   // left the depth buffer, and off-screen occluders are not knowable here
         }
 
-        const float Raw = SceneDepth.SampleLevel(Samplers::PointClamp, UV, 0.0).r;
-        if (Raw > 0.0)
+        const int2  Texel = int2(At);
+        const float Raw   = SceneDepth.Load(int3(Texel, 0)).r;
+
+        // Reversed Z, and raw depth is linear across the screen, so most samples end at this one compare.
+        if (Raw <= max(Ndc0.z + RawStep * T, 0.0))
         {
-            // Rebuilt where the depth was measured, since the ray's own UV would lift a grazing receiver off its plane.
-            const float2 TexelUV = (floor(UV * ScreenSize) + 0.5) / ScreenSize;
-            const float3 SceneP  = ReconstructViewPos(TexelUV, Raw, InvProj);
-            const float  Delta  = RayPos.z - SceneP.z;   // positive = the ray is behind the depth buffer
+            continue;
+        }
 
-            // A real occluder in front of the ray stands higher off the receiver plane than the ray does.
-            const float RayHeight   = dot(RayPos - ViewPos, ViewN);
-            const float SceneHeight = dot(SceneP - ViewPos, ViewN);
+        // Screen distance to distance along the ray, corrected for perspective.
+        const float Screen = T / Major;
+        const float Along  = Length * Screen * Clip0.w / (Clip1.w + Screen * (Clip0.w - Clip1.w));
 
-            if (Delta > 0.0 && SceneHeight > 0.5 * RayHeight)
+        // Rebuilt where the depth was measured, since the ray's own position would lift a grazing receiver off its plane.
+        const float3 RayP   = ViewPos + ViewL * Along;
+        const float3 SceneP = ReconstructViewPos((float2(Texel) + 0.5) / Size, Raw, InvProj);
+        const float  Delta  = abs(RayP.z) - abs(SceneP.z);
+        const float  Limit  = Thickness + kContactThicknessSlope * Along;
+
+        // A real occluder stands off the receiver's plane about as far as the ray does, and the receiver's own surface does not.
+        const float SceneHeight = dot(SceneP - ViewPos, N);
+        if (Delta < Limit && SceneHeight > 0.5 * (Along * NdotL + PixelSize))
+        {
+            const float Fade = 1.0 - smoothstep(kContactFadeStart, 1.0, Along / Reach);
+            const float Hit  = saturate(2.0 * (1.0 - Delta / Limit)) * Fade;
+            Occlusion = max(Occlusion, bWide ? float2(0.0, Hit) : float2(Hit, 0.0));
+            if (Delta * 2.0 <= Limit)
             {
-                // Faded from where the ray met the surface between the two steps, so the fade is continuous rather than stepped.
-                const float Crossing = PrevDelta <= 0.0 ? saturate(Delta / max(Delta - PrevDelta, 1e-6)) : 0.0;
-                const float Along    = saturate((float(i) + 0.5 + Jitter - Crossing) / float(Steps));
-
-                // Hits fade toward the thickness edge and along the ray, so neither limit cuts a hard line.
-                Occlusion = max(Occlusion, saturate(2.0 * (1.0 - Delta / Thickness)) * (1.0 - Along));
-                if (Delta * 2.0 <= Thickness)
-                {
-                    break;   // a full-strength hit, and later steps only fade weaker
-                }
+                break;   // a full-strength hit, and later steps only fade weaker
             }
-            PrevDelta = Delta;
         }
-        else
-        {
-            PrevDelta = -Reach;
-        }
-
-        RayPos += Step;
-        Clip   += ClipStep;
     }
 
     return 1.0 - Occlusion;

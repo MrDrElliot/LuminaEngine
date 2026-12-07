@@ -512,7 +512,7 @@ namespace Lumina
             Request.Material   = PointLight.LightFunctionMaterial.Get();
             Request.LightIndex = Lights;
             Request.Type       = ELightFlags::Point;
-            Request.Position   = Position;
+            Request.Position   = ExtractFrame->Origin.ToRender(Position);
         }
 
         if (PointLight.bCastShadows && bInCamera)
@@ -529,7 +529,7 @@ namespace Lumina
                 Req.Type             = ELightType::Point;
                 Req.DesiredPixels    = (uint32)((Radius / Math::Max(Dist, 0.01f)) * ResolutionScale);
                 Req.DistanceToCamera = Dist;
-                Req.Position         = Position;
+                Req.Position         = ExtractFrame->Origin.ToRender(Position);
                 Req.Direction        = FVector3(0.0f);
                 Req.Up               = FVector3(0.0f);
                 Req.Attenuation      = Radius;
@@ -584,7 +584,7 @@ namespace Lumina
             Request.Material        = SpotLight.LightFunctionMaterial.Get();
             Request.LightIndex      = Lights;
             Request.Type            = ELightFlags::Spot;
-            Request.Position        = Position;
+            Request.Position        = ExtractFrame->Origin.ToRender(Position);
             Request.Forward         = Forward;
             Request.Right           = Right;
             Request.Up              = Math::Cross(Right, Forward);
@@ -602,7 +602,7 @@ namespace Lumina
             Req.Type             = ELightType::Spot;
             Req.DesiredPixels    = (uint32)((Radius / Math::Max(Dist, 0.01f)) * ResolutionScale);
             Req.DistanceToCamera = Dist;
-            Req.Position         = Position;
+            Req.Position         = ExtractFrame->Origin.ToRender(Position);
             // The shadow camera looks along the aim, which is where the spot lights.
             Req.Direction        = UpdatedForward;
             Req.Up               = UpdatedUp;
@@ -659,7 +659,7 @@ namespace Lumina
                 Req.Type             = ELightType::Point;
                 Req.DesiredPixels    = (uint32)((Radius / Math::Max(Dist, 0.01f)) * ResolutionScale);
                 Req.DistanceToCamera = Dist;
-                Req.Position         = Position;
+                Req.Position         = ExtractFrame->Origin.ToRender(Position);
                 Req.Attenuation      = Radius;
             }
         }
@@ -697,10 +697,10 @@ namespace Lumina
         const bool bLightMoved = !Placement.bPlaced || Math::Length(LightDir - Placement.LightDir) > 1e-6f;
         const bool bPoolMoved  = Placement.PoolPages != RoundedPool;
         const float MinHalfDepth = Math::Max(DirectionalLight.ShadowCasterReach, 1.0f);
-        const FVector3 Camera = ViewVolume.GetViewPosition();
+        const FVector3 Camera = Frame.RenderView.GetViewPosition();
         for (int32 Level = 0; Level < (int32)VSM_MAX_LEVELS; ++Level)
         {
-            const SunShadow::FVirtualShadowLevelBox Box = SunShadow::MakeVirtualShadowLevel(Camera, Level, MinHalfDepth, LightDir, ShadowUp);
+            const SunShadow::FVirtualShadowLevelBox Box = SunShadow::MakeVirtualShadowLevel(Camera, Level, MinHalfDepth, LightDir, ShadowUp, Frame.Origin.Value);
             FVirtualShadowLevelGPU& GPU = Virtual.Levels[Level];
             GPU.ViewProjection = Box.ViewProjection;
             GPU.PageOrigin     = Box.PageOrigin;
@@ -849,7 +849,7 @@ namespace Lumina
 
         // A hard edge needs only the center tap, so a blur of zero drops the rest.
         const FShadowFilter Filter = GetShadowFilter();
-        SunFarShadow.ContactSteps  = DirectionalLight.bCastShadows && DirectionalLight.bContactShadows ? Filter.ContactSteps : 0u;
+        SunFarShadow.ContactSteps  = DirectionalLight.bContactShadows ? Filter.ContactSteps : 0u;
         SunFarShadow.ContactLength = Math::Clamp(DirectionalLight.ContactShadowLength, 0.01f, 2.0f);
 
         LightData.SunShadow = FSunShadowParams

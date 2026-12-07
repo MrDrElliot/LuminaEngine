@@ -1,7 +1,7 @@
 #include "Includes/SceneGlobals.slang"
 #include "Includes/GlobalRHI.slang"
 
-// Averages the contact traces over each pixel's 4x4 box, which holds every ordered jitter once, and folds them into the far mask.
+// Averages the jittered part of the contact traces over each pixel's 4x4 box, which holds every ordered jitter once, and folds it into the mask.
 
 // Mirror of Lumina::FSunContactShadowArgs, where FarMask is the mask the trace pass wrote.
 struct FPushConstants
@@ -15,10 +15,10 @@ struct FPushConstants
     FTexture2D     FarMask;
     FRWTexture2D   Output;
     uint           Steps;
-    float          MinPixels;
     uint           _Pad0;
     uint           _Pad1;
     uint           _Pad2;
+    uint           _Pad3;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
@@ -28,8 +28,11 @@ static const int  kBoxLow   = 2;
 static const uint kRegion   = kTile + 3u;
 static const uint kCells    = kRegion * kRegion;
 
-// Neighbors farther than this fraction of the center's depth are another surface and stay out of its box.
+// Neighbors farther than this fraction of the center's depth are another surface and count for little in its box.
 static const float kResolveDepthTolerance = 0.02;
+
+// What another surface still counts for, so a leaf with no neighbor at its own depth averages its jitter away rather than showing it.
+static const float kResolveMinWeight = 0.05;
 
 groupshared float GContact[kCells];
 groupshared float GDepth[kCells];
@@ -39,21 +42,15 @@ groupshared float GDepth[kCells];
 void ComputeMain(uint3 GroupId : SV_GroupID, uint3 GroupThread : SV_GroupThreadID)
 {
     const int2   Origin = int2(GroupId.xy * kTile) - kBoxLow;
-    const float2 Size   = float2(Pass().ScreenSize);
 
     for (uint Cell = GroupThread.y * kTile + GroupThread.x; Cell < kCells; Cell += kTile * kTile)
     {
         const int2 P = Origin + int2(Cell % kRegion, Cell / kRegion);
-        float Contact = 1.0;
-        float Depth   = 0.0;
+        const bool  bInside = all(P >= 0) && all(P < int2(Pass().ScreenSize));
+        const float Contact = bInside ? Pass().FarMask.Load(int3(P, 0)).g : 1.0;
 
-        // Reversed Z clears to zero, so the sky stays out of every box.
-        const float Raw = all(P >= 0) && all(P < int2(Pass().ScreenSize)) ? Pass().Depth.Load(int3(P, 0)).r : 0.0;
-        if (Raw > 0.0)
-        {
-            Contact = Pass().FarMask.Load(int3(P, 0)).g;
-            Depth   = abs(ReconstructViewPos((float2(P) + 0.5) / Size, Raw, GetInverseCameraProjection()).z);
-        }
+        // Only a jittered trace is ever boxed, so every other pixel needs no depth and stays out of the boxes around it.
+        const float Depth = Contact < 1.0 ? LinearizeSceneDepth(Pass().Depth.Load(int3(P, 0)).r) : 0.0;
         GContact[Cell] = Contact;
         GDepth[Cell]   = Depth;
     }
@@ -65,12 +62,17 @@ void ComputeMain(uint3 GroupId : SV_GroupID, uint3 GroupThread : SV_GroupThreadI
         return;
     }
 
-    const float2 Stored     = Pass().FarMask.Load(int3(Pixel, 0)).rg;
-    float        Visibility = Stored.x;
+    // A trace with no jittered strides left green fully open and red final, which is most of the screen past arm's reach.
+    const uint Center = (GroupThread.y + kBoxLow) * kRegion + GroupThread.x + kBoxLow;
+    if (GContact[Center] >= 1.0)
+    {
+        return;
+    }
 
-    const uint  Center      = (GroupThread.y + kBoxLow) * kRegion + GroupThread.x + kBoxLow;
-    const float CenterDepth = GDepth[Center];
-    if (CenterDepth > 0.0 && Visibility > 0.0)
+    const float2 Stored      = Pass().FarMask.Load(int3(Pixel, 0)).rg;
+    float        Visibility  = Stored.x;
+    const float  CenterDepth = GDepth[Center];
+    if (Visibility > 0.0)
     {
         const float Tolerance = CenterDepth * kResolveDepthTolerance;
         float Sum    = 0.0;
@@ -82,7 +84,7 @@ void ComputeMain(uint3 GroupId : SV_GroupID, uint3 GroupThread : SV_GroupThreadI
             for (int X = 0; X < 4; ++X)
             {
                 const uint  Cell = (GroupThread.y + Y) * kRegion + GroupThread.x + X;
-                const float W    = GDepth[Cell] > 0.0 ? saturate(1.0 - abs(GDepth[Cell] - CenterDepth) / Tolerance) : 0.0;
+                const float W    = GDepth[Cell] > 0.0 ? max(saturate(1.0 - abs(GDepth[Cell] - CenterDepth) / Tolerance), kResolveMinWeight) : 0.0;
                 Sum    += GContact[Cell] * W;
                 Weight += W;
             }

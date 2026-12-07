@@ -435,6 +435,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Shadows", ClampMin = 128, ClampMax = 1024)
         int32 PointShadowResolution = 512;
 
+        // Renders around an origin that follows the camera, so a world far from zero keeps its precision.
+        PROPERTY(Editable, Category = "Large Worlds")
+        bool bCameraRelativeRendering = true;
+
         // Replaces an instance smaller than ProxyTransitionPixels on screen with one splat carrying no transform or meshlet data of its own.
         PROPERTY(Editable, Category = "Virtual Geometry")
         bool bFarProxies = true;

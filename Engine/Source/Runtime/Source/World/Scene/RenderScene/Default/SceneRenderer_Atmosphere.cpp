@@ -411,7 +411,7 @@ namespace Lumina
 
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(CS));
 
-        const uint32 NumVolumes = Math::Min((uint32)Frame.Volumetrics.FogVolumes.Num(), GFogMaxVolumes);
+        const uint32 NumVolumes = Math::Min(FogVolumeRecords.Table.Count, GFogMaxVolumes);
 
         FFroxelInjectPushConstants PC = {};
         PC.ScatterUAV           = (uint32)Scatter.GetMipUAVIndex(0);
@@ -447,7 +447,7 @@ namespace Lumina
         }
         if (NumVolumes > 0)
         {
-            PC.FogVolumes = RHI::CopyTransientArray(Frame.Volumetrics.FogVolumes.GetData(), NumVolumes);
+            PC.FogVolumes = { FogVolumeRecords.Buffer, NumVolumes };
         }
 
         RHI::CmdDispatch(CL, MakeArgs(PC),

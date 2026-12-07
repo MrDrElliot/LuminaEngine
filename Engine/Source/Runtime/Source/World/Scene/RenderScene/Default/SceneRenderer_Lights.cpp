@@ -12,7 +12,7 @@ namespace Lumina
                 || !Frame.Extracts.TerrainExtracts.IsEmpty()
                 || !Frame.Extracts.ParticleExtracts.IsEmpty()
                 || (Frame.Volumetrics.bHasFog && Frame.Volumetrics.bVolumetricFog)
-                || !Frame.Water.Surfaces.IsEmpty()
+                || !Frame.Water.GridResolutions.IsEmpty()
                 || Frame.Weather.bActive;
         }
     }

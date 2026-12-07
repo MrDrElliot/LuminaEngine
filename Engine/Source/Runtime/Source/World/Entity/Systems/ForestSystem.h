@@ -63,6 +63,10 @@ namespace Lumina
             TVector<TSharedPtr<FBuild>>                        Running;
             TVector<FTerrainTrack>                             Terrains;
             uint64                                             PaintHash = ~0ull;
+            // What terrain modifiers ask for now, adopted once it has stood still as long as a terrain edit must.
+            uint64                                             ClearingSeen   = 0;
+            uint64                                             ClearingHash   = 0;
+            uint32                                             ClearingFrames = 0;
             // Where tiles switch to impostor points, never past the component's ImpostorDistance.
             float                                              PointBandStart = 0.0f;
             // Paint is hashed again only when the component was written after this tick.
@@ -94,6 +98,8 @@ namespace Lumina
         void UpdateForest(CWorld& World, ECS::FEntity Entity, const SForestComponent& Forest, bool bWritten, ForestSystemInternal::FForestState& State);
         bool RefreshState(CWorld& World, const SForestComponent& Forest, const FVector3& Center, bool bWritten, ForestSystemInternal::FForestState& State);
         void ReleaseTiles(CWorld& World, ForestSystemInternal::FForestState& State);
+        // The clearings to scatter around, kept from the last frame until the modifiers behind them settle.
+        TSharedPtr<const TVector<Forest::FClearing>> RefreshClearings(CWorld& World, ForestSystemInternal::FForestState& State, TVector<Forest::FArea>& OutChanged);
         void ApplyBuild(CWorld& World, const ForestSystemInternal::FTileKey& Key, ForestSystemInternal::FTile& Tile, ForestSystemInternal::FForestState& State);
         void GatherWanted(CWorld& World, const SForestComponent& Forest, const FVector3& Center, const ForestSystemInternal::FForestState& State, TVector<ForestSystemInternal::FWanted>& Out);
         void StartBuilds(const SForestComponent& Forest, const TVector<ForestSystemInternal::FWanted>& Wanted, ForestSystemInternal::FForestState& State,

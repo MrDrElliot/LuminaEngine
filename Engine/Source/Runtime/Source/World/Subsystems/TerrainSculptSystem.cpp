@@ -16,7 +16,7 @@ namespace Lumina
         int32           Width  = 0;
         int32           Height = 0;
         TVector<float>  Heights;
-        TVector<uint32> Weights;
+        TVector<uint64> Weights;
 
         float& H(int32 X, int32 Y) { return Heights[(Y - MinY) * Width + (X - MinX)]; }
         // Layer N is byte N of a packed sample, as the store and the GPU pages hold it.
@@ -454,10 +454,10 @@ namespace Lumina
         const FIntVector2 Size(Rect.z - Rect.x + 1, Rect.w - Rect.y + 1);
         if (bPaint)
         {
-            TVector<uint32> Out(Size.x * Size.y);
+            TVector<uint64> Out(Size.x * Size.y);
             for (int32 Y = 0; Y < Size.y; ++Y)
             {
-                Memory::Memcpy(&Out[Y * Size.x], &Win.Weights[(Min.y + Y - Win.MinY) * Win.Width + (Min.x - Win.MinX)], size_t(Size.x) * sizeof(uint32));
+                Memory::Memcpy(&Out[Y * Size.x], &Win.Weights[(Min.y + Y - Win.MinY) * Win.Width + (Min.x - Win.MinX)], size_t(Size.x) * sizeof(uint64));
             }
             Store->WriteWeights(Min, Size, Out.GetData());
         }

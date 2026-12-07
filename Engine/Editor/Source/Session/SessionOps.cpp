@@ -285,6 +285,16 @@ namespace Lumina::SessionOps
         return true;
     }
 
+    void RecordCommand(TUniquePtr<IUndoableCommand> Command)
+    {
+        FString Ignored;
+        FSceneEditorTool* Tool = RequireSceneTarget(Ignored);
+        if (Tool != nullptr)
+        {
+            Tool->RecordCommand(Move(Command));
+        }
+    }
+
     bool RunCreationTransacted(FName Label, const TFunction<void()>& Mutate, FString& OutError)
     {
         FSceneEditorTool* Tool = RequireSceneTarget(OutError);

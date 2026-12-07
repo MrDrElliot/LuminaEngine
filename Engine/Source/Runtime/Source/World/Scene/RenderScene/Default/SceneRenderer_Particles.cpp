@@ -865,14 +865,8 @@ namespace Lumina
         Sim.DeltaTime = Frame.CachedWorldDeltaTime;
 
         // Shared by every emitter this frame, so each crosses to the GPU once.
-        if (!Frame.Extracts.ParticleAttractors.IsEmpty())
-        {
-            Sim.AttractorSpan = RHI::TGPUSpan<FParticleShapeGPU>(RHI::CopyTransientArray(Frame.Extracts.ParticleAttractors.GetData(), Frame.Extracts.ParticleAttractors.Num()));
-        }
-        if (!Frame.Extracts.ParticleColliders.IsEmpty())
-        {
-            Sim.ColliderSpan = RHI::TGPUSpan<FParticleShapeGPU>(RHI::CopyTransientArray(Frame.Extracts.ParticleColliders.GetData(), Frame.Extracts.ParticleColliders.Num()));
-        }
+        Sim.AttractorSpan = ParticleAttractorRecords.Table;
+        Sim.ColliderSpan  = ParticleColliderRecords.Table;
 
         static const FShaderH DefaultSimShader = FShaderLibrary::Get("ParticleSimulate.slang");
         Sim.DefaultSimShader = DefaultSimShader;

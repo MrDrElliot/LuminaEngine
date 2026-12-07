@@ -69,6 +69,12 @@ namespace Lumina
             return;
         }
 
+        FWaterBeds Beds;
+        Terrains.ForEach([&](ECS::FEntity, const STerrainComponent& Terrain, const SGlobalTransformComponent& T)
+        {
+            Beds.Add(Terrain, T.GetLocation());
+        });
+
         Floaters.ParallelForEach([&](ECS::FEntity Entity, const SBuoyancyComponent& B, const SRigidBodyComponent&)
         {
             if (Queries->GetBodyStatus(Entity) != Physics::EPhysicsBodyStatus::Ready)
@@ -97,9 +103,10 @@ namespace Lumina
             }
 
             // Submerged volume comes from the body bounds against the fluid plane.
-            const float SurfaceY = Plane->SurfaceY + WaterWaveHeight(*Plane->W, BodyPos.x, BodyPos.z, Time);
+            const float Swell    = Beds.Swell(*Plane->W, Plane->SurfaceY, BodyPos.x, BodyPos.z);
+            const float SurfaceY = Plane->SurfaceY + WaterWaveHeight(*Plane->W, BodyPos.x, BodyPos.z, Time) * Swell;
             const FVector3 SurfacePos(BodyPos.x, SurfaceY, BodyPos.z);
-            const FVector3 SurfaceNormal = WaterWaveNormal(*Plane->W, BodyPos.x, BodyPos.z, Time);
+            const FVector3 SurfaceNormal = Math::Normalize(Math::Lerp(FVector3(0.0f, 1.0f, 0.0f), WaterWaveNormal(*Plane->W, BodyPos.x, BodyPos.z, Time), Swell));
 
             Queries->ApplyBuoyancyImpulse(Entity, SurfacePos, SurfaceNormal, B.Buoyancy, B.LinearDrag, B.AngularDrag, FVector3(0.0f), Dt);
         });

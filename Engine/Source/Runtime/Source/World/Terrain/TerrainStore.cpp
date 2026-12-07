@@ -26,12 +26,15 @@ namespace Lumina
             int32  Resolution = 0;
             int32  PageDepth  = 0;
             uint32 TileCount  = 0;
-            uint32 _Pad       = 0;
+            // Names the modifier record this file's heights were saved with, zero when they hold no modifiers.
+            uint32 ModifierStamp = 0;
             uint64 BoundsOffset    = 0;
             uint64 DirectoryOffset = 0;
             uint64 DataOffset      = 0;
         };
         static_assert(sizeof(FStoreHeader) == 48);
+        // An edit's tiles and the modifier blocks under them are captured and restored as pairs.
+        static_assert(GTerrainModifierBlock == GTerrainTileSamples);
 
         const FVector2 kEmptyBounds = FVector2(TNumericLimits<float>::Infinity(), -TNumericLimits<float>::Infinity());
 
@@ -94,33 +97,16 @@ namespace Lumina
         }
 
         // Out[i] averages each byte channel of the 2x2 fine weights under it, rounding half up like (Sum + 2) / 4.
-        void AverageWeightQuads(const uint32* Row0, const uint32* Row1, uint32* Out, int32 Count)
+        void AverageWeightQuads(const uint64* Row0, const uint64* Row1, uint64* Out, int32 Count)
         {
-            int32 i = 0;
-            for (; i + 2 <= Count; i += 2)
+            for (int32 i = 0; i < Count; ++i)
             {
-                // Four fine words per row widen to 16-bit channels, and each 64-bit lane is one word, so pairing lanes sums each 2x2.
+                // Two fine words per row widen to 16-bit channels, one word per 128-bit lane, so adding the lanes sums the 2x2.
                 const __m256i Rows = _mm256_add_epi16(_mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(Row0 + 2 * i))),
                                                       _mm256_cvtepu8_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(Row1 + 2 * i))));
-                const __m256i Paired = _mm256_permute4x64_epi64(Rows, _MM_SHUFFLE(3, 1, 2, 0));
-                const __m128i Sum = _mm_add_epi16(_mm256_castsi256_si128(Paired), _mm256_extracti128_si256(Paired, 1));
+                const __m128i Sum = _mm_add_epi16(_mm256_castsi256_si128(Rows), _mm256_extracti128_si256(Rows, 1));
                 const __m128i Rounded = _mm_srli_epi16(_mm_add_epi16(Sum, _mm_set1_epi16(2)), 2);
                 _mm_storel_epi64(reinterpret_cast<__m128i*>(Out + i), _mm_packus_epi16(Rounded, Rounded));
-            }
-            for (; i < Count; ++i)
-            {
-                const uint32 Quad[4] = { Row0[2 * i], Row0[2 * i + 1], Row1[2 * i], Row1[2 * i + 1] };
-                uint32 Packed = 0u;
-                for (uint32 Shift = 0; Shift < 32u; Shift += 8u)
-                {
-                    uint32 Sum = 0u;
-                    for (uint32 Sample : Quad)
-                    {
-                        Sum += (Sample >> Shift) & 0xFFu;
-                    }
-                    Packed |= ((Sum + 2u) / 4u) << Shift;
-                }
-                Out[i] = Packed;
             }
         }
 
@@ -200,9 +186,18 @@ namespace Lumina
         if (Entry.WeightBytes != 0)
         {
             Tile->Weights.SetNum(GTerrainTileSampleCount);
-            const size_t WeightBytes = ZSTD_decompress(Tile->Weights.GetData(), GTerrainTileSampleCount * sizeof(uint32),
+            const size_t WeightBytes = ZSTD_decompress(Tile->Weights.GetData(), GTerrainTileSampleCount * sizeof(uint64),
                                                        File.Data() + Entry.Offset + Entry.HeightBytes, Entry.WeightBytes);
-            if (ZSTD_isError(WeightBytes) || WeightBytes != GTerrainTileSampleCount * sizeof(uint32))
+            if (!ZSTD_isError(WeightBytes) && WeightBytes == GTerrainTileSampleCount * sizeof(uint32))
+            {
+                // A tile painted with only the first four layers is stored as 32-bit words, widened here from the back so none is overwritten unread.
+                const uint32* Narrow = reinterpret_cast<const uint32*>(Tile->Weights.GetData());
+                for (int32 i = GTerrainTileSampleCount - 1; i >= 0; --i)
+                {
+                    Tile->Weights[i] = Narrow[i];
+                }
+            }
+            else if (ZSTD_isError(WeightBytes) || WeightBytes != GTerrainTileSampleCount * sizeof(uint64))
             {
                 LOG_ERROR("Terrain store {}: tile {} has corrupt weights.", DiskPath, Node);
                 Tile->Weights.Reset();
@@ -233,7 +228,7 @@ namespace Lumina
         if (Slot.Tile == nullptr)
         {
             Slot.Tile = Decoded;
-            CacheBytes += int64(Decoded->Heights.Num() * sizeof(float) + Decoded->Weights.Num() * sizeof(uint32));
+            CacheBytes += int64(Decoded->Heights.Num() * sizeof(float) + Decoded->Weights.Num() * sizeof(uint64));
         }
         Slot.LastUse = ++UseClock;
         FTileRef Result = Slot.Tile;
@@ -266,7 +261,7 @@ namespace Lumina
             }
             if (const FCachedTile* Entry = Cache.Find(Victim.Value))
             {
-                CacheBytes -= int64(Entry->Tile->Heights.Num() * sizeof(float) + Entry->Tile->Weights.Num() * sizeof(uint32));
+                CacheBytes -= int64(Entry->Tile->Heights.Num() * sizeof(float) + Entry->Tile->Weights.Num() * sizeof(uint64));
             }
             Cache.Remove(Victim.Value);
         }
@@ -278,14 +273,14 @@ namespace Lumina
         FCachedTile& Slot = Cache.FindOrAdd(Node);
         if (Slot.Tile != nullptr)
         {
-            CacheBytes -= int64(Slot.Tile->Heights.Num() * sizeof(float) + Slot.Tile->Weights.Num() * sizeof(uint32));
+            CacheBytes -= int64(Slot.Tile->Heights.Num() * sizeof(float) + Slot.Tile->Weights.Num() * sizeof(uint64));
         }
         Slot.Tile    = Tile;
         Slot.LastUse = ++UseClock;
         Slot.bDirty  = Slot.bDirty || bDirty;
         if (Tile != nullptr)
         {
-            CacheBytes += int64(Tile->Heights.Num() * sizeof(float) + Tile->Weights.Num() * sizeof(uint32));
+            CacheBytes += int64(Tile->Heights.Num() * sizeof(float) + Tile->Weights.Num() * sizeof(uint64));
         }
     }
 
@@ -347,7 +342,7 @@ namespace Lumina
         ReadRect(Mip, Min, Size, Out, [](const FTile& Tile) { return Tile.Heights.GetData(); });
     }
 
-    void FTerrainStore::ReadWeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, uint32* Out) const
+    void FTerrainStore::ReadWeights(int32 Mip, const FIntVector2& Min, const FIntVector2& Size, uint64* Out) const
     {
         ReadRect(Mip, Min, Size, Out, [](const FTile& Tile) { return Tile.Weights.IsEmpty() ? nullptr : Tile.Weights.GetData(); });
     }
@@ -382,13 +377,13 @@ namespace Lumina
         const FIntVector2 FineMin(X * GTerrainTileSamples * 2, Y * GTerrainTileSamples * 2);
 
         TVector<float>  FineHeights(kFine * kFine);
-        TVector<uint32> FineWeights(kFine * kFine);
+        TVector<uint64> FineWeights(kFine * kFine);
         ReadHeights(FinerMip, FineMin, FIntVector2(kFine, kFine), FineHeights.GetData());
         ReadWeights(FinerMip, FineMin, FIntVector2(kFine, kFine), FineWeights.GetData());
 
         TSharedPtr<FTile> Tile = MakeShared<FTile>();
         Tile->Heights.SetNum(GTerrainTileSampleCount);
-        const bool bPainted = !Algo::AllOf(FineWeights, [](uint32 Weight) { return Weight == 0u; });
+        const bool bPainted = !Algo::AllOf(FineWeights, [](uint64 Weight) { return Weight == 0u; });
         if (bPainted)
         {
             Tile->Weights.SetNum(GTerrainTileSampleCount);
@@ -544,7 +539,7 @@ namespace Lumina
             TSharedPtr<FTile> Tile = MakeShared<FTile>();
             Tile->Heights.SetNum(GTerrainTileSampleCount);
             bool bPainted = false;
-            TVector<uint32> Weights(GTerrainTileSampleCount);
+            TVector<uint64> Weights(GTerrainTileSampleCount);
             for (int32 Y = 0; Y < GTerrainTileEdge; ++Y)
             {
                 const int64 Row = int64(Math::Min(TY * GTerrainTileSamples + Y, Last)) * Res;
@@ -552,10 +547,10 @@ namespace Lumina
                 {
                     const int64 Sample = Row + Math::Min(TX * GTerrainTileSamples + X, Last);
                     Tile->Heights[Y * GTerrainTileEdge + X] = bHeights ? Math::Clamp(Heights[(int32)Sample], 0.0f, 1.0f) : 0.0f;
-                    uint32 Packed = 0u;
+                    uint64 Packed = 0u;
                     for (int32 Layer = 0; Layer < Layers; ++Layer)
                     {
-                        Packed |= uint32(LayerWeights[(int32)(Layer * Slice + Sample)]) << (Layer * 8);
+                        Packed |= uint64(LayerWeights[(int32)(Layer * Slice + Sample)]) << (Layer * 8);
                     }
                     Weights[Y * GTerrainTileEdge + X] = Packed;
                     bPainted = bPainted || Packed != 0u;
@@ -619,7 +614,7 @@ namespace Lumina
         RefreshFrom(Lo, Hi);
     }
 
-    void FTerrainStore::WriteWeights(const FIntVector2& Min, const FIntVector2& Size, const uint32* In)
+    void FTerrainStore::WriteWeights(const FIntVector2& Min, const FIntVector2& Size, const uint64* In)
     {
         const int32 Last = Resolution - 1;
         const FIntVector2 Lo(Math::Max(Min.x, 0), Math::Max(Min.y, 0));
@@ -641,7 +636,7 @@ namespace Lumina
                 Tile->Heights.SetNum(GTerrainTileSampleCount);
                 if (Tile->Weights.IsEmpty())
                 {
-                    Tile->Weights.Init(0u, GTerrainTileSampleCount);
+                    Tile->Weights.Init(0ull, GTerrainTileSampleCount);
                 }
                 for (int32 Y = Math::Max(Lo.y, TY * GTerrainTileSamples); Y <= Math::Min(Hi.y, TY * GTerrainTileSamples + GTerrainTileSamples); ++Y)
                 {
@@ -693,6 +688,20 @@ namespace Lumina
         }
         Algo::Sort(Painted);
 
+        const auto Remap = [&Source](uint64 Packed)
+        {
+            uint64 Remapped = 0u;
+            for (int32 Channel = 0; Channel < (int32)GTerrainMaxLayers; ++Channel)
+            {
+                if (Source[Channel] >= 0)
+                {
+                    Remapped |= ((Packed >> (Source[Channel] * 8)) & 0xFFu) << (Channel * 8);
+                }
+            }
+            return Remapped;
+        };
+        ModifierLayer.RemapWeights(Remap, bEditing ? &Edit.ModifiersBefore : nullptr);
+
         const int32 Last = Resolution - 1;
         for (int32 Index = 0; Index < Painted.Num(); ++Index)
         {
@@ -703,17 +712,9 @@ namespace Lumina
                 continue;
             }
             TSharedPtr<FTile> Tile = MakeShared<FTile>(*Old);
-            for (uint32& Packed : Tile->Weights)
+            for (uint64& Packed : Tile->Weights)
             {
-                uint32 Remapped = 0u;
-                for (int32 Channel = 0; Channel < (int32)GTerrainMaxLayers; ++Channel)
-                {
-                    if (Source[Channel] >= 0)
-                    {
-                        Remapped |= ((Packed >> (Source[Channel] * 8)) & 0xFFu) << (Channel * 8);
-                    }
-                }
-                Packed = Remapped;
+                Packed = Remap(Packed);
             }
             if (bEditing && EditSlot.Find(Node) == nullptr)
             {
@@ -725,6 +726,30 @@ namespace Lumina
             const int32 TX = int32((Node - Offset) % Side) * GTerrainTileSamples;
             const int32 TY = int32((Node - Offset) / Side) * GTerrainTileSamples;
             RefreshFrom(FIntVector2(TX, TY), FIntVector2(Math::Min(TX + GTerrainTileSamples, Last), Math::Min(TY + GTerrainTileSamples, Last)));
+        }
+    }
+
+    template<typename TFunc>
+    void FTerrainStore::ForEachEditedBlock(const FEdit& InEdit, TFunc&& Func)
+    {
+        const uint32 Offset = GetTerrainNodeDepthOffset(PageDepth);
+        const int32  Side   = 1 << PageDepth;
+        for (const uint32 Node : InEdit.Nodes)
+        {
+            const FIntVector2 Tile(int32((Node - Offset) % uint32(Side)), int32((Node - Offset) / uint32(Side)));
+            for (int32 Y = Tile.y; Y <= Tile.y + 1; ++Y)
+            {
+                for (int32 X = Tile.x; X <= Tile.x + 1; ++X)
+                {
+                    // The far tiles also own the map's last row and column, which form blocks of their own.
+                    if (Math::Min(X, Side - 1) == Tile.x && Math::Min(Y, Side - 1) == Tile.y)
+                    {
+                        Func(X, Y);
+                    }
+                    // A tile's far edge repeats samples the next block owns, so that block is written again to bring the copy level.
+                    ModifierLayer.MarkStale(X, Y);
+                }
+            }
         }
     }
 
@@ -744,6 +769,7 @@ namespace Lumina
             Edit.After.Add(GetTile(Node));
         }
         EditSlot.Reset();
+        ForEachEditedBlock(Edit, [&](int32 X, int32 Y) { ModifierLayer.Capture(X, Y, Edit.Modifiers); });
         return Move(Edit);
     }
 
@@ -765,6 +791,8 @@ namespace Lumina
             const int32 Last = Resolution - 1;
             RefreshFrom(FIntVector2(Math::Min(Lo.x, Last), Math::Min(Lo.y, Last)), FIntVector2(Math::Min(Hi.x, Last), Math::Min(Hi.y, Last)));
         }
+        ModifierLayer.Restore(bUndo && !InEdit.ModifiersBefore.Keys.IsEmpty() ? InEdit.ModifiersBefore : InEdit.Modifiers);
+        ForEachEditedBlock(InEdit, [](int32, int32) {});
     }
 
     bool FTerrainStore::IsDirty() const
@@ -786,9 +814,21 @@ namespace Lumina
         DeltaEncode(Tile.Heights.GetData(), Deltas);
         Compress(Deltas, sizeof(Deltas), OutHeights);
         OutWeights.Reset();
-        if (!Tile.Weights.IsEmpty() && !Algo::AllOf(Tile.Weights, [](uint32 Weight) { return Weight == 0u; }))
+        if (!Tile.Weights.IsEmpty() && !Algo::AllOf(Tile.Weights, [](uint64 Weight) { return Weight == 0u; }))
         {
-            Compress(Tile.Weights.GetData(), Tile.Weights.Num() * sizeof(uint32), OutWeights);
+            if (Algo::AllOf(Tile.Weights, [](uint64 Weight) { return (Weight >> 32) == 0u; }))
+            {
+                uint32 Narrow[GTerrainTileSampleCount];
+                for (int32 i = 0; i < GTerrainTileSampleCount; ++i)
+                {
+                    Narrow[i] = uint32(Tile.Weights[i]);
+                }
+                Compress(Narrow, sizeof(Narrow), OutWeights);
+            }
+            else
+            {
+                Compress(Tile.Weights.GetData(), Tile.Weights.Num() * sizeof(uint64), OutWeights);
+            }
         }
     }
 
@@ -812,6 +852,11 @@ namespace Lumina
         return true;
     }
 
+    static FString ModifierLayerPath(FStringView StorePath)
+    {
+        return FString(StorePath) + ".modifiers";
+    }
+
     TSharedPtr<FTerrainStore> FTerrainStore::Open(FStringView Path)
     {
         TSharedPtr<FTerrainStore> Store(new FTerrainStore());
@@ -822,6 +867,8 @@ namespace Lumina
         const FStoreHeader* Header = reinterpret_cast<const FStoreHeader*>(Store->File.Data());
         Store->InitLayout(Header->Resolution);
         Memory::Memcpy(Store->Bounds.GetData(), Store->File.Data() + Header->BoundsOffset, size_t(Store->TileCount) * sizeof(FVector2));
+        Store->ModifierStamp = Header->ModifierStamp;
+        Store->ModifierLayer.Load(ModifierLayerPath(Path), Header->Resolution, Header->ModifierStamp);
         return Store;
     }
 
@@ -843,6 +890,7 @@ namespace Lumina
             Header.Resolution      = Resolution;
             Header.PageDepth       = PageDepth;
             Header.TileCount       = TileCount;
+            Header.ModifierStamp   = ModifierStamp;
             Header.BoundsOffset    = sizeof(FStoreHeader);
             Header.DirectoryOffset = Header.BoundsOffset + uint64(TileCount) * sizeof(FVector2);
             Header.DataOffset      = Header.DirectoryOffset + uint64(TileCount) * sizeof(FTileEntry);
@@ -992,11 +1040,36 @@ namespace Lumina
 
     bool FTerrainStore::Save(FStringView Path)
     {
-        if (File.IsValid() && DiskPath == Path)
+        const bool bSameFile = File.IsValid() && DiskPath == Path;
+        const bool bSaved    = bSameFile ? (!IsDirty() || AppendDirty()) : WriteFile(Path);
+        if (bSaved && (!bSameFile || ModifierLayer.IsDirty()))
         {
-            return !IsDirty() || AppendDirty();
+            uint32 Stamp = ModifierStamp;
+            return ModifierLayer.Save(ModifierLayerPath(Path), Stamp) && (Stamp == ModifierStamp || WriteModifierStamp(Stamp));
         }
-        return WriteFile(Path);
+        return bSaved;
+    }
+
+    bool FTerrainStore::WriteModifierStamp(uint32 Stamp)
+    {
+        const FString Path = DiskPath;
+        {
+            TScopeLock Guard(FileLock);
+            File.Close();
+        }
+        {
+            Filesystem::FFileHandle Out = Filesystem::Open(Path, Filesystem::EAccess::ReadWrite, Filesystem::ECreateMode::OpenExisting, Filesystem::EShare::None);
+            if (!Out.IsValid())
+            {
+                LOG_ERROR("Terrain store could not open {} to name its modifier record.", Path);
+                MapFile(Path);
+                return false;
+            }
+            Out.WriteAt(&Stamp, sizeof(Stamp), (int64)offsetof(FStoreHeader, ModifierStamp));
+            Out.Flush();
+        }
+        ModifierStamp = Stamp;
+        return MapFile(Path);
     }
 
     // One pass over the rows feeds every mip at once, since a coarse mip's row is a decimated finest row.
@@ -1217,7 +1290,7 @@ namespace Lumina
         const int64 Slice = int64(NewRes) * NewRes;
         TVector<float> Heights((int32)Slice);
         TVector<uint8> Weights((int32)(Slice * GTerrainMaxLayers));
-        uint32 Packed = 0u;
+        uint64 Packed = 0u;
         for (int32 Y = 0; Y < NewRes; ++Y)
         {
             Rows(Y, &Heights[Y * NewRes]);

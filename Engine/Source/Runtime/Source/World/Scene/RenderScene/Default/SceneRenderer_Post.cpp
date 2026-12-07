@@ -1129,7 +1129,7 @@ namespace Lumina
         bPrevMotionStateValid = true;
     }
 
-    void FDefaultSceneRenderer::SnapshotGrassMotionState(RHI::FCmdListH CL)
+    void FDefaultSceneRenderer::GatherGrassMotionCopies(TVector<RHI::FBufferCopy>& OutCopies)
     {
         if (!bPrevMotionStateValid || !PrevRetainedTransformBuffer || !RetainedTransformBuffer)
         {
@@ -1138,24 +1138,15 @@ namespace Lumina
 
         const uint64 Bytes = Math::Min(PrevRetainedTransformBuffer.Size, RetainedTransformBuffer.Size);
         ScenePrimitives.GetGPUWrittenSlotRanges(MotionGrassRangeScratch);
-        if (MotionGrassRangeScratch.IsEmpty())
-        {
-            return;
-        }
-
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
         for (const FUIntVector2& Range : MotionGrassRangeScratch)
         {
             const uint64 First = Math::Min<uint64>((uint64)Range.x * sizeof(FTransform3x4), Bytes);
             const uint64 Size  = Math::Min<uint64>((uint64)Range.y * sizeof(FTransform3x4), Bytes - First);
             if (Size != 0)
             {
-                RHI::CmdMemcpy(CL, { PrevRetainedTransformBuffer.Gpu + First, Size }, { RetainedTransformBuffer.Gpu + First, Size });
+                OutCopies.Add(RHI::FBufferCopy{ { PrevRetainedTransformBuffer.Gpu + First, Size }, { RetainedTransformBuffer.Gpu + First, Size } });
             }
         }
-        Barriers::TransferToCompute(CL);
     }
 
     EAntiAliasingMethod FBuiltInTemporalAA::GetMethod() const

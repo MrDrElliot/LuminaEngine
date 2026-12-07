@@ -35,7 +35,7 @@ float4 VirtualTextureCaptureValue(uint Layout, float3 BaseColor, float Roughness
 }
 
 // Zero with no validity for a texture nothing has written, since its clear value is unknown here.
-FVirtualTextureSample SampleVirtualTexture(uint TextureIndex, float2 WorldXZ)
+FVirtualTextureSample SampleVirtualTexture(uint TextureIndex, float2 RenderXZ)
 {
     FVirtualTextureSample Result;
     Result.Value = float4(0.0, 0.0, 0.0, 0.0);
@@ -51,8 +51,8 @@ FVirtualTextureSample SampleVirtualTexture(uint TextureIndex, float2 WorldXZ)
         }
 
         const float  Res   = float(V.Resolution);
-        const float2 Texel = WorldXZ / V.TexelSize;
-        const float2 Local = Texel - float2(V.Origin);
+        const float2 Local = RenderXZ / V.TexelSize - V.RenderOffset;
+        const float2 Texel = Local + float2(VirtualTextureImageTexel(V.Origin, V.Resolution));
         const float  Edge  = min(min(Local.x, Local.y), min(Res - Local.x, Res - Local.y));
         Result.Valid = saturate((Edge - 1.0) / VIRTUAL_TEXTURE_EDGE_FADE_TEXELS);
         if (Result.Valid <= 0.0)

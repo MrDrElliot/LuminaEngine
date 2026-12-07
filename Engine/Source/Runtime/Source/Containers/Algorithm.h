@@ -1165,6 +1165,55 @@ namespace Lumina::Algo
         StableSort(Begin(Range), End(Range), Pred);
     }
 
+    // Ascending by a uint64 key, 16 bits a pass through Scratch, stable, and linear where a comparing sort is not.
+    template <typename T, typename TKeyOf>
+    void RadixSort(T* Values, T* Scratch, uint64 Count, TKeyOf KeyOf)
+    {
+        constexpr uint32 kDigitBits = 16;
+        constexpr uint32 kBuckets   = 1u << kDigitBits;
+        uint32* Offsets = new uint32[kBuckets];
+        T*      Source  = Values;
+        T*      Target  = Scratch;
+        for (uint32 Shift = 0; Shift < 64; Shift += kDigitBits)
+        {
+            for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
+            {
+                Offsets[Bucket] = 0;
+            }
+            for (uint64 Index = 0; Index < Count; ++Index)
+            {
+                ++Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)];
+            }
+            // A digit every key shares moves nothing.
+            if (Count != 0 && Offsets[(KeyOf(Source[0]) >> Shift) & (kBuckets - 1u)] == Count)
+            {
+                continue;
+            }
+            uint32 Running = 0;
+            for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
+            {
+                const uint32 Size = Offsets[Bucket];
+                Offsets[Bucket]   = Running;
+                Running          += Size;
+            }
+            for (uint64 Index = 0; Index < Count; ++Index)
+            {
+                Target[Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)]++] = Source[Index];
+            }
+            T* Swap = Source;
+            Source  = Target;
+            Target  = Swap;
+        }
+        if (Source != Values)
+        {
+            for (uint64 Index = 0; Index < Count; ++Index)
+            {
+                Values[Index] = Source[Index];
+            }
+        }
+        delete[] Offsets;
+    }
+
     template <Private::Range TRange, typename TPred>
     auto StablePartition(TRange&& Range, TPred Pred)
     {

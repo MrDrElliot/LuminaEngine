@@ -96,6 +96,7 @@ namespace Lumina
         Frame.CachedWorldDeltaTime = (float)World->GetWorldDeltaTime();
         Frame.ViewVolume           = ViewVolume;
         Frame.ViewLayers           = Layers;
+        FollowRenderOrigin(Frame);
 
         PreparePostProcess(Frame, PostProcess);
         PreparePrimaryGlobals(Frame, ViewVolume, Layers);
@@ -147,7 +148,7 @@ namespace Lumina
 
         for (FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
         {
-            AimGlobalsAtView(Capture.SceneGlobalData, Frame.SceneGlobalData, Capture.ViewVolume, SceneViews[Capture.SceneViewIndex].Size);
+            AimGlobalsAtView(Capture.SceneGlobalData, Frame.SceneGlobalData, Frame.Origin.ToRender(Capture.ViewVolume), SceneViews[Capture.SceneViewIndex].Size);
         }
 
         if (Frame.ReflectionProbes.BakingProbe >= 0)
@@ -156,7 +157,7 @@ namespace Lumina
             for (int32 Face = 0; Face < 6; ++Face)
             {
                 AimGlobalsAtView(Frame.ReflectionProbes.FaceGlobals[Face], Frame.SceneGlobalData,
-                                 Frame.ReflectionProbes.FaceVolumes[Face], FUIntVector2(FaceSize, FaceSize));
+                                 Frame.Origin.ToRender(Frame.ReflectionProbes.FaceVolumes[Face]), FUIntVector2(FaceSize, FaceSize));
             }
         }
 
@@ -175,6 +176,38 @@ namespace Lumina
         SceneViews[0].PrevViewProjection = SceneViews[0].PendingViewProjection;
 
         ExtractFrame = nullptr;
+    }
+
+    void FDefaultSceneRenderer::FollowRenderOrigin(FFrameData& Frame)
+    {
+        const CRendererSettings* Settings = GetDefault<CRendererSettings>();
+        const FVector3 Before = RenderOrigin.Value;
+        if (Settings == nullptr || Settings->bCameraRelativeRendering)
+        {
+            RenderOrigin.Follow(Frame.ViewVolume.GetViewPosition());
+        }
+        else
+        {
+            RenderOrigin.Value = FVector3(0.0f);
+        }
+
+        Frame.Origin      = RenderOrigin;
+        Frame.OriginShift = Before - RenderOrigin.Value;
+        Frame.RenderView  = RenderOrigin.ToRender(Frame.ViewVolume);
+        if (Frame.OriginShift == FVector3(0.0f))
+        {
+            return;
+        }
+
+        // What each view kept from last frame is still in the old origin's space.
+        const FMatrix4 FromNewOrigin = Math::Translate(FMatrix4(1.0f), -Frame.OriginShift);
+        for (FSceneView& View : SceneViews)
+        {
+            View.PrevViewProjection = View.PrevViewProjection * FromNewOrigin;
+            View.ScreenSpaceGIHistoryViewProjection = View.ScreenSpaceGIHistoryViewProjection * FromNewOrigin;
+        }
+        // A frozen cull would test this frame's instances in the old space, so it is taken again here.
+        FrozenCull.bValid = false;
     }
 
     void FDefaultSceneRenderer::PreparePostProcess(FFrameData& Frame, const SPostProcessSettings* PostProcess)
@@ -221,14 +254,16 @@ namespace Lumina
         const FUIntVector2 PrimarySize = SceneViews[0].Size;
 
         FSceneGlobalData& SceneGlobalData = Frame.SceneGlobalData;
-        SceneGlobalData.CameraData.Location             = FVector4(ViewVolume.GetViewPosition(), 1.0f);
-        SceneGlobalData.CameraData.Up                   = FVector4(ViewVolume.GetUpVector(), 1.0f);
-        SceneGlobalData.CameraData.Right                = FVector4(ViewVolume.GetRightVector(), 1.0f);
-        SceneGlobalData.CameraData.Forward              = FVector4(ViewVolume.GetForwardVector(), 1.0f);
-        SceneGlobalData.CameraData.View                 = ViewVolume.GetViewMatrix();
-        SceneGlobalData.CameraData.InverseView          = ViewVolume.GetInverseViewMatrix();
-        SceneGlobalData.CameraData.Projection           = ViewVolume.GetProjectionMatrix();
-        SceneGlobalData.CameraData.InverseProjection    = ViewVolume.GetInverseProjectionMatrix();
+        const FViewVolume& RenderView = Frame.RenderView;
+        SceneGlobalData.RenderOrigin                    = FVector4(Frame.Origin.Value, 0.0f);
+        SceneGlobalData.CameraData.Location             = FVector4(RenderView.GetViewPosition(), 1.0f);
+        SceneGlobalData.CameraData.Up                   = FVector4(RenderView.GetUpVector(), 1.0f);
+        SceneGlobalData.CameraData.Right                = FVector4(RenderView.GetRightVector(), 1.0f);
+        SceneGlobalData.CameraData.Forward              = FVector4(RenderView.GetForwardVector(), 1.0f);
+        SceneGlobalData.CameraData.View                 = RenderView.GetViewMatrix();
+        SceneGlobalData.CameraData.InverseView          = RenderView.GetInverseViewMatrix();
+        SceneGlobalData.CameraData.Projection           = RenderView.GetProjectionMatrix();
+        SceneGlobalData.CameraData.InverseProjection    = RenderView.GetInverseProjectionMatrix();
 
         const CRendererSettings* RenderSettings = GetDefault<CRendererSettings>();
         {
@@ -290,7 +325,7 @@ namespace Lumina
         SceneGlobalData.ParallaxSettings.LODBias           = 0.0f;
         SceneGlobalData.ParallaxSettings.ShadowSampleScale = 1.0f;
         Frame.CameraFrustum                             = ViewVolume.GetFrustum();
-        SceneGlobalData.CullData.Frustum                = AsGPU(Frame.CameraFrustum);
+        SceneGlobalData.CullData.Frustum                = AsGPU(RenderView.GetFrustum());
         SceneGlobalData.CullData.ShadowFrustum          = SceneGlobalData.CullData.Frustum; // Rebuilt after directional light is processed.
         SceneGlobalData.CullData.bHasDirectional        = 0u;
         SceneGlobalData.CullData.bFrustumCull           = FrameSettings.bFrustumCull;
@@ -317,7 +352,7 @@ namespace Lumina
         // Built here because the skinned gather picks against it on workers before the cull views exist.
         Frame.Views.CameraLODView                       = MakeCameraLODView(ViewVolume, (float)DisplaySize.y);
         Frame.Views.CameraLODView.LODErrorScale        /= DrawPressureLODDivisor.load(std::memory_order_relaxed);
-        SceneGlobalData.CullData.CameraLODOriginAndFlags = Frame.Views.CameraLODView.ViewOriginAndFlags;
+        SceneGlobalData.CullData.CameraLODOriginAndFlags = FVector4(RenderView.GetViewPosition(), Frame.Views.CameraLODView.ViewOriginAndFlags.w);
         SceneGlobalData.CullData.CameraLODErrorScale     = FrameSettings.bUseLODs ? Frame.Views.CameraLODView.LODErrorScale : 0.0f;
         SceneGlobalData.CullData.DebugMode              = (uint32)FrameSettings.Flags;
         #if !defined(LE_SHIPPING)
@@ -488,7 +523,7 @@ namespace Lumina
         {
             const FVector3 SunDir = Math::Normalize(Frame.Lighting.LightData.SunDirection);
             constexpr float ShadowSweepDistance = 2000.0f;
-            SceneGlobalData.CullData.ShadowFrustum   = AsGPU(Frame.CameraFrustum.Extruded(SunDir, ShadowSweepDistance));
+            SceneGlobalData.CullData.ShadowFrustum   = AsGPU(Frame.RenderView.GetFrustum().Extruded(SunDir, ShadowSweepDistance));
             SceneGlobalData.CullData.bHasDirectional = 1u;
         }
         else
@@ -499,7 +534,7 @@ namespace Lumina
 
         UpdateSunShadowCache(Frame);
         UpdateWorldDistanceField(Frame);
-        BuildCullViews(Frame.ViewVolume);
+        BuildCullViews(Frame.RenderView);
 
         // Last extract write, and on this thread, because Extract snapshots ImmediateLines a few lines later.
         ApplyCullFreeze(Frame);
@@ -686,7 +721,7 @@ namespace Lumina
                                 (i & 4) ? 1.0f :  0.0f,
                                 1.0f);
             const FVector4 WorldH = InvViewProj * Clip;
-            Corner[i] = FVector3(WorldH.x, WorldH.y, WorldH.z) / Math::Max(WorldH.w, 1e-6f);
+            Corner[i] = Frame.Origin.ToWorld(FVector3(WorldH.x, WorldH.y, WorldH.z) / Math::Max(WorldH.w, 1e-6f));
         }
 
         static constexpr int32 kEdges[12][2] =
@@ -858,7 +893,7 @@ namespace Lumina
                 if (ShadowData.Shadow[Face].ShadowMapIndex != Constants::kIndexNone)
                 {
                     const float FaceTexels = ShadowData.Shadow[Face].AtlasUVScale.y * ShadowAtlasTexels;
-                    PushView(ShadowData.ViewProjection[Face], Light.Position, FaceFlags,
+                    PushView(ShadowData.ViewProjection[Face], Frame.Origin.ToRender(Light.Position), FaceFlags,
                              MakeLODErrorScale(ShadowData.ViewProjection[Face], FaceTexels, ShadowTolerance));
                 }
             }
@@ -881,24 +916,25 @@ namespace Lumina
 
             SpotShadowCullViewBases.Add((uint32)CullViews.Num());
             const float SpotTexels = ShadowData.Shadow[0].AtlasUVScale.y * ShadowAtlasTexels;
-            PushView(ShadowData.ViewProjection[0], Light.Position, SpotFlags,
+            PushView(ShadowData.ViewProjection[0], Frame.Origin.ToRender(Light.Position), SpotFlags,
                      MakeLODErrorScale(ShadowData.ViewProjection[0], SpotTexels, ShadowTolerance));
         }
 
         for (FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
         {
             PushLayers = Capture.LayerMask & OtherViewLayers;
-            const FMatrix4 CaptureVP = Capture.ViewVolume.GetProjectionMatrix() * Capture.ViewVolume.GetViewMatrix();
+            const FViewVolume CaptureView = Frame.Origin.ToRender(Capture.ViewVolume);
+            const FMatrix4 CaptureVP = CaptureView.GetProjectionMatrix() * CaptureView.GetViewMatrix();
             const uint32 CaptureFlags = ECullViewFlags::Frustum | ConeFlag
-                                      | (Capture.ViewVolume.IsOrthographic() ? (uint32)ECullViewFlags::OrthographicLOD : 0u);
+                                      | (CaptureView.IsOrthographic() ? (uint32)ECullViewFlags::OrthographicLOD : 0u);
             // The capture's globals are aimed after this runs, so its size comes from the view itself.
             const float  CaptureHeight = (float)SceneViews[Capture.SceneViewIndex].Size.y;
-            Capture.CameraViewIndex = PushView(CaptureVP, Capture.ViewVolume.GetViewPosition(), CaptureFlags,
+            Capture.CameraViewIndex = PushView(CaptureVP, CaptureView.GetViewPosition(), CaptureFlags,
                                                MakeLODErrorScale(CaptureVP, CaptureHeight, CameraTolerance));
             CullViews[(int32)Capture.CameraViewIndex].CaptureInclude = Capture.CaptureInclude;
             CullViews[(int32)Capture.CameraViewIndex].CaptureExclude = Capture.CaptureExclude;
             CullViews[(int32)Capture.CameraViewIndex].bCaptureView   = 1u;
-            CullViews[(int32)Capture.CameraViewIndex].FrustumPlanes[FFrustum::BACK] = MakeFarPlane(Capture.ViewVolume);
+            CullViews[(int32)Capture.CameraViewIndex].FrustumPlanes[FFrustum::BACK] = MakeFarPlane(CaptureView);
         }
         PushLayers = OtherViewLayers;
 
@@ -935,7 +971,7 @@ namespace Lumina
             const uint32 FaceFlags = ECullViewFlags::Frustum | ConeFlag;
             for (int32 Face = 0; Face < 6; ++Face)
             {
-                const FViewVolume& Volume = Frame.ReflectionProbes.FaceVolumes[Face];
+                const FViewVolume Volume = Frame.Origin.ToRender(Frame.ReflectionProbes.FaceVolumes[Face]);
                 const FMatrix4 FaceVP = Volume.GetProjectionMatrix() * Volume.GetViewMatrix();
                 Frame.ReflectionProbes.FaceCullViews[Face] = PushView(FaceVP, Volume.GetViewPosition(), FaceFlags,
                     MakeLODErrorScale(FaceVP, (float)Frame.ReflectionProbes.BakeFaceSize, CameraTolerance));
@@ -1293,8 +1329,6 @@ namespace Lumina
         Frame.Lighting.LightFunctionDraws.Reset();
         Frame.Primitives.BillboardInstances.Reset();
         Frame.Primitives.WidgetInstances.Reset();
-        Frame.Primitives.GlyphInstances.Reset();
-        Frame.Primitives.SpriteInstances.Reset();
         Frame.Primitives.SpriteBatches.Reset();
         Frame.Primitives.TextBatches.Reset();
 

@@ -292,6 +292,22 @@ float4 TerrainPairWeights(FTerrainRecord* Record, FTerrainMipPair Pair, float2 S
     return Pair.Blend > 0.0 ? lerp(Weights, TerrainPageWeights(Record, Pair.Far, SamplePos), Pair.Blend) : Weights;
 }
 
+float4 TerrainPageHighWeights(FTerrainRecord* Record, FTerrainPage Page, float2 SamplePos)
+{
+    return Record.Params.HighWeightAtlas.SampleLevel(Samplers::LinearClamp, TerrainPageUV(Record, Page, SamplePos), 0);
+}
+
+// Layers 4 through 7, which cost nothing on a terrain that has four layers or fewer.
+float4 TerrainPairHighWeights(FTerrainRecord* Record, FTerrainMipPair Pair, float2 SamplePos)
+{
+    if (!Pair.Near.bValid || Record.Params.LayerCount <= 4 || !Record.Params.HighWeightAtlas.IsValid())
+    {
+        return float4(0.0, 0.0, 0.0, 0.0);
+    }
+    const float4 Weights = TerrainPageHighWeights(Record, Pair.Near, SamplePos);
+    return Pair.Blend > 0.0 ? lerp(Weights, TerrainPageHighWeights(Record, Pair.Far, SamplePos), Pair.Blend) : Weights;
+}
+
 float3 TerrainNormalAt(FTerrainRecord* Record, float2 SamplePos, float Mip)
 {
     return TerrainPairNormal(Record, TerrainFindMipPair(Record, SamplePos, Mip), SamplePos);

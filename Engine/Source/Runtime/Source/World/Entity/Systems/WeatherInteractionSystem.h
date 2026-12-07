@@ -9,6 +9,7 @@
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
+#include "World/Entity/Components/TerrainComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WaterComponent.h"
 #include "World/Entity/Components/WeatherInteractorComponent.h"
@@ -34,6 +35,7 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Read<SWaterComponent>, ECS::Read<SGlobalTransformComponent>> WaterSources;
+        ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<SGlobalTransformComponent>> Terrains;
         ECS::TQuery<ECS::Write<SWeatherInteractorComponent>, ECS::Read<SGlobalTransformComponent>> Interactors;
         ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalMeshes;
         ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticMeshes;

@@ -28,7 +28,7 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
     uint Bin      = 0u;
     if (RetainedLightBounds().Contains(Slot))
     {
-        const float4 Sphere = RetainedLightBounds().GetAligned(Slot);
+        const float4 Sphere = RetainedToRender(RetainedLightBounds().GetAligned(Slot));
         const uint   Layers = RetainedLightLayers().Contains(Slot) ? RetainedLightLayers().At(Slot)[0] : ~0u;
         if (Sphere.w > 0.0 && (Layers & LightData().ViewLayerMask) != 0u)
         {

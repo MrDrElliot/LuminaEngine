@@ -208,6 +208,56 @@ namespace Lumina
 
     ENUM_CLASS_FLAGS(EInstanceFlags);
     
+    // Render space is world space minus Value, which keeps what the GPU works with near zero however far the camera is.
+    struct FRenderOrigin
+    {
+        // Whole cells, so taking it from a float world position loses nothing.
+        static constexpr float kCell = 1024.0f;
+
+        FVector3 Value = FVector3(0.0f);
+
+        FVector3 ToRender(const FVector3& World) const { return World - Value; }
+        FVector3 ToWorld(const FVector3& Render) const { return Render + Value; }
+
+        FMatrix4 ToRender(FMatrix4 LocalToWorld) const
+        {
+            LocalToWorld[3] -= FVector4(Value, 0.0f);
+            return LocalToWorld;
+        }
+
+        // An affine pair, whose inverse keeps its linear part and only needs its translation taken again.
+        void ToRender(FMatrix4& LocalToWorld, FMatrix4& WorldToLocal) const
+        {
+            LocalToWorld[3] -= FVector4(Value, 0.0f);
+            WorldToLocal[3]  = FVector4(-(FMatrix3(WorldToLocal) * FVector3(LocalToWorld[3])), 1.0f);
+        }
+
+        // A world-space view matrix for code outside the renderer, from the render-space one.
+        FMatrix4 ViewToWorld(const FMatrix4& RenderViewMatrix) const { return RenderViewMatrix * Math::Translate(FMatrix4(1.0f), -Value); }
+        FMatrix4 InverseViewToWorld(const FMatrix4& RenderInverseView) const { return Math::Translate(FMatrix4(1.0f), Value) * RenderInverseView; }
+
+        FViewVolume ToRender(FViewVolume View) const
+        {
+            View.SetViewPosition(View.GetViewPosition() - Value);
+            return View;
+        }
+
+        // Moves only once the camera is well past the middle of the next cell, and never in height, which a float resolves anywhere worth flying.
+        bool Follow(const FVector3& Camera)
+        {
+            bool bMoved = false;
+            for (int32 Axis = 0; Axis < 3; Axis += 2)
+            {
+                if (Math::Abs(Camera[Axis] - Value[Axis]) > kCell * 1.5f)
+                {
+                    Value[Axis] = std::round(Camera[Axis] / kCell) * kCell;
+                    bMoved = true;
+                }
+            }
+            return bMoved;
+        }
+    };
+
     struct FCameraData
     {
         FVector4 Location          = {};
@@ -860,16 +910,18 @@ namespace Lumina
     struct alignas(16) FGPUGlyph
     {
         FVector3 Origin;   float Intensity;   // world anchor (entity origin), HDR color scale
-        FVector3 Right;    float Pad1;   // world right axis * worldEmSize
-        FVector3 Up;       float Pad2;   // world up axis * worldEmSize
+        FVector3 Right;    float Pad1;   // world right axis * worldEmSize, only its length read by a billboard
+        FVector3 Up;       float Pad2;   // world up axis * worldEmSize, only its length read by a billboard
         FVector4 UVRect;                 // u0, v0, u1, v1
         FVector2 PlaneMin;               // quad min in the text plane
         FVector2 PlaneMax;               // quad max in the text plane
         uint32   ColorPack;              // PackColor()
         uint32   EntityID;               // for the picker pass
-        uint32   Pad4;
+        uint32   Flags;
         uint32   Pad5;
     };
+
+    static constexpr uint32 GLYPH_FLAG_BILLBOARD = 1u << 0;
 
     static_assert(sizeof(FGPUGlyph) == 96, "FGPUGlyph layout must match TextCommon.slang");
 
@@ -877,8 +929,8 @@ namespace Lumina
     struct alignas(16) FGPUSprite
     {
         FVector3 Origin;   float Pad0;   // world anchor (entity origin)
-        FVector3 Right;    float Pad1;   // world right axis, unit length
-        FVector3 Up;       float Pad2;   // world up axis, unit length
+        FVector3 Right;    float Pad1;   // world right axis, unit length, unread by a billboard
+        FVector3 Up;       float Pad2;   // world up axis, unit length, unread by a billboard
         FVector4 UVRect;                 // u0, v0, u1, v1, already flipped
         FVector2 PlaneMin;               // quad min in world units, relative to Origin
         FVector2 PlaneMax;               // quad max in world units, relative to Origin
@@ -890,7 +942,9 @@ namespace Lumina
 
     static_assert(sizeof(FGPUSprite) == 96, "FGPUSprite layout must match SpriteCommon.slang");
 
-    static constexpr uint32 SPRITE_FLAG_ALPHA_CUT = 1u << 0;
+    static constexpr uint32 SPRITE_FLAG_ALPHA_CUT   = 1u << 0;
+    static constexpr uint32 SPRITE_FLAG_BILLBOARD   = 1u << 1;
+    static constexpr uint32 SPRITE_FLAG_Y_BILLBOARD = 1u << 2;
 
     struct alignas(16) FGPUDecal
     {
@@ -903,9 +957,10 @@ namespace Lumina
         FVector4    UVTransform;        // xy scale and zw offset of the atlas cell shown
         FVector4    Modulate;           // rgb tint, a albedo mix
         FVector4    Fades;              // x distance fade begin (negative disables), y its length, z upper fade, w lower fade
+        FVector4    Lifetime;           // x world time it is gone by, y reciprocal fade out duration (zero cuts), z nonzero when timed
     };
 
-    static_assert(sizeof(FGPUDecal) == 192, "FGPUDecal layout must match DecalCommon.slang");
+    static_assert(sizeof(FGPUDecal) == 208, "FGPUDecal layout must match DecalCommon.slang");
     VERIFY_SSBO_ALIGNMENT(FGPUDecal);
 
     struct alignas(16) FGPUReflectionProbe
@@ -946,14 +1001,15 @@ namespace Lumina
         FVector4 FoamAbsorb;        // x = shoreline foam width, y = crest foam amount, z = depth fade, w = absorption
         FVector4 SSRSpecOpacity;    // x = ssr max dist, y = ssr step count, z = specular intensity, w = opacity
         FVector4 DetailParams;      // x = detail tiling, y = detail scroll speed, z = foam tiling, w = unused
-        FVector4 InteractionParams; // x = interaction ripple scale, y = interaction foam scale, z = rain ripple scale, w = unused
+        FVector4 InteractionParams; // x = interaction ripple scale, y = interaction foam scale, z = rain ripple scale, w = caustic strength
+        FVector4 ShoreParams;       // x = shoal depth, y = breaker height, z = breaker wavenumber per meter of depth, w = breaker angular frequency
         uint32   DetailNormalIndex; // bindless 2D SRV, ~0u if none
         uint32   FoamTextureIndex;  // bindless 2D SRV, ~0u if none
         uint32   GridResolution;    // verts per side of the procedural grid
         float    HorizonScale;      // outer ring's distance as a multiple of the body's, 1 when it has no horizon skirt
     };
 
-    static_assert(sizeof(FGPUWater) == 304, "FGPUWater layout must match Includes/Water.slang");
+    static_assert(sizeof(FGPUWater) == 320, "FGPUWater layout must match Includes/Water.slang");
     VERIFY_SSBO_ALIGNMENT(FGPUWater);
 
     struct alignas(16) FWaterUnderwaterParams
@@ -1645,7 +1701,6 @@ namespace Lumina
         RHI::TGPUSpan<uint32>            LightGrid;
         FMaterialTableGPU                Materials;
         RHI::TGPUSpan<FMaterialCollectionUniforms> Collections;         // slot 0 is the reserved zero one
-        RHI::TGPUSpan<FBillboardInstance> Billboards;
         RHI::TGPUSpan<FCullView>         CullViews;
         RHI::TGPUSpan<FUIntVector2>         MeshletDrawList;       // ring, GPU-written
         RHI::TGPUSpan<FPreSkinnedVertex>    PreSkinnedVertices;    // GPU-written
@@ -1703,7 +1758,7 @@ namespace Lumina
         // Where each cull view's region of the draw list starts, written by BuildDrawPrefix.
         RHI::TGPUSpan<uint32>             ViewDrawBases;
     };
-    static_assert(sizeof(FSceneRoot) == 672, "FSceneRoot must match SceneGlobals.slang");
+    static_assert(sizeof(FSceneRoot) == 656, "FSceneRoot must match SceneGlobals.slang");
 
     struct FParallaxSettings
     {
@@ -1831,7 +1886,8 @@ namespace Lumina
         float       TexelSize  = 1.0f;
         float       _Pad0      = 0.0f;
         FIntVector2 Origin     = FIntVector2(0);
-        uint32      _Pad1[2]   = {};
+        // Where Origin sits from the render origin, in texels.
+        FVector2    RenderOffset = FVector2(0.0f);
         FVector4    Clear      = FVector4(0.0f);
     };
     static_assert(sizeof(FVirtualTextureGPU) == 48 && offsetof(FVirtualTextureGPU, Clear) == 32, "FVirtualTextureGPU must match FVirtualTextureData in Common.slang.");
@@ -1839,6 +1895,8 @@ namespace Lumina
     struct FSceneGlobalData
     {
         FCameraData       CameraData;
+        // What render space leaves out of world space, for the shader math that needs a true world position.
+        FVector4          RenderOrigin = FVector4(0.0f);
         FUIntVector4      ScreenSize;
         FUIntVector4      GridSize;
 

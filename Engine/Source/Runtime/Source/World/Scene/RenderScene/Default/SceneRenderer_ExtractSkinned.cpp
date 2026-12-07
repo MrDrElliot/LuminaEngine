@@ -363,7 +363,7 @@ namespace Lumina
 
         const FFrameData&        Frame     = *ExtractFrame;
         const FSceneCullContext& SceneCull = Frame.Geometry.SceneCullContext;
-        const FVector3           CameraPos = FVector3(Frame.SceneGlobalData.CameraData.Location);
+        const FVector3           CameraPos = Frame.ViewVolume.GetViewPosition();
 
         const FScenePrimitive*    Prims   = ScenePrimitives.GetPrimitives();
         const FVector4*           Spheres = ScenePrimitives.GetBounds();
@@ -674,7 +674,7 @@ namespace Lumina
         const FFrameData&        Frame           = *ExtractFrame;
         const FSceneCullContext& SceneCull       = Frame.Geometry.SceneCullContext;
         const FSceneGlobalData&  SceneGlobalData = Frame.SceneGlobalData;
-        const FVector3           CameraPos       = FVector3(SceneGlobalData.CameraData.Location);
+        const FVector3           CameraPos       = Frame.ViewVolume.GetViewPosition();
         const FCullView*         CameraView      = &Frame.Views.CameraLODView;
         const TVector<FCullView>& CaptureLODViews = Frame.Views.CaptureLODViews;
         const FCullView*         SeenByCaptures[GMaxCullViews];

@@ -1,5 +1,6 @@
 #pragma once
 #include "Includes/GlobalRHI.slang"
+#include "Includes/SceneGlobals.slang"
 
 // Every settled distance field caster merged into a camera-centered clipmap, toroidally addressed so a level scrolls without moving its texels.
 
@@ -46,7 +47,9 @@ struct FWorldDistanceField
     float SampleLevel(uint Level, float3 P)
     {
         // Voxel i of the world sits at texel i mod the resolution, so the wrap sampler reads neighbors across the seam correctly.
-        const float3 UVW = P / (LevelBoxes[Level].w * float(kWorldDFResolution));
+        const float  Period = LevelBoxes[Level].w * float(kWorldDFResolution);
+        // The render origin is a whole number of half periods, so its share of the address is exact.
+        const float3 UVW    = P / Period + frac(GetRenderOrigin() / Period);
         return Levels[Level].SampleLevel(Samplers::LinearWrap, UVW, 0.0).r;
     }
 

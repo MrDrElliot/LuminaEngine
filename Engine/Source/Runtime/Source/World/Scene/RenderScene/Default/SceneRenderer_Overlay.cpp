@@ -162,7 +162,9 @@ namespace Lumina
         const FFrameData& Frame = *RenderFrame;
         const auto& BillboardInstances = Frame.Primitives.BillboardInstances;
 
-        if (BillboardInstances.IsEmpty() || !FrameSettings.ShouldDrawBillboards())
+        // Component billboards come from the retained table, and the frame's own list holds editor icons and immediate draws.
+        const RHI::TGPUSpan<FBillboardInstance> Retained = BillboardRecords.Table;
+        if ((BillboardInstances.IsEmpty() && Retained.Count == 0u) || !FrameSettings.ShouldDrawBillboards())
         {
             return;
         }
@@ -184,7 +186,16 @@ namespace Lumina
         RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
-        RHI::CmdDraw(CL, MakeArgs(), 6, (uint32)BillboardInstances.Num(), 0, 0);
+        if (Retained.Count != 0u)
+        {
+            RHI::CmdDraw(CL, MakeArgs(Retained), 6, Retained.Count, 0, 0);
+        }
+        if (!BillboardInstances.IsEmpty())
+        {
+            const RHI::TGPUSpan<FBillboardInstance> Immediate = RHI::CopyTransientArray(BillboardInstances.GetData(), BillboardInstances.Num(),
+                [&](FBillboardInstance& Billboard) { Billboard.Position = Frame.Origin.ToRender(Billboard.Position); });
+            RHI::CmdDraw(CL, MakeArgs(Immediate), 6, Immediate.Count, 0, 0);
+        }
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -342,10 +353,9 @@ namespace Lumina
     void FDefaultSceneRenderer::SpritePass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame     = *RenderFrame;
-        const auto&       Instances = Frame.Primitives.SpriteInstances;
         const auto&       Batches   = Frame.Primitives.SpriteBatches;
 
-        if (Instances.IsEmpty() || Batches.IsEmpty())
+        if (Batches.IsEmpty() || SpriteRecords.Table.Count == 0u || SpriteOrder.Table.Count == 0u)
         {
             return;
         }
@@ -371,15 +381,16 @@ namespace Lumina
         DepthTested.DepthMode = RHI::EDepthFlags::Read;
         DepthTested.DepthTest = RHI::EOp::GreaterEqual;
 
-        const RHI::FGPURange InstancesRange = RHI::CopyTransientArray(Instances.GetData(), Instances.Num());
+        const RHI::TGPUSpan<uint32> OrderSpan = SpriteOrder.Table;
 
         struct FSpritePushConstants
         {
             RHI::TGPUSpan<FGPUSprite> Instances;
+            RHI::TGPUSpan<uint32>     Order;
             uint32 TextureIndex;
             uint32 Pad0;
         };
-        static_assert(sizeof(FSpritePushConstants) == 24, "FSpritePushConstants must match SpriteCommon.slang.");
+        static_assert(sizeof(FSpritePushConstants) == 40, "FSpritePushConstants must match SpriteCommon.slang.");
 
         bool bDepthStateSet  = false;
         bool bLastDepthTest  = false;
@@ -403,10 +414,15 @@ namespace Lumina
             }
 
             FSpritePushConstants PC = {};
-            PC.Instances = InstancesRange;
+            PC.Instances = SpriteRecords.Table;
+            PC.Order     = OrderSpan;
             PC.TextureIndex  = Batch.TextureIndex;
 
-            RHI::CmdDraw(CL, MakeArgs(PC), 6, Batch.Count, 0, Batch.FirstInstance);
+            // An order that found no room this frame draws nothing rather than a stale one.
+            if (Batch.FirstInstance + Batch.Count <= OrderSpan.Count)
+            {
+                RHI::CmdDraw(CL, MakeArgs(PC), 6, Batch.Count, 0, Batch.FirstInstance);
+            }
         }
 
         RHI::CmdEndRenderPass(CL);
@@ -416,10 +432,9 @@ namespace Lumina
     void FDefaultSceneRenderer::TextPass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame   = *RenderFrame;
-        const auto&       Glyphs  = Frame.Primitives.GlyphInstances;
         const auto&       Batches = Frame.Primitives.TextBatches;
 
-        if (Glyphs.IsEmpty() || Batches.IsEmpty())
+        if (Batches.IsEmpty() || TextGlyphTable.Table.Count == 0u)
         {
             return;
         }
@@ -445,8 +460,8 @@ namespace Lumina
         DepthTested.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
         DepthTested.DepthTest = RHI::EOp::GreaterEqual;
 
-        // All glyphs across every batch share one transient array; batches index it via FirstInstance.
-        const RHI::FGPURange GlyphsRange = RHI::CopyTransientArray(Glyphs.GetData(), Glyphs.Num());
+        // All glyphs across every batch share the retained table, and batches index it via FirstInstance.
+        const RHI::TGPUSpan<FGPUGlyph> GlyphsRange = TextGlyphTable.Table;
 
         struct FTextPushConstants
         {

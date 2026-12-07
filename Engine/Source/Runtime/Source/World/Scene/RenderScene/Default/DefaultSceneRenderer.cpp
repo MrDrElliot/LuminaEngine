@@ -58,6 +58,7 @@ namespace Lumina
 
             ScenePrimitives.Reset();
             LightSet.Attach(Registry);
+            AttachRecordSets(Registry);
         }
     }
 
@@ -223,6 +224,7 @@ namespace Lumina
         {
             ScenePrimitives.Reset();
             LightSet.Detach();
+            DetachRecordSets();
         }
     }
 
@@ -362,6 +364,7 @@ namespace Lumina
 
     FDefaultSceneRenderer::FFrameSegments FDefaultSceneRenderer::BeginFrameSegments(const FFrameData& Frame)
     {
+        LUMINA_PROFILE_SCOPE();
         FFrameSegments Segments;
         Segments.CL                = OpenSceneCommandList(RHI::EQueueType::Graphics);
         Segments.bAsyncCompute     = IsAsyncComputeEnabled();
@@ -385,6 +388,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RenderGeometrySegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::FCmdListH  CL             = Segments.CL;
         RHI::FCmdListH  CullCL         = Segments.CullCL;
         const bool      bCullOnCompute = Segments.bCullOnCompute;
@@ -517,6 +521,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RenderComputeSegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         // Only what graphics reads goes back; GTAO's scratch images stay on compute and are rewritten each frame.
         if (Segments.bGTAOPrefiltered && GTAOPass(Segments.ComputeCL, EGTAOStage::Trace))
         {
@@ -545,6 +550,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RenderOverlapSegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::FCmdListH CL = Segments.CL;
 
         // Nothing up to the lighting reads AO, and the light grid is built here because the fog below needs it before the wait.
@@ -607,6 +613,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::BeginShadingSegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::CmdEndMarker(Segments.CL);
 
         // Its own submission, since the wait on the compute queue belongs only to the work that reads its outputs.
@@ -653,6 +660,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RenderShadingSegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::FCmdListH CL = Segments.CL;
 
         {
@@ -757,6 +765,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RenderPostSegment(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::FCmdListH CL = Segments.CL;
 
         // After exposure, which an upscaler such as DLSS reads, and before anything runs at display resolution.
@@ -824,6 +833,7 @@ namespace Lumina
 
     void FDefaultSceneRenderer::SubmitFrameSegments(FFrameSegments& Segments)
     {
+        LUMINA_PROFILE_SCOPE();
         RHI::CmdEndMarker(Segments.CL);
 
         // After every material lane has run, so the accumulated mask is this frame's complete demand.
@@ -1654,8 +1664,8 @@ namespace Lumina
 
         // Exactly the conditions the consuming passes early-out on, so a target exists when needed.
         const bool bTranslucency = !Frame.Geometry.TranslucentDrawList.IsEmpty();
-        const bool bDecals       = !Frame.Primitives.DecalExtracts.IsEmpty();
-        const bool bWater        = !Frame.Water.Surfaces.IsEmpty();
+        const bool bDecals       = !Frame.Primitives.DecalBatches.IsEmpty();
+        const bool bWater        = !Frame.Water.GridResolutions.IsEmpty();
         const SPostProcessSettings* PostSettings = Frame.PostProcess.bHasActivePostProcess ? &Frame.PostProcess.ActivePostProcessStorage : nullptr;
         const bool bDepthOfField = PostSettings != nullptr && PostSettings->bEnabled && PostSettings->DepthOfFieldFStop > 0.0f;
         const bool bRainLens     = Frame.Weather.bActive && Frame.Weather.bDrops && Frame.Weather.State.Params.Rain.Refraction > 0.0f;
