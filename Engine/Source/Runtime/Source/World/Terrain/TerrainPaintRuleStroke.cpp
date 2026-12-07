@@ -30,6 +30,7 @@ namespace Lumina
 
     void FTerrainPaintRuleStroke::ApplySurface(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, const float* Bordered, uint64* Weights) const
     {
+        LUMINA_PROFILE_SCOPE();
         const int32 Wide = RectSize.x + 2;
         const float BreakupScale = 1.0f / Math::Max(Rule.BreakupScale, 0.25f);
         for (int32 Y = 0; Y < RectSize.y; ++Y)

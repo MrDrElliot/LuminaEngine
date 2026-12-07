@@ -290,12 +290,19 @@ namespace Lumina
         const int32 Depth   = PageDepth - Mip;
         const int32 Side    = 1 << Depth;
         const int32 MipLast = GetMipLast(Mip);
-        uint32   LastNode = ~0u;
-        FTileRef Tile;
+        // The tiles of the tile row being read, each taken from the cache once however many sample rows cross it.
+        TInlineVector<FTileRef, 4> Tiles;
+        const int32 FirstTX = TileOf(Math::Clamp(Min.x, 0, MipLast), Side);
+        int32 TilesRow = -1;
         for (int32 Y = 0; Y < Size.y; ++Y)
         {
             const int32 GY = Math::Clamp(Min.y + Y, 0, MipLast);
             const int32 TY = TileOf(GY, Side);
+            if (TY != TilesRow)
+            {
+                Tiles.Reset();
+                TilesRow = TY;
+            }
             const int32 RowStart = (GY - (TY << GTerrainTileShift)) * GTerrainTileEdge;
             T* Row = Out + (SIZE_T)Y * Size.x;
 
@@ -311,12 +318,16 @@ namespace Lumina
                 const int32 LastOwned = TX == Side - 1 ? MipLast : Math::Min(((TX + 1) << GTerrainTileShift) - 1, MipLast);
                 const int32 RunEnd = Raw < 0 ? Math::Min(Size.x, -Min.x) : (Raw > MipLast ? Size.x : Math::Min(Size.x, LastOwned - Min.x + 1));
 
-                const uint32 Node = NodeIndex(Depth, TX, TY);
-                if (Node != LastNode)
+                const int32 Slot = TX - FirstTX;
+                if (Slot >= (int32)Tiles.Num())
                 {
-                    Tile     = GetTile(Node);
-                    LastNode = Node;
+                    Tiles.SetNum(Slot + 1);
                 }
+                if (Tiles[Slot] == nullptr)
+                {
+                    Tiles[Slot] = GetTile(NodeIndex(Depth, TX, TY));
+                }
+                const FTile* Tile = Tiles[Slot].get();
                 const T* Samples = Tile != nullptr ? DataOf(*Tile) : nullptr;
                 const T* Source  = Samples != nullptr ? Samples + RowStart + (GX - (TX << GTerrainTileShift)) : nullptr;
                 const int32 Count = RunEnd - X;
@@ -405,8 +416,31 @@ namespace Lumina
     }
 
     // Finest-sample rect, inclusive.
+    void FTerrainStore::HoldRefresh()
+    {
+        bRefreshHeld = true;
+    }
+
+    void FTerrainStore::ReleaseRefresh()
+    {
+        bRefreshHeld = false;
+        if (HeldMax.x >= HeldMin.x)
+        {
+            RefreshFrom(HeldMin, HeldMax);
+        }
+        HeldMin = FIntVector2(INT32_MAX);
+        HeldMax = FIntVector2(INT32_MIN);
+    }
+
     void FTerrainStore::RefreshFrom(const FIntVector2& Min, const FIntVector2& Max)
     {
+        if (bRefreshHeld)
+        {
+            HeldMin = Math::Min(HeldMin, Min);
+            HeldMax = Math::Max(HeldMax, Max);
+            return;
+        }
+        LUMINA_PROFILE_SCOPE();
         ++EditSerial;
         for (int32 Mip = 1; Mip <= PageDepth; ++Mip)
         {

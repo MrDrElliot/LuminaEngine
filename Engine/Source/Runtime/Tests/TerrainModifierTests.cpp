@@ -885,3 +885,60 @@ TEST(TerrainErosion, FieldFadesOutAtTheBoxEdge)
         ASSERT_NEAR(Base[Index], Before.Heights[Index], kTolerance);
     }
 }
+
+TEST(TerrainLandform, DraggingOneAmongOthersMatchesPlacingItThereFirst)
+{
+    const FTerrainModifierGrid Grid = MakeGrid();
+    FTerrainLandformStroke Peak = MakeLandform(ETerrainLandformPreset::AlpinePeak, FVector3(150.0f, 0.0f, 120.0f), 70.0f, 30.0f, 1, Grid);
+    FTerrainPaintRuleStroke Rule;
+    Rule.Rule.Layer    = 1;
+    Rule.Rule.SlopeMin = 35.0f;
+    Rule.Hash          = 2;
+    ASSERT_TRUE(Rule.Place(Grid));
+
+    TSharedPtr<FTerrainStore> Dragged = MakeStore();
+    FTerrainModifierLayer DraggedLayer;
+    FTerrainLandformStroke Mesa;
+    for (int32 Step = 0; Step < 40; ++Step)
+    {
+        Mesa = MakeLandform(ETerrainLandformPreset::Mesa, FVector3(60.0f + 3.0f * float(Step), 0.0f, 90.0f + float(Step % 7)), 45.0f, 12.0f, 100 + uint64(Step), Grid);
+        ASSERT_TRUE(UpdateLayer(DraggedLayer, *Dragged, Grid, { &Peak, &Mesa, &Rule }));
+    }
+
+    TSharedPtr<FTerrainStore> Direct = MakeStore();
+    FTerrainModifierLayer DirectLayer;
+    ASSERT_TRUE(UpdateLayer(DirectLayer, *Direct, Grid, { &Peak, &Mesa, &Rule }));
+
+    FSnapshot(*Dragged).ExpectMatches(FSnapshot(*Direct));
+}
+
+TEST(TerrainErosion, WearPastTheFloorComesBackOutAfterReworks)
+{
+    TSharedPtr<FTerrainStore> Store = MakeStore();
+    const FTerrainModifierGrid Grid = MakeGrid();
+    const FSnapshot Before(*Store);
+
+    FTerrainErosionStroke Wear;
+    Wear.Shape.Size = FVector2(120.0f, 120.0f);
+    FMatrix4 Placement(1.0f);
+    Placement[3] = FVector4(128.0f, 0.0f, 128.0f, 1.0f);
+    ASSERT_TRUE(Wear.Place(Placement, Grid));
+    TSharedPtr<FTerrainErosionField> Field = MakeShared<FTerrainErosionField>();
+    Wear.SimulationRect(Field->Min, Field->Size, Field->Step);
+    Field->Delta.SetNum(Field->Width() * Field->Height());
+    for (float& Change : Field->Delta)
+    {
+        Change = -0.9f;
+    }
+    Wear.Field = Field;
+
+    FTerrainModifierLayer Layer;
+    for (uint64 Pass = 0; Pass < 4; ++Pass)
+    {
+        Wear.Hash = 70 + Pass;
+        ASSERT_TRUE(UpdateLayer(Layer, *Store, Grid, { &Wear }));
+        EXPECT_NEAR(FSnapshot(*Store).Height(128, 128), 0.0f, kTolerance);
+    }
+    ASSERT_TRUE(UpdateLayer(Layer, *Store, Grid, TVector<FTerrainModifierStroke*>()));
+    FSnapshot(*Store).ExpectMatches(Before);
+}

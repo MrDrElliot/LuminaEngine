@@ -195,6 +195,7 @@ namespace Lumina
     uint64 CTerrainModifierSystem::RefreshErosion(uint64 Key, FTerrainErosionStroke& Stroke, uint64 InputHash, const FTerrainModifierGrid& Grid, const FTerrainStore& Store,
                                                   const FTerrainModifierLayer& Layer, TSpan<FTerrainModifierStroke*> Under)
     {
+        LUMINA_PROFILE_SCOPE();
         FErosionState& State = Erosions.FindOrAdd(Key);
         State.SeenFrame = Frame;
         if (State.Job != nullptr && State.Job->bDone.load(std::memory_order_acquire))
@@ -221,11 +222,19 @@ namespace Lumina
 
             // The ground the box wears is the hand shaped terrain with every earlier modifier laid over it.
             TVector<float> Ground(Field.Size.x * Field.Size.y);
-            Layer.ReadBase(Store, Field.Min, Field.Size, Ground.GetData());
-            for (const FTerrainModifierStroke* Earlier : Under)
+            constexpr int32 kBandRows = 64;
+            Jobs::ParallelFor(uint32((Field.Size.y + kBandRows - 1) / kBandRows), [&](uint32 Band)
             {
-                Earlier->Apply(Grid, Field.Min, Field.Size, Ground.GetData(), nullptr);
-            }
+                const int32       Row = int32(Band) * kBandRows;
+                const FIntVector2 Min(Field.Min.x, Field.Min.y + Row);
+                const FIntVector2 Size(Field.Size.x, Math::Min(kBandRows, Field.Size.y - Row));
+                float* Rows = Ground.GetData() + Row * Field.Size.x;
+                Layer.ReadBase(Store, Min, Size, Rows);
+                for (const FTerrainModifierStroke* Earlier : Under)
+                {
+                    Earlier->Apply(Grid, Min, Size, Rows, nullptr);
+                }
+            }, 1);
             Field.Delta.SetNum(Field.Width() * Field.Height());
             for (int32 Y = 0; Y < Field.Height(); ++Y)
             {
@@ -243,7 +252,8 @@ namespace Lumina
                 co_return;
             }, Job);
         }
-        Stroke.Field = State.Field;
+        // Wear worked out for ground that has since changed is left off until the new run lands, where it would carve the old shapes into the new ground.
+        Stroke.Field = InputHash == State.FieldHash ? State.Field : nullptr;
         return State.FieldHash;
     }
 
@@ -392,6 +402,7 @@ namespace Lumina
             GridHash = HashValue(GridHash, Grid.Resolution);
             GridHash = HashValue(GridHash, Grid.LayerCount);
 
+            LUMINA_PROFILE_SECTION("Terrain Modifier Place");
             // Copies, since a stroke's hash and rect are its own for each terrain.
             TVector<FTerrainSplineStroke>    TerrainSplines   = Splines;
             TVector<FTerrainLandformStroke>  TerrainLandforms = Landforms;

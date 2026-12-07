@@ -42,7 +42,7 @@ namespace Lumina
 
         #if WITH_EDITOR
         // Indices match the IconFiles and IconSlots tables in DefaultSceneRenderer.
-        static constexpr int32  kEditorIconCount = 9;
+        static constexpr int32  kEditorIconCount = 10;
         RHI::FManagedTexture    EditorIcons[kEditorIconCount];
         #endif
 

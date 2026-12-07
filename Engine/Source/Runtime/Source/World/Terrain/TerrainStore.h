@@ -87,6 +87,9 @@ namespace Lumina
         // Finest samples, after which the coarser mips and the bounds over the rect follow.
         void WriteHeights(const FIntVector2& Min, const FIntVector2& Size, const float* In);
         void WriteWeights(const FIntVector2& Min, const FIntVector2& Size, const uint64* In);
+        // Between these, writes leave the coarser mips and the bounds alone, and the release catches both up over everything written.
+        void HoldRefresh();
+        void ReleaseRefresh();
         // Weight channel i of every painted tile takes channel Source[i], or zero when Source[i] is negative.
         void RemapLayers(const int32 (&Source)[GTerrainMaxLayers]);
 
@@ -167,6 +170,9 @@ namespace Lumina
         mutable int64  CacheBytes = 0;
 
         bool    bEditing = false;
+        bool    bRefreshHeld = false;
+        FIntVector2 HeldMin = FIntVector2(INT32_MAX);
+        FIntVector2 HeldMax = FIntVector2(INT32_MIN);
         FEdit   Edit;
         THashMap<uint32, int32> EditSlot;
 

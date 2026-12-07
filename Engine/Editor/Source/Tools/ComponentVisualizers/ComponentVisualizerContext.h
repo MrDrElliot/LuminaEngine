@@ -103,7 +103,7 @@ namespace Lumina
     };
 
     // Handle hover, drag and sub-element selection, all of which must survive between frames.
-    struct FVisualizerInteractionState
+    struct EDITOR_API FVisualizerInteractionState
     {
         uint64 ActiveKey = 0;
         ECS::FEntity ActiveEntity = ECS::NullEntity;
@@ -210,8 +210,11 @@ namespace Lumina
         NODISCARD bool IsInteracting() const;
 
         // Floating ImGui panel anchored to a world position; hosts real widgets. False when off screen.
-        bool BeginPanel(const char* ID, const FVector3& WorldAnchor, ImVec2 PixelOffset = ImVec2(18.0f, -10.0f));
+        bool BeginPanel(const char* ID, const FVector3& WorldAnchor, ImVec2 PixelOffset = ImVec2(26.0f, 14.0f));
         void EndPanel();
+
+        // A title, a dimmed detail after it and a close button at the right edge, true when that button was clicked.
+        bool PanelHeader(const char* Title, const char* Detail = nullptr);
 
         // Names the undo entry the framework commits when the current drag releases.
         void NameEdit(FName Label);

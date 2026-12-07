@@ -940,6 +940,7 @@ namespace Lumina
             ParticleSystemIcon,
             AudioSourceIcon,
             AudioListenerIcon,
+            TerrainModifierIcon,
             #endif
 
             Num,
@@ -1501,7 +1502,8 @@ namespace Lumina
         void ExtractSprites(FFrameData& Frame);
         void ExtractBillboards(FFrameData& Frame);
         void ExtractEditorIcons(FFrameData& Frame, const auto& Transforms, const auto& CameraView, const auto& CharacterView,
-                                const auto& SkyLightView, const auto& ParticleView, const auto& AudioSourceView, const auto& AudioListenerView);
+                                const auto& SkyLightView, const auto& ParticleView, const auto& AudioSourceView, const auto& AudioListenerView,
+                                const auto& TerrainView, const auto&... TerrainModifierViews);
         void ExtractSelection(FFrameData& Frame, const auto& SelectedView);
         void ExtractTerrain(FFrameData& Frame, const auto& TerrainView, const auto& Transforms);
         void ExtractParticleFields(FFrameData& Frame);

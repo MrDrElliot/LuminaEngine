@@ -126,8 +126,9 @@ namespace Lumina
         return Out;
     }
 
-    void FTerrainLandformStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const
+    void FTerrainLandformStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept) const
     {
+        LUMINA_PROFILE_SCOPE();
         if (RectSize.x <= 0 || RectSize.y <= 0 || Shape.Strength <= 0.0f)
         {
             return;
@@ -140,19 +141,26 @@ namespace Lumina
         const int32       Pad  = bSlope ? 1 : 0;
         const FIntVector2 Wide = RectSize + FIntVector2(2 * Pad);
         const FVector2    CenterXZ(Center.x, Center.z);
-        TVector<FRelief>  Field(Wide.x * Wide.y);
         const FIntVector2 WideMin = RectMin - FIntVector2(Pad);
         const float       Radius  = Math::Max(Shape.Radius, 1.0f);
-        bool bAny = false;
+
+        // The relief depends on where the samples are and never on the ground, so an unchanged landform reads back what it kept.
+        const int32    Count = Wide.x * Wide.y;
+        TVector<uint8> Own;
+        TVector<uint8>& Bytes = Kept != nullptr ? *Kept : Own;
+        const bool bFilled = (int32)Bytes.Num() == Count * int32(sizeof(FRelief));
+        if (!bFilled)
+        {
+            Bytes.Reset();
+            Bytes.SetNumZeroed(Count * int32(sizeof(FRelief)));
+        }
+        FRelief* Field = reinterpret_cast<FRelief*>(Bytes.GetData());
 
         TVector<float> NearestSq;
         TVector<float> NearestKey;
         const bool bPath = Path.Num() >= 2;
-        if (bPath && !TerrainModifier::NearestOnPath(Grid, WideMin, Wide, Path, Reach, NearestSq, NearestKey))
-        {
-            return;
-        }
-        for (int32 Index = 0; Index < Wide.x * Wide.y; ++Index)
+        const bool bNear = !bPath || bFilled || TerrainModifier::NearestOnPath(Grid, WideMin, Wide, Path, Reach, NearestSq, NearestKey);
+        for (int32 Index = 0; bNear && !bFilled && Index < Count; ++Index)
         {
             const FVector2 Offset = Grid.OriginXZ + FVector2(float(WideMin.x + Index % Wide.x), float(WideMin.y + Index / Wide.x)) * Grid.Spacing - CenterXZ;
             if (bPath)
@@ -182,9 +190,8 @@ namespace Lumina
                     Field[Index] = Evaluate(Local, Math::Length(Summit) / Radius, HeightScale);
                 }
             }
-            bAny = bAny || Field[Index].Edge > 0.0f;
         }
-        if (!bAny)
+        if (!Algo::AnyOf(Field, Field + Count, [](const FRelief& Relief) { return Relief.Edge > 0.0f; }))
         {
             return;
         }

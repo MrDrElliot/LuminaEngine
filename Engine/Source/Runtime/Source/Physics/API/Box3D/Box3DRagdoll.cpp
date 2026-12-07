@@ -679,7 +679,41 @@ namespace Lumina::Physics
 
         // Buoyancy is the fluid to body density ratio, so 1 is neutral and above 1 floats.
         const FVector3 Lift = -GravityVec * (Mass * Submerged * Buoyancy);
-        b3Body_ApplyForceToCenter(BodyId, Box3DUtils::ToB3Vec3(Lift), true);
+
+        // Lift is shared among the eight octants of a box with the body's inertia by how deep each sits, which turns the body to lie along the surface.
+        const b3MassData MassData = b3Body_GetMassData(BodyId);
+        const FVector3   Inertia(MassData.inertia.cx.x, MassData.inertia.cy.y, MassData.inertia.cz.z);
+        const FQuat      Rotation = Box3DUtils::FromB3Quat(b3Body_GetRotation(BodyId));
+        FVector3 Axes[3] = { Rotation * FVector3(1.0f, 0.0f, 0.0f), Rotation * FVector3(0.0f, 1.0f, 0.0f), Rotation * FVector3(0.0f, 0.0f, 1.0f) };
+        float    OctantReach = 0.0f;
+        for (int32 Axis = 0; Axis < 3; ++Axis)
+        {
+            const float Side = std::sqrt(Math::Max((Inertia.x + Inertia.y + Inertia.z - 2.0f * Inertia[Axis]) * 6.0f / Mass, 0.0f));
+            Axes[Axis]  *= Side * 0.25f;
+            OctantReach += Math::Abs(Math::Dot(Axes[Axis], Normal));
+        }
+        const FVector3 MassCenter = Box3DUtils::FromB3Vec3(b3Body_GetWorldCenter(BodyId));
+        // Each octant is read where its turning will carry it shortly, which damps the rocking that would otherwise build into a tumble.
+        constexpr float kTurnLead = 0.5f;
+        const FVector3 Turn = Box3DUtils::FromB3Vec3(b3Body_GetAngularVelocity(BodyId)) * kTurnLead;
+        FVector3 Octants[8];
+        float    Depths[8];
+        float    DepthSum = 0.0f;
+        for (int32 Octant = 0; Octant < 8; ++Octant)
+        {
+            const FVector3 Arm = Axes[0] * (Octant & 1 ? 1.0f : -1.0f) + Axes[1] * (Octant & 2 ? 1.0f : -1.0f) + Axes[2] * (Octant & 4 ? 1.0f : -1.0f);
+            Octants[Octant] = MassCenter + Arm;
+            Depths[Octant]  = Math::Saturate((Math::Dot(SurfacePosition - Octants[Octant] - Math::Cross(Turn, Arm), Normal) + OctantReach) / Math::Max(2.0f * OctantReach, Math::kSmallNumber));
+            DepthSum       += Depths[Octant];
+        }
+        if (DepthSum <= Math::kSmallNumber)
+        {
+            b3Body_ApplyForceToCenter(BodyId, Box3DUtils::ToB3Vec3(Lift), true);
+        }
+        for (int32 Octant = 0; DepthSum > Math::kSmallNumber && Octant < 8; ++Octant)
+        {
+            b3Body_ApplyForce(BodyId, Box3DUtils::ToB3Vec3(Lift * (Depths[Octant] / DepthSum)), Box3DUtils::ToB3Vec3(Octants[Octant]), true);
+        }
 
         const FVector3 LinearVelocity = Box3DUtils::FromB3Vec3(b3Body_GetLinearVelocity(BodyId));
         const FVector3 RelativeVelocity = LinearVelocity - FluidVelocity;

@@ -44,6 +44,6 @@ namespace Lumina
         // 1 well inside the box, easing to 0 at its edge.
         float Mask(const FVector2& WorldXZ) const;
 
-        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const override;
+        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept = nullptr) const override;
     };
 }

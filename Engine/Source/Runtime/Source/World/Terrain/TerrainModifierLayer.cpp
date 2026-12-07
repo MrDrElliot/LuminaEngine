@@ -14,6 +14,8 @@ namespace Lumina
     {
         constexpr int32  kBlock        = GTerrainModifierBlock;
         constexpr int32  kBlockSamples = kBlock * kBlock;
+        // Strokes keep scratch only for an update this small, which holds a drag and bounds the memory at a few megabytes a stroke.
+        constexpr int32  kKeptBlocks   = 256;
         constexpr uint32 kLayerMagic   = 0x4C50534Cu;
         constexpr uint32 kLayerVersion = 2u;
         // Version 1 kept four layers in a 32-bit word per sample.
@@ -195,11 +197,15 @@ namespace Lumina
         TVector<uint64> Weights;
         TVector<uint64> BaseWeights;
         TVector<uint64> StoredWeights;
+        // False for an update too large to keep any stroke's scratch from.
+        bool            bKeep = false;
+        TVector<TPair<uint64, TVector<uint8>>> Kept;
     };
 
     bool FTerrainModifierLayer::Update(FTerrainStore& Store, const FTerrainModifierGrid& Grid, TSpan<FTerrainModifierStroke*> Strokes,
                                      FIntVector2& OutMin, FIntVector2& OutMax, bool& bOutWeights)
     {
+        LUMINA_PROFILE_SCOPE();
         OutMin = FIntVector2(INT32_MAX);
         OutMax = FIntVector2(INT32_MIN);
         bOutWeights = false;
@@ -263,62 +269,83 @@ namespace Lumina
             return A->Priority != B->Priority ? A->Priority < B->Priority : A->Pass != B->Pass ? A->Pass < B->Pass : A->Hash < B->Hash;
         });
 
-        // Surface paint reads the ground a sample past its own block, so a block beside a reworked one is reworked with it.
-        const bool bSurface = Algo::AnyOf(Strokes.GetData(), Strokes.GetData() + Strokes.Num(), [](const FTerrainModifierStroke* Stroke) { return Stroke->bSurface; });
-        const int32 LastBlock = (Store.GetResolution() - 1) / kBlock;
-        if (bSurface)
-        {
-            const int32 Marked = Dirty.Num();
-            for (int32 i = 0; i < Marked; ++i)
-            {
-                const int32 BlockX = int32(uint32(Dirty[i]));
-                const int32 BlockY = int32(uint32(Dirty[i] >> 32));
-                for (int32 Y = Math::Max(BlockY - 1, 0); Y <= Math::Min(BlockY + 1, LastBlock); ++Y)
-                {
-                    for (int32 X = Math::Max(BlockX - 1, 0); X <= Math::Min(BlockX + 1, LastBlock); ++X)
-                    {
-                        Dirty.Add(BlockKey(X, Y));
-                    }
-                }
-            }
-            OutMin = Math::Max(OutMin - FIntVector2(kBlock), FIntVector2(0));
-            OutMax = OutMax + FIntVector2(kBlock);
-        }
-
-        Algo::Sort(Dirty.GetData(), Dirty.GetData() + Dirty.Num());
+        // Blocks are shaped on every core and written one at a time, since neighbors share the samples along a tile's edge.
         TVector<FWork> Works;
-        uint64 Previous = ~0ull;
-        for (const uint64 Key : Dirty)
+        const auto Shape = [&](TVector<uint64>& Keys)
         {
-            if (Key != Previous)
+            LUMINA_PROFILE_SECTION("Terrain Modifier Heights");
+            Algo::Sort(Keys.GetData(), Keys.GetData() + Keys.Num());
+            Keys.SetNum(int32(Algo::Unique(Keys.GetData(), Keys.GetData() + Keys.Num()) - Keys.GetData()));
+            const int32 First = Works.Num();
+            for (const uint64 Key : Keys)
             {
                 FWork& Work = Works.EmplaceGetRef();
                 Work.Key    = Key;
                 Work.bForce = Algo::Contains(Forced, Key);
-                Previous = Key;
+                Work.bKeep  = Keys.Num() <= kKeptBlocks;
             }
-        }
-
-        // Blocks are shaped on every core and written one at a time, since neighbors share the samples along a tile's edge.
-        Jobs::ParallelFor((uint32)Works.Num(), [&](uint32 Index)
-        {
-            FWork& Work = Works[(int32)Index];
-            Rework(Store, Grid, Strokes, int32(uint32(Work.Key)), int32(uint32(Work.Key >> 32)), Work);
-        }, 1);
-        for (const FWork& Work : Works)
-        {
-            if (Work.bWriteHeights)
+            Jobs::ParallelFor((uint32)Keys.Num(), [&](uint32 Index)
             {
-                Store.WriteHeights(Work.Min, Work.Size, Work.Heights.GetData());
+                FWork& Work = Works[First + (int32)Index];
+                Rework(Store, Grid, Strokes, int32(uint32(Work.Key)), int32(uint32(Work.Key >> 32)), Work);
+            }, 1);
+        };
+        Shape(Dirty);
+
+        // Surface paint reads the ground a sample past its own block, so a block beside one whose ground moved is reworked with it.
+        if (Algo::AnyOf(Strokes.GetData(), Strokes.GetData() + Strokes.Num(), [](const FTerrainModifierStroke* Stroke) { return Stroke->bSurface; }))
+        {
+            const int32 LastBlock = (Store.GetResolution() - 1) / kBlock;
+            TVector<uint64> Beside;
+            for (const FWork& Work : Works)
+            {
+                const int32 BlockX = int32(uint32(Work.Key));
+                const int32 BlockY = int32(uint32(Work.Key >> 32));
+                for (int32 Y = Math::Max(BlockY - 1, 0); Work.bWriteHeights && Y <= Math::Min(BlockY + 1, LastBlock); ++Y)
+                {
+                    for (int32 X = Math::Max(BlockX - 1, 0); X <= Math::Min(BlockX + 1, LastBlock); ++X)
+                    {
+                        if (!Algo::BinarySearch(Dirty.GetData(), Dirty.GetData() + Dirty.Num(), BlockKey(X, Y)))
+                        {
+                            Beside.Add(BlockKey(X, Y));
+                        }
+                    }
+                }
+            }
+            Shape(Beside);
+            OutMin = Math::Max(OutMin - FIntVector2(kBlock), FIntVector2(0));
+            OutMax = OutMax + FIntVector2(kBlock);
+        }
+        // One pass over the coarser mips per update, where a block at a time rebuilt the same coarse tiles again and again.
+        Store.HoldRefresh();
+        {
+            LUMINA_PROFILE_SECTION("Terrain Modifier Write Heights");
+            for (const FWork& Work : Works)
+            {
+                if (Work.bWriteHeights)
+                {
+                    Store.WriteHeights(Work.Min, Work.Size, Work.Heights.GetData());
+                }
             }
         }
         // Every block's heights are in the store by now, which is what the surface strokes read.
-        Jobs::ParallelFor((uint32)Works.Num(), [&](uint32 Index)
         {
-            Finish(Store, Grid, Strokes, Works[(int32)Index]);
-        }, 1);
+            LUMINA_PROFILE_SECTION("Terrain Modifier Surface");
+            Jobs::ParallelFor((uint32)Works.Num(), [&](uint32 Index)
+            {
+                Finish(Store, Grid, Strokes, Works[(int32)Index]);
+            }, 1);
+        }
+        Kept.Reset();
         for (FWork& Work : Works)
         {
+            for (TPair<uint64, TVector<uint8>>& Entry : Work.Kept)
+            {
+                if (!Entry.Value.IsEmpty())
+                {
+                    Kept[Entry.Key] = Move(Entry.Value);
+                }
+            }
             if (Work.bWriteWeights)
             {
                 Store.WriteWeights(Work.Min, Work.Size, Work.Weights.GetData());
@@ -337,6 +364,7 @@ namespace Lumina
                 Blocks.Remove(Work.Key);
             }
         }
+        Store.ReleaseRefresh();
 
         Applied.Reset();
         for (const FTerrainModifierStroke* Stroke : Strokes)
@@ -403,7 +431,18 @@ namespace Lumina
         {
             if (Touches(Stroke) && !Stroke->bSurface)
             {
-                Stroke->Apply(Grid, Min, Size, Heights.GetData(), bPaints ? Work.Weights.GetData() : nullptr);
+                TVector<uint8>* Scratch = nullptr;
+                if (Work.bKeep)
+                {
+                    TPair<uint64, TVector<uint8>>& Entry = Work.Kept.EmplaceGetRef();
+                    Entry.Key = Containers::CombineHash(Stroke->Hash, Work.Key);
+                    if (const TVector<uint8>* Had = Kept.Find(Entry.Key))
+                    {
+                        Entry.Value = *Had;
+                    }
+                    Scratch = &Entry.Value;
+                }
+                Stroke->Apply(Grid, Min, Size, Heights.GetData(), bPaints ? Work.Weights.GetData() : nullptr, Scratch);
             }
         }
 
@@ -411,6 +450,8 @@ namespace Lumina
         Memory::Memzero(Work.Block.Delta.GetData(), size_t(kBlockSamples) * sizeof(float));
         for (int32 i = 0; i < Count; ++i)
         {
+            // The store holds no height past its range, and a delta that did would read back as raised base ground on the next rework.
+            Heights[i] = Math::Saturate(Heights[i]);
             Work.Block.Delta[InBlock(i)] = Heights[i] - BaseHeights[i];
             Work.bMoved = Work.bMoved || Heights[i] != BaseHeights[i];
         }

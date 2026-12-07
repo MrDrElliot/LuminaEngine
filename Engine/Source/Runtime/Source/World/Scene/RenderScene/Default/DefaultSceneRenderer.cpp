@@ -148,7 +148,8 @@ namespace Lumina
             {
                 "/Textures/PointLight.png", "/Textures/DirectionalLight.png", "/Textures/SkyLight.png",
                 "/Textures/SpotLight.png", "/Textures/CameraIcon.png", "/Textures/PersonIcon.png",
-                "/Textures/Molecule.png", "/Textures/AudioSource.png", "/Textures/AudioListener.png"
+                "/Textures/Molecule.png", "/Textures/AudioSource.png", "/Textures/AudioListener.png",
+                "/Textures/TerrainModifier.png"
             };
             for (int i = 0; i < FSharedRenderResources::kEditorIconCount; ++i)
             {
@@ -196,7 +197,8 @@ namespace Lumina
         {
             ENamedImage::PointLightIcon, ENamedImage::DirectionalLightIcon, ENamedImage::SkyLightIcon,
             ENamedImage::SpotLightIcon, ENamedImage::CameraIcon, ENamedImage::CharacterIcon,
-            ENamedImage::ParticleSystemIcon, ENamedImage::AudioSourceIcon, ENamedImage::AudioListenerIcon
+            ENamedImage::ParticleSystemIcon, ENamedImage::AudioSourceIcon, ENamedImage::AudioListenerIcon,
+            ENamedImage::TerrainModifierIcon
         };
         for (int i = 0; i < FSharedRenderResources::kEditorIconCount; ++i)
         {
@@ -1381,6 +1383,7 @@ namespace Lumina
         case ENamedImage::ParticleSystemIcon:   return "Scene.ParticleSystemIcon";
         case ENamedImage::AudioSourceIcon:      return "Scene.AudioSourceIcon";
         case ENamedImage::AudioListenerIcon:    return "Scene.AudioListenerIcon";
+        case ENamedImage::TerrainModifierIcon:  return "Scene.TerrainModifierIcon";
         #endif
 
         case ENamedImage::Num:                break;

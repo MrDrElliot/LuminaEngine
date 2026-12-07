@@ -42,8 +42,8 @@ namespace Lumina
         FIntVector2 Min      = FIntVector2(0);
         FIntVector2 Max      = FIntVector2(-1);
 
-        // Moves and paints a rect of samples, with Heights normalized as the store holds them and Weights null when nothing paints.
-        virtual void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const = 0;
+        // Moves and paints a rect of samples, with normalized Heights, Weights null when nothing paints, and Kept the scratch this stroke filled on its last call for the rect.
+        virtual void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept = nullptr) const = 0;
 
         // Paints a rect from the finished ground, whose normalized heights come with a border of one sample on every side.
         virtual void ApplySurface(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, const float* Bordered, uint64* Weights) const {}
@@ -159,6 +159,8 @@ namespace Lumina
         void Finish(const FTerrainStore& Store, const FTerrainModifierGrid& Grid, TSpan<FTerrainModifierStroke*> Strokes, FWork& Work) const;
 
         THashMap<uint64, FBlock> Blocks;
+        // What each stroke kept for each block of the last small update, so a block reworked for one moved stroke skips the work of the rest.
+        THashMap<uint64, TVector<uint8>> Kept;
         TVector<FApplied>        Applied;
         TVector<uint64>          Stale;
         bool                     bDirty  = false;

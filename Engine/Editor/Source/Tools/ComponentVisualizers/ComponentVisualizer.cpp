@@ -6,6 +6,7 @@
 #include "Core/Math/Color.h"
 #include "Renderer/PrimitiveDrawInterface.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "UI/Tools/BrushModeUI.h"
 #include "Tools/Import/ImportHelpers.h"
 #include "Audio/AudioTypes.h"
 #include "Assets/AssetTypes/Audio/SoundBase.h"
@@ -701,13 +702,10 @@ namespace Lumina
         ImGui::PushID((int)Context.GetEntity().GetPacked());
         if (Context.BeginPanel("##BoxColliderFace", Face.Center))
         {
-            ImGui::TextUnformatted(BoxFaceName(Face.Axis, Face.Sign));
-            ImGui::SameLine();
-            ImGui::TextDisabled("face");
-            ImGui::Separator();
+            const bool bClosed = Context.PanelHeader(BoxFaceName(Face.Axis, Face.Sign), "face");
 
             float LocalSize = Box.HalfExtent[Face.Axis] * 2.0f;
-            ImGui::SetNextItemWidth(120.0f);
+            BrushUI::RowLabel("Size");
             const bool bSizeEdited = ImGui::DragFloat("##Size", &LocalSize, 0.01f, kMinColliderExtent * 2.0f, 100000.0f, "%.3f m");
             if (ImGui::IsItemActivated())
             {
@@ -732,7 +730,7 @@ namespace Lumina
                 Context.EndEdit();
             }
 
-            if (ImGui::SmallButton("Center"))
+            if (ImGui::Button("Center on Entity", ImVec2(-FLT_MIN, 0.0f)))
             {
                 Context.BeginEdit("Center Box Collider");
                 Box.TranslationOffset = FVector3(0.0f);
@@ -740,8 +738,7 @@ namespace Lumina
                 Context.EndEdit();
             }
 
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Done"))
+            if (bClosed)
             {
                 Context.ClearSubElementSelection();
             }
@@ -1811,20 +1808,31 @@ namespace Lumina
         {
             const bool bHasPoint = PointIndex >= 0 && PointIndex < Spline.Points.Num();
 
-            if (bHasPoint)
-            {
-                ImGui::Text("Point %d", PointIndex);
-            }
-            else
-            {
-                ImGui::TextDisabled("Spline");
-            }
+            char Title[32];
+            char Detail[32];
+            ImFormatString(Title, sizeof(Title), bHasPoint ? "Point %d" : "Spline", PointIndex);
+            ImFormatString(Detail, sizeof(Detail), bHasPoint ? "of %d" : "%d points", Spline.Points.Num());
+            const bool bClosed = Context.PanelHeader(Title, Detail);
 
-            ImGui::SameLine();
-            ImGui::TextDisabled("of %d", Spline.Points.Num());
-            ImGui::Separator();
+            ImGui::BeginDisabled(!bHasPoint);
+            {
+                static const char* const ModeNames[] = { "Auto", "Linear", "User" };
+                int32 Mode = bHasPoint ? (int32)Spline.Points[PointIndex].TangentMode : 0;
+                if (BrushUI::Combo("Tangent", &Mode, ModeNames, IM_ARRAYSIZE(ModeNames)) && bHasPoint)
+                {
+                    Context.BeginEdit("Set Tangent Mode");
 
-            if (ImGui::SmallButton(LE_ICON_VECTOR_POINT_PLUS " Add"))
+                    Spline.Points[PointIndex].TangentMode = (ESplineTangentMode)Mode;
+                    Spline.UpdateTangents();
+
+                    Context.MarkDirty();
+                    Context.EndEdit();
+                }
+            }
+            ImGui::EndDisabled();
+
+            const float HalfWidth = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            if (ImGui::Button(LE_ICON_VECTOR_POINT_PLUS " Add", ImVec2(HalfWidth, 0.0f)))
             {
                 Context.BeginEdit("Add Spline Point");
 
@@ -1861,7 +1869,7 @@ namespace Lumina
 
             ImGui::SameLine();
             ImGui::BeginDisabled(!bHasPoint);
-            if (ImGui::SmallButton(LE_ICON_VECTOR_POINT_MINUS " Delete"))
+            if (ImGui::Button(LE_ICON_VECTOR_POINT_MINUS " Delete", ImVec2(HalfWidth, 0.0f)))
             {
                 Context.BeginEdit("Delete Spline Point");
 
@@ -1875,41 +1883,7 @@ namespace Lumina
             ImGui::EndDisabled();
             ImGui::SetItemTooltip("Delete the selected point (Del)");
 
-            ImGui::BeginDisabled(!bHasPoint);
-            {
-                static const char* ModeNames[] = { "Auto", "Linear", "User" };
-                int32 Mode = bHasPoint ? (int32)Spline.Points[PointIndex].TangentMode : 0;
-
-                ImGui::SetNextItemWidth(90.0f);
-                if (ImGui::Combo("Tangent", &Mode, ModeNames, IM_ARRAYSIZE(ModeNames)) && bHasPoint)
-                {
-                    Context.BeginEdit("Set Tangent Mode");
-
-                    Spline.Points[PointIndex].TangentMode = (ESplineTangentMode)Mode;
-                    Spline.UpdateTangents();
-
-                    Context.MarkDirty();
-                    Context.EndEdit();
-                }
-            }
-            ImGui::EndDisabled();
-
-            bool bClosedLoop = Spline.bClosedLoop;
-            if (ImGui::Checkbox("Closed", &bClosedLoop))
-            {
-                Context.BeginEdit("Toggle Spline Loop");
-
-                Spline.bClosedLoop = bClosedLoop;
-                Spline.UpdateTangents();
-
-                Context.MarkDirty();
-                Context.EndEdit();
-            }
-
-            ImGui::SameLine();
-            ImGui::Checkbox("Indices", &bShowPointIndices);
-
-            if (ImGui::SmallButton("Reset Tangents"))
+            if (ImGui::Button("Reset Tangents", ImVec2(-FLT_MIN, 0.0f)))
             {
                 Context.BeginEdit("Reset Spline Tangents");
 
@@ -1927,13 +1901,27 @@ namespace Lumina
             }
             ImGui::SetItemTooltip("Return every hand-authored tangent to Auto");
 
-            ImGui::SameLine();
-            if (ImGui::SmallButton("Done"))
+            bool bClosedLoop = Spline.bClosedLoop;
+            if (ImGui::Checkbox("Closed loop", &bClosedLoop))
+            {
+                Context.BeginEdit("Toggle Spline Loop");
+
+                Spline.bClosedLoop = bClosedLoop;
+                Spline.UpdateTangents();
+
+                Context.MarkDirty();
+                Context.EndEdit();
+            }
+
+            ImGui::SameLine(HalfWidth + ImGui::GetStyle().ItemSpacing.x);
+            ImGui::Checkbox("Indices", &bShowPointIndices);
+
+            if (bClosed)
             {
                 Context.ClearSubElementSelection();
             }
 
-            ImGui::TextDisabled("Ctrl+Click the curve to insert");
+            BrushUI::Hint("Ctrl+Click the curve to insert a point.");
 
             Context.EndPanel();
         }

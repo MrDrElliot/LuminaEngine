@@ -4,6 +4,8 @@
 #include "Core/Object/Class.h"
 #include "Renderer/PrimitiveDrawInterface.h"
 #include "Renderer/ViewVolume.h"
+#include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/Tools/AssetEditors/ShapeHandles.h"
 #include "World/Entity/Components/CameraComponent.h"
 
@@ -181,6 +183,8 @@ namespace Lumina
         Key = (Key * 0x9E3779B97F4A7C15ull) ^ (uint64)(uintptr_t)ComponentType;
         Key = (Key * 0x9E3779B97F4A7C15ull) ^ (uint64)ID;
         Key = (Key * 0x9E3779B97F4A7C15ull) ^ (uint64)Salt;
+        // Mixed once more, since the bit forced on below would otherwise make salts 0 and 1 the same handle.
+        Key *= 0x9E3779B97F4A7C15ull;
 
         // Zero is the no-handle sentinel, so no key may land on it.
         return Key | 1ull;
@@ -482,6 +486,8 @@ namespace Lumina
     void FComponentVisualizerContext::BeginDrag(const FHandleDesc& Desc, uint64 Key)
     {
         State->ActiveKey = Key;
+        // The press frame never runs the active branch, and a drag nobody saw is released at the end of the pass.
+        State->bActiveHandleSeen = true;
         State->ActiveEntity = Entity;
         State->ActiveComponentType = ComponentType;
         State->GrabAnchor = Desc.Position;
@@ -846,17 +852,41 @@ namespace Lumina
             return false;
         }
 
-        ImGui::SetCursorScreenPos(ImVec2(Screen.x + PixelOffset.x, Screen.y + PixelOffset.y));
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.05f, 0.06f, 0.08f, 0.92f));
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(7.0f, 6.0f));
+        // One width for every panel, so rows of buttons and labeled controls line up instead of hugging their text.
+        constexpr float kPanelWidth = 232.0f;
+        const float Scale = ImGuiX::GetUIScale();
 
-        ImGui::BeginChild(ID, ImVec2(0.0f, 0.0f),
-            ImGuiChildFlags_AutoResizeX | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders,
+        ImGui::SetCursorScreenPos(ImVec2(Screen.x + PixelOffset.x * Scale, Screen.y + PixelOffset.y * Scale));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImGui::GetStyleColorVec4(ImGuiCol_PopupBg));
+        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 6.0f * Scale);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(10.0f * Scale, 8.0f * Scale));
+
+        ImGui::BeginChild(ID, ImVec2(kPanelWidth * Scale, 0.0f),
+            ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_Borders,
             ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoSavedSettings);
 
         bPanelOpen = true;
         return true;
+    }
+
+    bool FComponentVisualizerContext::PanelHeader(const char* Title, const char* Detail)
+    {
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted(Title);
+        if (Detail != nullptr && Detail[0] != '\0')
+        {
+            ImGui::SameLine();
+            ImGui::TextDisabled("%s", Detail);
+        }
+
+        const float Side = ImGui::GetFrameHeight();
+        ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::GetStyle().WindowPadding.x - Side);
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        const bool bClosed = ImGui::Button(LE_ICON_CLOSE, ImVec2(Side, Side));
+        ImGui::PopStyleColor();
+        ImGui::SetItemTooltip("Close (Esc)");
+        ImGui::Separator();
+        return bClosed;
     }
 
     void FComponentVisualizerContext::EndPanel()

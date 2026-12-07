@@ -20,6 +20,6 @@ namespace Lumina
         // Resolves the entity's placement against the grid, false when the area misses it.
         bool Place(const FMatrix4& LocalToWorld, const FTerrainModifierGrid& Grid);
 
-        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const override;
+        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept = nullptr) const override;
     };
 }

@@ -182,6 +182,47 @@ TEST(TerrainPages, StalePagesUploadAgainInTheirSlot)
     EXPECT_LE(Streamer.UploadSlots.Num(), GetTerrainPageDepth(GetTerrainTreeDepth(257)) + 1);
 }
 
+TEST(TerrainPages, AnEditDropsPagesTheViewNoLongerWants)
+{
+    STerrainComponent Terrain = MakeTerrain(1025);
+    const ECS::FEntity Entity = MakeEntity(1);
+
+    FTerrainPageStreamer Streamer;
+    const auto Run = [&](const FVector3& Camera, int32 Frames)
+    {
+        for (int32 Frame = 0; Frame < Frames; ++Frame)
+        {
+            Streamer.BeginFrame();
+            Streamer.Prepare(Entity, Terrain.Resolution, Terrain.MaxHeight, Terrain.TileWorldSize);
+            Streamer.Request(Entity, Terrain.Store, MakeLayout(Terrain), MakeView(Camera));
+            Streamer.Commit();
+            Streamer.UploadSlots.Reset();
+            Streamer.UploadHeights.Reset();
+            Streamer.UploadNormals.Reset();
+            Streamer.UploadWeights.Reset();
+            Streamer.UploadHighWeights.Reset();
+        }
+    };
+
+    Run(FVector3(10.0f, 20.0f, 10.0f), 8);
+    const FTerrainPageTable& Table = *Streamer.FindTable(Entity);
+    const int32 Resident = (int32)Algo::CountIf(Table.Slots, [](uint32 Slot) { return Slot != GTerrainPageNone; });
+    ASSERT_GT(Resident, 1);
+
+    // From far away only coarse pages are wanted, while the fine ones stay resident where a shader can still find them.
+    Run(FVector3(10.0f, 50000.0f, 10.0f), 3);
+    Streamer.BeginFrame();
+    Streamer.MarkStale(Entity, FIntVector2(0, 0), FIntVector2(1024, 1024));
+
+    EXPECT_NE(Table.Slots[0], GTerrainPageNone);
+    EXPECT_EQ(Table.Stale[0], 1u);
+    EXPECT_LT((int32)Algo::CountIf(Table.Slots, [](uint32 Slot) { return Slot != GTerrainPageNone; }), Resident);
+    for (int32 Node = 0; Node < Table.Slots.Num(); ++Node)
+    {
+        EXPECT_TRUE(Table.Stale[Node] == 0u || Table.Slots[Node] != GTerrainPageNone);
+    }
+}
+
 TEST(TerrainPages, ResolutionChangeDropsEveryPage)
 {
     STerrainComponent Terrain = MakeTerrain(257);

@@ -229,11 +229,7 @@ namespace Lumina
             {
                 for (int32 X = X0; X <= X1; ++X)
                 {
-                    const uint32 Node = EncodeNode(Depth, FIntVector2(X, Y));
-                    if (Table->Slots[Node] != GTerrainPageNone)
-                    {
-                        Table->Stale[Node] = 1u;
-                    }
+                    Invalidate(*Table, EncodeNode(Depth, FIntVector2(X, Y)));
                 }
             }
         }
@@ -245,9 +241,27 @@ namespace Lumina
         {
             for (int32 Node = 0; Node < Table->Slots.Num(); ++Node)
             {
-                Table->Stale[Node] = Table->Slots[Node] != GTerrainPageNone ? 1u : 0u;
+                Invalidate(*Table, (uint32)Node);
             }
         }
+    }
+
+    void FTerrainPageStreamer::Invalidate(FTerrainPageTable& Table, uint32 Node)
+    {
+        const uint32 Slot = Table.Slots[Node];
+        if (Slot == GTerrainPageNone)
+        {
+            return;
+        }
+        // Only wanted pages are rebuilt, so one nobody asked for last frame is dropped before a shader finds its old ground.
+        if (Slots[Slot].LastWanted + 1u < Frame)
+        {
+            SetEntry(Table, Node, GTerrainPageNone);
+            Table.Stale[Node] = 0u;
+            FreeSlot(Slot);
+            return;
+        }
+        Table.Stale[Node] = 1u;
     }
 
     void FTerrainPageStreamer::Request(ECS::FEntity Terrain, const TSharedPtr<FTerrainStore>& Store, const FTerrainPageLayout& Layout, const FTerrainPageView& View)

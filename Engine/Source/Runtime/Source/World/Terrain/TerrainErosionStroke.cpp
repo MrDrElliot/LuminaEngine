@@ -80,6 +80,23 @@ namespace Lumina
             return NW * (1.0f - U) * (1.0f - V) + NE * U * (1.0f - V) + SW * (1.0f - U) * V + SE * U * V;
         };
 
+        // Adds Amount over the brush around a node and returns how much of it landed inside the field.
+        const auto Spread = [&](int32 NodeX, int32 NodeY, float Amount)
+        {
+            float Landed = 0.0f;
+            for (const FBrushTap& Tap : Brush)
+            {
+                const int32 X = NodeX + Tap.OffsetX;
+                const int32 Y = NodeY + Tap.OffsetY;
+                if (X >= 0 && Y >= 0 && X < Width && Y < Height)
+                {
+                    Ground[Y * Width + X] += Amount * Tap.Weight;
+                    Landed += Amount * Tap.Weight;
+                }
+            }
+            return Landed;
+        };
+
         const int32 Drops = int32(Math::Clamp(Settings.Rain * AreaMeters, 0.0f, float(kMaxDrops)));
         const float MaxX  = float(Width - 1) - 0.001f;
         const float MaxY  = float(Height - 1) - 0.001f;
@@ -96,8 +113,6 @@ namespace Lumina
             {
                 const int32 NodeX = int32(Position.x);
                 const int32 NodeY = int32(Position.y);
-                const float U = Position.x - float(NodeX);
-                const float V = Position.y - float(NodeY);
 
                 FVector2 Slope;
                 const float Here = Sample(Position.x, Position.y, Slope);
@@ -117,31 +132,19 @@ namespace Lumina
                 FVector2 Unused;
                 const float Drop01 = Sample(Position.x, Position.y, Unused) - Here;
                 const float Carry  = Math::Max(-Drop01 * Speed * Water * Settings.Capacity, kMinCapacity);
-                float* Row = Ground.GetData() + NodeY * Width + NodeX;
                 if (Sediment > Carry || Drop01 > 0.0f)
                 {
                     // Uphill the drop fills the pit it sits in, and otherwise it lays down part of what it cannot carry.
                     const float Laid = Drop01 > 0.0f ? Math::Min(Drop01, Sediment) : (Sediment - Carry) * Settings.DepositRate;
                     Sediment -= Laid;
-                    Row[0]         += Laid * (1.0f - U) * (1.0f - V);
-                    Row[1]         += Laid * U * (1.0f - V);
-                    Row[Width]     += Laid * (1.0f - U) * V;
-                    Row[Width + 1] += Laid * U * V;
+                    // Laid over the brush, since sediment dropped on a single cell of a steep face stands up as a spike.
+                    Spread(NodeX, NodeY, Laid);
                 }
                 else
                 {
                     // Never more than the drop fell, or it would dig a pit behind itself.
                     const float Cut = Math::Min((Carry - Sediment) * Settings.ErosionRate, -Drop01);
-                    for (const FBrushTap& Tap : Brush)
-                    {
-                        const int32 X = NodeX + Tap.OffsetX;
-                        const int32 Y = NodeY + Tap.OffsetY;
-                        if (X >= 0 && Y >= 0 && X < Width && Y < Height)
-                        {
-                            Ground[Y * Width + X] -= Cut * Tap.Weight;
-                            Sediment += Cut * Tap.Weight;
-                        }
-                    }
+                    Sediment -= Spread(NodeX, NodeY, -Cut);
                 }
                 Speed = std::sqrt(Math::Max(Speed * Speed - Drop01 * kGravity, 0.0f));
                 Water *= 1.0f - kEvaporation;
@@ -193,8 +196,9 @@ namespace Lumina
         return T * T * (3.0f - 2.0f * T);
     }
 
-    void FTerrainErosionStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const
+    void FTerrainErosionStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>*) const
     {
+        LUMINA_PROFILE_SCOPE();
         if (Field == nullptr || Field->Delta.IsEmpty())
         {
             return;

@@ -26,6 +26,6 @@ namespace Lumina
         // Fills the rect, priority and paint flag, false when the stroke misses the grid.
         bool ComputeRect(const FTerrainModifierGrid& Grid);
 
-        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const override;
+        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept = nullptr) const override;
     };
 }

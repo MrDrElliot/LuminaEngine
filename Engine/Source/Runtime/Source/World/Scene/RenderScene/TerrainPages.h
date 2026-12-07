@@ -126,6 +126,7 @@ namespace Lumina
         };
 
         uint32 AllocateSlot();
+        void   Invalidate(FTerrainPageTable& Table, uint32 Node);
         void   FreeSlot(uint32 Slot);
         static void SetEntry(FTerrainPageTable& Table, uint32 Node, uint32 Slot);
 

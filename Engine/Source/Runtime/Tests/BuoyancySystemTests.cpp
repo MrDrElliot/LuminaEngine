@@ -128,3 +128,33 @@ TEST(BuoyancySystem, AWaterVolumePastTheSixteenthIsDroppedWithAWarningAndNeverFl
     EXPECT_EQ(NumRisen, 16) << "every floater over one of the 16 counted waters must be pushed up by buoyancy";
     EXPECT_EQ(NumFell, 1) << "exactly one floater, over the water the cap dropped, gets no buoyancy and just falls";
 }
+
+TEST(BuoyancySystem, ATiltedBoxTurnsToLieFlatOnStillWater)
+{
+    FBuoyancyTestWorld W;
+    W.SpawnWater(0.0f, true);
+
+    const ECS::FEntity Box = W.Registry().Create();
+    STransformComponent& Transform = W.Registry().Emplace<STransformComponent>(Box);
+    Transform.SetLocation(FVector3(0.0f, 0.0f, 0.0f));
+    Transform.SetRotationFromEuler(FVector3(0.0f, 0.0f, 35.0f));
+    SRigidBodyComponent& Body = W.Registry().Emplace<SRigidBodyComponent>(Box);
+    Body.BodyType    = EBodyType::Dynamic;
+    Body.bUseGravity = true;
+    W.Registry().Emplace<SBoxColliderComponent>(Box).HalfExtent = FVector3(1.0f, 0.25f, 1.0f);
+    W.Registry().Emplace<SBuoyancyComponent>(Box).AngularDrag = 3.0f;
+    W.StepPhysics(0.0);
+
+    const auto Lean = [&] { return std::acos(Math::Saturate((W.Scene().GetBodyRotation(Box) * FVector3(0.0f, 1.0f, 0.0f)).y)) * 57.29578f; };
+    EXPECT_NEAR(Lean(), 35.0f, 1.0f);
+    float Fastest = 0.0f;
+    for (int32 Step = 0; Step < 360; ++Step)
+    {
+        FWorldTestAccess::TickStage(*W.World, EUpdateStage::PrePhysics, kDt);
+        W.StepPhysics(kDt);
+        Fastest = Math::Max(Fastest, Math::Length(W.Scene().GetAngularVelocity(Box)));
+    }
+    EXPECT_LT(Lean(), 5.0f);
+    EXPECT_LT(Fastest, 1.5f) << "righting is a slow roll, never a spin";
+    EXPECT_LT(Math::Length(W.Scene().GetAngularVelocity(Box)), 0.05f);
+}

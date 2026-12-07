@@ -1,6 +1,12 @@
 #include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
+#include "World/Entity/Components/TerrainAreaComponent.h"
+#include "World/Entity/Components/TerrainErosionComponent.h"
+#include "World/Entity/Components/TerrainLandformComponent.h"
+#include "World/Entity/Components/TerrainPaintRuleComponent.h"
+#include "World/Entity/Components/TerrainSplineComponent.h"
 #include "World/Entity/Components/VisibilityComponent.h"
+#include "World/Subsystems/TerrainSculptSystem.h"
 
 namespace Lumina
 {
@@ -345,14 +351,22 @@ namespace Lumina
             auto ParticleView      = Registry.View<ECS::Read<SParticleSystemComponent>, ECS::Without<SDisabledTag>>();
             auto AudioSourceView   = Registry.View<ECS::Read<SAudioSourceComponent>, ECS::Without<SDisabledTag>>();
             auto AudioListenerView = Registry.View<ECS::Read<SAudioListenerComponent>, ECS::Without<SDisabledTag>>();
+            auto TerrainView       = Registry.View<ECS::Read<STerrainComponent>, ECS::Without<SDisabledTag>>();
+            auto LandformView      = Registry.View<ECS::Read<STerrainLandformComponent>, ECS::Without<SDisabledTag>>();
+            auto AreaView          = Registry.View<ECS::Read<STerrainAreaComponent>, ECS::Without<SDisabledTag>>();
+            auto TerrainSplineView = Registry.View<ECS::Read<STerrainSplineComponent>, ECS::Without<SDisabledTag>>();
+            auto ErosionView       = Registry.View<ECS::Read<STerrainErosionComponent>, ECS::Without<SDisabledTag>>();
+            auto PaintRuleView     = Registry.View<ECS::Read<STerrainPaintRuleComponent>, ECS::Without<SDisabledTag>>();
 
             Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch,
-                [this, &Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView]() -> Jobs::TTask<void>
+                [this, &Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView,
+                 TerrainView, LandformView, AreaView, TerrainSplineView, ErosionView, PaintRuleView]() -> Jobs::TTask<void>
             {
                 ExtractBillboards(Frame);
 
                 co_await LightsReady;
-                ExtractEditorIcons(Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView);
+                ExtractEditorIcons(Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView,
+                                   TerrainView, LandformView, AreaView, TerrainSplineView, ErosionView, PaintRuleView);
             });
             return;
         }
@@ -395,18 +409,19 @@ namespace Lumina
 #if USING(WITH_EDITOR)
     // Editor visualizer billboards, skipped in game and thumbnail worlds.
     void FDefaultSceneRenderer::ExtractEditorIcons(FFrameData& Frame, const auto& Transforms, const auto& CameraView, const auto& CharacterView,
-                                                   const auto& SkyLightView, const auto& ParticleView, const auto& AudioSourceView, const auto& AudioListenerView)
+                                                   const auto& SkyLightView, const auto& ParticleView, const auto& AudioSourceView, const auto& AudioListenerView,
+                                                   const auto& TerrainView, const auto&... TerrainModifierViews)
     {
         LUMINA_PROFILE_SECTION("Process Editor Icons");
 
         auto& BillboardInstances = Frame.Primitives.BillboardInstances;
-        auto EmplaceVisualizer = [this, &BillboardInstances](ECS::FEntity Entity, const FVector3& Position, ENamedImage Icon, const FVector4& Color)
+        auto EmplaceVisualizer = [this, &BillboardInstances](ECS::FEntity Entity, const FVector3& Position, ENamedImage Icon, const FVector4& Color, float Size = 0.20f)
         {
             FBillboardInstance& Billboard = BillboardInstances.EmplaceGetRef();
             Billboard.TextureIndex        = (uint32)GetNamedImage(Icon).GetResourceID();
             Billboard.ColorPack           = PackColor(Color);
             Billboard.Position            = Position;
-            Billboard.Size                = 0.20f;
+            Billboard.Size                = Size;
             Billboard.EntityID            = Entity.Value;
         };
 
@@ -442,6 +457,35 @@ namespace Lumina
             EmplaceAt(Entity, ENamedImage::AudioSourceIcon, Source.bPlaying ? FVector4(0.35f, 0.95f, 1.0f, 1.0f) : FVector4(1.0f));
         });
         AudioListenerView.ForEach([&](ECS::FEntity Entity, const SAudioListenerComponent&)        { EmplaceAt(Entity, ENamedImage::AudioListenerIcon, FVector4(1.0f)); });
+
+        // Landform, area, spline, erosion and paint rule, in the order the views arrive.
+        constexpr FVector4 kModifierTints[] =
+        {
+            FVector4(1.00f, 0.72f, 0.38f, 1.0f), FVector4(0.55f, 1.00f, 0.45f, 1.0f), FVector4(0.45f, 0.80f, 1.00f, 1.0f),
+            FVector4(0.75f, 0.60f, 1.00f, 1.0f), FVector4(1.00f, 0.55f, 0.75f, 1.0f)
+        };
+        constexpr float kModifierIconSize = 1.0f;
+        int32 Kind = 0;
+        auto EmplaceModifiers = [&](const auto& View)
+        {
+            View.ForEach([&](ECS::FEntity Entity, const auto&)
+            {
+                // Raised onto the ground a modifier builds over its own entity, which would bury an icon left at the origin.
+                FVector3 Position = Transforms.Read(Entity).GetLocation();
+                TerrainView.ForEach([&](ECS::FEntity Terrain, const STerrainComponent& Component)
+                {
+                    float Height = 0.0f;
+                    if (FTerrainSculptSystem::SampleHeight(Component, Transforms.Read(Terrain).GetLocation(), Position.x, Position.z, Height))
+                    {
+                        Position.y = Math::Max(Position.y, Height);
+                    }
+                });
+                Position.y += kModifierIconSize;
+                EmplaceVisualizer(Entity, Position, ENamedImage::TerrainModifierIcon, kModifierTints[Kind], kModifierIconSize);
+            });
+            ++Kind;
+        };
+        (EmplaceModifiers(TerrainModifierViews), ...);
     }
 
     void FDefaultSceneRenderer::ExtractSelection(FFrameData& Frame, const auto& SelectedView)

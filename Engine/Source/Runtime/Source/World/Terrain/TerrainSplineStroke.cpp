@@ -47,8 +47,9 @@ namespace Lumina
         return SetRect(Grid, Low - FVector2(Reach()), High + FVector2(Reach()));
     }
 
-    void FTerrainSplineStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const
+    void FTerrainSplineStroke::Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>*) const
     {
+        LUMINA_PROFILE_SCOPE();
         const int32 NumSamples = Samples.Num();
         const int32 Count      = RectSize.x * RectSize.y;
         if (NumSamples < 2 || Count <= 0 || Shape.Strength <= 0.0f)

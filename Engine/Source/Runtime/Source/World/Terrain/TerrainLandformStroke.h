@@ -36,6 +36,6 @@ namespace Lumina
         // Relief at a point of the landform's noise, R of the way from the summit to the foot, with StampLevel standing in for the generated shape.
         FRelief Evaluate(const FVector2& NoisePoint, float R, float Scale, const float* StampLevel = nullptr) const;
 
-        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights) const override;
+        void Apply(const FTerrainModifierGrid& Grid, const FIntVector2& RectMin, const FIntVector2& RectSize, float* Heights, uint64* Weights, TVector<uint8>* Kept = nullptr) const override;
     };
 }
