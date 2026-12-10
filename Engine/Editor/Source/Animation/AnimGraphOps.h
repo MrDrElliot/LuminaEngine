@@ -31,6 +31,9 @@ namespace Lumina::AnimGraphOps
     EDITOR_API bool Compile(CAnimationGraph* Asset, CAnimationGraphNodeGraph* NodeGraph,
         FAnimationGraphCompiler& Compiler);
 
+    // Recompiles every loaded graph that embeds Child through a Sub Graph node, and the graphs that embed those.
+    EDITOR_API void CompileDependents(CAnimationGraph* Child);
+
     // Points every parameter path under OldInput at NewInput, in every node and transition of every nested graph, and returns the graphs it changed.
     EDITOR_API TVector<CEdNodeGraph*> RenameInputPaths(CAnimationGraphNodeGraph* Root, FName OldInput, FName NewInput);
 

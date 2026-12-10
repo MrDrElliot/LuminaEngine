@@ -490,12 +490,12 @@ namespace Lumina
         for (uint32 Slot = 0; Slot < Layout.NumSlots; ++Slot)
         {
             // Specialized per slot on velocity and vertex kinds, since each unused path costs about a third of the registers.
-            const uint8  Kinds   = Slot < (uint32)BinnedDeferredSlotKinds.Num() ? BinnedDeferredSlotKinds[Slot] : 3u;
-            const uint64 Skinned = SelectSkinnedMode((Kinds & 2u) != 0u, (Kinds & 1u) != 0u);
+            const uint8  Kinds   = Slot < (uint32)BinnedDeferredSlotKinds.Num() ? BinnedDeferredSlotKinds[Slot] : (uint8)VertexKind_All;
+            const uint64 Format  = SelectVertexFormat(Kinds);
             const RHI::FSpecializationConstant DeferredConsts[] =
             {
                 RHI::FSpecializationConstant{ .ConstantID = 9u, .AsInt = bVelocity, .Type = RHI::ESpecializationConstantType::UInt32 },
-                RHI::FSpecializationConstant{ .ConstantID = 5u, .AsInt = Skinned,   .Type = RHI::ESpecializationConstantType::UInt32 },
+                RHI::FSpecializationConstant{ .ConstantID = 5u, .AsInt = Format,    .Type = RHI::ESpecializationConstantType::UInt32 },
             };
             const TSpan<const RHI::FSpecializationConstant> DeferredSpec(DeferredConsts, 2);
 

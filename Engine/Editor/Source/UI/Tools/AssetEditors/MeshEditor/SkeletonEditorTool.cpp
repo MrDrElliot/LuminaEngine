@@ -177,12 +177,7 @@ namespace Lumina
 
         SocketHierarchy.SetBoneWorldTransforms(BoneWorldTransforms);
 
-        const int32 SelectedBoneIndex = SocketHierarchy.GetSelectedBoneIndex();
-        if (SelectedBoneIndex >= 0 && SelectedBoneIndex < SkeletonResource->GetNumBones())
-        {
-            DrawBoneHierarchy(World.Get(), SkeletonResource, BoneWorldTransforms, SelectedBoneIndex);
-        }
-
+        SocketHierarchy.DrawBones(World.Get(), kSocketMarkerRadius * 0.5f, true);
         SocketHierarchy.DrawSocketMarkers(World.Get(), kSocketMarkerRadius);
     }
 
@@ -263,31 +258,6 @@ namespace Lumina
         ImGui::DockBuilderDockWindow(*GetToolWindowName(ViewportWindowName), centerID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(SkeletonPropertiesName), rightID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(BoneHierarchyName), leftID);
-    }
-
-    void FSkeletonEditorTool::DrawBoneHierarchy(CWorld* DrawWorld, FSkeletonResource* SkeletonResource, const TVector<FMatrix4>& WorldTransforms, int32 BoneIndex)
-    {
-        if (BoneIndex < 0 || BoneIndex >= SkeletonResource->GetNumBones())
-        {
-            return;
-        }
-    
-        const FSkeletonResource::FBoneInfo& Bone = SkeletonResource->GetBone(BoneIndex);
-        FVector3 BonePosition = FVector3(WorldTransforms[BoneIndex][3]);
-    
-        DrawWorld->GetDebugInterface()->DrawSphere(BonePosition, 0.025f, FColor::Red, 8, 1.0f, false);
-    
-        if (Bone.ParentIndex != Constants::kIndexNone)
-        {
-            FVector3 ParentPosition = FVector3(WorldTransforms[Bone.ParentIndex][3]);
-            DrawWorld->GetDebugInterface()->DrawLine(ParentPosition, BonePosition, FColor::Green, 10.0f, false);
-        }
-    
-        TVector<int32> Children = SkeletonResource->GetChildBones(BoneIndex);
-        for (int32 ChildIndex : Children)
-        {
-            DrawBoneHierarchy(DrawWorld, SkeletonResource, WorldTransforms, ChildIndex);
-        }
     }
 
     FSkeletonEditorTool::FBoneDepthStatistics FSkeletonEditorTool::ComputeBoneDepthStatistics(const FSkeletonResource& SkeletonResource)

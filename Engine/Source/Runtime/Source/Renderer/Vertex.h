@@ -198,6 +198,13 @@ namespace Lumina
         uint32 UV;       // packHalf2x16, TEXCOORD_0
     };
 
+    // The attributes uploaded for a mesh built without tangents, which shaders derive from the normal instead.
+    struct FMeshVertexNormalUV
+    {
+        uint32 Normal;   // PackNormal
+        uint32 UV;       // packHalf2x16, TEXCOORD_0
+    };
+
     // A static vertex position on the mesh's grid, MESH_POSITION_BITS per axis with Y split across the two words.
     struct FMeshVertexPosition
     {
@@ -228,6 +235,7 @@ namespace Lumina
     static_assert(sizeof(FSourceVertex) == 32);
     static_assert(sizeof(FSourceSkinnedVertex) == 44);
     static_assert(sizeof(FMeshVertexAttributes) == 12);
+    static_assert(sizeof(FMeshVertexNormalUV) == 8);
     static_assert(sizeof(FMeshVertexPosition) == 8);
     static_assert(sizeof(FMeshletSkinnedVertex) == 36);
     static_assert(offsetof(FSourceVertex, Position) == 0);

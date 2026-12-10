@@ -1,7 +1,9 @@
 #pragma once
 
 #include "ModuleAPI.h"
+#include "Containers/StringView.h"
 #include "Platform/GenericPlatform.h"
+#include "Platform/Platform.h"
 
 namespace Lumina
 {

@@ -1,5 +1,6 @@
 #include "MCPTerrainTools.h"
 #include "MCPToolTestUtil.h"
+#include "World/Scene/RenderScene/TerrainRenderTypes.h"
 
 using namespace Lumina;
 using namespace Lumina::MCP;
@@ -28,9 +29,12 @@ TEST_F(MCPTerrainToolsTest, CreateRefusesAResolutionThatIsNotAPowerOfTwoPlusOne)
 
 TEST_F(MCPTerrainToolsTest, CreateRefusesTooManyLayerWeightmaps)
 {
-    ExpectRefused("terrain.create",
-        R"({"Resolution":513,"LayerWeightmapPaths":["a.png","b.png","c.png","d.png","e.png"]})",
-        "terrain supports at most");
+    FString Paths;
+    for (uint32 Layer = 0; Layer <= GTerrainMaxLayers; ++Layer)
+    {
+        Paths += Lumina::Format("{}\"{}.png\"", Layer == 0 ? "" : ",", Layer);
+    }
+    ExpectRefused("terrain.create", Lumina::Format(R"({{"Resolution":513,"LayerWeightmapPaths":[{}]}})", Paths), "terrain supports at most");
 }
 
 TEST_F(MCPTerrainToolsTest, CreateRefusesNonPositiveTileWorldSizeOrMaxHeight)

@@ -19,6 +19,7 @@
 #include "Nodes/AnimGraphNode_Curve.h"
 #include "Nodes/AnimGraphNode_TwoBoneIK.h"
 #include "Nodes/AnimGraphNode_CachedPose.h"
+#include "Nodes/AnimGraphNode_SubGraph.h"
 #include "AnimStateMachineGraph.h"
 #include "AnimStateTransition.h"
 #include "AnimationGraphCompiler.h"
@@ -82,6 +83,10 @@ namespace Lumina
         {
             CEdGraphNode* Node = NodeRef.Get();
             Node->ClearDiagnostics();
+            if (CAnimGraphNode_SubGraph* SubGraph = Cast<CAnimGraphNode_SubGraph>(Node))
+            {
+                SubGraph->SyncPins();
+            }
         }
 
         if (Nodes.IsEmpty())
@@ -342,6 +347,47 @@ namespace Lumina
                         {
                             BlendTree->CollectAllParameters(Compiler);
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    void CAnimationGraphNodeGraph::CollectSubGraphInputs(TVector<SAnimSubGraphPin>& OutPins) const
+    {
+        const auto AddPin = [&OutPins](FName Name, bool bPose, float Default)
+        {
+            if (!Algo::AnyOf(OutPins, [Name](const SAnimSubGraphPin& Pin) { return Pin.Name == Name; }))
+            {
+                OutPins.Add({ Name, bPose, Default });
+            }
+        };
+
+        for (const auto& NodeRef : Nodes)
+        {
+            CEdGraphNode* Node = NodeRef.Get();
+            if (const CAnimGraphNode_InputPose* Pose = Cast<CAnimGraphNode_InputPose>(Node))
+            {
+                AddPin(Pose->InputName, true, 0.0f);
+            }
+            else if (const CAnimGraphNode_InputValue* Value = Cast<CAnimGraphNode_InputValue>(Node))
+            {
+                AddPin(Value->InputName, false, Value->DefaultValue);
+            }
+            else if (const CAnimGraphNode_StateMachine* StateMachine = Cast<CAnimGraphNode_StateMachine>(Node))
+            {
+                const CAnimStateMachineGraph* Machine = StateMachine->StateMachineGraph.Get();
+                if (Machine == nullptr)
+                {
+                    continue;
+                }
+
+                for (const auto& StateRef : Machine->Nodes)
+                {
+                    const CAnimGraphNode_State* State = Cast<CAnimGraphNode_State>(StateRef.Get());
+                    if (State != nullptr && State->BlendTree.IsValid())
+                    {
+                        State->BlendTree->CollectSubGraphInputs(OutPins);
                     }
                 }
             }

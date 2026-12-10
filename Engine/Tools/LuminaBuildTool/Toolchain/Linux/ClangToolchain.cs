@@ -160,12 +160,20 @@ public sealed class ClangToolchain : IToolchain
         return Action;
     }
 
+    public BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
+    {
+        BuildAction Action = CreateCompileAction(Target, Module, Source, bIsC: false, null, bUsePch: false);
+        Action.ResponseFileContents += Environment.NewLine + "-fsyntax-only";
+        return Action;
+    }
+
     private BuildAction CreateCompileAction(
         BuildTarget Target,
         BuildModule Module,
         FileItem Source,
         bool bIsC,
-        string? PchFile)
+        string? PchFile,
+        bool bUsePch = true)
     {
         string ObjectFile = GetObjectFilePath(Module, Source);
         string DependencyFile = ObjectFile + ".d";
@@ -191,7 +199,7 @@ public sealed class ClangToolchain : IToolchain
             Arguments.Add("-include-pch");
             Arguments.Add(PathUtils.QuoteUnix(PchFile));
         }
-        else if (!bIsC && Module.Rules.PrecompiledHeader is not null && !Module.Rules.bCompileAsC)
+        else if (bUsePch && !bIsC && Module.Rules.PrecompiledHeader is not null && !Module.Rules.bCompileAsC)
         {
             Arguments.Add("-include");
             Arguments.Add(PathUtils.QuoteUnix(Module.Rules.PrecompiledHeader.Header));

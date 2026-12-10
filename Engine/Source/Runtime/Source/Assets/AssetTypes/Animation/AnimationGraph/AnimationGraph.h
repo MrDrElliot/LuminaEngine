@@ -559,6 +559,7 @@ namespace Lumina
         // Per-instance smoothing records the Inertialization and Dead Blending nodes address.
         uint16 NumInertializerNodes = 0;
         uint16 NumDeadBlendNodes = 0;
+        uint16 NumSpringChainNodes = 0;
 
         // Montage slot names indexed by the slot index of EvalSlot opcodes.
         TVector<FName> SlotNames;

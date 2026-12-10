@@ -267,7 +267,8 @@ namespace Lumina
             Header.VertexUV1sAddress        = MB.VertexUV1Buffer;
             Header.VertexColorsAddress      = MB.VertexColorBuffer;
             Header.VertexStreamFlags        = (MB.VertexUV1Buffer   != 0 ? MESH_VERTEX_STREAM_UV1   : 0u)
-                                            | (MB.VertexColorBuffer != 0 ? MESH_VERTEX_STREAM_COLOR : 0u);
+                                            | (MB.VertexColorBuffer != 0 ? MESH_VERTEX_STREAM_COLOR : 0u)
+                                            | (Resource.UsesDerivedTangents() ? MESH_VERTEX_STREAM_DERIVED_TANGENT : 0u);
             Header.PositionGridAnchorX      = Resource.MeshletData.PositionGrid.AnchorX;
             Header.PositionGridAnchorY      = Resource.MeshletData.PositionGrid.AnchorY;
             Header.PositionGridAnchorZ      = Resource.MeshletData.PositionGrid.AnchorZ;
@@ -608,8 +609,20 @@ namespace Lumina
             Resource.RequiredBoneCount = MaxJoint;
         }
 
-        const void*  VertSrc    = bSkinned ? (const void*)MData.MeshletSkinnedVertices.GetData() : (const void*)MData.VertexAttributes.GetData();
-        const uint64 VertStride = bSkinned ? sizeof(FMeshletSkinnedVertex) : sizeof(FMeshVertexAttributes);
+        TVector<FMeshVertexNormalUV> NormalUVs;
+        if (Resource.UsesDerivedTangents())
+        {
+            NormalUVs.SetNum(MData.VertexAttributes.Num());
+            for (int32 i = 0; i < NormalUVs.Num(); ++i)
+            {
+                NormalUVs[i] = { MData.VertexAttributes[i].Normal, MData.VertexAttributes[i].UV };
+            }
+        }
+
+        const void*  VertSrc    = bSkinned ? (const void*)MData.MeshletSkinnedVertices.GetData()
+                                : !NormalUVs.IsEmpty() ? (const void*)NormalUVs.GetData() : (const void*)MData.VertexAttributes.GetData();
+        const uint64 VertStride = bSkinned ? sizeof(FMeshletSkinnedVertex)
+                                : Resource.UsesDerivedTangents() ? sizeof(FMeshVertexNormalUV) : sizeof(FMeshVertexAttributes);
         const uint64 VertCount  = bSkinned ? MData.MeshletSkinnedVertices.Num() : MData.VertexAttributes.Num();
 
         const uint64 MeshletBytes  = sizeof(FMeshlet)       * MData.Meshlets.Num();

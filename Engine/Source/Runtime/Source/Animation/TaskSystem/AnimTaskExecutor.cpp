@@ -1026,6 +1026,8 @@ namespace Lumina
             case EAnimTaskType::LookAt:
             case EAnimTaskType::FootIK:
             case EAnimTaskType::TranslateBone:
+            case EAnimTaskType::SpringChain:
+            case EAnimTaskType::CopyBone:
             {
                 if (BufA == FAnimTask::NoTask)
                 {
@@ -1063,6 +1065,15 @@ namespace Lumina
 
                 case EAnimTaskType::TranslateBone:
                     AnimPose::TranslateBoneComponentSpace(Pool.Get(Dst), Skeleton, PoseBone(Task.BoneA), Task.T, Task.Alpha);
+                    break;
+
+                case EAnimTaskType::SpringChain:
+                    AnimPose::SpringChain(Pool.Get(Dst), Skeleton, PoseBone(Task.BoneA), PoseBone(Task.BoneB), *Task.Spring,
+                                          AnimPose::ComposeTRS(Task.T, Task.R, Task.S), Task.DeltaTime, Task.Alpha);
+                    break;
+
+                case EAnimTaskType::CopyBone:
+                    AnimPose::CopyBone(Pool.Get(Dst), Skeleton, PoseBone(Task.BoneA), PoseBone(Task.BoneB), Task.T.x, Task.T.y, Task.Alpha);
                     break;
 
                 default:

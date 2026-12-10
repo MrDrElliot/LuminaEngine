@@ -10,6 +10,7 @@
 #include "ContainerAllocator.h"
 #include "ContainerTraits.h"
 #include "StringView.h"
+#include "Memory/Memcpy.h"
 
 namespace Lumina::Containers
 {

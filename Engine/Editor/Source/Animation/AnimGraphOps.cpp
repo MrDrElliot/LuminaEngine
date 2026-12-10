@@ -16,6 +16,7 @@
 #include "UI/Tools/NodeGraph/Animation/AnimStateTransition.h"
 #include "UI/Tools/NodeGraph/Animation/Nodes/AnimGraphNode_GetObjectParameter.h"
 #include "UI/Tools/NodeGraph/Animation/Nodes/AnimGraphNode_GetParameter.h"
+#include "UI/Tools/NodeGraph/Animation/Nodes/AnimGraphNode_SubGraph.h"
 #include "World/Entity/Components/Component.h"
 #include "World/World.h"
 
@@ -99,6 +100,39 @@ namespace Lumina::AnimGraphOps
         }
 
         return Transitions;
+    }
+
+    void CompileDependents(CAnimationGraph* Child)
+    {
+        TVector<CAnimationGraph*> Changed = { Child };
+        for (int32 i = 0; i < Changed.Num(); ++i)
+        {
+            for (TObjectIterator<CAnimGraphNode_SubGraph> Node; Node; ++Node)
+            {
+                if ((*Node)->Graph.Get() != Changed[i] || (*Node)->HasAnyFlag(OF_MarkedDestroy))
+                {
+                    continue;
+                }
+
+                for (TObjectIterator<CAnimationGraph> Parent; Parent; ++Parent)
+                {
+                    if ((*Parent)->GetPackage() != (*Node)->GetPackage() || Changed.Contains(*Parent))
+                    {
+                        continue;
+                    }
+
+                    CAnimationGraphNodeGraph* ParentGraph = FindOrCreateGraph(*Parent);
+                    FAnimationGraphCompiler Compiler;
+                    if (Compile(*Parent, ParentGraph, Compiler))
+                    {
+                        // An open editor on the parent sees the bump and refreshes its own debug view.
+                        ParentGraph->NotifyContentChanged();
+                        (*Parent)->GetPackage()->MarkDirty();
+                    }
+                    Changed.Add(*Parent);
+                }
+            }
+        }
     }
 
     bool Compile(CAnimationGraph* Asset, CAnimationGraphNodeGraph* NodeGraph, FAnimationGraphCompiler& Compiler)

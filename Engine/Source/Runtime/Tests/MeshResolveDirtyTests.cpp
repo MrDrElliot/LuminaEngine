@@ -302,8 +302,8 @@ TEST(MeshResolveDirty, DynamicMeshesQueueUnderTheirOwnSourceAndPublishedDataIsPo
     Component.ResolvedRenderDataVersion = Component.LoadRenderDataVersion();
     (void)TakeDirty(Registry, Queue, EMeshResolveSource::DynamicMesh);
 
-    // A build that finishes elsewhere has no entity to stamp, only a version ahead of the one resolved.
-    Component.PublishRenderData(nullptr);
+    // A publish through write access stamps the entity, which is how the queue learns of it.
+    Registry.Get<ECS::Write<SDynamicMeshComponent>>(Entity).PublishRenderData(nullptr);
     Dirty = TakeDirty(Registry, Queue, EMeshResolveSource::DynamicMesh);
     ASSERT_EQ(Dirty.Num(), 1);
     EXPECT_EQ(Dirty[0], Entity);

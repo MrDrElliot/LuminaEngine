@@ -501,6 +501,27 @@ namespace Lumina
         return Dst;
     }
 
+    bool FAnimationGraphCompiler::PushSubGraph(const CAnimationGraph* Child, THashMap<FName, uint16>&& Inputs)
+    {
+        if (Child == Graph || Algo::AnyOf(SubGraphStack, [Child](const FSubGraphFrame& Frame) { return Frame.Graph == Child; }))
+        {
+            return false;
+        }
+        SubGraphStack.Add({ Child, Move(Inputs) });
+        return true;
+    }
+
+    bool FAnimationGraphCompiler::TryGetSubGraphInput(const FName& Name, uint16& OutRegister) const
+    {
+        const uint16* Found = SubGraphStack.IsEmpty() ? nullptr : SubGraphStack.Last().Inputs.Find(Name);
+        if (Found == nullptr)
+        {
+            return false;
+        }
+        OutRegister = *Found;
+        return true;
+    }
+
     uint16 FAnimationGraphCompiler::EmitFABRIK(uint16 SrcPoseReg, uint16 AlphaReg,
                                                uint16 TargetXReg, uint16 TargetYReg, uint16 TargetZReg,
                                                uint16 RootIndex, uint16 TipIndex, uint16 Iterations)
@@ -516,6 +537,30 @@ namespace Lumina
         Write(TipIndex);
         Write(Iterations);
         Write(Dst);
+        return Dst;
+    }
+
+    uint16 FAnimationGraphCompiler::EmitSpringChain(uint16 SrcPoseReg, uint16 AlphaReg, uint16 StiffnessReg, uint16 DampingReg, uint16 GravityReg,
+                                                    uint16 RootIndex, uint16 TipIndex, uint16 RecordIndex)
+    {
+        const uint16 Dst = AllocPoseReg();
+        WriteOp(EAnimOp::SpringChain);
+        for (uint16 Operand : { SrcPoseReg, AlphaReg, StiffnessReg, DampingReg, GravityReg, RootIndex, TipIndex, RecordIndex, Dst })
+        {
+            Write(Operand);
+        }
+        return Dst;
+    }
+
+    uint16 FAnimationGraphCompiler::EmitCopyBone(uint16 SrcPoseReg, uint16 AlphaReg, uint16 RotationWeightReg, uint16 TranslationWeightReg,
+                                                 uint16 SourceIndex, uint16 TargetIndex)
+    {
+        const uint16 Dst = AllocPoseReg();
+        WriteOp(EAnimOp::CopyBone);
+        for (uint16 Operand : { SrcPoseReg, AlphaReg, RotationWeightReg, TranslationWeightReg, SourceIndex, TargetIndex, Dst })
+        {
+            Write(Operand);
+        }
         return Dst;
     }
 
@@ -931,6 +976,7 @@ namespace Lumina
         OutGraph->NumSyncGroups       = (uint16)SyncGroupNames.Num();
         OutGraph->NumInertializerNodes = NextInertializerNode;
         OutGraph->NumDeadBlendNodes    = NextDeadBlendNode;
+        OutGraph->NumSpringChainNodes  = NextSpringChainNode;
         OutGraph->SlotNames           = SlotNames;
         OutGraph->PoseSnapshotNames   = PoseSnapshotNames;
         OutGraph->BytecodeVersion     = kAnimBytecodeVersion;

@@ -85,6 +85,14 @@
 // Which optional per-vertex streams a static mesh carries; an absent UV1 reads as UV0 and an absent color as white.
 #define MESH_VERTEX_STREAM_UV1          1u
 #define MESH_VERTEX_STREAM_COLOR        2u
+// Attributes hold normal and UV alone, and the tangent is derived from the normal like the CPU fallback basis.
+#define MESH_VERTEX_STREAM_DERIVED_TANGENT 4u
+
+// SPEC_VERTEX_FORMAT values, which strip the vertex loads a batch never needs, with ANY branching per instance and per mesh.
+#define VERTEX_FORMAT_STATIC          0u
+#define VERTEX_FORMAT_SKINNED         1u
+#define VERTEX_FORMAT_ANY             2u
+#define VERTEX_FORMAT_DERIVED_TANGENT 3u
 
 // meshoptimizer's 8-bit SNORM cone, axis in bytes 0..2 and cutoff in byte 3, each decoded as x / 127.
 #define MESHLET_CONE_SNORM_SCALE        127

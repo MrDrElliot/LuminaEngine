@@ -4,6 +4,7 @@
 
 #include "Platform/GenericPlatform.h"
 #include "Platform/Platform.h"
+#include "Containers/StringView.h"
 
 
 namespace Lumina

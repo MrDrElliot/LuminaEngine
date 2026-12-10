@@ -234,6 +234,32 @@ namespace Lumina
         RUNTIME_API void TranslateBoneComponentSpace(FPose& Pose, const FSkeletonResource* Skeleton, int32 BoneIdx,
                                                      const FVector3& Offset, float Alpha);
 
+        // World space joint state a spring chain carries between frames. Count of zero seeds it from the animated pose.
+        struct FSpringChain
+        {
+            static constexpr int32 MaxJoints = 32;
+
+            FVector3 Position[MaxJoints];
+            FVector3 Velocity[MaxJoints];
+            int32    Count = 0;
+
+            // Pull toward the animated pose per second squared, drag per second, and a multiplier on gravity.
+            float Stiffness = 120.0f;
+            float Damping   = 8.0f;
+            float Gravity   = 0.0f;
+
+            // Graph update that last ran this chain, so one that sat in a skipped state reseeds instead of snapping.
+            uint32 LastUpdate = 0;
+        };
+
+        // Lets the chain below RootIdx lag and swing behind its animation, simulated in world space so moving the character drives it.
+        RUNTIME_API void SpringChain(FPose& Pose, const FSkeletonResource* Skeleton, int32 RootIdx, int32 TipIdx,
+                                     FSpringChain& State, const FMatrix4& ComponentToWorld, float DeltaTime, float Alpha);
+
+        // Pulls TargetIdx toward SourceIdx in component space, which is how a roll bone takes a share of a wrist's turn.
+        RUNTIME_API void CopyBone(FPose& Pose, const FSkeletonResource* Skeleton, int32 SourceIdx, int32 TargetIdx,
+                                  float RotationWeight, float TranslationWeight, float Alpha);
+
         // Requires MidIdx's parent to be RootIdx and EndIdx's parent to be MidIdx.
         RUNTIME_API void TwoBoneIK(FPose& Pose,
                                    const FSkeletonResource* Skeleton,

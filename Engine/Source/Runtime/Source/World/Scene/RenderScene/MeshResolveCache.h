@@ -82,7 +82,7 @@ namespace Lumina
         // True once the source material has recompiled or been replaced at the same address. No resolve.
         RUNTIME_API bool IsSurfaceStale(const FResolvedSurface& Surface);
 
-        RUNTIME_API bool ResolveSurfaceMaterial(FResolvedSurface& Out, CMaterialInterface* RawMaterial);
+        RUNTIME_API bool ResolveSurfaceMaterial(FResolvedSurface& Out, CMaterialInterface* RawMaterial, bool bDerivedTangents);
 
         // Total triangle area of Count static meshlets from Begin, in mesh space.
         RUNTIME_API double MeshletRangeArea(const FMeshletData& MD, uint32 Begin, uint32 Count);

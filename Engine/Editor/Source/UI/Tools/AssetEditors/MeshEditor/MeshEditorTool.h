@@ -10,6 +10,7 @@
 #include "MeshUVViewer.h"
 #include "Memory/SmartPtr.h"
 #include "MeshCollisionEditing.h"
+#include "SocketHierarchy.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 
 namespace Lumina
@@ -21,6 +22,7 @@ namespace Lumina
         FStringView MeshPropertiesName = "Details";
         FStringView UVViewerName = "UVs";
         FStringView CollisionName = "Collision";
+        FStringView SocketsName = "Sockets";
         
         LUMINA_EDITOR_TOOL(FStaticMeshEditorTool)
         
@@ -43,6 +45,7 @@ namespace Lumina
         void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize) override;
         void OnAssetDataChangedExternally() override;
         void OnPostUndoRedo() override;
+        void OnPropertyEditFinished(const FPropertyChangedEvent& Event) override;
         void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const override;
         bool ShouldGenerateThumbnailOnSave() const override { return true; }
 
@@ -69,5 +72,8 @@ namespace Lumina
 
         // Edits the collision stored on this mesh, through the Collision tab and the viewport.
         TUniquePtr<FMeshCollisionEditing> CollisionEditing;
+
+        FSocketHierarchy    SocketHierarchy;
+        ImGuizmo::OPERATION SocketGizmoOp = ImGuizmo::TRANSLATE;
     };
 }

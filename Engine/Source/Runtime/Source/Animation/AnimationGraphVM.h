@@ -119,6 +119,12 @@ namespace Lumina
         // Lets the VM run only a machine's current state. Operands are smIdx uint16, numStates uint16, statesEnd uint32, then begin and end uint32 per state.
         EnterStateMachine,
 
+        // Secondary motion that carries joint state between frames. Operands match FABRIK with a spring record index in place of iterations.
+        SpringChain,            // src:pReg, alpha:sReg, stiffness:sReg, damping:sReg, gravity:sReg, rootIdx:uint16, tipIdx:uint16, springIdx:uint16, dst:pReg
+
+        // Pulls one bone toward another in component space.
+        CopyBone,               // src:pReg, alpha:sReg, rotationWeight:sReg, translationWeight:sReg, sourceIdx:uint16, targetIdx:uint16, dst:pReg
+
         // Plan only and never compiled into bytecode, where a pruned node hands its input pose straight through. Operands are src pReg, dst pReg.
         Forward,
     };
@@ -224,6 +230,7 @@ namespace Lumina
         TVector<FAnimInertializer> NodeInertializers; // per Inertialization node
         TVector<FAnimDeadBlend>    DeadBlends;        // per Dead Blending node
         TVector<FPose>             PoseSnapshots;     // per named snapshot slot
+        TVector<AnimPose::FSpringChain> SpringChains; // per Spring Chain node
         TVector<FAnimSyncGroup> SyncGroups;       // shared phase per sync group
 
         // Counts BuildTasks calls, so a record inside a skipped state sees the updates it missed.

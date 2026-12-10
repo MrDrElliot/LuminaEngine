@@ -1,6 +1,6 @@
 #pragma once
 #include "Containers/HashTable.h"
-#include "Containers/Optional.h"
+#include "Core/Templates/Optional.h"
 #include "Containers/RingBuffer.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"

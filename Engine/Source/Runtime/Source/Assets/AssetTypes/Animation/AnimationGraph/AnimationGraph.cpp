@@ -89,6 +89,10 @@ namespace Lumina
             Ar << NumInertializerNodes;
             Ar << NumDeadBlendNodes;
         }
+        if (Ar.GetFileVersion() >= (int32)ELuminaEngineVersion::ANIM_GRAPH_SPRING_CHAINS)
+        {
+            Ar << NumSpringChainNodes;
+        }
 
         ResolveTransitionParameters();
         LinkParameters();

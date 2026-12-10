@@ -1,5 +1,8 @@
 ﻿#pragma once
 #include "Platform/GenericPlatform.h"
+#include "Core/Math/Matrix/Matrix.h"
+#include "Core/Math/Quat/Quat.h"
+#include "Core/Math/Vector/VectorTypes.h"
 
 namespace Lumina
 {

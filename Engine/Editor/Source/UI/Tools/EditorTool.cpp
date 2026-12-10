@@ -368,40 +368,38 @@ namespace Lumina
             return;
         }
 
-        ImDrawList* DrawList    = ImGui::GetWindowDrawList();
-        const ImU32 TextColor   = IM_COL32(245, 248, 255, 255);
-        const ImU32 PillColor   = IM_COL32(18, 19, 24, 190);
-        const ImU32 BorderColor = IM_COL32(255, 168, 56, 130);
-        const ImU32 DotColor    = IM_COL32(255, 210, 120, 255);
-        const ImVec2 Pad(5.0f, 2.0f);
-
-        DrawList->PushClipRect(ViewportOrigin, ImVec2(ViewportOrigin.x + ViewportSize.x, ViewportOrigin.y + ViewportSize.y), true);
         for (const SkeletonDebugDraw::FBoneLabel& Label : Labels)
         {
-            const FVector4 Clip = ViewProj * FVector4(Label.WorldPosition, 1.0f);
-            if (Clip.w <= 1e-4f)
-            {
-                continue;
-            }
-
-            const float NdcX = Clip.x / Clip.w;
-            const float NdcY = Clip.y / Clip.w;
-            const float ScreenX = (NdcX * 0.5f + 0.5f) * ViewportSize.x + ViewportOrigin.x;
-            const float ScreenY = (1.0f - (NdcY * 0.5f + 0.5f)) * ViewportSize.y + ViewportOrigin.y;
-
-            const char* Text = *Label.Name;
-            const ImVec2 TextSize = ImGui::CalcTextSize(Text);
-
-            // A dark rounded pill keeps names legible against any geometry, with a small marker dot.
-            const ImVec2 TextPos(ScreenX + 8.0f, ScreenY - TextSize.y - 4.0f);
-            const ImVec2 PillMin(TextPos.x - Pad.x, TextPos.y - Pad.y);
-            const ImVec2 PillMax(TextPos.x + TextSize.x + Pad.x, TextPos.y + TextSize.y + Pad.y);
-
-            DrawList->AddRectFilled(PillMin, PillMax, PillColor, 4.0f);
-            DrawList->AddRect(PillMin, PillMax, BorderColor, 4.0f);
-            DrawList->AddCircleFilled(ImVec2(ScreenX, ScreenY), 2.5f, DotColor);
-            DrawList->AddText(TextPos, TextColor, Text);
+            DrawViewportLabel(ViewProj, ViewportOrigin, ViewportSize, Label.WorldPosition, *Label.Name, IM_COL32(255, 168, 56, 255));
         }
+    }
+
+    void FEditorTool::DrawViewportLabel(const FMatrix4& ViewProjection, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize,
+                                        const FVector3& WorldPosition, const char* Text, ImU32 AccentColor)
+    {
+        const FVector4 Clip = ViewProjection * FVector4(WorldPosition, 1.0f);
+        if (Clip.w <= 1e-4f)
+        {
+            return;
+        }
+
+        const float ScreenX = (Clip.x / Clip.w * 0.5f + 0.5f) * ViewportSize.x + ViewportOrigin.x;
+        const float ScreenY = (1.0f - (Clip.y / Clip.w * 0.5f + 0.5f)) * ViewportSize.y + ViewportOrigin.y;
+
+        const ImVec2 Pad(5.0f, 2.0f);
+        const ImVec2 TextSize = ImGui::CalcTextSize(Text);
+
+        // A dark rounded pill keeps names legible against any geometry, with a small marker dot.
+        const ImVec2 TextPos(ScreenX + 8.0f, ScreenY - TextSize.y - 4.0f);
+        const ImVec2 PillMin(TextPos.x - Pad.x, TextPos.y - Pad.y);
+        const ImVec2 PillMax(TextPos.x + TextSize.x + Pad.x, TextPos.y + TextSize.y + Pad.y);
+
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        DrawList->PushClipRect(ViewportOrigin, ImVec2(ViewportOrigin.x + ViewportSize.x, ViewportOrigin.y + ViewportSize.y), true);
+        DrawList->AddRectFilled(PillMin, PillMax, IM_COL32(18, 19, 24, 190), 4.0f);
+        DrawList->AddRect(PillMin, PillMax, (AccentColor & ~IM_COL32_A_MASK) | IM_COL32(0, 0, 0, 130), 4.0f);
+        DrawList->AddCircleFilled(ImVec2(ScreenX, ScreenY), 2.5f, AccentColor);
+        DrawList->AddText(TextPos, IM_COL32(245, 248, 255, 255), Text);
         DrawList->PopClipRect();
     }
 
@@ -1131,7 +1129,7 @@ namespace Lumina
                 const float Span = 2.0f * GetEditorViewDistance() * std::tan(Math::Radians(NewFOV) * 0.5f);
                 CameraComponent->SetOrthographic(Span * AspectRatio);
             }
-            else if (CameraComponent->IsOrthographic())
+            else if (HasEditorCameraControl() && CameraComponent->IsOrthographic())
             {
                 CameraComponent->SetPerspectiveProjection();
             }

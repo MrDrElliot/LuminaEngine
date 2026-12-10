@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Platform/GenericPlatform.h"
+#include "Platform/Platform.h"
 
 // What native code promises a hand-written C# mirror, registered at module load and checked by the managed LayoutValidator at boot.
 

@@ -348,6 +348,19 @@ public static class AnalyzeMode
     }
 
     /// <summary>Resolves the target, loads the include graph and attributes it back to modules.</summary>
+    internal static BuildTarget AssembleTarget(CommandLine Arguments, BuildDirectories Directories, string TargetName, out IBuildPlatform PlatformSupport)
+    {
+        RulesAssembly Assembly = RulesAssembly.Create(Directories, Arguments.HasFlag("RecompileRules"));
+
+        BuildPlatform PlatformValue = Arguments.GetEnum("Platform", BuildPlatformRegistry.HostPlatform);
+        BuildConfiguration ConfigurationValue = Arguments.GetEnum("Configuration", BuildConfiguration.Development);
+        TargetType TypeValue = Arguments.GetEnum("TargetType", TargetType.Editor);
+
+        PlatformSupport = BuildPlatformRegistry.Get(PlatformValue);
+        TargetInfo Info = new(TargetName, TypeValue, PlatformValue, ConfigurationValue, Directories, BuildOptions.Load(Directories, Arguments));
+        return new TargetAssembler(Assembly, Directories, PlatformSupport).Assemble(TargetName, Info);
+    }
+
     private static AnalysisContext? Prepare(CommandLine Arguments, BuildDirectories Directories, bool bRequireIncludeGraph = true)
     {
         string? TargetName = Arguments.GetPositional(1);
@@ -360,17 +373,10 @@ public static class AnalyzeMode
             return null;
         }
 
-        RulesAssembly Assembly = RulesAssembly.Create(Directories, Arguments.HasFlag("RecompileRules"));
-
-        BuildPlatform PlatformValue = Arguments.GetEnum("Platform", BuildPlatformRegistry.HostPlatform);
-        BuildConfiguration ConfigurationValue = Arguments.GetEnum("Configuration", BuildConfiguration.Development);
-        TargetType TypeValue = Arguments.GetEnum("TargetType", TargetType.Editor);
-
-        IBuildPlatform PlatformSupport = BuildPlatformRegistry.Get(PlatformValue);
-        BuildOptions Options = BuildOptions.Load(Directories, Arguments);
-
-        TargetInfo Info = new(TargetName, TypeValue, PlatformValue, ConfigurationValue, Directories, Options);
-        BuildTarget Target = new TargetAssembler(Assembly, Directories, PlatformSupport).Assemble(TargetName, Info);
+        BuildTarget Target = AssembleTarget(Arguments, Directories, TargetName, out _);
+        BuildPlatform PlatformValue = Target.Info.Platform;
+        BuildConfiguration ConfigurationValue = Target.Info.Configuration;
+        TargetType TypeValue = Target.Info.Type;
 
         DependencyCache Cache = new BuildRecords(Directories, PlatformValue, ConfigurationValue, TypeValue).LoadDependencies();
 

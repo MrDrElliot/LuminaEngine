@@ -829,6 +829,13 @@ namespace Lumina
     };
 
     REFLECT()
+    class CMaterialExpression_ShadowPassSwitch : public CMaterialExpression_Formula
+    {
+        GENERATED_BODY()
+        const FMaterialFormula& GetFormula() const override;
+    };
+
+    REFLECT()
     class CMaterialExpression_Wobble : public CMaterialExpression_Formula
     {
         GENERATED_BODY()

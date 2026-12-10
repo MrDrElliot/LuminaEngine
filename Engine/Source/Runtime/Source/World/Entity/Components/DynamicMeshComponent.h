@@ -7,6 +7,7 @@
 #include "Memory/SmartPtr.h"
 #include "Renderer/MeshData.h"
 #include "World/Scene/RenderScene/MeshResolveCache.h"
+#include <atomic>
 #include "DynamicMeshComponent.generated.h"
 
 namespace Lumina
@@ -25,9 +26,26 @@ namespace Lumina
         TVector<FVector3>            Positions;
         TVector<FVector3>            Normals;   // unpacked; octahedral-packed when the resource is built
         TVector<FVector2>            UVs;
+        // Already packed by PackNormal and Math::PackHalf2x16, taken as they are in place of Normals and UVs.
+        TVector<uint32>              PackedNormals;
+        TVector<uint32>              PackedUVs;
         TVector<uint32>              Colors;    // RGBA8 packed
         TVector<uint32>              Indices;
         TVector<FDynamicMeshSection> Sections;
+    };
+
+    // How much a dynamic mesh's build spends on culling and level of detail against how fast it rebuilds.
+    REFLECT()
+    enum class EDynamicMeshBuildProfile : uint8
+    {
+        // Meshlets scanned in index order with no cones or hierarchy, for geometry that keeps changing.
+        Fast,
+
+        // The build an imported mesh gets, with clustered meshlets, backface cones and a level of detail hierarchy.
+        Quality,
+
+        // Fast while it keeps changing, then rebuilt at Quality in the background once it has stayed still.
+        Settle,
     };
 
     struct FMeshBuildOptions
@@ -61,6 +79,18 @@ namespace Lumina
         bool                        bAllMaterialsReady   = false;
     };
 
+    // A build running on a worker, which CDynamicMeshCommitSystem publishes on the owning thread once done.
+    struct FDynamicMeshBuildJob
+    {
+        std::atomic<bool>                  bDone           = false;
+        TSharedPtr<FDynamicMeshRenderData> Built;
+        // A copy of the input for a Settle build's later Quality pass, taken on the worker before the build consumes it.
+        TSharedPtr<FDynamicMeshBuildData>  SettleSource;
+        int32                              VertexCount     = 0;
+        int32                              TriangleCount   = 0;
+        int32                              SourceTriangles = 0;
+    };
+
     // A mesh built entirely from data at runtime (from C# or C++) rather than loaded from an asset.
     REFLECT(Component, Category = "Rendering")
     struct RUNTIME_API CACHE_ALIGN SDynamicMeshComponent : SMeshComponent
@@ -88,26 +118,20 @@ namespace Lumina
         FUNCTION()
         void ClearMesh();
 
-        /** Finalize the staged data: generate meshlets/LODs and upload the GPU buffers, deferring the upload
-         *  while RenderLayers is empty. Returns false if there is nothing renderable (no positions or no
-         *  indices). Call after setting the streams. Collision is the collider's own Commit.
-         *
-         *  Callable from any worker thread, and concurrently across DIFFERENT components -- which is the
-         *  point, since this is the expensive call and chunked geometry commits many of them at once. The
-         *  build stages are component-local, the nested ParallelFor re-enters the scheduler safely, and the
-         *  RHI alloc/upload path is already built for multi-threaded submission.
-         *
-         *  A single component is still owned by ONE thread at a time: the stream setters, AddSection and
-         *  ClearMesh are unsynchronized, so staging and committing the same component from two threads is
-         *  a data race. What IS synchronized is the handoff to the renderer -- see PublishRenderData. */
+        /** Queue the staged data for CDynamicMeshCommitSystem, which builds it on the workers and publishes it a
+         *  frame or so later while the previous mesh keeps drawing. Several commits in one frame build once.
+         *  Returns false if there is nothing renderable (no positions or no indices). Collision is the
+         *  collider's own Commit. Call through write access to the component, which is how the queue finds it. */
         FUNCTION()
         bool Commit();
 
-        // Commit's build, run at once whatever batch is open; the batch itself calls this for every pending commit.
-        bool CommitNow();
+        // Builds and publishes on the calling thread, for a tool that needs the mesh this frame; any queued or running build is dropped.
+        FUNCTION()
+        bool CommitImmediate();
 
-        // Set by a Commit made while a mesh build batch was open, and cleared when the batch builds it.
-        bool bCommitPending = false;
+        // A commit is queued or building, so the published mesh is not the latest staged one yet.
+        FUNCTION()
+        bool IsCommitPending() const;
 
         /** True once Commit() has produced a renderable mesh. */
         FUNCTION()
@@ -144,33 +168,11 @@ namespace Lumina
         // Takes every stream and section without copying, replacing whatever was staged.
         void SetBuildData(FDynamicMeshBuildData&& Data);
 
-        // Off by default since Commit() builds on the frame that rebuilds, and only geometry seen far away earns the hierarchy's build cost.
+        // Settle suits most generated geometry; Fast suits geometry that never stops changing, such as voxel chunks.
         PROPERTY(Editable, Category = "Rendering")
-        bool bLODHierarchy = false;
+        EDynamicMeshBuildProfile BuildProfile = EDynamicMeshBuildProfile::Settle;
 
-        /** Build per-meshlet normal cones so the GPU can cull backfacing clusters. Costs twice at build
-         *  time: it selects meshopt's cone-weighted clustering (the expensive mode) and adds a bounds
-         *  solve per meshlet. Off, the culling sphere comes from the per-meshlet AABB pass that runs
-         *  anyway, and the meshlet is tagged as having no cone -- frustum and occlusion culling are
-         *  unaffected, only backface-cluster rejection is given up.
-         *
-         *  Defaults off here (imported assets keep it on): they build once, this rebuilds constantly, and
-         *  the saving is largest on the near-planar geometry -- terrain, voxel surfaces -- that cone
-         *  culling helps least anyway. Turn it on for closed, high-curvature procedural meshes. */
-        PROPERTY(Editable, Category = "Rendering")
-        bool bMeshletConeCulling = false;
-
-        /** Reorder each meshlet's triangles for the hardware vertex cache. Cheap next to the cone solve
-         *  and it helps every draw, so it stays on by default; exposed for rebuild-bound meshes that want
-         *  the last of the build cost back. */
-        PROPERTY(Editable, Category = "Rendering")
-        bool bOptimizeMeshlets = true;
-
-        // Scans a cache-optimized index buffer into meshlets instead of clustering them; looser bounds cull less.
-        PROPERTY(Editable, Category = "Rendering")
-        bool bFastMeshletBuild = true;
-
-        // Real UV-space tangents at Commit; off substitutes a cheap basis that only normal maps care about.
+        // Real UV-space tangents at Commit; off substitutes a cheap basis that shaders derive instead of storing.
         PROPERTY(Editable, Category = "Rendering")
         bool bGenerateTangents = true;
 
@@ -191,7 +193,7 @@ namespace Lumina
         /// observes a new version is guaranteed to observe the pointer that goes with it.
         uint32 LoadRenderDataVersion() const;
 
-        // Any thread. Swaps in fully built data, bumps the version and queues the entity for the resolve pass. Null clears.
+        // Swaps in fully built data, null clearing it. The render scene learns of it from the change tick of the write access the caller holds.
         void PublishRenderData(TSharedPtr<FDynamicMeshRenderData> NewData);
 
         // Bumped every time RenderData is replaced or cleared; a counter, since a freed address can come back as new data.
@@ -208,28 +210,46 @@ namespace Lumina
         // Game thread, for the resolve pass. Republishes a copy with the material half re-resolved against the current overrides.
         void RefreshResolvedMaterials();
 
-        // Render-scene sync. Data committed with no render layers is uploaded once it has some, and republished with its GPU slot.
-        void UploadOnShow();
-
     private:
+
+        friend class CDynamicMeshCommitSystem;
 
         FDynamicMeshBuildData& EnsureBuildData();
 
-        // Uploads, resolves materials, drops the CPU streams and publishes, for a resource whose meshlets are built.
-        void PublishBuilt(TSharedPtr<FDynamicMeshRenderData> NewData);
+        bool HasStagedMesh() const;
+
+        // Data committed with no render layers is uploaded once it has some, and republished with its GPU slot.
+        bool NeedsUploadOnShow() const;
+        void UploadOnShow();
+
+        // Owning thread. Hands the staged data to a job on the workers, or the Settle copy for its Quality pass.
+        TSharedPtr<FDynamicMeshBuildJob> StartQueuedBuild();
+        TSharedPtr<FDynamicMeshBuildJob> StartSettleBuild();
+
+        // Publishes the job unless a later CommitImmediate or ClearMesh replaced it.
+        bool FinishBuild(const TSharedPtr<FDynamicMeshBuildJob>& Job);
+
+        void PublishBuilt(TSharedPtr<FDynamicMeshRenderData> Built, int32 VertexCount, int32 TriangleCount);
 
         /// Resolve the material half of Data's surfaces against the current overrides. Takes the data
         /// rather than reading the member so Commit can run it on the not-yet-published snapshot.
         void ResolveMaterialsInto(FDynamicMeshRenderData& Data) const;
-
-        void StoreRenderData(TSharedPtr<FDynamicMeshRenderData> NewData);
 
         // Reached only through the atomic load and store, and never mutated once published.
         TSharedPtr<FDynamicMeshRenderData> RenderData;
 
         TSharedPtr<FDynamicMeshBuildData> BuildData;
 
-        // Cached at Commit so the count getters stay valid after the CPU scratch streams are dropped on upload.
+        // The data a Settle build was made from, kept until its Quality pass replaces it.
+        TSharedPtr<FDynamicMeshBuildData> SettleSource;
+
+        // A copy of this component shares the job but never matches it at FinishBuild, so it waits only until the job is done.
+        TSharedPtr<FDynamicMeshBuildJob> BuildJob;
+
+        // What the last Commit took from staging, waiting for CDynamicMeshCommitSystem to start its build.
+        TSharedPtr<FDynamicMeshBuildData> QueuedData;
+
+        // Cached at publish so the count getters stay valid after the CPU scratch streams are dropped on upload.
         int32 CommittedVertexCount   = 0;
         int32 CommittedTriangleCount = 0;
     };

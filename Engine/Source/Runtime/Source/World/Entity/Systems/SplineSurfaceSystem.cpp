@@ -82,8 +82,12 @@ namespace Lumina
                     SplineSurface::Build(Shape, TSpan<const FSplineSample>(Samples.GetData(), (uint32)Samples.Num()), LocalToWorld,
                                          TSpan<const FTerrainHeightView>(Grounds.GetData(), (uint32)Grounds.Num()), Built);
                 }
-                Mesh.ClearMesh();
-                if (!Built.Indices.IsEmpty())
+                // Restaged in place, so the old surface keeps drawing until the queued build replaces it.
+                if (Built.Indices.IsEmpty())
+                {
+                    Mesh.ClearMesh();
+                }
+                else
                 {
                     Mesh.SetPositionsData(reinterpret_cast<const float*>(Built.Positions.GetData()), Built.Positions.Num() * 3);
                     Mesh.SetNormalsData(reinterpret_cast<const float*>(Built.Normals.GetData()), Built.Normals.Num() * 3);

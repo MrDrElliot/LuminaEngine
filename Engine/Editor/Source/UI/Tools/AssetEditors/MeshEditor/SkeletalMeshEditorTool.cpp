@@ -294,10 +294,7 @@ namespace Lumina
             return 0.02f;
         }
 
-        // Proportional to the mesh, or the markers swallow a prop and vanish on a giant rig.
-        const FVector3 Size = SkeletalMesh->GetAABB().GetSize();
-        const float Extent = Math::Max(Math::Max(Size.x, Size.y), Size.z);
-        return Math::Clamp(Extent * 0.012f, 0.004f, 0.5f);
+        return FSocketHierarchy::MarkerRadiusFor(*SkeletalMesh);
     }
 
     void FSkeletalMeshEditorTool::DrawSkinningPanel()
@@ -458,6 +455,7 @@ namespace Lumina
         if (ImGui::Button("Clear Selection"))
         {
             SelectedBoneIndex = -1;
+            SocketHierarchy.SelectBone(SelectedBoneIndex);
         }
         ImGui::SameLine();
         ImGui::TextDisabled("Select a bone to highlight what it drives.");
@@ -493,6 +491,7 @@ namespace Lumina
                                           ImGuiSelectableFlags_SpanAllColumns | ImGuiSelectableFlags_AllowOverlap))
                     {
                         SelectedBoneIndex = (SelectedBoneIndex == i) ? -1 : i;
+                        SocketHierarchy.SelectBone(SelectedBoneIndex);
                     }
                     ImGui::PopID();
 
@@ -1031,36 +1030,14 @@ namespace Lumina
             return;
         }
 
-        FSkeletonResource* SkeletonResource = SkeletalMesh->Skeleton->GetSkeletonResource();
         const float BoneRadius = GetBoneDrawRadius();
 
-        if (bShowBones)
-        {
-            for (int32 i = 0; i < BoneWorld.Num(); ++i)
-            {
-                const FSkeletonResource::FBoneInfo& Bone = SkeletonResource->GetBone(i);
-                const FVector3 BonePosition = FVector3(BoneWorld[i][3]);
-
-                World->GetDebugInterface()->DrawSphere(BonePosition, BoneRadius, FColor::Red, 8);
-
-                if (Bone.ParentIndex != Constants::kIndexNone)
-                {
-                    World->GetDebugInterface()->DrawLine(FVector3(BoneWorld[Bone.ParentIndex][3]), BonePosition, FColor::Green);
-                }
-            }
-        }
+        // Fed the live pose, so a socket placed during a playing clip lands where the clip puts the bone.
+        SocketHierarchy.SetBoneWorldTransforms(BoneWorld);
+        SocketHierarchy.DrawBones(World.Get(), BoneRadius, bShowBones);
 
         if (SelectedBoneIndex >= 0 && SelectedBoneIndex < BoneWorld.Num())
         {
-            const FMatrix4& Selected = BoneWorld[SelectedBoneIndex];
-            const FVector3  Position = FVector3(Selected[3]);
-            const float     AxisLength = BoneRadius * 6.0f;
-
-            World->GetDebugInterface()->DrawSphere(Position, BoneRadius * 1.8f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 12, 2.5f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Selected[0])) * AxisLength, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 3.0f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Selected[1])) * AxisLength, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 3.0f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Selected[2])) * AxisLength, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 3.0f, false);
-
             RebuildSelectedBonePoints();
 
             if (FImmediateLineRenderer* Lines = World->GetImmediateLines())
@@ -1078,8 +1055,6 @@ namespace Lumina
             }
         }
 
-        // Fed the live pose, so a socket placed during a playing clip lands where the clip puts the bone.
-        SocketHierarchy.SetBoneWorldTransforms(BoneWorld);
         if (bShowSockets)
         {
             SocketHierarchy.DrawSocketMarkers(World.Get(), BoneRadius * 0.9f);

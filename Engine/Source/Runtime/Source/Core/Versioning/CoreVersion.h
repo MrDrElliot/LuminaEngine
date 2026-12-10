@@ -63,6 +63,7 @@ enum class ELuminaEngineVersion : uint32
 
 	// CAnimationGraph serializes the smoothing record counts its Inertialization / Dead Blending nodes use.
 	ANIM_GRAPH_INERTIALIZATION_NODES,
+	ANIM_GRAPH_SPRING_CHAINS,
 
 	// FAnimGraphTransition carries a list of condition terms; states carry their clip Finished register.
 	ANIM_GRAPH_TRANSITION_TERMS,

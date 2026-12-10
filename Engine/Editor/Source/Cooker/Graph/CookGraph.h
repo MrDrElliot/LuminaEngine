@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetRegistry/AssetData.h"
+#include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
 #include "Containers/Name.h"

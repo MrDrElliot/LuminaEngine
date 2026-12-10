@@ -44,8 +44,7 @@ TEST(MeshGeometryUpload, BatchedReplacementKeepsTheLiveResourceUntilTheBatchUplo
     TUniquePtr<FMeshResource> Replacement = MakeUnique<FMeshResource>();
     const FMeshResource* Staged = Replacement.get();
     {
-        ECS::FRegistry Registry;
-        FMeshBuildBatchScope Batch(Registry);
+        FMeshBuildBatchScope Batch;
         Mesh->SetMeshResourceBatched(Move(Replacement));
 
         EXPECT_EQ(Mesh->TryGetMeshResource(), Live);

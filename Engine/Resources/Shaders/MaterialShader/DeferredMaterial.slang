@@ -11,10 +11,7 @@
 // Object space at the previous frame's pose, so the caller only has to apply the previous model matrix.
 float3 PrevObjectPosition(FMeshletRef Ref, uint LocalVertIdx, FVertexData Current)
 {
-    bool bSkinned;
-    if      (SPEC_SKINNED == 0u) { bSkinned = false; }
-    else if (SPEC_SKINNED == 1u) { bSkinned = true;  }
-    else                         { bSkinned = Ref.InstHasFlag(EInstanceFlags::Skinned); }
+    const bool bSkinned = UsesSkinnedVertices(Ref.InstHasFlag(EInstanceFlags::Skinned));
 
     // A shorter snapshot cannot be indexed safely, because ResolvePaletteBone clamps against the live count.
     const bool bPrevPoseUsable = (PrevBones().Count != 0u)

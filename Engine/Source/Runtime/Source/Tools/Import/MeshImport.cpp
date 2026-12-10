@@ -669,6 +669,28 @@ namespace Lumina::Import::Mesh
                     Cone.Axis[2] = (int8)B.cone_axis_s8[2];
                     Cone.Cutoff  = (int8)B.cone_cutoff_s8;
                 }
+                else if (bFastBuild)
+                {
+                    FVector3 MeshletPositions[MESHLET_MAX_VERTICES];
+                    FVector3 Min(FLT_MAX);
+                    FVector3 Max(-FLT_MAX);
+                    for (uint32 i = 0; i < M.vertex_count; ++i)
+                    {
+                        MeshletPositions[i] = ReadPosition(Result.Vertices[M.vertex_offset + i]);
+                        Min = Math::Min(Min, MeshletPositions[i]);
+                        Max = Math::Max(Max, MeshletPositions[i]);
+                    }
+
+                    // Centered on the box instead of solved, the looser fit a fast build already trades for speed.
+                    const FVector3 Center = (Min + Max) * 0.5f;
+                    float RadiusSquared = 0.0f;
+                    for (uint32 i = 0; i < M.vertex_count; ++i)
+                    {
+                        RadiusSquared = Math::Max(RadiusSquared, Math::DistanceSquared(MeshletPositions[i], Center));
+                    }
+                    Sphere.Center = Center;
+                    Sphere.Radius = Math::Sqrt(RadiusSquared);
+                }
                 else
                 {
                     FVector3 MeshletPositions[MESHLET_MAX_VERTICES];
@@ -699,6 +721,25 @@ namespace Lumina::Import::Mesh
         bool ShouldChunkSurface(const FGeometrySurface& Section, bool bFastMeshletBuild)
         {
             return bFastMeshletBuild && Section.IndexCount > kChunkedBuildIndices * 2u;
+        }
+
+        // How far back an index may reach and still count as recent, well inside what the scan builder packs into one meshlet.
+        constexpr uint32 kLocalIndexReach = 32u;
+
+        // Each index either introduces the next vertices or reuses a recent one, as greedy quads and fetch-ordered buffers do.
+        bool IsIndexOrderLocal(const uint32* Indices, size_t Count)
+        {
+            uint32 Highest = Count != 0 ? Indices[0] : 0u;
+            for (size_t i = 0; i < Count; ++i)
+            {
+                const uint32 Index = Indices[i];
+                if (Index > Highest + 3u || Index + kLocalIndexReach < Highest)
+                {
+                    return false;
+                }
+                Highest = Math::Max(Highest, Index);
+            }
+            return true;
         }
 
         // Appends From's meshlets after Into's, shifting their offsets into the merged vertex and triangle lists.
@@ -1088,7 +1129,10 @@ namespace Lumina::Import::Mesh
             Jobs::ParallelFor((uint32)Ranges.Num(), [&](uint32 RangeIdx)
             {
                 uint32* RangeIndices = &MeshResource.Indices[Ranges[RangeIdx].x];
-                meshopt_optimizeVertexCache(RangeIndices, RangeIndices, Ranges[RangeIdx].y, NumVertices);
+                if (!IsIndexOrderLocal(RangeIndices, Ranges[RangeIdx].y))
+                {
+                    meshopt_optimizeVertexCache(RangeIndices, RangeIndices, Ranges[RangeIdx].y, NumVertices);
+                }
             });
         }
 

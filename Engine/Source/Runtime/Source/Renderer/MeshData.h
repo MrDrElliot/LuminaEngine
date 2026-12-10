@@ -515,6 +515,9 @@ namespace Lumina
             return SurfaceIndices / 3u;
         }
 
+        // Its tangents are the normal-derived fallback, which shaders rebuild instead of reading.
+        FORCEINLINE bool UsesDerivedTangents() const { return !bSkinnedMesh && !bGenerateTangents; }
+
         // Synthetic interleaved vertex size; only meshopt fetch/overdraw analysis needs it.
         FORCEINLINE size_t GetVertexTypeSize() const
         {

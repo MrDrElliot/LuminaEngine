@@ -85,6 +85,76 @@ namespace Lumina
         Compiler.SetPinRegister(PoseOutPin, ResultReg);
     }
 
+    void CAnimGraphNode_SpringChain::BuildNode()
+    {
+        PoseInPin    = CreateAnimPin("Pose", ENodePinDirection::Input, EAnimPinType::Pose);
+        AlphaPin     = CreateAnimPin("Alpha", ENodePinDirection::Input, EAnimPinType::Value, 1.0f);
+        StiffnessPin = CreateAnimPin("Stiffness", ENodePinDirection::Input, EAnimPinType::Value, 120.0f);
+        DampingPin   = CreateAnimPin("Damping", ENodePinDirection::Input, EAnimPinType::Value, 8.0f);
+        GravityPin   = CreateAnimPin("Gravity", ENodePinDirection::Input, EAnimPinType::Value, 0.0f);
+        PoseOutPin   = CreateAnimPin("Result", ENodePinDirection::Output, EAnimPinType::Pose);
+
+        BindFloatPinEditor(AlphaPin);
+        BindFloatPinEditor(StiffnessPin);
+        BindFloatPinEditor(DampingPin);
+        BindFloatPinEditor(GravityPin);
+    }
+
+    void CAnimGraphNode_SpringChain::GenerateBytecode(FAnimationGraphCompiler& Compiler)
+    {
+        const uint16 SrcReg  = ResolvePoseInput(PoseInPin, Compiler);
+        const int32  RootIdx = Compiler.ResolveBoneIndex(RootBone);
+        const int32  TipIdx  = Compiler.ResolveBoneIndex(TipBone);
+
+        if (RootIdx == Constants::kIndexNone || TipIdx == Constants::kIndexNone)
+        {
+            ReportUnknownBone(Compiler, this, "Spring Chain", RootIdx == Constants::kIndexNone ? RootBone : TipBone);
+            Compiler.SetPinRegister(PoseOutPin, SrcReg);
+            return;
+        }
+
+        const uint16 AlphaReg     = ResolveAlphaInput(AlphaPin, Compiler, AlphaEasing);
+        const uint16 StiffnessReg = ResolveValueInput(StiffnessPin, Compiler);
+        const uint16 DampingReg   = ResolveValueInput(DampingPin, Compiler);
+        const uint16 GravityReg   = ResolveValueInput(GravityPin, Compiler);
+
+        Compiler.SetPinRegister(PoseOutPin, Compiler.EmitSpringChain(SrcReg, AlphaReg, StiffnessReg, DampingReg, GravityReg,
+                                                                     (uint16)RootIdx, (uint16)TipIdx, Compiler.AllocSpringChainNode()));
+    }
+
+    void CAnimGraphNode_CopyBone::BuildNode()
+    {
+        PoseInPin            = CreateAnimPin("Pose", ENodePinDirection::Input, EAnimPinType::Pose);
+        AlphaPin             = CreateAnimPin("Alpha", ENodePinDirection::Input, EAnimPinType::Value, 1.0f);
+        RotationWeightPin    = CreateAnimPin("Rotation Weight", ENodePinDirection::Input, EAnimPinType::Value, 1.0f);
+        TranslationWeightPin = CreateAnimPin("Translation Weight", ENodePinDirection::Input, EAnimPinType::Value, 0.0f);
+        PoseOutPin           = CreateAnimPin("Result", ENodePinDirection::Output, EAnimPinType::Pose);
+
+        BindFloatPinEditor(AlphaPin);
+        BindFloatPinEditor(RotationWeightPin);
+        BindFloatPinEditor(TranslationWeightPin);
+    }
+
+    void CAnimGraphNode_CopyBone::GenerateBytecode(FAnimationGraphCompiler& Compiler)
+    {
+        const uint16 SrcReg    = ResolvePoseInput(PoseInPin, Compiler);
+        const int32  SourceIdx = Compiler.ResolveBoneIndex(SourceBone);
+        const int32  TargetIdx = Compiler.ResolveBoneIndex(TargetBone);
+
+        if (SourceIdx == Constants::kIndexNone || TargetIdx == Constants::kIndexNone)
+        {
+            ReportUnknownBone(Compiler, this, "Copy Bone", SourceIdx == Constants::kIndexNone ? SourceBone : TargetBone);
+            Compiler.SetPinRegister(PoseOutPin, SrcReg);
+            return;
+        }
+
+        const uint16 AlphaReg       = ResolveAlphaInput(AlphaPin, Compiler, AlphaEasing);
+        const uint16 RotationReg    = ResolveValueInput(RotationWeightPin, Compiler);
+        const uint16 TranslationReg = ResolveValueInput(TranslationWeightPin, Compiler);
+
+        Compiler.SetPinRegister(PoseOutPin, Compiler.EmitCopyBone(SrcReg, AlphaReg, RotationReg, TranslationReg, (uint16)SourceIdx, (uint16)TargetIdx));
+    }
+
     void CAnimGraphNode_LookAt::BuildNode()
     {
         PoseInPin  = CreateAnimPin("Pose", ENodePinDirection::Input, EAnimPinType::Pose);

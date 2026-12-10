@@ -450,7 +450,7 @@ namespace Lumina
             {
                 uint32              MaterialIndex;
                 FShaderH DeferredShader;
-                // Bit 0 when a static instance binds this material, bit 1 when a skinned one does.
+                // EVertexKinds of the instances that bind this material.
                 uint8               InstanceKinds = 0;
             };
 
@@ -1678,7 +1678,7 @@ namespace Lumina
             uint8           SampleCount = 1;
             EFormat         DepthFormat = EFormat::UNKNOWN;
             bool            bVisBufferMasked = false;        // VISBUFFER_MASKED spec constant (id 4): VisBuffer geometry emits interpolants
-            uint8           SkinnedMode = 2;                 // SPEC_SKINNED spec constant (id 5): 0=static, 1=skinned, 2=dynamic (runtime branch)
+            uint8           VertexFormat = VERTEX_FORMAT_ANY; // SPEC_VERTEX_FORMAT spec constant (id 5)
             uint8           TriCullMode = 0;
             uint8           SkyMode = (uint8)GSkyMode_Runtime;   // SPEC_SKY_MODE spec constant (id 8)
             TInlineVector<RHI::FColorTarget, 4> ColorTargets;
@@ -1755,7 +1755,7 @@ namespace Lumina
                 const FMeshDrawCommand& Batch = DrawCommands[Idx];
 
                 FGraphicsPipelineKey Key;
-                Key.SkinnedMode = SelectSkinnedMode(Batch);
+                Key.VertexFormat = SelectVertexFormat(Batch);
 
                 if (!Setup(Key, Batch))
                 {

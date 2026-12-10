@@ -301,6 +301,7 @@ namespace Lumina
         State.NodeInertializers.Init(FAnimInertializer(), Graph->NumInertializerNodes);
         State.PoseSnapshots.Init(FPose(), Graph->PoseSnapshotNames.Num());
         State.DeadBlends.Init(FAnimDeadBlend(), Graph->NumDeadBlendNodes);
+        State.SpringChains.Init(AnimPose::FSpringChain(), Graph->NumSpringChainNodes);
 
         State.SyncGroups.Init(FAnimSyncGroup(), Graph->NumSyncGroups);
         State.CurveValues.Init(0.0f, Graph->CurveNames.Num());
@@ -1732,6 +1733,82 @@ namespace Lumina
                 Task.BoneA = RootIdx;
                 Task.BoneB = TipIdx;
                 Task.BoneC = Iterations;
+                SetPoseTask(Dst, OutTasks.Add(Task));
+
+                SetPoseTags(Dst, DeltaOf(Src), EventsOf(Src));
+                SetPoseSync(Dst, SyncOf(Src));
+                CopyCurves(Dst, Src);
+                break;
+            }
+
+            case EAnimOp::SpringChain:
+            {
+                const uint16 Src          = Reader.Read<uint16>();
+                const uint16 AlphaReg     = Reader.Read<uint16>();
+                const uint16 StiffnessReg = Reader.Read<uint16>();
+                const uint16 DampingReg   = Reader.Read<uint16>();
+                const uint16 GravityReg   = Reader.Read<uint16>();
+                const uint16 RootIdx      = Reader.Read<uint16>();
+                const uint16 TipIdx       = Reader.Read<uint16>();
+                const uint16 Index        = Reader.Read<uint16>();
+                const uint16 Dst          = Reader.Read<uint16>();
+
+                if (Index < State.SpringChains.Num())
+                {
+                    AnimPose::FSpringChain& Spring = State.SpringChains[Index];
+                    if (Spring.LastUpdate + 1 != State.UpdateSerial)
+                    {
+                        Spring.Count = 0;
+                    }
+                    Spring.LastUpdate = State.UpdateSerial;
+                    Spring.Stiffness  = ReadScalar(StiffnessReg, Spring.Stiffness);
+                    Spring.Damping    = ReadScalar(DampingReg, Spring.Damping);
+                    Spring.Gravity    = ReadScalar(GravityReg, Spring.Gravity);
+
+                    FAnimTask Task;
+                    Task.Type      = EAnimTaskType::SpringChain;
+                    Task.DepA      = PoseTaskFor(Src);
+                    Task.Spring    = &Spring;
+                    Task.Alpha     = ReadScalar(AlphaReg, 1.0f);
+                    Task.DeltaTime = DeltaTime;
+                    Task.BoneA     = RootIdx;
+                    Task.BoneB     = TipIdx;
+                    if (SceneContext != nullptr)
+                    {
+                        Task.T = SceneContext->World.GetLocation();
+                        Task.R = SceneContext->World.GetRotation();
+                        Task.S = SceneContext->World.GetScale();
+                    }
+                    SetPoseTask(Dst, OutTasks.Add(Task));
+                }
+                else
+                {
+                    SetPoseTask(Dst, PoseTaskFor(Src));
+                }
+
+                SetPoseTags(Dst, DeltaOf(Src), EventsOf(Src));
+                SetPoseSync(Dst, SyncOf(Src));
+                CopyCurves(Dst, Src);
+                break;
+            }
+
+            case EAnimOp::CopyBone:
+            {
+                const uint16 Src         = Reader.Read<uint16>();
+                const uint16 AlphaReg    = Reader.Read<uint16>();
+                const uint16 RotationReg = Reader.Read<uint16>();
+                const uint16 TranslReg   = Reader.Read<uint16>();
+                const uint16 SourceIdx   = Reader.Read<uint16>();
+                const uint16 TargetIdx   = Reader.Read<uint16>();
+                const uint16 Dst         = Reader.Read<uint16>();
+
+                FAnimTask Task;
+                Task.Type  = EAnimTaskType::CopyBone;
+                Task.DepA  = PoseTaskFor(Src);
+                Task.Alpha = ReadScalar(AlphaReg, 1.0f);
+                Task.T     = FVector3(ReadScalar(RotationReg, 1.0f), ReadScalar(TranslReg, 0.0f), 0.0f);
+                Task.BoneA = SourceIdx;
+                Task.BoneB = TargetIdx;
                 SetPoseTask(Dst, OutTasks.Add(Task));
 
                 SetPoseTags(Dst, DeltaOf(Src), EventsOf(Src));

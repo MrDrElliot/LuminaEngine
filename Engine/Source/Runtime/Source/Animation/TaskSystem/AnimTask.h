@@ -29,6 +29,8 @@ namespace Lumina
         LookAt,
         FootIK,
         TranslateBone,
+        SpringChain,
+        CopyBone,
     };
 
     // Everything is Any today, so physics-coupled tasks can interleave with the simulation later.
@@ -169,6 +171,9 @@ namespace Lumina
 
         // Save / Load Pose Snapshot: the per-instance buffer this slot owns.
         FPose* Snapshot = nullptr;
+
+        // SpringChain reads T, R and S as the component's world transform and BoneA to BoneB as the chain.
+        AnimPose::FSpringChain* Spring = nullptr;
         float DeltaTime = 0.0f;
         bool bCapture = false;
         bool bApply = false;

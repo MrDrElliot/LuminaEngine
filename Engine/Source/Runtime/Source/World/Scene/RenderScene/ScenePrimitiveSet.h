@@ -55,7 +55,7 @@ namespace Lumina
 
             uint32                          RefCount = 0;
 
-            // Bound instances, not visible ones, since the SPEC_SKINNED variant covers everything the GPU cull can emit into this batch.
+            // Bound instances, not visible ones, since the SPEC_VERTEX_FORMAT variant covers everything the GPU cull can emit into this batch.
             uint32                          SkinnedRefCount = 0;
             uint32                          StaticRefCount = 0;
 

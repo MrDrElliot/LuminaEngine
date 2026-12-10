@@ -70,6 +70,8 @@ namespace Lumina::AnimationGraphEditorToolInternal
         case EAnimTaskType::LookAt:             return "Look At";
         case EAnimTaskType::FootIK:             return "Foot IK";
         case EAnimTaskType::TranslateBone:      return "Translate Bone";
+        case EAnimTaskType::SpringChain:        return "Spring Chain";
+        case EAnimTaskType::CopyBone:           return "Copy Bone";
         case EAnimTaskType::BoneTransform:      return "Bone Transform";
         case EAnimTaskType::TwoBoneIK:          return "Two Bone IK";
         }
@@ -94,7 +96,9 @@ namespace Lumina::AnimationGraphEditorToolInternal
         case EAnimTaskType::FABRIK:
         case EAnimTaskType::LookAt:
         case EAnimTaskType::FootIK:
-        case EAnimTaskType::TranslateBone:      return ImVec4(0.40f, 0.80f, 0.80f, 1.0f);
+        case EAnimTaskType::TranslateBone:
+        case EAnimTaskType::SpringChain:
+        case EAnimTaskType::CopyBone:           return ImVec4(0.40f, 0.80f, 0.80f, 1.0f);
 
         case EAnimTaskType::SavePoseSnapshot:
         case EAnimTaskType::LoadPoseSnapshot:   return ImVec4(0.56f, 0.72f, 0.50f, 1.0f);
@@ -123,6 +127,8 @@ namespace Lumina::AnimationGraphEditorToolInternal
         case EAnimTaskType::LookAt:
         case EAnimTaskType::FootIK:
         case EAnimTaskType::TranslateBone:
+        case EAnimTaskType::SpringChain:
+        case EAnimTaskType::CopyBone:
             return Format("alpha {:.2f}", Entry.Alpha);
 
         case EAnimTaskType::Inertialize:
@@ -604,6 +610,102 @@ namespace Lumina
             Compile(false);
         }
 
+        FVector3 Target;
+        bool bEditable = false;
+        if (ReadViewportTarget(Target, bEditable))
+        {
+            const FVector4 Color = bEditable ? FVector4(0.30f, 0.92f, 0.70f, 1.0f) : FVector4(0.6f, 0.6f, 0.6f, 1.0f);
+            World->GetDebugInterface()->DrawSphere(Target, 0.03f, Color, 12, 2.5f, false);
+        }
+    }
+
+    bool FAnimationGraphEditorTool::ReadViewportTarget(FVector3& OutWorldPoint, bool& bOutEditable) const
+    {
+        const CAnimGraphNode* Node = Cast<CAnimGraphNode>(SelectedNode);
+        CAnimGraphPin* X = nullptr;
+        CAnimGraphPin* Y = nullptr;
+        CAnimGraphPin* Z = nullptr;
+        if (Node == nullptr || !World.IsValid() || !World->IsValidEntity(MeshEntity) || !Node->GetViewportTargetPins(X, Y, Z))
+        {
+            return false;
+        }
+
+        const FAnimGraphDebugView* View = DebugView.bLive ? &DebugView : nullptr;
+        const FVector3 Local(Node->ReadValueInput(X, View), Node->ReadValueInput(Y, View), Node->ReadValueInput(Z, View));
+        OutWorldPoint = FVector3(World->GetEntityTransform(MeshEntity).GetMatrix() * FVector4(Local, 1.0f));
+        bOutEditable  = !X->HasConnection() && !Y->HasConnection() && !Z->HasConnection();
+        return true;
+    }
+
+    void FAnimationGraphEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
+    {
+        FAssetEditorTool::DrawViewportOverlayElements(UpdateContext, ViewportTexture, ViewportSize);
+
+        FVector3 Target;
+        bool bEditable = false;
+        SCameraComponent* Camera = World.IsValid() ? World->GetCamera()->GetActiveCamera() : nullptr;
+        if (Camera == nullptr || !ReadViewportTarget(Target, bEditable))
+        {
+            ShapeHandles::CloseOpenDragTransaction(*this, TargetHandleState);
+            return;
+        }
+
+        FMatrix4 Projection = Camera->GetProjectionMatrix();
+        Projection[1][1] *= -1.0f;
+
+        DrawViewportLabel(Projection * Camera->GetViewMatrix(), ViewportScreenMin, ViewportSize, Target,
+                          bEditable ? "IK Target" : "IK Target (driven)", IM_COL32(76, 235, 178, 255));
+
+        FShapeHandleFrame Frame;
+        Frame.World            = World.Get();
+        Frame.ViewMatrix       = Camera->GetViewMatrix();
+        Frame.Projection       = Projection;
+        Frame.ViewportOrigin   = ViewportScreenMin;
+        Frame.ViewportSize     = ViewportSize;
+        Frame.GizmoOp          = ImGuizmo::TRANSLATE;
+        Frame.bViewportHovered = bViewportHovered;
+        Frame.bSuppressClicks  = ShouldSuppressViewportClickInput();
+        Frame.bHasGizmoTarget  = bEditable;
+        TickShapeHandles(*this, TargetHandleState, Frame);
+    }
+
+    FMatrix4 FAnimationGraphEditorTool::GetGizmoMatrix()
+    {
+        FVector3 Target(0.0f);
+        bool bEditable = false;
+        ReadViewportTarget(Target, bEditable);
+        return Math::Translate(FMatrix4(1.0f), Target);
+    }
+
+    void FAnimationGraphEditorTool::ApplyGizmoMatrix(const FMatrix4& Matrix)
+    {
+        CAnimGraphNode* Node = Cast<CAnimGraphNode>(SelectedNode);
+        CAnimGraphPin* X = nullptr;
+        CAnimGraphPin* Y = nullptr;
+        CAnimGraphPin* Z = nullptr;
+        if (Node == nullptr || !World->IsValidEntity(MeshEntity) || !Node->GetViewportTargetPins(X, Y, Z))
+        {
+            return;
+        }
+
+        const FVector3 Local = FVector3(Math::Inverse(World->GetEntityTransform(MeshEntity).GetMatrix()) * Matrix[3]);
+        Node->SetValuePinDefault(X, Local.x);
+        Node->SetValuePinDefault(Y, Local.y);
+        Node->SetValuePinDefault(Z, Local.z);
+
+        // The content version is what auto-compile and the canvas undo step both key on.
+        if (CEdNodeGraph* Graph = Node->GetOwningGraph())
+        {
+            Graph->NotifyContentChanged();
+        }
+    }
+
+    void FAnimationGraphEditorTool::EndShapeTransaction()
+    {
+        if (CPackage* Package = Asset->GetPackage())
+        {
+            Package->MarkDirty();
+        }
     }
 
     void FAnimationGraphEditorTool::DrawToolMenu(const FUpdateContext&)
@@ -995,6 +1097,7 @@ namespace Lumina
         DebugView.Playheads    = Compiler.GetDebugPlayheads();
         DebugStateNodes        = Compiler.GetDebugStateNodes();
         AnimGraphOps::BuildCrowdView(*Graph, Compiler, DebugView.Crowd);
+        AnimGraphOps::CompileDependents(Graph);
 
         if (bMarkPackageDirty)
         {

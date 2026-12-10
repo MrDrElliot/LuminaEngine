@@ -56,7 +56,6 @@ namespace Lumina
         // The override has to land before the commit, which is what resolves the surface's material.
         ApplyMaterial(Shape, Mesh);
 
-        Mesh.ClearMesh();
         Mesh.SetPositionsData(reinterpret_cast<const float*>(Data.Positions.GetData()), Data.Positions.Num() * 3);
         Mesh.SetNormalsData(reinterpret_cast<const float*>(Data.Normals.GetData()), Data.Normals.Num() * 3);
         Mesh.SetUVsData(reinterpret_cast<const float*>(Data.UVs.GetData()), Data.UVs.Num() * 2);

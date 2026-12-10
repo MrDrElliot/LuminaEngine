@@ -23,6 +23,28 @@ namespace Lumina
         TickWhenRendered,
     };
 
+    // A transform a script or designer lays over one bone after the animation, the open door for procedural motion.
+    REFLECT()
+    struct RUNTIME_API SBoneOverride
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable, Picker = "Bone")
+        FName Bone;
+
+        PROPERTY(Editable)
+        FTransform Transform;
+
+        PROPERTY(Editable, ToolTip = "Measured in the mesh's own space instead of the bone's.")
+        bool bComponentSpace = false;
+
+        PROPERTY(Editable, ToolTip = "Layered on top of the animated bone instead of replacing it.")
+        bool bAdditive = true;
+
+        PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 1.0f)
+        float Alpha = 1.0f;
+    };
+
     // CACHE_ALIGN because the gather writes the render-bone cache from workers and would false-share at range boundaries.
     REFLECT(Component, Category = "Rendering")
     struct RUNTIME_API CACHE_ALIGN SSkeletalMeshComponent : SMeshComponent
@@ -38,6 +60,20 @@ namespace Lumina
 
         FUNCTION()
         SAABB GetAABB() const;
+
+        // Adds or updates the override on Bone, applied after the animation every frame until cleared.
+        FUNCTION()
+        void SetBoneOverride(const FName& Bone, const FTransform& Transform, bool bComponentSpace = false, bool bAdditive = true, float Alpha = 1.0f);
+
+        FUNCTION()
+        void ClearBoneOverride(const FName& Bone);
+
+        // The bone in the mesh's own space as last posed, or identity when the bone is unknown.
+        FUNCTION()
+        FTransform GetBoneTransform(const FName& Bone) const;
+
+        PROPERTY(Editable, Category = "Animation", ToolTip = "Transforms laid over bones after the animation. Needs an animation or animation graph component on the entity.")
+        TVector<SBoneOverride> BoneOverrides;
 
         /** How the animation pose updates relative to visibility (see EAnimUpdateMode). */
         PROPERTY(Editable, Category = "Animation")

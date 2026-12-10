@@ -19,6 +19,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
+        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Root joint (e.g. shoulder, hip). */
         PROPERTY(Editable, Category = "Chain", Picker = "Bone")

@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Renderer/ShaderHandle.h"
+#include "Shared/SharedConstants.h"
 #include "Platform/GenericPlatform.h"
 #include <Core/Math/Hash/Hash.h>
 #include <Renderer/RHIFwd.h>
@@ -35,6 +36,8 @@ namespace Lumina
 		uint32 bTwoSided : 1;
 		// Set unless the material is known to leave every vertex where the mesh put it.
 		uint32 bWorldPositionOffset : 1;
+		// Batched apart so a batch has one static vertex format and its pipelines compile the other out.
+		uint32 bDerivedTangents : 1;
 
 		bool operator == (const FDrawBatchKey& Key) const
 		{
@@ -52,7 +55,8 @@ namespace Lumina
 				&& bModulate    == Key.bModulate
 				&& bWriteDepth  == Key.bWriteDepth
 				&& bTwoSided    == Key.bTwoSided
-				&& bWorldPositionOffset == Key.bWorldPositionOffset;
+				&& bWorldPositionOffset == Key.bWorldPositionOffset
+				&& bDerivedTangents     == Key.bDerivedTangents;
 		}
 	};
 
@@ -73,6 +77,7 @@ namespace Lumina
 		Hash::HashCombine(Seed, K.bWriteDepth);
 		Hash::HashCombine(Seed, K.bTwoSided);
 		Hash::HashCombine(Seed, K.bWorldPositionOffset);
+		Hash::HashCombine(Seed, K.bDerivedTangents);
 		return Seed;
 	}
 
@@ -95,27 +100,41 @@ namespace Lumina
 		uint32                      		bModulate : 1;        // blends as DstColor * Src, so it skips the moments too
 		uint32                      		bWriteDepth : 1;      // unordered blend lane only; the OIT lane reads depth and never writes
 		uint32                      		bTwoSided : 1;        // two-sided material: VisBuffer disables back-face cull
-		uint32                      		bAnySkinned : 1;      // batch has >=1 skinned binding (SPEC_SKINNED variant select)
+		uint32                      		bAnySkinned : 1;      // batch has >=1 skinned binding (SPEC_VERTEX_FORMAT variant select)
 		uint32                      		bAnyStatic  : 1;      // batch has >=1 static binding; both set => mixed => dynamic
 		uint32                      		bWorldPositionOffset : 1;
+		uint32                      		bDerivedTangents : 1; // its static bindings load the normal-derived tangent
 	};
 
-	// SPEC_SKINNED is 0 static-only, 1 skinned-only, 2 runtime branch, and anything unproven takes 2 to avoid a wrong vertex stride.
-	FORCEINLINE uint8 SelectSkinnedMode(bool bAnySkinned, bool bAnyStatic)
+	// Which vertex loads the instances drawn by a pipeline need, OR'd across everything it draws.
+	enum EVertexKinds : uint8
 	{
-		if (bAnySkinned && bAnyStatic)
-		{
-			return 2u;
-		}
-		if (bAnySkinned)
-		{
-			return 1u;
-		}
-		return bAnyStatic ? 0u : 2u;
+		VertexKind_Static         = 1 << 0,
+		VertexKind_Skinned        = 1 << 1,
+		VertexKind_DerivedTangent = 1 << 2,
+		VertexKind_All            = VertexKind_Static | VertexKind_Skinned | VertexKind_DerivedTangent,
+	};
+
+	FORCEINLINE uint8 GetVertexKinds(const FMeshDrawCommand& Batch)
+	{
+		const uint8 StaticKind = Batch.bDerivedTangents ? VertexKind_DerivedTangent : VertexKind_Static;
+		return (uint8)((Batch.bAnyStatic ? StaticKind : 0u) | (Batch.bAnySkinned ? VertexKind_Skinned : 0u));
 	}
 
-	FORCEINLINE uint8 SelectSkinnedMode(const FMeshDrawCommand& Batch)
+	// One kind specializes to its own loads, and a mix or nothing proven takes VERTEX_FORMAT_ANY to avoid a wrong vertex stride.
+	FORCEINLINE uint8 SelectVertexFormat(uint8 Kinds)
 	{
-		return SelectSkinnedMode(Batch.bAnySkinned != 0, Batch.bAnyStatic != 0);
+		switch (Kinds)
+		{
+		case VertexKind_Static:         return VERTEX_FORMAT_STATIC;
+		case VertexKind_Skinned:        return VERTEX_FORMAT_SKINNED;
+		case VertexKind_DerivedTangent: return VERTEX_FORMAT_DERIVED_TANGENT;
+		default:                        return VERTEX_FORMAT_ANY;
+		}
+	}
+
+	FORCEINLINE uint8 SelectVertexFormat(const FMeshDrawCommand& Batch)
+	{
+		return SelectVertexFormat(GetVertexKinds(Batch));
 	}
 }

@@ -125,7 +125,7 @@ public static partial class TidyMode
     // Vendored and generated code is neither checked nor reported, matching ExcludeHeaderFilterRegex in .clang-tidy.
     private static readonly string[] ExternalDirectories = { "ThirdParty", "External", "Intermediates" };
 
-    private static bool IsExternal(string FilePath, BuildDirectories Directories)
+    internal static bool IsExternal(string FilePath, BuildDirectories Directories)
     {
         return ExternalDirectories.Any(Name => FilePath.Contains($"{Path.DirectorySeparatorChar}{Name}{Path.DirectorySeparatorChar}", StringComparison.OrdinalIgnoreCase));
     }

@@ -7,6 +7,7 @@
 #include "Containers/Vector.h"
 #include "Containers/Function.h"
 #include "Containers/String.h"
+#include "Core/Object/ObjectHandleTyped.h"
 
 namespace Lumina
 {

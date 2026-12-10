@@ -19,6 +19,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
+        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Top of the chain. Tip Bone must descend from it. */
         PROPERTY(Editable, Category = "Chain", Picker = "Bone")
@@ -58,6 +59,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
+        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Bone that turns. */
         PROPERTY(Editable, Category = "Look At", Picker = "Bone")
@@ -80,6 +82,75 @@ namespace Lumina
         CAnimGraphPin* TargetXPin = nullptr;
         CAnimGraphPin* TargetYPin = nullptr;
         CAnimGraphPin* TargetZPin = nullptr;
+        CAnimGraphPin* PoseOutPin = nullptr;
+    };
+
+    // Secondary motion for tails, hair, antennas and straps, driven by how the character moves.
+    REFLECT()
+    class CAnimGraphNode_SpringChain : public CAnimGraphNode
+    {
+        GENERATED_BODY()
+    public:
+
+        FStringView GetNodeDisplayName() const override { return "Spring Chain"; }
+        FStringView GetNodeTooltip() const override { return "Lets the bones from Root Bone down to Tip Bone lag, swing and settle behind the animation. Root Bone stays where the animation puts it. Simulated in world space, so walking, turning and stopping all drive it."; }
+        FFixedString GetNodeCategory() const override { return "Animation|Procedural"; }
+        uint32 GetNodeTitleColor() const override { return IM_COL32(160, 100, 60, 255); }
+
+        void BuildNode() override;
+        void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
+
+        
+        PROPERTY(Editable, Category = "Chain", Picker = "Bone", ToolTip = "Top of the chain, which stays on the animation. Tip Bone must descend from it.")
+        FName RootBone;
+
+        
+        PROPERTY(Editable, Category = "Chain", Picker = "Bone", ToolTip = "Last bone that swings.")
+        FName TipBone;
+
+        
+        PROPERTY(Editable, Category = "Alpha", ToolTip = "Interpolation applied to Alpha before it blends. Linear leaves the input untouched.")
+        EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
+
+        CAnimGraphPin* PoseInPin = nullptr;
+        CAnimGraphPin* AlphaPin = nullptr;
+        CAnimGraphPin* StiffnessPin = nullptr;
+        CAnimGraphPin* DampingPin = nullptr;
+        CAnimGraphPin* GravityPin = nullptr;
+        CAnimGraphPin* PoseOutPin = nullptr;
+    };
+
+    // One bone follows another, for roll bones, props held in two hands and weapon bones.
+    REFLECT()
+    class CAnimGraphNode_CopyBone : public CAnimGraphNode
+    {
+        GENERATED_BODY()
+    public:
+
+        FStringView GetNodeDisplayName() const override { return "Copy Bone"; }
+        FStringView GetNodeTooltip() const override { return "Pulls Target Bone toward Source Bone's component-space rotation and position by the two weights. A forearm roll bone at Rotation Weight 0.5 takes half of the wrist's turn, which keeps the skin from candy wrapping."; }
+        FFixedString GetNodeCategory() const override { return "Animation|Procedural"; }
+        uint32 GetNodeTitleColor() const override { return IM_COL32(160, 100, 60, 255); }
+
+        void BuildNode() override;
+        void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
+
+        
+        PROPERTY(Editable, Category = "Copy", Picker = "Bone", ToolTip = "Bone that is read.")
+        FName SourceBone;
+
+        
+        PROPERTY(Editable, Category = "Copy", Picker = "Bone", ToolTip = "Bone that moves.")
+        FName TargetBone;
+
+        
+        PROPERTY(Editable, Category = "Alpha", ToolTip = "Interpolation applied to Alpha before it blends. Linear leaves the input untouched.")
+        EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
+
+        CAnimGraphPin* PoseInPin = nullptr;
+        CAnimGraphPin* AlphaPin = nullptr;
+        CAnimGraphPin* RotationWeightPin = nullptr;
+        CAnimGraphPin* TranslationWeightPin = nullptr;
         CAnimGraphPin* PoseOutPin = nullptr;
     };
 

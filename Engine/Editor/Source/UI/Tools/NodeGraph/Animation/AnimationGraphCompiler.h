@@ -78,6 +78,7 @@ namespace Lumina
         // Persistent smoothing records, one per node rather than per register.
         uint16 AllocInertializerNode() { return NextInertializerNode++; }
         uint16 AllocDeadBlendNode()    { return NextDeadBlendNode++; }
+        uint16 AllocSpringChainNode()  { return NextSpringChainNode++; }
 
         uint16 GetInertializerNodeCount() const { return NextInertializerNode; }
         uint16 GetDeadBlendNodeCount() const { return NextDeadBlendNode; }
@@ -217,6 +218,12 @@ namespace Lumina
                           uint16 TargetXReg, uint16 TargetYReg, uint16 TargetZReg,
                           uint16 RootIndex, uint16 TipIndex, uint16 Iterations);
 
+        uint16 EmitSpringChain(uint16 SrcPoseReg, uint16 AlphaReg, uint16 StiffnessReg, uint16 DampingReg, uint16 GravityReg,
+                               uint16 RootIndex, uint16 TipIndex, uint16 RecordIndex);
+
+        uint16 EmitCopyBone(uint16 SrcPoseReg, uint16 AlphaReg, uint16 RotationWeightReg, uint16 TranslationWeightReg,
+                            uint16 SourceIndex, uint16 TargetIndex);
+
         uint16 EmitLookAt(uint16 SrcPoseReg, uint16 AlphaReg,
                           uint16 TargetXReg, uint16 TargetYReg, uint16 TargetZReg,
                           uint16 BoneIndex, const FVector3& LocalForward, float MaxAngleRadians);
@@ -255,6 +262,13 @@ namespace Lumina
                              uint16 TargetXReg, uint16 TargetYReg, uint16 TargetZReg,
                              uint16 RootIndex, uint16 MidIndex, uint16 EndIndex,
                              const FVector3& Pole);
+
+        // False when Child is already being compiled further up, which would never end.
+        bool PushSubGraph(const CAnimationGraph* Child, THashMap<FName, uint16>&& Inputs);
+        void PopSubGraph() { SubGraphStack.Pop(); }
+
+        // The register the innermost Sub Graph node wired to this input, and false while compiling a graph on its own.
+        bool TryGetSubGraphInput(const FName& Name, uint16& OutRegister) const;
 
         // Set once up front so nodes can look up bones and masks by name in GenerateBytecode.
         void SetSkeleton(const FSkeletonResource* InSkeleton) { Skeleton = InSkeleton; }
@@ -355,6 +369,13 @@ namespace Lumina
         THashMap<const CEdGraphNode*, uint16>   DebugPlayheads;
         TVector<const CEdGraphNode*>            NodeStack;
 
+        struct FSubGraphFrame
+        {
+            const CAnimationGraph*  Graph = nullptr;
+            THashMap<FName, uint16> Inputs;
+        };
+        TVector<FSubGraphFrame>                 SubGraphStack;
+
         // In bytecode order, since ops are only ever appended.
         TVector<FOpOwner>                       OpOwners;
         const FSkeletonResource*                Skeleton = nullptr;
@@ -368,6 +389,7 @@ namespace Lumina
         uint16 CapturedFinishedReg = 0xFFFFu;
         uint16 NextInertializerNode = 0;
         uint16 NextDeadBlendNode = 0;
+        uint16 NextSpringChainNode = 0;
 
         TVector<uint16> ClockSlots;
 

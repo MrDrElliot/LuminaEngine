@@ -79,6 +79,14 @@ namespace Lumina
         {
             DrawCollisionWindow();
         });
+
+        CreateToolWindow(SocketsName, [&](bool bFocused)
+        {
+            SocketHierarchy.DrawTree();
+        });
+
+        SocketHierarchy.InitializeStatic(Cast<CStaticMesh>(Asset.Get()), &GetTransactionManager());
+        SocketHierarchy.OnSocketsEdited = [this]() { PropertyTable.MarkDirty(); };
     }
 
     namespace
@@ -419,39 +427,47 @@ namespace Lumina
 
         CollisionEditing->Tick(World.Get());
 
-        if (IsValid(StaticMeshComponent.StaticMesh.Get()) && !StaticMeshComponent.StaticMesh->Sockets.IsEmpty())
+        if (CStaticMesh* Mesh = StaticMeshComponent.StaticMesh.Get(); IsValid(Mesh))
         {
-            const FMatrix4 EntityMatrix = World->GetEntityTransform(MeshEntity).GetMatrix();
-            constexpr float AxisLength = 0.18f;
-
-            for (const SMeshSocket& Socket : StaticMeshComponent.StaticMesh->Sockets)
-            {
-                const FMatrix4 SocketMatrix = EntityMatrix * Socket.RelativeTransform.GetMatrix();
-                const FVector3 Position = FVector3(SocketMatrix[3]);
-
-                World->GetDebugInterface()->DrawSphere(Position, 0.045f, FVector4(1.0f, 0.82f, 0.4f, 1.0f), 12, 2.5f, false);
-                World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(SocketMatrix[0])) * AxisLength, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 3.0f, false);
-                World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(SocketMatrix[1])) * AxisLength, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 3.0f, false);
-                World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(SocketMatrix[2])) * AxisLength, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 3.0f, false);
-            }
+            SocketHierarchy.SetBoneWorldTransforms({ World->GetEntityTransform(MeshEntity).GetMatrix() });
+            SocketHierarchy.DrawSocketMarkers(World.Get(), FSocketHierarchy::MarkerRadiusFor(*Mesh));
         }
     }
 
     void FStaticMeshEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
+        SocketHierarchy.CloseOpenDragTransaction();
         CollisionEditing->CloseOpenDragTransaction();
     }
 
     void FStaticMeshEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
         DrawCameraModeSelector();
-        CollisionEditing->TickViewport(World.Get(), ViewportScreenMin, ViewportSize, bViewportHovered, ShouldSuppressViewportClickInput());
+
+        // One gizmo at a time, and a socket picked in the Sockets tab holds it until a click on empty space lets go.
+        const CStaticMesh* Mesh = Cast<CStaticMesh>(Asset.Get());
+        const bool bSocketOwnsViewport = SocketHierarchy.HasSelectedSocket();
+        if (Mesh != nullptr)
+        {
+            SocketHierarchy.TickViewport(World.Get(), ViewportScreenMin, ViewportSize, SocketGizmoOp, bViewportHovered,
+                                         !bSocketOwnsViewport || ShouldSuppressViewportClickInput(), FSocketHierarchy::MarkerRadiusFor(*Mesh));
+        }
+        if (!bSocketOwnsViewport)
+        {
+            CollisionEditing->TickViewport(World.Get(), ViewportScreenMin, ViewportSize, bViewportHovered, ShouldSuppressViewportClickInput());
+        }
+    }
+
+    void FStaticMeshEditorTool::OnPropertyEditFinished(const FPropertyChangedEvent& Event)
+    {
+        SocketHierarchy.Refresh();
     }
 
     void FStaticMeshEditorTool::OnPostUndoRedo()
     {
         FAssetEditorTool::OnPostUndoRedo();
         CollisionEditing->OnUndoRedo();
+        SocketHierarchy.OnUndoRedo();
 
         CStaticMesh* Mesh = Cast<CStaticMesh>(Asset.Get());
         if (Mesh != nullptr && Mesh->DistanceFieldSettings.bEnabled != Mesh->HasDistanceField())
@@ -674,28 +690,9 @@ namespace Lumina
         {
             if (ImGui::MenuItem(LE_ICON_PLUS " Add Socket"))
             {
-                CStaticMesh* Mesh = Cast<CStaticMesh>(Asset.Get());
-
-                FString Base("Socket");
-                FName SocketName(*Base);
-                int32 Suffix = 1;
-                while (Mesh->FindSocket(SocketName) != nullptr)
-                {
-                    FString Numbered = Base;
-                    Numbered += "_";
-                    Numbered += *Format("{}", Suffix++);
-                    SocketName = FName(*Numbered);
-                }
-
-                BeginAssetTransaction("Add Socket");
-                SMeshSocket& Socket = Mesh->Sockets.EmplaceGetRef();
-                Socket.SocketName = SocketName;
-                EndAssetTransaction();
-
-                Asset->GetPackage()->MarkDirty();
-                PropertyTable.MarkDirty();
+                SocketHierarchy.AddStaticSocket();
             }
-            ImGuiX::TextTooltip("{}", "Add a named attach point; edit its name and offset in Mesh Properties");
+            ImGuiX::TextTooltip("{}", "Add a named attach point, then move it in the viewport and preview a mesh on it from the Sockets tab");
 
             ImGui::EndMenu();
         }
@@ -711,5 +708,6 @@ namespace Lumina
         ImGui::DockBuilderDockWindow(*GetToolWindowName(UVViewerName.GetData()), leftDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(MeshPropertiesName.GetData()), rightDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(CollisionName.GetData()), rightDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(SocketsName.GetData()), rightDockID);
     }
 }

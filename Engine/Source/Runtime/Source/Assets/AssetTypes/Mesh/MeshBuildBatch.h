@@ -6,14 +6,13 @@
 namespace Lumina
 {
     class CMesh;
-    namespace ECS { class FRegistry; }
 
     // Mesh builds asked for on the game thread while a scope is open finish together, in parallel, when it closes.
     class RUNTIME_API FMeshBuildBatchScope
     {
     public:
 
-        explicit FMeshBuildBatchScope(ECS::FRegistry& InRegistry);
+        FMeshBuildBatchScope();
         ~FMeshBuildBatchScope();
         LE_NO_COPYMOVE(FMeshBuildBatchScope);
 
@@ -22,9 +21,5 @@ namespace Lumina
 
         // Queues the meshlet build and upload of a mesh whose resource is already set, for the outermost scope.
         static void DeferMeshlets(CMesh* Mesh);
-
-    private:
-
-        ECS::FRegistry* Registry;
     };
 }

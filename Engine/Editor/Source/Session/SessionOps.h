@@ -6,6 +6,7 @@
 #include "Containers/StringView.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Vector/VectorTypes.h"
+#include "Core/Object/ObjectHandleTyped.h"
 #include "GUID/GUID.h"
 #include "Memory/SmartPtr.h"
 #include "World/ECS/Registry.h"

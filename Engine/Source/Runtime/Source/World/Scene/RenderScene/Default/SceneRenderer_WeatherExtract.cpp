@@ -456,12 +456,13 @@ namespace Lumina
         Frame.Volumetrics.CloudWindOffset = State.CloudWindOffset;
 
         const FCloudWeatherParams& Override = State.Params.Clouds;
-        if (Override.Weight <= 0.001f)
+        // Weather reshapes the scene's cloud layer, so a disabled or absent cloud entity keeps the sky clear.
+        if (Override.Weight <= 0.001f || !Frame.Volumetrics.bClouds)
         {
             return;
         }
 
-        SCloudComponent Clouds = Frame.Volumetrics.bClouds ? Frame.Volumetrics.Clouds : SCloudComponent{};
+        SCloudComponent Clouds = Frame.Volumetrics.Clouds;
         const float W = Math::Saturate(Override.Weight);
         Clouds.Coverage         = Math::Lerp(Clouds.Coverage, Override.Coverage, W);
         Clouds.Density          = Math::Lerp(Clouds.Density, Override.Density, W);

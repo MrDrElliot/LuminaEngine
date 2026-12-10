@@ -1,3 +1,4 @@
+using LuminaBuildTool.Core;
 using LuminaBuildTool.Graph;
 
 namespace LuminaBuildTool.Toolchain;
@@ -25,4 +26,7 @@ public interface IToolchain
 
     /// <summary>Files an instrumented PGO binary needs beside it to start. Empty when Pgo is off.</summary>
     IEnumerable<string> GetProfileRuntimeFiles(BuildTarget Target) => Array.Empty<string>();
+
+    // Parses one C++ source with the module's flags and without its precompiled header, producing no object.
+    BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source) => throw new NotSupportedException($"{Name} cannot check syntax alone.");
 }

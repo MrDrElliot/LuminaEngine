@@ -2606,7 +2606,7 @@ namespace Lumina
                ((uint64)Key.bAlphaToCoverage << 9) | ((uint64)Key.SampleCount << 16) |
                ((uint64)Key.DepthFormat << 24) |
                ((uint64)Key.bVisBufferMasked << 56) |
-               ((uint64)Key.SkinnedMode << 57) | ((uint64)Key.TriCullMode << 59) |
+               ((uint64)Key.VertexFormat << 57) | ((uint64)Key.TriCullMode << 59) |
                ((uint64)Key.SkyMode << 61);
     }
 
@@ -2696,7 +2696,7 @@ namespace Lumina
             Key.SampleCount      = (uint8)((Record.State >> 16) & 0xFF);
             Key.DepthFormat      = (EFormat)((Record.State >> 24) & 0xFFFFFFFFull);
             Key.bVisBufferMasked = ((Record.State >> 56) & 0x1) != 0;
-            Key.SkinnedMode      = (uint8)((Record.State >> 57) & 0x3);
+            Key.VertexFormat     = (uint8)((Record.State >> 57) & 0x3);
             Key.TriCullMode      = (uint8)((Record.State >> 59) & 0x3);
             Key.SkyMode          = (uint8)((Record.State >> 61) & 0x7);
             for (uint32 i = 0; i < Math::Min(Record.Count, FPipelinePrewarmRecord::kMaxWords); ++i)
@@ -2735,7 +2735,7 @@ namespace Lumina
 
         TInlineVector<RHI::FSpecializationConstant, 4> SpecConsts;
         SpecConsts.Add(MakeUInt(4, Key.bVisBufferMasked ? 1u : 0u));
-        SpecConsts.Add(MakeUInt(5, (uint32)Key.SkinnedMode));   // SPEC_SKINNED 0=static, 1=skinned, 2=dynamic
+        SpecConsts.Add(MakeUInt(5, (uint32)Key.VertexFormat));  // SPEC_VERTEX_FORMAT
         SpecConsts.Add(MakeUInt(7, (uint32)Key.TriCullMode));   // SPEC_TRI_CULL, per-triangle rejects
         SpecConsts.Add(MakeUInt(8, (uint32)Key.SkyMode));       // SPEC_SKY_MODE, GSkyMode_Runtime = branch at runtime
 

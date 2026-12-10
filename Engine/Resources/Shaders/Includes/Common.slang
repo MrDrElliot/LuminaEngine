@@ -10,6 +10,11 @@ static const float INV_PI = 0.31830988618;
 
 #define INDEX_NONE -1
 
+// Shadow map templates define this as 1 ahead of their includes, for the Shadow Pass Switch material node.
+#ifndef MATERIAL_SHADOW_PASS
+#define MATERIAL_SHADOW_PASS 0
+#endif
+
 // Bits inside FCullView.Flags, gating which culling stages run for the view.
 #define CULL_VIEW_FLAG_FRUSTUM          BIT(0)
 #define CULL_VIEW_FLAG_CONE             BIT(1)
@@ -85,6 +90,13 @@ struct FMeshVertexAttributes
 {
     uint Normal;    // PackNormal
     uint Tangent;   // PackTangent
+    uint UV;        // TEXCOORD_0
+};
+
+// Mirror of Lumina::FMeshVertexNormalUV, the attributes of a mesh whose tangent is derived.
+struct FMeshVertexNormalUV
+{
+    uint Normal;    // PackNormal
     uint UV;        // TEXCOORD_0
 };
 

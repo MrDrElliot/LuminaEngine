@@ -71,10 +71,12 @@ namespace Lumina
             case EAnimOp::MakeAdditive:        return Fields(TwoRegs);
             case EAnimOp::MakeAdditiveEx:      return Fields(MakeAdditiveEx);
             case EAnimOp::SmoothScalar:        return Fields(FiveRegs);
-            case EAnimOp::FABRIK:              return Fields(NineRegs);
+            case EAnimOp::FABRIK:
+            case EAnimOp::SpringChain:         return Fields(NineRegs);
             case EAnimOp::LookAt:              return Fields(LookAt);
             case EAnimOp::FootIK:              return Fields(FootIK);
-            case EAnimOp::TranslateBone:       return Fields(SevenRegs);
+            case EAnimOp::TranslateBone:
+            case EAnimOp::CopyBone:            return Fields(SevenRegs);
             case EAnimOp::GroundTrace:         return Fields(GroundTrace);
             case EAnimOp::LoadMoveAngle:       return Fields(MoveAngle);
             case EAnimOp::AxisRotateBone:      return Fields(AxisRotate);
@@ -162,7 +164,9 @@ namespace Lumina
             case EAnimOp::MakeAdditive:        Set({ PoseIn, PoseOut }); break;
             case EAnimOp::MakeAdditiveEx:      Set({ PoseIn, PoseIn, None, PoseOut }); break;
             case EAnimOp::SmoothScalar:        Set({ ScalarIn, ScalarIn, None, None, ScalarOut }); break;
-            case EAnimOp::FABRIK:              Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, None, None, None, PoseOut }); break;
+            case EAnimOp::FABRIK:
+            case EAnimOp::SpringChain:         Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, None, None, None, PoseOut }); break;
+            case EAnimOp::CopyBone:            Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, None, None, PoseOut }); break;
             case EAnimOp::LookAt:              Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, None, PoseOut }); break;
             case EAnimOp::FootIK:              Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, None, None, None, PoseOut }); break;
             case EAnimOp::TranslateBone:       Set({ PoseIn, ScalarIn, ScalarIn, ScalarIn, ScalarIn, None, PoseOut }); break;
@@ -363,9 +367,11 @@ namespace Lumina
             {
             case EAnimOp::FootIK:         Src = Op.U[0]; Dst = Op.U[12]; break;
             case EAnimOp::TwoBoneIK:
-            case EAnimOp::FABRIK:         Src = Op.U[0]; Dst = Op.U[8]; break;
+            case EAnimOp::FABRIK:
+            case EAnimOp::SpringChain:    Src = Op.U[0]; Dst = Op.U[8]; break;
             case EAnimOp::LookAt:
-            case EAnimOp::TranslateBone:  Src = Op.U[0]; Dst = Op.U[6]; break;
+            case EAnimOp::TranslateBone:
+            case EAnimOp::CopyBone:       Src = Op.U[0]; Dst = Op.U[6]; break;
             case EAnimOp::AxisRotateBone: Src = Op.U[0]; Dst = Op.U[4]; break;
             case EAnimOp::BoneTransform:  Src = Op.U[0]; Dst = Op.U[5]; break;
             case EAnimOp::ApplyAdditive:  Src = Op.U[0]; Dst = Op.U[3]; break;

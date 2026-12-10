@@ -5,6 +5,7 @@
 #include "Containers/Vector.h"
 #include "Core/Serialization/ProxyArchive.h"
 #include "World/ECS/Entity.h"
+#include "Core/Object/ObjectHandleTyped.h"
 
 namespace Lumina
 {

@@ -15,6 +15,7 @@
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/Widgets/TileViewWidget.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
+#include "UI/Properties/PropertyTable.h"
 
 namespace Lumina::ContentBrowserEditorToolInternal
 {
@@ -45,7 +46,6 @@ namespace Lumina::ContentBrowserEditorToolInternal
 namespace Lumina
 {
     class CImporter;
-    class FPropertyTable;
     struct FImportRequest;
     enum class EContentBrowserSortMode : uint8;
 

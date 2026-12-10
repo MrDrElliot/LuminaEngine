@@ -623,8 +623,8 @@ namespace Lumina
         Key.MS          = bMaskedClip ? Batch.MeshShaderShadowMasked  : Batch.MeshShaderShadow;
         Key.PS          = bMaskedClip ? Batch.ShadowMaskedPixelShader : PixelShader;
         Key.DepthFormat = DepthFormat;
-        // SPEC_SKINNED dead-strips the unused vertex-load path; a mixed batch takes a runtime branch.
-        Key.SkinnedMode = SelectSkinnedMode(Batch);
+        // SPEC_VERTEX_FORMAT dead-strips the unused vertex-load paths; a mixed batch takes a runtime branch.
+        Key.VertexFormat = SelectVertexFormat(Batch);
         // A two-sided caster has no back face to reject, and culling one costs it half its shadow.
         Key.TriCullMode = (uint8)((bTwoSided ? 0u : (uint32)TriCull_Backface) | (uint32)TriCull_SmallPrim);
         if (Key.MS == nullptr)

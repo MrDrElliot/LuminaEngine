@@ -35,7 +35,9 @@ namespace Lumina
             case EAnimTaskType::BoneTransform:    return PayloadAlpha | PayloadR;
             case EAnimTaskType::TwoBoneIK:
             case EAnimTaskType::FABRIK:
-            case EAnimTaskType::TranslateBone:    return PayloadAlpha | PayloadT;
+            case EAnimTaskType::TranslateBone:
+            case EAnimTaskType::CopyBone:         return PayloadAlpha | PayloadT;
+            case EAnimTaskType::SpringChain:      return PayloadAlpha | PayloadDelta | PayloadT | PayloadR;
             case EAnimTaskType::LookAt:           return PayloadAlpha | PayloadT | PayloadTime;
             case EAnimTaskType::FootIK:           return PayloadAlpha | PayloadT | PayloadR | PayloadTime;
             default:                              return 0;
@@ -49,6 +51,7 @@ namespace Lumina
             NodeInertRef      = 2,
             DeadBlendRef      = 3,
             SnapshotRef       = 4,
+            SpringRef         = 5,
         };
 
         constexpr int32 kStateRefShift = 24;
@@ -80,6 +83,10 @@ namespace Lumina
             if (const int32 Snapshot = IndexIn(Task.Snapshot, State.PoseSnapshots); Snapshot != Constants::kIndexNone)
             {
                 return (SnapshotRef << kStateRefShift) | Snapshot;
+            }
+            if (const int32 Spring = IndexIn(Task.Spring, State.SpringChains); Spring != Constants::kIndexNone)
+            {
+                return (SpringRef << kStateRefShift) | Spring;
             }
             return NoStateRef;
         }
@@ -194,6 +201,7 @@ namespace Lumina
                 Task.Inert    = nullptr;
                 Task.Dead     = nullptr;
                 Task.Snapshot = nullptr;
+                Task.Spring   = nullptr;
 
                 const uint8 Payload = PayloadOf(Task.Type);
                 Out.PayloadFloats += ((Payload & PayloadTime) ? 1 : 0) + ((Payload & PayloadAlpha) ? 1 : 0) + ((Payload & PayloadDelta) ? 1 : 0)
@@ -220,6 +228,7 @@ namespace Lumina
                 case NodeInertRef:    Task.Inert    = &State.NodeInertializers[Index]; break;
                 case DeadBlendRef:    Task.Dead     = &State.DeadBlends[Index]; break;
                 case SnapshotRef:     Task.Snapshot = &State.PoseSnapshots[Index]; break;
+                case SpringRef:       Task.Spring   = &State.SpringChains[Index]; break;
                 default: break;
                 }
 

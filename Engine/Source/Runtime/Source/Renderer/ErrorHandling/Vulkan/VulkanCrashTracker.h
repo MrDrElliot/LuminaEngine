@@ -10,6 +10,7 @@
 #endif
 #include "Containers/Name.h"
 #include "Renderer/ErrorHandling/CrashTracker.h"
+#include "Containers/HashTable.h"
 
 namespace Lumina::RHI
 {

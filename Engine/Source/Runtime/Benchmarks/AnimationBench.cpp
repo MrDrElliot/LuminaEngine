@@ -1064,7 +1064,7 @@ TEST(AnimationBench, GraphLogicCrowd)
                 CrowdNs += NanosSince(Start);
             }
         }
-        int64 TasksByType[(int32)EAnimTaskType::TranslateBone + 1] = {};
+        int64 TasksByType[(int32)EAnimTaskType::CopyBone + 1] = {};
         for (TUniquePtr<FCrowdCharacter>& Character : Characters)
         {
             Character->Notifies.Reset();
@@ -1084,6 +1084,7 @@ TEST(AnimationBench, GraphLogicCrowd)
         {
             "RefPose", "SampleClip", "Blend", "BlendMasked", "MakeAdditive", "ApplyAdditive", "Inertialize", "DeadBlend",
             "SaveSnapshot", "LoadSnapshot", "BoneTransform", "TwoBoneIK", "FABRIK", "LookAt", "FootIK", "TranslateBone",
+            "SpringChain", "CopyBone",
         };
         std::printf("  crowd plan tasks per character:");
         for (int32 t = 0; t < (int32)std::size(TasksByType); ++t)

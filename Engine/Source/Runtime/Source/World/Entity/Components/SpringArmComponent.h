@@ -3,6 +3,7 @@
 #include "World/ECS/Registry.h"
 
 #include "Core/Object/ObjectMacros.h"
+#include "Physics/PhysicsTypes.h"
 #include "SpringArmComponent.generated.h"
 
 namespace Lumina

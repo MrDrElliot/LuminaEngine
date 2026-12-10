@@ -1208,6 +1208,15 @@ namespace Lumina
         return Formula;
     }
 
+    const FMaterialFormula& CMaterialExpression_ShadowPassSwitch::GetFormula() const
+    {
+        static constexpr FMaterialFormulaPin Inputs[] = { { "Default", 0, 1.0f }, { "Shadow", 0, 1.0f } };
+        static constexpr FMaterialFormula Formula = { "Shadow Pass Switch", "Utility", "Shadow while drawing into a shadow map and Default everywhere else, such as a cutaway that still casts its full shadow.", Inputs, 0,
+            "{T} $ = MATERIAL_SHADOW_PASS != 0 ? {Shadow} : {Default};",
+            {}, EMaterialFormulaLimit::PixelOnly };
+        return Formula;
+    }
+
     const FMaterialFormula& CMaterialExpression_Wobble::GetFormula() const
     {
         static constexpr FMaterialFormulaPin Inputs[] = { kPosition, { "Direction", 3, 0.0f, "float3(0.0, 1.0, 0.0)" }, { "Amplitude", 1, 0.1f },

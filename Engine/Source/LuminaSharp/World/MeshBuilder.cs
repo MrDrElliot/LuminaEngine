@@ -459,7 +459,6 @@ public class MeshBuilder
         }
 
         (FVector2[] UVs, FVector4[] Linear) = BuildStreams();
-        Mesh.ClearMesh();
         Mesh.SetPositions(CollectionsMarshal.AsSpan(Positions));
         Mesh.SetNormals(CollectionsMarshal.AsSpan(Normals));
         Mesh.SetUVs(UVs);

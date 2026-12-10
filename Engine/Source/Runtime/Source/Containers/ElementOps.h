@@ -7,6 +7,7 @@
 #include "ContainerTraits.h"
 #include "Memory/Construct.h"
 #include "Memory/Memcpy.h"
+#include "Memory/Memory.h"
 
 namespace Lumina::ElementOps
 {

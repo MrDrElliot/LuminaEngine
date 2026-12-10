@@ -9,6 +9,7 @@ namespace Lumina
 {
     class CAnimationGraph;
     class FAnimationGraphCompiler;
+    struct SAnimSubGraphPin;
     struct FAnimGraphDebugView;
 
     // Editor-side animation node graph, compiled in topological order into the runtime CAnimationGraph.
@@ -37,6 +38,9 @@ namespace Lumina
 
         // Includes nodes the topo-sort skips for not being wired into the Output, and recurses into nested machines.
         void CollectAllParameters(FAnimationGraphCompiler& Compiler);
+
+        // The Input Pose and Input Value nodes of this graph and its nested state graphs, one entry a name.
+        void CollectSubGraphInputs(TVector<SAnimSubGraphPin>& OutPins) const;
 
         void SetAnimationGraph(CAnimationGraph* InGraph) { AnimationGraph = InGraph; }
         CAnimationGraph* GetAnimationGraph() const { return AnimationGraph.Get(); }

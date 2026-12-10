@@ -1,5 +1,6 @@
 ﻿#pragma once
 #include "EditorTool.h"
+#include "Core/Delegates/Delegate.h"
 
 namespace Lumina
 {

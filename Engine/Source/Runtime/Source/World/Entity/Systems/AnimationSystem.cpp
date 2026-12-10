@@ -798,7 +798,8 @@ namespace Lumina
                 && !Graph.CrowdPlan.Ops.IsEmpty()
                 && Skeleton.GetNumBones() <= Anim::kMaxGpuPoseBones
                 && Mesh.LastDistanceOverRadius >= MinDistance
-                && Mesh.FollowerRenderedTime < 0.0;
+                && Mesh.FollowerRenderedTime < 0.0
+                && Mesh.BoneOverrides.IsEmpty();
         }
 
         // The crowd tier's update, which leaves weighted samples for the GPU, or the update's own tasks when its path has no weighted-sum form.
@@ -919,8 +920,9 @@ namespace Lumina
                     "RefPose", "SampleClip", "Blend", "BlendMasked", "MakeAdditive",
                     "ApplyAdditive", "Inertialize", "DeadBlend", "SaveSnapshot", "LoadSnapshot",
                     "BoneTransform", "TwoBoneIK", "FABRIK", "LookAt", "FootIK", "TranslateBone",
+                    "SpringChain", "CopyBone",
                 };
-                static_assert(std::size(TaskTypeNames) == (SIZE_T)EAnimTaskType::TranslateBone + 1);
+                static_assert(std::size(TaskTypeNames) == (SIZE_T)EAnimTaskType::CopyBone + 1);
 
                 FString Dump;
                 AppendFormat(Dump, "[AnimTasks] entity {} output={}",
@@ -959,6 +961,29 @@ namespace Lumina
             if (!Mesh.AnimTasks.HasWork())
             {
                 return;
+            }
+
+            // Chained onto the recipe's output, so an override lands on top of whatever the animation produced.
+            const FSkeletonResource* AssetSkeleton = Mesh.BoneOverrides.IsEmpty() ? nullptr : SkeletalUtils::GetSkeleton(Mesh);
+            for (const SBoneOverride& Override : Mesh.BoneOverrides)
+            {
+                const int32 BoneIndex = AssetSkeleton != nullptr ? AssetSkeleton->FindBoneIndex(Override.Bone) : Constants::kIndexNone;
+                if (BoneIndex == Constants::kIndexNone)
+                {
+                    continue;
+                }
+
+                FAnimTask Task;
+                Task.Type  = EAnimTaskType::BoneTransform;
+                Task.DepA  = Mesh.AnimTasks.OutputTask;
+                Task.BoneA = (uint16)BoneIndex;
+                Task.Space = (uint8)(Override.bComponentSpace ? AnimPose::EBoneSpace::ComponentSpace : AnimPose::EBoneSpace::LocalBone);
+                Task.Mode  = (uint8)(Override.bAdditive ? AnimPose::EBoneApplyMode::Add : AnimPose::EBoneApplyMode::Replace);
+                Task.T     = Override.Transform.GetLocation();
+                Task.R     = Override.Transform.GetRotation();
+                Task.S     = Override.Transform.GetScale();
+                Task.Alpha = Override.Alpha;
+                Mesh.AnimTasks.OutputTask = Mesh.AnimTasks.Add(Task);
             }
 
             // The same recipe rebuilds the same pose unless something else wrote it, so skipping keeps the serial and the gather still.

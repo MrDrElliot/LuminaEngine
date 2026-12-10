@@ -1,6 +1,7 @@
 #pragma once
 #include "Platform/Platform.h"
 #include <immintrin.h>
+#include "Platform/GenericPlatform.h"
 
 // Lumina::SIMD assumes AVX2 with FMA and F16C throughout, so a build below that level is an error rather than a slow path.
 #if (defined(_M_X64) || defined(__x86_64__)) && !defined(__AVX2__)

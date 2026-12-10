@@ -4,6 +4,8 @@
 #include "Assets/AssetTypes/Mesh/MeshSocket.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
+#include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
+#include "Animation/SkeletonDebugDraw.h"
 #include "Containers/Algorithm.h"
 #include "Containers/StringFormat.h"
 #include "Renderer/SkeletonResource.h"
@@ -11,10 +13,13 @@
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Core/Object/Package/Package.h"
+#include "UI/Tools/EditorTool.h"
 #include "UI/Tools/Transactions/EditorTransaction.h"
 #include "UI/Tools/Transactions/ObjectSnapshotCommand.h"
 #include "World/World.h"
 #include "World/Entity/Components/CameraComponent.h"
+#include "World/Entity/Components/SkeletalMeshComponent.h"
+#include "World/Entity/Components/StaticMeshComponent.h"
 
 namespace Lumina
 {
@@ -25,7 +30,45 @@ namespace Lumina
     static constexpr ImVec4 kMeshSocketTextColor     = ImVec4(0.82f, 0.94f, 0.98f, 1.0f);
     static constexpr ImVec4 kBoneIconColor           = ImVec4(0.62f, 0.67f, 0.76f, 1.0f);
 
+    static constexpr ImVec4 kSelectedBoneColor       = ImVec4(1.0f, 0.85f, 0.2f, 1.0f);
+
     static FVector4 ToVector(const ImVec4& Color) { return FVector4(Color.x, Color.y, Color.z, Color.w); }
+
+    static void DrawAxes(FWorldDebugInterface* Draw, const FMatrix4& Matrix, float Length)
+    {
+        const FVector3 Position = FVector3(Matrix[3]);
+        Draw->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[0])) * Length, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 3.0f, false);
+        Draw->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[1])) * Length, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 3.0f, false);
+        Draw->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[2])) * Length, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 3.0f, false);
+    }
+
+    float FSocketHierarchy::MarkerRadiusFor(const CMesh& ForMesh)
+    {
+        const FVector3 Size = ForMesh.GetAABB().GetSize();
+        return Math::Clamp(Math::Max(Math::Max(Size.x, Size.y), Size.z) * 0.012f, 0.004f, 0.5f);
+    }
+
+    void FSocketHierarchy::InitializeStatic(CStaticMesh* InMesh, FTransactionManager* InTransactions)
+    {
+        StaticMesh = InMesh;
+        Initialize(nullptr, nullptr, InTransactions);
+    }
+
+    void FSocketHierarchy::AddStaticSocket()
+    {
+        AddSocket(StaticMesh, FName());
+    }
+
+    void FSocketHierarchy::AddSocket(CObject* Owner, FName BoneName)
+    {
+        BeginEdit("Add Socket", Owner);
+        SMeshSocket& Socket = SocketsOf(Owner).EmplaceGetRef();
+        Socket.SocketName = MakeUniqueSocketName(BoneName);
+        Socket.BoneName = BoneName;
+        SelectedSocket = FSocketRef{ Owner, Socket.SocketName };
+        SelectedBoneIndex = Constants::kIndexNone;
+        EndEdit();
+    }
 
     void FSocketHierarchy::Initialize(CSkeleton* InSkeleton, CSkeletalMesh* InMesh, FTransactionManager* InTransactions)
     {
@@ -63,10 +106,18 @@ namespace Lumina
 
     void FSocketHierarchy::DrawTree()
     {
-        if (Skeleton == nullptr || Skeleton->GetSkeletonResource() == nullptr)
+        if (StaticMesh == nullptr && (Skeleton == nullptr || Skeleton->GetSkeletonResource() == nullptr))
         {
             ImGui::TextDisabled("No skeleton.");
             return;
+        }
+
+        ImGui::Checkbox("Names in viewport", &bShowNames);
+        ImGuiX::TextTooltip("Right click a socket to show a mesh on it while you position it.");
+
+        if (StaticMesh != nullptr && StaticMesh->Sockets.IsEmpty())
+        {
+            ImGui::TextDisabled("No sockets. Add one from the Sockets menu.");
         }
 
         if (Mesh != nullptr)
@@ -86,12 +137,15 @@ namespace Lumina
 
     void FSocketHierarchy::OnUndoRedo()
     {
-        if (Skeleton == nullptr)
+        if (Skeleton == nullptr && StaticMesh == nullptr)
         {
             return;
         }
 
-        Skeleton->BumpSocketGeneration();
+        if (Skeleton != nullptr)
+        {
+            Skeleton->BumpSocketGeneration();
+        }
         if (Mesh != nullptr)
         {
             Mesh->BumpSocketGeneration();
@@ -106,10 +160,6 @@ namespace Lumina
     void FSocketHierarchy::RebuildTree(FTreeListView& Tree)
     {
         FSkeletonResource* Resource = Skeleton != nullptr ? Skeleton->GetSkeletonResource() : nullptr;
-        if (Resource == nullptr)
-        {
-            return;
-        }
 
         TVector<FSocketRef> Sockets;
         CollectVisibleSockets(Sockets);
@@ -126,6 +176,17 @@ namespace Lumina
             Tree.Get<FTreeNodeDisplay>(Node).IconText = Icon;
             return Node;
         };
+
+        if (Resource == nullptr)
+        {
+            for (const FSocketRef& Ref : Sockets)
+            {
+                FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(AddRow(InvalidTreeNode, LE_ICON_AXIS_ARROW, *Ref.Name, FRow{ 0, Ref }));
+                Display.IconColor = kSkeletonSocketColor;
+                Display.DisplayColor = kSkeletonSocketTextColor;
+            }
+            return;
+        }
 
         TFunction<void(FTreeNodeID, int32)> AddBone;
         AddBone = [&](FTreeNodeID Parent, int32 BoneIndex)
@@ -197,41 +258,32 @@ namespace Lumina
         if (!Row.Socket.IsSet())
         {
             const FName BoneName = Skeleton->GetSkeletonResource()->GetBone(Row.BoneIndex).Name;
-            auto AddSocket = [&](CObject* Owner)
-            {
-                BeginEdit("Add Socket", Owner);
-                SMeshSocket& Socket = SocketsOf(Owner).EmplaceGetRef();
-                Socket.SocketName = MakeUniqueSocketName(BoneName);
-                Socket.BoneName = BoneName;
-                SelectedSocket = FSocketRef{ Owner, Socket.SocketName };
-                SelectedBoneIndex = Constants::kIndexNone;
-                EndEdit();
-            };
-
             if (Mesh == nullptr)
             {
                 if (ImGui::MenuItem(LE_ICON_PLUS " Add Socket"))
                 {
-                    AddSocket(Skeleton);
+                    AddSocket(Skeleton, BoneName);
                 }
                 return;
             }
 
             if (ImGui::MenuItem(LE_ICON_PLUS " Add Skeleton Socket"))
             {
-                AddSocket(Skeleton);
+                AddSocket(Skeleton, BoneName);
             }
             ImGuiX::TextTooltip("Shared by every mesh that uses this skeleton.");
 
             if (ImGui::MenuItem(LE_ICON_PLUS " Add Mesh Socket"))
             {
-                AddSocket(Mesh);
+                AddSocket(Mesh, BoneName);
             }
             ImGuiX::TextTooltip("Only on this mesh.");
             return;
         }
 
         const bool bMeshSocket = (Row.Socket.Owner == (CObject*)Mesh);
+
+        DrawPreviewPicker(Row.Socket.Name);
 
         if (Mesh != nullptr && !bMeshSocket && ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy to Mesh"))
         {
@@ -273,6 +325,13 @@ namespace Lumina
     void FSocketHierarchy::CollectVisibleSockets(TVector<FSocketRef>& Out) const
     {
         Out.Reset();
+        if (StaticMesh != nullptr)
+        {
+            for (const SMeshSocket& Socket : StaticMesh->Sockets)
+            {
+                Out.Emplace(StaticMesh, Socket.SocketName);
+            }
+        }
         if (Skeleton == nullptr)
         {
             return;
@@ -301,6 +360,10 @@ namespace Lumina
 
     TVector<SMeshSocket>& FSocketHierarchy::SocketsOf(CObject* Owner) const
     {
+        if (StaticMesh != nullptr)
+        {
+            return StaticMesh->Sockets;
+        }
         return (Mesh != nullptr && Owner == (CObject*)Mesh) ? Mesh->Sockets : Skeleton->Sockets;
     }
 
@@ -322,6 +385,10 @@ namespace Lumina
 
     int32 FSocketHierarchy::BoneOf(const SMeshSocket& Socket) const
     {
+        if (StaticMesh != nullptr)
+        {
+            return 0;
+        }
         const FSkeletonResource* Resource = Skeleton->GetSkeletonResource();
         return Resource != nullptr ? Resource->FindBoneIndex(Socket.BoneName) : Constants::kIndexNone;
     }
@@ -338,8 +405,12 @@ namespace Lumina
 
     FName FSocketHierarchy::MakeUniqueSocketName(FName BoneName) const
     {
-        return MakeUniqueName(FString(*BoneName) + "_Socket", [this](const FName& Name)
+        return MakeUniqueName(StaticMesh != nullptr ? FString("Socket") : FString(*BoneName) + "_Socket", [this](const FName& Name)
         {
+            if (StaticMesh != nullptr)
+            {
+                return StaticMesh->FindSocket(Name) != nullptr;
+            }
             return Skeleton->FindSocket(Name) != nullptr || (Mesh != nullptr && FindSocketByName(Mesh->Sockets, Name) != nullptr);
         });
     }
@@ -372,7 +443,7 @@ namespace Lumina
             {
                 Mesh->BumpSocketGeneration();
             }
-            else
+            else if (Owner == (CObject*)Skeleton)
             {
                 Skeleton->BumpSocketGeneration();
             }
@@ -392,31 +463,170 @@ namespace Lumina
         }
     }
 
+    void FSocketHierarchy::SetPreviewMesh(FName Socket, const FGuid& Asset)
+    {
+        // The old entry stays, cleared, until SyncPreviews has a world to destroy its entity in.
+        if (FPreview* Existing = Previews.FindByPredicate([&](const FPreview& Preview) { return Preview.Socket == Socket; }))
+        {
+            Existing->Asset = FGuid();
+        }
+        if (Asset.IsValid())
+        {
+            Previews.Add(FPreview{ Socket, Asset, ECS::NullEntity });
+        }
+    }
+
+    void FSocketHierarchy::DrawPreviewPicker(FName Socket)
+    {
+        if (!ImGui::BeginMenu(LE_ICON_CUBE_OUTLINE " Preview Mesh"))
+        {
+            return;
+        }
+
+        const FPreview* Existing = Previews.FindByPredicate([&](const FPreview& Preview) { return Preview.Socket == Socket && Preview.Asset.IsValid(); });
+        FGuid Picked = Existing != nullptr ? Existing->Asset : FGuid();
+
+        ImGui::TextDisabled("Shown here only, never saved.");
+        ImGui::SetNextItemWidth(280.0f);
+        if (ImGuiX::AssetReferenceCombo("##SocketPreviewMesh", CMesh::StaticClass(), Picked, LE_ICON_CUBE_OUTLINE))
+        {
+            SetPreviewMesh(Socket, Picked);
+        }
+        if (Existing != nullptr && ImGui::MenuItem(LE_ICON_CLOSE " Clear"))
+        {
+            SetPreviewMesh(Socket, FGuid());
+        }
+        ImGui::EndMenu();
+    }
+
+    void FSocketHierarchy::SyncPreviews(CWorld* World)
+    {
+        TVector<FSocketRef> Sockets;
+        CollectVisibleSockets(Sockets);
+
+        for (int32 Index = Previews.Num() - 1; Index >= 0; --Index)
+        {
+            FPreview& Preview = Previews[Index];
+            const FSocketRef* Ref = Sockets.FindByPredicate([&](const FSocketRef& Candidate) { return Candidate.Name == Preview.Socket; });
+            if (Ref == nullptr || !Preview.Asset.IsValid())
+            {
+                if (World->IsValidEntity(Preview.Entity))
+                {
+                    World->DestroyEntity(Preview.Entity);
+                }
+                Previews.RemoveAt(Index);
+                continue;
+            }
+
+            if (!World->IsValidEntity(Preview.Entity))
+            {
+                CObject* Loaded = LoadObject<CObject>(Preview.Asset);
+                Preview.Entity = World->ConstructEntity("SocketPreview");
+                if (CStaticMesh* Static = Cast<CStaticMesh>(Loaded))
+                {
+                    World->EmplaceComponent<SStaticMeshComponent>(Preview.Entity).SetStaticMesh(Static);
+                }
+                else if (CSkeletalMesh* Skeletal = Cast<CSkeletalMesh>(Loaded))
+                {
+                    SSkeletalMeshComponent& Component = World->EmplaceComponent<SSkeletalMeshComponent>(Preview.Entity);
+                    Component.SetSkeletalMesh(Skeletal);
+                    if (Skeletal->Skeleton.IsValid())
+                    {
+                        Skeletal->Skeleton->ComputeBindPoseSkinningMatrices(Component.BoneTransforms);
+                        Component.bRenderBonesDirty = true;
+                    }
+                }
+            }
+
+            World->SetEntityTransform(Preview.Entity, FTransform(SocketWorldMatrix(*Find(*Ref))));
+        }
+    }
+
+    void FSocketHierarchy::DrawBones(CWorld* World, float JointRadius, bool bAllBones)
+    {
+        const FSkeletonResource* Resource = Skeleton != nullptr ? Skeleton->GetSkeletonResource() : nullptr;
+        if (Resource == nullptr || BoneWorldTransforms.Num() != Resource->GetNumBones())
+        {
+            return;
+        }
+
+        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        if (bAllBones)
+        {
+            SkeletonDebugDraw::FOptions Options;
+            Options.JointRadius = JointRadius * 0.6f;
+            SkeletonDebugDraw::DrawSkeleton(Draw, Resource, BoneWorldTransforms, FMatrix4(1.0f), Options);
+        }
+
+        if (SelectedBoneIndex < 0 || SelectedBoneIndex >= BoneWorldTransforms.Num())
+        {
+            return;
+        }
+
+        const FMatrix4& Selected = BoneWorldTransforms[SelectedBoneIndex];
+        const FVector3  Position = FVector3(Selected[3]);
+        Draw->DrawSphere(Position, JointRadius * 1.8f, ToVector(kSelectedBoneColor), 12, 2.5f, false);
+        DrawAxes(Draw, Selected, JointRadius * 6.0f);
+
+        // The links into and out of the selected bone, so its place in the chain reads at a glance.
+        if (const int32 Parent = Resource->GetBone(SelectedBoneIndex).ParentIndex; Parent != Constants::kIndexNone)
+        {
+            Draw->DrawLine(FVector3(BoneWorldTransforms[Parent][3]), Position, ToVector(kSelectedBoneColor), 4.0f, false);
+        }
+        for (int32 Child : Resource->GetChildBones(SelectedBoneIndex))
+        {
+            Draw->DrawLine(Position, FVector3(BoneWorldTransforms[Child][3]), ToVector(kSelectedBoneColor), 4.0f, false);
+        }
+    }
+
     void FSocketHierarchy::DrawSocketMarkers(CWorld* World, float MarkerRadius)
     {
         PickRadius = MarkerRadius * 1.8f;
+        SyncPreviews(World);
 
         TVector<FSocketRef> Sockets;
         CollectVisibleSockets(Sockets);
 
+        FWorldDebugInterface* Draw = World->GetDebugInterface();
         for (const FSocketRef& Ref : Sockets)
         {
-            const FMatrix4 Matrix = SocketWorldMatrix(*Find(Ref));
+            const SMeshSocket& Socket = *Find(Ref);
+            const FMatrix4 Matrix = SocketWorldMatrix(Socket);
             const FVector3 Position = FVector3(Matrix[3]);
+            const FVector4 Color = ToVector((Ref.Owner == (CObject*)Mesh) ? kMeshSocketColor : kSkeletonSocketColor);
+
+            // A tether back to the bone the socket hangs off, which an offset socket otherwise hides.
+            if (const int32 BoneIndex = BoneOf(Socket); StaticMesh == nullptr && BoneIndex < BoneWorldTransforms.Num())
+            {
+                Draw->DrawLine(FVector3(BoneWorldTransforms[BoneIndex][3]), Position, Color * FVector4(1.0f, 1.0f, 1.0f, 0.6f), 1.5f, false);
+            }
 
             // The selected socket carries the gizmo, which already shows its axes.
             if (Ref == SelectedSocket)
             {
-                World->GetDebugInterface()->DrawSphere(Position, MarkerRadius * 1.35f, FVector4(1.0f), 12, 2.5f, false);
+                Draw->DrawSphere(Position, MarkerRadius * 1.35f, FVector4(1.0f), 12, 2.5f, false);
                 continue;
             }
 
-            const ImVec4 Color = (Ref.Owner == (CObject*)Mesh) ? kMeshSocketColor : kSkeletonSocketColor;
-            const float AxisLength = MarkerRadius * 4.0f;
-            World->GetDebugInterface()->DrawSphere(Position, MarkerRadius, ToVector(Color), 12, 2.5f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[0])) * AxisLength, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 3.0f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[1])) * AxisLength, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 3.0f, false);
-            World->GetDebugInterface()->DrawLine(Position, Position + Math::Normalize(FVector3(Matrix[2])) * AxisLength, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 3.0f, false);
+            Draw->DrawSphere(Position, MarkerRadius, Color, 12, 2.5f, false);
+            DrawAxes(Draw, Matrix, MarkerRadius * 4.0f);
+        }
+    }
+
+    void FSocketHierarchy::DrawLabels(const FMatrix4& ViewProjection, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize) const
+    {
+        TVector<FSocketRef> Sockets;
+        CollectVisibleSockets(Sockets);
+        for (const FSocketRef& Ref : Sockets)
+        {
+            const ImVec4& Color = (Ref.Owner == (CObject*)Mesh) ? kMeshSocketColor : kSkeletonSocketColor;
+            FEditorTool::DrawViewportLabel(ViewProjection, ViewportOrigin, ViewportSize, FVector3(SocketWorldMatrix(*Find(Ref))[3]), *Ref.Name, ImGui::GetColorU32(Color));
+        }
+
+        if (Skeleton != nullptr && SelectedBoneIndex >= 0 && SelectedBoneIndex < BoneWorldTransforms.Num())
+        {
+            const FName BoneName = Skeleton->GetSkeletonResource()->GetBone(SelectedBoneIndex).Name;
+            FEditorTool::DrawViewportLabel(ViewProjection, ViewportOrigin, ViewportSize, FVector3(BoneWorldTransforms[SelectedBoneIndex][3]), *BoneName, ImGui::GetColorU32(kSelectedBoneColor));
         }
     }
 
@@ -437,6 +647,11 @@ namespace Lumina
 
         FMatrix4 Projection = Camera->GetProjectionMatrix();
         Projection[1][1] *= -1.0f;
+
+        if (bShowNames)
+        {
+            DrawLabels(Projection * Camera->GetViewMatrix(), ViewportOrigin, ViewportSize);
+        }
 
         FShapeHandleFrame Frame;
         Frame.World            = World;

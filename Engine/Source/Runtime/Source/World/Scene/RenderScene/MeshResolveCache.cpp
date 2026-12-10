@@ -272,20 +272,6 @@ namespace Lumina
         Collect.template operator()<SSkeletalMeshComponent>(EMeshResolveSource::SkeletalMesh);
         Collect.template operator()<SDynamicMeshComponent>(EMeshResolveSource::DynamicMesh);
         Collect.template operator()<SFoliageComponent>(EMeshResolveSource::Foliage);
-
-        // Render data is published from wherever the mesh was built, with no entity to stamp, so the few dynamic meshes are polled.
-        if (const ECS::TComponentStorage<SDynamicMeshComponent> Dynamic = Registry.FindStorage<SDynamicMeshComponent>())
-        {
-            const ECS::FEntity* Dense = Dynamic.GetDenseData();
-            for (uint32 Index = 0, Count = (uint32)Dynamic.GetDenseSize(); Index < Count; ++Index)
-            {
-                const SDynamicMeshComponent* Component = Dense[Index].IsTombstone() ? nullptr : Dynamic.TryRead(Dense[Index]);
-                if (Component != nullptr && Component->LoadRenderDataVersion() != Component->ResolvedRenderDataVersion)
-                {
-                    Impl->AddDirty((uint32)EMeshResolveSource::DynamicMesh, Dense[Index]);
-                }
-            }
-        }
     }
 
     void FMeshResolveQueue::EndFrame()
@@ -761,7 +747,7 @@ namespace Lumina
         return Live != Surface.SourceShaderRevision;
     }
 
-    bool MeshResolve::ResolveSurfaceMaterial(FResolvedSurface& R, CMaterialInterface* RawMaterial)
+    bool MeshResolve::ResolveSurfaceMaterial(FResolvedSurface& R, CMaterialInterface* RawMaterial, bool bDerivedTangents)
     {
         bool bReady = true;
 
@@ -796,6 +782,12 @@ namespace Lumina
         {
             bReady   = false;
             Material = CMaterial::GetDefaultMaterial();
+        }
+
+        // No default material exists before the engine content loads, as in a headless test, so the surface keeps what it had and waits.
+        if (Material == nullptr)
+        {
+            return false;
         }
 
         CMaterial* ConcreteMaterial = Material->GetMaterial();
@@ -869,6 +861,7 @@ namespace Lumina
             .bWriteDepth  = (bWriteDepth  ? 1u : 0u),
             .bTwoSided    = (bTwoSided    ? 1u : 0u),
             .bWorldPositionOffset = (R.bWorldPositionOffset ? 1u : 0u),
+            .bDerivedTangents     = (bDerivedTangents ? 1u : 0u),
         };
 
         return bReady;
@@ -1044,7 +1037,7 @@ namespace Lumina
                 RawMaterial = Mesh->GetMaterialAtSlot(Slot);
             }
 
-            if (!MeshResolve::ResolveSurfaceMaterial(R, RawMaterial))
+            if (!MeshResolve::ResolveSurfaceMaterial(R, RawMaterial, Resource.UsesDerivedTangents()))
             {
                 Out.bAllMaterialsReady = false;
             }

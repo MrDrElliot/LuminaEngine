@@ -6,6 +6,7 @@
 #include "Core/Object/ObjectFlags.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Memory/SmartPtr.h"
+#include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/EditorTool.h"
 #include "imgui.h"
 
@@ -13,7 +14,6 @@ namespace Lumina
 {
     class CObject;
     class CObjectBase;
-    class FPropertyTable;
 
     /** Which objects the browser is allowed to list. Class defaults are one-per-class and make up the bulk
      *  of a running editor's object array while almost never being what you are looking for, so they are

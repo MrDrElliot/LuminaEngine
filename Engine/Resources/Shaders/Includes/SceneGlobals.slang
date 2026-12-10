@@ -318,17 +318,51 @@ void LoadOptionalStaticStreams(FMeshletHeader* Header, uint VertexIndex, inout F
     Data.Color = (Flags & MESH_VERTEX_STREAM_COLOR) != 0u ? UnpackColor(Header.VertexColors[VertexIndex]) : float4(1.0, 1.0, 1.0, 1.0);
 }
 
+// Matches GenerateFallbackTangents, crossing with whichever axis is least parallel to the normal.
+float4 DeriveFallbackTangent(float3 Normal)
+{
+    const float3 Axis = abs(Normal.z) < 0.9 ? float3(0.0, 0.0, 1.0) : float3(1.0, 0.0, 0.0);
+    return float4(normalize(cross(Axis, Normal)), 1.0);
+}
+
+// A VERTEX_FORMAT_* value, set per pipeline from the batches it draws, and ANY for unspecialized passes.
+[vk::constant_id(5)] const uint SPEC_VERTEX_FORMAT = VERTEX_FORMAT_ANY;
+
+bool UsesSkinnedVertices(bool bInstanceSkinned)
+{
+    return SPEC_VERTEX_FORMAT == VERTEX_FORMAT_ANY ? bInstanceSkinned : SPEC_VERTEX_FORMAT == VERTEX_FORMAT_SKINNED;
+}
+
+bool HasDerivedTangents(FMeshletHeader* Header)
+{
+    if (SPEC_VERTEX_FORMAT != VERTEX_FORMAT_ANY)
+    {
+        return SPEC_VERTEX_FORMAT == VERTEX_FORMAT_DERIVED_TANGENT;
+    }
+    return (Header.VertexStreamFlags & MESH_VERTEX_STREAM_DERIVED_TANGENT) != 0u;
+}
+
 // Field by field through the pointer, so whatever a pass leaves unused is never fetched at all.
 FVertexData LoadStaticVertex(FMeshletHeader* Header, FMeshlet M, uint VertexLocalIdx)
 {
-    const uint             VertexIndex = StaticVertexIndex(Header, M, VertexLocalIdx);
-    FMeshVertexAttributes* V           = reinterpret<FMeshVertexAttributes*>(Header.Vertices) + VertexIndex;
+    const uint VertexIndex = StaticVertexIndex(Header, M, VertexLocalIdx);
 
     FVertexData Data;
     Data.Position = LoadStaticPositionAt(Header, VertexIndex);
-    Data.Normal   = UnpackNormal(V.Normal);
-    Data.Tangent  = UnpackTangent(V.Tangent);
-    Data.UV       = UnpackUV(V.UV);
+    if (HasDerivedTangents(Header))
+    {
+        FMeshVertexNormalUV* V = reinterpret<FMeshVertexNormalUV*>(Header.Vertices) + VertexIndex;
+        Data.Normal  = UnpackNormal(V.Normal);
+        Data.Tangent = DeriveFallbackTangent(Data.Normal);
+        Data.UV      = UnpackUV(V.UV);
+    }
+    else
+    {
+        FMeshVertexAttributes* V = reinterpret<FMeshVertexAttributes*>(Header.Vertices) + VertexIndex;
+        Data.Normal  = UnpackNormal(V.Normal);
+        Data.Tangent = UnpackTangent(V.Tangent);
+        Data.UV      = UnpackUV(V.UV);
+    }
     LoadOptionalStaticStreams(Header, VertexIndex, Data);
     return Data;
 }
@@ -336,14 +370,24 @@ FVertexData LoadStaticVertex(FMeshletHeader* Header, FMeshlet M, uint VertexLoca
 // One load of the attributes, for a pass that consumes every one and would otherwise issue many narrow loads.
 FVertexData LoadStaticVertexWhole(FMeshletHeader* Header, FMeshlet M, uint VertexLocalIdx)
 {
-    const uint                  VertexIndex = StaticVertexIndex(Header, M, VertexLocalIdx);
-    const FMeshVertexAttributes V           = reinterpret<FMeshVertexAttributes*>(Header.Vertices)[VertexIndex];
+    const uint VertexIndex = StaticVertexIndex(Header, M, VertexLocalIdx);
 
     FVertexData Data;
     Data.Position = LoadStaticPositionAt(Header, VertexIndex);
-    Data.Normal   = UnpackNormal(V.Normal);
-    Data.Tangent  = UnpackTangent(V.Tangent);
-    Data.UV       = UnpackUV(V.UV);
+    if (HasDerivedTangents(Header))
+    {
+        const FMeshVertexNormalUV V = reinterpret<FMeshVertexNormalUV*>(Header.Vertices)[VertexIndex];
+        Data.Normal  = UnpackNormal(V.Normal);
+        Data.Tangent = DeriveFallbackTangent(Data.Normal);
+        Data.UV      = UnpackUV(V.UV);
+    }
+    else
+    {
+        const FMeshVertexAttributes V = reinterpret<FMeshVertexAttributes*>(Header.Vertices)[VertexIndex];
+        Data.Normal  = UnpackNormal(V.Normal);
+        Data.Tangent = UnpackTangent(V.Tangent);
+        Data.UV      = UnpackUV(V.UV);
+    }
     LoadOptionalStaticStreams(Header, VertexIndex, Data);
     return Data;
 }

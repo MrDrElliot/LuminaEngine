@@ -155,6 +155,13 @@ public sealed class MsvcToolchain : IToolchain
         return Actions;
     }
 
+    public BuildAction CreateSyntaxCheckAction(BuildTarget Target, BuildModule Module, FileItem Source)
+    {
+        BuildAction Action = CreateCompileAction(Target, Module, Source, bIsC: false, null, PchMode.None);
+        Action.ResponseFileContents += System.Environment.NewLine + "/Zs";
+        return Action;
+    }
+
     private BuildAction CreateResourceCompileAction(BuildModule Module, FileItem Script)
     {
         string ResourceFile = Path.ChangeExtension(GetObjectFilePath(Module, Script), ".res");

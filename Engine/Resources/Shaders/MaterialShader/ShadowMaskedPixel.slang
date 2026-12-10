@@ -1,3 +1,4 @@
+#define MATERIAL_SHADOW_PASS 1
 #include "Includes/SurfaceShading.slang"
 
 // Plain cutoff rather than hashed since PCF already filters the shadow map; never name the material token above its one real site.

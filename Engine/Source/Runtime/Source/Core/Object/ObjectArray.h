@@ -4,6 +4,7 @@
 #include "ObjectIteration.h"
 #include "Containers/Vector.h"
 #include "Core/Threading/Thread.h"
+#include "Containers/HashTable.h"
 
 namespace Lumina
 {

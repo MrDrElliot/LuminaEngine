@@ -2,6 +2,7 @@
 #include "Pose.h"
 
 #include "BindPose.h"
+#include "Containers/Algorithm.h"
 #include "Renderer/MeshData.h"
 #include "Core/Math/SIMD/SIMD.h"
 #include "Memory/Memcpy.h"
@@ -974,73 +975,113 @@ namespace Lumina
         }
     }
 
+    namespace Detail
+    {
+        // A parent to child run of bones with its component space joints, root first.
+        struct FBoneChain
+        {
+            static constexpr int32 MaxBones = 32;
+
+            int32    Bones[MaxBones];
+            FVector3 Points[MaxBones];
+            FMatrix4 RootParentG = FMatrix4(1.0f);
+            int32    Num = 0;
+        };
+
+        static bool BuildChain(const FPose& Pose, const FSkeletonResource* Skeleton, int32 RootIdx, int32 TipIdx, FBoneChain& Out)
+        {
+            if (Skeleton == nullptr) return false;
+            const int32 NumBones = Skeleton->GetNumBones();
+            if (Pose.GetNumBones() != NumBones) return false;
+            if (RootIdx < 0 || TipIdx < 0 || RootIdx >= NumBones || TipIdx >= NumBones || RootIdx == TipIdx) return false;
+
+            // Tip first, since only the parent chain is walkable; reversed below to run root to tip.
+            Out.Num = 0;
+            for (int32 Cursor = TipIdx; Cursor >= 0 && Out.Num < FBoneChain::MaxBones; Cursor = Skeleton->GetBone(Cursor).ParentIndex)
+            {
+                Out.Bones[Out.Num++] = Cursor;
+                if (Cursor == RootIdx)
+                {
+                    break;
+                }
+            }
+
+            // The walk ended somewhere other than the root, so the two bones are not on one chain.
+            if (Out.Num < 2 || Out.Bones[Out.Num - 1] != RootIdx)
+            {
+                return false;
+            }
+            Algo::Reverse(Out.Bones, Out.Bones + Out.Num);
+
+            const int32 RootParent = Skeleton->GetBone(RootIdx).ParentIndex;
+            Out.RootParentG = RootParent >= 0 ? ComputeBoneGlobalLocal(Pose, Skeleton, RootParent) : FMatrix4(1.0f);
+
+            FMatrix4 Running = Out.RootParentG;
+            for (int32 i = 0; i < Out.Num; ++i)
+            {
+                Running = Running * ComposeLocal(Pose, Out.Bones[i]);
+                Out.Points[i] = FVector3(Running[3]);
+            }
+            return true;
+        }
+
+        // Solved positions become rotations, parent first, so each bone sees its parent's new frame.
+        static void AimChainAtPoints(FPose& Pose, const FBoneChain& Chain, const FVector3* Solved, float Alpha)
+        {
+            FMatrix4 NewParentG = Chain.RootParentG;
+            for (int32 i = 0; i < Chain.Num - 1; ++i)
+            {
+                const int32 Bone = Chain.Bones[i];
+
+                const FMatrix4 CurrentG = NewParentG * ComposeLocal(Pose, Bone);
+                const FVector3 CurrentPos = FVector3(CurrentG[3]);
+
+                const FMatrix4 ChildG = CurrentG * ComposeLocal(Pose, Chain.Bones[i + 1]);
+                const FVector3 CurrentChild = FVector3(ChildG[3]);
+
+                const FVector3 CurrentDir = CurrentChild - CurrentPos;
+                const FVector3 DesiredDir = Solved[i + 1] - CurrentPos;
+                if (Math::Length(CurrentDir) < 1e-5f || Math::Length(DesiredDir) < 1e-5f)
+                {
+                    NewParentG = CurrentG;
+                    continue;
+                }
+
+                FVector3 GT, GS; FQuat GR;
+                AnimPose::DecomposeTRS(CurrentG, GT, GR, GS);
+                FVector3 PT, PS; FQuat PR;
+                AnimPose::DecomposeTRS(NewParentG, PT, PR, PS);
+
+                const FQuat Delta = QuatFromTo(Math::Normalize(CurrentDir), Math::Normalize(DesiredDir));
+                BlendBoneRotation(Pose, Bone, Math::Conjugate(PR) * (Delta * GR), Alpha);
+
+                NewParentG = NewParentG * ComposeLocal(Pose, Bone);
+            }
+        }
+    }
+
     void AnimPose::FABRIK(FPose& Pose, const FSkeletonResource* Skeleton, int32 RootIdx, int32 TipIdx,
                           const FVector3& Target, int32 Iterations, float Alpha)
     {
-        if (Skeleton == nullptr) return;
-        const int32 NumBones = Skeleton->GetNumBones();
-        if (Pose.GetNumBones() != NumBones) return;
-        if (RootIdx < 0 || TipIdx < 0 || RootIdx >= NumBones || TipIdx >= NumBones || RootIdx == TipIdx) return;
-
         Alpha = Math::Clamp(Alpha, 0.0f, 1.0f);
-        if (Alpha <= 0.0f) return;
+        Detail::FBoneChain Chain;
+        if (Alpha <= 0.0f || !Detail::BuildChain(Pose, Skeleton, RootIdx, TipIdx, Chain)) return;
 
-        // Tip first, since only the parent chain is walkable; reversed below to run root to tip.
-        constexpr int32 MaxChain = 32;
-        int32 Chain[MaxChain];
-        int32 ChainLen = 0;
-        for (int32 Cursor = TipIdx; Cursor >= 0 && ChainLen < MaxChain; Cursor = Skeleton->GetBone(Cursor).ParentIndex)
-        {
-            Chain[ChainLen++] = Cursor;
-            if (Cursor == RootIdx)
-            {
-                break;
-            }
-        }
-
-        // The walk ended somewhere other than the root, so the two bones are not on one chain.
-        if (ChainLen < 2 || Chain[ChainLen - 1] != RootIdx)
-        {
-            return;
-        }
-
-        for (int32 i = 0; i < ChainLen / 2; ++i)
-        {
-            const int32 Swap = Chain[i];
-            Chain[i] = Chain[ChainLen - 1 - i];
-            Chain[ChainLen - 1 - i] = Swap;
-        }
-
-        const int32 RootParent = Skeleton->GetBone(RootIdx).ParentIndex;
-        const FMatrix4 RootParentG = RootParent >= 0
-            ? Detail::ComputeBoneGlobalLocal(Pose, Skeleton, RootParent)
-            : FMatrix4(1.0f);
-
-        FMatrix4 Globals[MaxChain];
-        FVector3 Points[MaxChain];
-        FMatrix4 Running = RootParentG;
-        for (int32 i = 0; i < ChainLen; ++i)
-        {
-            const int32 Bone = Chain[i];
-            Running = Running * Detail::ComposeLocal(Pose, Bone);
-            Globals[i] = Running;
-            Points[i] = FVector3(Running[3]);
-        }
-
-        float Lengths[MaxChain];
+        const int32 ChainLen = Chain.Num;
+        float Lengths[Detail::FBoneChain::MaxBones];
         float TotalLength = 0.0f;
         for (int32 i = 0; i < ChainLen - 1; ++i)
         {
-            Lengths[i] = Math::Length(Points[i + 1] - Points[i]);
+            Lengths[i] = Math::Length(Chain.Points[i + 1] - Chain.Points[i]);
             TotalLength += Lengths[i];
         }
         if (TotalLength < 1e-5f) return;
 
-        const FVector3 Origin = Points[0];
-        FVector3 Solved[MaxChain];
+        const FVector3 Origin = Chain.Points[0];
+        FVector3 Solved[Detail::FBoneChain::MaxBones];
         for (int32 i = 0; i < ChainLen; ++i)
         {
-            Solved[i] = Points[i];
+            Solved[i] = Chain.Points[i];
         }
 
         const FVector3 ToTarget = Target - Origin;
@@ -1082,37 +1123,111 @@ namespace Lumina
             }
         }
 
-        // Solved positions become rotations, parent first, so each bone sees its parent's new frame.
-        FMatrix4 NewParentG = RootParentG;
-        for (int32 i = 0; i < ChainLen - 1; ++i)
+        Detail::AimChainAtPoints(Pose, Chain, Solved, Alpha);
+    }
+
+    void AnimPose::SpringChain(FPose& Pose, const FSkeletonResource* Skeleton, int32 RootIdx, int32 TipIdx,
+                               FSpringChain& State, const FMatrix4& ComponentToWorld, float DeltaTime, float Alpha)
+    {
+        Alpha = Math::Clamp(Alpha, 0.0f, 1.0f);
+        Detail::FBoneChain Chain;
+        if (!Detail::BuildChain(Pose, Skeleton, RootIdx, TipIdx, Chain))
         {
-            const int32 Bone = Chain[i];
+            return;
+        }
 
-            const FMatrix4 CurrentG = NewParentG * Detail::ComposeLocal(Pose, Bone);
-            const FVector3 CurrentPos = FVector3(CurrentG[3]);
+        FVector3 Animated[FSpringChain::MaxJoints];
+        for (int32 i = 0; i < Chain.Num; ++i)
+        {
+            Animated[i] = FVector3(ComponentToWorld * FVector4(Chain.Points[i], 1.0f));
+        }
 
-            const FMatrix4 ChildG = CurrentG * Detail::ComposeLocal(Pose, Chain[i + 1]);
-            const FVector3 CurrentChild = FVector3(ChildG[3]);
-
-            const FVector3 CurrentDir = CurrentChild - CurrentPos;
-            const FVector3 DesiredDir = Solved[i + 1] - CurrentPos;
-            if (Math::Length(CurrentDir) < 1e-5f || Math::Length(DesiredDir) < 1e-5f)
+        // A first run, a new chain or a teleport starts from the animation, since simulating across the gap would whip the chain.
+        constexpr float kTeleportDistance = 5.0f;
+        if (State.Count != Chain.Num || Math::Distance(State.Position[0], Animated[0]) > kTeleportDistance)
+        {
+            State.Count = Chain.Num;
+            for (int32 i = 0; i < Chain.Num; ++i)
             {
-                NewParentG = CurrentG;
-                continue;
+                State.Position[i] = Animated[i];
+                State.Velocity[i] = FVector3(0.0f);
             }
+        }
 
-            FVector3 GT, GS; FQuat GR;
-            DecomposeTRS(CurrentG, GT, GR, GS);
-            FVector3 PT, PS; FQuat PR;
-            DecomposeTRS(NewParentG, PT, PR, PS);
+        // Small fixed steps keep a stiff spring stable through a long frame.
+        constexpr float kMaxFrameTime = 1.0f / 15.0f;
+        constexpr float kStepTime     = 1.0f / 120.0f;
+        constexpr float kGravity      = 9.81f;
+        const float FrameTime = Math::Clamp(DeltaTime, 0.0f, kMaxFrameTime);
+        const int32 Steps     = Math::Max((int32)Math::Ceil(FrameTime / kStepTime), 1);
+        const float Step      = FrameTime / (float)Steps;
+        const float Stiffness = Math::Clamp(State.Stiffness, 0.0f, 2000.0f);
+        const float Damping   = Math::Clamp(State.Damping, 0.0f, 100.0f);
+        const FVector3 Gravity(0.0f, -kGravity * State.Gravity, 0.0f);
 
-            const FQuat Delta = Detail::QuatFromTo(Math::Normalize(CurrentDir), Math::Normalize(DesiredDir));
-            FQuat NewLocal = Math::Conjugate(PR) * (Delta * GR);
+        State.Position[0] = Animated[0];
+        for (int32 s = 0; s < Steps && Step > 0.0f; ++s)
+        {
+            for (int32 i = 1; i < Chain.Num; ++i)
+            {
+                // Rest sits where the animation hangs this joint off its already simulated parent.
+                const FVector3 Segment = Animated[i] - Animated[i - 1];
+                const FVector3 Rest    = State.Position[i - 1] + Segment;
 
-            Detail::BlendBoneRotation(Pose, Bone, NewLocal, Alpha);
+                State.Velocity[i] += ((Rest - State.Position[i]) * Stiffness - State.Velocity[i] * Damping + Gravity) * Step;
+                State.Position[i] += State.Velocity[i] * Step;
 
-            NewParentG = NewParentG * Detail::ComposeLocal(Pose, Bone);
+                const FVector3 FromParent = State.Position[i] - State.Position[i - 1];
+                const float    Stretched  = Math::Length(FromParent);
+                if (Stretched > 1e-5f)
+                {
+                    State.Position[i] = State.Position[i - 1] + FromParent * (Math::Length(Segment) / Stretched);
+                }
+            }
+        }
+
+        if (Alpha <= 0.0f)
+        {
+            return;
+        }
+
+        const FMatrix4 WorldToComponent = Math::Inverse(ComponentToWorld);
+        FVector3 Solved[FSpringChain::MaxJoints];
+        for (int32 i = 0; i < Chain.Num; ++i)
+        {
+            Solved[i] = FVector3(WorldToComponent * FVector4(State.Position[i], 1.0f));
+        }
+        Detail::AimChainAtPoints(Pose, Chain, Solved, Alpha);
+    }
+
+    void AnimPose::CopyBone(FPose& Pose, const FSkeletonResource* Skeleton, int32 SourceIdx, int32 TargetIdx,
+                            float RotationWeight, float TranslationWeight, float Alpha)
+    {
+        if (Skeleton == nullptr) return;
+        const int32 NumBones = Skeleton->GetNumBones();
+        if (Pose.GetNumBones() != NumBones) return;
+        if (SourceIdx < 0 || TargetIdx < 0 || SourceIdx >= NumBones || TargetIdx >= NumBones || SourceIdx == TargetIdx) return;
+
+        Alpha = Math::Clamp(Alpha, 0.0f, 1.0f);
+        if (Alpha <= 0.0f) return;
+
+        const int32 ParentIdx = Skeleton->GetBone(TargetIdx).ParentIndex;
+        const FMatrix4 ParentG = ParentIdx >= 0 ? Detail::ComputeBoneGlobalLocal(Pose, Skeleton, ParentIdx) : FMatrix4(1.0f);
+        const FMatrix4 SourceG = Detail::ComputeBoneGlobalLocal(Pose, Skeleton, SourceIdx);
+
+        FVector3 ST, SS; FQuat SR;
+        DecomposeTRS(SourceG, ST, SR, SS);
+        FVector3 PT, PS; FQuat PR;
+        DecomposeTRS(ParentG, PT, PR, PS);
+
+        if (const float Weight = Math::Clamp(RotationWeight, 0.0f, 1.0f) * Alpha; Weight > 0.0f)
+        {
+            Detail::BlendBoneRotation(Pose, TargetIdx, Math::Conjugate(PR) * SR, Weight);
+        }
+        if (const float Weight = Math::Clamp(TranslationWeight, 0.0f, 1.0f) * Alpha; Weight > 0.0f)
+        {
+            const FVector3 Local = FVector3(Math::Inverse(ParentG) * FVector4(ST, 1.0f));
+            Pose.SetTranslation(TargetIdx, Math::Lerp(Pose.GetTranslation(TargetIdx), Local, Weight));
         }
     }
 

@@ -75,6 +75,7 @@ public static class Program
                 "deps" => AnalyzeMode.RunDependencies(Arguments, Directories),
                 "unityconflicts" => AnalyzeMode.RunUnityConflicts(Arguments, Directories),
                 "tidy" => await TidyMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
+                "headers" => await HeadersMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "setup" => await SetupMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "package" => await PackageMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "generateprojectfiles" or "genprojects" => ProjectFilesMode.Run(Arguments, Directories),
@@ -131,6 +132,8 @@ public static class Program
               UnityConflicts <Target>   Find file-scope names that collide when unity merges two sources
               Tidy [PathFilter]         Run clang-tidy with the workspace .clang-tidy over first-party sources
                                         (-Checks=<list>, -Jobs=<n>, -WarningsAsErrors, -ClangTidy=<path>)
+              Headers <Target>          Parse every first-party header alone, without the precompiled header
+                                        (-Module=<name>, -Jobs=<n>)
               GenerateProjectFiles      Write IDE project and solution files
                                         (-SolutionFormat=Slnx | Sln, default Slnx)
               Package                   Build and zip a prebuilt editor that runs without sources or a toolchain

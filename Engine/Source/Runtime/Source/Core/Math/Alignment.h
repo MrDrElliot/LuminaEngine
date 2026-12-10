@@ -1,5 +1,6 @@
 #pragma once
 #include "Platform/GenericPlatform.h"
+#include "Platform/Platform.h"
 
 namespace Lumina::Math
 {

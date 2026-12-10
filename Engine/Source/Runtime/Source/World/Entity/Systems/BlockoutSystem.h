@@ -32,7 +32,7 @@ namespace Lumina
         void Configure() override;
         void OnUpdate(const SSystemContext& Context) override;
 
-        /** Immediate rebuild for callers that cannot wait a tick, such as the editor placing a shape. A collider gets the same triangles. */
+        /** Restages the shape's mesh and queues its commit, for callers that cannot wait for this system's next pass. A collider gets the same triangles. */
         static bool Rebuild(SBlockoutComponent& Shape, SDynamicMeshComponent& Mesh, SDynamicMeshColliderComponent* Collider);
 
     private:

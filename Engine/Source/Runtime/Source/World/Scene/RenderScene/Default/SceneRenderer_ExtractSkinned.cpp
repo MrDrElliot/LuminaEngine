@@ -850,13 +850,13 @@ namespace Lumina
             // From the bindings, not this frame's gather, since the GPU cull emits from the whole retained set and a wrong variant reads skinned vertices at the static stride.
             Cmd.bAnySkinned                    = (Batch.SkinnedRefCount != 0u) ? 1u : 0u;
             Cmd.bAnyStatic                     = (Batch.StaticRefCount != 0u) ? 1u : 0u;
+            Cmd.bDerivedTangents               = Batch.Key.bDerivedTangents;
 
             if (!Batch.Key.bTranslucent && Batch.RefCount != 0u)
             {
                 for (const FSceneBatchRegistry::FDeferredMaterialSlot& MatSlot : Batch.DeferredMaterials)
                 {
-                    const uint8 Kinds = (uint8)((Batch.StaticRefCount != 0u ? 1u : 0u) | (Batch.SkinnedRefCount != 0u ? 2u : 0u));
-                    DeferredMaterials.Emplace((uint32)MatSlot.MaterialIndex, MatSlot.DeferredShader, Kinds);
+                    DeferredMaterials.Emplace((uint32)MatSlot.MaterialIndex, MatSlot.DeferredShader, GetVertexKinds(Cmd));
                 }
             }
         }

@@ -2,6 +2,7 @@
 
 #include "AssetEditors/AssetEditorTool.h"
 #include "Containers/Queue.h"
+#include "imgui.h"
 #include "ImGuizmo.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"

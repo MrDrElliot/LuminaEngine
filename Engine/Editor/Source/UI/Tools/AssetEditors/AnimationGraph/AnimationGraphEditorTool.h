@@ -11,6 +11,7 @@
 #include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 #include "UI/Tools/AssetEditors/Animation/AnimPreview.h"
+#include "UI/Tools/AssetEditors/ShapeHandles.h"
 #include "UI/Tools/NodeGraph/Animation/AnimationGraphCompiler.h"
 #include "UI/Tools/NodeGraph/Animation/AnimGraphDebugView.h"
 #include "UI/Widgets/CategorizedPicker.h"
@@ -32,7 +33,7 @@ namespace Lumina
     struct FAnimGraphVMState;
     struct SAnimGraphInput;
 
-    class FAnimationGraphEditorTool : public FAssetEditorTool
+    class FAnimationGraphEditorTool : public FAssetEditorTool, public IShapeHandleHost
     {
     public:
 
@@ -52,6 +53,20 @@ namespace Lumina
         void Update(const FUpdateContext& UpdateContext) override;
         void DrawToolMenu(const FUpdateContext& UpdateContext) override;
         void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const override;
+
+        void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize) override;
+
+        //~ IShapeHandleHost, which drags the selected IK node's target in the preview viewport.
+        FMatrix4 GetGizmoMatrix() override;
+        void  ApplyGizmoMatrix(const FMatrix4& Matrix) override;
+        void  GatherShapeHandles(TVector<FShapeHandle>& OutHandles) override { }
+        void  ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) override { }
+        void  PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection) override { }
+        FName GetMoveTransactionName() const override   { return "Move IK Target"; }
+        FName GetRotateTransactionName() const override { return "Move IK Target"; }
+        FName GetResizeTransactionName() const override { return "Move IK Target"; }
+        void  BeginShapeTransaction(FName Name) override { }
+        void  EndShapeTransaction() override;
 
         CEdNodeGraph* GetActiveNodeGraph() override;
         bool CompileNodeGraph(bool& bOutSucceeded, FString& OutLog) override;
@@ -79,6 +94,9 @@ namespace Lumina
         void NavigateForward();
         void ClearGraphSelection();
         void SyncPreviewMesh();
+
+        // The selected node's target in world space. bOutEditable is false while a wire drives any of its three inputs.
+        bool ReadViewportTarget(FVector3& OutWorldPoint, bool& bOutEditable) const;
 
         // The per-frame preview recompile skips dirtying the package, so the asset is not always unsaved.
         void Compile(bool bMarkPackageDirty = true);
@@ -178,6 +196,8 @@ namespace Lumina
         FAnimTaskSnapshot                                               TaskSnapshot;
         float                                                           TaskGraphZoom = 1.0f;
         bool                                                            bTaskGraphShowSkipped = true;
+
+        FShapeHandleState                                               TargetHandleState;
 
         ECS::FEntity                                                    MeshEntity = ECS::NullEntity;
         ECS::FEntity                                                    DirectionalLightEntity = ECS::NullEntity;

@@ -1433,8 +1433,8 @@ namespace Lumina
 
         void Tick(ECS::FRegistry& Registry, float DeltaTime, EScriptUpdatePhase Phase)
         {
-            // Scripts build meshes one at a time, so their builds are held and run together when the tick ends.
-            FMeshBuildBatchScope MeshBatch(Registry);
+            // Scripts build static meshes one at a time, so their builds are held and run together when the tick ends.
+            FMeshBuildBatchScope MeshBatch;
 
             const EClaimPass Pass = static_cast<EClaimPass>(Phase);
             FClaimLease Lease(Registry, Pass);

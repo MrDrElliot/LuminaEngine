@@ -48,6 +48,9 @@ namespace Lumina
         // Share of this node's own weight a pose input passes on, read from live alphas. All of it by default.
         virtual float GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const { return 1.0f; }
 
+        // The value inputs holding a component-space point the preview viewport shows and drags. False when the node has none.
+        virtual bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const { return false; }
+
         // A picture under the pins, opened from the node's chevron. View is null when nothing runs the graph.
         virtual bool HasPreview() const;
         virtual void DrawPreview(const FAnimGraphDebugView* View);
