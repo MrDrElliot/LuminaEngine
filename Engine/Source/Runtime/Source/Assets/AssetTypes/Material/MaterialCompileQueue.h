@@ -20,17 +20,17 @@ namespace Lumina
         // A material with no bytecode for the current templates, or a legacy one that has never filled the artifact cache.
         void QueueRecompile(CMaterial* Material);
 
-        // By GUID, since a material that calls a changed function need not be loaded.
-        void QueueFunctionRecompile(const FGuid& MaterialGUID);
+        // By GUID, since a material depending on a changed function or atlas need not be loaded.
+        void QueueDependencyRecompile(const FGuid& MaterialGUID);
 
         // Idempotent, so every instance may ask for the permutation it selects.
         void QueuePermutation(CMaterial* Material, uint64 Key);
 
         TStrongObjectPtr<CMaterial> PopRecompile();
-        bool PopFunctionRecompile(FGuid& OutMaterialGUID);
+        bool PopDependencyRecompile(FGuid& OutMaterialGUID);
         bool PopPermutation(TStrongObjectPtr<CMaterial>& OutMaterial, uint64& OutKey);
 
-        bool IsFunctionRecompileQueued(const FGuid& MaterialGUID) const;
+        bool IsDependencyRecompileQueued(const FGuid& MaterialGUID) const;
 
         bool HasRecompiles() const;
 
@@ -44,8 +44,8 @@ namespace Lumina
         mutable FMutex                       Mutex;
         TVector<TStrongObjectPtr<CMaterial>> Recompiles;
         THashSet<const CMaterial*>           QueuedRecompiles;
-        TVector<FGuid>                       FunctionRecompiles;
-        THashSet<FGuid>                      QueuedFunctionRecompiles;
+        TVector<FGuid>                       DependencyRecompiles;
+        THashSet<FGuid>                      QueuedDependencyRecompiles;
         TVector<FPermutationRequest>         Permutations;
     };
 }

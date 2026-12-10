@@ -763,7 +763,7 @@ namespace Lumina
         }
     }
 
-    template<typename TFunc>
+    template<std::invocable<int32, int32> TFunc>
     void FTerrainStore::ForEachEditedBlock(const FEdit& InEdit, TFunc&& Func)
     {
         const uint32 Offset = GetTerrainNodeDepthOffset(PageDepth);

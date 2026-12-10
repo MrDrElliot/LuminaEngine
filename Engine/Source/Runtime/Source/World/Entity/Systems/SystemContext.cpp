@@ -106,39 +106,9 @@ namespace Lumina
         return World ? World->GetPhysicsScene() : nullptr;
     }
 
-    void SSystemContext::DrawDebugLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness, float Duration) const
+    FWorldDebugInterface& SSystemContext::Debug() const
     {
-        World->GetDebugInterface()->DrawLine(Start, End, Color, Thickness, true, Duration);
-    }
-
-    void SSystemContext::DrawDebugBox(const FVector3& Center, const FVector3& Extents, const FQuat& Rotation, const FVector4& Color, float Thickness, float Duration) const
-    {
-        World->GetDebugInterface()->DrawBox(Center, Extents, Rotation, Color, Thickness, true, Duration);
-    }
-
-    void SSystemContext::DrawDebugSphere(const FVector3& Center, float Radius, const FVector4& Color, uint8 Segments, float Thickness, float Duration) const
-    {
-        World->GetDebugInterface()->DrawSphere(Center, Radius, Color, Segments, Thickness, true, Duration);
-    }
-
-    void SSystemContext::DrawDebugCone(const FVector3& Apex, const FVector3& Direction, float AngleRadians, float Length, const FVector4& Color, uint8 Segments, uint8 Stacks, float Thickness, float Duration) const
-    {
-        World->GetDebugInterface()->DrawCone(Apex, Direction, AngleRadians, Length, Color, Segments, Stacks, Thickness, true, Duration);
-    }
-
-    void SSystemContext::DrawFrustum(const FMatrix4& Matrix, float zNear, float zFar, const FVector4& Color, float Thickness, float Duration) const
-    {
-        World->GetDebugInterface()->DrawFrustum(Matrix, zNear, zFar, Color, Thickness, true, Duration);
-    }
-
-    void SSystemContext::DrawDebugArrow(const FVector3& Start, const FVector3& Direction, float Length, const FVector4& Color, float Thickness, float Duration, float HeadSize) const
-    {
-        World->GetDebugInterface()->DrawArrow(Start, Direction, Length, Color, Thickness, true, Duration, HeadSize);
-    }
-
-    void SSystemContext::DrawDebugSolidTriangles(TVector<FSimpleElementVertex>&& Vertices, ESolidDrawMode Mode, float Duration) const
-    {
-        World->GetDebugInterface()->DrawSolidTriangles(Move(Vertices), Mode, Duration);
+        return *World->GetDebugInterface();
     }
 
     ECS::FEntity SSystemContext::Create(const FTransform& Transform, FName EntityName) const

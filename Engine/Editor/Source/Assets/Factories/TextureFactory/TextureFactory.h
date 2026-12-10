@@ -32,6 +32,12 @@ namespace Lumina
         /** Re-cooks with the current settings, from SourcePath if it resolves and from RecoverSourceImage if not. */
         static EDITOR_API bool Recook(CTexture* Texture);
 
+        // Reads SourcePath, then the stored source bytes, then decodes the cooked chain, flagging that last fallback.
+        static EDITOR_API bool LoadSourceImage(CTexture* Texture, Import::Textures::FTextureImportResult& OutResult, bool& bOutRecoveredFromCook);
+
+        // The source as RGBA8 with the texture's own flips, size cap and adjustments applied, the pixels its cook would start from.
+        static EDITOR_API bool DecodeAdjustedImage(CTexture* Texture, Import::Textures::FTextureImportResult& OutResult);
+
         /** Decodes the cooked chain's mip 0 back into an editable image. False if its format has no decoder. */
         static EDITOR_API bool RecoverSourceImage(CTexture* Texture, Import::Textures::FTextureImportResult& OutResult);
 

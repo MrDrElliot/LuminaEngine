@@ -30,7 +30,7 @@ namespace Lumina
         enum class ERequestKind : uint8
         {
             Recompile,
-            FunctionRecompile,
+            DependencyRecompile,
             Permutation,
         };
 

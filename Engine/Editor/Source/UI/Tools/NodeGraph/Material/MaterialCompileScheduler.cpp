@@ -38,7 +38,7 @@ namespace Lumina
         uint64                               GraphContentVersion = 0;
         uint64                               SourceHashBefore    = 0;
         bool                                 bOffsetKnownBefore  = false;
-        bool                                 bFunctionChange     = false;
+        bool                                 bDependencyChange     = false;
         bool                                 bSaveWhenComplete   = false;
         bool                                 bKeepSavedSourceHash = false;
     };
@@ -148,9 +148,9 @@ namespace Lumina
     bool FMaterialCompileScheduler::PopRequest(FMaterialCompileQueue& Queue, FRequest& OutRequest)
     {
         FGuid MaterialGUID;
-        if (Queue.PopFunctionRecompile(MaterialGUID))
+        if (Queue.PopDependencyRecompile(MaterialGUID))
         {
-            OutRequest.Kind = ERequestKind::FunctionRecompile;
+            OutRequest.Kind = ERequestKind::DependencyRecompile;
             OutRequest.Material = Cast<CMaterial>(FAssetManager::Get().LoadSynchronous(MaterialGUID));
             return true;
         }
@@ -193,10 +193,10 @@ namespace Lumina
     void FMaterialCompileScheduler::LaunchRecompile(FRequest&& Request)
     {
         CMaterial* Material = Request.Material.Get();
-        const bool bFunctionChange = Request.Kind == ERequestKind::FunctionRecompile;
+        const bool bDependencyChange = Request.Kind == ERequestKind::DependencyRecompile;
         const bool bCurrent = Material->CompiledTemplateHash == CMaterial::GetShaderTemplateHash() && Material->SourceHash != 0
                            && Material->bWorldPositionOffsetKnown;
-        if (!bFunctionChange && bCurrent)
+        if (!bDependencyChange && bCurrent)
         {
             return;
         }
@@ -214,13 +214,13 @@ namespace Lumina
         Job->GraphContentVersion = Graph->GetTreeContentVersion();
         Job->SourceHashBefore    = Material->SourceHash;
         Job->bOffsetKnownBefore  = Material->bWorldPositionOffsetKnown;
-        Job->bFunctionChange     = bFunctionChange;
-        Job->bSaveWhenComplete   = bFunctionChange && !Material->GetPackage()->IsDirty() && !Graph->NeedsCompile();
-        Job->bKeepSavedSourceHash = !bFunctionChange && Material->SourceHash != 0 && !Material->GetPackage()->IsDirty() && !Graph->NeedsCompile();
+        Job->bDependencyChange     = bDependencyChange;
+        Job->bSaveWhenComplete   = bDependencyChange && !Material->GetPackage()->IsDirty() && !Graph->NeedsCompile();
+        Job->bKeepSavedSourceHash = !bDependencyChange && Material->SourceHash != 0 && !Material->GetPackage()->IsDirty() && !Graph->NeedsCompile();
 
         if (!BeginMaterialGraphCompile(Material, Graph, Job->Compiler, Job->Result, {}, kCompilePriority))
         {
-            if (bFunctionChange)
+            if (bDependencyChange)
             {
                 Graph->MarkCompiled();
             }
@@ -276,7 +276,7 @@ namespace Lumina
         }
         FinishMaterialGraphCompile(Material, Job.Compiler, Job.Result);
 
-        if (Job.bFunctionChange && bGraphUnchanged)
+        if (Job.bDependencyChange && bGraphUnchanged)
         {
             Job.Graph->MarkCompiled();
         }
@@ -300,16 +300,16 @@ namespace Lumina
         }
 
         Package->MarkDirty();
-        if (!Job.bFunctionChange)
+        if (!Job.bDependencyChange)
         {
             ++MaterialsNeedingSave;
             return;
         }
 
-        const bool bSuperseded = Queue.IsFunctionRecompileQueued(Material->GetGUID());
+        const bool bSuperseded = Queue.IsDependencyRecompileQueued(Material->GetGUID());
         if (!Job.bSaveWhenComplete || !bGraphUnchanged || bSuperseded)
         {
-            ImGuiX::Notifications::NotifyInfo("Material '{0}' recompiled after a material function changed; save to keep", *Name);
+            ImGuiX::Notifications::NotifyInfo("Material '{0}' recompiled after an asset it uses changed; save to keep", *Name);
             return;
         }
 
@@ -318,7 +318,7 @@ namespace Lumina
         {
             FAssetRegistry::Get().AssetSaved(Material);
             FCoreEditorDelegates::OnAssetSaved.Broadcast(Material);
-            LOG_INFO("Material '{0}' recompiled and saved after a material function changed", *Name);
+            LOG_INFO("Material '{0}' recompiled and saved after an asset it uses changed", *Name);
         }
         else
         {

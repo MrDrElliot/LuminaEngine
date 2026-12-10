@@ -5,9 +5,11 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Tools/Export/AssetExport.h"
 #include "Assets/AssetTypes/Textures/TextureArray.h"
+#include "Assets/AssetTypes/Textures/TextureAtlas.h"
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
 #include "Assets/Factories/TextureFactory/TextureFactory.h"
 #include "Assets/Factories/TextureFactory/TextureArrayFactory.h"
+#include "Assets/Factories/TextureFactory/TextureAtlasFactory.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
@@ -100,6 +102,11 @@ namespace Lumina
             return CTextureArrayFactory::Rebuild(Array);
         }
 
+        if (CTextureAtlas* Atlas = Cast<CTextureAtlas>(Texture))
+        {
+            return CTextureAtlasFactory::Rebuild(Atlas);
+        }
+
         // Pristine bytes, on disk or stored on the asset, make an edit replace the last cook rather than layer on it.
         if (!Texture->SourcePath.IsEmpty() || Texture->HasSourceFile())
         {
@@ -132,6 +139,110 @@ namespace Lumina
         FAssetEditorTool::OnAssetDataChangedExternally();
     }
 
+    bool FTextureEditorTool::DrawSourceTextureList(TVector<TStrongObjectPtr<CTexture>>& Sources, const char* EntryNoun)
+    {
+        int RemoveIndex = -1;
+        int MoveFrom    = -1;
+        int MoveTo      = -1;
+        for (int32 i = 0; i < Sources.Num(); ++i)
+        {
+            const TStrongObjectPtr<CTexture>& Entry = Sources[i];
+
+            ImGui::PushID((int)i);
+            ImGui::Text("%2d", i);
+            ImGui::SameLine(40);
+            ImGui::TextUnformatted(Entry.IsValid() ? *Entry->GetName() : "<missing>");
+
+            // An array's slice index is its list position, so reordering must not need a clear and re-add.
+            ImGui::SameLine(ImGui::GetContentRegionAvail().x - 66.0f);
+            ImGui::BeginDisabled(i == 0);
+            if (ImGui::SmallButton("^")) { MoveFrom = (int)i; MoveTo = (int)i - 1; }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            ImGui::BeginDisabled(i + 1 >= Sources.Num());
+            if (ImGui::SmallButton("v")) { MoveFrom = (int)i; MoveTo = (int)i + 1; }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton("X")) { RemoveIndex = (int)i; }
+            ImGui::PopID();
+        }
+
+        bool bChanged = false;
+        if (MoveFrom >= 0)
+        {
+            BeginAssetTransaction(*Format("Reorder {}", EntryNoun));
+            Sources.Swap(MoveFrom, MoveTo);
+            EndAssetTransaction();
+            bChanged = true;
+        }
+        if (RemoveIndex >= 0)
+        {
+            BeginAssetTransaction(*Format("Remove {}", EntryNoun));
+            Sources.RemoveAt(RemoveIndex);
+            EndAssetTransaction();
+            bChanged = true;
+        }
+
+        ImGui::Spacing();
+
+        // Sources are texture assets, so they come from the browser and survive the project moving machines.
+        ImGui::Button("Drop textures here to add them", ImVec2(-1, 0));
+        if (ImGui::BeginDragDropTarget())
+        {
+            if (CTexture* Dropped = DragDrop::AcceptAsset<CTexture>())
+            {
+                // Arrays, atlases and render targets have no single source image to copy or pack.
+                if (Dropped->IsA<CTextureArray>() || Dropped->IsA<CTextureAtlas>() || Dropped->IsA<CTextureRenderTarget>())
+                {
+                    ImGuiX::Notifications::NotifyError("'{0}' is not a plain texture", *Dropped->GetName());
+                }
+                else
+                {
+                    BeginAssetTransaction(*Format("Add {}", EntryNoun));
+                    Sources.Add(Dropped);
+                    EndAssetTransaction();
+                    bChanged = true;
+                }
+            }
+            ImGui::EndDragDropTarget();
+        }
+
+        if (bChanged)
+        {
+            Asset->GetPackage()->MarkDirty();
+        }
+        return bChanged;
+    }
+
+    const SAtlasSprite* FTextureEditorTool::DrawAtlasSpriteOutlines(ImDrawList* DrawList, const CTextureAtlas* Atlas, ImVec2 ImageMin, ImVec2 ImageSize) const
+    {
+        const ImVec2 Mouse = ImGui::GetMousePos();
+        const SAtlasSprite* Hovered = nullptr;
+        for (const SAtlasSprite& Sprite : Atlas->Sprites)
+        {
+            const ImVec2 Min(ImageMin.x + Sprite.UVRect.x * ImageSize.x, ImageMin.y + Sprite.UVRect.y * ImageSize.y);
+            const ImVec2 Max(ImageMin.x + Sprite.UVRect.z * ImageSize.x, ImageMin.y + Sprite.UVRect.w * ImageSize.y);
+            const bool bHovered = Mouse.x >= Min.x && Mouse.x < Max.x && Mouse.y >= Min.y && Mouse.y < Max.y;
+            Hovered = bHovered ? &Sprite : Hovered;
+            DrawList->AddRect(Min, Max, bHovered ? IM_COL32(255, 210, 80, 255) : IM_COL32(90, 200, 255, 110), 0.0f, bHovered ? 2.0f : 1.0f);
+        }
+        return Hovered;
+    }
+
+    void FTextureEditorTool::PackAtlas(CTextureAtlas* Atlas)
+    {
+        if (CTextureAtlasFactory::Rebuild(Atlas))
+        {
+            ImGuiX::Notifications::NotifySuccess("Packed {0} sprites into '{1}'", Atlas->GetNumSprites(), *Atlas->GetName());
+        }
+        else
+        {
+            ImGuiX::Notifications::NotifyError("Packing failed for '{0}', see the log.", *Atlas->GetName());
+        }
+    }
+
     void FTextureEditorTool::OnInitialize()
     {
         CreateToolWindow(TexturePreviewName, [&](bool bFocused)
@@ -145,9 +256,12 @@ namespace Lumina
             // Set before the early-outs, since an array still building is as much on screen as one that draws.
             bPreviewDrawnSinceUpdate = true;
 
-            // An unbuilt array has no GPU image, so say what to do rather than sample the null slot.
+            // An unbuilt array or atlas has no GPU image, so say what to do rather than sample the null slot.
             const CTextureArray* PreviewArray = Cast<CTextureArray>(Texture);
-            if (PreviewArray != nullptr && PreviewArray->GetNumLayers() == 0)
+            const CTextureAtlas* PreviewAtlas = Cast<CTextureAtlas>(Texture);
+            const bool bUnbuiltArray = PreviewArray != nullptr && PreviewArray->GetNumLayers() == 0;
+            const bool bUnbuiltAtlas = PreviewAtlas != nullptr && PreviewAtlas->Sprites.IsEmpty();
+            if (bUnbuiltArray || bUnbuiltAtlas)
             {
                 auto CenteredText = [](const char* Text)
                 {
@@ -158,8 +272,9 @@ namespace Lumina
                 };
 
                 ImGui::Dummy(ImVec2(0.0f, ImGui::GetContentRegionAvail().y * 0.4f));
-                CenteredText("No layers built yet.");
-                CenteredText("Add sources under Array Layers, then press Build Array.");
+                CenteredText(bUnbuiltArray ? "No layers built yet." : "No sprites packed yet.");
+                CenteredText(bUnbuiltArray ? "Add sources under Array Layers, then press Build Array."
+                                           : "Drop textures under Atlas Sprites to pack them.");
                 return;
             }
 
@@ -283,6 +398,12 @@ namespace Lumina
                 ImGuiX::EndTextureDisplay(DrawList);
             }
 
+            const SAtlasSprite* HoveredSprite = nullptr;
+            if (PreviewAtlas != nullptr)
+            {
+                HoveredSprite = DrawAtlasSpriteOutlines(DrawList, PreviewAtlas, CenterPos, ScaledSize);
+            }
+
             ImVec2 MousePos = ImGui::GetMousePos();
             bool isOverTexture = MousePos.x >= CenterPos.x && MousePos.x <= CenterPos.x + ScaledSize.x &&
                 MousePos.y >= CenterPos.y && MousePos.y <= CenterPos.y + ScaledSize.y;
@@ -303,6 +424,13 @@ namespace Lumina
                 ImGui::BeginTooltip();
                 ImGui::Text("Pixel: [%d, %d]", PixelX, PixelY);
                 ImGui::Text("UV: [%.3f, %.3f]", NormX, NormY);
+                if (HoveredSprite != nullptr)
+                {
+                    const FVector4& UV = HoveredSprite->UVRect;
+                    ImGui::Separator();
+                    ImGui::Text("Sprite: %s", *HoveredSprite->Name.ToString());
+                    ImGui::Text("UV Rect: [%.4f, %.4f] to [%.4f, %.4f]", UV.x, UV.y, UV.z, UV.w);
+                }
                 ImGui::EndTooltip();
             }
 
@@ -395,7 +523,8 @@ namespace Lumina
             
                 ImVec4 dimensionColor(0.5f, 0.9f, 0.5f, 1.0f);
                 const char* TypeLabel = Texture->IsA<CTextureRenderTarget>() ? "Render Target"
-                                      : (Texture->IsA<CTextureArray>() ? "2D Texture Array" : "2D Texture");
+                                      : Texture->IsA<CTextureArray>() ? "2D Texture Array"
+                                      : Texture->IsA<CTextureAtlas>() ? "Texture Atlas" : "2D Texture";
                 InfoTable::Row("Type", TypeLabel, &dimensionColor);
                 InfoTable::Row("Resolution", Format("{}", ImageDesc.Extent.x) + " x " + Format("{}", ImageDesc.Extent.y));
 
@@ -601,74 +730,7 @@ namespace Lumina
                 ImGuiX::TextTooltip("Sample a layer in a material with TextureSampleArray; Slice 0 is the first entry below.");
 
                 ImGui::Spacing();
-
-                int RemoveIndex = -1;
-                int MoveFrom    = -1;
-                int MoveTo      = -1;
-                for (int32 i = 0; i < Array->SourceTextures.Num(); ++i)
-                {
-                    const TStrongObjectPtr<CTexture>& Layer = Array->SourceTextures[i];
-
-                    ImGui::PushID((int)i);
-                    ImGui::Text("%2d", i);
-                    ImGui::SameLine(40);
-                    ImGui::TextUnformatted(Layer.IsValid() ? *Layer->GetName() : "<missing>");
-
-                    // Slice order is the material's Slice index, so reordering must not need a clear and re-add.
-                    ImGui::SameLine(ImGui::GetContentRegionAvail().x - 66.0f);
-                    ImGui::BeginDisabled(i == 0);
-                    if (ImGui::SmallButton("^")) { MoveFrom = (int)i; MoveTo = (int)i - 1; }
-                    ImGui::EndDisabled();
-
-                    ImGui::SameLine();
-                    ImGui::BeginDisabled(i + 1 >= Array->SourceTextures.Num());
-                    if (ImGui::SmallButton("v")) { MoveFrom = (int)i; MoveTo = (int)i + 1; }
-                    ImGui::EndDisabled();
-
-                    ImGui::SameLine();
-                    if (ImGui::SmallButton("X")) { RemoveIndex = (int)i; }
-                    ImGui::PopID();
-                }
-
-                if (MoveFrom >= 0)
-                {
-                    BeginAssetTransaction("Reorder Texture Array Layer");
-                    Array->SourceTextures.Swap(MoveFrom, MoveTo);
-                    EndAssetTransaction();
-                    Asset->GetPackage()->MarkDirty();
-                }
-                if (RemoveIndex >= 0)
-                {
-                    BeginAssetTransaction("Remove Texture Array Layer");
-                    Array->SourceTextures.RemoveAt(RemoveIndex);
-                    EndAssetTransaction();
-                    Asset->GetPackage()->MarkDirty();
-                }
-
-                ImGui::Spacing();
-
-                // Layers are texture ASSETS, so they come from the browser and survive the project moving machines.
-                ImGui::Button("Drop textures here to add a layer##TextureArray", ImVec2(-1, 0));
-                if (ImGui::BeginDragDropTarget())
-                {
-                    if (CTexture* Dropped = DragDrop::AcceptAsset<CTexture>())
-                    {
-                        // A nested array would recurse through layer-major mips and build a silently wrong image.
-                        if (Dropped->IsA<CTextureArray>())
-                        {
-                            ImGuiX::Notifications::NotifyError("'{0}' is a texture array; layers must be plain textures",
-                                *Dropped->GetName());
-                        }
-                        else
-                        {
-                            BeginAssetTransaction("Add Texture Array Layer");
-                            Array->SourceTextures.Add(Dropped);
-                            EndAssetTransaction();
-                            Asset->GetPackage()->MarkDirty();
-                        }
-                    }
-                    ImGui::EndDragDropTarget();
-                }
+                DrawSourceTextureList(Array->SourceTextures, "Texture Array Layer");
                 ImGuiX::TextTooltip("Appended as the next slice. Every layer must match layer 0's size and format, "
                                     "or enable Resize Layers To First.");
 
@@ -690,6 +752,38 @@ namespace Lumina
                 }
                 ImGui::EndDisabled();
                 ImGuiX::TextTooltip("Re-cooks every layer from its source file, in list order, into one Texture2DArray.");
+
+                ImGui::Spacing();
+                ImGui::Spacing();
+            }
+
+            if (CTextureAtlas* Atlas = Cast<CTextureAtlas>(Texture))
+            {
+                ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Large);
+                ImGui::SeparatorText("Atlas Sprites");
+                ImGuiX::Font::PopFont();
+
+                ImGui::Spacing();
+                ImGui::Text("%d sprite(s) packed", Atlas->GetNumSprites());
+                ImGuiX::TextTooltip("Each sprite is named after its source texture. Look its UV rectangle up with "
+                                    "GetSpriteUVRect, or hover the preview to read it.");
+
+                ImGui::Spacing();
+                if (DrawSourceTextureList(Atlas->SourceTextures, "Texture Atlas Sprite") && !Atlas->SourceTextures.IsEmpty())
+                {
+                    PackAtlas(Atlas);
+                }
+                ImGuiX::TextTooltip("Any size mixes freely. The atlas repacks when this list changes, and with Auto "
+                                    "Rebuild on, whenever one of these textures is reimported or recooked.");
+
+                ImGui::Spacing();
+                ImGui::BeginDisabled(Atlas->SourceTextures.IsEmpty());
+                if (ImGui::Button("Pack Atlas##TextureAtlas", ImVec2(-1, 0)))
+                {
+                    PackAtlas(Atlas);
+                }
+                ImGui::EndDisabled();
+                ImGuiX::TextTooltip("Packs every source into one sheet and cooks it with the compression and mip settings below.");
 
                 ImGui::Spacing();
                 ImGui::Spacing();
@@ -736,8 +830,12 @@ namespace Lumina
                     }
                 }
 
+                if (Texture->IsA<CTextureAtlas>())
+                {
+                    ImGuiX::TextTooltip("Packs the source textures again and cooks the sheet with the settings above.");
+                }
                 // A missing source is a quality note, since the cooked mips still decode back to an image.
-                if (Texture->SourcePath.IsEmpty())
+                else if (Texture->SourcePath.IsEmpty())
                 {
                     ImGuiX::TextTooltip("Re-encodes the pixels already in this asset with the settings above. "
                                         "It has no source file (mesh-embedded, or the file moved), so a "

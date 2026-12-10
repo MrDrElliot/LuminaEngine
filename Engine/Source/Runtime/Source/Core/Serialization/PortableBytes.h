@@ -27,6 +27,8 @@ namespace Lumina
         {
             int32 Index = 0;
             FGuid Object;
+
+            friend RUNTIME_API FArchive& operator<<(FArchive& Ar, FObjectSlot& Entry);
         };
 
         // Takes Size bytes at the cursor, false when the archive cannot say what its slots mean.
@@ -48,6 +50,4 @@ namespace Lumina
         TVector<FNameSlot>   Names;
         TVector<FObjectSlot> Objects;
     };
-
-    RUNTIME_API FArchive& operator<<(FArchive& Ar, FPortableBytes::FObjectSlot& Entry);
 }

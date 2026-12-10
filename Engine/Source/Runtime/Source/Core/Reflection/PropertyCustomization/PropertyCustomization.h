@@ -31,7 +31,7 @@ namespace Lumina
         void* GetDefaultValuePtr() const;
 
         /** Accessor-aware typed read/write for plain members; direct (no accessor) for array elements. */
-        template<typename T>
+        template<std::copyable T>
         void GetValue(T* OutValue) const
         {
             if (OwnerArray != nullptr || OwnerMap != nullptr)
@@ -47,7 +47,7 @@ namespace Lumina
             }
         }
 
-        template<typename T>
+        template<std::copyable T>
         void SetValue(const T& InValue) const
         {
             if (OwnerArray != nullptr || OwnerMap != nullptr)
@@ -147,6 +147,9 @@ namespace Lumina
 
         // Narrows what DrawProperty shows to the details search, and reports whether anything is left.
         virtual bool ApplySearch(const TSharedPtr<FPropertyHandle>& Property, FStringView Text) { return true; }
+
+        // Value editors stop at a set width so they stay beside their label, and a wide one such as a curve takes the whole row instead.
+        virtual bool FillsRow() const { return false; }
 
     };
     

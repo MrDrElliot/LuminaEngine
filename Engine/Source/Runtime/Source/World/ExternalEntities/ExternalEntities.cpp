@@ -170,7 +170,7 @@ namespace Lumina
             FScopedAssetRegistryBatch RegistryBatch;
             TVector<FName> Guids;
             TVector<FName> Failed;
-            Registry.ForEachEntityExcept<FEditorComponent>([&](ECS::FEntity Entity)
+            Registry.ForEachEntityExcept<FEditorComponent, FTransientEntityTag>([&](ECS::FEntity Entity)
             {
                 const FName Guid = ExternalEntities::GuidOf(Registry, Entity);
                 if (Guid.IsNone() || IsWorldLevel(Registry, Entity))

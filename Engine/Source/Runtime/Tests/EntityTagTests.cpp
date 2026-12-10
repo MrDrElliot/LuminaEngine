@@ -76,7 +76,7 @@ TEST(EntityTags, CopyKeepsEveryTag)
 
     ECS::FRegistry Dest;
     THashMap<ECS::FEntity, ECS::FEntity> Map;
-    CPrefab::CopyRegistry(Source, Dest, Map);
+    ECS::Utils::CopyEntities(Source, Dest, Map);
 
     const ECS::FEntity Copy = Map[Entity];
     EXPECT_TRUE(ECS::Utils::EntityHasTag(Dest, Copy, FName("Enemy")));

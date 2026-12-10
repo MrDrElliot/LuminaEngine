@@ -5,6 +5,7 @@ struct FragmentInput
 {
     float2 UV                       : TEXCOORD0;
     nointerpolation float4 Color    : COLOR0;
+    nointerpolation uint   Flags    : FLAGS0;
 };
 
 float DebugTextScreenPxRange(float2 UV)
@@ -17,6 +18,11 @@ float DebugTextScreenPxRange(float2 UV)
 [shader("fragment")]
 float4 FragmentMain(FragmentInput Input) : SV_Target0
 {
+    if ((Input.Flags & GLYPH_FLAG_SOLID) != 0u)
+    {
+        return Input.Color;
+    }
+
     const float4 MSDF = Pass().Atlas.Sample(Samplers::LinearClamp, Input.UV);
     const float  SD = max(TextMedian(MSDF.r, MSDF.g, MSDF.b), MSDF.a);
     const float  Opacity = saturate((SD - 0.5) * DebugTextScreenPxRange(Input.UV) + 0.5);

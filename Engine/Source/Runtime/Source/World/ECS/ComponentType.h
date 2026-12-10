@@ -3,6 +3,7 @@
 #include <atomic>
 
 #include "Containers/ContainerTraits.h"
+#include "Core/Object/ObjectConcepts.h"
 #include "Memory/Construct.h"
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
@@ -91,6 +92,9 @@ namespace Lumina::ECS
         // See FComponentTraitDefaults::Derived.
         bool bDerived = false;
 
+        // See FComponentTraitDefaults::WorldSingleton.
+        bool bWorldSingleton = false;
+
         // The components an insert of this one also inserts, from the type's Requires; null for none.
         const FRequiredComponent* (*GetRequired)(uint32& OutCount) = nullptr;
 
@@ -157,9 +161,10 @@ namespace Lumina::ECS
         NODISCARD RUNTIME_API uint32 GetChangeTick() const;
         RUNTIME_API uint32 AdvanceChangeTick(uint32 Count = 1);
 
-        // Bevy's register_disabling_component, naming the one component whose holders every system query skips unless it names it too.
-        RUNTIME_API void RegisterDisablingComponent(FComponentTypeID TypeID);
+        // Bevy's register_disabling_component. Every registry keeps TypeID on each holder of Source and on all their descendants, and system queries skip TypeID unless they name it.
+        RUNTIME_API void RegisterDisablingComponent(FComponentTypeID TypeID, FComponentTypeID Source);
         NODISCARD FORCEINLINE FComponentTypeID GetDisablingComponent() const { return static_cast<FComponentTypeID>(DisablingComponent.load(std::memory_order_relaxed)); }
+        NODISCARD FORCEINLINE FComponentTypeID GetDisablingSource() const { return static_cast<FComponentTypeID>(DisablingSource.load(std::memory_order_relaxed)); }
 
     private:
 
@@ -184,20 +189,22 @@ namespace Lumina::ECS
         std::atomic<uint32> LayoutGeneration{ 1 };
         std::atomic<uint32> ChangeClock{ 1 };
         std::atomic<uint32> DisablingComponent{ InvalidComponentTypeID };
+        std::atomic<uint32> DisablingSource{ InvalidComponentTypeID };
     };
 
+    // A pool stores objects, so a reference, a pointer or a cv-qualified spelling never names one.
     template<typename T>
-    concept CHasStaticStruct = requires { { T::StaticStruct() } -> std::convertible_to<CStruct*>; };
+    concept CComponentObject = std::is_object_v<T> && !std::is_pointer_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> && !std::is_array_v<T>;
 
     // Read<T> reads like const T; Write<T> walks hand out TMut<T>, which stamps a row only on mutable access, while a plain T walks untracked.
-    template<typename T>
+    template<CComponentObject T>
     struct Read
     {
         using Component = T;
         static constexpr bool bWrite = false;
     };
 
-    template<typename T>
+    template<CComponentObject T>
     struct Write
     {
         using Component = T;
@@ -205,7 +212,7 @@ namespace Lumina::ECS
     };
 
     // One Write<T> row. Const access never stamps; mutable access stores the walk's tick into the row's change-tick slot.
-    template<typename T>
+    template<CComponentObject T>
     class TMut
     {
     public:
@@ -264,27 +271,27 @@ namespace Lumina::ECS
     template<typename T> inline constexpr bool bIsWriteAccess<Write<T>> = true;
 
     // Only entities whose T was written, or added, since a query last ran; T need not be an include.
-    template<typename T>
+    template<CComponentObject T>
     struct Changed
     {
         using Component = T;
     };
 
-    template<typename T>
+    template<CComponentObject T>
     struct Added
     {
         using Component = T;
     };
 
     // Skips entities holding T, in a view or a query: View<ECS::Read<A>, ECS::Without<SDisabledTag>>().
-    template<typename T>
+    template<CComponentObject T>
     struct Without
     {
         using Component = T;
     };
 
     // Keeps only entities holding T without reading it, so it declares no access and runs beside writers of T.
-    template<typename T>
+    template<CComponentObject T>
     struct With
     {
         using Component = T;
@@ -292,13 +299,14 @@ namespace Lumina::ECS
 
     // Hands a query callback a pointer that is null when the entity lacks T, without changing which entities match; a const T or Read<T> spelling reads.
     template<typename T>
+        requires (std::is_object_v<T> && !std::is_pointer_v<T>)
     struct Optional
     {
         using Spelling = T;
     };
 
     // Bevy's Allow<T>, so a system query walks entities holding the disabling component T without filtering on it.
-    template<typename T>
+    template<CComponentObject T>
     struct Allow
     {
         using Component = T;
@@ -346,15 +354,9 @@ namespace Lumina::ECS
     template<typename T>
     using TViewInclude = typename TViewIncludeSpelling<T>::Type;
 
-    // A pool stores objects, so a reference, a pointer, a cv-qualified spelling or an access wrapper is a call-site mistake.
+    // An access wrapper or filter is a query term, never a stored component.
     template<typename T>
-    concept CComponent =
-        std::is_object_v<T> &&
-        !std::is_pointer_v<T> &&
-        !std::is_const_v<T> &&
-        !std::is_volatile_v<T> &&
-        !std::is_array_v<T> &&
-        !bIsQueryTerm<T>;
+    concept CComponent = CComponentObject<T> && !bIsQueryTerm<T>;
 
     // A view may spell an include const or wrap it in Read or Write, which says whether it marks the pool written.
     template<typename T>
@@ -390,6 +392,9 @@ namespace Lumina::ECS
 
         // Recomputed from other components, so a save, a prefab capture or an override diff leaves it out.
         static constexpr bool Derived = false;
+
+        // One per world, such as the sky, so a streamed level whose entity holds one is left out of a host that already has one.
+        static constexpr bool WorldSingleton = false;
     };
 
     template<typename T>
@@ -428,6 +433,19 @@ namespace Lumina::ECS
         else
         {
             return FComponentTraitDefaults::Derived;
+        }
+    }
+
+    template<typename T>
+    NODISCARD consteval bool ReadWorldSingleton()
+    {
+        if constexpr (requires { { T::WorldSingleton } -> std::convertible_to<bool>; })
+        {
+            return T::WorldSingleton;
+        }
+        else
+        {
+            return FComponentTraitDefaults::WorldSingleton;
         }
     }
 
@@ -549,6 +567,7 @@ namespace Lumina::ECS
         static constexpr bool bReachesOtherEntities = ReadReachesOtherEntities<T>();
         static constexpr bool bAlwaysTrackChanges = ReadAlwaysTrackChanges<T>();
         static constexpr bool bDerived = ReadDerived<T>();
+        static constexpr bool bWorldSingleton = ReadWorldSingleton<T>();
         static constexpr bool bHasRequired = requires { typename T::Requires; };
 
         // Paged by default, so a held reference survives an emplace into the same pool mid-iteration.
@@ -565,7 +584,7 @@ namespace Lumina::ECS
 
         static CStruct* (*GetStructResolver())()
         {
-            if constexpr (CHasStaticStruct<T>)
+            if constexpr (Concept::HasStaticStruct<T>)
             {
                 return +[]() -> CStruct* { return T::StaticStruct(); };
             }
@@ -597,6 +616,7 @@ namespace Lumina::ECS
         Info.PageSize  = TComponentTraits<T>::PageSize;
         Info.bAlwaysTrackChanges = TComponentTraits<T>::bAlwaysTrackChanges;
         Info.bDerived = TComponentTraits<T>::bDerived;
+        Info.bWorldSingleton = TComponentTraits<T>::bWorldSingleton;
         Info.GetRequired = ReadRequired<T>();
 
         Info.bTriviallyRelocatable  = std::is_trivially_copyable_v<T> || TIsTriviallyRelocatable_V<T>;

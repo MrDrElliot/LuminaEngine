@@ -74,7 +74,7 @@ namespace Lumina
         // The running instance's parameters when they are a Type, which bindings read again on the next tick, so a write takes effect live.
         void* GetParameters(const CStruct* Type) const { return Running.Instance != nullptr && Type != nullptr ? Running.Instance->GetParameters(Type) : nullptr; }
 
-        template<typename T>
+        template<Concept::IsAReflectedStruct T>
         T* GetParameters() const { return static_cast<T*>(GetParameters(T::StaticStruct())); }
 
         FUNCTION(ScriptInternal)

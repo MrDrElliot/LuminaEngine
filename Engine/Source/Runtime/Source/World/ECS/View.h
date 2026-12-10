@@ -17,6 +17,35 @@ namespace Lumina::ECS
     struct FDefaultQueryFilter {};
 
     // Typed multi-component iteration. The pack drives which storages it holds, nothing else.
+    namespace ViewCallbackInternal
+    {
+        template<typename... Ts>
+        struct TArgList {};
+
+        // A tag is membership only and never reaches the callback, and a Write include arrives as its TMut handle.
+        template<typename TList, typename TInclude, bool bData = CDataComponent<TBareComponent<TInclude>>>
+        struct TAppend { using Type = TList; };
+
+        template<typename... TArgs, typename TInclude>
+        struct TAppend<TArgList<TArgs...>, TInclude, true>
+        {
+            using Type = TArgList<TArgs..., std::conditional_t<bIsWriteAccess<TInclude>, TMut<TBareComponent<TInclude>>, TViewType<TInclude>>&>;
+        };
+
+        template<typename TFunc, typename TList, typename... TRest>
+        struct TCheck;
+
+        template<typename TFunc, typename... TArgs>
+        struct TCheck<TFunc, TArgList<TArgs...>> : std::bool_constant<CEntityCallback<TFunc, TArgs...>> {};
+
+        template<typename TFunc, typename TList, typename THead, typename... TTail>
+        struct TCheck<TFunc, TList, THead, TTail...> : TCheck<TFunc, typename TAppend<TList, THead>::Type, TTail...> {};
+    }
+
+    // What a view walk can call, the entity optionally first and then each included data component as the walk hands it over.
+    template<typename TFunc, typename... TInclude>
+    concept CViewCallback = ViewCallbackInternal::TCheck<TFunc, ViewCallbackInternal::TArgList<>, TInclude...>::value;
+
     template<typename TFilterList, typename... TInclude>
     class TView;
 
@@ -340,6 +369,7 @@ namespace Lumina::ECS
 
         // One entity, handed over like a walk would; false when the entity does not match the view.
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         bool VisitEntity(FEntity Entity, TFunc&& Func) const
         {
             uint32 DenseSlots[IncludeCount];
@@ -365,6 +395,7 @@ namespace Lumina::ECS
 
         // By value all the way down, so the functor's captures stay in registers across the scan.
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         FORCEINLINE void ForEach(TFunc Func) const
         {
             if (Driver == nullptr)
@@ -401,6 +432,7 @@ namespace Lumina::ECS
 
         // A slice of the driver's dense array for one parallel job, so split on NumDenseSlots().
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         FORCEINLINE void ForEachInRange(int32 Begin, int32 End, TFunc Func) const
         {
             if (Driver == nullptr)
@@ -468,7 +500,7 @@ namespace Lumina::ECS
         }
 
         // Entity-only iteration, for a caller that reaches its components through Get.
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         FORCEINLINE void ForEachEntity(TFunc Func) const
         {
             if (Driver == nullptr)
@@ -582,6 +614,7 @@ namespace Lumina::ECS
 
         // Every include shares the dense slot, so each element is addressed by the walk index and nothing is probed but the filters.
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         FORCEINLINE void ForEachGroupedRange(int32 Begin, int32 End, TFunc Func) const
         {
             const FEntity* DenseData = Driver->GetDenseData();
@@ -873,6 +906,7 @@ namespace Lumina::ECS
 
         // A const include hands the callback a const reference, so a read-only view cannot write through the scan.
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         FORCEINLINE void ForEachDirect(TFunc Func) const
         {
             if constexpr (std::is_const_v<TIncludeAt<0>> && CDataComponent<TBareAt<0>>)
@@ -905,6 +939,7 @@ namespace Lumina::ECS
         }
 
         template<typename TFunc>
+            requires CViewCallback<TFunc, TInclude...>
         FORCEINLINE void ForEachFiltered(TFunc Func) const
         {
             ForEachInRange(0, Driver->GetDenseSize(), Move(Func));
@@ -1015,7 +1050,7 @@ namespace Lumina::ECS
             return true;
         }
 
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         FORCEINLINE void ForEach(TFunc Func) const
         {
             if (Driver == nullptr)

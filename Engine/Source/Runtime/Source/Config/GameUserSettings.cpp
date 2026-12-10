@@ -32,7 +32,7 @@ namespace Lumina
         }
 
         // The enumerator's own name as a JSON string, which is how the settings files spell an enum.
-        template<typename TEnum>
+        template<Concept::IsAnEnum TEnum>
         FString EnumJson(TEnum Value)
         {
             const FString Qualified = StaticEnum<TEnum>()->GetNameAtValue((uint64)Value).ToString();

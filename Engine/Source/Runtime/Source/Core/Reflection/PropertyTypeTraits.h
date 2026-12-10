@@ -20,7 +20,7 @@ namespace Lumina
     class CObject;
 
     // An object argument in a call frame, held as a handle to CObject because the class it names may only be forward declared.
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TFrameObject : TStrongObjectPtr<CObject>
     {
         using TStrongObjectPtr<CObject>::TStrongObjectPtr;
@@ -45,6 +45,7 @@ namespace Lumina
         }
 
         template<typename T>
+        requires std::is_arithmetic_v<T>
         consteval EPropertyTypeFlags ArithmeticKind()
         {
             if constexpr (std::is_same_v<T, bool>)
@@ -75,13 +76,13 @@ namespace Lumina
             return FPropertyType{ .Kind = Kind, .Flags = FlagsOf<T>() };
         }
 
-        template<typename TValue, typename TClass>
+        template<typename TValue, Concept::ObjectPointee TClass>
         consteval FPropertyType ObjectOf(EPropertyTypeFlags Kind)
         {
             return FPropertyType{ .Kind = Kind, .Flags = FlagsOf<TValue>(), .Link = { .Class = &StaticClass<std::remove_cv_t<TClass>> } };
         }
 
-        template<typename TValue, typename TStruct>
+        template<typename TValue, Concept::StructPointee TStruct>
         consteval FPropertyType StructOf(EPropertyTypeFlags Kind)
         {
             return FPropertyType{ .Kind = Kind, .Flags = FlagsOf<TValue>(), .Link = { .Struct = &StaticStruct<std::remove_cv_t<TStruct>> } };
@@ -127,7 +128,7 @@ namespace Lumina
                                               .Link = { .Enum = &StaticEnum<T> }, .Inner = Inner, .NumInner = 1 };
     };
 
-    template<typename T>
+    template<Concept::StructPointee T>
     struct TPropertyTypeOf<TComponentRef<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::StructOf<TComponentRef<T>, T>(EPropertyTypeFlags::ComponentRef);
@@ -151,7 +152,7 @@ namespace Lumina
         static constexpr FPropertyType Value = PropertyTypeTraits::Plain<ECS::FEntity>(EPropertyTypeFlags::Entity);
     };
 
-    template<typename T> requires std::is_class_v<T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<T*>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<T*, T>(EPropertyTypeFlags::Object);
@@ -163,31 +164,31 @@ namespace Lumina
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<CClass*, CObject>(EPropertyTypeFlags::Class);
     };
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<TStrongObjectPtr<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<TStrongObjectPtr<T>, T>(EPropertyTypeFlags::Object);
     };
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<TWeakObjectPtr<T>>
     {
         static_assert(!sizeof(TWeakObjectPtr<T>*), "A TWeakObjectPtr is a handle half the size of the strong pointer an object property reads and writes, so reflect a TStrongObjectPtr instead.");
     };
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<TFrameObject<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<TFrameObject<T>, T>(EPropertyTypeFlags::Object);
     };
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<TSubclassOf<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<TSubclassOf<T>, T>(EPropertyTypeFlags::Class);
     };
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     struct TPropertyTypeOf<TSoftObjectPtr<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<TSoftObjectPtr<T>, T>(EPropertyTypeFlags::SoftObject);
@@ -199,7 +200,7 @@ namespace Lumina
         static constexpr FPropertyType Value = PropertyTypeTraits::ObjectOf<FSoftObjectPath, CObject>(EPropertyTypeFlags::SoftObject);
     };
 
-    template<typename T>
+    template<Concept::StructPointee T>
     struct TPropertyTypeOf<TSubStructOf<T>>
     {
         static constexpr FPropertyType Value = PropertyTypeTraits::StructOf<TSubStructOf<T>, T>(EPropertyTypeFlags::SubStruct);

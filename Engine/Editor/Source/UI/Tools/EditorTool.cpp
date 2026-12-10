@@ -582,6 +582,9 @@ namespace Lumina
             return;
         }
 
+        // The old world's level streaming may hold the only reference to the new one, and its teardown releases it.
+        TStrongObjectPtr<CWorld> Incoming(InWorld);
+
         if (World.IsValid())
         {
             // Released after the teardown rather than force-freed while still held, which would dangle.
@@ -589,7 +592,7 @@ namespace Lumina
             World.Reset();
         }
 
-        World = InWorld;
+        World = Move(Incoming);
 
         // Keyed on the world context, since editor worlds intentionally have no physics scene.
         if (Global::GWorldManager->FindContext(World.Get()) == nullptr)
@@ -2706,8 +2709,8 @@ namespace Lumina
         }
 
         const FVector4 Color(0.35f, 0.85f, 1.0f, 1.0f);
-        IPrimitiveDrawInterface* Draw = World->GetDebugInterface();
-        Draw->DrawCircle(Hit.Location, Hit.Normal, 0.25f, Color, 32, 2.0f, false);
+        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        Draw->DrawCircle(Hit.Location, Hit.Normal, 0.25f, Color, 2.0f, false);
         Draw->DrawArrow(Hit.Location, Hit.Normal, 0.4f, Color, 2.0f, false, 0.0f, 0.08f);
     }
 

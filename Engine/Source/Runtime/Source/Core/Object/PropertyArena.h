@@ -105,7 +105,7 @@ namespace Lumina
         // Set in place of Struct so a function parameter stays off the owning type's member list.
         TVector<FProperty*>* Collector = nullptr;
 
-        template<typename T>
+        template<Concept::IsAProperty T>
         T* Build(const FPropertyDesc& Desc) const
         {
             T* Property = Arena->Emplace<T>(Desc);

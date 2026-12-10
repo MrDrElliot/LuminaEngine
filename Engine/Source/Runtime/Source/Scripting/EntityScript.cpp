@@ -848,7 +848,7 @@ namespace Lumina
 
             // With nothing excluded and no holes the view is the pool itself, copied back to front in its walk order.
             const auto Pool     = Registry.FindStorage<SEntityScriptComponent>();
-            const auto Disabled = Registry.FindStorage<SDisabledTag>();
+            const auto Disabled = Registry.FindStorage<SInheritedDisabledTag>();
             const auto Paused   = Registry.FindStorage<SScriptDisabledTag>();
             if (Pool && !Pool->HasTombstones() && (!Disabled || Disabled->IsEmpty()) && (!Paused || Paused->IsEmpty()))
             {
@@ -862,7 +862,7 @@ namespace Lumina
                 return;
             }
 
-            auto View = Registry.View<SEntityScriptComponent, ECS::Without<SDisabledTag>, ECS::Without<SScriptDisabledTag>>();
+            auto View = Registry.View<SEntityScriptComponent, ECS::Without<SInheritedDisabledTag>, ECS::Without<SScriptDisabledTag>>();
             Out.Reserve(View.Num());
             for (ECS::FEntity Entity : View)
             {
@@ -1225,7 +1225,7 @@ namespace Lumina
             Key.HandleGeneration = ManagedInstances::GetHandleGeneration();
 
             const ECS::FSparseSet* Pools[] = { Registry.FindStorage<SEntityScriptComponent>().GetSet(),
-                Registry.FindStorage<SDisabledTag>().GetSet(), Registry.FindStorage<SScriptDisabledTag>().GetSet() };
+                Registry.FindStorage<SInheritedDisabledTag>().GetSet(), Registry.FindStorage<SScriptDisabledTag>().GetSet() };
             for (int32 Index = 0; Index < (int32)std::size(Pools); ++Index)
             {
                 Key.PoolLayouts[Index] = Pools[Index] != nullptr ? *Pools[Index]->GetLayoutEpoch() : 0u;

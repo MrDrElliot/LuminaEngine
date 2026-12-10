@@ -10,7 +10,12 @@
 
 namespace Lumina::ECS
 {
+    // A per-entity callback may take the entity first or leave it out.
     template<typename TFunc, typename... TArgs>
+    concept CEntityCallback = std::invocable<TFunc&, FEntity, TArgs...> || std::invocable<TFunc&, TArgs...>;
+
+    template<typename TFunc, typename... TArgs>
+        requires CEntityCallback<TFunc, TArgs...>
     FORCEINLINE void InvokeEntityCallback(TFunc& Func, FEntity Entity, TArgs&&... Args)
     {
         if constexpr (std::is_invocable_v<TFunc&, FEntity, TArgs...>)
@@ -282,7 +287,7 @@ namespace Lumina::ECS
         NODISCARD FORCEINLINE bool HasAnyChangeSince(uint32 Since) const { return bTrackChanges && IsNewerTick(GetLastStampTick(), ClampSince(Since)); }
 
         // Each live row in [Begin, End) stamped after Since, as Func(Entity, DenseIndex), in dense order. Undefined on an untracked pool.
-        template<typename TFunc>
+        template<std::invocable<FEntity, uint32> TFunc>
         void ForEachChangedSince(uint32 Since, TFunc&& Func, uint32 Begin = 0, uint32 End = Constants::kIndexNoneU32) const
         {
             Since = ClampSince(Since);
@@ -379,7 +384,7 @@ namespace Lumina::ECS
         RUNTIME_API void CheckChangeTicks(uint32 Now);
 
         // Bevy's RemovedComponents, every entity a tracked pool lost after Since; one removed and added again is reported here and still held.
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         void ForEachRemovedSince(uint32 Since, TFunc&& Func) const
         {
             Since = ClampSince(Since);

@@ -45,10 +45,20 @@ namespace Lumina::ECS::Utils
 
 	RUNTIME_API void DestroyEntityHierarchy(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
+	// Editor state, derived data, level membership and the entity's own id, which belong to one entity and never travel with a copy of it.
+	NODISCARD RUNTIME_API bool IsEntityLocalComponent(uint32 ID);
+
+	// The subtree below Root without what a level instance in it streamed in, which that instance brings back on its own.
+	RUNTIME_API void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func);
+
+	// Deep copy that remaps relationships and entity handles, clearing any that escape the copied set.
+	RUNTIME_API void CopyEntities(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
+		const TVector<ECS::FEntity>* SourceEntities = nullptr, bool (*ExtraSkipStorage)(uint32) = nullptr);
+
 	// A new id for a prefab node or an authored entity, the same every time for the same Seed.
 	NODISCARD RUNTIME_API FName NewStableID(FStringView Seed = {});
 
-	// Gives each entity without an SEntityGuidComponent one, derived from Seed and its index when Seed is set.
+	// Gives each saved entity without an SEntityGuidComponent one, derived from Seed and its index when Seed is set.
 	RUNTIME_API void AssignMissingEntityGuids(ECS::FRegistry& Registry, FStringView Seed = {});
 
 	NODISCARD RUNTIME_API bool EntityHasTag(const ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& Tag);

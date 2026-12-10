@@ -148,11 +148,11 @@ namespace Lumina::WorldSubsystems
         });
     }
 
-    void Update(TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems, float DeltaTime)
+    void Update(TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems, float DeltaTime, bool bPaused)
     {
         for (TStrongObjectPtr<CWorldSubsystem>& Subsystem : Subsystems)
         {
-            if (Subsystem != nullptr)
+            if (Subsystem != nullptr && (!bPaused || Subsystem->UpdatesWhilePaused()))
             {
                 Subsystem->OnUpdate(DeltaTime);
             }

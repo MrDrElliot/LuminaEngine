@@ -704,12 +704,7 @@ namespace Lumina
         TransparentPass(CL);
         OITResolvePass(CL);
         UnorderedTranslucentPass(CL);
-        BatchedTriangleDraw(CL);
-
-        {
-            SCENE_GPU_SCOPE(CL, "Batched Lines");
-            BatchedLineDraw(CL);
-        }
+        DebugDrawPass(CL);
 
         ParticleSimulatePass(CL);
         ParticleSortPass(CL);

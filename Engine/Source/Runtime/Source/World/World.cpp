@@ -50,8 +50,6 @@
 #include "World/Scene/RenderScene/ScenePrimitiveSet.h"
 #include "Entity/Components/EntityGuidComponent.h"
 #include "Entity/Components/EntityTags.h"
-#include "Entity/Components/LineBatcherComponent.h"
-#include "Entity/Components/TriangleBatcherComponent.h"
 #include "Entity/Components/NameComponent.h"
 #include "Entity/Components/PhysicsComponent.h"
 #include "Entity/Components/PostProcessComponent.h"
@@ -75,6 +73,7 @@
 #include "Scripting/DotNet/DotNetHost.h"
 #include "Scripting/EntityScript.h"
 #include "World/Entity/Components/TerrainComponent.h"
+#include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/ProjectileComponent.h"
 #include "World/Net/NetRole.h"
@@ -213,128 +212,17 @@ namespace Lumina
     }
 #endif
 
-    void FWorldDebugInterface::DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            World->DrawBillboard(ResourceID, Location, Scale);
-        }
-            #endif
-    }
-
-    void FWorldDebugInterface::DrawLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness, bool bDepthTest, float Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr && !World->IsSuspended())
-        {
-            World->LineBatcherComponent->EnqueueLine(Start, End, Color, Thickness, bDepthTest, Duration);
-        }
-            #endif
-    }
-
-    void FWorldDebugInterface::DrawText(FStringView Text, TOptional<FVector4> Color)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr && !World->IsSuspended())
-        {
-            FDebugTextLine& Line = World->DebugTextLines.EmplaceGetRef();
-            Line.Text = FString(Text);
-            Line.Color = Color.Get(FVector4(1.0f));
-        }
-        #endif
-    }
-
-    void FWorldDebugInterface::DrawWorldText(FStringView Text, FVector3 Location, TOptional<FVector4> Color, float Scale)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr && !World->IsSuspended())
-        {
-            FDebugTextLine& Line = World->DebugTextLines.EmplaceGetRef();
-            Line.Text = FString(Text);
-            Line.Color = Color.Get(FVector4(1.0f));
-            Line.Location = Location;
-            Line.Scale = Scale;
-        }
-        #endif
-    }
-    void FWorldDebugInterface::DrawLine(FVector3 Start, FVector3 End, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            DrawLine(Start, End, Color, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-    void FWorldDebugInterface::DrawBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            IPrimitiveDrawInterface::DrawBox(Center, HalfExtents, Rotation, Color, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-    void FWorldDebugInterface::DrawSphere(FVector3 Center, float Radius, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            IPrimitiveDrawInterface::DrawSphere(Center, Radius, Color, 16, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-    void FWorldDebugInterface::DrawCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            IPrimitiveDrawInterface::DrawCapsule(Start, End, Radius, Color, 16, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-    void FWorldDebugInterface::DrawCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            IPrimitiveDrawInterface::DrawCone(Apex, Direction, AngleRadians, Length, Color, 16, 4, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-    void FWorldDebugInterface::DrawArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color, TOptional<float> Thickness, TOptional<bool> bDepthTest, TOptional<float> Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World)
-        {
-            IPrimitiveDrawInterface::DrawArrow(Start, Direction, Length, Color, Thickness.Get(1.0f), bDepthTest.Get(true), Duration.Get(0.0f));
-        }
-            #endif
-    }
-
-    void FWorldDebugInterface::DrawSolidTriangles(TVector<FSimpleElementVertex>&& Vertices, ESolidDrawMode Mode, float Duration)
-    {
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr && !World->IsSuspended())
-        {
-            World->TriangleBatcherComponent->EnqueueTriangles(Move(Vertices), Mode, Duration);
-        }
-            #endif
-    }
-
     CWorld::CWorld()
         : CommandBus(EntityRegistry)
         , EventQueues(EntityRegistry)
         , SystemContext(this)
-        , LineBatcherComponent(nullptr)
-        , TriangleBatcherComponent(nullptr)
     {
         DebugInterface.World = this;
-        ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+        ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SInheritedDisabledTag>(), ECS::GetComponentTypeID<SDisabledTag>());
 
         // Made up front, so a query's cached probes of its pools are complete before anything is disabled.
         EntityRegistry.AssureStorage(ECS::GetComponentTypeID<SDisabledTag>());
+        EntityRegistry.AssureStorage(ECS::GetComponentTypeID<SInheritedDisabledTag>());
         RenderTargetPaintQueue.Initialize(kRenderTargetPaintQueueCapacity);
         VirtualTextureStampQueue.Initialize(kVirtualTextureStampQueueCapacity);
     }
@@ -564,8 +452,6 @@ namespace Lumina
             EmplaceNewWorldSettings(EntityRegistry, SingletonEntity);
         }
         
-        LineBatcherComponent = &EntityRegistry.Emplace<FLineBatcherComponent>(SingletonEntity);
-        TriangleBatcherComponent = &EntityRegistry.Emplace<FTriangleBatcherComponent>(SingletonEntity);
         EntityRegistry.Emplace<FSingletonEntityTag>(SingletonEntity);
         EntityRegistry.Emplace<FHideInSceneOutliner>(SingletonEntity);
         
@@ -665,7 +551,7 @@ namespace Lumina
             }
         }
 
-        auto CameraView = EntityRegistry.View<SCameraComponent, ECS::Without<SDisabledTag>>();
+        auto CameraView = EntityRegistry.View<SCameraComponent, ECS::Without<SInheritedDisabledTag>>();
         CameraView.ForEach([&](ECS::FEntity Entity, const SCameraComponent& Camera)
         {
            if (Camera.bAutoActivate)
@@ -798,6 +684,10 @@ namespace Lumina
         if (Stage == EUpdateStage::FrameStart)
         {
             WorldSubsystems::Update(Subsystems, (float)DeltaTime);
+        }
+        else if (Stage == EUpdateStage::Paused)
+        {
+            WorldSubsystems::Update(Subsystems, (float)RealDeltaTime, /*bPaused*/ true);
         }
 
         // Every stage, since the editor and scripts change the settings in place between any two.
@@ -1273,10 +1163,17 @@ namespace Lumina
 
         THashMap<ECS::FEntity, ECS::FEntity> SourceToDuplicate;
 
+        // A level instance in the copy streams its own level, so the contents the original streamed in stay behind.
+        const SStreamedEntityComponent* FromStreamed = EntityRegistry.TryGet<SStreamedEntityComponent>(From);
+        const ECS::FEntity FromLevel = FromStreamed != nullptr ? FromStreamed->Instance : ECS::NullEntity;
+
         auto DuplicateRecursive = [&](this auto const& Self, ECS::FEntity Source, ECS::FEntity NewParent) -> ECS::FEntity
         {
             ECS::FEntity NewEntity = EntityRegistry.Create();
             SourceToDuplicate[Source] = NewEntity;
+
+            // A copy of a streamed entity is the caller's own, which the level's unload never takes.
+            const bool bFromLevel = EntityRegistry.HasAll<SStreamedEntityComponent>(Source);
 
             TVector<Lumina::ECS::FSparseSet*> CopiedStorages;
 
@@ -1294,6 +1191,11 @@ namespace Lumina
 
                 // Rigid bodies can't be bit-copied; re-emplaced below so on_construct fires fresh. A copy gets its own id.
                 if (ID == ECS::GetComponentTypeID<SRigidBodyComponent>() || ID == ECS::GetComponentTypeID<SEntityGuidComponent>())
+                {
+                    continue;
+                }
+                if (bFromLevel && (ID == ECS::GetComponentTypeID<SStreamedEntityComponent>() || ID == ECS::GetComponentTypeID<FTransientEntityTag>()
+                    || ID == ECS::GetComponentTypeID<FHideInSceneOutliner>()))
                 {
                     continue;
                 }
@@ -1333,7 +1235,11 @@ namespace Lumina
             // Attaching appends, so walking the children in order keeps the copy's sibling order.
             EntityRegistry.GetHierarchy().ForEachChild(Source, [&](ECS::FEntity Child)
             {
-                Self(Child, NewEntity);
+                const SStreamedEntityComponent* Streamed = EntityRegistry.TryGet<SStreamedEntityComponent>(Child);
+                if (Streamed == nullptr || Streamed->Instance == FromLevel)
+                {
+                    Self(Child, NewEntity);
+                }
             });
 
             return NewEntity;
@@ -2520,20 +2426,14 @@ namespace Lumina
         RenderScene->DrawBillboard(ResourceID, Location, Scale);
     }
 
-    FImmediateLineRenderer* CWorld::GetImmediateLines() const
+    FDebugDrawRenderer* CWorld::GetDebugDraw() const
     {
         if (IsSuspended() || RenderScene == nullptr)
         {
             return nullptr;
         }
 
-        return RenderScene->GetImmediateLines();
-    }
-
-    void CWorld::DrainDebugTextLines(TVector<FDebugTextLine>& Out)
-    {
-        Out = Move(DebugTextLines);
-        DebugTextLines.Reset();
+        return RenderScene->GetDebugDraw();
     }
 
     EUpdateStage CWorld::GetUpdateStage() const

@@ -4,6 +4,7 @@
 
 
 #include "Containers/Name.h"
+#include "Core/Object/ObjectConcepts.h"
 #include "Containers/String.h"
 #include "ModuleAPI.h"
 #include "Platform/GenericPlatform.h"
@@ -84,7 +85,7 @@ namespace Lumina::DragDrop
     // Returns the resolved CObject only on delivery of an asset that is-a Class, loading it lazily if needed.
     RUNTIME_API CObject* AcceptAssetOfClass(CClass* Class);
 
-    template <typename T>
+    template<Concept::IsACObject T>
     T* AcceptAsset()
     {
         return static_cast<T*>(AcceptAssetOfClass(T::StaticClass()));

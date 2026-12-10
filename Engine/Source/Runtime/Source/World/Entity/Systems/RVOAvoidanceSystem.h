@@ -52,7 +52,7 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Write<SRVOAgentComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Optional<ECS::Read<SCharacterPhysicsComponent>>, ECS::Optional<ECS::Read<SCharacterMovementComponent>>, ECS::Optional<ECS::Write<SCharacterControllerComponent>>> Avoiders;
-        ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SDisabledTag>> NavMeshes;
+        ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SInheritedDisabledTag>> NavMeshes;
         TRes<FSignificanceState> SignificanceState;
 
         FAvoidanceState State;

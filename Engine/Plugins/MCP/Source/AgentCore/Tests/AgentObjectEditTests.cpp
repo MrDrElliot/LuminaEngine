@@ -11,7 +11,7 @@ using namespace Lumina::Agent;
 namespace AgentObjectEditTestsInternal
 {
     // Reflection is off for this module, so every fixture is a type the engine already reflects, and a null owner takes the no-editor path.
-    template<typename T>
+    template<Concept::IsAReflectedStruct T>
     FObjectEditResult Set(T& Instance, FStringView Path, const FJsonValue& Value)
     {
         return SetObjectProperty(T::StaticStruct(), &Instance, nullptr, Path, Value, "Test Edit");

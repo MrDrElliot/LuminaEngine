@@ -216,7 +216,7 @@ namespace Lumina
         }
 
         // One pass over every folder for a whole batch, where RemoveEntity searches them per entity.
-        template <typename TPredicate>
+        template <std::predicate<ECS::FEntity&> TPredicate>
         void RemoveEntitiesIf(TPredicate&& ShouldRemove)
         {
             for (SSceneFolder& Folder : Folders)

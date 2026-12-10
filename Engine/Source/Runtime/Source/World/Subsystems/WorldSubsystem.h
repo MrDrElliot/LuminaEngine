@@ -34,6 +34,9 @@ namespace Lumina
         FUNCTION()
         virtual void OnUpdate(float DeltaTime) {}
 
+        // True for work that is not gameplay, such as streaming, which then updates in a paused world and the editor's too.
+        virtual bool UpdatesWhilePaused() const { return false; }
+
         // Runs before the registry and the systems are torn down, so the world is still readable.
         FUNCTION()
         virtual void OnTeardown() {}
@@ -65,7 +68,7 @@ namespace Lumina
         // Tears down the subsystems whose HostOnly, ClientOnly or Cosmetic no longer fits the world, after its net mode changed.
         RUNTIME_API void DropOutsideRealm(CWorld& World, TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems);
 
-        RUNTIME_API void Update(TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems, float DeltaTime);
+        RUNTIME_API void Update(TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems, float DeltaTime, bool bPaused = false);
 
         // Runs OnTeardown on each and empties the list.
         RUNTIME_API void DestroyAll(TVector<TStrongObjectPtr<CWorldSubsystem>>& Subsystems);

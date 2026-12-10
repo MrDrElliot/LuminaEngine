@@ -30,6 +30,7 @@ namespace Lumina::Math
     }
 
     template <typename T>
+        requires std::is_integral_v<T> || std::is_enum_v<T>
     [[nodiscard]] constexpr T AlignUp(T InV, uint64 InAlignment)
     {
         return T((static_cast<uint64>(InV) + InAlignment - 1) & ~(InAlignment - 1));

@@ -1090,7 +1090,7 @@ public abstract unsafe class QueryParam : SystemParam
     }
 }
 
-// A system field over every entity holding the named components, for example TQuery<Write<SVelocity>, Read<STransformComponent>, With<SPlayerTag>>. Filters follow the terms and stay out of the callback, and disabled entities are left out unless a term names SDisabledTag.
+// A system field over every entity holding the named components, for example TQuery<Write<SVelocity>, Read<STransformComponent>, With<SPlayerTag>>. Filters follow the terms and stay out of the callback, and disabled entities, and the descendants of disabled ones, are left out unless a term names SInheritedDisabledTag.
 public sealed class TQuery<T1> : QueryParam where T1 : struct, IQueryArg<T1>
 {
     private static readonly QueryArgInfo[] ArgList = { QueryArgInfo.Of<T1>() };

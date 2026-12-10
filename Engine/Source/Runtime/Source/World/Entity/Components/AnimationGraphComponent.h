@@ -104,14 +104,14 @@ namespace Lumina
         FInstancedStruct Parameters;
 
         /** Typed access to the parameter block; null when it isn't an instance of T. */
-        template<InstancableStruct T>
+        template<Concept::IsAReflectedStruct T>
         T* GetParameters()
         {
             EnsureParametersInitialized();
             return Parameters.GetMutablePtr<T>();
         }
 
-        template<InstancableStruct T>
+        template<Concept::IsAReflectedStruct T>
         const T* GetParameters() const
         {
             EnsureParametersInitialized();

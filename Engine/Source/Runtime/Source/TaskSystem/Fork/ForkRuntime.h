@@ -341,6 +341,7 @@ namespace Lumina::Jobs
     namespace ForkDetail
     {
         template<typename TFunc, typename... TArgs>
+            requires std::invocable<TFunc, TArgs...>
         auto MakeRoot(EJobPriority Band, TFunc&& Func, TArgs&&... Args)
         {
             FStack* Stack = BeginRoot();
@@ -363,6 +364,7 @@ namespace Lumina::Jobs
 
     // Runs Func(Args...) as a task on this thread, helping the pool until the whole tree finishes. Func may return TTask or plain work.
     template<typename TFunc, typename... TArgs>
+        requires std::invocable<TFunc, TArgs...>
     auto SyncWait(EJobPriority Band, TFunc&& Func, TArgs&&... Args)
     {
         using T = ForkDetail::TResultOf<std::decay_t<TFunc>, std::decay_t<TArgs>...>;
@@ -381,6 +383,7 @@ namespace Lumina::Jobs
     }
 
     template<typename TFunc, typename... TArgs>
+        requires std::invocable<TFunc, TArgs...>
     auto SyncWait(TFunc&& Func, TArgs&&... Args)
     {
         return SyncWait(EJobPriority::Normal, Forward<TFunc>(Func), Forward<TArgs>(Args)...);
@@ -388,6 +391,7 @@ namespace Lumina::Jobs
 
     // Queues Func(Args...) as a task and returns at once. Func and Args are copied into the task, so a capturing lambda is safe.
     template<typename TFunc, typename... TArgs>
+        requires std::invocable<TFunc, TArgs...>
     void Spawn(EJobPriority Band, TFunc&& Func, TArgs&&... Args)
     {
         auto Handle = ForkDetail::MakeRoot(Band, Forward<TFunc>(Func), Forward<TArgs>(Args)...);
@@ -488,6 +492,7 @@ namespace Lumina::Jobs
 
     // Spawn that signals Done once the whole task tree has finished, for code that starts work now and checks on it later.
     template<typename TFunc, typename... TArgs>
+        requires std::invocable<TFunc, TArgs...>
     void Spawn(EJobPriority Band, FTaskEvent& Done, TFunc&& Func, TArgs&&... Args)
     {
         auto Handle = ForkDetail::MakeRoot(Band, Forward<TFunc>(Func), Forward<TArgs>(Args)...);
@@ -498,6 +503,7 @@ namespace Lumina::Jobs
 
     // Spawn that holds Done open until the whole task tree has finished, for fanning several roots into one wait.
     template<typename TFunc, typename... TArgs>
+        requires std::invocable<TFunc, TArgs...>
     void Spawn(EJobPriority Band, FLatch& Done, TFunc&& Func, TArgs&&... Args)
     {
         Done.Add(1);

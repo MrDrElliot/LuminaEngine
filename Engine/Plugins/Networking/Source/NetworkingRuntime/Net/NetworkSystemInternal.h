@@ -14,11 +14,20 @@ namespace Lumina
     // What the network system's source files share with each other and with nothing else.
     namespace NetworkSystemInternal
     {
-        //~ NetEntityLifetime.cpp
+        //~ NetSubLevels.cpp
 
-        // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
-        void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
-        void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State, TVector<uint8>& Batch);
+        // Host, the levels streamed in before networking started, numbered after the map's own ids.
+        void AdoptStreamedLevels(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State);
+
+        // Client, places and loads each level the host streamed in whose instance can now be found.
+        void ProcessSubLevelRequests(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State);
+
+        // Host, true when Guid is a streamed level's, which records it for clients that load that level later.
+        bool RecordSubLevelDespawn(FNetWorldState& State, uint32 Guid);
+
+        // Host, a joiner loads the map fresh, so it is told each level streamed in since.
+        void SendSubLevelsToJoiner(FNetWorldState& State, FConnectionHandle Connection);
+        void ForgetSubLevelClient(FNetWorldState& State, uint32 Connection);
 
         //~ NetOwnership.cpp
 

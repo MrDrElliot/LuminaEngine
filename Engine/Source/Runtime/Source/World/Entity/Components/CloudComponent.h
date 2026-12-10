@@ -11,6 +11,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool WorldSingleton = true;
+
         /** When false, the cloud pass does not run. */
         PROPERTY(Editable, Category = "Clouds")
         bool bEnabled = true;

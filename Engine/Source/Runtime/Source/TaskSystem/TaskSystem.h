@@ -30,6 +30,9 @@ namespace Lumina::Jobs
         RUNTIME_API TTask<void> Split(FRangeThunk Thunk, void* Context, uint32 Begin, uint32 End, uint32 Grain, const char* CallSite);
 
         template<typename TFunc>
+        concept CRangeBody = std::invocable<TFunc&, const FRange&> || std::invocable<TFunc&, uint32, uint32> || std::invocable<TFunc&, uint32>;
+
+        template<CRangeBody TFunc>
         FORCEINLINE void InvokeRange(TFunc& Func, uint32 Start, uint32 End, uint32 Thread)
         {
             if constexpr (std::is_invocable_v<TFunc&, const FRange&>)
@@ -52,7 +55,7 @@ namespace Lumina::Jobs
             }
         }
 
-        template<typename TFunc>
+        template<CRangeBody TFunc>
         FRangeThunk MakeThunk()
         {
             return +[](void* Context, uint32 Start, uint32 End, uint32 Thread)
@@ -79,6 +82,7 @@ namespace Lumina::Jobs
 
     // Blocks until Func has run over [0, Num). Func takes (Index), (Index, Thread) or (const FRange&).
     template<typename TFunc>
+        requires ParallelDetail::CRangeBody<std::decay_t<TFunc>>
     void ParallelFor(uint32 Num, TFunc&& Func, uint32 MinRange = 0, EJobPriority Band = EJobPriority::Normal)
     {
         if (Num == 0)
@@ -91,6 +95,7 @@ namespace Lumina::Jobs
     }
 
     template<typename TFunc>
+        requires ParallelDetail::CRangeBody<std::decay_t<TFunc>>
     void ParallelForOrSerial(uint32 Num, uint32 MinNumToSplit, TFunc&& Func, uint32 MinRange = 0, EJobPriority Band = EJobPriority::Normal)
     {
         if (Num >= MinNumToSplit)
@@ -103,6 +108,8 @@ namespace Lumina::Jobs
 
     // Copies the items Keep accepts into Out in their original order, deciding in parallel so Keep may only read, with Mask as scratch the caller keeps.
     template<typename TItems, typename TOut, typename TMask, typename TPred>
+        requires std::predicate<TPred&, decltype(std::declval<const TItems&>()[0])>
+            && requires(TOut& Out, const TItems& Items, TMask& Mask) { Out.Reset(); Out.Add(Items[0]); Items.Num(); Mask.SetNum(0u); Mask[0] = 1; }
     void ParallelFilter(const TItems& Items, TOut& Out, TMask& Mask, TPred&& Keep, uint32 MinNumToSplit = 4096)
     {
         Out.Reset();
@@ -140,15 +147,14 @@ namespace Lumina::Jobs
         }
     }
 
-    template<typename TIterator, typename TFunc>
-        requires std::random_access_iterator<TIterator>
+    template<std::random_access_iterator TIterator, std::invocable<std::iter_reference_t<TIterator>> TFunc>
     void ParallelForEach(TIterator Begin, TIterator End, TFunc&& Func, EJobPriority Band = EJobPriority::Normal)
     {
         ParallelFor(static_cast<uint32>(End - Begin), [&](uint32 Index) { Func(*(Begin + Index)); }, 0, Band);
     }
 
     // The same loop as a task, for code already running inside one: co_await Jobs::Call(Jobs::ForEach(Num, Func)).
-    template<typename TFunc>
+    template<ParallelDetail::CRangeBody TFunc>
     TTask<void> ForEach(uint32 Num, TFunc Func, uint32 MinRange = 0)
     {
         if (Num == 0)

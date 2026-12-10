@@ -281,7 +281,7 @@ namespace Lumina
         if (bShowImpact && Collection->Pattern != EFracturePattern::Uniform && !bBreaking)
         {
             const float Radius = Math::Max(Math::Length(Collection->GetFractureData().SourceBounds.GetSize()) * 0.02f, 0.01f);
-            Debug->DrawSphere(GetImpactPoint(), Radius, FVector4(1.0f, 0.35f, 0.2f, 1.0f), 12, 2.0f, false);
+            Debug->DrawSphere(GetImpactPoint(), Radius, FVector4(1.0f, 0.35f, 0.2f, 1.0f), 2.0f, false);
         }
     }
 

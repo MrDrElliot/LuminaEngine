@@ -136,7 +136,7 @@ namespace Lumina
 
         // Tracked, so adds, removals and disabling all reach Sync as ticks and removal logs read against its cursor.
         ForEachKind([&](ESceneLightKind Kind) { WithComponentType(Kind, [&]<typename T>(T*) { Registry->TrackChanges<T>(); }); });
-        Registry->TrackChanges<SDisabledTag>();
+        Registry->TrackChanges<SInheritedDisabledTag>();
 
         bRescan = true;
     }

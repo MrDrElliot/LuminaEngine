@@ -336,7 +336,7 @@ namespace Lumina
         return false;
     }
 
-    template <typename TApply>
+    template <std::invocable<SMaterialParameterOverride&, uint16> TApply>
     bool CMaterialInstance::SetOverride(EMaterialParameterType Type, const FName& Name, TApply&& Apply)
     {
         if (!Material)

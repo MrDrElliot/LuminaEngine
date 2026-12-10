@@ -46,6 +46,12 @@ namespace Lumina
         // An entity's parent changed, which replication may need to observe.
         virtual void OnEntityAttachmentChanged(CWorld* World, ECS::FEntity Entity) {}
 
+        // A level instance copied its level in, Entities in level order, before the level's scripts ready.
+        virtual void OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities) {}
+
+        // A level instance is about to destroy what it brought in.
+        virtual void OnLevelUnloading(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities) {}
+
         //~ The gameplay surface scripts reach through. A world with no netcode answers as standalone.
 
         // This peer's connection id, 0 on the host and on a standalone world.

@@ -14,8 +14,7 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
         auto Transforms   = Registry.GetStorage<SGlobalTransformComponent>();
-        auto TriangleView = Registry.View<FTriangleBatcherComponent>();
-        auto WidgetView   = Registry.View<ECS::Write<SWidgetComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto WidgetView   = Registry.View<ECS::Write<SWidgetComponent>, ECS::Without<SInheritedDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
 
         #if USING(WITH_EDITOR)
@@ -24,7 +23,6 @@ namespace Lumina
 
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [=, this, &Frame]() -> Jobs::TTask<void>
         {
-            co_await Jobs::Fork([this, TriangleView]                                    { ExtractBatchedTriangles(TriangleView); });
             co_await Jobs::Fork([this, &Frame, WidgetView, Transforms]                  { ExtractWidgets(Frame, WidgetView, Transforms); });
             co_await Jobs::Fork([this, &Frame]                                          { ExtractText(Frame); });
             co_await Jobs::Fork([this, &Frame]                                          { ExtractSprites(Frame); });
@@ -34,16 +32,6 @@ namespace Lumina
             co_await Jobs::Fork([this, &Frame]                                          { ExtractDecals(Frame); });
             co_await Jobs::Call([this, &Frame]                                          { ExtractWater(Frame); });
             co_await Jobs::Join();
-        });
-    }
-
-    void FDefaultSceneRenderer::ExtractBatchedTriangles(const auto& TriangleBatcherView)
-    {
-        LUMINA_PROFILE_SECTION("Batched Triangle Processing");
-
-        TriangleBatcherView.ForEach([&](FTriangleBatcherComponent& TriangleBatcherComponent)
-        {
-            ProcessBatchedTriangles(TriangleBatcherComponent);
         });
     }
 
@@ -345,18 +333,18 @@ namespace Lumina
         #if USING(WITH_EDITOR)
         if (bRecordLightIcons)
         {
-            auto CameraView        = Registry.View<ECS::Read<SCameraComponent>, ECS::Without<SDisabledTag>, ECS::Without<FEditorComponent>>();
-            auto CharacterView     = Registry.View<ECS::Read<SCharacterControllerComponent>, ECS::Without<SDisabledTag>>();
-            auto SkyLightView      = Registry.View<ECS::Read<SSkyLightComponent>, ECS::Without<SDisabledTag>>();
-            auto ParticleView      = Registry.View<ECS::Read<SParticleSystemComponent>, ECS::Without<SDisabledTag>>();
-            auto AudioSourceView   = Registry.View<ECS::Read<SAudioSourceComponent>, ECS::Without<SDisabledTag>>();
-            auto AudioListenerView = Registry.View<ECS::Read<SAudioListenerComponent>, ECS::Without<SDisabledTag>>();
-            auto TerrainView       = Registry.View<ECS::Read<STerrainComponent>, ECS::Without<SDisabledTag>>();
-            auto LandformView      = Registry.View<ECS::Read<STerrainLandformComponent>, ECS::Without<SDisabledTag>>();
-            auto AreaView          = Registry.View<ECS::Read<STerrainAreaComponent>, ECS::Without<SDisabledTag>>();
-            auto TerrainSplineView = Registry.View<ECS::Read<STerrainSplineComponent>, ECS::Without<SDisabledTag>>();
-            auto ErosionView       = Registry.View<ECS::Read<STerrainErosionComponent>, ECS::Without<SDisabledTag>>();
-            auto PaintRuleView     = Registry.View<ECS::Read<STerrainPaintRuleComponent>, ECS::Without<SDisabledTag>>();
+            auto CameraView        = Registry.View<ECS::Read<SCameraComponent>, ECS::Without<SInheritedDisabledTag>, ECS::Without<FEditorComponent>>();
+            auto CharacterView     = Registry.View<ECS::Read<SCharacterControllerComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto SkyLightView      = Registry.View<ECS::Read<SSkyLightComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto ParticleView      = Registry.View<ECS::Read<SParticleSystemComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto AudioSourceView   = Registry.View<ECS::Read<SAudioSourceComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto AudioListenerView = Registry.View<ECS::Read<SAudioListenerComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto TerrainView       = Registry.View<ECS::Read<STerrainComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto LandformView      = Registry.View<ECS::Read<STerrainLandformComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto AreaView          = Registry.View<ECS::Read<STerrainAreaComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto TerrainSplineView = Registry.View<ECS::Read<STerrainSplineComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto ErosionView       = Registry.View<ECS::Read<STerrainErosionComponent>, ECS::Without<SInheritedDisabledTag>>();
+            auto PaintRuleView     = Registry.View<ECS::Read<STerrainPaintRuleComponent>, ECS::Without<SInheritedDisabledTag>>();
 
             Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch,
                 [this, &Frame, Transforms, CameraView, CharacterView, SkyLightView, ParticleView, AudioSourceView, AudioListenerView,
@@ -523,8 +511,7 @@ namespace Lumina
         Frame.Primitives.DebugTextBatch = {};
 #if !defined(LE_SHIPPING)
         {
-            TVector<FDebugTextLine> DebugLines;
-            World->DrainDebugTextLines(DebugLines);
+            const TVector<FDebugTextLine>& DebugLines = Frame.Primitives.DebugDraw.Text;
 
             CFont* DebugFont = CFontManager::Get().GetDefaultFont();
             const int32 DebugAtlasID = DebugFont ? DebugFont->GetAtlasResourceID() : -1;
@@ -538,6 +525,9 @@ namespace Lumina
                 const float MinReadablePxSize       = 8.0f;
                 const float MaxLocatedPxSize        = 64.0f;
                 const float Margin                  = 12.0f;
+                // In ems around the text, so the panel grows with the label.
+                const float PanelPadding            = 0.25f;
+                const uint32 PanelColor             = PackColor(FVector4(0.0f, 0.0f, 0.0f, 0.6f));
                 float       PenY                    = Margin + DebugTextTopInset;
                 const FVector2 DisplaySize((float)SceneViews[0].DisplaySize.x, (float)SceneViews[0].DisplaySize.y);
 
@@ -573,8 +563,25 @@ namespace Lumina
                     }
 
                     const uint32 Color = PackColor(Line.Color);
-                    if (DebugFont->ShapeText(Line.Text, Align, Align, 1.0f, DebugShaped))
+                    if (DebugFont->ShapeText(Line.Text, Align, Align, 1.0f, DebugShaped) && !DebugShaped.IsEmpty())
                     {
+                        if (Line.bBackground)
+                        {
+                            FVector2 Min(TNumericLimits<float>::Max());
+                            FVector2 Max(-TNumericLimits<float>::Max());
+                            for (const FShapedGlyph& S : DebugShaped)
+                            {
+                                Min = Math::Min(Min, FVector2(S.Min.x, -S.Max.y));
+                                Max = Math::Max(Max, FVector2(S.Max.x, -S.Min.y));
+                            }
+
+                            FGPUGlyph& Panel = Frame.Primitives.DebugTextGlyphs.EmplaceGetRef();
+                            Panel.PlaneMin  = Origin + (Min - FVector2(PanelPadding)) * LinePxSize;
+                            Panel.PlaneMax  = Origin + (Max + FVector2(PanelPadding)) * LinePxSize;
+                            Panel.ColorPack = PanelColor;
+                            Panel.Flags     = GLYPH_FLAG_SOLID;
+                        }
+
                         for (const FShapedGlyph& S : DebugShaped)
                         {
                             FGPUGlyph& G = Frame.Primitives.DebugTextGlyphs.EmplaceGetRef();

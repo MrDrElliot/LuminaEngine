@@ -96,7 +96,7 @@ namespace Lumina::ECS
         RUNTIME_API void Compact();
 
         // Every live entity carrying none of the listed components, which is how a save skips editor-only ones.
-        template<CComponent... TExcluded, typename TFunc>
+        template<CComponent... TExcluded, std::invocable<FEntity> TFunc>
         void ForEachEntityExcept(TFunc&& Func)
         {
             ForEachEntity([&](FEntity Entity)
@@ -108,7 +108,7 @@ namespace Lumina::ECS
             });
         }
 
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         void ForEachEntity(TFunc&& Func) const
         {
             for (int32 Index = 0; Index < EntityRecords.Num(); ++Index)
@@ -257,26 +257,26 @@ namespace Lumina::ECS
         }
 
         // Several at once, for structured bindings: auto [Position, Velocity] = Registry.Get<ECS::Write<SPos>, ECS::Read<SVel>>(Entity).
-        template<typename T0, typename T1, typename... TRest>
+        template<CViewComponent T0, CViewComponent T1, CViewComponent... TRest>
         NODISCARD FORCEINLINE auto Get(FEntity Entity)
         {
             return TTuple<decltype(Get<T0>(Entity)), decltype(Get<T1>(Entity)), decltype(Get<TRest>(Entity))...>(Get<T0>(Entity), Get<T1>(Entity), Get<TRest>(Entity)...);
         }
 
-        template<typename T0, typename T1, typename... TRest>
+        template<CViewComponent T0, CViewComponent T1, CViewComponent... TRest>
         NODISCARD FORCEINLINE auto Get(FEntity Entity) const
         {
             return TTuple<decltype(Get<T0>(Entity)), decltype(Get<T1>(Entity)), decltype(Get<TRest>(Entity))...>(Get<T0>(Entity), Get<T1>(Entity), Get<TRest>(Entity)...);
         }
 
         // Null where the entity lacks that component.
-        template<typename T0, typename T1, typename... TRest>
+        template<CViewComponent T0, CViewComponent T1, CViewComponent... TRest>
         NODISCARD FORCEINLINE auto TryGet(FEntity Entity)
         {
             return TTuple<decltype(TryGet<T0>(Entity)), decltype(TryGet<T1>(Entity)), decltype(TryGet<TRest>(Entity))...>(TryGet<T0>(Entity), TryGet<T1>(Entity), TryGet<TRest>(Entity)...);
         }
 
-        template<typename T0, typename T1, typename... TRest>
+        template<CViewComponent T0, CViewComponent T1, CViewComponent... TRest>
         NODISCARD FORCEINLINE auto TryGet(FEntity Entity) const
         {
             return TTuple<decltype(TryGet<T0>(Entity)), decltype(TryGet<T1>(Entity)), decltype(TryGet<TRest>(Entity))...>(TryGet<T0>(Entity), TryGet<T1>(Entity), TryGet<TRest>(Entity)...);
@@ -308,7 +308,7 @@ namespace Lumina::ECS
 
         // Fires OnUpdate after the caller has written through the returned reference.
         template<CDataComponent T>
-        T& Patch(FEntity Entity, auto&&... Mutators)
+        T& Patch(FEntity Entity, std::invocable<T&> auto&&... Mutators)
         {
             const TComponentStorage<T> Storage = GetStorage<T>();
             DEBUG_ASSERT(Storage.Contains(Entity), "Patch on a component the entity does not have");
@@ -459,7 +459,7 @@ namespace Lumina::ECS
         }
 
         // Orders T's pool by Compare(const T&, const T&); an owned pool sorts its group front through every owned pool and its tail alone, so the group stays packed and aligned.
-        template<CDataComponent T, typename TCompare>
+        template<CDataComponent T, std::predicate<const T&, const T&> TCompare>
         void Sort(TCompare Compare)
         {
             const TComponentStorage<T> Storage = FindStorage<T>();
@@ -511,6 +511,7 @@ namespace Lumina::ECS
 
         // Off by default, which orphans the children of a destroyed entity instead of destroying them.
         void SetDestroyDescendantsWithParent(bool bEnable) { bDestroyDescendantsWithParent = bEnable; }
+        NODISCARD bool DestroysDescendantsWithParent() const { return bDestroyDescendantsWithParent; }
 
         // Fires for an entity whose parent changed and for each surviving parent that gained or lost a child.
         NODISCARD FComponentSignal& OnHierarchyChanged() { return HierarchyChanged; }
@@ -544,7 +545,7 @@ namespace Lumina::ECS
         // Bevy's required components, inserted default-constructed and transitively before the requiring one's construct signal, so its hooks see them.
         RUNTIME_API void InsertRequired(FComponentTypeID TypeID, FEntity Entity);
 
-        template<typename T>
+        template<CComponent T>
         FORCEINLINE void InsertRequiredOf(FEntity Entity)
         {
             if constexpr (TComponentTraits<T>::bHasRequired)
@@ -587,15 +588,15 @@ namespace Lumina::ECS
 
         template<typename Self> NODISCARD FORCEINLINE auto& Ctx(this Self&& S) { return S.Context; }
 
-        template<typename T, typename... TArgs>
+        template<CContextValue T, typename... TArgs>
         T& EmplaceSingleton(TArgs&&... Args) { return Context.Emplace<T>(Forward<TArgs>(Args)...); }
 
-        template<typename T> NODISCARD FORCEINLINE T& GetSingleton() { return Context.Get<T>(); }
-        template<typename T> NODISCARD FORCEINLINE const T& GetSingleton() const { return Context.Get<T>(); }
-        template<typename T> NODISCARD FORCEINLINE T* TryGetSingleton() { return Context.Find<T>(); }
-        template<typename T> NODISCARD FORCEINLINE const T* TryGetSingleton() const { return Context.Find<T>(); }
-        template<typename T> NODISCARD FORCEINLINE bool HasSingleton() const { return Context.Contains<T>(); }
-        template<typename T> bool EraseSingleton() { return Context.Erase<T>(); }
+        template<CContextValue T> NODISCARD FORCEINLINE T& GetSingleton() { return Context.Get<T>(); }
+        template<CContextValue T> NODISCARD FORCEINLINE const T& GetSingleton() const { return Context.Get<T>(); }
+        template<CContextValue T> NODISCARD FORCEINLINE T* TryGetSingleton() { return Context.Find<T>(); }
+        template<CContextValue T> NODISCARD FORCEINLINE const T* TryGetSingleton() const { return Context.Find<T>(); }
+        template<CContextValue T> NODISCARD FORCEINLINE bool HasSingleton() const { return Context.Contains<T>(); }
+        template<CContextValue T> bool EraseSingleton() { return Context.Erase<T>(); }
 
 
         //~ Signals
@@ -605,6 +606,9 @@ namespace Lumina::ECS
 
         NODISCARD FComponentSignal& OnEntityCreated()   { return EntityCreated; }
         NODISCARD FComponentSignal& OnEntityDestroyed() { return EntityDestroyed; }
+
+        // True while Entity's destroy runs, which is when its component signals see its children already gone.
+        NODISCARD bool IsDestroying(FEntity Entity) const { return DestroyingEntities.Contains(Entity); }
 
 
         //~ Views
@@ -664,6 +668,11 @@ namespace Lumina::ECS
         }
 
         RUNTIME_API void CreateStorage(FComponentTypeID TypeID);
+
+        // Gives Root and every descendant whose state moved the disabling component exactly when it or an ancestor holds the source. Removing is a source holder losing it.
+        void RefreshDisabledSubtree(FEntity Root, FEntity Removing = FEntity());
+        static void OnDisablingSourceAdded(FRegistry& Registry, FEntity Entity);
+        static void OnDisablingSourceRemoved(FRegistry& Registry, FEntity Entity);
         RUNTIME_API void PermuteDense(TSpan<FSparseSet* const> Sets, int32 Begin, TSpan<int32> Order);
         void CheckPoolTableThread();
         RUNTIME_API FSparseSet* AssureNamedStorage(FComponentTypeID TypeID, const FName& Name);

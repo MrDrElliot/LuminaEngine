@@ -180,7 +180,7 @@ namespace Lumina
         float DriverBase     = 0.0f;
         float DriverDistance = std::numeric_limits<float>::max();
 
-        Registry.View<ECS::Read<SGroundFogComponent>, ECS::Without<SDisabledTag>>().ForEach([&](ECS::FEntity Entity, const SGroundFogComponent& Fog)
+        Registry.View<ECS::Read<SGroundFogComponent>, ECS::Without<SInheritedDisabledTag>>().ForEach([&](ECS::FEntity Entity, const SGroundFogComponent& Fog)
         {
             if (!Fog.bEnabled || Fog.Thickness <= 0.0f || Fog.VisibilityDistance <= 0.0f)
             {
@@ -285,7 +285,7 @@ namespace Lumina
         Sim.bSettle      = Out.bReset ? 1u : 0u;
 
         const float BandMiddle = DriverBase + Driver->Thickness * 0.5f;
-        Registry.View<ECS::Read<SGroundFogForceComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>().ForEach(
+        Registry.View<ECS::Read<SGroundFogForceComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SInheritedDisabledTag>>().ForEach(
             [&](const SGroundFogForceComponent& Force, const SGlobalTransformComponent& Transform)
         {
             const FVector3 Location = Frame.Origin.ToRender(Transform.GetLocation());

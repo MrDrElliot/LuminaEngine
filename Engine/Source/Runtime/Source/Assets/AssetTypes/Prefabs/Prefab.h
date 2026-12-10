@@ -104,10 +104,6 @@ namespace Lumina
         // Per-instance tracking, which belongs to a placed copy and must never be captured into an asset.
         NODISCARD static bool IsInstanceTrackingComponent(uint32 ID);
 
-        // Deep copy that remaps relationships and entity handles, clearing any that escape the copied set.
-        static void CopyRegistry(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
-            const TVector<ECS::FEntity>* SourceEntities = nullptr,
-            bool(*ExtraSkipStorage)(uint32) = nullptr);
 
         // A variant owns no authored registry, so Registry is resolved from ParentPrefab plus the delta below.
 

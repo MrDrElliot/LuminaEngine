@@ -14,7 +14,16 @@
 
 namespace Lumina
 {
-    template<typename T, int N>
+    struct FHalf;
+
+    namespace Concept
+    {
+        // A vector, matrix or quaternion component, where FHalf is a storage-only scalar that computes in float.
+        template<typename T>
+        concept IsAMathScalar = std::is_arithmetic_v<T> || std::is_same_v<T, FHalf>;
+    }
+
+    template<Concept::IsAMathScalar T, int N>
     requires (N > 0)
     struct TVec
     {
@@ -41,7 +50,7 @@ namespace Lumina
         constexpr const T& operator[](int i) const { return Data[i]; }
     };
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     struct TVec<T, 2>
     {
         using ScalarType = T;
@@ -75,7 +84,7 @@ namespace Lumina
         constexpr TVec(const TVec<T, 4>& V) : x(V.x), y(V.y) {}
 
         // Cross-precision conversion (implicit).
-        template<typename U>
+        template<Concept::IsAMathScalar U>
         constexpr TVec(const TVec<U, 2>& V) : x(T(V.x)), y(T(V.y)) {}
 
         // Named members in constant evaluation, which may not read an inactive union member; the array at runtime, which a switch would branch on.
@@ -97,7 +106,7 @@ namespace Lumina
         }
     };
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     struct TVec<T, 3>
     {
         using ScalarType = T;
@@ -131,7 +140,7 @@ namespace Lumina
         constexpr TVec(const TVec<T, 2>& XY, T InZ) : x(XY.x), y(XY.y), z(InZ) {}
         constexpr TVec(const TVec<T, 4>& V) : x(V.x), y(V.y), z(V.z) {} // implicit truncate
 
-        template<typename U>
+        template<Concept::IsAMathScalar U>
         constexpr TVec(const TVec<U, 3>& V) : x(T(V.x)), y(T(V.y)), z(T(V.z)) {}
 
         constexpr T& operator[](int i)
@@ -156,7 +165,7 @@ namespace Lumina
         constexpr T Forward() const { return z; }
     };
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     struct TVec<T, 4>
     {
         using ScalarType = T;
@@ -193,7 +202,7 @@ namespace Lumina
         constexpr TVec(const TVec<T, 3>& XYZ, T InW) : x(XYZ.x), y(XYZ.y), z(XYZ.z), w(InW) {}
         constexpr TVec(const TVec<T, 2>& XY, T InZ, T InW) : x(XY.x), y(XY.y), z(InZ), w(InW) {}
 
-        template<typename U>
+        template<Concept::IsAMathScalar U>
         constexpr TVec(const TVec<U, 4>& V) : x(T(V.x)), y(T(V.y)), z(T(V.z)), w(T(V.w)) {}
 
         constexpr T& operator[](int i)
@@ -225,13 +234,13 @@ namespace Lumina
     // Scalar operand is non-deduced (type_identity_t) so `v * 2` works when T is float.
 
     #define LUMINA_VEC_BINARY_OP(Op)                                                                   \
-        template<typename T, int N>                                                                    \
+        template<Concept::IsAMathScalar T, int N>                                                                    \
         constexpr TVec<T, N> operator Op (const TVec<T, N>& A, const TVec<T, N>& B)                     \
         { TVec<T, N> R{}; for (int i = 0; i < N; ++i) { R[i] = A[i] Op B[i]; } return R; }                \
-        template<typename T, int N>                                                                    \
+        template<Concept::IsAMathScalar T, int N>                                                                    \
         constexpr TVec<T, N> operator Op (const TVec<T, N>& A, std::type_identity_t<T> S)               \
         { TVec<T, N> R{}; for (int i = 0; i < N; ++i) { R[i] = A[i] Op S; } return R; }                   \
-        template<typename T, int N>                                                                    \
+        template<Concept::IsAMathScalar T, int N>                                                                    \
         constexpr TVec<T, N> operator Op (std::type_identity_t<T> S, const TVec<T, N>& B)               \
         { TVec<T, N> R{}; for (int i = 0; i < N; ++i) { R[i] = S Op B[i]; } return R; }
 
@@ -242,10 +251,10 @@ namespace Lumina
     #undef LUMINA_VEC_BINARY_OP
 
     #define LUMINA_VEC_ASSIGN_OP(Op)                                                                   \
-        template<typename T, int N>                                                                    \
+        template<Concept::IsAMathScalar T, int N>                                                                    \
         constexpr TVec<T, N>& operator Op (TVec<T, N>& A, const TVec<T, N>& B)                          \
         { for (int i = 0; i < N; ++i) { A[i] Op B[i]; } return A; }                                     \
-        template<typename T, int N>                                                                    \
+        template<Concept::IsAMathScalar T, int N>                                                                    \
         constexpr TVec<T, N>& operator Op (TVec<T, N>& A, std::type_identity_t<T> S)                    \
         { for (int i = 0; i < N; ++i) { A[i] Op S; } return A; }
 
@@ -255,7 +264,7 @@ namespace Lumina
     LUMINA_VEC_ASSIGN_OP(/=)
     #undef LUMINA_VEC_ASSIGN_OP
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     constexpr TVec<T, N> operator-(const TVec<T, N>& V)
     {
         TVec<T, N> R{};
@@ -263,14 +272,14 @@ namespace Lumina
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     constexpr bool operator==(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         for (int i = 0; i < N; ++i) { if (A[i] != B[i]) { return false; } }
         return true;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     constexpr bool operator!=(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         return !(A == B);

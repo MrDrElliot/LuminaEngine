@@ -139,16 +139,14 @@ namespace Lumina
 
                 if (!RT.DebugSurface.IsEmpty())
                 {
-                    // The batcher takes ownership, so the cache is copied rather than moved out of.
-                    TVector<FSimpleElementVertex> Frame(RT.DebugSurface);
-                    Context.DrawDebugSolidTriangles(Move(Frame), ESolidDrawMode::Translucent, -1.0f);
+                    Context.Debug().DrawSolidTriangles(RT.DebugSurface, EDebugFillMode::Translucent);
                 }
             }
 
             if (CVarNavDebugBounds.GetValue())
             {
-                Context.DrawDebugBox(Comp.Center, Comp.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f),
-                    FVector4(1.0f, 0.85f, 0.10f, 1.0f), 4.0f, -1.0f);
+                Context.Debug().DrawBox(Comp.Center, Comp.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f),
+                    FVector4(1.0f, 0.85f, 0.10f, 1.0f), 4.0f, true, -1.0f);
             }
 
             // Modifiers are authored, not baked, so they draw from their components rather than the navmesh.
@@ -162,7 +160,7 @@ namespace Lumina
                     const FVector3 Scale = WT.GetScale();
                     const FVector3 Center = WT.TransformPosition(Modifier.Offset);
                     const FVector3 Half(Modifier.Extents.x * std::fabs(Scale.x), Modifier.Extents.y * std::fabs(Scale.y), Modifier.Extents.z * std::fabs(Scale.z));
-                    Context.DrawDebugBox(Center, Half, WT.GetRotation(), NavAreaColor((uint8)Modifier.Area), 3.0f, -1.0f);
+                    Context.Debug().DrawBox(Center, Half, WT.GetRotation(), NavAreaColor((uint8)Modifier.Area), 3.0f, true, -1.0f);
                 });
             }
 
@@ -173,7 +171,7 @@ namespace Lumina
                 {
                     const FVector3 Center = (T.Min + T.Max) * 0.5f;
                     const FVector3 Half   = (T.Max - T.Min) * 0.5f;
-                    Context.DrawDebugBox(Center, Half, FQuat(1.0f, 0.0f, 0.0f, 0.0f), TileColor, 4.0f, -1.0f);
+                    Context.Debug().DrawBox(Center, Half, FQuat(1.0f, 0.0f, 0.0f, 0.0f), TileColor, 4.0f, true, -1.0f);
                 });
             }
 
@@ -185,9 +183,9 @@ namespace Lumina
                     FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(0.05f, 1.0f, 0.15f, 1.0f);
                     Color *= FVector4(0.6f, 0.6f, 0.6f, 1.0f);
                     constexpr float Thickness = 1.0f;
-                    Context.DrawDebugLine(A + Lift, B + Lift, Color, Thickness, -1.0f);
-                    Context.DrawDebugLine(B + Lift, C + Lift, Color, Thickness, -1.0f);
-                    Context.DrawDebugLine(C + Lift, A + Lift, Color, Thickness, -1.0f);
+                    Context.Debug().DrawLine(A + Lift, B + Lift, Color, Thickness, true, -1.0f);
+                    Context.Debug().DrawLine(B + Lift, C + Lift, Color, Thickness, true, -1.0f);
+                    Context.Debug().DrawLine(C + Lift, A + Lift, Color, Thickness, true, -1.0f);
                 });
             }
 
@@ -197,7 +195,7 @@ namespace Lumina
                 Mesh.ForEachBoundaryEdge([&Context, &Lift, bColorByArea](const FVector3& A, const FVector3& B, uint8 Area)
                 {
                     const FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(0.0f, 0.95f, 1.0f, 1.0f);
-                    Context.DrawDebugLine(A + Lift, B + Lift, Color, 3.0f, -1.0f);
+                    Context.Debug().DrawLine(A + Lift, B + Lift, Color, 3.0f, true, -1.0f);
                 });
             }
 
@@ -208,8 +206,8 @@ namespace Lumina
                 // Boundary endpoints == poly vertices == the "intersections" users want to see.
                 Mesh.ForEachBoundaryEdge([&Context, R, VColor, &Lift](const FVector3& A, const FVector3& B, uint8)
                 {
-                    Context.DrawDebugSphere(A + Lift, R, VColor, 8, 4.0f, -1.0f);
-                    Context.DrawDebugSphere(B + Lift, R, VColor, 8, 4.0f, -1.0f);
+                    Context.Debug().DrawSphere(A + Lift, R, VColor, 4.0f, true, -1.0f);
+                    Context.Debug().DrawSphere(B + Lift, R, VColor, 4.0f, true, -1.0f);
                 });
             }
 
@@ -220,7 +218,7 @@ namespace Lumina
                 {
                     const FVector3 C0 = (A + B + C) * (1.0f / 3.0f) + Lift;
                     const FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(1.0f, 1.0f, 1.0f, 1.0f);
-                    Context.DrawDebugSphere(C0, R, Color, 6, 4.0f, -1.0f);
+                    Context.Debug().DrawSphere(C0, R, Color, 4.0f, true, -1.0f);
                 });
             }
 
@@ -233,10 +231,10 @@ namespace Lumina
                     const float Len = Math::Length(Dir);
                     if (Len > 1e-4f)
                     {
-                        Context.DrawDebugArrow(A + Lift, Dir / Len, Len, LinkColor, 2.5f, -1.0f, 0.25f);
+                        Context.Debug().DrawArrow(A + Lift, Dir / Len, Len, LinkColor, 2.5f, true, -1.0f, 0.25f);
                     }
-                    Context.DrawDebugSphere(A + Lift, 0.15f, LinkColor, 10, 4.0f, -1.0f);
-                    Context.DrawDebugSphere(B + Lift, 0.15f, LinkColor, 10, 4.0f, -1.0f);
+                    Context.Debug().DrawSphere(A + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
+                    Context.Debug().DrawSphere(B + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
                 });
             }
         }
@@ -1589,7 +1587,7 @@ namespace Lumina
                 (WatchSourceComponent<TComponents>(Registry, Sources, bWatch), ...);
             }(ECS::TTypeList<SBoxColliderComponent, SSphereColliderComponent, SMeshColliderComponent, SCapsuleColliderComponent, SCylinderColliderComponent,
                 SCharacterPhysicsComponent, STerrainColliderComponent, STerrainComponent, SStaticMeshComponent, SDynamicMeshColliderComponent,
-                SCompoundColliderComponent, SNavModifierComponent, SNavLinkComponent, SFoliageComponent, SRigidBodyComponent, SDisabledTag>{});
+                SCompoundColliderComponent, SNavModifierComponent, SNavLinkComponent, SFoliageComponent, SRigidBodyComponent, SInheritedDisabledTag>{});
         }
 
         void AddSourceRecord(FNavSourceTracker& Sources, FNavSourceEntry&& Entry)
@@ -1735,7 +1733,7 @@ namespace Lumina
 
         // Spread over the workers since a streamed world carries tens of thousands, and only a version not seen last poll reaches IsStale.
         template<typename T, typename FnVersion, typename FnStale>
-        void QueueStaleSources(const ECS::TQuery<ECS::Read<T>, ECS::Allow<SDisabledTag>>& Pool, FNavSourceTracker& Sources, TVector<FPolledVersion>& Polled, THashSet<ECS::FEntity>& Work,
+        void QueueStaleSources(const ECS::TQuery<ECS::Read<T>, ECS::Allow<SInheritedDisabledTag>>& Pool, FNavSourceTracker& Sources, TVector<FPolledVersion>& Polled, THashSet<ECS::FEntity>& Work,
                                FnVersion&& Version, FnStale&& IsStale)
         {
             const auto View = Pool.View();
@@ -2826,12 +2824,12 @@ namespace Lumina
             {
                 const bool bGoal = (i + 1 == Path.Corners.Num());
                 const FVector4 SphColor = bGoal ? FVector4(1.0f, 1.0f, 1.0f, 1.0f) : Color;
-                World->GetDebugInterface()->DrawSphere(Path.Corners[i] + LiftV, bGoal ? R * 1.6f : R, SphColor, 10, 1.0f, true, Duration);
+                World->GetDebugInterface()->DrawSphere(Path.Corners[i] + LiftV, bGoal ? R * 1.6f : R, SphColor, 1.0f, true, Duration);
             }
             // Partial paths are easy to misread; flag them with a red marker on the last corner.
             if (Path.bPartial)
             {
-                World->GetDebugInterface()->DrawSphere(Path.Corners.Last() + LiftV, 0.25f, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 12, 1.0f, true, Duration);
+                World->GetDebugInterface()->DrawSphere(Path.Corners.Last() + LiftV, 0.25f, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 1.0f, true, Duration);
             }
         }
 

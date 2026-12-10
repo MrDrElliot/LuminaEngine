@@ -49,6 +49,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool WorldSingleton = true;
+
         /** When false, EnvironmentPass is skipped; HDR target stays at its clear value. */
         PROPERTY(Editable, Category = "Sky")
         bool bRenderSky = true;

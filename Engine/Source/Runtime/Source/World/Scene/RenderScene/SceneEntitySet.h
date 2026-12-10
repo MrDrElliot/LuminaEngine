@@ -60,7 +60,7 @@ namespace Lumina
             Detach();
             Registry = &InRegistry;
             Registry->TrackChanges<FComponent>();
-            Registry->TrackChanges<SDisabledTag>();
+            Registry->TrackChanges<SInheritedDisabledTag>();
         }
 
         void Detach()

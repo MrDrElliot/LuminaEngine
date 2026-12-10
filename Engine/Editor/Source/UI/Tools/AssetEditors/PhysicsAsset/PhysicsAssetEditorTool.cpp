@@ -80,7 +80,7 @@ namespace Lumina
         return Angle > 1e-6f ? Math::AngleAxis(Angle, RotationVector / Angle) * FVector3(0.0f, 0.0f, 1.0f) : FVector3(0.0f, 0.0f, 1.0f);
     }
 
-    static void DrawSwingCone(IPrimitiveDrawInterface& Draw, const FVector3& Pivot, const FQuat& Frame, float Swing1, float Swing2, float Length,
+    static void DrawSwingCone(FWorldDebugInterface& Draw, const FVector3& Pivot, const FQuat& Frame, float Swing1, float Swing2, float Length,
                               const FVector4& Color, float Thickness)
     {
         constexpr int32 Segments = 32;
@@ -616,12 +616,12 @@ namespace Lumina
             case ERagdollBodyShape::Capsule:
                 {
                     const FVector3 Axis = Math::Normalize(FVector3(BodyMatrix[1]));
-                    World->GetDebugInterface()->DrawCapsule(Center - Axis * Body.HalfHeight, Center + Axis * Body.HalfHeight, Body.Radius, Color, 16, Thickness, false);
+                    World->GetDebugInterface()->DrawCapsule(Center - Axis * Body.HalfHeight, Center + Axis * Body.HalfHeight, Body.Radius, Color, Thickness, false);
                 }
                 break;
 
             case ERagdollBodyShape::Sphere:
-                World->GetDebugInterface()->DrawSphere(Center, Body.Radius, Color, 16, Thickness, false);
+                World->GetDebugInterface()->DrawSphere(Center, Body.Radius, Color, Thickness, false);
                 break;
 
             case ERagdollBodyShape::Box:
@@ -687,7 +687,7 @@ namespace Lumina
         }
 
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
-        IPrimitiveDrawInterface& Draw = *World->GetDebugInterface();
+        FWorldDebugInterface& Draw = *World->GetDebugInterface();
         const CEditorColorSettings& Palette = EditorColors::Palette();
         const float Scale = GetPreviewScale();
 
@@ -721,12 +721,12 @@ namespace Lumina
             // Arcs about the limb, zero along the frame's X axis where DrawArc starts.
             const FVector3 TwistAxis = Frame * FVector3(0.0f, 0.0f, 1.0f);
             const FVector3 ArcCenter = Pivot + TwistAxis * Length;
-            Draw.DrawArc(ArcCenter, TwistAxis, Length * HardTwistArcShare, -Limits.x, 2.0f * Limits.x, HardColor, 24, Thickness, false);
+            Draw.DrawArc(ArcCenter, TwistAxis, Length * HardTwistArcShare, -Limits.x, 2.0f * Limits.x, HardColor, Thickness, false);
 
             if (Constraint.bSoftLimits)
             {
                 DrawSwingCone(Draw, Pivot, Frame, Limits.y * SoftStart, Limits.z * SoftStart, Length, SoftColor, Thickness);
-                Draw.DrawArc(ArcCenter, TwistAxis, Length * SoftTwistArcShare, -Limits.x * SoftStart, 2.0f * Limits.x * SoftStart, SoftColor, 24, Thickness, false);
+                Draw.DrawArc(ArcCenter, TwistAxis, Length * SoftTwistArcShare, -Limits.x * SoftStart, 2.0f * Limits.x * SoftStart, SoftColor, Thickness, false);
             }
         }
     }
@@ -1045,7 +1045,7 @@ namespace Lumina
         Scene->AddForceAtTarget(GrabbedTarget, Force, AttachPoint);
 
         World->GetDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
-        World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 10, 2.0f, false);
+        World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
     }
 
     FMatrix4 FPhysicsAssetEditorTool::GetGizmoMatrix()
@@ -1441,7 +1441,7 @@ namespace Lumina
 
             const bool bHasBody = GetAsset<CPhysicsAsset>()->FindBodyIndex(Resource->GetBone(i).Name) != Constants::kIndexNone;
             World->GetDebugInterface()->DrawSphere(Position, bHasBody ? 0.03f : 0.015f,
-                bHasBody ? BodyColor : FVector4(0.5f, 0.5f, 0.55f, 1.0f), 8, 2.0f, false);
+                bHasBody ? BodyColor : FVector4(0.5f, 0.5f, 0.55f, 1.0f), 2.0f, false);
 
             const int32 ParentIndex = Resource->GetBone(i).ParentIndex;
             if (ParentIndex != Constants::kIndexNone)

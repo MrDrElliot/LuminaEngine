@@ -174,7 +174,7 @@ namespace Lumina
             return Bit;
         };
 
-        auto CapturesView = Registry.View<ECS::Read<SViewCaptureComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
+        auto CapturesView = Registry.View<ECS::Read<SViewCaptureComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SInheritedDisabledTag>>();
         CapturesView.ForEach([&](ECS::FEntity Entity, const SViewCaptureComponent& Capture, const SGlobalTransformComponent& Transform)
         {
             FViewCaptureState& State = ViewCaptureStates.FindOrAdd(Entity);

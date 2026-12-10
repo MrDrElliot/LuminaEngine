@@ -347,6 +347,7 @@ namespace Lumina
         RUNTIME_API void HoldUnsaved(CObject* Object);
 
         template<typename T>
+        requires requires(T& String) { String += ".lasset"; }
         static void AddPackageExt(T& String)
         {
             String += ".lasset";

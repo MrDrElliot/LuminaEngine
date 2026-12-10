@@ -20,6 +20,6 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Write<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Write<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
     };
 }

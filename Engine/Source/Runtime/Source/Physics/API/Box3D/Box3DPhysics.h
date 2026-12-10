@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    class FImmediateLineRenderer;
+    class FDebugDrawRenderer;
     class CWorld;
     struct FDebugDrawState;
 }
@@ -32,7 +32,7 @@ namespace Lumina::Physics
         void DrawWorld(b3WorldId WorldId, CWorld* InWorld);
 
         FORCEINLINE void SetDrawDuration(float InDuration) { Duration = InDuration; }
-        FORCEINLINE void SetImmediateSink(FImmediateLineRenderer* InLines) { Lines = InLines; }
+        FORCEINLINE void SetImmediateSink(FDebugDrawRenderer* InLines) { Lines = InLines; }
         FORCEINLINE void SetWorld(CWorld* InWorld) { World = InWorld; }
 
         void Line(const FVector3& From, const FVector3& To, uint32 PackedColor);
@@ -54,7 +54,7 @@ namespace Lumina::Physics
 
         double Duration = 0.0;
         CWorld* World = nullptr;
-        FImmediateLineRenderer* Lines = nullptr;
+        FDebugDrawRenderer* Lines = nullptr;
 
         // Valid only for the DrawWorld call that published it.
         const FDebugDrawState* DrawState = nullptr;

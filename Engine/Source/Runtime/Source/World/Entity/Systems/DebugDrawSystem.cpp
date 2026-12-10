@@ -1,7 +1,7 @@
 #include "RuntimePCH.h"
 #include "DebugDrawSystem.h"
 #include "Core/Console/ConsoleVariable.h"
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -79,7 +79,7 @@ namespace Lumina
             #endif
         }
 
-        FImmediateLineRenderer* GetLines(CWorld* World)
+        FDebugDrawRenderer* GetRenderer(CWorld* World)
         {
             const FDebugDrawState* State = GetState(World);
             if (State == nullptr || !State->bEnabled || !State->bHasView)
@@ -88,7 +88,7 @@ namespace Lumina
             }
 
             // Read live off the world so a torn-down renderer reads as null instead of a stale pointer.
-            return World->GetImmediateLines();
+            return World->GetDebugDraw();
         }
 
         #if !defined(LE_SHIPPING)

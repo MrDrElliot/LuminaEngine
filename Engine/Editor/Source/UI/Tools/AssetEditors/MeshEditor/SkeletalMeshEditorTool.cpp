@@ -36,7 +36,7 @@
 #include <imgui.h>
 #include <ImGuizmo.h>
 #include <imgui_internal.h>
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/SkeletonResource.h"
 #include "Containers/StringFormat.h"
 
@@ -1040,7 +1040,7 @@ namespace Lumina
         {
             RebuildSelectedBonePoints();
 
-            if (FImmediateLineRenderer* Lines = World->GetImmediateLines())
+            if (FDebugDrawRenderer* Lines = World->GetDebugDraw())
             {
                 const uint32 Color = PackColor(FVector4(1.0f, 0.85f, 0.2f, 1.0f));
                 const float  Tick  = BoneRadius * 0.5f;

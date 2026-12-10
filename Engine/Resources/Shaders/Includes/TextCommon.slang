@@ -17,6 +17,7 @@ struct FGPUGlyph
 };
 
 static const uint GLYPH_FLAG_BILLBOARD = 1u << 0;
+static const uint GLYPH_FLAG_SOLID     = 1u << 1;
 
 struct FTextPushConstants
 {

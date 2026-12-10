@@ -10,16 +10,6 @@ namespace Lumina
     // Instancable structs deriving from Base, or every instancable struct when Base is null; Base itself only when bIncludeBase.
     RUNTIME_API TVector<CStruct*> GatherInstancableStructSubtypes(const CStruct* Base, bool bIncludeBase = false);
 
-    // A reflected value type that is not a CObject, since a CObject has identity and is never copied into an inline slot.
-#if defined(REFLECTION_PARSER)
-    // GENERATED_BODY is stubbed while parsing, so requiring StaticStruct() would reject every struct.
-    template<typename T>
-    concept InstancableStruct = true;
-#else
-    template<typename T>
-    concept InstancableStruct = !std::is_base_of_v<CObject, T> && requires { T::StaticStruct(); };
-#endif
-
     // Owns a heap instance of a reflected CStruct chosen at runtime.
     struct FInstancedStruct
     {
@@ -53,14 +43,14 @@ namespace Lumina
         RUNTIME_API bool Identical(const FInstancedStruct& Other) const;
 
         // Typed access; returns null when the stored type isn't T or derived from T.
-        template<InstancableStruct T>
+        template<Concept::IsAReflectedStruct T>
         NODISCARD T* GetMutablePtr()
         {
             EnsureCurrentType();
             return (ScriptStruct && ScriptStruct->IsChildOf(T::StaticStruct())) ? static_cast<T*>(reinterpret_cast<void*>(InstanceMemory)) : nullptr;
         }
 
-        template<InstancableStruct T>
+        template<Concept::IsAReflectedStruct T>
         NODISCARD const T* GetPtr() const
         {
             EnsureCurrentType();
@@ -68,7 +58,7 @@ namespace Lumina
         }
 
         // Replaces the value with a fresh default-constructed T and returns it.
-        template<InstancableStruct T>
+        template<Concept::IsAReflectedStruct T>
         NODISCARD T& InitializeAs()
         {
             InitializeAs(T::StaticStruct());
@@ -104,7 +94,7 @@ namespace Lumina
     };
 
     // An FInstancedStruct constrained to T or a struct derived from T.
-    template<InstancableStruct T>
+    template<Concept::IsAReflectedStruct T>
     struct TInstancedStruct : public FInstancedStruct
     {
         TInstancedStruct() = default;
@@ -127,7 +117,7 @@ namespace Lumina
     // Type key followed by the instance's tagged properties, so a hand-written operator<< can hold one.
     RUNTIME_API void SerializeInstancedStruct(FArchive& Ar, FInstancedStruct& Value, CStruct* MetaBase);
 
-    template<InstancableStruct T>
+    template<Concept::IsAReflectedStruct T>
     FArchive& operator<<(FArchive& Ar, TInstancedStruct<T>& Value)
     {
         SerializeInstancedStruct(Ar, Value, T::StaticStruct());

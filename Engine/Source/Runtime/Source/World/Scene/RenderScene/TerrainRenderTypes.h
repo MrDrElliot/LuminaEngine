@@ -154,7 +154,7 @@ namespace Lumina
         int32   TreeDepth           = 0;
 
         // The cull buffers a change of node count frees together, sized again from the new count.
-        template<typename TFunc>
+        template<std::invocable<RHI::FUniqueGPUAllocation&> TFunc>
         void ForEachBuffer(TFunc&& Func)
         {
             RHI::FUniqueGPUAllocation* Buffers[] = { &NodeBoundsBuffer, &NodeLists[0], &NodeLists[1], &LevelArgsBuffer, &VisibleNodeBuffer, &IndirectDrawBuffer,

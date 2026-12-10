@@ -3,6 +3,7 @@
 #include "Core/Templates/LuminaTemplate.h"
 #include "Platform/GenericPlatform.h"
 
+#include <concepts>
 #include <cstddef>
 #include <type_traits>
 #include <utility>
@@ -213,6 +214,12 @@ namespace Lumina
     namespace Private
     {
         template <typename TFunc, typename TTupleType, size_t... Indices>
+        consteval bool IsApplicable(std::index_sequence<Indices...>)
+        {
+            return std::invocable<TFunc, decltype(Lumina::Get<Indices>(std::declval<TTupleType>()))...>;
+        }
+
+        template <typename TFunc, typename TTupleType, size_t... Indices>
         constexpr decltype(auto) ApplyImpl(TFunc&& Func, TTupleType&& Tuple, std::index_sequence<Indices...>)
         {
             return std::forward<TFunc>(Func)(Lumina::Get<Indices>(std::forward<TTupleType>(Tuple))...);
@@ -231,6 +238,7 @@ namespace Lumina
     }
 
     template <typename TFunc, typename TTupleType>
+        requires (Private::IsApplicable<TFunc, TTupleType>(std::make_index_sequence<TTupleSizeV<TTupleType>>{}))
     constexpr decltype(auto) Apply(TFunc&& Func, TTupleType&& Tuple)
     {
         return Private::ApplyImpl(std::forward<TFunc>(Func), std::forward<TTupleType>(Tuple),

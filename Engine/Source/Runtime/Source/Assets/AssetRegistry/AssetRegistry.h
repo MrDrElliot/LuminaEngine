@@ -285,6 +285,7 @@ namespace Lumina
 
 		// Consumes the stale flag; also goes stale when Key differs from CachedKey.
 		template<typename T>
+		requires std::equality_comparable<T> && std::copyable<T>
 		bool Refresh(const T& Key, T& CachedKey)
 		{
 			if (Key != CachedKey)

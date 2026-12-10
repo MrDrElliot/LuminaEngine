@@ -10,17 +10,24 @@
 
 namespace Lumina
 {
-    template <typename T> class TSharedPtr;
-    template <typename T> class TWeakPtr;
-    template <typename T> class TSharedFromThis;
+    namespace Concept
+    {
+        // A smart pointer may name a type that is only declared, so this rules out only what can never be owned through a T*.
+        template<typename T>
+        concept SmartPointee = std::is_object_v<T> && !std::is_array_v<T>;
+    }
+
+    template<Concept::SmartPointee T> class TSharedPtr;
+    template<Concept::SmartPointee T> class TWeakPtr;
+    template<Concept::SmartPointee T> class TSharedFromThis;
 
     /** Pairs with Memory::New so both ends of the ownership go through the Runtime-exported allocator. */
-    template <typename T>
+    template<Concept::SmartPointee T>
     struct smart_ptr_deleter
     {
         constexpr smart_ptr_deleter() noexcept = default;
 
-        template <typename U>
+        template<Concept::SmartPointee U>
         requires std::is_convertible_v<U*, T*>
         smart_ptr_deleter(const smart_ptr_deleter<U>&) noexcept {}
 
@@ -100,7 +107,7 @@ namespace Lumina
         };
 
         /** MakeShared's block: the value lives inside it, so the pair costs one allocation. */
-        template <typename T>
+        template<Concept::SmartPointee T>
         struct TInlineBlock : FControlBlock
         {
             union { T Value; };
@@ -135,7 +142,7 @@ namespace Lumina
         };
 
         /** A block for a pointer someone else allocated, so it has to remember how to free it. */
-        template <typename T, typename TDeleter>
+        template<Concept::SmartPointee T, std::invocable<T*> TDeleter>
         struct TPointerBlock : FControlBlock
         {
             T*                               Value;
@@ -162,7 +169,7 @@ namespace Lumina
         };
 
         // Deduced apart, since a subclass of TSharedFromThis<Base> has a value type that is not Base.
-        template <typename T, typename TBase>
+        template<Concept::SmartPointee T, Concept::SmartPointee TBase>
         void BindSharedFromThis(FControlBlock* Block, T* Value, const TSharedFromThis<TBase>* Base) noexcept;
 
         FORCEINLINE void BindSharedFromThis(FControlBlock*, const void*, const void*) noexcept {}
@@ -190,7 +197,7 @@ namespace Lumina
     }
 
     /** Strong owning pointer, atomically counted; its block routes through Memory::Malloc so it is tracked. */
-    template <typename T>
+    template<Concept::SmartPointee T>
     class TSharedPtr
     {
     public:
@@ -215,7 +222,7 @@ namespace Lumina
         }
 
         /** Aliasing: shares Owner's count while pointing at something inside it. */
-        template <typename U>
+        template<Concept::SmartPointee U>
         TSharedPtr(const TSharedPtr<U>& Owner, T* InValue) noexcept : Value(InValue), Block(Owner.Block)
         {
             if (Block != nullptr)
@@ -343,10 +350,11 @@ namespace Lumina
 
     private:
 
-        template <typename U> friend class TSharedPtr;
-        template <typename U> friend class TWeakPtr;
+        template<Concept::SmartPointee U> friend class TSharedPtr;
+        template<Concept::SmartPointee U> friend class TWeakPtr;
 
-        template <typename U, typename... TArgs>
+        template<Concept::SmartPointee U, typename... TArgs>
+        requires std::is_constructible_v<U, TArgs...>
         friend TSharedPtr<U> MakeShared(TArgs&&... Args);
 
         TSharedPtr(T* InValue, SharedPtrDetail::FControlBlock* InBlock) noexcept
@@ -354,7 +362,7 @@ namespace Lumina
         {
         }
 
-        template <typename U, typename TDeleter>
+        template<Concept::SmartPointee U, std::invocable<U*> TDeleter>
         void AdoptRaw(U* InValue, TDeleter InDeleter)
         {
             if (InValue == nullptr)
@@ -376,7 +384,7 @@ namespace Lumina
     };
 
     /** A non-owning observer. Pin it for a strong pointer, which comes back empty once the value is gone. */
-    template <typename T>
+    template<Concept::SmartPointee T>
     class TWeakPtr
     {
     public:
@@ -472,14 +480,14 @@ namespace Lumina
 
     private:
 
-        template <typename U> friend class TSharedFromThis;
+        template<Concept::SmartPointee U> friend class TSharedFromThis;
 
         T*                              Value = nullptr;
         SharedPtrDetail::FControlBlock* Block = nullptr;
     };
 
     /** Lets a value hand out a strong pointer to itself, but only once a TSharedPtr already owns it. */
-    template <typename T>
+    template<Concept::SmartPointee T>
     class TSharedFromThis
     {
     public:
@@ -500,7 +508,7 @@ namespace Lumina
 
     private:
 
-        template <typename U, typename TBase>
+        template<Concept::SmartPointee U, Concept::SmartPointee TBase>
         friend void SharedPtrDetail::BindSharedFromThis(SharedPtrDetail::FControlBlock*, U*,
                                                         const TSharedFromThis<TBase>*) noexcept;
 
@@ -516,7 +524,7 @@ namespace Lumina
 
     namespace SharedPtrDetail
     {
-        template <typename T, typename TBase>
+        template<Concept::SmartPointee T, Concept::SmartPointee TBase>
         void BindSharedFromThis(FControlBlock* Block, T* Value, const TSharedFromThis<TBase>* Base) noexcept
         {
             Base->Bind(static_cast<TBase*>(Value), Block);
@@ -524,7 +532,8 @@ namespace Lumina
     }
 
     /** One allocation for the value and its counts, which is why it beats adopting a raw pointer. */
-    template <typename T, typename... TArgs>
+    template<Concept::SmartPointee T, typename... TArgs>
+    requires std::is_constructible_v<T, TArgs...>
     NODISCARD TSharedPtr<T> MakeShared(TArgs&&... Args)
     {
         using FBlock = SharedPtrDetail::TInlineBlock<T>;
@@ -538,21 +547,22 @@ namespace Lumina
         return TSharedPtr<T>(Value, Block);
     }
 
-    template <typename T, typename U>
+    template<Concept::SmartPointee T, Concept::SmartPointee U>
+    requires requires(U* Value) { static_cast<T*>(Value); }
     NODISCARD TSharedPtr<T> StaticCastSharedPtr(const TSharedPtr<U>& Other) noexcept
     {
         return TSharedPtr<T>(Other, static_cast<T*>(Other.Get()));
     }
 
     /** Publishes and consumes a shared pointer across threads; the pointer itself carries no lock. */
-    template <typename T>
+    template<Concept::SmartPointee T>
     NODISCARD TSharedPtr<T> AtomicLoad(const TSharedPtr<T>* Target) noexcept
     {
         const SharedPtrDetail::FAtomicSlotGuard Guard(Target);
         return *Target;
     }
 
-    template <typename T>
+    template<Concept::SmartPointee T>
     void AtomicStore(TSharedPtr<T>* Target, TSharedPtr<T> Value) noexcept
     {
         {
@@ -563,7 +573,7 @@ namespace Lumina
         // Value now holds the old pointer, released here rather than under the lock.
     }
 
-    template <typename T>
+    template<Concept::SmartPointee T>
     NODISCARD TSharedPtr<T> AtomicExchange(TSharedPtr<T>* Target, TSharedPtr<T> Value) noexcept
     {
         {
@@ -575,7 +585,7 @@ namespace Lumina
     }
 
     /** Single owner, freed through smart_ptr_deleter unless you name another one. */
-    template <typename T, typename TDeleter = smart_ptr_deleter<T>>
+    template<Concept::SmartPointee T, std::invocable<T*> TDeleter = smart_ptr_deleter<T>>
     class TUniquePtr
     {
     public:
@@ -697,45 +707,45 @@ namespace Lumina
 
     private:
 
-        template <typename U, typename UDeleter> friend class TUniquePtr;
+        template<Concept::SmartPointee U, std::invocable<U*> UDeleter> friend class TUniquePtr;
 
         T*                                Value = nullptr;
         LUMINA_NO_UNIQUE_ADDRESS TDeleter Deleter{};
     };
 
-    template <typename T, typename... TArgs>
-    requires (std::is_constructible_v<T, TArgs...>)
+    template<Concept::SmartPointee T, typename... TArgs>
+    requires std::is_constructible_v<T, TArgs...>
     NODISCARD TUniquePtr<T> MakeUnique(TArgs&&... Args)
     {
         return TUniquePtr<T>(Memory::New<T>(std::forward<TArgs>(Args)...));
     }
 
-    template <typename T>
+    template<Concept::SmartPointee T>
     FORCEINLINE void swap(TSharedPtr<T>& Left, TSharedPtr<T>& Right) noexcept { Left.Swap(Right); }
 
-    template <typename T, typename D>
+    template<Concept::SmartPointee T, std::invocable<T*> D>
     FORCEINLINE void swap(TUniquePtr<T, D>& Left, TUniquePtr<T, D>& Right) noexcept { Left.Swap(Right); }
 
-    template <typename T>
+    template<Concept::SmartPointee T>
     NODISCARD FORCEINLINE uint64 GetTypeHash(const TSharedPtr<T>& Ptr) noexcept
     {
         return GetTypeHash(Ptr.Get());
     }
 
-    template <typename T, typename D>
+    template<Concept::SmartPointee T, std::invocable<T*> D>
     NODISCARD FORCEINLINE uint64 GetTypeHash(const TUniquePtr<T, D>& Ptr) noexcept
     {
         return GetTypeHash(Ptr.Get());
     }
 
     // None of these hold a pointer into themselves, so a container can relocate them with a memcpy.
-    template <typename T>
+    template<Concept::SmartPointee T>
     struct TIsTriviallyRelocatable<TSharedPtr<T>> { static constexpr bool Value = true; };
 
-    template <typename T>
+    template<Concept::SmartPointee T>
     struct TIsTriviallyRelocatable<TWeakPtr<T>> { static constexpr bool Value = true; };
 
-    template <typename T, typename D>
+    template<Concept::SmartPointee T, std::invocable<T*> D>
     struct TIsTriviallyRelocatable<TUniquePtr<T, D>>
     {
         static constexpr bool Value = TIsTriviallyRelocatable_V<D>;

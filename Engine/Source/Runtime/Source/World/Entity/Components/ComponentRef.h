@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Core/Object/ObjectConcepts.h"
 #include "Platform/GenericPlatform.h"
 #include "World/ECS/Entity.h"
 
@@ -39,7 +40,7 @@ namespace Lumina
     static_assert(sizeof(FComponentRef) == 48, "FComponentRef must match LuminaSharp.NativeRef field for field.");
 
     // A PROPERTY(Component) member is bound before OnAttach, and PROPERTY(Component = Get) only finds rather than adds.
-    template<typename T>
+    template<Concept::StructPointee T>
     struct TComponentRef : FComponentRef
     {
         NODISCARD T* Get() const { return static_cast<T*>(Resolve()); }

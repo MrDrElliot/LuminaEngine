@@ -18,6 +18,7 @@
 #include "Thumbnails/ThumbnailUtils.h"
 #include "Core/Math/Math.h"
 #include "Log/Log.h"
+#include "TextureAtlasFactory.h"
 
 namespace Lumina
 {
@@ -2135,8 +2136,9 @@ namespace Lumina
         return Texture;
     }
 
-    bool CTextureFactory::Recook(CTexture* Texture)
+    bool CTextureFactory::LoadSourceImage(CTexture* Texture, Import::Textures::FTextureImportResult& OutResult, bool& bOutRecoveredFromCook)
     {
+        bOutRecoveredFromCook = false;
         if (Texture == nullptr)
         {
             return false;
@@ -2157,20 +2159,73 @@ namespace Lumina
                 TSpan<const uint8>(Texture->SourceFile.Bytes.GetData(), Texture->SourceFile.Bytes.Num()), false);
         }
 
-        // Last resort, for an asset imported before the source was kept. What it costs is logged below.
-        if (!MaybeResult.IsSet())
+        if (MaybeResult.IsSet())
         {
-            Import::Textures::FTextureImportResult Recovered;
-            if (!RecoverSourceImage(Texture, Recovered))
-            {
-                const uint32 CookedFormat = Texture->TextureResource
-                    ? (uint32)Texture->TextureResource->ImageDescription.Format : 0u;
-                LOG_ERROR("TextureFactory::Recook: '{0}' has no readable source and its cooked format ({1}) "
-                          "cannot be decoded back to an image; nothing to re-cook from.",
-                          *Texture->GetName(), CookedFormat);
-                return false;
-            }
+            OutResult = Move(MaybeResult.GetValue());
+            return true;
+        }
 
+        // Last resort, for an asset imported before the source was kept.
+        if (!RecoverSourceImage(Texture, OutResult))
+        {
+            const uint32 CookedFormat = Texture->TextureResource
+                ? (uint32)Texture->TextureResource->ImageDescription.Format : 0u;
+            LOG_ERROR("TextureFactory: '{0}' has no readable source and its cooked format ({1}) "
+                      "cannot be decoded back to an image.", *Texture->GetName(), CookedFormat);
+            return false;
+        }
+
+        bOutRecoveredFromCook = true;
+        return true;
+    }
+
+    bool CTextureFactory::DecodeAdjustedImage(CTexture* Texture, Import::Textures::FTextureImportResult& OutResult)
+    {
+        bool bRecoveredFromCook = false;
+        if (!LoadSourceImage(Texture, OutResult, bRecoveredFromCook))
+        {
+            return false;
+        }
+
+        // Recovered pixels already carry the last cook's flips, size cap and adjustments.
+        if (!bRecoveredFromCook)
+        {
+            PrepareSource(Texture, OutResult);
+        }
+
+        if (!NormalizeToRGBA8(OutResult))
+        {
+            LOG_ERROR("TextureFactory: '{0}' has an unsupported pixel layout (format {1}).",
+                      *Texture->GetName(), (uint32)OutResult.Format);
+            return false;
+        }
+
+        if (!bRecoveredFromCook)
+        {
+            TVector<uint8> Pixels(Move(OutResult.Pixels));
+            ApplySourceAdjustments(Texture, Pixels, static_cast<int64>(OutResult.Dimensions.x) * OutResult.Dimensions.y);
+            OutResult.Pixels = Move(Pixels);
+        }
+        return true;
+    }
+
+    bool CTextureFactory::Recook(CTexture* Texture)
+    {
+        // An atlas has no source of its own, so it cooks again from the textures it packs.
+        if (CTextureAtlas* Atlas = Cast<CTextureAtlas>(Texture))
+        {
+            return CTextureAtlasFactory::Rebuild(Atlas);
+        }
+
+        Import::Textures::FTextureImportResult Source;
+        bool bRecoveredFromCook = false;
+        if (!LoadSourceImage(Texture, Source, bRecoveredFromCook))
+        {
+            return false;
+        }
+
+        if (bRecoveredFromCook)
+        {
             // Block-compressed pixels have already lost information, so re-encoding them loses more.
             if (RHI::Format::Info(Texture->TextureResource->ImageDescription.Format).BlockSize > 1)
             {
@@ -2186,11 +2241,15 @@ namespace Lumina
                          "top of the already-cooked pixels rather than replacing the previous pass. Reimport it "
                          "to make them absolute.", *Texture->GetName());
             }
-
-            MaybeResult = Move(Recovered);
         }
 
-        return CookFromSource(Texture, MaybeResult.GetValue());
+        if (!CookFromSource(Texture, Source))
+        {
+            return false;
+        }
+
+        CTextureAtlasFactory::RebuildAtlasesUsing(Texture);
+        return true;
     }
 
     bool CTextureFactory::CookFromSource(CTexture* Texture, Import::Textures::FTextureImportResult& Source)

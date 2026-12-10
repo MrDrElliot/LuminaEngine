@@ -7,7 +7,7 @@
 
 namespace Lumina
 {
-    class IPrimitiveDrawInterface;
+    struct FWorldDebugInterface;
     class CComponentVisualizer;
     class FComponentVisualizerContext;
     struct SSplineComponent;
@@ -42,7 +42,7 @@ namespace Lumina
         virtual CStruct* GetSupportedComponentType() const { return nullptr; }
         
         // Worker-thread pass. World-space primitives only, no ImGui and no input.
-        virtual void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) { }
+        virtual void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) { }
 
         // Main-thread pass inside the viewport window, where ImGui drawing and handles are legal.
         virtual void DrawVisualization(FComponentVisualizerContext& Context) { }
@@ -62,7 +62,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -78,7 +78,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -89,7 +89,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -104,7 +104,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
     
     REFLECT()
@@ -115,7 +115,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -131,7 +131,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -147,7 +147,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -162,7 +162,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -173,7 +173,7 @@ namespace Lumina
         
         CStruct* GetSupportedComponentType() const override;
         
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         
     };
     
@@ -185,7 +185,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
     };
 
@@ -197,7 +197,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
     };
 
@@ -209,7 +209,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
 
         void DrawVisualization(FComponentVisualizerContext& Context) override;
 
@@ -224,7 +224,7 @@ namespace Lumina
 
         CStruct* GetSupportedComponentType() const override;
 
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -233,7 +233,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -242,7 +242,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -251,7 +251,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -260,7 +260,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -269,7 +269,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -278,7 +278,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -287,7 +287,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -296,7 +296,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -307,7 +307,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -318,7 +318,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
     };
 
     REFLECT()
@@ -327,7 +327,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -338,7 +338,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -349,7 +349,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
         bool ClaimsDeleteKey() const override { return true; }
@@ -368,7 +368,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -380,7 +380,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -392,7 +392,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };
@@ -404,7 +404,7 @@ namespace Lumina
         GENERATED_BODY()
     public:
         CStruct* GetSupportedComponentType() const override;
-        void Draw(IPrimitiveDrawInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
+        void Draw(FWorldDebugInterface* PDI, ECS::FRegistry& Registry, ECS::FEntity Entity) override;
         void DrawVisualization(FComponentVisualizerContext& Context) override;
         bool HasVisualization() const override { return true; }
     };

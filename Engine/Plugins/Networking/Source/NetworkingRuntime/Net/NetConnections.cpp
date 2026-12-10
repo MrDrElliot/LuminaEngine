@@ -317,6 +317,7 @@ namespace Lumina
             }
             State.ClientViews.Remove(Id);
             State.ClientOptions.Remove(Id);
+            ForgetSubLevelClient(State, Id);
             NetSimulation::OnConnectionLeft(State, Id);
             State.DepartedConnections.Add(Id);
             LOG_DISPLAY("[Net][Server] Client {} disconnected ({} total)", Id, State.ConnectedClients);
@@ -451,7 +452,8 @@ namespace Lumina
             for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>, ECS::Read<FComponentRepState>>())
             {
                 const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
-                if (!Net.bReplicates || Net.NetGUID.Value == 0 || Net.NetGUID.Value >= NetGUID_DynamicStart)
+                // A streamed level's entities catch up once the joiner reports that level loaded.
+                if (!Net.bReplicates || Net.NetGUID.Value == 0 || Net.NetGUID.Value >= State.SubLevelStart)
                 {
                     continue;
                 }
@@ -497,6 +499,7 @@ namespace Lumina
             {
                 State.Transport->Send(Connection, StableBaselines.GetData(), static_cast<SIZE_T>(StableBaselines.Num()), 0, ESendMode::Reliable);
             }
+            SendSubLevelsToJoiner(State, Connection);
         }
 
         void ApplyClientReady(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, FConnectionHandle Connection, const uint8* Data, SIZE_T Size)
@@ -571,6 +574,24 @@ namespace Lumina
                 if (bServer)
                 {
                     ApplyClientReady(World, Registry, State, Connection, Data, Size);
+                }
+                return true;
+            case ENetMessage::LoadSubLevel:
+                if (!bServer)
+                {
+                    ApplyLoadSubLevel(World, Registry, State, Data, Size);
+                }
+                return true;
+            case ENetMessage::UnloadSubLevel:
+                if (!bServer)
+                {
+                    ApplyUnloadSubLevel(World, Registry, State, Data, Size);
+                }
+                return true;
+            case ENetMessage::SubLevelReady:
+                if (bServer)
+                {
+                    ApplySubLevelReady(Registry, State, Connection.Value, Data, Size);
                 }
                 return true;
             default:

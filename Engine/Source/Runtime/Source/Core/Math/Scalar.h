@@ -13,10 +13,10 @@
 
 namespace Lumina::Math
 {
-    template<typename T> [[nodiscard]] constexpr T Pi()       { return T(3.141592653589793238462643383279502884L); }
-    template<typename T> [[nodiscard]] constexpr T TwoPi()    { return T(2) * Pi<T>(); }
-    template<typename T> [[nodiscard]] constexpr T HalfPi()   { return Pi<T>() / T(2); }
-    template<typename T> [[nodiscard]] constexpr T Epsilon()  { return TNumericLimits<T>::Epsilon(); }
+    template<std::floating_point T> [[nodiscard]] constexpr T Pi()       { return T(3.141592653589793238462643383279502884L); }
+    template<std::floating_point T> [[nodiscard]] constexpr T TwoPi()    { return T(2) * Pi<T>(); }
+    template<std::floating_point T> [[nodiscard]] constexpr T HalfPi()   { return Pi<T>() / T(2); }
+    template<std::floating_point T> [[nodiscard]] constexpr T Epsilon()  { return TNumericLimits<T>::Epsilon(); }
 
     constexpr float kSmallNumber      = 1e-8f;
     constexpr float kKindaSmallNumber = 1e-4f;

@@ -58,7 +58,7 @@ namespace Lumina
         #endif
     };
     
-    template<typename T>
+    template<Concept::StructPointee T>
     FStructOps* MakeStructOps()
     {
         FStructOps* Ops = Memory::New<FStructOps>();

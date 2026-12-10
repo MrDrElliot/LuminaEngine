@@ -401,7 +401,8 @@ namespace Lumina
         }
 
         // Runs only while Object is still alive when the coroutine ends.
-        template<typename TObject, typename TFunc>
+        template<Concept::IsACObject TObject, typename TFunc>
+        requires std::invocable<TFunc&, TObject*> || std::invocable<TFunc&>
         void ContinueWithWeak(TObject* Object, TFunc&& Callback) const
         {
             ContinueWith([Weak = TWeakObjectPtr<TObject>(Object), Callback = Forward<TFunc>(Callback)]() mutable
@@ -480,7 +481,7 @@ namespace Lumina
             };
 
             // Lets an awaiter reach the running coroutine's state without suspending.
-            template<typename TFunc>
+            template<std::invocable<CoroDetail::FCoroutineState&> TFunc>
             struct TStateProbe
             {
                 TFunc Func;
@@ -828,7 +829,7 @@ namespace Lumina
         }
 
         // Runs Callback only when the coroutine is being torn down by a cancel.
-        template<typename TFunc>
+        template<std::invocable TFunc>
         class TOnCanceled
         {
         public:
@@ -845,6 +846,7 @@ namespace Lumina
         };
 
         template<typename TFunc>
+            requires std::invocable<std::decay_t<TFunc>&>
         auto OnCanceled(TFunc&& Func)
         {
             return Detail::TStateProbe{ [Func = Forward<TFunc>(Func)](CoroDetail::FCoroutineState& State) mutable

@@ -20,6 +20,7 @@
 #include "Core/Reflection/Type/Properties/StringProperty.h"
 #include "Core/Reflection/Type/Properties/SubStructProperty.h"
 #include "World/Entity/Components/AudioSourceComponent.h"
+#include "World/Entity/Components/DebugVisualizerComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/MeshComponent.h"
 #include "World/Entity/Components/NameComponent.h"
@@ -189,6 +190,33 @@ TEST(AgentToolMarshal, AValidEnumNameIsApplied)
 
     ASSERT_TRUE(Result.IsValid()) << *Result.Error;
     EXPECT_EQ(static_cast<SAudioSourceComponent*>(Instance.GetMutableMemory())->Bus, EAudioBus::Music);
+}
+
+TEST(AgentToolMarshal, FlagsAreAppliedWithOrWithoutSpaces)
+{
+    FInstancedStruct Instance(SDebugVisualizerComponent::StaticStruct());
+    ASSERT_TRUE(Instance.IsValid());
+    const SDebugVisualizerComponent& Visualizer = *static_cast<SDebugVisualizerComponent*>(Instance.GetMutableMemory());
+
+    FMarshalResult Result = ReadInto(Instance, R"({"Parts":"Axes | Trail"})");
+    ASSERT_TRUE(Result.IsValid()) << *Result.Error;
+    EXPECT_EQ(Visualizer.Parts, EDebugEntityParts::Axes | EDebugEntityParts::Trail);
+
+    Result = ReadInto(Instance, R"({"Parts":"Name|Bounds"})");
+    ASSERT_TRUE(Result.IsValid()) << *Result.Error;
+    EXPECT_EQ(Visualizer.Parts, EDebugEntityParts::Name | EDebugEntityParts::Bounds);
+}
+
+TEST(AgentToolMarshal, AnUnknownFlagIsRefusedByName)
+{
+    FInstancedStruct Instance(SDebugVisualizerComponent::StaticStruct());
+    ASSERT_TRUE(Instance.IsValid());
+
+    const FMarshalResult Result = ReadInto(Instance, R"({"Parts":"Axes | Wings"})");
+
+    ASSERT_FALSE(Result.IsValid());
+    EXPECT_NE(Result.Error.Find("Wings"), Constants::kIndexNone);
+    EXPECT_NE(Result.Error.Find("Hierarchy"), Constants::kIndexNone);
 }
 
 // The marshaller has to refuse exactly what the schema refuses, or the two halves drift apart.

@@ -7,81 +7,75 @@ namespace Lumina
 {
     //~ Components.
 
-    template<typename T, typename... TArgs>
+    template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
     decltype(auto) CWorld::EmplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
         return EntityRegistry.Emplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
-    template<typename T, typename... TArgs>
+    template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
     decltype(auto) CWorld::EmplaceOrReplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
         return EntityRegistry.EmplaceOrReplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
-    template<typename T, typename... TArgs>
+    template<ECS::CDataComponent T, typename... TArgs>
     T& CWorld::GetOrEmplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
         return EntityRegistry.GetOrEmplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
-    template<typename T, typename TFunc>
+    template<ECS::CDataComponent T, std::invocable<T&> TFunc>
     T& CWorld::PatchComponent(ECS::FEntity Entity, TFunc&& Func)
     {
         return EntityRegistry.Patch<T>(Entity, Forward<TFunc>(Func));
     }
 
-    template<typename T> requires (!std::is_empty_v<ECS::TBareComponent<T>>)
+    template<typename T> requires ECS::CDataComponent<ECS::TBareComponent<T>>
     auto& CWorld::GetComponent(this auto& Self, ECS::FEntity Entity)
     {
         return Self.EntityRegistry.template Get<T>(Entity);
     }
 
-    template<typename T>
+    template<typename T> requires ECS::CDataComponent<ECS::TBareComponent<T>>
     auto* CWorld::TryGetComponent(this auto& Self, ECS::FEntity Entity)
     {
         return Self.EntityRegistry.template TryGet<T>(Entity);
     }
 
-    template<typename... T>
+    template<ECS::CComponent... T>
     bool CWorld::HasComponent(ECS::FEntity Entity) const
     {
         return EntityRegistry.HasAll<T...>(Entity);
     }
 
-    template<typename... T>
+    template<ECS::CComponent... T>
     bool CWorld::HasAnyComponent(ECS::FEntity Entity) const
     {
         return EntityRegistry.HasAny<T...>(Entity);
     }
 
-    template<typename... T>
+    template<ECS::CComponent... T> requires (sizeof...(T) > 0)
     void CWorld::RemoveComponent(ECS::FEntity Entity)
     {
         EntityRegistry.Remove<T...>(Entity);
     }
 
-    template<typename T>
+    template<ECS::CComponent T>
     void CWorld::ClearComponents()
     {
         EntityRegistry.ClearComponent<T>();
     }
 
-    template<typename T>
+    template<ECS::CComponent T>
     auto& CWorld::ComponentStorage()
     {
         return EntityRegistry.GetStorage<T>();
     }
 
-    template<typename T>
-    auto& CWorld::NamedStorage(uint32 Id)
-    {
-        return EntityRegistry.GetStorage<T>(Id);
-    }
-
     //~ Entity scripts.
 
-    template<typename T>
+    template<std::derived_from<CEntityScript> T>
     T* CWorld::AddEntityScript(ECS::FEntity Entity)
     {
         return static_cast<T*>(AddEntityScript(Entity, T::StaticClass()));
@@ -89,31 +83,31 @@ namespace Lumina
 
     //~ Views and component signals.
 
-    template<typename... TGet>
+    template<ECS::CViewTerm... TGet>
     auto CWorld::View()
     {
         return EntityRegistry.View<TGet...>();
     }
 
-    template<typename... TGet, typename... TExcluded>
+    template<ECS::CViewComponent... TGet, ECS::CComponent... TExcluded>
     auto CWorld::View(ECS::TExclude<TExcluded...> Exclude)
     {
         return EntityRegistry.View<TGet...>(Exclude);
     }
 
-    template<typename T>
+    template<ECS::CComponent T>
     ECS::FComponentSignal& CWorld::OnConstruct()
     {
         return EntityRegistry.GetSignals<T>().OnConstruct;
     }
 
-    template<typename T>
+    template<ECS::CComponent T>
     ECS::FComponentSignal& CWorld::OnDestroy()
     {
         return EntityRegistry.GetSignals<T>().OnDestroy;
     }
 
-    template<typename T>
+    template<ECS::CComponent T>
     ECS::FComponentSignal& CWorld::OnUpdate()
     {
         return EntityRegistry.GetSignals<T>().OnUpdate;
@@ -121,37 +115,37 @@ namespace Lumina
 
     //~ Singletons.
 
-    template<typename T, typename... TArgs>
+    template<ECS::CContextValue T, typename... TArgs>
     T& CWorld::EmplaceSingleton(TArgs&&... Args)
     {
         return EntityRegistry.Ctx().Emplace<T>(Forward<TArgs>(Args)...);
     }
 
-    template<typename T>
+    template<ECS::CContextValue T>
     auto& CWorld::GetSingleton(this auto& Self)
     {
         return Self.EntityRegistry.Ctx().template Get<T>();
     }
 
-    template<typename T>
+    template<ECS::CContextValue T>
     T& CWorld::GetOrEmplaceSingleton()
     {
         return EntityRegistry.Ctx().GetOrEmplace<T>();
     }
 
-    template<typename T>
+    template<ECS::CContextValue T>
     auto* CWorld::TryGetSingleton(this auto& Self)
     {
         return Self.EntityRegistry.Ctx().template Find<T>();
     }
 
-    template<typename T>
+    template<ECS::CContextValue T>
     bool CWorld::HasSingleton() const
     {
         return EntityRegistry.Ctx().Contains<T>();
     }
 
-    template<typename T>
+    template<ECS::CContextValue T>
     void CWorld::EraseSingleton()
     {
         EntityRegistry.Ctx().Erase<T>();
@@ -176,13 +170,13 @@ namespace Lumina
 
     //~ Subsystems.
 
-    template<typename T>
+    template<std::derived_from<CWorldSubsystem> T>
     T* CWorld::GetSubsystem() const
     {
         return static_cast<T*>(GetSubsystem(T::StaticClass()));
     }
 
-    template<typename T>
+    template<std::derived_from<CWorldSubsystem> T>
     T* CWorld::EnsureSubsystem()
     {
         return static_cast<T*>(EnsureSubsystem(T::StaticClass()));

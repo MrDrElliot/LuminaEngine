@@ -173,15 +173,16 @@ namespace Lumina::Hash
 		{ GetTypeHash(Value) } -> std::convertible_to<size_t>;
 	};
 
-	template<typename T>
+	// No GetTypeHash means one belongs beside the type, where ADL finds it.
+	template<HasHasher T>
 	size_t GetHash(const T& Value) noexcept
 	{
-		static_assert(HasHasher<T>, "No GetTypeHash for this type. Declare one beside it so ADL finds it.");
 		return GetTypeHash(Value);
 	}
 
 	// Funnels through the one HashCombine(size_t&, size_t) above, so the two cannot drift apart.
-	template <class T>
+	template <HasHasher T>
+		requires (!std::floating_point<T>)
 	void HashCombine(size_t& Seed, const T& V) noexcept
 	{
 		HashCombine(Seed, GetHash(V));

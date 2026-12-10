@@ -30,6 +30,8 @@ namespace Lumina
     {
     public:
 
+        bool FillsRow() const override { return true; }
+
         static TSharedPtr<FEntityScriptComponentCustomization> MakeInstance();
 
         EPropertyChangeOp DrawProperty(const TSharedPtr<FPropertyHandle>& Property, const FPropertyDrawArgs& Args) override;

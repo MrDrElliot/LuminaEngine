@@ -82,18 +82,18 @@ namespace Lumina
             int64 EnumValue = 0;
             if (bIsBitmaskEnum)
             {
-                FString Str(*EnumName);
-                FString Delimiter(" | ");
-                int32 Start = 0;
-                int32 End = 0;
-                while ((End = Str.Find(Delimiter, Start)) != Constants::kIndexNone)
+                const FString Text(*EnumName);
+                FStringView Rest = Text.View();
+                while (!Rest.IsEmpty())
                 {
-                    FName Token(*Str.Mid(Start, End - Start));
-                    EnumValue |= (int64)Enum->GetEnumValueByName(Token);
-                    Start = End + Delimiter.Len();
+                    const int32 Bar = Rest.Find('|');
+                    const FStringView Token = (Bar == Constants::kIndexNone ? Rest : Rest.Left(Bar)).TrimStartAndEnd();
+                    if (!Token.IsEmpty())
+                    {
+                        EnumValue |= (int64)Enum->GetEnumValueByName(FName(Token));
+                    }
+                    Rest = Bar == Constants::kIndexNone ? FStringView() : Rest.RightChop(Bar + 1);
                 }
-                FName Token(*Str.Mid(Start));
-                EnumValue |= (int64)Enum->GetEnumValueByName(Token);
             }
             else
             {

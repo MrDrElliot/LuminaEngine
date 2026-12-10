@@ -124,6 +124,7 @@ namespace Lumina
 
         // Rewrites every recorded weight, for a store whose layers changed places, and hands back the records as they stood.
         template<typename TFunc>
+            requires std::is_invocable_r_v<uint64, TFunc&, uint64>
         void RemapWeights(TFunc&& Remap, FCapture* Before)
         {
             for (auto& [Key, Block] : Blocks)

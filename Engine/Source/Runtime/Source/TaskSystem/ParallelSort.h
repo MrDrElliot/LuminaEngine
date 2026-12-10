@@ -14,7 +14,7 @@ namespace Lumina::Task
         inline constexpr size_t kParallelSortThreshold = 4096;
         inline constexpr size_t kParallelSortLeaf      = 2048;
 
-        template<typename TIt, typename TPredicate>
+        template<std::random_access_iterator TIt, Algo::Private::BinaryPredicate<TIt> TPredicate>
         Jobs::TTask<void> SortRun(TIt First, size_t Count, std::iter_value_t<TIt>* Buffer, const TPredicate* Pred, bool bResultInBuffer)
         {
             using FValue = std::iter_value_t<TIt>;
@@ -54,7 +54,8 @@ namespace Lumina::Task
     }
 
     // Splits the range recursively, sorts the leaves in parallel, then merges back up through a scratch buffer.
-    template <typename TIt, typename TPredicate = Algo::FLess>
+    template <std::random_access_iterator TIt, Algo::Private::BinaryPredicate<TIt> TPredicate = Algo::FLess>
+        requires std::permutable<TIt>
     void ParallelSort(TIt First, TIt Last, TPredicate Pred = {})
     {
         using FValue = std::iter_value_t<TIt>;

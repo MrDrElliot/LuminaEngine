@@ -7,11 +7,14 @@
 #include "Scripting/EntityScript.h"
 #include "Scripting/ScriptableObject.h"
 #include "World/ECS/CommandBus.h"
+#include "Core/Serialization/MemoryArchiver.h"
 #include "World/Entity/Components/Component.h"
+#include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Subsystems/LevelStreamingSubsystem.h"
 #include "World/Subsystems/SaveGameSubsystem.h"
 #include "World/World.h"
 
@@ -20,7 +23,9 @@ namespace Lumina::SaveGame
     namespace
     {
         constexpr uint32 WorldStateMagic   = 0x5357534C;
-        constexpr uint32 WorldStateVersion = 1;
+        constexpr uint32 WorldStateVersion = 2;
+        constexpr uint32 StreamedLevelsVersion = 2;
+        constexpr uint32 StreamedLevelMagic = 0x534C5653;
 
         // Version plus one per entity slot, so a zero is a slot the level never filled.
         struct FLevelEntities
@@ -143,10 +148,40 @@ namespace Lumina::SaveGame
             return Entries;
         }
 
+        // A streamed entity comes back with its level, so its state rides in that level's own block.
+        bool IsStreamed(const ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            return Registry.HasAll<SStreamedEntityComponent>(Entity);
+        }
+
         bool IsRespawnable(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
             const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
-            return Marker != nullptr && Marker->bRespawn && Marker->SaveKey.IsNone() && !IsLevelEntity(Registry, Entity);
+            return Marker != nullptr && Marker->bRespawn && Marker->SaveKey.IsNone() && !IsLevelEntity(Registry, Entity) && !IsStreamed(Registry, Entity);
+        }
+
+        bool HasSaveData(ECS::FRegistry& Registry, ECS::FEntity Entity, const TVector<FComponentEntry>& SaveGameComponents)
+        {
+            if (Registry.HasAll<SSaveGameComponent>(Entity))
+            {
+                return true;
+            }
+            for (const FComponentEntry& Entry : SaveGameComponents)
+            {
+                if (Entry.Set->Contains(Entity))
+                {
+                    return true;
+                }
+            }
+            bool bHasScript = false;
+            ForEachSavedScript(Registry, Entity, [&](CEntityScript*, uint32) { bHasScript = true; });
+            return bHasScript;
+        }
+
+        CLevelStreamingSubsystem* LevelStreamingOf(ECS::FRegistry& Registry)
+        {
+            CWorld** World = Registry.Ctx().Find<CWorld*>();
+            return World != nullptr && *World != nullptr ? (*World)->GetLevelStreaming() : nullptr;
         }
 
         // Roots only, since a respawned entity brings its whole subtree.
@@ -469,25 +504,12 @@ namespace Lumina::SaveGame
             uint32 Unmatchable = 0;
             Registry.ForEachEntity([&](ECS::FEntity Entity)
             {
-                if (Covered.Contains(Entity))
-                {
-                    return;
-                }
-                const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
-                bool bHasData = Marker != nullptr;
-                for (int32 Index = 0; !bHasData && Index < SaveGameComponents.Num(); ++Index)
-                {
-                    bHasData = SaveGameComponents[Index].Set->Contains(Entity);
-                }
-                if (!bHasData)
-                {
-                    ForEachSavedScript(Registry, Entity, [&](CEntityScript*, uint32) { bHasData = true; });
-                }
-                if (!bHasData)
+                if (Covered.Contains(Entity) || IsStreamed(Registry, Entity) || !HasSaveData(Registry, Entity, SaveGameComponents))
                 {
                     return;
                 }
 
+                const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
                 FRecord Record;
                 Record.Saved = Entity;
                 if (Marker != nullptr && !Marker->SaveKey.IsNone())
@@ -596,6 +618,18 @@ namespace Lumina::SaveGame
                     }
                     WriteSaveGameBlocks(Ar, Registry, Entity, SaveGameComponents, ESaveGameProperties::SaveGame);
                 });
+            }
+
+            TVector<TPair<FString, TVector<uint8>>> StreamedLevels;
+            if (CLevelStreamingSubsystem* Streaming = LevelStreamingOf(Registry))
+            {
+                Streaming->CaptureSaveState(StreamedLevels);
+            }
+            uint32 LevelCount = (uint32)StreamedLevels.Num();
+            Ar << LevelCount;
+            for (TPair<FString, TVector<uint8>>& Level : StreamedLevels)
+            {
+                Ar << Level.Key << Level.Value;
             }
             return !Ar.HasError();
         }
@@ -778,6 +812,27 @@ namespace Lumina::SaveGame
             }
             Ar.TranslateEntity = {};
 
+            if (Version >= StreamedLevelsVersion && !Ar.HasError())
+            {
+                uint32 LevelCount = 0;
+                if (!ReadCount(Ar, LevelCount, "streamed level"))
+                {
+                    return false;
+                }
+                THashMap<FString, TVector<uint8>> StreamedLevels;
+                for (uint32 Index = 0; Index < LevelCount && !Ar.HasError(); ++Index)
+                {
+                    FString Key;
+                    TVector<uint8> Bytes;
+                    Ar << Key << Bytes;
+                    StreamedLevels[Move(Key)] = Move(Bytes);
+                }
+                if (CLevelStreamingSubsystem* Streaming = LevelStreamingOf(Registry); Streaming != nullptr && !Ar.HasError())
+                {
+                    Streaming->RestoreSaveState(Move(StreamedLevels));
+                }
+            }
+
             if (bRespawnedAny)
             {
                 ECS::Utils::RebuildTagStorages(Registry);
@@ -815,5 +870,141 @@ namespace Lumina::SaveGame
         LUMINA_PROFILE_SCOPE();
         FSaveGameArchive SaveAr(Ar);
         return Ar.IsWriting() ? WriteRegistry(SaveAr, Registry) : ReadRegistry(SaveAr, Registry);
+    }
+
+    void WriteStreamedLevel(TVector<uint8>& Out, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids)
+    {
+        LUMINA_PROFILE_SCOPE();
+        const TVector<FComponentEntry> SaveGameComponents = GatherComponents(Registry, true);
+
+        Out.Reset();
+        FMemoryWriter Writer(Out);
+        FSaveGameArchive Ar(Writer);
+        uint32 Magic = StreamedLevelMagic;
+        Ar << Magic;
+
+        WriteCounted(Ar, [&]
+        {
+            uint32 Count = 0;
+            for (uint32 Index = 0; Index < (uint32)Entities.Num(); ++Index)
+            {
+                ECS::FEntity Entity = Entities[Index];
+                const bool bDestroyed = !Registry.IsValid(Entity);
+                if (Ids[Index].IsNone() || (!bDestroyed && !HasSaveData(Registry, Entity, SaveGameComponents)))
+                {
+                    continue;
+                }
+
+                FString Id = Ids[Index].ToString();
+                bool bAlive = !bDestroyed;
+                Ar << Id << Entity.Value << bAlive;
+                if (bAlive)
+                {
+                    WriteSized(Ar, [&]
+                    {
+                        const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
+                        const STransformComponent* Transform = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+                        bool bTransform = Marker != nullptr && Marker->bSaveTransform && Transform != nullptr;
+                        Ar << bTransform;
+                        if (bTransform)
+                        {
+                            FTransform Local = Transform->Transform;
+                            SerializeTransform(Ar, Local);
+                        }
+                        WriteSaveGameBlocks(Ar, Registry, Entity, SaveGameComponents, ESaveGameProperties::SaveGame);
+                    });
+                }
+                ++Count;
+            }
+            return Count;
+        });
+    }
+
+    void ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids)
+    {
+        LUMINA_PROFILE_SCOPE();
+        FMemoryReader Reader(In);
+        FSaveGameArchive Ar(Reader);
+        uint32 Magic = 0;
+        Ar << Magic;
+        uint32 Count = 0;
+        if (Magic != StreamedLevelMagic || !ReadCount(Ar, Count, "streamed entity"))
+        {
+            LOG_ERROR("Save game: a streamed level's saved state is damaged, so the level keeps its authored state.");
+            return;
+        }
+
+        THashMap<FString, ECS::FEntity> ById;
+        for (uint32 Index = 0; Index < (uint32)Entities.Num(); ++Index)
+        {
+            if (!Ids[Index].IsNone() && Registry.IsValid(Entities[Index]))
+            {
+                ById.TryAdd(Ids[Index].ToString(), Entities[Index]);
+            }
+        }
+
+        struct FPending
+        {
+            ECS::FEntity Target;
+            int64 Start = 0;
+            int64 Size = 0;
+        };
+        TVector<FPending> Alive;
+        THashMap<ECS::FEntity, ECS::FEntity> Map;
+        for (uint32 Index = 0; Index < Count && !Ar.HasError(); ++Index)
+        {
+            FString Id;
+            ECS::FEntity Saved;
+            bool bAlive = false;
+            Ar << Id << Saved.Value << bAlive;
+
+            const auto Found = ById.Find(Id);
+            const ECS::FEntity Target = Found != nullptr ? (*Found) : ECS::NullEntity;
+            if (!bAlive)
+            {
+                if (Registry.IsValid(Target))
+                {
+                    Registry.Destroy(Target);
+                }
+                continue;
+            }
+
+            int64 Size = 0;
+            Ar << Size;
+            const int64 Start = Ar.Tell();
+            if (!Target.IsNull())
+            {
+                Map[Saved] = Target;
+                Alive.Add({ Target, Start, Size });
+            }
+            Ar.Seek(Start + Size);
+        }
+
+        // Every record is matched before any is read, so a reference between two of the level's entities lands on the new copy.
+        Ar.TranslateEntity = [&](ECS::FEntity Saved)
+        {
+            if (const auto Found = Map.Find(Saved); Found != nullptr)
+            {
+                return (*Found);
+            }
+            return Registry.IsValid(Saved) && IsLevelEntity(Registry, Saved) ? Saved : ECS::NullEntity;
+        };
+        for (const FPending& Entry : Alive)
+        {
+            Ar.Seek(Entry.Start);
+            bool bTransform = false;
+            Ar << bTransform;
+            if (bTransform)
+            {
+                FTransform Local;
+                SerializeTransform(Ar, Local);
+                if (STransformComponent* Transform = Registry.TryGet<STransformComponent>(Entry.Target))
+                {
+                    Transform->SetTransform(Local);
+                }
+            }
+            ReadSaveGameBlocks(Ar, Registry, Entry.Target, true);
+        }
+        Ar.TranslateEntity = {};
     }
 }

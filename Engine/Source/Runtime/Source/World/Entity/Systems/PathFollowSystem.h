@@ -62,10 +62,10 @@ namespace Lumina
             ECS::Optional<ECS::Write<SCharacterControllerComponent>>,
             ECS::Optional<ECS::Read<SCharacterMovementComponent>>> Followers;
 
-        ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SDisabledTag>> NavMeshes;
+        ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SInheritedDisabledTag>> NavMeshes;
 
         // A lookup only, for the transform of a follower's target entity.
-        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
 
         TRes<FSignificanceState> SignificanceState;
 

@@ -70,7 +70,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         const bool bDataMayHaveChanged = PoolMayHaveChanged(Registry, ECS::GetComponentTypeID<SSplineComponent>(), SplinePoolWatch);
 
-        auto SplineView = Registry.View<ECS::Read<SSplineComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
+        auto SplineView = Registry.View<ECS::Read<SSplineComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SInheritedDisabledTag>>();
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [this, &Frame, SplineView, bDataMayHaveChanged]
         {
             ExtractSplines(Frame, SplineView, bDataMayHaveChanged);
@@ -207,7 +207,7 @@ namespace Lumina
 
         ProbeSortScratch.Reset();
 
-        auto ProbeView = Registry.View<ECS::Read<SReflectionProbeComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SDisabledTag>>();
+        auto ProbeView = Registry.View<ECS::Read<SReflectionProbeComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Without<SInheritedDisabledTag>>();
 
         bool  bChanged = false;
         int32 Visited  = 0;

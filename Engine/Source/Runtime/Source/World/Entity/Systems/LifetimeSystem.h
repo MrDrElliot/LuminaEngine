@@ -39,6 +39,6 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Write<SLifetimeComponent>, ECS::Allow<SDisabledTag>> Expiring;
+        ECS::TQuery<ECS::Write<SLifetimeComponent>, ECS::Allow<SInheritedDisabledTag>> Expiring;
     };
 }

@@ -204,14 +204,13 @@ namespace Lumina
         void SerializeStructured(IStructuredArchive::FRecord& Slot) override { }
     
         /** Caller must ensure the cast is valid; no type check. */
-        template<typename PropertyType>
+        template<Concept::IsAProperty PropertyType>
         PropertyType* GetProperty(const FName& Name)
         {
             return static_cast<PropertyType*>(GetProperty(Name));
         }
 
-        template<typename PropertyType, typename TFunc>
-        requires (std::is_base_of_v<FProperty, PropertyType> && std::is_invocable_v<TFunc, PropertyType*>)
+        template<Concept::IsAProperty PropertyType, std::invocable<PropertyType*> TFunc>
         void ForEachProperty(TFunc&& Func)
         {
             for (FProperty* Property : AllProperties)
@@ -220,7 +219,7 @@ namespace Lumina
             }
         }
 
-        template<class T>
+        template<Concept::IsACObject T>
         bool IsChildOf() const
         {
             return IsChildOf(T::StaticClass());
@@ -349,7 +348,7 @@ namespace Lumina
         /** Routes to the CDO so object and struct details panels share one path. */
         RUNTIME_API void* GetDefaultInstance() override;
 
-        template<typename T>
+        template<Concept::IsACObject T>
         T* GetDefaultObject() const
         {
             return static_cast<T*>(GetDefaultObject());

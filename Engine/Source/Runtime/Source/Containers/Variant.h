@@ -1,5 +1,6 @@
 #pragma once
 
+#include <concepts>
 #include <new>
 #include "Containers/Tuple.h"
 #include <type_traits>
@@ -329,22 +330,30 @@ namespace Lumina::Containers
         }
     }
 
-    template <typename TVisitor, typename... Ts>
-    constexpr decltype(auto) Visit(TVisitor&& Visitor, TVariant<Ts...>& Variant)
+    namespace Private
     {
-        return Private::VisitImpl(std::forward<TVisitor>(Visitor), Variant, std::index_sequence_for<Ts...>{});
+        // The alternative as the variant reference hands it out, so a const or moved-from variant visits const or moved alternatives.
+        template <typename TVariantRef, typename T>
+        using TAlternativeRef = std::conditional_t<std::is_const_v<std::remove_reference_t<TVariantRef>>,
+            std::conditional_t<std::is_lvalue_reference_v<TVariantRef>, const T&, const T&&>,
+            std::conditional_t<std::is_lvalue_reference_v<TVariantRef>, T&, T&&>>;
+
+        template <typename TVisitor, typename TVariantRef, typename TVariantType = std::remove_cvref_t<TVariantRef>>
+        struct TVisitable : std::false_type {};
+
+        template <typename TVisitor, typename TVariantRef, typename... Ts>
+        struct TVisitable<TVisitor, TVariantRef, TVariant<Ts...>>
+            : std::bool_constant<(std::invocable<TVisitor&, TAlternativeRef<TVariantRef, Ts>> && ...)>
+        {
+            using FIndices = std::index_sequence_for<Ts...>;
+        };
     }
 
-    template <typename TVisitor, typename... Ts>
-    constexpr decltype(auto) Visit(TVisitor&& Visitor, const TVariant<Ts...>& Variant)
+    template <typename TVisitor, typename TVariantRef>
+        requires Private::TVisitable<TVisitor, TVariantRef>::value
+    constexpr decltype(auto) Visit(TVisitor&& Visitor, TVariantRef&& Variant)
     {
-        return Private::VisitImpl(std::forward<TVisitor>(Visitor), Variant, std::index_sequence_for<Ts...>{});
-    }
-
-    template <typename TVisitor, typename... Ts>
-    constexpr decltype(auto) Visit(TVisitor&& Visitor, TVariant<Ts...>&& Variant)
-    {
-        return Private::VisitImpl(std::forward<TVisitor>(Visitor), std::move(Variant), std::index_sequence_for<Ts...>{});
+        return Private::VisitImpl(std::forward<TVisitor>(Visitor), std::forward<TVariantRef>(Variant), typename Private::TVisitable<TVisitor, TVariantRef>::FIndices{});
     }
 
     template <typename T, typename... Ts>

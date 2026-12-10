@@ -565,7 +565,7 @@ namespace Lumina
 
         const FMatrix4& Selected = BoneWorldTransforms[SelectedBoneIndex];
         const FVector3  Position = FVector3(Selected[3]);
-        Draw->DrawSphere(Position, JointRadius * 1.8f, ToVector(kSelectedBoneColor), 12, 2.5f, false);
+        Draw->DrawSphere(Position, JointRadius * 1.8f, ToVector(kSelectedBoneColor), 2.5f, false);
         DrawAxes(Draw, Selected, JointRadius * 6.0f);
 
         // The links into and out of the selected bone, so its place in the chain reads at a glance.
@@ -604,11 +604,11 @@ namespace Lumina
             // The selected socket carries the gizmo, which already shows its axes.
             if (Ref == SelectedSocket)
             {
-                Draw->DrawSphere(Position, MarkerRadius * 1.35f, FVector4(1.0f), 12, 2.5f, false);
+                Draw->DrawSphere(Position, MarkerRadius * 1.35f, FVector4(1.0f), 2.5f, false);
                 continue;
             }
 
-            Draw->DrawSphere(Position, MarkerRadius, Color, 12, 2.5f, false);
+            Draw->DrawSphere(Position, MarkerRadius, Color, 2.5f, false);
             DrawAxes(Draw, Matrix, MarkerRadius * 4.0f);
         }
     }

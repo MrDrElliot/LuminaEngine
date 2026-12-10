@@ -20,7 +20,7 @@ namespace Lumina::MaterialOps
     namespace
     {
         // A graph created since the last save is not in the export table LoadObjectByName reads.
-        template<typename GraphType>
+        template<Concept::IsACObject GraphType>
         GraphType* FindLiveGraph(CPackage* Package, FName GraphName)
         {
             for (TObjectIterator<GraphType> It; It; ++It)

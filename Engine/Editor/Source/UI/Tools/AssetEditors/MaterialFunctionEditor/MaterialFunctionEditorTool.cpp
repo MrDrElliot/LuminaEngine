@@ -216,7 +216,7 @@ namespace Lumina
         FAssetEditorTool::OnSave();
         if (!bHasErrors && Asset != nullptr && Asset->GetPackage() != nullptr && !Asset->GetPackage()->IsDirty())
         {
-            QueueMaterialFunctionRecompiles(Asset->GetGUID());
+            QueueDependentMaterialRecompiles(Asset->GetGUID());
         }
     }
 

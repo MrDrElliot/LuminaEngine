@@ -130,7 +130,7 @@ namespace Lumina::ImGuiX
         DrawList->AddCallback(Detail::GetDisplayStateCallback(), &State, sizeof(State));
     }
 
-    void TextureImage(const CTexture* Texture, const ImVec2& Size)
+    void TextureImage(const CTexture* Texture, const ImVec2& Size, const ImVec2& UV0, const ImVec2& UV1)
     {
         if (Texture == nullptr)
         {
@@ -139,7 +139,7 @@ namespace Lumina::ImGuiX
 
         ImDrawList* DrawList = ImGui::GetWindowDrawList();
         BeginTextureDisplay(DrawList, Texture);
-        ImGui::Image(ToImTextureRef((uint32)Texture->GetResourceID()), Size);
+        ImGui::Image(ToImTextureRef((uint32)Texture->GetResourceID()), Size, UV0, UV1);
         EndTextureDisplay(DrawList);
     }
 

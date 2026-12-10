@@ -195,6 +195,7 @@ namespace Lumina
 
         /** Typed access to one argument, by its index in GetParams(). UB if T is not the parameter's type. */
         template<typename T>
+        requires std::is_object_v<T>
         T& At(int32 Index) const
         {
             return *reinterpret_cast<T*>(static_cast<uint8*>(Memory) + OffsetOf(Index));
@@ -202,6 +203,7 @@ namespace Lumina
 
         /** The return slot, which is only valid after Invoke. UB if T is not the return type. */
         template<typename T>
+        requires std::is_object_v<T>
         T& Return() const
         {
             return *reinterpret_cast<T*>(static_cast<uint8*>(Memory) + ReturnOffset());

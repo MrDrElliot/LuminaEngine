@@ -7,6 +7,7 @@ struct VertexOutput
 {
     float2 UV                       : TEXCOORD0;
     nointerpolation float4 Color    : COLOR0;
+    nointerpolation uint   Flags    : FLAGS0;
     float4 Position                 : SV_Position;
 };
 
@@ -28,6 +29,7 @@ VertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint InstanceIndex
     VertexOutput Output;
     Output.UV       = float2(U, V);
     Output.Color    = UnpackColor(Glyph.Color);
+    Output.Flags    = Glyph.Flags;
     Output.Position = float4(NDC, 0.0, 1.0);
     return Output;
 }

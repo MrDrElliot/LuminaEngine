@@ -131,7 +131,7 @@ namespace Lumina
     };
 
     // Null unless the rows are T or derive from it. Free because the reflector does not parse member templates.
-    template <typename T>
+    template<Concept::IsAReflectedStruct T>
     const T* FindDataTableRow(const CDataTable* Table, const FName& RowName)
     {
         if (Table == nullptr || !Table->RowsAre(T::StaticStruct()))
@@ -181,7 +181,7 @@ namespace Lumina
         mutable int32 CachedRowIndex = Constants::kIndexNone;
     };
 
-    template <typename T>
+    template<Concept::IsAReflectedStruct T>
     const T* FindDataTableRow(const SDataTableRowHandle& Handle)
     {
         if (Handle.DataTable == nullptr || !Handle.DataTable->RowsAre(T::StaticStruct()))

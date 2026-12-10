@@ -33,7 +33,7 @@ namespace Lumina
         LUMINA_PROFILE_SECTION("Environment Processing");
 
         auto& EnvironmentParams = Frame.Volumetrics.EnvironmentParams;
-        auto EnvironmentView = Registry.View<ECS::Read<SEnvironmentComponent>, ECS::Without<SDisabledTag>>();
+        auto EnvironmentView = Registry.View<ECS::Read<SEnvironmentComponent>, ECS::Without<SInheritedDisabledTag>>();
         const SEnvironmentComponent* ActiveEnv = nullptr;
 
         bool bHasEnvironment           = false;
@@ -132,7 +132,7 @@ namespace Lumina
         LUMINA_PROFILE_SECTION("Skylight Processing");
 
         auto& LightData = Frame.Lighting.LightData;
-        auto SkyLightView = Registry.View<ECS::Read<SSkyLightComponent>, ECS::Without<SDisabledTag>>();
+        auto SkyLightView = Registry.View<ECS::Read<SSkyLightComponent>, ECS::Without<SInheritedDisabledTag>>();
 
         LightData.AmbientLight = FVector4(0.0f);
 
@@ -175,8 +175,8 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
         auto Transforms    = Registry.GetStorage<SGlobalTransformComponent>();
-        auto CloudView     = Registry.View<ECS::Read<SCloudComponent>, ECS::Without<SDisabledTag>>();
-        auto FogView       = Registry.View<ECS::Read<SExponentialHeightFogComponent>, ECS::Without<SDisabledTag>>();
+        auto CloudView     = Registry.View<ECS::Read<SCloudComponent>, ECS::Without<SInheritedDisabledTag>>();
+        auto FogView       = Registry.View<ECS::Read<SExponentialHeightFogComponent>, ECS::Without<SInheritedDisabledTag>>();
 
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [this, &Frame, Transforms, CloudView, FogView]
         {

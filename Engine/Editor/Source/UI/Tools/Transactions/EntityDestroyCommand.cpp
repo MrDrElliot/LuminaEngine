@@ -23,7 +23,8 @@ namespace Lumina
             // Ancestors first, so the reversed redo destroys every child before its parent.
             Out.AddUnique(Root);
 
-            Registry.GetHierarchy().ForEachDescendant(Root, [&](ECS::FEntity Descendant)
+            // A level instance's streamed contents are not recorded, since restoring the instance streams them back.
+            ECS::Utils::ForEachOwnedDescendant(Registry, Root, [&](ECS::FEntity Descendant)
             {
                 Out.AddUnique(Descendant);
             });

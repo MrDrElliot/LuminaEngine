@@ -43,8 +43,8 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Read<SSocketAttachmentComponent>, ECS::Write<STransformComponent>> Attachments;
-        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalParents;
-        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticParents;
+        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SInheritedDisabledTag>> SkeletalParents;
+        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SInheritedDisabledTag>> StaticParents;
         TVector<FSocketAttachmentCache> Cache;
     };
 }

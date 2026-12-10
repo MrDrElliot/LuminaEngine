@@ -82,10 +82,7 @@ namespace Lumina
     // The stable key for a payload type name, the same from C++ and C#.
     RUNTIME_API uint64 MakeGameplayMessageType(FName TypeName);
 
-    template<typename T>
-    concept CGameplayMessagePayload = requires { T::StaticStruct(); };
-
-    template<CGameplayMessagePayload T>
+    template<Concept::IsAReflectedStruct T>
     uint64 GetGameplayMessageType()
     {
         static const uint64 Type = MakeGameplayMessageType(T::StaticStruct()->GetName());
@@ -133,38 +130,38 @@ namespace Lumina
         // Delivers now on a thread that may, or copies the payload and delivers at the next command bus flush.
         void Send(EGameplayMessageRoute Route, ECS::FEntity Entity, uint32 Channel, const FGameplayMessagePayloadRef& Payload, bool bIncludeSelf = true);
 
-        template<CGameplayMessagePayload T, typename TFunc>
+        template<Concept::IsAReflectedStruct T, std::invocable<const T&> TFunc>
         uint64 Subscribe(const SHierarchicalTag& Channel, TFunc&& Handler, EHierarchicalTagMatch Match = EHierarchicalTagMatch::Partial)
         {
             return SubscribeTyped<T>(ECS::NullEntity, Channel, Forward<TFunc>(Handler), Match);
         }
 
         // Handler may return bool, and true stops a routed send at this entity.
-        template<CGameplayMessagePayload T, typename TFunc>
+        template<Concept::IsAReflectedStruct T, std::invocable<const T&> TFunc>
         uint64 Subscribe(ECS::FEntity Owner, const SHierarchicalTag& Channel, TFunc&& Handler, EHierarchicalTagMatch Match = EHierarchicalTagMatch::Partial)
         {
             return Owner.IsNull() ? 0 : SubscribeTyped<T>(Owner, Channel, Forward<TFunc>(Handler), Match);
         }
 
-        template<CGameplayMessagePayload T>
+        template<Concept::IsAReflectedStruct T>
         void Broadcast(const SHierarchicalTag& Channel, const T& Message)
         {
             Send(EGameplayMessageRoute::Broadcast, ECS::NullEntity, ChannelId(Channel), MakePayload(Message));
         }
 
-        template<CGameplayMessagePayload T>
+        template<Concept::IsAReflectedStruct T>
         void SendUp(ECS::FEntity Source, const SHierarchicalTag& Channel, const T& Message, bool bIncludeSelf = true)
         {
             Send(EGameplayMessageRoute::Up, Source, ChannelId(Channel), MakePayload(Message), bIncludeSelf);
         }
 
-        template<CGameplayMessagePayload T>
+        template<Concept::IsAReflectedStruct T>
         void SendDown(ECS::FEntity Source, const SHierarchicalTag& Channel, const T& Message, bool bIncludeSelf = true)
         {
             Send(EGameplayMessageRoute::Down, Source, ChannelId(Channel), MakePayload(Message), bIncludeSelf);
         }
 
-        template<CGameplayMessagePayload T>
+        template<Concept::IsAReflectedStruct T>
         void SendTo(ECS::FEntity Target, const SHierarchicalTag& Channel, const T& Message)
         {
             Send(EGameplayMessageRoute::To, Target, ChannelId(Channel), MakePayload(Message));
@@ -179,7 +176,7 @@ namespace Lumina
 
     private:
 
-        template<CGameplayMessagePayload T>
+        template<Concept::IsAReflectedStruct T>
         static FGameplayMessagePayloadRef MakePayload(const T& Message)
         {
             FGameplayMessagePayloadRef Payload;
@@ -191,7 +188,7 @@ namespace Lumina
             return Payload;
         }
 
-        template<CGameplayMessagePayload T, typename TFunc>
+        template<Concept::IsAReflectedStruct T, std::invocable<const T&> TFunc>
         uint64 SubscribeTyped(ECS::FEntity Owner, const SHierarchicalTag& Channel, TFunc&& Handler, EHierarchicalTagMatch Match)
         {
             using THandler = std::decay_t<TFunc>;

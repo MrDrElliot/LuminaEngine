@@ -86,7 +86,7 @@ namespace Lumina::ECS
         RUNTIME_API void BuildSiblingIndices(TVector<uint32>& OutByEntityIndex) const;
 
         // Reads the next sibling before calling Func, so Func may detach the child it was handed.
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         void ForEachChild(FEntity Parent, TFunc&& Func) const
         {
             FEntity Child = GetFirstChild(Parent);
@@ -98,8 +98,23 @@ namespace Lumina::ECS
             }
         }
 
+        // As ForEachDescendant, with Func returning false to leave that entity's children out.
+        template<std::predicate<FEntity> TFunc>
+        void ForEachDescendantPruned(FEntity Root, TFunc&& Func) const
+        {
+            for (FEntity Current = GetFirstChild(Root); !Current.IsNull();)
+            {
+                FEntity Next = Func(Current) ? GetFirstChild(Current) : NullEntity;
+                for (FEntity Up = Current; Next.IsNull() && !Up.IsNull() && Up != Root; Up = GetParent(Up))
+                {
+                    Next = GetNextSibling(Up);
+                }
+                Current = Next;
+            }
+        }
+
         // Parents before children and siblings in order, walking the links, so Func must not edit links under Root.
-        template<typename TFunc>
+        template<std::invocable<FEntity> TFunc>
         void ForEachDescendant(FEntity Root, TFunc&& Func) const
         {
             for (FEntity Current = GetFirstChild(Root); !Current.IsNull();)

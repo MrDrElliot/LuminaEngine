@@ -5,6 +5,7 @@
 #include "Core/Math/Scalar.h"
 #include "Core/Reflection/ReflectionMacros.h"
 #include <cmath>
+#include <concepts>
 
 // The 4-scalar ctor takes real first as TQuat(w,x,y,z) though layout is x,y,z,w. Plain members keep offsetof well-defined for reflection.
 
@@ -15,7 +16,7 @@
 
 namespace Lumina
 {
-    template<typename T>
+    template<std::floating_point T>
     struct TQuat
     {
         using ScalarType = T;
@@ -54,7 +55,7 @@ namespace Lumina
             z = C.x * C.y * S.z - S.x * S.y * C.z;
         }
 
-        template<typename U>
+        template<std::floating_point U>
         explicit constexpr TQuat(const TQuat<U>& Q) : x(T(Q.x)), y(T(Q.y)), z(T(Q.z)), w(T(Q.w)) {}
 
         static constexpr TQuat Identity() { return TQuat(T(1), T(0), T(0), T(0)); }
@@ -64,7 +65,7 @@ namespace Lumina
     };
 
     // Hamilton product (left-to-right composition: applies B then A).
-    template<typename T>
+    template<std::floating_point T>
     constexpr TQuat<T> operator*(const TQuat<T>& A, const TQuat<T>& B)
     {
         return TQuat<T>(
@@ -75,7 +76,7 @@ namespace Lumina
     }
 
     // Rotate a vector by a (unit) quaternion: v + 2w(q x v) + 2 q x (q x v).
-    template<typename T>
+    template<std::floating_point T>
     constexpr TVec<T, 3> operator*(const TQuat<T>& Q, const TVec<T, 3>& V)
     {
         const TVec<T, 3> U(Q.x, Q.y, Q.z);
@@ -83,37 +84,37 @@ namespace Lumina
         return V + T1 * Q.w + Math::Cross(U, T1);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr TQuat<T> operator*(const TQuat<T>& Q, T S)
     {
         return TQuat<T>(Q.w * S, Q.x * S, Q.y * S, Q.z * S);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr TQuat<T> operator+(const TQuat<T>& A, const TQuat<T>& B)
     {
         return TQuat<T>(A.w + B.w, A.x + B.x, A.y + B.y, A.z + B.z);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr TQuat<T> operator-(const TQuat<T>& A, const TQuat<T>& B)
     {
         return TQuat<T>(A.w - B.w, A.x - B.x, A.y - B.y, A.z - B.z);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr TQuat<T> operator-(const TQuat<T>& Q)
     {
         return TQuat<T>(-Q.w, -Q.x, -Q.y, -Q.z);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr bool operator==(const TQuat<T>& A, const TQuat<T>& B)
     {
         return A.x == B.x && A.y == B.y && A.z == B.z && A.w == B.w;
     }
 
-    template<typename T>
+    template<std::floating_point T>
     constexpr bool operator!=(const TQuat<T>& A, const TQuat<T>& B)
     {
         return !(A == B);
@@ -128,38 +129,38 @@ namespace Lumina
 
 namespace Lumina::Math
 {
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr T Dot(const TQuat<T>& A, const TQuat<T>& B)
     {
         return A.x * B.x + A.y * B.y + A.z * B.z + A.w * B.w;
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr T LengthSquared(const TQuat<T>& Q)
     {
         return Dot(Q, Q);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr T Length(const TQuat<T>& Q)
     {
         return Sqrt(LengthSquared(Q));
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> Normalize(const TQuat<T>& Q)
     {
         const T Len = Length(Q);
         return Len > T(0) ? Q * (T(1) / Len) : TQuat<T>::Identity();
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> Conjugate(const TQuat<T>& Q)
     {
         return TQuat<T>(Q.w, -Q.x, -Q.y, -Q.z);
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> Inverse(const TQuat<T>& Q)
     {
         const T LenSq = LengthSquared(Q);
@@ -167,7 +168,7 @@ namespace Lumina::Math
         return LenSq > T(0) ? Conj * (T(1) / LenSq) : TQuat<T>::Identity();
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> FromAxisAngle(const TVec<T, 3>& Axis, T AngleRadians)
     {
         const T Half = AngleRadians * T(0.5);
@@ -177,7 +178,7 @@ namespace Lumina::Math
     }
 
     // Euler angles (radians) as (pitch=x, yaw=y, roll=z).
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TVec<T, 3> EulerAngles(const TQuat<T>& Q)
     {
         const T Pitch = Atan2(T(2) * (Q.y * Q.z + Q.w * Q.x), Q.w * Q.w - Q.x * Q.x - Q.y * Q.y + Q.z * Q.z);
@@ -188,7 +189,7 @@ namespace Lumina::Math
     }
 
     // Yaw about world up, then pitch, then roll, as (pitch=x, yaw=y, roll=z) radians, so a heading spans the full circle.
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> FromYawFirstEuler(const TVec<T, 3>& EulerRadians)
     {
         return FromAxisAngle(TVec<T, 3>(T(0), T(1), T(0)), EulerRadians.y)
@@ -197,7 +198,7 @@ namespace Lumina::Math
     }
 
     // The inverse of FromYawFirstEuler, singular only looking straight up or down rather than along a world axis.
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TVec<T, 3> YawFirstEulerAngles(const TQuat<T>& Q)
     {
         const T SinPitch = T(2) * (Q.w * Q.x - Q.y * Q.z);
@@ -208,13 +209,13 @@ namespace Lumina::Math
     }
 
     // Double cover means -Q is the same orientation, so the sign of the dot carries no information.
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr bool IsSameRotation(const TQuat<T>& A, const TQuat<T>& B, T Epsilon = T(1e-6))
     {
         return Abs(Dot(A, B)) >= T(1) - Epsilon;
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TQuat<T> Slerp(const TQuat<T>& A, const TQuat<T>& B, T Alpha)
     {
         T CosTheta = Dot(A, B);
@@ -240,15 +241,15 @@ namespace Lumina::Math
         return A * WA + End * WB;
     }
 
-    template<typename T>
+    template<std::floating_point T>
     [[nodiscard]] constexpr TVec<T, 3> Rotate(const TQuat<T>& Q, const TVec<T, 3>& V)
     {
         return Q * V;
     }
 
     // Pointer to contiguous x,y,z,w (GPU upload / interop).
-    template<typename T> [[nodiscard]] const T* ValuePtr(const TQuat<T>& Q) { return &Q.x; }
-    template<typename T> [[nodiscard]] T*       ValuePtr(TQuat<T>& Q)       { return &Q.x; }
+    template<std::floating_point T> [[nodiscard]] const T* ValuePtr(const TQuat<T>& Q) { return &Q.x; }
+    template<std::floating_point T> [[nodiscard]] T*       ValuePtr(TQuat<T>& Q)       { return &Q.x; }
 }
 
 #if defined(_MSC_VER)

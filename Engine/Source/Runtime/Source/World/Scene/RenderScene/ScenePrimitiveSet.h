@@ -641,7 +641,7 @@ namespace Lumina
 
             FEntityRecord& FindOrAdd(ECS::FEntity Entity);
 
-            template <typename TFunc>
+            template <std::invocable<FEntityRecord&> TFunc>
             void ForEach(TFunc&& Func)
             {
                 for (TVector<FEntityRecord>& Page : Pages)

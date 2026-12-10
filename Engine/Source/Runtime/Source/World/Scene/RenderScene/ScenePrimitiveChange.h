@@ -23,7 +23,7 @@ namespace Lumina
         // A world matrix move refreshes the transform and the world cull sphere and nothing else.
         Transform           = 1u << 0,
         Data                = 1u << 1,
-        // SDisabledTag added or removed.
+        // SInheritedDisabledTag added or removed.
         Visibility          = 1u << 2,
         // Component or entity added or destroyed.
         Membership          = 1u << 3,

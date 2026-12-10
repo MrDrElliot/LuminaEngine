@@ -52,7 +52,7 @@ namespace Lumina
         /** The struct that declares this property, or null for a container inner. */
         NODISCARD CStruct* GetOwnerStruct() const { return OwnerStruct; }
 
-        template<typename ValueType>
+        template<std::copyable ValueType>
         ValueType* SetValuePtr(void* ContainerPtr, const ValueType& Value, int32 ArrayIndex = 0) const
         {
             ValueType* ValuePtr = GetValuePtr<ValueType>(ContainerPtr, ArrayIndex);
@@ -75,7 +75,7 @@ namespace Lumina
             return static_cast<ValueType*>(GetValuePtrInternal(const_cast<void*>(ContainerPtr), ArrayIndex));
         }
 
-        template<typename ValueType>
+        template<std::copyable ValueType>
         void SetValue(void* InContainer, const ValueType& InValue, int32 ArrayIndex = 0) const
         {
             if (!HasSetter())
@@ -88,7 +88,7 @@ namespace Lumina
             }
         }
 
-        template<typename ValueType>
+        template<std::copyable ValueType>
         void GetValue(void const* InContainer, ValueType* OutValue, int32 ArrayIndex = 0) const
         {
             if (!HasGetter())
@@ -169,6 +169,7 @@ namespace Lumina
         RUNTIME_API TOptional<double> GetMetadataNumber(FStringView Key) const;
 
         template<typename T>
+        requires std::is_arithmetic_v<T>
         TOptional<T> GetMetadataNumber(FStringView Key) const
         {
             const TOptional<double> Value = GetMetadataNumber(Key);
@@ -235,7 +236,7 @@ namespace Lumina
         
     };
     
-    template<typename TCPPType>
+    template<std::copyable TCPPType>
     class TPropertyTypeLayout
     {
     public:
@@ -268,7 +269,7 @@ namespace Lumina
 
     };
     
-    template<typename TBacking, typename TCPPType>
+    template<Concept::IsAProperty TBacking, std::copyable TCPPType>
     class TProperty : public TBacking
     {
     public:

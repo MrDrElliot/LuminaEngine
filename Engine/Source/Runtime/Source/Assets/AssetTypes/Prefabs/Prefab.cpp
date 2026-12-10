@@ -14,12 +14,14 @@
 #include "World/Entity/Components/DirtyComponent.h"
 #include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/EntityGuidComponent.h"
+#include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/Component.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Subsystems/LevelStreamingSubsystem.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "Log/Log.h"
@@ -29,19 +31,6 @@ namespace Lumina
 {
     namespace
     {
-        /** Component types skipped by the cross-registry copy pass. */
-        bool IsNonReplicatedStorage(uint32 ID)
-        {
-            if (ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived) return true;
-            // Editor-only state must not leak between worlds and prefabs.
-            if (ID == ECS::GetComponentTypeID<FSelectedInEditorComponent>()) return true;
-            if (ID == ECS::GetComponentTypeID<FHideInSceneOutliner>()) return true;
-            if (ID == ECS::GetComponentTypeID<FEditorComponent>()) return true;
-            // An entity's id is its own, so neither a prefab nor a copy of one may carry it.
-            if (ID == ECS::GetComponentTypeID<SEntityGuidComponent>()) return true;
-            return false;
-        }
-
         // Runtime-only / spawn-tagging components a refresh diff must never remove; they'd re-spawn next frame.
         bool IsRuntimeOnlyComponent(uint32 ID)
         {
@@ -282,11 +271,19 @@ namespace Lumina
         void ForEachOwnInstanceNode(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot, TFunc&& Func)
         {
             const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
+            const SStreamedEntityComponent* RootStreamed = Registry.TryGet<SStreamedEntityComponent>(InstanceRoot);
+            const ECS::FEntity RootLevel = RootStreamed != nullptr ? RootStreamed->Instance : ECS::NullEntity;
             TVector<ECS::FEntity> Pending;
             auto PushChildren = [&](ECS::FEntity Parent)
             {
                 for (ECS::FEntity Child = Hierarchy.GetLastChild(Parent); !Child.IsNull(); Child = Hierarchy.GetPrevSibling(Child))
                 {
+                    // A level instance node's streamed contents are that level's, never nodes of this placement.
+                    const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Child);
+                    if (Streamed != nullptr && Streamed->Instance != RootLevel)
+                    {
+                        continue;
+                    }
                     const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Child);
                     if (Inst == nullptr || !Inst->bIsRoot)
                     {
@@ -458,102 +455,6 @@ namespace Lumina
         }
     }
 
-    void CPrefab::CopyRegistry(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
-        const TVector<ECS::FEntity>* SourceEntities, bool(*ExtraSkipStorage)(uint32))
-    {
-
-        if (SourceEntities != nullptr)
-        {
-            for (ECS::FEntity SrcE : *SourceEntities)
-            {
-                if (Source.IsValid(SrcE))
-                {
-                    OutMap[SrcE] = Dest.Create();
-                }
-            }
-        }
-        else
-        {
-            Source.ForEachEntity([&](ECS::FEntity SrcE)
-            {
-                OutMap[SrcE] = Dest.Create();
-            });
-        }
-
-        for (Lumina::ECS::FSparseSet* SrcSetPtr : Source.GetActiveStorages())
-        {
-            const Lumina::ECS::FComponentTypeID ID = SrcSetPtr->GetTypeInfo().TypeID;
-            Lumina::ECS::FSparseSet& SrcSet = *SrcSetPtr;
-            if (IsNonReplicatedStorage(ID)
-                || ID == ECS::GetComponentTypeID<SRigidBodyComponent>()
-                || (ExtraSkipStorage != nullptr && ExtraSkipStorage(ID)))
-            {
-                continue;
-            }
-
-            CStruct* CompStruct = FindComponentStructByTypeId(ID);
-            if (CompStruct == nullptr)
-            {
-                continue;
-            }
-            const FComponentOps* Ops = CompStruct->GetComponentOps();
-
-            for (ECS::FEntity SrcE : SrcSet)
-            {
-                auto It = OutMap.Find(SrcE);
-                if (It == nullptr)
-                {
-                    continue;
-                }
-
-                ECS::FEntity DestE = (*It);
-                void* SrcCompPtr = SrcSet.GetRaw(SrcE);
-
-                // Each tag has its own storage, and copied by type alone every tag of an entity would land in one unnamed slot.
-                if (ID == ECS::GetComponentTypeID<STagComponent>())
-                {
-                    const STagComponent& Tag = *static_cast<const STagComponent*>(SrcCompPtr);
-                    Dest.NamedStorage<STagComponent>(Tag.Tag).EmplaceOrReplace(DestE, Tag);
-                    continue;
-                }
-
-                Ops->EmplaceCopy(Dest, DestE, SrcCompPtr);
-            }
-        }
-
-        // Copying the live body id makes the physics scene skip creation as already existing.
-        for (auto& [SrcE, DestE] : OutMap)
-        {
-            if (const SRigidBodyComponent* SrcBody = Source.TryGet<SRigidBodyComponent>(SrcE))
-            {
-                SRigidBodyComponent NewBody = *SrcBody;
-                Dest.EmplaceOrReplace<SRigidBodyComponent>(DestE, NewBody);
-            }
-        }
-
-        // A link whose parent was not copied is dropped, so that child becomes a root of the copy.
-        const ECS::FHierarchy& SourceHierarchy = Source.GetHierarchy();
-        TVector<uint32> SiblingIndices;
-        SourceHierarchy.BuildSiblingIndices(SiblingIndices);
-
-        ECS::Utils::FParentLinks Links;
-        for (const auto& [SrcE, DestE] : OutMap)
-        {
-            const auto ParentIt = OutMap.Find(SourceHierarchy.GetParent(SrcE));
-            if (ParentIt != nullptr)
-            {
-                Links.Links.Emplace(DestE, (*ParentIt), SiblingIndices[SrcE.GetIndex()]);
-            }
-        }
-        Links.Apply(Dest);
-
-        // References escaping the copied set are cleared, so a stale id cannot alias an unrelated entity.
-        for (auto& [SrcE, DestE] : OutMap)
-        {
-            ECS::Utils::RemapEntityReferences(Dest, DestE, OutMap, /*bClearUnmapped*/ true);
-        }
-    }
-
     ECS::FEntity CPrefab::Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform, ECS::FEntity Parent)
     {
         if (TargetWorld == nullptr)
@@ -598,7 +499,7 @@ namespace Lumina
         ECS::FEntity WorldRoot = ECS::NullEntity;
 
         {
-            CopyRegistry(Registry, WorldRegistry, Map);
+            ECS::Utils::CopyEntities(Registry, WorldRegistry, Map);
 
             WorldRoot = Map[PrefabRoot];
 
@@ -802,7 +703,7 @@ namespace Lumina
                 continue;
             }
             TVector<ECS::FEntity> Survivors;
-            WorldRegistry.GetHierarchy().ForEachDescendant(Dead, [&](ECS::FEntity Desc)
+            ECS::Utils::ForEachOwnedDescendant(WorldRegistry, Dead, [&](ECS::FEntity Desc)
             {
                 if (!DeadSet.Contains(Desc))
                 {
@@ -985,7 +886,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = PrefabStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& PrefabStorage = *PrefabStoragePtr;
-                if (IsNonReplicatedStorage(ID)) continue;
+                if (ECS::Utils::IsEntityLocalComponent(ID)) continue;
                 if (ID == ECS::GetComponentTypeID<SPrefabComponent>()) continue;
                 if (!PrefabStorage.Contains(PrefabE)) continue;
 
@@ -1100,7 +1001,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = WorldStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& WorldStorage = *WorldStoragePtr;
-                if (IsNonReplicatedStorage(ID))    continue;
+                if (ECS::Utils::IsEntityLocalComponent(ID))    continue;
                 if (IsRuntimeOnlyComponent(ID))    continue;
                 if (ID == TransformID)             continue;
                 if (ID == TagID)                   continue;
@@ -1202,6 +1103,21 @@ namespace Lumina
         }
 
         WorldRegistry.Get<SPrefabInstanceComponent>(InstanceRoot).AppliedRevision = Revision;
+
+        // A node the prefab gained belongs to the streamed level its placement came in with, to unload and save with it.
+        if (!Spawned.IsEmpty() && WorldRegistry.HasAll<SStreamedEntityComponent>(InstanceRoot))
+        {
+            if (CLevelStreamingSubsystem* Streaming = World->GetLevelStreaming())
+            {
+                TVector<ECS::FEntity> NewNodes;
+                NewNodes.Reserve(Spawned.Num());
+                for (ECS::FEntity Node : Spawned)
+                {
+                    NewNodes.Add(Node);
+                }
+                Streaming->AdoptPrefabNodes(InstanceRoot, NewNodes);
+            }
+        }
     }
 
     void CPrefab::RefreshStaleInstances(CWorld* World)
@@ -1418,7 +1334,7 @@ namespace Lumina
         TVector<ECS::FEntity> EntitiesToCapture;
         EntitiesToCapture.Reserve(16);
         EntitiesToCapture.Add(RootEntity);
-        WorldRegistry.GetHierarchy().ForEachDescendant(RootEntity, [&](ECS::FEntity E)
+        ECS::Utils::ForEachOwnedDescendant(WorldRegistry, RootEntity, [&](ECS::FEntity E)
         {
             EntitiesToCapture.Add(E);
         });
@@ -1433,11 +1349,11 @@ namespace Lumina
             }
         });
 
-        // CopyRegistry remaps hierarchy and handle fields, and skips nested instance tracking.
+        // CopyEntities remaps hierarchy and handle fields, and skips nested instance tracking.
         MarkRegistryChanged();
         Registry = ECS::FRegistry{};
         THashMap<ECS::FEntity, ECS::FEntity> Map;
-        CopyRegistry(WorldRegistry, Registry, Map, &EntitiesToCapture, &ShouldSkipInstanceComponent);
+        ECS::Utils::CopyEntities(WorldRegistry, Registry, Map, &EntitiesToCapture, &ShouldSkipInstanceComponent);
 
         // Only this prefab's own placed nodes keep their ids, since a nested placement's ids repeat once per copy.
         THashMap<ECS::FEntity, FName> PlacedIDs;
@@ -1560,7 +1476,7 @@ namespace Lumina
             return Out;
         }
 
-        // CopyRegistry nulls a handle whose target sits outside the copied set, so the targets join it.
+        // CopyEntities nulls a handle whose target sits outside the copied set, so the targets join it.
         void AppendReferencedEntities(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Entities)
         {
             THashSet<ECS::FEntity> Present;
@@ -1689,7 +1605,7 @@ namespace Lumina
 
         Registry = ECS::FRegistry{};
         THashMap<ECS::FEntity, ECS::FEntity> Map;
-        CopyRegistry(Parent->Registry, Registry, Map);
+        ECS::Utils::CopyEntities(Parent->Registry, Registry, Map);
 
         ApplyVariantDelta();
     }
@@ -1811,7 +1727,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = DeltaStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& DeltaStorage = *DeltaStoragePtr;
-                if (IsStructuralStorage(ID) || IsNonReplicatedStorage(ID)) continue;
+                if (IsStructuralStorage(ID) || ECS::Utils::IsEntityLocalComponent(ID)) continue;
                 if (!DeltaStorage.Contains(DeltaE)) continue;
 
                 CStruct* CompStruct = StructOfStorage(DeltaStorage);
@@ -1965,7 +1881,7 @@ namespace Lumina
         ECS::FRegistry ParentView;
         {
             THashMap<ECS::FEntity, ECS::FEntity> ParentToView;
-            CopyRegistry(Parent->Registry, ParentView, ParentToView);
+            ECS::Utils::CopyEntities(Parent->Registry, ParentView, ParentToView);
 
             THashMap<ECS::FEntity, ECS::FEntity> ViewToMine;
             ParentView.View<SPrefabComponent>().ForEach([&](ECS::FEntity ViewE, const SPrefabComponent& Comp)
@@ -2020,7 +1936,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = MyStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& MyStorage = *MyStoragePtr;
-                if (IsStructuralStorage(ID) || IsNonReplicatedStorage(ID)) continue;
+                if (IsStructuralStorage(ID) || ECS::Utils::IsEntityLocalComponent(ID)) continue;
                 if (!MyStorage.Contains(MineE)) continue;
 
                 CStruct* CompStruct = StructOfStorage(MyStorage);
@@ -2066,7 +1982,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = ParentStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& ParentStorage = *ParentStoragePtr;
-                if (IsStructuralStorage(ID) || IsNonReplicatedStorage(ID)) continue;
+                if (IsStructuralStorage(ID) || ECS::Utils::IsEntityLocalComponent(ID)) continue;
                 if (!ParentStorage.Contains(ParentE)) continue;
 
                 auto* MyStorage = Registry.FindStorage(ID);
@@ -2093,7 +2009,7 @@ namespace Lumina
         AppendReferencedEntities(Registry, DivergedEntities);
 
         THashMap<ECS::FEntity, ECS::FEntity> Map;
-        CopyRegistry(Registry, VariantDelta, Map, &DivergedEntities);
+        ECS::Utils::CopyEntities(Registry, VariantDelta, Map, &DivergedEntities);
 
         // The delta stores authored values only, and carrying the rest would freeze them against parent edits.
         VariantDelta.View<SPrefabComponent>().ForEach([&](ECS::FEntity DeltaE, const SPrefabComponent& Comp)

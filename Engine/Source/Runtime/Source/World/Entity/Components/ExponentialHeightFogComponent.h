@@ -11,6 +11,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool WorldSingleton = true;
+
         /** When false, no fog passes run this frame. */
         PROPERTY(Editable, Category = "Fog")
         bool bEnabled = true;

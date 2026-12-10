@@ -27,7 +27,7 @@ namespace Lumina
 
         EDITOR_API CEdGraphNode* AddNode(CMaterialNodeGraph* Graph, CClass* NodeClass, float X, float Y);
 
-        template<typename T>
+        template<std::derived_from<CEdGraphNode> T>
         T* AddNode(CMaterialNodeGraph* Graph, float X, float Y)
         {
             return static_cast<T*>(AddNode(Graph, T::StaticClass(), X, Y));

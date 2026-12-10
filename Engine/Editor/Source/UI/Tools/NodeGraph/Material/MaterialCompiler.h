@@ -14,6 +14,7 @@ namespace Lumina
     class CMaterialExpression_CustomPrimitiveData;
     class CMaterialParameterCollection;
     class CTexture;
+    class CTextureAtlas;
     class CMaterialFunction;
     class FMaterialNodePin;
     class CMaterialGraphNode;
@@ -220,6 +221,10 @@ namespace Lumina
                            FStringView SamplerName = "SAMPLER_LINEAR_WRAP");
         void TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input,
                                     CEdGraphNode* Node = nullptr, FStringView SamplerName = "SAMPLER_LINEAR_WRAP");
+
+        // Samples one sprite of an atlas, mapping UV 0 to 1 across that sprite's rectangle on the sheet.
+        void AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input,
+                               CEdGraphNode* Node, FStringView SamplerName);
 
         // Warns when UVValue has no analytic derivative, so the deferred pass samples it with UV0's gradient.
         void WarnUVGradientFallback(const FInputValue& UVValue, CEdGraphNode* Node);
@@ -571,6 +576,11 @@ namespace Lumina
         void EndInlineFunction(CMaterialFunction* Function);
 
     private:
+
+        // False after declaring ID as the neutral value and reporting why the texture cannot be sampled.
+        bool CheckSampledTexture(const FString& ID, CTexture* Texture, CEdGraphNode* Node);
+
+        void SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName);
 
         EMaterialInputType DetermineResultType(EMaterialInputType A, EMaterialInputType B, bool IsComponentWise = true);
 

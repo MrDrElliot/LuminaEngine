@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include <concepts>
 #include <type_traits>
 #include <utility>
 
@@ -44,6 +45,7 @@ namespace Lumina::Containers
 
     /** Calls anything callable: a functor, a function pointer, a pointer to member function, a pointer to member data. */
     template <typename TCallable, typename... TArgs>
+        requires std::invocable<TCallable, TArgs...>
     constexpr decltype(auto) Invoke(TCallable&& Callable, TArgs&&... Args)
     {
         if constexpr (std::is_member_pointer_v<std::remove_cvref_t<TCallable>>)
@@ -58,6 +60,7 @@ namespace Lumina::Containers
 
     /** Invoke, converted to TRet; a void TRet discards whatever the target returns. */
     template <typename TRet, typename TCallable, typename... TArgs>
+        requires std::is_invocable_r_v<TRet, TCallable, TArgs...>
     constexpr TRet InvokeR(TCallable&& Callable, TArgs&&... Args)
     {
         if constexpr (std::is_void_v<TRet>)

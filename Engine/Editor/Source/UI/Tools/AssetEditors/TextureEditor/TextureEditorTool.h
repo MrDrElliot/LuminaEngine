@@ -6,6 +6,8 @@
 namespace Lumina
 {
     class CTexture;
+    class CTextureAtlas;
+    struct SAtlasSprite;
 
     class FTextureEditorTool : public FAssetEditorTool
     {
@@ -37,6 +39,14 @@ namespace Lumina
 
         /** Take or release the streaming pin so it matches whether the preview is actually on screen. */
         void UpdateStreamingPin();
+
+        // Draws the add, reorder and remove controls for an array's layers or an atlas's sprites, true when the list changed.
+        bool DrawSourceTextureList(TVector<TStrongObjectPtr<CTexture>>& Sources, const char* EntryNoun);
+
+        void PackAtlas(CTextureAtlas* Atlas);
+
+        // Outlines every packed sprite over the preview image and returns the one under the cursor.
+        const SAtlasSprite* DrawAtlasSpriteOutlines(ImDrawList* DrawList, const CTextureAtlas* Atlas, ImVec2 ImageMin, ImVec2 ImageSize) const;
 
         /** Re-cook now, from the session baseline when the asset has no source file on disk. */
         bool RecookForPropertyChange(CTexture* Texture);

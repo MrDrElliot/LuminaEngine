@@ -154,7 +154,7 @@ namespace Lumina::MCP
             return Track.Get();
         }
 
-        template<typename T>
+        template<std::derived_from<CSequenceTrack> T>
         T* FindSequenceTrack(CSequence* Sequence, int32 Binding, int32* OutIndex = nullptr)
         {
             for (int32 Index = 0; Index < (int32)Sequence->Tracks.Num(); ++Index)
@@ -172,7 +172,7 @@ namespace Lumina::MCP
             return nullptr;
         }
 
-        template<typename T>
+        template<std::derived_from<CSequenceTrack> T>
         T* FindOrAddSequenceTrack(CSequence* Sequence, int32 Binding, int32& OutIndex)
         {
             if (T* Existing = FindSequenceTrack<T>(Sequence, Binding, &OutIndex))

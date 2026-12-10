@@ -13,7 +13,7 @@
 namespace Lumina
 {
     class CWorld;
-    class FImmediateLineRenderer;
+    class FDebugDrawRenderer;
 
     // Multiplayer views a viewport turns on for its own world, each drawn by the system that owns that data.
     enum class EDebugDrawNetworking : uint8
@@ -51,7 +51,7 @@ namespace Lumina
     // This frame's debug-draw view; producers cull whole draw sources through ShouldDraw, never single lines.
     struct FDebugDrawState : ECS::FResource
     {
-        // Holds no renderer pointer, since the renderer can die between refreshes; resolve it through DebugDraw::GetLines.
+        // Holds no renderer pointer, since the renderer can die between refreshes; resolve it through DebugDraw::GetRenderer.
         FFrustum    Frustum;
         FVector3    ViewOrigin      = FVector3(0.0f, 0.0f, 0.0f);
 
@@ -91,7 +91,7 @@ namespace Lumina
 
     private:
 
-        ECS::TQuery<ECS::Read<SCameraComponent>, ECS::Allow<SDisabledTag>> Cameras;
+        ECS::TQuery<ECS::Read<SCameraComponent>, ECS::Allow<SInheritedDisabledTag>> Cameras;
         TResMut<FDebugDrawState> DrawState;
         TRes<FResolvedSceneView> ResolvedView;
         TRes<SCameraGlobalState> CameraState;
@@ -102,8 +102,8 @@ namespace Lumina
         // This frame's state for the world, or null if it has none yet.
         RUNTIME_API const FDebugDrawState* GetState(CWorld* World);
 
-        // The world's line sink, or null when nothing should draw; never cache it across frames.
-        RUNTIME_API FImmediateLineRenderer* GetLines(CWorld* World);
+        // The world's debug draw sink, or null when nothing should draw; never cache it across frames.
+        RUNTIME_API FDebugDrawRenderer* GetRenderer(CWorld* World);
 
         // Coarse visibility for one draw source, checked before generating its lines.
         RUNTIME_API bool ShouldDraw(const FDebugDrawState& State, const FVector3& Center, float Radius);

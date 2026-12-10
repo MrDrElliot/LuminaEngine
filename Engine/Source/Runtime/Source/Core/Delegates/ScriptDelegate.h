@@ -269,14 +269,15 @@ namespace Lumina
         TScriptDelegate& operator=(const TScriptDelegate&) { return *this; }
         TScriptDelegate& operator=(TScriptDelegate&&) noexcept { return *this; }
 
-        template<typename TFunc>
+        template<std::invocable<const TArgs&...> TFunc>
         FDelegateHandle AddStatic(TFunc&& Func) { return AddCallable(std::forward<TFunc>(Func)); }
 
-        template<typename TLambda>
+        template<std::invocable<const TArgs&...> TLambda>
         FDelegateHandle AddLambda(TLambda&& Lambda) { return AddCallable(std::forward<TLambda>(Lambda)); }
 
         // An object with a BindingTokenFor overload, such as a script, drops this binding by itself when its token ends.
         template<typename TObject, typename TMemFunc>
+        requires std::is_member_function_pointer_v<TMemFunc> && std::invocable<TMemFunc, TObject*, const TArgs&...>
         FDelegateHandle AddMember(TObject* Object, TMemFunc Method)
         {
             FBindingToken* Token = nullptr;
@@ -324,7 +325,7 @@ namespace Lumina
 
     private:
 
-        template<typename TCallable>
+        template<std::invocable<const TArgs&...> TCallable>
         FDelegateHandle AddCallable(TCallable&& Callable, FBindingToken* Token = nullptr)
         {
             using FOwned = std::decay_t<TCallable>;

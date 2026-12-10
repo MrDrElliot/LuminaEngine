@@ -31,7 +31,7 @@ namespace Lumina
         bool Remove(const CObjectBase* Object, uint64 Hash);
 
         // Visits every object stored under Hash until Visit returns true, and returns that object.
-        template<typename TVisit>
+        template<std::predicate<CObjectBase*> TVisit>
         CObjectBase* FindFirst(uint64 Hash, TVisit&& Visit) const
         {
             if (Slots.IsEmpty())

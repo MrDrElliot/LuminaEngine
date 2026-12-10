@@ -2,6 +2,7 @@
 #include "TextureImporter.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Textures/TextureAtlas.h"
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
 #include "Assets/Factories/Factory.h"
 #include "Assets/Factories/TextureFactory/TextureFactory.h"
@@ -92,7 +93,13 @@ namespace Lumina
         }
 
         // The renderer writes a render target's contents, so anything reimported into one is gone next draw.
-        return !AssetClass->IsChildOf(CTextureRenderTarget::StaticClass());
+        if (AssetClass->IsChildOf(CTextureRenderTarget::StaticClass()))
+        {
+            return false;
+        }
+
+        // An atlas is packed from other textures, so a file reimported over it would be lost at the next repack.
+        return !AssetClass->IsChildOf(CTextureAtlas::StaticClass());
     }
 
     FString CTextureImporter::GetReimportSourcePath(const CObject* Asset) const

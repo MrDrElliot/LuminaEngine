@@ -615,7 +615,7 @@ namespace Lumina
         if (ReadViewportTarget(Target, bEditable))
         {
             const FVector4 Color = bEditable ? FVector4(0.30f, 0.92f, 0.70f, 1.0f) : FVector4(0.6f, 0.6f, 0.6f, 1.0f);
-            World->GetDebugInterface()->DrawSphere(Target, 0.03f, Color, 12, 2.5f, false);
+            World->GetDebugInterface()->DrawSphere(Target, 0.03f, Color, 2.5f, false);
         }
     }
 

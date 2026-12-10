@@ -769,7 +769,7 @@ namespace Lumina
         return Graph;
     }
 
-    void QueueMaterialFunctionRecompiles(const FGuid& FunctionGUID)
+    void QueueDependentMaterialRecompiles(const FGuid& ChangedAssetGUID)
     {
         FRenderManager* Renderer = TryRender();
         if (Renderer == nullptr)
@@ -783,8 +783,9 @@ namespace Lumina
 
         TVector<FGuid> Functions;
         THashSet<FGuid> SeenFunctions;
-        Functions.Add(FunctionGUID);
-        SeenFunctions.Add(FunctionGUID);
+        // Seeded with the changed asset, so functions that reference it are walked like a changed function's callers.
+        Functions.Add(ChangedAssetGUID);
+        SeenFunctions.Add(ChangedAssetGUID);
 
         for (int32 Index = 0; Index < Functions.Num(); ++Index)
         {
@@ -799,7 +800,7 @@ namespace Lumina
                 }
                 else if (Referencer->AssetClass == MaterialClass)
                 {
-                    Renderer->GetMaterialCompileQueue().QueueFunctionRecompile(Referencer->AssetGUID);
+                    Renderer->GetMaterialCompileQueue().QueueDependencyRecompile(Referencer->AssetGUID);
                 }
             }
         }

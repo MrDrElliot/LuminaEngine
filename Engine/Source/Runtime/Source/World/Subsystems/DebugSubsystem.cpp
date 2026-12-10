@@ -1,7 +1,7 @@
 #include "RuntimePCH.h"
 #include "World/Subsystems/DebugSubsystem.h"
 #include "Core/Math/Math.h"
-#include "Renderer/Vertex.h"
+#include "World/WorldDebugInterface.h"
 #include "World/World.h"
 
 #if USING(WITH_DEV_UI)
@@ -11,302 +11,262 @@
 
 namespace Lumina
 {
-    void CDebugSubsystem::DrawLine(FVector3 Start, FVector3 End, FVector4 Color,
-        float Thickness, float Duration, bool bDepthTest)
+    FWorldDebugInterface* CDebugSubsystem::GetDebugInterface() const
     {
-        CWorld* World = GetWorld();
         #if !defined(LE_SHIPPING)
-        if (World != nullptr)
-        {
-            World->GetDebugInterface()->DrawLine(Start, End, Color, Thickness, bDepthTest, Duration);
-        }
+        CWorld* World = GetWorld();
+        return World != nullptr ? World->GetDebugInterface() : nullptr;
+        #else
+        return nullptr;
         #endif
     }
 
-    void CDebugSubsystem::DrawSphere(FVector3 Center, float Radius, FVector4 Color,
-        float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawLine(FVector3 Start, FVector3 End, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSphere(Center, Radius, Color, 16, Thickness, bDepthTest, Duration);
+            Debug->DrawLine(Start, End, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation,
-        FVector4 Color, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawBox(Center, HalfExtents, Rotation, Color, Thickness, bDepthTest, Duration);
+            Debug->DrawBox(Center, HalfExtents, Rotation, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawBoxCorners(FVector3 Center, FVector3 HalfExtents, FQuat Rotation,
-        FVector4 Color, float CornerFraction, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawBoxCorners(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, float CornerFraction, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawBoxCorners(Center, HalfExtents, Rotation, Color, CornerFraction, Thickness, bDepthTest, Duration);
+            Debug->DrawBoxCorners(Center, HalfExtents, Rotation, Color, CornerFraction, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-        float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawSphere(FVector3 Center, float Radius, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawCapsule(Start, End, Radius, Color, 16, Thickness, bDepthTest, Duration);
+            Debug->DrawSphere(Center, Radius, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length,
-        FVector4 Color, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawCone(Apex, Direction, AngleRadians, Length, Color, 16, 4, Thickness, bDepthTest, Duration);
+            Debug->DrawCircle(Center, Normal, Radius, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color,
-        float HeadSize, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle, float SweepAngle, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawArrow(Start, Direction, Length, Color, Thickness, bDepthTest, Duration, HeadSize);
+            Debug->DrawArc(Center, Normal, Radius, StartAngle, SweepAngle, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color,
-        uint8 Segments, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawCircle(Center, Normal, Radius, Color, Segments, Thickness, bDepthTest, Duration);
+            Debug->DrawCylinder(Start, End, Radius, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle,
-        float SweepAngle, FVector4 Color, uint8 Segments, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawArc(Center, Normal, Radius, StartAngle, SweepAngle, Color, Segments, Thickness, bDepthTest, Duration);
+            Debug->DrawCone(Apex, Direction, AngleRadians, Length, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-        uint8 Segments, float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawCylinder(Start, End, Radius, Color, Segments, Thickness, bDepthTest, Duration);
+            Debug->DrawCapsule(Start, End, Radius, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawAxes(FVector3 Origin, FQuat Rotation, float Length,
-        float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color, float HeadSize, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawAxes(Origin, Rotation, Length, Thickness, bDepthTest, Duration);
+            Debug->DrawArrow(Start, Direction, Length, Color, Thickness, bDepthTest, Duration, HeadSize);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawPoint(FVector3 Position, float Size, FVector4 Color,
-        float Thickness, float Duration, bool bDepthTest)
+    void CDebugSubsystem::DrawArrowBetween(FVector3 Start, FVector3 End, FVector4 Color, float HeadSize, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawPoint(Position, Size, Color, Thickness, bDepthTest, Duration);
+            Debug->DrawArrowBetween(Start, End, Color, Thickness, bDepthTest, Duration, HeadSize);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidTriangles(const SDebugDrawVertex* Vertices, int32 Count,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawPoint(FVector3 Position, float Size, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr && Vertices != nullptr && Count > 0 && Count % 3 == 0)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidTriangles(TSpan<const SDebugDrawVertex>(Vertices, (size_t)Count), Mode, Duration);
+            Debug->DrawPoint(Position, Size, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidTriangle(FVector3 A, FVector3 B, FVector3 C, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawAxes(FVector3 Origin, FQuat Rotation, float Length, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidTriangle(A, B, C, Color, Mode, Duration);
+            Debug->DrawAxes(Origin, Rotation, Length, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidQuad(FVector3 A, FVector3 B, FVector3 C, FVector3 D, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawGrid(FVector3 Center, FQuat Rotation, float CellSize, int32 CellCount, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidQuad(A, B, C, D, Color, Mode, Duration);
+            Debug->DrawGrid(Center, Rotation, CellSize, CellCount, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawPlane(FVector3 Point, FVector3 Normal, float HalfSize, FVector4 Color, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidBox(Center, HalfExtents, Rotation, Color, Mode, Duration);
+            Debug->DrawPlane(Point, Normal, HalfSize, Color, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidSphere(FVector3 Center, float Radius, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawVelocity(FVector3 Position, FVector3 Velocity, FVector4 Color, bool bLabel, float Thickness, float Duration, bool bDepthTest)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidSphere(Center, Radius, Color, Mode, Duration);
+            Debug->DrawVelocity(Position, Velocity, Color, bLabel, Thickness, bDepthTest, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawEntity(ECS::FEntity Entity, EDebugEntityParts Parts, FVector4 Color, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidCylinder(Start, End, Radius, Color, Mode, Duration);
+            Debug->DrawEntity(Entity, Parts, Color, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length,
-        FVector4 Color, EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawShapes(const SDebugShape* Shapes, int32 Count)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidCone(Apex, Direction, AngleRadians, Length, Color, Mode, Duration);
+            Debug->DrawShapes(TSpan<const SDebugShape>(Shapes, Count > 0 ? Count : 0));
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawSolidTriangles(const SDebugDrawVertex* Vertices, int32 Count, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidCapsule(Start, End, Radius, Color, Mode, Duration);
+            Debug->DrawSolidTriangles(TSpan<const SDebugDrawVertex>(Vertices, Count > 0 ? Count : 0), Mode, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color,
-        EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawSolidTriangle(FVector3 A, FVector3 B, FVector3 C, FVector4 Color, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidCircle(Center, Normal, Radius, Color, Mode, Duration);
+            Debug->DrawSolidTriangle(A, B, C, Color, Mode, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle,
-        float SweepAngle, FVector4 Color, EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawSolidQuad(FVector3 A, FVector3 B, FVector3 C, FVector3 D, FVector4 Color, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidArc(Center, Normal, Radius, StartAngle, SweepAngle, Color, Mode, Duration);
+            Debug->DrawSolidQuad(A, B, C, D, Color, Mode, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawSolidArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color,
-        float HeadSize, EDebugFillMode Mode, float Duration)
+    void CDebugSubsystem::DrawSolidBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawSolidArrow(Start, Direction, Length, Color, HeadSize, Mode, Duration);
+            Debug->DrawSolidBox(Center, HalfExtents, Rotation, Color, Mode, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawText(const FString& Text, FVector4 Color)
+    void CDebugSubsystem::DrawSolidSphere(FVector3 Center, float Radius, FVector4 Color, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawText(Text, Color);
+            Debug->DrawSolidSphere(Center, Radius, Color, Mode, Duration);
         }
-        #endif
     }
 
-    void CDebugSubsystem::DrawWorldText(const FString& Text, FVector3 Location, FVector4 Color, float Scale)
+    void CDebugSubsystem::DrawSolidCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color, EDebugFillMode Mode, float Duration)
     {
-        CWorld* World = GetWorld();
-        #if !defined(LE_SHIPPING)
-        if (World != nullptr)
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
         {
-            World->GetDebugInterface()->DrawWorldText(Text, Location, Color, Scale);
+            Debug->DrawSolidCylinder(Start, End, Radius, Color, Mode, Duration);
         }
-        #endif
+    }
+
+    void CDebugSubsystem::DrawSolidCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length, FVector4 Color, EDebugFillMode Mode, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawSolidCone(Apex, Direction, AngleRadians, Length, Color, Mode, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawSolidCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color, EDebugFillMode Mode, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawSolidCapsule(Start, End, Radius, Color, Mode, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawSolidCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color, EDebugFillMode Mode, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawSolidCircle(Center, Normal, Radius, Color, Mode, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawSolidArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle, float SweepAngle, FVector4 Color, EDebugFillMode Mode, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawSolidArc(Center, Normal, Radius, StartAngle, SweepAngle, Color, Mode, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawSolidArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color, float HeadSize, EDebugFillMode Mode, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawSolidArrow(Start, Direction, Length, Color, HeadSize, Mode, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawText(const FString& Text, FVector4 Color, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawText(Text, Color, Duration);
+        }
+    }
+
+    void CDebugSubsystem::DrawWorldText(const FString& Text, FVector3 Location, FVector4 Color, float Scale, bool bBackground, float Duration)
+    {
+        if (FWorldDebugInterface* Debug = GetDebugInterface())
+        {
+            Debug->DrawWorldText(Text, Location, Color, Scale, bBackground, Duration);
+        }
     }
 
     #if USING(WITH_DEV_UI)

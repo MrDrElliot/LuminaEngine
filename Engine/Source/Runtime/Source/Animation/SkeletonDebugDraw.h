@@ -8,7 +8,7 @@
 namespace Lumina
 {
     class CWorld;
-    class IPrimitiveDrawInterface;
+    struct FWorldDebugInterface;
     struct FSkeletonResource;
 
     // Stateless skeleton visualization free functions; shared by every tool with a draw interface + skeleton.
@@ -49,14 +49,14 @@ namespace Lumina
                                                      TVector<FMatrix4>& OutGlobals);
 
         // Draw one skeleton's bones/joints/axes. GlobalBoneTransforms is model-space (see above).
-        RUNTIME_API void DrawSkeleton(IPrimitiveDrawInterface* DrawInterface,
+        RUNTIME_API void DrawSkeleton(FWorldDebugInterface* DrawInterface,
                                       const FSkeletonResource* Skeleton,
                                       const TVector<FMatrix4>& GlobalBoneTransforms,
                                       const FMatrix4& MeshWorldMatrix,
                                       const FOptions& Options);
 
         // Draw every skeletal mesh in the world (bone lines/joints/axes only; no names). Game thread.
-        RUNTIME_API void DrawWorldSkeletons(CWorld* World, IPrimitiveDrawInterface* DrawInterface, const FOptions& Options);
+        RUNTIME_API void DrawWorldSkeletons(CWorld* World, FWorldDebugInterface* DrawInterface, const FOptions& Options);
 
         // World-space bone label positions, culled to MaxDistance around ViewOrigin and capped at MaxLabels.
         RUNTIME_API void GatherWorldBoneLabels(CWorld* World, const FVector3& ViewOrigin, float MaxDistance,

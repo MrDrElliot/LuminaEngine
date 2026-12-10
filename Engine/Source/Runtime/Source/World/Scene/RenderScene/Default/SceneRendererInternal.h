@@ -41,8 +41,6 @@
 #include "World/Entity/Components/ExponentialHeightFogComponent.h"
 #include "World/Entity/Components/LocalFogVolumeComponent.h"
 #include "World/Entity/Components/LightComponent.h"
-#include "World/Entity/Components/LineBatcherComponent.h"
-#include "World/Entity/Components/TriangleBatcherComponent.h"
 #include "World/Entity/Components/AudioSourceComponent.h"
 #include "World/Entity/Components/ParticleSystemComponent.h"
 #include "World/Entity/Components/ParticleFieldComponents.h"

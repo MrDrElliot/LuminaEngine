@@ -57,6 +57,7 @@
 #include "Assets/AssetTypes/Font/Font.h"
 #include "Assets/AssetTypes/Audio/SoundAttenuation.h"
 #include "Assets/AssetTypes/PhysicsMaterial/PhysicsMaterial.h"
+#include "Assets/AssetTypes/Animation/BoneSprings/BoneSpringProfile.h"
 #include "Assets/AssetTypes/GeometryCollection/GeometryCollection.h"
 #include "Assets/AssetEvents.h"
 #include "Assets/AssetTypes/Material/Material.h"
@@ -158,6 +159,7 @@
 #include "Tools/AssetEditors/SoundAttenuation/SoundAttenuationEditorTool.h"
 #include "Tools/AssetEditors/StateTree/StateTreeEditorTool.h"
 #include "Tools/AssetEditors/PhysicsMaterial/PhysicsMaterialEditorTool.h"
+#include "Tools/AssetEditors/BoneSpringProfile/BoneSpringProfileEditorTool.h"
 #include "Tools/AssetEditors/GeometryCollection/GeometryCollectionEditorTool.h"
 #include "Tools/AssetEditors/MaterialEditor/MaterialEditorTool.h"
 #include "Tools/AssetEditors/MaterialEditor/MaterialInstanceEditorTool.h"
@@ -1831,6 +1833,7 @@ namespace Lumina
         Registry.RegisterAssetEditor<CMaterialParameterCollection, FDataAssetEditorTool>(Owner);
         Registry.RegisterAssetEditor<CDataTable,          FDataTableEditorTool>(Owner);
         Registry.RegisterAssetEditor<CPhysicsMaterial,    FPhysicsMaterialEditorTool>(Owner);
+        Registry.RegisterAssetEditor<CBoneSpringProfile, FBoneSpringProfileEditorTool>(Owner);
         Registry.RegisterAssetEditor<CPhysicsAsset,       FPhysicsAssetEditorTool>(Owner);
         Registry.RegisterAssetEditor<CBlendSpace,         FBlendSpaceEditorTool>(Owner);
         Registry.RegisterAssetEditor<CAnimationMontage,   FAnimationMontageEditorTool>(Owner);

@@ -4,7 +4,7 @@
 namespace Lumina
 {
     // Handle to a CClass that is T or a subclass. It must stay exactly one CClass* at offset 0 because FClassProperty reads it directly.
-    template<typename T>
+    template<Concept::ObjectPointee T>
     class TSubclassOf
     {
     public:
@@ -46,7 +46,7 @@ namespace Lumina
     };
 
     // Reflectable handle to a CStruct guaranteed to be T or a struct derived from T.
-    template<typename T>
+    template<Concept::StructPointee T>
     class TSubStructOf
     {
     public:

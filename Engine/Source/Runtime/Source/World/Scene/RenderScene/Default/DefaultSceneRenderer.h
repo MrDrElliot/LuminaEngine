@@ -9,14 +9,13 @@
 #include "Core/Delegates/Delegate.h"
 #include "Memory/Allocators/Allocator.h"
 #include "Memory/SmartPtr.h"
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/RHI.h"
 #include "Renderer/RHICore.h"
 #include "Core/Threading/Thread.h"
 #include "Renderer/Vertex.h"
 #include "Containers/Optional.h"
 #include "TaskSystem/TaskSystem.h"
-#include "World/Entity/Components/LineBatcherComponent.h"
 #include "World/Entity/Components/TextComponent.h"
 #include "World/Scene/RenderScene/EnvironmentRenderTypes.h"
 #include "World/Scene/RenderScene/MeshDrawCommand.h"
@@ -49,8 +48,6 @@ namespace Lumina
 {
     class CMesh;
     enum class EAntiAliasingMethod : uint8;
-    struct FLineBatcherComponent;
-    struct FTriangleBatcherComponent;
     struct SDirectionalLightComponent;
     struct SSpotLightComponent;
     struct SPointLightComponent;
@@ -615,13 +612,7 @@ namespace Lumina
 
             struct FPrimitives
             {
-                TVector<FSimpleElementVertex>    SimpleVertices;
-                TVector<FLineBatch>              LineBatches;
-
-                FImmediateLineRenderer::FDrawRange ImmediateLines[FImmediateLineRenderer::NumChannels];
-
-                TVector<FSimpleElementVertex>    SolidVertices;
-                TVector<FSolidBatch>             SolidBatches;
+                FDebugDrawRenderer::FFrame       DebugDraw;
                 TVector<FBillboardInstance>      BillboardInstances;
                 float                            DecalWorldTime = 0.0f;
                 TVector<FDecalBatch>             DecalBatches;
@@ -1017,10 +1008,9 @@ namespace Lumina
         int32 GetCaptureDisplayResourceID(int32 Handle) const override;
 
         void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) override;
-        void DrawLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness, bool bDepthTest, float Duration) override { }
 
-        FImmediateLineRenderer* GetImmediateLines() override { return &ImmediateLines; }
-        void BeginImmediateLines() override { ImmediateLines.BeginFrame(); }
+        FDebugDrawRenderer* GetDebugDraw() override { return &DebugDraw; }
+        void BeginDebugDraw() override { DebugDraw.BeginFrame(); }
 
         RHI::FGPUAllocation GetPreSkinnedVerticesBuffer() const { return PreSkinnedVerticesBuffer; }
         const FSceneImage& GetNamedImage(ENamedImage Image) const { return CurrentView ? CurrentView->Images[(int)Image] : NamedImages[(int)Image]; }
@@ -1427,8 +1417,7 @@ namespace Lumina
         void IrradianceConvolutionPass(RHI::FCmdListH CL);
         void PrefilterEnvMapPass(RHI::FCmdListH CL);
         void DispatchPrefilterMips(RHI::FCmdListH CL, const FSceneImage& Source, const FSceneImage& Target, uint32 DstLayerOffset);
-        void BatchedLineDraw(RHI::FCmdListH CL);
-        void BatchedTriangleDraw(RHI::FCmdListH CL);
+        void DebugDrawPass(RHI::FCmdListH CL);
         void DepthOfFieldPass(RHI::FCmdListH CL);
         void BloomPass(RHI::FCmdListH CL);
         // Levels of a half resolution chain worth blurring, which stops before the mips get too small to filter.
@@ -1487,7 +1476,6 @@ namespace Lumina
 
         void PrepareGatherScratch(FFrameData& Frame);
         void ScheduleSkinnedGather(ECS::FRegistry& Registry);
-        void ScheduleLineBatching(ECS::FRegistry& Registry);
 
         // Each Schedule* builds its views on the main thread and spawns the tasks that use them; the templates take those views.
         void SchedulePrimitiveExtracts(ECS::FRegistry& Registry, FFrameData& Frame);
@@ -1496,7 +1484,6 @@ namespace Lumina
         void ScheduleParticleExtract(ECS::FRegistry& Registry, FFrameData& Frame);
         void ScheduleFogExtract(ECS::FRegistry& Registry, FFrameData& Frame);
 
-        void ExtractBatchedTriangles(const auto& TriangleBatcherView);
         void ExtractWidgets(FFrameData& Frame, const auto& WidgetView, const auto& Transforms);
         void ExtractText(FFrameData& Frame);
         void ExtractSprites(FFrameData& Frame);
@@ -1657,11 +1644,6 @@ namespace Lumina
         void UpdateWorldDistanceField(FFrameData& Frame);
         bool HasCustomDepthPrimitives() const { return ScenePrimitives.GetCustomDepthPrimitiveCount() > 0u; }
         
-        uint32 PrepareBatchedLines(FLineBatcherComponent& Batcher);
-        void   BatchLineChunks(const Jobs::FRange& Range);
-        void   FinalizeBatchedLines(FLineBatcherComponent& Batcher);
-        void   ProcessBatchedTriangles(FTriangleBatcherComponent& Batcher);
-
         void BuildLightRelevanceVolumes();
 
         // Every volume that shades from the shared light buffer, so a light rejected here reaches nothing; bInCamera skips the camera's own test.
@@ -2959,24 +2941,7 @@ namespace Lumina
         
         TVector<FThreadLocalDrawData>           ThreadLocalStorage;
 
-        struct alignas(64) FLineBatchScratch
-        {
-            static constexpr uint32 kMaxBuckets = 16;
-            float    BucketThickness[kMaxBuckets];
-            uint8    BucketDepthTest[kMaxBuckets];
-            uint32   GlobalBucket[kMaxBuckets];     // local -> global index, filled at merge
-            uint32   WriteCursor[kMaxBuckets];      // vertex write offset, filled at merge
-            uint32   NumBuckets = 0;
-            TVector<FSimpleElementVertex>                  BucketVerts[kMaxBuckets];
-            TVector<FLineBatcherComponent::FLineInstance>  Survivors;
-        };
-        TVector<FLineBatchScratch>              LineBatchScratch;
-        TVector<FLineBatcherComponent::FLineInstance> LineCompactScratch;
-
-        FImmediateLineRenderer                  ImmediateLines;
-
-        struct FLineChunk { const FLineBatcherComponent::FLineInstance* Data; uint32 Count; };
-        TVector<FLineChunk>                     LineChunkScratch;
+        FDebugDrawRenderer                      DebugDraw;
 
         Jobs::FLatch                            ExtractLatch{0};
         Jobs::FTaskEvent                        LightsReady;

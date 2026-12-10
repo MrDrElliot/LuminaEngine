@@ -25,6 +25,7 @@
 #include "MaterialNode_PrimitiveData.h"
 #include "MaterialNode_TextureSample.h"
 #include "MaterialNode_TextureSampleArray.h"
+#include "MaterialNode_AtlasSprite.h"
 #include "MaterialNode_TextureHandle.h"
 #include "MaterialNode_Triplanar.h"
 #include "MaterialNode_CurveSample.h"

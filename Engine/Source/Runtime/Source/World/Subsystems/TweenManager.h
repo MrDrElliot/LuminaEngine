@@ -93,7 +93,7 @@ namespace Lumina
         FTween& PropertyTo(ECS::FEntity Entity, const CStruct* Component, FStringView Path, const FVector4& Target, float Duration);
         FTween& PropertyTo(ECS::FEntity Entity, const CStruct* Component, FStringView Path, const FQuat& Target, float Duration);
 
-        template <typename TComponent, typename T>
+        template<Concept::IsAReflectedStruct TComponent, typename T>
         FTween& PropertyTo(ECS::FEntity Entity, FStringView Path, const T& Target, float Duration)
         {
             return PropertyTo(Entity, TComponent::StaticStruct(), Path, Target, Duration);

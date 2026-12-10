@@ -9,6 +9,7 @@
 #include "ObjectFlags.h"
 #include "GUID/GUID.h"
 #include "ConstructObjectParams.h"
+#include "ObjectConcepts.h"
 
 namespace Lumina
 {
@@ -146,13 +147,14 @@ namespace Lumina
     
         // Takes anything that converts to a class pointer, and is templated so the check compiles where CClass is complete.
         template<typename TClassType>
+        requires std::convertible_to<TClassType, const CClass*>
         bool IsA(TClassType Base) const
         {
             const CClass* Target = Base;
             return IsChildOf(GetClass(), Target);
         }
         
-        template<typename T>
+        template<Concept::IsACObject T>
         bool IsA() const
         {
             return IsA(T::StaticClass());
@@ -160,7 +162,7 @@ namespace Lumina
 
     private:
 
-        template<typename TClass>
+        template<std::same_as<CClass> TClass>
         static bool IsChildOf(const TClass* Class, const TClass* Base)
         {
             return Class->IsChildOf(Base);

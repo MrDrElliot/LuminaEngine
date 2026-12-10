@@ -81,6 +81,8 @@ namespace Lumina
         }
 
         template <typename TCallable, typename... TArgs>
+            requires std::invocable<std::decay_t<TCallable>&, const FThreadStop&, std::decay_t<TArgs>&...>
+                || std::invocable<std::decay_t<TCallable>&, std::decay_t<TArgs>&...>
         FThread(const FThreadOptions& Options, TCallable&& Body, TArgs&&... Args)
             : Stop(MakeShared<FThreadStop>())
         {

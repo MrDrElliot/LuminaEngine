@@ -7,6 +7,7 @@
 #include "Components/EditorComponent.h"
 #include "Components/EntityGuidComponent.h"
 #include "Components/EntityTags.h"
+#include "Components/LevelInstanceComponent.h"
 #include "Components/MissingComponents.h"
 #include "Components/PhysicsComponent.h"
 #include "Components/NameComponent.h"
@@ -771,6 +772,13 @@ namespace Lumina::ECS::Utils
             return;
         }
 
+        // A cascading registry announces the root while its subtree still stands, which a level instance below it needs to save.
+        if (Registry.DestroysDescendantsWithParent())
+        {
+            Registry.Destroy(Entity);
+            return;
+        }
+
         // Children before their parents, so a registry that orphans on destroy never sees one outlive its parent.
         TVector<ECS::FEntity> Subtree;
         Registry.GetHierarchy().ForEachDescendant(Entity, [&](ECS::FEntity Descendant) { Subtree.Add(Descendant); });
@@ -964,11 +972,133 @@ namespace Lumina::ECS::Utils
     void AssignMissingEntityGuids(ECS::FRegistry& Registry, FStringView Seed)
     {
         TVector<ECS::FEntity> Missing;
-        Registry.ForEachEntityExcept<SEntityGuidComponent>([&](ECS::FEntity Entity) { Missing.Add(Entity); });
+        Registry.ForEachEntityExcept<SEntityGuidComponent, FTransientEntityTag>([&](ECS::FEntity Entity) { Missing.Add(Entity); });
         for (ECS::FEntity Entity : Missing)
         {
             const FString EntitySeed = Seed.IsEmpty() ? FString() : Format("{}/{}", Seed, Entity.GetIndex());
             Registry.Emplace<SEntityGuidComponent>(Entity).Guid = NewStableID(EntitySeed.View());
+        }
+    }
+
+    bool IsEntityLocalComponent(uint32 ID)
+    {
+        return ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived
+            || ID == ECS::GetComponentTypeID<FSelectedInEditorComponent>()
+            || ID == ECS::GetComponentTypeID<FHideInSceneOutliner>()
+            || ID == ECS::GetComponentTypeID<FEditorComponent>()
+            || ID == ECS::GetComponentTypeID<FTransientEntityTag>()
+            || ID == ECS::GetComponentTypeID<SStreamedEntityComponent>()
+            || ID == ECS::GetComponentTypeID<SEntityGuidComponent>();
+    }
+
+    void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func)
+    {
+        const SStreamedEntityComponent* RootStreamed = Registry.TryGet<SStreamedEntityComponent>(Root);
+        const ECS::FEntity RootLevel = RootStreamed != nullptr ? RootStreamed->Instance : ECS::NullEntity;
+        Registry.GetHierarchy().ForEachDescendantPruned(Root, [&](ECS::FEntity Entity)
+        {
+            const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Entity);
+            if (Streamed != nullptr && Streamed->Instance != RootLevel)
+            {
+                return false;
+            }
+            Func(Entity);
+            return true;
+        });
+    }
+
+    void CopyEntities(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
+        const TVector<ECS::FEntity>* SourceEntities, bool(*ExtraSkipStorage)(uint32))
+    {
+        if (SourceEntities != nullptr)
+        {
+            for (ECS::FEntity SrcE : *SourceEntities)
+            {
+                if (Source.IsValid(SrcE))
+                {
+                    OutMap[SrcE] = Dest.Create();
+                }
+            }
+        }
+        else
+        {
+            Source.ForEachEntity([&](ECS::FEntity SrcE)
+            {
+                OutMap[SrcE] = Dest.Create();
+            });
+        }
+
+        for (Lumina::ECS::FSparseSet* SrcSetPtr : Source.GetActiveStorages())
+        {
+            const Lumina::ECS::FComponentTypeID ID = SrcSetPtr->GetTypeInfo().TypeID;
+            Lumina::ECS::FSparseSet& SrcSet = *SrcSetPtr;
+            if (IsEntityLocalComponent(ID)
+                || ID == ECS::GetComponentTypeID<SRigidBodyComponent>()
+                || (ExtraSkipStorage != nullptr && ExtraSkipStorage(ID)))
+            {
+                continue;
+            }
+
+            CStruct* CompStruct = FindComponentStructByTypeId(ID);
+            if (CompStruct == nullptr)
+            {
+                continue;
+            }
+            const FComponentOps* Ops = CompStruct->GetComponentOps();
+
+            for (ECS::FEntity SrcE : SrcSet)
+            {
+                auto It = OutMap.Find(SrcE);
+                if (It == nullptr)
+                {
+                    continue;
+                }
+
+                ECS::FEntity DestE = (*It);
+                void* SrcCompPtr = SrcSet.GetRaw(SrcE);
+
+                // Each tag has its own storage, and copied by type alone every tag of an entity would land in one unnamed slot.
+                if (ID == ECS::GetComponentTypeID<STagComponent>())
+                {
+                    const STagComponent& Tag = *static_cast<const STagComponent*>(SrcCompPtr);
+                    Dest.NamedStorage<STagComponent>(Tag.Tag).EmplaceOrReplace(DestE, Tag);
+                    continue;
+                }
+
+                Ops->EmplaceCopy(Dest, DestE, SrcCompPtr);
+            }
+        }
+
+        // Copying the live body id makes the physics scene skip creation as already existing.
+        for (auto& [SrcE, DestE] : OutMap)
+        {
+            if (const SRigidBodyComponent* SrcBody = Source.TryGet<SRigidBodyComponent>(SrcE))
+            {
+                SRigidBodyComponent NewBody = *SrcBody;
+                Dest.EmplaceOrReplace<SRigidBodyComponent>(DestE, NewBody);
+            }
+        }
+
+        // A link whose parent was not copied is dropped, so that child becomes a root of the copy.
+        const ECS::FHierarchy& SourceHierarchy = Source.GetHierarchy();
+        TVector<uint32> SiblingIndices;
+        SourceHierarchy.BuildSiblingIndices(SiblingIndices);
+
+        FParentLinks Links;
+        for (const auto& [SrcE, DestE] : OutMap)
+        {
+            const auto ParentIt = OutMap.Find(SourceHierarchy.GetParent(SrcE));
+            if (ParentIt != nullptr)
+            {
+                Links.Links.Emplace(DestE, (*ParentIt), SiblingIndices[SrcE.GetIndex()]);
+            }
+        }
+        Links.Apply(Dest);
+
+        // References escaping the copied set are cleared, so a stale id cannot alias an unrelated entity.
+        for (auto& [SrcE, DestE] : OutMap)
+        {
+            RemapEntityReferences(Dest, DestE, OutMap, /*bClearUnmapped*/ true);
         }
     }
 }

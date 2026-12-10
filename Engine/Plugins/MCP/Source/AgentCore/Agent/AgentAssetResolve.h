@@ -15,7 +15,7 @@ namespace Lumina::Agent
     // Loads the asset a GUID or content path names, such as /Game/Content/Decals/T_Scorch.
     NODISCARD AGENTCORE_API bool ResolveAssetObject(FStringView GuidOrPath, CObject*& OutObject, FString& OutError);
 
-    template<typename T>
+    template<Concept::IsACObject T>
     NODISCARD bool ResolveAsset(FStringView Guid, T*& OutAsset, FString& OutError)
     {
         CObject* Object = nullptr;

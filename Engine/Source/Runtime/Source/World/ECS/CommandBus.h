@@ -63,7 +63,7 @@ namespace Lumina::ECS
         }
 
         // Runs the mutator at the flush and fires OnUpdate, skipping an entity that no longer has the component.
-        template<CDataComponent T, typename TFunc>
+        template<CDataComponent T, std::invocable<T&> TFunc>
         void Patch(FEntity Entity, TFunc&& Mutator)
         {
             Enqueue([Entity, Mutator = Forward<TFunc>(Mutator)](FRegistry& InRegistry) mutable
@@ -77,6 +77,7 @@ namespace Lumina::ECS
 
         // Func takes FRegistry& or nothing, and runs on the flushing thread in record order, then in this thread's record sequence.
         template<typename TFunc>
+            requires std::invocable<std::decay_t<TFunc>&, FRegistry&> || std::invocable<std::decay_t<TFunc>&>
         void Enqueue(TFunc&& Func)
         {
             using TCallable = std::decay_t<TFunc>;

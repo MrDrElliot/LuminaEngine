@@ -141,7 +141,7 @@ namespace Lumina
          * The reason to prefer this over an index loop with IsAllocated: a sparsely populated heap costs
          * one test per empty word rather than one per empty slot.
          */
-        template<typename TFunc>
+        template<std::invocable<uint32> TFunc>
         void ForEachAllocated(TFunc&& Func) const
         {
             for (int32 w = 0; w < Words.Num(); ++w)

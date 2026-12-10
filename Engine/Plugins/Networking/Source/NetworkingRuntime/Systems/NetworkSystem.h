@@ -70,6 +70,22 @@ namespace Lumina
         NETWORKINGRUNTIME_API void OnNetworkComponentDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
         NETWORKINGRUNTIME_API void WriteOwnedTransforms(ECS::FRegistry& Registry, float DeltaTime, TVector<uint8>& OutBatch);
         NETWORKINGRUNTIME_API void ApplyClientTransform(ECS::FRegistry& Registry, FNetWorldState& State, uint32 SenderConn, double ServerNow, const uint8* Data, SIZE_T Size);
+
+        // Sorted by entity id, which deserialization recreates identically, so references match with no spawn.
+        NETWORKINGRUNTIME_API void AdoptStableNetworkEntities(ECS::FRegistry& Registry, FNetWorldState& State, bool bAuthority);
+        NETWORKINGRUNTIME_API void ReplicateStableDespawns(ECS::FRegistry& Registry, FNetWorldState& State, TVector<uint8>& Batch);
+
+        // Host, numbers a streamed level's networked entities and tells joined clients to load it. Client, does the same under the host's numbers and reports it ready.
+        NETWORKINGRUNTIME_API void OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities);
+
+        // Host, retires the level's ids without a despawn for each and tells joined clients to unload it.
+        NETWORKINGRUNTIME_API void OnLevelUnloading(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities);
+
+        NETWORKINGRUNTIME_API void ApplyLoadSubLevel(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+        NETWORKINGRUNTIME_API void ApplyUnloadSubLevel(CWorld* World, ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
+
+        // Host, a client has the level, so its entities start replicating there, led by what changed since the level loaded.
+        NETWORKINGRUNTIME_API void ApplySubLevelReady(ECS::FRegistry& Registry, FNetWorldState& State, uint32 Connection, const uint8* Data, SIZE_T Size);
     }
 
     // Per-world networking driver.

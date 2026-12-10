@@ -12,6 +12,10 @@
 
 namespace Lumina::ECS
 {
+    // A singleton is a value the context owns, so a reference, a cv-qualified spelling or an array is a call-site mistake.
+    template<typename T>
+    concept CContextValue = std::is_object_v<T> && !std::is_const_v<T> && !std::is_volatile_v<T> && !std::is_array_v<T>;
+
     // Per-registry singletons, keyed by the same dense type id the pools use, so a lookup is an array index.
     class FRegistryContext
     {
@@ -45,7 +49,7 @@ namespace Lumina::ECS
         }
 
         // Replaces any existing value on a second emplace.
-        template<typename T, typename... TArgs>
+        template<CContextValue T, typename... TArgs>
         T& Emplace(TArgs&&... Args)
         {
             const FComponentTypeID TypeID = GetComponentTypeID<T>();
@@ -63,7 +67,7 @@ namespace Lumina::ECS
         }
 
         // Bevy's resource ticks. A raw Get never stamps, so code outside a system param stamps its writes here.
-        template<typename T>
+        template<CContextValue T>
         void MarkChanged() { MarkChangedRaw(GetComponentTypeID<T>()); }
 
         void MarkChangedRaw(FComponentTypeID TypeID)
@@ -74,10 +78,10 @@ namespace Lumina::ECS
             }
         }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD bool HasChangedSince(uint32 Since) const { return HasTickSince(GetComponentTypeID<T>(), Since, &FEntry::ChangeTick); }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD bool HasAddedSince(uint32 Since) const { return HasTickSince(GetComponentTypeID<T>(), Since, &FEntry::AddedTick); }
 
         NODISCARD bool HasChangedSinceRaw(FComponentTypeID TypeID, uint32 Since) const { return HasTickSince(TypeID, Since, &FEntry::ChangeTick); }
@@ -93,21 +97,21 @@ namespace Lumina::ECS
             }
         }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD FORCEINLINE T* Find()
         {
             const FComponentTypeID TypeID = GetComponentTypeID<T>();
             return TypeID < Entries.Num() ? static_cast<T*>(Entries[TypeID].Data) : nullptr;
         }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD FORCEINLINE const T* Find() const
         {
             return const_cast<FRegistryContext*>(this)->Find<T>();
         }
 
         // Undefined unless the singleton is present, which is what TryGetSingleton is for.
-        template<typename T>
+        template<CContextValue T>
         NODISCARD FORCEINLINE T& Get()
         {
             T* Value = Find<T>();
@@ -115,19 +119,19 @@ namespace Lumina::ECS
             return *Value;
         }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD FORCEINLINE const T& Get() const
         {
             return const_cast<FRegistryContext*>(this)->Get<T>();
         }
 
-        template<typename T>
+        template<CContextValue T>
         NODISCARD FORCEINLINE bool Contains() const
         {
             return Find<T>() != nullptr;
         }
 
-        template<typename T>
+        template<CContextValue T>
         T& GetOrEmplace()
         {
             if (T* Existing = Find<T>())
@@ -137,7 +141,7 @@ namespace Lumina::ECS
             return Emplace<T>();
         }
 
-        template<typename T>
+        template<CContextValue T>
         bool Erase()
         {
             const FComponentTypeID TypeID = GetComponentTypeID<T>();

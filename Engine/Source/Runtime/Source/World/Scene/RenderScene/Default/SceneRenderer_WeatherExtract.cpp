@@ -408,7 +408,7 @@ namespace Lumina
         }
 
         const ECS::TComponentStorage<SGlobalTransformComponent> Transforms = Registry.GetStorage<SGlobalTransformComponent>();
-        Registry.View<ECS::Read<SWaterComponent>, ECS::Without<SDisabledTag>>().ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water)
+        Registry.View<ECS::Read<SWaterComponent>, ECS::Without<SInheritedDisabledTag>>().ForEach([&](ECS::FEntity Entity, const SWaterComponent& Water)
         {
             if (static_cast<uint32>(Out.WaterBodies.Num()) >= kMaxWeatherWaterBodies)
             {

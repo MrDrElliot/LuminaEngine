@@ -85,6 +85,7 @@ namespace Lumina
         }
 
         template<typename T = void, typename TFunc>
+        requires std::invocable<TFunc&, std::conditional_t<std::is_void_v<T>, void*, T*>, int32>
         void ForEach(void* InContainer, TFunc&& Func) const
         {
             const int32 Count = Num(InContainer);

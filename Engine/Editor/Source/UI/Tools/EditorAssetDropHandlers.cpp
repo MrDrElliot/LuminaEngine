@@ -41,6 +41,7 @@
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/WeatherComponent.h"
+#include "World/Subsystems/LevelStreamingSubsystem.h"
 #include "World/Entity/TransformUtils.h"
 
 namespace Lumina
@@ -53,7 +54,8 @@ namespace Lumina
         }
 
         // Casts the dropped asset once, so each handler below is written against its own type.
-        template<typename TAsset, typename TFunc>
+        template<Concept::IsACObject TAsset, typename TFunc>
+        requires std::is_invocable_r_v<ECS::FEntity, TFunc&, CWorld*, TAsset*, const FTransform&, ECS::FEntity, bool>
         void RegisterTyped(FEditorAssetDropRegistry& Registry, TFunc&& Func, bool bPlacesEntity = false)
         {
             Registry.Register(TAsset::StaticClass()->GetName(),
@@ -69,7 +71,7 @@ namespace Lumina
         }
 
         // Retargets the TComponent DropTarget has unless the drop attaches, since an outliner drop onto a mesh row means a new child.
-        template<typename TComponent, typename TApply>
+        template<ECS::CDataComponent TComponent, std::invocable<TComponent&, bool> TApply>
         ECS::FEntity RetargetOrSpawn(CWorld* World, CObject* Asset, const FTransform& SpawnTransform, ECS::FEntity DropTarget, bool bAttachToTarget, TApply&& Apply)
         {
             ECS::FRegistry& Registry = World->GetEntityRegistry();
@@ -264,6 +266,25 @@ namespace Lumina
                 // Instantiate takes a parent, so the entity under the cursor only passes on when attaching.
                 const ECS::FEntity Parent = bAttachToTarget ? DropTarget : ECS::NullEntity;
                 return Prefab->Instantiate(World, SpawnTransform, Parent);
+            }, /*bPlacesEntity*/ true);
+
+            // A dropped level is placed as an instance and streamed in at once, so it shows where it lands.
+            RegisterTyped<CWorld>(Instance, [](CWorld* World, CWorld* Level, const FTransform& SpawnTransform, ECS::FEntity DropTarget, bool bAttachToTarget)
+            {
+                CLevelStreamingSubsystem* Streaming = World->GetLevelStreaming();
+                if (Streaming == nullptr)
+                {
+                    return ECS::NullEntity;
+                }
+
+                const ECS::FEntity Entity = Streaming->SpawnLevelInstance(TSoftObjectPtr<CWorld>(Level), SpawnTransform);
+                ECS::FRegistry& Registry = World->GetEntityRegistry();
+                Registry.Get<SNameComponent>(Entity).Name = Level->GetName();
+                if (bAttachToTarget && IsLiveEntity(Registry, DropTarget))
+                {
+                    ECS::Utils::ReparentEntity(Registry, Entity, DropTarget);
+                }
+                return Entity;
             }, /*bPlacesEntity*/ true);
 
             // A destructible needs the mesh it breaks from, so a collection on its own spawns its source mesh.

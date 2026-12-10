@@ -88,7 +88,7 @@ namespace Lumina
         auto Points          = Registry.GetStorage<SPointLightComponent>();
         auto Spots           = Registry.GetStorage<SSpotLightComponent>();
         auto Areas           = Registry.GetStorage<SAreaLightComponent>();
-        auto DirectionalView = Registry.View<ECS::Read<SDirectionalLightComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto DirectionalView = Registry.View<ECS::Read<SDirectionalLightComponent>, ECS::Without<SInheritedDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
         #if USING(WITH_EDITOR)
         bRecordLightIcons = !World->IsGameWorld();
@@ -187,7 +187,7 @@ namespace Lumina
         auto Transforms = Registry.GetStorage<SGlobalTransformComponent>();
         auto Gather = [&]<typename T>(ESceneLightKind Kind, T*)
         {
-            Registry.View<ECS::Read<T>, ECS::Without<SDisabledTag>>().ForEach([&](ECS::FEntity Entity, const T& Light)
+            Registry.View<ECS::Read<T>, ECS::Without<SInheritedDisabledTag>>().ForEach([&](ECS::FEntity Entity, const T& Light)
             {
                 if (const SGlobalTransformComponent* Transform = Transforms.TryGetUntracked(Entity))
                 {
@@ -415,7 +415,7 @@ namespace Lumina
 
         // The last one, as ExtractEnvironment takes it.
         const SEnvironmentComponent* Env = nullptr;
-        Registry.View<ECS::Read<SEnvironmentComponent>, ECS::Without<SDisabledTag>>().ForEach([&Env](const SEnvironmentComponent& Candidate)
+        Registry.View<ECS::Read<SEnvironmentComponent>, ECS::Without<SInheritedDisabledTag>>().ForEach([&Env](const SEnvironmentComponent& Candidate)
         {
             Env = &Candidate;
         });

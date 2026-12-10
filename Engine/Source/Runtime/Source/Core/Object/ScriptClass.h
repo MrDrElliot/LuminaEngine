@@ -49,7 +49,7 @@ namespace Lumina
         bool IsSuperseded() const override { return bSuperseded; }
 
         // Every appended property of this class and of its C# parents, which together are an instance's script storage.
-        template<typename TFunc>
+        template<std::invocable<FProperty*> TFunc>
         void ForEachScriptProperty(TFunc&& Func) const
         {
             for (const CScriptClass* Class = this; Class != nullptr; Class = Cast<CScriptClass>(Class->GetSuperClass()))

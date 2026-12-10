@@ -137,7 +137,7 @@ namespace Lumina::SIMD
 
     namespace QuatDetail
     {
-        template <typename TAlphaFn>
+        template <std::invocable<int> TAlphaFn>
         FORCEINLINE void BlendQuatArrayImpl(FQuat* Out, const FQuat* A, const FQuat* B, int Count, TAlphaFn&& AlphaAt)
         {
             int i = 0;

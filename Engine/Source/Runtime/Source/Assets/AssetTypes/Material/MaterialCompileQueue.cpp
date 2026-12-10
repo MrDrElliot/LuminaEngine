@@ -20,15 +20,15 @@ namespace Lumina
     bool FMaterialCompileQueue::HasRecompiles() const
     {
         FScopeLock Lock(Mutex);
-        return !Recompiles.IsEmpty() || !FunctionRecompiles.IsEmpty();
+        return !Recompiles.IsEmpty() || !DependencyRecompiles.IsEmpty();
     }
 
-    void FMaterialCompileQueue::QueueFunctionRecompile(const FGuid& MaterialGUID)
+    void FMaterialCompileQueue::QueueDependencyRecompile(const FGuid& MaterialGUID)
     {
         FScopeLock Lock(Mutex);
-        if (QueuedFunctionRecompiles.TryAdd(MaterialGUID))
+        if (QueuedDependencyRecompiles.TryAdd(MaterialGUID))
         {
-            FunctionRecompiles.Add(MaterialGUID);
+            DependencyRecompiles.Add(MaterialGUID);
         }
     }
 
@@ -64,16 +64,16 @@ namespace Lumina
         return Material;
     }
 
-    bool FMaterialCompileQueue::PopFunctionRecompile(FGuid& OutMaterialGUID)
+    bool FMaterialCompileQueue::PopDependencyRecompile(FGuid& OutMaterialGUID)
     {
         FScopeLock Lock(Mutex);
-        if (FunctionRecompiles.IsEmpty())
+        if (DependencyRecompiles.IsEmpty())
         {
             return false;
         }
-        OutMaterialGUID = FunctionRecompiles.Last();
-        FunctionRecompiles.Pop();
-        QueuedFunctionRecompiles.Remove(OutMaterialGUID);
+        OutMaterialGUID = DependencyRecompiles.Last();
+        DependencyRecompiles.Pop();
+        QueuedDependencyRecompiles.Remove(OutMaterialGUID);
         return true;
     }
 
@@ -90,9 +90,9 @@ namespace Lumina
         return true;
     }
 
-    bool FMaterialCompileQueue::IsFunctionRecompileQueued(const FGuid& MaterialGUID) const
+    bool FMaterialCompileQueue::IsDependencyRecompileQueued(const FGuid& MaterialGUID) const
     {
         FScopeLock Lock(Mutex);
-        return QueuedFunctionRecompiles.Contains(MaterialGUID);
+        return QueuedDependencyRecompiles.Contains(MaterialGUID);
     }
 }

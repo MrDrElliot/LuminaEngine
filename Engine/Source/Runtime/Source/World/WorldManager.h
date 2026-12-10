@@ -25,7 +25,7 @@ namespace Lumina
         void UpdateWorlds(const FUpdateContext& UpdateContext);
 
         // Opens every scene's immediate-line window before anything ticks, since producers with a closed window drop lines instead of writing a slot the GPU owns.
-        void BeginImmediateLines();
+        void BeginDebugDraw();
 
         // Game thread
         void ReclaimIdleRenderers(double NowSeconds);
@@ -68,7 +68,7 @@ namespace Lumina
          *
          * Do NOT create or destroy a world inside Fn: that mutates Contexts underneath this loop.
          */
-        template<typename TFunc>
+        template<std::invocable<CWorld&> TFunc>
         void ForEachWorld(TFunc&& Fn)
         {
             for (const TUniquePtr<FWorldContext>& Context : Contexts)

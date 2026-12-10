@@ -258,7 +258,8 @@ namespace Lumina::ECS
         void Reserve(int32 Count) const { Set->Reserve(Count); }
 
         // Both callables by value, or the compiler must assume a store in the body aliases them.
-        template<typename TPredicate, typename TFunc>
+        template<std::predicate<FEntity> TPredicate, typename TFunc>
+            requires (bEmpty ? std::invocable<TFunc&, FEntity> : CEntityCallback<TFunc, T&>)
         FORCEINLINE void ForEachDenseWhere(TPredicate Accept, TFunc Func) const
         {
             const FEntity* DenseData = Set->GetDenseData();
@@ -316,6 +317,7 @@ namespace Lumina::ECS
 
         // Backward, so swap-and-pop only ever pulls an already visited element into the slot being removed.
         template<typename TFunc>
+            requires (bEmpty ? std::invocable<TFunc&, FEntity> : CEntityCallback<TFunc, T&>)
         FORCEINLINE void ForEachDense(TFunc Func) const
         {
             const FEntity* DenseData = Set->GetDenseData();

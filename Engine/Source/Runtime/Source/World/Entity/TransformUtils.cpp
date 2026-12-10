@@ -2,7 +2,6 @@
 #include "TransformUtils.h"
 #include "World/ECS/Registry.h"
 #include "Components/CharacterComponent.h"
-#include "Components/EntityTags.h"
 #include "Components/PhysicsComponent.h"
 #include "Components/TransformComponent.h"
 #include "Components/TransformInterpolationComponent.h"
@@ -58,14 +57,6 @@ namespace Lumina::ECS::Utils
         if (Parent != ECS::NullEntity)
         {
             Registry.AttachChild(Child, Parent);
-        }
-
-        if (Parent != ECS::NullEntity && Registry.HasAny<SDisabledTag>(Parent))
-        {
-            if (!Registry.HasAny<SDisabledTag>(Child))
-            {
-                Registry.Emplace<SDisabledTag>(Child);
-            }
         }
 
         if (bPreserveWorld)

@@ -258,6 +258,11 @@ namespace Lumina
                 Data.Mips.Reset();
                 Data.Mips.SetNum(Data.GetNumMips() * Data.GetNumLayers());
             }
+            else if (Data.Mips.Num() < (int64)Data.GetNumMips() * Data.GetNumLayers())
+            {
+                // An unbuilt resource holds no mips, and the reader sizes the table from the description, not from what was written.
+                Data.Mips.SetNum(Data.GetNumMips() * Data.GetNumLayers());
+            }
 
             const uint32 NumMips        = Data.GetNumMips();
             const uint32 FirstInlineMip = Data.ImageDescription.FirstInlineMip;

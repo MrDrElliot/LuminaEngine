@@ -217,7 +217,7 @@ namespace Lumina
         void NotifyOne() noexcept;
         void NotifyAll() noexcept;
 
-        template <typename TPredicate>
+        template <std::predicate TPredicate>
         void Wait(FUniqueLock& Lock, TPredicate Predicate)
         {
             while (!Predicate())
@@ -226,7 +226,7 @@ namespace Lumina
             }
         }
 
-        template <typename TPredicate>
+        template <std::predicate TPredicate>
         bool WaitFor(FUniqueLock& Lock, double Seconds, TPredicate Predicate)
         {
             while (!Predicate())
@@ -295,7 +295,7 @@ namespace Lumina
         TAtomic<uint8> State{ 0 };
     };
 
-    template <typename TCallable>
+    template <std::invocable TCallable>
     void CallOnce(FOnceFlag& Flag, TCallable&& Body)
     {
         if (Flag.IsDone())

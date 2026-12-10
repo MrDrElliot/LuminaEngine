@@ -19,3 +19,4 @@
 #include "World/Subsystems/SaveGameSubsystem.h"
 #include "World/Subsystems/SplineSubsystem.h"
 #include "World/Subsystems/SessionSubsystem.h"
+#include "World/Subsystems/LevelStreamingSubsystem.h"

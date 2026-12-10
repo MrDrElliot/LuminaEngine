@@ -80,8 +80,8 @@ namespace Lumina
             const FTransform LinkWorld = World->GetEntityTransform(Entity);
             const FVector3 Start = LinkWorld.TransformPosition(Link.Start);
             const FVector3 End   = LinkWorld.TransformPosition(Link.End);
-            World->GetDebugInterface()->DrawSphere(Start, Link.Radius, kLinkColor, 12, 1.5f, true, -1.0f);
-            World->GetDebugInterface()->DrawSphere(End,   Link.Radius, kLinkColor, 12, 1.5f, true, -1.0f);
+            World->GetDebugInterface()->DrawSphere(Start, Link.Radius, kLinkColor, 1.5f, true, -1.0f);
+            World->GetDebugInterface()->DrawSphere(End,   Link.Radius, kLinkColor, 1.5f, true, -1.0f);
 
             const FVector3 Delta = End - Start;
             const float Length = Math::Length(Delta);

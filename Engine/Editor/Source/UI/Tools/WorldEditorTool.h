@@ -106,6 +106,9 @@ namespace Lumina
         void ResyncPrefabInstance(ECS::FEntity InstanceRoot);
         void DetachPrefabInstance(ECS::FEntity InstanceRoot);
 
+        // Load, unload and open for a level instance, shared by the outliner and viewport menus.
+        void DrawLevelInstanceMenuItems(ECS::FEntity Entity);
+
         // The assign or change dropdown is always offered, Remove Script only when a script is present.
         void DrawScriptAttachMenuItems(ECS::FEntity Entity);
         void DrawAddComponentMenu(ECS::FEntity Entity);

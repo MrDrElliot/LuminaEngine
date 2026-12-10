@@ -75,7 +75,7 @@ namespace Lumina
         }
 
         // Visits each part between Separators, empty ones included, until Func returns false, and returns whether it reached the end.
-        template<typename TFunc>
+        template<std::predicate<FStringView> TFunc>
         bool ForEachPart(FStringView Text, char Separator, TFunc&& Func)
         {
             const char* Data = Text.GetData();

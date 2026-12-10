@@ -1,11 +1,12 @@
 ﻿#pragma once
 
+#include <concepts>
 #include <utility>
 
 
 namespace Lumina
 {
-    template<typename TFunc>
+    template<std::invocable TFunc>
     class TDefer
     {
     public:
@@ -26,7 +27,7 @@ namespace Lumina
     
     struct DeferHelper
     {
-        template<typename F>
+        template<std::invocable F>
         TDefer<F> operator+(F&& f)
         {
             return TDefer<F>(std::forward<F>(f));

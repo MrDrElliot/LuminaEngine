@@ -18,6 +18,8 @@ namespace Lumina
     {
     public:
 
+        bool FillsRow() const override { return true; }
+
         static TSharedPtr<FCurvePropertyCustomization> MakeInstance()
         {
             return MakeShared<FCurvePropertyCustomization>();
@@ -59,6 +61,8 @@ namespace Lumina
     class FGradientPropertyCustomization : public IPropertyTypeCustomization
     {
     public:
+
+        bool FillsRow() const override { return true; }
 
         static TSharedPtr<FGradientPropertyCustomization> MakeInstance()
         {

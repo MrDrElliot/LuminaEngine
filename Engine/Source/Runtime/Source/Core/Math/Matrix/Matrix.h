@@ -11,12 +11,12 @@ namespace Lumina
     namespace Detail
     {
         // Only the 4x4 float matrix, the one whose columns the SIMD kernels load 16 bytes at a time.
-        template<typename T, int C, int R>
+        template<Concept::IsAMathScalar T, int C, int R>
         inline constexpr size_t MatrixAlignment = (std::is_same_v<T, float> && C == 4 && R == 4) ? 16 : alignof(T);
     }
 
     // C columns, R rows -> mathematically an R-by-C matrix. m[c] is column c.
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     struct alignas(Detail::MatrixAlignment<T, C, R>) TMat
     {
         static_assert(C > 0 && R > 0, "TMat requires positive dimensions");
@@ -65,7 +65,7 @@ namespace Lumina
             }
         }
 
-        template<typename U>
+        template<Concept::IsAMathScalar U>
         explicit constexpr TMat(const TMat<U, C, R>& M)
         {
             for (int c = 0; c < C; ++c)
@@ -100,7 +100,7 @@ namespace Lumina
     };
     
     // M (R x C) * column vector (C) -> column vector (R): linear combination of columns.
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr TVec<T, R> operator*(const TMat<T, C, R>& M, const TVec<T, C>& V)
     {
         TVec<T, R> Result(T(0));
@@ -112,7 +112,7 @@ namespace Lumina
     }
 
     // A (R x C) * B (C x C2) -> (R x C2). Each result column is A times B's column.
-    template<typename T, int C, int R, int C2>
+    template<Concept::IsAMathScalar T, int C, int R, int C2>
     constexpr TMat<T, C2, R> operator*(const TMat<T, C, R>& A, const TMat<T, C2, C>& B)
     {
         TMat<T, C2, R> Result(T(0));
@@ -169,7 +169,7 @@ namespace Lumina
         return Out;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr TMat<T, C, R> operator*(const TMat<T, C, R>& M, std::type_identity_t<T> S)
     {
         TMat<T, C, R> Result(T(0));
@@ -180,13 +180,13 @@ namespace Lumina
         return Result;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr TMat<T, C, R> operator*(std::type_identity_t<T> S, const TMat<T, C, R>& M)
     {
         return M * S;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr TMat<T, C, R> operator+(const TMat<T, C, R>& A, const TMat<T, C, R>& B)
     {
         TMat<T, C, R> Result(T(0));
@@ -197,7 +197,7 @@ namespace Lumina
         return Result;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr TMat<T, C, R> operator-(const TMat<T, C, R>& A, const TMat<T, C, R>& B)
     {
         TMat<T, C, R> Result(T(0));
@@ -208,7 +208,7 @@ namespace Lumina
         return Result;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr bool operator==(const TMat<T, C, R>& A, const TMat<T, C, R>& B)
     {
         for (int c = 0; c < C; ++c)
@@ -218,7 +218,7 @@ namespace Lumina
         return true;
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     constexpr bool operator!=(const TMat<T, C, R>& A, const TMat<T, C, R>& B)
     {
         return !(A == B);

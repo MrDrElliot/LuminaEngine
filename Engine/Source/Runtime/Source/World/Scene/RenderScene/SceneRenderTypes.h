@@ -13,7 +13,6 @@
 #include "Renderer/GPUSpan.h"
 #include "Renderer/RenderLayers.h"
 #include "Renderer/MaterialTypes.h"
-#include "Renderer/PrimitiveDrawInterface.h"
 #include "Renderer/RenderResource.h"
 #include "Renderer/RendererUtils.h"
 #include "Renderer/ViewVolume.h"
@@ -852,21 +851,6 @@ namespace Lumina
     // Relaxed block layout rejects a vector straddling 16, so the spans must follow the last one.
     static_assert(offsetof(FSceneLightData, Lights) == 96, "Lights must sit at 96");
     
-    struct FLineBatch
-    {
-        uint32  StartVertex;
-        uint32  VertexCount;
-        float   Thickness;
-        bool    bDepthTest;
-    };
-
-    struct FSolidBatch
-    {
-        uint32          StartVertex;
-        uint32          VertexCount;
-        ESolidDrawMode  Mode;
-    };
-
     // Tuning reaches the GTAO passes through their own push constants, so only the result lands here.
     struct FGTAOSettings
     {
@@ -922,6 +906,8 @@ namespace Lumina
     };
 
     static constexpr uint32 GLYPH_FLAG_BILLBOARD = 1u << 0;
+    // A flat rectangle in the glyph's color, the panel behind debug text.
+    static constexpr uint32 GLYPH_FLAG_SOLID     = 1u << 1;
 
     static_assert(sizeof(FGPUGlyph) == 96, "FGPUGlyph layout must match TextCommon.slang");
 

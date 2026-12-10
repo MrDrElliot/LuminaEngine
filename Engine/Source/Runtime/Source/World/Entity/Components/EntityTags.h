@@ -15,6 +15,16 @@ namespace Lumina
         static constexpr bool AlwaysTrackChanges = true;
     };
 
+    // On every entity that holds SDisabledTag or has an ancestor that does, kept by the registry. System queries skip its holders, so name this one to reach them.
+    REFLECT(Component, HideInComponentList, HideInDetails)
+    struct RUNTIME_API SInheritedDisabledTag
+    {
+        GENERATED_BODY()
+
+        static constexpr bool AlwaysTrackChanges = true;
+        static constexpr bool Derived = true;
+    };
+
     // Present suppresses this entity's scripts while the entity itself stays active.
     REFLECT(Component, HideInComponentList)
     struct RUNTIME_API SScriptDisabledTag

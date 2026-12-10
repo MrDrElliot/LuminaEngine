@@ -20,6 +20,7 @@
 #include "Scripting/ScriptNet.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/EntityTags.h"
+#include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TagComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
@@ -36,6 +37,11 @@ namespace Lumina
         {
             Registry.GetHierarchy().ForEachChild(Parent, [&](ECS::FEntity Child)
             {
+                // A level instance's content arrives on each peer at its own time, so it is numbered with its level.
+                if (Registry.HasAll<SLevelInstanceComponent>(Child))
+                {
+                    return;
+                }
                 if (!Registry.HasAll<SNetworkComponent>(Child))
                 {
                     // Copied out first, since adding to the same pool can move the parent's component.
@@ -63,7 +69,10 @@ namespace Lumina
             TVector<ECS::FEntity> Networked;
             for (ECS::FEntity Entity : Registry.View<ECS::Read<SNetworkComponent>>())
             {
-                Networked.Add(Entity);
+                if (!Registry.HasAll<SStreamedEntityComponent>(Entity))
+                {
+                    Networked.Add(Entity);
+                }
             }
 
             // Both peers load the same map, so both inherit into the same children and number them alike.
@@ -96,7 +105,15 @@ namespace Lumina
                 }
             }
 
+            State.SubLevelStart    = StableId;
+            State.NextSubLevelBase = StableId;
             LOG_DISPLAY("[Net] Adopted {} stable networked entities ({})", Networked.Num(), bAuthority ? "authority" : "proxy");
+
+            if (bAuthority)
+            {
+                CWorld** World = Registry.Ctx().Find<CWorld*>();
+                AdoptStreamedLevels(World != nullptr ? *World : nullptr, Registry, State);
+            }
         }
 
         // Carries the baseline so later updates send only changes, and is recipient-independent.
@@ -202,7 +219,10 @@ namespace Lumina
                     ++State.Stats.DespawnsSent;
 
                     State.GuidTable.Unregister(SNetGUID{ Guid });
-                    State.DestroyedStableGuids.Add(Guid);
+                    if (!RecordSubLevelDespawn(State, Guid))
+                    {
+                        State.DestroyedStableGuids.Add(Guid);
+                    }
                     State.KnownStableGuids.RemoveAt(i);
                 }
                 else

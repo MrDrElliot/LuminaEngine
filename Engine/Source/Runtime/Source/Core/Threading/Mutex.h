@@ -108,6 +108,7 @@ namespace Lumina
         }
 
         template <typename TSelf, typename TFunc>
+            requires std::invocable<TFunc, decltype((std::declval<TSelf&>().Value))>
         decltype(auto) WithLock(this TSelf& Self, TFunc&& Func)
         {
             TScopeLock Lock(Self.Mutex);

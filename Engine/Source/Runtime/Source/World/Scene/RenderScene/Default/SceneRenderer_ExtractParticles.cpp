@@ -43,7 +43,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         auto Transforms      = Registry.GetStorage<SGlobalTransformComponent>();
         auto ParticleAllView = Registry.View<ECS::Read<SParticleSystemComponent>>();
-        auto ParticleView    = Registry.View<ECS::Write<SParticleSystemComponent>, ECS::Without<SDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
+        auto ParticleView    = Registry.View<ECS::Write<SParticleSystemComponent>, ECS::Without<SInheritedDisabledTag>, ECS::Without<SInheritedHiddenTag>>();
 
         Jobs::Spawn(Jobs::EJobPriority::Normal, ExtractLatch, [=, this, &Frame]() -> Jobs::TTask<void>
         {

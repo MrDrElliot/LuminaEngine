@@ -41,6 +41,7 @@ namespace Lumina
         }
 
         template<typename TObject, typename TMemFunc>
+        requires std::is_member_function_pointer_v<TMemFunc> && std::is_invocable_r_v<R, TMemFunc, TObject*, TArgs...>
         static TBaseDelegate CreateMember(TObject* Object, TMemFunc Method)
         {
             TBaseDelegate Delegate;
@@ -63,6 +64,7 @@ namespace Lumina
         bool IsBound() const { return static_cast<bool>(Func); }
 
         template<typename... TCallArgs>
+        requires std::invocable<const FFunc&, TCallArgs...>
         R Execute(TCallArgs&&... Args) const
         {
             ASSERT(Func);
@@ -80,7 +82,7 @@ namespace Lumina
 
         // Calls the bound function if any. Only valid for void-returning delegates.
         template<typename... TCallArgs>
-        bool ExecuteIfBound(TCallArgs&&... Args) const requires(std::is_void_v<R>)
+        bool ExecuteIfBound(TCallArgs&&... Args) const requires(std::is_void_v<R> && std::invocable<const FFunc&, TCallArgs...>)
         {
             if (!Func)
             {
@@ -118,18 +120,21 @@ namespace Lumina
         TMulticastDelegate& operator=(TMulticastDelegate&&) = delete;
 
         template<typename TFunc>
+        requires std::is_invocable_r_v<R, TFunc, Args...>
         NODISCARD FDelegateHandle AddStatic(TFunc&& Func)
         {
             return Add(FBase::CreateStatic(std::forward<TFunc>(Func)));
         }
 
         template<typename TObject, typename TMemFunc>
+        requires std::is_member_function_pointer_v<TMemFunc> && std::is_invocable_r_v<R, TMemFunc, TObject*, Args...>
         NODISCARD FDelegateHandle AddMember(TObject* Object, TMemFunc Method)
         {
             return Add(FBase::CreateMember(Object, Method));
         }
 
         template<typename TLambda>
+        requires std::is_invocable_r_v<R, TLambda, Args...>
         NODISCARD FDelegateHandle AddLambda(TLambda&& Lambda)
         {
             return Add(FBase::CreateLambda(std::forward<TLambda>(Lambda)));
@@ -183,6 +188,7 @@ namespace Lumina
 
         // False when a listener destroyed this delegate, so the caller must not touch its owner again.
         template<typename... CallArgs>
+        requires std::invocable<const typename FBase::FFunc&, CallArgs&...>
         bool Broadcast(CallArgs&&... args)
         {
             // A handler is free to destroy whatever owns this delegate, so nothing below touches a dead this.
@@ -213,6 +219,7 @@ namespace Lumina
         }
 
         template<typename... CallArgs>
+        requires std::invocable<const typename FBase::FFunc&, CallArgs&...>
         void BroadcastAndClear(CallArgs&&... args)
         {
             if (Broadcast(std::forward<CallArgs>(args)...))

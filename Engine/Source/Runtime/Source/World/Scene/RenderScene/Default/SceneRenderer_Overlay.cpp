@@ -583,204 +583,195 @@ namespace Lumina
 
     namespace
     {
-        struct FSimpleElementPassData { RHI::TGPUSpan<FSimpleElementVertex> Vertices; };
+        // Matches FSimpleElementPass in SimpleElementVertex.slang.
+        struct FSimpleElementPassData
+        {
+            RHI::TGPUSpan<FSimpleElementVertex> Vertices;
+        };
+
+        // Matches FDebugShapePass in DebugShapes.slang.
+        struct FDebugShapePassArgs
+        {
+            RHI::TGPUSpan<FDebugShapeInstance> Shapes;
+            FVector2 ViewportSize = FVector2(1.0f);
+            uint32   Shape = 0;
+            uint32   Pad = 0;
+        };
+        static_assert(sizeof(FDebugShapePassArgs) == 32, "FDebugShapePassArgs must match FDebugShapePass in DebugShapes.slang.");
+
+        // Segments each wire shape draws, matching WireSegmentCount in DebugShapes.slang.
+        constexpr uint32 kWireSegments[(uint32)EDebugWireShape::Count] = { 1, 12, 96, 32, 68, 36, 132, 9, 3 };
+
+        // Vertices each solid shape draws, matching SolidVertexCount in DebugShapes.slang.
+        constexpr uint32 kSolidVertices[(uint32)EDebugSolidShape::Count] = { 36, 1728, 288, 144, 1872, 96, 144 };
     }
 
-    void FDefaultSceneRenderer::BatchedLineDraw(RHI::FCmdListH CL)
+    void FDefaultSceneRenderer::DebugDrawPass(RHI::FCmdListH CL)
     {
-        const FFrameData& Frame = *RenderFrame;
-        const auto& SimpleVertices     = Frame.Primitives.SimpleVertices;
-        const auto& LineBatches        = Frame.Primitives.LineBatches;
-        const auto& ImmediateRanges    = Frame.Primitives.ImmediateLines;
-
-        const bool bHasBatched = !SimpleVertices.IsEmpty() && !LineBatches.IsEmpty();
-
-        bool bHasImmediate = false;
-        for (const FImmediateLineRenderer::FDrawRange& Range : ImmediateRanges)
-        {
-            bHasImmediate |= (Range.Vertices != 0 && Range.VertexCount > 0);
-        }
-
-        if (!bHasBatched && !bHasImmediate)
+        using FDebug = FDebugDrawRenderer;
+        const FDebug::FFrame& Debug = RenderFrame->Primitives.DebugDraw;
+        if (!Debug.HasGeometry())
         {
             return;
         }
 
-        LUMINA_PROFILE_SECTION_COLORED("Batched Line Draw", tracy::Color::Red2);
+        SCENE_GPU_SCOPE(CL, "Debug Draw");
+        LUMINA_PROFILE_SECTION_COLORED("Debug Draw", tracy::Color::Red2);
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("SimpleElementVertex.slang");
-        static const FShaderH PixelShader = FShaderLibrary::Get("SimpleElementPixel.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH ElementVS  = FShaderLibrary::Get("SimpleElementVertex.slang");
+        static const FShaderH ElementPS  = FShaderLibrary::Get("SimpleElementPixel.slang");
+        static const FShaderH ShapeLineVS  = FShaderLibrary::Get("DebugShapeLineVert.slang");
+        static const FShaderH ShapeQuadVS  = FShaderLibrary::Get("DebugShapeQuadVert.slang");
+        static const FShaderH ShapeSolidVS = FShaderLibrary::Get("DebugShapeSolidVert.slang");
+        static const FShaderH ShapePS      = FShaderLibrary::Get("DebugShapePixel.slang");
+        if (!ElementVS || !ElementPS || !ShapeLineVS || !ShapeQuadVS || !ShapeSolidVS || !ShapePS)
         {
             return;
         }
 
-        // No input layout, since the VS pulls vertices from PassAddr by SV_VertexID.
-        FGraphicsPipelineKey Key;
-        Key.VS       = VertexShader;
-        Key.PS       = PixelShader;
-        Key.Topology = RHI::ETopology::LineList;
-        BeginHDROverlayPass(CL, TakeHDRLoadOp(/*bAfterParticles*/ false), /*bWithPicker*/ false, RHI::FBlendDesc{}, Key);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
+        // Whatever overflowed the mapped buffers goes up in one copy.
+        const RHI::GPUPtr SpillBase = Debug.Spill.IsEmpty() ? 0 : RHI::CopyTransientArray(Debug.Spill.GetData(), (uint64)Debug.Spill.Num()).Address;
 
-        // Depth-tested lines occlude (reversed-Z Greater + depth write); X-ray lines draw on top.
-        RHI::FDepthStencilDesc DepthTested;
-        DepthTested.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthTested.DepthTest = RHI::EOp::Greater;
+        RHI::CmdBarrier(CL,
+            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
+            RHI::EStageFlags::FragmentTests,
+            RHI::EAccessFlags::DepthStencilRead | RHI::EAccessFlags::DepthStencilWrite);
 
-        // Re-set only when the depth mode changes between consecutive batches.
-        int CurrentDepthMode = -1;
-
-        if (bHasBatched)
-        {
-            // Vertices live in the transient ring for this submission; the VS reads them by device address.
-            const FSimpleElementPassData VertsPass
-            {
-                RHI::CopyTransientArray(SimpleVertices.GetData(), SimpleVertices.Num())
-            };
-            const RHI::GPUPtr Args = MakeArgs(VertsPass);
-
-            for (const FLineBatch& Batch : LineBatches)
-            {
-                const int DepthMode = Batch.bDepthTest ? 1 : 0;
-                if (DepthMode != CurrentDepthMode)
-                {
-                    RHI::CmdSetDepthStencil(CL, (Batch.bDepthTest ? DepthTested : RHI::FDepthStencilDesc{}));
-                    CurrentDepthMode = DepthMode;
-                }
-                RHI::CmdSetLineWidth(CL, Batch.Thickness);
-
-                // FirstVertex feeds SV_VertexID so the VS indexes into the full vertex array.
-                RHI::CmdDraw(CL, Args, Batch.VertexCount, 1, Batch.StartVertex, 0);
-            }
-        }
-
-        if (bHasImmediate)
-        {
-            RHI::CmdSetLineWidth(CL, 1.0f);
-
-            for (uint32 Channel = 0; Channel < FImmediateLineRenderer::NumChannels; ++Channel)
-            {
-                const FImmediateLineRenderer::FDrawRange& Range = ImmediateRanges[Channel];
-                if (Range.Vertices == 0 || Range.VertexCount == 0)
-                {
-                    continue;
-                }
-
-                const bool bDepthTest = (Channel == FImmediateLineRenderer::DepthTested);
-                const int  DepthMode  = bDepthTest ? 1 : 0;
-                if (DepthMode != CurrentDepthMode)
-                {
-                    RHI::CmdSetDepthStencil(CL, (bDepthTest ? DepthTested : RHI::FDepthStencilDesc{}));
-                    CurrentDepthMode = DepthMode;
-                }
-
-                const RHI::GPUPtr ImmediateArgs = MakeArgs(FSimpleElementPassData{
-                    RHI::TGPUSpan<FSimpleElementVertex>::FromAddress(Range.Vertices, Range.VertexCount) });
-                RHI::CmdDraw(CL, ImmediateArgs, Range.VertexCount, 1, 0, 0);
-            }
-        }
-
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
-    }
-
-    void FDefaultSceneRenderer::BatchedTriangleDraw(RHI::FCmdListH CL)
-    {
-        const FFrameData& Frame = *RenderFrame;
-        const auto& SolidVertices = Frame.Primitives.SolidVertices;
-        const auto& SolidBatches  = Frame.Primitives.SolidBatches;
-
-        if (SolidVertices.IsEmpty() || SolidBatches.IsEmpty())
-        {
-            return;
-        }
-
-        SCENE_GPU_SCOPE(CL, "Batched Solid Tris");
-
-        static const FShaderH VertexShader = FShaderLibrary::Get("SimpleElementVertex.slang");
-        static const FShaderH PixelShader = FShaderLibrary::Get("SimpleElementPixel.slang");
-        if (!VertexShader || !PixelShader)
-        {
-            return;
-        }
-
-        bool bWritesDepth = false;
-        for (const FSolidBatch& Batch : SolidBatches)
-        {
-            if (Batch.Mode == ESolidDrawMode::Opaque)
-            {
-                bWritesDepth = true;
-                break;
-            }
-        }
-
-        if (bWritesDepth)
-        {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::FragmentTests,
-                RHI::EAccessFlags::DepthStencilRead | RHI::EAccessFlags::DepthStencilWrite);
-        }
-
-        // No input layout, since the VS pulls vertices from PassAddr by SV_VertexID.
         FGraphicsPipelineKey BlendedKey;
-        BlendedKey.VS = VertexShader;
-        BlendedKey.PS = PixelShader;
         BeginHDROverlayPass(CL, TakeHDRLoadOp(/*bAfterParticles*/ false), /*bWithPicker*/ false, MakeOverlayAlphaBlend(), BlendedKey);
-        // Two-sided so the surface reads from any angle.
         RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
+        RHI::CmdSetLineWidth(CL, 1.0f);
 
         FGraphicsPipelineKey OpaqueKey = BlendedKey;
         OpaqueKey.ColorTargets[0].Blend = RHI::FBlendDesc{};
 
-        RHI::FDepthStencilDesc TranslucentDepth;
-        TranslucentDepth.DepthMode = RHI::EDepthFlags::Read;
-        TranslucentDepth.DepthTest = RHI::EOp::Greater;
+        const FSceneImage& HDR = GetNamedImage(ENamedImage::HDR);
+        const FVector2 ViewportSize((float)HDR.GetSizeX(), (float)HDR.GetSizeY());
 
-        RHI::FDepthStencilDesc OpaqueDepth;
-        OpaqueDepth.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        OpaqueDepth.DepthTest = RHI::EOp::Greater;
+        RHI::FDepthStencilDesc DepthWrite;
+        DepthWrite.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
+        DepthWrite.DepthTest = RHI::EOp::Greater;
 
-        const FSimpleElementPassData VertsPass{ RHI::CopyTransientArray(SolidVertices.GetData(), SolidVertices.Num()) };
-        const RHI::GPUPtr Args = MakeArgs(VertsPass);
+        RHI::FDepthStencilDesc DepthRead;
+        DepthRead.DepthMode = RHI::EDepthFlags::Read;
+        DepthRead.DepthTest = RHI::EOp::Greater;
 
-        struct FModeGroup
+        const RHI::FDepthStencilDesc DepthNone{};
+
+        enum class EKind : uint8 { Lines, Triangles, WireThin, WireThick, Solid };
+
+        auto BindState = [&](FShaderH VS, FShaderH PS, RHI::ETopology Topology, bool bOpaque, const RHI::FDepthStencilDesc& Depth)
         {
-            ESolidDrawMode                  Mode;
-            const FGraphicsPipelineKey*     Pipeline;
-            const RHI::FDepthStencilDesc*   Depth;
+            FGraphicsPipelineKey Key = bOpaque ? OpaqueKey : BlendedKey;
+            Key.VS       = VS;
+            Key.PS       = PS;
+            Key.Topology = Topology;
+            RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
+            RHI::CmdSetDepthStencil(CL, Depth);
         };
 
-        const RHI::FDepthStencilDesc XRayDepth{};
-        const FModeGroup Groups[] =
+        // Draws both runs of one stream, the mapped buffer and the overflow, with the state already bound.
+        auto DrawStream = [&](uint32 Stream, EKind Kind, uint32 ShapeIndex)
         {
-            { ESolidDrawMode::Opaque,      &OpaqueKey,  &OpaqueDepth      },
-            { ESolidDrawMode::Translucent, &BlendedKey, &TranslucentDepth },
-            { ESolidDrawMode::XRay,        &BlendedKey, &XRayDepth        },
-        };
+            const FDebug::FStreamRange& Range = Debug.Streams[Stream];
+            const RHI::GPUPtr Runs[2]   = { Range.Elements, Range.SpillCount > 0 ? SpillBase + Range.SpillOffset : 0 };
+            const uint32      Counts[2] = { Range.Count, Range.SpillCount };
 
-        for (const FModeGroup& Group : Groups)
-        {
-            bool bStateBound = false;
-            for (const FSolidBatch& Batch : SolidBatches)
+            for (uint32 Run = 0; Run < 2; ++Run)
             {
-                if (Batch.Mode != Group.Mode)
+                if (Runs[Run] == 0 || Counts[Run] == 0)
                 {
                     continue;
                 }
 
-                if (!bStateBound)
+                if (Kind == EKind::Lines || Kind == EKind::Triangles)
                 {
-                    RHI::CmdSetPipeline(CL, GetOrCreatePipeline(*Group.Pipeline));
-                    RHI::CmdSetDepthStencil(CL, (*Group.Depth));
-                    bStateBound = true;
+                    const uint32 VerticesPerElement = Kind == EKind::Lines ? 2u : 3u;
+                    const uint32 VertexCount = Counts[Run] * VerticesPerElement;
+                    FSimpleElementPassData Args;
+                    Args.Vertices = RHI::TGPUSpan<FSimpleElementVertex>::FromAddress(Runs[Run], VertexCount);
+                    RHI::CmdDraw(CL, MakeArgs(Args), VertexCount, 1, 0, 0);
+                    continue;
                 }
 
-                RHI::CmdDraw(CL, Args, Batch.VertexCount, 1, Batch.StartVertex, 0);
+                FDebugShapePassArgs Args;
+                Args.Shapes       = RHI::TGPUSpan<FDebugShapeInstance>::FromAddress(Runs[Run], Counts[Run]);
+                Args.Shape        = ShapeIndex;
+                Args.ViewportSize = ViewportSize;
+
+                const uint32 VertexCount = Kind == EKind::Solid   ? kSolidVertices[ShapeIndex]
+                                         : Kind == EKind::WireThin ? kWireSegments[ShapeIndex] * 2u
+                                         :                           kWireSegments[ShapeIndex] * 6u;
+                RHI::CmdDraw(CL, MakeArgs(Args), VertexCount, Counts[Run], 0, 0);
             }
-        }
+        };
+
+        auto HasStream = [&](uint32 Stream)
+        {
+            return Debug.Streams[Stream].Count > 0 || Debug.Streams[Stream].SpillCount > 0;
+        };
+
+        auto DrawSolids = [&](EDebugFillMode Mode, const RHI::FDepthStencilDesc& Depth)
+        {
+            const bool bOpaque = Mode == EDebugFillMode::Opaque;
+            if (HasStream(FDebug::TriangleStream(Mode)))
+            {
+                BindState(ElementVS, ElementPS, RHI::ETopology::TriangleList, bOpaque, Depth);
+                DrawStream(FDebug::TriangleStream(Mode), EKind::Triangles, 0);
+            }
+
+            bool bBound = false;
+            for (uint32 Shape = 0; Shape < (uint32)EDebugSolidShape::Count; ++Shape)
+            {
+                const uint32 Stream = FDebug::SolidStream((EDebugSolidShape)Shape, Mode);
+                if (!HasStream(Stream))
+                {
+                    continue;
+                }
+                if (!bBound)
+                {
+                    BindState(ShapeSolidVS, ShapePS, RHI::ETopology::TriangleList, bOpaque, Depth);
+                    bBound = true;
+                }
+                DrawStream(Stream, EKind::Solid, Shape);
+            }
+        };
+
+        auto DrawWires = [&](FDebug::EDepth DepthMode, const RHI::FDepthStencilDesc& Depth)
+        {
+            if (HasStream(FDebug::LineStream(DepthMode)))
+            {
+                BindState(ElementVS, ElementPS, RHI::ETopology::LineList, false, Depth);
+                DrawStream(FDebug::LineStream(DepthMode), EKind::Lines, 0);
+            }
+
+            for (uint32 Thick = 0; Thick < 2; ++Thick)
+            {
+                bool bBound = false;
+                for (uint32 Shape = 0; Shape < (uint32)EDebugWireShape::Count; ++Shape)
+                {
+                    const uint32 Stream = FDebug::WireStream((EDebugWireShape)Shape, DepthMode, Thick != 0);
+                    if (!HasStream(Stream))
+                    {
+                        continue;
+                    }
+                    if (!bBound)
+                    {
+                        BindState(Thick != 0 ? ShapeQuadVS : ShapeLineVS, ShapePS,
+                                  Thick != 0 ? RHI::ETopology::TriangleList : RHI::ETopology::LineList, false, Depth);
+                        bBound = true;
+                    }
+                    DrawStream(Stream, Thick != 0 ? EKind::WireThick : EKind::WireThin, Shape);
+                }
+            }
+        };
+
+        DrawSolids(EDebugFillMode::Opaque, DepthWrite);
+        DrawWires(FDebug::DepthTested, DepthWrite);
+        DrawSolids(EDebugFillMode::Translucent, DepthRead);
+
+        DrawSolids(EDebugFillMode::XRay, DepthNone);
+        DrawWires(FDebug::XRay, DepthNone);
 
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);

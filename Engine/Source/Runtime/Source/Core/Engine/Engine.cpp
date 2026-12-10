@@ -710,7 +710,7 @@ namespace Lumina
                     }
                     Global::GWorldManager->ExtractWorlds();
                     
-                    Global::GWorldManager->BeginImmediateLines();
+                    Global::GWorldManager->BeginDebugDraw();
 
                     Render().FrameEnd();
                 }

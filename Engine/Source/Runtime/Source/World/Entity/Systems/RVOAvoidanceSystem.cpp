@@ -213,11 +213,11 @@ namespace Lumina
         {
             const FVector3 Base = AvoiderView.Get<ECS::Read<SGlobalTransformComponent>>(State.Entities[i]).GetLocation() + GDebugLift;
 
-            Context.DrawDebugLine(Base,
+            Context.Debug().DrawLine(Base,
                 Base + FVector3(Agents.PrefVelX[i], 0.0f, Agents.PrefVelZ[i]) * 0.5f,
-                GPreferredColor, 1.5f, -1.0f);
+                GPreferredColor, 1.5f, true, -1.0f);
 
-            Context.DrawDebugLine(Base, Base + Agent.AvoidanceVelocity * 0.5f, GSolvedColor, 2.0f, -1.0f);
+            Context.Debug().DrawLine(Base, Base + Agent.AvoidanceVelocity * 0.5f, GSolvedColor, 2.0f, true, -1.0f);
         };
 
         // Every write lands on the agent's own components, so a crowd scatters in parallel; debug lines stay serial.

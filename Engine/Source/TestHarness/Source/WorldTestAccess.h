@@ -23,6 +23,19 @@ namespace Lumina
             return World.SystemContext;
         }
         static void RebuildSystemSchedule(CWorld& World) { World.RebuildSystemSchedule(); }
+
+        // Created into the world's own list, so the world's accessors such as GetLevelStreaming find it.
+        static CWorldSubsystem* CreateSubsystem(CWorld& World, CClass* Class)
+        {
+            CWorldSubsystem* Subsystem = WorldSubsystems::Create(World, World.Subsystems, Class);
+            World.RefreshEngineSubsystems();
+            return Subsystem;
+        }
+        static void DestroySubsystems(CWorld& World)
+        {
+            WorldSubsystems::DestroyAll(World.Subsystems);
+            World.RefreshEngineSubsystems();
+        }
         static void TickFixedUpdate(CWorld& World, double FrameDeltaSeconds) { World.TickFixedUpdate(FrameDeltaSeconds); }
 
         // The world manager attaches a context, which is where a world's net mode lives.

@@ -259,7 +259,7 @@ namespace Lumina
         auto Transforms     = Registry.GetStorage<SGlobalTransformComponent>();
         auto GrassStorage   = Registry.GetStorage<SGrassComponent>();
         auto TerrainAllView = Registry.View<ECS::Read<STerrainComponent>>();
-        auto TerrainView    = Registry.View<ECS::Write<STerrainComponent>, ECS::Without<SDisabledTag>>();
+        auto TerrainView    = Registry.View<ECS::Write<STerrainComponent>, ECS::Without<SInheritedDisabledTag>>();
 
         RefreshLiveEntities(TerrainAllView.GetDenseEntities(), Frame.Extracts.LiveTerrainEntities, TerrainDenseSnapshot);
 

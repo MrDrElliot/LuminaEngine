@@ -32,7 +32,7 @@ internal sealed class FieldDeclaredTestSystem : CEntitySystem
 {
     public TQuery<Write<STransformComponent>, Read<SNameComponent>> Movers = new();
 
-    public TQuery<Read<SNameComponent>, Allow<SDisabledTag>> AllNamed = new();
+    public TQuery<Read<SNameComponent>, Allow<SInheritedDisabledTag>> AllNamed = new();
 
     public TQuery<Read<SNameComponent>, With<SLifetimeComponent>> Expiring = new();
 

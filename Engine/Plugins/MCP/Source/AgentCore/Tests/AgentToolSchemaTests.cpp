@@ -4,11 +4,13 @@
 #include "Agent/AgentToolSchema.h"
 #include "Assets/AssetTypes/Animation/Montage/AnimationMontage.h"
 #include "Scripting/EntityScript.h"
+#include "Scripting/ScriptableTest.h"
 #include "Core/Object/PropertyArena.h"
 #include "Core/Reflection/Type/Properties/ClassProperty.h"
 #include "Core/Reflection/Type/Properties/SoftObjectProperty.h"
 #include "World/World.h"
 #include "World/Entity/Components/AudioSourceComponent.h"
+#include "World/Entity/Components/DebugVisualizerComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/MeshComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
@@ -105,6 +107,17 @@ TEST(AgentToolSchema, AnEnumBecomesAConstrainedString)
     EXPECT_TRUE(bFoundKnownValue);
 }
 
+TEST(AgentToolSchema, FlagsBecomeAStringNamingEveryFlag)
+{
+    const FSchemaResult Result = SchemaOfProperty(SDebugVisualizerComponent::StaticStruct(), "Parts");
+
+    ASSERT_TRUE(Result.IsValid()) << *Result.Error;
+    EXPECT_EQ(Result.Schema["type"], "string");
+    EXPECT_FALSE(Result.Schema.Contains("enum"));
+    ASSERT_TRUE(Result.Schema.Contains("description"));
+    EXPECT_NE(Result.Schema["description"].AsString().Find("Trail"), Constants::kIndexNone);
+}
+
 TEST(AgentToolSchema, ANestedStructBecomesANestedObject)
 {
     const FSchemaResult Result = SchemaOfProperty(SAudioSourceComponent::StaticStruct(), "Occlusion");
@@ -130,16 +143,16 @@ TEST(AgentToolSchema, AnObjectReferenceBecomesAGuidString)
 // A refusal has to name the offending property, or nobody can tell which field broke registration.
 TEST(AgentToolSchema, ARefusalNamesTheOffendingProperty)
 {
-    const FSchemaResult Result = SchemaOfProperty(SRigidBodyComponent::StaticStruct(), "CollisionProfile");
+    const FSchemaResult Result = SchemaOfProperty(CComponentRefScriptTest::StaticClass(), "Transform");
 
     ASSERT_FALSE(Result.IsValid());
-    EXPECT_NE(Result.Error.Find("CollisionProfile"), Constants::kIndexNone);
+    EXPECT_NE(Result.Error.Find("Transform"), Constants::kIndexNone);
 }
 
 // One bad field has to sink the whole struct, or a tool would advertise a shape missing a parameter.
 TEST(AgentToolSchema, OneUnsupportedFieldRejectsTheWholeStruct)
 {
-    const FSchemaResult Result = GenerateSchema(SRigidBodyComponent::StaticStruct());
+    const FSchemaResult Result = GenerateSchema(CComponentRefScriptTest::StaticClass());
 
     ASSERT_FALSE(Result.IsValid());
     EXPECT_NE(Result.Error.Find("cannot be described"), Constants::kIndexNone);
@@ -147,7 +160,7 @@ TEST(AgentToolSchema, OneUnsupportedFieldRejectsTheWholeStruct)
 
 TEST(AgentToolSchema, ARefusedStructYieldsNoPartialSchema)
 {
-    const FSchemaResult Result = GenerateSchema(SRigidBodyComponent::StaticStruct());
+    const FSchemaResult Result = GenerateSchema(CComponentRefScriptTest::StaticClass());
 
     ASSERT_FALSE(Result.IsValid());
     EXPECT_TRUE(Result.Schema.IsNull());

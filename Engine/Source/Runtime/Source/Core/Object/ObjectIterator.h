@@ -7,8 +7,7 @@ namespace Lumina
 {
     class CObjectBase;
 
-    template<typename T>
-    requires (!std::is_same_v<T, CObjectBase>)
+    template<Concept::IsACObject T>
     class TObjectIterator
     {
     public:

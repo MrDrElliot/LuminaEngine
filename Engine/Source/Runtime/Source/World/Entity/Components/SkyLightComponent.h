@@ -18,6 +18,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool WorldSingleton = true;
+
         /** When false, the skylight contributes no ambient this frame. */
         PROPERTY(Editable, Category = "Sky Light")
         bool bAffectsWorld = true;

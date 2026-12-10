@@ -11,7 +11,7 @@
 #include "Systems/NetMovementInterpSystem.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/DebugDrawSystem.h"
-#include "World/Subsystems/DebugSubsystem.h"
+#include "World/WorldDebugInterface.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/World.h"
 
@@ -92,7 +92,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawInterest(const SExclusiveContext& Context)
     {
         CWorld* World = Context.GetWorld();
-        CDebugSubsystem* Draw = World->GetDebug();
+        FWorldDebugInterface* Draw = World->GetDebugInterface();
         ECS::FRegistry& Registry = Context.GetRegistry();
         const FNetWorldState* Net = Registry.Ctx().Find<FNetWorldState>();
         if (Net == nullptr || !World->IsNetServer())
@@ -117,7 +117,7 @@ namespace Lumina
                     }
                     const FVector3 Corner = Grid.CellOrigin(CellX, CellZ);
                     const FVector3 Center(Corner.x + Grid.CellSize * 0.5f, kGroundY, Corner.z + Grid.CellSize * 0.5f);
-                    Draw->DrawBox(Center, FVector3(Grid.CellSize * 0.5f, 0.0f, Grid.CellSize * 0.5f), FQuat::Identity(), kCellColor, 1.0f, -1.0f, false);
+                    Draw->DrawBox(Center, FVector3(Grid.CellSize * 0.5f, 0.0f, Grid.CellSize * 0.5f), FQuat::Identity(), kCellColor, 1.0f, false, -1.0f);
                 }
             }
         }
@@ -127,8 +127,8 @@ namespace Lumina
         {
             if (Record < Net->Extract.Num())
             {
-                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOIEnterRadius, kEnterColor, 48, 1.5f, -1.0f, false);
-                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 48, 1.5f, -1.0f, false);
+                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOIEnterRadius, kEnterColor, 1.5f, false, -1.0f);
+                Draw->DrawCircle(Net->Extract.Pos[Record], FVector3(0.0f, 1.0f, 0.0f), Settings.AOILeaveRadius, kLeaveColor, 1.5f, false, -1.0f);
             }
         }
 
@@ -141,7 +141,7 @@ namespace Lumina
                 const SGlobalTransformComponent* Transform = Registry.IsValid(Entity) ? Registry.TryGet<ECS::Read<SGlobalTransformComponent>>(Entity) : nullptr;
                 if (Transform != nullptr)
                 {
-                    Draw->DrawPoint(Transform->GetLocation(), 0.5f, kTierColors[static_cast<int32>(Entry.Tier) & 3], 2.0f, -1.0f, false);
+                    Draw->DrawPoint(Transform->GetLocation(), 0.5f, kTierColors[static_cast<int32>(Entry.Tier) & 3], 2.0f, false, -1.0f);
                     ++Held;
                 }
             }
@@ -152,7 +152,7 @@ namespace Lumina
 
     void CNetDebugDrawSystem::DrawLagCompensation(const SExclusiveContext& Context)
     {
-        CDebugSubsystem* Draw = Context.GetWorld()->GetDebug();
+        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface();
         const FLagCompensationHistory* History = Context.GetRegistry().Ctx().Find<FLagCompensationHistory>();
         if (History == nullptr || History->Count == 0)
         {
@@ -168,11 +168,11 @@ namespace Lumina
         // Green where a hitbox is now, red where the furthest shot back would find it, joined so the rewind distance is visible.
         for (const FLagCompensationSample& Now : Newest.Samples)
         {
-            Draw->DrawCapsule(Now.A, Now.B, Now.Radius, kNowColor, 1.5f, -1.0f, false);
+            Draw->DrawCapsule(Now.A, Now.B, Now.Radius, kNowColor, 1.5f, false, -1.0f);
             if (const FLagCompensationSample* Then = Oldest.Find(Now.Entity))
             {
-                Draw->DrawCapsule(Then->A, Then->B, Then->Radius, kRewoundColor, 1.0f, -1.0f, false);
-                Draw->DrawLine((Then->A + Then->B) * 0.5f, (Now.A + Now.B) * 0.5f, kTrailColor, 1.0f, -1.0f, false);
+                Draw->DrawCapsule(Then->A, Then->B, Then->Radius, kRewoundColor, 1.0f, false, -1.0f);
+                Draw->DrawLine((Then->A + Then->B) * 0.5f, (Now.A + Now.B) * 0.5f, kTrailColor, 1.0f, false, -1.0f);
             }
         }
     }
@@ -180,7 +180,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawProxies(const SExclusiveContext& Context)
     {
         ECS::FRegistry& Registry = Context.GetRegistry();
-        CDebugSubsystem* Draw = Context.GetWorld()->GetDebug();
+        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface();
         const FNetInterpClock* Clock = Registry.Ctx().Find<FNetInterpClock>();
         if (Clock == nullptr || !Clock->bInitialized)
         {
@@ -210,10 +210,10 @@ namespace Lumina
             const FVector4 Color = bExtrapolating ? kExtrapolateColor : kSampleColor;
             for (int32 Index = 0; Index < Rep.Ring.Count; ++Index)
             {
-                Draw->DrawPoint(Rep.Ring.Logical(Index).Pos, 0.06f, kSampleColor, 1.0f, -1.0f, false);
+                Draw->DrawPoint(Rep.Ring.Logical(Index).Pos, 0.06f, kSampleColor, 1.0f, false, -1.0f);
             }
-            Draw->DrawSphere(Newest.Pos, 0.12f, Color, 1.0f, -1.0f, false);
-            Draw->DrawLine(Rendered, Newest.Pos, Color, 1.5f, -1.0f, false);
+            Draw->DrawSphere(Newest.Pos, 0.12f, Color, 1.0f, false, -1.0f);
+            Draw->DrawLine(Rendered, Newest.Pos, Color, 1.5f, false, -1.0f);
 
             ++Proxies;
             Extrapolating += bExtrapolating ? 1 : 0;
@@ -227,7 +227,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawStats(const SExclusiveContext& Context)
     {
         CWorld* World = Context.GetWorld();
-        CDebugSubsystem* Draw = World->GetDebug();
+        FWorldDebugInterface* Draw = World->GetDebugInterface();
         const FNetWorldState* Net = Context.GetRegistry().Ctx().Find<FNetWorldState>();
         if (Net == nullptr || Net->Transport == nullptr)
         {

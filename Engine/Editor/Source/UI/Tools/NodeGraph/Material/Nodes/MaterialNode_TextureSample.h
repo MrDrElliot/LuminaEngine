@@ -37,6 +37,9 @@ namespace Lumina
     /** SAMPLER_* identifier for the emitted Slang. */
     FStringView MaterialSamplerToSlang(EMaterialSampler Sampler);
 
+    // The RGBA, R, G, B and A outputs and the UV input every 2D sample node shares, returning the UV input.
+    CMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node);
+
     REFLECT()
     class CMaterialExpression_TextureSample : public CMaterialExpression
     {

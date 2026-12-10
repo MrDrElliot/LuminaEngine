@@ -152,6 +152,31 @@ TEST(TextureStreaming, NonPackageArchiveKeepsEveryMipInline)
     }
 }
 
+TEST(TextureStreaming, UnbuiltResourceRoundTripsWithoutOverreading)
+{
+    // A texture created empty describes one mip it does not hold, which the reader used to consume from whatever followed.
+    FTextureResource Source;
+    constexpr uint32 Sentinel = 0xA71A5u;
+
+    TVector<uint8> Bytes;
+    {
+        FMemoryWriter Writer(Bytes, false);
+        Writer << Source;
+        uint32 Trailing = Sentinel;
+        Writer << Trailing;
+    }
+
+    FTextureResource Loaded;
+    FMemoryReader Reader(Bytes);
+    Reader << Loaded;
+    uint32 Trailing = 0;
+    Reader << Trailing;
+
+    EXPECT_FALSE(Reader.HasError());
+    EXPECT_EQ(Loaded.Mips.Num(), 1);
+    EXPECT_EQ(Trailing, Sentinel);
+}
+
 TEST(TextureStreaming, PackageSaveWritesRecoverableBulkMips)
 {
     TestUtil::FScopedTempMount Mount("/StreamTest", "LuminaTextureStreamingTests");

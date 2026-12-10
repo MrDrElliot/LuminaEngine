@@ -12,7 +12,7 @@ using namespace Lumina::Agent;
 namespace AgentPropertyPathTestsInternal
 {
     // Reflection is off for this module, so every fixture is a type the engine already reflects and exports.
-    template<typename T>
+    template<Concept::IsAReflectedStruct T>
     bool Resolve(T& Instance, FStringView Path, FResolvedProperty& Out, FString& OutError)
     {
         return ResolvePropertyPath(T::StaticStruct(), &Instance, Path, Out, OutError);

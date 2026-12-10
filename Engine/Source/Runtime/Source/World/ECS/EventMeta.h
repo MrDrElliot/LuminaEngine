@@ -43,7 +43,7 @@ namespace Lumina
             TEventFanOut<T>::Deliver(Registry, Event);
         };
 
-        template<typename T>
+        template<CHasEventFanOut T>
         void FanOutEvents(ECS::FRegistry& Registry, const void* Events, uint32 Count)
         {
             const T* Typed = static_cast<const T*>(Events);
@@ -54,7 +54,7 @@ namespace Lumina
         }
 
         // Emitted for every REFLECT(Event), so a script can name the event and its queue knows where to fan out.
-        template<typename T>
+        template<Concept::IsAReflectedStruct T>
         void RegisterEventMeta()
         {
             ECS::FComponentTypeRegistry& Types = ECS::FComponentTypeRegistry::Get();

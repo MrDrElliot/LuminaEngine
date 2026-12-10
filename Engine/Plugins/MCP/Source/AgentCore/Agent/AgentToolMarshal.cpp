@@ -357,35 +357,53 @@ namespace Lumina::Agent
         bool ValidateEnum(FEnumProperty* Property, const FJsonValue& Value, FStringView Path, FString& OutError)
         {
             CEnum* Enum = Property->GetEnum();
-            if (Enum == nullptr || Enum->IsBitmaskEnum())
+            if (Enum == nullptr)
             {
                 OutError = Lumina::Format("'{}' has an enum shape that is not supported.", Path);
                 return false;
             }
 
+            const bool bFlags = Enum->IsBitmaskEnum();
             if (!Value.IsString())
             {
-                OutError = Lumina::Format("'{}' has to be one of the enum names, as a string.", Path);
+                OutError = bFlags
+                    ? Lumina::Format("'{}' has to be flag names joined by |, as a string.", Path)
+                    : Lumina::Format("'{}' has to be one of the enum names, as a string.", Path);
                 return false;
             }
 
-            const FStringView Given = Value.AsString();
-
             FString Allowed;
-            for (const TPair<FName, uint64>& Entry : Enum->Names)
+            const auto IsName = [&](FStringView Given)
             {
-                const FString EntryName(*Entry.Key.ToString());
-                if (EntryName.View() == Given)
+                Allowed.Reset();
+                for (const TPair<FName, uint64>& Entry : Enum->Names)
                 {
-                    return true;
+                    const FString EntryName(*Entry.Key.ToString());
+                    if (EntryName.View() == Given)
+                    {
+                        return true;
+                    }
+                    Allowed.Append(Allowed.IsEmpty() ? "" : ", ");
+                    Allowed.Append(EntryName);
                 }
+                return false;
+            };
 
-                Allowed.Append(Allowed.IsEmpty() ? "" : ", ");
-                Allowed.Append(EntryName);
+            FStringView Rest = Value.AsString();
+            do
+            {
+                const int32 Bar = bFlags ? Rest.Find('|') : Constants::kIndexNone;
+                const FStringView Token = bFlags ? (Bar == Constants::kIndexNone ? Rest : Rest.Left(Bar)).TrimStartAndEnd() : Rest;
+                if (!IsName(Token))
+                {
+                    OutError = Lumina::Format("'{}' is not one of {}.", bFlags ? Token : FStringView(Path), Allowed);
+                    return false;
+                }
+                Rest = Bar == Constants::kIndexNone ? FStringView() : Rest.RightChop(Bar + 1);
             }
+            while (!Rest.IsEmpty());
 
-            OutError = Lumina::Format("'{}' is not one of {}.", Path, Allowed);
-            return false;
+            return true;
         }
 
         bool ValidateProperty(FProperty* Property, const FJsonValue& Value, FStringView Path, FString& OutError)

@@ -37,7 +37,7 @@ namespace Lumina
             , SkeletalMesh(Registry.GetStorage<SSkeletalMeshComponent>())
             , DynamicMesh(Registry.GetStorage<SDynamicMeshComponent>())
             , Foliage(Registry.GetStorage<SFoliageComponent>())
-            , Disabled(Registry.GetStorage<SDisabledTag>().GetSet())
+            , Disabled(Registry.GetStorage<SInheritedDisabledTag>().GetSet())
             , Hidden(Registry.GetStorage<SInheritedHiddenTag>().GetSet())
             , ResolveQueue(FMeshResolveQueue::Find(Registry))
         {

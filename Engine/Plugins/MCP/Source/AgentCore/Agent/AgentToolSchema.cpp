@@ -51,17 +51,13 @@ namespace Lumina::Agent
                 return false;
             }
 
-            // A bitmask is a set rather than one choice, and a plain enum list would misdescribe it.
-            if (Enum->IsBitmaskEnum())
-            {
-                OutError = "bitmask enums are not expressible yet";
-                return false;
-            }
-
             FJsonValue Names = FJsonValue::MakeArray();
+            FString Joined;
             for (const TPair<FName, uint64>& Entry : Enum->Names)
             {
                 Names.Add(Entry.Key.ToString());
+                Joined.Append(Joined.IsEmpty() ? "" : ", ");
+                Joined.Append(Entry.Key.ToString());
             }
 
             if (Names.IsEmpty())
@@ -71,6 +67,14 @@ namespace Lumina::Agent
             }
 
             Out.Set("type", "string");
+
+            // A bitmask is a set rather than one choice, so it takes several names where an enum list would allow only one.
+            if (Enum->IsBitmaskEnum())
+            {
+                Out.Set("description", Lumina::Format("Flags joined by |, from {}.", Joined));
+                return true;
+            }
+
             Out.Set("enum", Move(Names));
             return true;
         }

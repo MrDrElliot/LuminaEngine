@@ -154,7 +154,7 @@ namespace Lumina
         TVector<ECS::FEntity> Live;
         for (ECS::FEntity Entity : World->View<SForestComponent, ECS::Read<SGlobalTransformComponent>>())
         {
-            if (!World->HasComponent<SDisabledTag>(Entity))
+            if (!World->HasComponent<SInheritedDisabledTag>(Entity))
             {
                 Live.Add(Entity);
             }

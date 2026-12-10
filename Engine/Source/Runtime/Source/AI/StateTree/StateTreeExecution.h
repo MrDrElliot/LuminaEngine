@@ -25,7 +25,7 @@ namespace Lumina
         NODISCARD double GetTime() const { return Time; }
         NODISCARD float GetDeltaTime() const { return DeltaTime; }
 
-        template<typename T>
+        template<Concept::IsAReflectedStruct T>
         NODISCARD T& GetInstanceData() const
         {
             DEBUG_ASSERT(NodeData != nullptr && T::StaticStruct() == NodeDataType);

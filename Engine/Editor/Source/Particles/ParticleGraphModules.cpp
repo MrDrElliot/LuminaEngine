@@ -6,7 +6,7 @@
 namespace Lumina
 {
     // Places a node of class T at a canvas position.
-    template<typename T>
+    template<std::derived_from<CEdGraphNode> T>
     static T* PlaceNode(CParticleNodeGraph* Graph, float X, float Y)
     {
         T* Node = Cast<T>(Graph->CreateNode(T::StaticClass()));

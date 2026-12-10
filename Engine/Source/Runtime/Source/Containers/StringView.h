@@ -357,7 +357,7 @@ namespace Lumina::Containers
                 || Character == TChar('\r') || Character == TChar('\f') || Character == TChar('\v');
         }
 
-        template <typename TPredicate>
+        template <std::predicate<TChar> TPredicate>
         NODISCARD constexpr int32 ScanForward(int32 StartPosition, TPredicate Predicate) const noexcept
         {
             for (uint32 Index = static_cast<uint32>(StartPosition); Index < USize(); ++Index)
@@ -370,7 +370,7 @@ namespace Lumina::Containers
             return Constants::kIndexNone;
         }
 
-        template <typename TPredicate>
+        template <std::predicate<TChar> TPredicate>
         NODISCARD constexpr int32 ScanBackward(int32 StartPosition, TPredicate Predicate) const noexcept
         {
             if (USize() == 0)

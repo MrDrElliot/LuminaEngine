@@ -9,6 +9,7 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Scripting/ManagedTypeRegistry.h"
 #include "World/Entity/Components/AnimationGraphComponent.h"
+#include "World/Entity/Components/BoneSpringComponent.h"
 #include "World/Entity/Components/EntityTags.h"
 #include "World/Entity/Components/FollowerPoseComponent.h"
 #include "World/Entity/Components/SimpleAnimationComponent.h"
@@ -88,8 +89,9 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SAnimationGraphComponent>, ECS::Write<SSkeletalMeshComponent>, ECS::Without<SFollowerPoseComponent>> GraphAnimators;
         ECS::TQuery<ECS::Write<SSkeletalMeshComponent>> Meshes;
         ECS::TQuery<ECS::Write<SFollowerPoseComponent>, ECS::Write<SSkeletalMeshComponent>> Followers;
-        ECS::TQuery<ECS::Read<SFollowerPoseComponent>, ECS::Allow<SDisabledTag>> PoseLinks;
-        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> LeaderMeshes;
+        ECS::TQuery<ECS::Read<SFollowerPoseComponent>, ECS::Allow<SInheritedDisabledTag>> PoseLinks;
+        ECS::TQuery<ECS::Write<SSkeletalMeshComponent>, ECS::Allow<SInheritedDisabledTag>> LeaderMeshes;
+        ECS::TQuery<ECS::Write<SBoneSpringComponent>> SpringLayers;
         TRes<FKinematicsState> KinematicsState;
         TRes<SWorldSettingsState> WorldSettings;
         ECS::TEventWriter<SAnimMontageStartedEvent> MontageStarted;
@@ -113,6 +115,7 @@ namespace Lumina
         // Read by every worker's crowd update and grown by whichever first reaches a new path or a recompiled graph.
         TRwLock<FAnimCrowdCaches> CrowdCaches;
         TVector<FAnimCrowdScratch> CrowdScratchBySlot;
+        TVector<TVector<Anim::FBoneSpringDelta>> SpringScratchBySlot;
 
     public:
 

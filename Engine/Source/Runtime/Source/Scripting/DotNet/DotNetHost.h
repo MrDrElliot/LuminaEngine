@@ -99,6 +99,7 @@ namespace Lumina::DotNet
 
     // A LuminaSharp export declared beside its caller and resolved on first call, which holds since that assembly never unloads.
     template<typename TSignature>
+    requires std::is_function_v<std::remove_pointer_t<TSignature>> && std::is_pointer_v<TSignature>
     class TManagedExport
     {
     public:

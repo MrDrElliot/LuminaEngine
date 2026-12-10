@@ -197,6 +197,12 @@ namespace Lumina
                     Gathered.Emplace(Rec, Ex.Guid[Rec], Ex.Flags[Rec], Tier);
                 }
 
+                // A streamed level's entities reach a client only once it has that level loaded too.
+                if (!State.SubLevels.IsEmpty())
+                {
+                    Gathered.RemoveAll([&](const FNetGatheredRecord& G) { return (G.Flags & NETREC_Dynamic) == 0 && !State.HoldsEntity(ConnId, G.Guid); });
+                }
+
                 // A crowd keeps only the nearest entities, so a full town costs a client a bounded stream.
                 if (MaxRelevant > 0 && Gathered.Num() > MaxRelevant)
                 {

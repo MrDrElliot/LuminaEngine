@@ -50,7 +50,7 @@ namespace Lumina
 
             // Terrain collision lives in static body groups, which a disabled terrain keeps, so its source stays too.
             template<typename T, typename... TBeside>
-            using TStaticGroupSource = ECS::TQuery<ECS::Read<T>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>, ECS::Optional<ECS::Read<TBeside>>...>;
+            using TStaticGroupSource = ECS::TQuery<ECS::Read<T>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>, ECS::Optional<ECS::Read<TBeside>>...>;
 
             TSource<SBoxColliderComponent>                                  Boxes;
             TSource<SSphereColliderComponent>                               Spheres;
@@ -64,20 +64,20 @@ namespace Lumina
             TSource<SNavLinkComponent>                                      Links;
             TStaticGroupSource<STerrainColliderComponent, STerrainComponent> TerrainColliders;
 
-            ECS::TQuery<ECS::Read<SFoliageComponent>, ECS::Allow<SDisabledTag>>               Foliage;
-            ECS::TQuery<ECS::Read<STerrainColliderComponent>, ECS::Allow<SDisabledTag>>       TerrainPool;
+            ECS::TQuery<ECS::Read<SFoliageComponent>, ECS::Allow<SInheritedDisabledTag>>               Foliage;
+            ECS::TQuery<ECS::Read<STerrainColliderComponent>, ECS::Allow<SInheritedDisabledTag>>       TerrainPool;
 
             // Lookups only, each strict to its one component, for what a source reads beside its collider.
-            ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Allow<SDisabledTag>>             RigidBodies;
-            ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Allow<SDisabledTag>>               Terrains;
+            ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Allow<SInheritedDisabledTag>>             RigidBodies;
+            ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Allow<SInheritedDisabledTag>>               Terrains;
 
             // Declares the read; a source asks the pool's change ticks whether it moved.
-            ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>>             Transforms;
+            ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>>             Transforms;
         };
 
     private:
 
-        ECS::TQuery<ECS::Write<SNavMeshComponent>, ECS::Optional<ECS::Read<SGlobalTransformComponent>>, ECS::Allow<SDisabledTag>> Volumes;
+        ECS::TQuery<ECS::Write<SNavMeshComponent>, ECS::Optional<ECS::Read<SGlobalTransformComponent>>, ECS::Allow<SInheritedDisabledTag>> Volumes;
         FSourceQueries                             SourceQueries;
         TRes<FSignificanceState>                   SignificanceState;
         TUniquePtr<FNavSourceTracker>              Tracker;
@@ -89,7 +89,7 @@ namespace Lumina
     // Navigation helpers; each function dispatches to the first ready SNavMeshComponent.
     namespace Nav
     {
-        using FNavMeshQuery = ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SDisabledTag>>;
+        using FNavMeshQuery = ECS::TQuery<ECS::Read<SNavMeshComponent>, ECS::Allow<SInheritedDisabledTag>>;
 
         // An unnamed agent takes a volume with no agent name, or failing that any ready volume. A named one takes only its own.
         RUNTIME_API FNavMesh* GetReadyNavMesh(const FNavMeshQuery& NavMeshes, FName Agent = FName());

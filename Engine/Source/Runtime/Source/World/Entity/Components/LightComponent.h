@@ -197,6 +197,8 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        static constexpr bool WorldSingleton = true;
+
         // RGB color of the directional light. Multiplied by the temperature tint when bUseTemperature is set.
         PROPERTY(Editable, Color, Category = "Light")
         FVector3 Color = FVector3(1.0f, 0.92f, 0.82f);

@@ -64,7 +64,7 @@ namespace Lumina
         void DestructKey(void* InContainer, void* Dst)  const { Ops->DestructKey(InContainer, Dst); }
 
         // Push-model iteration over live pairs. Func: void(const void* Key, void* Value).
-        template<typename TFunc>
+        template<std::invocable<const void*, void*> TFunc>
         void ForEach(const void* InContainer, const TFunc& Func) const
         {
             Ops->ForEach(InContainer,

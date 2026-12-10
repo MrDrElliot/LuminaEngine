@@ -39,7 +39,7 @@ namespace Lumina
         {
             Triangles.Emplace(FVector3(Matrix * FVector4(Vertices[Index], 1.0f)), Packed);
         }
-        Debug.DrawSolidTriangles(Move(Triangles), ESolidDrawMode::XRay);
+        Debug.DrawSolidTriangles(Triangles, EDebugFillMode::XRay);
     }
 
     static FVector4 FillColor(const FVector4& Color)
@@ -680,7 +680,7 @@ namespace Lumina
             break;
 
         case ECollisionPrimitiveType::Sphere:
-            Debug.DrawSphere(Center, Primitive.Radius, Color, 16, Thickness, false);
+            Debug.DrawSphere(Center, Primitive.Radius, Color, Thickness, false);
             if (bDrawSolid)
             {
                 Debug.DrawSolidSphere(Center, Primitive.Radius, FillColor(Color), EDebugFillMode::XRay);
@@ -692,7 +692,7 @@ namespace Lumina
                 const FVector3 Axis  = Math::Normalize(FVector3(Matrix[1]));
                 const FVector3 Start = Center - Axis * Primitive.HalfHeight;
                 const FVector3 End   = Center + Axis * Primitive.HalfHeight;
-                Debug.DrawCapsule(Start, End, Primitive.Radius, Color, 16, Thickness, false);
+                Debug.DrawCapsule(Start, End, Primitive.Radius, Color, Thickness, false);
                 if (bDrawSolid)
                 {
                     Debug.DrawSolidCapsule(Start, End, Primitive.Radius, FillColor(Color), EDebugFillMode::XRay);

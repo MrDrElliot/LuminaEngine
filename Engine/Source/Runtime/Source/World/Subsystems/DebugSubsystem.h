@@ -7,12 +7,15 @@
 #include "Core/Math/Quat/Quat.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "World/DebugDrawTypes.h"
+#include "World/ECS/Entity.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "DebugSubsystem.generated.h"
 
 namespace Lumina
 {
-    // Transient debug geometry, where a Duration at or below zero draws for one frame, and the world's debug windows.
+    struct FWorldDebugInterface;
+
+    // The world's debug drawing for scripts, where a Duration at or below zero draws for one frame, and its debug windows.
     REFLECT()
     class RUNTIME_API CDebugSubsystem : public CWorldSubsystem
     {
@@ -21,104 +24,104 @@ namespace Lumina
     public:
 
         FUNCTION()
-        void DrawLine(FVector3 Start, FVector3 End, FVector4 Color,
-            float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawLine(FVector3 Start, FVector3 End, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawSphere(FVector3 Center, float Radius, FVector4 Color,
-            float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation,
-            FVector4 Color, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawBoxCorners(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, float CornerFraction = 0.25f, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawBoxCorners(FVector3 Center, FVector3 HalfExtents, FQuat Rotation,
-            FVector4 Color, float CornerFraction = 0.25f, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawSphere(FVector3 Center, float Radius, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-            float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length,
-            FVector4 Color, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle, float SweepAngle, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color,
-            float HeadSize = 0.2f, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color,
-            uint8 Segments = 32, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle,
-            float SweepAngle, FVector4 Color, uint8 Segments = 16, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-            uint8 Segments = 16, float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color, float HeadSize = 0.2f, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawAxes(FVector3 Origin, FQuat Rotation, float Length,
-            float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawArrowBetween(FVector3 Start, FVector3 End, FVector4 Color, float HeadSize = 0.2f, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawPoint(FVector3 Position, float Size, FVector4 Color,
-            float Thickness = 1.0f, float Duration = -1.0f, bool bDepthTest = true);
+        void DrawPoint(FVector3 Position, float Size, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
 
         FUNCTION()
-        void DrawSolidTriangles(const SDebugDrawVertex* Vertices, int32 Count,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawAxes(FVector3 Origin, FQuat Rotation, float Length, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
+
+        // CellCount cells across each side, lying in the plane whose up is Rotation's Y.
+        FUNCTION()
+        void DrawGrid(FVector3 Center, FQuat Rotation, float CellSize, int32 CellCount, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
+
+        // A square of HalfSize around Point facing Normal, with an arrow along the normal.
+        FUNCTION()
+        void DrawPlane(FVector3 Point, FVector3 Normal, float HalfSize, FVector4 Color, float Thickness = 1.0f, float Duration = 0.0f, bool bDepthTest = true);
+
+        // An arrow covering one second of travel, labeled with the speed in meters per second.
+        FUNCTION()
+        void DrawVelocity(FVector3 Position, FVector3 Velocity, FVector4 Color, bool bLabel = true, float Thickness = 2.0f, float Duration = 0.0f, bool bDepthTest = false);
+
+        // Whatever Parts asks for that the entity has, from its transform, name, mesh bounds, velocity and children.
+        FUNCTION()
+        void DrawEntity(ECS::FEntity Entity, EDebugEntityParts Parts, FVector4 Color, float Duration = 0.0f);
+
+        // Every shape in one call, which is what makes thousands of script draws a frame cheap.
+        FUNCTION()
+        void DrawShapes(const SDebugShape* Shapes, int32 Count);
 
         FUNCTION()
-        void DrawSolidTriangle(FVector3 A, FVector3 B, FVector3 C, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidTriangles(const SDebugDrawVertex* Vertices, int32 Count, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidQuad(FVector3 A, FVector3 B, FVector3 C, FVector3 D, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidTriangle(FVector3 A, FVector3 B, FVector3 C, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidQuad(FVector3 A, FVector3 B, FVector3 C, FVector3 D, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidSphere(FVector3 Center, float Radius, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidBox(FVector3 Center, FVector3 HalfExtents, FQuat Rotation, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidSphere(FVector3 Center, float Radius, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length,
-            FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidCylinder(FVector3 Start, FVector3 End, float Radius, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidCone(FVector3 Apex, FVector3 Direction, float AngleRadians, float Length, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color,
-            EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidCapsule(FVector3 Start, FVector3 End, float Radius, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle,
-            float SweepAngle, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidCircle(FVector3 Center, FVector3 Normal, float Radius, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
         FUNCTION()
-        void DrawSolidArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color,
-            float HeadSize = 0.2f, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = -1.0f);
+        void DrawSolidArc(FVector3 Center, FVector3 Normal, float Radius, float StartAngle, float SweepAngle, FVector4 Color, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
-        /** One screen-space line, stacked from the top left of the world viewport for this frame only. */
         FUNCTION()
-        void DrawText(const FString& Text, FVector4 Color);
+        void DrawSolidArrow(FVector3 Start, FVector3 Direction, float Length, FVector4 Color, float HeadSize = 0.2f, EDebugFillMode Mode = EDebugFillMode::Translucent, float Duration = 0.0f);
 
-        // Centered where Location lands on screen, over the scene and shrinking with distance, for this frame only.
+        // One line stacked from the top left of the world viewport.
         FUNCTION()
-        void DrawWorldText(const FString& Text, FVector3 Location, FVector4 Color, float Scale = 1.0f);
+        void DrawText(const FString& Text, FVector4 Color, float Duration = 0.0f);
+
+        // Centered where Location lands on screen, over the scene and shrinking with distance; bBackground puts a dark panel behind it.
+        FUNCTION()
+        void DrawWorldText(const FString& Text, FVector3 Location, FVector4 Color, float Scale = 1.0f, bool bBackground = false, float Duration = 0.0f);
 
         // Once a frame while the developer overlay shows, between ImGui's NewFrame and Render, so handlers build debug windows.
         PROPERTY(Hidden)
@@ -128,5 +131,10 @@ namespace Lumina
         // Recovers ImGui's stacks after each handler, so one that throws or forgets End leaves the rest intact.
         void BroadcastDebugGui();
         #endif
+
+    private:
+
+        // Null once the world is gone, and always in a shipping build.
+        FWorldDebugInterface* GetDebugInterface() const;
     };
 }

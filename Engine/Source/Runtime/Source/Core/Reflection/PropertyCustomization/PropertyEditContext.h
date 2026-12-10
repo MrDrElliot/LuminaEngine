@@ -21,9 +21,11 @@ namespace Lumina
 
         // Borrowed for the draw only; the provider owns the storage.
         template<typename T>
+        requires requires { T::ContextKey(); }
         void Provide(T* Value) { Set(T::ContextKey(), const_cast<void*>(static_cast<const void*>(Value))); }
 
         template<typename T>
+        requires requires { T::ContextKey(); }
         T* Get() const { return static_cast<T*>(Find(T::ContextKey())); }
 
         // FName keys, not template type ids, because Runtime and Editor are separate DLLs.

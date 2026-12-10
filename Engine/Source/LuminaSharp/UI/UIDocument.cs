@@ -18,6 +18,9 @@ public readonly struct UIDocument : IDisposable
     {
     }
 
+    // Loads a virtual path into the world's screen context, hidden until Show, from a system as readily as from a script.
+    public static UIDocument Load(Lumina.CWorld World, string Path) => new(World, World.UI.LoadDocument(Path));
+
     // False if the load failed or the document was closed.
     public bool IsValid => Handle.IsValid;
 

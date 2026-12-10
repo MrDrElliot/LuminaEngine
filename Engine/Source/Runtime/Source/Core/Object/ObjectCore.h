@@ -27,15 +27,6 @@ namespace Lumina
 namespace Lumina
 {
 
-    namespace Concept
-    {
-        template<typename T>
-        concept IsACObject = std::is_base_of_v<CObject, T>;
-
-        template<typename T>
-        concept IsAConcreteCObject = IsACObject<T> && !std::is_abstract_v<T>;
-    }
-    
     RUNTIME_API CObject* StaticAllocateObject(const FConstructCObjectParams& Params);
 
     // Memory only, so it never loads, and null for an object of another class when Class is given.

@@ -11,7 +11,7 @@ namespace Lumina
 {
     class CStruct;
     class CWorld;
-    class IPrimitiveDrawInterface;
+    struct FWorldDebugInterface;
     struct SCameraComponent;
 
     // Camera and viewport rect a visualizer projects through, replacing the per-tool ProjectToScreen copies.
@@ -154,7 +154,7 @@ namespace Lumina
 
         CWorld*                  World = nullptr;
         ECS::FRegistry*          Registry = nullptr;
-        IPrimitiveDrawInterface* PDI = nullptr;
+        FWorldDebugInterface* PDI = nullptr;
         ImDrawList*              DrawList = nullptr;
 
         FVisualizerView View;

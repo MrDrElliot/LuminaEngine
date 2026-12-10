@@ -152,7 +152,7 @@ namespace Lumina
     private:
 
         // Stores Apply's value as an enabled override of Name, writes it into this block and pushes it down the subtree.
-        template <typename TApply>
+        template <std::invocable<SMaterialParameterOverride&, uint16> TApply>
         bool SetOverride(EMaterialParameterType Type, const FName& Name, TApply&& Apply);
 
         SMaterialParameterOverride& FindOrAddOverride(const FName& Name, EMaterialParameterType Type);

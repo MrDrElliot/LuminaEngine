@@ -13,6 +13,7 @@ namespace Lumina::Scripting
 
     // A string result for the managed caller, copied into its scratch with any excess stashed, returning the full byte length.
     template<typename TString>
+    requires requires(const TString& String) { { String.Len() } -> std::convertible_to<int64>; { String.GetData() } -> std::convertible_to<const char*>; }
     int ReturnStringToCaller(const TString& String, char* Buffer, int Capacity)
     {
         const int Length = static_cast<int>(String.Len());
@@ -52,6 +53,7 @@ namespace Lumina::Scripting
     struct TScriptReturn<T, true> { using Type = TScriptReturnBits<sizeof(T)>; };
 
     template<typename T>
+    requires std::is_trivially_copyable_v<T>
     FORCEINLINE typename TScriptReturn<T>::Type PackScriptReturn(const T& Value)
     {
         if constexpr (bScriptReturnNeedsPacking<T>)

@@ -5,6 +5,7 @@
 
 #include "Assets/AssetTypes/Curve/CurveAsset.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
+#include "Assets/AssetTypes/Textures/TextureAtlas.h"
 #include "Nodes/MaterialNodes.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/FileHelper.h"
@@ -1786,21 +1787,34 @@ namespace Lumina
 
 	void FMaterialCompiler::TextureSample(const FString& ID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)
 	{
-		if (Texture == nullptr || Texture->GetResourceID() < 0)
+		if (!CheckSampledTexture(ID, Texture, Node))
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Node;
-			Error.Name = "Missing Texture";
-			Error.Description = Texture == nullptr ? FString("Texture Sample has no texture assigned.") : FString("Texture Sample's texture has no GPU resource.");
-			AddError(Error);
-			// Downstream nodes bind by name, so leaving it undeclared turns one error into a cascade.
-			GetActiveChunk().Append("float4 " + ID + " = float4(0.0, 0.0, 0.0, 1.0);\n");
-			RegisterDeriv(ID, EDerivState::Zero);
 			return;
 		}
 
-		FInputValue UVValue = GetTypedInputValue(Input, "float2(UV0)");
+		SampleTexture2D(ID, Texture, GetTypedInputValue(Input, "float2(UV0)"), Node, SamplerName);
+	}
 
+	bool FMaterialCompiler::CheckSampledTexture(const FString& ID, CTexture* Texture, CEdGraphNode* Node)
+	{
+		if (Texture != nullptr && Texture->GetResourceID() >= 0)
+		{
+			return true;
+		}
+
+		EdNodeGraph::FError Error;
+		Error.Node = Node;
+		Error.Name = "Missing Texture";
+		Error.Description = Texture == nullptr ? FString("Texture Sample has no texture assigned.") : FString("Texture Sample's texture has no GPU resource.");
+		AddError(Error);
+		// Downstream nodes bind by name, so leaving it undeclared turns one error into a cascade.
+		GetActiveChunk().Append("float4 " + ID + " = float4(0.0, 0.0, 0.0, 1.0);\n");
+		RegisterDeriv(ID, EDerivState::Zero);
+		return false;
+	}
+
+	void FMaterialCompiler::SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName)
+	{
 		FString UVStr;
 		if (UVValue.ComponentCount >= 2)
 		{
@@ -1842,6 +1856,67 @@ namespace Lumina
 		WarnUVGradientFallback(UVValue, Node);
 
 		GetActiveChunk().Append("float4 " + ID + " = SampleTexture2DAuto(GetMaterialTexture(MaterialIndex, " + Format("{}", Index) + "), " + SamplerStr + ", " + UVStr + ", " + Ddx + ", " + Ddy + ");\n");
+	}
+
+	void FMaterialCompiler::AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)
+	{
+		// Checked ahead of the GPU resource, since an atlas that was never packed has neither and the sprite error says what to do.
+		const SAtlasSprite* Sprite = Atlas != nullptr ? Atlas->FindSprite(SpriteName) : nullptr;
+		if (Atlas != nullptr && Sprite == nullptr)
+		{
+			EdNodeGraph::FError Error;
+			Error.Node = Node;
+			Error.Name = "Missing Sprite";
+			Error.Description = Atlas->Sprites.IsEmpty()
+				? Format("'{}' has no packed sprites. Open it and add textures to pack.", Atlas->GetName())
+				: SpriteName.IsNone()
+				? Format("Right-click the node to pick a sprite of '{}'.", Atlas->GetName())
+				: Format("'{}' has no sprite named '{}'. Right-click the node to pick one of its sprites.", Atlas->GetName(), SpriteName);
+			AddError(Error);
+			GetActiveChunk().Append("float4 " + ID + " = float4(0.0, 0.0, 0.0, 1.0);\n");
+			RegisterDeriv(ID, EDerivState::Zero);
+			return;
+		}
+
+		if (!CheckSampledTexture(ID, Atlas, Node))
+		{
+			return;
+		}
+
+		const FInputValue UVValue = GetTypedInputValue(Input, "float2(UV0)");
+		const FString UVStr = UVValue.ComponentCount >= 2 ? UVValue.Value + ".xy" : "float2(" + UVValue.Value + ")";
+		const FVector4& Rect = Sprite->UVRect;
+		const FString Origin = Format("float2({}, {})", Rect.x, Rect.y);
+		const FString Extent = Format("float2({}, {})", Rect.z - Rect.x, Rect.w - Rect.y);
+
+		// Clamped rather than wrapped, so UV 1.0 lands on the sprite's far edge instead of its near one.
+		const FString SpriteUV = ID + "_SpriteUV";
+		GetActiveChunk().Append("float2 " + SpriteUV + " = " + Origin + " + saturate(" + UVStr + ") * " + Extent + ";\n");
+		if (UVValue.Deriv == EDerivState::Valid)
+		{
+			// Narrowed the way UVStr is, since a default UV pin reports four components.
+			const FString Ddx = UVValue.ComponentCount >= 2 ? UVValue.DDX + ".xy" : "float2(" + UVValue.DDX + ")";
+			const FString Ddy = UVValue.ComponentCount >= 2 ? UVValue.DDY + ".xy" : "float2(" + UVValue.DDY + ")";
+			RegisterDeriv(SpriteUV, EDerivState::Valid, Ddx + " * " + Extent, Ddy + " * " + Extent, 2);
+		}
+		else
+		{
+			RegisterDeriv(SpriteUV, UVValue.Deriv);
+		}
+
+		FInputValue SpriteValue;
+		SpriteValue.Value          = SpriteUV;
+		SpriteValue.Type           = EMaterialInputType::Float2;
+		SpriteValue.Mask           = EComponentMask::RG;
+		SpriteValue.ComponentCount = 2;
+		if (const FDerivInfo* Deriv = DerivByVar.Find(SpriteUV))
+		{
+			SpriteValue.Deriv = Deriv->State;
+			SpriteValue.DDX   = Deriv->DDX;
+			SpriteValue.DDY   = Deriv->DDY;
+		}
+
+		SampleTexture2D(ID, Atlas, SpriteValue, Node, SamplerName);
 	}
 
 	void FMaterialCompiler::TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)

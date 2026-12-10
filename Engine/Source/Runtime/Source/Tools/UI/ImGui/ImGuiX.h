@@ -236,7 +236,7 @@ namespace Lumina::ImGuiX
     RUNTIME_API void EndTextureDisplay(ImDrawList* DrawList);
 
     // ImGui::Image of a texture asset, wrapped in BeginTextureDisplay.
-    RUNTIME_API void TextureImage(const CTexture* Texture, const ImVec2& Size);
+    RUNTIME_API void TextureImage(const CTexture* Texture, const ImVec2& Size, const ImVec2& UV0 = ImVec2(0.0f, 0.0f), const ImVec2& UV1 = ImVec2(1.0f, 1.0f));
 
     // Draws the following images as a scene's display image, opaque, so the HDR highlight gain in its alpha reaches the window.
     RUNTIME_API void BeginSceneDisplay(ImDrawList* DrawList);

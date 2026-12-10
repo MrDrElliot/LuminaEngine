@@ -20,7 +20,7 @@ namespace Lumina
 {
     namespace
     {
-        template<typename TType>
+        template<Concept::IsAConcreteCObject TType>
         TStrongObjectPtr<TType> AllocateTransientType(const FName& Name)
         {
             FConstructCObjectParams Params(TType::StaticClass());
@@ -117,7 +117,7 @@ namespace Lumina
             Struct.Metadata.SetValue("ScriptTypeName", Desc.TypeName.ToString());
         }
 
-        template<typename TType, typename TRetire>
+        template<Concept::IsACObject TType, std::invocable<TStrongObjectPtr<TType>> TRetire>
         void RetireAbsentTypes(THashMap<FName, TStrongObjectPtr<TType>>& Types, const THashSet<FName>& Live, TRetire&& Retire)
         {
             TVector<FName> Removed;
@@ -136,7 +136,7 @@ namespace Lumina
         }
 
         // One pass over every object, since each live field typed by a superseded type keeps that type for another reload.
-        template<typename TType>
+        template<Concept::IsACObject TType>
         void RetireUnreferencedTypes(TVector<TStrongObjectPtr<TType>>& Superseded)
         {
             // An instance waiting on the drain still holds its type, so the counts below would keep a dead type for another reload.

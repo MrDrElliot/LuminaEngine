@@ -71,8 +71,8 @@ namespace Lumina::Physics
         Registry.GetSignals<SPhysicsConstraintComponent>().OnConstruct.Connect<&FBox3DPhysicsScene::OnConstraintComponentConstructed>(this);
         Registry.GetSignals<SPhysicsConstraintComponent>().OnDestroy.Connect<&FBox3DPhysicsScene::OnConstraintComponentDestroyed>(this);
 
-        Registry.GetSignals<SDisabledTag>().OnConstruct.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
-        Registry.GetSignals<SDisabledTag>().OnDestroy.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SInheritedDisabledTag>().OnConstruct.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SInheritedDisabledTag>().OnDestroy.Connect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
 
         Registry.View<SPhysicsConstraintComponent>().ForEach([&](ECS::FEntity E, SPhysicsConstraintComponent& C)
         {
@@ -103,8 +103,8 @@ namespace Lumina::Physics
 
         Registry.GetSignals<SPhysicsConstraintComponent>().OnConstruct.Disconnect<&FBox3DPhysicsScene::OnConstraintComponentConstructed>(this);
         Registry.GetSignals<SPhysicsConstraintComponent>().OnDestroy.Disconnect<&FBox3DPhysicsScene::OnConstraintComponentDestroyed>(this);
-        Registry.GetSignals<SDisabledTag>().OnConstruct.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
-        Registry.GetSignals<SDisabledTag>().OnDestroy.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SInheritedDisabledTag>().OnConstruct.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
+        Registry.GetSignals<SInheritedDisabledTag>().OnDestroy.Disconnect<&FBox3DPhysicsScene::OnEntityDisablingChanged>(this);
 
         Registry.View<SRigidBodyComponent>().ForEach([&](ECS::FEntity EntityID, SRigidBodyComponent&)
         {

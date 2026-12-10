@@ -13,8 +13,8 @@ namespace Lumina
     template <typename From, typename To>
     using TCopyQualifiersFromTo_T = TCopyQualifiersFromTo<From, To>::Type;
 
-    template<typename To, typename From>
-    requires std::is_base_of_v<From, To> && (sizeof(From) > 0 && sizeof(To) > 0)
+    template<Concept::IsACObject To, Concept::IsAnObjectBase From>
+    requires std::derived_from<To, From>
     TCopyQualifiersFromTo_T<From, To>* Cast(From* Src)
     {
         if (Src)
@@ -28,8 +28,8 @@ namespace Lumina
         return nullptr;
     }
 
-    template<typename To, typename From>
-    requires std::is_base_of_v<From, To> && (sizeof(From) > 0 && sizeof(To) > 0)
+    template<Concept::IsACObject To, Concept::IsAnObjectBase From>
+    requires std::derived_from<To, From>
     TCopyQualifiersFromTo_T<From, To>* CastAsserted(From* Src)
     {
 #if LE_DEBUG

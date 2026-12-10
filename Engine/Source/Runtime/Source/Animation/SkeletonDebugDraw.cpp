@@ -5,9 +5,9 @@
 
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/MeshData.h"
-#include "Renderer/PrimitiveDrawInterface.h"
+#include "World/WorldDebugInterface.h"
 #include "Renderer/Vertex.h"
 #include "TaskSystem/TaskSystem.h"
 #include "World/World.h"
@@ -104,7 +104,7 @@ namespace Lumina::SkeletonDebugDraw
             const uint32 VertexCount = LineCount * 2u;
             for (uint32 i = 0; i < VertexCount; ++i)
             {
-                V[i] = FImmediateLineRenderer::MakePadVertex();
+                V[i] = FDebugDrawRenderer::MakePadVertex();
             }
             V += VertexCount;
         }
@@ -188,7 +188,7 @@ namespace Lumina::SkeletonDebugDraw
 
         thread_local FEmitScratch GEmitScratch;
 
-        void EmitSkeleton(FImmediateLineRenderer& Lines, FImmediateLineRenderer::EChannel Channel,
+        void EmitSkeleton(FDebugDrawRenderer& Lines, FDebugDrawRenderer::EDepth Channel,
                           const FSkeletonJob& Job, const FOptions& Options, FEmitScratch& Scratch)
         {
             const FSkeletonResource& Skeleton = *Job.Skeleton;
@@ -284,7 +284,7 @@ namespace Lumina::SkeletonDebugDraw
         }
     }
 
-    void DrawSkeleton(IPrimitiveDrawInterface* DrawInterface,
+    void DrawSkeleton(FWorldDebugInterface* DrawInterface,
                       const FSkeletonResource* Skeleton,
                       const TVector<FMatrix4>& GlobalBoneTransforms,
                       const FMatrix4& MeshWorldMatrix,
@@ -336,7 +336,7 @@ namespace Lumina::SkeletonDebugDraw
                 const bool     bRoot  = (Bone.ParentIndex < 0);
                 const FVector4 Color  = bRoot ? Options.RootColor : Options.JointColor;
                 const float    Radius = bRoot ? Options.JointRadius * 1.8f : Options.JointRadius;
-                DrawInterface->DrawSphere(Position, Radius, Color, kJointSegments, Options.BoneThickness, Options.bDepthTest);
+                DrawInterface->DrawSphere(Position, Radius, Color, Options.BoneThickness, Options.bDepthTest);
             }
 
             if (Options.bAxes)
@@ -407,7 +407,7 @@ namespace Lumina::SkeletonDebugDraw
         }
     }
 
-    void DrawWorldSkeletons(CWorld* World, IPrimitiveDrawInterface* DrawInterface, const FOptions& Options)
+    void DrawWorldSkeletons(CWorld* World, FWorldDebugInterface* DrawInterface, const FOptions& Options)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -417,7 +417,7 @@ namespace Lumina::SkeletonDebugDraw
         }
 
         const FDebugDrawState*  State = DebugDraw::GetState(World);
-        FImmediateLineRenderer* Lines = (State != nullptr) ? DebugDraw::GetLines(World) : nullptr;
+        FDebugDrawRenderer* Lines = (State != nullptr) ? DebugDraw::GetRenderer(World) : nullptr;
 
         if (Lines == nullptr)
         {
@@ -445,9 +445,9 @@ namespace Lumina::SkeletonDebugDraw
             return;
         }
 
-        const FImmediateLineRenderer::EChannel Channel = Options.bDepthTest
-            ? FImmediateLineRenderer::DepthTested
-            : FImmediateLineRenderer::XRay;
+        const FDebugDrawRenderer::EDepth Channel = Options.bDepthTest
+            ? FDebugDrawRenderer::DepthTested
+            : FDebugDrawRenderer::XRay;
 
         Jobs::ParallelFor((uint32)Jobs.Num(), [&](const Jobs::FRange& Range)
         {

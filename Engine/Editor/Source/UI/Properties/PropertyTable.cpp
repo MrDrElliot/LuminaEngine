@@ -128,6 +128,7 @@ namespace Lumina::PropertyTableInternal
 
         const TSharedPtr<FPropertyHandle>& GetPropertyHandle() const { return PropertyHandle; }
         bool HasCustomization() const { return Customization != nullptr; }
+        bool FillsRow() const { return Customization != nullptr && Customization->FillsRow(); }
         bool PassesFilter() const { return bPassesFilter; }
         bool IsArrayElement() const { return bArrayElement; }
         void SetIsArrayElement(bool bTrue) { bArrayElement = bTrue; }
@@ -421,6 +422,7 @@ namespace Lumina::PropertyTableInternal
     constexpr int32     ElementRowMargin = 64;
     constexpr float     ChildIndentStep = 14.0f;
     constexpr float     ResetColumnWidth = 22.0f;
+    constexpr float     MaxValueEditorWidth = 360.0f;
     constexpr float     ElementButtonWidth = 18.0f;
     constexpr float     MaxHeaderColumnShare = 0.45f;
     constexpr uint32    ArrayControlSeed = 428768833;
@@ -1693,14 +1695,25 @@ namespace Lumina::PropertyTableInternal
         const bool bHasTrailing = State.bTopLevel && Callbacks.TrailingControlFn;
 
         ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(2, 0));
-        const int32 ColumnCount = 2 + (bHasExtras ? 1 : 0) + (bHasTrailing ? 1 : 0);
+        const float SideColumnsWidth = (bHasExtras ? GetExtraControlsSectionWidth() : 0.0f) + (bHasTrailing ? Callbacks.TrailingControlWidth : 0.0f)
+            + ResetColumnWidth + ImGui::GetStyle().CellPadding.x * 8.0f;
+        const float CappedEditorWidth = MaxValueEditorWidth * ImGuiX::GetUIScale();
+        const bool bCapped = !FillsRow() && ImGui::GetContentRegionAvail().x - SideColumnsWidth > CappedEditorWidth;
+        const int32 ColumnCount = 2 + (bHasExtras ? 1 : 0) + (bHasTrailing ? 1 : 0) + (bCapped ? 1 : 0);
         if (!ImGui::BeginTable("EditorRow", ColumnCount, ImGuiTableFlags_NoBordersInBody | ImGuiTableFlags_SizingFixedFit))
         {
             ImGui::PopStyleVar();
             return;
         }
 
-        ImGui::TableSetupColumn("##Editor", ImGuiTableColumnFlags_WidthStretch);
+        if (bCapped)
+        {
+            ImGui::TableSetupColumn("##Editor", ImGuiTableColumnFlags_WidthFixed, CappedEditorWidth);
+        }
+        else
+        {
+            ImGui::TableSetupColumn("##Editor", ImGuiTableColumnFlags_WidthStretch);
+        }
         if (bHasExtras)
         {
             ImGui::TableSetupColumn("##Extra", ImGuiTableColumnFlags_WidthFixed, GetExtraControlsSectionWidth());
@@ -1710,6 +1723,10 @@ namespace Lumina::PropertyTableInternal
             ImGui::TableSetupColumn("##Trailing", ImGuiTableColumnFlags_WidthFixed, Callbacks.TrailingControlWidth);
         }
         ImGui::TableSetupColumn("##Reset", ImGuiTableColumnFlags_WidthFixed, ResetColumnWidth);
+        if (bCapped)
+        {
+            ImGui::TableSetupColumn("##Rest", ImGuiTableColumnFlags_WidthStretch);
+        }
 
         ImGui::TableNextRow();
         ImGui::TableNextColumn();

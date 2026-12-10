@@ -69,7 +69,8 @@ namespace Lumina
     // The graph saved beside the material, or null for a cooked or code-built material that has none.
     EDITOR_API CMaterialNodeGraph* LoadMaterialGraph(CMaterial* Material);
 
-    EDITOR_API void QueueMaterialFunctionRecompiles(const FGuid& FunctionGUID);
+    // Recompiles every material that uses the changed function or atlas, directly or through other functions.
+    EDITOR_API void QueueDependentMaterialRecompiles(const FGuid& ChangedAssetGUID);
 
     // Blocking recompile of a material saved against older shader templates, so a cook never ships stages the game cannot use.
     EDITOR_API bool RecompileMaterialIfStale(CMaterial* Material, FString& OutError);

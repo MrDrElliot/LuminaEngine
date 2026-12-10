@@ -884,7 +884,7 @@ namespace Private
         // Removes the element Position stands on and hands back the iterator to the one after it.
         iterator Remove(const_iterator Position) noexcept { return EraseIterator(Position); }
 
-        template <typename TPredicate>
+        template <std::predicate<value_type&> TPredicate>
         int32 RemoveAll(TPredicate&& Predicate)
         {
             int32 Removed = 0;

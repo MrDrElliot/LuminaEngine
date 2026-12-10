@@ -348,7 +348,7 @@ namespace ECSQueryTestsInternal
 
         FDisabledFixture()
         {
-            ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+            ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SInheritedDisabledTag>(), ECS::GetComponentTypeID<SDisabledTag>());
             Enabled  = Spawn(Registry, 1);
             Disabled = Spawn(Registry, 2);
             Registry.Emplace<SDisabledTag>(Disabled);
@@ -389,9 +389,9 @@ TEST(ECSQuery, NamingTheDisablingComponentOptsOutOfTheDefault)
 {
     FDisabledFixture Fixture;
 
-    using FAllowing = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Allow<SDisabledTag>>;
-    using FOnlyDisabled = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::With<SDisabledTag>>;
-    using FExplicit = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Without<SDisabledTag>>;
+    using FAllowing = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Allow<SInheritedDisabledTag>>;
+    using FOnlyDisabled = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::With<SInheritedDisabledTag>>;
+    using FExplicit = ECS::TQuery<ECS::Read<FQueryPosition>, ECS::Without<SInheritedDisabledTag>>;
 
     EXPECT_EQ(Fixture.Walk<FAllowing>().Num(), 2) << "Allow walks enabled and disabled alike";
 
@@ -408,4 +408,77 @@ TEST(ECSQuery, ReEnablingAnEntityReturnsItToTheQuery)
     using FPlain = ECS::TQuery<ECS::Read<FQueryPosition>>;
     Fixture.Registry.Remove<SDisabledTag>(Fixture.Disabled);
     EXPECT_EQ(Fixture.Walk<FPlain>().Num(), 2);
+}
+
+TEST(ECSQuery, DisablingAParentDisablesItsWholeSubtree)
+{
+    FDisabledFixture Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry;
+    const ECS::FEntity Child = Spawn(Registry, 3);
+    const ECS::FEntity Grandchild = Spawn(Registry, 4);
+    Registry.AttachChild(Child, Fixture.Enabled);
+    Registry.AttachChild(Grandchild, Child);
+
+    Registry.Emplace<SDisabledTag>(Fixture.Enabled);
+    EXPECT_TRUE(Registry.IsDisabled(Child));
+    EXPECT_TRUE(Registry.IsDisabled(Grandchild));
+    EXPECT_FALSE(Registry.HasAll<SDisabledTag>(Grandchild)) << "the setting stays on the parent alone";
+    EXPECT_TRUE(Fixture.Walk<ECS::TQuery<ECS::Read<FQueryPosition>>>().IsEmpty());
+
+    Registry.Remove<SDisabledTag>(Fixture.Enabled);
+    EXPECT_FALSE(Registry.IsDisabled(Child));
+    EXPECT_FALSE(Registry.IsDisabled(Grandchild));
+    EXPECT_EQ(Fixture.Walk<ECS::TQuery<ECS::Read<FQueryPosition>>>().Num(), 3);
+}
+
+TEST(ECSQuery, AChildDisabledOnItsOwnStaysDisabledWhenItsParentReturns)
+{
+    FDisabledFixture Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry;
+    const ECS::FEntity Child = Spawn(Registry, 3);
+    const ECS::FEntity Grandchild = Spawn(Registry, 4);
+    Registry.AttachChild(Child, Fixture.Enabled);
+    Registry.AttachChild(Grandchild, Child);
+    Registry.Emplace<SDisabledTag>(Child);
+    Registry.Emplace<SDisabledTag>(Fixture.Enabled);
+
+    Registry.Remove<SDisabledTag>(Fixture.Enabled);
+    EXPECT_FALSE(Registry.IsDisabled(Fixture.Enabled));
+    EXPECT_TRUE(Registry.IsDisabled(Child));
+    EXPECT_TRUE(Registry.IsDisabled(Grandchild));
+}
+
+TEST(ECSQuery, ReparentingCarriesTheDisabledStateOfTheNewParent)
+{
+    FDisabledFixture Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry;
+    const ECS::FEntity Child = Spawn(Registry, 3);
+    const ECS::FEntity Grandchild = Spawn(Registry, 4);
+    Registry.AttachChild(Grandchild, Child);
+
+    Registry.AttachChild(Child, Fixture.Disabled);
+    EXPECT_TRUE(Registry.IsDisabled(Child));
+    EXPECT_TRUE(Registry.IsDisabled(Grandchild));
+
+    Registry.AttachChild(Child, Fixture.Enabled);
+    EXPECT_FALSE(Registry.IsDisabled(Child));
+    EXPECT_FALSE(Registry.IsDisabled(Grandchild));
+
+    Registry.AttachChild(Child, Fixture.Disabled);
+    Registry.DetachFromParent(Child);
+    EXPECT_FALSE(Registry.IsDisabled(Child));
+    EXPECT_FALSE(Registry.IsDisabled(Grandchild));
+}
+
+TEST(ECSQuery, AnOrphanLeavesItsDestroyedParentsDisabledState)
+{
+    FDisabledFixture Fixture;
+    ECS::FRegistry& Registry = Fixture.Registry;
+    const ECS::FEntity Child = Spawn(Registry, 3);
+    Registry.AttachChild(Child, Fixture.Disabled);
+    ASSERT_TRUE(Registry.IsDisabled(Child));
+
+    Registry.Destroy(Fixture.Disabled);
+    ASSERT_TRUE(Registry.IsValid(Child)) << "a bare registry orphans children";
+    EXPECT_FALSE(Registry.IsDisabled(Child));
 }

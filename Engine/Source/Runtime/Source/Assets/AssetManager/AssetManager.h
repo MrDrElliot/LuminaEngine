@@ -62,7 +62,7 @@ namespace Lumina
         NODISCARD uint32 Num() const;
         NODISCARD CObject* Get(uint32 Index = 0) const;
 
-        template<typename T>
+        template<Concept::IsACObject T>
         NODISCARD T* Get(uint32 Index = 0) const { return Cast<T>(Get(Index)); }
 
         void Reset() { State.Reset(); }

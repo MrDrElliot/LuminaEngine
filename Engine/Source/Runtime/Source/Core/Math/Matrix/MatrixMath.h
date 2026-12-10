@@ -8,7 +8,7 @@
 
 namespace Lumina::Math
 {
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     [[nodiscard]] constexpr TMat<T, R, C> Transpose(const TMat<T, C, R>& M)
     {
         TMat<T, R, C> Result(T(0));
@@ -44,7 +44,7 @@ namespace Lumina::Math
         return Out;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr T Determinant(const TMat<T, 3, 3>& M)
     {
         return + M[0][0] * (M[1][1] * M[2][2] - M[2][1] * M[1][2])
@@ -52,7 +52,7 @@ namespace Lumina::Math
                + M[2][0] * (M[0][1] * M[1][2] - M[1][1] * M[0][2]);
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr T Determinant(const TMat<T, 4, 4>& M)
     {
         const T S0 = M[2][2] * M[3][3] - M[3][2] * M[2][3];
@@ -70,7 +70,7 @@ namespace Lumina::Math
         return M[0][0] * C0 - M[0][1] * C1 + M[0][2] * C2 - M[0][3] * C3;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 3, 3> Inverse(const TMat<T, 3, 3>& M)
     {
         const T Det = Determinant(M);
@@ -90,7 +90,7 @@ namespace Lumina::Math
     }
 
     // Cofactor (coefficient) method; full general 4x4 inverse.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Inverse(const TMat<T, 4, 4>& M)
     {
         const T C00 = M[2][2] * M[3][3] - M[3][2] * M[2][3];
@@ -204,7 +204,7 @@ namespace Lumina::Math
         return Out;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Translate(const TMat<T, 4, 4>& M, const TVec<T, 3>& V)
     {
         TMat<T, 4, 4> Result = M;
@@ -212,7 +212,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Scale(const TMat<T, 4, 4>& M, const TVec<T, 3>& V)
     {
         TMat<T, 4, 4> Result(T(0));
@@ -262,7 +262,7 @@ namespace Lumina::Math
         return Out;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Rotate(const TMat<T, 4, 4>& M, T AngleRadians, const TVec<T, 3>& Axis)
     {
         const T Cos = Math::Cos(AngleRadians);
@@ -289,7 +289,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Perspective(T FovYRadians, T Aspect, T Near, T Far)
     {
         const T TanHalf = Tan(FovYRadians / T(2));
@@ -302,7 +302,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> PerspectiveFov(T FovRadians, T Width, T Height, T Near, T Far)
     {
         const T Rad = FovRadians;
@@ -317,7 +317,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Ortho(T Left, T Right, T Bottom, T Top, T Near, T Far)
     {
         TMat<T, 4, 4> Result(T(1));
@@ -330,7 +330,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> Ortho(T Left, T Right, T Bottom, T Top)
     {
         TMat<T, 4, 4> Result(T(1));
@@ -342,7 +342,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> LookAt(const TVec<T, 3>& Eye, const TVec<T, 3>& Center, const TVec<T, 3>& Up)
     {
         const TVec<T, 3> F = Normalize(Center - Eye);
@@ -360,7 +360,7 @@ namespace Lumina::Math
     }
 
     // Quaternion -> rotation matrix.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 3, 3> ToMatrix3(const TQuat<T>& Q)
     {
         const T XX = Q.x * Q.x; const T YY = Q.y * Q.y; const T ZZ = Q.z * Q.z;
@@ -380,7 +380,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> ToMatrix4(const TQuat<T>& Q)
     {
         const TMat<T, 3, 3> R = ToMatrix3(Q);
@@ -392,7 +392,7 @@ namespace Lumina::Math
     }
 
     // Rotation matrix -> quaternion, branch-by-largest-component.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> ToQuat(const TMat<T, 3, 3>& M)
     {
         const T FourXSquaredMinus1 = M[0][0] - M[1][1] - M[2][2];
@@ -418,7 +418,7 @@ namespace Lumina::Math
         }
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> ToQuat(const TMat<T, 4, 4>& M)
     {
         return ToQuat(TMat<T, 3, 3>(
@@ -428,7 +428,7 @@ namespace Lumina::Math
     }
 
     // Quaternion from an axis and angle (radians).
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> AngleAxis(T AngleRadians, const TVec<T, 3>& Axis)
     {
         const T Half = AngleRadians * T(0.5);
@@ -437,7 +437,7 @@ namespace Lumina::Math
     }
 
     // Look-rotation quaternion from a forward direction and up vector.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> QuatLookAt(const TVec<T, 3>& Direction, const TVec<T, 3>& Up)
     {
         TMat<T, 3, 3> Result(T(1));
@@ -449,7 +449,7 @@ namespace Lumina::Math
     }
 
     // Affine TRS decompose for non-skewed, non-projective transforms. Returns false on singular.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     constexpr bool Decompose(const TMat<T, 4, 4>& M, TVec<T, 3>& OutScale, TQuat<T>& OutRotation, TVec<T, 3>& OutTranslation)
     {
         OutScale = TVec<T, 3>(T(1));
@@ -490,7 +490,7 @@ namespace Lumina::Math
     }
 
     // Full decompose signature (skew/perspective are filled for affine transforms).
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     constexpr bool Decompose(const TMat<T, 4, 4>& M, TVec<T, 3>& OutScale, TQuat<T>& OutRotation,
                    TVec<T, 3>& OutTranslation, TVec<T, 3>& OutSkew, TVec<T, 4>& OutPerspective)
     {
@@ -500,7 +500,7 @@ namespace Lumina::Math
     }
 
     // Shortest-arc quaternion rotating From onto To, both expected normalized.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> RotationBetween(const TVec<T, 3>& From, const TVec<T, 3>& To)
     {
         const T CosTheta = Dot(From, To);
@@ -526,7 +526,7 @@ namespace Lumina::Math
     }
 
     // Build a 4x4 matrix from 16 column-major scalars.
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TMat<T, 4, 4> MakeMat4(const T* Ptr)
     {
         TMat<T, 4, 4> Result(T(0));
@@ -541,6 +541,6 @@ namespace Lumina::Math
     }
 
     // Pointer to contiguous column-major scalars (GPU upload / interop).
-    template<typename T, int C, int R> [[nodiscard]] const T* ValuePtr(const TMat<T, C, R>& M) { return M.GetData(); }
-    template<typename T, int C, int R> [[nodiscard]] T*       ValuePtr(TMat<T, C, R>& M)       { return M.GetData(); }
+    template<Concept::IsAMathScalar T, int C, int R> [[nodiscard]] const T* ValuePtr(const TMat<T, C, R>& M) { return M.GetData(); }
+    template<Concept::IsAMathScalar T, int C, int R> [[nodiscard]] T*       ValuePtr(TMat<T, C, R>& M)       { return M.GetData(); }
 }

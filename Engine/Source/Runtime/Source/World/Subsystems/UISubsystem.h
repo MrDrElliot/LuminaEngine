@@ -2,7 +2,10 @@
 
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Math/Vector/VectorTypes.h"
+#include "Containers/Function.h"
 #include "Containers/String.h"
+#include "Containers/Vector.h"
+#include "Core/Object/ObjectHandleTyped.h"
 #include "Scripting/ScriptCallback.h"
 #include "UI/UITypes.h"
 #include "World/Subsystems/WorldSubsystem.h"
@@ -11,6 +14,22 @@
 namespace Lumina
 {
     class CEntityScript;
+
+    // One element event as a native handler sees it, with its elements as handles the UI library takes.
+    struct FUIEvent
+    {
+        SUIElement Current;
+        SUIElement Target;
+        FVector2   Mouse = FVector2(0.0f);
+        int32      MouseButton = -1;
+        int32      KeyIdentifier = 0;
+        bool       bCtrl = false;
+        bool       bShift = false;
+        bool       bAlt = false;
+        bool       bMeta = false;
+    };
+
+    using FUIEventHandler = TFunction<void(const FUIEvent&)>;
 
     // UI documents, their event listeners and data models.
     REFLECT()
@@ -49,10 +68,32 @@ namespace Lumina
         FUNCTION()
         void RemoveEventListener(SUIEventListener Listener);
 
+        // Runs Handler for each EventType event on Element, and RemoveEventListener drops it like any other listener.
+        SUIEventListener AddEventHandler(SUIElement Element, const FString& EventType, FUIEventHandler Handler);
+
         //~ Data models
 
         // OnSet gets an FUIDataSet and OnEvent an FUIDataEvent by address, and the model owns both from here.
         FUNCTION(ScriptInternal)
         SUIDataModel CreateDataModel(const FString& Name, SScriptCallback OnSet, SScriptCallback OnEvent);
+
+        // Binds Object's PROPERTY(Bind) values and FUNCTION(Bind) commands as a UI script's are, held until UnbindObject; an empty Name uses the class's model name.
+        FUNCTION()
+        SUIDataModel BindObject(CObject* Object, const FString& Name);
+
+        FUNCTION()
+        void UnbindObject(SUIDataModel Model);
+
+        void OnTeardown() override;
+
+    private:
+
+        struct FBoundObject
+        {
+            void*                     Model = nullptr;
+            TStrongObjectPtr<CObject> Object;
+        };
+
+        TVector<FBoundObject> BoundObjects;
     };
 }

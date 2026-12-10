@@ -37,6 +37,8 @@ namespace Lumina
     {
     public:
 
+        bool FillsRow() const override { return true; }
+
         FHierarchicalTagContainerPropertyCustomization();
         ~FHierarchicalTagContainerPropertyCustomization() override;
 

@@ -186,14 +186,14 @@ namespace Lumina
             constexpr float OneFrame = -1.0f;
             if (Comp.bSightEnabled)
             {
-                Context.DrawDebugCone(Eye, Forward, Math::Radians(Comp.SightFOVDegrees * 0.5f), Comp.SightRadius,
-                    FVector4(0.2f, 0.8f, 1.0f, 1.0f), 16, 4, 1.0f, OneFrame);
-                Context.DrawDebugCone(Eye, Forward, Math::Radians(LoseSightFOV(Comp) * 0.5f),
-                    LoseSightRange(Comp), FVector4(0.25f, 0.3f, 0.6f, 1.0f), 16, 4, 1.0f, OneFrame);
+                Context.Debug().DrawCone(Eye, Forward, Math::Radians(Comp.SightFOVDegrees * 0.5f), Comp.SightRadius,
+                    FVector4(0.2f, 0.8f, 1.0f, 1.0f), 1.0f, true, OneFrame);
+                Context.Debug().DrawCone(Eye, Forward, Math::Radians(LoseSightFOV(Comp) * 0.5f),
+                    LoseSightRange(Comp), FVector4(0.25f, 0.3f, 0.6f, 1.0f), 1.0f, true, OneFrame);
             }
             if (Comp.bHearingEnabled)
             {
-                Context.DrawDebugSphere(Loc, Comp.HearingRadius, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 16, 1.0f, OneFrame);
+                Context.Debug().DrawSphere(Loc, Comp.HearingRadius, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 1.0f, true, OneFrame);
             }
             for (int32 i = 0; i < Comp.PerceivedCount; ++i)
             {
@@ -201,7 +201,7 @@ namespace Lumina
                 const FVector4 Color = T.ActiveSenses != 0
                     ? FVector4(0.1f, 1.0f, 0.1f, 1.0f)   // currently sensed
                     : FVector4(1.0f, 0.6f, 0.0f, 1.0f);  // remembered (last known)
-                Context.DrawDebugLine(Eye, T.LastKnownLocation, Color, 2.0f, OneFrame);
+                Context.Debug().DrawLine(Eye, T.LastKnownLocation, Color, 2.0f, true, OneFrame);
             }
         }
     }

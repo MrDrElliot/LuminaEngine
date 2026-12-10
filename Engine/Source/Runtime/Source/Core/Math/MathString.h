@@ -8,25 +8,25 @@
 
 namespace Lumina::Math
 {
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] inline FString ToString(const TVec<T, 2>& V)
     {
         return Format("({}, {})", V.x, V.y);
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] inline FString ToString(const TVec<T, 3>& V)
     {
         return Format("({}, {}, {})", V.x, V.y, V.z);
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] inline FString ToString(const TVec<T, 4>& V)
     {
         return Format("({}, {}, {}, {})", V.x, V.y, V.z, V.w);
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] inline FString ToString(const TQuat<T>& Q)
     {
         return Format("(w={}, {}, {}, {})", Q.w, Q.x, Q.y, Q.z);

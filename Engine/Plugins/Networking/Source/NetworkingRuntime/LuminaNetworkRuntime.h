@@ -49,6 +49,8 @@ namespace Lumina
 
         void OnWorldEntitiesLoaded(CWorld* World) override;
         void OnEntityAttachmentChanged(CWorld* World, ECS::FEntity Entity) override;
+        void OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities) override;
+        void OnLevelUnloading(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities) override;
 
         uint32 GetLocalConnectionId(const CWorld* World) const override;
         void GetConnectionIds(const CWorld* World, TVector<uint32>& OutIds) const override;

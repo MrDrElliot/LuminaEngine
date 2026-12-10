@@ -10,7 +10,7 @@
 #include "Core/Profiler/Profile.h"
 #include "Log/Log.h"
 #include "Memory/MemoryTracking.h"
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "World/World.h"
 #include "World/Entity/Systems/DebugDrawSystem.h"
 
@@ -579,7 +579,7 @@ namespace Lumina::Physics
         }
 
         DrawState = State;
-        SetImmediateSink(DebugDraw::GetLines(World));
+        SetImmediateSink(DebugDraw::GetRenderer(World));
 
         b3DebugDraw Draw = FBox3DPhysicsContext::MakeDebugDraw();
         Draw.context = this;

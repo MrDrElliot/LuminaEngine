@@ -13,7 +13,7 @@ namespace Lumina
         }
     }
 
-    template<typename T>
+    template<std::derived_from<CWorldSubsystem> T>
     T* CWorld::GetCachedSubsystem()
     {
         T*& Slot = EngineSubsystems.template Get<T*>();
@@ -131,5 +131,10 @@ namespace Lumina
     CSessionSubsystem* CWorld::GetSessions()
     {
         return GetCachedSubsystem<CSessionSubsystem>();
+    }
+
+    CLevelStreamingSubsystem* CWorld::GetLevelStreaming()
+    {
+        return GetCachedSubsystem<CLevelStreamingSubsystem>();
     }
 }

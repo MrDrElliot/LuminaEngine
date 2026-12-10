@@ -117,7 +117,7 @@ namespace Lumina
 
         ECS::FRegistry Staging;
         THashMap<ECS::FEntity, ECS::FEntity> ToStaging;
-        CPrefab::CopyRegistry(Registry, Staging, ToStaging, &Carried);
+        ECS::Utils::CopyEntities(Registry, Staging, ToStaging, &Carried);
 
         for (auto& [Entity, Held] : Taken)
         {
@@ -157,7 +157,7 @@ namespace Lumina
 
         ECS::FRegistry& Registry = To->GetEntityRegistry();
         THashMap<ECS::FEntity, ECS::FEntity> Arrived;
-        CPrefab::CopyRegistry(Staging, Registry, Arrived);
+        ECS::Utils::CopyEntities(Staging, Registry, Arrived);
 
         THashSet<ECS::FEntity> ArrivedSet;
         for (const auto& [Staged, Entity] : Arrived)

@@ -31,12 +31,12 @@ namespace Lumina
     private:
 
         ECS::TQuery<ECS::Read<SAudioListenerComponent>> Listeners;
-        ECS::TQuery<ECS::Write<SAudioVolumeComponent>, ECS::Allow<SDisabledTag>> Volumes;
+        ECS::TQuery<ECS::Write<SAudioVolumeComponent>, ECS::Allow<SInheritedDisabledTag>> Volumes;
         ECS::TQuery<ECS::Write<SAudioSourceComponent>, ECS::Read<SGlobalTransformComponent>> Sources;
         ECS::TQuery<ECS::Write<SProceduralAudioComponent>> ProceduralSources;
-        ECS::TQuery<ECS::Write<SAudioSourceComponent>, ECS::Added<SDisabledTag>> NewlyDisabledSources;
-        ECS::TQuery<ECS::Write<SProceduralAudioComponent>, ECS::Added<SDisabledTag>> NewlyDisabledProcedural;
-        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Write<SAudioSourceComponent>, ECS::Added<SInheritedDisabledTag>> NewlyDisabledSources;
+        ECS::TQuery<ECS::Write<SProceduralAudioComponent>, ECS::Added<SInheritedDisabledTag>> NewlyDisabledProcedural;
+        ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
         TRes<FKinematicsState> KinematicsState;
         TRes<FSignificanceState> SignificanceState;
         TRes<SCameraGlobalState> CameraState;

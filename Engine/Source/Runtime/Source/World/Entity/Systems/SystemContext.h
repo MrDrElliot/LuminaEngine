@@ -8,7 +8,7 @@
 #include "Core/UpdateStage.h"
 #include "Physics/PhysicsTypes.h"
 #include "Physics/Ray/RayCast.h"
-#include "Renderer/PrimitiveDrawInterface.h"
+#include "World/WorldDebugInterface.h"
 #include "Scripting/ScriptCallback.h"
 #include "SystemAccess.h"
 #include "SystemResources.h"
@@ -99,7 +99,7 @@ namespace Lumina
         }
 
         // Edits the component in place once it exists, so a spawn can be filled in after its Emplace either way.
-        template<ECS::CDataComponent T, typename TFunc>
+        template<ECS::CDataComponent T, std::invocable<T&> TFunc>
         void Patch(ECS::FEntity Entity, TFunc&& Mutator) const
         {
             if (ECS::FCommandBus::ShouldDefer())
@@ -145,29 +145,11 @@ namespace Lumina
 
         // Runs Func at the next flush on the main thread with the whole world in reach, for work a system cannot do beside others.
         template<typename TFunc>
+            requires std::invocable<std::decay_t<TFunc>&, const SExclusiveContext&>
         void Defer(TFunc&& Func) const;
 
-        //~ Debug drawing.
-
-        FUNCTION()
-        RUNTIME_API void DrawDebugLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness = 1.0f, float Duration = 1.0f) const;
-
-        FUNCTION()
-        RUNTIME_API void DrawDebugBox(const FVector3& Center, const FVector3& Extents, const FQuat& Rotation, const FVector4& Color, float Thickness = 1.0f, float Duration = 1.0f) const;
-
-        FUNCTION()
-        RUNTIME_API void DrawDebugSphere(const FVector3& Center, float Radius, const FVector4& Color, uint8 Segments = 16, float Thickness = 1.0f, float Duration = 1.0f) const;
-
-        FUNCTION()
-        RUNTIME_API void DrawDebugCone(const FVector3& Apex, const FVector3& Direction, float AngleRadians, float Length, const FVector4& Color, uint8 Segments = 16, uint8 Stacks = 4, float Thickness = 1.0f, float Duration = 1.0f) const;
-
-        FUNCTION()
-        RUNTIME_API void DrawFrustum(const FMatrix4& Matrix, float zNear, float zFar, const FVector4& Color, float Thickness = 1.0f, float Duration = 1.0f) const;
-
-        FUNCTION()
-        RUNTIME_API void DrawDebugArrow(const FVector3& Start, const FVector3& Direction, float Length, const FVector4& Color, float Thickness = 1.0f, float Duration = 1.0f, float HeadSize = 0.2f) const;
-
-        RUNTIME_API void DrawDebugSolidTriangles(TVector<FSimpleElementVertex>&& Vertices, ESolidDrawMode Mode = ESolidDrawMode::Translucent, float Duration = 1.0f) const;
+        // The world's debug drawing, safe from any system thread.
+        RUNTIME_API FWorldDebugInterface& Debug() const;
 
         //~ C# entry points, which name a component by its FComponentOps token and defer exactly as the templates do.
 
@@ -223,6 +205,7 @@ namespace Lumina
     };
 
     template<typename TFunc>
+        requires std::invocable<std::decay_t<TFunc>&, const SExclusiveContext&>
     void SSystemContext::Defer(TFunc&& Func) const
     {
         CommandBus->Enqueue([Shared = *this, Func = Forward<TFunc>(Func)]() mutable

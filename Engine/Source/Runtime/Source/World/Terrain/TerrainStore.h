@@ -184,7 +184,7 @@ namespace Lumina
         uint32 ModifierStamp = 0;
 
         // Calls Func for each modifier block an edit's tiles own, and has the modifiers rework those blocks and the ones sharing their edges.
-        template<typename TFunc>
+        template<std::invocable<int32, int32> TFunc>
         void ForEachEditedBlock(const FEdit& Edit, TFunc&& Func);
         bool WriteModifierStamp(uint32 Stamp);
         TVector<uint32> ChangeLog;

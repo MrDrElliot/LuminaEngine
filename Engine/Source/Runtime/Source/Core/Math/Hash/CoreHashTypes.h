@@ -6,7 +6,7 @@
 
 namespace Lumina
 {
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     NODISCARD inline uint64 GetTypeHash(const TVec<T, N>& V) noexcept
     {
         size_t Seed = 0;
@@ -17,7 +17,7 @@ namespace Lumina
         return static_cast<uint64>(Seed);
     }
 
-    template<typename T, int C, int R>
+    template<Concept::IsAMathScalar T, int C, int R>
     NODISCARD inline uint64 GetTypeHash(const TMat<T, C, R>& M) noexcept
     {
         size_t Seed = 0;

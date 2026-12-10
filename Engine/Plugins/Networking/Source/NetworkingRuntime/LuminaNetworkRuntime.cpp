@@ -200,6 +200,16 @@ namespace Lumina
         }
     }
 
+    void FLuminaNetworkRuntime::OnLevelInstantiated(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities)
+    {
+        NetworkSystemInternal::OnLevelInstantiated(World, Instance, Entities);
+    }
+
+    void FLuminaNetworkRuntime::OnLevelUnloading(CWorld* World, ECS::FEntity Instance, TSpan<const ECS::FEntity> Entities)
+    {
+        NetworkSystemInternal::OnLevelUnloading(World, Instance, Entities);
+    }
+
     void FLuminaNetworkRuntime::OnEntityAttachmentChanged(CWorld* World, ECS::FEntity Entity)
     {
         if (World == nullptr)

@@ -17,7 +17,7 @@ namespace SceneLightSetTestsInternal
 
         FLightFixture()
         {
-            ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SDisabledTag>());
+            ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SInheritedDisabledTag>(), ECS::GetComponentTypeID<SDisabledTag>());
             Lights.Attach(Registry);
         }
 

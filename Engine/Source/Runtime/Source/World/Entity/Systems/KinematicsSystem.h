@@ -87,7 +87,7 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SVelocityComponent>> Velocities;
         ECS::TQuery<ECS::Read<SRigidBodyComponent>, ECS::Read<SGlobalTransformComponent>> Bodies;
         ECS::TQuery<ECS::Read<SCharacterMovementComponent>, ECS::Read<SGlobalTransformComponent>> Movers;
-        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SDisabledTag>> Transforms;
+        ECS::TQuery<ECS::Read<STransformComponent>, ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
         TResMut<FKinematicsState> State;
     };
 

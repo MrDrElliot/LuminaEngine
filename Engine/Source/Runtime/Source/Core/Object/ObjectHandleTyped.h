@@ -1,4 +1,5 @@
 #pragma once
+#include "ObjectConcepts.h"
 #include "ObjectReferenceInternal.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "Core/LuminaMacros.h"
@@ -8,7 +9,7 @@ namespace Lumina
 {
     
     // Owning reference packed into one word, the object's array entry and a generation tag, so it outlives a freed object safely.
-    template<typename T>
+    template<Concept::ObjectPointee T>
     class TStrongObjectPtr
     {
     private:
@@ -115,14 +116,14 @@ namespace Lumina
         }
 
         template<typename U>
-        requires std::is_base_of_v<T, U>
+        requires Concept::ConvertibleObject<U, T>
         TStrongObjectPtr(const TStrongObjectPtr<U>& Other)
         {
             AdoptInternal(Other.Bits);
         }
 
         template<typename U>
-        requires std::is_base_of_v<T, U>
+        requires Concept::ConvertibleObject<U, T>
         TStrongObjectPtr(TStrongObjectPtr<U>&& Other) noexcept : Bits(Other.Bits)
         {
             Other.Bits = 0;
@@ -217,13 +218,13 @@ namespace Lumina
         bool operator==(T* Other) const noexcept { return Get() == Other; }
         bool operator==(std::nullptr_t) const noexcept { return Get() == nullptr; }
 
-        template<typename U> friend class TStrongObjectPtr;
-        template<typename U> friend class TWeakObjectPtr;
+        template<Concept::ObjectPointee U> friend class TStrongObjectPtr;
+        template<Concept::ObjectPointee U> friend class TWeakObjectPtr;
     };
 
     static_assert(sizeof(TStrongObjectPtr<CObject>) == sizeof(uint64));
 
-    template<typename T>
+    template<Concept::ObjectPointee T>
     class TWeakObjectPtr
     {
     private:
@@ -262,7 +263,7 @@ namespace Lumina
         }
 
         template<typename U>
-        requires std::is_base_of_v<T, U>
+        requires Concept::ConvertibleObject<U, T>
         TWeakObjectPtr(const TWeakObjectPtr<U>& Other) : Handle(Other.Handle)
         {
         }
@@ -338,19 +339,19 @@ namespace Lumina
         bool operator==(std::nullptr_t) const { return !IsValid(); }
         bool operator!=(std::nullptr_t) const { return IsValid(); }
 
-        template<typename U> friend class TWeakObjectPtr;
+        template<Concept::ObjectPointee U> friend class TWeakObjectPtr;
     };
 }
 
 namespace Lumina
 {
-    template <typename T>
+    template<Concept::ObjectPointee T>
     NODISCARD FORCEINLINE uint64 GetTypeHash(const TStrongObjectPtr<T>& Object) noexcept
     {
         return GetTypeHash(Object.Get());
     }
 
-    template <typename T>
+    template<Concept::ObjectPointee T>
     NODISCARD FORCEINLINE uint64 GetTypeHash(const TWeakObjectPtr<T>& Object) noexcept
     {
         return GetTypeHash(Object.GetHandle());

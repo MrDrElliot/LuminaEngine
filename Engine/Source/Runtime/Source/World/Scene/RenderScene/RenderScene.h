@@ -5,7 +5,6 @@
 #include "WorldRenderSettings.h"
 #include "RenderCallbacks.h"
 #include "Platform/GenericPlatform.h"
-#include "Renderer/PrimitiveDrawInterface.h"
 #include "Renderer/RHIFwd.h"
 #include "Lumina.h"
 
@@ -14,11 +13,11 @@ namespace Lumina
     class CWorld;
     class FViewVolume;
     class CMaterialInterface;
-    class FImmediateLineRenderer;
+    class FDebugDrawRenderer;
     struct SPostProcessSettings;
     struct FViewLayerSettings;
 
-    class IRenderScene : public IPrimitiveDrawInterface
+    class IRenderScene
     {
     public:
 
@@ -88,14 +87,14 @@ namespace Lumina
         virtual RHI::FPipelineH GetCallbackPipeline(const FRenderPipelineDesc& Desc, TSpan<const RHI::FColorTarget> ColorTargets, EFormat DepthFormat) { return {}; }
         virtual RHI::FPipelineH GetCallbackComputePipeline(FShaderH ComputeShader) { return {}; }
 
-        //~ Debug draw (IPrimitiveDrawInterface)
+        //~ Debug draw
 
-        void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) override {}
-        void DrawLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness, bool bDepthTest, float Duration) override {}
+        // ResourceID is the global-heap slot of the billboard texture, as CTexture::GetResourceID returns it.
+        virtual void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) {}
 
-        virtual FImmediateLineRenderer* GetImmediateLines() { return nullptr; }
+        virtual FDebugDrawRenderer* GetDebugDraw() { return nullptr; }
 
-        virtual void BeginImmediateLines() {}
+        virtual void BeginDebugDraw() {}
 
         //~ Stats and settings
 

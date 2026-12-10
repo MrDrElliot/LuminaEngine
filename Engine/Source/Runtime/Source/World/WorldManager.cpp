@@ -7,7 +7,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Profiler/Profile.h"
 #include "Input/InputViewport.h"
-#include "Renderer/ImmediateLineRenderer.h"
+#include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/RenderManager.h"
 #include "TaskSystem/TaskSystem.h"
 
@@ -100,7 +100,7 @@ namespace Lumina
         Audio::Context().SetVoiceOwner(0);
     }
 
-    void FWorldManager::BeginImmediateLines()
+    void FWorldManager::BeginDebugDraw()
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -115,14 +115,14 @@ namespace Lumina
 
             if (!World->IsTickingThisFrame())
             {
-                if (FImmediateLineRenderer* Lines = World->GetRenderer()->GetImmediateLines())
+                if (FDebugDrawRenderer* Lines = World->GetRenderer()->GetDebugDraw())
                 {
                     Lines->CloseFrame();
                 }
                 continue;
             }
 
-            World->GetRenderer()->BeginImmediateLines();
+            World->GetRenderer()->BeginDebugDraw();
         }
     }
 

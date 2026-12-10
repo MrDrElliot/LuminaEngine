@@ -1,5 +1,7 @@
 #pragma once
 
+#include "Containers/Span.h"
+#include "Containers/Vector.h"
 #include "Core/Serialization/Archiver.h"
 #include "World/ECS/Registry.h"
 
@@ -12,4 +14,8 @@ namespace Lumina::SaveGame
 
     // Writes the registry's save game state, or reads one into the live registry, by the archive's direction.
     RUNTIME_API bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry);
+
+    // One streamed level's state, found again by each entity's id in the level file, so it outlives an unload and an edit to the level.
+    RUNTIME_API void WriteStreamedLevel(TVector<uint8>& Out, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids);
+    RUNTIME_API void ReadStreamedLevel(const TVector<uint8>& In, ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TSpan<const FName> Ids);
 }

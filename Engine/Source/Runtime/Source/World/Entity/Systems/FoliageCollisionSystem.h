@@ -27,6 +27,6 @@ namespace Lumina
 
         void OnFoliageDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
-        ECS::TQuery<ECS::Read<SFoliageComponent>, ECS::Allow<SDisabledTag>> FoliageSets;
+        ECS::TQuery<ECS::Read<SFoliageComponent>, ECS::Allow<SInheritedDisabledTag>> FoliageSets;
     };
 }

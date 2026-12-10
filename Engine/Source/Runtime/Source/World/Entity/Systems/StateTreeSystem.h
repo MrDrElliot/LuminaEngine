@@ -30,6 +30,6 @@ namespace Lumina
 
         // A lookup only, declaring what the library tasks touch on their own entity and read on the entities they target.
         ECS::TQuery<ECS::Write<SPathFollowComponent>, ECS::Write<SAnimationGraphComponent>, ECS::Read<SGlobalTransformComponent>,
-            ECS::Read<SPerceptionComponent>, ECS::Read<SHierarchicalTagComponent>, ECS::Allow<SDisabledTag>> NodeAccess;
+            ECS::Read<SPerceptionComponent>, ECS::Read<SHierarchicalTagComponent>, ECS::Allow<SInheritedDisabledTag>> NodeAccess;
     };
 }

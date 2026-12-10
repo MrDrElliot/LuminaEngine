@@ -7,7 +7,7 @@
 
 namespace Lumina::Math
 {
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T Dot(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         T Sum = T(0);
@@ -15,7 +15,7 @@ namespace Lumina::Math
         return Sum;
     }
 
-    template<typename T>
+    template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TVec<T, 3> Cross(const TVec<T, 3>& A, const TVec<T, 3>& B)
     {
         return TVec<T, 3>(
@@ -24,51 +24,51 @@ namespace Lumina::Math
             A.x * B.y - A.y * B.x);
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T LengthSquared(const TVec<T, N>& V)
     {
         return Dot(V, V);
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T Length(const TVec<T, N>& V)
     {
         return Sqrt(LengthSquared(V));
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T DistanceSquared(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         return LengthSquared(B - A);
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T Distance(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         return Length(B - A);
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Normalize(const TVec<T, N>& V)
     {
         const T Len = Length(V);
         return Len > T(0) ? V * (T(1) / Len) : TVec<T, N>(T(0));
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Lerp(const TVec<T, N>& A, const TVec<T, N>& B, std::type_identity_t<T> Alpha)
     {
         return A + (B - A) * Alpha;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Reflect(const TVec<T, N>& Incident, const TVec<T, N>& Normal)
     {
         return Incident - Normal * (T(2) * Dot(Incident, Normal));
     }
 
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Min(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         TVec<T, N> R{};
@@ -76,7 +76,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Max(const TVec<T, N>& A, const TVec<T, N>& B)
     {
         TVec<T, N> R{};
@@ -84,13 +84,13 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Clamp(const TVec<T, N>& V, const TVec<T, N>& Lo, const TVec<T, N>& Hi)
     {
         return Min(Max(V, Lo), Hi);
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Abs(const TVec<T, N>& V)
     {
         TVec<T, N> R{};
@@ -99,7 +99,7 @@ namespace Lumina::Math
     }
 
     // Horizontal min/max over the components.
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T MinComponent(const TVec<T, N>& V)
     {
         T Result = V[0];
@@ -107,7 +107,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr T MaxComponent(const TVec<T, N>& V)
     {
         T Result = V[0];
@@ -115,7 +115,7 @@ namespace Lumina::Math
         return Result;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr bool IsNearlyEqual(const TVec<T, N>& A, const TVec<T, N>& B, T Epsilon = T(Math::kKindaSmallNumber))
     {
         for (int i = 0; i < N; ++i)
@@ -127,7 +127,7 @@ namespace Lumina::Math
     }
 
     #define LUMINA_VEC_MAP1(Name)                                                          \
-        template<typename T, int N> [[nodiscard]] constexpr TVec<T, N> Name(const TVec<T, N>& V)\
+        template<Concept::IsAMathScalar T, int N> [[nodiscard]] constexpr TVec<T, N> Name(const TVec<T, N>& V)\
         { TVec<T, N> R{}; for (int i = 0; i < N; ++i) { R[i] = Name(V[i]); } return R; }
 
     LUMINA_VEC_MAP1(Floor)
@@ -150,7 +150,7 @@ namespace Lumina::Math
     LUMINA_VEC_MAP1(Saturate)
     #undef LUMINA_VEC_MAP1
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Max(const TVec<T, N>& V, std::type_identity_t<T> S)
     {
         TVec<T, N> R{};
@@ -158,7 +158,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Min(const TVec<T, N>& V, std::type_identity_t<T> S)
     {
         TVec<T, N> R{};
@@ -166,7 +166,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Clamp(const TVec<T, N>& V, std::type_identity_t<T> Lo, std::type_identity_t<T> Hi)
     {
         TVec<T, N> R{};
@@ -174,7 +174,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Pow(const TVec<T, N>& Base, const TVec<T, N>& Exp)
     {
         TVec<T, N> R{};
@@ -182,7 +182,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Mod(const TVec<T, N>& V, std::type_identity_t<T> S)
     {
         TVec<T, N> R{};
@@ -191,13 +191,13 @@ namespace Lumina::Math
     }
 
     // Linear blend (mix), scalar and per-component interpolant.
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Mix(const TVec<T, N>& A, const TVec<T, N>& B, T Alpha)
     {
         return A * (T(1) - Alpha) + B * Alpha;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Mix(const TVec<T, N>& A, const TVec<T, N>& B, const TVec<T, N>& Alpha)
     {
         TVec<T, N> R{};
@@ -205,7 +205,7 @@ namespace Lumina::Math
         return R;
     }
 
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Step(std::type_identity_t<T> Edge, const TVec<T, N>& V)
     {
         TVec<T, N> R{};
@@ -214,7 +214,7 @@ namespace Lumina::Math
     }
 
     // Refract a normalized incident I about normal N with index ratio eta.
-    template<typename T, int N>
+    template<Concept::IsAMathScalar T, int N>
     [[nodiscard]] constexpr TVec<T, N> Refract(const TVec<T, N>& I, const TVec<T, N>& Nrm, T Eta)
     {
         const T DotNI = Dot(Nrm, I);
@@ -224,6 +224,6 @@ namespace Lumina::Math
     }
 
     // Pointer to contiguous components (GPU upload / interop).
-    template<typename T, int N> [[nodiscard]] const T* ValuePtr(const TVec<T, N>& V) { return &V[0]; }
-    template<typename T, int N> [[nodiscard]] T*       ValuePtr(TVec<T, N>& V)       { return &V[0]; }
+    template<Concept::IsAMathScalar T, int N> [[nodiscard]] const T* ValuePtr(const TVec<T, N>& V) { return &V[0]; }
+    template<Concept::IsAMathScalar T, int N> [[nodiscard]] T*       ValuePtr(TVec<T, N>& V)       { return &V[0]; }
 }

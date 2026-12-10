@@ -37,8 +37,8 @@ namespace Lumina
         ECS::TQuery<ECS::Read<SWaterComponent>, ECS::Read<SGlobalTransformComponent>> WaterSources;
         ECS::TQuery<ECS::Read<STerrainComponent>, ECS::Read<SGlobalTransformComponent>> Terrains;
         ECS::TQuery<ECS::Write<SWeatherInteractorComponent>, ECS::Read<SGlobalTransformComponent>> Interactors;
-        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SDisabledTag>> SkeletalMeshes;
-        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SDisabledTag>> StaticMeshes;
+        ECS::TQuery<ECS::Read<SSkeletalMeshComponent>, ECS::Allow<SInheritedDisabledTag>> SkeletalMeshes;
+        ECS::TQuery<ECS::Read<SStaticMeshComponent>, ECS::Allow<SInheritedDisabledTag>> StaticMeshes;
         TResMut<FWeatherInteractionState> InteractionState;
         TRes<SWeatherState> WeatherState;
         TRes<FResolvedSceneView> ResolvedView;

@@ -2,7 +2,7 @@
 #include "ComponentVisualizerContext.h"
 
 #include "Core/Object/Class.h"
-#include "Renderer/PrimitiveDrawInterface.h"
+#include "World/WorldDebugInterface.h"
 #include "Renderer/ViewVolume.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"

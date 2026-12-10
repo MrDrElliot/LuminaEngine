@@ -109,7 +109,7 @@ namespace Lumina
             Head = kEndOfList;
         }
         
-        template<typename TFn>
+        template<std::invocable<T&> TFn>
         void ForEachLive(TFn&& Fn)
         {
             const uint32 Used = UsedSegments.load(std::memory_order_acquire);

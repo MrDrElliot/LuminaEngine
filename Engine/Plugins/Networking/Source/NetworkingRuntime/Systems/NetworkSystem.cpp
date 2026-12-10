@@ -63,6 +63,8 @@ namespace Lumina
                 case ENetMessage::DespawnEntity:     return "despawn";
                 case ENetMessage::TearOffEntity:     return "tearoff";
                 case ENetMessage::EventMessage:      return "message";
+                case ENetMessage::LoadSubLevel:
+                case ENetMessage::UnloadSubLevel:    return "sublevel";
                 case ENetMessage::PropertyUpdate:
                 case ENetMessage::PropertyPacket:    return "property";
                 case ENetMessage::MoveAck:           return "moveack";
