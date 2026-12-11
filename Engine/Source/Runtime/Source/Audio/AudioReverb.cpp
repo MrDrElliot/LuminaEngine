@@ -60,11 +60,6 @@ namespace Lumina
 			return Newer + (Older - Newer) * Fraction;
 		}
 
-		FORCEINLINE float BlockSmoothing(uint32 Frames, float SampleRate, float Seconds)
-		{
-			return 1.0f - Math::Exp(-(float)Frames / (Seconds * SampleRate));
-		}
-
 		float SanitizeDecay(float Seconds)
 		{
 			return Math::Clamp(Seconds, kMinDecay, kMaxDecay);
@@ -255,9 +250,9 @@ namespace Lumina
 		const bool bSnap = !bStatePrimed;
 		bStatePrimed = true;
 
-		const float SizeK  = bSnap ? 1.0f : BlockSmoothing(FrameCount, SampleRate, 0.4f);
-		const float DecayK = bSnap ? 1.0f : BlockSmoothing(FrameCount, SampleRate, 0.15f);
-		const float LevelK = bSnap ? 1.0f : BlockSmoothing(FrameCount, SampleRate, 0.08f);
+		const float SizeK  = bSnap ? 1.0f : AudioDsp::BlockSmoothing(FrameCount, SampleRate, 0.4f);
+		const float DecayK = bSnap ? 1.0f : AudioDsp::BlockSmoothing(FrameCount, SampleRate, 0.15f);
+		const float LevelK = bSnap ? 1.0f : AudioDsp::BlockSmoothing(FrameCount, SampleRate, 0.08f);
 
 		CurrentSize      += (SizeTarget - CurrentSize) * SizeK;
 		CurrentPreDelay  += (PreDelayTarget - CurrentPreDelay) * SizeK;
@@ -282,7 +277,7 @@ namespace Lumina
 		CurrentWet += (Math::Max(Target.WetLevel, 0.0f) * LoudnessTrim(CurrentDecay) - CurrentWet) * LevelK;
 		CurrentEarly += (Math::Max(Target.EarlyLevel, 0.0f) - CurrentEarly) * LevelK;
 
-		const float TapK = bSnap ? 1.0f : BlockSmoothing(FrameCount, SampleRate, 0.06f);
+		const float TapK = bSnap ? 1.0f : AudioDsp::BlockSmoothing(FrameCount, SampleRate, 0.06f);
 		const float JumpSamples = 0.001f * SampleRate;
 		const float MaxTapDelay = (float)(PreMask - 8);
 		for (uint32 i = 0; i < FAudioReverbParams::MaxTaps; ++i)

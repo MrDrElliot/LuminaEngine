@@ -17,12 +17,6 @@ namespace Lumina
         constexpr float kMinimumSize  = 0.01f;
         constexpr int32 kMaxToolSegments = 32;
 
-        FVector3 TransformPoint(const FMatrix4& M, const FVector3& P)
-        {
-            const FVector4 R = M * FVector4(P, 1.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         FVector3 TransformVector(const FMatrix4& M, const FVector3& V)
         {
             const FVector4 R = M * FVector4(V, 0.0f);
@@ -241,7 +235,7 @@ namespace Lumina
 
         if (!bGizmoActive)
         {
-            const FVector3 Center = TransformPoint(Target.LocalToWorld, PolyOps::SelectionCenter(Mesh, Selection, ElementKind()));
+            const FVector3 Center = TransformModelPoint(Target.LocalToWorld, PolyOps::SelectionCenter(Mesh, Selection, ElementKind()));
             GizmoMatrix = Math::Translate(FMatrix4(1.0f), Center);
             if (Settings.Space == ImGuizmo::LOCAL)
             {
@@ -334,7 +328,7 @@ namespace Lumina
                 FVector3 Local = (LocalMin + LocalMax) * 0.5f;
                 Local[Axis] = (Handle % 2 == 0) ? LocalMax[Axis] : LocalMin[Axis];
                 ImVec2 Screen;
-                if (View.WorldToScreen(TransformPoint(Target.LocalToWorld, Local), Screen) && ScreenDistance(Screen, Mouse) < Best)
+                if (View.WorldToScreen(TransformModelPoint(Target.LocalToWorld, Local), Screen) && ScreenDistance(Screen, Mouse) < Best)
                 {
                     Best = ScreenDistance(Screen, Mouse);
                     HoveredHandle = Handle;
@@ -355,7 +349,7 @@ namespace Lumina
                 FVector3 AxisLocal(0.0f);
                 AxisLocal[Axis] = Sign;
                 HandleAxis = Math::Normalize(TransformVector(Target.LocalToWorld, AxisLocal));
-                HandleAnchor = TransformPoint(Target.LocalToWorld, Local);
+                HandleAnchor = TransformModelPoint(Target.LocalToWorld, Local);
 
                 FVector3 RayOrigin, RayDir;
                 View.ScreenToRay(Mouse, RayOrigin, RayDir);
@@ -552,7 +546,7 @@ namespace Lumina
             const FVector3 NormalWorld = Math::Normalize(Math::Cross(PointB - PointA, View.bOrthographic ? View.CameraForward : DirA));
 
             const FMatrix4 WorldToLocal = Math::Inverse(Target.LocalToWorld);
-            const FVector3 PointLocal = TransformPoint(WorldToLocal, PointA);
+            const FVector3 PointLocal = TransformModelPoint(WorldToLocal, PointA);
 
             // Normals go through the inverse transpose, which keeps the plane true under uneven scale.
             const FVector3 NormalLocal = Math::Normalize(TransformVector(Math::Transpose(Target.LocalToWorld), NormalWorld));
@@ -595,7 +589,7 @@ namespace Lumina
         if (ToolPixelScale < 0.0f)
         {
             const FVector3 CenterLocal = PolyOps::SelectionCenter(ToolBackup, ToolSelection, ElementKind());
-            const FVector3 Center = TransformPoint(Target.LocalToWorld, CenterLocal);
+            const FVector3 Center = TransformModelPoint(Target.LocalToWorld, CenterLocal);
             const float EntityScale = Math::Max(Math::Length(TransformVector(Target.LocalToWorld, FVector3(1.0f, 0.0f, 0.0f))), 1e-4f);
             ToolPixelScale = View.WorldPerPixelAt(Center) / EntityScale;
 
@@ -603,7 +597,7 @@ namespace Lumina
             if (ActiveTool == EModelingTool::Extrude)
             {
                 const FVector3 NormalLocal = PolyOps::SelectionNormal(ToolBackup, ToolSelection, ElementKind());
-                const FVector3 Tip = TransformPoint(Target.LocalToWorld, CenterLocal + NormalLocal);
+                const FVector3 Tip = TransformModelPoint(Target.LocalToWorld, CenterLocal + NormalLocal);
                 ImVec2 A, B;
                 if (View.WorldToScreen(Center, A) && View.WorldToScreen(Tip, B) && ScreenDistance(A, B) > 1.0f)
                 {

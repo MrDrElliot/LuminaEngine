@@ -123,4 +123,10 @@ namespace Lumina::AudioDsp
 		// The fraction runs backward in time, so the pair straddling the read point is Index and Index + 1.
 		return HermiteRead(Ring, Mask, Index, 1.0f - (Delay - Whole));
 	}
+
+	// Per-block smoothing factor that reaches a target with time constant Seconds, whatever the block size.
+	FORCEINLINE float BlockSmoothing(uint32 Frames, float SampleRate, float Seconds)
+	{
+		return 1.0f - Math::Exp(-(float)Frames / (Seconds * SampleRate));
+	}
 }

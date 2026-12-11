@@ -41,12 +41,6 @@ namespace Lumina
             return LE_ICON_SHAPE;
         }
 
-        FVector3 TransformPoint(const FMatrix4& M, const FVector3& P)
-        {
-            const FVector4 R = M * FVector4(P, 1.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         FVector3 TransformVector(const FMatrix4& M, const FVector3& V)
         {
             const FVector4 R = M * FVector4(V, 0.0f);
@@ -66,7 +60,7 @@ namespace Lumina
             for (int32 Corner = 0; Corner < 8; ++Corner)
             {
                 const FVector3 Local((Corner & 1) ? Max.x : Min.x, (Corner & 2) ? Max.y : Min.y, (Corner & 4) ? Max.z : Min.z);
-                const FVector3 P = TransformPoint(LocalToWorld, Local);
+                const FVector3 P = TransformModelPoint(LocalToWorld, Local);
                 OutMin = Math::Min(OutMin, P);
                 OutMax = Math::Max(OutMax, P);
             }

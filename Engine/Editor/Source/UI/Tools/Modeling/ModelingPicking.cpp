@@ -10,12 +10,6 @@ namespace Lumina
         constexpr float kVertexPickPixels = 12.0f;
         constexpr float kEdgePickPixels   = 8.0f;
 
-        FVector3 TransformPoint(const FMatrix4& M, const FVector3& P)
-        {
-            const FVector4 R = M * FVector4(P, 1.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         bool RayTriangle(const FVector3& Origin, const FVector3& Dir, const FVector3& A, const FVector3& B, const FVector3& C, float& OutT)
         {
             const FVector3 E1 = B - A;
@@ -74,7 +68,7 @@ namespace Lumina
         World.Reserve(Mesh.NumVertices());
         for (const FVector3& P : Mesh.Positions)
         {
-            World.Add(TransformPoint(LocalToWorld, P));
+            World.Add(TransformModelPoint(LocalToWorld, P));
         }
         ModelMeshBuild::TriangulateFaces(Mesh, Triangles, &TriangleFaces);
     }

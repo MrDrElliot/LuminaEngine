@@ -31,12 +31,6 @@ namespace Lumina
         // Debug draws last exactly one frame, and the overlay is redrawn every frame.
         constexpr float kOneFrame = -1.0f;
 
-        FVector3 TransformPoint(const FMatrix4& M, const FVector3& P)
-        {
-            const FVector4 R = M * FVector4(P, 1.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         void DrawLabel(ImDrawList* Draw, ImVec2 Position, const char* Text)
         {
             const ImVec2 Size = ImGui::CalcTextSize(Text);
@@ -97,7 +91,7 @@ namespace Lumina
             Local[Axis] = (Handle % 2 == 0) ? LocalMax[Axis] : LocalMin[Axis];
 
             ImVec2 Screen;
-            if (!View.WorldToScreen(TransformPoint(Target.LocalToWorld, Local), Screen))
+            if (!View.WorldToScreen(TransformModelPoint(Target.LocalToWorld, Local), Screen))
             {
                 continue;
             }
@@ -127,7 +121,7 @@ namespace Lumina
         Positions.Reserve(Mesh.NumVertices());
         for (const FVector3& P : Mesh.Positions)
         {
-            Positions.Add(TransformPoint(Target.LocalToWorld, P));
+            Positions.Add(TransformModelPoint(Target.LocalToWorld, P));
         }
 
         if (Target.Model->bSubtractive)

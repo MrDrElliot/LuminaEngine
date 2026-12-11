@@ -1,4 +1,5 @@
 ﻿#include "RuntimePCH.h"
+#include "AudioDsp.h"
 #include "AudioMixer.h"
 
 #include "AudioSource.h"
@@ -200,11 +201,6 @@ namespace Lumina
 				}
 				Gain += Step;
 			}
-		}
-
-		FORCEINLINE float BlockSmoothing(uint32 Frames, float SampleRate, float Seconds)
-		{
-			return 1.0f - Math::Exp(-(float)Frames / (Seconds * SampleRate));
 		}
 
 		// Glides in the log domain, so a cutoff sweep moves evenly through each octave.
@@ -1073,7 +1069,7 @@ namespace Lumina
 		const uint32 Channels = Math::Clamp(Voice.Source->GetChannelCount(), 1u, MaxChannels);
 		const float Rate = (float)SampleRate;
 		const float Nyquist = Rate * 0.49f;
-		const float K = BlockSmoothing(Frames, Rate, kFilterSmoothingSeconds);
+		const float K = AudioDsp::BlockSmoothing(Frames, Rate, kFilterSmoothingSeconds);
 		float* Planar = VoicePlanar.GetData();
 
 		const float LowTarget = Math::Clamp(Voice.Block.LowCut, 20.0f, Nyquist);
@@ -1554,7 +1550,7 @@ namespace Lumina
 			const float VoiceGain = BusMuted[VoiceBus].load(Atomic::MemoryOrderRelaxed) ? 0.0f : BusVolumes[VoiceBus].load(Atomic::MemoryOrderRelaxed);
 			const float Level = AudioDsp::GainToDecibels(Math::Sqrt(Energy / (float)BlockSamples) * VoiceGain);
 			const float Seconds = Level > DuckEnvelope ? kDuckAttackSeconds : kDuckReleaseSeconds;
-			DuckEnvelope += (Level - DuckEnvelope) * BlockSmoothing(Frames, (float)SampleRate, Seconds);
+			DuckEnvelope += (Level - DuckEnvelope) * AudioDsp::BlockSmoothing(Frames, (float)SampleRate, Seconds);
 
 			const float Amount = Math::Clamp((DuckEnvelope - kDuckFloorDecibels) / kDuckRangeDecibels, 0.0f, 1.0f);
 			DuckGain = AudioDsp::DecibelsToGain(DuckDecibels * Amount);

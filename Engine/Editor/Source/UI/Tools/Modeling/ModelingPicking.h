@@ -10,6 +10,12 @@ namespace Lumina
 {
     struct FVisualizerView;
 
+    inline FVector3 TransformModelPoint(const FMatrix4& LocalToWorld, const FVector3& Point)
+    {
+        const FVector4 World = LocalToWorld * FVector4(Point, 1.0f);
+        return FVector3(World.x, World.y, World.z);
+    }
+
     struct FModelingHit
     {
         EPolyElement Kind = EPolyElement::Face;
