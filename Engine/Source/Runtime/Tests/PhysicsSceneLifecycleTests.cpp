@@ -1,4 +1,4 @@
-#include <gtest/gtest.h>
+﻿#include <gtest/gtest.h>
 #include <chrono>
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Core/Object/ObjectCore.h"
@@ -28,6 +28,10 @@ namespace
         void SetUp() override
         {
             RegisterPendingTypes();
+            if (Physics::GetPhysicsContext() == nullptr)
+            {
+                Physics::Initialize();
+            }
             World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             Registry = &World->GetEntityRegistry();
             Scene = MakeUnique<Physics::FBox3DPhysicsScene>(World);
@@ -1496,4 +1500,18 @@ TEST_F(PhysicsSceneLifecycle, ALoneColliderBuildsAStaticBodyThatHoldsStill)
     }
     EXPECT_EQ(Scene->GetBodyCount(), 1u);
     EXPECT_NEAR(Scene->GetBodyPosition(Ledge).y, 5.0f, 1e-4f) << "level geometry does not fall";
+}
+
+TEST_F(PhysicsSceneLifecycle, AStretchedCylinderKeepsTheRadiusOfItsMesh)
+{
+    const ECS::FEntity Column = Registry->Create();
+    STransformComponent& Transform = Registry->Emplace<STransformComponent>(Column);
+    Transform.SetScale(FVector3(0.9f, 5.0f, 0.9f));
+    Registry->Emplace<SCylinderColliderComponent>(Column);
+    ASSERT_TRUE(UpdateUntil(*Scene, [&] { return Scene->GetBodyStatus(Column) == Physics::EPhysicsBodyStatus::Ready; }));
+
+    const auto Through = Scene->CastRay(Ray(0.0f));
+    ASSERT_TRUE(Through.IsSet());
+    EXPECT_NEAR(Through->Location.z, -0.45f, 0.05f);
+    EXPECT_FALSE(Scene->CastRay(Ray(0.6f)).IsSet()) << "a ray beside the column passes, rather than hitting a radius taken from its height";
 }

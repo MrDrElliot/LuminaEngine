@@ -1,7 +1,7 @@
 #include "RuntimePCH.h"
 #include "SignificanceSystem.h"
 #include "NavMeshSystem.h"
-#include "BlockoutSystem.h"
+#include "ModelSystem.h"
 #include "FoliageTerrainSystem.h"
 
 #include "Memory/Memcpy.h"
@@ -49,7 +49,7 @@ namespace Lumina
         RequireUpdate(EUpdateStage::FrameStart);
         RequireUpdate(EUpdateStage::Paused);
         // Rebuilt tiles read the terrain, foliage and blockout meshes those systems settle.
-        RunsAfter<CFoliageTerrainSystem, CBlockoutSystem, CSignificanceSystem>();
+        RunsAfter<CFoliageTerrainSystem, CModelSystem, CSignificanceSystem>();
     }
 
     // NOLINTBEGIN(bugprone-throwing-static-initialization)

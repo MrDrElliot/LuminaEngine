@@ -44,7 +44,7 @@ namespace Lumina::Fracture::Geometry
     };
 
     // Dequantizes the finest meshlets, since the scratch vertex streams are dropped after upload.
-    void GatherSourceSurface(const CMesh* Mesh, FSourceSurface& Out);
+    RUNTIME_API void GatherSourceSurface(const CMesh* Mesh, FSourceSurface& Out);
 
     // Positions, triangles and colors only, which the hull path needs.
     void GatherMeshGeometry(const CMesh* Mesh, TVector<FVector3>& OutPositions, TVector<FUIntVector3>& OutTriangles, TVector<uint32>* OutColors = nullptr);
@@ -79,9 +79,6 @@ namespace Lumina::Fracture::Geometry
 
     // Flat-shaded triangles of the polyhedron with outward winding, splitting surface faces from cut faces into two sections.
     bool BuildPieceFromPoly(const FConvexPoly& Poly, FFracturePiece& Out, const FSurfaceColors* Colors, uint32 InteriorSlot, float InteriorUVScale);
-
-    // Triangulates closed 2D loops, counterclockwise outers and clockwise holes, into indices over the concatenated loop points.
-    bool TriangulateLoops(const TVector<TVector<FVector2>>& Loops, TVector<uint32>& OutIndices);
 
     // Volume, center of mass, bounds and collision hull of a closed piece, and its triangles grouped into one section per material.
     void FinalizePiece(FFracturePiece& Piece);

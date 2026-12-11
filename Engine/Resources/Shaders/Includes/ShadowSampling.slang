@@ -376,6 +376,21 @@ int ShadowKernelSizeForTaps(int Taps)
     return Taps >= 16 ? 7 : (Taps >= 8 ? 5 : 3);
 }
 
+// The 2x2 page table is read through selects, since a runtime index would keep it in local memory for every tap.
+uint2 PickShadowPageOrigin(uint2 Origins[4], int2 Slot)
+{
+    return Slot.y != 0 ? (Slot.x != 0 ? Origins[3] : Origins[2]) : (Slot.x != 0 ? Origins[1] : Origins[0]);
+}
+
+bool PickShadowPageValid(bool bValid[4], int2 Slot)
+{
+    return Slot.y != 0 ? (Slot.x != 0 ? bValid[3] : bValid[2]) : (Slot.x != 0 ? bValid[1] : bValid[0]);
+}
+
+static const int kVirtualShadowMaxRadius = 1;
+// Taps per axis at the widest radius, the kernel's bilinear footprint being two wider than the radius.
+static const int kVirtualShadowMaxTaps = 2 * kVirtualShadowMaxRadius + 2;
+
 // A bilinear box filter 2R+1 texels wide in one level, false when the page under the kernel's center is not resident.
 bool SampleVirtualShadowPCF(uint Level, float3 WorldPos, float3 Normal, float3 ToLight, out float Shadow)
 {
@@ -398,7 +413,7 @@ bool SampleVirtualShadowPCF(uint Level, float3 WorldPos, float3 Normal, float3 T
     const float  RefDepth = Depth - BiasTexel - dot(abs(Slope), float2(1.0, 1.0));
 
     // A virtual texel is already about a pixel, so one texel either side softens the edge enough.
-    const int    Radius = clamp(int(LightData().SunShadow.FilterRadiusTexels + 0.5), 0, 1);
+    const int    Radius = clamp(int(LightData().SunShadow.FilterRadiusTexels + 0.5), 0, kVirtualShadowMaxRadius);
     const int2   Base   = int2(floor(Texel - 0.5));
     const float2 Frac   = Texel - 0.5 - float2(Base);
 
@@ -406,35 +421,46 @@ bool SampleVirtualShadowPCF(uint Level, float3 WorldPos, float3 Normal, float3 T
     const int2 PageLo = (Base - Radius) >> int(VSM_PAGE_SHIFT);
     uint2 Origins[4];
     bool  bValid[4];
-    [unroll]
+    [ForceUnroll]
     for (uint p = 0u; p < 4u; ++p)
     {
         bValid[p] = FindVirtualShadowPage(Level, Lv, PageLo + int2(p & 1u, p >> 1u), Origins[p]);
     }
     const int2 CenterPage = int2(Texel) >> int(VSM_PAGE_SHIFT);
-    const int2 CenterSlot = CenterPage - PageLo;
-    if (!bValid[CenterSlot.y * 2 + CenterSlot.x])
+    if (!PickShadowPageValid(bValid, CenterPage - PageLo))
     {
         return false;
     }
 
     float Sum    = 0.0;
     float Weight = 0.0;
-    for (int j = -Radius; j <= Radius + 1; ++j)
+    // Unrolled to the widest kernel, so every tap's depth fetch is in flight before the first compare.
+    [ForceUnroll]
+    for (int Row = 0; Row < kVirtualShadowMaxTaps; ++Row)
     {
-        const float WY = j == -Radius ? 1.0 - Frac.y : (j == Radius + 1 ? Frac.y : 1.0);
-        for (int i = -Radius; i <= Radius + 1; ++i)
+        const int j = Row - Radius;
+        if (j > Radius + 1)
         {
-            const float WX = i == -Radius ? 1.0 - Frac.x : (i == Radius + 1 ? Frac.x : 1.0);
-            const int2  T    = Base + int2(i, j);
-            const int2  Slot = (T >> int(VSM_PAGE_SHIFT)) - PageLo;
-            const uint  S    = uint(Slot.y * 2 + Slot.x);
-            // A tap in a page no pixel asked for has no depth, and counting it lit drew a bright line along the page edge inside shadows.
-            if (!bValid[S])
+            continue;
+        }
+        const float WY = j == -Radius ? 1.0 - Frac.y : (j == Radius + 1 ? Frac.y : 1.0);
+        [ForceUnroll]
+        for (int Col = 0; Col < kVirtualShadowMaxTaps; ++Col)
+        {
+            const int i = Col - Radius;
+            if (i > Radius + 1)
             {
                 continue;
             }
-            const float Occluder = LoadVirtualShadowDepth(Origins[S] + (uint2(T) & (VSM_PAGE_SIZE - 1u)));
+            const float WX = i == -Radius ? 1.0 - Frac.x : (i == Radius + 1 ? Frac.x : 1.0);
+            const int2  T    = Base + int2(i, j);
+            const int2  Slot = (T >> int(VSM_PAGE_SHIFT)) - PageLo;
+            // A tap in a page no pixel asked for has no depth, and counting it lit drew a bright line along the page edge inside shadows.
+            if (!PickShadowPageValid(bValid, Slot))
+            {
+                continue;
+            }
+            const float Occluder = LoadVirtualShadowDepth(PickShadowPageOrigin(Origins, Slot) + (uint2(T) & (VSM_PAGE_SIZE - 1u)));
             const float Lit      = Occluder >= RefDepth + dot(Slope, float2(T) + 0.5 - Texel) ? 1.0 : 0.0;
             Sum    += WX * WY * Lit;
             Weight += WX * WY;

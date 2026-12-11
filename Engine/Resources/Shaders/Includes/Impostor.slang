@@ -145,6 +145,7 @@ struct FImpostorSample
 };
 
 // The three views' atlas taps and blended coverage, enough to reject a pixel before its normal and depth are fetched.
+// Every loop over the views is unrolled in Slang, since a loop left for the driver indexes these arrays at runtime and they spill to local memory.
 struct FImpostorTaps
 {
     float2 UV[3];
@@ -160,7 +161,7 @@ FImpostorTaps GatherImpostorTaps(FMeshletHeader* Header, FImpostorViews Views, f
 
     FImpostorTaps Taps;
     Taps.Coverage = 0.0;
-    [unroll]
+    [ForceUnroll]
     for (uint i = 0u; i < 3u; ++i)
     {
         Taps.UV[i]     = ImpostorAtlasUV(Header, Views.Frame[i], RayOrigin, RayDir, Taps.T[i], Taps.Denom[i]);
@@ -182,7 +183,7 @@ FImpostorSample ResolveImpostorTaps(FMeshletHeader* Header, FImpostorViews Views
     float  AO     = 0.0;
     float  RayT   = 0.0;
     float  PlaneT = 0.0;
-    [unroll]
+    [ForceUnroll]
     for (uint i = 0u; i < 3u; ++i)
     {
         const float W = Views.Weights[i] * Taps.Base[i].a;
@@ -216,7 +217,7 @@ float3 ResolveImpostorEmissive(FMeshletHeader* Header, FImpostorViews Views, FIm
 
     const FTexture2D EmissiveAtlas = FTexture2D(Header.ImpostorEmissiveIndex);
     float3 Emissive = float3(0.0, 0.0, 0.0);
-    [unroll]
+    [ForceUnroll]
     for (uint i = 0u; i < 3u; ++i)
     {
         const float W = Views.Weights[i] * Taps.Base[i].a;

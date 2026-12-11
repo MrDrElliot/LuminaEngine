@@ -1,13 +1,12 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "AudioSystem.h"
 #include "CameraSystem.h"
 #include "TransformPropagationSystem.h"
 #include "Assets/AssetTypes/Audio/AudioStream.h"
 #include "Audio/AudioGlobals.h"
-#include "Audio/AudioSettings.h"
 #include "Audio/SoundPlayback.h"
 #include "Core/Object/ObjectCore.h"
-#include "Physics/PhysicsScene.h"
+#include "World/WorldTypes.h"
 
 namespace Lumina
 {
@@ -211,7 +210,6 @@ namespace Lumina
 		NewlyDisabledSources.ForEach([](ECS::TMut<SAudioSourceComponent> Source) { StopSource(Source.GetMut(), true); });
 		NewlyDisabledProcedural.ForEach([](ECS::TMut<SProceduralAudioComponent> Source) { StopSource(Source.GetMut(), true); });
 
-		const CAudioSettings* Settings = GetDefault<CAudioSettings>();
 		const float DeltaTime = Context.GetDeltaTime();
 		const FKinematicsState& Kinematics = *KinematicsState;
 
@@ -250,6 +248,16 @@ namespace Lumina
 			});
 		}
 
+		// A game that places no listener hears from its active camera, as a player would expect without setting anything up.
+		if (!bHasListener && bCameraHasTransform && Context.GetWorldType() == EWorldType::Game)
+		{
+			const SGlobalTransformComponent& Transform = Transforms.Get<SGlobalTransformComponent>(ActiveCamera);
+			ListenerPosition = Transform.Transform.GetLocation();
+			Audio::Context().UpdateListener(0, ListenerPosition, Transform.Transform.GetRotation(), Kinematics.GetVelocity(ActiveCamera));
+			DrivenListenerMask = 1u;
+			bHasListener = true;
+		}
+
 		// Only take over the listener slots once a world drives one, so preview scenes keep default 0.
 		if (bHasListener)
 		{
@@ -264,10 +272,6 @@ namespace Lumina
 			UpdateAudioVolumes(Volumes, Transforms, ListenerPosition, DeltaTime);
 		}
 
-		const bool bOcclusionAllowed = bHasListener && Settings != nullptr && Settings->bOcclusionEnabled;
-		Physics::IPhysicsQueries* PhysicsScene = bOcclusionAllowed ? Context.GetPhysics() : nullptr;
-		uint32 TraceBudget = (Settings != nullptr) ? Settings->MaxOcclusionTracesPerTick : 0;
-		const FSignificanceState& Significance = *SignificanceState;
 
 		{
 			Sources.ForEach([&](ECS::FEntity Entity, ECS::TMut<SAudioSourceComponent> Source, const SGlobalTransformComponent& Transform)
@@ -275,6 +279,7 @@ namespace Lumina
 				const SAudioSourceComponent& Audio = Source.Get();
 				const FVector3 Position = Transform.Transform.GetLocation();
 				Source.SetIfChanged(&SAudioSourceComponent::LastPosition, Position);
+				Source.SetIfChanged(&SAudioSourceComponent::EmitterEntity, Entity.Value);
 
 				// The mixer may have retired the voice (one-shot ended, evicted by a higher priority).
 				if (Audio.bPlaying && Audio::Context().GetVoiceState(Audio.ActiveHandle) == EAudioVoiceState::Free)
@@ -351,42 +356,6 @@ namespace Lumina
 				{
 					Audio::Context().SetAttenuation(Audio.ActiveHandle, Audio.Attenuation.Resolve());
 					Source->bAttenuationDirty = false;
-				}
-
-				if (!Audio.Occlusion.bEnabled || !Audio.bSpatialized || !bOcclusionAllowed)
-				{
-					return;
-				}
-
-				float& TraceTimer = Source.BypassChangeDetection().OcclusionTraceTimer;
-				TraceTimer -= DeltaTime;
-				if (TraceTimer <= 0.0f && PhysicsScene != nullptr && TraceBudget > 0)
-				{
-					--TraceBudget;
-					TraceTimer = Audio.Occlusion.TraceInterval * (float)Significance.Get(Entity).TickInterval;
-
-					SRayCastSettings Trace;
-					Trace.Start     = ListenerPosition;
-					Trace.End       = Position;
-					Trace.LayerMask = Settings->OcclusionTraceChannel;
-
-					const ECS::FEntity BodyID = Entity;
-					if (BodyID != ECS::NullEntity)
-					{
-						Trace.IgnoreEntities.Add(BodyID);
-					}
-
-					Source.SetIfChanged(&SAudioSourceComponent::OcclusionTarget, PhysicsScene->CastRay(Trace).IsSet() ? 1.0f : 0.0f);
-				}
-
-				const float PreviousOcclusion = Audio.OcclusionCurrent;
-				const float Rate = Audio.Occlusion.InterpTime > 0.0f ? (DeltaTime / Audio.Occlusion.InterpTime) : 1.0f;
-				Source.SetIfChanged(&SAudioSourceComponent::OcclusionCurrent, Math::MoveTowards(Audio.OcclusionCurrent, Audio.OcclusionTarget, Rate));
-
-				if (Math::Abs(Audio.OcclusionCurrent - PreviousOcclusion) > 0.001f)
-				{
-					Audio::Context().SetOcclusion(Audio.ActiveHandle, Audio.OcclusionCurrent,
-						Audio.Occlusion.LowPassFrequency, Audio.Occlusion.VolumeAttenuation);
 				}
 			});
 		}

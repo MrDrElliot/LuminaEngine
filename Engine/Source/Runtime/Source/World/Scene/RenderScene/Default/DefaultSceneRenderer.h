@@ -1459,6 +1459,9 @@ namespace Lumina
         // Slot the neighborhood blend writes this frame; the resolve reads the other one as history.
         ENamedImage GetTemporalCurrentImage() const;
         ENamedImage GetTemporalHistoryImage() const;
+        // The built-in TAA's output is the history it writes this frame, so post reads that rather than a second copy.
+        ENamedImage GetTemporalAAWrittenImage() const;
+        ENamedImage GetTemporalAAReadImage() const;
         static FVector2 GetTemporalJitterNDC(const FSceneView& View, uint32 FrameIndex);
         // How many jitter positions one cycle visits, two for T2x and the upscaler's count for a temporal upscaler.
         static uint32 GetTemporalPhaseCount(const FSceneView& View);

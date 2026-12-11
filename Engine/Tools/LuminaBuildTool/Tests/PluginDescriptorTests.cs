@@ -122,4 +122,23 @@ public sealed class PluginDescriptorTests : IDisposable
         Assert.False(string.IsNullOrEmpty(Descriptor.DescriptorFile));
         Assert.Equal(Path.GetDirectoryName(Descriptor.DescriptorFile), Descriptor.RootDirectory);
     }
+
+    [Fact]
+    public void FindMissingRequiredFile_ReportsTheFirstAbsentFile()
+    {
+        string Present = Path.GetFileName(DescriptorPath);
+        PluginDescriptor Descriptor = LoadFrom($$"""{ "Name": "Sdk", "RequiredFiles": [ "{{Present}}", "Sdk/missing.h" ] }""");
+        Descriptor.RootDirectory = Path.GetDirectoryName(DescriptorPath)!;
+
+        Assert.Equal(Path.GetFullPath(Path.Combine(Descriptor.RootDirectory, "Sdk/missing.h")), Descriptor.FindMissingRequiredFile());
+
+        Descriptor.RequiredFiles.RemoveAt(1);
+        Assert.Null(Descriptor.FindMissingRequiredFile());
+    }
+
+    [Fact]
+    public void FindMissingRequiredFile_IsNullWhenNothingIsRequired()
+    {
+        Assert.Null(LoadFrom("""{ "Name": "Plain" }""").FindMissingRequiredFile());
+    }
 }

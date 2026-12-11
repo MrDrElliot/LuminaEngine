@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "AudioContext.h"
 #include "AudioDevice.h"
@@ -57,8 +57,9 @@ namespace Lumina
 		void SetPaused(SAudioHandle Handle, bool bPaused) override;
 		void SetBus(SAudioHandle Handle, EAudioBus Bus) override;
 		void SetPriority(SAudioHandle Handle, uint8 Priority) override;
-		void SetOcclusion(SAudioHandle Handle, float Amount, float LowPassFrequency, float VolumeAttenuation) override;
+		void SetPropagation(SAudioHandle Handle, const FAudioPropagation& Propagation) override;
 		void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz) override;
+		void SetHighPassCutoff(SAudioHandle Handle, float CutoffHz) override;
 		void FadeTo(SAudioHandle Handle, float Volume, float Seconds) override;
 		void SeekToFrame(SAudioHandle Handle, uint64 Frame) override;
 
@@ -93,6 +94,16 @@ namespace Lumina
 		bool IsSuspended() const override { return bSuspended.load(Atomic::MemoryOrderRelaxed); }
 
 		void SetMaxVoiceCount(uint32 MaxVoices) override;
+
+		void SetMaxAudibleVoices(uint32 MaxVoices) override { Mixer.SetMaxAudibleVoices(MaxVoices); }
+		uint32 GetAudibleVoiceCount() const override { return Mixer.GetAudibleVoiceCount(); }
+		void SetOutputMode(EAudioOutputMode Mode) override { Mixer.SetOutputMode(Mode); }
+		EAudioOutputMode GetOutputMode() const override { return Mixer.GetOutputMode(); }
+		void SetResamplerQuality(EAudioResamplerQuality Quality) override { Mixer.SetResamplerQuality(Quality); }
+		void SetDialogueDucking(float Decibels) override { Mixer.SetDialogueDucking(Decibels); }
+
+		void GatherTracedVoices(uint64 Owner, TVector<FAudioTracedVoice>& OutVoices) const override;
+		bool GetListenerPose(uint32 ListenerIndex, FVector3& OutPosition, FQuat& OutRotation) const override;
 		void SetVolumeSmoothing(float Milliseconds) override { Mixer.SetVolumeSmoothing(Milliseconds); }
 
 		void ApplyDeviceConfig(uint32 SampleRate, uint32 Channels, uint32 PeriodFrames) override;
@@ -190,6 +201,25 @@ namespace Lumina
 		TAtomic<uint8>  SlotPriority[MaxVoiceSlots];
 		TAtomic<bool>   SlotCanceled[MaxVoiceSlots];
 		FMutex SlotLock;
+
+		// Game side copy of what the acoustics trace needs, since the mixer's own voice state lives on the device thread.
+		struct FTracedSlot
+		{
+			FAudioTracedVoice Voice;
+			bool bTraced = false;
+		};
+		void TrackVoice(SAudioHandle Handle, uint64 Owner, const SAudioPlayParams& Params);
+		void UpdateTracked(SAudioHandle Handle, const FVector3* Position, const SAudioAttenuation* Attenuation);
+		mutable FMutex TracedLock;
+		FTracedSlot TracedSlots[MaxVoiceSlots];
+
+		struct FListenerPose
+		{
+			FVector3 Position = FVector3(0.0f);
+			FQuat Rotation = FQuat(1.0f, 0.0f, 0.0f, 0.0f);
+			bool bSet = false;
+		};
+		FListenerPose ListenerPoses[FAudioMixer::MaxListeners];
 
 		mutable FMutex GraphInstanceLock;
 		THashMap<uint64, TSharedPtr<FAudioGraphInstance>> GraphInstances;

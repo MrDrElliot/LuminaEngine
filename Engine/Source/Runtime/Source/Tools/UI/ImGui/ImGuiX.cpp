@@ -1301,8 +1301,8 @@ namespace Lumina::ImGuiX
 
     namespace
     {
-        // Transparent is the point, since painting the child background drew the seams between sections.
-        bool BeginTitleBarSection(const char* ID, const ImVec2& Position, const ImVec2& Size, bool bMenuBar)
+        // Transparent is the point, since painting the child background drew a seam against the bar.
+        bool BeginTitleBarMenuSection(const ImVec2& Position, const ImVec2& Size)
         {
             ImGui::SetCursorPos(Position);
 
@@ -1312,21 +1312,13 @@ namespace Lumina::ImGuiX
 
             // Taller content then overhangs the text row, and menu popups open flush against the bar.
             const ImGuiStyle& Style = ImGui::GetStyle();
-            if (bMenuBar)
-            {
-                const float PaddingY = Math::Max(Style.FramePadding.y, (Size.y - ImGui::GetFontSize()) * 0.5f);
-                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Style.FramePadding.x, PaddingY));
-            }
+            const float PaddingY = Math::Max(Style.FramePadding.y, (Size.y - ImGui::GetFontSize()) * 0.5f);
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(Style.FramePadding.x, PaddingY));
 
-            const ImGuiWindowFlags Flags = ImGuiWindowFlags_NoDecoration | (bMenuBar ? ImGuiWindowFlags_MenuBar : 0);
-            const bool bVisible = ImGui::BeginChild(ID, Size, ImGuiChildFlags_None, Flags);
+            const bool bVisible = ImGui::BeginChild("##MenuSection", Size, ImGuiChildFlags_None, ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_MenuBar);
 
-            if (bMenuBar)
-            {
-                ImGui::PopStyleVar();
-            }
+            ImGui::PopStyleVar(2);
             ImGui::PopStyleColor(2);
-            ImGui::PopStyleVar();
 
             return bVisible;
         }
@@ -1356,7 +1348,7 @@ namespace Lumina::ImGuiX
         }
 
         // Their hit boxes reach the window edge, which is what the OS does and what Fitts' law wants.
-        const ImVec2 ButtonSize(UnscaledButtonWidth * GetUIScale(), ImGui::GetContentRegionAvail().y);
+        const ImVec2 ButtonSize(UnscaledButtonWidth * GetUIScale(), GetHeight());
         ImDrawList* DrawList = ImGui::GetWindowDrawList();
         const ImVec4 TextColor = EditorColors::TextPrimary();
 
@@ -1449,7 +1441,7 @@ namespace Lumina::ImGuiX
 
         if (MenuSectionDrawFunction && MenuWidth > 0.0f)
         {
-            const bool bVisible = BeginTitleBarSection("##MenuSection", ImVec2(MenuX, 0.0f), ImVec2(MenuWidth, BarHeight), true);
+            const bool bVisible = BeginTitleBarMenuSection(ImVec2(MenuX, 0.0f), ImVec2(MenuWidth, BarHeight));
             if (bVisible)
             {
                 // BeginMenu places text below and popups above the cursor by the frame padding, so both are aligned through it.
@@ -1469,22 +1461,17 @@ namespace Lumina::ImGuiX
             ImGui::EndChild();
         }
 
+        // Drawn into the bar itself, since a child window per section cost more than what it held.
         if (InfoSectionDrawFunction && InfoWidth > 0.0f)
         {
-            const bool bVisible = BeginTitleBarSection("##InfoSection", ImVec2(InfoX, 0.0f), ImVec2(InfoWidth, BarHeight), false);
-            if (bVisible)
-            {
-                ImGui::SetCursorPosY(ImGui::GetCursorPosY() + RowOffsetY);
-                InfoSectionDrawFunction();
-            }
-            ImGui::EndChild();
+            ImGui::SetCursorPos(ImVec2(InfoX, RowOffsetY));
+            ImGui::PushClipRect(BarPos + ImVec2(InfoX, 0.0f), BarPos + ImVec2(InfoX + InfoWidth, BarHeight), true);
+            InfoSectionDrawFunction();
+            ImGui::PopClipRect();
         }
 
-        if (BeginTitleBarSection("##WindowControls", ImVec2(ControlsX, 0.0f), ImVec2(ControlsWidth, BarHeight), false))
-        {
-            DrawWindowControls();
-        }
-        ImGui::EndChild();
+        ImGui::SetCursorPos(ImVec2(ControlsX, 0.0f));
+        DrawWindowControls();
 
         // Frees the sections from having to reserve a fixed drag gap between them.
         if (FWindow* MainWindow = Windowing::TryGetPrimaryWindowHandle())

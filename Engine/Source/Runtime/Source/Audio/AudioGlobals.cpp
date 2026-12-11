@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "AudioGlobals.h"
 #include "AudioReverb.h"
 
@@ -41,8 +41,9 @@ namespace Lumina
             void SetPaused(SAudioHandle, bool) override {}
             void SetBus(SAudioHandle, EAudioBus) override {}
             void SetPriority(SAudioHandle, uint8) override {}
-            void SetOcclusion(SAudioHandle, float, float, float) override {}
+            void SetPropagation(SAudioHandle, const FAudioPropagation&) override {}
             void SetLowPassCutoff(SAudioHandle, float) override {}
+            void SetHighPassCutoff(SAudioHandle, float) override {}
             void FadeTo(SAudioHandle, float, float) override {}
             void SeekToFrame(SAudioHandle, uint64) override {}
 

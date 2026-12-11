@@ -83,9 +83,8 @@ static const float kOpenPageClip[4] = { 1.0, 1.0, 1.0, 1.0 };
 #endif
 
 // Both entry points emit their vertices through this, so the mesh and vertex paths place geometry identically.
-FMeshVertexOutput MeshPassVertex(FMeshletRef Ref, uint LocalVertex, FMeshVertexContext Ctx)
+FMeshVertexOutput MeshPassVertex(FMeshletRef Ref, FVertexData VertexData, FMeshVertexContext Ctx)
 {
-    FVertexData VertexData = LoadMeshletVertexData(Ref, LocalVertex);
     FMeshletWorldVertex W  = TransformMeshletVertex(VertexData, Ctx.ModelMatrix, Ctx.NormalMatrix);
 
     float4 WorldPos = float4(W.WorldPos, 1.0);
@@ -254,14 +253,21 @@ void MeshMain(
         // Issued before the vertex fetch so the loads overlap rather than serialize.
         const FMeshVertexContext Ctx = LoadMeshVertexContext(Ref, DrawIndex);
 
+        // Fetched ahead of the transforms so the load chains overlap, see MeshletVisBuffer.slang.
+        FVertexData VertexData[MESHLET_VERT_ITERS];
+        [ForceUnroll]
+        for (uint v = 0; v < MESHLET_VERT_ITERS; ++v)
+        {
+            VertexData[v] = LoadMeshletVertexData(Ref, min(ThreadID + v * MESHLET_MESH_GROUP_SIZE, VertCount - 1u));
+        }
+
         [ForceUnroll]
         for (uint v = 0; v < MESHLET_VERT_ITERS; ++v)
         {
             // The affine export index and clamped load index must differ, see MeshletVisBuffer.slang.
             const uint StoreSlot = ThreadID + v * MESHLET_MESH_GROUP_SIZE;
-            const uint LoadSlot  = min(StoreSlot, VertCount - 1u);
 
-            const FMeshVertexOutput VOut = MeshPassVertex(Ref, LoadSlot, Ctx);
+            const FMeshVertexOutput VOut = MeshPassVertex(Ref, VertexData[v], Ctx);
             Clip[v] = VOut.Position;
 
             if (StoreSlot < VertCount)
@@ -338,5 +344,5 @@ FMeshVertexOutput VertexMain(uint VertexIndex   : SV_VulkanVertexID,
     {
         return (FMeshVertexOutput)0;
     }
-    return MeshPassVertex(Corner.Ref, Corner.LocalVertex, LoadMeshVertexContext(Corner.Ref, DrawIndex));
+    return MeshPassVertex(Corner.Ref, LoadMeshletVertexData(Corner.Ref, Corner.LocalVertex), LoadMeshVertexContext(Corner.Ref, DrawIndex));
 }

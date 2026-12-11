@@ -47,6 +47,28 @@ namespace Lumina
 		Exponential,
 	};
 
+	// How spatialized voices reach the ears.
+	REFLECT()
+	enum class EAudioOutputMode : uint8
+	{
+		// Panned across the output speakers, stereo or surround.
+		Speakers,
+		// Rendered binaurally through a head model, for headphones.
+		Headphones,
+	};
+
+	// Interpolator used when a voice plays at a rate other than the device's.
+	REFLECT()
+	enum class EAudioResamplerQuality : uint8
+	{
+		// Two point. Cheapest, dulls and aliases the top octave.
+		Linear,
+		// Four point Catmull-Rom.
+		Cubic,
+		// Sixteen tap Kaiser windowed sinc with anti-aliasing when pitched up.
+		Sinc,
+	};
+
 	/** Whether a voice's position is world space or relative to the listener. */
 	REFLECT()
 	enum class EAudioPositioning : uint8
@@ -108,33 +130,53 @@ namespace Lumina
 
 		PROPERTY(Editable, Category = "Attenuation")
 		EAudioPositioning Positioning = EAudioPositioning::Absolute;
+
+		// Meters. A source this wide spreads across the listener as they come within it, instead of collapsing to a point.
+		PROPERTY(Editable, Category = "Spatialization", ClampMin = 0.0f)
+		float SourceRadius = 0.0f;
+
+		// Degrees of extra width at any distance, for sources such as rain or a crowd that never sound like a point.
+		PROPERTY(Editable, Category = "Spatialization", ClampMin = 0.0f, ClampMax = 360.0f)
+		float Spread = 0.0f;
+
+		// Degrees between the left and right channels of a spatialized stereo sound.
+		PROPERTY(Editable, Category = "Spatialization", ClampMin = 0.0f, ClampMax = 180.0f)
+		float StereoSpread = 60.0f;
+
+		// How strongly distance dulls the high frequencies. 1 is air at room conditions, 0 turns it off.
+		PROPERTY(Editable, Category = "Spatialization", ClampMin = 0.0f, ClampMax = 10.0f)
+		float AirAbsorption = 1.0f;
+
+		// Scales this voice's send into the room reverb, on top of its bus send.
+		PROPERTY(Editable, Category = "Spatialization", ClampMin = 0.0f, ClampMax = 4.0f)
+		float ReverbSend = 1.0f;
 	};
 
-	/** Raycast-driven muffling applied to a spatialized voice when geometry blocks the listener. */
+	/** How the acoustics subsystem traces a spatialized voice through the world's geometry. */
 	REFLECT()
 	struct RUNTIME_API SAudioOcclusion
 	{
 		GENERATED_BODY()
 
-		/** Trace from the listener to this voice every OcclusionInterval and muffle it when blocked. */
+		/** Trace the paths from the listener to this voice, muffling it through walls and bending it around openings. */
 		PROPERTY(Editable, Category = "Occlusion")
-		bool bEnabled = false;
+		bool bEnabled = true;
 
-		/** Low-pass cutoff (Hz) at full occlusion. Lower = more muffled. */
+		/** Low-pass cutoff (Hz) after passing through one wall. Each further wall lowers it again. */
 		PROPERTY(Editable, Category = "Occlusion", ClampMin = 80.0f, ClampMax = 22000.0f)
-		float LowPassFrequency = 700.0f;
+		float LowPassFrequency = 900.0f;
 
-		/** Gain multiplier at full occlusion. */
+		/** Gain kept after passing through one wall. */
 		PROPERTY(Editable, Category = "Occlusion", ClampMin = 0.0f, ClampMax = 1.0f)
-		float VolumeAttenuation = 0.5f;
+		float VolumeAttenuation = 0.3f;
 
 		/** Seconds to blend fully between occluded and unoccluded. Keeps the filter from popping. */
 		PROPERTY(Editable, Category = "Occlusion", ClampMin = 0.0f)
-		float InterpTime = 0.35f;
+		float InterpTime = 0.25f;
 
-		/** Seconds between occlusion traces. Traces are staggered across voices. */
+		/** Seconds between trace refreshes. Traces are staggered across voices. */
 		PROPERTY(Editable, Category = "Occlusion", ClampMin = 0.0f)
-		float TraceInterval = 0.2f;
+		float TraceInterval = 0.1f;
 	};
 
 	/** Identifies one playing voice. Index is the context's voice slot, Generation disambiguates reuse. */
@@ -217,9 +259,12 @@ namespace Lumina
 		PROPERTY(Hidden)
 		float StartDelaySeconds = 0.0f;
 
-		/** Reserve an occlusion filter up front so the first trace result applies without a pop. */
 		PROPERTY(Hidden)
-		bool bUseOcclusion = false;
+		SAudioOcclusion Occlusion;
+
+		// The entity making the sound, which the acoustics trace looks past so a voice is never muffled by its own body.
+		PROPERTY(Hidden)
+		uint32 EmitterEntity = Constants::kIndexNoneU32;
 	};
 
 	enum class EAudioCommandType : uint8
@@ -236,14 +281,40 @@ namespace Lumina
 		SetMinMaxDistance,
 		SetPan,
 		SetPaused,
-		SetOcclusion,
+		SetPropagation,
 		SetLowPassCutoff,
+		SetHighPassCutoff,
 		FadeTo,
 		SeekToFrame,
 		SetBus,
 		SetPriority,
 		UpdateListener,
 		SetListenerEnabled,
+	};
+
+	// What the acoustics trace found between the listener and one voice.
+	struct FAudioPropagation
+	{
+		float DirectGain = 1.0f;
+		// Zero leaves the direct path unfiltered.
+		float CutoffHz = 0.0f;
+		float ReverbScale = 1.0f;
+		// A voice heard round an opening plays from ApparentPosition, PathLength away, instead of from itself.
+		bool     bRedirected = false;
+		FVector3 ApparentPosition = FVector3(0.0f);
+		float    PathLength = 0.0f;
+	};
+
+	// A live spatialized voice the acoustics trace is asked to follow.
+	struct FAudioTracedVoice
+	{
+		SAudioHandle    Handle;
+		uint64          Owner = 0;
+		FVector3        Position = FVector3(0.0f);
+		float           SourceRadius = 0.0f;
+		float           MaxDistance = 50.0f;
+		SAudioOcclusion Occlusion;
+		uint32          EmitterEntity = Constants::kIndexNoneU32;
 	};
 
 	enum class EAudioStopMode : uint8

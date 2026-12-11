@@ -843,9 +843,9 @@ namespace Lumina
         };
 
         // The right-hand region was a hard-coded 230px, so a wider frame time silently clipped the text.
-        const FTitleBarStats TitleStats = BuildTitleBarStats(UpdateContext);
+        UpdateTitleBarStats(UpdateContext);
 
-        auto TitleBarInfoContents = [this, &TitleStats] ()
+        auto TitleBarInfoContents = [this] ()
         {
             DrawTitleBarInfoStats(TitleStats);
         };
@@ -4638,10 +4638,14 @@ namespace Lumina
         const float BarHeight = ImGui::GetWindowHeight();
         const float IconSize  = ImFloor(RowHeight * 1.5f);
 
-        static const FString LuminaIcon = Paths::GetEngineResourceDirectory() + "/Textures/Lumina.png";
+        if (!bLuminaIconResolved)
+        {
+            LuminaIconTexture = ImGuiX::ToImTextureRef(Paths::GetEngineResourceDirectory() + "/Textures/Lumina.png");
+            bLuminaIconResolved = true;
+        }
         const float RowY = ImGui::GetCursorPosY();
         ImGui::SetCursorPosY(ImFloor((BarHeight - IconSize) * 0.5f));
-        ImGui::Image(ImGuiX::ToImTextureRef(LuminaIcon), ImVec2(IconSize, IconSize));
+        ImGui::Image(LuminaIconTexture, ImVec2(IconSize, IconSize));
         ImGui::SetCursorPosY(RowY);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImFloor(ImVec2(12.0f * Scale, 10.0f * Scale)));
@@ -4692,10 +4696,8 @@ namespace Lumina
         }
     }
     
-    FEditorUI::FTitleBarStats FEditorUI::BuildTitleBarStats(const FUpdateContext& UpdateContext)
+    void FEditorUI::UpdateTitleBarStats(const FUpdateContext& UpdateContext)
     {
-        FTitleBarStats Stats;
-
         const float DeltaSeconds     = (float)UpdateContext.GetDeltaTime();
         const float CurrentFrameTime = DeltaSeconds * 1000.0f;
 
@@ -4718,39 +4720,41 @@ namespace Lumina
         SmoothedFPS = (SmoothedFrameTime > 0.0f) ? 1000.0f / SmoothedFrameTime : 0.0f;
 
         const double NowSeconds = PlatformTime::Seconds();
-        const double SinceSample = NowSeconds - LastMemorySampleSeconds;
-        if (LastMemorySampleSeconds < 0.0 || SinceSample >= MemorySampleSeconds)
+        const double SinceSample = NowSeconds - LastStatsSampleSeconds;
+        if (LastStatsSampleSeconds >= 0.0 && SinceSample < StatsSampleSeconds)
         {
-            LastMemorySampleSeconds = NowSeconds;
-            const float SampleWeight = 1.0f - Math::Exp(-(float)Math::Min(SinceSample, 10.0) / MemorySmoothingSeconds);
-
-            const float MemoryMiB = (float)Platform::GetProcessMemoryUsageBytes() / float(Constants::kMiB);
-            SmoothedMemoryMiB = (SmoothedMemoryMiB <= 0.0f)
-                ? MemoryMiB
-                : SmoothedMemoryMiB + (MemoryMiB - SmoothedMemoryMiB) * SampleWeight;
-
-            // Host-visible heaps are system RAM already counted in the working set, so they would double-count.
-            RHI::FGPUMemoryStats GPUStats;
-            RHI::GetGPUMemoryStats(GPUStats);
-
-            uint64 GPUUsedBytes = 0;
-            uint64 GPUBudgetBytes = 0;
-            for (const RHI::FGPUMemoryHeapStats& Heap : GPUStats.Heaps)
-            {
-                if (Heap.bDeviceLocal)
-                {
-                    GPUUsedBytes   += Heap.UsageBytes;
-                    GPUBudgetBytes += Heap.BudgetBytes;
-                }
-            }
-
-            constexpr float BytesPerMiB = float(Constants::kMiB);
-            const float GPUMemoryMiB = (float)GPUUsedBytes / BytesPerMiB;
-            SmoothedGPUMemoryMiB = (SmoothedGPUMemoryMiB <= 0.0f)
-                ? GPUMemoryMiB
-                : SmoothedGPUMemoryMiB + (GPUMemoryMiB - SmoothedGPUMemoryMiB) * SampleWeight;
-            GPUMemoryBudgetMiB = (float)GPUBudgetBytes / BytesPerMiB;
+            return;
         }
+
+        LastStatsSampleSeconds = NowSeconds;
+        const float SampleWeight = 1.0f - Math::Exp(-(float)Math::Min(SinceSample, 10.0) / MemorySmoothingSeconds);
+
+        const float MemoryMiB = (float)Platform::GetProcessMemoryUsageBytes() / float(Constants::kMiB);
+        SmoothedMemoryMiB = (SmoothedMemoryMiB <= 0.0f)
+            ? MemoryMiB
+            : SmoothedMemoryMiB + (MemoryMiB - SmoothedMemoryMiB) * SampleWeight;
+
+        // Host-visible heaps are system RAM already counted in the working set, so they would double-count.
+        RHI::FGPUMemoryStats GPUStats;
+        RHI::GetGPUMemoryStats(GPUStats);
+
+        uint64 GPUUsedBytes = 0;
+        uint64 GPUBudgetBytes = 0;
+        for (const RHI::FGPUMemoryHeapStats& Heap : GPUStats.Heaps)
+        {
+            if (Heap.bDeviceLocal)
+            {
+                GPUUsedBytes   += Heap.UsageBytes;
+                GPUBudgetBytes += Heap.BudgetBytes;
+            }
+        }
+
+        constexpr float BytesPerMiB = float(Constants::kMiB);
+        const float GPUMemoryMiB = (float)GPUUsedBytes / BytesPerMiB;
+        SmoothedGPUMemoryMiB = (SmoothedGPUMemoryMiB <= 0.0f)
+            ? GPUMemoryMiB
+            : SmoothedGPUMemoryMiB + (GPUMemoryMiB - SmoothedGPUMemoryMiB) * SampleWeight;
+        GPUMemoryBudgetMiB = (float)GPUBudgetBytes / BytesPerMiB;
 
         auto FormatMemory = [](float MiB) -> TFixedString<48>
         {
@@ -4766,6 +4770,7 @@ namespace Lumina
             return Result;
         };
 
+        FTitleBarStats& Stats = TitleStats;
         Stats.Entries[0] = { "FPS", "Frame rate, smoothed." };
         FormatTo(Stats.Entries[0].Value, "{:.0f}", SmoothedFPS);
 
@@ -4803,8 +4808,6 @@ namespace Lumina
         {
             Stats.Width += ImGui::CalcTextSize(Stat.Label).x + Stats.LabelGap + ImGui::CalcTextSize(*Stat.Value).x;
         }
-
-        return Stats;
     }
 
     void FEditorUI::DrawTitleBarInfoStats(const FTitleBarStats& Stats)

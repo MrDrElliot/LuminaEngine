@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "AudioSource.h"
 
 #include "Graph/AudioGraphInstance.h"
@@ -7,6 +7,47 @@
 
 namespace Lumina
 {
+	uint32 IAudioSource::Skip(uint32 NumFrames)
+	{
+		constexpr uint32 DiscardSamples = 2048;
+		float Discard[DiscardSamples];
+
+		const uint32 Channels = Math::Max(GetChannelCount(), 1u);
+		const uint32 Chunk = Math::Max(DiscardSamples / Channels, 1u);
+
+		uint32 Skipped = 0;
+		while (Skipped < NumFrames)
+		{
+			const uint32 Want = Math::Min(Chunk, NumFrames - Skipped);
+			const uint32 Got = Pull(Discard, Want);
+			Skipped += Got;
+			if (Got < Want)
+			{
+				break;
+			}
+		}
+		return Skipped;
+	}
+
+	uint32 FWaveAudioSource::Skip(uint32 NumFrames)
+	{
+		const uint64 Total = Reader.GetInfo().NumFrames;
+		if (!Reader.IsOpen() || Total == 0)
+		{
+			return 0;
+		}
+
+		if (bLooping)
+		{
+			Cursor = (Cursor + NumFrames) % Total;
+			return NumFrames;
+		}
+
+		const uint64 Skipped = Math::Min((uint64)NumFrames, Total - Math::Min(Cursor, Total));
+		Cursor += Skipped;
+		return (uint32)Skipped;
+	}
+
 	bool FWaveAudioSource::OpenReader(const void* Data, size_t Size)
 	{
 		Cursor = 0;

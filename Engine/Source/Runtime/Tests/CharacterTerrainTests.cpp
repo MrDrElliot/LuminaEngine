@@ -458,3 +458,94 @@ TEST(CharacterTerrain, MovedTerrainKeepsItsCollisionUnderTheDrawnSurface)
     Report("moved", R);
     EXPECT_LT(R.WorstGap, 0.15f);
 }
+
+namespace
+{
+    ECS::FEntity SpawnDynamicSphere(ECS::FRegistry& R, const FVector3& Location, float Radius, float Mass)
+    {
+        const ECS::FEntity Entity = R.Create();
+        R.Emplace<STransformComponent>(Entity).SetLocation(Location);
+        R.Emplace<SSphereColliderComponent>(Entity).Radius = Radius;
+        SRigidBodyComponent& Body = R.Get<SRigidBodyComponent>(Entity);
+        Body.BodyType = EBodyType::Dynamic;
+        Body.bOverrideMass = true;
+        Body.Mass = Mass;
+        return Entity;
+    }
+}
+
+TEST(CharacterTerrain, WadesThroughLightBodiesAndShovesThemAside)
+{
+    FTerrainWorld W;
+    ECS::FRegistry& R = W.Registry();
+    const ECS::FEntity Floor = R.Create();
+    R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
+    R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
+
+    constexpr float BallRadius = 0.15f;
+    TVector<ECS::FEntity> Balls;
+    TVector<FVector3> Starts;
+    for (int32 X = 0; X < 4; ++X)
+    {
+        for (int32 Y = 0; Y < 3; ++Y)
+        {
+            for (int32 Z = -3; Z <= 3; ++Z)
+            {
+                const FVector3 At(3.0f + X * 0.31f, BallRadius + Y * 0.31f, Z * 0.31f);
+                Balls.Add(SpawnDynamicSphere(R, At, BallRadius, 0.1f));
+                Starts.Add(At);
+            }
+        }
+    }
+
+    const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 1.0f, 0.0f));
+    R.Get<SCharacterPhysicsComponent>(Character).WadeThroughMass = 1.0f;
+    for (int32 i = 0; i < 30; ++i) { W.Frame(kDt); }
+    for (int32 i = 0; i < 180; ++i)
+    {
+        R.Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(FVector3(1.0f, 0.0f, 0.0f));
+        W.Frame(kDt);
+    }
+
+    const FVector3 End = W.Location(Character);
+    float MostMoved = 0.0f;
+    for (int32 i = 0; i < Balls.Num(); ++i)
+    {
+        MostMoved = Math::Max(MostMoved, Math::Length(W.Location(Balls[i]) - Starts[i]));
+    }
+    std::printf("[wade] character at x %.2f y %.2f, a ball moved %.2f m\n", End.x, End.y, MostMoved);
+    EXPECT_GT(End.x, 6.0f) << "the light balls stopped the character";
+    EXPECT_LT(End.y, 1.2f) << "the character climbed onto the balls instead of wading through them";
+    EXPECT_GT(MostMoved, 0.3f) << "the capsule passed through the balls without shoving them";
+}
+
+TEST(CharacterTerrain, AWadingCharacterIsStillBlockedByHeavyBodies)
+{
+    FTerrainWorld W;
+    ECS::FRegistry& R = W.Registry();
+    const ECS::FEntity Floor = R.Create();
+    R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
+    R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
+
+    const ECS::FEntity Crate = R.Create();
+    R.Emplace<STransformComponent>(Crate).SetLocation(FVector3(3.0f, 1.0f, 0.0f));
+    R.Emplace<SBoxColliderComponent>(Crate).HalfExtent = FVector3(0.5f, 1.0f, 2.0f);
+    SRigidBodyComponent& CrateBody = R.Get<SRigidBodyComponent>(Crate);
+    CrateBody.BodyType = EBodyType::Dynamic;
+    CrateBody.bOverrideMass = true;
+    CrateBody.Mass = 2000.0f;
+
+    const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 1.0f, 0.0f));
+    R.Get<SCharacterPhysicsComponent>(Character).WadeThroughMass = 1.0f;
+    for (int32 i = 0; i < 30; ++i) { W.Frame(kDt); }
+    for (int32 i = 0; i < 180; ++i)
+    {
+        R.Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(FVector3(1.0f, 0.0f, 0.0f));
+        W.Frame(kDt);
+    }
+
+    const float CharacterX = W.Location(Character).x;
+    const float CrateX = W.Location(Crate).x;
+    std::printf("[wade heavy] character at x %.2f, crate at x %.2f\n", CharacterX, CrateX);
+    EXPECT_LT(CharacterX, CrateX - 0.5f) << "the character walked through a body heavier than its wade mass";
+}

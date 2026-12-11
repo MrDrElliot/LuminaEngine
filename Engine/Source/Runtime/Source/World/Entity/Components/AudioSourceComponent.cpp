@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "AudioSourceComponent.h"
 
 #include "Assets/AssetTypes/Audio/AudioGraph.h"
@@ -39,7 +39,8 @@ namespace Lumina
 		Params.Attenuation       = Attenuation.Resolve();
 		Params.Priority          = (uint8)Math::Clamp(Priority, 0, 255);
 		Params.FadeInSeconds     = FadeInTime;
-		Params.bUseOcclusion     = Occlusion.bEnabled;
+		Params.Occlusion         = Occlusion;
+		Params.EmitterEntity     = EmitterEntity;
 
 		const FSoundPlayResult Started = Audio::PlaySound(Sound.Get(), Params, GraphParameters);
 		ActiveHandle  = Started.Handle;
@@ -47,10 +48,6 @@ namespace Lumina
 
 		bPlaying = ActiveHandle.IsValid();
 		bPaused  = false;
-
-		OcclusionTarget  = 0.0f;
-		OcclusionCurrent = 0.0f;
-		OcclusionTraceTimer = 0.0f;
 	}
 
 	void SAudioSourceComponent::Stop()

@@ -172,9 +172,18 @@ public static class PackageMode
 
     private static CommandLine EnableEnginePlugins(CommandLine Arguments, RulesAssembly Assembly, BuildDirectories Directories)
     {
-        IEnumerable<string> EnginePlugins = Assembly.Plugins
-            .Where(Plugin => PathUtils.IsUnder(Plugin.RootDirectory, Directories.EngineRoot))
-            .Select(Plugin => Plugin.Name);
+        List<string> EnginePlugins = new();
+        foreach (PluginDescriptor Plugin in Assembly.Plugins.Where(Plugin => PathUtils.IsUnder(Plugin.RootDirectory, Directories.EngineRoot)))
+        {
+            // A plugin whose SDK is not installed here is left out of the package rather than failing the whole build.
+            string? Missing = Plugin.FindMissingRequiredFile();
+            if (Missing is not null)
+            {
+                Log.Warning("Leaving plugin '{0}' out of the package, since {1} is missing", Plugin.Name, Missing);
+                continue;
+            }
+            EnginePlugins.Add(Plugin.Name);
+        }
 
         string? Requested = Arguments.GetString("EnablePlugin");
         IEnumerable<string> All = Requested is null ? EnginePlugins : EnginePlugins.Append(Requested);

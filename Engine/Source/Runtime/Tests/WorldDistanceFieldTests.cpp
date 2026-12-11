@@ -314,6 +314,28 @@ TEST(WorldDistanceField, AMovingCasterStaysOutUntilItSettles)
     EXPECT_TRUE(Field.IsBrickValid(0u, Brick));
 }
 
+// A caster too small for the finest level never merges when still, so moving must not make it a traced mover either.
+TEST(WorldDistanceField, ASubVoxelCasterNeverBecomesAMover)
+{
+    FClipmap Field;
+    const FVector3 Camera(0.0f);
+    const float Radius = FClipmap::MinCasterRadius(0u) * 0.7f;
+    TVector<FInstanceCullEntry> Entries = { MakeCaster(FVector4(5.0f, 0.0f, 5.0f, Radius)) };
+    ASSERT_NE(Settle(Field, Camera, Entries), ~0u);
+
+    const uint32 Dirty[] = { 0u };
+    FSunShadowCache::FSlotChanges Changes;
+    Changes.Dirty = TSpan<const uint32>(Dirty, 1);
+    FClipmap::FFrame Frame;
+    for (uint32 Step = 0; Step < 10u; ++Step)
+    {
+        Entries[0].SphereBounds.x -= 0.5f;
+        Field.Update(Camera, Changes, Entries, Frame);
+        ASSERT_FALSE(Field.IsMoving(0u)) << "step " << Step;
+        ASSERT_FALSE(HasMoverBit(Frame, 0u)) << "step " << Step;
+    }
+}
+
 // A streamed block lists every slot in it, so a mover there counts as still once its own sphere stops, even while the block keeps streaming.
 TEST(WorldDistanceField, AStreamedMoverSettlesWhenItsOwnSphereStops)
 {

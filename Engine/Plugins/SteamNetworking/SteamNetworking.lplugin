@@ -11,6 +11,10 @@
     "ContainsContent": false,
     "SupportedPlatforms": [ "Windows" ],
     "Dependencies": [ "Networking" ],
+    "RequiredFiles": [
+        "../../Source/ThirdParty/Steamworks/include/steam/steam_api.h",
+        "../../Source/ThirdParty/Steamworks/lib/win64/steam_api64.lib"
+    ],
     "Modules": [
         {
             "Name": "SteamNetworkingRuntime",

@@ -7,49 +7,48 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "World/World.h"
-#include "World/Entity/Components/BlockoutComponent.h"
+#include "World/Entity/Components/ModelComponent.h"
 #include "World/Entity/Components/DynamicMeshComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
-#include "World/Entity/Systems/BlockoutSystem.h"
-#include "World/Subsystems/BlockoutMeshBuilder.h"
+#include "World/Entity/Systems/ModelSystem.h"
 #include "WorldTestAccess.h"
 
 using namespace Lumina;
 
 namespace Lumina
 {
-    // Reaches CBlockoutSystem's queuing pass and its result, with no Rebuild and so no need for a renderer.
-    struct FBlockoutSystemTestAccess
+    // Reaches CModelSystem's queuing pass and its result, with no Rebuild and so no need for a renderer.
+    struct FModelSystemTestAccess
     {
-        static void GatherDirty(CBlockoutSystem& System) { System.GatherDirty(); }
-        static const TVector<ECS::FEntity>& DirtyScratch(const CBlockoutSystem& System) { return System.DirtyScratch; }
-        static const TVector<ECS::FEntity>& ColliderScratch(const CBlockoutSystem& System) { return System.ColliderScratch; }
+        static void GatherDirty(CModelSystem& System) { System.GatherDirty(); }
+        static const TVector<ECS::FEntity>& DirtyScratch(const CModelSystem& System) { return System.DirtyScratch; }
+        static const TVector<ECS::FEntity>& ColliderScratch(const CModelSystem& System) { return System.ColliderScratch; }
     };
 }
 
 namespace
 {
-    struct FBlockoutTestWorld
+    struct FModelTestWorld
     {
         CWorld*                  World  = nullptr;
         TStrongObjectPtr<CWorld> WorldOwner;
-        CBlockoutSystem*         System = nullptr;
+        CModelSystem*         System = nullptr;
 
         ECS::FRegistry& Registry() const { return World->GetEntityRegistry(); }
 
-        FBlockoutTestWorld()
+        FModelTestWorld()
         {
             RegisterPendingTypes();
-            World = NewObjectUnowned<CWorld>(nullptr, FName("BlockoutSystemTestWorld"), FGuid::New(), OF_Transient);
+            World = NewObjectUnowned<CWorld>(nullptr, FName("ModelSystemTestWorld"), FGuid::New(), OF_Transient);
             WorldOwner = World;
             Registry().Ctx().Emplace<CWorld*>(World);
 
-            System = NewObjectUnowned<CBlockoutSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+            System = NewObjectUnowned<CModelSystem>(nullptr, NAME_None, FGuid::New(), OF_Transient);
             System->SetOwningWorld(World);
             System->ConfigureSystem();
         }
 
-        ~FBlockoutTestWorld()
+        ~FModelTestWorld()
         {
             WorldOwner.Reset();
         }
@@ -57,7 +56,7 @@ namespace
         ECS::FEntity SpawnShape()
         {
             const ECS::FEntity Entity = Registry().Create();
-            Registry().Emplace<SBlockoutComponent>(Entity);
+            Registry().Emplace<SModelComponent>(Entity);
             Registry().Emplace<SDynamicMeshComponent>(Entity);
             return Entity;
         }
@@ -70,32 +69,32 @@ namespace
         // Stands in for a prior frame's Rebuild with no renderer, built with no collider at build time.
         void SettleAsBuiltWithoutCollider(ECS::FEntity Entity)
         {
-            SBlockoutComponent& Shape = Registry().Get<SBlockoutComponent>(Entity);
-            Shape.bBuilt = true;
-            Shape.BuiltHash = BlockoutMesh::HashParameters(Shape);
-            Shape.BuiltMaterial = Shape.Material.Get();
+            SModelComponent& Model = Registry().Get<SModelComponent>(Entity);
+            Model.bBuilt = true;
+            Model.BuiltHash = Model.ComputeBuildHash();
+            Model.BuiltMaterialsKey = Model.ComputeMaterialsKey();
         }
 
         void GatherDirty()
         {
-            FBlockoutSystemTestAccess::GatherDirty(*System);
+            FModelSystemTestAccess::GatherDirty(*System);
         }
 
         const TVector<ECS::FEntity>& DirtyScratch() const
         {
-            return FBlockoutSystemTestAccess::DirtyScratch(*System);
+            return FModelSystemTestAccess::DirtyScratch(*System);
         }
 
         const TVector<ECS::FEntity>& ColliderScratch() const
         {
-            return FBlockoutSystemTestAccess::ColliderScratch(*System);
+            return FModelSystemTestAccess::ColliderScratch(*System);
         }
     };
 }
 
-TEST(BlockoutSystem, UnbuiltShapeIsQueued)
+TEST(ModelSystem, UnbuiltShapeIsQueued)
 {
-    FBlockoutTestWorld W;
+    FModelTestWorld W;
     const ECS::FEntity Entity = W.SpawnShape();
 
     W.GatherDirty();
@@ -104,9 +103,9 @@ TEST(BlockoutSystem, UnbuiltShapeIsQueued)
     EXPECT_TRUE(W.DirtyScratch().Contains(Entity));
 }
 
-TEST(BlockoutSystem, ColliderAddedAfterTheBuildQueuesOnlyItsCollision)
+TEST(ModelSystem, ColliderAddedAfterTheBuildQueuesOnlyItsCollision)
 {
-    FBlockoutTestWorld W;
+    FModelTestWorld W;
     const ECS::FEntity Entity = W.SpawnShape();
     W.GatherDirty();
     W.SettleAsBuiltWithoutCollider(Entity);
@@ -119,9 +118,9 @@ TEST(BlockoutSystem, ColliderAddedAfterTheBuildQueuesOnlyItsCollision)
     EXPECT_TRUE(W.ColliderScratch().Contains(Entity));
 }
 
-TEST(BlockoutSystem, ColliderAlreadyCommittedIsNotQueued)
+TEST(ModelSystem, ColliderAlreadyCommittedIsNotQueued)
 {
-    FBlockoutTestWorld W;
+    FModelTestWorld W;
     const ECS::FEntity Entity = W.SpawnShape();
     W.GatherDirty();
     W.SettleAsBuiltWithoutCollider(Entity);
@@ -133,15 +132,15 @@ TEST(BlockoutSystem, ColliderAlreadyCommittedIsNotQueued)
     EXPECT_TRUE(W.ColliderScratch().IsEmpty()) << "a caller that built with the collider in place already committed it";
 }
 
-TEST(BlockoutSystem, ShapeChangedAndColliderAddedInTheSamePassStillQueuesOnce)
+TEST(ModelSystem, ShapeChangedAndColliderAddedInTheSamePassStillQueuesOnce)
 {
-    FBlockoutTestWorld W;
+    FModelTestWorld W;
     const ECS::FEntity Entity = W.SpawnShape();
     W.GatherDirty();
     W.SettleAsBuiltWithoutCollider(Entity);
 
-    // The resize marks it via ChangedShapes, the new collider marks it via NewColliders, same pass.
-    W.Registry().Get<SBlockoutComponent>(Entity).Size.y += 1.0f;
+    // The resize marks it via ChangedModels, the new collider marks it via NewColliders, same pass.
+    W.Registry().Get<SModelComponent>(Entity).Primitive.Size.y += 1.0f;
     W.AddCollider(Entity);
     W.GatherDirty();
 
@@ -150,9 +149,9 @@ TEST(BlockoutSystem, ShapeChangedAndColliderAddedInTheSamePassStillQueuesOnce)
     EXPECT_TRUE(W.ColliderScratch().IsEmpty()) << "the rebuild commits the collider itself";
 }
 
-TEST(BlockoutSystem, SettledShapeIsNeverRequeued)
+TEST(ModelSystem, SettledShapeIsNeverRequeued)
 {
-    FBlockoutTestWorld W;
+    FModelTestWorld W;
     const ECS::FEntity Settled = W.SpawnShape();
     W.GatherDirty();
     W.SettleAsBuiltWithoutCollider(Settled);
@@ -170,7 +169,7 @@ TEST(BlockoutSystem, SettledShapeIsNeverRequeued)
 namespace
 {
     // Settles Count shapes with no collider, the starting point every scan-cost case below shares.
-    TVector<ECS::FEntity> SettleShapes(FBlockoutTestWorld& W, int32 Count)
+    TVector<ECS::FEntity> SettleShapes(FModelTestWorld& W, int32 Count)
     {
         TVector<ECS::FEntity> Entities;
         for (int32 Index = 0; Index < Count; ++Index)
@@ -188,7 +187,7 @@ namespace
     // Count freshly dirtied shapes plus Count settled shapes newly given a collider, each a membership test.
     double TimeMixedPass(int32 Count)
     {
-        FBlockoutTestWorld W;
+        FModelTestWorld W;
         const TVector<ECS::FEntity> Settled = SettleShapes(W, Count);
         for (const ECS::FEntity Entity : Settled)
         {
@@ -221,14 +220,14 @@ namespace
 }
 
 // A quadratic Contains scan turns a 10x bigger pass into roughly 100x, not the 10x a flat scan costs.
-TEST(BlockoutSystem, NewColliderScanStaysFlatAsDirtyScratchGrows)
+TEST(ModelSystem, NewColliderScanStaysFlatAsDirtyScratchGrows)
 {
     constexpr int32 kSmall = 2000;
     constexpr int32 kLarge = 20000;
 
     const double SmallMs = MedianOf(kSmall, 5);
     const double LargeMs = MedianOf(kLarge, 3);
-    std::printf("[bench] BlockoutSystem dirty pass, %d entities %.3f ms, %d entities %.3f ms\n",
+    std::printf("[bench] ModelSystem dirty pass, %d entities %.3f ms, %d entities %.3f ms\n",
         kSmall * 2, SmallMs, kLarge * 2, LargeMs);
 
     const double Ratio = LargeMs / Math::Max(SmallMs, 0.001);

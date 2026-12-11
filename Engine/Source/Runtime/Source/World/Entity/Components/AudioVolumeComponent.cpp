@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "AudioVolumeComponent.h"
 
 #include "Audio/AudioGlobals.h"
@@ -6,9 +6,8 @@
 
 namespace Lumina
 {
-	float SAudioVolumeComponent::ListenerWeight(const SGlobalTransformComponent& Transform, const FVector3& Listener) const
+	float AudioVolumeWeight(EAudioVolumeShape Shape, const FVector3& Extent, float Radius, float BlendDistance, const FTransform& World, const FVector3& Listener)
 	{
-		const FTransform World = Transform.Transform;
 		const FVector3 Local = World.InverseTransformPosition(Listener);
 		const FVector3 Scale = Math::Abs(World.GetScale());
 
@@ -29,6 +28,11 @@ namespace Lumina
 			return 0.0f;
 		}
 		return BlendDistance > 0.0f ? Math::Min(1.0f, Depth / BlendDistance) : 1.0f;
+	}
+
+	float SAudioVolumeComponent::ListenerWeight(const SGlobalTransformComponent& Transform, const FVector3& Listener) const
+	{
+		return AudioVolumeWeight(Shape, Extent, Radius, BlendDistance, Transform.Transform, Listener);
 	}
 
 	void SAudioVolumeComponent::StopVoice()

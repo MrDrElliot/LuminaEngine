@@ -234,7 +234,7 @@ namespace Lumina
             return IO;
         }
 
-        // The camera lane rebuilds view position from the fragment, so only the shadow lane ever carries it.
+        // The camera lane carries world position and derives view position from it, so only the shadow lane carries view position.
         void AddMaskedInterpolantDefines(const FMaskedInterpolants& IO, bool bShadowLane, TVector<FString>& Out)
         {
             if (IO.bFull)
@@ -253,6 +253,7 @@ namespace Lumina
             if (IO.bNormal)                 { Out.Emplace("MASKED_IO_NORMAL"); }
             if (IO.bTangent)                { Out.Emplace("MASKED_IO_TANGENT"); }
             if (IO.bViewPos && bShadowLane) { Out.Emplace("MASKED_IO_VIEW_POS"); }
+            if (!bShadowLane)               { Out.Emplace("MASKED_IO_WORLD_POS"); }
             if (IO.bWorldNoWPO)             { Out.Emplace("MASKED_IO_WORLD_NO_WPO"); }
             if (IO.bInstance)               { Out.Emplace("MASKED_IO_INSTANCE"); }
         }

@@ -115,8 +115,10 @@ float TerrainMaxHeightAt(FTerrainRecord* Record, float2 Sample, uint Mip)
     const uint  MaxMip = TerrainPageMaxMip(Record);
     const uint  UseMip = min(Mip, MaxMip);
     const uint  Depth  = MaxMip - UseMip;
-    const int2  Coord  = clamp(int2(floor(Sample)) >> int(TERRAIN_PAGE_QUADS_LOG2 + UseMip), int2(0, 0), int2((1 << Depth) - 1, (1 << Depth) - 1));
-    const uint  Index  = ((1u << (2u * Depth)) - 1u) / 3u + (uint)Coord.y * (1u << Depth) + (uint)Coord.x;
+    const uint  Side   = 1u << Depth;
+    const int2  Coord  = clamp(int2(floor(Sample)) >> int(TERRAIN_PAGE_QUADS_LOG2 + UseMip), int2(0, 0), int2(int(Side) - 1, int(Side) - 1));
+    // The nodes above this depth number (4^Depth - 1) / 3, which is the low 2 * Depth bits of 0x55555555.
+    const uint  Index  = (0x55555555u & (Side * Side - 1u)) + (uint)Coord.y * Side + (uint)Coord.x;
     if (!Record.NodeBounds.Contains(Index))
     {
         return 3.0e38;

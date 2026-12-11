@@ -73,7 +73,7 @@ namespace Lumina
         bool bOverrideAntiAliasing = false;
 
         PROPERTY(Hidden)
-        EAntiAliasingMethod AntiAliasing = EAntiAliasingMethod::TAA;
+        EAntiAliasingMethod AntiAliasing = EAntiAliasingMethod::SMAA;
 
         PROPERTY(Hidden)
         ERenderResolution RenderResolution = ERenderResolution::Native;

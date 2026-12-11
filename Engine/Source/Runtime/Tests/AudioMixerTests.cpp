@@ -1,4 +1,4 @@
-#include <gtest/gtest.h>
+﻿#include <gtest/gtest.h>
 
 #include "Audio/AudioMixer.h"
 #include "Audio/AudioSource.h"
@@ -105,6 +105,13 @@ namespace
         return Desc;
     }
 
+    // Renders past the master limiter's lookahead, so the next block heard is the mix as it is now.
+    void FlushLatency(FAudioMixer& Mixer)
+    {
+        TVector<float> Scratch((size_t)Mixer.GetLatencyFrames() * Mixer.GetChannelCount(), 0.0f);
+        Mixer.RenderAudio(Scratch.GetData(), Mixer.GetLatencyFrames());
+    }
+
     float MixerPeak(const TVector<float>& Samples)
     {
         float Peak = 0.0f;
@@ -145,6 +152,7 @@ TEST(AudioMixer, PassesAMatchingRateSourceThroughUnchanged)
     // Values stay well under one, so the master clamp never masks a resampling error.
     FMixerTestSource Source(kMixRate, 1, 64, 0.001f, 0.01f);
     ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Source)));
+    FlushLatency(Mixer);
 
     TVector<float> Out(128, -1.0f);
     Mixer.RenderAudio(Out.GetData(), 64);
@@ -168,18 +176,22 @@ TEST(AudioMixer, AppliesBusAndMasterVolume)
     ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Source)));
 
     TVector<float> Out(64, 0.0f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.5f, 1.0e-5f);
 
     Mixer.SetBusVolume(EAudioBus::SFX, 0.5f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.25f, 1.0e-5f);
 
     Mixer.SetBusVolume(EAudioBus::Master, 0.5f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.125f, 1.0e-5f);
 
     Mixer.SetBusMuted(EAudioBus::SFX, true);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_FLOAT_EQ(Out[0], 0.0f);
 }
@@ -196,6 +208,7 @@ TEST(AudioMixer, PansAcrossTheStereoField)
     ASSERT_TRUE(Mixer.StartVoice(Desc));
 
     TVector<float> Out(64, 0.0f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
 
     EXPECT_NEAR(Out[0], 0.5f, 1.0e-5f);
@@ -205,6 +218,7 @@ TEST(AudioMixer, PansAcrossTheStereoField)
 
     // A gain change ramps across one block, so the settled value is only there on the block after it.
     Mixer.RenderAudio(Out.GetData(), 32);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
 
     EXPECT_NEAR(Out[0], 0.0f, 1.0e-5f);
@@ -217,21 +231,26 @@ TEST(AudioMixer, ResamplesAHalfRateSourceToTheDeviceRate)
     ASSERT_TRUE(Mixer.Initialize(kMixRate, 1));
     Mixer.SetVolumeSmoothing(0.0f);
 
+    // Linear, because a ramp starting from silence makes a windowed sinc ring at the step.
+    Mixer.SetResamplerQuality(EAudioResamplerQuality::Linear);
+
     // At half the mixer rate each source frame spans two output frames, so the ramp advances half as fast.
-    FMixerTestSource Source(kMixRate / 2, 1, 128, 0.0f, 0.1f);
+    // The ramp stays under the limiter's ceiling, or its lookahead would rightly turn the start down.
+    FMixerTestSource Source(kMixRate / 2, 1, 128, 0.0f, 0.004f);
     ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Source)));
+    FlushLatency(Mixer);
 
     TVector<float> Out(64, -1.0f);
     Mixer.RenderAudio(Out.GetData(), 64);
 
-    EXPECT_NEAR(Out[0], 0.0f, 1.0e-4f);
-    EXPECT_NEAR(Out[2], 0.1f, 1.0e-4f);
-    EXPECT_NEAR(Out[4], 0.2f, 1.0e-4f);
-    EXPECT_NEAR(Out[6], 0.3f, 1.0e-4f);
+    EXPECT_NEAR(Out[0], 0.0f, 1.0e-5f);
+    EXPECT_NEAR(Out[2], 0.004f, 1.0e-5f);
+    EXPECT_NEAR(Out[4], 0.008f, 1.0e-5f);
+    EXPECT_NEAR(Out[6], 0.012f, 1.0e-5f);
 
     // The odd frames sit halfway between two source frames.
-    EXPECT_NEAR(Out[1], 0.05f, 1.0e-4f);
-    EXPECT_NEAR(Out[3], 0.15f, 1.0e-4f);
+    EXPECT_NEAR(Out[1], 0.002f, 1.0e-5f);
+    EXPECT_NEAR(Out[3], 0.006f, 1.0e-5f);
 }
 
 TEST(AudioMixer, FreesTheSlotWhenASourceRunsOut)
@@ -310,10 +329,12 @@ TEST(AudioMixer, PausedVoicesHoldTheirSlotAndGoQuiet)
     ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Source)));
 
     TVector<float> Out(64, 0.0f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.5f, 1.0e-5f);
 
     Mixer.PostCommand(FAudioCommand::MakeBool(EAudioCommandType::SetPaused, SAudioHandle{ 1, 0 }, true));
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
 
     EXPECT_FLOAT_EQ(MixerPeak(Out), 0.0f);
@@ -362,7 +383,10 @@ TEST(AudioMixer, ARelativeVoiceGetsNoDopplerFromListenerMotion)
     Desc.Params.bSpatialized = true;
     Desc.Params.Position = FVector3(1.0f, 0.0f, 0.0f);
     Desc.Params.Attenuation.Positioning = EAudioPositioning::Relative;
+    Desc.Params.Attenuation.AirAbsorption = 0.0f;
     ASSERT_TRUE(Mixer.StartVoice(Desc));
+    Mixer.SetResamplerQuality(EAudioResamplerQuality::Linear);
+    FlushLatency(Mixer);
 
     TVector<float> Out(128, 0.0f);
     Mixer.RenderAudio(Out.GetData(), 128);
@@ -419,6 +443,7 @@ TEST(AudioMixer, SpatializedVoicesFallOffWithDistance)
     ASSERT_TRUE(Mixer.StartVoice(Desc));
 
     TVector<float> Out(64, 0.0f);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     const float NearPeak = MixerPeak(Out);
     EXPECT_GT(NearPeak, 0.0f);
@@ -427,17 +452,17 @@ TEST(AudioMixer, SpatializedVoicesFallOffWithDistance)
         SAudioHandle{ 1, 0 }, FVector3(50.0f, 0.0f, 0.0f)));
 
     // A gain change ramps across one block, so the settled level is only there on the block after it.
-    Mixer.RenderAudio(Out.GetData(), 32);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
 
     EXPECT_LT(MixerPeak(Out), NearPeak);
 }
 
-TEST(AudioMixer, RespectsTheVoiceBudget)
+TEST(AudioMixer, RendersOnlyTheAudibleBudget)
 {
     FAudioMixer Mixer;
     ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
-    Mixer.SetMaxVoiceCount(2);
+    Mixer.SetMaxAudibleVoices(2);
 
     FMixerConstantSource A(1, 0.1f);
     FMixerConstantSource B(1, 0.1f);
@@ -449,16 +474,37 @@ TEST(AudioMixer, RespectsTheVoiceBudget)
     TVector<float> Out(512, 0.0f);
     Mixer.RenderAudio(Out.GetData(), 64);
 
-    EXPECT_EQ(Mixer.GetActiveVoiceCount(), 2u);
+    EXPECT_EQ(Mixer.GetActiveVoiceCount(), 3u);
+    EXPECT_EQ(Mixer.GetAudibleVoiceCount(), 2u);
 }
 
-TEST(AudioMixer, VoiceBudgetRotatesSoNoVoiceStarves)
+TEST(AudioMixer, TheLoudestVoicesWinTheBudget)
+{
+    FAudioMixer Mixer;
+    ASSERT_TRUE(Mixer.Initialize(kMixRate, 1));
+    Mixer.SetVolumeSmoothing(0.0f);
+    Mixer.SetMaxAudibleVoices(1);
+
+    // Ranking goes by the gain a voice reaches the listener with, as the signal itself is not known ahead of the block.
+    FMixerConstantSource Quiet(1, 0.4f);
+    FMixerConstantSource Loud(1, 0.4f);
+    ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Quiet, 0.1f)));
+    ASSERT_TRUE(Mixer.StartVoice(MakeDesc(1, &Loud, 1.0f)));
+
+    TVector<float> Out(64, 0.0f);
+    FlushLatency(Mixer);
+    Mixer.RenderAudio(Out.GetData(), 64);
+    EXPECT_NEAR(Out[63], 0.4f, 1.0e-4f);
+}
+
+TEST(AudioMixer, VirtualVoicesKeepTheirPlace)
 {
     FAudioMixer Mixer;
     ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
-    Mixer.SetMaxVoiceCount(2);
+    Mixer.SetMaxAudibleVoices(2);
 
     constexpr uint32 VoiceCount = 5;
+    constexpr uint32 Blocks = 8;
     TVector<FMixerTestSource> Sources;
     for (uint32 i = 0; i < VoiceCount; ++i)
     {
@@ -470,15 +516,16 @@ TEST(AudioMixer, VoiceBudgetRotatesSoNoVoiceStarves)
     }
 
     TVector<float> Out(512, 0.0f);
-    for (uint32 Block = 0; Block < VoiceCount; ++Block)
+    for (uint32 Block = 0; Block < Blocks; ++Block)
     {
         Mixer.RenderAudio(Out.GetData(), 64);
-        EXPECT_EQ(Mixer.GetActiveVoiceCount(), 2u);
     }
 
+    // A silent voice skips its source along with time, so it comes back exactly where a heard one would be.
     for (uint32 i = 0; i < VoiceCount; ++i)
     {
-        EXPECT_GT(Sources[i].GetCursor(), 0u) << "voice " << i << " never rendered";
+        EXPECT_GE(Sources[i].GetCursor(), (uint64)(Blocks * 64 - FAudioResampler::HistoryFrames)) << "voice " << i;
+        EXPECT_LE(Sources[i].GetCursor(), (uint64)(Blocks * 64 + FAudioResampler::LookaheadFrames + 1)) << "voice " << i;
     }
 }
 
@@ -487,7 +534,7 @@ TEST(AudioMixer, PausedVoicesDoNotStarveThePlayingBudget)
     FAudioMixer Mixer;
     ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
     Mixer.SetVolumeSmoothing(0.0f);
-    Mixer.SetMaxVoiceCount(2);
+    Mixer.SetMaxAudibleVoices(2);
 
     constexpr uint32 BlockerCount = 3;
     TVector<FMixerConstantSource> Blockers;
@@ -510,6 +557,7 @@ TEST(AudioMixer, PausedVoicesDoNotStarveThePlayingBudget)
     {
         Mixer.PostCommand(FAudioCommand::MakeBool(EAudioCommandType::SetPaused, SAudioHandle{ i + 1, i }, true));
     }
+    FlushLatency(Mixer);
 
     for (uint32 Block = 0; Block < 4; ++Block)
     {
@@ -523,7 +571,7 @@ TEST(AudioMixer, StartDelayedVoicesDoNotStarveThePlayingBudget)
     FAudioMixer Mixer;
     ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
     Mixer.SetVolumeSmoothing(0.0f);
-    Mixer.SetMaxVoiceCount(2);
+    Mixer.SetMaxAudibleVoices(2);
 
     constexpr uint32 BlockerCount = 3;
     TVector<FMixerConstantSource> Blockers;
@@ -540,6 +588,7 @@ TEST(AudioMixer, StartDelayedVoicesDoNotStarveThePlayingBudget)
 
     FMixerConstantSource Playing(1, 0.5f);
     ASSERT_TRUE(Mixer.StartVoice(MakeDesc(BlockerCount, &Playing)));
+    FlushLatency(Mixer);
 
     TVector<float> Out(64, 0.0f);
     for (uint32 Block = 0; Block < 4; ++Block)
@@ -578,6 +627,7 @@ TEST(AudioMixer, FadeToRaisesAVoiceStartedSilent)
 
     Mixer.PostCommand(FAudioCommand::MakeFloat2(EAudioCommandType::FadeTo, SAudioHandle{ 1, 0 }, 1.0f, 256.0f / (float)kMixRate));
     Mixer.RenderAudio(Out.GetData(), 256);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.5f, 1.0e-4f);
 }
@@ -595,6 +645,7 @@ TEST(AudioMixer, SetVolumeOverridesAFadeInFlight)
     Mixer.PostCommand(FAudioCommand::MakeFloat2(EAudioCommandType::FadeTo, SAudioHandle{ 1, 0 }, 1.0f, 10.0f));
     Mixer.PostCommand(FAudioCommand::MakeFloat(EAudioCommandType::SetVolume, SAudioHandle{ 1, 0 }, 0.5f));
     Mixer.RenderAudio(Out.GetData(), 32);
+    FlushLatency(Mixer);
     Mixer.RenderAudio(Out.GetData(), 32);
     EXPECT_NEAR(Out[0], 0.25f, 1.0e-4f);
 }
@@ -695,6 +746,7 @@ TEST(AudioMixer, OnlyTheAudibleOwnersVoicesAndNobodysAreHeard)
     const auto Settled = [&Mixer, &Out]()
     {
         Mixer.RenderAudio(Out.GetData(), 32);
+        FlushLatency(Mixer);
         Mixer.RenderAudio(Out.GetData(), 32);
         return Out[31];
     };
@@ -707,4 +759,69 @@ TEST(AudioMixer, OnlyTheAudibleOwnersVoicesAndNobodysAreHeard)
 
     Mixer.SetAudibleOwner(1);
     EXPECT_NEAR(Settled(), 0.625f, 1.0e-4f);
+}
+
+TEST(AudioMixer, AVoiceThatGoesVirtualComesBackOnTheSameSample)
+{
+    FAudioMixer Mixer;
+    ASSERT_TRUE(Mixer.Initialize(kMixRate, 1));
+    Mixer.SetVolumeSmoothing(0.0f);
+
+    constexpr float Step = 1.0e-5f;
+    FMixerTestSource Source(kMixRate, 1, 1u << 20, 0.0f, Step);
+    ASSERT_TRUE(Mixer.StartVoice(MakeDesc(0, &Source)));
+
+    uint64 Rendered = 0;
+    TVector<float> Out(256, 0.0f);
+    const auto Render = [&](uint32 Frames)
+    {
+        Mixer.RenderAudio(Out.GetData(), Frames);
+        Rendered += Frames;
+    };
+
+    Render(256);
+    Mixer.PostCommand(FAudioCommand::MakeFloat(EAudioCommandType::SetVolume, SAudioHandle{ 1, 0 }, 0.0f));
+    for (uint32 i = 0; i < 6; ++i)
+    {
+        Render(256);
+    }
+    ASSERT_EQ(Mixer.GetAudibleVoiceCount(), 0u);
+
+    Mixer.PostCommand(FAudioCommand::MakeFloat(EAudioCommandType::SetVolume, SAudioHandle{ 1, 0 }, 1.0f));
+    Render(256);
+    Render(Mixer.GetLatencyFrames());
+    ASSERT_EQ(Mixer.GetAudibleVoiceCount(), 1u);
+
+    const uint64 First = Rendered - Mixer.GetLatencyFrames();
+    Render(64);
+    for (uint32 k = 0; k < 64; ++k)
+    {
+        EXPECT_NEAR(Out[k], (float)(First + k) * Step, 1.0e-6f) << "frame " << k;
+    }
+}
+
+TEST(AudioMixer, TheLimiterNeverLetsAPeakPastItsCeiling)
+{
+    FAudioMixer Mixer;
+    ASSERT_TRUE(Mixer.Initialize(kMixRate, 2));
+    Mixer.SetVolumeSmoothing(0.0f);
+
+    // A sawtooth that leaps from silence to four times full scale, the worst case for a limiter that reacts late.
+    FMixerTestSource Saw(kMixRate, 1, 997, 0.0f, 4.0f / 997.0f);
+    FMixerVoiceDesc Desc = MakeDesc(0, &Saw);
+    Desc.Params.bLooping = true;
+    ASSERT_TRUE(Mixer.StartVoice(Desc));
+
+    FMixerConstantSource Bed(1, 0.3f);
+    ASSERT_TRUE(Mixer.StartVoice(MakeDesc(1, &Bed)));
+
+    TVector<float> Out(1024, 0.0f);
+    float Peak = 0.0f;
+    for (uint32 Block = 0; Block < 64; ++Block)
+    {
+        Mixer.RenderAudio(Out.GetData(), 512);
+        Peak = Math::Max(Peak, MixerPeak(Out));
+    }
+    EXPECT_LE(Peak, 0.8901f);
+    EXPECT_GT(Peak, 0.85f);
 }

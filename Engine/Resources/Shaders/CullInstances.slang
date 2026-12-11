@@ -259,7 +259,8 @@ void ComputeMain(uint3 GlobalID : SV_DispatchThreadID, uint3 GroupID : SV_GroupI
         return;
     }
 
-    FSurfaceDesc Desc = Pass().SurfaceDescs.Get(Cull.SurfaceDescIndex);
+    // Through the pointer, since a copy of the desc keeps its LOD arrays in local memory for the dynamic slot reads.
+    FSurfaceDesc* Desc = Pass().SurfaceDescs.At(Cull.SurfaceDescIndex);
 
     // Bounds every LODMeshlet* index below, whatever else the table gets wrong.
     const uint NumLODs = min(Desc.NumLODs, (uint)MESHLET_MAX_LODS);

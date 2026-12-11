@@ -95,7 +95,7 @@ uint2 NextCoarserRange(FGPUInstance* Inst, uint2 Current, inout bool bForceAll)
     {
         return uint2(0u, 0u);
     }
-    const FSurfaceDesc Desc = Pass().SurfaceDescs.Get(DescIndex);
+    FSurfaceDesc* Desc = Pass().SurfaceDescs.At(DescIndex);
     const uint NumLODs = min(Desc.NumLODs, (uint)MESHLET_MAX_LODS);
     if (NumLODs == 0u)
     {

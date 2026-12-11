@@ -502,11 +502,6 @@ namespace Lumina
 
     void FEditorTool::TickEditorActions()
     {
-        if (EditorActions.IsEmpty())
-        {
-            return;
-        }
-
         // Every open tool ticks its actions, so without this an unfocused tool's chords fire too.
         if (!bIsActiveTool)
         {
@@ -520,30 +515,42 @@ namespace Lumina
             return;
         }
 
-        for (const FEditorAction& Action : EditorActions)
+        const auto TryFire = [&IO](const FEditorAction& Action)
         {
             const FInputChord& Chord = Action.DefaultChord;
             if (!Chord.IsValid() || !Action.Callback)
             {
-                continue;
+                return;
             }
-            if (Chord.bCtrl  != IO.KeyCtrl)  continue;
-            if (Chord.bShift != IO.KeyShift) continue;
-            if (Chord.bAlt   != IO.KeyAlt)   continue;
-
-            const bool bTriggered = ImGui::IsKeyPressed(Chord.Key, Action.bRepeatOnHold);
-            if (!bTriggered)
+            if (Chord.bCtrl != IO.KeyCtrl || Chord.bShift != IO.KeyShift || Chord.bAlt != IO.KeyAlt)
             {
-                continue;
+                return;
             }
-            if (Action.CanExecute && !Action.CanExecute())
+            if (!ImGui::IsKeyPressed(Chord.Key, Action.bRepeatOnHold) || (Action.CanExecute && !Action.CanExecute()))
             {
-                continue;
+                return;
             }
 
             // Locked once used, so a viewport overlay or edit mode reading the same key later this frame stays quiet.
             ImGuiX::LockKeyThisFrame(Chord.Key);
             Action.Callback();
+        };
+
+        // Fired first, and a fired key is locked for the frame, so the tool's own binding on it stays quiet.
+        if (bViewportHovered && !CameraState.bWasLooking)
+        {
+            if (const TVector<FEditorAction>* ModeActions = GetModeActions())
+            {
+                for (const FEditorAction& Action : *ModeActions)
+                {
+                    TryFire(Action);
+                }
+            }
+        }
+
+        for (const FEditorAction& Action : EditorActions)
+        {
+            TryFire(Action);
         }
     }
 
@@ -2377,7 +2384,8 @@ namespace Lumina
     
     void FEditorTool::DrawKeybindsMenu()
     {
-        const bool bDisabled = EditorActions.IsEmpty();
+        const TVector<FEditorAction>* ModeActions = GetModeActions();
+        const bool bDisabled = EditorActions.IsEmpty() && (ModeActions == nullptr || ModeActions->IsEmpty());
         ImGui::BeginDisabled(bDisabled);
         const bool bOpen = ImGui::BeginMenu(LE_ICON_KEYBOARD" Keybinds");
 
@@ -2391,14 +2399,22 @@ namespace Lumina
         // Group by category, preserve registration order within each.
         TVector<FString> CategoryOrder;
         THashMap<FString, TVector<const FEditorAction*>> ByCategory;
-        for (const FEditorAction& A : EditorActions)
+        const auto Gather = [&](const TVector<FEditorAction>& Actions)
         {
-            if (!ByCategory.Contains(A.Category))
+            for (const FEditorAction& A : Actions)
             {
-                CategoryOrder.Add(A.Category);
+                if (!ByCategory.Contains(A.Category))
+                {
+                    CategoryOrder.Add(A.Category);
+                }
+                ByCategory.FindOrAdd(A.Category).Add(&A);
             }
-            ByCategory.FindOrAdd(A.Category).Add(&A);
+        };
+        if (ModeActions != nullptr)
+        {
+            Gather(*ModeActions);
         }
+        Gather(EditorActions);
 
         if (ImGui::BeginTable("KeybindsTable", 2,
             ImGuiTableFlags_BordersInnerH | ImGuiTableFlags_RowBg | ImGuiTableFlags_SizingStretchProp))

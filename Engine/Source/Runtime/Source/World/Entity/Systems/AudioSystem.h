@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "World/Entity/Components/EntityTags.h"
 
@@ -8,7 +8,6 @@
 #include "World/Entity/Components/ProceduralAudioComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "KinematicsSystem.h"
-#include "SignificanceSystem.h"
 #include "SystemResources.h"
 #include "SystemSingletons.h"
 #include "AudioSystem.generated.h"
@@ -38,7 +37,6 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SProceduralAudioComponent>, ECS::Added<SInheritedDisabledTag>> NewlyDisabledProcedural;
         ECS::TQuery<ECS::Read<SGlobalTransformComponent>, ECS::Allow<SInheritedDisabledTag>> Transforms;
         TRes<FKinematicsState> KinematicsState;
-        TRes<FSignificanceState> SignificanceState;
         TRes<SCameraGlobalState> CameraState;
     };
 }

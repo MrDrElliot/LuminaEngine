@@ -51,4 +51,15 @@ namespace Lumina
 		Super::PostInitSettings();
 		Audio::ApplySettings();
 	}
+
+	FAudioReverbParams CAudioSettings::MakeReverbParams() const
+	{
+		FAudioReverbParams Params;
+		Params.DecayTime    = ReverbDecayTime;
+		Params.HFDecayRatio = ReverbHFDecayRatio;
+		Params.PreDelay     = ReverbPreDelay;
+		Params.Width        = ReverbWidth;
+		Params.WetLevel     = ReverbWetLevel;
+		return Params;
+	}
 }

@@ -286,7 +286,7 @@ namespace Lumina
         // Packages with unsaved changes, which walks every package so per-frame callers must throttle it.
         uint32 CountDirtyPackages() const;
 
-        // Titlebar stats, composed once per frame so the right-hand region is sized from their measured width.
+        // Titlebar stats, composed a few times a second so the right-hand region is sized from their measured width.
         struct FTitleBarStat
         {
             const char*      Label   = nullptr;
@@ -302,7 +302,7 @@ namespace Lumina
             float         Width    = 0.0f;
         };
 
-        FTitleBarStats BuildTitleBarStats(const FUpdateContext& UpdateContext);
+        void UpdateTitleBarStats(const FUpdateContext& UpdateContext);
         void DrawTitleBarInfoStats(const FTitleBarStats& Stats);
 
         // Footer drawer that slides up as a transient overlay when undocked.
@@ -502,9 +502,13 @@ namespace Lumina
         static constexpr float                          FrameTimeSmoothingSeconds = 0.2f;
         static constexpr float                          MemorySmoothingSeconds = 1.0f;
 
-        // The memory readouts query the OS and the GPU driver, which cost more than the text they feed, so they sample a few times a second.
-        static constexpr double                         MemorySampleSeconds = 0.25;
-        double                                          LastMemorySampleSeconds = -1.0;
+        // The readouts query the OS and the GPU driver and their text is measured, so they refresh a few times a second rather than every frame.
+        static constexpr double                         StatsSampleSeconds = 0.25;
+        double                                          LastStatsSampleSeconds = -1.0;
+        FTitleBarStats                                  TitleStats;
+
+        ImTextureRef                                    LuminaIconTexture;
+        bool                                            bLuminaIconResolved = false;
 
         // Recounted on a timer since counting walks every package and a hint need not be frame-accurate.
         uint32                                          DirtyPackageCount = 0;

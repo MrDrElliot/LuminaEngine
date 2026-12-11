@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "AudioTypes.h"
 #include "Containers/Name.h"
@@ -80,11 +80,14 @@ namespace Lumina
 		virtual void SetBus(SAudioHandle Handle, EAudioBus Bus) = 0;
 		virtual void SetPriority(SAudioHandle Handle, uint8 Priority) = 0;
 
-		// Amount runs from 0 for clear line of sight to 1 for fully blocked, and the caller smooths it over time.
-		virtual void SetOcclusion(SAudioHandle Handle, float Amount, float LowPassFrequency, float VolumeAttenuation) = 0;
+		// What the acoustics trace found between the listener and the voice; the mixer glides to it.
+		virtual void SetPropagation(SAudioHandle Handle, const FAudioPropagation& Propagation) = 0;
 
 		// For non-occlusion effects such as underwater, and 0 bypasses the filter.
 		virtual void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz) = 0;
+
+		// Thins out the low end, for small radios, phones and intercoms; 0 bypasses the filter.
+		virtual void SetHighPassCutoff(SAudioHandle Handle, float CutoffHz) = 0;
 
 		// Ramps the voice's volume to Volume over Seconds, the same volume SetVolume sets, which a later SetVolume overrides.
 		virtual void FadeTo(SAudioHandle Handle, float Volume, float Seconds) = 0;
@@ -133,6 +136,19 @@ namespace Lumina
 		NODISCARD virtual bool IsSuspended() const = 0;
 
 		virtual void SetMaxVoiceCount(uint32 MaxVoices) = 0;
+
+		// Voices past this many, ranked by loudness at the listener, keep their place silently instead of rendering.
+		virtual void SetMaxAudibleVoices(uint32 MaxVoices) {}
+		NODISCARD virtual uint32 GetAudibleVoiceCount() const { return 0; }
+
+		virtual void SetOutputMode(EAudioOutputMode Mode) {}
+		NODISCARD virtual EAudioOutputMode GetOutputMode() const { return EAudioOutputMode::Speakers; }
+		virtual void SetResamplerQuality(EAudioResamplerQuality Quality) {}
+		virtual void SetDialogueDucking(float Decibels) {}
+
+		// Every live voice of Owner that asked to be traced, and the pose last given to the listener.
+		virtual void GatherTracedVoices(uint64 Owner, TVector<FAudioTracedVoice>& OutVoices) const { OutVoices.Reset(); }
+		virtual bool GetListenerPose(uint32 ListenerIndex, FVector3& OutPosition, FQuat& OutRotation) const { return false; }
 
 		// Ramp applied to volume changes on newly started voices. Kills clicks on abrupt gain edits.
 		virtual void SetVolumeSmoothing(float Milliseconds) = 0;

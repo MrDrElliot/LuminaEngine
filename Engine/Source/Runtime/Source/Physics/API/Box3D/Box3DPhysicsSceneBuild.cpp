@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "World/ECS/Registry.h"
 #include "Box3DPhysicsScene.h"
 
@@ -163,7 +163,8 @@ namespace Lumina::Physics
             bColliderIsTrigger = CyC->bIsTrigger;
             ResolvedMaterial = CyC->PhysicsMaterial.Get();
 
-            const b3HullData* Hull = GetOrCreateCylinderHull(CyC->Radius * UniformScale, CyC->HalfHeight * UniformScale);
+            // A cylinder hull keeps its shape under a squashed scale, so it follows the mesh and navmesh rather than the largest axis.
+            const b3HullData* Hull = GetOrCreateCylinderHull(CyC->Radius * Math::Max(Scale.x, Scale.z), CyC->HalfHeight * Scale.y);
             if (Hull == nullptr)
             {
                 LOG_ERROR("Failed to create CylinderCollider shape for Entity: {}", (Entity).Value);

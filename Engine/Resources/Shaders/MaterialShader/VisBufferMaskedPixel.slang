@@ -12,8 +12,8 @@ bool MaskedVisKeep(FMaskedVertexOutput Input)
     uint MaterialIndex      = Input.MaterialIndex;
     bool bReceiveShadow     = (MaskedInstanceFlags(Input) & (uint)EInstanceFlags::ReceiveShadow) != 0u;
     float3 WorldNormal      = MaskedWorldNormal(Input);
+    float3 WorldPosition    = MaskedCameraWorldPosition(Input);
     float3 ViewPosition     = MaskedCameraViewPosition(Input);
-    float3 WorldPosition    = mul(GetInverseCameraView(), float4(ViewPosition, 1.0)).xyz;
     float3 WorldPositionExcludingOffsets = MaskedWorldPosNoWPO(Input, WorldPosition);
     float2 UV0              = Input.UV;
     float2 UV1              = MaskedUV1(Input);
@@ -33,7 +33,7 @@ bool MaskedVisKeep(FMaskedVertexOutput Input)
     $MATERIAL_INPUTS
 
     // Anchored in world space so the dithered edge holds still as the camera moves.
-    const bool bKeep = MaskedAlphaKeep(WorldPosition, length(ViewPosition), Material.Opacity, GetMaterialOpacityClip(MaterialIndex));
+    const bool bKeep = MaskedAlphaKeep(WorldPosition, distance(WorldPosition, GetCameraPosition()), Material.Opacity, GetMaterialOpacityClip(MaterialIndex));
 
     // A discarded texel never reaches shading, so a mask too blurry to pass its cutoff asks for sharper mips here or never would.
     const uint2 Pixel = uint2(Input.Position.xy);

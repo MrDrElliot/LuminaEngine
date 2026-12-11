@@ -309,6 +309,9 @@ namespace Lumina
 
         void RegisterAction(FEditorAction Action) { EditorActions.Add(Move(Action)); }
         const TVector<FEditorAction>& GetRegisteredActions() const { return EditorActions; }
+
+        // The active edit mode's keys, which win over the tool's own while the viewport is hovered.
+        virtual const TVector<FEditorAction>* GetModeActions() const { return nullptr; }
         void DrawActionMenu(const char* MenuLabel, const char* Category);
 
         FTransform GetCameraSpawnTransform(float DistanceForward = 5.0f) const;

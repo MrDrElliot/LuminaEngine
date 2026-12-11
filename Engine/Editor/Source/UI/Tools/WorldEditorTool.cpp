@@ -48,7 +48,7 @@
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "TerrainEditMode.h"
 #include "FoliageEditMode.h"
-#include "ModelingEditMode.h"
+#include "Modeling/ModelingEditMode.h"
 #include "SequencerEditMode.h"
 #include "World/Entity/Components/TerrainComponent.h"
 #include "World/Terrain/TerrainStore.h"
@@ -1279,6 +1279,24 @@ namespace Lumina
 
         World->GetDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
         World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
+    }
+
+    FModeGizmoSettings FWorldEditorTool::GetModeGizmoSettings() const
+    {
+        FModeGizmoSettings Settings;
+        Settings.Operation = GuizmoOp;
+        Settings.Space = GuizmoMode;
+        Settings.bSnap = bGuizmoSnapEnabled;
+        Settings.SnapTranslate = GuizmoSnapTranslate;
+        Settings.SnapRotate = GuizmoSnapRotate;
+        Settings.SnapScale = GuizmoSnapScale;
+        return Settings;
+    }
+
+    const TVector<FEditorAction>* FWorldEditorTool::GetModeActions() const
+    {
+        const IWorldEditorMode* Mode = GetActiveMode();
+        return Mode != nullptr ? Mode->GetActions() : nullptr;
     }
 
     IWorldEditorMode* FWorldEditorTool::GetActiveMode() const
@@ -4356,7 +4374,7 @@ namespace Lumina
         // How long the panel trusts its list of system classes, since gathering it configures every one of them.
         constexpr double kSystemListRefreshSeconds = 1.0;
 
-        // "CBlockoutSystem" reads as "Blockout", and a C# "Game.WaveSystem" as "Wave".
+        // "CModelSystem" reads as "Model", and a C# "Game.WaveSystem" as "Wave".
         FString FriendlySystemName(const FString& ClassName)
         {
             FStringView Name(ClassName);

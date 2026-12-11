@@ -171,6 +171,15 @@ public sealed class TargetAssembler
                 Log.Verbose("Plugin '{0}' is opt in and was turned on by name", Plugin.Name);
             }
 
+            // Only a plugin someone named goes on to fail its build, where the error says how to install what is missing.
+            bool bNamed = Override is true || TargetRules.EnabledPlugins.Contains(Plugin.Name, StringComparer.OrdinalIgnoreCase);
+            string? Missing = bNamed ? null : Plugin.FindMissingRequiredFile();
+            if (Missing is not null)
+            {
+                Log.Warning("Skipping plugin '{0}', since {1} is missing", Plugin.Name, Missing);
+                continue;
+            }
+
             if (!Plugin.SupportsPlatform(Info.Platform))
             {
                 Log.Verbose("Plugin '{0}' does not support {1}", Plugin.Name, Info.PlatformName);

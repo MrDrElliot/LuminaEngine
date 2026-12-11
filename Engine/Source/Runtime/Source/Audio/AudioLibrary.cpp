@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 
 #include "AudioLibrary.h"
 
@@ -142,15 +142,14 @@ namespace Lumina
         Audio::Context().SetAttenuation(Handle, Attenuation);
     }
 
-    void CAudioLibrary::SetOcclusion(SAudioHandle Handle, float Amount, float LowPassFrequency,
-        float VolumeAttenuation)
-    {
-        Audio::Context().SetOcclusion(Handle, Amount, LowPassFrequency, VolumeAttenuation);
-    }
-
     void CAudioLibrary::SetLowPassCutoff(SAudioHandle Handle, float CutoffHz)
     {
         Audio::Context().SetLowPassCutoff(Handle, CutoffHz);
+    }
+
+    void CAudioLibrary::SetHighPassCutoff(SAudioHandle Handle, float CutoffHz)
+    {
+        Audio::Context().SetHighPassCutoff(Handle, CutoffHz);
     }
 
     bool CAudioLibrary::SetGraphFloat(SAudioHandle Handle, const FName& Name, float Value)
@@ -213,14 +212,34 @@ namespace Lumina
         Audio::Context().SetBusReverbSend(SafeBus(Bus), SendLevel);
     }
 
-    void CAudioLibrary::SetReverbParams(float RoomSize, float Damping, float Width, float WetLevel)
+    void CAudioLibrary::SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel)
     {
-        FAudioReverbParams Params;
-        Params.RoomSize = RoomSize;
-        Params.Damping = Damping;
-        Params.Width = Width;
+        FAudioReverbParams Params = Audio::Context().GetReverbParams();
+        Params.DecayTime = DecayTime;
+        Params.HFDecayRatio = HFDecayRatio;
+        Params.PreDelay = PreDelay;
         Params.WetLevel = WetLevel;
         Audio::Context().SetReverbParams(Params);
+    }
+
+    void CAudioLibrary::SetOutputMode(EAudioOutputMode Mode)
+    {
+        Audio::Context().SetOutputMode(Mode);
+    }
+
+    EAudioOutputMode CAudioLibrary::GetOutputMode()
+    {
+        return Audio::Context().GetOutputMode();
+    }
+
+    void CAudioLibrary::SetDialogueDucking(float Decibels)
+    {
+        Audio::Context().SetDialogueDucking(Decibels);
+    }
+
+    uint32 CAudioLibrary::GetAudibleVoiceCount()
+    {
+        return Audio::Context().GetAudibleVoiceCount();
     }
 
     void CAudioLibrary::SetDopplerScale(float Scale)

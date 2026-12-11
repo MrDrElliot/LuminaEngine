@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "LuminaAudioContext.h"
 
 #include "AudioSource.h"
@@ -562,6 +562,7 @@ namespace Lumina
 			return SAudioHandle::Invalid();
 		}
 
+		TrackVoice(Handle, Play.Owner, Play.Params);
 		return Handle;
 	}
 
@@ -593,6 +594,7 @@ namespace Lumina
 			return SAudioHandle::Invalid();
 		}
 
+		TrackVoice(Handle, Play.Owner, Play.Params);
 		return Handle;
 	}
 
@@ -624,6 +626,7 @@ namespace Lumina
 			return SAudioHandle::Invalid();
 		}
 
+		TrackVoice(Handle, Play.Owner, Play.Params);
 		return Handle;
 	}
 
@@ -660,6 +663,7 @@ namespace Lumina
 			return SAudioHandle::Invalid();
 		}
 
+		TrackVoice(Handle, Play.Owner, Play.Params);
 		return Handle;
 	}
 
@@ -769,6 +773,7 @@ namespace Lumina
 
 	void FLuminaAudioContext::SetPosition(SAudioHandle Handle, FVector3 Position)
 	{
+		UpdateTracked(Handle, &Position, nullptr);
 		PostToMixer(FAudioCommand::MakeVector(EAudioCommandType::SetPosition, Handle, Position));
 	}
 
@@ -784,6 +789,7 @@ namespace Lumina
 
 	void FLuminaAudioContext::SetAttenuation(SAudioHandle Handle, const SAudioAttenuation& Attenuation)
 	{
+		UpdateTracked(Handle, nullptr, &Attenuation);
 		PostToMixer(FAudioCommand::MakeAttenuation(Handle, Attenuation));
 	}
 
@@ -812,18 +818,97 @@ namespace Lumina
 		PostToMixer(FAudioCommand::MakeSetPriority(Handle, Priority));
 	}
 
-	void FLuminaAudioContext::SetOcclusion(SAudioHandle Handle, float Amount, float LowPassFrequency, float VolumeAttenuation)
+	void FLuminaAudioContext::SetPropagation(SAudioHandle Handle, const FAudioPropagation& Propagation)
 	{
-		FAudioCommand Cmd = FAudioCommand::Make(EAudioCommandType::SetOcclusion, Handle);
-		Cmd.ValueA = Amount;
-		Cmd.ValueB = LowPassFrequency;
-		Cmd.ValueC = VolumeAttenuation;
-		PostToMixer(Cmd);
+		PostToMixer(FAudioCommand::MakePropagation(Handle, Propagation));
 	}
 
 	void FLuminaAudioContext::SetLowPassCutoff(SAudioHandle Handle, float CutoffHz)
 	{
 		PostToMixer(FAudioCommand::MakeFloat(EAudioCommandType::SetLowPassCutoff, Handle, CutoffHz));
+	}
+
+	void FLuminaAudioContext::SetHighPassCutoff(SAudioHandle Handle, float CutoffHz)
+	{
+		PostToMixer(FAudioCommand::MakeFloat(EAudioCommandType::SetHighPassCutoff, Handle, CutoffHz));
+	}
+
+	void FLuminaAudioContext::TrackVoice(SAudioHandle Handle, uint64 Owner, const SAudioPlayParams& Params)
+	{
+		const bool bTraced = Params.bSpatialized && Params.Occlusion.bEnabled && Params.Attenuation.Positioning == EAudioPositioning::Absolute;
+
+		FScopeLock Lock(TracedLock);
+		FTracedSlot& Slot = TracedSlots[Handle.Index];
+		Slot.bTraced = bTraced;
+		Slot.Voice.Handle = Handle;
+		Slot.Voice.Owner = Owner;
+		Slot.Voice.Position = Params.Position;
+		Slot.Voice.SourceRadius = Params.Attenuation.SourceRadius;
+		Slot.Voice.MaxDistance = Params.Attenuation.MaxDistance;
+		Slot.Voice.Occlusion = Params.Occlusion;
+		Slot.Voice.EmitterEntity = Params.EmitterEntity;
+	}
+
+	void FLuminaAudioContext::UpdateTracked(SAudioHandle Handle, const FVector3* Position, const SAudioAttenuation* Attenuation)
+	{
+		if (!Handle.IsValid() || Handle.Index >= MaxVoiceSlots)
+		{
+			return;
+		}
+
+		FScopeLock Lock(TracedLock);
+		FTracedSlot& Slot = TracedSlots[Handle.Index];
+		if (!Slot.bTraced || Slot.Voice.Handle.Generation != Handle.Generation)
+		{
+			return;
+		}
+
+		if (Position != nullptr)
+		{
+			Slot.Voice.Position = *Position;
+		}
+		if (Attenuation != nullptr)
+		{
+			Slot.Voice.SourceRadius = Attenuation->SourceRadius;
+			Slot.Voice.MaxDistance = Attenuation->MaxDistance;
+		}
+	}
+
+	void FLuminaAudioContext::GatherTracedVoices(uint64 Owner, TVector<FAudioTracedVoice>& OutVoices) const
+	{
+		OutVoices.Reset();
+
+		FScopeLock Lock(TracedLock);
+		for (uint32 i = 0; i < MaxVoiceSlots; ++i)
+		{
+			const FTracedSlot& Slot = TracedSlots[i];
+			if (!Slot.bTraced || Slot.Voice.Owner != Owner)
+			{
+				continue;
+			}
+
+			if (SlotGeneration[i].load(Atomic::MemoryOrderRelaxed) != Slot.Voice.Handle.Generation
+				|| SlotState[i].load(Atomic::MemoryOrderRelaxed) == (uint8)EAudioVoiceState::Free)
+			{
+				continue;
+			}
+
+			OutVoices.Add(Slot.Voice);
+		}
+	}
+
+	bool FLuminaAudioContext::GetListenerPose(uint32 ListenerIndex, FVector3& OutPosition, FQuat& OutRotation) const
+	{
+		if (ListenerIndex >= FAudioMixer::MaxListeners)
+		{
+			return false;
+		}
+
+		FScopeLock Lock(TracedLock);
+		const FListenerPose& Pose = ListenerPoses[ListenerIndex];
+		OutPosition = Pose.Position;
+		OutRotation = Pose.Rotation;
+		return Pose.bSet;
 	}
 
 	void FLuminaAudioContext::FadeTo(SAudioHandle Handle, float Volume, float Seconds)
@@ -872,6 +957,11 @@ namespace Lumina
 		if (!IsOwnerAudible(VoiceOwner.load(Atomic::MemoryOrderRelaxed)))
 		{
 			return;
+		}
+		if (ListenerIndex < FAudioMixer::MaxListeners)
+		{
+			FScopeLock Lock(TracedLock);
+			ListenerPoses[ListenerIndex] = FListenerPose{ Position, Rotation, true };
 		}
 		PostToMixer(FAudioCommand::MakeUpdateListener(ListenerIndex, Position, Rotation, Velocity));
 	}
@@ -957,7 +1047,6 @@ namespace Lumina
 	{
 		const uint32 Clamped = Math::Clamp(MaxVoices, 1u, MaxVoiceSlots);
 		MaxActiveVoices.store(Clamped, Atomic::MemoryOrderRelaxed);
-		Mixer.SetMaxVoiceCount(Clamped);
 	}
 
 	void FLuminaAudioContext::ApplyDeviceConfig(uint32 SampleRate, uint32 Channels, uint32 PeriodFrames)

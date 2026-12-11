@@ -54,9 +54,8 @@ FVisVertexContext LoadVisVertexContext(FMeshletRef Ref)
 }
 
 // Both entry points emit their vertices through this, so the mesh and vertex paths place geometry identically.
-FVisVertexOutput VisBufferVertex(FMeshletRef Ref, uint LocalVertex, FVisVertexContext Ctx)
+FVisVertexOutput VisBufferVertex(FMeshletRef Ref, FVertexData VertexData, FVisVertexContext Ctx)
 {
-    FVertexData VertexData = LoadMeshletVertexData(Ref, LocalVertex);
     FMeshletWorldVertex W  = TransformMeshletVertex(VertexData, Ctx.ModelMatrix, Ctx.NormalMatrix);
 
     float4 WorldPos = float4(W.WorldPos, 1.0);
@@ -114,14 +113,22 @@ void MeshMain(
         // Every workgroup-uniform load is issued before the vertex fetch so they are in flight together.
         const FVisVertexContext Ctx = LoadVisVertexContext(Ref);
 
+        // Every vertex a lane owns is fetched before any is transformed, so their load chains overlap instead of running back to back.
+        FVertexData VertexData[MESHLET_VERT_ITERS];
         [ForceUnroll]
         for (uint v = 0; v < MESHLET_VERT_ITERS; ++v)
         {
-            // The export index must stay affine in the lane or every export goes through LDS; the load clamps so all lanes stay active for the shuffle.
-            const uint StoreSlot = ThreadID + v * MESHLET_MESH_GROUP_SIZE;
-            const uint LoadSlot  = min(StoreSlot, VertCount - 1u);
+            // The load clamps so all lanes stay active for the shuffle.
+            VertexData[v] = LoadMeshletVertexData(Ref, min(ThreadID + v * MESHLET_MESH_GROUP_SIZE, VertCount - 1u));
+        }
 
-            const FVisVertexOutput VOut = VisBufferVertex(Ref, LoadSlot, Ctx);
+        [ForceUnroll]
+        for (uint v = 0; v < MESHLET_VERT_ITERS; ++v)
+        {
+            // The export index must stay affine in the lane or every export goes through LDS.
+            const uint StoreSlot = ThreadID + v * MESHLET_MESH_GROUP_SIZE;
+
+            const FVisVertexOutput VOut = VisBufferVertex(Ref, VertexData[v], Ctx);
             Clip[v] = VOut.Position;
 
             // Clamped lanes skip the store but still write Clip[], which the shuffle reads by lane.
@@ -181,7 +188,7 @@ FVisVertexStageOutput VertexMain(uint VertexIndex   : SV_VulkanVertexID,
     Out.VisID = PackVisID(VisSlot, Corner.TriIdx);
     if (Corner.bValid && VisSlot < VISBUFFER_MAX_MESHLET_SLOTS)
     {
-        Out.Vertex = VisBufferVertex(Corner.Ref, Corner.LocalVertex, LoadVisVertexContext(Corner.Ref));
+        Out.Vertex = VisBufferVertex(Corner.Ref, LoadMeshletVertexData(Corner.Ref, Corner.LocalVertex), LoadVisVertexContext(Corner.Ref));
     }
     return Out;
 }

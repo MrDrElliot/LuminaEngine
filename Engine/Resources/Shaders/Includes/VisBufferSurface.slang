@@ -402,7 +402,7 @@ FVisSurface ReconstructVisSurfaceNoWPO(FVisTriangle T, uint2 Texel, float2 Scree
 
     FMeshletWorldVertex W[3];
     float3 WorldPos[3];
-    [unroll]
+    [ForceUnroll]
     for (int k = 0; k < 3; ++k)
     {
         W[k]        = TransformMeshletVertex(LoadMeshletVertexData(T.Ref, T.Tri[k], true), ModelMatrix, NormalMatrixWS);
@@ -418,7 +418,7 @@ void TerrainVisWorldVertices(FTerrainVisTriangle T, out FMeshletWorldVertex W[3]
     const FTerrainRenderParams Params  = GetTerrainParams();
     const uint3                Corners = TerrainTriangleCorners(T.Tri);
     FTerrainPage Cache = (FTerrainPage)0;
-    [unroll]
+    [ForceUnroll]
     for (int k = 0; k < 3; ++k)
     {
         const FTerrainVertex V = TerrainNodeVertex(Params, T.Node, Corners[k], Cache);

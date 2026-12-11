@@ -110,6 +110,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Physics")
         bool bCollideWithCharacters = true;
 
+        // Dynamic bodies no heavier than this never block the mover, so the capsule wades through them as through a ball pit, and 0 turns it off.
+        PROPERTY(Editable, Category = "Physics", Units = "kg", ClampMin = 0.0f)
+        float WadeThroughMass = 0.0f;
+
         // Characters within the world's CharacterLODDistance of this one stay exact, so mark players and whatever gameplay queries around.
         PROPERTY(Editable, Category = "Physics")
         bool bLODRelevanceSource = false;

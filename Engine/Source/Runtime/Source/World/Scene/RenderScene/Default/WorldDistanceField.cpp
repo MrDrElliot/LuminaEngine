@@ -47,7 +47,9 @@ namespace Lumina
         const EInstanceFlags Flags = (EInstanceFlags)((Entry.DrawIDAndFlags >> 16u) & 0xFFFFu);
         return EnumHasAllFlags(Flags, EInstanceFlags::Active | EInstanceFlags::HasGeometry | EInstanceFlags::CastShadow | EInstanceFlags::HasDistanceField)
             && !EnumHasAnyFlags(Flags, EInstanceFlags::Skinned)
-            && WorldDistanceFieldInternal::IsUsableSphere(Entry.SphereBounds);
+            && WorldDistanceFieldInternal::IsUsableSphere(Entry.SphereBounds)
+            // Too small for even the finest level to merge, so tracing it as a mover would add what a still copy never shows.
+            && Entry.SphereBounds.w >= MinCasterRadius(0u);
     }
 
     uint32 FWorldDistanceField::SlotOf(const FIntVector3& Brick)

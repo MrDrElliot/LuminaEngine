@@ -152,7 +152,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
 
     // The phase per octave is fixed along the ray, so it is weighed once here rather than per sample.
     float OctavePhase[kScatterOctaves];
-    [unroll]
+    [ForceUnroll]
     for (uint o = 0u; o < kScatterOctaves; ++o)
     {
         const float Eccentricity = pow(kOctaveEccentricity, float(o));
@@ -263,7 +263,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         }
 
         float SunScatter = 0.0;
-        [unroll]
+        [ForceUnroll]
         for (uint o = 0u; o < kScatterOctaves; ++o)
         {
             SunScatter += OctavePhase[o] * exp(-SunDepth * pow(kOctaveExtinction, float(o)));

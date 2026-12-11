@@ -9,8 +9,8 @@ struct FData
     FTexture2D   Depth;
     FTexture2D   Velocity;
     FTexture2D   History;
+    // Also next frame's history, which is why one write serves both.
     FRWTexture2D Output;
-    FRWTexture2D HistoryOut;
     uint2        RenderSize;
     uint2        DisplaySize;
     float2       JitterUV;
@@ -18,6 +18,7 @@ struct FData
     float        ClipGamma;
     float        MinCurrentWeight;
     uint         _Pad0;
+    uint         _Pad1;
 };
 FData* Pass() { return GetPassArgs<FData>(); }
 
@@ -94,16 +95,26 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     float  ClosestDepth = -1.0;
     int2   ClosestTexel = clamp(Base, int2(0, 0), MaxTexel);
 
-    [unroll]
-    for (int y = -1; y <= 1; ++y)
+    // The Gaussian separates by axis, so six exponentials weigh all nine samples.
+    int2   Texels[3];
+    float2 AxisWeights[3];
+    [ForceUnroll]
+    for (int i = 0; i < 3; ++i)
     {
-        [unroll]
-        for (int x = -1; x <= 1; ++x)
+        Texels[i]           = clamp(Base + (i - 1), int2(0, 0), MaxTexel);
+        const float2 Offset = float2(Texels[i]) + 0.5 - JitterPixels - RenderPos;
+        AxisWeights[i]      = exp(-kSampleFalloff * Offset * Offset);
+    }
+
+    [ForceUnroll]
+    for (int y = 0; y < 3; ++y)
+    {
+        [ForceUnroll]
+        for (int x = 0; x < 3; ++x)
         {
-            const int2   Texel  = clamp(Base + int2(x, y), int2(0, 0), MaxTexel);
+            const int2   Texel  = int2(Texels[x].x, Texels[y].y);
             const float3 Sample = ToneWeight(Sanitize(P.Color.Load(Texel).rgb));
-            const float2 Offset = float2(Texel) + 0.5 - JitterPixels - RenderPos;
-            const float  Weight = exp(-kSampleFalloff * dot(Offset, Offset));
+            const float  Weight = AxisWeights[x].x * AxisWeights[y].y;
 
             Filtered  += Sample * Weight;
             WeightSum += Weight;
@@ -152,6 +163,5 @@ void ComputeMain(uint3 Tid : SV_DispatchThreadID)
     }
 
     const float4 Final = float4(InverseToneWeight(YCoCgToRGB(Result)), 1.0);
-    P.Output[Tid.xy]     = Final;
-    P.HistoryOut[Tid.xy] = Final;
+    P.Output[Tid.xy] = Final;
 }

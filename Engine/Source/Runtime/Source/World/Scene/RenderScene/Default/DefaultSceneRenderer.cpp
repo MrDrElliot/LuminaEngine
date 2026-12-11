@@ -1181,6 +1181,18 @@ namespace Lumina
         return Parity == 0u ? ENamedImage::TemporalHistoryB : ENamedImage::TemporalHistoryA;
     }
 
+    FDefaultSceneRenderer::ENamedImage FDefaultSceneRenderer::GetTemporalAAWrittenImage() const
+    {
+        const uint32 Parity = CurrentView != nullptr ? (CurrentView->TemporalFrameIndex & 1u) : 0u;
+        return Parity == 0u ? ENamedImage::TemporalAAHistoryA : ENamedImage::TemporalAAHistoryB;
+    }
+
+    FDefaultSceneRenderer::ENamedImage FDefaultSceneRenderer::GetTemporalAAReadImage() const
+    {
+        const uint32 Parity = CurrentView != nullptr ? (CurrentView->TemporalFrameIndex & 1u) : 0u;
+        return Parity == 0u ? ENamedImage::TemporalAAHistoryB : ENamedImage::TemporalAAHistoryA;
+    }
+
     FVector2 FDefaultSceneRenderer::GetTemporalJitterNDC(const FSceneView& View, uint32 FrameIndex)
     {
         if (View.Size.x == 0 || View.Size.y == 0)
@@ -1729,7 +1741,7 @@ namespace Lumina
         {
             View.bTemporalHistoryValid = false;
         }
-        Want(ENamedImage::UpscaledHDR,      IsUpscalingView(View), /*bMipUAVs*/ true);
+        Want(ENamedImage::UpscaledHDR,      IsUpscalingView(View) && !bBuiltInTAA, /*bMipUAVs*/ true);
 
         const bool bGTAO = IsGTAOEnabled();
         Want(ENamedImage::GTAOWorkingDepth, bGTAO, /*bMipUAVs*/ true);

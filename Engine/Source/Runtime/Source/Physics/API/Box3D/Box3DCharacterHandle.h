@@ -59,6 +59,7 @@ namespace Lumina
         float       MaxStrength = 100.0f;
         float       Mass = 70.0f;
         int32       MaxCollisionIterations = 8;
+        float       WadeThroughMass = 0.0f;
         bool        bCollideWithCharacters = true;
         bool        bLODRelevanceSource = false;
 

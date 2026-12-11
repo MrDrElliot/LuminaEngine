@@ -173,7 +173,7 @@ bool IsProxySized(float3 Center, float Radius, float3 Position, float Transition
 static const float kClusterReachSlack = 1.25;
 
 // The slots of a cluster surface that can hold part of this view's cut, x the first and y the last.
-uint2 SelectClusterSlotRange(FSurfaceDesc Desc, FCullView View, float4 SphereBounds, float MaxScale)
+uint2 SelectClusterSlotRange(FSurfaceDesc* Desc, FCullView View, float4 SphereBounds, float MaxScale)
 {
     const uint NumSlots = min(Desc.NumLODs, (uint)MESHLET_MAX_LODS);
     if (NumSlots <= 1u || View.LODErrorScale <= 0.0)
@@ -272,7 +272,7 @@ bool IsMeshletRunCulled(FMeshletHeader* Header, uint Run, FCullView View, float4
     return Lod.ParentError * ErrorScale <= NearReach;
 }
 
-uint2 SelectViewMeshletRange(FSurfaceDesc Desc, FCullView View, float4 SphereBounds, float MaxScale)
+uint2 SelectViewMeshletRange(FSurfaceDesc* Desc, FCullView View, float4 SphereBounds, float MaxScale)
 {
     const uint2 Slots = SelectClusterSlotRange(Desc, View, SphereBounds, MaxScale);
     const uint  Begin = Desc.LODMeshletOffset[Slots.x];

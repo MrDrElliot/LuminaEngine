@@ -136,6 +136,9 @@ public sealed class PluginDescriptor
 
     public List<PluginModuleEntry> Modules { get; set; } = new();
 
+    /// <summary>Files relative to the plugin root that it cannot build without, such as an SDK each developer installs.</summary>
+    public List<string> RequiredFiles { get; set; } = new();
+
     /// <summary>Absolute path of the .lplugin file.</summary>
     [JsonIgnore]
     public string DescriptorFile { get; set; } = string.Empty;
@@ -149,6 +152,14 @@ public sealed class PluginDescriptor
 
     [JsonIgnore]
     public string BinariesDirectory => Path.Combine(RootDirectory, "Binaries");
+
+    /// <summary>The first RequiredFiles entry missing on disk, or null when the plugin has everything it needs to build.</summary>
+    public string? FindMissingRequiredFile()
+    {
+        return RequiredFiles
+            .Select(Relative => Path.GetFullPath(Path.Combine(RootDirectory, Relative)))
+            .FirstOrDefault(Full => !File.Exists(Full));
+    }
 
     /// <summary>SupportedPlatforms holds system names without architecture, matching LUMINA_SYSTEM_NAME exactly.</summary>
     public bool SupportsPlatform(BuildPlatform Platform)

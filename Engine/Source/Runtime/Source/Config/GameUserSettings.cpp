@@ -230,7 +230,7 @@ namespace Lumina
         HDRPaperWhiteNits = 0.0f;
         SetOverallQuality(EQualityLevel::Default);
         bOverrideAntiAliasing = false;
-        AntiAliasing = EAntiAliasingMethod::TAA;
+        AntiAliasing = EAntiAliasingMethod::SMAA;
         RenderResolution = ERenderResolution::Native;
         ScreenPercentage = 100.0f;
         Input = SPlayerInputSettings();

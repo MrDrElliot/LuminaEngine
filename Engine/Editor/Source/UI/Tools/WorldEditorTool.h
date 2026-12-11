@@ -78,6 +78,11 @@ namespace Lumina
         void BeginModeObjectTransaction(CObject* Object, const FObjectSnapshotCommand::FSerializer& Serializer) override;
         void RunModeObjectTransaction(const char* Name, CObject* Object, const FObjectSnapshotCommand::FSerializer& Serializer, const TFunction<void()>& Edit) override { RunObjectTransacted(FName(Name), Object, Edit, Serializer); }
         void RecordModeCommand(TUniquePtr<IUndoableCommand> Command) override { RecordCommand(Move(Command)); }
+        void BeginModeComponentTransaction(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override { BeginComponentTransaction(Entities, ComponentType); }
+        void AbortModeTransaction() override { AbortTransaction(); }
+        FModeGizmoSettings GetModeGizmoSettings() const override;
+        void SetModeGizmoHovered(bool bHovered) override { GetCameraState().bGizmoHovered = bHovered; }
+        const TVector<FEditorAction>* GetModeActions() const override;
         ECS::FEntity GetModeSelectionFocus() const override { return GetLastSelectedEntity(); }
         void SetModeSelection(ECS::FEntity Entity) override { SetSingleSelectedEntity(Entity); }
 

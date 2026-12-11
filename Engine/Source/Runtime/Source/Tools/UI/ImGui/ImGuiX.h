@@ -47,9 +47,14 @@ namespace Lumina::ImGuiX
     RUNTIME_API void TextTooltip_Internal(FStringView String);
     RUNTIME_API void TextColoredUnformatted(const ImVec4& Color, const FFixedString& String);
 
+    // Formatting waits for the hover, since most of these sit on items nobody is pointing at.
     template<typename... TArgs>
     void TextTooltip(Fmt::TFormatString<std::decay_t<TArgs>...> Fmt, TArgs&&... Args)
     {
+        if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        {
+            return;
+        }
         FFixedString Buffer;
         AppendFormat(Buffer, Fmt, std::forward<TArgs>(Args)...);
         TextTooltip_Internal(Buffer);
@@ -61,6 +66,10 @@ namespace Lumina::ImGuiX
     template<typename... TArgs>
     void WrappedTooltip(Fmt::TFormatString<std::decay_t<TArgs>...> Fmt, TArgs&&... Args)
     {
+        if (!ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        {
+            return;
+        }
         FFixedString Buffer;
         AppendFormat(Buffer, Fmt, std::forward<TArgs>(Args)...);
         WrappedTooltip_Internal(Buffer);

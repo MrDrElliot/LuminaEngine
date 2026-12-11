@@ -1,7 +1,8 @@
-#pragma once
+﻿#pragma once
 
 #include "Audio/AudioTypes.h"
 #include "Containers/Name.h"
+#include "Core/Math/TransformFwd.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "AudioVolumeComponent.generated.h"
@@ -16,6 +17,9 @@ namespace Lumina
 		Box,
 		Sphere,
 	};
+
+	// How far inside a box or sphere Listener stands, as a 0 to 1 weight that reaches one at BlendDistance deep.
+	RUNTIME_API float AudioVolumeWeight(EAudioVolumeShape Shape, const FVector3& Extent, float Radius, float BlendDistance, const FTransform& World, const FVector3& Listener);
 
 	// A region that plays a sound while the listener is inside it and fades it in and out at the edge.
 	REFLECT(Component, Category = "Audio")

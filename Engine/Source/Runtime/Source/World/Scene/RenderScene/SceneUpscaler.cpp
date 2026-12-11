@@ -88,7 +88,7 @@ namespace Lumina
                 return (EAntiAliasingMethod)Override;
             }
             const CRendererSettings* Settings = GetDefault<CRendererSettings>();
-            return Settings != nullptr ? Settings->AntiAliasing : EAntiAliasingMethod::TAA;
+            return Settings != nullptr ? Settings->AntiAliasing : EAntiAliasingMethod::SMAA;
         }
 
         bool IsTemporal(EAntiAliasingMethod Method)

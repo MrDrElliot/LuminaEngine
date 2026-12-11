@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "AudioTypes.h"
 #include "Containers/Vector.h"
@@ -30,6 +30,8 @@ namespace Lumina
 		virtual uint64 GetCursor() const { return 0; }
 
 		virtual void Seek(uint64 Frame) { (void)Frame; }
+		// Moves past NumFrames without producing them and returns how many there were, so a silent voice keeps its place.
+		virtual uint32 Skip(uint32 NumFrames);
 		virtual void SetLooping(bool bInLooping) { (void)bInLooping; }
 
 		// False for generated sources, which have no timeline to scrub and are never auto-collected.
@@ -56,6 +58,7 @@ namespace Lumina
 		uint64 GetCursor() const override { return Cursor; }
 
 		void Seek(uint64 Frame) override;
+		uint32 Skip(uint32 NumFrames) override;
 		void SetLooping(bool bInLooping) override { bLooping = bInLooping; }
 		bool IsSeekable() const override { return true; }
 

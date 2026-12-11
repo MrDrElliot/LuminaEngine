@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "AudioTypes.h"
 #include "Containers/String.h"
@@ -97,6 +97,18 @@ namespace Lumina
 		{
 			FAudioCommand Cmd = Make(EAudioCommandType::SetBus, Handle);
 			Cmd.Bus = Bus;
+			return Cmd;
+		}
+
+		static FAudioCommand MakePropagation(SAudioHandle Handle, const FAudioPropagation& Propagation)
+		{
+			FAudioCommand Cmd = Make(EAudioCommandType::SetPropagation, Handle);
+			Cmd.ValueA  = Propagation.DirectGain;
+			Cmd.ValueB  = Propagation.CutoffHz;
+			Cmd.ValueC  = Propagation.ReverbScale;
+			Cmd.bValue  = Propagation.bRedirected;
+			Cmd.Vector  = Propagation.ApparentPosition;
+			Cmd.VectorB = FVector3(Propagation.PathLength, 0.0f, 0.0f);
 			return Cmd;
 		}
 

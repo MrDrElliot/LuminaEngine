@@ -1,4 +1,4 @@
-using Lumina;
+﻿using Lumina;
 
 namespace LuminaSharp;
 
@@ -64,10 +64,7 @@ public readonly struct PlayingSound
     public bool Paused { set => CAudioLibrary.SetPaused(Handle, value); }
     public EAudioBus Bus { set => CAudioLibrary.SetBus(Handle, value); }
     public float LowPassCutoff { set => CAudioLibrary.SetLowPassCutoff(Handle, value); }
-
-    /// Amount runs from 0 for a clear line of sight to 1 for fully blocked.
-    public void SetOcclusion(float Amount, float LowPassFrequency = 700.0f, float VolumeAttenuation = 0.5f)
-        => CAudioLibrary.SetOcclusion(Handle, Amount, LowPassFrequency, VolumeAttenuation);
+    public float HighPassCutoff { set => CAudioLibrary.SetHighPassCutoff(Handle, value); }
 
     public void SetAttenuation(SAudioAttenuation Attenuation) => CAudioLibrary.SetAttenuation(Handle, Attenuation);
 

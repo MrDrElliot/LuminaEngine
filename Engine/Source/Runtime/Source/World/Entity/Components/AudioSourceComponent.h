@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Assets/AssetTypes/Audio/SoundAttenuation.h"
 #include "Audio/AudioTypes.h"
@@ -96,16 +96,13 @@ namespace Lumina
 		bool bLoopingDirty = false;
 		bool bAttenuationDirty = false;
 
-		// Occlusion state owned by the audio system.
-		float OcclusionTarget = 0.0f;
-		float OcclusionCurrent = 0.0f;
-		float OcclusionTraceTimer = 0.0f;
 
 		// Last count this component observed per watched trigger output, so a fire is reported once.
 		TVector<TPair<FName, uint32>> TriggerOutputCursors;
 
 		// Refreshed by CAudioSystem, since a deferred Play needs somewhere to spawn the voice.
 		FVector3 LastPosition = FVector3(0.0f);
+		uint32 EmitterEntity = Constants::kIndexNoneU32;
 
 
 		FUNCTION()

@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "Memory/MemoryTracking.h"
 #include "AudioContext.h"
 
@@ -92,12 +92,11 @@ namespace Lumina
 		Audio::Context().SetMaxVoiceCount(Settings->MaxVoices);
 		Audio::Context().SetVolumeSmoothing(Settings->VolumeSmoothingMs);
 
-		FAudioReverbParams Reverb;
-		Reverb.RoomSize = Settings->ReverbRoomSize;
-		Reverb.Damping  = Settings->ReverbDamping;
-		Reverb.Width    = Settings->ReverbWidth;
-		Reverb.WetLevel = Settings->ReverbWetLevel;
-		Audio::Context().SetReverbParams(Reverb);
+		Audio::Context().SetMaxAudibleVoices(Settings->MaxAudibleVoices);
+		Audio::Context().SetOutputMode(Settings->OutputMode);
+		Audio::Context().SetResamplerQuality(Settings->ResamplerQuality);
+		Audio::Context().SetDialogueDucking(Settings->DialogueDuckingDecibels);
+		Audio::Context().SetReverbParams(Settings->MakeReverbParams());
 
 		Audio::Context().ApplyDeviceConfig(Settings->SampleRate, Settings->Channels, Settings->PeriodFrames);
 	}

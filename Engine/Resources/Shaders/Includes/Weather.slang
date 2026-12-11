@@ -114,7 +114,8 @@ FRainGroundShape RainGroundShape(FWeatherData W, float3 WorldPos)
 
     float3 Points[5];
     const float2 Offsets[5] = { float2(0.0, 0.0), float2(-1.0, 0.0), float2(1.0, 0.0), float2(0.0, -1.0), float2(0.0, 1.0) };
-    [unroll]
+    // Unrolled in Slang, so Points is indexed by constants and never spills to local memory.
+    [ForceUnroll]
     for (int i = 0; i < 5; ++i)
     {
         const float2 SampleUV = UV + Offsets[i] * Step;

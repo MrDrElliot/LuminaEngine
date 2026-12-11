@@ -29,10 +29,10 @@ static const float3 kLevelTints[kWorldDFLevels] =
 // Read on the level that answered, so the gradient never mixes two resolutions.
 float3 FieldNormal(FWorldDistanceField* Field, float3 P, uint Level)
 {
-    const float E = Field.VoxelSize(Level) * 0.5;
-    const float3 Gradient = float3(Field.SampleLevel(Level, P + float3(E, 0.0, 0.0)) - Field.SampleLevel(Level, P - float3(E, 0.0, 0.0)),
-                                   Field.SampleLevel(Level, P + float3(0.0, E, 0.0)) - Field.SampleLevel(Level, P - float3(0.0, E, 0.0)),
-                                   Field.SampleLevel(Level, P + float3(0.0, 0.0, E)) - Field.SampleLevel(Level, P - float3(0.0, 0.0, E)));
+    const float E = WorldDFVoxelSize(Field, Level) * 0.5;
+    const float3 Gradient = float3(WorldDFSampleLevel(Field, Level, P + float3(E, 0.0, 0.0)) - WorldDFSampleLevel(Field, Level, P - float3(E, 0.0, 0.0)),
+                                   WorldDFSampleLevel(Field, Level, P + float3(0.0, E, 0.0)) - WorldDFSampleLevel(Field, Level, P - float3(0.0, E, 0.0)),
+                                   WorldDFSampleLevel(Field, Level, P + float3(0.0, 0.0, E)) - WorldDFSampleLevel(Field, Level, P - float3(0.0, 0.0, E)));
     return dot(Gradient, Gradient) > 1e-12 ? normalize(Gradient) : float3(0.0, 1.0, 0.0);
 }
 
@@ -61,12 +61,12 @@ float4 FragmentMain(FragmentInput In) : SV_Target0
     {
         const float3 P = Origin + Dir * t;
         uint Level = 0u;
-        const float Distance = Field.Sample(P, Level);
+        const float Distance = WorldDFSample(Field, P, Level);
         if (Level >= kWorldDFLevels)
         {
             break;
         }
-        const float Voxel = Field.VoxelSize(Level);
+        const float Voxel = WorldDFVoxelSize(Field, Level);
         if (Distance < kHitVoxels * Voxel)
         {
             const float3 N     = FieldNormal(Field, P, Level);

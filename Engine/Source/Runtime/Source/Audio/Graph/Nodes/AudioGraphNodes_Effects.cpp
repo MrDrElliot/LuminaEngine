@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 
 #include "Audio/AudioReverb.h"
 #include "Audio/Graph/AudioGraphNodeBuilder.h"
@@ -48,12 +48,27 @@ namespace Lumina
 
             void Execute(const FAudioGraphBlockContext& Context) override
             {
-                FAudioReverbParams Settings;
-                Settings.RoomSize = Math::Clamp(*RoomSizeIn, 0.0f, 1.0f);
-                Settings.Damping  = Math::Clamp(*DampingIn, 0.0f, 1.0f);
-                Settings.Width    = Math::Clamp(*WidthIn, 0.0f, 1.0f);
-                Settings.WetLevel = Math::Max(*WetIn, 0.0f);
-                Reverb.SetParams(Settings);
+                const float RoomSize = Math::Clamp(*RoomSizeIn, 0.0f, 1.0f);
+                const float Damping  = Math::Clamp(*DampingIn, 0.0f, 1.0f);
+                const float Width    = Math::Clamp(*WidthIn, 0.0f, 1.0f);
+                const float Wet      = Math::Max(*WetIn, 0.0f);
+                if (RoomSize != LastRoomSize || Damping != LastDamping || Width != LastWidth || Wet != LastWet)
+                {
+                    LastRoomSize = RoomSize;
+                    LastDamping = Damping;
+                    LastWidth = Width;
+                    LastWet = Wet;
+
+                    // A room size of 0 is a closet at 0.3 s and 1 a cathedral at 9 s, spaced evenly by ear.
+                    FAudioReverbParams Settings;
+                    Settings.DecayTime    = 0.3f * Math::Exp(RoomSize * kRoomSizeDecaySpan);
+                    Settings.Size         = 0.5f + RoomSize;
+                    Settings.HFDecayRatio = 1.0f - 0.85f * Damping;
+                    Settings.PreDelay     = 0.01f + 0.03f * RoomSize;
+                    Settings.Width        = Width;
+                    Settings.WetLevel     = Wet;
+                    Reverb.SetParams(Settings);
+                }
 
                 for (uint32 Frame = 0; Frame < Context.NumFrames; ++Frame)
                 {
@@ -82,6 +97,13 @@ namespace Lumina
             const float* DryIn;
             float*       OutLeft;
             float*       OutRight;
+
+            static constexpr float kRoomSizeDecaySpan = 3.4012f;
+
+            float LastRoomSize = -1.0f;
+            float LastDamping = -1.0f;
+            float LastWidth = -1.0f;
+            float LastWet = -1.0f;
 
             FAudioReverb Reverb;
             float        Interleaved[kAudioGraphBlockFrames * 2] = {};

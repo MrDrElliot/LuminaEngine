@@ -29,6 +29,9 @@ float SampleWorkingDepth(float2 UV, float MipLevel)
     return Pass().WorkingDepth.SampleLevel(Samplers::PointClamp, UV, MipLevel).x;
 }
 
+// GGTAOStepsPerSlice in SceneRendererInternal.h never asks for more.
+static const uint kMaxStepsPerSlice = 3u;
+
 // Total occlusion is never right for a pixel the camera can see, and it wrecks the denoise weights.
 static const float kMinVisibility = 0.03;
 
@@ -88,7 +91,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float MinS = XE_GTAO_PIXEL_TOO_CLOSE / ScreenspaceRadius;
 
     const uint SliceCount    = max(Pass().SliceCount, 1u);
-    const uint StepsPerSlice = max(Pass().StepsPerSlice, 1u);
+    const uint StepsPerSlice = clamp(Pass().StepsPerSlice, 1u, kMaxStepsPerSlice);
 
     // Fades the effect out where the footprint is only a few pixels wide, matching the reference.
     float Visibility = saturate((10.0 - ScreenspaceRadius) / 100.0) * 0.5;
@@ -103,22 +106,26 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         float HorizonCos0 = S.LowHorizonCos0;
         float HorizonCos1 = S.LowHorizonCos1;
 
-        [loop]
-        for (uint Step = 0; Step < StepsPerSlice; ++Step)
+        // Unrolled to the most any quality asks for with no break, which crashed the NVIDIA compiler, so every step's fetches overlap.
+        [ForceUnroll]
+        for (uint Step = 0; Step < kMaxStepsPerSlice; ++Step)
         {
-            const float Distance = XeGTAO_StepDistance(Slice, Step, StepsPerSlice, NoiseSample, Pass().SampleDistributionPower, MinS);
+            if (Step < StepsPerSlice)
+            {
+                const float Distance = XeGTAO_StepDistance(Slice, Step, StepsPerSlice, NoiseSample, Pass().SampleDistributionPower, MinS);
 
-            float MipLevel;
-            const float2 SampleOffset = XeGTAO_StepOffsetUV(V, S, Distance, Pass().DepthMIPSamplingOffset, MipLevel);
+                float MipLevel;
+                const float2 SampleOffset = XeGTAO_StepOffsetUV(V, S, Distance, Pass().DepthMIPSamplingOffset, MipLevel);
 
-            const float2 SampleUV0 = ScreenUV + SampleOffset;
-            const float2 SampleUV1 = ScreenUV - SampleOffset;
+                const float2 SampleUV0 = ScreenUV + SampleOffset;
+                const float2 SampleUV1 = ScreenUV - SampleOffset;
 
-            const float3 SamplePos0 = XeGTAO_ComputeViewspacePosition(V, SampleUV0, SampleWorkingDepth(SampleUV0, MipLevel));
-            const float3 SamplePos1 = XeGTAO_ComputeViewspacePosition(V, SampleUV1, SampleWorkingDepth(SampleUV1, MipLevel));
+                const float3 SamplePos0 = XeGTAO_ComputeViewspacePosition(V, SampleUV0, SampleWorkingDepth(SampleUV0, MipLevel));
+                const float3 SamplePos1 = XeGTAO_ComputeViewspacePosition(V, SampleUV1, SampleWorkingDepth(SampleUV1, MipLevel));
 
-            HorizonCos0 = max(HorizonCos0, XeGTAO_SampleHorizonCos(Falloff, SamplePos0 - PixCenterPos, ViewVec, S.LowHorizonCos0));
-            HorizonCos1 = max(HorizonCos1, XeGTAO_SampleHorizonCos(Falloff, SamplePos1 - PixCenterPos, ViewVec, S.LowHorizonCos1));
+                HorizonCos0 = max(HorizonCos0, XeGTAO_SampleHorizonCos(Falloff, SamplePos0 - PixCenterPos, ViewVec, S.LowHorizonCos0));
+                HorizonCos1 = max(HorizonCos1, XeGTAO_SampleHorizonCos(Falloff, SamplePos1 - PixCenterPos, ViewVec, S.LowHorizonCos1));
+            }
         }
 
         // Fudge from the reference against slight over-darkening on steep slopes.
@@ -127,8 +134,12 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
         const float H0 = -XeGTAO_FastACos(HorizonCos1);
         const float H1 =  XeGTAO_FastACos(HorizonCos0);
 
-        Visibility += ProjNLen * (XeGTAO_SliceArc(S, H0) + XeGTAO_SliceArc(S, H1));
-        BentNormal += XeGTAO_SliceBentNormal(S, H0, H1, ViewVec);
+        float SinH0, CosH0, SinH1, CosH1;
+        sincos(H0, SinH0, CosH0);
+        sincos(H1, SinH1, CosH1);
+
+        Visibility += ProjNLen * (XeGTAO_SliceArc(S, H0, SinH0, CosH0) + XeGTAO_SliceArc(S, H1, SinH1, CosH1));
+        BentNormal += XeGTAO_SliceBentNormal(S, SinH0, CosH0, SinH1, CosH1, ViewVec);
     }
 
     Visibility /= float(SliceCount);

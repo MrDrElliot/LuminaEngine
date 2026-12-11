@@ -98,6 +98,7 @@ namespace Lumina::Physics
             b3Pos               Origin{};
             b3BodyId            IgnoreBody{};
             SCollisionProfile   Profile{};
+            float               WadeThroughMass = 0.0f;
             bool                bPermissive = true;
             bool                bCollideWithCharacters = true;
             ECS::FEntity        Entity{};
@@ -113,6 +114,16 @@ namespace Lumina::Physics
             if (!Query.bCollideWithCharacters && Box3DUtils::IsCharacterProxyUserData(b3Shape_GetUserData(ShapeId)))
             {
                 return false;
+            }
+
+            // The proxy capsule still collides with these, which is what shoves them aside.
+            if (Query.WadeThroughMass > 0.0f)
+            {
+                const b3BodyId Body = b3Shape_GetBody(ShapeId);
+                if (b3Body_GetType(Body) == b3_dynamicBody && b3Body_GetMass(Body) <= Query.WadeThroughMass)
+                {
+                    return false;
+                }
             }
 
             return Box3DUtils::ShouldProfileCollideWithShape(Query.Profile, ShapeId, Query.bPermissive);
@@ -162,6 +173,7 @@ namespace Lumina::Physics
             Query.Profile                = Character.Profile;
             Query.bPermissive            = Box3DUtils::UsesPermissiveCollisionFilter();
             Query.bCollideWithCharacters = Character.bCollideWithCharacters;
+            Query.WadeThroughMass        = Character.WadeThroughMass;
             Query.CosMaxSlope            = Character.CosMaxSlope;
             Query.Entity                 = Entity;
         }
@@ -193,6 +205,7 @@ namespace Lumina::Physics
             Character.Mass                   = Physics.Mass;
             Character.MaxCollisionIterations = (int32)Math::Max(Physics.MaxCollisionIterations, 1u);
             Character.bCollideWithCharacters = Physics.bCollideWithCharacters;
+            Character.WadeThroughMass        = Physics.WadeThroughMass;
             Character.bLODRelevanceSource    = Physics.bLODRelevanceSource;
             Character.Profile                = Physics.CollisionProfile;
             Character.Filter                 = Box3DUtils::MakeQueryFilter(Physics.CollisionProfile);

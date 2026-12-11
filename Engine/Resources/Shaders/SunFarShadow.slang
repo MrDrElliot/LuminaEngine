@@ -31,24 +31,24 @@ static const uint kSunFieldSteps = 64u;
 // Starts a voxel and a half toward the sun, past the receiver's own surface in the field, since a depth normal on distant foliage is only noise.
 float TraceSunField(FWorldDistanceField* Field, float3 P, float3 ToSun, float TanHalfAngle, float MaxTrace)
 {
-    const uint ReceiverLevel = Field.LevelAt(P);
+    const uint ReceiverLevel = WorldDFLevelAt(Field, P);
     if (ReceiverLevel >= kWorldDFLevels)
     {
         return 1.0;
     }
 
     float Visibility = 1.0;
-    float t = 1.5 * Field.VoxelSize(ReceiverLevel);
+    float t = 1.5 * WorldDFVoxelSize(Field, ReceiverLevel);
     uint  Level = ReceiverLevel;
     [loop]
     for (uint Step = 0u; Step < kSunFieldSteps && t < MaxTrace; ++Step)
     {
-        const float Distance = Field.Sample(P + ToSun * t, Level);
+        const float Distance = WorldDFSample(Field, P + ToSun * t, Level);
         if (Level >= kWorldDFLevels)
         {
             break;
         }
-        const float Voxel = Field.VoxelSize(Level);
+        const float Voxel = WorldDFVoxelSize(Field, Level);
         Visibility = min(Visibility, saturate(Distance / max(t * TanHalfAngle, 0.5 * Voxel)));
         if (Visibility <= 0.0)
         {
@@ -95,21 +95,29 @@ float TraceTerrainShadow(FTerrainRecord* T, float3 P, float ViewDistance)
     }
 
     const float HeightBias = Stride * 0.25;
-    const float Ratio      = TEnd / TStart;
     const uint  Steps      = Pass().TerrainSteps;
-    const float3 Camera    = GetCameraPosition();
-    const float  PixelPerUnitDistance = TerrainViewFootprint(1.0);
-    const float  BaseY     = T.Params.WorldOriginY.x;
+    const float BaseY      = T.Params.WorldOriginY.x;
+
+    // Everything a step needs that is linear or logarithmic in t is set up once, so a step costs one exp2 and one log2.
+    const float  LogRatio   = log2(TEnd / TStart);
+    const float  InvSteps   = 1.0 / float(Steps);
+    const float  InvStride  = 1.0 / Stride;
+    const float2 SampleBase = TerrainSamplePos(T, P.xz);
+    const float2 SampleStep = Dir.xz * InvStride;
+    const float3 FromCamera = P - GetCameraPosition();
+    // TerrainFootprintMip of the view footprint, as half the log of the squared distance plus the log of the texels per meter.
+    const float  LogTexelsPerMeter = log2(TerrainViewFootprint(1.0) * InvStride);
 
     FTerrainPage Cache = (FTerrainPage)0;
     float Visibility = 1.0;
     [loop]
     for (uint i = 0; i < Steps; ++i)
     {
-        const float  t  = TStart * pow(Ratio, (float(i) + 0.5) / float(Steps));
-        const float3 Q  = P + Dir * t;
-        const uint   Mip    = (uint)TerrainFootprintMip(T, length(Q - Camera) * PixelPerUnitDistance);
-        const float2 Sample = TerrainSamplePos(T, Q.xz);
+        const float  t      = TStart * exp2(LogRatio * ((float(i) + 0.5) * InvSteps));
+        const float3 Q      = P + Dir * t;
+        const float3 Seen   = FromCamera + Dir * t;
+        const uint   Mip    = (uint)max(0.5 * log2(dot(Seen, Seen)) + LogTexelsPerMeter, 0.0);
+        const float2 Sample = SampleBase + SampleStep * t;
         const float  Cone   = t * Pass().TanHalfAngle + HeightBias;
         // Most steps pass well above their node's highest ground, which already rules out a darker step without reading the page.
         if (Q.y + HeightBias - TerrainMaxHeightAt(T, Sample, Mip) >= Visibility * Cone)

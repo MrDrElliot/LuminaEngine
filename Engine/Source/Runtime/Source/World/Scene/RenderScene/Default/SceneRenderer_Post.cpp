@@ -1164,14 +1164,11 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, "Temporal AA");
 
         static const FShaderH Shader = FShaderLibrary::Get("TemporalAA.slang");
-        const uint32 Parity = CurrentView->TemporalFrameIndex & 1u;
-        const FSceneImage& Written = GetNamedImage(Parity == 0u ? ENamedImage::TemporalAAHistoryA : ENamedImage::TemporalAAHistoryB);
-        const FSceneImage& Read    = GetNamedImage(Parity == 0u ? ENamedImage::TemporalAAHistoryB : ENamedImage::TemporalAAHistoryA);
-        const FSceneImage& Output  = GetNamedImage(ENamedImage::UpscaledHDR);
+        const FSceneImage& Written = GetNamedImage(GetTemporalAAWrittenImage());
+        const FSceneImage& Read    = GetNamedImage(GetTemporalAAReadImage());
 
-        const int32 OutputSlot  = Output.GetMipUAVIndex(0);
         const int32 WrittenSlot = Written.GetMipUAVIndex(0);
-        if (!Shader || OutputSlot < 0 || WrittenSlot < 0 || Read.GetResourceID() < 0
+        if (!Shader || WrittenSlot < 0 || Read.GetResourceID() < 0
             || Inputs.Color.Index == Constants::kIndexNoneU32 || Inputs.Depth.Index == Constants::kIndexNoneU32
             || Inputs.Velocity.Index == Constants::kIndexNoneU32)
         {
@@ -1186,7 +1183,6 @@ namespace Lumina
             uint32       Velocity;
             uint32       History;
             uint32       Output;
-            uint32       HistoryOut;
             FUIntVector2 RenderSize;
             FUIntVector2 DisplaySize;
             FVector2     JitterUV;
@@ -1194,6 +1190,7 @@ namespace Lumina
             float        ClipGamma;
             float        MinCurrentWeight;
             uint32       _Pad0;
+            uint32       _Pad1;
         } PC = {};
         static_assert(sizeof(FTemporalAAPC) == 64, "FTemporalAAPC must match TemporalAA.slang.");
 
@@ -1202,8 +1199,7 @@ namespace Lumina
         PC.Depth            = Inputs.Depth.Index;
         PC.Velocity         = Inputs.Velocity.Index;
         PC.History          = (uint32)Read.GetResourceID();
-        PC.Output           = (uint32)OutputSlot;
-        PC.HistoryOut       = (uint32)WrittenSlot;
+        PC.Output           = (uint32)WrittenSlot;
         PC.RenderSize       = Inputs.RenderSize;
         PC.DisplaySize      = Inputs.DisplaySize;
         PC.JitterUV         = Inputs.JitterPixels / FVector2(Math::Max(Inputs.RenderSize, FUIntVector2(1)));
@@ -1263,20 +1259,22 @@ namespace Lumina
 
     const FSceneImage& FDefaultSceneRenderer::GetPostInputImage() const
     {
-        const FSceneImage& Upscaled = GetNamedImage(ENamedImage::UpscaledHDR);
+        const bool bBuiltInTAA = CurrentView != nullptr && CurrentView->Upscaler == &BuiltInTemporalAA;
+        const FSceneImage& Upscaled = GetNamedImage(bBuiltInTAA ? GetTemporalAAWrittenImage() : ENamedImage::UpscaledHDR);
         const bool bUpscaled = CurrentView != nullptr && IsUpscalingView(*CurrentView) && Upscaled.IsValid();
         return bUpscaled ? Upscaled : GetNamedImage(ENamedImage::HDR);
     }
 
     void FDefaultSceneRenderer::UpscalePass(RHI::FCmdListH CL)
     {
+        IUpscaler* const Upscaler = CurrentView->bIsPrimary ? CurrentView->Upscaler : nullptr;
+        // The built-in TAA writes its own history as the output, so it alone has no upscaled image.
         const FSceneImage& Output = GetNamedImage(ENamedImage::UpscaledHDR);
-        if (!Output)
+        if (!Output && Upscaler != &BuiltInTemporalAA)
         {
             return;
         }
 
-        IUpscaler* const Upscaler = CurrentView->bIsPrimary ? CurrentView->Upscaler : nullptr;
         if (Upscaler == nullptr)
         {
             SpatialUpscalePass(CL);

@@ -248,6 +248,7 @@ struct FGTAOSlice
     float2 Omega;
     float  SliceN;
     float  SinSliceN;
+    float  CosSliceN;
     float  CosNorm;
     float  ProjNLen;
     float  LowHorizonCos0;
@@ -256,8 +257,8 @@ struct FGTAOSlice
 
 FGTAOSlice XeGTAO_MakeSlice(FGTAOView V, float Phi, float ScreenspaceRadius, float3 ViewVec, float3 Normal)
 {
-    const float CosPhi = cos(Phi);
-    const float SinPhi = sin(Phi);
+    float SinPhi, CosPhi;
+    sincos(Phi, SinPhi, CosPhi);
 
     // The reference bakes the Y flip into its screen march; derive it so either handedness works.
     const float SignX = (V.NDCToViewMulPixelSize.x < 0.0) ? -1.0 : 1.0;
@@ -274,11 +275,11 @@ FGTAOSlice XeGTAO_MakeSlice(FGTAOView V, float Phi, float ScreenspaceRadius, flo
     S.ProjNLen  = length(ProjectedNormalVec);
     S.CosNorm   = saturate(dot(ProjectedNormalVec, ViewVec) / max(S.ProjNLen, 1e-6));
     S.SliceN    = sign(dot(OrthoDirectionVec, ProjectedNormalVec)) * XeGTAO_FastACos(S.CosNorm);
-    S.SinSliceN = sin(S.SliceN);
+    sincos(S.SliceN, S.SinSliceN, S.CosSliceN);
 
-    // Below the horizon a sample is not "unoccluded", so the reference seeds from the tangent plane.
-    S.LowHorizonCos0 = cos(S.SliceN + XE_GTAO_PI_HALF);
-    S.LowHorizonCos1 = cos(S.SliceN - XE_GTAO_PI_HALF);
+    // Below the horizon a sample is not "unoccluded", so the reference seeds from the tangent plane, cos(N + pi/2) and cos(N - pi/2).
+    S.LowHorizonCos0 = -S.SinSliceN;
+    S.LowHorizonCos1 =  S.SinSliceN;
     return S;
 }
 
@@ -286,6 +287,14 @@ FGTAOSlice XeGTAO_MakeSlice(FGTAOView V, float Phi, float ScreenspaceRadius, flo
 float XeGTAO_SliceArc(FGTAOSlice S, float H)
 {
     return (S.CosNorm + 2.0 * H * S.SinSliceN - cos(2.0 * H - S.SliceN)) / 4.0;
+}
+
+// The same arc from H's sine and cosine, sharing them with the bent normal instead of evaluating cos(2H - N).
+float XeGTAO_SliceArc(FGTAOSlice S, float H, float SinH, float CosH)
+{
+    const float Cos2H = CosH * CosH - SinH * SinH;
+    const float Sin2H = 2.0 * SinH * CosH;
+    return (S.CosNorm + 2.0 * H * S.SinSliceN - (Cos2H * S.CosSliceN + Sin2H * S.SinSliceN)) / 4.0;
 }
 
 // Rotates X by the turn taking the view axis (0, 0, -1) onto ViewVec, which faces the camera so 1 + E stays positive.
@@ -297,12 +306,30 @@ float3 XeGTAO_RotateFromViewAxis(float3 X, float3 ViewVec)
 }
 
 // Cosine-weighted mean open direction of a slice between horizons H0 and H1, the reference's Algorithm 2 extension.
-float3 XeGTAO_SliceBentNormal(FGTAOSlice S, float H0, float H1, float3 ViewVec)
+float3 XeGTAO_SliceBentNormal(FGTAOSlice S, float SinH0, float CosH0, float SinH1, float CosH1, float3 ViewVec)
 {
-    const float N  = S.SliceN;
-    const float T0 = (6.0 * sin(H0 - N) - sin(3.0 * H0 - N) + 6.0 * sin(H1 - N) - sin(3.0 * H1 - N)
-                    + 16.0 * sin(N) - 3.0 * (sin(H0 + N) + sin(H1 + N))) / 12.0;
-    const float T1 = (-cos(3.0 * H0 - N) - cos(3.0 * H1 - N) + 8.0 * cos(N) - 3.0 * (cos(H0 + N) + cos(H1 + N))) / 12.0;
+    // Angle sums expanded from the horizons' sines and cosines and the triple angle forms, so a slice costs no trig of its own.
+    const float SinN  = S.SinSliceN;
+    const float CosN  = S.CosSliceN;
+    const float Sin3H0 = SinH0 * (3.0 - 4.0 * SinH0 * SinH0);
+    const float Cos3H0 = CosH0 * (4.0 * CosH0 * CosH0 - 3.0);
+    const float Sin3H1 = SinH1 * (3.0 - 4.0 * SinH1 * SinH1);
+    const float Cos3H1 = CosH1 * (4.0 * CosH1 * CosH1 - 3.0);
+
+    const float SinH0MinusN  = SinH0 * CosN - CosH0 * SinN;
+    const float SinH1MinusN  = SinH1 * CosN - CosH1 * SinN;
+    const float Sin3H0MinusN = Sin3H0 * CosN - Cos3H0 * SinN;
+    const float Sin3H1MinusN = Sin3H1 * CosN - Cos3H1 * SinN;
+    const float SinH0PlusN   = SinH0 * CosN + CosH0 * SinN;
+    const float SinH1PlusN   = SinH1 * CosN + CosH1 * SinN;
+    const float Cos3H0MinusN = Cos3H0 * CosN + Sin3H0 * SinN;
+    const float Cos3H1MinusN = Cos3H1 * CosN + Sin3H1 * SinN;
+    const float CosH0PlusN   = CosH0 * CosN - SinH0 * SinN;
+    const float CosH1PlusN   = CosH1 * CosN - SinH1 * SinN;
+
+    const float T0 = (6.0 * SinH0MinusN - Sin3H0MinusN + 6.0 * SinH1MinusN - Sin3H1MinusN
+                    + 16.0 * SinN - 3.0 * (SinH0PlusN + SinH1PlusN)) / 12.0;
+    const float T1 = (-Cos3H0MinusN - Cos3H1MinusN + 8.0 * CosN - 3.0 * (CosH0PlusN + CosH1PlusN)) / 12.0;
     return XeGTAO_RotateFromViewAxis(float3(S.Direction * T0, -T1), ViewVec) * S.ProjNLen;
 }
 
@@ -311,14 +338,22 @@ float XeGTAO_StepDistance(uint Slice, uint Step, uint StepsPerSlice, float Noise
 {
     const float StepBaseNoise = float(Slice + Step * StepsPerSlice) * 0.6180339887498948482;
     const float StepNoise     = frac(NoiseSample + StepBaseNoise);
-    return pow((float(Step) + StepNoise) / float(StepsPerSlice), SampleDistributionPower) + MinS;
+    const float Fraction      = (float(Step) + StepNoise) / float(StepsPerSlice);
+    // The default power of two is a square, which spares the transcendental pipe an exp2 and a log2 per step.
+    [branch]
+    if (SampleDistributionPower == 2.0)
+    {
+        return Fraction * Fraction + MinS;
+    }
+    return pow(Fraction, SampleDistributionPower) + MinS;
 }
 
 // Stepping the mip with the offset is what keeps a wide radius off the full-res cache.
 float2 XeGTAO_StepOffsetUV(FGTAOView V, FGTAOSlice Slice, float S, float DepthMIPSamplingOffset, out float MipLevel)
 {
     const float2 SampleOffset = S * Slice.Omega;
-    MipLevel = clamp(log2(length(SampleOffset)) - DepthMIPSamplingOffset, 0.0, float(XE_GTAO_DEPTH_MIP_LEVELS));
+    // Half the log of the squared length, which skips the square root.
+    MipLevel = clamp(0.5 * log2(dot(SampleOffset, SampleOffset)) - DepthMIPSamplingOffset, 0.0, float(XE_GTAO_DEPTH_MIP_LEVELS));
     return round(SampleOffset) * V.ViewportPixelSize;
 }
 
@@ -344,10 +379,20 @@ FGTAOFalloff XeGTAO_MakeFalloff(float EffectRadius, float EffectFalloffRange, fl
 // Horizon cosine of a sample Delta from the center, faded back to the tangent plane toward the radius.
 float XeGTAO_SampleHorizonCos(FGTAOFalloff F, float3 Delta, float3 ViewVec, float LowHorizonCos)
 {
-    const float Dist = max(length(Delta), 1e-6);
+    const float DistSq  = max(dot(Delta, Delta), 1e-12);
+    const float InvDist = rsqrt(DistSq);
 
-    // Stretching the depth axis discards samples behind the center sooner, which is the thickness heuristic.
-    const float FalloffBase = length(float3(Delta.x, Delta.y, Delta.z * (1.0 + F.ThinOccluderCompensation)));
+    // Stretching the depth axis discards samples behind the center sooner, which is the thickness heuristic, and without it the base is the distance.
+    float FalloffBase;
+    [branch]
+    if (F.ThinOccluderCompensation == 0.0)
+    {
+        FalloffBase = DistSq * InvDist;
+    }
+    else
+    {
+        FalloffBase = length(float3(Delta.x, Delta.y, Delta.z * (1.0 + F.ThinOccluderCompensation)));
+    }
     const float Weight      = saturate(FalloffBase * F.Mul + F.Add);
-    return lerp(LowHorizonCos, dot(Delta / Dist, ViewVec), Weight);
+    return lerp(LowHorizonCos, dot(Delta, ViewVec) * InvDist, Weight);
 }

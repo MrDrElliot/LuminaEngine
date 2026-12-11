@@ -520,7 +520,7 @@ namespace Lumina
         int32 PreSkinnedVertexBudgetMiB = 0;
 
         PROPERTY(Editable, Category = "Anti-Aliasing")
-        EAntiAliasingMethod AntiAliasing = EAntiAliasingMethod::TAA;
+        EAntiAliasingMethod AntiAliasing = EAntiAliasingMethod::SMAA;
 
         PROPERTY(Editable, Category = "Anti-Aliasing", EditCondition = "AntiAliasing == SMAA || AntiAliasing == SMAAT2x", EditConditionHides)
         ESMAAQuality SMAAQuality = ESMAAQuality::High;

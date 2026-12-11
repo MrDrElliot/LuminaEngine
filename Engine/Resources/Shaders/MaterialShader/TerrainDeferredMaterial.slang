@@ -43,7 +43,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
         // The vertex graph reads weights at the node's level, as the raster did, so the rebuilt offsets land where it drew them.
         GTerrainShadingMip = float(TerrainNodeLevel(Params, UnpackTerrainNode(T.Node.Node).Depth));
         float3 FinalWorldPos[3];
-        [unroll]
+        [ForceUnroll]
         for (int k = 0; k < 3; ++k)
         {
             FTerrainVertex V;

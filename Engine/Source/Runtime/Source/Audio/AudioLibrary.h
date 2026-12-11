@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Audio/AudioTypes.h"
 #include "Core/Object/FunctionLibrary.h"
@@ -94,11 +94,10 @@ namespace Lumina
         static void SetAttenuation(SAudioHandle Handle, SAudioAttenuation Attenuation);
 
         FUNCTION()
-        static void SetOcclusion(SAudioHandle Handle, float Amount, float LowPassFrequency = 700.0f,
-            float VolumeAttenuation = 0.5f);
+        static void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz);
 
         FUNCTION()
-        static void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz);
+        static void SetHighPassCutoff(SAudioHandle Handle, float CutoffHz);
 
         //~ Graph parameters, so a one shot fired without a component can still be driven.
 
@@ -142,7 +141,19 @@ namespace Lumina
         static void SetBusReverbSend(EAudioBus Bus, float SendLevel);
 
         FUNCTION()
-        static void SetReverbParams(float RoomSize, float Damping, float Width, float WetLevel);
+        static void SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel);
+
+        FUNCTION()
+        static void SetOutputMode(EAudioOutputMode Mode);
+
+        FUNCTION()
+        static EAudioOutputMode GetOutputMode();
+
+        FUNCTION()
+        static void SetDialogueDucking(float Decibels);
+
+        FUNCTION()
+        static uint32 GetAudibleVoiceCount();
 
         FUNCTION()
         static void SetDopplerScale(float Scale);

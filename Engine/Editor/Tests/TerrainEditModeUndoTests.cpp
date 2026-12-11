@@ -29,6 +29,8 @@ namespace
         using FSceneEditorTool::BeginTransaction;
         using FSceneEditorTool::BeginCreationTransaction;
         using FSceneEditorTool::EndTransaction;
+        using FSceneEditorTool::BeginComponentTransaction;
+        using FSceneEditorTool::AbortTransaction;
         using FSceneEditorTool::GetTransactionManager;
     };
 
@@ -50,6 +52,10 @@ namespace
             }
         }
         void RecordModeCommand(TUniquePtr<IUndoableCommand> Command) override { Tool->RecordCommand(Move(Command)); }
+        void BeginModeComponentTransaction(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override { Tool->BeginComponentTransaction(Entities, ComponentType); }
+        void AbortModeTransaction() override { Tool->AbortTransaction(); }
+        FModeGizmoSettings GetModeGizmoSettings() const override { return {}; }
+        void SetModeGizmoHovered(bool) override {}
         ECS::FEntity GetModeSelectionFocus() const override { return ECS::NullEntity; }
         void SetModeSelection(ECS::FEntity) override {}
 

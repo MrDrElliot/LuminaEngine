@@ -210,7 +210,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
         FMeshletWorldVertex W[3];
         float3 FinalWorldPos[3];
         float3 PrevWorldPos[3];
-        [unroll]
+        [ForceUnroll]
         for (int k = 0; k < 3; ++k)
         {
             FVertexData VertexData = LoadMeshletVertexData(T.Ref, T.Tri[k], true);
