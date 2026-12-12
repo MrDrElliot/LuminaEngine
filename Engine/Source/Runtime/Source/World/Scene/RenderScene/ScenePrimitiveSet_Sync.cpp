@@ -278,13 +278,26 @@ namespace Lumina
         // A worker can publish after this frame's upload flush, so new data waits for its batch rather than draw an unwritten header.
         const uint32 Version = Component->LoadRenderDataVersion();
         TSharedPtr<FDynamicMeshRenderData> Latest = Component->LoadRenderData();
-        Work.bAwaitingUpload = Latest && Latest != Prim.DynamicRenderData && !RHI::Upload::IsBatchComplete(Latest->Resource->MeshBuffers.UploadBatch);
+        auto IsUploaded = [](const TSharedPtr<FDynamicMeshRenderData>& Data) { return RHI::Upload::IsBatchComplete(Data->Resource->MeshBuffers.UploadBatch); };
+        Work.bAwaitingUpload = Latest && Latest != Prim.DynamicRenderData && !IsUploaded(Latest);
         if (!Work.bAwaitingUpload)
         {
             Component->SyncedRenderDataVersion = Version;
             Memory::Swap(Prim.DynamicRenderData, Latest);
+            Work.OldDynamicData = Move(Latest);
+            Work.OldPendingData = Move(Prim.PendingDynamicRenderData);
         }
-        Work.OldDynamicData = Move(Latest);
+        else if (!Prim.PendingDynamicRenderData)
+        {
+            Prim.PendingDynamicRenderData = Move(Latest);
+        }
+        else if (IsUploaded(Prim.PendingDynamicRenderData))
+        {
+            // A mesh republished every frame never has its newest upload done here, so it advances through the one waiting longest.
+            Work.OldDynamicData = Move(Prim.DynamicRenderData);
+            Prim.DynamicRenderData = Move(Prim.PendingDynamicRenderData);
+            Prim.PendingDynamicRenderData = Move(Latest);
+        }
 
         const FDynamicMeshRenderData* Data = Prim.DynamicRenderData.get();
         if (Data == nullptr || Data->MeshletHeaderSlot == 0 || Data->Surfaces.IsEmpty())
@@ -317,6 +330,7 @@ namespace Lumina
         FPrimitiveSyncWork& Work = PrimitiveSyncWork[WorkIndex];
         Work.OldDynamicData.reset();
         Work.NewDynamicData.reset();
+        Work.OldPendingData.reset();
         if (Work.bAwaitingUpload)
         {
             DynamicMeshesAwaitingUpload.Add(Primitives[Work.Index].Entity);

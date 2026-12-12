@@ -721,7 +721,9 @@ namespace Lumina
         static_assert(sizeof(FAerialLUTPushConstants) == 48,
             "FAerialLUTPushConstants must match AerialPerspectiveLUT.slang::FPushConstants.");
 
-        constexpr uint32 AerialTileSize = 8;
+        // AerialPerspectiveLUT.slang scans AP_SLICES slices for AP_COLUMNS columns a group.
+        constexpr uint32 kAerialScanSlices  = 32;
+        constexpr uint32 kAerialScanColumns = 2;
     }
 
     namespace
@@ -1103,8 +1105,8 @@ namespace Lumina
         LutPC.TransmittanceLUT = (uint32)SkyTransmittance.GetResourceID();
         LutPC.MultiScatterLUT  = (uint32)SkyMultiScatter.GetResourceID();
 
-        const uint32 LutGroups = RenderUtils::GetGroupCount(kAerialLUTSize, AerialTileSize);
-        RHI::CmdDispatch(CL, MakeArgs(LutPC), LutGroups, LutGroups, 1);
+        static_assert(kAerialLUTSlices == kAerialScanSlices, "The aerial perspective scan covers exactly one group of slices.");
+        RHI::CmdDispatch(CL, MakeArgs(LutPC), RenderUtils::GetGroupCount(kAerialLUTSize, kAerialScanColumns), kAerialLUTSize, 1);
 
         // The composite dispatch and the lighting both read it.
         RHI::CmdBarrier(CL,

@@ -899,10 +899,16 @@ namespace Lumina
         {
             TerrainCullPass(CL);
         }
-        VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ true);
+        {
+            SCENE_GPU_SCOPE(CL, "VisBuffer Early");
+            VisBufferPass(CL, CurrentCameraEarlyView, /*bClear*/ true);
+        }
         LightCullPass(CL);
         LightFunctionPass(CL);
-        EnvironmentPass(CL);
+        {
+            SCENE_GPU_SCOPE(CL, "Environment");
+            EnvironmentPass(CL);
+        }
         if (CaptureHas(ECaptureFeature::Decals))
         {
             DecalPass(CL);
@@ -920,6 +926,7 @@ namespace Lumina
         }
         if (bSky)
         {
+            SCENE_GPU_SCOPE(CL, "Aerial Perspective");
             AerialPerspectivePass(CL);
         }
         if (bVolumetrics)
@@ -932,6 +939,7 @@ namespace Lumina
         }
         if (bSky)
         {
+            SCENE_GPU_SCOPE(CL, "Atmosphere Composite");
             AtmosphereCompositePass(CL);
         }
         if (bTranslucency)
@@ -947,7 +955,10 @@ namespace Lumina
             BloomPass(CL);
             AutoExposurePass(CL);
         }
-        ToneMappingPass(CL);
+        {
+            SCENE_GPU_SCOPE(CL, "Tone Mapping");
+            ToneMappingPass(CL);
+        }
         if (bPostProcess)
         {
             PostProcessMaterialPass(CL);
@@ -956,6 +967,7 @@ namespace Lumina
         // No T2x on a capture; it has no jitter sequence of its own and would resolve against another view.
         if (CaptureHas(ECaptureFeature::AntiAliasing) && IsSMAAEnabledFor(*CurrentView))
         {
+            SCENE_GPU_SCOPE(CL, "SMAA");
             SMAAEdgeDetectionPass(CL);
             SMAABlendWeightPass(CL);
             SMAANeighborhoodBlendPass(CL);
