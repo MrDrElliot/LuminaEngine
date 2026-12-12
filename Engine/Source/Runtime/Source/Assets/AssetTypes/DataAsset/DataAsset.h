@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "DataAsset.generated.h"
 
@@ -25,12 +25,8 @@ namespace Lumina
      * is why a subclass gets a working editor for free.
      */
     REFLECT()
-    class RUNTIME_API CDataAsset : public CObject
+    class RUNTIME_API CDataAsset : public CAsset
     {
         GENERATED_BODY()
-
-    public:
-
-        bool IsAsset() const override { return true; }
     };
 }

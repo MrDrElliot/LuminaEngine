@@ -2,7 +2,7 @@
 
 #include "Containers/String.h"
 #include "Core/Math/AABB.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/MeshData.h"
 #include "Memory/SmartPtr.h"
@@ -28,7 +28,7 @@ namespace Lumina
     }
 
     REFLECT()
-    class RUNTIME_API CMesh : public CObject
+    class RUNTIME_API CMesh : public CAsset
     {
         GENERATED_BODY()
 

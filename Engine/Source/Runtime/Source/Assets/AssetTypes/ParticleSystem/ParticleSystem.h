@@ -4,7 +4,7 @@
 #include "Containers/StaticArray.h"
 #include "Containers/Span.h"
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Renderer/RHIFwd.h"
@@ -365,7 +365,7 @@ namespace Lumina
 
     // One emitter of a CParticleSystem with its own budget, simulation shader and render settings, sharing no buffers.
     REFLECT()
-    class RUNTIME_API CParticleEmitter : public CObject
+    class RUNTIME_API CParticleEmitter : public CAsset
     {
         GENERATED_BODY()
 
@@ -765,7 +765,7 @@ namespace Lumina
 
     // Ordered emitters plus the user parameters they share, which component overrides address by name per asset.
     REFLECT()
-    class RUNTIME_API CParticleSystem : public CObject
+    class RUNTIME_API CParticleSystem : public CAsset
     {
         GENERATED_BODY()
 
@@ -774,7 +774,6 @@ namespace Lumina
         CParticleSystem() = default;
 
         void Serialize(FArchive& Ar) override;
-        bool IsAsset() const override { return true; }
         void PostLoad() override;
 
         // Draw order, and never empty after PostLoad.

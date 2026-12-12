@@ -104,6 +104,8 @@ namespace Lumina
         {
             DrawRowDetailsWindow(bFocused);
         });
+
+        CreateAssetExtensionsWindow();
     }
 
     void FDataTableEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& /*InDockspaceSize*/) const
@@ -115,6 +117,7 @@ namespace Lumina
 
         ImGui::DockBuilderDockWindow(*GetToolWindowName(TableWindowName), LeftID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(RowDetailsWindowName), RightID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(AssetExtensionsWindowName), RightID);
     }
 
     void FDataTableEditorTool::OnDeinitialize(const FUpdateContext& /*UpdateContext*/)

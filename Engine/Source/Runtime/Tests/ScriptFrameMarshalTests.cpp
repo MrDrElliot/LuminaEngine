@@ -875,6 +875,22 @@ TEST_F(FFrameMarshalTest, InstancedStructGetThrowsAndTryGetReportsAMismatch)
     EXPECT_FLOAT_EQ(static_cast<SInteropOpaqueStruct*>(Instanced.GetMutableMemory())->Value, 4.5f) << "a write through Get lands in place";
 }
 
+TEST_F(FFrameMarshalTest, ScriptsFindAndAddAssetExtensions)
+{
+    auto* Run = (int32(*)(void*, int32))DotNet::ResolveManagedExport("Test_AssetExtensionLookup");
+    ASSERT_NE(Run, nullptr);
+
+    RegisterPendingTypes();
+    const TStrongObjectPtr<CDataTable> Asset(NewObject<CDataTable>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+
+    // Bits are an extension found too early, a base lookup missing the derived one, a duplicate add, and Get not throwing.
+    const int32 Failures = Run(Asset.Get(), 12);
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+    const SInteropTestDerivedExtension* Added = Asset->FindExtension<SInteropTestDerivedExtension>();
+    ASSERT_NE(Added, nullptr);
+    EXPECT_EQ(Added->Level, 12);
+}
+
 TEST_F(FFrameMarshalTest, AScriptMintedOptionalRoundTripsThroughTheDispatcher)
 {
     auto* MakeTarget = (FMakeTargetFn)DotNet::ResolveManagedExport("Test_MakeMarshalTarget");

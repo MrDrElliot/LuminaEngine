@@ -3,7 +3,7 @@
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Renderer/MaterialTypes.h"
 #include "MaterialParameterCollection.generated.h"
@@ -36,13 +36,11 @@ namespace Lumina
 
     /** Scalars and vectors shared by every material that binds this, so one write reaches every surface. */
     REFLECT()
-    class RUNTIME_API CMaterialParameterCollection : public CObject
+    class RUNTIME_API CMaterialParameterCollection : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         void PostLoad() override;
         void OnDestroy() override;

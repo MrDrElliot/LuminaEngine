@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
 #include "CurveAsset.generated.h"
@@ -147,15 +147,13 @@ namespace Lumina
 
     /** Authorable float curve asset. Gameplay and animation systems sample it by time. */
     REFLECT()
-    class RUNTIME_API CCurveAsset : public CObject
+    class RUNTIME_API CCurveAsset : public CAsset
     {
         GENERATED_BODY()
 
     public:
 
         CCurveAsset();
-
-        bool IsAsset() const override { return true; }
 
         float Evaluate(float InTime) const { return Curve.Evaluate(InTime); }
 

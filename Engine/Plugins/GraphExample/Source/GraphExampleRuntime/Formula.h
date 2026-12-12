@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Formula.generated.h"
 
@@ -32,13 +32,11 @@ namespace Lumina
 
     // A number worked out by a small stack program, which the editor module compiles from a node graph.
     REFLECT()
-    class GRAPHEXAMPLERUNTIME_API CFormula : public CObject
+    class GRAPHEXAMPLERUNTIME_API CFormula : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         float Evaluate() const;
 

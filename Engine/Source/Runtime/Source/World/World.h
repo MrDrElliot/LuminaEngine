@@ -8,7 +8,7 @@
 #include "Containers/FunctionRef.h"
 #include "Containers/Span.h"
 #include "Core/Delegates/Delegate.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/SubclassOf.h"
 #include "Core/UpdateContext.h"
 #include "Memory/SmartPtr.h"
@@ -95,7 +95,7 @@ namespace Lumina
     };
 
     REFLECT()
-    class RUNTIME_API CWorld : public CObject
+    class RUNTIME_API CWorld : public CAsset
     {
         GENERATED_BODY()
 
@@ -169,7 +169,6 @@ namespace Lumina
         void PreLoad() override;
         void PostLoad() override;
         void PreSave() override;
-        bool IsAsset() const override { return true; }
 
 
         static TStrongObjectPtr<CWorld> DuplicateWorld(CWorld* OwningWorld);

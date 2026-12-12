@@ -3,7 +3,7 @@
 #include "StateTreeCompiler.h"
 #include "StateTreeTypes.h"
 #include "Core/Object/InstancedStruct.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "HierarchicalTags/HierarchicalTag.h"
 #include "StateTree.generated.h"
@@ -87,7 +87,7 @@ namespace Lumina
 
     // Authored form, saved as is and compiled into a flat FStateTreeRuntime on load and on every edit.
     REFLECT(MinimalAPI)
-    class CStateTree : public CObject
+    class CStateTree : public CAsset
     {
         GENERATED_BODY()
     public:
@@ -104,8 +104,6 @@ namespace Lumina
         // Default values an instance starts from unless it passes its own struct of the same type.
         PROPERTY(Editable)
         TInstancedStruct<SStateTreeParametersBase> Parameters;
-
-        bool IsAsset() const override { return true; }
 
         RUNTIME_API void PostLoad() override;
 

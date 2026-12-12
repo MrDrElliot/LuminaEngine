@@ -64,6 +64,8 @@ namespace Lumina
             DrawDetailsPanel(bFocused);
         });
 
+        CreateAssetExtensionsWindow();
+
         const CPrefabEditorSettings* Settings = GetDefault<CPrefabEditorSettings>();
         bGuizmoSnapEnabled  = Settings->bGizmoSnapEnabled;
         GuizmoSnapTranslate = Settings->GizmoSnapTranslate;
@@ -332,6 +334,8 @@ namespace Lumina
 
     void FPrefabEditorTool::OnPostUndoRedo()
     {
+        FSceneEditorTool::OnPostUndoRedo();
+
         // An undo after a save changes the document again, so the next save must not skip it.
         MarkSceneDirty();
 
@@ -1292,5 +1296,6 @@ namespace Lumina
         ImGui::DockBuilderDockWindow(*GetToolWindowName(ViewportWindowName), LeftViewportID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(OutlinerWindowName), LeftOutlinerID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(PropertiesWindowName), RightDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(AssetExtensionsWindowName), RightDockID);
     }
 }

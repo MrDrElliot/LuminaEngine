@@ -6,7 +6,7 @@
 #include "Assets/AssetTypes/Curve/CurveAsset.h"
 #include "Core/Math/AABB.h"
 #include "Core/Object/InstancedStruct.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Threading/Thread.h"
 #include "Core/Versioning/CoreVersion.h"
@@ -265,7 +265,7 @@ namespace Lumina
     
     
     REFLECT()
-    class RUNTIME_API CAnimation : public CObject
+    class RUNTIME_API CAnimation : public CAsset
     {
         GENERATED_BODY()
         
@@ -276,8 +276,6 @@ namespace Lumina
         CAnimation();
 
         void Serialize(FArchive& Ar) override;
-        
-        bool IsAsset() const override { return true; }
         
         /** Writes (Global * InvBind) per bone; bones without channels keep their bind-pose local transform. */
         void SamplePose(float Time, FSkeletonResource* InSkeleton, TVector<FMatrix4>& OutBoneTransforms) const;

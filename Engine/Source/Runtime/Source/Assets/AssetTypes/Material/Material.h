@@ -63,7 +63,6 @@ namespace Lumina
     public:
 
         void Serialize(FArchive& Ar) override;
-        bool IsAsset() const override { return true; }
         void PostCreateCDO() override;
         void PostLoad() override;
         void OnDestroy() override;

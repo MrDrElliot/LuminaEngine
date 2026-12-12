@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "WeatherParams.h"
 #include "WeatherLayer.generated.h"
@@ -8,13 +8,11 @@
 namespace Lumina
 {
     REFLECT(ToolTip = "One aspect of a weather preset, such as rain, clouds or wind.")
-    class RUNTIME_API CWeatherLayer : public CObject
+    class RUNTIME_API CWeatherLayer : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         virtual void ApplyTo(FWeatherParams& Params) const {}
     };

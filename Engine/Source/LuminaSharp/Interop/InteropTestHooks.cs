@@ -1343,6 +1343,38 @@ internal static unsafe class InteropTestHooks
         }
     }
 
+    // Failure bits for typed extension lookup on an asset that starts with none, leaving one derived extension at NewLevel.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_AssetExtensionLookup(IntPtr Asset, int NewLevel)
+    {
+        var Target = new Lumina.CAsset(Asset);
+        int Failures = 0;
+        if (Target.TryGetExtension<Lumina.SInteropTestExtension>() != null)
+        {
+            Failures |= 1;
+        }
+        Target.FindOrAddExtension<Lumina.SInteropTestDerivedExtension>().Level = NewLevel;
+        if (Target.TryGetExtension<Lumina.SInteropTestExtension>()?.Level != NewLevel)
+        {
+            Failures |= 2;
+        }
+        Target.FindOrAddExtension<Lumina.SInteropTestDerivedExtension>();
+        if (Target.GetExtensionCount() != 1)
+        {
+            Failures |= 4;
+        }
+        try
+        {
+            Target.GetExtension<Lumina.SInteropOpaqueStruct>();
+            Failures |= 8;
+        }
+        catch (InvalidOperationException)
+        {
+        }
+        return Failures;
+    }
+
     // On its first row the walk removes the doomed rows' second component and grows that pool, then sums what every row reads.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

@@ -13,8 +13,6 @@ namespace Lumina
 
     public:
 
-        bool IsAsset() const override { return true; }
-
         const SMeshSocket* FindSocket(const FName& SocketName) const { return FindSocketByName(Sockets, SocketName); }
 
         // This mesh's collision when it builds anything, otherwise null so callers fall back to the render mesh.

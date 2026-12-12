@@ -2,7 +2,7 @@
 
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
 #include "SpriteSheet.generated.h"
@@ -47,13 +47,11 @@ namespace Lumina
 
     /** A texture sliced into a uniform grid, plus the named animations played over those cells. */
     REFLECT()
-    class RUNTIME_API CSpriteSheet : public CObject
+    class RUNTIME_API CSpriteSheet : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         NODISCARD const SSpriteAnimation* FindAnimation(const FName& InName) const;
 

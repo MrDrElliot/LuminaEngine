@@ -1,5 +1,6 @@
 ﻿#include "Containers/StringFormat.h"
 #include "AssetEditorTool.h"
+#include "Assets/Asset.h"
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "UI/Tools/EditorToolContext.h"
@@ -43,6 +44,7 @@ namespace Lumina
 
         // Here rather than in OnInitialize, which every asset editor overrides without calling the base.
         SubscribeToAssetDataChanges();
+        SetupExtensionsTable();
     }
 
     FAssetEditorTool::FAssetEditorTool(IEditorToolContext* Context, const FString& DisplayName)
@@ -127,6 +129,7 @@ namespace Lumina
         // A reimport can change the reflected shape, so SetObject rebuilds rows and handles both.
         PropertyTable.SetObject(Asset.Get(), Asset->GetClass());
         PropertyTable.MarkDirty();
+        ExtensionsTable.MarkDirty();
         bAssetUndoImageStale = true;
     }
 
@@ -220,6 +223,50 @@ namespace Lumina
     void FAssetEditorTool::SerializeAssetForUndo(FArchive& Ar, CObject* InAsset)
     {
         InAsset->GetClass()->SerializeProperties(Ar, InAsset);
+    }
+
+    void FAssetEditorTool::SetupExtensionsTable()
+    {
+        ExtensionsTable.SetShowSearchBar(false);
+
+        // Only the extensions are snapshot, so an edit on a world never images its whole entity registry.
+        ExtensionsTable.SetStartEditCallback([this](const FPropertyChangedEvent& Event)
+        {
+            CObject* Target = static_cast<CObject*>(ExtensionsTable.GetObject());
+            FTransactionManager& Manager = GetTransactionManager();
+            Manager.BeginTransaction(Event.PropertyName);
+            Manager.Record(MakeUnique<FObjectSnapshotCommand>(Target, Event.PropertyName, [](FArchive& Ar, CObject* Object)
+            {
+                CAsset::StaticClass()->SerializeProperties(Ar, Object);
+            }));
+        });
+        ExtensionsTable.SetFinishEditCallback([this](const FPropertyChangedEvent&) { GetTransactionManager().CommitTransaction(); });
+        ExtensionsTable.SetPostEditCallback([this](const FPropertyChangedEvent&)
+        {
+            if (CPackage* Package = static_cast<CObject*>(ExtensionsTable.GetObject())->GetPackage())
+            {
+                Package->MarkDirty();
+            }
+        });
+    }
+
+    void FAssetEditorTool::DrawAssetExtensions(CObject* Target)
+    {
+        CAsset* Extended = Cast<CAsset>(Target);
+        if (Extended == nullptr)
+        {
+            return;
+        }
+        if (ExtensionsTable.GetObject() != Extended)
+        {
+            ExtensionsTable.SetObject(Extended, CAsset::StaticClass());
+        }
+        ExtensionsTable.DrawTree();
+    }
+
+    void FAssetEditorTool::CreateAssetExtensionsWindow()
+    {
+        CreateToolWindow(AssetExtensionsWindowName, [this](bool /*bFocused*/) { DrawAssetExtensions(Asset.Get()); });
     }
 
     FObjectSnapshotCommand::FSerializer FAssetEditorTool::MakeAssetUndoSerializer()
@@ -318,6 +365,7 @@ namespace Lumina
     {
         // A restore can resize containers the rows were built from, so the table rebuilds rather than trusts them.
         PropertyTable.MarkDirty();
+        ExtensionsTable.MarkDirty();
 
         if (Asset.IsValid() && (Asset->IsA<CMesh>() || Asset->IsA<CMaterialInterface>()))
         {

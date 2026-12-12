@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Math/AABB.h"
 #include "Containers/String.h"
@@ -111,13 +111,12 @@ namespace Lumina
 
     // Pre-fractured asset of baked pieces, pure data with piece meshes built on demand.
     REFLECT()
-    class RUNTIME_API CGeometryCollection : public CObject
+    class RUNTIME_API CGeometryCollection : public CAsset
     {
         GENERATED_BODY()
 
     public:
 
-        bool IsAsset() const override { return true; }
         void Serialize(FArchive& Ar) override;
 
         // Builds the shared piece meshes at load, so the first fracture does not hitch.

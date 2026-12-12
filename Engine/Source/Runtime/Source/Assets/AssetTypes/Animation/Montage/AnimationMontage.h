@@ -6,7 +6,7 @@
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
 #include "Core/Math/Math.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "AnimationMontage.generated.h"
 
@@ -146,13 +146,12 @@ namespace Lumina
 
     // Gameplay-driven animation on named slots; the graph decides where a slot sits in the blend.
     REFLECT()
-    class RUNTIME_API CAnimationMontage : public CObject
+    class RUNTIME_API CAnimationMontage : public CAsset
     {
         GENERATED_BODY()
 
     public:
 
-        bool IsAsset() const override { return true; }
         void PostLoad() override;
 
         // Skeleton every segment clip is authored against.

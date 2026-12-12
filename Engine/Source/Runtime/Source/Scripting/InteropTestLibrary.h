@@ -12,6 +12,7 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "UI/UITypes.h"
+#include "Assets/Asset.h"
 #include "Assets/AssetTypes/DataTable/DataTable.h"
 #include "World/ECS/Entity.h"
 #include "InteropTestLibrary.generated.h"
@@ -35,6 +36,25 @@ namespace Lumina
 
         PROPERTY(Editable)
         int32 DerivedValue = 0;
+    };
+
+    // An asset extension with a derived one below it, so tests can find an extension through its base type.
+    REFLECT()
+    struct RUNTIME_API SInteropTestExtension : SAssetExtension
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable)
+        int32 Level = 0;
+    };
+
+    REFLECT()
+    struct RUNTIME_API SInteropTestDerivedExtension : SInteropTestExtension
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable)
+        float Scale = 1.0f;
     };
 
     // Holds an FName so it cannot blit, which is what makes it bind as an opaque wrapper.

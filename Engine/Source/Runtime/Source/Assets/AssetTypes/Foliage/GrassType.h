@@ -2,7 +2,7 @@
 
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Assets/AssetTypes/Textures/RuntimeVirtualTexture.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
 #include "GrassType.generated.h"
@@ -15,13 +15,11 @@ namespace Lumina
      * it grows, and the scatter is regenerated per chunk rather than serialized.
      */
     REFLECT()
-    class RUNTIME_API CGrassType : public CObject
+    class RUNTIME_API CGrassType : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         /** Mesh instanced for every blade/clump. */
         PROPERTY(Editable, Category = "Grass")

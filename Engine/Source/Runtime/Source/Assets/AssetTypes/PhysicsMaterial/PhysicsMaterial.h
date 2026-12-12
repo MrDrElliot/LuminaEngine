@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "PhysicsMaterial.generated.h"
 
@@ -20,13 +20,11 @@ namespace Lumina
     /** Per-collider surface properties (friction, restitution, density) + combine modes, consumed by
      *  the world friction and restitution callbacks. No material falls back to the rigid body overrides. */
     REFLECT()
-    class RUNTIME_API CPhysicsMaterial : public CObject
+    class RUNTIME_API CPhysicsMaterial : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         /** Surface friction coefficient. 0 = ice, 1 = rubber on rubber. */
         PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 4.0f, Category = "Physics Material")

@@ -3,7 +3,7 @@
 #include "Renderer/ShaderHandle.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Threading/Thread.h"
 #include "Renderer/MaterialTypes.h"
 #include "Renderer/RHIFwd.h"
@@ -142,7 +142,7 @@ namespace Lumina
 
     // A base material or an instance of one. Parameters, textures and shaders are declared by the root, and every level owns a GPU uniform block.
     REFLECT()
-    class RUNTIME_API CMaterialInterface : public CObject
+    class RUNTIME_API CMaterialInterface : public CAsset
     {
         GENERATED_BODY()
     public:

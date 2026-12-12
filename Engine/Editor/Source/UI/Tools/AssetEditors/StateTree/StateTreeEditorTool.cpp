@@ -240,6 +240,7 @@ namespace Lumina
         CreateToolWindow(ParametersWindowName, [this](bool) { DrawParameters(); });
         CreateToolWindow(EvaluatorsWindowName, [this](bool) { DrawEvaluators(); });
         CreateToolWindow(DebuggerWindowName, [this](bool) { Debugger.Draw(*GetTree()); });
+        CreateAssetExtensionsWindow();
     }
 
     void FStateTreeEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& /*InDockspaceSize*/) const
@@ -253,6 +254,7 @@ namespace Lumina
         ImGui::DockBuilderDockWindow(*GetToolWindowName(DebuggerWindowName), RightBottomDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(ParametersWindowName), RightBottomDockID);
         ImGui::DockBuilderDockWindow(*GetToolWindowName(EvaluatorsWindowName), RightBottomDockID);
+        ImGui::DockBuilderDockWindow(*GetToolWindowName(AssetExtensionsWindowName), RightBottomDockID);
     }
 
     void FStateTreeEditorTool::OnPostUndoRedo()

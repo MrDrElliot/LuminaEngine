@@ -1,6 +1,6 @@
 ﻿#pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/InstancedStruct.h"
 #include "Animation/AnimGraphPlan.h"
@@ -435,7 +435,7 @@ namespace Lumina
 
     // Runtime anim-graph asset holding the bytecode the editor compiles from a CAnimationGraphNodeGraph.
     REFLECT()
-    class RUNTIME_API CAnimationGraph : public CObject
+    class RUNTIME_API CAnimationGraph : public CAsset
     {
         GENERATED_BODY()
 
@@ -444,7 +444,6 @@ namespace Lumina
     public:
 
         void Serialize(FArchive& Ar) override;
-        bool IsAsset() const override { return true; }
 
         int32 FindParameterIndex(const FName& Name) const;
 

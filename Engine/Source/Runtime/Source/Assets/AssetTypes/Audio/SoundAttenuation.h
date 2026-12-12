@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Audio/AudioTypes.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "SoundAttenuation.generated.h"
@@ -10,13 +10,11 @@ namespace Lumina
 {
     /** Shared 3D falloff, cone and doppler behavior, so one set of values can drive many sources. */
     REFLECT()
-    class RUNTIME_API CSoundAttenuation : public CObject
+    class RUNTIME_API CSoundAttenuation : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         PROPERTY(Editable, Category = "Attenuation")
         SAudioAttenuation Attenuation;

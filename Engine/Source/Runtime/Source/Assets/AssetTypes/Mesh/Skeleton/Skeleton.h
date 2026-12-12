@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Assets/AssetTypes/Mesh/MeshSocket.h"
 #include "Renderer/MeshData.h"
 #include "Core/Object/ObjectHandleTyped.h"
@@ -14,7 +14,7 @@ namespace Lumina
     class CSkeletalMesh;
 
     REFLECT()
-    class RUNTIME_API CSkeleton : public CObject
+    class RUNTIME_API CSkeleton : public CAsset
     {
         friend class CMeshImporter;
 
@@ -23,8 +23,6 @@ namespace Lumina
     public:
         void Serialize(FArchive& Ar) override;
         void PostPropertyChange(FProperty* ChangedProperty) override;
-
-        bool IsAsset() const override { return true; }
 
         FSkeletonResource* GetSkeletonResource() const { return SkeletonResource.get(); }
 

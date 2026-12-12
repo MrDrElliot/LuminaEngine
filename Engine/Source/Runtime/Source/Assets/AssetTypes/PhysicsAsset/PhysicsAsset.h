@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Core/LuminaMacros.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Containers/Span.h"
 #include "Containers/Vector.h"
@@ -147,13 +147,11 @@ namespace Lumina
 
     // Ragdoll bodies and joint limits for a skeleton, shared by every skeletal mesh on that Skeleton.
     REFLECT()
-    class RUNTIME_API CPhysicsAsset : public CObject
+    class RUNTIME_API CPhysicsAsset : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         // Skeleton these bodies/constraints are authored against.
         PROPERTY(Editable, Category = "Physics Asset")

@@ -3,7 +3,7 @@
 #include "Animation/BoneSprings.h"
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Threading/Atomic.h"
 #include "Core/Threading/Sync.h"
@@ -44,13 +44,11 @@ namespace Lumina
 
     // Which bones of a character react physically and how loosely, shared by every character that uses it.
     REFLECT()
-    class RUNTIME_API CBoneSpringProfile : public CObject
+    class RUNTIME_API CBoneSpringProfile : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         void PostLoad() override;
         void PostPropertyChange(FProperty* ChangedProperty) override;

@@ -24,7 +24,6 @@ namespace Lumina
         void Serialize(FArchive& Ar) override;
         void PostLoad() override;
         void PostPropertyChange(FProperty* ChangedProperty) override;
-        bool IsAsset() const override { return true; }
         bool IsSkinned() const override { return true; }
         SAABB GetCullBounds() const override;
 

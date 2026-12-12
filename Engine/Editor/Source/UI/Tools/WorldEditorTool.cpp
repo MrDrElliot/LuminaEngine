@@ -3649,6 +3649,8 @@ namespace Lumina
 
     void FWorldEditorTool::OnPostUndoRedo()
     {
+        FSceneEditorTool::OnPostUndoRedo();
+
         // A prefab update is the asset's, so stepping back past one must not leave its copies on the older data.
         CPrefab::RefreshStaleInstances(World.Get());
 
@@ -4343,6 +4345,7 @@ namespace Lumina
         ImGui::SetItemTooltip("Switches how the world stores its entities. Saving carries it out, and it can be undone until then.");
 
         WorldSettingsPropertyTable->DrawTree();
+        DrawAssetExtensions(World.Get());
     }
 
     // Lists up to three stages, otherwise a count.

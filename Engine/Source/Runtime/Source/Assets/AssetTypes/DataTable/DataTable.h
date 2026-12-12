@@ -3,7 +3,7 @@
 #include "Containers/Vector.h"
 #include "Scripting/ScriptTypeRegistry.h"
 #include "Containers/Name.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/InstancedStruct.h"
 #include "DataTable.generated.h"
@@ -48,7 +48,7 @@ namespace Lumina
      *  is authored in the editor and read by name at runtime.
      */
     REFLECT(MinimalAPI)
-    class CDataTable : public CObject
+    class CDataTable : public CAsset
     {
         GENERATED_BODY()
     public:

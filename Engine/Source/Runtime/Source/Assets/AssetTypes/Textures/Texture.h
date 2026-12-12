@@ -1,6 +1,6 @@
 #pragma once
 
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Memory/SmartPtr.h"
 #include "Renderer/RenderResource.h"
 #include "Renderer/TextureData.h"
@@ -203,7 +203,7 @@ namespace Lumina
     }
 
     REFLECT()
-    class RUNTIME_API CTexture : public CObject
+    class RUNTIME_API CTexture : public CAsset
     {
         GENERATED_BODY()
 
@@ -214,7 +214,6 @@ namespace Lumina
         void PostLoad() override;
         void PreSave() override;
         void OnDestroy() override;
-        bool IsAsset() const override { return true; }
 
 
         FTextureResource& GetTextureResource() const { return *TextureResource.get(); }

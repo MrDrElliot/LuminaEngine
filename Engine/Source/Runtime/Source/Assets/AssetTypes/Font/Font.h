@@ -5,7 +5,7 @@
 #include "Containers/String.h"
 #include "Core/Math/Math.h"
 #include "Core/Object/ObjectMacros.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Renderer/RenderResource.h"
 #include "Renderer/RHITexture.h"
 #include "Font.generated.h"
@@ -39,7 +39,7 @@ namespace Lumina
 
     // Self-contained font asset with the TTF/OTF bytes embedded and an MSDF atlas baked at import.
     REFLECT()
-    class RUNTIME_API CFont : public CObject
+    class RUNTIME_API CFont : public CAsset
     {
         GENERATED_BODY()
 
@@ -48,7 +48,6 @@ namespace Lumina
         void Serialize(FArchive& Ar) override;
         void PostLoad() override;
         void OnDestroy() override;
-        bool IsAsset() const override { return true; }
 
         const TVector<uint8>& GetFontData() const { return FontData; }
         bool IsValid() const { return !FontData.IsEmpty(); }

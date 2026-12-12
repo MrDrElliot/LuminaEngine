@@ -3,7 +3,7 @@
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Math/Math.h"
 #include "MaterialFunction.generated.h"
@@ -59,13 +59,11 @@ namespace Lumina
 
     // Reusable material subgraph inlined into the host shader, with the editable graph kept as a child object.
     REFLECT()
-    class RUNTIME_API CMaterialFunction : public CObject
+    class RUNTIME_API CMaterialFunction : public CAsset
     {
         GENERATED_BODY()
 
     public:
-
-        bool IsAsset() const override { return true; }
 
         const TVector<SMaterialFunctionInput>&  GetInputs() const  { return Inputs; }
         const TVector<SMaterialFunctionOutput>& GetOutputs() const { return Outputs; }

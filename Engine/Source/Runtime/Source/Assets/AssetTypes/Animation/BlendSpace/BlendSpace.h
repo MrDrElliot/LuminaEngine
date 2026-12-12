@@ -3,7 +3,7 @@
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
 #include "Core/Math/Math.h"
-#include "Core/Object/Object.h"
+#include "Assets/Asset.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "BlendSpace.generated.h"
 
@@ -115,13 +115,12 @@ namespace Lumina
 
     // Animation clips placed in a 1D or 2D value space and blended by where an input lands.
     REFLECT()
-    class RUNTIME_API CBlendSpace : public CObject
+    class RUNTIME_API CBlendSpace : public CAsset
     {
         GENERATED_BODY()
 
     public:
 
-        bool IsAsset() const override { return true; }
         void PostLoad() override;
 
         /** Skeleton every sample clip is authored against. */

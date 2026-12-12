@@ -118,6 +118,8 @@ namespace Lumina
 
                 ImGui::EndTable();
             }
+
+            DrawAssetExtensions(FontAsset);
         });
     }
 
