@@ -369,7 +369,8 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         FFrameSegments Segments;
         Segments.CL                = OpenSceneCommandList(RHI::EQueueType::Graphics);
-        Segments.bAsyncCompute     = IsAsyncComputeEnabled();
+        // Compute carries only the GTAO trace, and without it the queue handoff costs more than the overlap it buys.
+        Segments.bAsyncCompute     = IsAsyncComputeEnabled() && IsGTAOEnabled();
         Segments.bCullOnCompute    = Segments.bAsyncCompute && ShouldCullOnCompute(Frame);
         Segments.bLateSceneReaders = !Frame.Views.CaptureViews.IsEmpty() || Frame.ReflectionProbes.BakingProbe >= 0
                                   || HasRenderCallbacks(ERenderStage::AfterPostProcess) || HasRenderCallbacks(ERenderStage::Overlay);

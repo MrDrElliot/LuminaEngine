@@ -375,14 +375,15 @@ static GLFWbool cursorInContentArea(_GLFWwindow* window)
     if (!GetCursorPos(&pos))
         return GLFW_FALSE;
 
-    if (WindowFromPoint(pos) != window->win32.handle)
-        return GLFW_FALSE;
-
     GetClientRect(window->win32.handle, &area);
     ClientToScreen(window->win32.handle, (POINT*) &area.left);
     ClientToScreen(window->win32.handle, (POINT*) &area.right);
 
-    return PtInRect(&area, pos);
+    // Lumina patch, WindowFromPoint waits on whichever process owns the window under the cursor, so it only runs inside our own rect.
+    if (!PtInRect(&area, pos))
+        return GLFW_FALSE;
+
+    return WindowFromPoint(pos) == window->win32.handle;
 }
 
 static GLFWbool cursorInClientHitArea(_GLFWwindow* window)

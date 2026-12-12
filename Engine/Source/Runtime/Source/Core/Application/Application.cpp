@@ -131,7 +131,10 @@ namespace Lumina
                     RenderManager->WaitForFrameSlot();
                 }
 
-                MainWindow->ProcessMessages();
+                {
+                    LUMINA_PROFILE_SECTION("Pump Window Messages");
+                    MainWindow->ProcessMessages();
+                }
                 if (RenderManager)
                 {
                     RenderManager->MarkInputRead();
@@ -144,6 +147,7 @@ namespace Lumina
             // Evaluate input actions from the events just pumped, before anything reads them this frame.
             if (!Global::GIsHeadless)
             {
+                LUMINA_PROFILE_SECTION("Input Begin Frame");
                 FInputViewportRegistry::Get().BeginFrame(Global::GEngine->GetDeltaTime());
             }
 

@@ -12,7 +12,7 @@ namespace Lumina
         constexpr uint32 kModeAllocate   = 3u;
         constexpr uint32 kModeFinish     = 4u;
         constexpr uint32 kModeMaskBase   = 5u;
-        constexpr uint32 kModeMaskMip    = 6u;
+        constexpr uint32 kModeMaskTop    = 6u;
         constexpr uint32 kModeInitialize = 7u;
         constexpr uint32 kModeCount      = 8u;
 
@@ -45,7 +45,7 @@ namespace Lumina
             uint32                                Mode = 0u;
             uint32                                Frame = 0u;
             uint32                                PoolPages = 0u;
-            uint32                                Mip = 0u;
+            uint32                                _Pad0 = 0u;
         };
         static_assert(sizeof(FPagePassPC) == 160, "FPagePassPC must match VirtualShadowPages.slang.");
 
@@ -356,12 +356,7 @@ namespace Lumina
         {
             SCENE_GPU_SCOPE(CL, "Build Page Masks");
             Run(kModeMaskBase, kTotalPages);
-            for (uint32 Mip = 1u; Mip < VSM_MASK_MIPS; ++Mip)
-            {
-                PC.Mip = Mip;
-                const uint32 Side = VSM_LEVEL_PAGES >> Mip;
-                Run(kModeMaskMip, VSM_MAX_LEVELS * Side * Side);
-            }
+            Run(kModeMaskTop, VSM_MAX_LEVELS * VSM_PAGE_GROUP_SIZE);
         }
 
         // Fresh and invalidated static pages start at the far plane before the raster fills them.

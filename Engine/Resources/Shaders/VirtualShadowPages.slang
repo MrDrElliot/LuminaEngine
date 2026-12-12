@@ -8,7 +8,7 @@ static const uint kModeRelease      = 2u;
 static const uint kModeAllocate     = 3u;
 static const uint kModeFinish       = 4u;
 static const uint kModeMaskBase     = 5u;
-static const uint kModeMaskMip      = 6u;
+static const uint kModeMaskTop      = 6u;
 static const uint kModeInitialize   = 7u;
 static const uint kModeCount        = 8u;
 
@@ -42,7 +42,7 @@ struct FPushConstants
     uint                         Mode;
     uint                         Frame;
     uint                         PoolPages;
-    uint                         Mip;
+    uint                         _Pad0;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
@@ -198,6 +198,40 @@ static const uint kMaskSpan        = kMaskTile + 2u * kMaskApron;
 static const uint kMaskTilesPerRow = VSM_LEVEL_PAGES / kMaskTile;
 
 groupshared uint GMaskTile[kMaskSpan * kMaskSpan];
+// One 8x8 block of a mip and the three mips under it.
+groupshared uint GMaskReduce[64u + 16u + 4u + 1u];
+
+#if VSM_LEVEL_PAGES != 128 || VSM_MASK_MIPS != 8
+#error "The mask pyramid is two 8x8 blocks deep, mips 0 to 3 per tile and 4 to 7 per level."
+#endif
+
+// Reads the block of mip First from GMaskReduce[0..63] and writes mips First + 1 to First + 3 of it.
+void ReduceMaskBlock(uint Level, uint2 Origin, uint First, uint Lane)
+{
+    uint Src  = 0u;
+    uint Dst  = 64u;
+    uint Side = kMaskTile;
+    [unroll]
+    for (uint Step = 1u; Step <= 3u; ++Step)
+    {
+        GroupMemoryBarrierWithGroupSync();
+        const uint Half = Side / 2u;
+        if (Lane < Half * Half)
+        {
+            const uint2 XY   = uint2(Lane % Half, Lane / Half);
+            const uint  Row  = Src + XY.y * 2u * Side + XY.x * 2u;
+            const uint  Bits = GMaskReduce[Row] | GMaskReduce[Row + 1u] | GMaskReduce[Row + Side] | GMaskReduce[Row + Side + 1u];
+            GMaskReduce[Dst + Lane] = Bits;
+
+            const uint  Mip  = First + Step;
+            const uint2 Cell = (Origin >> Step) + XY;
+            Pass().Masks.Set(Level * VSM_MASK_CELLS_PER_LEVEL + VirtualShadowMaskMipOffset(Mip) + Cell.y * (VSM_LEVEL_PAGES >> Mip) + Cell.x, Bits);
+        }
+        Src   = Dst;
+        Dst  += Half * Half;
+        Side  = Half;
+    }
+}
 
 // A group owns an 8x8 block of one level and loads it with its apron once, rather than every page reading its 25 neighbors from memory.
 void MaskBase(uint Thread)
@@ -231,17 +265,19 @@ void MaskBase(uint Thread)
 
     const int2 Wrapped = Base + int2(Local);
     Pass().Masks.Set(Level * VSM_MASK_CELLS_PER_LEVEL + uint(Wrapped.y) * VSM_LEVEL_PAGES + uint(Wrapped.x), Bits);
+
+    GMaskReduce[Lane] = Bits;
+    ReduceMaskBlock(Level, uint2(Base), 0u, Lane);
 }
 
-void MaskMip(uint Thread)
+// One group per level takes mip 3 from memory, where every tile left its 2x2 corner, down to the level's single cell.
+void MaskTop(uint Thread)
 {
-    const uint Side   = VSM_LEVEL_PAGES >> Pass().Mip;
-    const uint Cells  = Side * Side;
-    const uint Level  = Thread / Cells;
-    const uint Cell   = Thread % Cells;
-    const uint2 XY    = uint2(Cell % Side, Cell / Side);
-    const uint Parent = Level * VSM_MASK_CELLS_PER_LEVEL + VirtualShadowMaskMipOffset(Pass().Mip - 1u);
-    const uint ParentSide = Side * 2u;
+    const uint  Level  = Thread / VSM_PAGE_GROUP_SIZE;
+    const uint  Lane   = Thread % VSM_PAGE_GROUP_SIZE;
+    const uint2 XY     = uint2(Lane % kMaskTile, Lane / kMaskTile);
+    const uint  Parent = Level * VSM_MASK_CELLS_PER_LEVEL + VirtualShadowMaskMipOffset(3u);
+    const uint  ParentSide = VSM_LEVEL_PAGES >> 3u;
     uint Bits = 0u;
     for (uint y = 0u; y < 2u; ++y)
     {
@@ -250,7 +286,10 @@ void MaskMip(uint Thread)
             Bits |= Pass().Masks.Get(Parent + (XY.y * 2u + y) * ParentSide + XY.x * 2u + x);
         }
     }
-    Pass().Masks.Set(Level * VSM_MASK_CELLS_PER_LEVEL + VirtualShadowMaskMipOffset(Pass().Mip) + Cell, Bits);
+    Pass().Masks.Set(Level * VSM_MASK_CELLS_PER_LEVEL + VirtualShadowMaskMipOffset(4u) + XY.y * kMaskTile + XY.x, Bits);
+
+    GMaskReduce[Lane] = Bits;
+    ReduceMaskBlock(Level, uint2(0u, 0u), 4u, Lane);
 }
 
 [shader("compute")]
@@ -334,12 +373,9 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
             MaskBase(Thread);
         }
     }
-    else if (Mode == kModeMaskMip)
+    else if (Mode == kModeMaskTop)
     {
-        const uint Side = VSM_LEVEL_PAGES >> Pass().Mip;
-        if (Thread < VSM_MAX_LEVELS * Side * Side)
-        {
-            MaskMip(Thread);
-        }
+        // Dispatched as exactly one group per level, so every lane reaches the reduction's barriers.
+        MaskTop(Thread);
     }
 }

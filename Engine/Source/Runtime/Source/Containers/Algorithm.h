@@ -1231,53 +1231,75 @@ namespace Lumina::Algo
         StableSort(Begin(Range), End(Range), Pred);
     }
 
-    // Ascending by a uint64 key, 16 bits a pass through Scratch, stable, and linear where a comparing sort is not.
+    namespace Private
+    {
+        template <uint32 DigitBits, typename T, typename TKeyOf>
+        void RadixSortDigits(T* Values, T* Scratch, uint64 Count, TKeyOf& KeyOf, uint32* Offsets)
+        {
+            constexpr uint32 kBuckets = 1u << DigitBits;
+            T* Source = Values;
+            T* Target = Scratch;
+            for (uint32 Shift = 0; Shift < 64; Shift += DigitBits)
+            {
+                for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
+                {
+                    Offsets[Bucket] = 0;
+                }
+                for (uint64 Index = 0; Index < Count; ++Index)
+                {
+                    ++Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)];
+                }
+                // A digit every key shares moves nothing.
+                if (Offsets[(KeyOf(Source[0]) >> Shift) & (kBuckets - 1u)] == Count)
+                {
+                    continue;
+                }
+                uint32 Running = 0;
+                for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
+                {
+                    const uint32 Size = Offsets[Bucket];
+                    Offsets[Bucket]   = Running;
+                    Running          += Size;
+                }
+                for (uint64 Index = 0; Index < Count; ++Index)
+                {
+                    Target[Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)]++] = Source[Index];
+                }
+                T* Swap = Source;
+                Source  = Target;
+                Target  = Swap;
+            }
+            if (Source != Values)
+            {
+                for (uint64 Index = 0; Index < Count; ++Index)
+                {
+                    Values[Index] = Source[Index];
+                }
+            }
+        }
+    }
+
+    // Ascending by a uint64 key through Scratch, stable, and linear where a comparing sort is not.
     template <typename T, typename TKeyOf>
     requires std::is_invocable_r_v<uint64, TKeyOf&, const T&>
     void RadixSort(T* Values, T* Scratch, uint64 Count, TKeyOf KeyOf)
     {
-        constexpr uint32 kDigitBits = 16;
-        constexpr uint32 kBuckets   = 1u << kDigitBits;
-        uint32* Offsets = new uint32[kBuckets];
-        T*      Source  = Values;
-        T*      Target  = Scratch;
-        for (uint32 Shift = 0; Shift < 64; Shift += kDigitBits)
+        if (Count < 2)
         {
-            for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
-            {
-                Offsets[Bucket] = 0;
-            }
-            for (uint64 Index = 0; Index < Count; ++Index)
-            {
-                ++Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)];
-            }
-            // A digit every key shares moves nothing.
-            if (Count != 0 && Offsets[(KeyOf(Source[0]) >> Shift) & (kBuckets - 1u)] == Count)
-            {
-                continue;
-            }
-            uint32 Running = 0;
-            for (uint32 Bucket = 0; Bucket < kBuckets; ++Bucket)
-            {
-                const uint32 Size = Offsets[Bucket];
-                Offsets[Bucket]   = Running;
-                Running          += Size;
-            }
-            for (uint64 Index = 0; Index < Count; ++Index)
-            {
-                Target[Offsets[(KeyOf(Source[Index]) >> Shift) & (kBuckets - 1u)]++] = Source[Index];
-            }
-            T* Swap = Source;
-            Source  = Target;
-            Target  = Swap;
+            return;
         }
-        if (Source != Values)
+
+        // Clearing and summing a 16 bit table costs a fixed half million steps, which only pays off once the extra 8 bit passes cost more.
+        constexpr uint32 kWideBuckets = 1u << 16;
+        if (Count < kWideBuckets)
         {
-            for (uint64 Index = 0; Index < Count; ++Index)
-            {
-                Values[Index] = Source[Index];
-            }
+            uint32 Offsets[1u << 8];
+            Private::RadixSortDigits<8>(Values, Scratch, Count, KeyOf, Offsets);
+            return;
         }
+
+        uint32* Offsets = new uint32[kWideBuckets];
+        Private::RadixSortDigits<16>(Values, Scratch, Count, KeyOf, Offsets);
         delete[] Offsets;
     }
 

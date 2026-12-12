@@ -539,6 +539,7 @@ namespace Lumina
                 // Retained records changed this frame, uploaded once before the first view culls.
                 TVector<FSceneLightSet::FUpload> RetainedUploads;
                 uint32                           RetainedCapacity = 0;
+                uint32                           NumLocalLights = 0;
                 bool                             bRetainedUploadPending = false;
                 bool                             bAnyLocalContact = false;
                 TArray<FLightShadowData, MAX_SHADOWS> Shadows = {};
@@ -978,6 +979,8 @@ namespace Lumina
             FSceneBuffer                                    LightGridBuffer     = FSceneBuffer("View.LightGrid", kSceneBufferGrowth);
             // A new grid buffer holds garbage counters, so it is zeroed before its first cull.
             bool                                            bLightGridFresh     = true;
+            // Set once a full cull has left the grid empty of local lights, which holds until one appears.
+            bool                                            bLightGridSunOnly   = false;
             // Drives both the jitter parity and the history ping-pong, so the two cannot disagree.
             uint32                                          TemporalFrameIndex       = 0;
             uint32                                          PendingTemporalFrameIndex = 0;

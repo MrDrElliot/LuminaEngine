@@ -95,6 +95,30 @@ namespace Lumina
         UploadRetainedLights(CL);
 
         FSceneView& View = *CurrentView;
+        const FFrameData::FLighting& Lighting = RenderFrame->Lighting;
+
+        // Every depth bin of an empty grid reads as no range, so no tile mask is read and only the sun's record goes stale.
+        const bool bSunOnly = Lighting.NumLocalLights == 0u;
+        if (bSunOnly && View.bLightGridSunOnly && !View.bLightGridFresh)
+        {
+            SCENE_GPU_SCOPE(CL, "Light Sun Record");
+            const bool bSun = Lighting.LightData.bHasSun && !Lighting.Lights.IsEmpty()
+                           && EnumHasAnyFlags(Lighting.Lights[0].Flags, ELightFlags::Directional);
+            FLight Sun;
+            Memory::Memzero(&Sun);
+            if (bSun)
+            {
+                Sun = Lighting.Lights[0];
+            }
+            RHI::CmdBarrier(CL,
+                RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead,
+                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite);
+            WriteBuffer(CL, View.ViewLightBuffer.Gpu, &Sun, sizeof(FLight));
+            RHI::CmdBarrier(CL,
+                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
+                RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead);
+            return;
+        }
 
         // A probe bake culls each face into the same grid the face before it just shaded from.
         RHI::CmdBarrier(CL,
@@ -109,6 +133,7 @@ namespace Lumina
                 RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
                 RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
         }
+        View.bLightGridSunOnly = bSunOnly;
 
         const uint32 Capacity = RenderFrame->Lighting.RetainedCapacity;
         {

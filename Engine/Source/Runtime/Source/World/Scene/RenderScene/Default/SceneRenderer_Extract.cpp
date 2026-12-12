@@ -491,6 +491,7 @@ namespace Lumina
         Lighting.RetainedUploads.Reset();
         LightSet.TakeUploads(Lighting.RetainedUploads);
         Lighting.RetainedCapacity       = LightSet.GetCapacity();
+        Lighting.NumLocalLights         = LightSet.GetNumLights();
         Lighting.bRetainedUploadPending = true;
 
         // Takes a shadow slot for the rain occlusion view, so it runs before the counter is read back.

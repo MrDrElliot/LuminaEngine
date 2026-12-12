@@ -857,6 +857,10 @@ GLFWAPI void glfwSetCursor(GLFWwindow* windowHandle, GLFWcursor* cursorHandle)
 
     _GLFW_REQUIRE_INIT();
 
+    // Lumina patch, since the Win32 path hit tests with WindowFromPoint and WM_SETCURSOR already keeps an unchanged cursor shown.
+    if (window->cursor == cursor)
+        return;
+
     window->cursor = cursor;
 
     _glfw.platform.setCursor(window, cursor);
