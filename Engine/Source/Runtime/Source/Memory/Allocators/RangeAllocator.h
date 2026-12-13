@@ -26,6 +26,7 @@ namespace Lumina
 
         uint64 GetCapacity() const { return Capacity; }
         uint64 GetUsedBytes() const { return UsedBytes; }
+        uint64 GetFreeBytes() const { return Capacity - UsedBytes; }
         uint32 GetAllocationCount() const { return AllocationCount; }
         bool   IsEmpty() const { return AllocationCount == 0u; }
 

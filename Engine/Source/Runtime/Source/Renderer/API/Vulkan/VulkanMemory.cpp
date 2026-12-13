@@ -6,6 +6,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Threading/Thread.h"
 #include "Log/Log.h"
+#include "Memory/Swap.h"
 #include <bit>
 
 namespace Lumina::Vulkan
@@ -24,6 +25,8 @@ namespace Lumina::Vulkan
         constexpr uint64 kSharedBlockSize = 256ull << 20;
         // A heap this small (an integrated GPU's carve-out) splits into eighths instead.
         constexpr uint64 kSmallHeapSize   = 2ull << 30;
+        // A render or storage target this large is replaced whenever its view resizes, and in a shared block it would leave a hole that keeps the block from emptying.
+        constexpr uint64 kOwnRenderTargetSize = 4ull << 20;
         constexpr float  kDefaultPriority    = 0.5f;
         constexpr float  kAttachmentPriority = 1.0f;
         // Without the budget extension, the share of a heap the process assumes it may fill.
@@ -227,7 +230,8 @@ namespace Lumina::Vulkan
 
             for (const TUniquePtr<FSharedMemoryBlock>& Block : SharedBlocks)
             {
-                if (Block->TypeIndex == TypeIndex && Block->Ranges.Allocate(Requirements.size, Requirements.alignment, Range, Offset))
+                if (Block->TypeIndex == TypeIndex && Block->Ranges.GetFreeBytes() >= Requirements.size
+                    && Block->Ranges.Allocate(Requirements.size, Requirements.alignment, Range, Offset))
                 {
                     Chosen = Block.Get();
                     break;
@@ -236,7 +240,14 @@ namespace Lumina::Vulkan
 
             if (Chosen == nullptr)
             {
-                const uint64 BlockSize = SharedBlockSize[HeapOf(TypeIndex)];
+                uint64 LargestExisting = 0;
+                uint64 FreeInType = 0;
+                for (const TUniquePtr<FSharedMemoryBlock>& Block : SharedBlocks)
+                {
+                    LargestExisting = Block->TypeIndex == TypeIndex ? Math::Max(LargestExisting, Block->Size) : LargestExisting;
+                    FreeInType += Block->TypeIndex == TypeIndex ? Block->Ranges.GetFreeBytes() : 0u;
+                }
+                const uint64 BlockSize = GrowingBlockSize(SharedBlockSize[HeapOf(TypeIndex)], LargestExisting, Requirements.size);
                 VkDeviceMemory Memory = VK_NULL_HANDLE;
                 if (Requirements.size > BlockSize || AllocateMemory(BlockSize, TypeIndex, nullptr, Priority, Memory) != VK_SUCCESS)
                 {
@@ -249,7 +260,8 @@ namespace Lumina::Vulkan
                 Block->TypeIndex = TypeIndex;
                 Block->Ranges.Reset(BlockSize);
                 NoteBlockLocked(TypeIndex, BlockSize, true);
-                LOG_INFO("RHI: new {} MiB image memory block in memory type {}.", BlockSize >> 20, TypeIndex);
+                LOG_INFO("RHI: new {} MiB image memory block in memory type {} for a {} KiB image, with {} MiB free in the others.",
+                    BlockSize >> 20, TypeIndex, Requirements.size >> 10, FreeInType >> 20);
 
                 Chosen = Block.Get();
                 SharedBlocks.Add(Move(Block));
@@ -259,6 +271,7 @@ namespace Lumina::Vulkan
                 }
             }
 
+            ReorderBlockLocked(Chosen);
             Out = FMemoryAllocation
             {
                 .Memory    = Chosen->Memory,
@@ -307,7 +320,7 @@ namespace Lumina::Vulkan
         return true;
     }
 
-    bool FDeviceMemoryAllocator::AllocateImage(VkImage Image, bool bAttachment, FMemoryAllocation& Out)
+    bool FDeviceMemoryAllocator::AllocateImage(VkImage Image, VkImageUsageFlags Usage, FMemoryAllocation& Out)
     {
         VkMemoryDedicatedRequirements DedicatedRequirements{ .sType = VK_STRUCTURE_TYPE_MEMORY_DEDICATED_REQUIREMENTS };
         VkMemoryRequirements2 Requirements{ .sType = VK_STRUCTURE_TYPE_MEMORY_REQUIREMENTS_2, .pNext = &DedicatedRequirements };
@@ -320,12 +333,14 @@ namespace Lumina::Vulkan
         {
             return false;
         }
+        const bool   bAttachment = (Usage & (VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT | VK_IMAGE_USAGE_DEPTH_STENCIL_ATTACHMENT_BIT)) != 0;
+        const bool   bGpuWritten = bAttachment || (Usage & VK_IMAGE_USAGE_STORAGE_BIT) != 0;
         const float  Priority = bAttachment ? kAttachmentPriority : kDefaultPriority;
         const uint32 Heap     = HeapOf(Candidates.Types[0]);
 
         // Half a block or more would strand the rest of one, and the driver's preference usually marks a render target it can compress.
         const bool bOwn = DedicatedRequirements.requiresDedicatedAllocation || DedicatedRequirements.prefersDedicatedAllocation
-                       || Needs.size * 2u > SharedBlockSize[Heap];
+                       || Needs.size * 2u > SharedBlockSize[Heap] || (bGpuWritten && Needs.size >= kOwnRenderTargetSize);
 
         bool bAllocated = !bOwn && AllocateShared(Needs, Priority, Out);
         if (!bAllocated)
@@ -379,6 +394,10 @@ namespace Lumina::Vulkan
                     NoteBlockLocked(Block->TypeIndex, Block->Size, false);
                     SharedBlocks.RemoveAll([Block](const TUniquePtr<FSharedMemoryBlock>& Other) { return Other.Get() == Block; });
                 }
+                else
+                {
+                    ReorderBlockLocked(Block);
+                }
             }
             else
             {
@@ -392,6 +411,61 @@ namespace Lumina::Vulkan
             Api->FreeMemory(Device, Release, HostAllocator());
         }
         Allocation = FMemoryAllocation{};
+    }
+
+    void FDeviceMemoryAllocator::ReorderBlockLocked(FSharedMemoryBlock* Block)
+    {
+        int32 Slot = static_cast<int32>(Algo::FindIf(SharedBlocks, [Block](const TUniquePtr<FSharedMemoryBlock>& Other) { return Other.Get() == Block; }) - SharedBlocks.begin());
+        const uint64 FreeBytes = Block->Ranges.GetFreeBytes();
+        while (Slot > 0 && SharedBlocks[Slot - 1]->Ranges.GetFreeBytes() > FreeBytes)
+        {
+            Memory::Swap(SharedBlocks[Slot], SharedBlocks[Slot - 1]);
+            --Slot;
+        }
+        while (Slot + 1 < SharedBlocks.Num() && SharedBlocks[Slot + 1]->Ranges.GetFreeBytes() < FreeBytes)
+        {
+            Memory::Swap(SharedBlocks[Slot], SharedBlocks[Slot + 1]);
+            ++Slot;
+        }
+    }
+
+    void FDeviceMemoryAllocator::LogSharedBlocks(FStringView Label) const
+    {
+        FScopeLock Lock(Mutex);
+        uint64 HeldBytes = 0;
+        uint64 UsedBytes = 0;
+        for (const TUniquePtr<FSharedMemoryBlock>& Block : SharedBlocks)
+        {
+            HeldBytes += Block->Size;
+            UsedBytes += Block->Ranges.GetUsedBytes();
+            LOG_DISPLAY("RHI pools [{}] image block: {} MiB in memory type {}, {} MiB used by {} images.",
+                Label, Block->Size >> 20, Block->TypeIndex, Block->Ranges.GetUsedBytes() >> 20, Block->Ranges.GetAllocationCount());
+        }
+        LOG_DISPLAY("RHI pools [{}] image blocks: {} held, {} MiB held, {} MiB used.", Label, SharedBlocks.Num(), HeldBytes >> 20, UsedBytes >> 20);
+    }
+
+    void FDeviceMemoryAllocator::ReleaseEmptyBlocksOverBudget(const FHeapBudget (&Budgets)[VK_MAX_MEMORY_HEAPS])
+    {
+        TVector<VkDeviceMemory> Released;
+        {
+            FScopeLock Lock(Mutex);
+            SharedBlocks.RemoveAll([&](const TUniquePtr<FSharedMemoryBlock>& Block)
+            {
+                if (!Block->Ranges.IsEmpty() || !Budgets[HeapOf(Block->TypeIndex)].IsOverBudget())
+                {
+                    return false;
+                }
+                Released.Add(Block->Memory);
+                NoteBlockLocked(Block->TypeIndex, Block->Size, false);
+                LOG_INFO("RHI: released an empty {} MiB image memory block, memory type {} is over budget.", Block->Size >> 20, Block->TypeIndex);
+                return true;
+            });
+        }
+
+        for (VkDeviceMemory Memory : Released)
+        {
+            Api->FreeMemory(Device, Memory, HostAllocator());
+        }
     }
 
     void FDeviceMemoryAllocator::GetHeapBudgets(FHeapBudget (&Out)[VK_MAX_MEMORY_HEAPS]) const

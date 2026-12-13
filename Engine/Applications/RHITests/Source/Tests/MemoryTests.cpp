@@ -78,4 +78,21 @@ namespace Lumina::RHITests
         RHI_CHECK(!Stats.Heaps.IsEmpty());
         RHI_CHECK(Stats.TotalUsage <= Stats.TotalBudget);
     }
+
+    // A page left nearly empty must not take new work while a fuller page has room, or it never drains and is never released.
+    RHI_TEST(Memory, AllocationsPreferTheFullestPage)
+    {
+        constexpr uint64 kHalfPage = 20 * Constants::kMiB;
+        const RHI::FGPUAllocation Drained = RHI::Malloc(kHalfPage, RHI::EMemoryType::CPURead);
+        const RHI::FGPUAllocation Kept    = Ctx.Malloc(kHalfPage, RHI::EMemoryType::CPURead, "RHITests.FullestKept");
+        RHI_REQUIRE(Drained.Gpu != 0 && Kept.Gpu != 0);
+
+        RHI::Retire(Drained);
+        Ctx.PumpFrames(RHI::kFramesInFlight + 1);
+
+        const RHI::FGPUAllocation Probe = Ctx.Malloc(4 * Constants::kMiB, RHI::EMemoryType::CPURead, "RHITests.FullestProbe");
+        RHI_REQUIRE(Probe.Gpu != 0);
+        const bool bInDrainedPage = Probe.Gpu >= Drained.Gpu && Probe.Gpu < Drained.Gpu + kHalfPage;
+        RHI_CHECK(!bInDrainedPage);
+    }
 }

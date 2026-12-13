@@ -27,6 +27,23 @@ namespace Lumina::Vulkan
         bool IsValid() const { return Memory != VK_NULL_HANDLE; }
     };
 
+    // Like VMA, a type's first blocks are an eighth, a quarter and a half of the full size, so light use never holds a full block.
+    constexpr uint64 GrowingBlockSize(uint64 FullSize, uint64 LargestExisting, uint64 Needed)
+    {
+        constexpr uint32 kMaxHalvings = 3;
+        uint64 Size = FullSize;
+        for (uint32 Halving = 0; Halving < kMaxHalvings; ++Halving)
+        {
+            const uint64 Smaller = Size / 2;
+            if (Smaller <= LargestExisting || Smaller < Needed * 2)
+            {
+                break;
+            }
+            Size = Smaller;
+        }
+        return Size;
+    }
+
     // One heap as the driver reports it, next to what this allocator holds in it.
     struct FHeapBudget
     {
@@ -36,9 +53,11 @@ namespace Lumina::Vulkan
         uint64 AllocationBytes = 0;
         uint32 BlockCount      = 0;
         uint32 AllocationCount = 0;
+
+        bool IsOverBudget() const { return UsageBytes >= BudgetBytes; }
     };
 
-    // Device memory for the RHI. Buffer pages are already large, so each gets memory of its own, and images share blocks unless the driver wants them alone.
+    // Device memory for the RHI. Buffer pages are already large, so each gets memory of its own, and images share blocks unless they are large GPU-written targets or the driver wants them alone.
     class FDeviceMemoryAllocator
     {
     public:
@@ -53,13 +72,20 @@ namespace Lumina::Vulkan
         bool AllocateBuffer(VkBuffer Buffer, RHI::EMemoryType Type, FMemoryAllocation& Out);
 
         // An attachment gets the highest residency priority, since the driver evicting a render target stalls every frame.
-        bool AllocateImage(VkImage Image, bool bAttachment, FMemoryAllocation& Out);
+        bool AllocateImage(VkImage Image, VkImageUsageFlags Usage, FMemoryAllocation& Out);
 
         // Any thread, once whatever was bound to the memory is destroyed.
         void Free(FMemoryAllocation& Allocation);
 
         const VkPhysicalDeviceMemoryProperties& GetProperties() const { return Properties; }
+        uint32 HeapOf(uint32 TypeIndex) const { return Properties.memoryTypes[TypeIndex].heapIndex; }
         void GetHeapBudgets(FHeapBudget (&Out)[VK_MAX_MEMORY_HEAPS]) const;
+
+        // One line per shared image block, so slack in partly used blocks can be told apart from blocks held empty.
+        void LogSharedBlocks(FStringView Label) const;
+
+        // Frees every empty image block, the spare included, in heaps these budgets put over the limit.
+        void ReleaseEmptyBlocksOverBudget(const FHeapBudget (&Budgets)[VK_MAX_MEMORY_HEAPS]);
 
     private:
 
@@ -73,8 +99,9 @@ namespace Lumina::Vulkan
         VkResult    AllocateMemory(uint64 Size, uint32 TypeIndex, const void* Next, float Priority, VkDeviceMemory& Out) const;
         bool        FitsBudget(uint32 TypeIndex, uint64 Size) const;
         bool        AllocateShared(const VkMemoryRequirements& Requirements, float Priority, FMemoryAllocation& Out);
+        // Caller holds Mutex. Moves one block to its place in SharedBlocks, which runs from fullest to emptiest.
+        void        ReorderBlockLocked(FSharedMemoryBlock* Block);
         bool        AllocateOwn(const VkMemoryRequirements& Requirements, RHI::EMemoryType Type, const void* Next, float Priority, bool bCheckBudget, FMemoryAllocation& Out);
-        uint32      HeapOf(uint32 TypeIndex) const { return Properties.memoryTypes[TypeIndex].heapIndex; }
         // Caller holds Mutex.
         void        NoteBlockLocked(uint32 TypeIndex, uint64 Bytes, bool bAdded);
         void        NoteAllocationLocked(uint32 TypeIndex, uint64 Bytes, bool bAdded);
@@ -88,6 +115,7 @@ namespace Lumina::Vulkan
         uint64                           SharedBlockSize[VK_MAX_MEMORY_HEAPS] = {};
 
         mutable FMutex                          Mutex;
+        // Fullest first, so the first block with room is the one that keeps the others draining.
         TVector<TUniquePtr<FSharedMemoryBlock>> SharedBlocks;
         FHeapBudget                             Held[VK_MAX_MEMORY_HEAPS];
     };

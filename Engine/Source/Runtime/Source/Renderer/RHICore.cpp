@@ -373,6 +373,12 @@ namespace Lumina::RHI
     // A quarter a drain clears a streaming burst in a few frames instead of stalling one on thousands of frees.
     static constexpr int32 kRetireBacklogShareDivisor = 4;
 
+    // A pooled buffer goes back to its page without reaching the driver, so holding it back only keeps memory from being reused.
+    static bool IsMeteredDestroy(const FRetireItem& Item)
+    {
+        return Item.Kind != FRetireItem::EKind::Buffer || Item.Memory.Size >= kDedicatedMemoryThreshold;
+    }
+
     static void DrainRetireQueue(uint32 Slot)
     {
         LUMINA_PROFILE_SECTION("RHI::DrainRetireQueue");
@@ -429,11 +435,13 @@ namespace Lumina::RHI
 
             // Compacted in place rather than swap-popped, so retire order is destroy order.
             int32 Write = 0;
+            int32 Metered = 0;
             for (int32 Read = 0; Read < Queue.Num(); ++Read)
             {
-                const bool bUnderCap = Ready.Num() < Cap;
+                const bool bUnderCap = Metered < Cap;
                 if (bUnderCap && HasRetired(Queue[Read]))
                 {
+                    Metered += IsMeteredDestroy(Queue[Read]) ? 1 : 0;
                     Ready.Add(Move(Queue[Read]));
                     continue;
                 }
