@@ -3270,7 +3270,7 @@ namespace Lumina
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
                 if (ImGuiX::IconButton(LE_ICON_COG_BOX, "##SimulateActiveBtn", 0xFFFFFFFF, BtnSize))
                 {
-                    SetWorldNewSimulate(false);
+                    bStopPlayRequested = true;
                 }
                 ImGui::PopStyleColor(2);
                 
@@ -3288,9 +3288,10 @@ namespace Lumina
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 0.5f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.3f, 0.3f, 0.75f));
 
+            // Stopping frees the play world's renderer, which the viewport draw calling this still holds.
             if (ImGuiX::IconButton(LE_ICON_STOP, "##StopBtn", 0xFFFFFFFF, BtnSize, true))
             {
-                SetWorldPlayInEditor(false);
+                bStopPlayRequested = true;
             }
             ImGui::PopStyleColor(2);
             
