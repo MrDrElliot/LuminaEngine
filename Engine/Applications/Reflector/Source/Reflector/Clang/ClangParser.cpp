@@ -102,7 +102,6 @@ namespace Lumina::Reflection
                 "GENERATED_BODY",
                 "PROPERTY",
                 "FUNCTION",
-                "SCRIPT_EXPORT",
                 ".generated.h",
             };
 

@@ -13,6 +13,7 @@
 #include "Reflector/Types/Functions/ReflectedFunction.h"
 #include "Reflector/Utils/Timing.h"
 #include <algorithm>
+#include <unordered_set>
 #include <cctype>
 #include <chrono>
 #include <cstdio>
@@ -703,6 +704,41 @@ int main(int argc, char* argv[])
                         "Property '%s' on '%s' has type '%s', which is not reflected. "
                         "Give that type a REFLECT() + GENERATED_BODY(), or remove the PROPERTY() macro from this field.",
                         Property->Name.c_str(), Type->DisplayName.c_str(), Property->TypeName.c_str());
+                }
+            }
+        }
+    }
+
+    // C# puts a namespace's functions in a static class and its types in a namespace, and one name cannot be both.
+    {
+        const auto& Database = Parser.ParsingContext.ReflectionDatabase;
+        std::unordered_set<std::string> TypeNamespaces;
+        for (const auto& [_, Types] : Database.ReflectedTypes)
+        {
+            // Each enclosing namespace too, since a C# namespace implies every namespace above it.
+            for (const auto& Type : Types)
+            {
+                std::string Namespace = Type->Namespace;
+                while (!Namespace.empty() && TypeNamespaces.insert(Namespace).second)
+                {
+                    const size_t Split = Namespace.rfind("::");
+                    Namespace = Split == std::string::npos ? std::string() : Namespace.substr(0, Split);
+                }
+            }
+        }
+        for (const auto& [Header, Functions] : Database.FreeFunctions)
+        {
+            for (const auto& Function : Functions)
+            {
+                if (TypeNamespaces.contains(Function->Namespace))
+                {
+                    FDiagLocation Loc;
+                    Loc.File = Header->HeaderPath;
+                    Loc.Line = Function->LineNumber;
+                    FDiagnostics::Get().Errorf(Loc, EDiagId::FreeFunctionInvalid,
+                        "FUNCTION '%s' sits in a namespace that also holds reflected types, and C# cannot give '%s' both a class and a namespace. "
+                        "Move the functions into a nested namespace, such as %s::Scene.",
+                        Function->QualifiedName.c_str(), Function->Namespace.c_str(), Function->Namespace.c_str());
                 }
             }
         }

@@ -140,6 +140,9 @@ namespace Lumina
         // Whether a binding can copy Source into Target, the same test the editor's binding picker filters by.
         RUNTIME_API static bool CanBind(const FProperty& Target, const FProperty& Source);
 
+        // The function a binding calls, looked up in its namespace for a function source, or on SourceType where no field shadows it.
+        RUNTIME_API static const FFunction* FindBindingFunction(const CStruct* SourceType, const SStateTreeBindingPath& Path);
+
     private:
 
         void Error(FString Message);

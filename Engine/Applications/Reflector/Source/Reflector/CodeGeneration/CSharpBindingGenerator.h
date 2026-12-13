@@ -4,7 +4,7 @@
 
 namespace Lumina::Reflection
 {
-    // The C# mirror of every reflected type and SCRIPT_EXPORT function, and the native thunks the mirrors call.
+    // The C# mirror of every reflected type and namespace function, and the native thunks the mirrors call.
     class FCSharpBindingGenerator final : public IReflectionGenerator
     {
     public:

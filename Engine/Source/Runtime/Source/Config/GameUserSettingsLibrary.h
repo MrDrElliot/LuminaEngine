@@ -3,178 +3,172 @@
 #include "Config/GameUserSettings.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
-#include "Core/Object/FunctionLibrary.h"
 #include "Core/Object/ObjectMacros.h"
 #include "GameUserSettingsLibrary.generated.h"
 
 namespace Lumina
 {
     // What a settings menu needs. Setters only stage a value, ApplySettings makes them take effect, SaveSettings keeps them.
-    REFLECT()
-    class RUNTIME_API CGameUserSettingsLibrary : public CFunctionLibrary
+    namespace GameUserSettings
     {
-        GENERATED_BODY()
-
-    public:
+        FUNCTION()
+        RUNTIME_API EWindowMode GetWindowMode();
 
         FUNCTION()
-        static EWindowMode GetWindowMode();
-
-        FUNCTION()
-        static void SetWindowMode(EWindowMode Mode);
+        RUNTIME_API void SetWindowMode(EWindowMode Mode);
 
         // Zero means the monitor's own resolution.
         FUNCTION()
-        static FIntVector2 GetResolution();
+        RUNTIME_API FIntVector2 GetResolution();
 
         FUNCTION()
-        static void SetResolution(FIntVector2 Resolution);
+        RUNTIME_API void SetResolution(FIntVector2 Resolution);
 
         // Zero picks the highest rate the resolution offers. Only exclusive fullscreen reads it.
         FUNCTION()
-        static int32 GetRefreshRate();
+        RUNTIME_API int32 GetRefreshRate();
 
         FUNCTION()
-        static void SetRefreshRate(int32 RefreshRate);
+        RUNTIME_API void SetRefreshRate(int32 RefreshRate);
 
         // How many resolution and refresh rate pairs the game's monitor offers.
         FUNCTION()
-        static int32 GetDisplayModeCount();
+        RUNTIME_API int32 GetDisplayModeCount();
 
         // Widest first, and a list of structs does not cross to C#, so a menu walks them by index.
         FUNCTION()
-        static SDisplayMode GetDisplayMode(int32 Index);
+        RUNTIME_API SDisplayMode GetDisplayMode(int32 Index);
 
         FUNCTION()
-        static bool GetVSync();
+        RUNTIME_API bool GetVSync();
 
         FUNCTION()
-        static void SetVSync(bool bEnabled);
+        RUNTIME_API void SetVSync(bool bEnabled);
 
         FUNCTION()
-        static EHDROutput GetHDROutput();
+        RUNTIME_API EHDROutput GetHDROutput();
 
         FUNCTION()
-        static void SetHDROutput(EHDROutput Mode);
+        RUNTIME_API void SetHDROutput(EHDROutput Mode);
 
         // Brightness of the UI and SDR white in HDR, where 0 follows the operating system.
         FUNCTION()
-        static float GetHDRPaperWhiteNits();
+        RUNTIME_API float GetHDRPaperWhiteNits();
 
         FUNCTION()
-        static void SetHDRPaperWhiteNits(float Nits);
+        RUNTIME_API void SetHDRPaperWhiteNits(float Nits);
 
         // Whether the game presents HDR10 right now, so a menu can hide its HDR options on an SDR display.
         FUNCTION()
-        static bool IsHDROutputActive();
+        RUNTIME_API bool IsHDROutputActive();
 
         // Zero is unlimited.
         FUNCTION()
-        static int32 GetFrameRateLimit();
+        RUNTIME_API int32 GetFrameRateLimit();
 
         FUNCTION()
-        static void SetFrameRateLimit(int32 FramesPerSecond);
+        RUNTIME_API void SetFrameRateLimit(int32 FramesPerSecond);
 
         FUNCTION()
-        static EQualityLevel GetQuality(EScalabilityGroup Group);
+        RUNTIME_API EQualityLevel GetQuality(EScalabilityGroup Group);
 
         FUNCTION()
-        static void SetQuality(EScalabilityGroup Group, EQualityLevel Level);
+        RUNTIME_API void SetQuality(EScalabilityGroup Group, EQualityLevel Level);
 
         // Custom when the groups disagree.
         FUNCTION()
-        static EQualityLevel GetOverallQuality();
+        RUNTIME_API EQualityLevel GetOverallQuality();
 
         // Sets every group, where Default hands each back to the project's own configuration.
         FUNCTION()
-        static void SetOverallQuality(EQualityLevel Level);
+        RUNTIME_API void SetOverallQuality(EQualityLevel Level);
 
         // Off hands anti-aliasing and render resolution back to the project's renderer settings; every setter below turns it on.
         FUNCTION()
-        static bool GetOverrideAntiAliasing();
+        RUNTIME_API bool GetOverrideAntiAliasing();
 
         FUNCTION()
-        static void SetOverrideAntiAliasing(bool bOverride);
+        RUNTIME_API void SetOverrideAntiAliasing(bool bOverride);
 
         FUNCTION()
-        static EAntiAliasingMethod GetAntiAliasing();
+        RUNTIME_API EAntiAliasingMethod GetAntiAliasing();
 
         FUNCTION()
-        static void SetAntiAliasing(EAntiAliasingMethod Method);
+        RUNTIME_API void SetAntiAliasing(EAntiAliasingMethod Method);
 
         FUNCTION()
-        static ERenderResolution GetRenderResolution();
+        RUNTIME_API ERenderResolution GetRenderResolution();
 
         FUNCTION()
-        static void SetRenderResolution(ERenderResolution Resolution);
+        RUNTIME_API void SetRenderResolution(ERenderResolution Resolution);
 
         // Read while the render resolution is Custom, from 25 to 100.
         FUNCTION()
-        static float GetScreenPercentage();
+        RUNTIME_API float GetScreenPercentage();
 
         FUNCTION()
-        static void SetScreenPercentage(float Percent);
+        RUNTIME_API void SetScreenPercentage(float Percent);
 
         // The methods this machine can run, for a menu to offer, with DLSS listed only where its plugin supports the GPU.
         FUNCTION()
-        static int32 GetAvailableAntiAliasingCount();
+        RUNTIME_API int32 GetAvailableAntiAliasingCount();
 
         FUNCTION()
-        static EAntiAliasingMethod GetAvailableAntiAliasing(int32 Index);
+        RUNTIME_API EAntiAliasingMethod GetAvailableAntiAliasing(int32 Index);
 
-        //~ Input, laid over the project's authored actions. Rebinding lives on CInputLibrary since it captures a key.
+        //~ Input, laid over the project's authored actions. Rebinding lives in Lumina::Input since it captures a key.
 
         // A multiplier on mouse look, from 0.01 to 20.
         FUNCTION()
-        static float GetMouseSensitivity();
+        RUNTIME_API float GetMouseSensitivity();
 
         FUNCTION()
-        static void SetMouseSensitivity(float Sensitivity);
+        RUNTIME_API void SetMouseSensitivity(float Sensitivity);
 
         // A multiplier on right stick look, from 0.01 to 20.
         FUNCTION()
-        static float GetGamepadLookSensitivity();
+        RUNTIME_API float GetGamepadLookSensitivity();
 
         FUNCTION()
-        static void SetGamepadLookSensitivity(float Sensitivity);
+        RUNTIME_API void SetGamepadLookSensitivity(float Sensitivity);
 
         FUNCTION()
-        static bool GetInvertMouseY();
+        RUNTIME_API bool GetInvertMouseY();
 
         FUNCTION()
-        static void SetInvertMouseY(bool bInvert);
+        RUNTIME_API void SetInvertMouseY(bool bInvert);
 
         FUNCTION()
-        static bool GetInvertGamepadLookY();
+        RUNTIME_API bool GetInvertGamepadLookY();
 
         FUNCTION()
-        static void SetInvertGamepadLookY(bool bInvert);
+        RUNTIME_API void SetInvertGamepadLookY(bool bInvert);
 
         FUNCTION()
-        static bool GetRawMouseInput();
+        RUNTIME_API bool GetRawMouseInput();
 
         FUNCTION()
-        static void SetRawMouseInput(bool bRaw);
+        RUNTIME_API void SetRawMouseInput(bool bRaw);
 
         // A toggled digital action flips on each press instead of following the button, such as crouch or aim.
         FUNCTION()
-        static bool IsActionToggled(const FName& Action);
+        RUNTIME_API bool IsActionToggled(const FName& Action);
 
         FUNCTION()
-        static void SetActionToggled(const FName& Action, bool bToggled);
+        RUNTIME_API void SetActionToggled(const FName& Action, bool bToggled);
 
         FUNCTION()
-        static void ApplySettings();
+        RUNTIME_API void ApplySettings();
 
         FUNCTION()
-        static void SaveSettings();
+        RUNTIME_API void SaveSettings();
 
         // Discards staged changes by reading the saved file again, then applies it.
         FUNCTION()
-        static void RevertSettings();
+        RUNTIME_API void RevertSettings();
 
         // Stages the project defaults; ApplySettings and SaveSettings make it stick.
         FUNCTION()
-        static void ResetToDefaults();
-    };
+        RUNTIME_API void ResetToDefaults();
+    }
 }

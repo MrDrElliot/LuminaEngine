@@ -11,5 +11,5 @@ public partial struct SAudioHandle
 public partial struct SAudioPlayParams
 {
     // Reads the engine's own defaults rather than restating them, so the two cannot drift.
-    public static SAudioPlayParams Default() => CAudioLibrary.DefaultPlayParams();
+    public static SAudioPlayParams Default() => Audio.DefaultPlayParams();
 }

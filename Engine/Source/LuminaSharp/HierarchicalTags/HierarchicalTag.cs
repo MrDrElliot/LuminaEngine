@@ -19,18 +19,18 @@ public readonly partial struct HierarchicalTag : IEquatable<HierarchicalTag>
     // Interns a dotted tag name and its ancestors, or returns None for an empty name.
     public static HierarchicalTag Request(string Name)
     {
-        return string.IsNullOrEmpty(Name) ? None : new HierarchicalTag(CHierarchicalTagLibrary.RequestTag(Name));
+        return string.IsNullOrEmpty(Name) ? None : new HierarchicalTag(HierarchicalTags.RequestTag(Name));
     }
 
     public bool IsValid => Id != 0;
 
-    public string Name => Id == 0 ? string.Empty : CHierarchicalTagLibrary.GetTagName(Id);
+    public string Name => Id == 0 ? string.Empty : HierarchicalTags.GetTagName(Id);
 
     // None at the root.
-    public HierarchicalTag Parent => new HierarchicalTag(CHierarchicalTagLibrary.GetParent(Id));
+    public HierarchicalTag Parent => new HierarchicalTag(HierarchicalTags.GetParent(Id));
 
     // True when this tag is Other or a descendant of it, so Ability.Fire.Fireball matches Ability.Fire but not the reverse.
-    public bool Matches(HierarchicalTag Other) => CHierarchicalTagLibrary.Matches(Id, Other.Id);
+    public bool Matches(HierarchicalTag Other) => HierarchicalTags.Matches(Id, Other.Id);
 
     public bool MatchesExact(HierarchicalTag Other) => Id != 0 && Id == Other.Id;
 

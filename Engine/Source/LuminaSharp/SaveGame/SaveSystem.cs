@@ -16,13 +16,13 @@ public static class SaveSystem
     // Replaces what the slot held, through a temporary file, so a crash mid-write leaves the old save intact.
     public static bool Save(CSaveGame Game, string Slot, int UserIndex = 0)
     {
-        return CSaveGameLibrary.SaveGameToSlot(Game, Slot, UserIndex);
+        return SaveGame.SaveGameToSlot(Game, Slot, UserIndex);
     }
 
     // Null when the slot is empty, unreadable, or holds a different type.
     public static T? Load<T>(string Slot, int UserIndex = 0) where T : CSaveGame
     {
-        return CSaveGameLibrary.LoadGameFromSlot(Slot, UserIndex) as T;
+        return SaveGame.LoadGameFromSlot(Slot, UserIndex) as T;
     }
 
     // Captures the running world into Game and writes it at the end of the frame, safe from any system.
@@ -44,22 +44,22 @@ public static class SaveSystem
 
     public static bool Exists(string Slot, int UserIndex = 0)
     {
-        return CSaveGameLibrary.DoesSaveGameExist(Slot, UserIndex);
+        return SaveGame.DoesSaveGameExist(Slot, UserIndex);
     }
 
     public static bool Delete(string Slot, int UserIndex = 0)
     {
-        return CSaveGameLibrary.DeleteGameInSlot(Slot, UserIndex);
+        return SaveGame.DeleteGameInSlot(Slot, UserIndex);
     }
 
     public static string GetDirectory(int UserIndex = 0)
     {
-        return CSaveGameLibrary.GetSaveGameDirectory(UserIndex);
+        return SaveGame.GetSaveGameDirectory(UserIndex);
     }
 
     public static string GetSlotPath(string Slot, int UserIndex = 0)
     {
-        return CSaveGameLibrary.GetSlotFilePath(Slot, UserIndex);
+        return SaveGame.GetSlotFilePath(Slot, UserIndex);
     }
 
     // Most recently saved first.

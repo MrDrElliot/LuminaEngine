@@ -7,7 +7,7 @@
 
 namespace LuminaHierarchicalTagTests
 {
-    using Lumina::CHierarchicalTagLibrary;
+    namespace HierarchicalTags = Lumina::HierarchicalTags;
     using Lumina::FHierarchicalTagRegistry;
     using Lumina::FHierarchicalTagMask;
     using Lumina::SHierarchicalTag;
@@ -35,14 +35,14 @@ namespace LuminaHierarchicalTagTests
     {
         FHierarchicalTagRegistry& Registry = FHierarchicalTagRegistry::Get();
         const Lumina::uint32 FromHere = Registry.RequestTag("TagTests.Shared.InternedHereFirst");
-        const Lumina::uint32 FromRuntime = CHierarchicalTagLibrary::RequestTag("TagTests.Shared.Leaf");
+        const Lumina::uint32 FromRuntime = HierarchicalTags::RequestTag("TagTests.Shared.Leaf");
         ASSERT_NE(FromHere, 0u);
         ASSERT_NE(FromRuntime, 0u);
 
-        EXPECT_EQ(CHierarchicalTagLibrary::GetTagName(FromHere), "TagTests.Shared.InternedHereFirst");
+        EXPECT_EQ(HierarchicalTags::GetTagName(FromHere), "TagTests.Shared.InternedHereFirst");
         EXPECT_EQ(Registry.RequestTag("TagTests.Shared.Leaf"), FromRuntime);
         EXPECT_EQ(Registry.GetName(FromRuntime), "TagTests.Shared.Leaf");
-        EXPECT_EQ(Registry.GetParent(FromRuntime), CHierarchicalTagLibrary::GetParent(FromHere));
+        EXPECT_EQ(Registry.GetParent(FromRuntime), HierarchicalTags::GetParent(FromHere));
     }
 
     TEST(HierarchicalTagRegistry, MatchesThroughAncestors)

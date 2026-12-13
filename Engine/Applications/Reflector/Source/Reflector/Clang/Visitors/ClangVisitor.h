@@ -16,6 +16,6 @@ namespace Lumina::Reflection::Visitor
     // REFLECT'd class template: recorded so its instantiations reflect wherever a property names one.
     CXChildVisitResult VisitClassTemplate(CXCursor Cursor, CXCursor Parent, FClangParserContext* Context);
     CXChildVisitResult VisitClass(CXCursor Cursor, CXCursor Parent, FClangParserContext* Context);
-    // Namespace-scope free function carrying a SCRIPT_EXPORT macro (skipped otherwise).
+    // A namespace-scope FUNCTION, skipped when it carries no reflection macro.
     CXChildVisitResult VisitFunction(CXCursor Cursor, CXCursor Parent, FClangParserContext* Context);
 }

@@ -199,7 +199,7 @@ namespace Lumina::Reflection
         Record.Name = Intern(Function.Name);
         Record.Outer = Intern(Function.Outer);
         Record.QualifiedName = Intern(Function.QualifiedName);
-        Record.CSharpTarget = Intern(Function.CSharpTarget);
+        Record.Namespace = Intern(Function.Namespace);
         Record.Location = { File, Function.LineNumber };
         Record.ReturnIndex = Function.ReturnIndex;
         Record.bHasOmittedArgs = Function.bHasOmittedArgs;

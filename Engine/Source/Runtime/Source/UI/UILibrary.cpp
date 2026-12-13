@@ -22,179 +22,179 @@ namespace Lumina
         }
     }
 
-    void CUILibrary::ShowScriptUI(CEntityScript* Script)
+    void UI::ShowScriptUI(CEntityScript* Script)
     {
         UIScripts::Show(Script);
     }
 
-    void CUILibrary::HideScriptUI(CEntityScript* Script)
+    void UI::HideScriptUI(CEntityScript* Script)
     {
         UIScripts::Hide(Script);
     }
 
-    bool CUILibrary::IsScriptUIShown(CEntityScript* Script)
+    bool UI::IsScriptUIShown(CEntityScript* Script)
     {
         return UIScripts::IsShown(Script);
     }
 
-    SUIDocument CUILibrary::GetScriptDocument(CEntityScript* Script)
+    SUIDocument UI::GetScriptDocument(CEntityScript* Script)
     {
         return FromPtr<SUIDocument>(UIScripts::GetDocument(Script));
     }
 
-    void CUILibrary::ShowDocument(SUIDocument Document, bool bModal, bool bAutoFocus)
+    void UI::ShowDocument(SUIDocument Document, bool bModal, bool bAutoFocus)
     {
         RmlUi::ShowDocument(AsPtr(Document), bModal, bAutoFocus);
     }
 
-    void CUILibrary::HideDocument(SUIDocument Document)
+    void UI::HideDocument(SUIDocument Document)
     {
         RmlUi::HideDocument(AsPtr(Document));
     }
 
-    void CUILibrary::BringDocumentToFront(SUIDocument Document)
+    void UI::BringDocumentToFront(SUIDocument Document)
     {
         RmlUi::PullDocumentToFront(AsPtr(Document));
     }
 
-    SUIElement CUILibrary::GetDocumentRoot(SUIDocument Document)
+    SUIElement UI::GetDocumentRoot(SUIDocument Document)
     {
         return FromPtr<SUIElement>(RmlUi::GetDocumentRoot(AsPtr(Document)));
     }
 
-    SUIElement CUILibrary::GetElementById(SUIDocument Document, const FString& Id)
+    SUIElement UI::GetElementById(SUIDocument Document, const FString& Id)
     {
         return FromPtr<SUIElement>(RmlUi::DocumentGetElementById(AsPtr(Document), Id));
     }
 
-    SUIElement CUILibrary::QuerySelector(SUIElement Element, const FString& Selector)
+    SUIElement UI::QuerySelector(SUIElement Element, const FString& Selector)
     {
         return FromPtr<SUIElement>(RmlUi::ElementQuerySelector(AsPtr(Element), Selector));
     }
 
-    void CUILibrary::SetInnerRml(SUIElement Element, const FString& Rml)
+    void UI::SetInnerRml(SUIElement Element, const FString& Rml)
     {
         RmlUi::ElementSetInnerRml(AsPtr(Element), Rml);
     }
 
-    FString CUILibrary::GetInnerRml(SUIElement Element)
+    FString UI::GetInnerRml(SUIElement Element)
     {
         return RmlUi::ElementGetInnerRml(AsPtr(Element));
     }
 
-    void CUILibrary::SetAttribute(SUIElement Element, const FString& Name, const FString& Value)
+    void UI::SetAttribute(SUIElement Element, const FString& Name, const FString& Value)
     {
         RmlUi::ElementSetAttribute(AsPtr(Element), Name, Value);
     }
 
-    FString CUILibrary::GetAttribute(SUIElement Element, const FString& Name)
+    FString UI::GetAttribute(SUIElement Element, const FString& Name)
     {
         return RmlUi::ElementGetAttribute(AsPtr(Element), Name);
     }
 
-    void CUILibrary::SetProperty(SUIElement Element, const FString& Name, const FString& Value)
+    void UI::SetProperty(SUIElement Element, const FString& Name, const FString& Value)
     {
         RmlUi::ElementSetProperty(AsPtr(Element), Name, Value);
     }
 
-    void CUILibrary::RemoveProperty(SUIElement Element, const FString& Name)
+    void UI::RemoveProperty(SUIElement Element, const FString& Name)
     {
         RmlUi::ElementRemoveProperty(AsPtr(Element), Name);
     }
 
-    void CUILibrary::SetClass(SUIElement Element, const FString& Class, bool bActive)
+    void UI::SetClass(SUIElement Element, const FString& Class, bool bActive)
     {
         RmlUi::ElementSetClass(AsPtr(Element), Class, bActive);
     }
 
-    bool CUILibrary::IsClassSet(SUIElement Element, const FString& Class)
+    bool UI::IsClassSet(SUIElement Element, const FString& Class)
     {
         return RmlUi::ElementIsClassSet(AsPtr(Element), Class);
     }
 
-    void CUILibrary::FocusElement(SUIElement Element)
+    void UI::FocusElement(SUIElement Element)
     {
         RmlUi::ElementFocus(AsPtr(Element));
     }
 
-    void CUILibrary::BlurElement(SUIElement Element)
+    void UI::BlurElement(SUIElement Element)
     {
         RmlUi::ElementBlur(AsPtr(Element));
     }
 
-    void CUILibrary::ClickElement(SUIElement Element)
+    void UI::ClickElement(SUIElement Element)
     {
         RmlUi::ElementClick(AsPtr(Element));
     }
 
-    FVector4 CUILibrary::GetElementBox(SUIElement Element)
+    FVector4 UI::GetElementBox(SUIElement Element)
     {
         float XYWH[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
         RmlUi::ElementGetBox(AsPtr(Element), XYWH);
         return FVector4(XYWH[0], XYWH[1], XYWH[2], XYWH[3]);
     }
 
-    uint64 CUILibrary::GetEventListenerDelegate(SUIEventListener Listener)
+    uint64 UI::GetEventListenerDelegate(SUIEventListener Listener)
     {
         return reinterpret_cast<uint64>(RmlUi::GetElementEventListenerDelegate(AsPtr(Listener)));
     }
 
-    void CUILibrary::DestroyDataModel(SUIDataModel Model)
+    void UI::DestroyDataModel(SUIDataModel Model)
     {
         RmlUi::DestroyDataModel(AsPtr(Model));
     }
 
-    int32 CUILibrary::BindScalar(SUIDataModel Model, const FString& Name, EUIVarType Type)
+    int32 UI::BindScalar(SUIDataModel Model, const FString& Name, EUIVarType Type)
     {
         return RmlUi::DataModelBindScalar(AsPtr(Model), Name, (int32)Type);
     }
 
-    void CUILibrary::BindCommand(SUIDataModel Model, const FString& Name, int32 CommandId)
+    void UI::BindCommand(SUIDataModel Model, const FString& Name, int32 CommandId)
     {
         RmlUi::DataModelBindCommand(AsPtr(Model), Name, CommandId);
     }
 
-    void CUILibrary::SetNumber(SUIDataModel Model, int32 Field, double Value)
+    void UI::SetNumber(SUIDataModel Model, int32 Field, double Value)
     {
         RmlUi::DataModelSetNumber(AsPtr(Model), Field, Value);
     }
 
-    void CUILibrary::SetString(SUIDataModel Model, int32 Field, const FString& Value)
+    void UI::SetString(SUIDataModel Model, int32 Field, const FString& Value)
     {
         RmlUi::DataModelSetString(AsPtr(Model), Field, Value);
     }
 
-    void CUILibrary::MarkDirty(SUIDataModel Model, int32 Field)
+    void UI::MarkDirty(SUIDataModel Model, int32 Field)
     {
         RmlUi::DataModelDirty(AsPtr(Model), Field);
     }
 
-    void CUILibrary::MarkAllDirty(SUIDataModel Model)
+    void UI::MarkAllDirty(SUIDataModel Model)
     {
         RmlUi::DataModelDirtyAll(AsPtr(Model));
     }
 
-    int32 CUILibrary::BindList(SUIDataModel Model, const FString& Name)
+    int32 UI::BindList(SUIDataModel Model, const FString& Name)
     {
         return RmlUi::DataModelBindList(AsPtr(Model), Name);
     }
 
-    int32 CUILibrary::BindListMember(SUIDataModel Model, int32 ListField, const FString& MemberName)
+    int32 UI::BindListMember(SUIDataModel Model, int32 ListField, const FString& MemberName)
     {
         return RmlUi::DataModelBindListMember(AsPtr(Model), ListField, MemberName);
     }
 
-    void CUILibrary::ResizeList(SUIDataModel Model, int32 ListField, int32 RowCount)
+    void UI::ResizeList(SUIDataModel Model, int32 ListField, int32 RowCount)
     {
         RmlUi::DataModelListResize(AsPtr(Model), ListField, RowCount);
     }
 
-    void CUILibrary::SetListCell(SUIDataModel Model, int32 ListField, int32 Row, int32 Col, const FString& Value)
+    void UI::SetListCell(SUIDataModel Model, int32 ListField, int32 Row, int32 Col, const FString& Value)
     {
         RmlUi::DataModelListSetCell(AsPtr(Model), ListField, Row, Col, Value);
     }
 
-    void CUILibrary::MarkListDirty(SUIDataModel Model, int32 ListField)
+    void UI::MarkListDirty(SUIDataModel Model, int32 ListField)
     {
         RmlUi::DataModelListDirty(AsPtr(Model), ListField);
     }

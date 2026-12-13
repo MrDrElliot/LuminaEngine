@@ -39,7 +39,7 @@ public static class SyncRuntime
         IntPtr Property = FieldOf(Script, Field);
         if (Property != IntPtr.Zero)
         {
-            Lumina.CScriptNetLibrary.ForwardSyncField(Script, Property);
+            Lumina.ScriptNet.ForwardSyncField(Script, Property);
         }
     }
 
@@ -53,7 +53,7 @@ public static class SyncRuntime
         {
             if (!ByName.TryGetValue(Field, out IntPtr Property))
             {
-                Property = Lumina.CScriptNetLibrary.FindSyncField(Script, Field);
+                Property = Lumina.ScriptNet.FindSyncField(Script, Field);
                 if (Property == IntPtr.Zero)
                 {
                     Native.Log(ELogLevel.Error, $"[Net] {Type.Name}.{Field} is not a native Sync FromOwner field, so the owner's writes stay local.");

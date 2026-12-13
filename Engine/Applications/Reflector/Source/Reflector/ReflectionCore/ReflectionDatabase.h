@@ -2,6 +2,7 @@
 
 #include "StringHash.h"
 #include <unordered_map>
+#include <unordered_set>
 #include "Reflector/Types/ReflectedType.h"
 
 namespace Lumina::Reflection
@@ -15,8 +16,8 @@ namespace Lumina::Reflection
 
         void AddReflectedType(FReflectedType* Type);
 
-        // Registers a SCRIPT_EXPORT free function under its header and takes ownership of Fn.
-        void AddFreeFunction(FReflectedHeader* Header, FReflectedFunction* Fn);
+        // Takes ownership of Fn, or refuses one whose qualified name is already taken, since lookup is by name.
+        bool AddFreeFunction(FReflectedHeader* Header, std::unique_ptr<FReflectedFunction> Fn);
 
         bool IsTypeRegistered(const FStringHash& Str) const;
 
@@ -37,6 +38,7 @@ namespace Lumina::Reflection
         std::unordered_map<FReflectedHeader*, std::vector<std::unique_ptr<FReflectedType>>>     ReflectedTypes;
         std::unordered_map<FStringHash, FReflectedType*>                                            TypeHashMap;
         std::unordered_map<FReflectedHeader*, std::vector<std::unique_ptr<FReflectedFunction>>> FreeFunctions;
+        std::unordered_set<std::string> FreeFunctionNames;
 
     };
 

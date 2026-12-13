@@ -526,12 +526,17 @@ namespace Lumina
 
     void InitializeAndCreateFFunctions(CStruct* Outer, const FFunctionDesc* Functions, uint32 NumFunctions)
     {
+        CreateFFunctions(Outer->GetPropertyArena(), Outer, Functions, NumFunctions, [Outer](FFunction* Function) { Outer->AddFunction(Function); });
+    }
+
+    void CreateFFunctions(FPropertyArena& Arena, CStruct* Owner, const FFunctionDesc* Functions, uint32 NumFunctions,
+                          TFunctionRef<void(FFunction*)> Sink)
+    {
         if (NumFunctions == 0)
         {
             return;
         }
 
-        FPropertyArena& Arena = Outer->GetPropertyArena();
         Arena.Reserve(NumFunctions * kArenaBytesPerFunction);
 
         TVector<FProperty*> Params;
@@ -540,15 +545,15 @@ namespace Lumina
             const FFunctionDesc& Desc = Functions[FunctionIndex];
 
             Params.Reset();
-            const FPropertyOwner Owner{ &Arena, nullptr, nullptr, &Params };
+            const FPropertyOwner ParamOwner{ &Arena, nullptr, nullptr, &Params };
             for (uint16 ParamIndex = 0; ParamIndex < Desc.NumParams; ++ParamIndex)
             {
-                ConstructProperty(Owner, Desc.Params[ParamIndex]);
+                ConstructProperty(ParamOwner, Desc.Params[ParamIndex]);
             }
 
-            if (FFunction* Function = FFunctionBuilder::Build(Arena, Outer, Desc, Params))
+            if (FFunction* Function = FFunctionBuilder::Build(Arena, Owner, Desc, Params))
             {
-                Outer->AddFunction(Function);
+                Sink(Function);
             }
         }
     }

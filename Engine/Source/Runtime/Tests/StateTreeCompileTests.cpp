@@ -4,6 +4,7 @@
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/Function.h"
+#include "Core/Reflection/Type/FunctionNamespace.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Serialization/MemoryArchiver.h"
 
@@ -66,20 +67,20 @@ namespace LuminaStateTreeCompileTests
         Tree->Parameters.InitializeAs(SStateTreeTestParameters::StaticStruct());
         AddState(*Tree, "Only");
         SStateTreeTestTask& Task = AddNode<SStateTreeTestTask>(Tree->States[0].Tasks, "Task");
-        Bind(Task, "Input", ESource::Function, "CStateTreeTestLibrary", "Missing");
-        Bind(Task, "Input", ESource::Function, "MissingLibrary", "AddInts");
-        AddArgument(Bind(Task, "DeltaTime", ESource::Function, "CStateTreeTestLibrary", "AddInts"), ESource::Parameter, "", "Speed");
-        AddArgument(Bind(Task, "Input", ESource::Function, "CStateTreeTestLibrary", "AddInts"), ESource::Parameter, "", "Speed");
-        SStateTreeBinding& WrongArgument = Bind(Task, "Output", ESource::Function, "CStateTreeTestLibrary", "AddInts");
+        Bind(Task, "Input", ESource::Function, "Lumina::StateTreeTest", "Missing");
+        Bind(Task, "Input", ESource::Function, "Lumina::Missing", "AddInts");
+        AddArgument(Bind(Task, "DeltaTime", ESource::Function, "Lumina::StateTreeTest", "AddInts"), ESource::Parameter, "", "Speed");
+        AddArgument(Bind(Task, "Input", ESource::Function, "Lumina::StateTreeTest", "AddInts"), ESource::Parameter, "", "Speed");
+        SStateTreeBinding& WrongArgument = Bind(Task, "Output", ESource::Function, "Lumina::StateTreeTest", "AddInts");
         AddArgument(WrongArgument, ESource::Parameter, "", "Speed");
         AddArgument(WrongArgument, ESource::Context, "", "DeltaTime");
-        Bind(Task, "Input", ESource::Function, "CStateTreeTestLibrary", "ReturnsNothing");
+        Bind(Task, "Input", ESource::Function, "Lumina::StateTreeTest", "ReturnsNothing");
 
         FStateTreeCompiler Compiler;
         FStateTreeRuntime Runtime;
         EXPECT_FALSE(Compiler.Compile(*Tree, Runtime));
-        EXPECT_TRUE(HasError(Compiler, "unknown function 'CStateTreeTestLibrary.Missing'"));
-        EXPECT_TRUE(HasError(Compiler, "unknown function 'MissingLibrary.AddInts'"));
+        EXPECT_TRUE(HasError(Compiler, "unknown function 'Lumina::StateTreeTest::Missing'"));
+        EXPECT_TRUE(HasError(Compiler, "unknown function 'Lumina::Missing::AddInts'"));
         EXPECT_TRUE(HasError(Compiler, "binds 'DeltaTime' of type")) << "the return type must match the destination field";
         EXPECT_TRUE(HasError(Compiler, "calls 'AddInts' with 1 arguments, and it takes 2"));
         EXPECT_TRUE(HasError(Compiler, "passes 'DeltaTime' of type"));
@@ -93,7 +94,7 @@ namespace LuminaStateTreeCompileTests
         Tree->Parameters.InitializeAs(SStateTreeTestParameters::StaticStruct());
         AddNode<SStateTreeTestEvaluator>(Tree->Evaluators, "Clock");
         AddState(*Tree, "Only");
-        SStateTreeBinding& Sum = Bind(AddNode<SStateTreeTestTask>(Tree->States[0].Tasks, "Task"), "Input", ESource::Function, "CStateTreeTestLibrary", "AddInts");
+        SStateTreeBinding& Sum = Bind(AddNode<SStateTreeTestTask>(Tree->States[0].Tasks, "Task"), "Input", ESource::Function, "Lumina::StateTreeTest", "AddInts");
         AddArgument(Sum, ESource::Parameter, "", "Speed");
         AddArgument(Sum, ESource::Evaluator, "Clock", "Counter");
 
@@ -103,7 +104,7 @@ namespace LuminaStateTreeCompileTests
 
         ASSERT_EQ(Runtime.Calls.Num(), 1);
         const FStateTreeCall& Call = Runtime.Calls[0];
-        const FFunction* AddInts = CStateTreeTestLibrary::StaticClass()->FindFunction(FName("AddInts"));
+        const FFunction* AddInts = Reflection::FindFunction("Lumina::StateTreeTest::AddInts");
         EXPECT_EQ(Call.Function, AddInts);
         EXPECT_EQ(Call.FrameOffset % FFunction::kFrameAlignment, 0u);
         EXPECT_LE(Call.FrameOffset + AddInts->GetParmsSize(), Runtime.InstanceDataSize);

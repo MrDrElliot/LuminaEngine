@@ -22,7 +22,7 @@ public sealed class ScriptUnitInfo
     public IReadOnlyList<string> SourcePaths { get; }
 
     // The folder the unit compiles, where a tool writes the scripts it generates.
-    public string SourceDirectory => Lumina.CScriptInteropLibrary.GetScriptUnitDirectory(Name);
+    public string SourceDirectory => Lumina.ScriptInterop.GetScriptUnitDirectory(Name);
 }
 
 // The script sources as the engine compiles them, for tools that read or write C#. Editor units alone may use it, since a package ships no compiler.
@@ -54,5 +54,5 @@ public static class ScriptWorkspace
     }
 
     // Asks for a reload after a tool wrote Path, as saving it in the code editor would.
-    public static void NotifySourceChanged(string Path) => Lumina.CScriptInteropLibrary.NotifyScriptSourceChanged(Path);
+    public static void NotifySourceChanged(string Path) => Lumina.ScriptInterop.NotifyScriptSourceChanged(Path);
 }

@@ -3,20 +3,20 @@ namespace LuminaSharp;
 // Gameplay CPU profiler for the game thread, near free unless the editor Gameplay Profiler is recording.
 public static class Profiler
 {
-    public static bool Enabled => Lumina.CGameplayProfilerLibrary.IsProfilerEnabled();
+    public static bool Enabled => Lumina.GameplayProfiler.IsProfilerEnabled();
 
     // Prefer Sample, which closes the scope even when an exception is thrown.
-    public static void Begin(string Name) => Lumina.CGameplayProfilerLibrary.BeginRegisteredScope(ScopeId(Name));
+    public static void Begin(string Name) => Lumina.GameplayProfiler.BeginRegisteredScope(ScopeId(Name));
 
     // Names are registered natively once, after which a sample sends only an id. Concurrent, since parallel OnUpdate samples too.
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, int> ScopeIds = new();
 
     private static int ScopeId(string Name)
     {
-        return ScopeIds.GetOrAdd(Name, static Key => Lumina.CGameplayProfilerLibrary.RegisterScope(Key));
+        return ScopeIds.GetOrAdd(Name, static Key => Lumina.GameplayProfiler.RegisterScope(Key));
     }
 
-    public static void End() => Lumina.CGameplayProfilerLibrary.EndScope();
+    public static void End() => Lumina.GameplayProfiler.EndScope();
 
     public static Scope Sample(string Name) => new Scope(Name);
 
@@ -30,7 +30,7 @@ public static class Profiler
             bOpen = Native.IsProfilingScopes;
             if (bOpen)
             {
-                Lumina.CGameplayProfilerLibrary.BeginRegisteredScope(ScopeId(Name));
+                Lumina.GameplayProfiler.BeginRegisteredScope(ScopeId(Name));
             }
         }
 
@@ -38,7 +38,7 @@ public static class Profiler
         {
             if (bOpen)
             {
-                Lumina.CGameplayProfilerLibrary.EndScope();
+                Lumina.GameplayProfiler.EndScope();
             }
         }
     }

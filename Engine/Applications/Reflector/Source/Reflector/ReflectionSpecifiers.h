@@ -108,10 +108,6 @@ namespace Lumina::Reflection
     X(ScriptInternal,           Flag,  Script, "Binds the generated C# method as internal, for plumbing only a typed C# helper calls.") \
     X(ScriptProperty,          Either, Script, "Binds a getter that takes nothing as a C# read-only property, named by the value or by the function name without Get, and keeps the method internal.")
 
-#define LUMINA_SCRIPT_EXPORT_SPECIFIERS(X) \
-    X(Class,                Value, Script, "Required. The C# static class the free function binds to, optionally namespaced.") \
-    X(SuppressGCTransition, Flag,  Script, "Skips the GC transition on the generated C# call. Only valid on a short leaf function.")
-
     // Injected by the scripting layer at runtime, never authored in a macro, so validation skips them.
 #define LUMINA_RUNTIME_INJECTED_METADATA(X) \
     X(Aliases,            Value, Runtime, "Prior C# type names for a script type, written by the host so renamed scripts still resolve.") \

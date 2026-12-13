@@ -5,7 +5,7 @@
 
 namespace Lumina
 {
-    int64 CCoreDelegateLibrary::GetCoreDelegates()
+    int64 CoreDelegates::GetCoreDelegates()
     {
         return (int64)&FCoreDelegates::Get();
     }

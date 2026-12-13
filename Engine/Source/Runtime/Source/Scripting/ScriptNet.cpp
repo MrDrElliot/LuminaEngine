@@ -570,30 +570,28 @@ namespace Lumina
         }
     }
 
-    //~ CScriptNetLibrary
-
-    bool CScriptNetLibrary::IsReceivingRpc()
+    bool ScriptNet::IsReceivingRpc()
     {
         return ScriptNet::IsReceiving();
     }
 
-    uint32 CScriptNetLibrary::GetReceivingCaller()
+    uint32 ScriptNet::GetReceivingCaller()
     {
         return ScriptNet::ReceivingCaller();
     }
 
-    void* CScriptNetLibrary::FindRpcFunction(CEntityScript* Script, FName Name)
+    void* ScriptNet::FindRpcFunction(CEntityScript* Script, FName Name)
     {
         const FFunction* Function = Script != nullptr ? Script->GetClass()->FindFunction(Name) : nullptr;
         return Function != nullptr && Function->IsRpc() ? const_cast<FFunction*>(Function) : nullptr;
     }
 
-    ERpcRoute CScriptNetLibrary::PlanRpcCall(CEntityScript* Script, void* Function)
+    ERpcRoute ScriptNet::PlanRpcCall(CEntityScript* Script, void* Function)
     {
         return Script != nullptr && Function != nullptr ? PlanRpc(*Script, *static_cast<const FFunction*>(Function)) : ERpcRoute::RunHere;
     }
 
-    void* CScriptNetLibrary::MakeRpcFrame(void* Function)
+    void* ScriptNet::MakeRpcFrame(void* Function)
     {
         const FFunction* Typed = static_cast<const FFunction*>(Function);
         if (Typed == nullptr)
@@ -607,7 +605,7 @@ namespace Lumina
         return Frame;
     }
 
-    void CScriptNetLibrary::SendRpcCall(CEntityScript* Script, void* Function, void* Frame)
+    void ScriptNet::SendRpcCall(CEntityScript* Script, void* Function, void* Frame)
     {
         const FFunction* Typed = static_cast<const FFunction*>(Function);
         if (Typed == nullptr || Frame == nullptr)
@@ -621,7 +619,7 @@ namespace Lumina
         DiscardRpcFrame(Function, Frame);
     }
 
-    void CScriptNetLibrary::DiscardRpcFrame(void* Function, void* Frame)
+    void ScriptNet::DiscardRpcFrame(void* Function, void* Frame)
     {
         const FFunction* Typed = static_cast<const FFunction*>(Function);
         if (Typed == nullptr || Frame == nullptr)
@@ -632,13 +630,13 @@ namespace Lumina
         Memory::Free(Frame);
     }
 
-    void* CScriptNetLibrary::FindSyncField(CEntityScript* Script, FName Name)
+    void* ScriptNet::FindSyncField(CEntityScript* Script, FName Name)
     {
         FProperty* Field = Script != nullptr ? Script->GetClass()->GetProperty(Name) : nullptr;
         return Field != nullptr && IsSyncFromOwner(Field) ? Field : nullptr;
     }
 
-    void CScriptNetLibrary::ForwardSyncField(CEntityScript* Script, void* Field)
+    void ScriptNet::ForwardSyncField(CEntityScript* Script, void* Field)
     {
         if (Script != nullptr && Field != nullptr)
         {

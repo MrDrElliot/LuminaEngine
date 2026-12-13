@@ -25,13 +25,14 @@ namespace Lumina::Reflection
         TypeHashMap.insert_or_assign(NameHash, Type);
     }
 
-    void FReflectionDatabase::AddFreeFunction(FReflectedHeader* Header, FReflectedFunction* Fn)
+    bool FReflectionDatabase::AddFreeFunction(FReflectedHeader* Header, std::unique_ptr<FReflectedFunction> Fn)
     {
-        if (Header == nullptr || Fn == nullptr)
+        if (Header == nullptr || Fn == nullptr || !FreeFunctionNames.insert(Fn->QualifiedName).second)
         {
-            return;
+            return false;
         }
-        FreeFunctions[Header].push_back(std::unique_ptr<FReflectedFunction>(Fn));
+        FreeFunctions[Header].push_back(std::move(Fn));
+        return true;
     }
 
     bool FReflectionDatabase::IsTypeRegistered(const FStringHash& Str) const

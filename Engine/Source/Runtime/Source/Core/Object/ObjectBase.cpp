@@ -8,6 +8,8 @@
 #include "ObjectAllocator.h"
 #include "ObjectArray.h"
 #include "ObjectHash.h"
+#include "Core/Reflection/ReflectionDesc.h"
+#include "Core/Reflection/Type/FunctionNamespace.h"
 #include "Core/Templates/LuminaTemplate.h"
 #include "Log/Log.h"
 #include "Memory/Memory.h"
@@ -26,6 +28,9 @@ namespace Lumina
 
         // Copied out of the module, since its table lives in a DLL that can be freed.
         THashMap<FString, uint64>        LayoutHashes;
+
+        TVector<TUniquePtr<FFunctionNamespace>> FunctionNamespaces;
+        TVector<FFunctionNamespace*>     FunctionNamespaceList;
 
         // A default object can register types of its own, so the pass must not restart while it builds one.
         bool                             bRegistering = false;
@@ -283,6 +288,50 @@ namespace Lumina
         }
     }
 
+    static void RegisterFunctionGroup(FPendingTypes& Pending, const FFunctionGroupDesc& Group)
+    {
+        FFunctionNamespace* Namespace = Reflection::FindFunctionNamespace(FName(Group.Namespace));
+        if (Namespace == nullptr)
+        {
+            TUniquePtr<FFunctionNamespace> Created = MakeUnique<FFunctionNamespace>(FName(Group.Namespace));
+            Namespace = Created.Get();
+            Pending.FunctionNamespaces.Add(Move(Created));
+            Pending.FunctionNamespaceList.Add(Namespace);
+        }
+        Namespace->AddGroup(Group);
+    }
+
+    namespace Reflection
+    {
+        TSpan<FFunctionNamespace* const> GetFunctionNamespaces()
+        {
+            return PendingTypes().FunctionNamespaceList;
+        }
+
+        FFunctionNamespace* FindFunctionNamespace(const FName& Namespace)
+        {
+            for (FFunctionNamespace* Candidate : PendingTypes().FunctionNamespaceList)
+            {
+                if (Candidate->GetName() == Namespace)
+                {
+                    return Candidate;
+                }
+            }
+            return nullptr;
+        }
+
+        FFunction* FindFunction(FStringView QualifiedName)
+        {
+            const int32 Split = QualifiedName.FindLast("::");
+            if (Split == Constants::kIndexNone)
+            {
+                return nullptr;
+            }
+            FFunctionNamespace* Namespace = FindFunctionNamespace(FName(QualifiedName.Left(Split)));
+            return Namespace != nullptr ? Namespace->FindFunction(FName(QualifiedName.RightChop(Split + 2))) : nullptr;
+        }
+    }
+
     void SettlePendingTypes()
     {
         if (!PendingTypes().bRegistering)
@@ -335,6 +384,16 @@ namespace Lumina
             for (CClass* NewClass : NewClasses)
             {
                 NewClass->Link();
+            }
+
+            // Before any default object, whose constructor may call one.
+            for (int32 Index = First; Index < Last; ++Index)
+            {
+                const FCompiledInTypes& Types = *Pending.Modules[Index];
+                for (uint32 Group = 0; Group < Types.NumFunctionGroups; ++Group)
+                {
+                    RegisterFunctionGroup(Pending, *Types.FunctionGroups[Group]());
+                }
             }
 
             auto Depth = [](const CClass* Class)

@@ -26,6 +26,7 @@ namespace Lumina::Reflection
         RpcSignature            = 1013, // a FUNCTION(Rpc = ...) is not virtual, returns a value, or drops an argument, so no override can route it.
         ValidateFunctionInvalid = 1014, // a PROPERTY(EditValidate = ...) names no reflected FUNCTION taking one value and returning an FString.
         SyncOptionInvalid       = 1015, // a Sync option sits where it never runs, or names a FUNCTION of the wrong shape, as C# [Property(Sync)] refuses.
+        FreeFunctionInvalid     = 1016, // a namespace FUNCTION sits outside a named two-level namespace, repeats a name, or carries a member-only specifier.
 
         MissingGeneratedHeader = 2000,  // header has REFLECT/GENERATED_BODY/PROPERTY/FUNCTION but doesn't #include its <stem>.generated.h
         GeneratedHeaderNotLast = 2001,  // <stem>.generated.h is included but other includes follow it.

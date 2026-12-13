@@ -24,7 +24,6 @@ namespace Lumina::Reflection::Visitor
             FMacroName{ ReflectionEnumToString(EReflectionMacro::Function),      EReflectionMacro::Function      },
             FMacroName{ ReflectionEnumToString(EReflectionMacro::Reflect),       EReflectionMacro::Reflect       },
             FMacroName{ ReflectionEnumToString(EReflectionMacro::GeneratedBody), EReflectionMacro::GeneratedBody },
-            FMacroName{ ReflectionEnumToString(EReflectionMacro::ScriptExport),  EReflectionMacro::ScriptExport  },
         };
 
         // Every macro expansion in a reflected header reaches this, so it stays allocation-free.
@@ -50,14 +49,10 @@ namespace Lumina::Reflection::Visitor
             return CXChildVisit_Continue;
         }
 
-        // SCRIPT_EXPORT is exempt, since a free function needs nothing the header itself must include.
-        if (MacroType != EReflectionMacro::ScriptExport)
-        {
-            Context->ReflectedHeader->bHasReflectionMacros = true;
-        }
+        Context->ReflectedHeader->bHasReflectionMacros = true;
 
         // A member or function carries its own specifiers as an annotation, so only types are matched by macro.
-        if (MacroType == EReflectionMacro::Property || MacroType == EReflectionMacro::Function || MacroType == EReflectionMacro::ScriptExport)
+        if (MacroType == EReflectionMacro::Property || MacroType == EReflectionMacro::Function)
         {
             return CXChildVisit_Continue;
         }

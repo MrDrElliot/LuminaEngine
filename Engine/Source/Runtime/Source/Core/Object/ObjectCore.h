@@ -5,6 +5,7 @@
 #include "ObjectHandleTyped.h"
 #include "PropertyFlags.h"
 #include "Core/Reflection/ReflectionDesc.h"
+#include "Containers/FunctionRef.h"
 #include "Containers/Vector.h"
 #include "Core/LuminaMacros.h"
 #include "Platform/GenericPlatform.h"
@@ -182,6 +183,10 @@ namespace Lumina
 
     RUNTIME_API void InitializeAndCreateFProperties(CStruct* Outer, const FPropertyDesc* Properties, uint32 NumProperties);
     RUNTIME_API void InitializeAndCreateFFunctions(CStruct* Outer, const FFunctionDesc* Functions, uint32 NumFunctions);
+
+    // Builds each described function and its parameters in Arena, passing each one that is consistent to Sink.
+    RUNTIME_API void CreateFFunctions(FPropertyArena& Arena, CStruct* Owner, const FFunctionDesc* Functions, uint32 NumFunctions,
+                                      TFunctionRef<void(FFunction*)> Sink);
 
     RUNTIME_API void ConstructCClass(CClass** OutClass, const FClassDesc& Desc);
     RUNTIME_API void ConstructCEnum(CEnum** OutEnum, const FEnumDesc& Desc);

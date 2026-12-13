@@ -43,7 +43,7 @@ namespace Lumina
 
     using namespace TaskLibraryInternal;
 
-    uint64 CTaskLibrary::Run(SScriptCallback Body, int32 Priority)
+    uint64 Tasks::Run(SScriptCallback Body, int32 Priority)
     {
         if (!Body.IsBound())
         {
@@ -55,7 +55,7 @@ namespace Lumina
         return static_cast<uint64>(reinterpret_cast<uintptr_t>(State));
     }
 
-    void CTaskLibrary::ParallelFor(uint32 Num, uint32 MinRange, SScriptCallback Body, int32 Priority)
+    void Tasks::ParallelFor(uint32 Num, uint32 MinRange, SScriptCallback Body, int32 Priority)
     {
         if (Body.IsBound() && Num > 0)
         {
@@ -67,7 +67,7 @@ namespace Lumina
         Scripting::ReleaseScriptCallback(Body);
     }
 
-    void CTaskLibrary::Wait(uint64 Handle)
+    void Tasks::Wait(uint64 Handle)
     {
         if (Handle != 0)
         {
@@ -75,7 +75,7 @@ namespace Lumina
         }
     }
 
-    void CTaskLibrary::Release(uint64 Handle)
+    void Tasks::Release(uint64 Handle)
     {
         if (Handle != 0)
         {
@@ -83,12 +83,12 @@ namespace Lumina
         }
     }
 
-    void CTaskLibrary::WaitForAll()
+    void Tasks::WaitForAll()
     {
         Jobs::WaitForSpawned();
     }
 
-    int32 CTaskLibrary::NumWorkers()
+    int32 Tasks::NumWorkers()
     {
         return static_cast<int32>(Jobs::GetNumWorkers());
     }

@@ -14,7 +14,7 @@
 
 namespace Lumina
 {
-    CStaticMesh* CMeshLibrary::GetPrimitiveMesh(EPrimitiveShape Shape)
+    CStaticMesh* Meshes::GetPrimitiveMesh(EPrimitiveShape Shape)
     {
         CPrimitiveManager& Primitives = CPrimitiveManager::Get();
         switch (Shape)

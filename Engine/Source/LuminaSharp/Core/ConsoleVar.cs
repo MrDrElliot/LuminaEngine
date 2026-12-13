@@ -14,19 +14,19 @@ public sealed class ConsoleVar<T>
         bool bRegistered;
         if (typeof(T) == typeof(int))
         {
-            bRegistered = CConsoleLibrary.CreateIntVariable(Name, Unsafe.As<T, int>(ref DefaultValue), Hint);
+            bRegistered = ConsoleVariables.CreateIntVariable(Name, Unsafe.As<T, int>(ref DefaultValue), Hint);
         }
         else if (typeof(T) == typeof(float))
         {
-            bRegistered = CConsoleLibrary.CreateFloatVariable(Name, Unsafe.As<T, float>(ref DefaultValue), Hint);
+            bRegistered = ConsoleVariables.CreateFloatVariable(Name, Unsafe.As<T, float>(ref DefaultValue), Hint);
         }
         else if (typeof(T) == typeof(bool))
         {
-            bRegistered = CConsoleLibrary.CreateBoolVariable(Name, Unsafe.As<T, bool>(ref DefaultValue), Hint);
+            bRegistered = ConsoleVariables.CreateBoolVariable(Name, Unsafe.As<T, bool>(ref DefaultValue), Hint);
         }
         else if (typeof(T) == typeof(string))
         {
-            bRegistered = CConsoleLibrary.CreateStringVariable(Name, (string?)(object?)DefaultValue ?? "", Hint);
+            bRegistered = ConsoleVariables.CreateStringVariable(Name, (string?)(object?)DefaultValue ?? "", Hint);
         }
         else
         {
@@ -46,45 +46,45 @@ public sealed class ConsoleVar<T>
         {
             if (typeof(T) == typeof(int))
             {
-                int Read = CConsoleLibrary.GetInt(Name);
+                int Read = ConsoleVariables.GetInt(Name);
                 return Unsafe.As<int, T>(ref Read);
             }
             if (typeof(T) == typeof(float))
             {
-                float Read = CConsoleLibrary.GetFloat(Name);
+                float Read = ConsoleVariables.GetFloat(Name);
                 return Unsafe.As<float, T>(ref Read);
             }
             if (typeof(T) == typeof(bool))
             {
-                bool Read = CConsoleLibrary.GetBool(Name);
+                bool Read = ConsoleVariables.GetBool(Name);
                 return Unsafe.As<bool, T>(ref Read);
             }
-            return (T)(object)CConsoleLibrary.GetString(Name);
+            return (T)(object)ConsoleVariables.GetString(Name);
         }
         set
         {
             if (typeof(T) == typeof(int))
             {
-                CConsoleLibrary.SetInt(Name, Unsafe.As<T, int>(ref value));
+                ConsoleVariables.SetInt(Name, Unsafe.As<T, int>(ref value));
             }
             else if (typeof(T) == typeof(float))
             {
-                CConsoleLibrary.SetFloat(Name, Unsafe.As<T, float>(ref value));
+                ConsoleVariables.SetFloat(Name, Unsafe.As<T, float>(ref value));
             }
             else if (typeof(T) == typeof(bool))
             {
-                CConsoleLibrary.SetBool(Name, Unsafe.As<T, bool>(ref value));
+                ConsoleVariables.SetBool(Name, Unsafe.As<T, bool>(ref value));
             }
             else
             {
-                CConsoleLibrary.SetString(Name, (string?)(object?)value ?? "");
+                ConsoleVariables.SetString(Name, (string?)(object?)value ?? "");
             }
         }
     }
 
-    public void ResetToDefault() => CConsoleLibrary.ResetToDefault(Name);
+    public void ResetToDefault() => ConsoleVariables.ResetToDefault(Name);
 
     public static implicit operator T(ConsoleVar<T> Variable) => Variable.Value;
 
-    public override string ToString() => $"{Name} = {CConsoleLibrary.GetValueAsString(Name)}";
+    public override string ToString() => $"{Name} = {ConsoleVariables.GetValueAsString(Name)}";
 }

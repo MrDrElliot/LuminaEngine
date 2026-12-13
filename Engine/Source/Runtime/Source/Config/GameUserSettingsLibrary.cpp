@@ -13,62 +13,62 @@ namespace Lumina
         constexpr float kMaxLookSensitivity = 20.0f;
     }
 
-    float CGameUserSettingsLibrary::GetMouseSensitivity()
+    float GameUserSettings::GetMouseSensitivity()
     {
         return CGameUserSettings::Get().Input.MouseSensitivity;
     }
 
-    void CGameUserSettingsLibrary::SetMouseSensitivity(float Sensitivity)
+    void GameUserSettings::SetMouseSensitivity(float Sensitivity)
     {
         CGameUserSettings::Get().Input.MouseSensitivity = Math::Clamp(Sensitivity, kMinLookSensitivity, kMaxLookSensitivity);
     }
 
-    float CGameUserSettingsLibrary::GetGamepadLookSensitivity()
+    float GameUserSettings::GetGamepadLookSensitivity()
     {
         return CGameUserSettings::Get().Input.GamepadLookSensitivity;
     }
 
-    void CGameUserSettingsLibrary::SetGamepadLookSensitivity(float Sensitivity)
+    void GameUserSettings::SetGamepadLookSensitivity(float Sensitivity)
     {
         CGameUserSettings::Get().Input.GamepadLookSensitivity = Math::Clamp(Sensitivity, kMinLookSensitivity, kMaxLookSensitivity);
     }
 
-    bool CGameUserSettingsLibrary::GetInvertMouseY()
+    bool GameUserSettings::GetInvertMouseY()
     {
         return CGameUserSettings::Get().Input.bInvertMouseY;
     }
 
-    void CGameUserSettingsLibrary::SetInvertMouseY(bool bInvert)
+    void GameUserSettings::SetInvertMouseY(bool bInvert)
     {
         CGameUserSettings::Get().Input.bInvertMouseY = bInvert;
     }
 
-    bool CGameUserSettingsLibrary::GetInvertGamepadLookY()
+    bool GameUserSettings::GetInvertGamepadLookY()
     {
         return CGameUserSettings::Get().Input.bInvertGamepadLookY;
     }
 
-    void CGameUserSettingsLibrary::SetInvertGamepadLookY(bool bInvert)
+    void GameUserSettings::SetInvertGamepadLookY(bool bInvert)
     {
         CGameUserSettings::Get().Input.bInvertGamepadLookY = bInvert;
     }
 
-    bool CGameUserSettingsLibrary::GetRawMouseInput()
+    bool GameUserSettings::GetRawMouseInput()
     {
         return CGameUserSettings::Get().Input.bRawMouseInput;
     }
 
-    void CGameUserSettingsLibrary::SetRawMouseInput(bool bRaw)
+    void GameUserSettings::SetRawMouseInput(bool bRaw)
     {
         CGameUserSettings::Get().Input.bRawMouseInput = bRaw;
     }
 
-    bool CGameUserSettingsLibrary::IsActionToggled(const FName& Action)
+    bool GameUserSettings::IsActionToggled(const FName& Action)
     {
         return Algo::Contains(CGameUserSettings::Get().Input.ToggleActions, Action);
     }
 
-    void CGameUserSettingsLibrary::SetActionToggled(const FName& Action, bool bToggled)
+    void GameUserSettings::SetActionToggled(const FName& Action, bool bToggled)
     {
         TVector<FName>& Toggles = CGameUserSettings::Get().Input.ToggleActions;
         Toggles.Remove(Action);
@@ -78,46 +78,46 @@ namespace Lumina
         }
     }
 
-    EWindowMode CGameUserSettingsLibrary::GetWindowMode()
+    EWindowMode GameUserSettings::GetWindowMode()
     {
         return CGameUserSettings::Get().WindowMode;
     }
 
-    void CGameUserSettingsLibrary::SetWindowMode(EWindowMode Mode)
+    void GameUserSettings::SetWindowMode(EWindowMode Mode)
     {
         CGameUserSettings::Get().WindowMode = Mode;
     }
 
-    FIntVector2 CGameUserSettingsLibrary::GetResolution()
+    FIntVector2 GameUserSettings::GetResolution()
     {
         const CGameUserSettings& Settings = CGameUserSettings::Get();
         return FIntVector2(Settings.ResolutionWidth, Settings.ResolutionHeight);
     }
 
-    void CGameUserSettingsLibrary::SetResolution(FIntVector2 Resolution)
+    void GameUserSettings::SetResolution(FIntVector2 Resolution)
     {
         CGameUserSettings& Settings = CGameUserSettings::Get();
         Settings.ResolutionWidth = Math::Max(Resolution.x, 0);
         Settings.ResolutionHeight = Math::Max(Resolution.y, 0);
     }
 
-    int32 CGameUserSettingsLibrary::GetRefreshRate()
+    int32 GameUserSettings::GetRefreshRate()
     {
         return CGameUserSettings::Get().RefreshRate;
     }
 
-    void CGameUserSettingsLibrary::SetRefreshRate(int32 RefreshRate)
+    void GameUserSettings::SetRefreshRate(int32 RefreshRate)
     {
         CGameUserSettings::Get().RefreshRate = Math::Max(RefreshRate, 0);
     }
 
-    int32 CGameUserSettingsLibrary::GetDisplayModeCount()
+    int32 GameUserSettings::GetDisplayModeCount()
     {
         const FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
         return Window != nullptr ? Window->GetDisplayModes().Num() : 0;
     }
 
-    SDisplayMode CGameUserSettingsLibrary::GetDisplayMode(int32 Index)
+    SDisplayMode GameUserSettings::GetDisplayMode(int32 Index)
     {
         const FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
         if (Window == nullptr)
@@ -128,122 +128,122 @@ namespace Lumina
         return Index >= 0 && Index < Modes.Num() ? Modes[Index] : SDisplayMode{};
     }
 
-    bool CGameUserSettingsLibrary::GetVSync()
+    bool GameUserSettings::GetVSync()
     {
         return CGameUserSettings::Get().bVSync;
     }
 
-    void CGameUserSettingsLibrary::SetVSync(bool bEnabled)
+    void GameUserSettings::SetVSync(bool bEnabled)
     {
         CGameUserSettings::Get().bVSync = bEnabled;
     }
 
-    EHDROutput CGameUserSettingsLibrary::GetHDROutput()
+    EHDROutput GameUserSettings::GetHDROutput()
     {
         return CGameUserSettings::Get().HDROutput;
     }
 
-    void CGameUserSettingsLibrary::SetHDROutput(EHDROutput Mode)
+    void GameUserSettings::SetHDROutput(EHDROutput Mode)
     {
         CGameUserSettings::Get().HDROutput = Mode;
     }
 
-    float CGameUserSettingsLibrary::GetHDRPaperWhiteNits()
+    float GameUserSettings::GetHDRPaperWhiteNits()
     {
         return CGameUserSettings::Get().HDRPaperWhiteNits;
     }
 
-    void CGameUserSettingsLibrary::SetHDRPaperWhiteNits(float Nits)
+    void GameUserSettings::SetHDRPaperWhiteNits(float Nits)
     {
         CGameUserSettings::Get().HDRPaperWhiteNits = Math::Max(Nits, 0.0f);
     }
 
-    bool CGameUserSettingsLibrary::IsHDROutputActive()
+    bool GameUserSettings::IsHDROutputActive()
     {
         const FRenderManager* Manager = TryRender();
         return Manager != nullptr && Manager->GetHDROutput().bActive;
     }
 
-    int32 CGameUserSettingsLibrary::GetFrameRateLimit()
+    int32 GameUserSettings::GetFrameRateLimit()
     {
         return CGameUserSettings::Get().FrameRateLimit;
     }
 
-    void CGameUserSettingsLibrary::SetFrameRateLimit(int32 FramesPerSecond)
+    void GameUserSettings::SetFrameRateLimit(int32 FramesPerSecond)
     {
         CGameUserSettings::Get().FrameRateLimit = Math::Max(FramesPerSecond, 0);
     }
 
-    EQualityLevel CGameUserSettingsLibrary::GetQuality(EScalabilityGroup Group)
+    EQualityLevel GameUserSettings::GetQuality(EScalabilityGroup Group)
     {
         return CGameUserSettings::Get().GetQuality(Group);
     }
 
-    void CGameUserSettingsLibrary::SetQuality(EScalabilityGroup Group, EQualityLevel Level)
+    void GameUserSettings::SetQuality(EScalabilityGroup Group, EQualityLevel Level)
     {
         CGameUserSettings::Get().SetQuality(Group, Level);
     }
 
-    EQualityLevel CGameUserSettingsLibrary::GetOverallQuality()
+    EQualityLevel GameUserSettings::GetOverallQuality()
     {
         return CGameUserSettings::Get().GetOverallQuality();
     }
 
-    void CGameUserSettingsLibrary::SetOverallQuality(EQualityLevel Level)
+    void GameUserSettings::SetOverallQuality(EQualityLevel Level)
     {
         CGameUserSettings::Get().SetOverallQuality(Level);
     }
 
-    void CGameUserSettingsLibrary::ApplySettings()
+    void GameUserSettings::ApplySettings()
     {
         CGameUserSettings::Get().Apply();
     }
 
-    void CGameUserSettingsLibrary::SaveSettings()
+    void GameUserSettings::SaveSettings()
     {
         CGameUserSettings::Get().Save();
     }
 
-    bool CGameUserSettingsLibrary::GetOverrideAntiAliasing()
+    bool GameUserSettings::GetOverrideAntiAliasing()
     {
         return CGameUserSettings::Get().bOverrideAntiAliasing;
     }
 
-    void CGameUserSettingsLibrary::SetOverrideAntiAliasing(bool bOverride)
+    void GameUserSettings::SetOverrideAntiAliasing(bool bOverride)
     {
         CGameUserSettings::Get().bOverrideAntiAliasing = bOverride;
     }
 
-    EAntiAliasingMethod CGameUserSettingsLibrary::GetAntiAliasing()
+    EAntiAliasingMethod GameUserSettings::GetAntiAliasing()
     {
         return CGameUserSettings::Get().AntiAliasing;
     }
 
-    void CGameUserSettingsLibrary::SetAntiAliasing(EAntiAliasingMethod Method)
+    void GameUserSettings::SetAntiAliasing(EAntiAliasingMethod Method)
     {
         CGameUserSettings& Settings = CGameUserSettings::Get();
         Settings.AntiAliasing = Method;
         Settings.bOverrideAntiAliasing = true;
     }
 
-    ERenderResolution CGameUserSettingsLibrary::GetRenderResolution()
+    ERenderResolution GameUserSettings::GetRenderResolution()
     {
         return CGameUserSettings::Get().RenderResolution;
     }
 
-    void CGameUserSettingsLibrary::SetRenderResolution(ERenderResolution Resolution)
+    void GameUserSettings::SetRenderResolution(ERenderResolution Resolution)
     {
         CGameUserSettings& Settings = CGameUserSettings::Get();
         Settings.RenderResolution = Resolution;
         Settings.bOverrideAntiAliasing = true;
     }
 
-    float CGameUserSettingsLibrary::GetScreenPercentage()
+    float GameUserSettings::GetScreenPercentage()
     {
         return CGameUserSettings::Get().ScreenPercentage;
     }
 
-    void CGameUserSettingsLibrary::SetScreenPercentage(float Percent)
+    void GameUserSettings::SetScreenPercentage(float Percent)
     {
         CGameUserSettings& Settings = CGameUserSettings::Get();
         Settings.ScreenPercentage = Math::Clamp(Percent, 25.0f, 100.0f);
@@ -270,25 +270,25 @@ namespace Lumina
         }
     }
 
-    int32 CGameUserSettingsLibrary::GetAvailableAntiAliasingCount()
+    int32 GameUserSettings::GetAvailableAntiAliasingCount()
     {
         return AvailableAntiAliasing().Num();
     }
 
-    EAntiAliasingMethod CGameUserSettingsLibrary::GetAvailableAntiAliasing(int32 Index)
+    EAntiAliasingMethod GameUserSettings::GetAvailableAntiAliasing(int32 Index)
     {
         const TVector<EAntiAliasingMethod> Methods = AvailableAntiAliasing();
         return Index >= 0 && Index < Methods.Num() ? Methods[Index] : EAntiAliasingMethod::None;
     }
 
-    void CGameUserSettingsLibrary::RevertSettings()
+    void GameUserSettings::RevertSettings()
     {
         CGameUserSettings& Settings = CGameUserSettings::Get();
         Settings.Load();
         Settings.Apply();
     }
 
-    void CGameUserSettingsLibrary::ResetToDefaults()
+    void GameUserSettings::ResetToDefaults()
     {
         CGameUserSettings::Get().ResetToDefaults();
     }

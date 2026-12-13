@@ -328,7 +328,7 @@ namespace Lumina
             {
                 if (Playing->bPaused != Context.bPaused)
                 {
-                    CAudioLibrary::SetPaused(Playing->Handle, Context.bPaused);
+                    Audio::SetPaused(Playing->Handle, Context.bPaused);
                     Playing->bPaused = Context.bPaused;
                 }
                 continue;
@@ -347,7 +347,7 @@ namespace Lumina
                 continue;
             }
 
-            SAudioPlayParams Params = CAudioLibrary::DefaultPlayParams();
+            SAudioPlayParams Params = Audio::DefaultPlayParams();
             Params.Volume = Clip.Volume;
             Params.Pitch = Clip.Pitch;
             Params.Bus = Clip.Bus;
@@ -361,7 +361,7 @@ namespace Lumina
                 Params.StartFrame = (uint64)(Offset * Clip.Pitch * (float)Stream->SampleRate);
             }
 
-            Context.Instance->Sounds.Emplace(this, CAudioLibrary::PlaySoundEx(Clip.Sound.Get(), Params), ClipIndex, false);
+            Context.Instance->Sounds.Emplace(this, Audio::PlaySoundEx(Clip.Sound.Get(), Params), ClipIndex, false);
         }
     }
 
@@ -371,7 +371,7 @@ namespace Lumina
         {
             if (Instance.Sounds[Index].Track == this)
             {
-                CAudioLibrary::Stop(Instance.Sounds[Index].Handle, true, 0.3f);
+                Audio::Stop(Instance.Sounds[Index].Handle, true, 0.3f);
                 Instance.Sounds.RemoveAt(Index);
                 continue;
             }

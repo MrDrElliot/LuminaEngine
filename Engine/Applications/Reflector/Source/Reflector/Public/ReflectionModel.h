@@ -150,7 +150,7 @@ namespace Lumina::Reflection
         FStringId       Name = 0;
         FStringId       Outer = 0;
         FStringId       QualifiedName = 0;
-        FStringId       CSharpTarget = 0;
+        FStringId       Namespace = 0;
         FSourceLocation Location;
         uint32_t        Return = kInvalidIndex;
         int32_t         ReturnIndex = -1;
@@ -318,7 +318,8 @@ namespace Lumina::Reflection
         const std::string& Name() const { return Str(Record().Name); }
         const std::string& Outer() const { return Str(Record().Outer); }
         const std::string& QualifiedName() const { return Str(Record().QualifiedName); }
-        const std::string& CSharpTarget() const { return Str(Record().CSharpTarget); }
+        // The C++ namespace a free function is registered under, empty for a member.
+        const std::string& Namespace() const { return Str(Record().Namespace); }
         FSourceLocation Location() const { return Record().Location; }
         bool HasReturn() const { return Record().Return != kInvalidIndex; }
         FArgumentView Return() const { return FArgumentView(Model, Record().Return); }

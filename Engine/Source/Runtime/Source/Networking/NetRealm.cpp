@@ -11,7 +11,7 @@ namespace Lumina::NetRealm
         // A process with no world yet still has presentation unless it is headless.
         bool HasPresentation(const CWorld* World)
         {
-            return World != nullptr ? World->HasPresentation() : !CGameLibrary::IsHeadless();
+            return World != nullptr ? World->HasPresentation() : !Game::IsHeadless();
         }
     }
 

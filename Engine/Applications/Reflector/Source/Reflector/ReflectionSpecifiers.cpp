@@ -27,8 +27,6 @@ namespace Lumina::Reflection
             std::to_array<FSpecifierInfo>({ LUMINA_PROPERTY_SPECIFIERS(LUMINA_SPECIFIER_ROW) }));
         constexpr auto GFunctionSpecifiers = SortedByName(
             std::to_array<FSpecifierInfo>({ LUMINA_FUNCTION_SPECIFIERS(LUMINA_SPECIFIER_ROW) }));
-        constexpr auto GScriptExportSpecifiers = SortedByName(
-            std::to_array<FSpecifierInfo>({ LUMINA_SCRIPT_EXPORT_SPECIFIERS(LUMINA_SPECIFIER_ROW) }));
 
 #undef LUMINA_SPECIFIER_ROW
 
@@ -36,7 +34,6 @@ namespace Lumina::Reflection
         static_assert(std::ranges::adjacent_find(GReflectSpecifiers, {}, &FSpecifierInfo::Name) == GReflectSpecifiers.end());
         static_assert(std::ranges::adjacent_find(GPropertySpecifiers, {}, &FSpecifierInfo::Name) == GPropertySpecifiers.end());
         static_assert(std::ranges::adjacent_find(GFunctionSpecifiers, {}, &FSpecifierInfo::Name) == GFunctionSpecifiers.end());
-        static_assert(std::ranges::adjacent_find(GScriptExportSpecifiers, {}, &FSpecifierInfo::Name) == GScriptExportSpecifiers.end());
 
         struct FPropertyFlagSpecifier
         {
@@ -100,7 +97,6 @@ namespace Lumina::Reflection
             case ESpecifierTarget::Reflect:      return "REFLECT";
             case ESpecifierTarget::Property:     return "PROPERTY";
             case ESpecifierTarget::Function:     return "FUNCTION";
-            case ESpecifierTarget::ScriptExport: return "SCRIPT_EXPORT";
             default:                             return "NONE";
         }
     }
@@ -120,7 +116,6 @@ namespace Lumina::Reflection
         ClaimRows(ESpecifierTarget::Reflect, GReflectSpecifiers);
         ClaimRows(ESpecifierTarget::Property, GPropertySpecifiers);
         ClaimRows(ESpecifierTarget::Function, GFunctionSpecifiers);
-        ClaimRows(ESpecifierTarget::ScriptExport, GScriptExportSpecifiers);
     }
 
     bool FSpecifierRegistry::Claim(ESpecifierTarget Target, const FSpecifierInfo& Info)

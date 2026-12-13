@@ -86,7 +86,7 @@ internal static unsafe partial class ScriptStructLayout
         var Layout = new FScriptStructLayout();
         var Fields = new List<FScriptStructField>();
         string NativeName = NativeTypeName.Of(Type);
-        long NativeLayout = CScriptInteropLibrary.GetValueLayout((int)EPropertyType.Struct, NativeName);
+        long NativeLayout = ScriptInterop.GetValueLayout((int)EPropertyType.Struct, NativeName);
         bFromNative = NativeLayout >= 0;
 
         int Running = 0;
@@ -162,7 +162,7 @@ internal static unsafe partial class ScriptStructLayout
 
     private static (int Size, int Alignment) NativeLayoutOf(EPropertyType Kind, string StructName)
     {
-        long Packed = CScriptInteropLibrary.GetValueLayout((int)Kind, StructName);
+        long Packed = ScriptInterop.GetValueLayout((int)Kind, StructName);
         if (Packed < 0)
         {
             throw new InvalidOperationException($"Native has no layout for {Kind} '{StructName}'.");

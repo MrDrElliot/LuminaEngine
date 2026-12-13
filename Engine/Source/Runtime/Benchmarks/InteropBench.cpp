@@ -39,7 +39,6 @@ namespace LuminaInteropBench
     using Lumina::uint64;
     using Lumina::FVector3;
     using Lumina::SScriptCallback;
-    using Lumina::CInteropTestLibrary;
 
     volatile uint64 GInteropBenchSink = 0;
 
@@ -277,7 +276,7 @@ namespace LuminaInteropBench
         auto* HandleLoop = (FPropLoopFn)DotNet::ResolveManagedExport("Bench_CObjectHandleResolve");
         if (HandleLoop != nullptr)
         {
-            Lumina::CObject* Default = Lumina::CInteropTestLibrary::StaticClass()->GetDefaultObject();
+            Lumina::CObject* Default = Lumina::CInteropTestObject::StaticClass()->GetDefaultObject();
             if (Default != nullptr)
             {
                 double BestHandle = 1e30;
@@ -490,7 +489,7 @@ namespace LuminaInteropBench
         {
             for (int32 i = 0; i < kIterations; ++i)
             {
-                NativeTotal += CInteropTestLibrary::BenchNoOp();
+                NativeTotal += InteropTest::BenchNoOp();
             }
         });
         GInteropBenchSink += (uint64)NativeTotal;

@@ -72,13 +72,13 @@ internal static unsafe partial class LayoutValidator
         Array PropertyTypes = Enum.GetValues(typeof(EPropertyType));
         foreach (EPropertyType Value in PropertyTypes)
         {
-            int NativeValue = Lumina.CScriptInteropLibrary.GetPropertyTypeValue(Value.ToString());
+            int NativeValue = Lumina.ScriptInterop.GetPropertyTypeValue(Value.ToString());
             if (NativeValue != (int)Value)
             {
                 Failures.Append($"\n  - EPropertyType.{Value} is {(int)Value} in C# but native reports {NativeValue}.");
             }
         }
-        int NativeTypeCount = Lumina.CScriptInteropLibrary.GetPropertyTypeCount();
+        int NativeTypeCount = Lumina.ScriptInterop.GetPropertyTypeCount();
         if (NativeTypeCount != PropertyTypes.Length)
         {
             Failures.Append($"\n  - EPropertyType has {PropertyTypes.Length} members in C# but native EPropertyTypeFlags has {NativeTypeCount}.");
@@ -93,7 +93,7 @@ internal static unsafe partial class LayoutValidator
                 continue;
             }
 
-            int NativeValue = Lumina.CScriptInteropLibrary.GetPropertyFlagValue(Value.ToString());
+            int NativeValue = Lumina.ScriptInterop.GetPropertyFlagValue(Value.ToString());
             if (NativeValue != (int)Value)
             {
                 Failures.Append($"\n  - EPropertyFlags.{Value} is {(int)Value} in C# but native reports {NativeValue}.");
@@ -109,7 +109,7 @@ internal static unsafe partial class LayoutValidator
                 continue;
             }
 
-            int NativeValue = Lumina.CScriptInteropLibrary.GetPropertyFlagValue(Value.ToString());
+            int NativeValue = Lumina.ScriptInterop.GetPropertyFlagValue(Value.ToString());
             if (NativeValue != (int)Value)
             {
                 Failures.Append($"\n  - EScriptParamFlags.{Value} is {(int)Value} in C# but native reports {NativeValue}.");
@@ -194,7 +194,7 @@ internal static unsafe partial class LayoutValidator
     {
         foreach (NativeModuleLayoutAttribute Stamp in Assembly.GetCustomAttributes<NativeModuleLayoutAttribute>())
         {
-            ulong NativeHash = Lumina.CScriptInteropLibrary.GetModuleLayoutHash(Stamp.Module);
+            ulong NativeHash = Lumina.ScriptInterop.GetModuleLayoutHash(Stamp.Module);
             if (NativeHash != 0 && NativeHash != Stamp.Hash)
             {
                 Failures.Append($"\n  - {Assembly.GetName().Name}: the '{Stamp.Module}' bindings were generated for another build of that module (0x{Stamp.Hash:X16} vs native 0x{NativeHash:X16}). Rebuild so the reflector regenerates them.");

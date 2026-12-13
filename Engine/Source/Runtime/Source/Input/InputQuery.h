@@ -8,6 +8,8 @@
 #include "Input/InputAction.h"
 #include "Input/InputEvent.h"
 #include "Input/InputMode.h"
+#include "Core/Object/ObjectMacros.h"
+#include "InputQuery.generated.h"
 
 namespace Lumina
 {
@@ -15,7 +17,7 @@ namespace Lumina
     class FInputContext;
 }
 
-// The C++ per-world input polling surface, which CInputSubsystem exposes to scripts as World.Input while CInputLibrary only holds rebinding. Every read returns neutral values while the world is not receiving.
+// The C++ per-world input polling surface, which CInputSubsystem exposes to scripts as World.Input, with FUNCTION() marking what C# reaches directly. Every read returns neutral values while the world is not receiving.
 namespace Lumina::Input
 {
     // The one gate on gameplay input. Null unless the world's viewport is the active one and the editor has handed input to the game.
@@ -56,6 +58,8 @@ namespace Lumina::Input
     //~ Prompts, which follow whichever device the player touched last.
 
     RUNTIME_API EInputDevice   GetLastUsedDevice(const CWorld* World);
+
+    FUNCTION()
     RUNTIME_API EGamepadFamily GetGamepadFamily();
 
     // Such as "E" or "Cross", from the action's first binding on the last used device, and empty when it has none there.
@@ -63,22 +67,37 @@ namespace Lumina::Input
 
     //~ Rebinding, for a controls menu. A rebind applies at once and is kept by saving the user settings.
 
-    RUNTIME_API int32   GetBindingCount(FName Action);
-    RUNTIME_API FString GetBindingDisplayName(FName Action, int32 BindingIndex);
+    // Row of the action in the per-frame state table, or Constants::kIndexNone. Resolve once per settings serial.
+    FUNCTION()
+    RUNTIME_API int32 FindActionIndex(const FName& Action);
+
+    FUNCTION()
+    RUNTIME_API int32 GetBindingCount(const FName& Action);
+
+    FUNCTION()
+    RUNTIME_API FString GetBindingDisplayName(const FName& Action, int32 BindingIndex);
 
     // Only key bindings rebind, so a continuous source such as Mouse X reports false.
-    RUNTIME_API bool    IsBindingRebindable(FName Action, int32 BindingIndex);
+    FUNCTION()
+    RUNTIME_API bool IsBindingRebindable(const FName& Action, int32 BindingIndex);
 
     // Captures the next key, mouse button or pad button pressed, where Escape cancels.
-    RUNTIME_API bool    BeginRebind(FName Action, int32 BindingIndex);
-    RUNTIME_API void    CancelRebind();
-    RUNTIME_API bool    IsRebinding();
+    FUNCTION()
+    RUNTIME_API bool BeginRebind(const FName& Action, int32 BindingIndex);
+
+    FUNCTION()
+    RUNTIME_API void CancelRebind();
+
+    FUNCTION()
+    RUNTIME_API bool IsRebinding();
 
     // Another action already bound to the key the last rebind captured, or none.
-    RUNTIME_API FName   GetRebindConflict();
+    FUNCTION()
+    RUNTIME_API FName GetRebindConflict();
 
     // Back to the authored keys for Action, or for every action when it is none.
-    RUNTIME_API void    ResetBindings(FName Action);
+    FUNCTION()
+    RUNTIME_API void ResetBindings(const FName& Action);
 
     //~ Mapping layers, authored on CInputSettings and stacked per world, which a pause menu pushes to block gameplay actions.
 

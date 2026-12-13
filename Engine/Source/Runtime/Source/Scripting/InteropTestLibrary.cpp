@@ -11,7 +11,7 @@ namespace Lumina
         int32 GMakeNameCalls = 0;
     }
 
-    void CInteropTestLibrary::MakeRange(int32 Count, TVector<int32>& Out)
+    void InteropTest::MakeRange(int32 Count, TVector<int32>& Out)
     {
         ++GMakeRangeCalls;
         for (int32 Index = 0; Index < Count; ++Index)
@@ -20,7 +20,7 @@ namespace Lumina
         }
     }
 
-    void CInteropTestLibrary::MakeEntityRange(int32 Count, TVector<ECS::FEntity>& Out)
+    void InteropTest::MakeEntityRange(int32 Count, TVector<ECS::FEntity>& Out)
     {
         for (int32 Index = 0; Index < Count; ++Index)
         {
@@ -28,7 +28,7 @@ namespace Lumina
         }
     }
 
-    void CInteropTestLibrary::MakeVectorRange(int32 Count, TVector<FVector3>& Out)
+    void InteropTest::MakeVectorRange(int32 Count, TVector<FVector3>& Out)
     {
         for (int32 Index = 0; Index < Count; ++Index)
         {
@@ -36,78 +36,78 @@ namespace Lumina
         }
     }
 
-    // Its own class default object, so the element is a real reflected CObject with no world to build.
-    void CInteropTestLibrary::MakeObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestLibrary>>& Out)
+    // The class default object, so the element is a real reflected CObject with no world to build.
+    void InteropTest::MakeObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestObject>>& Out)
     {
         for (int32 Index = 0; Index < Count; ++Index)
         {
-            Out.Emplace(StaticClass()->GetDefaultObject<CInteropTestLibrary>());
+            Out.Emplace(CInteropTestObject::StaticClass()->GetDefaultObject<CInteropTestObject>());
         }
     }
 
-    void CInteropTestLibrary::MakeOwnedObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestLibrary>>& Out)
+    void InteropTest::MakeOwnedObjectRange(int32 Count, TVector<TStrongObjectPtr<CInteropTestObject>>& Out)
     {
         for (int32 Index = 0; Index < Count; ++Index)
         {
-            Out.Add(NewObject<CInteropTestLibrary>());
+            Out.Add(NewObject<CInteropTestObject>());
         }
     }
 
-    TStrongObjectPtr<CInteropTestLibrary> CInteropTestLibrary::MakeOwnedObject()
+    TStrongObjectPtr<CInteropTestObject> InteropTest::MakeOwnedObject()
     {
-        return TStrongObjectPtr<CInteropTestLibrary>(NewObject<CInteropTestLibrary>());
+        return TStrongObjectPtr<CInteropTestObject>(NewObject<CInteropTestObject>());
     }
 
-    FName CInteropTestLibrary::ReadClassName(TSubclassOf<CInteropTestLibrary> Class)
+    FName InteropTest::ReadClassName(TSubclassOf<CInteropTestObject> Class)
     {
         return Class.IsValid() ? Class.Get()->GetName() : FName();
     }
 
-    int32 CInteropTestLibrary::GetMakeRangeCallCount()
+    int32 InteropTest::GetMakeRangeCallCount()
     {
         return GMakeRangeCalls;
     }
 
-    void CInteropTestLibrary::ResetMakeRangeCallCount()
+    void InteropTest::ResetMakeRangeCallCount()
     {
         GMakeRangeCalls = 0;
     }
 
-    int32 CInteropTestLibrary::BenchNoOp()
+    int32 InteropTest::BenchNoOp()
     {
         return 0;
     }
 
-    FVector3 CInteropTestLibrary::BenchAddVectors(FVector3 A, FVector3 B)
+    FVector3 InteropTest::BenchAddVectors(FVector3 A, FVector3 B)
     {
         return A + B;
     }
 
-    int32 CInteropTestLibrary::BenchMeasureString(const FString& Text)
+    int32 InteropTest::BenchMeasureString(const FString& Text)
     {
         return Text.Len();
     }
 
     // Returned by reference, so the benchmark prices the crossing and not a native allocation per call.
-    const FString& CInteropTestLibrary::BenchGetString()
+    const FString& InteropTest::BenchGetString()
     {
         static const FString Name("InteropBenchmarkName");
         return Name;
     }
 
-    SUIElement CInteropTestLibrary::MakeHandle(uint64 Value)
+    SUIElement InteropTest::MakeHandle(uint64 Value)
     {
         SUIElement Handle;
         Handle.Handle = Value;
         return Handle;
     }
 
-    uint64 CInteropTestLibrary::ReadHandle(SUIElement Handle)
+    uint64 InteropTest::ReadHandle(SUIElement Handle)
     {
         return Handle.Handle;
     }
 
-    FString CInteropTestLibrary::MakeName(int32 Length)
+    FString InteropTest::MakeName(int32 Length)
     {
         ++GMakeNameCalls;
 
@@ -121,17 +121,17 @@ namespace Lumina
         return Text;
     }
 
-    int32 CInteropTestLibrary::GetMakeNameCallCount()
+    int32 InteropTest::GetMakeNameCallCount()
     {
         return GMakeNameCalls;
     }
 
-    void CInteropTestLibrary::ResetMakeNameCallCount()
+    void InteropTest::ResetMakeNameCallCount()
     {
         GMakeNameCalls = 0;
     }
 
-    float CInteropTestLibrary::ReadOpaqueValue(const SInteropOpaqueStruct& Opaque)
+    float InteropTest::ReadOpaqueValue(const SInteropOpaqueStruct& Opaque)
     {
         return Opaque.Value + (float)Opaque.Label.Len();
     }

@@ -2248,18 +2248,18 @@ TEST(EntityScriptSync, TheHostAppliesAnOwnersValidWriteAndCorrectsARefusedOne)
     {
         FNetScriptFixture Owner;
         CEntityScriptOwnerSyncTest* Script = Owner.MakeScript<CEntityScriptOwnerSyncTest>();
-        void* Field = CScriptNetLibrary::FindSyncField(Script, FName("Speed"));
+        void* Field = ScriptNet::FindSyncField(Script, FName("Speed"));
         ASSERT_NE(Field, nullptr);
 
         Script->Speed = 4.0f;
-        CScriptNetLibrary::ForwardSyncField(Script, Field);
+        ScriptNet::ForwardSyncField(Script, Field);
         ASSERT_EQ(Owner.Runtime.Sent.Num(), 1);
         EXPECT_EQ(Owner.Runtime.Sent[0], ERpcTarget::Host);
         SyncId = Owner.Runtime.LastRpcId;
         Accepted = Owner.Runtime.LastPayload;
 
         Script->Speed = 50.0f;
-        CScriptNetLibrary::ForwardSyncField(Script, Field);
+        ScriptNet::ForwardSyncField(Script, Field);
         Refused = Owner.Runtime.LastPayload;
     }
 

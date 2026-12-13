@@ -63,9 +63,9 @@ namespace Lumina
         /// Index into TopLevelParams of the return value, or -1 when the function returns void.
         int                                              ReturnIndex = -1;
 
-        //~ Free-function (SCRIPT_EXPORT) fields, bound to a named C# static class since there is no owning type.
+        //~ A namespace-scope FUNCTION, registered under its namespace rather than an owning type.
         bool                            bFreeFunction = false;
-        std::string                   QualifiedName; // C++ fully-qualified function name (the thunk call target)
-        std::string                   CSharpTarget;  // target C# class, optionally namespaced ("Lumina.Native")
+        std::string                     QualifiedName;
+        std::string                     Namespace;
     };
 }

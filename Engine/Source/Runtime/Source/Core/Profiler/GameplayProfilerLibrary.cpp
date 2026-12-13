@@ -33,7 +33,7 @@ namespace Lumina
         THashMap<FString, int32> GScopeIdsByName;
     }
 
-    int32 CGameplayProfilerLibrary::RegisterScope(const FString& Name)
+    int32 GameplayProfiler::RegisterScope(const FString& Name)
     {
         FScopeLock Lock(GRegisterMutex);
         if (auto It = GScopeIdsByName.Find(Name); It != nullptr)
@@ -60,7 +60,7 @@ namespace Lumina
         return Id;
     }
 
-    void CGameplayProfilerLibrary::BeginRegisteredScope(int32 ScopeId)
+    void GameplayProfiler::BeginRegisteredScope(int32 ScopeId)
     {
         if (ScopeId < 0 || ScopeId >= GRegisteredScopeCount.load(std::memory_order_acquire))
         {
@@ -82,7 +82,7 @@ namespace Lumina
         }
     }
 
-    void CGameplayProfilerLibrary::BeginScope(const FString& Name)
+    void GameplayProfiler::BeginScope(const FString& Name)
     {
         #if defined(TRACY_ENABLE)
         // Also a Tracy zone named at runtime, so script work sampled by name reads by that name in a capture.
@@ -102,7 +102,7 @@ namespace Lumina
         }
     }
 
-    void CGameplayProfilerLibrary::EndScope()
+    void GameplayProfiler::EndScope()
     {
         FGameplayProfiler::Get().EndScope();
 
@@ -119,7 +119,7 @@ namespace Lumina
         #endif
     }
 
-    bool CGameplayProfilerLibrary::IsProfilerEnabled()
+    bool GameplayProfiler::IsProfilerEnabled()
     {
         return FGameplayProfiler::Get().IsEnabled();
     }

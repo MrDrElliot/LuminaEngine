@@ -5,7 +5,7 @@ using Lumina;
 
 namespace LuminaSharp;
 
-// What CTaskLibrary cannot express, so the parallel fan-out plus a disposable wrapper over its raw handle.
+// What Lumina.Tasks cannot express, so the parallel fan-out plus a disposable wrapper over its raw handle.
 public static unsafe partial class Jobs
 {
     // Lumina::Jobs::EJobPriority::Normal.
@@ -20,7 +20,7 @@ public static unsafe partial class Jobs
         }
 
         // Native releases the body once every chunk is done, and the call blocks until then.
-        CTaskLibrary.ParallelFor((uint)Count, 0, ScriptCallback.Bind(new ParallelBody(Body)), PriorityNormal);
+        Tasks.ParallelFor((uint)Count, 0, ScriptCallback.Bind(new ParallelBody(Body)), PriorityNormal);
     }
 
     // Runs one chunk, Start in the low half of the payload and End in the high half.
@@ -43,10 +43,10 @@ public static unsafe partial class Jobs
         }
     }
 
-    // Wraps CTaskLibrary.Run so a using block releases the native handle rather than the caller remembering.
+    // Wraps Tasks.Run so a using block releases the native handle rather than the caller remembering.
     public static FJobHandle Run(Action Body)
     {
-        return new FJobHandle(CTaskLibrary.Run(ScriptCallback.Of(Body), PriorityNormal));
+        return new FJobHandle(Tasks.Run(ScriptCallback.Of(Body), PriorityNormal));
     }
 }
 
@@ -67,7 +67,7 @@ public readonly struct FJobHandle : IDisposable
     {
         if (Handle != 0)
         {
-            CTaskLibrary.Wait(Handle);
+            Tasks.Wait(Handle);
         }
     }
 
@@ -75,7 +75,7 @@ public readonly struct FJobHandle : IDisposable
     {
         if (Handle != 0)
         {
-            CTaskLibrary.Release(Handle);
+            Tasks.Release(Handle);
         }
     }
 }

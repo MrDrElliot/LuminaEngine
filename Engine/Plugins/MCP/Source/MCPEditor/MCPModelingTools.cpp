@@ -50,9 +50,9 @@ namespace Lumina::MCP::MCPModelingToolsInternal
 
     void Describe(CWorld* World, ECS::FEntity Entity, int32& OutFaces, int32& OutVertices, bool& bOutClosed)
     {
-        OutFaces = CModelingLibrary::GetFaceCount(World, Entity);
-        OutVertices = CModelingLibrary::GetVertexCount(World, Entity);
-        bOutClosed = CModelingLibrary::IsClosed(World, Entity);
+        OutFaces = Modeling::GetFaceCount(World, Entity);
+        OutVertices = Modeling::GetVertexCount(World, Entity);
+        bOutClosed = Modeling::IsClosed(World, Entity);
     }
 
     // Rebuilt inside the step, so a screenshot right after the call already shows the edit.
@@ -91,7 +91,7 @@ namespace Lumina
         ECS::FEntity Created = ECS::NullEntity;
         SessionOps::RunCreationTransacted("Create Shape (agent)", [&]
         {
-            Created = CModelingLibrary::CreateShape(World, Shape, FVector3(In.Location.X, In.Location.Y, In.Location.Z), Size, In.bCollision && !In.bCutter);
+            Created = Modeling::CreateShape(World, Shape, FVector3(In.Location.X, In.Location.Y, In.Location.Z), Size, In.bCollision && !In.bCutter);
             if (In.bCutter && Created != ECS::NullEntity)
             {
                 World->GetComponent<SModelComponent>(Created).bSubtractive = true;
@@ -122,7 +122,7 @@ namespace Lumina
         const FVector3 Facing(In.FacingDirection.X, In.FacingDirection.Y, In.FacingDirection.Z);
         if (Math::Length(Facing) > 1e-4f)
         {
-            CModelingLibrary::FindFacesFacing(World, Entity, Math::Normalize(Facing), In.FacingAngle, Faces);
+            Modeling::FindFacesFacing(World, Entity, Math::Normalize(Facing), In.FacingAngle, Faces);
             if (Faces.IsEmpty())
             {
                 return "No face points that way.";
@@ -146,60 +146,60 @@ namespace Lumina
             const FString& Op = In.Operation;
             if (Op == "Extrude")
             {
-                bDone = CModelingLibrary::ExtrudeFaces(World, Entity, Faces, In.Amount, In.bFlag, Out.Faces);
+                bDone = Modeling::ExtrudeFaces(World, Entity, Faces, In.Amount, In.bFlag, Out.Faces);
             }
             else if (Op == "Inset")
             {
-                bDone = CModelingLibrary::InsetFaces(World, Entity, Faces, In.Amount, 0.0f, In.bFlag, Out.Faces);
+                bDone = Modeling::InsetFaces(World, Entity, Faces, In.Amount, 0.0f, In.bFlag, Out.Faces);
             }
             else if (Op == "Bevel")
             {
                 TVector<int32> Edges = In.EdgeVertices;
                 if (Edges.IsEmpty())
                 {
-                    CModelingLibrary::GetFaceEdges(World, Entity, Faces, Edges);
+                    Modeling::GetFaceEdges(World, Entity, Faces, Edges);
                 }
-                bDone = CModelingLibrary::BevelEdges(World, Entity, Edges, In.Amount, In.Count);
+                bDone = Modeling::BevelEdges(World, Entity, Edges, In.Amount, In.Count);
             }
             else if (Op == "LoopCut")
             {
-                bDone = In.EdgeVertices.Num() >= 2 && CModelingLibrary::LoopCut(World, Entity, In.EdgeVertices[0], In.EdgeVertices[1], In.Count);
+                bDone = In.EdgeVertices.Num() >= 2 && Modeling::LoopCut(World, Entity, In.EdgeVertices[0], In.EdgeVertices[1], In.Count);
             }
             else if (Op == "Delete")
             {
-                bDone = CModelingLibrary::DeleteFaces(World, Entity, Faces);
+                bDone = Modeling::DeleteFaces(World, Entity, Faces);
             }
             else if (Op == "Subdivide")
             {
-                bDone = CModelingLibrary::Subdivide(World, Entity, Faces, In.Count, In.bFlag);
+                bDone = Modeling::Subdivide(World, Entity, Faces, In.Count, In.bFlag);
             }
             else if (Op == "Material")
             {
-                bDone = CModelingLibrary::SetFaceMaterial(World, Entity, Faces, In.Count);
+                bDone = Modeling::SetFaceMaterial(World, Entity, Faces, In.Count);
             }
             else if (Op == "ProjectUVs")
             {
                 const EModelUVProjection Projection = In.Mode == "Planar" ? EModelUVProjection::Planar
                                                     : In.Mode == "Cylindrical" ? EModelUVProjection::Cylindrical : EModelUVProjection::Box;
-                bDone = CModelingLibrary::ProjectUVs(World, Entity, Faces, Projection, In.Amount > 0.0f ? In.Amount : 1.0f);
+                bDone = Modeling::ProjectUVs(World, Entity, Faces, Projection, In.Amount > 0.0f ? In.Amount : 1.0f);
             }
             else if (Op == "HardenByAngle")
             {
-                bDone = CModelingLibrary::SetHardEdgesByAngle(World, Entity, In.Amount);
+                bDone = Modeling::SetHardEdgesByAngle(World, Entity, In.Amount);
             }
             else if (Op == "Mirror")
             {
-                bDone = CModelingLibrary::Mirror(World, Entity, In.Count);
+                bDone = Modeling::Mirror(World, Entity, In.Count);
             }
             else if (Op == "MakeEditable")
             {
-                bDone = CModelingLibrary::MakeEditable(World, Entity);
+                bDone = Modeling::MakeEditable(World, Entity);
             }
             else if (Op == "Boolean")
             {
                 const EModelBooleanOp Operation = In.Mode == "Union" ? EModelBooleanOp::Union
                                                 : In.Mode == "Intersect" ? EModelBooleanOp::Intersect : EModelBooleanOp::Subtract;
-                bDone = CModelingLibrary::Boolean(World, Entity, Other, Operation, true);
+                bDone = Modeling::Boolean(World, Entity, Other, Operation, true);
                 if (!bDone)
                 {
                     OperationError = "The boolean was refused. Both models must be closed.";

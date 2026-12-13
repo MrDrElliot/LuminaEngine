@@ -29,7 +29,7 @@ public readonly struct UIDocument : IDisposable
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.ShowDocument(Handle, Modal, AutoFocus);
+            Lumina.UI.ShowDocument(Handle, Modal, AutoFocus);
         }
     }
 
@@ -38,7 +38,7 @@ public readonly struct UIDocument : IDisposable
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.HideDocument(Handle);
+            Lumina.UI.HideDocument(Handle);
         }
     }
 
@@ -57,18 +57,18 @@ public readonly struct UIDocument : IDisposable
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.BringDocumentToFront(Handle);
+            Lumina.UI.BringDocumentToFront(Handle);
         }
     }
 
     // The body, e.g. to attach a document-wide event listener.
-    public ref readonly UIElement Root => ref UIElement.Hold(new(World, IsValid ? Lumina.CUILibrary.GetDocumentRoot(Handle) : default));
+    public ref readonly UIElement Root => ref UIElement.Hold(new(World, IsValid ? Lumina.UI.GetDocumentRoot(Handle) : default));
 
     // An invalid element if absent.
-    public UIElement GetElementById(string Id) => new(World, IsValid ? Lumina.CUILibrary.GetElementById(Handle, Id) : default);
+    public UIElement GetElementById(string Id) => new(World, IsValid ? Lumina.UI.GetElementById(Handle, Id) : default);
 
     public ref readonly UIElement this[string Id] => ref UIElement.Hold(GetElementById(Id));
 
     // First element matching a CSS selector, or an invalid element.
-    public UIElement Query(string Selector) => new(World, IsValid ? Lumina.CUILibrary.QuerySelector(Root.Handle, Selector) : default);
+    public UIElement Query(string Selector) => new(World, IsValid ? Lumina.UI.QuerySelector(Root.Handle, Selector) : default);
 }

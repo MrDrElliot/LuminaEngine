@@ -68,7 +68,7 @@ TEST(AudioVolume, TheBoxFollowsItsEntitysRotationAndScale)
 TEST(AudioLibrary, GetBusVolumeReadsUnityWithNoAudioDevice)
 {
     ASSERT_FALSE(Audio::HasDevice());
-    EXPECT_FLOAT_EQ(CAudioLibrary::GetBusVolume(EAudioBus::Master), 1.0f);
+    EXPECT_FLOAT_EQ(Audio::GetBusVolume(EAudioBus::Master), 1.0f);
 }
 
 TEST(AudioVolume, ASphereUsesItsLargestScaleAxis)

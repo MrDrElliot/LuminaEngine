@@ -588,7 +588,7 @@ public abstract unsafe class QueryParam : SystemParam
             }
             else
             {
-                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, TFunc>(Walk, Func)), 1);
+                Tasks.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, TFunc>(Walk, Func)), 1);
             }
         }
         finally
@@ -705,7 +705,7 @@ public abstract unsafe class QueryParam : SystemParam
             }
             else
             {
-                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, TFunc>(Walk, Func)), 1);
+                Tasks.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, TFunc>(Walk, Func)), 1);
             }
         }
         finally
@@ -832,7 +832,7 @@ public abstract unsafe class QueryParam : SystemParam
             }
             else
             {
-                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, TFunc>(Walk, Func)), 1);
+                Tasks.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, TFunc>(Walk, Func)), 1);
             }
         }
         finally
@@ -969,7 +969,7 @@ public abstract unsafe class QueryParam : SystemParam
             }
             else
             {
-                CTaskLibrary.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, T4, TFunc>(Walk, Func)), 1);
+                Tasks.ParallelFor((uint)Walk.Count, Range, ScriptCallback.Bind(new RangeBody<T1, T2, T3, T4, TFunc>(Walk, Func)), 1);
             }
         }
         finally

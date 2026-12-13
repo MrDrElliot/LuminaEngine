@@ -9,6 +9,7 @@
 namespace Lumina
 {
     class CStruct;
+    class FFunctionNamespace;
     class FProperty;
     class FPropertyArena;
     struct FMetadataEntry;
@@ -52,6 +53,9 @@ namespace Lumina
 
         // FUNCTION(Bind), a command a UI document calls, or a computed value when it takes nothing and returns one
         UIBind          = BIT(12),
+
+        // declared at namespace scope, so it belongs to an FFunctionNamespace rather than a type
+        Namespaced      = BIT(13),
     };
 
     ENUM_CLASS_FLAGS(EFunctionFlags);
@@ -73,7 +77,11 @@ namespace Lumina
 
         NODISCARD const FName& GetFunctionName() const { return Name; }
 
-        NODISCARD CStruct* GetOwnerStruct() const { return OwnerStruct; }
+        // Null for a namespace function, which has no type.
+        NODISCARD CStruct* GetOwnerStruct() const { return IsNamespaced() ? nullptr : OwnerStruct; }
+
+        // Null for a member, which belongs to a type instead.
+        NODISCARD const FFunctionNamespace* GetOwnerNamespace() const { return IsNamespaced() ? OwnerNamespace : nullptr; }
 
         /** Parameters in declaration order, the return value last when there is one. */
         NODISCARD TSpan<FProperty* const> GetParams() const { return TSpan<FProperty* const>(Params, NumParams); }
@@ -97,6 +105,7 @@ namespace Lumina
         NODISCARD bool IsScriptCallable() const { return EnumHasAnyFlags(Flags, EFunctionFlags::ScriptCallable); }
         NODISCARD bool HasReturn() const        { return EnumHasAnyFlags(Flags, EFunctionFlags::HasReturn); }
         NODISCARD bool IsScriptImplemented() const { return EnumHasAnyFlags(Flags, EFunctionFlags::ScriptImplemented); }
+        NODISCARD bool IsNamespaced() const     { return EnumHasAnyFlags(Flags, EFunctionFlags::Namespaced); }
         NODISCARD bool IsRpc() const            { return EnumHasAnyFlags(Flags, EFunctionFlags::RpcBroadcast | EFunctionFlags::RpcHost | EFunctionFlags::RpcOwner); }
 
         /** Brings a caller-owned frame of GetParmsSize() bytes up to a valid, default set of arguments. */
@@ -131,9 +140,16 @@ namespace Lumina
     private:
 
         friend class FFunctionBuilder;
+        friend class FFunctionNamespace;
 
         FName             Name;
-        CStruct*          OwnerStruct = nullptr;
+
+        // Shared, since a function has one owner of either kind and the Namespaced flag says which.
+        union
+        {
+            CStruct*                  OwnerStruct = nullptr;
+            const FFunctionNamespace* OwnerNamespace;
+        };
         FProperty* const* Params      = nullptr;
         const FMetadataEntry* Metadata = nullptr;
         FNativeFuncPtr    Thunk       = nullptr;

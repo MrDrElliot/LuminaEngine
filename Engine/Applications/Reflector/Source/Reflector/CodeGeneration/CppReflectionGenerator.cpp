@@ -32,6 +32,21 @@ namespace Lumina::Reflection
             "// only so the vcxproj's source list resolves. The Reflector\n"
             "// will overwrite it the moment a reflected type appears.\n";
 
+        // The natively reflected functions one table describes, a type's members or one namespace's functions in a header.
+        struct FFunctionSet
+        {
+            std::vector<FFunctionView> Functions;
+
+            // Names the frames and thunks.
+            std::string OwnerName;
+
+            // What a call to one of them is qualified with.
+            std::string CppOwner;
+
+            // The struct the tables and thunks are declared in.
+            std::string Scope;
+        };
+
         // Emits one header's C++, asking the claim registry where each metadata entry lands.
         class FCppEmitter
         {
@@ -42,7 +57,8 @@ namespace Lumina::Reflection
             void DefineInitialHeader(const FTypeView& Type, const std::string& FileID);
             void DefineSecondaryHeader(const FTypeView& Type, const std::string& FileID);
             void DeclareImplementation(const FTypeView& Type);
-            void EmitTypeLinks(const TViewRange<FTypeView>& Types);
+            void EmitTypeLinks(const FHeaderView& Header);
+            void DeclareFreeFunctions(const FHeaderView& Header);
 
         private:
 
@@ -60,13 +76,14 @@ namespace Lumina::Reflection
             void EmitPropertyTable(const FTypeView& Type);
             void DefinePropertyTable(const FTypeView& Type);
             void EmitLayoutAsserts(const FTypeView& Type);
-            void EmitFunctionFrames(const FTypeView& Type);
-            void EmitFunctionThunks(const FTypeView& Type);
+            void EmitFunctionMetadataArrays(const FFunctionSet& Set);
+            void EmitFunctionFrames(const FFunctionSet& Set);
+            void EmitFunctionThunks(const FFunctionSet& Set);
             void EmitCallForwarders(const FTypeView& Type);
             bool EmitRpcShim(const FTypeView& Type);
-            void EmitFunctionTable(const FTypeView& Type);
-            void DefineFunctionParameterTables(const FTypeView& Type);
-            void DefineFunctionTable(const FTypeView& Type);
+            void EmitFunctionTable(const FFunctionSet& Set);
+            void DefineFunctionParameterTables(const FFunctionSet& Set);
+            void DefineFunctionTable(const FFunctionSet& Set);
             void OpenNamespace(const FTypeView& Type);
             void CloseNamespace(const FTypeView& Type);
 
@@ -123,6 +140,48 @@ namespace Lumina::Reflection
         {
             const auto Functions = Type.Functions();
             return std::any_of(Functions.begin(), Functions.end(), [](const FFunctionView& Function) { return Function.ReflectsNatively(); });
+        }
+
+        FFunctionSet NativeFunctionsOf(const FTypeView& Type)
+        {
+            FFunctionSet Set{ {}, Type.DisplayName(), Type.CppQualifiedName(), TypeInfoName(Type) };
+            for (const FFunctionView Function : Type.Functions())
+            {
+                if (Function.ReflectsNatively())
+                {
+                    Set.Functions.push_back(Function);
+                }
+            }
+            return Set;
+        }
+
+        // One set per namespace a header reflects functions in, in the order the header first names each.
+        std::vector<FFunctionSet> FreeFunctionSets(const FHeaderView& Header)
+        {
+            const std::string FileID = Names::MakeFileIDForHeaderPath(Header.Path());
+            std::vector<FFunctionSet> Sets;
+            for (const FFunctionView Function : Header.FreeFunctions())
+            {
+                if (!Function.ReflectsNatively())
+                {
+                    continue;
+                }
+                const std::string& Namespace = Function.Namespace();
+                auto Found = std::find_if(Sets.begin(), Sets.end(), [&](const FFunctionSet& Set) { return Set.CppOwner == "::" + Namespace; });
+                if (Found == Sets.end())
+                {
+                    Sets.push_back({ {}, Names::FreeFunctionOwner(Namespace), "::" + Namespace, "FFunctionGroup_" + FileID + "_" + Names::FriendlyFromQualified(Namespace) });
+                    Found = Sets.end() - 1;
+                }
+                Found->Functions.push_back(Function);
+            }
+            return Sets;
+        }
+
+        // The namespace a free function set registers under, the call qualifier without its leading scope operator.
+        std::string SetNamespace(const FFunctionSet& Set)
+        {
+            return Set.CppOwner.substr(2);
         }
 
         // The descriptor fields naming the member tables, empty for a table that was not emitted.
@@ -241,11 +300,26 @@ namespace Lumina::Reflection
             Writer.Line("#include \"Core/Object/ObjectBase.h\"");
             Writer.Line();
 
+            std::vector<std::string> GroupAccessors;
+            for (const FHeaderView Header : Module.Headers())
+            {
+                const std::string FileID = Names::MakeFileIDForHeaderPath(Header.Path());
+                for (const FFunctionSet& Set : FreeFunctionSets(Header))
+                {
+                    GroupAccessors.push_back(Names::FreeFunctionGroup(FileID, SetNamespace(Set)));
+                }
+            }
+            std::sort(GroupAccessors.begin(), GroupAccessors.end());
+
             Writer.Line("namespace Lumina::Generated");
             Writer.Line("{");
             for (const FTypeView& Type : Types)
             {
                 Writer.Linef("\tLumina::%s* %s();", RuntimeTypeName(Type), TypeFunctionName(Type).c_str());
+            }
+            for (const std::string& Accessor : GroupAccessors)
+            {
+                Writer.Linef("\tconst Lumina::FFunctionGroupDesc* %s();", Accessor.c_str());
             }
             Writer.Line("}");
             Writer.Line();
@@ -280,8 +354,22 @@ namespace Lumina::Reflection
             const std::string Structs = EmitTable(ETypeKind::Struct, "FStructConstructor", "Structs");
             const std::string Classes = EmitTable(ETypeKind::Class, "FClassConstructor", "Classes");
 
-            Writer.Linef("\tconstexpr Lumina::FCompiledInTypes Types = { %s, %s, %s, .Module = \"%s\", .LayoutHash = %sULL };",
-                Enums.c_str(), Structs.c_str(), Classes.c_str(), Module.Name().c_str(), GeneratedFiles::HexLiteral(GeneratedFiles::ModuleLayoutHash(Module)).c_str());
+            std::string FunctionGroups = ".FunctionGroups = nullptr";
+            if (!GroupAccessors.empty())
+            {
+                Writer.Line("\tconstexpr Lumina::FFunctionGroupConstructor FunctionGroups[] =");
+                Writer.Line("\t{");
+                for (const std::string& Accessor : GroupAccessors)
+                {
+                    Writer.Linef("\t\t&Lumina::Generated::%s,", Accessor.c_str());
+                }
+                Writer.Line("\t};");
+                Writer.Line();
+                FunctionGroups = ".FunctionGroups = FunctionGroups, .NumFunctionGroups = (Lumina::uint32)std::size(FunctionGroups)";
+            }
+
+            Writer.Linef("\tconstexpr Lumina::FCompiledInTypes Types = { %s, %s, %s, %s, .Module = \"%s\", .LayoutHash = %sULL };",
+                Enums.c_str(), Structs.c_str(), Classes.c_str(), FunctionGroups.c_str(), Module.Name().c_str(), GeneratedFiles::HexLiteral(GeneratedFiles::ModuleLayoutHash(Module)).c_str());
             Writer.Line("\tconst Lumina::FTypeRegistrar Registrar(Types);");
             Writer.Line("}");
 
@@ -330,9 +418,17 @@ namespace Lumina::Reflection
         }
 
         // Only what the code generated for these types names, since the descriptors arrive with the reflected header's own generated one.
-        void EmitSourceIncludes(FCodeWriter& Writer, const TViewRange<FTypeView>& Types)
+        void EmitSourceIncludes(FCodeWriter& Writer, const TViewRange<FTypeView>& Types, bool bHasFreeFunctions)
         {
             std::set<std::string> Includes;
+            if (bHasFreeFunctions)
+            {
+                Includes.insert("<cstddef>");
+                Includes.insert("<iterator>");
+                Includes.insert("<utility>");
+                Includes.insert("\"Core/Reflection/PropertyTypeTraits.h\"");
+                Includes.insert("\"Core/Reflection/ReflectionDesc.h\"");
+            }
             for (const FTypeView Type : Types)
             {
                 // Every descriptor table is counted with std::size.
@@ -422,10 +518,11 @@ namespace Lumina::Reflection
 
             Writer.Linef("#include \"%s\"", HeaderIncludePath(Header).c_str());
             const auto Types = Header.Types();
-            EmitSourceIncludes(Writer, Types);
+            const std::vector<FFunctionSet> FreeSets = FreeFunctionSets(Header);
+            EmitSourceIncludes(Writer, Types, !FreeSets.empty());
             Writer.BlankLines(2);
 
-            Emitter.EmitTypeLinks(Types);
+            Emitter.EmitTypeLinks(Header);
 
             Writer.Line("//*************************************************************************");
             Writer.Line("// Type Implementations. ");
@@ -435,6 +532,7 @@ namespace Lumina::Reflection
             {
                 Emitter.DeclareImplementation(Type);
             }
+            Emitter.DeclareFreeFunctions(Header);
 
             Writer.BlankLines(2);
         }
@@ -609,15 +707,17 @@ namespace Lumina::Reflection
             }
         }
 
-        for (const FFunctionView Function : Type.Functions())
+        EmitFunctionMetadataArrays(NativeFunctionsOf(Type));
+    }
+
+    void FCppEmitter::EmitFunctionMetadataArrays(const FFunctionSet& Set)
+    {
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (Function.ReflectsNatively())
+            EmitMetadataArray("Func_" + Function.Name(), Function.Metadata(), ESpecifierTarget::Function);
+            for (const FParameterView Parameter : Function.Parameters())
             {
-                EmitMetadataArray("Func_" + Function.Name(), Function.Metadata(), ESpecifierTarget::Function);
-                for (const FParameterView Parameter : Function.Parameters())
-                {
-                    EmitMetadataArray(Names::FunctionParamMetadata(Function.Name(), Parameter.Property().Name()), Parameter.Property().Metadata(), ESpecifierTarget::Property);
-                }
+                EmitMetadataArray(Names::FunctionParamMetadata(Function.Name(), Parameter.Property().Name()), Parameter.Property().Metadata(), ESpecifierTarget::Property);
             }
         }
     }
@@ -678,16 +778,11 @@ namespace Lumina::Reflection
     }
 
     // The frame struct for each function, at file scope since offsetof is taken against it.
-    void FCppEmitter::EmitFunctionFrames(const FTypeView& Type)
+    void FCppEmitter::EmitFunctionFrames(const FFunctionSet& Set)
     {
-        for (const FFunctionView Function : Type.Functions())
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (!Function.ReflectsNatively())
-            {
-                continue;
-            }
-
-            const std::string Parms = Names::FunctionParmsStruct(Type.DisplayName(), Function.Name());
+            const std::string Parms = Names::FunctionParmsStruct(Set.OwnerName, Function.Name());
             Writer->Linef("struct %s", Parms.c_str());
             Writer->Line("{");
             for (const FParameterView Parameter : Function.Parameters())
@@ -700,18 +795,13 @@ namespace Lumina::Reflection
     }
 
     // A member of the type info, whose friendship with the class lets a thunk call a private or protected function.
-    void FCppEmitter::EmitFunctionThunks(const FTypeView& Type)
+    void FCppEmitter::EmitFunctionThunks(const FFunctionSet& Set)
     {
-        for (const FFunctionView Function : Type.Functions())
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (!Function.ReflectsNatively())
-            {
-                continue;
-            }
-
             const std::string& Name = Function.Name();
-            const std::string Parms = Names::FunctionParmsStruct(Type.DisplayName(), Name);
-            const std::string Thunk = Names::FunctionThunk(Type.DisplayName(), Name);
+            const std::string Parms = Names::FunctionParmsStruct(Set.OwnerName, Name);
+            const std::string Thunk = Names::FunctionThunk(Set.OwnerName, Name);
             const auto Parameters = Function.Parameters();
 
             // A static takes no object, and anything else dispatches through the pointer, which is what makes a virtual reach its override.
@@ -742,7 +832,7 @@ namespace Lumina::Reflection
             }
 
             // The real class name, since a call has to name the type rather than whatever alias reflects it.
-            const std::string& Owner = Type.CppQualifiedName();
+            const std::string& Owner = Set.CppOwner;
             const std::string Call = Function.IsStatic()
                 ? (Owner + "::" + Name + "(" + Arguments + ")")
                 : ("((" + Owner + "*)Context)->" + Name + "(" + Arguments + ")");
@@ -864,21 +954,15 @@ namespace Lumina::Reflection
         return true;
     }
 
-    void FCppEmitter::EmitFunctionTable(const FTypeView& Type)
+    void FCppEmitter::EmitFunctionTable(const FFunctionSet& Set)
     {
-        if (!HasNativeFunctions(Type))
+        if (Set.Functions.empty())
         {
             return;
         }
 
-        size_t Count = 0;
-        for (const FFunctionView Function : Type.Functions())
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (!Function.ReflectsNatively())
-            {
-                continue;
-            }
-            ++Count;
             if (!Function.Parameters().empty())
             {
                 Writer->Linef("static const Lumina::FPropertyDesc %s[%zu];", Names::FunctionParamsTable(Function.Name()).c_str(), Function.Parameters().size());
@@ -886,26 +970,21 @@ namespace Lumina::Reflection
             }
         }
 
-        Writer->Linef("static const Lumina::FFunctionDesc Functions[%zu];", Count);
+        Writer->Linef("static const Lumina::FFunctionDesc Functions[%zu];", Set.Functions.size());
         Writer->Line();
     }
 
-    void FCppEmitter::DefineFunctionTable(const FTypeView& Type)
+    void FCppEmitter::DefineFunctionTable(const FFunctionSet& Set)
     {
-        if (!HasNativeFunctions(Type))
+        if (Set.Functions.empty())
         {
             return;
         }
 
-        Writer->Linef("constexpr Lumina::FFunctionDesc %s::Functions[] =", TypeInfoName(Type).c_str());
+        Writer->Linef("constexpr Lumina::FFunctionDesc %s::Functions[] =", Set.Scope.c_str());
         Writer->BeginBlock();
-        for (const FFunctionView Function : Type.Functions())
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (!Function.ReflectsNatively())
-            {
-                continue;
-            }
-
             std::string Flags = "Lumina::EFunctionFlags::None";
             if (Function.IsStatic())  { Flags += " | Lumina::EFunctionFlags::Static"; }
             if (Function.IsConst())   { Flags += " | Lumina::EFunctionFlags::Const"; }
@@ -937,8 +1016,8 @@ namespace Lumina::Reflection
 
             Writer->Linef("{ .Name = \"%s\", .Flags = %s%s, .ReturnIndex = %d, .FrameSize = (Lumina::uint16)sizeof(%s), .Thunk = &%s%s },",
                 Name.c_str(), Flags.c_str(), Params.c_str(), Function.ReturnIndex(),
-                Names::FunctionParmsStruct(Type.DisplayName(), Name).c_str(),
-                Names::FunctionThunk(Type.DisplayName(), Name).c_str(),
+                Names::FunctionParmsStruct(Set.OwnerName, Name).c_str(),
+                Names::FunctionThunk(Set.OwnerName, Name).c_str(),
                 MetadataField("Func_" + Name, Function.Metadata(), ESpecifierTarget::Function).c_str());
         }
         Writer->PopIndent();
@@ -946,16 +1025,16 @@ namespace Lumina::Reflection
         Writer->Line();
     }
 
-    void FCppEmitter::DefineFunctionParameterTables(const FTypeView& Type)
+    void FCppEmitter::DefineFunctionParameterTables(const FFunctionSet& Set)
     {
-        for (const FFunctionView Function : Type.Functions())
+        for (const FFunctionView& Function : Set.Functions)
         {
-            if (!Function.ReflectsNatively() || Function.Parameters().empty())
+            if (Function.Parameters().empty())
             {
                 continue;
             }
 
-            Writer->Linef("constexpr Lumina::FPropertyDesc %s::%s[] =", TypeInfoName(Type).c_str(), Names::FunctionParamsTable(Function.Name()).c_str());
+            Writer->Linef("constexpr Lumina::FPropertyDesc %s::%s[] =", Set.Scope.c_str(), Names::FunctionParamsTable(Function.Name()).c_str());
             Writer->BeginBlock();
             for (const FParameterView Parameter : Function.Parameters())
             {
@@ -1140,8 +1219,9 @@ namespace Lumina::Reflection
         }
 
         Writer->Linef("// Begin %s", DisplayName.c_str());
+        const FFunctionSet Functions = NativeFunctionsOf(Type);
         OpenNamespace(Type);
-        EmitFunctionFrames(Type);
+        EmitFunctionFrames(Functions);
 
         Writer->Linef("struct %s", TypeInfoName(Type).c_str());
         Writer->BeginBlock();
@@ -1151,8 +1231,8 @@ namespace Lumina::Reflection
 
         EmitMetadataArrays(Type);
         EmitPropertyTable(Type);
-        EmitFunctionTable(Type);
-        EmitFunctionThunks(Type);
+        EmitFunctionTable(Functions);
+        EmitFunctionThunks(Functions);
         EmitCallForwarders(Type);
         EmitLayoutAsserts(Type);
 
@@ -1165,8 +1245,8 @@ namespace Lumina::Reflection
         Writer->PopIndent();
         Writer->Line("};");
         DefinePropertyTable(Type);
-        DefineFunctionParameterTables(Type);
-        DefineFunctionTable(Type);
+        DefineFunctionParameterTables(Functions);
+        DefineFunctionTable(Functions);
         CloseNamespace(Type);
 
         // Components register their ops and events their queue type, so both are reachable by name from a script.
@@ -1208,16 +1288,17 @@ namespace Lumina::Reflection
         }
         Writer->Line();
 
+        const FFunctionSet Functions = NativeFunctionsOf(Type);
         OpenNamespace(Type);
-        EmitFunctionFrames(Type);
+        EmitFunctionFrames(Functions);
 
         Writer->Linef("struct %s", TypeInfoName(Type).c_str());
         Writer->BeginBlock();
 
         EmitMetadataArrays(Type);
         EmitPropertyTable(Type);
-        EmitFunctionTable(Type);
-        EmitFunctionThunks(Type);
+        EmitFunctionTable(Functions);
+        EmitFunctionThunks(Functions);
         EmitCallForwarders(Type);
         EmitLayoutAsserts(Type);
 
@@ -1228,8 +1309,8 @@ namespace Lumina::Reflection
         Writer->PopIndent();
         Writer->Line("};");
         DefinePropertyTable(Type);
-        DefineFunctionParameterTables(Type);
-        DefineFunctionTable(Type);
+        DefineFunctionParameterTables(Functions);
+        DefineFunctionTable(Functions);
         CloseNamespace(Type);
 
         EmitTypeFunctions(Type);
@@ -1239,7 +1320,7 @@ namespace Lumina::Reflection
     }
 
     // Every StaticStruct, StaticClass and StaticEnum the traits reach, declared before that first use.
-    void FCppEmitter::EmitTypeLinks(const TViewRange<FTypeView>& Types)
+    void FCppEmitter::EmitTypeLinks(const FHeaderView& Header)
     {
         auto Declare = [&](const FTypeView& Type)
         {
@@ -1261,7 +1342,15 @@ namespace Lumina::Reflection
             }
         };
 
-        for (const FTypeView Type : Types)
+        auto DeclareForFunction = [&](const FFunctionView& Function)
+        {
+            for (const FPropertyView Parameter : Function.ParameterProperties())
+            {
+                DeclareFor(Parameter);
+            }
+        };
+
+        for (const FTypeView Type : Header.Types())
         {
             Declare(Type);
             for (const FPropertyView Property : Type.Properties())
@@ -1270,14 +1359,49 @@ namespace Lumina::Reflection
             }
             for (const FFunctionView Function : Type.Functions())
             {
-                for (const FPropertyView Parameter : Function.ParameterProperties())
-                {
-                    DeclareFor(Parameter);
-                }
+                DeclareForFunction(Function);
             }
+        }
+        for (const FFunctionView Function : Header.FreeFunctions())
+        {
+            DeclareForFunction(Function);
         }
 
         Writer->Line();
+    }
+
+    // Each namespace's functions get a table and an accessor the module table lists, with no type to hang them on.
+    void FCppEmitter::DeclareFreeFunctions(const FHeaderView& Header)
+    {
+        const std::string FileID = Names::MakeFileIDForHeaderPath(Header.Path());
+        for (const FFunctionSet& Set : FreeFunctionSets(Header))
+        {
+            const std::string Namespace = SetNamespace(Set);
+            Writer->Linef("// Begin functions in %s", Namespace.c_str());
+            Writer->Linef("namespace %s", Names::kGeneratedNamespace);
+            Writer->Line("{");
+            EmitFunctionFrames(Set);
+
+            Writer->Linef("struct %s", Set.Scope.c_str());
+            Writer->BeginBlock();
+            EmitFunctionMetadataArrays(Set);
+            EmitFunctionTable(Set);
+            EmitFunctionThunks(Set);
+            Writer->Linef("static constexpr Lumina::FFunctionGroupDesc Desc = { .Namespace = \"%s\", .Functions = Functions, .NumFunctions = (Lumina::uint32)std::size(Functions) };",
+                Namespace.c_str());
+            Writer->PopIndent();
+            Writer->Line("};");
+            DefineFunctionParameterTables(Set);
+            DefineFunctionTable(Set);
+
+            Writer->Linef("const Lumina::FFunctionGroupDesc* %s()", Names::FreeFunctionGroup(FileID, Namespace).c_str());
+            Writer->Line("{");
+            Writer->Linef("\treturn &%s::Desc;", Set.Scope.c_str());
+            Writer->Line("}");
+            Writer->Line("}");
+            Writer->Linef("//~ End functions in %s", Namespace.c_str());
+            Writer->Line();
+        }
     }
 
     void FCppReflectionGenerator::ClaimSpecifiers(FSpecifierRegistry& Registry)
@@ -1294,7 +1418,7 @@ namespace Lumina::Reflection
         std::vector<std::string> SourceNames;
         std::unordered_set<std::string> Expected;
 
-        // A free-function-only header needs a generated .cpp but no .generated.h.
+        // A function-only header still gets a .generated.h, so every reflected header follows one include rule.
         for (const FHeaderView Header : Context.Module.Headers())
         {
             if (Header.Types().empty() && Header.FreeFunctions().empty())
@@ -1304,10 +1428,7 @@ namespace Lumina::Reflection
 
             SourceNames.push_back(Header.FileName() + ".generated.cpp");
             Expected.insert(SourceNames.back());
-            if (!Header.Types().empty())
-            {
-                Expected.insert(Header.FileName() + ".generated.h");
-            }
+            Expected.insert(Header.FileName() + ".generated.h");
             if (Header.IsDirty())
             {
                 Dirty.push_back(Header);
@@ -1318,10 +1439,7 @@ namespace Lumina::Reflection
         Context.Run->Workers->ParallelFor(Dirty.size(), [&](size_t Index)
         {
             const FHeaderView Header = Dirty[Index];
-            if (!Header.Types().empty())
-            {
-                WriteHeaderContent(Context.Outputs->Open(GeneratedFiles::HeaderPath(Header)), Specifiers, Header);
-            }
+            WriteHeaderContent(Context.Outputs->Open(GeneratedFiles::HeaderPath(Header)), Specifiers, Header);
             WriteSourceContent(Context.Outputs->Open(GeneratedFiles::SourcePath(Header)), Specifiers, Header);
         });
 

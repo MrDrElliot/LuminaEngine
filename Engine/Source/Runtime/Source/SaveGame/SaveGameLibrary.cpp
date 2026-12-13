@@ -51,7 +51,7 @@ namespace Lumina
         }
     }
 
-    FString CSaveGameLibrary::GetSaveGameDirectory(int32 UserIndex)
+    FString SaveGame::GetSaveGameDirectory(int32 UserIndex)
     {
         FFixedString Directory;
         if (Global::GEngine != nullptr && !Global::GEngine->GetProjectPath().IsEmpty())
@@ -70,7 +70,7 @@ namespace Lumina
         return FString(*Directory, Directory.Len());
     }
 
-    FString CSaveGameLibrary::GetSlotFilePath(const FString& SlotName, int32 UserIndex)
+    FString SaveGame::GetSlotFilePath(const FString& SlotName, int32 UserIndex)
     {
         const FString Clean = SanitizeSlotName(SlotName);
         if (Clean.IsEmpty())
@@ -81,7 +81,7 @@ namespace Lumina
         return GetSaveGameDirectory(UserIndex) + "/" + Clean + FString(SlotExtension.GetData(), SlotExtension.Len());
     }
 
-    bool CSaveGameLibrary::SaveGameToBytes(CSaveGame* SaveGame, TVector<uint8>& OutBytes)
+    bool SaveGame::SaveGameToBytes(CSaveGame* SaveGame, TVector<uint8>& OutBytes)
     {
         OutBytes.Reset();
         if (SaveGame == nullptr || SaveGame->GetClass() == nullptr)
@@ -105,7 +105,7 @@ namespace Lumina
         return !Writer.HasError();
     }
 
-    TStrongObjectPtr<CSaveGame> CSaveGameLibrary::LoadGameFromBytes(const TVector<uint8>& Bytes)
+    TStrongObjectPtr<CSaveGame> SaveGame::LoadGameFromBytes(const TVector<uint8>& Bytes)
     {
         FMemoryReader Reader(Bytes);
         uint32 Magic       = 0;
@@ -149,7 +149,7 @@ namespace Lumina
         return SaveGame;
     }
 
-    bool CSaveGameLibrary::SaveGameToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex)
+    bool SaveGame::SaveGameToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
         TVector<uint8> Bytes;
@@ -168,7 +168,7 @@ namespace Lumina
         return true;
     }
 
-    TStrongObjectPtr<CSaveGame> CSaveGameLibrary::LoadGameFromSlot(const FString& SlotName, int32 UserIndex)
+    TStrongObjectPtr<CSaveGame> SaveGame::LoadGameFromSlot(const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
         if (Path.IsEmpty() || !Filesystem::IsFile(View(Path)))
@@ -185,19 +185,19 @@ namespace Lumina
         return LoadGameFromBytes(Bytes);
     }
 
-    bool CSaveGameLibrary::DoesSaveGameExist(const FString& SlotName, int32 UserIndex)
+    bool SaveGame::DoesSaveGameExist(const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
         return !Path.IsEmpty() && Filesystem::IsFile(View(Path));
     }
 
-    bool CSaveGameLibrary::DeleteGameInSlot(const FString& SlotName, int32 UserIndex)
+    bool SaveGame::DeleteGameInSlot(const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
         return !Path.IsEmpty() && Filesystem::IsFile(View(Path)) && Filesystem::RemoveFile(View(Path));
     }
 
-    void CSaveGameLibrary::GetSlotNames(int32 UserIndex, TVector<FString>& OutSlots)
+    void SaveGame::GetSlotNames(int32 UserIndex, TVector<FString>& OutSlots)
     {
         OutSlots.Reset();
         const FString Directory = GetSaveGameDirectory(UserIndex);

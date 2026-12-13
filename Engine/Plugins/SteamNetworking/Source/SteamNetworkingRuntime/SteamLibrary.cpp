@@ -18,27 +18,27 @@ namespace Lumina
         }
     }
 
-    bool CSteamLibrary::IsSteamAvailable()
+    bool Steam::IsSteamAvailable()
     {
         return SteamLibraryInternal::IsReady();
     }
 
-    uint32 CSteamLibrary::GetAppId()
+    uint32 Steam::GetAppId()
     {
         return SteamLibraryInternal::IsReady() ? FSteamPlatform::Find()->GetAppId() : 0;
     }
 
-    uint64 CSteamLibrary::GetLocalSteamId()
+    uint64 Steam::GetLocalSteamId()
     {
         return SteamLibraryInternal::IsReady() ? FSteamPlatform::Find()->GetLocalSteamId() : 0;
     }
 
-    FString CSteamLibrary::GetLocalPlayerName()
+    FString Steam::GetLocalPlayerName()
     {
         return SteamLibraryInternal::IsReady() ? FString(SteamFriends()->GetPersonaName()) : FString();
     }
 
-    FString CSteamLibrary::GetPlayerName(uint64 SteamId)
+    FString Steam::GetPlayerName(uint64 SteamId)
     {
         if (!SteamLibraryInternal::IsReady() || SteamId == 0)
         {
@@ -52,18 +52,18 @@ namespace Lumina
         return FString(SteamFriends()->GetFriendPersonaName(Id));
     }
 
-    FString CSteamLibrary::GetLocalAddress()
+    FString Steam::GetLocalAddress()
     {
         const uint64 SteamId = GetLocalSteamId();
         return SteamId != 0 ? Steam::MakeAddress(SteamId) : FString();
     }
 
-    uint64 CSteamLibrary::AddressToSteamId(const FString& Address)
+    uint64 Steam::AddressToSteamId(const FString& Address)
     {
         return Steam::ParseSteamId(Steam::StripScheme(FStringView(*Address, Address.Len())));
     }
 
-    bool CSteamLibrary::OwnsApp(uint32 AppId)
+    bool Steam::OwnsApp(uint32 AppId)
     {
         if (!SteamLibraryInternal::IsReady())
         {
@@ -72,29 +72,29 @@ namespace Lumina
         return AppId == 0 ? SteamApps()->BIsSubscribed() : SteamApps()->BIsSubscribedApp(AppId);
     }
 
-    bool CSteamLibrary::IsDlcInstalled(uint32 DlcAppId)
+    bool Steam::IsDlcInstalled(uint32 DlcAppId)
     {
         return SteamLibraryInternal::IsReady() && SteamApps()->BIsDlcInstalled(DlcAppId);
     }
 
-    FString CSteamLibrary::GetGameLanguage()
+    FString Steam::GetGameLanguage()
     {
         return SteamLibraryInternal::IsReady() ? FString(SteamApps()->GetCurrentGameLanguage()) : FString();
     }
 
-    bool CSteamLibrary::CreateLobby(ESteamLobbyType Type, int32 MaxMembers)
+    bool Steam::CreateLobby(ESteamLobbyType Type, int32 MaxMembers)
     {
         FSteamPlatform* Platform = FSteamPlatform::Find();
         return Platform != nullptr && Platform->CreateLobby(Type, MaxMembers);
     }
 
-    bool CSteamLibrary::JoinLobby(uint64 LobbyId)
+    bool Steam::JoinLobby(uint64 LobbyId)
     {
         FSteamPlatform* Platform = FSteamPlatform::Find();
         return Platform != nullptr && Platform->JoinLobby(LobbyId);
     }
 
-    void CSteamLibrary::LeaveLobby()
+    void Steam::LeaveLobby()
     {
         if (FSteamPlatform* Platform = FSteamPlatform::Find())
         {
@@ -102,19 +102,19 @@ namespace Lumina
         }
     }
 
-    uint64 CSteamLibrary::GetLobbyId()
+    uint64 Steam::GetLobbyId()
     {
         FSteamPlatform* Platform = FSteamPlatform::Find();
         return Platform != nullptr ? Platform->GetLobbyId() : 0;
     }
 
-    uint64 CSteamLibrary::GetLobbyOwner()
+    uint64 Steam::GetLobbyOwner()
     {
         const uint64 LobbyId = GetLobbyId();
         return LobbyId != 0 ? SteamMatchmaking()->GetLobbyOwner(CSteamID(LobbyId)).ConvertToUint64() : 0;
     }
 
-    void CSteamLibrary::GetLobbyMembers(TVector<uint64>& OutMembers)
+    void Steam::GetLobbyMembers(TVector<uint64>& OutMembers)
     {
         OutMembers.Reset();
         const uint64 LobbyId = GetLobbyId();
@@ -130,13 +130,13 @@ namespace Lumina
         }
     }
 
-    bool CSteamLibrary::SetLobbyData(const FString& Key, const FString& Value)
+    bool Steam::SetLobbyData(const FString& Key, const FString& Value)
     {
         const uint64 LobbyId = GetLobbyId();
         return LobbyId != 0 && SteamMatchmaking()->SetLobbyData(CSteamID(LobbyId), *Key, *Value);
     }
 
-    FString CSteamLibrary::GetLobbyData(uint64 LobbyId, const FString& Key)
+    FString Steam::GetLobbyData(uint64 LobbyId, const FString& Key)
     {
         if (!SteamLibraryInternal::IsReady() || LobbyId == 0)
         {
@@ -145,7 +145,7 @@ namespace Lumina
         return FString(SteamMatchmaking()->GetLobbyData(CSteamID(LobbyId), *Key));
     }
 
-    bool CSteamLibrary::InviteFriends()
+    bool Steam::InviteFriends()
     {
         const uint64 LobbyId = GetLobbyId();
         if (LobbyId == 0)
@@ -156,19 +156,19 @@ namespace Lumina
         return true;
     }
 
-    bool CSteamLibrary::FindLobbies()
+    bool Steam::FindLobbies()
     {
         FSteamPlatform* Platform = FSteamPlatform::Find();
         return Platform != nullptr && Platform->FindLobbies();
     }
 
-    bool CSteamLibrary::IsFindingLobbies()
+    bool Steam::IsFindingLobbies()
     {
         FSteamPlatform* Platform = FSteamPlatform::Find();
         return Platform != nullptr && Platform->IsFindingLobbies();
     }
 
-    void CSteamLibrary::GetFoundLobbies(TVector<uint64>& OutLobbies)
+    void Steam::GetFoundLobbies(TVector<uint64>& OutLobbies)
     {
         OutLobbies.Reset();
         if (FSteamPlatform* Platform = FSteamPlatform::Find())
@@ -177,7 +177,7 @@ namespace Lumina
         }
     }
 
-    bool CSteamLibrary::SetRichPresence(const FString& Key, const FString& Value)
+    bool Steam::SetRichPresence(const FString& Key, const FString& Value)
     {
         return SteamLibraryInternal::IsReady() && SteamFriends()->SetRichPresence(*Key, *Value);
     }

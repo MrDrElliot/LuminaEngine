@@ -2,9 +2,9 @@
 
 #include "NavigationLibrary.h"
 
-namespace Lumina
+namespace Lumina::Navigation
 {
-    FString CNavigationLibrary::DescribePathResult(ENavPathResult Result)
+    FString DescribePathResult(ENavPathResult Result)
     {
         return FString(ToString(Result));
     }

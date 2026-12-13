@@ -190,7 +190,7 @@ public abstract class ModuleRules
     /// <summary>Where the generator writes this module's C# bindings.</summary>
     public string CSharpBindingsDirectory { get; set; } = string.Empty;
 
-    // Send reflected-type bindings to CSharpBindingsDirectory too, not just SCRIPT_EXPORT free functions.
+    // Send reflected-type bindings to CSharpBindingsDirectory too, not just namespace functions.
     public bool bRouteCSharpTypeBindings { get; set; }
 
     // Key and value pairs a Reflection module's generator receives, read in the target whose reflection step loads it.

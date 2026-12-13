@@ -73,7 +73,7 @@ namespace Lumina
 
     using namespace ModelingLibraryInternal;
 
-    ECS::FEntity CModelingLibrary::CreateShape(CWorld* World, EModelShape Shape, FVector3 Location, FVector3 Size, bool bCollision)
+    ECS::FEntity Modeling::CreateShape(CWorld* World, EModelShape Shape, FVector3 Location, FVector3 Size, bool bCollision)
     {
         if (World == nullptr)
         {
@@ -89,12 +89,12 @@ namespace Lumina
         return Entity;
     }
 
-    bool CModelingLibrary::MakeEditable(CWorld* World, ECS::FEntity Entity)
+    bool Modeling::MakeEditable(CWorld* World, ECS::FEntity Entity)
     {
         return Edit(World, Entity, [](SPolyMesh&) {});
     }
 
-    int32 CModelingLibrary::GetFaceCount(CWorld* World, ECS::FEntity Entity)
+    int32 Modeling::GetFaceCount(CWorld* World, ECS::FEntity Entity)
     {
         SModelComponent* Model = FindModel(World, Entity);
         if (Model == nullptr)
@@ -105,7 +105,7 @@ namespace Lumina
         return Model->Mesh.NumFaces();
     }
 
-    int32 CModelingLibrary::GetVertexCount(CWorld* World, ECS::FEntity Entity)
+    int32 Modeling::GetVertexCount(CWorld* World, ECS::FEntity Entity)
     {
         SModelComponent* Model = FindModel(World, Entity);
         if (Model == nullptr)
@@ -116,7 +116,7 @@ namespace Lumina
         return Model->Mesh.NumVertices();
     }
 
-    FVector3 CModelingLibrary::GetFaceCenter(CWorld* World, ECS::FEntity Entity, int32 Face)
+    FVector3 Modeling::GetFaceCenter(CWorld* World, ECS::FEntity Entity, int32 Face)
     {
         SModelComponent* Model = FindModel(World, Entity);
         if (Model == nullptr)
@@ -127,7 +127,7 @@ namespace Lumina
         return Face >= 0 && Face < Model->Mesh.NumFaces() ? Model->Mesh.FaceCenter(Face) : FVector3(0.0f);
     }
 
-    FVector3 CModelingLibrary::GetFaceNormal(CWorld* World, ECS::FEntity Entity, int32 Face)
+    FVector3 Modeling::GetFaceNormal(CWorld* World, ECS::FEntity Entity, int32 Face)
     {
         SModelComponent* Model = FindModel(World, Entity);
         if (Model == nullptr)
@@ -138,7 +138,7 @@ namespace Lumina
         return Face >= 0 && Face < Model->Mesh.NumFaces() ? Model->Mesh.FaceNormal(Face) : FVector3(0.0f);
     }
 
-    void CModelingLibrary::GetFaceVertices(CWorld* World, ECS::FEntity Entity, int32 Face, TVector<int32>& OutVertices)
+    void Modeling::GetFaceVertices(CWorld* World, ECS::FEntity Entity, int32 Face, TVector<int32>& OutVertices)
     {
         OutVertices.Reset();
         SModelComponent* Model = FindModel(World, Entity);
@@ -156,7 +156,7 @@ namespace Lumina
         }
     }
 
-    void CModelingLibrary::GetFaceEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, TVector<int32>& OutEdgeVertices)
+    void Modeling::GetFaceEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, TVector<int32>& OutEdgeVertices)
     {
         OutEdgeVertices.Reset();
         SModelComponent* Model = FindModel(World, Entity);
@@ -174,7 +174,7 @@ namespace Lumina
         }
     }
 
-    void CModelingLibrary::FindFacesFacing(CWorld* World, ECS::FEntity Entity, FVector3 Direction, float MaxAngleDegrees, TVector<int32>& OutFaces)
+    void Modeling::FindFacesFacing(CWorld* World, ECS::FEntity Entity, FVector3 Direction, float MaxAngleDegrees, TVector<int32>& OutFaces)
     {
         OutFaces.Reset();
         SModelComponent* Model = FindModel(World, Entity);
@@ -186,7 +186,7 @@ namespace Lumina
         OutFaces = PolyOps::SelectByNormal(Model->Mesh, Direction, MaxAngleDegrees).Faces;
     }
 
-    bool CModelingLibrary::ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual, TVector<int32>& OutFaces)
+    bool Modeling::ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual, TVector<int32>& OutFaces)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
@@ -194,7 +194,7 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth, bool bIndividual, TVector<int32>& OutFaces)
+    bool Modeling::InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth, bool bIndividual, TVector<int32>& OutFaces)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
@@ -202,7 +202,7 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::BevelEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& EdgeVertices, float Width, int32 Segments, float Profile)
+    bool Modeling::BevelEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& EdgeVertices, float Width, int32 Segments, float Profile)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
@@ -210,7 +210,7 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::LoopCut(CWorld* World, ECS::FEntity Entity, int32 VertexA, int32 VertexB, int32 Cuts)
+    bool Modeling::LoopCut(CWorld* World, ECS::FEntity Entity, int32 VertexA, int32 VertexB, int32 Cuts)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
@@ -221,22 +221,22 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::DeleteFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces)
+    bool Modeling::DeleteFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh) { PolyOps::DeleteFaces(Mesh, FacesOrAll(Mesh, Faces)); });
     }
 
-    bool CModelingLibrary::Subdivide(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, int32 Levels, bool bSmooth)
+    bool Modeling::Subdivide(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, int32 Levels, bool bSmooth)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh) { PolyOps::Subdivide(Mesh, FacesOrAll(Mesh, Faces), Math::Clamp(Levels, 1, 4), bSmooth); });
     }
 
-    bool CModelingLibrary::SetFaceMaterial(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, int32 Slot)
+    bool Modeling::SetFaceMaterial(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, int32 Slot)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh) { PolyOps::SetFaceMaterial(Mesh, FacesOrAll(Mesh, Faces), (uint32)Math::Max(Slot, 0)); });
     }
 
-    bool CModelingLibrary::ProjectUVs(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, EModelUVProjection Projection, float TileSize)
+    bool Modeling::ProjectUVs(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, EModelUVProjection Projection, float TileSize)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
@@ -244,12 +244,12 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::SetHardEdgesByAngle(CWorld* World, ECS::FEntity Entity, float AngleDegrees)
+    bool Modeling::SetHardEdgesByAngle(CWorld* World, ECS::FEntity Entity, float AngleDegrees)
     {
         return Edit(World, Entity, [&](SPolyMesh& Mesh) { PolyOps::SetHardEdgesByAngle(Mesh, AngleDegrees); });
     }
 
-    bool CModelingLibrary::Mirror(CWorld* World, ECS::FEntity Entity, int32 Axis)
+    bool Modeling::Mirror(CWorld* World, ECS::FEntity Entity, int32 Axis)
     {
         if (Axis < 0 || Axis > 2)
         {
@@ -263,7 +263,7 @@ namespace Lumina
         });
     }
 
-    bool CModelingLibrary::Boolean(CWorld* World, ECS::FEntity Target, ECS::FEntity Other, EModelBooleanOp Operation, bool bConsumeOther)
+    bool Modeling::Boolean(CWorld* World, ECS::FEntity Target, ECS::FEntity Other, EModelBooleanOp Operation, bool bConsumeOther)
     {
         SModelComponent* TargetModel = FindModel(World, Target);
         SModelComponent* OtherModel = FindModel(World, Other);
@@ -289,7 +289,7 @@ namespace Lumina
         return true;
     }
 
-    bool CModelingLibrary::IsClosed(CWorld* World, ECS::FEntity Entity)
+    bool Modeling::IsClosed(CWorld* World, ECS::FEntity Entity)
     {
         SModelComponent* Model = FindModel(World, Entity);
         if (Model == nullptr)

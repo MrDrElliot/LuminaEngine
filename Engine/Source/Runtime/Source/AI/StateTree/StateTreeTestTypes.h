@@ -4,7 +4,6 @@
 #include "StateTreeExecution.h"
 #include "Containers/Algorithm.h"
 #include "Containers/Format.h"
-#include "Core/Object/FunctionLibrary.h"
 #include "StateTreeTestTypes.generated.h"
 
 namespace Lumina
@@ -153,19 +152,14 @@ namespace Lumina
         int32 GetDoubledCounter() const { return Counter * 2; }
     };
 
-    REFLECT()
-    class RUNTIME_API CStateTreeTestLibrary : public CFunctionLibrary
+    namespace StateTreeTest
     {
-        GENERATED_BODY()
-
-    public:
+        FUNCTION()
+        inline int32 AddInts(int32 A, int32 B) { return A + B; }
 
         FUNCTION()
-        static int32 AddInts(int32 A, int32 B) { return A + B; }
-
-        FUNCTION()
-        static void ReturnsNothing() {}
-    };
+        inline void ReturnsNothing() {}
+    }
 
     REFLECT()
     struct RUNTIME_API SStateTreeTestEvaluator : public SStateTreeEvaluatorBase

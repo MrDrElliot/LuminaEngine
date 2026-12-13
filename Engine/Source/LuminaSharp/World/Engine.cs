@@ -18,7 +18,7 @@ public static partial class Engine
     /// Quits the game: exits the process in a packaged game; in the editor it ends the Play session
     /// instead. Deferred to a safe frame point, so it is fine to call from any script callback.
     /// </summary>
-    public static void Quit() => Lumina.CGameLibrary.QuitGame();
+    public static void Quit() => Lumina.Game.QuitGame();
 
     // The port a hosted session listens on and a join dials when the address names none.
     public const ushort DefaultPort = 7777;
@@ -42,7 +42,7 @@ public static partial class Engine
     }
 
     // A dedicated server or load-test process, which never opens a window or an audio device.
-    public static bool IsHeadless => Lumina.CGameLibrary.IsHeadless();
+    public static bool IsHeadless => Lumina.Game.IsHeadless();
 
     // False wherever nothing is drawn or heard, so cosmetic work can skip a server, a bot and a headless process alike.
     public static bool HasPresentation => InWorld ? World.HasPresentation() : !IsHeadless;

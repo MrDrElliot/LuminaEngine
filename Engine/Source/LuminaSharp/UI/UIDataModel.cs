@@ -152,7 +152,7 @@ public sealed unsafe class UIDataModel : IDisposable
         for (int Index = 0; Index < _shape.Scalars.Count; ++Index)
         {
             UIModelShape.FScalar Scalar = _shape.Scalars[Index];
-            _scalarField[Index] = Lumina.CUILibrary.BindScalar(_native, Scalar.Name, Scalar.VarType);
+            _scalarField[Index] = Lumina.UI.BindScalar(_native, Scalar.Name, Scalar.VarType);
             _scalarByName[Scalar.Name] = Index;
             _scalarByName[Scalar.MemberName] = Index;
         }
@@ -160,13 +160,13 @@ public sealed unsafe class UIDataModel : IDisposable
         for (int Index = 0; Index < _shape.Lists.Count; ++Index)
         {
             UIModelShape.FList List = _shape.Lists[Index];
-            int Field = Lumina.CUILibrary.BindList(_native, List.Name);
+            int Field = Lumina.UI.BindList(_native, List.Name);
             _listField[Index] = Field;
             if (Field >= 0)
             {
                 foreach (UIModelShape.FListItem Item in List.Items)
                 {
-                    Lumina.CUILibrary.BindListMember(_native, Field, Item.Name);
+                    Lumina.UI.BindListMember(_native, Field, Item.Name);
                 }
             }
             _listByName[List.Name] = Index;
@@ -175,7 +175,7 @@ public sealed unsafe class UIDataModel : IDisposable
 
         for (int Index = 0; Index < _shape.Commands.Count; ++Index)
         {
-            Lumina.CUILibrary.BindCommand(_native, _shape.Commands[Index].Name, Index);
+            Lumina.UI.BindCommand(_native, _shape.Commands[Index].Name, Index);
         }
     }
 
@@ -211,7 +211,7 @@ public sealed unsafe class UIDataModel : IDisposable
         {
             PushList(Index, force: true);
         }
-        Lumina.CUILibrary.MarkAllDirty(_native);
+        Lumina.UI.MarkAllDirty(_native);
     }
 
     // Sends whatever changed since the last push. Runs for every model of a world just before its UI updates.
@@ -248,7 +248,7 @@ public sealed unsafe class UIDataModel : IDisposable
                 _lastText[Index] = Text;
                 if (Field >= 0)
                 {
-                    Lumina.CUILibrary.SetString(_native, Field, Text);
+                    Lumina.UI.SetString(_native, Field, Text);
                 }
             }
             else
@@ -261,7 +261,7 @@ public sealed unsafe class UIDataModel : IDisposable
                 _lastNumber[Index] = Number;
                 if (Field >= 0)
                 {
-                    Lumina.CUILibrary.SetNumber(_native, Field, Number);
+                    Lumina.UI.SetNumber(_native, Field, Number);
                 }
             }
         }
@@ -273,7 +273,7 @@ public sealed unsafe class UIDataModel : IDisposable
 
         if (bMarkDirty && Field >= 0)
         {
-            Lumina.CUILibrary.MarkDirty(_native, Field);
+            Lumina.UI.MarkDirty(_native, Field);
         }
     }
 
@@ -315,15 +315,15 @@ public sealed unsafe class UIDataModel : IDisposable
             }
         }
 
-        Lumina.CUILibrary.ResizeList(_native, Field, Rows.Count);
+        Lumina.UI.ResizeList(_native, Field, Rows.Count);
         for (int Row = 0; Row < Rows.Count; ++Row)
         {
             for (int Col = 0; Col < List.Items.Length; ++Col)
             {
-                Lumina.CUILibrary.SetListCell(_native, Field, Row, Col, ToCell(List.Items[Col].Get(Rows[Row])));
+                Lumina.UI.SetListCell(_native, Field, Row, Col, ToCell(List.Items[Col].Get(Rows[Row])));
             }
         }
-        Lumina.CUILibrary.MarkListDirty(_native, Field);
+        Lumina.UI.MarkListDirty(_native, Field);
     }
 
     // ---- native -> managed ----
@@ -498,7 +498,7 @@ public sealed unsafe class UIDataModel : IDisposable
         }
         if (_native.IsValid)
         {
-            Lumina.CUILibrary.DestroyDataModel(_native);
+            Lumina.UI.DestroyDataModel(_native);
             _native = default;
         }
         if (_target is ViewModel Model && ReferenceEquals(Model.Binding, this))

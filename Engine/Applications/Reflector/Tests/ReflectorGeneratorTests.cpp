@@ -253,6 +253,89 @@ public:
         EXPECT_TRUE(Result.Says("exports no LUMINA_REFLECTION_GENERATOR entry points")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, ANamespaceFunctionIsGroupedUnderItsNamespace)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+namespace Lumina::Fixture
+{
+    FUNCTION()
+    int AddInts(int A, int B);
+}
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+        const std::string Generated = ReadFile(GeneratedDir() / "FixtureTypes.generated.cpp");
+        EXPECT_NE(Generated.find("Thunk_Fn_Lumina_Fixture_AddInts"), std::string::npos) << Generated;
+        EXPECT_NE(Generated.find("\"Lumina::Fixture\""), std::string::npos) << Generated;
+        EXPECT_NE(ReadFile(GeneratedDir() / "ReflectionModule.gen.cpp").find("GetFunctions_"), std::string::npos);
+    }
+
+    TEST_F(ReflectorGenerator, ANamespaceFunctionRefusesWhatOnlyAMemberCanBe)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+namespace Shallow
+{
+    FUNCTION()
+    int TooShallow(int A);
+}
+
+namespace Lumina::Fixture
+{
+    FUNCTION(Button)
+    int MemberOnly(int A);
+
+    FUNCTION()
+    int Twice(int A);
+
+    FUNCTION()
+    int Twice(float A);
+}
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("error LRT1016: FUNCTION 'TooShallow' needs a named namespace at least two levels deep")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1016: FUNCTION(Button) only applies to a member function")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1016: FUNCTION 'Lumina::Fixture::Twice' is reflected twice")) << Result.Output;
+    }
+
+    TEST_F(ReflectorGenerator, ANamespaceCannotHoldBothFunctionsAndTypes)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+namespace Lumina::Fixture
+{
+    REFLECT()
+    struct SFixtureHeld
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        int Count = 0;
+    };
+
+    FUNCTION()
+    int Clashes(int A);
+}
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("error LRT1016: FUNCTION 'Lumina::Fixture::Clashes' sits in a namespace that also holds reflected types")) << Result.Output;
+    }
+
     class ReflectorGeneratorFailure : public ReflectorGenerator, public ::testing::WithParamInterface<const char*>
     {
     };

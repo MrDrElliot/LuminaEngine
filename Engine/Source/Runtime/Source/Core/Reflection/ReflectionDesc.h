@@ -92,6 +92,14 @@ namespace Lumina
         uint16                    NumMetadata = 0;
     };
 
+    // One header's reflected functions in one namespace, merged with every other group naming the same namespace.
+    struct FFunctionGroupDesc
+    {
+        const char*          Namespace = nullptr;
+        const FFunctionDesc* Functions = nullptr;
+        uint32               NumFunctions = 0;
+    };
+
     struct FStructDesc
     {
         const char*           Name = nullptr;

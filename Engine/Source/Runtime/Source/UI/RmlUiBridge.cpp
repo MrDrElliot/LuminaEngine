@@ -2387,14 +2387,14 @@ namespace Lumina::RmlUi
             // A headless process never starts the UI, so a document it asks for is expected to come back empty.
             if (!Global::GIsHeadless)
             {
-                LOG_WARN("[RmlUi] CUILibrary.LoadDocument('{}') called before RmlUi initialized.", *FString(VirtualPath.GetData(), VirtualPath.Len()));
+                LOG_WARN("[RmlUi] UI::LoadDocument('{}') called before RmlUi initialized.", *FString(VirtualPath.GetData(), VirtualPath.Len()));
             }
             return nullptr;
         }
         FWorldUIContext* UI = WorldUI(World);
         if (UI == nullptr || UI->Context == nullptr)
         {
-            LOG_WARN("[RmlUi] CUILibrary.LoadDocument('{}') found no UI context on world '{}'.",
+            LOG_WARN("[RmlUi] UI::LoadDocument('{}') found no UI context on world '{}'.",
                 *FString(VirtualPath.GetData(), VirtualPath.Len()), *World->GetName());
             return nullptr;
         }
@@ -2403,7 +2403,7 @@ namespace Lumina::RmlUi
         Rml::ElementDocument* Doc = UI->Context->LoadDocument(ToRml(VirtualPath));
         if (Doc == nullptr)
         {
-            LOG_WARN("[RmlUi] CUILibrary.LoadDocument failed for '{}'.", *FString(VirtualPath.GetData(), VirtualPath.Len()));
+            LOG_WARN("[RmlUi] UI::LoadDocument failed for '{}'.", *FString(VirtualPath.GetData(), VirtualPath.Len()));
         }
         return Doc;
     }

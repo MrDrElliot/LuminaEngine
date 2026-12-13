@@ -1519,11 +1519,32 @@ namespace Lumina::Reflection::Visitor
 		return CXChildVisit_Recurse;
 	}
 
-	// A namespace-scope SCRIPT_EXPORT free function, registered under the header with no owning type.
+	// Specifiers that only mean something on a member, since a namespace function has no object, inspector or override.
+	static constexpr std::string_view kMemberOnlyFunctionSpecifiers[] = { "Button", "ReadOnly", "AnyThread", "Rpc", "NetFlags", "Bind", "NoSuppressGCTransition", "ScriptProperty" };
+
+	// Empty when the function sits in an anonymous namespace, which no other translation unit could call into.
+	static std::string GetEnclosingNamespace(const CXCursor& Cursor)
+	{
+		std::string Namespace;
+		for (CXCursor Parent = clang_getCursorSemanticParent(Cursor);
+			 !clang_Cursor_isNull(Parent) && clang_getCursorKind(Parent) == CXCursor_Namespace;
+			 Parent = clang_getCursorSemanticParent(Parent))
+		{
+			const std::string Segment = ClangUtils::GetCursorSpelling(Parent);
+			if (Segment.empty())
+			{
+				return {};
+			}
+			Namespace = Namespace.empty() ? Segment : (Segment + "::" + Namespace);
+		}
+		return Namespace;
+	}
+
+	// A namespace-scope FUNCTION, registered under its namespace with no owning type.
 	CXChildVisitResult VisitFunction(CXCursor Cursor, CXCursor Parent, FClangParserContext* Context)
 	{
 		std::string Specifiers;
-		if (!ClangUtils::TryGetAnnotation(Cursor, "lumina.export:", Specifiers))
+		if (!ClangUtils::TryGetAnnotation(Cursor, "lumina.function:", Specifiers))
 		{
 			return CXChildVisit_Continue;
 		}
@@ -1531,31 +1552,29 @@ namespace Lumina::Reflection::Visitor
 		auto NewFunction = std::make_unique<FReflectedFunction>();
 		NewFunction->LineNumber = ClangUtils::GetCursorLineNumber(Cursor);
 		NewFunction->bFreeFunction = true;
+		NewFunction->bIsStatic = true;
 		NewFunction->Name = ClangUtils::GetCursorSpelling(Cursor);
+		NewFunction->Namespace = GetEnclosingNamespace(Cursor);
+		NewFunction->QualifiedName = NewFunction->Namespace + "::" + NewFunction->Name;
 
-		// Walks the semantic namespace parents, since CurrentNamespace carries no separators to form a path.
-		std::string Qualified = NewFunction->Name;
-		for (CXCursor P = clang_getCursorSemanticParent(Cursor);
-			 !clang_Cursor_isNull(P) && clang_getCursorKind(P) == CXCursor_Namespace;
-			 P = clang_getCursorSemanticParent(P))
+		// C# has no free functions, so the last segment becomes the static class and the rest its namespace.
+		if (NewFunction->Namespace.find("::") == std::string::npos)
 		{
-			Qualified = ClangUtils::GetCursorSpelling(P) + "::" + Qualified;
+			LRT_ERROR(Cursor, EDiagId::FreeFunctionInvalid,
+				"FUNCTION '%s' needs a named namespace at least two levels deep, such as Lumina::Navigation, which becomes the C# class that holds it.",
+				NewFunction->Name.c_str());
+			return CXChildVisit_Continue;
 		}
-		NewFunction->QualifiedName = Qualified;
 
 		NewFunction->GenerateMetadata(Specifiers);
-		ValidateSpecifiers(*Context->Specifiers, Cursor, ESpecifierTarget::ScriptExport, NewFunction->Metadata);
-		for (const FMetadataPair& Meta : NewFunction->Metadata)
+		ValidateSpecifiers(*Context->Specifiers, Cursor, ESpecifierTarget::Function, NewFunction->Metadata);
+		for (const std::string_view MemberOnly : kMemberOnlyFunctionSpecifiers)
 		{
-			if (Meta.Key == "Class")
+			if (FindMetadata(NewFunction->Metadata, MemberOnly) != nullptr)
 			{
-				std::string Value = Meta.Value;
-				if (Value.size() >= 2 && Value.front() == '"' && Value.back() == '"')
-				{
-					Value = Value.substr(1, Value.size() - 2);
-				}
-				NewFunction->CSharpTarget = std::move(Value);
-				break;
+				LRT_ERROR(Cursor, EDiagId::FreeFunctionInvalid,
+					"FUNCTION(%.*s) only applies to a member function, and '%s' is declared at namespace scope.",
+					(int)MemberOnly.size(), MemberOnly.data(), NewFunction->QualifiedName.c_str());
 			}
 		}
 
@@ -1577,8 +1596,8 @@ namespace Lumina::Reflection::Visitor
 			{
 				NewFunction->bHasOmittedArgs = true;
 				LRT_WARNING(ArgCursor, Reflection::EDiagId::FunctionFieldFailed,
-					"Argument '%s' of SCRIPT_EXPORT function '%s' has an unsupported type and will block its C# binding.",
-					ArgName.c_str(), NewFunction->Name.c_str());
+					"Argument '%s' of function '%s' has an unsupported type and will be omitted from the script binding.",
+					ArgName.c_str(), NewFunction->QualifiedName.c_str());
 			}
 		}
 
@@ -1588,7 +1607,24 @@ namespace Lumina::Reflection::Visitor
 			NewFunction->Return = CreateFuncField(Context, ResultType);
 		}
 
-		Context->ReflectionDatabase.AddFreeFunction(Context->ReflectedHeader, NewFunction.release());
+		// The frame is built against a stand-in owner, since parameters are described the same way a member's are.
+		FReflectedStruct Owner;
+		Owner.Namespace = Names::kGeneratedNamespace;
+		Owner.DisplayName = Names::FreeFunctionOwner(NewFunction->Namespace);
+		BuildNativeFunctionParameters(Context, &Owner, *NewFunction, Cursor);
+
+		std::string Comment = GetCursorComment(Cursor);
+		if (!Comment.empty())
+		{
+			NewFunction->Metadata.push_back({"ToolTip", std::move(Comment)});
+		}
+
+		const std::string QualifiedName = NewFunction->QualifiedName;
+		if (!Context->ReflectionDatabase.AddFreeFunction(Context->ReflectedHeader, std::move(NewFunction)))
+		{
+			LRT_ERROR(Cursor, EDiagId::FreeFunctionInvalid,
+				"FUNCTION '%s' is reflected twice. Functions are found by name, so give an overload its own name.", QualifiedName.c_str());
+		}
 		return CXChildVisit_Continue;
 	}
 

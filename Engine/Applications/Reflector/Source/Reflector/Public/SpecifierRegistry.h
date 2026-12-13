@@ -15,7 +15,6 @@ namespace Lumina::Reflection
         Reflect,
         Property,
         Function,
-        ScriptExport,
         Size,
     };
 

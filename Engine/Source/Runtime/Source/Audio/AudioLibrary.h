@@ -1,7 +1,6 @@
 ﻿#pragma once
 
 #include "Audio/AudioTypes.h"
-#include "Core/Object/FunctionLibrary.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "AudioLibrary.generated.h"
@@ -11,158 +10,153 @@ namespace Lumina
     class CSoundBase;
 
     /** Playback and mix control. There is one audio device per process, so none of this takes a world. */
-    REFLECT()
-    class RUNTIME_API CAudioLibrary : public CFunctionLibrary
+    namespace Audio
     {
-        GENERATED_BODY()
-
-    public:
-
         //~ Playback.
 
         /** A non-spatialized sound such as music or a UI cue. An invalid handle means it did not start. */
         FUNCTION()
-        static SAudioHandle PlaySound2D(CSoundBase* Sound, float Volume = 1.0f, float Pitch = 1.0f,
+        RUNTIME_API SAudioHandle PlaySound2D(CSoundBase* Sound, float Volume = 1.0f, float Pitch = 1.0f,
             bool bLoop = false);
 
         /** Attenuated between MinDistance and MaxDistance around Location. */
         FUNCTION()
-        static SAudioHandle PlaySoundAtLocation(CSoundBase* Sound, FVector3 Location, float Volume = 1.0f,
+        RUNTIME_API SAudioHandle PlaySoundAtLocation(CSoundBase* Sound, FVector3 Location, float Volume = 1.0f,
             float Pitch = 1.0f, float MinDistance = 1.0f, float MaxDistance = 50.0f, bool bLoop = false);
 
         /** Full control over bus, attenuation, priority, fades and occlusion. */
         FUNCTION()
-        static SAudioHandle PlaySoundEx(CSoundBase* Sound, SAudioPlayParams Params);
+        RUNTIME_API SAudioHandle PlaySoundEx(CSoundBase* Sound, SAudioPlayParams Params);
 
         /** The engine defaults, so script starts from full volume on the SFX bus rather than from zeros. */
         FUNCTION()
-        static SAudioPlayParams DefaultPlayParams();
+        RUNTIME_API SAudioPlayParams DefaultPlayParams();
 
         FUNCTION()
-        static void Stop(SAudioHandle Handle, bool bAllowFadeOut = false, float FadeSeconds = 0.5f);
+        RUNTIME_API void Stop(SAudioHandle Handle, bool bAllowFadeOut = false, float FadeSeconds = 0.5f);
 
         FUNCTION()
-        static void StopAll(bool bAllowFadeOut = false, float FadeSeconds = 0.5f);
+        RUNTIME_API void StopAll(bool bAllowFadeOut = false, float FadeSeconds = 0.5f);
 
         //~ One voice.
 
         FUNCTION()
-        static void SetVolume(SAudioHandle Handle, float Volume);
+        RUNTIME_API void SetVolume(SAudioHandle Handle, float Volume);
 
         FUNCTION()
-        static void SetPitch(SAudioHandle Handle, float Pitch);
+        RUNTIME_API void SetPitch(SAudioHandle Handle, float Pitch);
 
         FUNCTION()
-        static void SetLooping(SAudioHandle Handle, bool bLoop);
+        RUNTIME_API void SetLooping(SAudioHandle Handle, bool bLoop);
 
         FUNCTION()
-        static void SetPaused(SAudioHandle Handle, bool bPaused);
+        RUNTIME_API void SetPaused(SAudioHandle Handle, bool bPaused);
 
         FUNCTION()
-        static void SetPan(SAudioHandle Handle, float Pan);
+        RUNTIME_API void SetPan(SAudioHandle Handle, float Pan);
 
         FUNCTION()
-        static void SetBus(SAudioHandle Handle, EAudioBus Bus);
+        RUNTIME_API void SetBus(SAudioHandle Handle, EAudioBus Bus);
 
         FUNCTION()
-        static void FadeTo(SAudioHandle Handle, float Volume, float Seconds);
+        RUNTIME_API void FadeTo(SAudioHandle Handle, float Volume, float Seconds);
 
         FUNCTION()
-        static void SeekToFrame(SAudioHandle Handle, uint64 Frame);
+        RUNTIME_API void SeekToFrame(SAudioHandle Handle, uint64 Frame);
 
         FUNCTION()
-        static EAudioVoiceState GetVoiceState(SAudioHandle Handle);
+        RUNTIME_API EAudioVoiceState GetVoiceState(SAudioHandle Handle);
 
         FUNCTION()
-        static uint64 GetPlaybackFrame(SAudioHandle Handle);
+        RUNTIME_API uint64 GetPlaybackFrame(SAudioHandle Handle);
 
         //~ Spatialization.
 
         FUNCTION()
-        static void SetPosition(SAudioHandle Handle, FVector3 Position);
+        RUNTIME_API void SetPosition(SAudioHandle Handle, FVector3 Position);
 
         FUNCTION()
-        static void SetVelocity(SAudioHandle Handle, FVector3 Velocity);
+        RUNTIME_API void SetVelocity(SAudioHandle Handle, FVector3 Velocity);
 
         FUNCTION()
-        static void SetDirection(SAudioHandle Handle, FVector3 Direction);
+        RUNTIME_API void SetDirection(SAudioHandle Handle, FVector3 Direction);
 
         FUNCTION()
-        static void SetMinMaxDistance(SAudioHandle Handle, float MinDistance, float MaxDistance);
+        RUNTIME_API void SetMinMaxDistance(SAudioHandle Handle, float MinDistance, float MaxDistance);
 
         FUNCTION()
-        static void SetAttenuation(SAudioHandle Handle, SAudioAttenuation Attenuation);
+        RUNTIME_API void SetAttenuation(SAudioHandle Handle, SAudioAttenuation Attenuation);
 
         FUNCTION()
-        static void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz);
+        RUNTIME_API void SetLowPassCutoff(SAudioHandle Handle, float CutoffHz);
 
         FUNCTION()
-        static void SetHighPassCutoff(SAudioHandle Handle, float CutoffHz);
+        RUNTIME_API void SetHighPassCutoff(SAudioHandle Handle, float CutoffHz);
 
         //~ Graph parameters, so a one shot fired without a component can still be driven.
 
         FUNCTION()
-        static bool SetGraphFloat(SAudioHandle Handle, const FName& Name, float Value);
+        RUNTIME_API bool SetGraphFloat(SAudioHandle Handle, const FName& Name, float Value);
 
         FUNCTION()
-        static bool SetGraphInt(SAudioHandle Handle, const FName& Name, int32 Value);
+        RUNTIME_API bool SetGraphInt(SAudioHandle Handle, const FName& Name, int32 Value);
 
         FUNCTION()
-        static bool SetGraphBool(SAudioHandle Handle, const FName& Name, bool Value);
+        RUNTIME_API bool SetGraphBool(SAudioHandle Handle, const FName& Name, bool Value);
 
         FUNCTION()
-        static bool TriggerGraph(SAudioHandle Handle, const FName& Name);
+        RUNTIME_API bool TriggerGraph(SAudioHandle Handle, const FName& Name);
 
         FUNCTION()
-        static float GetGraphFloatOutput(SAudioHandle Handle, const FName& Name);
+        RUNTIME_API float GetGraphFloatOutput(SAudioHandle Handle, const FName& Name);
 
         FUNCTION()
-        static uint32 GetGraphTriggerCount(SAudioHandle Handle, const FName& Name);
+        RUNTIME_API uint32 GetGraphTriggerCount(SAudioHandle Handle, const FName& Name);
 
         //~ The mix.
 
         FUNCTION()
-        static int32 GetActiveVoiceCount();
+        RUNTIME_API int32 GetActiveVoiceCount();
 
         FUNCTION()
-        static void SetBusVolume(EAudioBus Bus, float Volume);
+        RUNTIME_API void SetBusVolume(EAudioBus Bus, float Volume);
 
         /** Zero when there is no audio device, which is the contract script has always had here. */
         FUNCTION()
-        static float GetBusVolume(EAudioBus Bus);
+        RUNTIME_API float GetBusVolume(EAudioBus Bus);
 
         FUNCTION()
-        static void SetBusMuted(EAudioBus Bus, bool bMuted);
+        RUNTIME_API void SetBusMuted(EAudioBus Bus, bool bMuted);
 
         FUNCTION()
-        static bool IsBusMuted(EAudioBus Bus);
+        RUNTIME_API bool IsBusMuted(EAudioBus Bus);
 
         FUNCTION()
-        static void SetBusReverbSend(EAudioBus Bus, float SendLevel);
+        RUNTIME_API void SetBusReverbSend(EAudioBus Bus, float SendLevel);
 
         FUNCTION()
-        static void SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel);
+        RUNTIME_API void SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel);
 
         FUNCTION()
-        static void SetOutputMode(EAudioOutputMode Mode);
+        RUNTIME_API void SetOutputMode(EAudioOutputMode Mode);
 
         FUNCTION()
-        static EAudioOutputMode GetOutputMode();
+        RUNTIME_API EAudioOutputMode GetOutputMode();
 
         FUNCTION()
-        static void SetDialogueDucking(float Decibels);
+        RUNTIME_API void SetDialogueDucking(float Decibels);
 
         FUNCTION()
-        static uint32 GetAudibleVoiceCount();
+        RUNTIME_API uint32 GetAudibleVoiceCount();
 
         FUNCTION()
-        static void SetDopplerScale(float Scale);
+        RUNTIME_API void SetDopplerScale(float Scale);
 
         FUNCTION()
-        static void SetSuspended(bool bSuspended);
+        RUNTIME_API void SetSuspended(bool bSuspended);
 
         /** Writes the live bus volumes back into CAudioSettings and persists them, the options-menu save. */
         FUNCTION()
-        static void SaveMixSettings();
-    };
+        RUNTIME_API void SaveMixSettings();
+    }
 }

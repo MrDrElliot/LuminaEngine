@@ -26,7 +26,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += CInteropTestLibrary.BenchNoOp();
+            Total += InteropTest.BenchNoOp();
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = Total;
@@ -58,7 +58,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Accumulated = CInteropTestLibrary.BenchAddVectors(Accumulated, One);
+            Accumulated = InteropTest.BenchAddVectors(Accumulated, One);
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = (int)Accumulated.X;
@@ -74,7 +74,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += CInteropTestLibrary.BenchMeasureString("InteropBenchmarkName");
+            Total += InteropTest.BenchMeasureString("InteropBenchmarkName");
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = Total;
@@ -90,7 +90,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += CInteropTestLibrary.BenchGetString().Length;
+            Total += InteropTest.BenchGetString().Length;
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = Total;
@@ -106,7 +106,7 @@ internal static unsafe partial class InteropBenchHooks
         long Start = Stopwatch.GetTimestamp();
         for (int i = 0; i < Iterations; ++i)
         {
-            Total += CInteropTestLibrary.MakeRange(Elements).Length;
+            Total += InteropTest.MakeRange(Elements).Length;
         }
         long Elapsed = Stopwatch.GetTimestamp() - Start;
         Sink = Total;
@@ -548,7 +548,7 @@ internal static unsafe partial class InteropBenchHooks
     }
 
     [NativeCall(Module = "Runtime",
-        EntryPoint = "LuminaSharp_Call_Lumina_CInteropTestLibrary_BenchNoOp", SuppressGCTransition = true)]
+        EntryPoint = "LuminaSharp_Export_Lumina_InteropTest_BenchNoOp", SuppressGCTransition = true)]
     private static partial int BenchNoOpFast();
 
     // NativeCall against P/Invoke on the same exports, so each pair of rows differs only in the managed calling mechanism.
@@ -617,7 +617,7 @@ internal static unsafe partial class InteropBenchHooks
             case 10: for (int i = 0; i < Iterations; ++i) { Total += NativeCallUtf8(LongText); } break;
             case 11: for (int i = 0; i < Iterations; ++i) { Total += LibraryImportUtf8(LongText); } break;
             case 12: for (int i = 0; i < Iterations; ++i) { Total += LibraryImportUtf16(LongText); } break;
-            case 13: for (int i = 0; i < Iterations; ++i) { Total += CInteropTestLibrary.BenchGetString().Length; } break;
+            case 13: for (int i = 0; i < Iterations; ++i) { Total += InteropTest.BenchGetString().Length; } break;
             case 14: for (int i = 0; i < Iterations; ++i) { Total += Marshal.PtrToStringUTF8((IntPtr)LibraryImportStaticUtf8())!.Length; } break;
             case 15: for (int i = 0; i < Iterations; ++i) { Total += RawNoOp(); } break;
             case 16: for (int i = 0; i < Iterations; ++i) { Total += RawNoOpSuppressed(); } break;

@@ -235,25 +235,30 @@ namespace Lumina::Input
         return (Found != nullptr && BindingIndex >= 0 && BindingIndex < Found->Bindings.Num()) ? &Found->Bindings[BindingIndex] : nullptr;
     }
 
-    int32 GetBindingCount(FName Action)
+    int32 FindActionIndex(const FName& Action)
+    {
+        return FInputActionMap::Get().FindActionIndex(Action);
+    }
+
+    int32 GetBindingCount(const FName& Action)
     {
         const SInputAction* Found = FInputActionMap::Get().FindAction(Action);
         return Found != nullptr ? Found->Bindings.Num() : 0;
     }
 
-    FString GetBindingDisplayName(FName Action, int32 BindingIndex)
+    FString GetBindingDisplayName(const FName& Action, int32 BindingIndex)
     {
         const SInputActionBinding* Binding = FindBinding(Action, BindingIndex);
         return Binding != nullptr ? Binding->GetDisplayName(GetGamepadFamily()) : FString();
     }
 
-    bool IsBindingRebindable(FName Action, int32 BindingIndex)
+    bool IsBindingRebindable(const FName& Action, int32 BindingIndex)
     {
         const SInputActionBinding* Binding = FindBinding(Action, BindingIndex);
         return Binding != nullptr && Binding->Source == EInputAxisSource::Key;
     }
 
-    bool BeginRebind(FName Action, int32 BindingIndex)
+    bool BeginRebind(const FName& Action, int32 BindingIndex)
     {
         return FInputViewportRegistry::Get().BeginRebind(Action, BindingIndex);
     }
@@ -273,7 +278,7 @@ namespace Lumina::Input
         return FInputViewportRegistry::Get().GetRebindConflict();
     }
 
-    void ResetBindings(FName Action)
+    void ResetBindings(const FName& Action)
     {
         CGameUserSettings::Get().ResetBindingOverrides(Action);
     }

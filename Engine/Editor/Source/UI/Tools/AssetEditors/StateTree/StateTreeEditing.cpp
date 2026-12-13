@@ -4,10 +4,10 @@
 #include "Containers/Format.h"
 #include "Core/Math/Math.h"
 #include "Core/Object/Class.h"
-#include "Core/Object/FunctionLibrary.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectIterator.h"
 #include "Core/Reflection/Type/Function.h"
+#include "Core/Reflection/Type/FunctionNamespace.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 
@@ -382,30 +382,33 @@ namespace Lumina::StateTreeEditing
             Added.Item.Tooltip = Format("{} ({})", Added.Item.Key, Value.GetTypeName().ToString());
             Added.Item.Icon = Icon;
         };
+        auto AddFunctions = [&](EStateTreeBindingSource Source, FName Node, TSpan<FFunction* const> Functions, const FString& Category)
+        {
+            for (const FFunction* Function : bAllowFunctions ? Functions : TSpan<FFunction* const>())
+            {
+                // An argument the compiler cannot copy into the frame makes the function unbindable whatever feeds it.
+                const FProperty* Return = Function->GetReturnParam();
+                const bool bArgumentsBindable = Algo::AllOf(Function->GetArguments(), [](const FProperty* Argument) { return FStateTreeCompiler::CanBind(*Argument, *Argument); });
+                if (Return != nullptr && bArgumentsBindable && FStateTreeCompiler::CanBind(Target, *Return))
+                {
+                    AddSource(Source, Node, Function->GetFunctionName(), *Return, Category, LE_ICON_FUNCTION);
+                }
+            }
+        };
         auto AddStruct = [&](EStateTreeBindingSource Source, FName Node, const CStruct* Type, const FString& Category)
         {
             if (Type == nullptr)
             {
                 return;
             }
-            const bool bFunctionSource = Source == EStateTreeBindingSource::Function;
-            for (const FProperty* Field : bFunctionSource ? TSpan<FProperty* const>() : Type->GetProperties())
+            for (const FProperty* Field : Type->GetProperties())
             {
                 if (FStateTreeCompiler::CanBind(Target, *Field))
                 {
                     AddSource(Source, Node, Field->GetPropertyName(), *Field, Category, LE_ICON_CIRCLE_MEDIUM);
                 }
             }
-            for (const FFunction* Function : bAllowFunctions ? Type->GetFunctions() : TSpan<FFunction* const>())
-            {
-                // An argument the compiler cannot copy into the frame makes the function unbindable whatever feeds it.
-                const FProperty* Return = Function->GetReturnParam();
-                const bool bArgumentsBindable = Algo::AllOf(Function->GetArguments(), [](const FProperty* Argument) { return FStateTreeCompiler::CanBind(*Argument, *Argument); });
-                if (Return != nullptr && bArgumentsBindable && (!bFunctionSource || Function->IsStatic()) && FStateTreeCompiler::CanBind(Target, *Return))
-                {
-                    AddSource(Source, Node, Function->GetFunctionName(), *Return, Category, LE_ICON_FUNCTION);
-                }
-            }
+            AddFunctions(Source, Node, Type->GetFunctions(), Category);
         };
         auto AddNodes = [&](EStateTreeBindingSource Source, const auto& List, int32 Count, const FString& Category)
         {
@@ -439,13 +442,9 @@ namespace Lumina::StateTreeEditing
 
         if (bAllowFunctions)
         {
-            for (TObjectIterator<CClass> It; It; ++It)
+            for (const FFunctionNamespace* Namespace : Reflection::GetFunctionNamespaces())
             {
-                CClass* Library = *It;
-                if (Library != CFunctionLibrary::StaticClass() && Library->IsChildOf(CFunctionLibrary::StaticClass()))
-                {
-                    AddStruct(EStateTreeBindingSource::Function, Library->GetName(), Library, Format("Functions/{}", Library->GetName().ToString()));
-                }
+                AddFunctions(EStateTreeBindingSource::Function, Namespace->GetName(), Namespace->GetFunctions(), Format("Functions/{}", Namespace->GetName().ToString()));
             }
         }
     }
@@ -469,12 +468,10 @@ namespace Lumina::StateTreeEditing
         {
             case EStateTreeBindingSource::Parameter: Type = Tree.Parameters.GetScriptStruct(); break;
             case EStateTreeBindingSource::Context:   Type = SStateTreeContextData::StaticStruct(); break;
-            case EStateTreeBindingSource::Function:  Type = FindObject<CStruct>(Path.SourceNode); break;
+            case EStateTreeBindingSource::Function:  break;
             default:                                 Type = FindNodeDataType(Tree, Path.Source, Path.SourceNode); break;
         }
-        // A field wins over a function of the same name, as it does in the compiler.
-        const bool bReadsField = Type == nullptr || (Path.Source != EStateTreeBindingSource::Function && Type->GetProperty(Path.SourceField) != nullptr);
-        return bReadsField ? nullptr : Type->FindFunction(Path.SourceField);
+        return FStateTreeCompiler::FindBindingFunction(Type, Path);
     }
 
     FString DescribeBinding(const SStateTreeBindingPath& Path)
@@ -484,7 +481,7 @@ namespace Lumina::StateTreeEditing
         {
             case EStateTreeBindingSource::Parameter: return Format("Parameters.{}", Field);
             case EStateTreeBindingSource::Context:   return Format("Context.{}", Field);
-            case EStateTreeBindingSource::Function:  return Format("{}.{}()", Path.SourceNode.ToString(), Field);
+            case EStateTreeBindingSource::Function:  return Format("{}::{}()", Path.SourceNode.ToString(), Field);
             default:                                 return Format("{}.{}", Path.SourceNode.ToString(), Field);
         }
     }

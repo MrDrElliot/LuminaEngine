@@ -383,11 +383,11 @@ TEST(SaveGame, SaveGameObjectRoundTripsWithItsWorlds)
     ASSERT_TRUE(Game->CaptureRegistry("Level", Session.Registry()));
 
     TVector<uint8> Bytes;
-    ASSERT_TRUE(CSaveGameLibrary::SaveGameToBytes(Game, Bytes));
+    ASSERT_TRUE(SaveGame::SaveGameToBytes(Game, Bytes));
     EXPECT_EQ(Game->BeforeSaveCount, 1);
     EXPECT_GT(Game->SavedUnixTime, 0);
 
-    TStrongObjectPtr<CSaveGame> LoadedBase = CSaveGameLibrary::LoadGameFromBytes(Bytes);
+    TStrongObjectPtr<CSaveGame> LoadedBase = SaveGame::LoadGameFromBytes(Bytes);
     ASSERT_NE(LoadedBase, nullptr);
     ASSERT_EQ(LoadedBase->GetClass(), CSaveGameTest::StaticClass());
     CSaveGameTest* Loaded = static_cast<CSaveGameTest*>(LoadedBase.Get());
@@ -410,28 +410,28 @@ TEST(SaveGame, SaveGameObjectRoundTripsWithItsWorlds)
 TEST(SaveGame, BytesThatAreNotASaveAreRefused)
 {
     TVector<uint8> Garbage(64, 0xAB);
-    EXPECT_EQ(CSaveGameLibrary::LoadGameFromBytes(Garbage), nullptr);
-    EXPECT_EQ(CSaveGameLibrary::LoadGameFromBytes(TVector<uint8>()), nullptr);
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(Garbage), nullptr);
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(TVector<uint8>()), nullptr);
 
     CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     TVector<uint8> Bytes;
-    ASSERT_TRUE(CSaveGameLibrary::SaveGameToBytes(Game, Bytes));
+    ASSERT_TRUE(SaveGame::SaveGameToBytes(Game, Bytes));
     Bytes.SetNum(Bytes.Num() / 2);
-    EXPECT_EQ(CSaveGameLibrary::LoadGameFromBytes(Bytes), nullptr);
+    EXPECT_EQ(SaveGame::LoadGameFromBytes(Bytes), nullptr);
 }
 
 TEST(SaveGame, SlotNamesStayInsideTheSaveDirectory)
 {
-    const FString Directory = CSaveGameLibrary::GetSaveGameDirectory(0);
-    const FString Path = CSaveGameLibrary::GetSlotFilePath("../../Windows/evil:name", 0);
+    const FString Directory = SaveGame::GetSaveGameDirectory(0);
+    const FString Path = SaveGame::GetSlotFilePath("../../Windows/evil:name", 0);
     ASSERT_GT(Path.Len(), Directory.Len() + 1);
     EXPECT_EQ(Path.Mid(0, Directory.Len() + 1), Directory + "/");
     const FString FileName = Path.Mid(Directory.Len() + 1);
     EXPECT_EQ(FileName.Find('/'), Constants::kIndexNone);
     EXPECT_EQ(FileName.Find('\\'), Constants::kIndexNone);
     EXPECT_EQ(FileName.Find(':'), Constants::kIndexNone);
-    EXPECT_TRUE(CSaveGameLibrary::GetSlotFilePath("...", 0).IsEmpty());
-    EXPECT_NE(CSaveGameLibrary::GetSaveGameDirectory(2), Directory);
+    EXPECT_TRUE(SaveGame::GetSlotFilePath("...", 0).IsEmpty());
+    EXPECT_NE(SaveGame::GetSaveGameDirectory(2), Directory);
 }
 
 namespace LuminaSaveGameTests
@@ -507,7 +507,7 @@ TEST(SaveGame, RequestsRunAtTheSystemUpdateAndReportThroughEventsAndSystems)
     ASSERT_EQ(Session.Log.Completed.Num(), 1);
     EXPECT_TRUE(Session.Log.Completed[0].bSucceeded);
     EXPECT_EQ(Session.Log.Completed[0].Action, ESaveGameAction::Save);
-    EXPECT_TRUE(CSaveGameLibrary::DoesSaveGameExist(Slot, 0));
+    EXPECT_TRUE(SaveGame::DoesSaveGameExist(Slot, 0));
 
     FRunningWorld Fresh;
     Fresh.Level.World->GetSaveGames()->RequestLoadGame(Slot, 0);
@@ -522,8 +522,8 @@ TEST(SaveGame, RequestsRunAtTheSystemUpdateAndReportThroughEventsAndSystems)
     EXPECT_EQ(Fresh.Listener->LastSaveGame, Loaded.SaveGame.Get());
     EXPECT_EQ(Fresh.Level.Registry().Get<SSaveGameTestComponent>(Fresh.Level.Chest).Coins, 50);
 
-    EXPECT_TRUE(CSaveGameLibrary::DeleteGameInSlot(Slot, 0));
-    EXPECT_FALSE(CSaveGameLibrary::DoesSaveGameExist(Slot, 0));
+    EXPECT_TRUE(SaveGame::DeleteGameInSlot(Slot, 0));
+    EXPECT_FALSE(SaveGame::DoesSaveGameExist(Slot, 0));
 
     Fresh.Level.World->GetSaveGames()->RequestLoadGame(Slot, 0);
     Fresh.EndFrame();

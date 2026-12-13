@@ -90,6 +90,25 @@ namespace Lumina::Reflection
             return HeaderPath;
         }
 
+        // Where the frames, thunks and tables of namespace functions are generated, apart from the code they reflect.
+        inline constexpr const char* kGeneratedNamespace = "Lumina::Generated";
+
+        // The stand-in owner a namespace's functions are named after, "Fn_Lumina_Navigation".
+        inline std::string FreeFunctionOwner(std::string_view Namespace)
+        {
+            return "Fn_" + FriendlyFromQualified(Namespace);
+        }
+
+        // The accessor a module table calls for one header's functions in one namespace.
+        inline std::string FreeFunctionGroup(std::string_view FileID, std::string_view Namespace)
+        {
+            std::string Out("GetFunctions_");
+            Out.append(FileID.data(), FileID.size());
+            Out += "_";
+            Out += FriendlyFromQualified(Namespace);
+            return Out;
+        }
+
         // offsetof is taken against this frame so the compiler lays it out rather than the generator.
         inline std::string FunctionParmsStruct(std::string_view TypeName, std::string_view FunctionName)
         {

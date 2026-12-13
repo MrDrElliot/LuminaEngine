@@ -312,15 +312,15 @@ TEST(Simulation, AStandaloneWorldStartsASessionByInputName)
     TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
     FSimulation& Sim = FWorldTestAccess::EnableSimulation(*World);
 
-    EXPECT_FALSE(CSimulationLibrary::StartSession(World.Get(), FName("NoSuchInputStruct"), 1));
+    EXPECT_FALSE(Simulation::StartSession(World.Get(), FName("NoSuchInputStruct"), 1));
     EXPECT_FALSE(Sim.IsRunning());
 
-    ASSERT_TRUE(CSimulationLibrary::StartSession(World.Get(), FName("SSimTestInput"), 9));
-    EXPECT_TRUE(CSimulationLibrary::IsSessionRunning(World.Get()));
-    EXPECT_EQ(CSimulationLibrary::GetSessionPlayers(World.Get()), 1u);
+    ASSERT_TRUE(Simulation::StartSession(World.Get(), FName("SSimTestInput"), 9));
+    EXPECT_TRUE(Simulation::IsSessionRunning(World.Get()));
+    EXPECT_EQ(Simulation::GetSessionPlayers(World.Get()), 1u);
     EXPECT_EQ(Sim.GetInputStruct(), SSimTestInput::StaticStruct());
-    EXPECT_NE(CSimulationLibrary::GetLocalInput(World.Get(), FName("SSimTestInput")), nullptr);
-    EXPECT_EQ(CSimulationLibrary::GetLocalInput(World.Get(), FName("SSimTestBody")), nullptr) << "the wrong struct is refused, not reinterpreted";
+    EXPECT_NE(Simulation::GetLocalInput(World.Get(), FName("SSimTestInput")), nullptr);
+    EXPECT_EQ(Simulation::GetLocalInput(World.Get(), FName("SSimTestBody")), nullptr) << "the wrong struct is refused, not reinterpreted";
     Sim.Stop();
 }
 

@@ -18,5 +18,5 @@ public static class CoreEvents
     /** Fires each frame after the OS event pump, before input actions are evaluated. */
     public static event Action InputPumped { add => Events.OnInputPumped += value; remove => Events.OnInputPumped -= value; }
 
-    private static SCoreDelegates Events => new SCoreDelegates((nint)CCoreDelegateLibrary.GetCoreDelegates());
+    private static SCoreDelegates Events => new SCoreDelegates((nint)CoreDelegates.GetCoreDelegates());
 }

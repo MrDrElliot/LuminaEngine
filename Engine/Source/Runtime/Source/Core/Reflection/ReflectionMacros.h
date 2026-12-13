@@ -24,7 +24,6 @@
     // A declaration carries its own specifiers, so the parser reads them off the declaration it is visiting.
     #define PROPERTY(...) [[clang::annotate("lumina.property:" #__VA_ARGS__)]]
     #define FUNCTION(...) [[clang::annotate("lumina.function:" #__VA_ARGS__)]]
-    #define SCRIPT_EXPORT(...) [[clang::annotate("lumina.export:" #__VA_ARGS__)]]
 
 #else
 
@@ -32,6 +31,5 @@
     #define REFLECT(...)
     #define PROPERTY(...)
     #define FUNCTION(...)
-    #define SCRIPT_EXPORT(...)
 
 #endif

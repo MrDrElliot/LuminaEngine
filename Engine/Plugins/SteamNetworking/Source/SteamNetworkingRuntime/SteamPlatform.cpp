@@ -692,7 +692,7 @@ namespace Lumina
             Info.MaxPlayers     = Matchmaking->GetLobbyMemberLimit(Lobby);
             Info.bNeedsPassword = FStringView(Matchmaking->GetLobbyData(Lobby, kSessionPassword)) == "1";
 
-            // A lobby made through CSteamLibrary carries none of the session data, so it shows as what Steam knows of it.
+            // A lobby made through Lumina::Steam carries none of the session data, so it shows as what Steam knows of it.
             if (Info.Id.IsEmpty())
             {
                 Info.Id      = Format("{}", Found);

@@ -26,14 +26,14 @@ public readonly unsafe struct UIElement
     public string Text
     {
         get => Rml;
-        set { if (IsValid) Lumina.CUILibrary.SetInnerRml(Handle, Escape(value)); }
+        set { if (IsValid) Lumina.UI.SetInnerRml(Handle, Escape(value)); }
     }
 
     // Set is not escaped, so pass real markup.
     public string Rml
     {
-        get => IsValid ? Lumina.CUILibrary.GetInnerRml(Handle) : string.Empty;
-        set { if (IsValid) Lumina.CUILibrary.SetInnerRml(Handle, value); }
+        get => IsValid ? Lumina.UI.GetInnerRml(Handle) : string.Empty;
+        set { if (IsValid) Lumina.UI.SetInnerRml(Handle, value); }
     }
 
     // Escaped, same as the Text setter.
@@ -41,17 +41,17 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetInnerRml(Handle, Escape(Value));
+            Lumina.UI.SetInnerRml(Handle, Escape(Value));
         }
     }
 
-    public string GetAttribute(string Name) => IsValid ? Lumina.CUILibrary.GetAttribute(Handle, Name) : string.Empty;
+    public string GetAttribute(string Name) => IsValid ? Lumina.UI.GetAttribute(Handle, Name) : string.Empty;
 
     public void SetAttribute(string Name, string Value)
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetAttribute(Handle, Name, Value);
+            Lumina.UI.SetAttribute(Handle, Name, Value);
         }
     }
 
@@ -59,7 +59,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetProperty(Handle, Property, Value);
+            Lumina.UI.SetProperty(Handle, Property, Value);
         }
     }
 
@@ -77,7 +77,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.RemoveProperty(Handle, Property);
+            Lumina.UI.RemoveProperty(Handle, Property);
         }
     }
 
@@ -85,7 +85,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetClass(Handle, Class, true);
+            Lumina.UI.SetClass(Handle, Class, true);
         }
     }
 
@@ -93,7 +93,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetClass(Handle, Class, false);
+            Lumina.UI.SetClass(Handle, Class, false);
         }
     }
 
@@ -101,23 +101,23 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetClass(Handle, Class, Active);
+            Lumina.UI.SetClass(Handle, Class, Active);
         }
     }
 
-    public bool HasClass(string Class) => IsValid && Lumina.CUILibrary.IsClassSet(Handle, Class);
+    public bool HasClass(string Class) => IsValid && Lumina.UI.IsClassSet(Handle, Class);
 
     // Chained calls off an indexer need SetVisible, since a struct property cannot be assigned on a non-variable.
     public bool Visible
     {
-        set { if (IsValid) Lumina.CUILibrary.SetProperty(Handle, "display", value ? "block" : "none"); }
+        set { if (IsValid) Lumina.UI.SetProperty(Handle, "display", value ? "block" : "none"); }
     }
 
     public void SetVisible(bool Value)
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.SetProperty(Handle, "display", Value ? "block" : "none");
+            Lumina.UI.SetProperty(Handle, "display", Value ? "block" : "none");
         }
     }
 
@@ -125,7 +125,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.FocusElement(Handle);
+            Lumina.UI.FocusElement(Handle);
         }
     }
 
@@ -133,7 +133,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.BlurElement(Handle);
+            Lumina.UI.BlurElement(Handle);
         }
     }
 
@@ -142,7 +142,7 @@ public readonly unsafe struct UIElement
     {
         if (IsValid)
         {
-            Lumina.CUILibrary.ClickElement(Handle);
+            Lumina.UI.ClickElement(Handle);
         }
     }
 
@@ -155,13 +155,13 @@ public readonly unsafe struct UIElement
             {
                 return (0, 0, 0, 0);
             }
-            Lumina.FVector4 XYWH = Lumina.CUILibrary.GetElementBox(Handle);
+            Lumina.FVector4 XYWH = Lumina.UI.GetElementBox(Handle);
             return (XYWH.X, XYWH.Y, XYWH.Z, XYWH.W);
         }
     }
 
     // First descendant matching a CSS selector, or an invalid element.
-    public UIElement Query(string Selector) => new(World, IsValid ? Lumina.CUILibrary.QuerySelector(Handle, Selector) : default);
+    public UIElement Query(string Selector) => new(World, IsValid ? Lumina.UI.QuerySelector(Handle, Selector) : default);
 
     // ---- events ----
 
@@ -186,7 +186,7 @@ public readonly unsafe struct UIElement
         }
 
         // Bound through the listener's own delegate, so its destructor releases this handle whichever owner dies first.
-        ulong Event = Lumina.CUILibrary.GetEventListenerDelegate(Listener);
+        ulong Event = Lumina.UI.GetEventListenerDelegate(Listener);
         DelegateBinding Binding = DelegateBindings.Bind((void*)Event,
             new PayloadInvoker<UIEventData>
             {

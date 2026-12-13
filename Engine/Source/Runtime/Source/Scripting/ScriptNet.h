@@ -1,7 +1,6 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Core/Object/FunctionLibrary.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Reflection/PropertySnapshot.h"
@@ -110,50 +109,42 @@ namespace Lumina
     };
 
     // The C# [Rpc] and [Property(Sync)] runtime's way into native routing, so every function is internal to C#.
-    REFLECT()
-    class RUNTIME_API CScriptNetLibrary : public CFunctionLibrary
+    namespace ScriptNet
     {
-        GENERATED_BODY()
-
-    public:
-
         // True on this thread while a received RPC or an owner's Sync write is being applied.
         FUNCTION(ScriptInternal)
-        static bool IsReceivingRpc();
+        RUNTIME_API bool IsReceivingRpc();
 
         // The connection that sent what is being applied, or zero when nothing is.
         FUNCTION(ScriptInternal)
-        static uint32 GetReceivingCaller();
+        RUNTIME_API uint32 GetReceivingCaller();
 
         // The reflected RPC named Name, or null when the script has none by that name.
         FUNCTION(ScriptInternal)
-        static void* FindRpcFunction(CEntityScript* Script, FName Name);
+        RUNTIME_API void* FindRpcFunction(CEntityScript* Script, FName Name);
 
         FUNCTION(ScriptInternal)
-        static ERpcRoute PlanRpcCall(CEntityScript* Script, void* Function);
+        RUNTIME_API ERpcRoute PlanRpcCall(CEntityScript* Script, void* Function);
 
         // A default call frame the caller fills slot by slot and hands to SendRpcCall, which frees it.
         FUNCTION(ScriptInternal)
-        static void* MakeRpcFrame(void* Function);
+        RUNTIME_API void* MakeRpcFrame(void* Function);
 
         FUNCTION(ScriptInternal)
-        static void SendRpcCall(CEntityScript* Script, void* Function, void* Frame);
+        RUNTIME_API void SendRpcCall(CEntityScript* Script, void* Function, void* Frame);
 
         // Frees a frame from MakeRpcFrame that will never be sent, such as one whose arguments failed to write.
         FUNCTION(ScriptInternal)
-        static void DiscardRpcFrame(void* Function, void* Frame);
+        RUNTIME_API void DiscardRpcFrame(void* Function, void* Frame);
 
         // The FromOwner Sync field named Name, or null when the script has none by that name.
         FUNCTION(ScriptInternal)
-        static void* FindSyncField(CEntityScript* Script, FName Name);
+        RUNTIME_API void* FindSyncField(CEntityScript* Script, FName Name);
 
         // Sends an owner's write of Field to the host, which validates and applies it as it would a C++ one.
         FUNCTION(ScriptInternal)
-        static void ForwardSyncField(CEntityScript* Script, void* Field);
-    };
+        RUNTIME_API void ForwardSyncField(CEntityScript* Script, void* Field);
 
-    namespace ScriptNet
-    {
         // Called by an RPC's generated override. Sends the call where its FUNCTION(Rpc = ...) says, true when it should not also run here.
         RUNTIME_API bool RouteRpc(CEntityScript& Script, const char* FunctionName, const void* const* Values, uint32 NumValues);
 

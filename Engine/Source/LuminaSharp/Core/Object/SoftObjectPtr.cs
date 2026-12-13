@@ -51,7 +51,7 @@ namespace Lumina
 
         // Memory only, so null while the asset is unloaded or mid-load.
         public readonly T? Get<T>() where T : NativeObject
-            => Wrapper<T>.ForObject((IntPtr)CAssetLibrary.Find(GetPath(), NativeClass<T>.Of.AsBase<NativeObject>()));
+            => Wrapper<T>.ForObject((IntPtr)Assets.Find(GetPath(), NativeClass<T>.Of.AsBase<NativeObject>()));
 
         public readonly T? LoadSynchronous<T>() where T : NativeObject => ObjectCore.LoadObject<T>(GetPath());
 

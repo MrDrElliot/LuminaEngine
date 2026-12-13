@@ -9,7 +9,7 @@
 
 namespace Lumina
 {
-    void CGameLibrary::QuitGame()
+    void Game::QuitGame()
     {
         if (Global::GEngine != nullptr)
         {
@@ -17,17 +17,17 @@ namespace Lumina
         }
     }
 
-    bool CGameLibrary::IsHeadless()
+    bool Game::IsHeadless()
     {
         return Global::GIsHeadless;
     }
 
-    bool CGameLibrary::HasCommandLineSwitch(const FString& Name)
+    bool Game::HasCommandLineSwitch(const FString& Name)
     {
         return Global::GCommandLine != nullptr && Global::GCommandLine->Has(Name);
     }
 
-    FString CGameLibrary::GetCommandLineValue(const FString& Name)
+    FString Game::GetCommandLineValue(const FString& Name)
     {
         const TOptional<FFixedString> Value = Global::GCommandLine != nullptr ? Global::GCommandLine->Get(Name) : NullOpt;
         return Value ? FString(**Value) : FString();

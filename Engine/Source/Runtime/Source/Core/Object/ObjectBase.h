@@ -181,9 +181,12 @@ namespace Lumina
     };
 
 
+    struct FFunctionGroupDesc;
+
     using FEnumConstructor   = CEnum* (*)();
     using FStructConstructor = CStruct* (*)();
     using FClassConstructor  = CClass* (*)();
+    using FFunctionGroupConstructor = const FFunctionGroupDesc* (*)();
 
     // Every reflected type one module compiled in, constructed together once the module is registered.
     struct FCompiledInTypes
@@ -194,6 +197,8 @@ namespace Lumina
         uint32                    NumStructs = 0;
         const FClassConstructor*  Classes = nullptr;
         uint32                    NumClasses = 0;
+        const FFunctionGroupConstructor* FunctionGroups = nullptr;
+        uint32                    NumFunctionGroups = 0;
         const char*               Module = nullptr;
         // The reflector's hash of every size and offset it laid out, which the module's C# bindings carry too.
         uint64                    LayoutHash = 0;

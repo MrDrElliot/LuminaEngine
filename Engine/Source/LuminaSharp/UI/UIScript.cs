@@ -69,7 +69,7 @@ namespace Lumina
     public partial class CUIScript
     {
         // The loaded document, invalid while the script has none.
-        public UIDocument View => new((ulong)NativeObjectMarshal.ToHandle(World), CUILibrary.GetScriptDocument(this));
+        public UIDocument View => new((ulong)NativeObjectMarshal.ToHandle(World), UI.GetScriptDocument(this));
 
         // The name the document's data-model attribute uses, from [Reflect(DataModel)] or the class name.
         public string ModelName => ReflectAttribute.DataModelOf(GetType());

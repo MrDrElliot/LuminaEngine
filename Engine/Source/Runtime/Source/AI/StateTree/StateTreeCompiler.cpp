@@ -8,6 +8,7 @@
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Reflection/Type/Function.h"
+#include "Core/Reflection/Type/FunctionNamespace.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Core/Templates/Align.h"
@@ -443,6 +444,16 @@ namespace Lumina
         return false;
     }
 
+    const FFunction* FStateTreeCompiler::FindBindingFunction(const CStruct* SourceType, const SStateTreeBindingPath& Path)
+    {
+        if (Path.Source == EStateTreeBindingSource::Function)
+        {
+            const FFunctionNamespace* Namespace = Reflection::FindFunctionNamespace(Path.SourceNode);
+            return Namespace != nullptr ? Namespace->FindFunction(Path.SourceField) : nullptr;
+        }
+        return SourceType != nullptr && SourceType->GetProperty(Path.SourceField) == nullptr ? SourceType->FindFunction(Path.SourceField) : nullptr;
+    }
+
     const CStruct* FStateTreeCompiler::FindSource(const FBindingReader& Reader, const SStateTreeBindingPath& Path, uint32& OutOffset) const
     {
         OutOffset = 0;
@@ -454,7 +465,8 @@ namespace Lumina
             case EStateTreeBindingSource::Context:
                 return SStateTreeContextData::StaticStruct();
             case EStateTreeBindingSource::Function:
-                return FindObject<CStruct>(Path.SourceNode);
+                // A function source names a namespace, which has no type to read from.
+                return nullptr;
             default:
                 // The nearest match wins, so a deeper task shadows an ancestor's task of the same name.
                 for (uint16 Source = Reader.Node; Source-- > 0;)
@@ -482,11 +494,11 @@ namespace Lumina
         uint32 SourceOffset = 0;
         const CStruct* SourceType = FindSource(Reader, Binding, SourceOffset);
         const bool bFunctionSource = Binding.Source == EStateTreeBindingSource::Function;
-        const FProperty* SourceField = SourceType != nullptr && !bFunctionSource ? SourceType->GetProperty(Binding.SourceField) : nullptr;
-        const FFunction* Function = SourceType != nullptr && SourceField == nullptr ? SourceType->FindFunction(Binding.SourceField) : nullptr;
+        const FProperty* SourceField = SourceType != nullptr ? SourceType->GetProperty(Binding.SourceField) : nullptr;
+        const FFunction* Function = FindBindingFunction(SourceType, Binding);
         if (Function != nullptr)
         {
-            const char* Unusable = !Function->HasReturn() ? "returns nothing" : bFunctionSource && !Function->IsStatic() ? "is not static" : nullptr;
+            const char* Unusable = !Function->HasReturn() ? "returns nothing" : nullptr;
             if (Unusable != nullptr)
             {
                 Error(Format("{} binds '{}' to function '{}', which {}.", Reader.Description, Binding.TargetField.ToString(), Binding.SourceField.ToString(), Unusable));
@@ -496,8 +508,8 @@ namespace Lumina
         }
         if (SourceField == nullptr)
         {
-            Error(Format("{} binds '{}' to {} '{}.{}', which is missing or not visible from there.", Reader.Description, Binding.TargetField.ToString(),
-                bFunctionSource ? "unknown function" : "field", Binding.SourceNode.ToString(), Binding.SourceField.ToString()));
+            Error(Format("{} binds '{}' to {} '{}{}{}', which is missing or not visible from there.", Reader.Description, Binding.TargetField.ToString(),
+                bFunctionSource ? "unknown function" : "field", Binding.SourceNode.ToString(), bFunctionSource ? "::" : ".", Binding.SourceField.ToString()));
             return {};
         }
         if (!Target->HasSameValueType(SourceField))

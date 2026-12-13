@@ -46,7 +46,7 @@ public abstract partial class SInputBinding
     public Lumina.SInputActionState State { get; private set; }
 
     // True when the name is an action in the project's input settings.
-    public bool IsBound => !string.IsNullOrEmpty(ActionName) && Lumina.CInputLibrary.FindActionIndex(ActionName) >= 0;
+    public bool IsBound => !string.IsNullOrEmpty(ActionName) && Lumina.Input.FindActionIndex(ActionName) >= 0;
 
     // The X channel of an Axis2D action.
     public float Value => State.X;

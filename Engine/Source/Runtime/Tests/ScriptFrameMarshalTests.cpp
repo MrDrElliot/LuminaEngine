@@ -1464,7 +1464,7 @@ TEST_F(FFrameMarshalTest, AnOpaqueStructCrossesAsAFunctionArgument)
     Opaque.Value = 2.5f;
 
     EXPECT_FLOAT_EQ(Read(&Opaque), 6.5f) << "the callee did not see the struct the wrapper views";
-    const float Default = CInteropTestLibrary::ReadOpaqueValue(SInteropOpaqueStruct{});
+    const float Default = InteropTest::ReadOpaqueValue(SInteropOpaqueStruct{});
     EXPECT_FLOAT_EQ(Read(nullptr), Default) << "a null wrapper has to stand in as a default, not crash";
 }
 

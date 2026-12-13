@@ -90,42 +90,42 @@ public sealed class MenuExample : CUIScript
     [Function(Bind)]
     public void CloseSettings()
     {
-        CGameUserSettingsLibrary.SaveSettings();
+        GameUserSettings.SaveSettings();
         _Settings.Hide();
     }
 
     [Function(Bind)]
     public void RevertSettings()
     {
-        CGameUserSettingsLibrary.RevertSettings();
+        GameUserSettings.RevertSettings();
         ReadSettings();
     }
 
     private void ReadSettings()
     {
-        Fullscreen = CGameUserSettingsLibrary.GetWindowMode() != EWindowMode.Windowed;
-        VSync = CGameUserSettingsLibrary.GetVSync();
-        Quality = QualityName(CGameUserSettingsLibrary.GetOverallQuality());
+        Fullscreen = GameUserSettings.GetWindowMode() != EWindowMode.Windowed;
+        VSync = GameUserSettings.GetVSync();
+        Quality = QualityName(GameUserSettings.GetOverallQuality());
     }
 
     private void ApplyFullscreen()
     {
-        CGameUserSettingsLibrary.SetWindowMode(Fullscreen ? EWindowMode.BorderlessFullscreen : EWindowMode.Windowed);
-        CGameUserSettingsLibrary.ApplySettings();
+        GameUserSettings.SetWindowMode(Fullscreen ? EWindowMode.BorderlessFullscreen : EWindowMode.Windowed);
+        GameUserSettings.ApplySettings();
     }
 
     private void ApplyVSync()
     {
-        CGameUserSettingsLibrary.SetVSync(VSync);
-        CGameUserSettingsLibrary.ApplySettings();
+        GameUserSettings.SetVSync(VSync);
+        GameUserSettings.ApplySettings();
     }
 
     private void ApplyQuality()
     {
         if (Enum.TryParse(Quality, true, out EQualityLevel Level) && Level != EQualityLevel.Custom)
         {
-            CGameUserSettingsLibrary.SetOverallQuality(Level);
-            CGameUserSettingsLibrary.ApplySettings();
+            GameUserSettings.SetOverallQuality(Level);
+            GameUserSettings.ApplySettings();
         }
     }
 

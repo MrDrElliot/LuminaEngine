@@ -2559,22 +2559,17 @@ namespace Lumina::Reflection
             Writer.Line("}");
         }
 
-        // ---- SCRIPT_EXPORT free functions (no owning type) ----
+        // ---- Namespace functions, which have no owning type ----
 
-        // An empty target defaults to namespace Lumina and class ScriptExports.
-        void SplitTarget(const std::string& Target, std::string& OutNs, std::string& OutClass)
+        // "Lumina::Physics::Scene" becomes the static class Scene in the C# namespace Lumina.Physics, where types in Lumina::Physics land too.
+        void SplitNamespace(const std::string& Namespace, std::string& OutCSharpNamespace, std::string& OutClass)
         {
-            const std::string T = Target.empty() ? std::string("Lumina.ScriptExports") : Target;
-            const size_t Dot = T.find_last_of('.');
-            if (Dot == std::string::npos)
+            const size_t Split = Namespace.rfind("::");
+            OutCSharpNamespace = Namespace.substr(0, Split);
+            OutClass = Namespace.substr(Split + 2);
+            for (size_t At = OutCSharpNamespace.find("::"); At != std::string::npos; At = OutCSharpNamespace.find("::", At))
             {
-                OutNs.clear();
-                OutClass = T;
-            }
-            else
-            {
-                OutNs = T.substr(0, Dot);
-                OutClass = T.substr(Dot + 1);
+                OutCSharpNamespace.replace(At, 2, ".");
             }
         }
 
@@ -2909,7 +2904,7 @@ namespace Lumina::Reflection
             return true;
         }
 
-        // SCRIPT_EXPORT free functions bind to their named C# static classes, one partial block per function.
+        // A namespace function binds into a static partial class named after its namespace, one partial block per function.
         bool EmitFreeFunctions(FCodeWriter& Writer, const FHeaderView& Header)
         {
             const FReflectionModel& Model = Header.GetModel();
@@ -2924,23 +2919,16 @@ namespace Lumina::Reflection
                     continue;
                 }
 
-                std::string Ns;
-                std::string Cls;
-                SplitTarget(Fn.CSharpTarget(), Ns, Cls);
-
-                if (!Ns.empty())
-                {
-                    Writer.Linef("namespace %s", Ns.c_str());
-                    Writer.BeginBlock();
-                }
-                Writer.Linef("public static unsafe partial class %s", Cls.c_str());
+                std::string CSharpNamespace;
+                std::string Class;
+                SplitNamespace(Fn.Namespace(), CSharpNamespace, Class);
+                Writer.Linef("namespace %s", CSharpNamespace.c_str());
+                Writer.BeginBlock();
+                Writer.Linef("public static unsafe partial class %s", Class.c_str());
                 Writer.BeginBlock();
                 EmitCSharpFunction(Writer, Fn, FB, FreeThunkName(Fn), Module, FunctionHasMetadata(Fn, "SuppressGCTransition"), true);
                 Writer.EndBlock();
-                if (!Ns.empty())
-                {
-                    Writer.EndBlock();
-                }
+                Writer.EndBlock();
                 bEmittedAny = true;
             }
 
@@ -3245,24 +3233,21 @@ namespace Lumina::Reflection
             bool        bRoutable;
         };
         std::vector<FJob> Jobs;
+        // Namespace functions travel with the module's types, so a converted library stays in the assembly its callers already reference.
         for (const FHeaderView Header : Headers)
         {
-            if (!Header.Types().empty())
+            if (Header.Types().empty() && Header.FreeFunctions().empty())
             {
-                if (!bRouteTypes)
-                {
-                    Expected.insert(Header.FileName() + ".generated.cs");
-                }
-                // Routing may have changed under an unchanged header, and the old copy is swept either way, so it is re-emitted.
-                if (Header.IsDirty() || bStaleBindings || !std::filesystem::exists(GeneratedFiles::CSharpPath(Header, bRouteTypes).c_str()))
-                {
-                    Jobs.push_back({ Header, bRouteTypes });
-                }
+                continue;
             }
-            else if (!Header.FreeFunctions().empty() && Header.IsDirty())
+            if (!bRouteTypes)
             {
-                // A free-function-only header routes to the plugin or game that declares it.
-                Jobs.push_back({ Header, true });
+                Expected.insert(Header.FileName() + ".generated.cs");
+            }
+            // Routing may have changed under an unchanged header, and the old copy is swept either way, so it is re-emitted.
+            if (Header.IsDirty() || bStaleBindings || !std::filesystem::exists(GeneratedFiles::CSharpPath(Header, bRouteTypes).c_str()))
+            {
+                Jobs.push_back({ Header, bRouteTypes });
             }
         }
 
@@ -3304,13 +3289,9 @@ namespace Lumina::Reflection
             const bool bRouteTypes = GeneratedFiles::RoutesTypeBindings(Module);
             for (const FHeaderView Header : Module.Headers())
             {
-                if (!Header.Types().empty() && bRouteTypes)
+                if (bRouteTypes && (!Header.Types().empty() || !Header.FreeFunctions().empty()))
                 {
                     Routed[Module.CSharpBindingsDir()].insert(GeneratedFiles::LayoutStampFileName(Module));
-                    Routed[Module.CSharpBindingsDir()].insert(Header.FileName() + ".generated.cs");
-                }
-                else if (Header.Types().empty() && !Header.FreeFunctions().empty())
-                {
                     Routed[Module.CSharpBindingsDir()].insert(Header.FileName() + ".generated.cs");
                 }
             }

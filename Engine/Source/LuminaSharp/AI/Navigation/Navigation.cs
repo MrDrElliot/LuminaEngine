@@ -1,14 +1,14 @@
-using Lumina;
+using LuminaSharp;
 
-namespace LuminaSharp;
+namespace Lumina;
 
-/// Agent steering over SPathFollowComponent. The queries themselves live on CNavigationLibrary, and an agent also needs a character-controller component for the movement the path-follow system writes to take effect.
-public static class Navigation
+/// Agent steering over SPathFollowComponent. The queries themselves live on CWorld.Navigation, and an agent also needs a character-controller component for the movement the path-follow system writes to take effect.
+public static partial class Navigation
 {
     /// Upper bound on the corner count a single path query returns.
     public const int MaxPathCorners = 64;
 
-    /// Finds a path and returns it, or null when there is none. Use CNavigationLibrary.FindPath with your own span for a per-frame query that must not allocate.
+    /// Finds a path and returns it, or null when there is none. Use World.Navigation.FindPath with your own span for a per-frame query that must not allocate.
     public static NavPath? FindPath(CWorld World, FVector3 Start, FVector3 End)
     {
         return FindPath(World, Start, End, out _);
@@ -35,7 +35,7 @@ public static class Navigation
     }
 
     /// Reason text for a path result, ready to drop into a log line.
-    public static string Describe(ENavPathResult Result) => CNavigationLibrary.DescribePathResult(Result);
+    public static string Describe(ENavPathResult Result) => DescribePathResult(Result);
 
     /// Sends the agent to a world location, adding the path-follow component if it has none.
     public static ref SPathFollowComponent MoveTo(CWorld World, FEntity Agent, FVector3 Destination, float Speed = 1.0f)
@@ -84,7 +84,7 @@ public sealed class NavPath
     public bool IsPartial => Result != ENavPathResult.Success;
 
     /// Reason text for this path's result, ready to drop into a log line.
-    public string Reason => CNavigationLibrary.DescribePathResult(Result);
+    public string Reason => Navigation.DescribePathResult(Result);
 
     public int Count => Corners.Length;
 
