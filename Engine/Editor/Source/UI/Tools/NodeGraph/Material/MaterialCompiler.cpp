@@ -1813,6 +1813,17 @@ namespace Lumina
 		return false;
 	}
 
+	// A normal map is stored as BC5 with no blue, so the sample hands every node downstream the full encoded normal.
+	void FMaterialCompiler::RebuildNormalMapZ(const FString& ID, const CTexture* Texture)
+	{
+		if (Texture == nullptr || Texture->ColorSpace != ETextureColorSpace::NormalMap)
+		{
+			return;
+		}
+		GetActiveChunk().Append(ID + ".b = sqrt(saturate(1.0 - dot(" + ID + ".rg * 2.0 - 1.0, " + ID + ".rg * 2.0 - 1.0))) * 0.5 + 0.5;\n");
+		GetActiveChunk().Append(ID + ".a = 1.0;\n");
+	}
+
 	void FMaterialCompiler::SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName)
 	{
 		FString UVStr;
@@ -1840,6 +1851,7 @@ namespace Lumina
 		{
 			GetActiveChunk().Append("float4 " + ID + " = SampleTexture2DLevel(GetMaterialTexture(MaterialIndex, "
 				+ Format("{}", Index) + "), " + SamplerStr + ", " + UVStr + ", 0.0);\n");
+			RebuildNormalMapZ(ID, Texture);
 			return;
 		}
 
@@ -1856,6 +1868,7 @@ namespace Lumina
 		WarnUVGradientFallback(UVValue, Node);
 
 		GetActiveChunk().Append("float4 " + ID + " = SampleTexture2DAuto(GetMaterialTexture(MaterialIndex, " + Format("{}", Index) + "), " + SamplerStr + ", " + UVStr + ", " + Ddx + ", " + Ddy + ");\n");
+		RebuildNormalMapZ(ID, Texture);
 	}
 
 	void FMaterialCompiler::AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)
@@ -1948,6 +1961,7 @@ namespace Lumina
 		{
 			GetActiveChunk().Append("float4 " + ID + " = SampleTexture2DLevel(GetMaterialTexture(MaterialIndex, "
 				+ Format("{}", Index) + "), " + SamplerStr + ", " + UVStr + ", 0.0);\n");
+			RebuildNormalMapZ(ID, Texture);
 			return;
 		}
 
@@ -1964,6 +1978,7 @@ namespace Lumina
 		WarnUVGradientFallback(UVValue, Node);
 
 		GetActiveChunk().Append("float4 " + ID + " = SampleTexture2DAuto(GetMaterialTexture(MaterialIndex, " + Format("{}", Index) + "), " + SamplerStr + ", " + UVStr + ", " + Ddx + ", " + Ddy + ");\n");
+		RebuildNormalMapZ(ID, Texture);
 	}
 
 	void FMaterialCompiler::TextureSampleArray(CMaterialGraphNode* Node, int32 TextureIndex, uint32 NumLayers,

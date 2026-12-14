@@ -82,9 +82,9 @@ namespace Lumina
             {
                 // Emitted for every usable channel so a textures-only import still brings the referenced files in.
                 const int32 BaseColor = EmitImage(Material.diffuse_texname, ETextureColorSpace::SRGB);
-                // Linear BC7 rather than NormalMap, since the BC5-packed normal path is currently broken.
+                // A bump slot usually holds a height map, so only the dedicated normal slot is cooked as one.
                 const int32 Normal    = !Material.normal_texname.empty()
-                    ? EmitImage(Material.normal_texname, ETextureColorSpace::Linear)
+                    ? EmitImage(Material.normal_texname, ETextureColorSpace::NormalMap)
                     : EmitImage(Material.bump_texname,   ETextureColorSpace::Linear);
                 const int32 Emissive  = EmitImage(Material.emissive_texname, ETextureColorSpace::SRGB);
                 const int32 Occlusion = EmitImage(Material.ambient_texname,  ETextureColorSpace::Linear);

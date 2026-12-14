@@ -780,15 +780,15 @@ namespace Lumina::Fracture::Geometry
         auto ClusteredPoint = [&]() { return Impact + (UniformPoint() - Impact) * std::pow(Rng.Unit(), Pull - 1.0f); };
 
         const float Reach = Math::Length(Size) * 0.5f;
-        const int32 Shells = Math::Max(2, (int32)std::lround(std::sqrt((float)N) * 0.75f));
+        const int32 Shells = Math::Max(2, Math::RoundToInt(Math::Sqrt((float)N) * 0.75f));
         auto RadialPoint = [&](int32 Index)
         {
             // Shell k of Shells sits at a radius that packs inner shells tighter as Clustering grows, with directions on a jittered spiral.
-            const int32 Shell = Math::Min(Shells - 1, (int32)(std::sqrt((float)Index / (float)N) * (float)Shells));
+            const int32 Shell = Math::Min(Shells - 1, (int32)(Math::Sqrt((float)Index / (float)N) * (float)Shells));
             const float Radius = Reach * std::pow(((float)Shell + 0.35f + 0.3f * Rng.Unit()) / (float)Shells, Pull * 0.5f);
             const float Golden = 2.39996323f;
             const float Z = 1.0f - 2.0f * ((float)Index + 0.5f) / (float)N;
-            const float Ring = std::sqrt(Math::Max(0.0f, 1.0f - Z * Z));
+            const float Ring = Math::Sqrt(Math::Max(0.0f, 1.0f - Z * Z));
             const float Angle = Golden * (float)Index + Rng.Unit() * 0.6f;
             return Impact + FVector3(Ring * std::cos(Angle), Z, Ring * std::sin(Angle)) * Radius;
         };

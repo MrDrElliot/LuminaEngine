@@ -710,8 +710,7 @@ namespace Lumina
                 MarkRole(Material.MetallicRoughnessImage, ETextureColorSpace::PackedData);
                 MarkRole(Material.OcclusionImage,         ETextureColorSpace::Linear);
                 MarkRole(Material.EmissiveImage,          ETextureColorSpace::SRGB);
-                // Normals cook as Linear BC7 since the BC5 path is broken and the output node rebuilds Z anyway.
-                MarkRole(Material.NormalImage,            ETextureColorSpace::Linear);
+                MarkRole(Material.NormalImage,            ETextureColorSpace::NormalMap);
 
                 if (!bDeduplicateMaterials)
                 {

@@ -581,6 +581,7 @@ namespace Lumina
         bool CheckSampledTexture(const FString& ID, CTexture* Texture, CEdGraphNode* Node);
 
         void SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName);
+        void RebuildNormalMapZ(const FString& ID, const CTexture* Texture);
 
         EMaterialInputType DetermineResultType(EMaterialInputType A, EMaterialInputType B, bool IsComponentWise = true);
 

@@ -370,7 +370,7 @@ namespace Lumina
 
         auto Quantize = [](float X)
         {
-            return (uint8)Math::Clamp((int32)std::lround(Math::Clamp(X, 0.0f, 1.0f) * 255.0f), 0, 255);
+            return (uint8)Math::Clamp(Math::RoundToInt(Math::Clamp(X, 0.0f, 1.0f) * 255.0f), 0, 255);
         };
 
         for (int32 i = 0, Limit = IntCastChecked<int32>(PixelCount); i < Limit; ++i)
@@ -551,7 +551,7 @@ namespace Lumina
             TVector<FVector4> Texels;
         };
 
-        const uint8 Threshold = (uint8)Math::Clamp((int32)std::lround(Cutoff * 255.0f), 1, 255);
+        const uint8 Threshold = (uint8)Math::Clamp(Math::RoundToInt(Cutoff * 255.0f), 1, 255);
         TVector<FLevel> Levels;
         FLevel& Base = Levels.EmplaceGetRef();
         Base.Width = Dimensions.x;
@@ -620,9 +620,9 @@ namespace Lumina
             if (Texel[3] < Threshold && Levels[0].Texels[i].w > 0.0f)
             {
                 const FVector4& Filled = Levels[0].Texels[i];
-                Texel[0] = (uint8)Math::Clamp((int32)std::lround(Filled.x / Filled.w), 0, 255);
-                Texel[1] = (uint8)Math::Clamp((int32)std::lround(Filled.y / Filled.w), 0, 255);
-                Texel[2] = (uint8)Math::Clamp((int32)std::lround(Filled.z / Filled.w), 0, 255);
+                Texel[0] = (uint8)Math::Clamp(Math::RoundToInt(Filled.x / Filled.w), 0, 255);
+                Texel[1] = (uint8)Math::Clamp(Math::RoundToInt(Filled.y / Filled.w), 0, 255);
+                Texel[2] = (uint8)Math::Clamp(Math::RoundToInt(Filled.z / Filled.w), 0, 255);
             }
         }
     }
@@ -650,7 +650,7 @@ namespace Lumina
         }
         auto ToStored = [bSRGB](float C) -> uint8
         {
-            return (uint8)std::lround(Math::Clamp(bSRGB ? LinearToSRGB(C) : C, 0.0f, 1.0f) * 255.0f);
+            return (uint8)Math::RoundToInt(Math::Clamp(bSRGB ? LinearToSRGB(C) : C, 0.0f, 1.0f) * 255.0f);
         };
 
         uint32 Width = Dimensions.x;
@@ -713,7 +713,7 @@ namespace Lumina
                 Stored[i * 4 + 0] = ToStored(Color[i].x);
                 Stored[i * 4 + 1] = ToStored(Color[i].y);
                 Stored[i * 4 + 2] = ToStored(Color[i].z);
-                Stored[i * 4 + 3] = (uint8)std::lround(Math::Clamp(Alpha[i] * Scale, 0.0f, 1.0f) * 255.0f);
+                Stored[i * 4 + 3] = (uint8)Math::RoundToInt(Math::Clamp(Alpha[i] * Scale, 0.0f, 1.0f) * 255.0f);
             }
 
             OutMips.push_back(basisu::image());
@@ -744,8 +744,15 @@ namespace Lumina
         TVector<uint8> Texels;
     };
 
+    static FVector3 DecodeNormalTexel(const uint8* Texel)
+    {
+        const float X = float(Texel[0]) / 127.5f - 1.0f;
+        const float Y = float(Texel[1]) / 127.5f - 1.0f;
+        return FVector3(X, Y, Math::Sqrt(Math::Max(0.0f, 1.0f - X * X - Y * Y)));
+    }
+
     // Averaged in linear light for an sRGB source, since a gamma-space average darkens every mip.
-    static FRGBA8Level DownsampleRGBA8(const FRGBA8Level& Source, bool bSRGB)
+    static FRGBA8Level DownsampleRGBA8(const FRGBA8Level& Source, bool bSRGB, bool bNormalMap = false)
     {
         static const TArray<float, 256> GToLinear = []
         {
@@ -774,6 +781,21 @@ namespace Lumina
                                          Y1 * Source.Width + X0, Y1 * Source.Width + X1 };
 
                 uint8* Out = &Next.Texels[(Y * Next.Width + X) * 4];
+                if (bNormalMap)
+                {
+                    // Averaged as unit vectors and renormalized, so distant mips keep their bumps instead of flattening.
+                    FVector3 Sum(0.0f);
+                    for (uint32 Tap : Taps)
+                    {
+                        Sum += DecodeNormalTexel(&Source.Texels[Tap * 4]);
+                    }
+                    const FVector3 N = Math::Length(Sum) > 1e-6f ? Math::Normalize(Sum) : FVector3(0.0f, 0.0f, 1.0f);
+                    Out[0] = (uint8)Math::RoundToInt(Math::Clamp(N.x * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
+                    Out[1] = (uint8)Math::RoundToInt(Math::Clamp(N.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
+                    Out[2] = (uint8)Math::RoundToInt(Math::Clamp(N.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
+                    Out[3] = 255;
+                    continue;
+                }
                 for (uint32 Channel = 0; Channel < 4; ++Channel)
                 {
                     const bool bGamma = bSRGB && Channel < 3;
@@ -784,7 +806,7 @@ namespace Lumina
                         Sum += bGamma ? GToLinear[Value] : float(Value) / 255.0f;
                     }
                     const float Average = Sum * 0.25f;
-                    Out[Channel] = (uint8)std::lround((bGamma ? LinearToSRGB(Average) : Math::Clamp(Average, 0.0f, 1.0f)) * 255.0f);
+                    Out[Channel] = (uint8)Math::RoundToInt((bGamma ? LinearToSRGB(Average) : Math::Clamp(Average, 0.0f, 1.0f)) * 255.0f);
                 }
             }
         }
@@ -871,8 +893,8 @@ namespace Lumina
             }
         };
 
-        const int32 HiQ = (int32)std::lround(Hi);
-        const int32 LoQ = (int32)std::lround(Lo);
+        const int32 HiQ = Math::RoundToInt(Hi);
+        const int32 LoQ = Math::RoundToInt(Lo);
         for (int32 D0 = -SearchRadius; D0 <= SearchRadius; ++D0)
         {
             for (int32 D1 = -SearchRadius; D1 <= SearchRadius; ++D1)
@@ -888,7 +910,7 @@ namespace Lumina
         Try(LoQ, HiQ);
         if (InnerLo <= InnerHi)
         {
-            Try((int32)std::lround(InnerLo), (int32)std::lround(InnerHi));
+            Try(Math::RoundToInt(InnerLo), Math::RoundToInt(InnerHi));
         }
 
         Out[0] = (uint8)BestE0;
@@ -966,7 +988,7 @@ namespace Lumina
         for (int32 i = 0; i < Out.Num(); ++i)
         {
             const uint8 Value = Level.Texels[i * 4];
-            Out[i] = bLinearize ? (uint8)std::lround(SRGBToLinear(float(Value) / 255.0f) * 255.0f) : Value;
+            Out[i] = bLinearize ? (uint8)Math::RoundToInt(SRGBToLinear(float(Value) / 255.0f) * 255.0f) : Value;
         }
         return Out;
     }
@@ -1037,9 +1059,9 @@ namespace Lumina
     }
 
     // The formats basisu cannot produce, encoded straight from the RGBA8 source with our own mips.
-    static bool CookDirectEncoded(CTexture* Texture, TVector<uint8>& Pixels, FUIntVector2 Dimensions, bool bSRGB, bool bCreateGPUResource)
+    static bool CookDirectEncoded(CTexture* Texture, ETextureCompressionSettings Settings, TVector<uint8>& Pixels, FUIntVector2 Dimensions,
+                                  bool bSRGB, bool bNormalMap, bool bCreateGPUResource)
     {
-        const ETextureCompressionSettings Settings = Texture->CompressionSettings;
         const bool bPreserveCoverage = Texture->bPreserveAlphaCoverage && !Texture->bCompressWithoutAlpha;
         if (bPreserveCoverage)
         {
@@ -1079,7 +1101,7 @@ namespace Lumina
             {
                 while (Levels.Last().Width > 1 || Levels.Last().Height > 1)
                 {
-                    FRGBA8Level Next = DownsampleRGBA8(Levels.Last(), bSRGB);
+                    FRGBA8Level Next = DownsampleRGBA8(Levels.Last(), bSRGB, bNormalMap);
                     Levels.Add(Move(Next));
                 }
             }
@@ -1285,6 +1307,16 @@ namespace Lumina
         Source.Format = EFormat::RGBA32_FLOAT;
     }
 
+    // Normal maps take our own BC5 rather than basisu's, whose BC5 packs red and alpha instead of red and green.
+    static ETextureCompressionSettings ResolveCompressionSettings(const CTexture* Texture, ETextureColorSpace ColorSpace)
+    {
+        if (ColorSpace == ETextureColorSpace::NormalMap && Texture->CompressionSettings == ETextureCompressionSettings::Default)
+        {
+            return ETextureCompressionSettings::TwoChannel;
+        }
+        return Texture->CompressionSettings;
+    }
+
     static bool CookTexturePixels(CTexture* Texture, TVector<uint8>& Pixels, FUIntVector2 Dimensions, ETextureColorSpace ColorSpace, uint32 EncodeThreads = 0, bool bCreateGPUResource = true)
     {
         const int64 RequiredBytes = static_cast<int64>(Dimensions.x) * Dimensions.y * 4;
@@ -1299,9 +1331,10 @@ namespace Lumina
 
         const bool bIsSRGB     = (ColorSpace == ETextureColorSpace::SRGB);
 
-        if (IsDirectEncoded(Texture->CompressionSettings))
+        const ETextureCompressionSettings Settings = ResolveCompressionSettings(Texture, ColorSpace);
+        if (IsDirectEncoded(Settings))
         {
-            return CookDirectEncoded(Texture, Pixels, Dimensions, bIsSRGB, bCreateGPUResource);
+            return CookDirectEncoded(Texture, Settings, Pixels, Dimensions, bIsSRGB, ColorSpace == ETextureColorSpace::NormalMap, bCreateGPUResource);
         }
 
         basisu::basisu_encoder_init();
@@ -1369,7 +1402,6 @@ namespace Lumina
         const uint32 Width  = ImageInfo.m_orig_width;
         const uint32 Height = ImageInfo.m_orig_height;
 
-        // Normals cook as full BC7 RGB rather than BC5, since basisu's BC5 takes red and alpha, not red and green.
         const bool bNoAlpha = Texture->CompressionSettings == ETextureCompressionSettings::NoAlpha;
         const EFormat StoredFormat = bNoAlpha
             ? (bIsSRGB ? EFormat::BC1_UNORM_SRGB : EFormat::BC1_UNORM)
@@ -1637,9 +1669,8 @@ namespace Lumina
             return Stem.EndsWith(Suffix);
         };
 
-        // Normals resolve to Linear BC7 rather than NormalMap, since the BC5-packed path is broken.
         if (EndsWith("_n") || EndsWith("_normal") || EndsWith("_norm") || EndsWith("_nrm"))
-            return ETextureColorSpace::Linear;
+            return ETextureColorSpace::NormalMap;
 
         if (EndsWith("_orm") || EndsWith("_arm") || EndsWith("_mra") || EndsWith("_rmo") ||
             EndsWith("_mro") || EndsWith("_rma") || EndsWith("_amr") ||
@@ -1662,7 +1693,7 @@ namespace Lumina
     {
         constexpr float a = 2.51f, b = 0.03f, c = 2.43f, d = 0.59f, e = 0.14f;
         const float Mapped = (Linear * (a * Linear + b)) / (Linear * (c * Linear + d) + e);
-        return (uint8)Math::Clamp((int32)std::lround(LinearToSRGB(Mapped) * 255.0f), 0, 255);
+        return (uint8)Math::Clamp(Math::RoundToInt(LinearToSRGB(Mapped) * 255.0f), 0, 255);
     }
 
     // Float sources are tonemapped so they no longer clip to white, while 8-bit sources pass through.
@@ -1797,7 +1828,7 @@ namespace Lumina
             TArray<uint8, 256> Table;
             for (int32 i = 0; i < 256; ++i)
             {
-                Table[i] = (uint8)std::lround(LinearToSRGB(float(i) / 255.0f) * 255.0f);
+                Table[i] = (uint8)Math::RoundToInt(LinearToSRGB(float(i) / 255.0f) * 255.0f);
             }
             return Table;
         }();
@@ -1842,7 +1873,7 @@ namespace Lumina
                 uint16 Half;
                 Memory::Memcpy(&Half, &Mip.Pixels[static_cast<int32>(i * 2)], sizeof(Half));
                 const float Value = Math::UnpackHalf2x16((uint32)Half).x;
-                WriteTexel(i, (uint8)std::lround(Math::Clamp(Value, 0.0f, 1.0f) * 255.0f), 0, 0, 0xFF);
+                WriteTexel(i, (uint8)Math::RoundToInt(Math::Clamp(Value, 0.0f, 1.0f) * 255.0f), 0, 0, 0xFF);
             }
             return true;
         }

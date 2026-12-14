@@ -37,6 +37,7 @@ using namespace MathConstexprTestsInternal;
 // The functions players reach for first, evaluated entirely at compile time.
 static_assert(Math::Sqrt(16.0f) == 4.0f);
 static_assert(Math::Floor(-1.5) == -2.0 && Math::Ceil(-1.5) == -1.0 && Math::Round(2.5) == 3.0 && Math::Trunc(-2.7) == -2.0);
+static_assert(Math::RoundToInt(2.5f) == 3 && Math::RoundToInt(-2.5f) == -3 && Math::RoundToInt(0.49f) == 0 && Math::RoundToInt64(3.0e9) == 3000000000ll);
 static_assert(Math::FMod(-7.0, 3.0) == -1.0 && Math::Mod(-7.0, 3.0) == 2.0);
 static_assert(Math::IsNearlyEqual(Math::Length(FVector3(3.0f, 4.0f, 0.0f)), 5.0f));
 static_assert(Math::IsNearlyEqual(Math::Normalize(FVector3(0.0f, 0.0f, 2.0f)).z, 1.0f));

@@ -752,7 +752,7 @@ namespace Lumina
                 }
                 bDefaultsResolved = true;
 
-                auto FindOrCreate = [&](const char* Name, uint8 R, uint8 G, uint8 B) -> TStrongObjectPtr<CTexture>
+                auto FindOrCreate = [&](const char* Name, uint8 R, uint8 G, uint8 B, ETextureColorSpace ColorSpace) -> TStrongObjectPtr<CTexture>
                 {
                     FFixedString Path = MaterialsDir;
                     Path.Append(Name);
@@ -760,7 +760,7 @@ namespace Lumina
                     {
                         return Existing;
                     }
-                    TStrongObjectPtr<CTexture> Created = CTextureFactory::CreateSolidColorTexture(EnsureUniquePath(Path), R, G, B, 255, ETextureColorSpace::Linear);
+                    TStrongObjectPtr<CTexture> Created = CTextureFactory::CreateSolidColorTexture(EnsureUniquePath(Path), R, G, B, 255, ColorSpace);
                     // Pushed ahead of any master, so reverse-order teardown frees masters before their textures.
                     if (Created)
                     {
@@ -768,8 +768,8 @@ namespace Lumina
                     }
                     return Created;
                 };
-                White = FindOrCreate("T_ImportDefaultWhite", 255, 255, 255);
-                FlatNormal = FindOrCreate("T_ImportDefaultFlatNormal", 128, 128, 255);
+                White = FindOrCreate("T_ImportDefaultWhite", 255, 255, 255, ETextureColorSpace::Linear);
+                FlatNormal = FindOrCreate("T_ImportDefaultFlatNormal", 128, 128, 255, ETextureColorSpace::NormalMap);
             };
 
             // One master per distinct render state (instances can only diverge in parameters, not blend/two-sided).

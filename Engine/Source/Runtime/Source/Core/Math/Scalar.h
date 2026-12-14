@@ -353,6 +353,10 @@ namespace Lumina::Math
     LUMINA_MATH_UNARY(Trunc, std::trunc)
     #undef LUMINA_MATH_UNARY
 
+    // Halfway values round away from zero, as std::lround does.
+    template<std::floating_point T> [[nodiscard]] constexpr int32 RoundToInt(T V) { return static_cast<int32>(Round(V)); }
+    template<std::floating_point T> [[nodiscard]] constexpr int64 RoundToInt64(T V) { return static_cast<int64>(Round(V)); }
+
     template<std::floating_point T> [[nodiscard]] constexpr T Tan(T V)
     {
         if consteval { return static_cast<T>(CompileTime::Sin(V) / CompileTime::Cos(V)); }

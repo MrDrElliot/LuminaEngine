@@ -139,8 +139,8 @@ namespace Lumina::Import::Textures
 
         const double Scale = (double)MaxDimension / (double)Longest;
         return FUIntVector2(
-            Math::Max(1u, (uint32)std::lround(Size.x * Scale)),
-            Math::Max(1u, (uint32)std::lround(Size.y * Scale)));
+            Math::Max(1u, (uint32)Math::RoundToInt(Size.x * Scale)),
+            Math::Max(1u, (uint32)Math::RoundToInt(Size.y * Scale)));
     }
 
     TOptional<EFormat> GetHDRChannelFormat(int Channels)

@@ -137,7 +137,7 @@ namespace Lumina
         bool OpenRawHeightmap(const char* FilePath, int32& OutSide, Filesystem::FFileHandle& OutFile, FString& OutError)
         {
             const int64 Bytes = Filesystem::FileSize(FilePath);
-            const int64 Side  = (int64)std::llround(std::sqrt((double)Math::Max<int64>(Bytes, 0) / 2.0));
+            const int64 Side  = Math::RoundToInt64(Math::Sqrt((double)Math::Max<int64>(Bytes, 0) / 2.0));
             if (Side < 2 || Side * Side * 2 != Bytes || Side > TNumericLimits<int32>::Max())
             {
                 OutError = "A raw heightmap must be a square of 16-bit samples.";
