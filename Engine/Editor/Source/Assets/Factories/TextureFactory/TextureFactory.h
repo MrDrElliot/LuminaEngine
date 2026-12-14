@@ -27,7 +27,8 @@ namespace Lumina
         static EDITOR_API bool CookIntoTexture(CTexture* Texture, const Import::Textures::FTextureCookRequest& Request);
 
         /** Filename-suffix heuristic used to resolve ETextureColorSpace::Auto. */
-        static EDITOR_API ETextureColorSpace ClassifyColorSpaceByFilename(FStringView Path);
+        // A 16-bit source is almost always data, so it reads as Linear unless its name says it holds color.
+        static EDITOR_API ETextureColorSpace ClassifyColorSpaceByFilename(FStringView Path, bool bSixteenBitSource = false);
 
         /** Re-cooks with the current settings, from SourcePath if it resolves and from RecoverSourceImage if not. */
         static EDITOR_API bool Recook(CTexture* Texture);

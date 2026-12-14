@@ -35,6 +35,14 @@ namespace Lumina
         return SupportedGraph != nullptr && GraphClass != nullptr && GraphClass->IsChildOf(SupportedGraph);
     }
 
+    void CEdGraphNode::RequestBodyPopup()
+    {
+        if (OwningGraph != nullptr)
+        {
+            OwningGraph->OpenNodeBodyPopup(this, ImRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax()));
+        }
+    }
+
     void CEdGraphNode::NotifyValueEdited()
     {
         if (OwningGraph == nullptr)

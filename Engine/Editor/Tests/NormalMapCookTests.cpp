@@ -58,6 +58,16 @@ TEST(NormalMapCook, NormalSuffixesClassifyAsNormalMaps)
 }
 
 // Red and green must land in the two BC5 halves, which basisu's BC5 got wrong by packing red and alpha.
+TEST(NormalMapCook, SixteenBitSourcesReadAsLinearUnlessNamedAsColor)
+{
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Terrain_Mask.png", true), ETextureColorSpace::Linear);
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Terrain_Mask.png", false), ETextureColorSpace::SRGB);
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Rock_BaseColor.png", true), ETextureColorSpace::SRGB);
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Rock_Albedo.png", true), ETextureColorSpace::SRGB);
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Rock_Normal.png", true), ETextureColorSpace::NormalMap);
+    EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Rock_ORM.png", true), ETextureColorSpace::PackedData);
+}
+
 TEST(NormalMapCook, NormalMapsCookToBC5HoldingRedAndGreen)
 {
     const FString Path = WriteUniformNormalPng(16);

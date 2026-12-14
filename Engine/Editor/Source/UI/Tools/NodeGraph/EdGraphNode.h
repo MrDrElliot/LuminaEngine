@@ -150,6 +150,10 @@ namespace Lumina
         uint32 GetDebugExecutionOrder() const { return DebugExecutionOrder; }
 
         virtual void DrawContextMenu() { }
+
+        // A canvas popup lands in canvas units, so a body widget asks the graph to open this one in screen space instead.
+        virtual void DrawBodyPopup() { }
+        void RequestBodyPopup();
         virtual void DrawNodeTitleBar();
 
         // A compile reports every problem it finds on a node, and the canvas lists them all under it.

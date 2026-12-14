@@ -27,3 +27,16 @@ float4 SampleTexture2DArrayAuto(uint TextureIndex, uint SamplerIndex, float2 UV,
     return FTexture2DArray(TextureIndex).SampleBias(FSampler(SamplerIndex), float3(UV, (float)Slice), GetMaterialMipBias());
 }
 #endif
+
+// Matches the hardware sRGB decode exactly, so a sample read with a color space override agrees with a texture cooked that way.
+float3 TextureSRGBToLinear(float3 Encoded)
+{
+    const float3 C = saturate(Encoded);
+    return lerp(pow((C + 0.055) / 1.055, float3(2.4)), C / 12.92, float3(C <= float3(0.04045)));
+}
+
+float3 TextureLinearToSRGB(float3 Linear)
+{
+    const float3 C = saturate(Linear);
+    return lerp(1.055 * pow(C, float3(1.0 / 2.4)) - 0.055, C * 12.92, float3(C <= float3(0.0031308)));
+}

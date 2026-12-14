@@ -639,8 +639,34 @@ namespace Lumina
         }
     }
 
+    void CEdNodeGraph::OpenNodeBodyPopup(CEdGraphNode* Node, const ImRect& CanvasRect)
+    {
+        BodyPopupNodeID     = Node->GetNodeID();
+        BodyPopupRect       = CanvasRect;
+        bBodyPopupRequested = true;
+    }
+
     void CEdNodeGraph::DrawCanvasPopups(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
     {
+        const ImVec2 BodyPopupMin = Editor.CanvasToScreen(ImVec2(BodyPopupRect.Min.x, BodyPopupRect.Max.y));
+        const ImVec2 BodyPopupMax = Editor.CanvasToScreen(BodyPopupRect.Max);
+        if (bBodyPopupRequested)
+        {
+            bBodyPopupRequested = false;
+            ImGui::OpenPopup("Node Body Popup");
+            ImGui::SetNextWindowPos(BodyPopupMin);
+        }
+        // Set every frame, since the popup auto-sizes each frame and would shrink back to its text.
+        ImGui::SetNextWindowSizeConstraints(ImVec2(BodyPopupMax.x - BodyPopupMin.x, 0.0f), ImVec2(FLT_MAX, FLT_MAX));
+        if (ImGui::BeginPopup("Node Body Popup"))
+        {
+            if (CEdGraphNode* Node = FindNode(BodyPopupNodeID))
+            {
+                Node->DrawBodyPopup();
+            }
+            ImGui::EndPopup();
+        }
+
         if (ImGui::BeginPopup("Create New Node"))
         {
             DrawGraphContextMenu();

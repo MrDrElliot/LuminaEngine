@@ -8,6 +8,7 @@
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/CustomPrimitiveData.h"
 #include "Renderer/MaterialTypes.h"
+#include "MaterialSampleColorSpace.h"
 
 namespace Lumina
 {
@@ -218,9 +219,13 @@ namespace Lumina
         // Texture operations
         void DefineTextureSample(const FString& ID);
         void TextureSample(const FString& ID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node = nullptr,
-                           FStringView SamplerName = "SAMPLER_LINEAR_WRAP");
+                           FStringView SamplerName = "SAMPLER_LINEAR_WRAP", EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
         void TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input,
-                                    CEdGraphNode* Node = nullptr, FStringView SamplerName = "SAMPLER_LINEAR_WRAP");
+                                    CEdGraphNode* Node = nullptr, FStringView SamplerName = "SAMPLER_LINEAR_WRAP",
+                                    EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
+
+        // Converts a sample already written to ID into the color space asked for, given how the texture was cooked.
+        void ApplySampleColorSpace(const FString& ID, const CTexture* Texture, EMaterialSampleColorSpace ColorSpace);
 
         // Samples one sprite of an atlas, mapping UV 0 to 1 across that sprite's rectangle on the sheet.
         void AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input,
@@ -580,8 +585,8 @@ namespace Lumina
         // False after declaring ID as the neutral value and reporting why the texture cannot be sampled.
         bool CheckSampledTexture(const FString& ID, CTexture* Texture, CEdGraphNode* Node);
 
-        void SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName);
-        void RebuildNormalMapZ(const FString& ID, const CTexture* Texture);
+        void SampleTexture2D(const FString& ID, CTexture* Texture, const FInputValue& UVValue, CEdGraphNode* Node, FStringView SamplerName,
+                             EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
 
         EMaterialInputType DetermineResultType(EMaterialInputType A, EMaterialInputType B, bool IsComponentWise = true);
 

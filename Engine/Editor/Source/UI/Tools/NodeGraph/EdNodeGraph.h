@@ -124,6 +124,9 @@ namespace Lumina
         // The node carrying this id, or null.
         CEdGraphNode* FindNode(int64 InNodeID) const;
 
+        // Takes the widget's rect in canvas units, as the node body measured it, and opens the popup under it.
+        void OpenNodeBodyPopup(CEdGraphNode* Node, const ImRect& CanvasRect);
+
         // Override for type-aware matching; the default takes the first opposite-direction pin the schema accepts.
         virtual CEdNodeGraphPin* FindAutoConnectPin(CEdGraphNode* NewNode, CEdNodeGraphPin* SourcePin) const;
 
@@ -466,6 +469,9 @@ namespace Lumina
 
         // What each context menu was opened on, since a popup outlives the frame that spawned it.
         int64          ContextMenuNodeID = 0;
+        int64          BodyPopupNodeID   = 0;
+        ImRect         BodyPopupRect;
+        bool           bBodyPopupRequested = false;
         uint32         ContextMenuPinID  = 0;
         uint64         ContextMenuLinkID = 0;
         uint32         ContextMenuTieID  = 0;

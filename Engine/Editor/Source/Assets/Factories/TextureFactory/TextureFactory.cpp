@@ -1161,6 +1161,11 @@ namespace Lumina
         return Format == EFormat::R32_FLOAT || Format == EFormat::RG32_FLOAT || Format == EFormat::RGB32_FLOAT || Format == EFormat::RGBA32_FLOAT;
     }
 
+    static bool IsSixteenBitSourceFormat(EFormat Format)
+    {
+        return Format == EFormat::R16_UNORM || Format == EFormat::RG16_UNORM || Format == EFormat::RGBA16_UNORM;
+    }
+
     // The first channel at the source's own precision, so a 16-bit or float heightmap keeps its steps.
     static bool ReadFirstChannel(const Import::Textures::FTextureImportResult& Source, TVector<float>& Out)
     {
@@ -1641,7 +1646,7 @@ namespace Lumina
         return CookTexturePixels(Texture, Pixels, Source.Dimensions, Texture->ColorSpace, EncodeThreads, bCreateGPUResource);
     }
 
-    ETextureColorSpace CTextureFactory::ClassifyColorSpaceByFilename(FStringView Path)
+    ETextureColorSpace CTextureFactory::ClassifyColorSpaceByFilename(FStringView Path, bool bSixteenBitSource)
     {
         FString Stem(Path.GetData(), Path.Len());
 
@@ -1682,6 +1687,11 @@ namespace Lumina
             EndsWith("_m") || EndsWith("_metal") || EndsWith("_metallic") ||
             EndsWith("_ao") || EndsWith("_occ") || EndsWith("_occlusion") ||
             EndsWith("_h") || EndsWith("_height") || EndsWith("_disp") || EndsWith("_displacement"))
+            return ETextureColorSpace::Linear;
+
+        const bool bNamedAsColor = EndsWith("_basecolor") || EndsWith("_albedo") || EndsWith("_diffuse") || EndsWith("_diff") ||
+            EndsWith("_color") || EndsWith("_col") || EndsWith("_d") || EndsWith("_emissive") || EndsWith("_emission");
+        if (bSixteenBitSource && !bNamedAsColor)
             return ETextureColorSpace::Linear;
 
         return ETextureColorSpace::SRGB;
@@ -2056,7 +2066,7 @@ namespace Lumina
         // A new texture starts as SRGB rather than Auto, so an Auto request classifies by filename unconditionally.
         Texture->ColorSpace = Request.ColorSpace != ETextureColorSpace::Auto
             ? Request.ColorSpace
-            : ClassifyColorSpaceByFilename(*SourcePath);
+            : ClassifyColorSpaceByFilename(*SourcePath, IsSixteenBitSourceFormat(Result.Format));
 
         // Float-source data must take the Environment path; Basis would silently corrupt it.
         if (IsFloatSourceFormat(Result.Format) && Texture->CompressionSettings != ETextureCompressionSettings::HalfFloat)
@@ -2295,7 +2305,7 @@ namespace Lumina
         // Auto resolves like a fresh import would.
         if (Texture->ColorSpace == ETextureColorSpace::Auto)
         {
-            Texture->ColorSpace = ClassifyColorSpaceByFilename(Texture->SourcePath);
+            Texture->ColorSpace = ClassifyColorSpaceByFilename(Texture->SourcePath, IsSixteenBitSourceFormat(Source.Format));
         }
 
         // Float-source data must stay on the Environment path even if the user changed ColorSpace.

@@ -5,9 +5,37 @@
 #include "Core/Object/Cast.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "Containers/StringFormat.h"
+#include "Tools/UI/ImGui/EditorColors.h"
+#include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiFonts.h"
+#include "UI/Tools/NodeGraph/EdNodeGraph.h"
 
 namespace Lumina
 {
+    static const char* SampleColorSpaceLabel(EMaterialSampleColorSpace ColorSpace)
+    {
+        switch (ColorSpace)
+        {
+            case EMaterialSampleColorSpace::SRGB:      return "sRGB";
+            case EMaterialSampleColorSpace::Linear:    return "Linear";
+            case EMaterialSampleColorSpace::NormalMap: return "Normal map";
+            default:                                   return "From texture";
+        }
+    }
+
+    static const char* TextureColorSpaceLabel(ETextureColorSpace ColorSpace)
+    {
+        switch (ColorSpace)
+        {
+            case ETextureColorSpace::SRGB:        return "sRGB";
+            case ETextureColorSpace::NormalMap:   return "Normal map";
+            case ETextureColorSpace::PackedData:  return "Packed";
+            case ETextureColorSpace::Environment: return "HDR";
+            default:                              return "Linear";
+        }
+    }
+
     // GlobalRHI.slang is the third copy of this ordering and has no compile-time link to these.
     static_assert((uint32)EMaterialSampler::LinearWrap   == (uint32)RHI::EStockSampler::LinearWrap);
     static_assert((uint32)EMaterialSampler::LinearClamp  == (uint32)RHI::EStockSampler::LinearClamp);
@@ -117,11 +145,11 @@ namespace Lumina
 
         if (bDynamic && !ParameterName.IsNone())
         {
-            Compiler.TextureSampleParameter(FullName, ParameterName, Texture.Get(), UV, this, MaterialSamplerToSlang(Resolved));
+            Compiler.TextureSampleParameter(FullName, ParameterName, Texture.Get(), UV, this, MaterialSamplerToSlang(Resolved), ColorSpace);
         }
         else
         {
-            Compiler.TextureSample(FullName, Texture.Get(), UV, this, MaterialSamplerToSlang(Resolved));
+            Compiler.TextureSample(FullName, Texture.Get(), UV, this, MaterialSamplerToSlang(Resolved), ColorSpace);
         }
     }
 
@@ -136,6 +164,68 @@ namespace Lumina
         if (Texture.IsValid() && Texture->GetResourceID() >= 0 && !Texture->IsA<CTextureArray>())
         {
             ImGuiX::TextureImage(Texture.Get(), ImVec2(126.0f, 126.f));
+        }
+
+        DrawColorSpacePill();
+    }
+
+    void CMaterialExpression_TextureSample::DrawColorSpacePill()
+    {
+        const bool bOverridden = ColorSpace != EMaterialSampleColorSpace::FromTexture;
+        const char* Name = bOverridden ? SampleColorSpaceLabel(ColorSpace)
+            : Texture.IsValid() ? TextureColorSpaceLabel(Texture->ColorSpace) : "Auto";
+        const FString Label = Format(LE_ICON_CIRCLE_HALF_FULL " {} " LE_ICON_CHEVRON_DOWN, Name);
+
+        ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Small);
+        const ImVec2 Padding(7.0f, 2.0f);
+        const ImVec2 TextSize = ImGui::CalcTextSize(*Label);
+        const ImVec2 Size(TextSize.x + Padding.x * 2.0f, TextSize.y + Padding.y * 2.0f);
+
+        const bool bClicked = ImGui::InvisibleButton("##ColorSpace", Size);
+        const bool bHovered = ImGui::IsItemHovered();
+        const ImVec2 Min = ImGui::GetItemRectMin();
+        const ImVec2 Max = ImGui::GetItemRectMax();
+
+        // An override is tinted so a material that reads a texture against its import stands out on the canvas.
+        const ImVec4 Tint = bOverridden ? EditorColors::Accent() : EditorColors::TextDim();
+        const float  Fill = bHovered ? 0.28f : 0.14f;
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        DrawList->AddRectFilled(Min, Max, EditorColors::U32(EditorColors::WithAlpha(Tint, Fill)), Size.y * 0.5f);
+        DrawList->AddRect(Min, Max, EditorColors::U32(EditorColors::WithAlpha(Tint, bOverridden ? 0.55f : 0.25f)), Size.y * 0.5f);
+        DrawList->AddText(ImVec2(Min.x + Padding.x, Min.y + Padding.y),
+            EditorColors::U32(bOverridden ? EditorColors::Lighten(Tint, 0.15f) : EditorColors::TextDim()), *Label);
+        ImGuiX::Font::PopFont();
+
+        if (bClicked)
+        {
+            RequestBodyPopup();
+        }
+        if (bHovered && GetOwningGraph() != nullptr)
+        {
+            GetOwningGraph()->GetEditor().SetTooltip(bOverridden
+                ? Format("Reads the texture as {}, overriding its import as {}.", Name,
+                    Texture.IsValid() ? TextureColorSpaceLabel(Texture->ColorSpace) : "unknown")
+                : FString("Reads the texture as it was imported. Click to override."));
+        }
+    }
+
+    void CMaterialExpression_TextureSample::DrawBodyPopup()
+    {
+        ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Small);
+        ImGui::TextDisabled("Read texture as");
+        ImGuiX::Font::PopFont();
+        ImGui::Separator();
+
+        constexpr EMaterialSampleColorSpace Choices[] = { EMaterialSampleColorSpace::FromTexture, EMaterialSampleColorSpace::SRGB,
+            EMaterialSampleColorSpace::Linear, EMaterialSampleColorSpace::NormalMap };
+        for (EMaterialSampleColorSpace Choice : Choices)
+        {
+            const char* Imported = Choice == EMaterialSampleColorSpace::FromTexture && Texture.IsValid() ? TextureColorSpaceLabel(Texture->ColorSpace) : nullptr;
+            if (ImGui::MenuItem(SampleColorSpaceLabel(Choice), Imported, Choice == ColorSpace) && Choice != ColorSpace)
+            {
+                ColorSpace = Choice;
+                NotifyValueEdited();
+            }
         }
     }
 

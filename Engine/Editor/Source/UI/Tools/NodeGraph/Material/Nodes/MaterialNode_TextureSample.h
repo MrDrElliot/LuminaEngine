@@ -55,6 +55,8 @@ namespace Lumina
         void SetNodeValue(void* Value) override;
         void DrawNodeBody() override;
         void DrawContextMenu() override;
+        void DrawBodyPopup() override;
+        void DrawColorSpacePill();
 
         /** The texture asset to sample in this node. */
         PROPERTY(Editable, Category = "Texture")
@@ -71,6 +73,10 @@ namespace Lumina
         // FromTexture reads the asset's Filter/AddressMode at COMPILE time; changing them needs a recompile.
         PROPERTY(Editable, Category = "Texture")
         EMaterialSampler Sampler = EMaterialSampler::FromTexture;
+
+        // Reads the texture as this color space whatever it was imported as, so a mislabeled import is fixed here.
+        PROPERTY(Editable, Category = "Texture")
+        EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture;
 
         CMaterialInput* UV = nullptr;
     };
