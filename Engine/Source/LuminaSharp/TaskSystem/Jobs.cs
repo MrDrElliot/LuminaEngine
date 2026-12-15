@@ -46,7 +46,7 @@ public static unsafe partial class Jobs
     // Wraps Tasks.Run so a using block releases the native handle rather than the caller remembering.
     public static FJobHandle Run(Action Body)
     {
-        return new FJobHandle(Tasks.Run(ScriptCallback.Of(Body), PriorityNormal));
+        return new FJobHandle(Tasks.Run(Body, PriorityNormal));
     }
 }
 

@@ -447,7 +447,7 @@ namespace Lumina
         return Registry.TryGet<ECS::Write<SCameraComponent>>(GetActiveCameraEntity(Registry));
     }
 
-    uint32 CCameraSystem::PlayCameraShake(ECS::FRegistry& Registry, const SCameraShakeParams& Params)
+    SCameraShakeHandle CCameraSystem::PlayCameraShake(ECS::FRegistry& Registry, const SCameraShakeParams& Params)
     {
         SCameraGlobalState& State = Registry.Ctx().Get<SCameraGlobalState>();
 
@@ -472,19 +472,19 @@ namespace Lumina
         }
 
         State.Shakes.Add(S);
-        return S.Handle;
+        return SCameraShakeHandle{ S.Handle };
     }
 
-    void CCameraSystem::StopCameraShake(ECS::FRegistry& Registry, uint32 Handle)
+    void CCameraSystem::StopCameraShake(ECS::FRegistry& Registry, SCameraShakeHandle Handle)
     {
-        if (Handle == 0)
+        if (!Handle.IsValid())
         {
             return;
         }
         SCameraGlobalState& State = Registry.Ctx().Get<SCameraGlobalState>();
         for (FCameraShakeInstance& S : State.Shakes)
         {
-            if (S.Handle == Handle)
+            if (S.Handle == Handle.Id)
             {
                 // Turn a (possibly looping) shake into one that ends after its blend-out, for a smooth stop.
                 S.Duration = S.Elapsed + S.BlendOutTime;

@@ -110,7 +110,7 @@ public static class GameTask
         Lumina.CWorld World = Engine.World;
         FPending<bool> Pending = new(World);
         Pending.CancelOn(Token);
-        ulong Wait = Start(World, ScriptCallback.OfInt(Completed =>
+        ulong Wait = Start(World, ScriptCallback.Of<int>(Completed =>
         {
             if (Completed != 0)
             {
@@ -122,6 +122,23 @@ public static class GameTask
             }
         }));
         Pending.WaitOn(World, Wait);
+        return Pending.Source.Task;
+    }
+
+    // Awaits a native callback that fires once, resuming with the value it hands over in the caller's context.
+    public static Task<T> FromCallback<T>(Action<SScriptCallback> Start) where T : unmanaged
+    {
+        FPending<T> Pending = new(Engine.InWorld ? Engine.World : null);
+        Pending.CancelOn(default);
+        Start(ScriptCallback.Of<T>(Pending.Settle));
+        return Pending.Source.Task;
+    }
+
+    public static Task FromCallback(Action<SScriptCallback> Start)
+    {
+        FPending<bool> Pending = new(Engine.InWorld ? Engine.World : null);
+        Pending.CancelOn(default);
+        Start(ScriptCallback.Of(() => Pending.Settle(true)));
         return Pending.Source.Task;
     }
 

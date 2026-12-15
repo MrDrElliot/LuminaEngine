@@ -53,6 +53,25 @@ internal sealed class ActionClosure : ScriptClosure
     }
 }
 
+internal sealed unsafe class ValueClosure<T> : ScriptClosure where T : unmanaged
+{
+    private readonly Action<T> Handler;
+
+    public ValueClosure(Action<T> Handler)
+    {
+        this.Handler = Handler;
+    }
+
+    public override ulong Invoke(ulong Payload)
+    {
+        if (Payload != 0)
+        {
+            Handler(*(T*)Payload);
+        }
+        return 0;
+    }
+}
+
 // Builds the SScriptCallback a reflected native function takes. Native decides whether it fires once or repeatedly.
 public static class ScriptCallback
 {
@@ -64,22 +83,12 @@ public static class ScriptCallback
         return Bind(new ActionClosure(Handler));
     }
 
-    // The payload is the entity the operation produced, or the null entity when it produced none.
-    public static SScriptCallback Of(Action<FEntity> Handler)
+    // A float, an int or an entity arrives packed in the payload, and any other value by its address for the length of the call.
+    public static SScriptCallback Of<T>(Action<T> Handler) where T : unmanaged
     {
-        return Bind(new ActionClosure(Handler));
-    }
-
-    // The payload is a float packed by Scripting::PackFloatPayload, such as a tween's value.
-    public static SScriptCallback OfFloat(Action<float> Handler)
-    {
-        return Bind(new ActionClosure(Handler));
-    }
-
-    // The payload is a count or an index, such as a tween's completed loops.
-    public static SScriptCallback OfInt(Action<int> Handler)
-    {
-        return Bind(new ActionClosure(Handler));
+        return typeof(T) == typeof(float) || typeof(T) == typeof(int) || typeof(T) == typeof(FEntity)
+            ? Bind(new ActionClosure(Handler))
+            : Bind(new ValueClosure<T>(Handler));
     }
 
     public static SScriptCallback Bind(ScriptClosure Closure)

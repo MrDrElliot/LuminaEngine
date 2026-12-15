@@ -167,6 +167,8 @@ namespace LuminaSharp
         entry ??= "LuminaSharp_" + method.Name;
 
         SymbolDisplayFormat fq = SymbolDisplayFormat.FullyQualifiedFormat;
+        // The signature keeps the declaration's nullable annotations, which every other use of a type must drop.
+        SymbolDisplayFormat sigFq = fq.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
         var nativeTypes = new List<string>();
         var callArgs = new List<string>();
@@ -202,7 +204,7 @@ namespace LuminaSharp
             IParameterSymbol p = method.Parameters[i];
             string name = p.Name;
             string typeFq = p.Type.ToDisplayString(fq);
-            sigParams.Add($"{typeFq} {name}");
+            sigParams.Add($"{p.Type.ToDisplayString(sigFq)} {name}");
 
             // A span crosses as its pinned element pointer followed by its length.
             if (TryGetSpanElement(p.Type, fq, out string spanElem))
@@ -303,7 +305,7 @@ namespace LuminaSharp
         else if (ScriptPropertyClassifier.IsNativeObject(method.ReturnType))
         {
             nativeRefRetType = method.ReturnType.ToDisplayString(fq);
-            retCs = nativeRefRetType + "?";
+            retCs = method.ReturnType.ToDisplayString(sigFq);
             nativeRefReturn = true;
             nativeTypes.Add("global::System.IntPtr");
         }
@@ -488,6 +490,11 @@ namespace LuminaSharp
                 string build = handleReturnBuild.Length > 0
                     ? handleReturnBuild
                     : "global::LuminaSharp.Wrapper<" + nativeRefRetType + ">." + (handsOverReturn ? "ForHandedReference" : "ForObject") + "(__p)";
+                // A declaration without ? promises native never returns null, as a NotNull binding does.
+                if (method.ReturnType.IsReferenceType && method.ReturnType.NullableAnnotation == NullableAnnotation.NotAnnotated)
+                {
+                    build += "!";
+                }
 
                 return pad + "global::System.IntPtr __p = " + field + "(" + coreArgs + ");\n"
                      + pad + "return " + build + ";\n";

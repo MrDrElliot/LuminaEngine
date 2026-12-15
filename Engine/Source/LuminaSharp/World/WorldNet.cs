@@ -7,11 +7,11 @@ public unsafe partial class CWorld
     public bool IsServer => IsNetServer();
 
     /// True on a connected client.
-    public bool IsClient => GetNetMode() == ENetMode.Client;
+    public bool IsClient => NetMode == ENetMode.Client;
 
     /// True when the world is not networked at all.
-    public bool IsStandalone => GetNetMode() == ENetMode.Standalone;
+    public bool IsStandalone => NetMode == ENetMode.Standalone;
 
     /// True when running as either a client or a server.
-    public bool IsNetworked => GetNetMode() != ENetMode.Standalone;
+    public bool IsNetworked => NetMode != ENetMode.Standalone;
 }

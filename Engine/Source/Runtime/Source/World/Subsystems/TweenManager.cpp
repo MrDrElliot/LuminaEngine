@@ -182,26 +182,24 @@ namespace Lumina
         FTweenState& State = Registry.Emplace<FTweenState>(Entity);
         State.Owner = Owner;
 
-        FTweenHandle Handle;
-        Handle.Handle = Entity;
-        return FTween(this, Handle);
+        return FTween(this, STweenHandle(Entity));
     }
 
-    FTweenManager::FTweenState* FTweenManager::Find(FTweenHandle Handle)
+    FTweenManager::FTweenState* FTweenManager::Find(STweenHandle Handle)
     {
-        if (!Handle.IsValid() || !Registry.IsValid(Handle.Handle))
+        if (!Handle.IsValid() || !Registry.IsValid(Handle.Entity()))
         {
             return nullptr;
         }
-        return Registry.TryGet<ECS::Write<FTweenState>>(Handle.Handle);
+        return Registry.TryGet<ECS::Write<FTweenState>>(Handle.Entity());
     }
 
-    const FTweenManager::FTweenState* FTweenManager::Find(FTweenHandle Handle) const
+    const FTweenManager::FTweenState* FTweenManager::Find(STweenHandle Handle) const
     {
         return const_cast<FTweenManager*>(this)->Find(Handle);
     }
 
-    void FTweenManager::Kill(FTweenHandle Handle)
+    void FTweenManager::Kill(STweenHandle Handle)
     {
         FTweenState* State = Find(Handle);
         if (State == nullptr)
@@ -214,10 +212,10 @@ namespace Lumina
             State->bPendingKill = true;
             return;
         }
-        Registry.Destroy(Handle.Handle);
+        Registry.Destroy(Handle.Entity());
     }
 
-    void FTweenManager::Complete(FTweenHandle Handle)
+    void FTweenManager::Complete(STweenHandle Handle)
     {
         FTweenState* State = Find(Handle);
         if (State == nullptr || State->bPendingKill)
@@ -236,9 +234,9 @@ namespace Lumina
         FinishNow(*State);
         bTicking = false;
 
-        FTweenState& Finished = Registry.Get<ECS::Write<FTweenState>>(Handle.Handle);
+        FTweenState& Finished = Registry.Get<ECS::Write<FTweenState>>(Handle.Entity());
         TFunction<void()> Callback = Finished.bPendingKill ? TFunction<void()>() : Move(Finished.FinishedCallback);
-        Registry.Destroy(Handle.Handle);
+        Registry.Destroy(Handle.Entity());
         if (Callback)
         {
             Callback();
@@ -250,13 +248,13 @@ namespace Lumina
         Registry.Clear();
     }
 
-    bool FTweenManager::IsRunning(FTweenHandle Handle) const
+    bool FTweenManager::IsRunning(STweenHandle Handle) const
     {
         const FTweenState* State = Find(Handle);
         return State != nullptr && !State->bPendingKill;
     }
 
-    void FTweenManager::PushTweener(FTweenHandle Handle, FTweener&& Tweener)
+    void FTweenManager::PushTweener(STweenHandle Handle, FTweener&& Tweener)
     {
         FTweenState* State = Find(Handle);
         if (State == nullptr)
@@ -276,7 +274,7 @@ namespace Lumina
         State->bParallelPending = false;
     }
 
-    FTweenManager::FTweener* FTweenManager::LastTweener(FTweenHandle Handle)
+    FTweenManager::FTweener* FTweenManager::LastTweener(STweenHandle Handle)
     {
         FTweenState* State = Find(Handle);
         if (State == nullptr || State->Steps.IsEmpty() || State->Steps.Last().Tweeners.IsEmpty())

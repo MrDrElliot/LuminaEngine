@@ -62,7 +62,7 @@ public static class Avoidance
     /// How far avoidance pushed the agent off its intended course, in meters per second. Useful for driving a lean or a sidestep animation.
     public static float GetAvoidanceMagnitude(CWorld World, FEntity Agent)
     {
-        return World.TryGetComponent<SRVOAgentComponent>(Agent) is { } Avoid ? Avoid.Get().GetAvoidanceMagnitude() : 0.0f;
+        return World.TryGetComponent<SRVOAgentComponent>(Agent) is { } Avoid ? Avoid.Get().AvoidanceMagnitude : 0.0f;
     }
 
     /// The velocity the agent is actually taking this frame, after avoidance.

@@ -43,6 +43,8 @@
 #include "World/World.h"
 #include "World/Subsystems/SpawnSubsystem.h"
 #include "World/Subsystems/TweenManager.h"
+#include "World/Subsystems/TimerManager.h"
+#include "World/Subsystems/TimerSubsystem.h"
 
 using namespace Lumina;
 
@@ -2032,6 +2034,50 @@ TEST_F(FFrameMarshalTest, ScriptTweenBuilderDrivesEveryStepKind)
     EXPECT_NEAR(Registry.Get<SBuoyancyComponent>(Entity).Buoyancy, 2.0f, 1e-3f);
     EXPECT_NEAR(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetScale().x, 1.0f, 1e-3f) << "the punch settles";
     EXPECT_NEAR(Value[2], 0.0f, 1e-3f);
+}
+
+// A script passes a method or a lambda straight to SetTimer, and both fire on world time.
+TEST_F(FFrameMarshalTest, ScriptTimersTakeMethodsAndLambdas)
+{
+    using FSetFn = uint32(*)(void*);
+    using FReadFn = void(*)(int32*, int32*);
+    auto* Set = (FSetFn)DotNet::ResolveManagedExport("Test_TimerFromMethods");
+    auto* Read = (FReadFn)DotNet::ResolveManagedExport("Test_TimerRead");
+    ASSERT_NE(Set, nullptr);
+    ASSERT_NE(Read, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ScriptTimerWorld"), FGuid::New(), OF_Transient));
+    CTimerSubsystem* Timers = World->GetTimers();
+    FTimerManager& Manager = Timers->GetTimerManager();
+    STimerHandle Repeating;
+    Repeating.Id = Set(World.Get());
+
+    auto Advance = [&](int32 Steps)
+    {
+        for (int32 i = 0; i < Steps; ++i)
+        {
+            Manager.Tick(0.1f);
+            Manager.FireDue();
+        }
+    };
+
+    int32 OneShots = 0;
+    int32 Repeats = 0;
+    Advance(3);
+    Read(&OneShots, &Repeats);
+    EXPECT_EQ(OneShots, 1);
+    EXPECT_EQ(Repeats, 0);
+
+    Advance(13);
+    Read(&OneShots, &Repeats);
+    EXPECT_EQ(OneShots, 1) << "a one-shot fires once";
+    EXPECT_EQ(Repeats, 2) << "the first fire waits FirstDelay, then every Rate";
+
+    Timers->Clear(Repeating);
+    Advance(10);
+    Read(&OneShots, &Repeats);
+    EXPECT_EQ(Repeats, 2) << "a cleared timer stops";
 }
 
 // A C# struct cannot inherit, so a strategy is picked by the interface it implements and called through it.

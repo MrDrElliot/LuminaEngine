@@ -106,7 +106,10 @@ namespace Lumina::Reflection
     X(SuppressGCTransition,     Flag,  Script, "Skips the GC transition on the generated C# call. Only valid on a short leaf function that never calls back into managed code.") \
     X(NoSuppressGCTransition,   Flag,  Script, "Opts one function back out of a type-wide REFLECT(ScriptFastCalls).") \
     X(ScriptInternal,           Flag,  Script, "Binds the generated C# method as internal, for plumbing only a typed C# helper calls.") \
-    X(ScriptProperty,          Either, Script, "Binds a getter that takes nothing as a C# read-only property, named by the value or by the function name without Get, and keeps the method internal.")
+    X(ScriptProperty,          Either, Script, "Binds a getter that takes nothing as a C# read-only property, named by the value or by the function name without Get, and keeps the method internal.") \
+    X(NotNull,                  Flag,  Script, "The function never returns null, so C# types its object return without ?.") \
+    X(Awaitable,                Flag,  Script, "Its one SScriptCallback fires exactly once, so C# also gets a version without it that returns a Task to await.") \
+    X(CallbackArg,              Value, Script, "What the C# delegate overload of an SScriptCallback parameter receives, such as float, int, FEntity or FVector3. Without it the delegate takes nothing.")
 
     // Injected by the scripting layer at runtime, never authored in a macro, so validation skips them.
 #define LUMINA_RUNTIME_INJECTED_METADATA(X) \

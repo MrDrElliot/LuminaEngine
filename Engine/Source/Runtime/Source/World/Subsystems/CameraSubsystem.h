@@ -47,14 +47,14 @@ namespace Lumina
 
         /** Returns a handle to stop the shake with. Several shakes sum on the rendered view. */
         FUNCTION()
-        uint32 PlayShake(SCameraShakeParams Params);
+        SCameraShakeHandle PlayShake(SCameraShakeParams Params);
 
         /** An impact or explosion kick, where Intensity near one is a light bump and five a heavy blast. */
         FUNCTION()
-        uint32 PlayImpactShake(float Intensity, float Duration = 0.4f);
+        SCameraShakeHandle PlayImpactShake(float Intensity, float Duration = 0.4f);
 
         FUNCTION()
-        void StopShake(uint32 ShakeHandle);
+        void StopShake(SCameraShakeHandle Shake);
 
         FUNCTION()
         void StopAllShakes();

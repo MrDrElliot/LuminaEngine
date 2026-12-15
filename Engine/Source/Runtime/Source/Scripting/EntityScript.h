@@ -70,11 +70,11 @@ namespace Lumina
         virtual void OnTraveled() {}
         
         // The entity this script is attached to, valid from OnAttach on.
-        FUNCTION()
+        FUNCTION(ScriptInternal)
         ECS::FEntity GetOwningEntity() const { return OwningEntity; }
 
         // The world this script's entity lives in, or null for a bare registry with no world.
-        FUNCTION()
+        FUNCTION(ScriptInternal, NotNull)
         CWorld* GetWorld() const { return OwningWorld; }
 
         FUNCTION()

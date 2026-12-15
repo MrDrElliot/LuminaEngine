@@ -14,6 +14,20 @@ namespace Lumina
 {
     struct FPropertyChangedEvent;
 
+    // Names a playing camera shake, so it can be stopped with a blend out.
+    REFLECT()
+    struct RUNTIME_API SCameraShakeHandle
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Hidden)
+        uint32 Id = 0;
+
+        bool IsValid() const { return Id != 0; }
+
+        bool operator==(const SCameraShakeHandle& Other) const { return Id == Other.Id; }
+    };
+
     class CMaterialInterface;
 
     // Interpolation curve for blending the active camera, mapped by EvaluateCameraBlend.

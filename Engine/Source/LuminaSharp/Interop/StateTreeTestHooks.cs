@@ -48,7 +48,7 @@ internal static unsafe class StateTreeTestHooks
     {
         ref SStateTreeComponent Tree = ref Unsafe.AsRef<SStateTreeComponent>((void*)Component);
         Out[0] = Tree.IsRunning() ? 1 : 0;
-        Out[1] = Tree.GetActiveState() == Interop.GetString(State, StateLength) ? 1 : 0;
+        Out[1] = Tree.ActiveState == Interop.GetString(State, StateLength) ? 1 : 0;
         Out[2] = -1;
         if (Tree.TryGetParameters<SStateTreeTestParameters>() is { } Parameters)
         {

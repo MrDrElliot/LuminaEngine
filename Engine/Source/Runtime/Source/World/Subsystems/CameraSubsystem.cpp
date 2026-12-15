@@ -78,15 +78,15 @@ namespace Lumina
         return View != nullptr ? View->ViewVolume.GetFOV() : 0.0f;
     }
 
-    uint32 CCameraSubsystem::PlayShake(SCameraShakeParams Params)
+    SCameraShakeHandle CCameraSubsystem::PlayShake(SCameraShakeParams Params)
     {
         CWorld* World = GetWorld();
         return World != nullptr
             ? CCameraSystem::PlayCameraShake(World->GetEntityRegistry(), Params)
-            : 0;
+            : SCameraShakeHandle{};
     }
 
-    uint32 CCameraSubsystem::PlayImpactShake(float Intensity, float Duration)
+    SCameraShakeHandle CCameraSubsystem::PlayImpactShake(float Intensity, float Duration)
     {
         CWorld* World = GetWorld();
         SCameraShakeParams Params;
@@ -99,12 +99,12 @@ namespace Lumina
         return PlayShake(Params);
     }
 
-    void CCameraSubsystem::StopShake(uint32 ShakeHandle)
+    void CCameraSubsystem::StopShake(SCameraShakeHandle Shake)
     {
         CWorld* World = GetWorld();
         if (World != nullptr)
         {
-            CCameraSystem::StopCameraShake(World->GetEntityRegistry(), ShakeHandle);
+            CCameraSystem::StopCameraShake(World->GetEntityRegistry(), Shake);
         }
     }
 

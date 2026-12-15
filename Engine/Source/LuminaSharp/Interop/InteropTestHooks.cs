@@ -509,7 +509,7 @@ internal static unsafe class InteropTestHooks
     {
         CallbackPayload = 0xFFFFFFFFUL;
         CallbackRuns = 0;
-        return ScriptCallback.OfFloat((float Value) =>
+        return ScriptCallback.Of((float Value) =>
         {
             CallbackPayload = (ulong)(long)(Value * 1000.0f);
             ++CallbackRuns;
@@ -1360,7 +1360,7 @@ internal static unsafe class InteropTestHooks
             Failures |= 2;
         }
         Target.FindOrAddExtension<Lumina.SInteropTestDerivedExtension>();
-        if (Target.GetExtensionCount() != 1)
+        if (Target.ExtensionCount != 1)
         {
             Failures |= 4;
         }
@@ -1487,6 +1487,31 @@ internal static unsafe class InteropTestHooks
         OutValue[2] = TweenValue.Z;
         *OutFinished = TweenFinished;
         *OutLoops = TweenLoops;
+    }
+
+    private static int TimerOneShots;
+    private static int TimerRepeats;
+
+    private static void CountOneShot() => ++TimerOneShots;
+
+    // Sets timers by passing a method and a lambda straight to SetTimer, the way gameplay scripts write it.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static uint Test_TimerFromMethods(IntPtr World)
+    {
+        var Target = new Lumina.CWorld(World);
+        TimerOneShots = 0;
+        TimerRepeats = 0;
+        Target.Timers.SetTimer(0.2f, CountOneShot);
+        return Target.Timers.SetTimer(0.5f, () => ++TimerRepeats, bLoop: true, FirstDelay: 1.0f).Id;
+    }
+
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static void Test_TimerRead(int* OutOneShots, int* OutRepeats)
+    {
+        *OutOneShots = TimerOneShots;
+        *OutRepeats = TimerRepeats;
     }
 
     // Reads what native queued through fresh readers, then sends three script pings for the next hook to read back.

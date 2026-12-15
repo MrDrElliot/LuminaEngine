@@ -28,24 +28,13 @@ namespace Lumina
         NODISCARD inline FQuat Lerp(const FQuat& A, const FQuat& B, float Alpha) { return Math::Slerp(A, B, Alpha); }
     }
 
-    /** Survives the tween it names; a stale one reports false from IsRunning rather than dangling. */
-    struct FTweenHandle
-    {
-        ECS::FEntity Handle = ECS::NullEntity;
-
-        bool IsValid() const { return Handle != ECS::NullEntity; }
-        void Invalidate()    { Handle = ECS::NullEntity; }
-
-        bool operator==(const FTweenHandle& Other) const { return Handle == Other.Handle; }
-    };
-
     /** Fluent builder over one tween. Copyable, and safe to keep after the tween finishes. */
     class RUNTIME_API FTween
     {
     public:
 
         FTween() = default;
-        FTween(FTweenManager* InManager, FTweenHandle InHandle) : Manager(InManager), Handle(InHandle) {}
+        FTween(FTweenManager* InManager, STweenHandle InHandle) : Manager(InManager), Handle(InHandle) {}
 
         //~ Tweeners. Each starts a new sequential step unless Parallel() preceded it.
 
@@ -146,7 +135,7 @@ namespace Lumina
         NODISCARD float GetProgress() const;
         NODISCARD int32 GetCompletedLoops() const;
 
-        NODISCARD FTweenHandle GetHandle() const { return Handle; }
+        NODISCARD STweenHandle GetHandle() const { return Handle; }
 
     private:
 
@@ -158,7 +147,7 @@ namespace Lumina
         FTween& AddPropertyTweener(ECS::FEntity Entity, const CStruct* Component, FStringView Path, const T& Target, float Duration);
 
         FTweenManager* Manager = nullptr;
-        FTweenHandle   Handle;
+        STweenHandle   Handle;
     };
 
     /** Per-world tween runner, advanced once per frame by CTweenSystem. */
@@ -175,11 +164,11 @@ namespace Lumina
         /** Killed automatically when Owner dies, which is what a gameplay tween almost always wants. */
         NODISCARD FTween CreateForEntity(ECS::FEntity Owner);
 
-        void Kill(FTweenHandle Handle);
-        void Complete(FTweenHandle Handle);
+        void Kill(STweenHandle Handle);
+        void Complete(STweenHandle Handle);
         void Clear();
 
-        NODISCARD bool IsRunning(FTweenHandle Handle) const;
+        NODISCARD bool IsRunning(STweenHandle Handle) const;
 
         NODISCARD bool HasTweens() const { return Registry.NumEntities() != 0; }
 
@@ -235,10 +224,10 @@ namespace Lumina
             TFunction<void(int32)> StepCallback;
         };
 
-        FTweenState* Find(FTweenHandle Handle);
-        const FTweenState* Find(FTweenHandle Handle) const;
-        FTweener*    LastTweener(FTweenHandle Handle);
-        void         PushTweener(FTweenHandle Handle, FTweener&& Tweener);
+        FTweenState* Find(STweenHandle Handle);
+        const FTweenState* Find(STweenHandle Handle) const;
+        FTweener*    LastTweener(STweenHandle Handle);
+        void         PushTweener(STweenHandle Handle, FTweener&& Tweener);
 
         /** Advances one tween, returning true once every pass has run. */
         bool AdvanceTween(FTweenState& State, float DeltaTime);

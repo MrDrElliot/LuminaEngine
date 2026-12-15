@@ -61,6 +61,20 @@ namespace Lumina::Physics
         Position = 2,   // Drive toward a target position (rad hinge, m slider) via the motor spring.
     };
 
+    // Names a constraint made through the physics subsystem, invalid when none was made.
+    REFLECT()
+    struct SConstraintHandle
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Hidden)
+        uint32 Id = 0;
+
+        bool IsValid() const { return Id != 0; }
+
+        bool operator==(const SConstraintHandle& Other) const { return Id == Other.Id; }
+    };
+
     // Frames are world space, and a body set to ECS::NullEntity is fixed to the world.
     REFLECT()
     struct SConstraintDesc

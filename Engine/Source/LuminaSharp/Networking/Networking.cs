@@ -39,7 +39,7 @@ public static class Networking
 
     public static bool IsClient => Engine.World.IsClient;
 
-    public static bool IsDedicatedServer => Engine.World.GetNetMode() == Lumina.ENetMode.DedicatedServer;
+    public static bool IsDedicatedServer => Engine.World.NetMode == Lumina.ENetMode.DedicatedServer;
 
     // A load-test client from -bots, which gameplay should drive itself and never draw for.
     public static bool IsBot => Engine.World.IsBotWorld();

@@ -261,58 +261,58 @@ namespace Lumina
         //~ Constraints. A body left as the null entity anchors that side to the world.
 
         FUNCTION()
-        uint32 CreateConstraint(Physics::SConstraintDesc Desc);
+        Physics::SConstraintHandle CreateConstraint(Physics::SConstraintDesc Desc);
 
         /** Welds the two bodies rigidly at their current relative pose. */
         FUNCTION()
-        uint32 CreateFixedConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreateFixedConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             float BreakForce = 0.0f);
 
         /** Ball and socket pinned at Pivot, which removes the three translation degrees of freedom. */
         FUNCTION()
-        uint32 CreatePointConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreatePointConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             FVector3 Pivot, float BreakForce = 0.0f);
 
         /** Holds PointA and PointB between the two distances. A negative limit means the current distance. */
         FUNCTION()
-        uint32 CreateDistanceConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreateDistanceConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             FVector3 PointA, FVector3 PointB, float MinDistance = -1.0f, float MaxDistance = -1.0f,
             float Frequency = 0.0f, float Damping = 0.0f, float BreakForce = 0.0f);
 
         /** Single axis hinge at Pivot. Angles are radians and only apply when bLimited is set. */
         FUNCTION()
-        uint32 CreateHingeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreateHingeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             FVector3 Pivot, FVector3 Axis, float MinAngle = 0.0f, float MaxAngle = 0.0f, bool bLimited = false,
             float MaxFrictionTorque = 0.0f, float MotorTorqueLimit = 0.0f, float MotorFrequency = 0.0f,
             float MotorDamping = 0.0f, float BreakForce = 0.0f);
 
         /** Prismatic slider along Axis. Distances are meters and only apply when bLimited is set. */
         FUNCTION()
-        uint32 CreateSliderConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreateSliderConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             FVector3 Pivot, FVector3 Axis, float MinDistance = 0.0f, float MaxDistance = 0.0f,
             bool bLimited = false, float MaxFrictionForce = 0.0f, float MotorForceLimit = 0.0f,
             float MotorFrequency = 0.0f, float MotorDamping = 0.0f, float BreakForce = 0.0f);
 
         /** Swing limited ball and socket, keeping B's twist axis within HalfConeAngle radians of A's. */
         FUNCTION()
-        uint32 CreateConeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+        Physics::SConstraintHandle CreateConeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
             FVector3 Pivot, FVector3 TwistAxis, float HalfConeAngle, float BreakForce = 0.0f);
 
         FUNCTION()
-        void DestroyConstraint(uint32 ConstraintID);
+        void DestroyConstraint(Physics::SConstraintHandle Constraint);
 
         FUNCTION()
-        void SetConstraintEnabled(uint32 ConstraintID, bool bEnabled);
+        void SetConstraintEnabled(Physics::SConstraintHandle Constraint, bool bEnabled);
 
         FUNCTION()
-        void SetConstraintMotor(uint32 ConstraintID, Physics::EConstraintMotorMode Mode,
+        void SetConstraintMotor(Physics::SConstraintHandle Constraint, Physics::EConstraintMotorMode Mode,
             float Target);
 
         FUNCTION()
-        bool IsConstraintBroken(uint32 ConstraintID);
+        bool IsConstraintBroken(Physics::SConstraintHandle Constraint);
 
         /** A hinge reports radians and a slider meters. Every other type reports zero. */
         FUNCTION()
-        float GetConstraintValue(uint32 ConstraintID);
+        float GetConstraintValue(Physics::SConstraintHandle Constraint);
     };
 }

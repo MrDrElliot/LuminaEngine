@@ -17,7 +17,7 @@ namespace Lumina
         {
             FScriptCallbackOwner            Callback;
             TWeakObjectPtr<CTimerSubsystem> Timers;
-            FTimerHandle                    Handle;
+            STimerHandle                    Handle;
 
             FManagedTimer(SScriptCallback InCallback, CTimerSubsystem* InTimers)
                 : Callback(InCallback)
@@ -41,11 +41,6 @@ namespace Lumina
         FTimerManager::FTimerCallback MakeCallback(const TSharedPtr<FManagedTimer>& Timer)
         {
             return [Timer]() { Timer->Callback.Invoke(0); };
-        }
-
-        FTimerHandle ToHandle(uint32 Timer)
-        {
-            return FTimerHandle{ ECS::FEntity::FromPacked(Timer) };
         }
     }
 
@@ -76,75 +71,74 @@ namespace Lumina
         }
     }
 
-    uint32 CTimerSubsystem::Schedule(ECS::FEntity Owner, float Rate, bool bLoop, float FirstDelay, SScriptCallback Callback)
+    STimerHandle CTimerSubsystem::Schedule(ECS::FEntity Owner, float Rate, bool bLoop, float FirstDelay, SScriptCallback Callback)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
         if (TimerManager == nullptr || !Callback.IsBound())
         {
             Scripting::ReleaseScriptCallback(Callback);
-            return (uint32)ECS::NullEntity;
+            return {};
         }
 
         TSharedPtr<FManagedTimer> Timer = MakeShared<FManagedTimer>(Callback, this);
 
-        const FTimerHandle Handle = Owner.IsNull()
+        const STimerHandle Handle = Owner.IsNull()
             ? TimerManager->SetTimer(Rate, MakeCallback(Timer), bLoop, FirstDelay)
             : TimerManager->SetTimerForEntity(Owner, Rate, MakeCallback(Timer), bLoop, FirstDelay);
 
         Timer->Handle = Handle;
-        return (uint32)Handle.Handle;
+        return Handle;
     }
 
-    uint32 CTimerSubsystem::SetTimer(float Rate, SScriptCallback OnFire, bool bLoop, float FirstDelay)
+    STimerHandle CTimerSubsystem::SetTimer(float Rate, SScriptCallback OnFire, bool bLoop, float FirstDelay)
     {
         return Schedule(ECS::NullEntity, Rate, bLoop, FirstDelay, OnFire);
     }
 
-    uint32 CTimerSubsystem::SetTimerForEntity(ECS::FEntity Owner, float Rate, SScriptCallback OnFire,
+    STimerHandle CTimerSubsystem::SetTimerForEntity(ECS::FEntity Owner, float Rate, SScriptCallback OnFire,
         bool bLoop, float FirstDelay)
     {
         if (Owner.IsNull())
         {
             Scripting::ReleaseScriptCallback(OnFire);
-            return (uint32)ECS::NullEntity;
+            return {};
         }
         return Schedule(Owner, Rate, bLoop, FirstDelay, OnFire);
     }
 
-    void CTimerSubsystem::Clear(uint32 Timer)
+    void CTimerSubsystem::Clear(STimerHandle Timer)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
         if (TimerManager != nullptr)
         {
-            FTimerHandle Handle = ToHandle(Timer);
-            TimerManager->ClearTimer(Handle);
+            TimerManager->ClearTimer(Timer);
         }
     }
 
-    bool CTimerSubsystem::IsActive(uint32 Timer)
+    bool CTimerSubsystem::IsActive(STimerHandle Timer)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
-        return TimerManager != nullptr && TimerManager->IsTimerActive(ToHandle(Timer));
+        return TimerManager != nullptr && TimerManager->IsTimerActive(Timer);
     }
 
-    float CTimerSubsystem::GetRemaining(uint32 Timer)
+    float CTimerSubsystem::GetRemaining(STimerHandle Timer)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
-        return TimerManager != nullptr ? TimerManager->GetTimerRemaining(ToHandle(Timer)) : 0.0f;
+        return TimerManager != nullptr ? TimerManager->GetTimerRemaining(Timer) : 0.0f;
     }
 
-    float CTimerSubsystem::GetElapsed(uint32 Timer)
+    float CTimerSubsystem::GetElapsed(STimerHandle Timer)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
-        return TimerManager != nullptr ? TimerManager->GetTimerElapsed(ToHandle(Timer)) : 0.0f;
+        return TimerManager != nullptr ? TimerManager->GetTimerElapsed(Timer) : 0.0f;
     }
 
-    void CTimerSubsystem::SetPaused(uint32 Timer, bool bPaused)
+    void CTimerSubsystem::SetPaused(STimerHandle Timer, bool bPaused)
     {
         FTimerManager* TimerManager = EnsureTimerManager();
         if (TimerManager != nullptr)
         {
-            TimerManager->SetTimerPaused(ToHandle(Timer), bPaused);
+            TimerManager->SetTimerPaused(Timer, bPaused);
         }
     }
 

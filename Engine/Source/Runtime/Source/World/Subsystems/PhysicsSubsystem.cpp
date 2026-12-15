@@ -592,13 +592,13 @@ namespace Lumina
         if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetSurfaceVelocity(Entity, Linear, Angular); }
     }
 
-    uint32 CPhysicsSubsystem::CreateConstraint(Physics::SConstraintDesc Desc)
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateConstraint(Physics::SConstraintDesc Desc)
     {
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
-        return Scene ? Scene->CreateConstraint(Desc) : 0;
+        return Scene ? Physics::SConstraintHandle{ Scene->CreateConstraint(Desc) } : Physics::SConstraintHandle{};
     }
 
-    uint32 CPhysicsSubsystem::CreateFixedConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateFixedConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         float BreakForce)
     {
         CWorld* World = GetWorld();
@@ -610,7 +610,7 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    uint32 CPhysicsSubsystem::CreatePointConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreatePointConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, float BreakForce)
     {
         CWorld* World = GetWorld();
@@ -623,7 +623,7 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    uint32 CPhysicsSubsystem::CreateDistanceConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateDistanceConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 PointA, FVector3 PointB, float MinDistance, float MaxDistance, float Frequency,
         float Damping, float BreakForce)
     {
@@ -643,7 +643,7 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    uint32 CPhysicsSubsystem::CreateHingeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateHingeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, FVector3 Axis, float MinAngle, float MaxAngle, bool bLimited, float MaxFrictionTorque,
         float MotorTorqueLimit, float MotorFrequency, float MotorDamping, float BreakForce)
     {
@@ -665,7 +665,7 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    uint32 CPhysicsSubsystem::CreateSliderConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateSliderConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, FVector3 Axis, float MinDistance, float MaxDistance, bool bLimited,
         float MaxFrictionForce, float MotorForceLimit, float MotorFrequency, float MotorDamping,
         float BreakForce)
@@ -688,7 +688,7 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    uint32 CPhysicsSubsystem::CreateConeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
+    Physics::SConstraintHandle CPhysicsSubsystem::CreateConeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, FVector3 TwistAxis, float HalfConeAngle, float BreakForce)
     {
         CWorld* World = GetWorld();
@@ -703,32 +703,32 @@ namespace Lumina
         return CreateConstraint(Desc);
     }
 
-    void CPhysicsSubsystem::DestroyConstraint(uint32 ConstraintID)
+    void CPhysicsSubsystem::DestroyConstraint(Physics::SConstraintHandle Constraint)
     {
-        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->DestroyConstraint(ConstraintID); }
+        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->DestroyConstraint(Constraint.Id); }
     }
 
-    void CPhysicsSubsystem::SetConstraintEnabled(uint32 ConstraintID, bool bEnabled)
+    void CPhysicsSubsystem::SetConstraintEnabled(Physics::SConstraintHandle Constraint, bool bEnabled)
     {
-        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetConstraintEnabled(ConstraintID, bEnabled); }
+        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetConstraintEnabled(Constraint.Id, bEnabled); }
     }
 
-    void CPhysicsSubsystem::SetConstraintMotor(uint32 ConstraintID,
+    void CPhysicsSubsystem::SetConstraintMotor(Physics::SConstraintHandle Constraint,
         Physics::EConstraintMotorMode Mode, float Target)
     {
-        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetConstraintMotor(ConstraintID, Mode, Target); }
+        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetConstraintMotor(Constraint.Id, Mode, Target); }
     }
 
-    bool CPhysicsSubsystem::IsConstraintBroken(uint32 ConstraintID)
+    bool CPhysicsSubsystem::IsConstraintBroken(Physics::SConstraintHandle Constraint)
     {
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
-        return Scene != nullptr && Scene->IsConstraintBroken(ConstraintID);
+        return Scene != nullptr && Scene->IsConstraintBroken(Constraint.Id);
     }
 
-    float CPhysicsSubsystem::GetConstraintValue(uint32 ConstraintID)
+    float CPhysicsSubsystem::GetConstraintValue(Physics::SConstraintHandle Constraint)
     {
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
-        return Scene ? Scene->GetConstraintValue(ConstraintID) : 0.0f;
+        return Scene ? Scene->GetConstraintValue(Constraint.Id) : 0.0f;
     }
 
     float CPhysicsSubsystem::GetMass(ECS::FEntity Entity)

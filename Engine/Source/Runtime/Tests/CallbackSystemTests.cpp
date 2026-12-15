@@ -189,3 +189,22 @@ TEST(CallbackSystems, SequencePlayersAdvanceAtTheFlush)
     Fixture.Tick(EUpdateStage::PrePhysics);
     EXPECT_FALSE(Fixture.Registry->Get<SSequencePlayerComponent>(Entity).bPlaying) << "the deferred walk must stop a player with no sequence before the stage returns";
 }
+
+TEST(CallbackSystems, ZeroedHandlesNameNoTimerOrTween)
+{
+    FTimerManager Timers;
+    const STimerHandle First = Timers.SetTimer(1.0f, [] {});
+    ASSERT_TRUE(First.IsValid());
+
+    STimerHandle Zeroed;
+    EXPECT_FALSE(Zeroed.IsValid());
+    EXPECT_FALSE(Timers.IsTimerActive(Zeroed));
+    Timers.ClearTimer(Zeroed);
+    EXPECT_TRUE(Timers.IsTimerActive(First)) << "a default handle, which C# makes by zeroing, must not alias the first timer made";
+
+    FTweenManager Tweens;
+    const STweenHandle Tween = Tweens.Create().Interval(1.0f).GetHandle();
+    ASSERT_TRUE(Tween.IsValid());
+    Tweens.Kill(STweenHandle{});
+    EXPECT_TRUE(Tweens.IsRunning(Tween)) << "killing a zeroed tween handle must leave the first tween running";
+}

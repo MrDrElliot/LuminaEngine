@@ -702,7 +702,7 @@ namespace Lumina::Reflection
                 B.Kind = EBind::Object;
                 B.bCObject = true;
                 B.TargetCpp = Prop.TypeName();
-                B.CSharp = IsExposed(Db, Prop.TypeName()) ? GlobalCSharp(Prop.TypeName()) : "global::LuminaSharp.NativeObject";
+                B.CSharp = (IsExposed(Db, Prop.TypeName()) ? GlobalCSharp(Prop.TypeName()) : std::string("global::LuminaSharp.NativeObject")) + "?";
                 // Settable through the type-erased helper, so only the property's real readonly flags matter here.
                 B.bReadOnly = IsReadOnlyProp(Prop);
                 return true;
@@ -1007,7 +1007,7 @@ namespace Lumina::Reflection
                     if (B.bCObject)
                     {
                         // Reading the same object property twice returns the SAME managed instance, so identity holds.
-                        Writer.Linef("return global::LuminaSharp.NativeObjectMarshal.FromHandle<%s>(__h);", CS);
+                        Writer.Linef("return global::LuminaSharp.NativeObjectMarshal.FromHandle<%s>(__h);", StripNullable(CS).c_str());
                     }
                     else
                     {
@@ -1506,7 +1506,7 @@ namespace Lumina::Reflection
                     // A returned component pointer is a tracked reference, invalid where the native call returned null.
                     B.CSharp = !bIsArg && IsComponentType(Db, F.TypeName())
                         ? "global::LuminaSharp.TComponentRef<" + GlobalCSharp(F.TypeName()) + ">"
-                        : GlobalCSharp(F.TypeName()) + (B.bCObject ? "" : "?");
+                        : GlobalCSharp(F.TypeName()) + "?";
                     return true;
                 }
                 // CObject never enters the database, so without this the whole function would be dropped.
@@ -1515,7 +1515,7 @@ namespace Lumina::Reflection
                     B.Kind = EBind::Object;
                     B.bCObject = true;
                     B.TargetCpp = "Lumina::CObject";
-                    B.CSharp = "global::LuminaSharp.NativeObject";
+                    B.CSharp = "global::LuminaSharp.NativeObject?";
                     return true;
                 }
                 return false; // any other pointer in/out -> ambiguous marshaling
@@ -1658,7 +1658,7 @@ namespace Lumina::Reflection
                     B.bObjectPtrValue = true;
                     const bool bRoot = IsObjectRootType(Target);
                     B.TargetCpp = bRoot ? "Lumina::CObject" : Target;
-                    B.CSharp = bRoot ? "global::LuminaSharp.NativeObject" : GlobalCSharp(Target);
+                    B.CSharp = (bRoot ? std::string("global::LuminaSharp.NativeObject") : GlobalCSharp(Target)) + "?";
                     return true;
                 }
                 case EPropertyTypeFlags::Vector:
@@ -1830,12 +1830,114 @@ namespace Lumina::Reflection
             return !VectorOutCS.empty() ? (VectorOutCS + "[]") : FB.bVoid ? std::string("void") : FB.Ret.CSharp;
         }
 
-        std::string ScriptPropertyName(const FFunctionView& Fn, const FFnBinding& FB, const std::string& SigParams)
+        // Which getters a type's C# binding turns into properties, and which setters those properties take over.
+        struct FPropertyPlan
+        {
+            std::set<std::string> TakenNames;
+            std::set<std::string> PairedSetters;
+        };
+
+        // A const getter that takes nothing reads as a property on its own, unless its name is already a member of the type.
+        bool IsImplicitScriptProperty(const FFunctionView& Fn, const FPropertyPlan* Plan)
+        {
+            const std::string& Name = Fn.Name();
+            return Plan != nullptr && Fn.IsConst() && !Fn.IsStatic() && Name.size() > 3 && Name.rfind("Get", 0) == 0
+                && std::isupper(static_cast<unsigned char>(Name[3])) && !Plan->TakenNames.contains(Name.substr(3))
+                && FindMetadata(Fn.Metadata(), "ScriptInternal") == nullptr;
+        }
+
+        FTypeView ReflectedParentType(const FTypeView& Type, const FReflectionModel& Db)
+        {
+            const std::string& Parent = Type.Parent();
+            if (Parent.empty())
+            {
+                return {};
+            }
+            const bool bQualified = Parent.find("::") != std::string::npos;
+            FTypeView Found = Db.FindType((bQualified || Type.Namespace().empty()) ? Parent : (Type.Namespace() + "::" + Parent));
+            return Found && Found != Type ? Found : FTypeView{};
+        }
+
+        bool DerivesFrom(FTypeView Type, const FTypeView& Base, const FReflectionModel& Db)
+        {
+            for (int32_t Depth = 0; Depth < 32 && Type; ++Depth)
+            {
+                Type = ReflectedParentType(Type, Db);
+                if (Type && Type == Base)
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void AddMemberNames(const FTypeView& Type, std::set<std::string>& Names)
+        {
+            for (const FPropertyView Prop : Type.Properties())
+            {
+                Names.insert(Prop.Name());
+            }
+            for (const FFunctionView Fn : Type.Functions())
+            {
+                Names.insert(Fn.Name());
+            }
+        }
+
+        FPropertyPlan PlanProperties(const FTypeView& Type, const FReflectionModel& Db)
+        {
+            // A property must not hide, or be hidden by, a member of the same name up or down the hierarchy.
+            FPropertyPlan Plan;
+            Plan.TakenNames.insert(Type.DisplayName());
+            for (FTypeView Current = Type; Current; Current = ReflectedParentType(Current, Db))
+            {
+                AddMemberNames(Current, Plan.TakenNames);
+            }
+            bool bAnyCandidate = false;
+            for (const FFunctionView Fn : Type.Functions())
+            {
+                bAnyCandidate |= IsImplicitScriptProperty(Fn, &Plan);
+            }
+            if (bAnyCandidate)
+            {
+                for (const FTypeView Other : Db.Types())
+                {
+                    if (DerivesFrom(Other, Type, Db))
+                    {
+                        AddMemberNames(Other, Plan.TakenNames);
+                    }
+                }
+            }
+            for (const FFunctionView Getter : Type.Functions())
+            {
+                FFnBinding Get;
+                if (!IsImplicitScriptProperty(Getter, &Plan) || !ClassifyFunction(Getter, Type, Db, Get) || Get.bVoid || !Get.Args.empty())
+                {
+                    continue;
+                }
+                const std::string SetterName = "Set" + Getter.Name().substr(3);
+                for (const FFunctionView Setter : Type.Functions())
+                {
+                    FFnBinding Set;
+                    if (Setter.Name() == SetterName && !Setter.IsStatic() && ClassifyFunction(Setter, Type, Db, Set) && Set.bVoid
+                        && Set.Args.size() == 1 && StripNullable(Set.Args[0].CSharp) == StripNullable(Get.Ret.CSharp))
+                    {
+                        Plan.PairedSetters.insert(SetterName);
+                    }
+                }
+            }
+            return Plan;
+        }
+
+        std::string ScriptPropertyName(const FFunctionView& Fn, const FFnBinding& FB, const std::string& SigParams, const FPropertyPlan* Plan)
         {
             const std::string* PropertyName = FindMetadata(Fn.Metadata(), "ScriptProperty");
-            if (PropertyName == nullptr || !SigParams.empty() || FB.bVoid)
+            if (!SigParams.empty() || FB.bVoid)
             {
                 return std::string();
+            }
+            if (PropertyName == nullptr)
+            {
+                return IsImplicitScriptProperty(Fn, Plan) ? Fn.Name().substr(3) : std::string();
             }
             if (!PropertyName->empty() && *PropertyName != "true")
             {
@@ -1844,13 +1946,84 @@ namespace Lumina::Reflection
             return Fn.Name().rfind("Get", 0) == 0 && Fn.Name().size() > 3 ? Fn.Name().substr(3) : Fn.Name();
         }
 
+        constexpr std::string_view kScriptCallbackCSharp = "global::Lumina.SScriptCallback";
+
+        std::string CallbackDelegate(const FFunctionView& Fn)
+        {
+            const std::string* Arg = FindMetadata(Fn.Metadata(), "CallbackArg");
+            if (Arg == nullptr || Arg->empty())
+            {
+                return "global::System.Action";
+            }
+            if (*Arg == "float" || *Arg == "int")
+            {
+                return "global::System.Action<" + *Arg + ">";
+            }
+            return "global::System.Action<global::" + std::string(*Arg == "FEntity" ? "LuminaSharp" : "Lumina") + "." + *Arg + ">";
+        }
+
+        // Script code passes a method or lambda where native takes an SScriptCallback, which C# cannot convert on its own.
+        void EmitCallbackOverload(FCodeWriter& Writer, const FFunctionView& Fn, const FFnBinding& FB, const std::string& RetCS, bool bStatic)
+        {
+            const std::string Delegate = CallbackDelegate(Fn);
+            std::string Params;
+            std::string CallArgs;
+            std::string AwaitParams;
+            std::string AwaitArgs;
+            int32_t CallbackCount = 0;
+            for (size_t i = 0; i < FB.Args.size(); ++i)
+            {
+                const FArg& A = FB.Args[i];
+                if (A.bVectorOut)
+                {
+                    continue;
+                }
+                // A parameter named like the function would hide it from the forwarding call.
+                const std::string Name = ArgName(A, i) == Fn.Name() ? ArgName(A, i) + "Callback" : ArgName(A, i);
+                const bool bCallback = A.CSharp == kScriptCallbackCSharp;
+                CallbackCount += bCallback ? 1 : 0;
+                if (!Params.empty()) { Params += ", "; CallArgs += ", "; }
+                if (!AwaitArgs.empty()) { AwaitArgs += ", "; }
+                Params += (bCallback ? Delegate : A.CSharp) + " " + Name;
+                CallArgs += bCallback ? ("global::LuminaSharp.ScriptCallback.Of(" + Name + ")") : Name;
+                AwaitArgs += bCallback ? "__Done" : Name;
+                if (!A.DefaultCSharp.empty()) { Params += " = " + A.DefaultCSharp; }
+                if (!bCallback)
+                {
+                    if (!AwaitParams.empty()) { AwaitParams += ", "; }
+                    AwaitParams += A.CSharp + " " + Name + (A.DefaultCSharp.empty() ? "" : " = " + A.DefaultCSharp);
+                }
+            }
+            if (CallbackCount == 0)
+            {
+                return;
+            }
+            const char* Static = bStatic ? "static " : "";
+            EmitDocSummary(Writer, Fn.Metadata());
+            Writer.Linef("public %s%s %s(%s) => %s(%s);", Static, RetCS.c_str(), Fn.Name().c_str(),
+                Params.c_str(), Fn.Name().c_str(), CallArgs.c_str());
+            if (CallbackCount == 1 && FB.bVoid && FunctionHasMetadata(Fn, "Awaitable"))
+            {
+                // The value the callback hands over becomes the Task's result.
+                const size_t Open = Delegate.find('<');
+                const std::string Result = Open == std::string::npos ? std::string() : Delegate.substr(Open + 1, Delegate.size() - Open - 2);
+                const std::string TaskType = Result.empty() ? "global::System.Threading.Tasks.Task" : "global::System.Threading.Tasks.Task<" + Result + ">";
+                const std::string FromCallback = Result.empty() ? "FromCallback" : "FromCallback<" + Result + ">";
+                EmitDocSummary(Writer, Fn.Metadata());
+                Writer.Linef("public %s%s %s(%s) => global::LuminaSharp.GameTask.%s(__Done => %s(%s));", Static, TaskType.c_str(),
+                    Fn.Name().c_str(), AwaitParams.c_str(), FromCallback.c_str(), Fn.Name().c_str(), AwaitArgs.c_str());
+            }
+        }
+
         void EmitCSharpFunction(FCodeWriter& Writer, const FFunctionView& Fn, const FFnBinding& FB,
-            const std::string& CallThunk, const std::string& Module, bool bSuppressGCTransition, bool bStatic)
+            const std::string& CallThunk, const std::string& Module, bool bSuppressGCTransition, bool bStatic,
+            const FPropertyPlan* Plan = nullptr)
         {
             const std::string& Name = Fn.Name();
             std::string SigParams;
             std::string CallArgs;
-            const std::string RetCS = CSharpSignature(FB, SigParams, CallArgs);
+            const std::string Signature = CSharpSignature(FB, SigParams, CallArgs);
+            const std::string RetCS = FunctionHasMetadata(Fn, "NotNull") ? StripNullable(Signature) : Signature;
 
             EmitDocSummary(Writer, Fn.Metadata());
             // A TStrongObjectPtr return crosses holding its reference, which the wrapper has to take over.
@@ -1862,9 +2035,10 @@ namespace Lumina::Reflection
             Writer.Linef("[global::LuminaSharp.NativeCall(Module = \"%s\", EntryPoint = \"%s\"%s%s)]", Module.c_str(), CallThunk.c_str(),
                 bSuppressGCTransition ? ", SuppressGCTransition = true" : "", bHandsOverReturn ? ", HandsOverReturn = true" : "");
             // A getter that takes nothing reads as a property, so World.Physics stands for World.GetPhysics().
-            const std::string Property = ScriptPropertyName(Fn, FB, SigParams);
+            const std::string Property = ScriptPropertyName(Fn, FB, SigParams, Plan);
             const bool bProperty = !Property.empty();
-            const bool bInternal = bProperty || FunctionHasMetadata(Fn, "ScriptInternal");
+            const bool bPairedSetter = Plan != nullptr && Plan->PairedSetters.contains(Name);
+            const bool bInternal = bProperty || bPairedSetter || FunctionHasMetadata(Fn, "ScriptInternal");
             // The Game assembly sees LuminaSharp's internals, so completion has to be told to skip them.
             if (bInternal)
             {
@@ -1876,7 +2050,18 @@ namespace Lumina::Reflection
             if (bProperty)
             {
                 EmitDocSummary(Writer, Fn.Metadata());
-                Writer.Linef("public %s%s %s => %s();", bStatic ? "static " : "", RetCS.c_str(), Property.c_str(), Name.c_str());
+                if (Plan != nullptr && Plan->PairedSetters.contains("Set" + Property))
+                {
+                    Writer.Linef("public %s %s { get => %s(); set => Set%s(value); }", RetCS.c_str(), Property.c_str(), Name.c_str(), Property.c_str());
+                }
+                else
+                {
+                    Writer.Linef("public %s%s %s => %s();", bStatic ? "static " : "", RetCS.c_str(), Property.c_str(), Name.c_str());
+                }
+            }
+            else if (!bInternal)
+            {
+                EmitCallbackOverload(Writer, Fn, FB, RetCS, bStatic);
             }
         }
 
@@ -2056,6 +2241,7 @@ namespace Lumina::Reflection
             const std::string Friendly = Names::FriendlyFromQualified(Type.QualifiedName());
             const std::string Module = Type.Module().Name();
             const bool bStructFastCalls = Type.HasMetadata("ScriptFastCalls");
+            const FPropertyPlan Plan = PlanProperties(Type, Db);
             for (const FFunctionView Fn : Type.Functions())
             {
                 if (IsScriptEvent(Fn, Type)) { continue; } // ScriptEvents are emitted specially in EmitForClass
@@ -2070,7 +2256,7 @@ namespace Lumina::Reflection
                     const bool bSuppressGC =
                         (bStructFastCalls || FunctionHasMetadata(Fn, "SuppressGCTransition"))
                         && !FunctionHasMetadata(Fn, "NoSuppressGCTransition");
-                    EmitCSharpFunction(Writer, Fn, FB, "LuminaSharp_Call_" + Friendly + "_" + Fn.Name(), Module, bSuppressGC, Fn.IsStatic());
+                    EmitCSharpFunction(Writer, Fn, FB, "LuminaSharp_Call_" + Friendly + "_" + Fn.Name(), Module, bSuppressGC, Fn.IsStatic(), &Plan);
                 }
             }
         }
@@ -2189,7 +2375,7 @@ namespace Lumina::Reflection
             case EBind::Enum:   return "(" + A.CSharp + ")" + N;
             // A CObject goes through the per-object wrapper cache, but an opaque struct has no managed-instance slot.
             case EBind::Object: return A.bCObject
-                ? "global::LuminaSharp.NativeObjectMarshal.FromHandle<" + A.CSharp + ">(" + N + ")"
+                ? "global::LuminaSharp.NativeObjectMarshal.FromHandle<" + StripNullable(A.CSharp) + ">(" + N + ")"
                 : "global::LuminaSharp.NativeStructs.FromAddressOrNull<" + StripNullable(A.CSharp) + ">(" + N + ")";
             // Passed by reference, so the handle views the caller's value for the length of the call.
             case EBind::StructOpaque: return "global::LuminaSharp.NativeStructs.FromAddress<" + A.CSharp + ">(" + N + ")";
@@ -2632,7 +2818,7 @@ namespace Lumina::Reflection
                 case EBind::Object:
                     if (B.bCObject)
                     {
-                        Writer.Linef("public %s %s => global::LuminaSharp.NativeObjectMarshal.FromHandle<%s>(global::LuminaSharp.Native.GetObjectPtr(%s));", CS, N, CS, F);
+                        Writer.Linef("public %s %s => global::LuminaSharp.NativeObjectMarshal.FromHandle<%s>(global::LuminaSharp.Native.GetObjectPtr(%s));", CS, N, StripNullable(CS).c_str(), F);
                     }
                     else
                     {
@@ -2712,6 +2898,7 @@ namespace Lumina::Reflection
             std::set<std::string> EmittedFunctions;
             for (const FTypeView& Type : Chain)
             {
+                const FPropertyPlan Plan = PlanProperties(Type, Db);
                 for (const FFunctionView Fn : Type.Functions())
                 {
                     if (IsScriptEvent(Fn, Type) || !EmittedFunctions.insert(Fn.Name()).second || !Fn.IsConst() || Fn.IsStatic())
@@ -2725,8 +2912,9 @@ namespace Lumina::Reflection
                     }
                     std::string Params;
                     std::string Args;
-                    const std::string Ret = CSharpSignature(FB, Params, Args);
-                    const std::string Property = ScriptPropertyName(Fn, FB, Params);
+                    const std::string Signature = CSharpSignature(FB, Params, Args);
+                    const std::string Ret = FunctionHasMetadata(Fn, "NotNull") ? StripNullable(Signature) : Signature;
+                    const std::string Property = ScriptPropertyName(Fn, FB, Params, &Plan);
                     if (!Property.empty())
                     {
                         Writer.Linef("public %s %s => Owner.%s;", Ret.c_str(), Property.c_str(), Property.c_str());
@@ -3104,7 +3292,7 @@ namespace Lumina::Reflection
             Writer.Line("//*************************************************************************");
             Writer.Line("// Generated by Lumina Reflection Tool - DO NOT EDIT.");
             Writer.Line("//*************************************************************************");
-            Writer.Line("#nullable disable");
+            Writer.Line("#nullable enable annotations");
             Writer.Line();
 
             bool bEmittedAny = false;

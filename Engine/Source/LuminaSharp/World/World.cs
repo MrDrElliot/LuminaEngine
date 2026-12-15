@@ -27,14 +27,6 @@ public unsafe partial class CWorld
         set => SetPaused(value);
     }
 
-    /// <summary>World time scale: below 1 is slow motion, above 1 speeds the world up. Scales delta time
-    /// for systems, scripts, and physics. Clamped to 0 or greater natively.</summary>
-    public float TimeDilation
-    {
-        get => GetTimeDilation();
-        set => SetTimeDilation(value);
-    }
-
     public List<T> Scripts<T>() where T : class
     {
         if (!typeof(T).IsInterface && !typeof(CEntityScript).IsAssignableFrom(typeof(T)))

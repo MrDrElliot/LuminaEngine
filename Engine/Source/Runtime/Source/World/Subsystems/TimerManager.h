@@ -6,18 +6,29 @@
 #include "Containers/Function.h"
 #include "Containers/Vector.h"
 #include "Core/LuminaMacros.h"
+#include "Core/Object/ObjectMacros.h"
+#include "TimerManager.generated.h"
 
 namespace Lumina
 {
     // Opaque handle from FTimerManager::SetTimer, generational so a stale handle reports inactive after its slot is recycled.
-    struct FTimerHandle
+    REFLECT()
+    struct RUNTIME_API STimerHandle
     {
-        ECS::FEntity Handle = ECS::NullEntity;
+        GENERATED_BODY()
 
-        bool IsValid() const { return Handle != ECS::NullEntity; }
-        void Invalidate()    { Handle = ECS::NullEntity; }
+        STimerHandle() = default;
+        explicit STimerHandle(ECS::FEntity InEntity) : Id(static_cast<uint32>(InEntity) + 1) {}
 
-        bool operator==(const FTimerHandle& Other) const { return Handle == Other.Handle; }
+        // One past the packed entity, so a zeroed handle from either language names nothing.
+        PROPERTY(Hidden)
+        uint32 Id = 0;
+
+        ECS::FEntity Entity() const { return ECS::FEntity::FromPacked(Id - 1); }
+        bool IsValid() const      { return Id != 0; }
+        void Invalidate()         { Id = 0; }
+
+        bool operator==(const STimerHandle& Other) const { return Id == Other.Id; }
     };
 
     // Per-world one-shot and looping callbacks against the world's delta time, advancing only while unpaused.
@@ -31,20 +42,20 @@ namespace Lumina
         ~FTimerManager();
         LE_NO_COPYMOVE(FTimerManager);
 
-        FTimerHandle SetTimer(float Rate, FTimerCallback Callback, bool bLoop = false, float FirstDelay = -1.0f);
-        FTimerHandle SetTimerForEntity(ECS::FEntity Owner, float Rate, FTimerCallback Callback, bool bLoop = false, float FirstDelay = -1.0f);
+        STimerHandle SetTimer(float Rate, FTimerCallback Callback, bool bLoop = false, float FirstDelay = -1.0f);
+        STimerHandle SetTimerForEntity(ECS::FEntity Owner, float Rate, FTimerCallback Callback, bool bLoop = false, float FirstDelay = -1.0f);
 
-        void ClearTimer(FTimerHandle& Handle);
+        void ClearTimer(STimerHandle& Handle);
         void ClearTimersForEntity(ECS::FEntity Owner);
         void Clear();
 
-        bool  IsTimerActive(FTimerHandle Handle) const;
-        bool  IsTimerPaused(FTimerHandle Handle) const;
-        float GetTimerRate(FTimerHandle Handle) const;
-        float GetTimerRemaining(FTimerHandle Handle) const;
-        float GetTimerElapsed(FTimerHandle Handle) const;
+        bool  IsTimerActive(STimerHandle Handle) const;
+        bool  IsTimerPaused(STimerHandle Handle) const;
+        float GetTimerRate(STimerHandle Handle) const;
+        float GetTimerRemaining(STimerHandle Handle) const;
+        float GetTimerElapsed(STimerHandle Handle) const;
 
-        void SetTimerPaused(FTimerHandle Handle, bool bPause);
+        void SetTimerPaused(STimerHandle Handle, bool bPause);
 
         // Counts down without running a callback, so it is safe beside other systems. Due timers wait for FireDue.
         void Tick(float DeltaTime);

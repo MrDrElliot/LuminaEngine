@@ -5,6 +5,7 @@
 
 #include "Assets/AssetTypes/Curve/CurveAsset.h"
 #include "Audio/AudioTypes.h"
+#include "World/Entity/Components/CameraComponent.h"
 #include "Containers/Vector.h"
 #include "Containers/Name.h"
 #include "Core/Math/Math.h"
@@ -459,7 +460,7 @@ namespace Lumina
         struct FPlayingShake
         {
             const CSequenceTrack* Track = nullptr;
-            uint32                Handle = 0;
+            SCameraShakeHandle    Handle;
         };
         TVector<FPlayingShake>       Shakes;
 

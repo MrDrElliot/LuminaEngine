@@ -418,7 +418,7 @@ namespace Lumina
         }
         for (FCameraShakeInstance& Shake : State->Shakes)
         {
-            if (Shake.Handle == Playing->Handle)
+            if (Shake.Handle == Playing->Handle.Id)
             {
                 Shake.LocationAmplitude = LocationAmplitude * Scale;
                 Shake.RotationAmplitude = RotationAmplitude * Scale;

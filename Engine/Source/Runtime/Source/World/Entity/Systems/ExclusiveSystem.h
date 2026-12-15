@@ -16,7 +16,7 @@ namespace Lumina
         CExclusiveSystem() { bExclusiveClass = true; }
 
         // The owning world, valid from Configure onwards; only a system running alone may reach it.
-        FUNCTION()
+        FUNCTION(NotNull)
         CWorld* GetWorld() const { return GetOwningWorld(); }
 
         FUNCTION()

@@ -39,7 +39,7 @@ internal static unsafe class ReadOnlyAccessTestHooks
             public void Run(Write<STransformComponent> Moved)
             {
                 float Sum = 0.0f;
-                Movers.ForEach((FEntity E, Read<STransformComponent> T) => Sum += T.Value.Transform.Location.X + T.Value.GetLocation().Y);
+                Movers.ForEach((FEntity E, Read<STransformComponent> T) => Sum += T.Value.Transform.Location.X + T.Value.Location.Y);
                 Healths.ForEach((FEntity E, Read<ProbeHealth> H) => Sum += H.Value.Health);
                 STransformComponent.ReadOnly Viewed = Moved.Value;
                 Sum += Viewed.Transform.Location.Z + Weather.Value.Wetness + Score.Value.Points;
@@ -54,7 +54,7 @@ internal static unsafe class ReadOnlyAccessTestHooks
     private static readonly string[] Writes =
     {
         "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.Transform.Location.X = 1.0f);",
-        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.SetLocation(default));",
+        "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.Location = default);",
         "Weather.Value.Wetness = 1.0f;",
         "Score.Value.Points = 1;",
         "ref ProbeScore Held = ref Score.Value;",

@@ -12,7 +12,7 @@ public unsafe partial class CAsset
 
     public T? TryGetExtension<T>() where T : struct, INativeStruct<T>
     {
-        int Count = GetExtensionCount();
+        int Count = ExtensionCount;
         for (int Index = 0; Index < Count; ++Index)
         {
             if (new FInstancedStruct(GetExtensionAt(Index)).TryGet<T>() is { } Found)

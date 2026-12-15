@@ -69,9 +69,9 @@ namespace Lumina
         //~ Camera shake on the SCameraGlobalState singleton. Additive on the rendered view; multiple shakes sum.
 
         /** Start a shake; returns a non-zero handle to stop it (0 on failure). */
-        static uint32 PlayCameraShake(ECS::FRegistry& Registry, const SCameraShakeParams& Params);
+        static SCameraShakeHandle PlayCameraShake(ECS::FRegistry& Registry, const SCameraShakeParams& Params);
         /** Stop one shake by handle; it fades out over its BlendOutTime rather than cutting abruptly. */
-        static void StopCameraShake(ECS::FRegistry& Registry, uint32 Handle);
+        static void StopCameraShake(ECS::FRegistry& Registry, SCameraShakeHandle Handle);
         /** Immediately clear every active shake. */
         static void StopAllCameraShakes(ECS::FRegistry& Registry);
 

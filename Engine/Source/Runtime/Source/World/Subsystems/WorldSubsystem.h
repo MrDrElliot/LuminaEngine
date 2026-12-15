@@ -42,7 +42,7 @@ namespace Lumina
         virtual void OnTeardown() {}
 
         // The owning world, valid from OnInitialize onwards.
-        FUNCTION(ScriptInternal)
+        FUNCTION(ScriptInternal, NotNull)
         CWorld* GetWorld() const { return OwningWorld; }
 
         // Set by the driver before OnInitialize runs.

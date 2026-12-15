@@ -43,7 +43,7 @@ namespace Lumina
         ECS::FEntity SpawnLoadedPrefabAt(CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent);
 
         /** Loads the prefab off the game thread, then spawns and reports it once, back on the game thread. */
-        FUNCTION()
+        FUNCTION(CallbackArg = FEntity, Awaitable)
         void SpawnPrefabAsync(const TSoftObjectPtr<CPrefab>& Prefab, SScriptCallback OnSpawned);
 
         // Bursts at SpawnTransform and despawns after Lifetime seconds, where zero leaves it to the caller and negative means the one-shot length.
