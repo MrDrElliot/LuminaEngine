@@ -691,7 +691,7 @@ namespace Lumina
             for (const FInstanceParam& Param : Params)
             {
                 const SMaterialParameterOverride* Override = Candidate.FindOverride(Param.Name);
-                if (Override == nullptr || !Override->bEnabled || Override->Type != Param.Type)
+                if (Override == nullptr || !Override->bEnabled)
                 {
                     return false;
                 }

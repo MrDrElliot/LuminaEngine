@@ -220,6 +220,9 @@ namespace Lumina
         int32 GetMaterialIndex() const { return MaterialIndex; }
         void SetMaterialIndex(int32 Index) { MaterialIndex = Index; }
 
+        // Bumped by every upload, so a block derived from this one can tell it is out of date.
+        uint32 GetUniformRevision() const { return UniformRevision.load(std::memory_order_acquire); }
+
         EMaterialType GetMaterialType() const;
         EBlendMode GetBlendMode() const;
         virtual EMaterialShadingModel GetShadingModel() const;
@@ -284,7 +287,7 @@ namespace Lumina
         void UploadMaterialUniforms();
 
         // Uploads one field of the block that has already been written.
-        void UploadUniformField(uint32 ByteOffset, const void* Data, uint32 ByteSize);
+        void UploadUniformField(uint32 ByteOffset, uint32 ByteSize);
 
         // Write one slot of the block and upload it, ignoring indices past the budget.
         void WriteScalarSlot(uint32 Index, float Value);
@@ -296,6 +299,7 @@ namespace Lumina
 
         FMaterialUniforms               MaterialUniforms;
         int32                           MaterialIndex = -1;
+        std::atomic<uint32>             UniformRevision { 0 };
         std::atomic_bool                bReadyForRender { false };
 
         // Raw pointers, since a child unregisters itself in its OnDestroy.

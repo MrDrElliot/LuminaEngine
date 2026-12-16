@@ -10,9 +10,14 @@
 #include "Core/CommandLine/CommandLine.h"
 #include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
+#include "Core/Object/ObjectIterator.h"
+#include "Core/Object/Package/Package.h"
+#include "Core/UpdateContext.h"
 #include "Log/Log.h"
 #include "Paths/Paths.h"
+#include "Thumbnails/ThumbnailManager.h"
 #include "Platform/Process/PlatformProcess.h"
+#include "Platform/Time/PlatformTime.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/EditorUI.h"
 #include "World/WorldManager.h"
@@ -27,14 +32,83 @@ namespace Lumina
 
         Global::GConfig->LoadPath("/Editor/Config");
 
+        MaterialCompiles = MakeUnique<FMaterialCompileScheduler>();
+        ParticleCompiles = MakeUnique<FParticleCompileScheduler>();
+        Service.Initialize();
+
         return FEngine::Init();
     }
 
     void FEditorEngine::Shutdown()
     {
         StopGeneratingProjectFiles();
+
+        if (HeadlessTools)
+        {
+            HeadlessTools->Deinitialize(UpdateContext);
+            HeadlessTools.Reset();
+        }
+
+        // Queued compiles hold their assets, which have to go before the object system does.
+        MaterialCompiles.Reset();
+        ParticleCompiles.Reset();
+
         FEngine::Shutdown();
+        Service.Retract();
         Platform::ReleaseInstanceLock(ProjectLock);
+    }
+
+    void FEditorEngine::OnUpdateStage(const FUpdateContext& Context)
+    {
+        if (Context.GetUpdateStage() != EUpdateStage::FrameStart)
+        {
+            return;
+        }
+
+        // A small budget avoids a hitch while cold thumbnails fill in a few per frame.
+        CThumbnailManager::Get().ProcessRenderQueue();
+
+        MaterialCompiles->Tick();
+        ParticleCompiles->Tick();
+        Service.Tick(PlatformTime::Seconds());
+
+        if (HeadlessTools)
+        {
+            HeadlessTools->Tick(Context);
+        }
+    }
+
+    void FEditorEngine::StartHeadlessTools()
+    {
+        HeadlessTools = MakeUnique<FHeadlessToolHost>();
+        HeadlessTools->Initialize();
+        if (!GetProjectName().IsEmpty())
+        {
+            HeadlessTools->OnProjectLoaded();
+        }
+    }
+
+    FEditorToolHost* FEditorEngine::GetToolHost() const
+    {
+        if (HeadlessTools)
+        {
+            return HeadlessTools.Get();
+        }
+        return static_cast<FEditorUI*>(GetDevelopmentToolsUI());
+    }
+
+    TVector<CPackage*> FEditorEngine::GatherDirtyPackages()
+    {
+        TVector<CPackage*> Packages;
+        for (TObjectIterator<CPackage> Itr; Itr; ++Itr)
+        {
+            CPackage* Package = *Itr;
+            if (!Package->HasAnyFlag(OF_MarkedDestroy) && Package->IsDirty())
+            {
+                Packages.Add(Package);
+            }
+        }
+        return Packages;
     }
 
     bool FEditorEngine::ClaimStartupProject()
@@ -60,10 +134,30 @@ namespace Lumina
         const FFixedString IntermediatesDirectory = Paths::Combine(ProjectDirectory, "Intermediates");
         Filesystem::MakeDirectoryTree(IntermediatesDirectory);
 
+        const FString LockPath = FString(*Paths::Combine(IntermediatesDirectory, "Editor.lock"));
         Platform::FInstanceLock NewLock;
         uint32 OwnerId = 0;
-        if (!Platform::TryAcquireInstanceLock(FString(*Paths::Combine(IntermediatesDirectory, "Editor.lock")), NewLock, OwnerId))
+        bool bAcquired = Platform::TryAcquireInstanceLock(LockPath, NewLock, OwnerId);
+
+        // A headless editor only serves tools, so a windowed one takes the project over once it has quit.
+        if (!bAcquired && !Global::GIsHeadless && FEditorService::AskHeadlessHolderToQuit(ProjectDirectory, OwnerId))
         {
+            constexpr double HandOverSeconds = 60.0;
+            const double Deadline = PlatformTime::Seconds() + HandOverSeconds;
+            while (!bAcquired && PlatformTime::Seconds() < Deadline)
+            {
+                PlatformTime::SleepMilliseconds(100);
+                bAcquired = Platform::TryAcquireInstanceLock(LockPath, NewLock, OwnerId);
+            }
+        }
+
+        if (!bAcquired)
+        {
+            if (Global::GIsHeadless)
+            {
+                LOG_ERROR("'{}' is held by another editor (process {}), so this headless editor cannot serve it.", ProjectDirectory, OwnerId);
+                return false;
+            }
             LOG_WARN("'{}' is already open in another editor (process {}), so it was not opened here.", ProjectDirectory, OwnerId);
             ImGuiX::Notifications::NotifyWarning("That project is already open in another editor window.");
             Platform::FocusProcessWindow(OwnerId);
@@ -73,6 +167,7 @@ namespace Lumina
         Platform::ReleaseInstanceLock(ProjectLock);
         ProjectLock = NewLock;
         LockedProjectDirectory = FStringView(ProjectDirectory.GetData(), ProjectDirectory.Len());
+        Service.SetProjectDirectory(ProjectDirectory);
         return true;
     }
 

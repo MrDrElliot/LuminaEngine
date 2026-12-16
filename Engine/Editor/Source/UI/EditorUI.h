@@ -5,12 +5,10 @@
 #include "Core/Object/ObjectReferenceProvider.h"
 #include <imgui/imgui.h>
 #include "Events/EventProcessor.h"
-#include "Tools/EditorToolContext.h"
+#include "Tools/EditorToolHost.h"
 #include "Tools/EditorToolModal.h"
 #include "Tools/UI/DevelopmentToolUI.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
-#include "UI/Tools/NodeGraph/Material/MaterialCompileScheduler.h"
-#include "Particles/ParticleCompileScheduler.h"
 #include "Tools/Impostor/ImpostorBaker.h"
 #include "Play/StandaloneLauncher.h"
 
@@ -35,16 +33,9 @@ namespace Lumina
 namespace Lumina
 {
     // EDITOR_API: exported so editor plugins can create/toggle tools via CreateTool/ToggleTool.
-    class EDITOR_API FEditorUI : public IDevelopmentToolUI, public IEditorToolContext, public IObjectReferenceProvider
+    class EDITOR_API FEditorUI : public IDevelopmentToolUI, public FEditorToolHost
     {
     public:
-
-        //~ IObjectReferenceProvider, since a tool is not a CObject and its held assets are reachable nowhere else.
-
-        const char* GetReferenceProviderName() const override { return "editor tools"; }
-
-        void VisitObjectReferences(FObjectReferenceVisitor::FSlotFunc Func) override;
-
 
         FEditorUI() = default;
         ~FEditorUI() override = default;
@@ -70,10 +61,6 @@ namespace Lumina
          */
         double GetToolWorldUpdateInterval(const CWorld* ToolWorld, bool bFocused) const;
 
-        void DestroyTool(const FUpdateContext& UpdateContext, FEditorTool* Tool);
-
-        void AddPendingTools();
-
         void PushModal(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction) override;
 
         void OpenScriptEditor(FStringView ScriptPath) override;
@@ -92,51 +79,18 @@ namespace Lumina
 
         // The one file selected in the Content Browser, asset or not, for slots that take loose files.
         NODISCARD FFixedString GetContentBrowserSelectedFilePath() const;
-        void OnDestroyAsset(CObject* InAsset) override;
         void OnAssetDeleted(FStringView AssetPath);
-
-
-        template<typename T, typename... Args>
-        requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, Args...>
-        T* CreateTool(Args&&... args);
 
         // A tool that lives in the footer bar and docks like the console, which is also how a plugin adds one.
         template<typename T, typename... Args>
         requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, Args...>
         T* CreateDrawerTool(const char* Icon, const char* Label, ImGuiKeyChord Shortcut, Args&&... args);
 
-        // The tool editing this asset, or null when nothing has it open.
-        NODISCARD FEditorTool* FindAssetEditor(CObject* Asset) const;
-
-        // One open tab as an outside caller sees it: its window name, what it edits, and whether it can go.
-        struct FTabInfo
-        {
-            FString Name;
-            FString Id;
-            FString AssetGuid;
-            bool    bUnsaved  = false;
-            bool    bFocused  = false;
-            bool    bClosable = false;
-        };
-
-        void ForEachTab(const TFunction<void(const FTabInfo&)>& Functor) const;
-
-        // Resolves a full window name, the id after its ###, or a unique case-insensitive substring.
-        NODISCARD FEditorTool* FindTab(FStringView Name, FString& OutError) const;
-
         // Focus lands on the next frame, since a caller outside the tool cannot be inside an ImGui frame.
         bool FocusTab(FStringView Name, FString& OutError);
 
-        // Closes as the tab's X would; false with a reason for the world editor or an unsaved tab kept.
-        bool CloseTab(FStringView Name, bool bDiscardUnsaved, FString& OutError);
-
         // Undocks the tab and places it at a screen rect, which outside the main window gives it its own OS window.
         bool FloatTab(FStringView Name, const FVector2& ScreenPosition, const FVector2& Size, FString& OutError);
-
-        // Find an active tool by its singleton-style unique type id, or nullptr if not present.
-        template<typename T>
-        requires std::is_base_of_v<FEditorTool, T>
-        T* FindTool() const;
 
         // Returns true if a tool of type T is currently alive (not pending destroy).
         template<typename T>
@@ -182,13 +136,6 @@ namespace Lumina
         // Lists the packages and unsaved file editors with a checkbox each, and saves, discards or cancels the pending exit.
         void OpenUnsavedChangesDialog(TVector<CPackage*> Packages, TVector<FEditorTool*> FileTools);
 
-        // The asset editor of the package, else the tool whose world lives in it.
-        FEditorTool* FindToolForPackage(const CPackage* Package) const;
-
-        // Dirty, or an open world whose package stays clean while its external entities wait to be written.
-        NODISCARD bool IsPackageUnsaved(const CPackage* Package) const;
-        NODISCARD TVector<CPackage*> GatherUnsavedPackages() const;
-
         static constexpr int32 MaxListedUnsavedItems = 8;
 
         // A count line, then up to MaxListedUnsavedItems labels, then "+N more" for the rest.
@@ -218,23 +165,10 @@ namespace Lumina
         void OpenSettings(CClass* Page, FStringView Search = {}) override;
         bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) override;
 
-        struct FSaveAllResult
-        {
-            uint32           Saved = 0;
-            TVector<FString> FailedPaths;
-        };
-
-        // Save All without the toasts, reporting what it wrote and which packages refused.
-        FSaveAllResult SaveAllDirtyPackagesSilently();
-
         // Exits a few frames from now past the unsaved-changes prompt and any other modal, so an agent's reply goes out first.
         void QuitWithoutPrompt();
 
         FStandaloneLauncher& GetStandaloneLauncher() { return StandaloneLauncher; }
-
-        // Empty targets the world editor; otherwise the tab name of another scene editor, such as a prefab.
-        const FString& GetSceneTargetTab() const { return SceneTargetTab; }
-        void SetSceneTargetTab(FString InTab) { SceneTargetTab = std::move(InTab); }
 
         // Re-entry guard for the dirty-packages prompt, a member so Cancel can re-arm it.
         bool bVerifyingDirtyPackages = false;
@@ -244,14 +178,9 @@ namespace Lumina
 
     private:
 
-        // Shared tail of tool creation, passing nullptr through so registry-driven creation chains without null checks.
-        FEditorTool* FinalizeNewTool(FEditorTool* Tool);
-
         // Registers the built-in asset and file editors with FEditorToolRegistry, which plugins also use.
         void RegisterBuiltinEditorTools();
 
-        FEditorTool* FindToolByTypeID(uint32 TypeID) const;
-        
         // Adds Tool's tab to the persisted list, skipping a key already present so replay does not rewrite the file it reads.
         void RecordSessionTab(FEditorTool* Tool, FString Key);
 
@@ -271,8 +200,9 @@ namespace Lumina
         void DrawToolTabContextMenu(FEditorTool* EditorTool);
 
         // Closes a tool exactly as its tab's X does, so batch and manual closes cannot drift.
-        void RequestCloseTool(FEditorTool* Tool);
-        bool CanCloseTool(const FEditorTool* Tool) const;
+        void RequestCloseTool(FEditorTool* Tool) override;
+        NODISCARD bool IsToolFocused(const FEditorTool* Tool) const override { return Tool == LastActiveTool; }
+        void OnToolDestroyed(FEditorTool* Tool) override;
 
         FEditorTool* FindToolByWindowName(const char* WindowName) const;
 
@@ -355,9 +285,6 @@ namespace Lumina
 
         void OnProjectLoaded();
 
-        // Opens Project.EditorStartupMap, returning false while discovery has not found it yet.
-        bool TryOpenEditorStartupMap();
-
         // Confirms opening another world during PIE, taking a GUID since nothing roots the asset across frames.
         void PromptOpenWorldDuringPlay(const FGuid& AssetGUID, const FString& WorldName);
 
@@ -393,8 +320,6 @@ namespace Lumina
         ImGuiX::FApplicationTitleBar                    TitleBar;
         ImGuiWindowClass                                EditorWindowClass;
 
-        FWorldEditorTool*                               WorldEditorTool = nullptr;
-
         // The stand-down flags clear once on exit, since clearing per frame would clobber the editor camera's NoMouse capture.
 
         struct FShortcutLayer final : IEventHandler
@@ -414,13 +339,8 @@ namespace Lumina
 
         FConsoleLogEditorTool*                          ConsoleLogTool = nullptr;
         FContentBrowserEditorTool*                      ContentBrowser = nullptr;
-        TVector<FEditorTool*>                           EditorTools;
-        FMaterialCompileScheduler                       MaterialCompiles;
-        FParticleCompileScheduler                       ParticleCompiles;
         FImpostorBaker                                  ImpostorBaker;
         FStandaloneLauncher                             StandaloneLauncher;
-
-        FString                                         SceneTargetTab;
 
         TVector<FFooterDrawer>                          FooterDrawers;
 
@@ -465,7 +385,6 @@ namespace Lumina
         };
         FFloatRequest                                   PendingFloat;
 
-        THashMap<CObject*, FEditorTool*>                ActiveAssetTools;
         THashMap<FString, FEditorTool*>                 ActiveFileTools;
 
         // Live tool -> its persisted session key, so closing a tab can find the entry to remove.
@@ -483,8 +402,6 @@ namespace Lumina
 
         // Session keys already opened, since re-opening an open tool during the retry pass yanks focus away.
         THashSet<FString>                               RestoredSessionTabs;
-        TQueue<FEditorTool*>                            ToolsPendingAdd;
-        TQueue<FEditorTool*>                            ToolsPendingDestroy;
 
         bool                                            bShowDearImGuiDemoWindow = false;
         bool                                            bShowImGuiStyleEditor = false;
@@ -516,25 +433,11 @@ namespace Lumina
 
     template <typename T, typename ... Args>
     requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, Args...>
-    T* FEditorUI::CreateTool(Args&&... args)
-    {
-        return static_cast<T*>(FinalizeNewTool(Memory::New<T>(std::forward<Args>(args)...)));
-    }
-
-    template <typename T, typename ... Args>
-    requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, Args...>
     T* FEditorUI::CreateDrawerTool(const char* Icon, const char* Label, ImGuiKeyChord Shortcut, Args&&... args)
     {
         T* Tool = CreateTool<T>(std::forward<Args>(args)...);
         RegisterFooterDrawer(Tool, Icon, Label, Shortcut);
         return Tool;
-    }
-
-    template <typename T>
-    requires std::is_base_of_v<FEditorTool, T>
-    T* FEditorUI::FindTool() const
-    {
-        return static_cast<T*>(FindToolByTypeID(T::s_toolTypeID));
     }
 
     template <typename T, typename... Args>

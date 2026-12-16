@@ -41,6 +41,9 @@ namespace Lumina::RHI
         LE_NO_COPYMOVE(FMaterialManager);
 
         RUNTIME_API void AddMaterial(CMaterialInterface* Material);
+
+        // A slot owned by something other than a material, released through RemoveMaterialSlot. -1 when the table is full.
+        RUNTIME_API int32 AllocateSlot(const FMaterialUniforms& Uniforms);
         RUNTIME_API void RemoveMaterial(CMaterialInterface* Material);
 
         // Frees a slot by index for the deferred release path; never call it while the owner still names the slot.
@@ -49,7 +52,7 @@ namespace Lumina::RHI
         RUNTIME_API void UpdateMaterialUniforms(const FMaterialUniforms* InUniforms, uint32 Index);
 
         // ByteOffset is into FMaterialUniforms; only the packed words that range lands on are uploaded.
-        RUNTIME_API void UpdateMaterialUniformRange(uint32 Index, uint32 ByteOffset, const void* Data, uint32 ByteSize);
+        RUNTIME_API void UpdateMaterialUniformRange(uint32 Index, const FMaterialUniforms& Source, uint32 ByteOffset, uint32 ByteSize);
 
         // What consumers bind. Also the per-frame publish point for a staged grow, which is why it is not const.
         RUNTIME_API FMaterialTableGPU GetMaterialTable();
@@ -57,7 +60,7 @@ namespace Lumina::RHI
         RUNTIME_API uint32 GetCapacity() const;
         RUNTIME_API uint32 GetNumMaterials() const;
 
-        // The distinct bindless texture IDs slot Index samples, read from the same mirror the GPU blocks are packed from.
+        // The distinct bindless texture IDs slot Index samples, read back from its packed block.
         RUNTIME_API uint32 CopySlotTextureIDs(uint32 Index, uint32* OutIDs, uint32 MaxIDs) const;
 
         RUNTIME_API uint32 GetSlotFlags(uint32 Index) const;
@@ -76,8 +79,8 @@ namespace Lumina::RHI
         uint32 AllocateBlockLocked(uint32 Units);
         void   FreeBlockLocked(uint32 Index);
 
-        // Repacks the slot from Mirror, uploading only what the dirty FMaterialUniforms byte range reaches.
-        void PackSlotLocked(uint32 Index, uint32 DirtyBegin, uint32 DirtyEnd);
+        // Repacks the slot from Source, uploading only what the dirty FMaterialUniforms byte range reaches and actually changed.
+        void PackSlotLocked(uint32 Index, const FMaterialUniforms& Source, uint32 DirtyBegin, uint32 DirtyEnd);
         void WriteSlotLocked(const FMaterialUniforms* InUniforms, uint32 Index);
 
         static constexpr uint32 kPoolUnitBytes = 16;
@@ -87,8 +90,7 @@ namespace Lumina::RHI
 
         TVector<uint32>                         FreeList;
 
-        // What each slot's block is packed from, and what freed slots read back as zero from.
-        TVector<FMaterialUniforms>              Mirror;
+        // Exact images of the GPU header table and pool, which the reads above and the grow copies come from.
         TVector<FMaterialHeaderGPU>             HeaderImage;
         TVector<uint8>                          BlockUnits;
         TVector<uint32>                         PoolImage;

@@ -160,6 +160,7 @@ namespace Lumina
         //~ Construction and the CObject contract.
 
         CWorld();
+        ~CWorld() override;
 
         void Serialize(FArchive& Ar) override;
 

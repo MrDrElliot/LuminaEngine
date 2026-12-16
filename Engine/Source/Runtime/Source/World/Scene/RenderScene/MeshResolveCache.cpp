@@ -1027,6 +1027,7 @@ namespace Lumina
 
             // -1 means unassigned, which IsValidIndex rejects so the slot falls through to the default.
             const int32 Slot = Surface.MaterialIndex;
+            R.MaterialSlot = Slot;
             CMaterialInterface* RawMaterial = nullptr;
             if (Overrides.IsValidIndex(Slot))
             {

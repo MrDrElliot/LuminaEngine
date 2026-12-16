@@ -101,9 +101,9 @@ namespace Lumina
         FUNCTION()
         CMaterialInterface* GetMaterialForSlot(uint32 Slot) const;
 
-        /** Installs a transient instance over this slot so its parameters diverge for this component only. */
         FUNCTION()
-        CMaterialInstance* CreateDynamicMaterialInstance(uint32 Slot);
+        uint32 GetNumMaterialSlots() const { return (uint32)MaterialOverrides.Num(); }
+
 
         /** World-local bounds of the committed mesh (empty until the first Commit). */
         FUNCTION()

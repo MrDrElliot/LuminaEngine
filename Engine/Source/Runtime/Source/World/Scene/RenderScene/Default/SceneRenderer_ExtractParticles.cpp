@@ -1,5 +1,6 @@
 ﻿#include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
 #include "World/Entity/Components/VisibilityComponent.h"
 
@@ -120,8 +121,8 @@ namespace Lumina
             for (int32 Local = 0; Local < Asset.NumEmitters; ++Local)
             {
                 const FParticleEmitterStatics& Statics = ParticleEmitterStatics[Asset.FirstEmitter + Local];
-                // Through the component, so a script's dynamic instance beats the asset's material.
-                ParticleItemMaterials.Add(Statics.bReady ? FindOrResolveParticleMaterial(Component.GetMaterialForEmitter(Statics.EmitterIndex)) : -1);
+                // Through the component, so a material set on it beats the asset's.
+                ParticleItemMaterials.Add(Statics.bReady ? FindOrResolveParticleMaterial(Component.GetMaterialForSlot(Statics.EmitterIndex)) : -1);
             }
             NumItems += Asset.NumEmitters;
         });
@@ -246,6 +247,7 @@ namespace Lumina
             if (SpriteMaterial->ResolveDomainShaders(EMaterialType::Particle, Material.VertexShader, Material.PixelShader))
             {
                 Material.bResolved     = true;
+                Material.Material      = SpriteMaterial;
                 Material.MaterialIndex = SpriteMaterial->GetMaterialIndex();
                 Material.BlendMode     = SpriteMaterial->GetBlendMode();
                 Material.bWritesDepth  = SpriteMaterial->WritesDepth();
@@ -276,6 +278,20 @@ namespace Lumina
             Item.WorldMatrix         = WorldMatrix;
             Item.bOnDrawnLayer       = bOnDrawnLayer;
             FillParticleExtract(Item, ParticleEmitterStatics[Asset.FirstEmitter + Local], Component, ParticleItemMaterials[ItemIndex]);
+
+            const int32 MaterialSlot = ParticleItemMaterials[ItemIndex];
+            if (MaterialSlot >= 0 && !Component.MaterialParameters.IsEmpty() && ParticleMaterialStatics[MaterialSlot].bResolved)
+            {
+                TInlineVector<SMaterialParameterOverride, 8> ForEmitter;
+                Component.MaterialParameters.CollectForSlot(Item.EmitterIndex, ForEmitter);
+                if (FMaterialOverrideSlots* OverrideSlots = Render().GetMaterialOverrideSlots(); OverrideSlots != nullptr && !ForEmitter.IsEmpty())
+                {
+                    if (const int32 Slot = OverrideSlots->AcquireForFrame(ParticleMaterialStatics[MaterialSlot].Material, ForEmitter); Slot >= 0)
+                    {
+                        Item.MaterialIndex = Slot;
+                    }
+                }
+            }
         }
     }
 

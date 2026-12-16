@@ -462,6 +462,11 @@ namespace Lumina::Platform
         return Owner == GetCurrentProcessId();
     }
 
+    uint32 GetThisProcessId()
+    {
+        return (uint32)::GetCurrentProcessId();
+    }
+
     bool FocusProcessWindow(uint32 ProcessId)
     {
         struct FSearch

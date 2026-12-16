@@ -225,6 +225,7 @@ namespace Lumina
         if (Material->ResolveDomainShaders(EMaterialType::Decal, DecalVS, DecalPS) && Material->RequestTexturesResolved())
         {
             State.ShaderOwner   = Material->GetMaterial();
+            State.SwitchKey     = Material->GetStaticSwitchKey();
             State.MaterialIndex = Material->GetMaterialIndex();
             State.bUsable       = State.MaterialIndex >= 0 && State.ShaderOwner != nullptr;
         }
@@ -239,7 +240,23 @@ namespace Lumina
         Lookup.Reset();
     }
 
-    ESceneRecord FDecalSource::Build(FSceneRecordContext& Context, const ECS::FRegistry&, ECS::FEntity, const FComponent& Decal,
+    int32 FDecalParameterSlots::Assign(ECS::FEntity Entity, CMaterialInterface* Base, const SMaterialParameters& Parameters)
+    {
+        FMaterialOverrideSlots* Registry = Render().GetMaterialOverrideSlots();
+        TInlineVector<SMaterialParameterOverride, 8> ForSlot;
+        Parameters.CollectForSlot(0, ForSlot);
+        if (ForSlot.IsEmpty() || Registry == nullptr)
+        {
+            ByEntity.Remove(Entity.Value);
+            return -1;
+        }
+
+        FMaterialOverrideSlots::FHandle& Handle = ByEntity.FindOrAdd(Entity.Value);
+        Registry->Assign(Handle, Base, ForSlot);
+        return Handle.GetSlot();
+    }
+
+    ESceneRecord FDecalSource::Build(FSceneRecordContext& Context, const ECS::FRegistry&, ECS::FEntity Entity, const FComponent& Decal,
                                      const SGlobalTransformComponent& Transform, FRecord& Out)
     {
         CMaterialInterface* Material = Decal.DecalMaterial.Get();
@@ -275,8 +292,16 @@ namespace Lumina
                                                Decal.FadeOutDuration > 0.0f ? 1.0f / Decal.FadeOutDuration : 0.0f, 1.0f, 0.0f)
                                     : FVector4(0.0f);
 
+        Out.BaseMaterialIndex = State.MaterialIndex;
+        if (Context.DecalParameters != nullptr)
+        {
+            const int32 OverrideSlot = Context.DecalParameters->Assign(Entity, Material, Decal.MaterialParameters);
+            Gpu.MaterialIndex = OverrideSlot >= 0 ? (uint32)OverrideSlot : Gpu.MaterialIndex;
+        }
+
         Out.Material    = Material;
         Out.ShaderOwner = State.ShaderOwner;
+        Out.SwitchKey   = State.SwitchKey;
         Out.SortOrder   = Decal.SortOrder;
         Out.LayerBits   = Decal.RenderLayers.Bits;
         return ESceneRecord::Keep;
@@ -461,6 +486,7 @@ namespace Lumina
         WindBlockerRecords.Set.Detach();
         WaterRecords.Set.Detach();
         DecalRecords.Set.Detach();
+        DecalParameters.Reset();
         SpriteRecords.Set.Detach();
         BillboardRecords.Set.Detach();
         SpriteBatchesRetained.Reset();

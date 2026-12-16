@@ -2,7 +2,6 @@
 #include "Scene/DefaultScene.h"
 
 #include "Assets/AssetTypes/Material/Material.h"
-#include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Containers/String.h"
 #include "Containers/StringFormat.h"
 #include "Log/Log.h"
@@ -117,31 +116,22 @@ namespace Lumina::DefaultScene
             return ShowcaseMaterial;
         }
 
-        TStrongObjectPtr<CMaterialInterface> MakeSurface(const FSurface& Surface)
-        {
-            CMaterial* Parent = GetShowcaseMaterial();
-            if (Parent == nullptr)
-            {
-                return nullptr;
-            }
-
-            const TStrongObjectPtr<CMaterialInstance> Instance = CMaterialInstance::CreateDynamic(Parent);
-            Instance->SetVectorValue("BaseColor", FVector4(Surface.BaseColor, 1.0f));
-            Instance->SetVectorValue("Emissive",  FVector4(Surface.Emissive, 0.0f));
-            Instance->SetScalarValue("Metallic",  Surface.Metallic);
-            Instance->SetScalarValue("Roughness", Surface.Roughness);
-            return Instance;
-        }
-
+        // Null keeps the mesh's own material.
         ECS::FEntity SpawnMesh(CWorld* World, const char* Name, CStaticMesh* Mesh, const FVector3& Location,
-                               const FVector3& Scale, CMaterialInterface* Material)
+                               const FVector3& Scale, const FSurface* Surface)
         {
             const ECS::FEntity Entity = World->ConstructEntity(Name, FTransform(Location, FVector3(0.0f), Scale));
             SStaticMeshComponent& MeshComponent = World->EmplaceComponent<SStaticMeshComponent>(Entity);
             MeshComponent.SetStaticMesh(Mesh);
-            if (Material != nullptr)
+
+            CMaterial* Showcase = Surface != nullptr ? GetShowcaseMaterial() : nullptr;
+            if (Showcase != nullptr)
             {
-                MeshComponent.SetMaterialAtSlot(Material, 0);
+                MeshComponent.SetMaterialAtSlot(Showcase, 0);
+                MeshComponent.SetMaterialVector("BaseColor", FVector4(Surface->BaseColor, 1.0f));
+                MeshComponent.SetMaterialVector("Emissive",  FVector4(Surface->Emissive, 0.0f));
+                MeshComponent.SetMaterialScalar("Metallic",  Surface->Metallic);
+                MeshComponent.SetMaterialScalar("Roughness", Surface->Roughness);
             }
             return Entity;
         }
@@ -163,11 +153,11 @@ namespace Lumina::DefaultScene
             return Sun;
         }
 
-        void BuildGround(CWorld* World, CMaterialInterface* Material)
+        void BuildGround(CWorld* World, const FSurface* Surface)
         {
             const ECS::FEntity Ground = SpawnMesh(World, "Ground", CPrimitiveManager::Get().CubeMesh.Get(),
                 FVector3(0.0f, -kGroundThickness * 0.5f, 0.0f),
-                FVector3(kGroundSize, kGroundThickness, kGroundSize), Material);
+                FVector3(kGroundSize, kGroundThickness, kGroundSize), Surface);
             World->EmplaceComponent<SBoxColliderComponent>(Ground);
             AddRigidBody(World, Ground, EBodyType::Static);
         }
@@ -183,19 +173,20 @@ namespace Lumina::DefaultScene
         void BuildStage(CWorld* World)
         {
             CStaticMesh* Cylinder = CPrimitiveManager::Get().CylinderMesh.Get();
+            const FSurface StageSurface = { FVector3(0.03f, 0.032f, 0.036f), 0.0f, 0.18f };
+            const FSurface RimSurface   = { FVector3(0.02f), 0.0f, 0.5f, kAccentGlow };
 
             const ECS::FEntity Stage = SpawnMesh(World, "Stage", Cylinder,
                 FVector3(0.0f, kStageHeight * 0.5f, 0.0f),
                 FVector3(kStageRadius * 2.0f, kStageHeight, kStageRadius * 2.0f),
-                MakeSurface({ FVector3(0.03f, 0.032f, 0.036f), 0.0f, 0.18f }).Get());
+                &StageSurface);
             World->EmplaceComponent<SCylinderColliderComponent>(Stage);
             AddRigidBody(World, Stage, EBodyType::Static);
 
             const float RimDiameter = (kStageRadius + kStageRimOverhang) * 2.0f;
             SpawnMesh(World, "Stage Rim", Cylinder,
                 FVector3(0.0f, kStageHeight - kStageRimHeight, 0.0f),
-                FVector3(RimDiameter, kStageRimHeight, RimDiameter),
-                MakeSurface({ FVector3(0.02f), 0.0f, 0.5f, kAccentGlow }).Get());
+                FVector3(RimDiameter, kStageRimHeight, RimDiameter), &RimSurface);
         }
 
         // One sphere per broad family of surface, so the lineup reads as a material test at a glance.
@@ -222,8 +213,7 @@ namespace Lumina::DefaultScene
             for (size_t i = 0; i < std::size(Spheres); ++i)
             {
                 const FVector3 Location(FirstX + kShowcaseSpacing * (float)i, kStageHeight + kShowcaseRadius, kShowcaseZ);
-                SpawnMesh(World, Spheres[i].Name, SphereMesh, Location, FVector3(kShowcaseRadius * 2.0f),
-                    MakeSurface(Spheres[i].Surface).Get());
+                SpawnMesh(World, Spheres[i].Name, SphereMesh, Location, FVector3(kShowcaseRadius * 2.0f), &Spheres[i].Surface);
             }
 
             // An emissive surface lights nothing by itself, so a matching point light carries its color onto the stage.
@@ -264,27 +254,27 @@ namespace Lumina::DefaultScene
             CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
             const float  StripHeight = kMonolithHeight - kStripInset * 2.0f;
             const float  FrontFaceZ  = kMonolithZ + kMonolithWidth * 0.5f + kStripDepth * 0.5f;
+            const FSurface SlabSurface  = { FVector3(0.025f, 0.027f, 0.03f), 0.6f, 0.25f };
+            const FSurface StripSurface = { FVector3(0.02f), 0.0f, 0.5f, kAccentGlow };
 
             for (const float Side : { -1.0f, 1.0f })
             {
                 const ECS::FEntity Monolith = SpawnMesh(World, "Monolith", Cube,
                     FVector3(Side * kMonolithX, kMonolithHeight * 0.5f, kMonolithZ),
-                    FVector3(kMonolithWidth, kMonolithHeight, kMonolithWidth),
-                    MakeSurface({ FVector3(0.025f, 0.027f, 0.03f), 0.6f, 0.25f }).Get());
+                    FVector3(kMonolithWidth, kMonolithHeight, kMonolithWidth), &SlabSurface);
                 World->EmplaceComponent<SBoxColliderComponent>(Monolith);
                 AddRigidBody(World, Monolith, EBodyType::Static);
 
                 SpawnMesh(World, "Monolith Strip", Cube,
                     FVector3(Side * kMonolithX, kMonolithHeight * 0.5f, FrontFaceZ),
-                    FVector3(kStripWidth, StripHeight, kStripDepth),
-                    MakeSurface({ FVector3(0.02f), 0.0f, 0.5f, kAccentGlow }).Get());
+                    FVector3(kStripWidth, StripHeight, kStripDepth), &StripSurface);
             }
         }
 
-        ECS::FEntity BuildStarterLevel(CWorld* World, CMaterialInterface* GroundMaterial)
+        ECS::FEntity BuildStarterLevel(CWorld* World, const FSurface* Ground)
         {
             const ECS::FEntity Sun = BuildSunAndSky(World);
-            BuildGround(World, GroundMaterial);
+            BuildGround(World, Ground);
             BuildAtmosphereAndGrading(World);
             return Sun;
         }
@@ -319,7 +309,8 @@ namespace Lumina::DefaultScene
             return;
         }
 
-        const ECS::FEntity Sun = BuildStarterLevel(World, MakeSurface({ FVector3(0.16f, 0.155f, 0.15f), 0.0f, 0.9f }).Get());
+        const FSurface Ground = { FVector3(0.16f, 0.155f, 0.15f), 0.0f, 0.9f };
+        const ECS::FEntity Sun = BuildStarterLevel(World, &Ground);
 
         // Low and raking from the side the camera does not sit on, so every sphere shows a terminator and a long shadow.
         World->GetComponent<SDirectionalLightComponent>(Sun).Direction = Math::Normalize(FVector3(-0.92f, 0.26f, -0.08f));
@@ -422,10 +413,10 @@ namespace Lumina::DefaultScene
         }
 
         ECS::FEntity SpawnOnGround(CWorld* World, const char* Name, CStaticMesh* Mesh, float X, float Z, float BaseY,
-                                   const FVector3& Scale, CMaterialInterface* Material)
+                                   const FVector3& Scale, const FSurface& Surface)
         {
             const float Y = RangeHeight(X, Z) + BaseY + Scale.y * 0.5f;
-            return SpawnMesh(World, Name, Mesh, FVector3(X, Y, Z), Scale, Material);
+            return SpawnMesh(World, Name, Mesh, FVector3(X, Y, Z), Scale, &Surface);
         }
 
         void SpawnLabel(CWorld* World, const char* Text, const FVector3& Location, float Size)
@@ -446,8 +437,8 @@ namespace Lumina::DefaultScene
         void BuildRangeTowers(CWorld* World)
         {
             CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
-            TStrongObjectPtr<CMaterialInterface> WarmSurface  = MakeSurface({ FVector3(0.72f, 0.55f, 0.38f), 0.0f, 0.8f });
-            TStrongObjectPtr<CMaterialInterface> CoolSurface = MakeSurface({ FVector3(0.36f, 0.42f, 0.50f), 0.0f, 0.8f });
+            const FSurface WarmSurface = { FVector3(0.72f, 0.55f, 0.38f), 0.0f, 0.8f };
+            const FSurface CoolSurface = { FVector3(0.36f, 0.42f, 0.50f), 0.0f, 0.8f };
 
             for (const float Distance : kRangeTowerDistances)
             {
@@ -456,8 +447,8 @@ namespace Lumina::DefaultScene
                 const float Width  = Height * 0.18f;
                 const float Offset = 25.0f + Distance * 0.06f;
 
-                SpawnOnGround(World, "Warm Tower", Cube, -Offset, Z, -2.0f, FVector3(Width, Height, Width), WarmSurface.Get());
-                SpawnOnGround(World, "Cool Tower", Cube, Offset, Z, -2.0f, FVector3(Width, Height, Width), CoolSurface.Get());
+                SpawnOnGround(World, "Warm Tower", Cube, -Offset, Z, -2.0f, FVector3(Width, Height, Width), WarmSurface);
+                SpawnOnGround(World, "Cool Tower", Cube, Offset, Z, -2.0f, FVector3(Width, Height, Width), CoolSurface);
 
                 const FString Text = Lumina::Format("{:.0f} m", Distance);
                 const float   Size = 3.0f + Distance * 0.02f;
@@ -470,8 +461,8 @@ namespace Lumina::DefaultScene
         {
             CStaticMesh* Cylinder = CPrimitiveManager::Get().CylinderMesh.Get();
             CStaticMesh* Sphere   = CPrimitiveManager::Get().SphereMesh.Get();
-            TStrongObjectPtr<CMaterialInterface> Bark  = MakeSurface({ FVector3(0.20f, 0.14f, 0.09f), 0.0f, 0.9f });
-            TStrongObjectPtr<CMaterialInterface> Crown = MakeSurface({ FVector3(0.10f, 0.20f, 0.07f), 0.0f, 0.85f });
+            const FSurface Bark  = { FVector3(0.20f, 0.14f, 0.09f), 0.0f, 0.9f };
+            const FSurface Crown = { FVector3(0.10f, 0.20f, 0.07f), 0.0f, 0.85f };
 
             constexpr int32 Columns = 14;
             constexpr int32 Rows    = 16;
@@ -489,8 +480,8 @@ namespace Lumina::DefaultScene
                         const float Trunk   = 9.0f * Size;
                         const float CrownD  = 10.0f * Size;
 
-                        SpawnOnGround(World, "Tree Trunk", Cylinder, X, Z, -1.0f, FVector3(1.2f * Size, Trunk, 1.2f * Size), Bark.Get());
-                        SpawnOnGround(World, "Tree Crown.Get()", Sphere, X, Z, Trunk - 2.0f, FVector3(CrownD), Crown.Get());
+                        SpawnOnGround(World, "Tree Trunk", Cylinder, X, Z, -1.0f, FVector3(1.2f * Size, Trunk, 1.2f * Size), Bark);
+                        SpawnOnGround(World, "Tree Crown", Sphere, X, Z, Trunk - 2.0f, FVector3(CrownD), Crown);
                     }
                 }
             }

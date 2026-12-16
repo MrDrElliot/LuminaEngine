@@ -11,6 +11,7 @@
 #include "FileSystem/FileSystem.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Log/Log.h"
+#include "LuminaEditor.h"
 #include "MCPEditorModule.h"
 #include "MCPEditorSessionTools.h"
 #include "MCPToolsetTools.h"
@@ -143,6 +144,46 @@ namespace Lumina::MCP
             }
             return Response;
         }
+
+        // The host without its port, so 127.0.0.1:8787 and localhost both read as loopback.
+        bool IsLoopbackHost(FStringView Authority)
+        {
+            FStringView Host = Authority;
+            if (Host.StartsWith('['))
+            {
+                const int32 Close = Host.Find(']');
+                Host = Close == Constants::kIndexNone ? Host : Host.Left(Close + 1);
+            }
+            else if (const int32 Colon = Host.Find(':'); Colon != Constants::kIndexNone)
+            {
+                Host = Host.Left(Colon);
+            }
+            return Host == "127.0.0.1" || Host == "[::1]" || EqualsIgnoreCase(Host, FStringView("localhost"));
+        }
+
+        // A web page can reach loopback, and DNS rebinding can make it look same origin, so both headers have to name this machine.
+        bool IsLoopbackRequest(const Http::FRequest& Request)
+        {
+            const FStringView Host = Request.FindHeader("Host");
+            if (!Host.IsEmpty() && !IsLoopbackHost(Host))
+            {
+                return false;
+            }
+
+            const FStringView Origin = Request.FindHeader("Origin");
+            if (Origin.IsEmpty())
+            {
+                return true;
+            }
+            for (const FStringView Scheme : { FStringView("http://"), FStringView("https://") })
+            {
+                if (Origin.StartsWith(Scheme))
+                {
+                    return IsLoopbackHost(Origin.RightChop(Scheme.Len()));
+                }
+            }
+            return false;
+        }
     }
 
     using namespace MCPServerInternal;
@@ -183,15 +224,29 @@ namespace Lumina::MCP
         // Loopback only, since anything that reaches this endpoint can drive the editor.
         Params.bLoopbackOnly = true;
 
-        const bool bStarted = Transport.Start(Params, [this](const Http::FRequest& Request)
+        const auto Handler = [this](const Http::FRequest& Request)
         {
             return Route(Request);
-        });
+        };
+        bool bStarted = Transport.Start(Params, Handler);
+
+        // A second editor on another project keeps its endpoint on a free port, which its service record names.
+        if (!bStarted && Params.Port != 0)
+        {
+            LOG_WARN("[MCP] Port {} is taken, so the endpoint listens on a free one.", Params.Port);
+            Params.Port = 0;
+            bStarted = Transport.Start(Params, Handler);
+        }
 
         if (!bStarted)
         {
             LOG_ERROR("[MCP] Failed to listen on port {}.", Settings.Port);
             return false;
+        }
+
+        if (Global::GEditorEngine != nullptr)
+        {
+            Global::GEditorEngine->GetService().Publish(GetBoundPort(), Settings.Endpoint.View());
         }
 
         LOG_INFO("[MCP] Listening on loopback port {} at endpoint {}.", GetBoundPort(), Settings.Endpoint);
@@ -203,6 +258,10 @@ namespace Lumina::MCP
         if (Transport.IsRunning())
         {
             LOG_INFO("[MCP] Shutting down.");
+            if (Global::GEditorEngine != nullptr)
+            {
+                Global::GEditorEngine->GetService().Retract();
+            }
         }
 
         Transport.Stop();
@@ -360,9 +419,19 @@ namespace Lumina::MCP
 
     Http::FResponse FServer::Route(const Http::FRequest& Request)
     {
+        if (!IsLoopbackRequest(Request))
+        {
+            return Http::FResponse::Empty(403, "Forbidden");
+        }
+
         if (Request.Target != Settings.Endpoint)
         {
             return Http::FResponse::Empty(404, "Not Found");
+        }
+
+        if (Global::GEditorEngine != nullptr)
+        {
+            Global::GEditorEngine->GetService().MarkActivity();
         }
 
         // A stream is what a GET would open, and nothing here pushes messages the client did not ask for.

@@ -35,6 +35,10 @@ namespace Lumina::Dialogs
     
     RUNTIME_API EResult ShowInternal(ESeverity Severity, EType Type, const FString& Title, const FString& Message);
 
+    // A headless or -unattended process has nobody to answer, so a dialog is logged instead of shown.
+    NODISCARD RUNTIME_API bool IsUnattended();
+    RUNTIME_API EResult AnswerUnattended(ESeverity Severity, EType Type, const FString& Title, const FString& Message);
+
     template <typename... TArgs>
     void Info(const FString& Title, Fmt::TFormatString<std::decay_t<TArgs>...> fmt, TArgs&&... Args)
     {

@@ -33,6 +33,12 @@ namespace Lumina
 
     RUNTIME_API FStringView LexToString(EDependencyType T);
 
+    // Whether the referrer reads the target back as a live object, so it loads alongside. Editor state is only read where the editor runs.
+    constexpr bool LoadsWithReferrer(EDependencyType T)
+    {
+        return T == EDependencyType::Hard || T == EDependencyType::Owned || (USING(WITH_EDITOR) && T == EDependencyType::EditorOnly);
+    }
+
     // Per-asset cook flags; from REFLECT(Class, ...) metadata + per-asset overrides in the package header.
     enum class EAssetFlags : uint32
     {

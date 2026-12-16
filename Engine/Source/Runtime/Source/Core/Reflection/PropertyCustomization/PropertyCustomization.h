@@ -80,6 +80,9 @@ namespace Lumina
         void* ContainerPtr;
         void* DefaultContainerPtr = nullptr;
         FProperty* Property;
+
+        // The type ContainerPtr points at when the drawer knows it, which can derive from the struct that declares Property.
+        const CStruct* ContainerStruct = nullptr;
         int32 Index = 0;
 
         /** Non-null marks this as an array element; ContainerPtr is then the array instance. */

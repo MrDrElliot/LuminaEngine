@@ -4,6 +4,7 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "MaterialInterface.h"
+#include "MaterialParameterOverride.h"
 #include "Containers/HashTable.h"
 #include "Renderer/MaterialTypes.h"
 #include "MaterialInstance.generated.h"
@@ -16,32 +17,6 @@ namespace Lumina
 
 namespace Lumina
 {
-    // One parameter an instance diverges on. Only divergent parameters are stored.
-    REFLECT()
-    struct RUNTIME_API SMaterialParameterOverride
-    {
-        GENERATED_BODY()
-
-        PROPERTY(Hidden)
-        FName ParameterName;
-
-        PROPERTY(Hidden)
-        EMaterialParameterType Type = EMaterialParameterType::Scalar;
-
-        // A disabled override keeps its value but shows the parent's instead.
-        PROPERTY(Hidden)
-        bool bEnabled = true;
-
-        PROPERTY(Hidden)
-        float Scalar = 0.0f;
-
-        PROPERTY(Hidden)
-        FVector4 Vector = FVector4(0.0f);
-
-        PROPERTY(Hidden)
-        TStrongObjectPtr<CTexture> Texture;
-    };
-
     // A static switch an instance flips. Absence is the inherit state, so it needs no enabled flag.
     REFLECT()
     struct RUNTIME_API SMaterialStaticSwitchOverride
@@ -61,9 +36,6 @@ namespace Lumina
     {
         GENERATED_BODY()
     public:
-
-        // A transient instance parented to Parent, with its own GPU slot seeded from Parent's values.
-        static TStrongObjectPtr<CMaterialInstance> CreateDynamic(CMaterialInterface* Parent);
 
         // A dynamic instance has no package, and must stay out of the registry and the save path.
         bool IsAsset() const override { return GetPackage() != nullptr; }
@@ -155,7 +127,7 @@ namespace Lumina
         template <std::invocable<SMaterialParameterOverride&, uint16> TApply>
         bool SetOverride(EMaterialParameterType Type, const FName& Name, TApply&& Apply);
 
-        SMaterialParameterOverride& FindOrAddOverride(const FName& Name, EMaterialParameterType Type);
+        SMaterialParameterOverride& FindOrAddOverride(const FName& Name);
 
         // The details panel writes the parent field directly, so the registration that SetParentMaterial does is redone.
         void AdoptEditedParent();

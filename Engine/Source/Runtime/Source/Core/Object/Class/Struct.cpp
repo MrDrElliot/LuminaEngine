@@ -347,7 +347,13 @@ namespace Lumina
 
                 const FCStringView Bundles = Current->GetMetadata("Bundle");
                 const FStringView OuterBundles = Bundles.IsEmpty() ? FStringView() : Ar.SetSoftReferenceBundles(FStringView(Bundles.GetData(), Bundles.Len()));
+                const bool bEditorOnly = Current->IsEditorOnly();
+                const bool bOuterEditorOnly = bEditorOnly && Ar.SetEditorOnlyReferences(true);
                 Current->Serialize(Ar, ValuePtr);
+                if (bEditorOnly)
+                {
+                    Ar.SetEditorOnlyReferences(bOuterEditorOnly);
+                }
                 if (!Bundles.IsEmpty())
                 {
                     Ar.SetSoftReferenceBundles(OuterBundles);

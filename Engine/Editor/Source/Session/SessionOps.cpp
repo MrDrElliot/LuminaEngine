@@ -3,6 +3,11 @@
 #include "Session/SessionOps.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Material/Material.h"
+#include "Containers/Algorithm.h"
+#include "Core/Progress/SlowTask.h"
+#include "Paths/Paths.h"
+#include "Core/Application/Application.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectIterator.h"
@@ -31,20 +36,63 @@ namespace Lumina::SessionOps
                 : nullptr;
         }
 
+        bool IsUnderFolder(FStringView Path, FStringView Folder)
+        {
+            if (Folder.IsEmpty())
+            {
+                return true;
+            }
+            const FStringView Trimmed = Folder.EndsWith("/") ? Folder.Left(Folder.Len() - 1) : Folder;
+            return Path.StartsWith(Trimmed) && (Path.Len() == Trimmed.Len() || Path[Trimmed.Len()] == '/');
+        }
+
+        // Each package under Folder once, with engine content only where it can be written.
+        TVector<FFixedString> GatherPackagePaths(FStringView Folder, bool bWritableOnly)
+        {
+            const bool bEngineContentAllowed = !bWritableOnly || !Paths::IsInstalledBuild();
+            THashSet<FName> Seen;
+            TVector<FFixedString> PackagePaths;
+            for (const FAssetDataPtr& Data : FAssetRegistry::Get().FindByPredicate([](const FAssetData&) { return true; }))
+            {
+                const FStringView Path(*Data->Path, Data->Path.Len());
+                if ((bEngineContentAllowed || !Path.StartsWith("/Engine/")) && IsUnderFolder(Path, Folder) && Seen.TryAdd(FName(Path)))
+                {
+                    PackagePaths.Add(Data->Path);
+                }
+            }
+            Algo::Sort(PackagePaths, [](const FFixedString& A, const FFixedString& B) { return FStringView(*A, A.Len()) < FStringView(*B, B.Len()); });
+            return PackagePaths;
+        }
+
+        FEditorToolHost* FindHost()
+        {
+            return Global::GEditorEngine != nullptr ? Global::GEditorEngine->GetToolHost() : nullptr;
+        }
+
+        FEditorToolHost* RequireHost(FString& OutError)
+        {
+            FEditorToolHost* Host = FindHost();
+            if (Host == nullptr)
+            {
+                OutError = "The editor has no tools running.";
+            }
+            return Host;
+        }
+
         FEditorUI* RequireUI(FString& OutError)
         {
             FEditorUI* UI = FindUI();
             if (UI == nullptr)
             {
-                OutError = "The editor UI is not running.";
+                OutError = "This needs the editor window, and the editor is running headless.";
             }
             return UI;
         }
 
         FWorldEditorTool* FindSceneEditor()
         {
-            FEditorUI* UI = FindUI();
-            return UI != nullptr ? UI->FindTool<FWorldEditorTool>() : nullptr;
+            FEditorToolHost* Host = FindHost();
+            return Host != nullptr ? Host->FindTool<FWorldEditorTool>() : nullptr;
         }
 
         FWorldEditorTool* RequireSceneEditor(FString& OutError)
@@ -59,14 +107,14 @@ namespace Lumina::SessionOps
 
         FSceneEditorTool* RequireSceneTarget(FString& OutError)
         {
-            FEditorUI* UI = FindUI();
-            if (UI == nullptr || UI->GetSceneTargetTab().IsEmpty())
+            FEditorToolHost* Host = FindHost();
+            if (Host == nullptr || Host->GetSceneTargetTab().IsEmpty())
             {
                 return RequireSceneEditor(OutError);
             }
 
-            const FString& TargetTab = UI->GetSceneTargetTab();
-            FEditorTool* Tool = UI->FindTab(TargetTab, OutError);
+            const FString& TargetTab = Host->GetSceneTargetTab();
+            FEditorTool* Tool = Host->FindTab(TargetTab, OutError);
             FSceneEditorTool* Scene = Tool != nullptr ? Tool->AsSceneEditor() : nullptr;
             if (Scene == nullptr)
             {
@@ -89,8 +137,8 @@ namespace Lumina::SessionOps
                 return RequireSceneTarget(OutError);
             }
 
-            FEditorUI* UI = RequireUI(OutError);
-            return UI != nullptr ? UI->FindTab(Tab, OutError) : nullptr;
+            FEditorToolHost* Host = RequireHost(OutError);
+            return Host != nullptr ? Host->FindTab(Tab, OutError) : nullptr;
         }
     }
 
@@ -98,15 +146,15 @@ namespace Lumina::SessionOps
     {
         if (TabName.IsEmpty())
         {
-            if (FEditorUI* UI = FindUI())
+            if (FEditorToolHost* Host = FindHost())
             {
-                UI->SetSceneTargetTab(FString());
+                Host->SetSceneTargetTab(FString());
             }
             return true;
         }
 
-        FEditorUI* UI = RequireUI(OutError);
-        FEditorTool* Tool = UI != nullptr ? UI->FindTab(TabName, OutError) : nullptr;
+        FEditorToolHost* Host = RequireHost(OutError);
+        FEditorTool* Tool = Host != nullptr ? Host->FindTab(TabName, OutError) : nullptr;
         if (Tool == nullptr)
         {
             return false;
@@ -116,19 +164,19 @@ namespace Lumina::SessionOps
             OutError = Lumina::Format("'{}' is not a scene editor.", TabName);
             return false;
         }
-        UI->SetSceneTargetTab(FString(TabName.GetData(), TabName.Len()));
+        Host->SetSceneTargetTab(FString(TabName.GetData(), TabName.Len()));
         return true;
     }
 
     FString GetSceneTarget()
     {
-        FEditorUI* UI = FindUI();
-        return UI != nullptr ? UI->GetSceneTargetTab() : FString();
+        FEditorToolHost* Host = FindHost();
+        return Host != nullptr ? Host->GetSceneTargetTab() : FString();
     }
 
     IEditorToolContext* GetToolContext()
     {
-        return FindUI();
+        return FindHost();
     }
 
     bool HasSceneEditor()
@@ -425,8 +473,8 @@ namespace Lumina::SessionOps
 
     bool RunObjectTransacted(CObject* Object, FName Label, const TFunction<void()>& Mutate, FProperty* EditedProperty)
     {
-        FEditorUI* UI = FindUI();
-        FEditorTool* Owner = UI != nullptr ? UI->FindAssetEditor(Object) : nullptr;
+        FEditorToolHost* Host = FindHost();
+        FEditorTool* Owner = Host != nullptr ? Host->FindAssetEditor(Object) : nullptr;
         if (Owner == nullptr)
         {
             return false;
@@ -484,13 +532,13 @@ namespace Lumina::SessionOps
 
     void ForEachTab(const TFunction<void(const FTabInfo&)>& Functor)
     {
-        FEditorUI* UI = FindUI();
-        if (UI == nullptr || !Functor)
+        FEditorToolHost* Host = FindHost();
+        if (Host == nullptr || !Functor)
         {
             return;
         }
 
-        UI->ForEachTab([&Functor](const FEditorUI::FTabInfo& Tab)
+        Host->ForEachTab([&Functor](const FEditorToolHost::FTabInfo& Tab)
         {
             FTabInfo Out;
             Out.Name      = Tab.Name;
@@ -540,8 +588,8 @@ namespace Lumina::SessionOps
     {
         CEdNodeGraph* FindTabGraph(FStringView Tab, FString& OutError, FEditorTool** OutTool = nullptr)
         {
-            FEditorUI* UI = RequireUI(OutError);
-            FEditorTool* Tool = UI != nullptr ? UI->FindTab(Tab, OutError) : nullptr;
+            FEditorToolHost* Host = RequireHost(OutError);
+            FEditorTool* Tool = Host != nullptr ? Host->FindTab(Tab, OutError) : nullptr;
             if (OutTool != nullptr)
             {
                 *OutTool = Tool;
@@ -585,8 +633,8 @@ namespace Lumina::SessionOps
 
     bool CompileGraph(FStringView Tab, bool& bOutSucceeded, FString& OutLog, FString& OutError)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        FEditorTool* Tool = UI != nullptr ? UI->FindTab(Tab, OutError) : nullptr;
+        FEditorToolHost* Host = RequireHost(OutError);
+        FEditorTool* Tool = Host != nullptr ? Host->FindTab(Tab, OutError) : nullptr;
         if (Tool == nullptr)
         {
             return false;
@@ -716,8 +764,8 @@ namespace Lumina::SessionOps
 
     void AdoptNodeGraph(CObject* Asset, CEdNodeGraph* Graph)
     {
-        FEditorUI* UI = FindUI();
-        FEditorTool* Tool = UI != nullptr && Asset != nullptr ? UI->FindAssetEditor(Asset) : nullptr;
+        FEditorToolHost* Host = FindHost();
+        FEditorTool* Tool = Host != nullptr && Asset != nullptr ? Host->FindAssetEditor(Asset) : nullptr;
         if (Tool != nullptr && Graph != nullptr)
         {
             Tool->AdoptNodeGraph(Graph);
@@ -726,8 +774,8 @@ namespace Lumina::SessionOps
 
     CWorld* GetTabWorld(FStringView Name, FString& OutError)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        FEditorTool* Tool = UI != nullptr ? UI->FindTab(Name, OutError) : nullptr;
+        FEditorToolHost* Host = RequireHost(OutError);
+        FEditorTool* Tool = Host != nullptr ? Host->FindTab(Name, OutError) : nullptr;
         if (Tool == nullptr)
         {
             return nullptr;
@@ -759,34 +807,46 @@ namespace Lumina::SessionOps
 
     bool CloseTab(FStringView Name, bool bDiscardUnsaved, FString& OutError)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        return UI != nullptr && UI->CloseTab(Name, bDiscardUnsaved, OutError);
+        FEditorToolHost* Host = RequireHost(OutError);
+        return Host != nullptr && Host->CloseTab(Name, bDiscardUnsaved, OutError);
     }
 
     TVector<FString> GetDirtyPackagePaths()
     {
+        FEditorToolHost* Host = FindHost();
         TVector<FString> Paths;
-        if (FEditorUI* UI = FindUI())
+        for (CPackage* Package : Host != nullptr ? Host->GatherUnsavedPackages() : FEditorEngine::GatherDirtyPackages())
         {
-            for (CPackage* Package : UI->GatherUnsavedPackages())
-            {
-                Paths.Emplace(*Package->GetPackagePath());
-            }
+            Paths.Emplace(*Package->GetPackagePath());
         }
         return Paths;
     }
 
     bool SaveAll(uint32& OutSaved, TVector<FString>& OutFailedPaths, FString& OutError)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        if (UI == nullptr)
+        OutSaved = 0;
+        if (FEditorToolHost* Host = FindHost())
         {
-            return false;
+            FEditorToolHost::FSaveAllResult Result = Host->SaveAllDirtyPackagesSilently();
+            OutSaved = Result.Saved;
+            OutFailedPaths = Move(Result.FailedPaths);
         }
-
-        FEditorUI::FSaveAllResult Result = UI->SaveAllDirtyPackagesSilently();
-        OutSaved = Result.Saved;
-        OutFailedPaths = Move(Result.FailedPaths);
+        else
+        {
+            // With no editor tabs open, every change is a plain package write.
+            Global::GEditorEngine->GetMaterialCompiles().FinishPendingRecompiles();
+            for (CPackage* Package : FEditorEngine::GatherDirtyPackages())
+            {
+                if (CPackage::SavePackage(Package, Package->GetPackagePath()))
+                {
+                    ++OutSaved;
+                }
+                else
+                {
+                    OutFailedPaths.Emplace(*Package->GetPackagePath());
+                }
+            }
+        }
         if (!OutFailedPaths.IsEmpty())
         {
             OutError = Lumina::Format("{} package(s) failed to save.", OutFailedPaths.Num());
@@ -804,9 +864,9 @@ namespace Lumina::SessionOps
             return false;
         }
 
-        if (FEditorUI* UI = FindUI())
+        if (FEditorToolHost* Host = FindHost())
         {
-            if (FEditorTool* Tool = UI->FindAssetEditor(Asset))
+            if (FEditorTool* Tool = Host->FindAssetEditor(Asset))
             {
                 Tool->OnSave();
                 if (Package->IsDirty())
@@ -830,12 +890,6 @@ namespace Lumina::SessionOps
 
     bool Quit(EQuitUnsaved Unsaved, FString& OutError)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        if (UI == nullptr)
-        {
-            return false;
-        }
-
         if (Unsaved == EQuitUnsaved::Save)
         {
             uint32 Saved = 0;
@@ -862,21 +916,28 @@ namespace Lumina::SessionOps
             (void)StopPlay(StopError);
         }
 
-        UI->QuitWithoutPrompt();
+        if (FEditorUI* UI = FindUI())
+        {
+            UI->QuitWithoutPrompt();
+        }
+        else
+        {
+            FApplication::RequestExit();
+        }
         return true;
     }
 
     bool OpenAsset(const FGuid& AssetGUID, FString& OutTabId, FString& OutError, bool bDiscardUnsaved)
     {
-        FEditorUI* UI = RequireUI(OutError);
-        if (UI == nullptr)
+        FEditorToolHost* Host = RequireHost(OutError);
+        if (Host == nullptr)
         {
             return false;
         }
 
         // Another world would otherwise wait on a save prompt that no agent can answer.
         const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(AssetGUID);
-        FWorldEditorTool* WorldEditor = UI->FindTool<FWorldEditorTool>();
+        FWorldEditorTool* WorldEditor = Host->FindTool<FWorldEditorTool>();
         const CWorld* Shown = WorldEditor != nullptr ? WorldEditor->GetWorld() : nullptr;
         if (Data != nullptr && Data->AssetClass == CWorld::StaticClass()->GetName() && Shown != nullptr
             && Shown->GetGUID() != AssetGUID && WorldEditor->IsUnsavedDocument())
@@ -889,13 +950,13 @@ namespace Lumina::SessionOps
             WorldEditor->DiscardUnsavedEdits();
         }
 
-        UI->OpenAssetEditor(AssetGUID);
+        Host->OpenAssetEditor(AssetGUID);
 
         CObject* Asset = FindObject<CObject>(AssetGUID);
-        FEditorTool* Tool = Asset != nullptr ? UI->FindAssetEditor(Asset) : nullptr;
+        FEditorTool* Tool = Asset != nullptr ? Host->FindAssetEditor(Asset) : nullptr;
         if (Tool == nullptr && Asset != nullptr && Asset->IsA<CWorld>())
         {
-            Tool = UI->FindTool<FWorldEditorTool>();
+            Tool = Host->FindTool<FWorldEditorTool>();
         }
 
         if (Tool == nullptr)
@@ -909,5 +970,154 @@ namespace Lumina::SessionOps
         const int32 Hash = Full.Find("###");
         OutTabId = Hash == Constants::kIndexNone ? Full : Full.Mid(Hash + 3);
         return true;
+    }
+
+    FResaveReport ResavePackages(FStringView Folder, bool bForce, bool bDryRun)
+    {
+        FResaveReport Report;
+        const TVector<FFixedString> PackagePaths = GatherPackagePaths(Folder, true);
+        const int32 CurrentVersion = Global::GPackageFileLuminaVersion.FileVersion;
+
+        FScopedSlowTask Task((float)PackagePaths.Num(), "Resave Assets", "Checking package versions...");
+        for (const FFixedString& Path : PackagePaths)
+        {
+            Task.EnterProgressFrame(1.0f, *Path);
+            ++Report.Checked;
+
+            TVector<uint8> Binary;
+            FPackageHeader Header{};
+            if (!CPackage::ReadPackageContainer(Path, Binary, Header))
+            {
+                Report.Failed.Emplace(*Path);
+                continue;
+            }
+            if (!bForce && Header.Version >= CurrentVersion)
+            {
+                continue;
+            }
+            if (bDryRun)
+            {
+                Report.Resaved.Emplace(*Path);
+                continue;
+            }
+
+            CPackage* Package = CPackage::LoadPackage(Path);
+            const bool bLoaded = Package != nullptr && Package->FullyLoad();
+            Global::GEditorEngine->GetMaterialCompiles().FinishPendingRecompiles();
+            if (!bLoaded || !CPackage::SavePackage(Package, Path))
+            {
+                LOG_ERROR("Could not resave '{}', saved by package version {}.", *Path, Header.Version);
+                Report.Failed.Emplace(*Path);
+                continue;
+            }
+            Report.Resaved.Emplace(*Path);
+        }
+
+        LOG_INFO("Resave {} {} of {} packages in package version {}, and {} failed.",
+            bDryRun ? "would rewrite" : "rewrote", Report.Resaved.Num(), Report.Checked, CurrentVersion, Report.Failed.Num());
+        return Report;
+    }
+
+    TVector<FAssetIssue> ValidateAssets(FStringView Folder, bool bLoad, int32& OutChecked)
+    {
+        TVector<FAssetIssue> Issues;
+        const auto AddIssue = [&Issues](FStringView Path, EAssetIssueSeverity Severity, FString Message)
+        {
+            Issues.Add({ FString(Path), Severity, Move(Message) });
+        };
+
+        FAssetRegistry& Registry = FAssetRegistry::Get();
+        for (const FAssetGuidClash& Clash : Registry.GetGuidClashes())
+        {
+            const FStringView First(*Clash.FirstPath, Clash.FirstPath.Len());
+            const FStringView Second(*Clash.SecondPath, Clash.SecondPath.Len());
+            if (IsUnderFolder(First, Folder) || IsUnderFolder(Second, Folder))
+            {
+                AddIssue(First, EAssetIssueSeverity::Error,
+                    Lumina::Format("Shares the GUID {} with {}, so neither loads. Delete the stale copy or duplicate it.", Clash.GUID, Second));
+            }
+        }
+
+        const int32 CurrentVersion = Global::GPackageFileLuminaVersion.FileVersion;
+        const TVector<FFixedString> PackagePaths = GatherPackagePaths(Folder, false);
+        OutChecked = PackagePaths.Num();
+
+        THashSet<FName> LoadedPackages;
+        FScopedSlowTask Task((float)PackagePaths.Num(), "Validate Assets", "Checking packages...");
+        for (const FFixedString& Path : PackagePaths)
+        {
+            Task.EnterProgressFrame(1.0f, *Path);
+            const FStringView PathView(*Path, Path.Len());
+
+            TVector<uint8> Binary;
+            FPackageHeader Header{};
+            if (!CPackage::ReadPackageContainer(Path, Binary, Header))
+            {
+                AddIssue(PathView, EAssetIssueSeverity::Error, "The file could not be read as a package.");
+                continue;
+            }
+            if (Header.Version > CurrentVersion)
+            {
+                AddIssue(PathView, EAssetIssueSeverity::Error,
+                    Lumina::Format("Saved in package version {}, newer than the {} this engine reads.", Header.Version, CurrentVersion));
+                continue;
+            }
+            if (Header.Version < CurrentVersion)
+            {
+                AddIssue(PathView, EAssetIssueSeverity::Warning,
+                    Lumina::Format("Saved in package version {} of {}. assets.resave updates it.", Header.Version, CurrentVersion));
+            }
+
+            if (const FAssetDataPtr Data = Registry.GetAssetByPath(PathView))
+            {
+                for (const FAssetDependency& Dependency : Data->Dependencies)
+                {
+                    // Primitive meshes and the default font are made in code, so they live in memory and never in the registry.
+                    const bool bResolves = Registry.GetAssetByGUID(Dependency.TargetGUID) != nullptr
+                        || Registry.GetTextAssetByGUID(Dependency.TargetGUID) != nullptr
+                        || FindObject<CObject>(Dependency.TargetGUID) != nullptr;
+                    if (!bResolves)
+                    {
+                        const bool bBreaksLoad = LoadsWithReferrer(Dependency.Type);
+                        AddIssue(PathView, bBreaksLoad ? EAssetIssueSeverity::Error : EAssetIssueSeverity::Warning,
+                            Lumina::Format("Its {} reference to {} names no asset.", LexToString(Dependency.Type), Dependency.TargetGUID));
+                    }
+                }
+            }
+
+            if (bLoad)
+            {
+                CPackage* Package = CPackage::LoadPackage(Path);
+                if (Package == nullptr || !Package->FullyLoad())
+                {
+                    AddIssue(PathView, EAssetIssueSeverity::Error, "It failed to load.");
+                    continue;
+                }
+                LoadedPackages.TryAdd(FName(PathView));
+            }
+        }
+
+        if (bLoad)
+        {
+            Global::GEditorEngine->GetMaterialCompiles().FinishPendingRecompiles();
+            for (TObjectIterator<CMaterial> It; It; ++It)
+            {
+                CMaterial* Material = *It;
+                CPackage* Package = Material->GetPackage();
+                if (Package == nullptr || !Material->HasCompileFailed())
+                {
+                    continue;
+                }
+                const FFixedString PackagePath = Package->GetPackagePath();
+                const FStringView PackagePathView(*PackagePath, PackagePath.Len());
+                if (LoadedPackages.Contains(FName(PackagePathView)))
+                {
+                    AddIssue(PackagePathView, EAssetIssueSeverity::Error, Lumina::Format("{} fails to compile.", Material->GetName().ToString()));
+                }
+            }
+        }
+
+        LOG_INFO("Validated {} packages under '{}' and found {} issues.", OutChecked, Folder.IsEmpty() ? FStringView("everything") : Folder, Issues.Num());
+        return Issues;
     }
 }

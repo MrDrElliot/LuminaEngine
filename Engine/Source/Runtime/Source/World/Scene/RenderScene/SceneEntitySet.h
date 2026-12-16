@@ -210,6 +210,7 @@ namespace Lumina
         void Touch(ECS::FEntity Entity) { Retry.TryAdd(Entity.Value, Entity); }
 
         NODISCARD uint32 Num() const { return (uint32)Entities.Num(); }
+        NODISCARD bool Contains(uint32 EntityValue) const { return IndexOf.Find(EntityValue) != nullptr; }
         NODISCARD TSpan<const FRecord> GetRecords() const { return TSpan<const FRecord>(Records.GetData(), Records.Num()); }
         NODISCARD TSpan<const ECS::FEntity> GetEntities() const { return TSpan<const ECS::FEntity>(Entities.GetData(), Entities.Num()); }
 

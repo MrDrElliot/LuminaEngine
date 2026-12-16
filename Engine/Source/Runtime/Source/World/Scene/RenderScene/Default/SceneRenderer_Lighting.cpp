@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 
@@ -73,6 +74,9 @@ namespace Lumina
         // One slot held back for the fallback, so a frame that fills the table can still claim it.
         const uint32 SlotBudget = FallbackShader ? (GMaterialMaxSlots - 1u) : GMaterialMaxSlots;
 
+        const FMaterialOverrideSlots& OverrideSlots = *Render().GetMaterialOverrideSlots();
+        OverrideSlots.ForEachSlot([&MaxMaterialIndex](uint32 Slot, uint32) { MaxMaterialIndex = Math::Max(MaxMaterialIndex, Slot); });
+
         BinnedDeferredSlotByMaterial.Init(Constants::kIndexNoneU32, IntCastChecked<int32>(static_cast<int64>(MaxMaterialIndex) + 1u));
         for (const auto& M : DeferredMaterials)
         {
@@ -133,6 +137,15 @@ namespace Lumina
             BinnedDeferredSlotByMaterial[M.MaterialIndex] = Slot;
             BinnedDeferredSlotKinds[Slot] |= M.InstanceKinds;
         }
+
+        // A parameter override shades with its base material's shader, so it shares the base's bin.
+        OverrideSlots.ForEachSlot([this](uint32 Slot, uint32 BaseSlot)
+        {
+            if (BaseSlot < (uint32)BinnedDeferredSlotByMaterial.Num())
+            {
+                BinnedDeferredSlotByMaterial[Slot] = BinnedDeferredSlotByMaterial[BaseSlot];
+            }
+        });
 
         const uint32 NumSlots = (uint32)BinnedDeferredSlotShaders.Num();
         if (NumSlots == 0u)

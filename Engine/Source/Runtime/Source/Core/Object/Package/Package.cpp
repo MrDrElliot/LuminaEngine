@@ -777,6 +777,12 @@ namespace Lumina
         Object          = InObject;
     }
 
+    bool IsEditorOnlyObject(const CObject* Object)
+    {
+        const CClass* Class = Object->GetClass();
+        return Class != nullptr && Class->GetPackage() != nullptr && IsEditorTypePackage(Class->GetPackage()->GetName());
+    }
+
     bool IsEditorTypePackage(const FName& PackageName)
     {
         if (PackageName == FName("/Types/Editor"))
@@ -1998,7 +2004,9 @@ namespace Lumina
 
             Export.Offset = Ar.Tell();
 
+            Ar.SetEditorOnlyReferences(IsEditorOnlyObject(Export.Object.Get()));
             Export.Object.Get()->Serialize(Ar);
+            Ar.SetEditorOnlyReferences(false);
             
             Export.Size = Ar.Tell() - Export.Offset;
             
@@ -2124,7 +2132,7 @@ namespace Lumina
         TVector<FGuid> Missing;
         for (const FObjectImport& Import : ImportTable)
         {
-            if (Import.Type == EDependencyType::Hard && FindObjectImpl(Import.ObjectGUID) == nullptr)
+            if (LoadsWithReferrer(Import.Type) && FindObjectImpl(Import.ObjectGUID) == nullptr)
             {
                 Missing.Add(Import.ObjectGUID);
             }
@@ -2353,7 +2361,7 @@ namespace Lumina
                 for (const FAssetDependency& Dep : Data->Dependencies)
                 {
                     // Only what a reference reads back as a live object loads here, and the rest streams when asked for.
-                    if (Dep.Type != EDependencyType::Hard && Dep.Type != EDependencyType::Owned)
+                    if (!LoadsWithReferrer(Dep.Type))
                     {
                         continue;
                     }
@@ -2394,7 +2402,7 @@ namespace Lumina
                 }
                 for (const FObjectImport& Import : Packages[NodeIdx]->ImportTable)
                 {
-                    if (Import.Type != EDependencyType::Hard || IsLoaded(Import.ObjectGUID))
+                    if (!LoadsWithReferrer(Import.Type) || IsLoaded(Import.ObjectGUID))
                     {
                         continue;
                     }

@@ -683,6 +683,11 @@ namespace Lumina::Platform
         }
     }
 
+    uint32 GetThisProcessId()
+    {
+        return (uint32)::getpid();
+    }
+
     bool FocusProcessWindow(uint32 /*ProcessId*/)
     {
         return false;

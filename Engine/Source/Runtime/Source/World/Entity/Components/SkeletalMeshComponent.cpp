@@ -1,6 +1,5 @@
 ﻿#include "RuntimePCH.h"
 #include "SkeletalMeshComponent.h"
-#include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Animation/SkeletalMeshUtils.h"
 #include "Renderer/SkeletonResource.h"
@@ -8,14 +7,9 @@
 
 namespace Lumina
 {
-    CMaterialInstance* SSkeletalMeshComponent::CreateDynamicMaterialInstance(uint32 Slot)
+    uint32 SSkeletalMeshComponent::GetNumMaterialSlots() const
     {
-        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForSlot(Slot));
-        if (Dynamic != nullptr)
-        {
-            SetMaterialAtSlot(Dynamic.Get(), Slot);
-        }
-        return Dynamic.Get();
+        return Math::Max((uint32)MaterialOverrides.Num(), SkeletalMesh.IsValid() ? SkeletalMesh->GetNumMaterials() : 0u);
     }
 
     CMaterialInterface* SSkeletalMeshComponent::GetMaterialForSlot(uint32 Slot) const
@@ -70,4 +64,5 @@ namespace Lumina
     {
         return SkeletalMesh ? SkeletalMesh->GetAABB() : SAABB();
     }
+
 }

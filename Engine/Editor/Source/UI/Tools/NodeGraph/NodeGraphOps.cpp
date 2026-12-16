@@ -188,13 +188,13 @@ namespace Lumina::NodeGraphOps
             return FString();
         }
 
-        FEditorUI* UI = static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI());
-        if (UI == nullptr)
+        FEditorToolHost* Host = Global::GEditorEngine->GetToolHost();
+        if (Host == nullptr)
         {
             return FString();
         }
 
-        FEditorTool* Tool = UI->FindAssetEditor(Asset);
+        FEditorTool* Tool = Host->FindAssetEditor(Asset);
         if (Tool == nullptr)
         {
             return FString();

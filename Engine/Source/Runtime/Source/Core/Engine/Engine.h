@@ -7,6 +7,7 @@
 #include "Core/Engine/EngineURL.h"
 #include "Memory/SmartPtr.h"
 #include "Core/Object/ObjectHandleTyped.h"
+#include "Core/Threading/Sync.h"
 #include "Networking/NetworkTypes.h"
 
 
@@ -109,6 +110,12 @@ namespace Lumina
         RUNTIME_API void SetUserFrameRateLimit(int32 Cap) { UserFrameRateLimit = Cap; }
         RUNTIME_API int32 GetUserFrameRateLimit() const { return UserFrameRateLimit; }
 
+        // A slower rate for a process with nothing to do, kept until set back to zero. WakeFrame cuts each idle wait short.
+        RUNTIME_API void SetIdleFrameRate(int32 FramesPerSecond) { IdleFrameRate = FramesPerSecond; }
+
+        // Safe from any thread, so work arriving elsewhere starts the next frame now instead of after an idle wait.
+        RUNTIME_API void WakeFrame();
+
         // The cap this frame paces to, where 0 means uncapped.
         RUNTIME_API int32 GetMaxFrameRate() const;
 
@@ -164,6 +171,9 @@ namespace Lumina
         // False refuses the mount, which the editor does for a project another editor already has open.
         virtual bool ClaimProject(FStringView /*ProjectDirectory*/) { return true; }
 
+        // The editor's tools with no window to draw them, which a headless editor starts in place of its UI.
+        virtual void StartHeadlessTools() {}
+
         // Settings, the project module, assets, scripts and the startup map, once the engine is up.
         RUNTIME_API void StartProject();
 
@@ -206,6 +216,11 @@ namespace Lumina
 
         int32                   FrameRateCapOverride = -1;
         int32                   UserFrameRateLimit = -1;
+        int32                   IdleFrameRate = 0;
+
+        FMutex                  FrameWakeMutex;
+        FConditionVariable      FrameWakeCondition;
+        bool                    bFrameWakeRequested = false;
 
         static constexpr uint32 kCacheTrimDelayFrames = 120;
         static constexpr size_t kGameThreadTrimSpansPerFrame = 8;

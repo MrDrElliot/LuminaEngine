@@ -2,10 +2,16 @@
 
 #include "Core/Engine/Engine.h"
 #include "Core/Threading/Thread.h"
+#include "Memory/SmartPtr.h"
+#include "Particles/ParticleCompileScheduler.h"
 #include "Platform/Process/PlatformProcess.h"
+#include "Service/EditorService.h"
+#include "Session/HeadlessToolHost.h"
+#include "UI/Tools/NodeGraph/Material/MaterialCompileScheduler.h"
 
 namespace Lumina
 {
+    class CPackage;
     class FEditorEngine;
 
     namespace Global
@@ -18,6 +24,19 @@ namespace Lumina
     public:
         bool Init() override;
         void Shutdown() override;
+        void OnUpdateStage(const FUpdateContext& Context) override;
+
+        // Run whether or not the editor UI is up, so a headless editor compiles the same as a windowed one.
+        FMaterialCompileScheduler& GetMaterialCompiles() { return *MaterialCompiles; }
+        FParticleCompileScheduler& GetParticleCompiles() { return *ParticleCompiles; }
+
+        FEditorService& GetService() { return Service; }
+
+        // The UI's tools in a windowed editor, the headless host's otherwise, and null before either starts.
+        NODISCARD FEditorToolHost* GetToolHost() const;
+
+        // Every package changed in memory, leaving out any waiting on its deferred destroy.
+        static TVector<CPackage*> GatherDirtyPackages();
 
         #if WITH_EDITOR
         IDevelopmentToolUI* CreateDevelopmentTools() override;
@@ -53,6 +72,7 @@ namespace Lumina
         void LoadStartupMap() override {}
 
         bool ClaimProject(FStringView ProjectDirectory) override;
+        void StartHeadlessTools() override;
 
     private:
 
@@ -61,6 +81,11 @@ namespace Lumina
         FThread                 ProjectFilesWorker;
         Platform::FInstanceLock ProjectLock;
         FFixedString            LockedProjectDirectory;
+
+        TUniquePtr<FMaterialCompileScheduler> MaterialCompiles;
+        TUniquePtr<FParticleCompileScheduler> ParticleCompiles;
+        FEditorService                        Service;
+        TUniquePtr<FHeadlessToolHost>         HeadlessTools;
     };
     
     

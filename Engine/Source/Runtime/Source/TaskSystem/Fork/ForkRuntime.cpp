@@ -27,6 +27,9 @@ namespace Lumina::Jobs
         // About a second asleep with no task run, so a worker busy every frame keeps its warm allocator cache.
         constexpr uint32 kIdleWaitsBeforeCacheTrim = 20;
 
+        // Pushes wake a sleeper themselves, so past a second of nothing the timeout is only a safety net and each check scans every queue.
+        constexpr uint32 kLongIdleTimeoutMs = 250;
+
         using FDeque = TWorkDeque<FFrame>;
 
         FORCEINLINE void CpuPause()
@@ -522,7 +525,7 @@ namespace Lumina::Jobs
                     {
                         GRuntime->Hooks.IdleBegin(Index);
                     }
-                    WaitOnWord(GRuntime->WorkSignal, Seen, kIdleTimeoutMs);
+                    WaitOnWord(GRuntime->WorkSignal, Seen, IdleWaits > kIdleWaitsBeforeCacheTrim ? kLongIdleTimeoutMs : kIdleTimeoutMs);
                     if (GRuntime->Hooks.IdleEnd != nullptr)
                     {
                         GRuntime->Hooks.IdleEnd(Index);

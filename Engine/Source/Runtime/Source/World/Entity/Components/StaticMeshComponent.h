@@ -16,9 +16,9 @@ namespace Lumina
         FUNCTION()
         CMaterialInterface* GetMaterialForSlot(uint32 Slot) const;
 
-        /** Installs a transient instance over this slot so its parameters diverge for this component only. */
         FUNCTION()
-        CMaterialInstance* CreateDynamicMaterialInstance(uint32 Slot);
+        uint32 GetNumMaterialSlots() const;
+
 
         FUNCTION()
         SAABB GetAABB() const;

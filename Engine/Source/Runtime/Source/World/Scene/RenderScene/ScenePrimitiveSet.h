@@ -17,6 +17,7 @@
 #include "Renderer/RenderLayers.h"
 #include "World/Scene/RenderScene/MeshDrawCommand.h"
 #include "World/Scene/RenderScene/MeshResolveCache.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "World/Scene/RenderScene/ScenePrimitiveChange.h"
 #include "World/Scene/RenderScene/SceneRenderTypes.h"
 #include "Lumina.h"
@@ -155,6 +156,11 @@ namespace Lumina
 
         uint32                              ResolveHandle = INVALID_MESH_RESOLVE_HANDLE;
         uint32                              ResolveGeneration = 0;
+
+        // One per surface while the component overrides material parameters, each drawn in place of its binding's material slot.
+        TVector<FMaterialOverrideSlots::FHandle> OverrideSlots;
+        // What OverrideSlots were acquired for, zero when the component overrides nothing.
+        uint64                              OverrideKey = 0;
 
         // PackCustomDepthStencil, zero when it draws no custom depth.
         uint32                              CustomDepthStencil = 0;
@@ -420,6 +426,8 @@ namespace Lumina
         // One batch of structural changes: classified and allocated serially, read and refreshed in parallel when large.
         void    SyncPrimitives(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FPrimitiveChange> Requests);
         void    ClassifyPrimitiveSyncs(ECS::FRegistry& Registry, const FSyncPools& Pools, TSpan<const FPrimitiveChange> Requests);
+        // Thread safe, since the slot registry locks, so it runs on the read workers.
+        static void SyncParameterOverrides(FScenePrimitive& Prim, const SMaterialParameters* Overrides);
         void    ReadPrimitiveState(const FSyncPools& Pools, uint32 Work);
         // False when the component is gone, which leaves the primitive unbound until it is removed.
         bool    ReadMeshState(const FSyncPools& Pools, FPrimitiveSyncWork& Work);
@@ -459,6 +467,7 @@ namespace Lumina
             uint32                              OldHandle = INVALID_MESH_RESOLVE_HANDLE;
             uint32                              NewBoneCount = 0;
             const TVector<FResolvedSurface>*    OldSurfaces = nullptr;
+            const SMaterialParameters* MaterialParameters = nullptr;
             uint32                              OldGeneration = 0;
             bool                                bHadCustomDepth = false;
             bool                                bContentChanged = false;

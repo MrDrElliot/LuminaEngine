@@ -163,7 +163,7 @@ namespace Lumina::RHI
     uint32 FMaterialManager::GetSlotFlags(uint32 Index) const
     {
         FReadScopeLock Lock(Mutex);
-        return Index < (uint32)Mirror.Num() ? Mirror[Index].Flags : 0u;
+        return Index < (uint32)HeaderImage.Num() ? HeaderImage[Index].Flags : 0u;
     }
 
     uint32 FMaterialManager::CopySlotTextureIDs(uint32 Index, uint32* OutIDs, uint32 MaxIDs) const
@@ -174,17 +174,23 @@ namespace Lumina::RHI
         }
 
         FReadScopeLock Lock(Mutex);
-        if (Index >= (uint32)Mirror.Num())
+        if (Index >= (uint32)HeaderImage.Num())
         {
             return 0;
         }
 
-        const FMaterialUniforms& Uniforms = Mirror[Index];
+        const FMaterialHeaderGPU& Header = HeaderImage[Index];
+        const FPackedLayout       Layout = UnpackLayout(Header.Layout);
+        const uint32 TextureWord = Header.DataWord + Layout.NumVectors * 4u + Layout.NumScalars;
+        if (Layout.NumTextures == 0u || (uint64)TextureWord + Layout.NumTextures > (uint64)PoolImage.Num())
+        {
+            return 0;
+        }
 
         uint32 Count = 0;
-        for (uint32 i = 0; i < MAX_TEXTURES && Count < MaxIDs; ++i)
+        for (uint32 i = 0; i < Layout.NumTextures && Count < MaxIDs; ++i)
         {
-            const uint32 ID = Uniforms.Textures[i];
+            const uint32 ID = PoolImage[TextureWord + i];
             if (ID == 0 || ID == kInvalidHeapSlot)
             {
                 continue;
@@ -225,8 +231,6 @@ namespace Lumina::RHI
             return;
         }
 
-        // Sized with the staged table so a published slot always has a mirror entry.
-        Mirror.SetNum(NewCapacity);
         HeaderImage.SetNum(NewCapacity);
         BlockUnits.SetNum(NewCapacity);
         Headers.Stage(HeaderImage.GetData(), sizeof(FMaterialHeaderGPU) * NewCapacity);
@@ -340,10 +344,22 @@ namespace Lumina::RHI
 
     void FMaterialManager::AddMaterial(CMaterialInterface* Material)
     {
-        FWriteScopeLock Lock(Mutex);
-
         DEBUG_ASSERT(Material != nullptr);
         DEBUG_ASSERT(Material->GetMaterialIndex() == -1);
+
+        const int32 Slot = AllocateSlot(*Material->GetMaterialUniforms());
+        if (Slot < 0)
+        {
+            LOG_ERROR("MaterialManager: material table is full at {} slots; '{}' will not render "
+                "with its own parameters.", GetCapacity(), Material->GetName());
+            return;
+        }
+        Material->SetMaterialIndex(Slot);
+    }
+
+    int32 FMaterialManager::AllocateSlot(const FMaterialUniforms& Uniforms)
+    {
+        FWriteScopeLock Lock(Mutex);
 
         uint32 FreeIndex;
 
@@ -356,9 +372,7 @@ namespace Lumina::RHI
         {
             if (HighWater == PublishedSlots() && !GrowLocked(PublishedSlots() + 1))
             {
-                LOG_ERROR("MaterialManager: material table is full at {} slots; '{}' will not render "
-                    "with its own parameters.", PublishedSlots(), Material->GetName());
-                return;
+                return -1;
             }
 
             FreeIndex = HighWater++;
@@ -373,8 +387,8 @@ namespace Lumina::RHI
 
         ++NumMaterials;
 
-        Material->SetMaterialIndex((int32)FreeIndex);
-        WriteSlotLocked(Material->GetMaterialUniforms(), FreeIndex);
+        WriteSlotLocked(&Uniforms, FreeIndex);
+        return (int32)FreeIndex;
     }
 
     void FMaterialManager::RemoveMaterial(CMaterialInterface* Material)
@@ -412,9 +426,9 @@ namespace Lumina::RHI
         WriteSlotLocked(InUniforms, Index);
     }
 
-    void FMaterialManager::UpdateMaterialUniformRange(uint32 Index, uint32 ByteOffset, const void* Data, uint32 ByteSize)
+    void FMaterialManager::UpdateMaterialUniformRange(uint32 Index, const FMaterialUniforms& Source, uint32 ByteOffset, uint32 ByteSize)
     {
-        if (Data == nullptr || ByteSize == 0 || (uint64)ByteOffset + ByteSize > sizeof(FMaterialUniforms))
+        if (ByteSize == 0 || (uint64)ByteOffset + ByteSize > sizeof(FMaterialUniforms))
         {
             return;
         }
@@ -426,14 +440,7 @@ namespace Lumina::RHI
             return;
         }
 
-        std::byte* Slot = reinterpret_cast<std::byte*>(&Mirror[Index]) + ByteOffset;
-        if (Memory::MemEqual(Slot, Data, ByteSize))
-        {
-            return;
-        }
-
-        Memory::Memcpy(Slot, Data, ByteSize);
-        PackSlotLocked(Index, ByteOffset, ByteOffset + ByteSize);
+        PackSlotLocked(Index, Source, ByteOffset, ByteOffset + ByteSize);
     }
 
     void FMaterialManager::WriteSlotLocked(const FMaterialUniforms* InUniforms, uint32 Index)
@@ -444,24 +451,17 @@ namespace Lumina::RHI
         }
 
         // Zeroed slot doubles as the removed state.
-        FMaterialUniforms Copy{};
-        if (InUniforms)
+        if (InUniforms == nullptr)
         {
-            Copy = *InUniforms;
-        }
-
-        if (Memory::MemEqual(&Mirror[Index], &Copy))
-        {
+            const FMaterialUniforms Zero{};
+            PackSlotLocked(Index, Zero, 0, sizeof(FMaterialUniforms));
             return;
         }
-
-        Mirror[Index] = Copy;
-        PackSlotLocked(Index, 0, sizeof(FMaterialUniforms));
+        PackSlotLocked(Index, *InUniforms, 0, sizeof(FMaterialUniforms));
     }
 
-    void FMaterialManager::PackSlotLocked(uint32 Index, uint32 DirtyBegin, uint32 DirtyEnd)
+    void FMaterialManager::PackSlotLocked(uint32 Index, const FMaterialUniforms& U, uint32 DirtyBegin, uint32 DirtyEnd)
     {
-        const FMaterialUniforms&  U   = Mirror[Index];
         const FMaterialHeaderGPU  Old = HeaderImage[Index];
 
         FPackedLayout Layout = MeasureLayout(U);
@@ -504,7 +504,14 @@ namespace Lumina::RHI
             const uint32 EndWord   = (End - SourceOffset + 3u) / 4u;
             const uint32 Bytes     = (EndWord - FirstWord) * 4u;
             uint32* Dest = &PoolImage[DestWord + FirstWord];
-            Memory::Memcpy(Dest, reinterpret_cast<const std::byte*>(&U) + SourceOffset + FirstWord * 4u, Bytes);
+            const std::byte* Src = reinterpret_cast<const std::byte*>(&U) + SourceOffset + FirstWord * 4u;
+
+            // The image matches the GPU pool word for word, so an unchanged range costs no upload.
+            if (Memory::MemEqual(Dest, Src, Bytes))
+            {
+                return;
+            }
+            Memory::Memcpy(Dest, Src, Bytes);
             Pool.Write((uint64)(DestWord + FirstWord) * 4u, Dest, Bytes);
         };
 

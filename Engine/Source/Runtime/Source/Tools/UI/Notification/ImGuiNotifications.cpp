@@ -5,6 +5,7 @@
 #include "Containers/String.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Core/Templates/LuminaTemplate.h"
+#include "Core/Engine/Engine.h"
 #ifdef _WIN32
     #include <Windows.h>
 #endif
@@ -348,6 +349,18 @@ namespace Lumina::ImGuiX::Notifications
 
     void NotifyInternal(EType Type, FStringView Msg)
     {
+        // Nothing draws toasts in a headless process, so the log is the only place one can be read.
+        if (Global::GIsHeadless)
+        {
+            switch (Type)
+            {
+                case EType::Error:   LOG_ERROR("{}", Msg); break;
+                case EType::Warning: LOG_WARN("{}", Msg); break;
+                default:             LOG_INFO("{}", Msg); break;
+            }
+            return;
+        }
+
         FScopeLock Lock(NotificationMutex);
 
         // Collapse repeats of a message that's already on screen rather than stacking duplicates.

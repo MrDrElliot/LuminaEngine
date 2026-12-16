@@ -340,6 +340,99 @@ namespace Lumina
         TVector<SAssetInfo> Referencers;
     };
 
+    REFLECT()
+    struct MCPEDITOR_API SResaveAssetsParams
+    {
+        GENERATED_BODY()
+
+        // A content folder such as /Game/Content/Materials. Empty covers every package this editor can write.
+        PROPERTY()
+        FString Folder;
+
+        // Rewrite every package, not only those an older engine version saved.
+        PROPERTY()
+        bool bForce = false;
+
+        // List what would be rewritten without writing anything.
+        PROPERTY()
+        bool bDryRun = false;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SResaveAssetsResult
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        int32 Checked = 0;
+
+        PROPERTY()
+        TVector<FString> Resaved;
+
+        PROPERTY()
+        TVector<FString> Failed;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SValidateAssetsParams
+    {
+        GENERATED_BODY()
+
+        // A content folder such as /Game/Content/Materials. Empty checks every package.
+        PROPERTY()
+        FString Folder;
+
+        // Also load every package and compile its materials, which finds more and takes far longer.
+        PROPERTY()
+        bool bLoad = false;
+
+        // Fail the call when any error is found, so a build script stops on it.
+        PROPERTY()
+        bool bFailOnErrors = false;
+
+        // Most issues to return. Errors come before warnings.
+        PROPERTY()
+        int32 MaxIssues = 200;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SAssetIssueInfo
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        FString Path;
+
+        // Error or Warning.
+        PROPERTY()
+        FString Severity;
+
+        PROPERTY()
+        FString Message;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SValidateAssetsResult
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        int32 Checked = 0;
+
+        PROPERTY()
+        int32 Errors = 0;
+
+        PROPERTY()
+        int32 Warnings = 0;
+
+        PROPERTY()
+        TVector<SAssetIssueInfo> Issues;
+
+        // More issues were found than MaxIssues allowed.
+        PROPERTY()
+        bool bTruncated = false;
+    };
+
     // Content browser assets and folders, imports, and reflected property edits.
     REFLECT(NoCSharp)
     class MCPEDITOR_API CAssetsToolset : public CAgentToolset
@@ -395,5 +488,13 @@ namespace Lumina
         // Delete an asset from disk. Not undoable. Refuses while other assets reference it unless bForce.
         FUNCTION()
         static FString Delete(const SDeleteAssetParams& Params, SDeleteAssetResult& Result);
+
+        // Rewrite the packages an older engine version saved, or every package with bForce. Not undoable.
+        FUNCTION()
+        static FString Resave(const SResaveAssetsParams& Params, SResaveAssetsResult& Result);
+
+        // Find unreadable or out of date packages, references to missing assets and files sharing a GUID. bLoad also loads each package and compiles its materials.
+        FUNCTION(ReadOnly)
+        static FString Validate(const SValidateAssetsParams& Params, SValidateAssetsResult& Result);
     };
 }

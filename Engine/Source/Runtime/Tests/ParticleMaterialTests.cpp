@@ -2,6 +2,7 @@
 
 #include "Assets/AssetTypes/Material/Material.h"
 #include "Assets/AssetTypes/Material/MaterialInstance.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "Assets/AssetTypes/ParticleSystem/ParticleSystem.h"
 #include "Core/Object/ObjectCore.h"
 #include "World/Entity/Components/ParticleSystemComponent.h"
@@ -132,7 +133,7 @@ namespace Lumina
         SParticleSystemComponent Component;
         Component.ParticleSystem = MakeSystemWithMaterial(Authored);
 
-        EXPECT_EQ(Component.GetMaterialForEmitter(0), Authored);
+        EXPECT_EQ(Component.GetMaterialForSlot(0), Authored);
     }
 
     TEST(ParticleComponentMaterial, AnOverrideBeatsTheAssetMaterial)
@@ -144,7 +145,7 @@ namespace Lumina
         Component.ParticleSystem = MakeSystemWithMaterial(Authored);
         Component.SetMaterialForEmitter(Override, 0);
 
-        EXPECT_EQ(Component.GetMaterialForEmitter(0), Override);
+        EXPECT_EQ(Component.GetMaterialForSlot(0), Override);
         // The asset is shared by every component using it, so an override must not write through to it.
         EXPECT_EQ(Component.ParticleSystem->Emitters[0]->Material.Get(), Authored);
     }
@@ -158,8 +159,8 @@ namespace Lumina
         Component.SetMaterialForEmitter(Override, 3);
 
         EXPECT_EQ(Component.MaterialOverrides.Num(), 4);
-        EXPECT_EQ(Component.GetMaterialForEmitter(3), Override);
-        EXPECT_EQ(Component.GetMaterialForEmitter(0), nullptr);
+        EXPECT_EQ(Component.GetMaterialForSlot(3), Override);
+        EXPECT_EQ(Component.GetMaterialForSlot(0), nullptr);
     }
 
     TEST(ParticleComponentMaterial, ClearingAnOverrideFallsBackToTheAsset)
@@ -172,43 +173,122 @@ namespace Lumina
         Component.SetMaterialForEmitter(Override, 0);
         Component.SetMaterialForEmitter(nullptr, 0);
 
-        EXPECT_EQ(Component.GetMaterialForEmitter(0), Authored);
+        EXPECT_EQ(Component.GetMaterialForSlot(0), Authored);
     }
 
-    TEST(ParticleComponentMaterial, AnEmitterWithNoMaterialHasNothingToInstance)
+    TEST(ParticleComponentMaterial, ParametersStayOnTheComponentAndLeaveTheMaterialAlone)
     {
-        SParticleSystemComponent Component;
-        Component.ParticleSystem = MakeSystemWithMaterial(nullptr);
+        CMaterial* Authored = MakeMaterial(EMaterialType::Particle);
 
-        EXPECT_EQ(Component.CreateDynamicMaterialInstance(0), nullptr);
+        SParticleSystemComponent Component;
+        Component.ParticleSystem = MakeSystemWithMaterial(Authored);
+        Component.SetMaterialScalar("Glow", 2.0f, 0);
+        Component.SetMaterialScalar("Glow", 3.0f, 0);
+
+        ASSERT_EQ(Component.MaterialParameters.Entries.Num(), 1);
+        EXPECT_FLOAT_EQ(Component.MaterialParameters.Entries[0].Parameter.Scalar, 3.0f);
+        EXPECT_EQ(Component.GetMaterialForSlot(0), Authored);
         EXPECT_TRUE(Component.MaterialOverrides.IsEmpty());
     }
 
-    TEST(ParticleComponentMaterial, ADynamicInstanceIsInstalledOverTheEmitterAndLeavesTheAssetAlone)
+    TEST(ParticleComponentMaterial, ClearingAParameterRemovesOnlyThatEmittersValue)
     {
-        CMaterial* Authored = MakeMaterial(EMaterialType::Particle);
-
         SParticleSystemComponent Component;
-        Component.ParticleSystem = MakeSystemWithMaterial(Authored);
+        Component.SetMaterialScalar("Glow", 1.0f, 0);
+        Component.SetMaterialScalar("Glow", 1.0f, 1);
 
-        CMaterialInstance* Dynamic = Component.CreateDynamicMaterialInstance(0);
-        ASSERT_NE(Dynamic, nullptr);
-        EXPECT_FALSE(Dynamic->IsAsset());
-        EXPECT_EQ(Dynamic->GetMaterial(), Authored);
-        EXPECT_EQ(Component.GetMaterialForEmitter(0), Dynamic);
-        EXPECT_EQ(Component.ParticleSystem->Emitters[0]->Material.Get(), Authored);
+        EXPECT_TRUE(Component.ClearMaterialParameter("Glow", 0));
+        ASSERT_EQ(Component.MaterialParameters.Entries.Num(), 1);
+        EXPECT_EQ(Component.MaterialParameters.Entries[0].Slot, 1);
+        EXPECT_FALSE(Component.ClearMaterialParameter("Glow", 0));
     }
 
-    // Re-wrapping would add a chain level per call until the depth limit refused the parent outright.
-    TEST(ParticleComponentMaterial, AskingTwiceReturnsTheSameInstance)
+    TEST(MaterialParameterOverrides, HashIsZeroOnlyWhenEmptyAndFollowsEveryValue)
     {
-        CMaterial* Authored = MakeMaterial(EMaterialType::Particle);
+        SMaterialParameters Parameters;
+        EXPECT_EQ(Parameters.Hash(), 0u);
 
-        SParticleSystemComponent Component;
-        Component.ParticleSystem = MakeSystemWithMaterial(Authored);
+        Parameters.SetVector("Tint", FVector4(1.0f, 0.0f, 0.0f, 1.0f), -1);
+        const uint64 Red = Parameters.Hash();
+        EXPECT_NE(Red, 0u);
 
-        CMaterialInstance* First = Component.CreateDynamicMaterialInstance(0);
-        ASSERT_NE(First, nullptr);
-        EXPECT_EQ(Component.CreateDynamicMaterialInstance(0), First);
+        Parameters.SetVector("Tint", FVector4(0.0f, 1.0f, 0.0f, 1.0f), -1);
+        EXPECT_NE(Parameters.Hash(), Red);
+
+        Parameters.SetVector("Tint", FVector4(1.0f, 0.0f, 0.0f, 1.0f), -1);
+        EXPECT_EQ(Parameters.Hash(), Red);
+        EXPECT_EQ(Parameters.Entries.Num(), 1) << "setting the same name again edits its entry";
+
+        Parameters.Entries[0].Slot = 2;
+        EXPECT_NE(Parameters.Hash(), Red);
+    }
+
+    // A slot's own entry replaces the every-slot one, and a disabled own entry keeps the material's value on that slot alone.
+    TEST(MaterialParameterOverrides, ASlotsOwnEntryReplacesTheEverySlotOne)
+    {
+        SMaterialParameters Parameters;
+        Parameters.SetScalar("Glow", 5.0f, 1);
+        Parameters.SetScalar("Glow", 1.0f, -1);
+        Parameters.SetScalar("Glow", 9.0f, 2);
+        Parameters.Find("Glow", 2)->Parameter.bEnabled = false;
+
+        TVector<SMaterialParameterOverride> ForSlot1;
+        Parameters.CollectForSlot(1, ForSlot1);
+        ASSERT_EQ(ForSlot1.Num(), 1);
+        EXPECT_FLOAT_EQ(ForSlot1[0].Scalar, 5.0f);
+
+        TVector<SMaterialParameterOverride> ForSlot0;
+        Parameters.CollectForSlot(0, ForSlot0);
+        ASSERT_EQ(ForSlot0.Num(), 1);
+        EXPECT_FLOAT_EQ(ForSlot0[0].Scalar, 1.0f);
+
+        TVector<SMaterialParameterOverride> ForSlot2;
+        Parameters.CollectForSlot(2, ForSlot2);
+        ASSERT_EQ(ForSlot2.Num(), 1);
+        EXPECT_FALSE(ForSlot2[0].bEnabled);
+    }
+
+    // The override stores no type, so the same entry writes whichever field the material declares the name with, including after a recompile changes it.
+    TEST(MaterialParameterOverrides, TheMaterialDecidesWhichValueAnOverrideWrites)
+    {
+        SMaterialParameterOverride Override;
+        Override.ParameterName = "Tint";
+        Override.Scalar = 0.25f;
+        Override.Vector = FVector4(1.0f, 0.5f, 0.0f, 1.0f);
+
+        SMaterialParameter Param;
+        Param.ParameterName = "Tint";
+        Param.Index = 2;
+
+        FMaterialUniforms Uniforms{};
+        Param.Type = EMaterialParameterType::Vector;
+        MaterialParameterOverrides::Apply(Param, Override, Uniforms);
+        EXPECT_EQ(Uniforms.Vectors[2], Override.Vector);
+        EXPECT_FLOAT_EQ(Uniforms.Scalars[2], 0.0f);
+
+        Param.Type = EMaterialParameterType::Scalar;
+        MaterialParameterOverrides::Apply(Param, Override, Uniforms);
+        EXPECT_FLOAT_EQ(Uniforms.Scalars[2], 0.25f);
+    }
+
+    // Seeding takes the parent's current value of the parameter's own type, so ticking an override changes nothing on screen.
+    TEST(MaterialParameterOverrides, SeedingStartsFromTheParentsValue)
+    {
+        FMaterialUniforms Defaults{};
+        Defaults.Scalars[1] = 0.7f;
+        Defaults.Vectors[3] = FVector4(0.1f, 0.2f, 0.3f, 1.0f);
+
+        SMaterialParameter Rough;
+        Rough.Type = EMaterialParameterType::Scalar;
+        Rough.Index = 1;
+        SMaterialParameter Tint;
+        Tint.Type = EMaterialParameterType::Vector;
+        Tint.Index = 3;
+
+        SMaterialParameterOverride Override;
+        Override.SeedFrom(Rough, Defaults, nullptr);
+        Override.SeedFrom(Tint, Defaults, nullptr);
+        EXPECT_FLOAT_EQ(Override.Scalar, 0.7f);
+        EXPECT_EQ(Override.Vector, Defaults.Vectors[3]);
     }
 }

@@ -69,69 +69,46 @@ namespace Lumina
         return *this;
     }
 
+    FObjectPackageIndex FPackageSaver::IndexOf(CObject* Object)
+    {
+        // A skipped dying object would otherwise write a stale index, and a package-less one could only dangle, so both write null.
+        if (Object == nullptr || Object->HasAnyFlag(OF_MarkedDestroy) || Object->GetPackage() == nullptr)
+        {
+            return FObjectPackageIndex();
+        }
+
+        if (Object->GetPackage() == Package)
+        {
+            return SavedExports == nullptr || SavedExports->Contains(Object) ? FObjectPackageIndex((int32)Object->GetLoaderIndex()) : FObjectPackageIndex();
+        }
+
+        uint32 Import = CurrentImportIndex;
+        if (const uint32* Existing = ObjectToIndexMap.Find(Object))
+        {
+            Import = *Existing;
+        }
+        else
+        {
+            ObjectToIndexMap.TryAdd(Object, CurrentImportIndex++);
+        }
+        if (!bEditorOnly)
+        {
+            RuntimeImports.Add(Import);
+        }
+        return FObjectPackageIndex::FromImport(Import);
+    }
+
     FArchive& FPackageSaver::operator<<(CObject*& Value)
     {
-        FObjectPackageIndex Index;
-        // A skipped dying object would otherwise write a stale index, so serialize it as null.
-        if (Value && !Value->HasAnyFlag(OF_MarkedDestroy) && Value->GetPackage() != nullptr)
-        {
-            if (Value->GetPackage() == Package)
-            {
-                if (SavedExports == nullptr || SavedExports->Contains(Value))
-                {
-                    Index = FObjectPackageIndex((int32)Value->GetLoaderIndex());
-                }
-            }
-            else
-            {
-                if (const uint32* Existing = ObjectToIndexMap.Find(Value))
-                {
-                    Index = FObjectPackageIndex::FromImport(*Existing);
-                }
-                else
-                {
-                    Index = FObjectPackageIndex::FromImport(CurrentImportIndex);
-                    ObjectToIndexMap.TryAdd(Value, CurrentImportIndex);
-                    CurrentImportIndex++;
-                }
-            }
-        }
-        
+        FObjectPackageIndex Index = IndexOf(Value);
         *this << Index;
-        
         return *this;
     }
 
     FArchive& FPackageSaver::operator<<(FObjectHandle& Value)
     {
-        FObjectPackageIndex Index;
-        // An import resolves by GUID against a package, so a package-less write could only dangle.
-        if (CObject* Obj = Value.Resolve(); Obj && !Obj->HasAnyFlag(OF_MarkedDestroy) && Obj->GetPackage() != nullptr)
-        {
-            if (Obj->GetPackage() == Package)
-            {
-                if (SavedExports == nullptr || SavedExports->Contains(Obj))
-                {
-                    Index = FObjectPackageIndex((int32)Obj->GetLoaderIndex());
-                }
-            }
-            else
-            {
-                if (const uint32* Existing = ObjectToIndexMap.Find(Obj))
-                {
-                    Index = FObjectPackageIndex::FromImport(*Existing);
-                }
-                else
-                {
-                    Index = FObjectPackageIndex::FromImport(CurrentImportIndex);
-                    ObjectToIndexMap.TryAdd(Obj, CurrentImportIndex);
-                    CurrentImportIndex++;
-                }
-            }
-        }
-
+        FObjectPackageIndex Index = IndexOf(Value.Resolve());
         *this << Index;
-
         return *this;
     }
 
@@ -142,6 +119,10 @@ namespace Lumina
             return;
         }
         SoftReferencedGUIDs.Add(AssetGUID);
+        if (!bEditorOnly)
+        {
+            RuntimeSoftGUIDs.Add(AssetGUID);
+        }
 
         for (FStringView Rest = CurrentBundles; !Rest.IsEmpty();)
         {
@@ -158,6 +139,13 @@ namespace Lumina
                 Bundles.Add(Bundle);
             }
         }
+    }
+
+    bool FPackageSaver::SetEditorOnlyReferences(bool bInEditorOnly)
+    {
+        const bool bPrevious = bEditorOnly;
+        bEditorOnly = bInEditorOnly;
+        return bPrevious;
     }
 
     FStringView FPackageSaver::SetSoftReferenceBundles(FStringView Bundles)
@@ -219,7 +207,9 @@ namespace Lumina
         for (const auto& [Obj, Idx] : ObjectToIndexMap)
         {
             FObjectImport Entry(Obj);
-            Entry.Type = EDependencyType::Hard;
+            // A runtime soft reference folded into this slot still needs the target cooked, such as a texture a graph node also points at.
+            const bool bRuntime = RuntimeImports.Contains(Idx) || RuntimeSoftGUIDs.Contains(Entry.ObjectGUID);
+            Entry.Type = bRuntime ? EDependencyType::Hard : EDependencyType::EditorOnly;
             HardGUIDs.Add(Entry.ObjectGUID);
             Out[Idx] = Move(Entry);
         }
@@ -235,7 +225,7 @@ namespace Lumina
         Algo::Sort(SortedSoft);
         for (const FGuid& Guid : SortedSoft)
         {
-            Out.Emplace(Guid, EDependencyType::Soft);
+            Out.Emplace(Guid, RuntimeSoftGUIDs.Contains(Guid) ? EDependencyType::Soft : EDependencyType::EditorOnly);
         }
 
         for (FObjectImport& Import : Out)

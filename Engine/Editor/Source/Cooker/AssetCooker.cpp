@@ -142,13 +142,6 @@ namespace Lumina
             return true;
         }
 
-        // A graph's nodes and pins are exports of their own, each an editor class, so they go by the same test.
-        bool IsEditorOnlyObject(const CObject* Object)
-        {
-            const CClass* Class = Object->GetClass();
-            return Class != nullptr && Class->GetPackage() != nullptr && IsEditorTypePackage(Class->GetPackage()->GetName());
-        }
-
         // Every instance under a master, through instances of instances, since each may select its own permutation.
         void CollectMaterialInstances(const FGuid& Parent, TVector<FAssetDataPtr>& OutInstances, THashSet<FGuid>& Visited)
         {

@@ -1,20 +1,14 @@
 ﻿#include "RuntimePCH.h"
 #include "StaticMeshComponent.h"
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
-#include "Assets/AssetTypes/Material/MaterialInstance.h"
 
 
 
 namespace Lumina
 {
-    CMaterialInstance* SStaticMeshComponent::CreateDynamicMaterialInstance(uint32 Slot)
+    uint32 SStaticMeshComponent::GetNumMaterialSlots() const
     {
-        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForSlot(Slot));
-        if (Dynamic != nullptr)
-        {
-            SetMaterialAtSlot(Dynamic.Get(), Slot);
-        }
-        return Dynamic.Get();
+        return Math::Max((uint32)MaterialOverrides.Num(), StaticMesh.IsValid() ? StaticMesh->GetNumMaterials() : 0u);
     }
 
     CMaterialInterface* SStaticMeshComponent::GetMaterialForSlot(uint32 Slot) const
@@ -39,4 +33,5 @@ namespace Lumina
     {
         return StaticMesh ? StaticMesh->GetAABB() : SAABB();
     }
+
 }

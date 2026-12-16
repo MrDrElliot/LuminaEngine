@@ -94,6 +94,7 @@
 #include "Properties/Customizations/EntityScriptComponentCustomization.h"
 #include "Properties/Customizations/CurveGradientCustomization.h"
 #include "Properties/Customizations/CustomPrimitiveDataCustomization.h"
+#include "Properties/Customizations/MaterialParametersCustomization.h"
 #include "Tools/AssetEditors/ParticleSystemEditor/ParticleParamCustomization.h"
 #include "Tools/AssetEditors/ParticleSystemEditor/ParticleParameterCustomization.h"
 #include "Assets/AssetManager/AssetManager.h"
@@ -187,6 +188,7 @@
 #include "World/Scene/RenderScene/RenderScene.h"
 #include "Log/Log.h"
 #include "Containers/StringFormat.h"
+#include "Session/SessionOps.h"
 
 namespace Lumina
 {
@@ -650,6 +652,11 @@ namespace Lumina
            return FCustomPrimDataPropertyCustomization::MakeInstance();
         });
 
+        PropertyCustomizationRegistry->RegisterPropertyCustomization(SMaterialParameters::StaticStruct()->GetName(), []
+        {
+           return FMaterialParametersCustomization::MakeInstance();
+        });
+
         PropertyCustomizationRegistry->RegisterPropertyCustomization(SParticleParameter::StaticStruct()->GetName(), []
         {
            return FParticleParameterCustomization::MakeInstance();
@@ -820,7 +827,6 @@ namespace Lumina
             DestroyTool(UpdateContext, EditorTools[0]);
         }
 
-        WorldEditorTool = nullptr;
         ConsoleLogTool = nullptr;
         ImGui::SetCurrentContext(nullptr);
     }
@@ -1144,11 +1150,6 @@ namespace Lumina
             DotNet::RequestScriptReload();
         }
 
-        // A small budget avoids a hitch while cold thumbnails fill in a few per frame.
-        CThumbnailManager::Get().ProcessRenderQueue();
-
-        MaterialCompiles.Tick();
-        ParticleCompiles.Tick();
         ImpostorBaker.Tick();
     }
 
@@ -1206,21 +1207,10 @@ namespace Lumina
         return 1.0 / (double)BackgroundFPS;
     }
 
-    void FEditorUI::DestroyTool(const FUpdateContext& UpdateContext, FEditorTool* Tool)
+    void FEditorUI::OnToolDestroyed(FEditorTool* Tool)
     {
-        const int32 ToolIndex = EditorTools.Find(Tool);
-        ASSERT(ToolIndex != Constants::kIndexNone);
-
-        EditorTools.RemoveAt(ToolIndex);
-
         // Closing a tab is as much a session change as opening one, and is written through the same way.
         ForgetSessionTab(Tool);
-
-        const auto AssetItr = Algo::FindIf(ActiveAssetTools, [Tool](const auto& Pair) { return Pair.Value == Tool; });
-        if (AssetItr != ActiveAssetTools.end())
-        {
-            ActiveAssetTools.Remove(AssetItr);
-        }
 
         const auto FileItr = Algo::FindIf(ActiveFileTools, [Tool](const auto& Pair) { return Pair.Value == Tool; });
         if (FileItr != ActiveFileTools.end())
@@ -1243,18 +1233,6 @@ namespace Lumina
         if (Tool == LastActiveWorldTool)
         {
             LastActiveWorldTool = nullptr;
-        }
-
-        Tool->Deinitialize(UpdateContext);
-        Memory::Delete(Tool);
-    }
-
-    void FEditorUI::AddPendingTools()
-    {
-        FEditorTool* NewTool = nullptr;
-        while (ToolsPendingAdd.Dequeue(NewTool))
-        {
-            EditorTools.Add(NewTool);
         }
     }
 
@@ -1806,17 +1784,6 @@ namespace Lumina
         }
     }
 
-    FEditorTool* FEditorUI::FinalizeNewTool(FEditorTool* Tool)
-    {
-        if (Tool != nullptr)
-        {
-            Tool->Initialize();
-            ToolsPendingAdd.Enqueue(Tool);
-        }
-
-        return Tool;
-    }
-
     void FEditorUI::RegisterBuiltinEditorTools()
     {
         FEditorToolRegistry& Registry = FEditorToolRegistry::Get();
@@ -1856,88 +1823,6 @@ namespace Lumina
         Registry.RegisterFileEditor<FRmlUiEditorTool>({ ".rml", ".rcss" }, Owner);
     }
 
-    FEditorTool* FEditorUI::FindAssetEditor(CObject* Asset) const
-    {
-        if (Asset == nullptr)
-        {
-            return nullptr;
-        }
-
-        const auto Itr = ActiveAssetTools.Find(Asset);
-        return Itr != nullptr ? (*Itr) : nullptr;
-    }
-
-    void FEditorUI::ForEachTab(const TFunction<void(const FTabInfo&)>& Functor) const
-    {
-        for (FEditorTool* Tool : EditorTools)
-        {
-            if (Tool == nullptr)
-            {
-                continue;
-            }
-
-            FTabInfo Info;
-            Info.Name      = FString(*Tool->GetToolName());
-            Info.bUnsaved  = Tool->IsUnsavedDocument();
-            Info.bFocused  = Tool == LastActiveTool;
-            Info.bClosable = CanCloseTool(Tool);
-
-            // The window name carries an icon glyph, so the id after ### is what a caller can retype.
-            const int32 Hash = Info.Name.Find("###");
-            Info.Id = Hash == Constants::kIndexNone ? Info.Name : Info.Name.Mid(Hash + 3);
-
-            for (const auto& [Asset, OpenTool] : ActiveAssetTools)
-            {
-                if (OpenTool == Tool && Asset != nullptr)
-                {
-                    Info.AssetGuid = FString(*Asset->GetGUID().ToString());
-                    break;
-                }
-            }
-
-            Functor(Info);
-        }
-    }
-
-    FEditorTool* FEditorUI::FindTab(FStringView Name, FString& OutError) const
-    {
-        FEditorTool* Partial = nullptr;
-        int32 PartialCount = 0;
-
-        for (FEditorTool* Tool : EditorTools)
-        {
-            if (Tool == nullptr)
-            {
-                continue;
-            }
-
-            const FStringView Full(*Tool->GetToolName());
-            const int32 Hash = Full.Find("###");
-            const FStringView Id = Hash == Constants::kIndexNone ? FStringView() : Full.Mid(Hash + 3);
-
-            if (Full == Name || (!Id.IsEmpty() && Id == Name))
-            {
-                return Tool;
-            }
-
-            if (CodeText::FindIgnoreCase(Full, Name, 0) >= 0)
-            {
-                Partial = Tool;
-                ++PartialCount;
-            }
-        }
-
-        if (PartialCount == 1)
-        {
-            return Partial;
-        }
-
-        OutError = PartialCount == 0
-            ? Lumina::Format("No tab is named '{}'.", Name)
-            : Lumina::Format("'{}' matches {} tabs; use the id from the tab list.", Name, PartialCount);
-        return nullptr;
-    }
-
     bool FEditorUI::FocusTab(FStringView Name, FString& OutError)
     {
         FEditorTool* Tool = FindTab(Name, OutError);
@@ -1966,34 +1851,6 @@ namespace Lumina
         }
 
         PendingFloat = FFloatRequest{ FString(*Tool->GetToolName()), ScreenPosition, Size };
-        return true;
-    }
-
-    bool FEditorUI::CloseTab(FStringView Name, bool bDiscardUnsaved, FString& OutError)
-    {
-        FEditorTool* Tool = FindTab(Name, OutError);
-        if (Tool == nullptr)
-        {
-            return false;
-        }
-
-        if (!CanCloseTool(Tool))
-        {
-            OutError = Lumina::Format("'{}' cannot be closed.", Name);
-            return false;
-        }
-
-        if (Tool->IsUnsavedDocument())
-        {
-            if (!bDiscardUnsaved)
-            {
-                OutError = Lumina::Format("'{}' has unsaved changes. Save it, or pass bDiscardUnsaved.", Name);
-                return false;
-            }
-            Tool->DiscardUnsavedEdits();
-        }
-
-        RequestCloseTool(Tool);
         return true;
     }
 
@@ -2446,27 +2303,6 @@ namespace Lumina
         return ContentBrowser != nullptr ? ContentBrowser->GetSelectedFilePath() : FFixedString();
     }
 
-    void FEditorUI::OnDestroyAsset(CObject* InAsset)
-    {
-        // A scene's undo can restore an instance of the deleted prefab, which then lives on unlinked until the next load culls it.
-        if (InAsset != nullptr && InAsset->IsA<CPrefab>())
-        {
-            bool bCleared = false;
-            for (FEditorTool* Tool : EditorTools)
-            {
-                if (Tool->AsSceneEditor() != nullptr)
-                {
-                    Tool->DiscardUndoHistory();
-                    bCleared = true;
-                }
-            }
-            if (bCleared)
-            {
-                ImGuiX::Notifications::NotifyInfo("Undo history was cleared, since it could restore instances of the deleted prefab.");
-            }
-        }
-    }
-
     void FEditorUI::OnAssetDeleted(FStringView AssetPath)
     {
         for (FEditorTool* Tool : EditorTools)
@@ -2477,19 +2313,6 @@ namespace Lumina
                 ToolsPendingDestroy.Enqueue(Tool);
             }
         }
-    }
-
-    FEditorTool* FEditorUI::FindToolByTypeID(uint32 TypeID) const
-    {
-        // The tool list stays under about twenty and this runs at menu-draw frequency, not per frame.
-        for (FEditorTool* Tool : EditorTools)
-        {
-            if (Tool->GetUniqueTypeID() == TypeID)
-            {
-                return Tool;
-            }
-        }
-        return nullptr;
     }
 
     void FEditorUI::EditorToolLayoutCopy(FEditorTool* SourceTool)
@@ -3138,19 +2961,8 @@ namespace Lumina
         return nullptr;
     }
 
-    bool FEditorUI::CanCloseTool(const FEditorTool* Tool) const
-    {
-        // Matches SubmitToolMainWindow's rule for whether the tab even gets an X button.
-        return Tool != nullptr && Tool != WorldEditorTool;
-    }
-
     void FEditorUI::RequestCloseTool(FEditorTool* Tool)
     {
-        if (!CanCloseTool(Tool))
-        {
-            return;
-        }
-
         // A docked drawer tool goes back to its footer drawer, same as when its own X is pressed.
         if (FFooterDrawer* Drawer = FindDrawerForTool(Tool); Drawer != nullptr)
         {
@@ -3158,7 +2970,7 @@ namespace Lumina
             return;
         }
 
-        ToolsPendingDestroy.Enqueue(Tool);
+        FEditorToolHost::RequestCloseTool(Tool);
     }
 
     void FEditorUI::DrawToolTabContextMenu(FEditorTool* EditorTool)
@@ -3989,34 +3801,6 @@ namespace Lumina
         PendingQuitFrames = QuitDelayFrames;
     }
 
-    FEditorUI::FSaveAllResult FEditorUI::SaveAllDirtyPackagesSilently()
-    {
-        FSaveAllResult Result;
-        MaterialCompiles.FinishPendingRecompiles();
-
-        // Same routing as Save All, so an open tool still does its type-specific save work.
-        for (CPackage* Package : GatherUnsavedPackages())
-        {
-            if (FEditorTool* Tool = FindToolForPackage(Package))
-            {
-                Tool->OnSave();
-            }
-            else if (IsPackageUnsaved(Package))
-            {
-                (void)CPackage::SavePackage(Package, Package->GetPackagePath());
-            }
-
-            if (IsPackageUnsaved(Package))
-            {
-                Result.FailedPaths.Emplace(*Package->GetPackagePath());
-                continue;
-            }
-            ++Result.Saved;
-        }
-
-        return Result;
-    }
-
     void FEditorUI::OpenPropertyMatrix(TVector<FGuid> Assets)
     {
         CreateTool<FPropertyMatrixTool>(this, Move(Assets));
@@ -4025,55 +3809,12 @@ namespace Lumina
     // Loading migrates an older package only in memory, so each one an older engine wrote is saved back in the current format.
     void FEditorUI::ResaveAllAssets()
     {
-        const bool bEngineContentWritable = !Paths::IsInstalledBuild();
-        THashSet<FName> Seen;
-        TVector<FFixedString> PackagePaths;
-        for (const FAssetDataPtr& Data : FAssetRegistry::Get().FindByPredicate([](const FAssetData&) { return true; }))
-        {
-            const bool bEngineContent = FStringView(*Data->Path, Data->Path.Len()).StartsWith("/Engine/");
-            if ((bEngineContentWritable || !bEngineContent) && Seen.TryAdd(FName(Data->Path)))
-            {
-                PackagePaths.Add(Data->Path);
-            }
-        }
-
-        const int32 CurrentVersion = Global::GPackageFileLuminaVersion.FileVersion;
-        int32 Resaved = 0;
-        int32 Failed  = 0;
-        FScopedSlowTask Task((float)PackagePaths.Num(), "Resave All Assets", "Checking package versions...");
-        for (const FFixedString& Path : PackagePaths)
-        {
-            Task.EnterProgressFrame(1.0f, *Path);
-
-            TVector<uint8>  Binary;
-            FPackageHeader  Header{};
-            if (!CPackage::ReadPackageContainer(Path, Binary, Header))
-            {
-                ++Failed;
-                continue;
-            }
-            if (Header.Version >= CurrentVersion)
-            {
-                continue;
-            }
-
-            CPackage* Package = CPackage::LoadPackage(Path);
-            const bool bLoaded = Package != nullptr && Package->FullyLoad();
-            MaterialCompiles.FinishPendingRecompiles();
-            if (!bLoaded || !CPackage::SavePackage(Package, Path))
-            {
-                LOG_ERROR("Resave All Assets could not resave '{}', saved by engine version {}.", *Path, Header.Version);
-                ++Failed;
-                continue;
-            }
-            ++Resaved;
-        }
-        LOG_INFO("Resave All Assets rewrote {} of {} packages in engine version {}, and {} failed.", Resaved, PackagePaths.Num(), CurrentVersion, Failed);
+        (void)SessionOps::ResavePackages(FStringView(), false, false);
     }
 
     void FEditorUI::SaveAllDirtyPackages()
     {
-        MaterialCompiles.FinishPendingRecompiles();
+        Global::GEditorEngine->GetMaterialCompiles().FinishPendingRecompiles();
         SavePackages(GatherUnsavedPackages());
     }
 
@@ -4158,66 +3899,6 @@ namespace Lumina
         {
             OpenUnsavedChangesDialog(Move(DirtyPackages), Move(FileTools));
         }
-    }
-
-    bool FEditorUI::IsPackageUnsaved(const CPackage* Package) const
-    {
-        // A package awaiting the deferred destroy drain has nothing to save.
-        if (Package == nullptr || Package->HasAnyFlag(OF_MarkedDestroy))
-        {
-            return false;
-        }
-        if (Package->IsDirty())
-        {
-            return true;
-        }
-
-        const FEditorTool* Tool = FindToolForPackage(Package);
-        CWorld* ToolWorld = Tool != nullptr ? Tool->GetWorld() : nullptr;
-        return ToolWorld != nullptr && ToolWorld->GetPackage() == Package && !ToolWorld->GetExternalEntityChanges().IsEmpty();
-    }
-
-    TVector<CPackage*> FEditorUI::GatherUnsavedPackages() const
-    {
-        TVector<CPackage*> Packages;
-        for (TObjectIterator<CPackage> Itr; Itr; ++Itr)
-        {
-            CPackage* Package = *Itr;
-            if (!Package->HasAnyFlag(OF_MarkedDestroy) && Package->IsDirty())
-            {
-                Packages.Add(Package);
-            }
-        }
-
-        for (FEditorTool* Tool : EditorTools)
-        {
-            CWorld* ToolWorld = Tool != nullptr ? Tool->GetWorld() : nullptr;
-            CPackage* WorldPackage = ToolWorld != nullptr ? ToolWorld->GetPackage() : nullptr;
-            if (!Algo::Contains(Packages, WorldPackage) && IsPackageUnsaved(WorldPackage))
-            {
-                Packages.Add(WorldPackage);
-            }
-        }
-        return Packages;
-    }
-
-    FEditorTool* FEditorUI::FindToolForPackage(const CPackage* Package) const
-    {
-        for (const auto& [Asset, Tool] : ActiveAssetTools)
-        {
-            if (Asset != nullptr && Tool != nullptr && Asset->GetPackage() == Package)
-            {
-                return Tool;
-            }
-        }
-        for (FEditorTool* Tool : EditorTools)
-        {
-            if (Tool != nullptr && Tool->GetWorld() != nullptr && Tool->GetWorld()->GetPackage() == Package)
-            {
-                return Tool;
-            }
-        }
-        return nullptr;
     }
 
     TVector<FString> FEditorUI::DescribeUnsavedItems(const TVector<FString>& Labels)
@@ -5527,67 +5208,6 @@ namespace Lumina
 
             return false;
         }, /*bBlocking=*/true, /*bCloseable=*/false);
-    }
-
-    bool FEditorUI::TryOpenEditorStartupMap()
-    {
-        const FString RawEditorStartupMap = GetDefault<CProjectSettings>()->EditorStartupMap.GetPath();
-        if (RawEditorStartupMap.IsEmpty())
-        {
-            LOG_INFO("No Project.EditorStartupMap set; opening no map.");
-            return true;   // settled, nothing to wait for
-        }
-
-        // Tolerate legacy absolute paths from before the path resolver, same as FEngine::LoadStartupMap.
-        const FFixedString EditorStartupMapFixed = VFS::ResolveToVirtualPath(RawEditorStartupMap);
-        const FString EditorStartupMap(*EditorStartupMapFixed, EditorStartupMapFixed.Len());
-
-        // A map on disk is invisible until discovery walks it, which is why the caller retries.
-        if (FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(EditorStartupMap))
-        {
-            OpenAssetEditor(Data->AssetGUID);
-
-            // OpenAssetEditor returns silently on failure, so logging before the call faked a success.
-            const CWorld* Opened = WorldEditorTool->GetWorld();
-            if (Opened != nullptr && Opened->GetGUID() == Data->AssetGUID)
-            {
-                LOG_DISPLAY("Opened editor startup map '{}' (resolved '{}').",
-                            *RawEditorStartupMap, *EditorStartupMap);
-            }
-            else
-            {
-                LOG_ERROR("Editor startup map '{}' (resolved '{}') did not open; staying on the current world. "
-                          "The package failed to load, or that path is not a world asset.",
-                          *RawEditorStartupMap, *EditorStartupMap);
-            }
-
-            return true;
-        }
-
-        return false;
-    }
-
-    void FEditorUI::VisitObjectReferences(FObjectReferenceVisitor::FSlotFunc Func)
-    {
-        for (FEditorTool* Tool : EditorTools)
-        {
-            if (Tool != nullptr)
-            {
-                Tool->VisitObjectReferences(Func);
-            }
-        }
-
-        // Keyed by the asset, so a repointed key is a rebuilt table since in-place it would sit in its old hash bucket.
-        THashMap<CObject*, FEditorTool*> Rebuilt;
-        Rebuilt.Reserve(ActiveAssetTools.Num());
-        for (const auto& [Asset, Tool] : ActiveAssetTools)
-        {
-            if (CObject* const Replacement = Func(Asset))
-            {
-                Rebuilt.Add(Replacement, Tool);
-            }
-        }
-        ActiveAssetTools = Move(Rebuilt);
     }
 
     void FEditorUI::OnProjectLoaded()

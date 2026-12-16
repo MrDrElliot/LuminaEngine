@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "World.h"
 #include "World/ECS/Registry.h"
+#include "Core/Windows/Window.h"
 #include "World/ECS/ECSReferenceProvider.h"
 #include "Networking/NetRealm.h"
 #include <cmath>
@@ -36,6 +37,7 @@
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Entity/EntityUtils.h"
+#include "Renderer/RenderManager.h"
 #include "Entity/Components/CameraComponent.h"
 #include "Entity/Components/SkeletalMeshComponent.h"
 #include "Entity/Components/SocketAttachmentComponent.h"
@@ -225,6 +227,15 @@ namespace Lumina
         EntityRegistry.AssureStorage(ECS::GetComponentTypeID<SInheritedDisabledTag>());
         RenderTargetPaintQueue.Initialize(kRenderTargetPaintQueueCapacity);
         VirtualTextureStampQueue.Initialize(kVirtualTextureStampQueueCapacity);
+    }
+
+    CWorld::~CWorld()
+    {
+        // A world released without TeardownWorld still owes its subsystems a teardown while the registry they listen to exists.
+        if (!bTearingDown)
+        {
+            WorldSubsystems::DestroyAll(Subsystems);
+        }
     }
 
     void CWorld::EnqueueRenderTargetPaint(FTexturePaintOp&& Op)
@@ -589,8 +600,8 @@ namespace Lumina
         WorldSubsystems::DestroyAll(Subsystems);
         EngineSubsystems = {};
 
-        // No render phase / RHI / audio device in a headless process.
-        if (!Global::GIsHeadless)
+        // No RHI in a process with no renderer.
+        if (TryRender() != nullptr)
         {
             RHI::WaitDeviceIdle();
         }
@@ -1501,7 +1512,7 @@ namespace Lumina
         if (RenderScene)
         {
             // Submitted GPU work can still name the scene's resources.
-            if (!Global::GIsHeadless)
+            if (TryRender() != nullptr)
             {
                 RHI::WaitDeviceIdle();
             }
@@ -1610,8 +1621,11 @@ namespace Lumina
 
     bool CWorld::ShouldRender() const
     {
+        // The primary scene view takes its size from the window, which a headless editor does not have.
+        const bool bHasPrimaryWindow = Windowing::TryGetPrimaryWindowHandle() != nullptr;
+
         // CreateWorldContext sets OwningContext before InitializeWorld, so keep that ordering.
-        return !Global::GIsHeadless && GetNetMode() != ENetMode::DedicatedServer;
+        return bHasPrimaryWindow && TryRender() != nullptr && GetNetMode() != ENetMode::DedicatedServer;
     }
 
     TStrongObjectPtr<CWorld> CWorld::DuplicateWorld(CWorld* OwningWorld)

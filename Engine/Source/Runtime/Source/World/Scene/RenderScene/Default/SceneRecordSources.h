@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "World/Entity/Components/WaterComponent.h"
 #include "World/Scene/RenderScene/EnvironmentRenderTypes.h"
 #include "World/Scene/RenderScene/SceneEntitySet.h"
@@ -26,6 +27,7 @@ namespace Lumina
         struct FState
         {
             CMaterial* ShaderOwner   = nullptr;
+            uint64     SwitchKey     = 0;
             int32      MaterialIndex = -1;
             bool       bUsable       = false;
         };
@@ -37,11 +39,46 @@ namespace Lumina
         THashMap<CMaterialInterface*, int32> Lookup;
     };
 
+    // The override slots decals draw with, kept beside their records since those are compared as bytes.
+    struct FDecalParameterSlots
+    {
+        // The slot this decal draws with, or -1 when it draws Base as is.
+        int32 Assign(ECS::FEntity Entity, CMaterialInterface* Base, const SMaterialParameters& Parameters);
+
+        // Lets go of the slots of decals no longer in Set.
+        template<typename TSet>
+        void Prune(const TSet& Set)
+        {
+            if (ByEntity.IsEmpty() || Set.GetMembershipSerial() == PrunedSerial)
+            {
+                return;
+            }
+            PrunedSerial = Set.GetMembershipSerial();
+            for (auto It = ByEntity.begin(); It != ByEntity.end();)
+            {
+                if (Set.Contains(It->Key))
+                {
+                    ++It;
+                }
+                else
+                {
+                    It = ByEntity.Remove(It);
+                }
+            }
+        }
+
+        void Reset() { ByEntity.Reset(); PrunedSerial = 0; }
+
+        THashMap<uint32, FMaterialOverrideSlots::FHandle> ByEntity;
+        uint64                                            PrunedSerial = 0;
+    };
+
     // What a source may read beyond its entity.
     struct FSceneRecordContext
     {
-        float                   WorldTime      = 0.0f;
-        FDecalMaterialResolver* DecalMaterials = nullptr;
+        float                   WorldTime       = 0.0f;
+        FDecalMaterialResolver* DecalMaterials  = nullptr;
+        FDecalParameterSlots*   DecalParameters = nullptr;
     };
 
     // Each source keeps its record in world space and hands the GPU a render-space copy through ToGPU.
@@ -123,7 +160,11 @@ namespace Lumina
             CMaterial*          ShaderOwner = nullptr;
             int32               SortOrder   = 0;
             uint32              LayerBits   = 0;
-            uint64              Pad         = 0;
+            // Instances of one master can pick different permutations, so a run is the master and this key together.
+            uint64              SwitchKey   = 0;
+            // The material's own slot, which Gpu points past when the decal overrides parameters.
+            int32               BaseMaterialIndex = -1;
+            uint32              Pad               = 0;
         };
 
         using FComponent = SDecalComponent;

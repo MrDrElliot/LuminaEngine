@@ -1,15 +1,19 @@
 ﻿#include "RuntimePCH.h"
 #include "ParticleSystemComponent.h"
 
-#include "Assets/AssetTypes/Material/MaterialInstance.h"
-#include "World/Entity/Components/MeshComponent.h"
-
 #include <bit>
 
 namespace Lumina
 {
-    CMaterialInterface* SParticleSystemComponent::GetMaterialForEmitter(int32 EmitterIndex) const
+    uint32 SParticleSystemComponent::GetNumMaterialSlots() const
     {
+        const CParticleSystem* System = ParticleSystem.Get();
+        return Math::Max((uint32)MaterialOverrides.Num(), System != nullptr ? (uint32)System->Emitters.Num() : 0u);
+    }
+
+    CMaterialInterface* SParticleSystemComponent::GetMaterialForSlot(uint32 Slot) const
+    {
+        const int32 EmitterIndex = (int32)Slot;
         if (EmitterIndex < 0)
         {
             return nullptr;
@@ -47,16 +51,6 @@ namespace Lumina
         }
 
         MaterialOverrides[EmitterIndex] = Material;
-    }
-
-    CMaterialInstance* SParticleSystemComponent::CreateDynamicMaterialInstance(int32 EmitterIndex)
-    {
-        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForEmitter(EmitterIndex));
-        if (Dynamic != nullptr)
-        {
-            SetMaterialForEmitter(Dynamic.Get(), EmitterIndex);
-        }
-        return Dynamic.Get();
     }
 
     static FVector4 PromoteToVec4(const FVector2& V) { return FVector4(V, 0.0f, 0.0f); }
@@ -266,4 +260,5 @@ namespace Lumina
             }
         }
     }
+
 }

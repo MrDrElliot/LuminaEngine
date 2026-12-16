@@ -98,6 +98,12 @@ namespace Lumina
         #endif
     }
 
+    // A headless editor still compiles shaders and draws thumbnails offscreen, while a headless game or server draws nothing.
+    static bool ShouldCreateRenderer()
+    {
+        return !Global::GIsHeadless || USING(WITH_EDITOR);
+    }
+
     struct FEngine::FBootTimer
     {
         FEngine& Engine;
@@ -139,7 +145,7 @@ namespace Lumina
 
         // Finding and loading the GPU driver needs nothing from the engine, so it runs while the project mounts and the core systems start.
         FThread DriverThread;
-        if (!Global::GIsHeadless)
+        if (ShouldCreateRenderer())
         {
             DriverThread = FThread(FThreadOptions{ "Driver Preload" }, []
             {
@@ -314,7 +320,7 @@ namespace Lumina
             });
         }
 
-        if (!Global::GIsHeadless)
+        if (ShouldCreateRenderer())
         {
             Internal::SetRenderManager(Memory::New<FRenderManager>());
             Render().Initialize();
@@ -324,7 +330,10 @@ namespace Lumina
             FTextureStreamingManager::Initialize();
             Boot.Mark("  TextureStreaming");
 
-            EngineViewportSize = Windowing::GetPrimaryWindowHandle()->GetExtent();
+            if (FWindow* Window = Windowing::TryGetPrimaryWindowHandle())
+            {
+                EngineViewportSize = Window->GetExtent();
+            }
         }
         Boot.Mark("Renderer total");
 
@@ -376,8 +385,16 @@ namespace Lumina
         #if USING(WITH_EDITOR)
         Boot.Stage("Starting editor");
 
-        StartDevelopmentTools(EInputLayer::EditorChrome);
-        Boot.Mark("DeveloperToolUI");
+        if (Global::GIsHeadless)
+        {
+            StartHeadlessTools();
+            Boot.Mark("HeadlessTools");
+        }
+        else
+        {
+            StartDevelopmentTools(EInputLayer::EditorChrome);
+            Boot.Mark("DeveloperToolUI");
+        }
 
         LoadPluginPhase(EPluginLoadingPhase::EditorInit);
         Boot.Mark("Phase EditorInit");
@@ -411,9 +428,12 @@ namespace Lumina
         
         Jobs::WaitForSpawned();
 
-        if (!Global::GIsHeadless)
+        if (TryRender() != nullptr)
         {
             RHI::WaitDeviceIdle();
+        }
+        if (!Global::GIsHeadless)
+        {
             RmlUi::Shutdown();
         }
 
@@ -604,7 +624,7 @@ namespace Lumina
                 // Unloads assemblies and destroys objects.
                 DotNet::ProcessPendingScriptReload();
 
-                if (!Global::GIsHeadless)
+                if (TryRender() != nullptr)
                 {
                     Render().FrameStart(UpdateContext);
 
@@ -621,7 +641,7 @@ namespace Lumina
                     DevTools->Update(UpdateContext);
                 }
 
-                if (!Global::GIsHeadless)
+                if (TryRender() != nullptr)
                 {
                     Global::GWorldManager->ReclaimIdleRenderers(UpdateContext.GetFrameStartTime());
                 }
@@ -708,6 +728,10 @@ namespace Lumina
                     {
                         Render().MarkInputRead();
                     }
+                }
+
+                if (TryRender() != nullptr)
+                {
                     Global::GWorldManager->ExtractWorlds();
                     
                     Global::GWorldManager->BeginDebugDraw();
@@ -755,6 +779,12 @@ namespace Lumina
             }
         }
 
+        const bool bIdle = IdleFrameRate > 0 && (MaxFrameRate <= 0 || IdleFrameRate < MaxFrameRate);
+        if (bIdle)
+        {
+            MaxFrameRate = IdleFrameRate;
+        }
+
         if (MaxFrameRate > 0)
         {
             LUMINA_PROFILE_SECTION_COLORED("Frame-Rate-Limiter", tracy::Color::Gray);
@@ -768,7 +798,19 @@ namespace Lumina
             const double Remaining = FrameTargetTime - PlatformTime::Seconds();
             if (Remaining > SpinMargin)
             {
-                PlatformTime::SleepPrecise(Remaining - SpinMargin);
+                if (bIdle)
+                {
+                    FUniqueLock Lock(FrameWakeMutex);
+                    if (FrameWakeCondition.WaitFor(Lock, Remaining - SpinMargin, [this] { return bFrameWakeRequested; }))
+                    {
+                        FrameTargetTime = PlatformTime::Seconds();
+                    }
+                    bFrameWakeRequested = false;
+                }
+                else
+                {
+                    PlatformTime::SleepPrecise(Remaining - SpinMargin);
+                }
             }
 
             while (PlatformTime::Seconds() < FrameTargetTime)
@@ -797,6 +839,15 @@ namespace Lumina
 
     void FEngine::OnUpdateStage(const FUpdateContext& Context)
     {
+    }
+
+    void FEngine::WakeFrame()
+    {
+        {
+            FUniqueLock Lock(FrameWakeMutex);
+            bFrameWakeRequested = true;
+        }
+        FrameWakeCondition.NotifyOne();
     }
 
     FUIntVector2 FEngine::GetEngineViewportSize() const

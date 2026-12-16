@@ -119,6 +119,49 @@ TEST(ProxyArchive, APlainProxyForwardsAnObjectReferenceAndASoftReferenceToTheImp
     EXPECT_EQ(SoftImport->Type, EDependencyType::Soft);
 }
 
+// An editor graph's node pointing at a material function must not drag that function into a game load or a cook.
+TEST(EditorOnlyReferences, AnImportOnlyEditorStateReachesIsTypedEditorOnly)
+{
+    CPackage* Targets = CPackage::CreatePackage("/EditorOnlyReferenceTests/Targets");
+    CDataAsset* NodeOnly = NewObjectUnowned<CDataAsset>(Targets, "NodeOnly");
+    CDataAsset* Both     = NewObjectUnowned<CDataAsset>(Targets, "Both");
+    CDataAsset* Runtime  = NewObjectUnowned<CDataAsset>(Targets, "Runtime");
+    CDataAsset* Texture  = NewObjectUnowned<CDataAsset>(Targets, "Texture");
+    const FGuid EditorSoft = FGuid::New();
+    const FGuid SharedSoft = FGuid::New();
+
+    TVector<uint8> Bytes;
+    FPackageSaver Saver(Bytes, nullptr);
+    FProxyArchive Proxy(Saver);
+    CObject* Obj = nullptr;
+
+    EXPECT_FALSE(Proxy.SetEditorOnlyReferences(true));
+    Obj = NodeOnly; Proxy << Obj;
+    Obj = Both;     Proxy << Obj;
+    Obj = Texture;  Proxy << Obj;
+    Proxy.RegisterSoftAssetReference(EditorSoft);
+    Proxy.RegisterSoftAssetReference(SharedSoft);
+    EXPECT_TRUE(Proxy.SetEditorOnlyReferences(false)) << "the previous setting comes back so a nested scope restores it";
+    Obj = Both;     Proxy << Obj;
+    Obj = Runtime;  Proxy << Obj;
+    Proxy.RegisterSoftAssetReference(SharedSoft);
+    Proxy.RegisterSoftAssetReference(Texture->GetGUID());
+
+    TVector<FObjectImport> Imports;
+    Saver.PopulateImportTable(Imports);
+
+    EXPECT_EQ(FindImport(Imports, NodeOnly->GetGUID())->Type, EDependencyType::EditorOnly);
+    EXPECT_EQ(FindImport(Imports, Both->GetGUID())->Type, EDependencyType::Hard) << "one runtime reference is enough to need it in a game";
+    EXPECT_EQ(FindImport(Imports, Runtime->GetGUID())->Type, EDependencyType::Hard);
+    EXPECT_EQ(FindImport(Imports, Texture->GetGUID())->Type, EDependencyType::Hard) << "a material's own soft texture list shares the slot its node's pointer took";
+    EXPECT_EQ(FindImport(Imports, EditorSoft)->Type, EDependencyType::EditorOnly);
+    EXPECT_EQ(FindImport(Imports, SharedSoft)->Type, EDependencyType::Soft);
+
+    EXPECT_TRUE(LoadsWithReferrer(EDependencyType::Hard));
+    EXPECT_FALSE(LoadsWithReferrer(EDependencyType::Soft));
+    EXPECT_EQ(LoadsWithReferrer(EDependencyType::EditorOnly), USING(WITH_EDITOR) != 0) << "the editor still reads its graphs, a game never does";
+}
+
 TEST(AssetHandles, AnObjectStaysExactlyAsLongAsAHandleHoldsIt)
 {
     CDataAsset* Object = NewObjectUnowned<CDataAsset>();

@@ -193,6 +193,11 @@ namespace Lumina
             VFS::RecursiveDirectoryIterator(Root, Callback);
         }
 
+        {
+            FWriteScopeLock Lock(AssetsMutex);
+            GuidClashes.Reset();
+        }
+
         // Snapshotted so completion can reap cache entries whose files no longer exist under a walked root.
         LastDiscoveryWalkedRoots = WalkedRoots;
         LastDiscoveryVisitedPaths.Reset();
@@ -526,6 +531,7 @@ namespace Lumina
                          FStringView(*Listed->Path, Listed->Path.Len()), FStringView(*AssetData->Path, AssetData->Path.Len()), AssetData->AssetGUID))
             {
                 DiscoveryGuidClashes.Add(AssetData->AssetGUID);
+                GuidClashes.Add({ AssetData->AssetGUID, Listed->Path, AssetData->Path });
                 return;
             }
         }
@@ -1073,6 +1079,12 @@ namespace Lumina
             }
         }
         bReverseMapDirty = false;
+    }
+
+    TVector<FAssetGuidClash> FAssetRegistry::GetGuidClashes() const
+    {
+        FReadScopeLock Lock(AssetsMutex);
+        return GuidClashes;
     }
 
     TVector<FAssetDataPtr> FAssetRegistry::GetReferencersOf(const FGuid& GUID) const

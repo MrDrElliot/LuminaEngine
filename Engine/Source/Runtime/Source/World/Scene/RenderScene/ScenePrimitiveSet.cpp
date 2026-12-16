@@ -1454,7 +1454,8 @@ namespace Lumina
             FInstanceStatic NewStatic = {};
             NewStatic.MeshletHeaderSlot     = Prim.MeshletHeaderSlot;
             NewStatic.CustomData            = Prim.CustomData;
-            NewStatic.MaterialIndex         = Binding.MaterialIndex;
+            NewStatic.MaterialIndex         = s < (uint32)Prim.OverrideSlots.Num() && Prim.OverrideSlots[s].IsValid()
+                                            ? (uint32)Prim.OverrideSlots[s].GetSlot() : Binding.MaterialIndex;
             NewStatic.EntityID              = Prim.Entity.Value;
             NewStatic.SkinnedIndex          = Binding.SkinnedIndex;
             // Owned by AssignMeshletVisibility, which a rebuilt payload must not undo.

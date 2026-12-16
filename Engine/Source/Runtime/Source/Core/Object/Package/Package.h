@@ -59,6 +59,9 @@ namespace Lumina
     // A type package of a module the shipped game never loads, whose objects in an asset are editor state such as a node graph.
     RUNTIME_API bool IsEditorTypePackage(const FName& PackageName);
 
+    // An object of an editor type, such as a graph's node or pin, which a game neither loads nor ships.
+    RUNTIME_API bool IsEditorOnlyObject(const CObject* Object);
+
     struct FObjectImport
     {
         FObjectImport() = default;

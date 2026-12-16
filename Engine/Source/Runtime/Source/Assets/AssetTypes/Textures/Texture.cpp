@@ -211,8 +211,8 @@ namespace Lumina
         // Opening fifteen 4K textures costs fifteen 256px images until something asks for more.
         TextureResource->ResidentFirstMip = TextureResource->ImageDescription.FirstInlineMip;
 
-        // A headless process has no RHI, so there is nothing to upload or stream.
-        if (!Global::GIsHeadless)
+        // A process with no renderer has no RHI, so there is nothing to upload or stream.
+        if (TryRender() != nullptr)
         {
             (void)ApplyMipResidency(TextureResource->ResidentFirstMip);
 

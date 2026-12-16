@@ -284,7 +284,8 @@ namespace Lumina
                 uint32       DepthBits;
                 Memory::Memcpy(&DepthBits, &DepthSq, sizeof(DepthBits));
                 const uint64 Order   = (uint64)((uint32)Record.SortOrder ^ 0x80000000u);
-                SpriteSortScratch.Add(FSpriteSortEntry{ (Order << 32) | (uint64)~DepthBits, (uint32)Index, 0u });
+                const uint32 FarFirst = ~DepthBits;
+                SpriteSortScratch.Add(FSpriteSortEntry{ (Order << 32) | FarFirst, (uint32)Index, 0u });
             }
 
             SpriteSortSwap.SetNum(SpriteSortScratch.Num());
@@ -620,7 +621,8 @@ namespace Lumina
         DecalMaterials.Reset();
 
         FSceneRecordContext Context;
-        Context.DecalMaterials = &DecalMaterials;
+        Context.DecalMaterials  = &DecalMaterials;
+        Context.DecalParameters = &DecalParameters;
         DecalRecords.Set.Sync(Context);
 
         // A material recompiles, reloads or finishes streaming with no tick on the decal, so each record is checked against what it resolves to now.
@@ -631,13 +633,14 @@ namespace Lumina
             {
                 const FDecalSource::FRecord&         Record = Records[Index];
                 const FDecalMaterialResolver::FState State  = DecalMaterials.Resolve(Record.Material);
-                if (!State.bUsable || State.ShaderOwner != Record.ShaderOwner || (uint32)State.MaterialIndex != Record.Gpu.MaterialIndex)
+                if (!State.bUsable || State.ShaderOwner != Record.ShaderOwner || State.SwitchKey != Record.SwitchKey || State.MaterialIndex != Record.BaseMaterialIndex)
                 {
                     DecalRecords.Set.Touch(Entities[Index]);
                 }
             }
         }
         SyncRecords(DecalRecords, Context, Frame);
+        DecalParameters.Prune(DecalRecords.Set);
 
         const TSpan<const FDecalSource::FRecord> Records  = DecalRecords.Set.GetRecords();
         const TSpan<const ECS::FEntity>          Entities = DecalRecords.Set.GetEntities();
@@ -645,7 +648,7 @@ namespace Lumina
         for (int32 Index = 0; Index < Records.Num(); ++Index)
         {
             const FDecalSource::FRecord& Record = Records[Index];
-            OrderKey = HashExtractValue(Entities[Index].Value, HashExtractValue(Record.ShaderOwner, HashExtractValue(Record.SortOrder, HashExtractValue(Record.LayerBits, OrderKey))));
+            OrderKey = HashExtractValue(Entities[Index].Value, HashExtractValue(Record.ShaderOwner, HashExtractValue(Record.SwitchKey, HashExtractValue(Record.SortOrder, HashExtractValue(Record.LayerBits, OrderKey)))));
         }
 
         if (OrderKey != DecalOrderKey || DecalOrder.bLost.exchange(false, std::memory_order_acq_rel))
@@ -669,7 +672,11 @@ namespace Lumina
                 {
                     return Records[A].SortOrder < Records[B].SortOrder;
                 }
-                return Records[A].ShaderOwner < Records[B].ShaderOwner;
+                if (Records[A].ShaderOwner != Records[B].ShaderOwner)
+                {
+                    return Records[A].ShaderOwner < Records[B].ShaderOwner;
+                }
+                return Records[A].SwitchKey < Records[B].SwitchKey;
             });
 
             DecalOrder.Upload.Reset();
@@ -680,14 +687,15 @@ namespace Lumina
                 DecalOrder.Upload.Indices.Add((uint32)Slot);
                 DecalOrder.Upload.Records.Add(Order[Slot]);
 
-                CMaterial* Owner = Records[Order[Slot]].ShaderOwner;
-                if (!DecalRuns.IsEmpty() && DecalRuns.Last().ShaderOwner == Owner)
+                CMaterial*   Owner = Records[Order[Slot]].ShaderOwner;
+                const uint64 Key   = Records[Order[Slot]].SwitchKey;
+                if (!DecalRuns.IsEmpty() && DecalRuns.Last().ShaderOwner == Owner && DecalRuns.Last().SwitchKey == Key)
                 {
                     DecalRuns.Last().Count++;
                 }
                 else
                 {
-                    DecalRuns.Add(FDecalRun{ Owner, (uint32)Slot, 1u });
+                    DecalRuns.Add(FDecalRun{ Owner, Key, (uint32)Slot, 1u });
                 }
             }
         }
@@ -696,8 +704,8 @@ namespace Lumina
         for (const FDecalRun& Run : DecalRuns)
         {
             FFrameData::FDecalBatch& Batch = Frame.Primitives.DecalBatches.EmplaceGetRef();
-            Batch.Shaders.VertexShader = Run.ShaderOwner->GetVertexShader();
-            Batch.Shaders.PixelShader  = Run.ShaderOwner->GetPixelShader();
+            Batch.Shaders.VertexShader = Run.ShaderOwner->GetStageForKey(EMaterialShaderStage::Vertex, Run.SwitchKey);
+            Batch.Shaders.PixelShader  = Run.ShaderOwner->GetStageForKey(EMaterialShaderStage::Pixel, Run.SwitchKey);
             Batch.FirstInstance        = Run.First;
             Batch.Count                = Run.Count;
         }

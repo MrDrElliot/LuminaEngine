@@ -108,6 +108,7 @@ namespace Lumina
     class EDITOR_API FEditorTool : public IEventHandler, public Scripting::IScriptReloadListener
     {
         friend class FEditorUI;
+        friend class FEditorToolHost;
 
     public:
 

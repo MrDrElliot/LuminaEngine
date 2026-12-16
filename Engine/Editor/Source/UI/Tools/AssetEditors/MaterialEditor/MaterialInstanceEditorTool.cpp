@@ -45,6 +45,16 @@ namespace Lumina
         {
             DrawParameterEditor(bFocused);
         });
+
+        // Which level the shown value comes from, which is the whole point of a chain.
+        ParameterRows.InheritedTooltip = [this](const SMaterialParameter& Param)
+        {
+            CMaterialInstance* Instance = Cast<CMaterialInstance>(Asset.Get());
+            const CMaterialInterface* Source = Instance != nullptr ? FindOverridingAncestor(Instance, Param) : nullptr;
+            FString Text = "Inherited from ";
+            Text += Source != nullptr ? *Source->GetName() : "the base material's default";
+            return Text;
+        };
     }
 
     void FMaterialInstanceEditorTool::SetupWorldForTool()
@@ -348,111 +358,33 @@ namespace Lumina
 
         if (ImGui::CollapsingHeader("Parameter Overrides", ImGuiTreeNodeFlags_DefaultOpen))
         {
-            constexpr ImGuiTableFlags TableFlags =
-                ImGuiTableFlags_BordersOuter |
-                ImGuiTableFlags_BordersInnerH |
-                ImGuiTableFlags_NoBordersInBodyUntilResize |
-                ImGuiTableFlags_SizingFixedFit;
-
-            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4, 8));
-
-            if (ImGui::BeginTable("MaterialInstanceParamsTable", 3, TableFlags))
+            auto Find = [Instance](const FName& Name) -> FMaterialParameterRows::FFound
             {
-                ImGui::TableSetupColumn("##Override", ImGuiTableColumnFlags_WidthFixed, 24);
-                ImGui::TableSetupColumn("##Name", ImGuiTableColumnFlags_WidthFixed, 175);
-                ImGui::TableSetupColumn("##Editor", ImGuiTableColumnFlags_WidthStretch);
+                return { Instance->FindOverride(Name), nullptr };
+            };
 
-                // The list belongs to the PARENT, so nothing a row does reallocates it and no copy is needed.
-                const TVector<SMaterialParameter>& Params = Instance->GetMaterialParams();
-                for (const SMaterialParameter& Param : Params)
+            // Routed through the instance's setters, which propagate to child instances and upload.
+            auto Write = [this, Instance](const SMaterialParameter& Param, const SMaterialParameterOverride& Edited)
+            {
+                const SMaterialParameterOverride* Current = Instance->FindOverride(Param.ParameterName);
+                if (Current == nullptr || Current->bEnabled != Edited.bEnabled)
                 {
-                    ImGui::PushID(*Param.ParameterName);
-                    ImGui::TableNextRow();
-
-                    ImGui::TableNextColumn();
-                    bool bEnabled = Instance->IsOverrideEnabled(Param.ParameterName);
-                    if (ImGui::Checkbox("##Override", &bEnabled))
-                    {
-                        // The toggle only flips application; the override value is retained while disabled.
-                        Instance->SetOverrideEnabled(Param.ParameterName, bEnabled);
-                        Asset->GetPackage()->MarkDirty();
-                    }
-
-                    ImGui::TableNextColumn();
-                    ImGui::AlignTextToFramePadding();
-                    if (bEnabled)
-                    {
-                        ImGui::TextUnformatted(*Param.ParameterName);
-                    }
-                    else
-                    {
-                        ImGui::TextDisabled("%s", *Param.ParameterName);
-                    }
-
-                    // Which level the shown value actually comes from, which is the whole point of a chain.
-                    if (!bEnabled && ImGui::IsItemHovered())
-                    {
-                        const CMaterialInterface* Source = FindOverridingAncestor(Instance, Param);
-                        ImGui::SetTooltip("Inherited from %s",
-                            Source != nullptr ? *Source->GetName() : "the base material's default");
-                    }
-
-                    ImGui::TableNextColumn();
-                    ImGui::AlignTextToFramePadding();
-
-                    // Disabled while the override is off, so the retained value shows but cannot be edited.
-                    ImGui::BeginDisabled(!bEnabled);
-
-                    // Show the stored override value (kept even while disabled), else the parent default.
-                    const SMaterialParameterOverride* Override = Instance->FindOverride(Param.ParameterName);
-
+                    Instance->SetOverrideEnabled(Param.ParameterName, Edited.bEnabled);
+                }
+                if (Edited.bEnabled)
+                {
                     switch (Param.Type)
                     {
-                    case EMaterialParameterType::Scalar:
-                    {
-                        if (Param.Index >= MAX_SCALARS)
-                        {
-                            ImGui::TextDisabled("Invalid index");
-                            break;
-                        }
-                        float Value = Override ? Override->Scalar : Instance->GetMaterialUniforms()->Scalars[Param.Index];
-                        if (ImGui::DragFloat("##Scalar", &Value, 0.01f))
-                        {
-                            Instance->SetScalarValue(Param.ParameterName, Value);
-                            Asset->GetPackage()->MarkDirty();
-                        }
-                        break;
+                    case EMaterialParameterType::Scalar:  Instance->SetScalarValue(Param.ParameterName, Edited.Scalar); break;
+                    case EMaterialParameterType::Vector:  Instance->SetVectorValue(Param.ParameterName, Edited.Vector); break;
+                    case EMaterialParameterType::Texture: Instance->SetTextureValue(Param.ParameterName, Edited.Texture.Get()); break;
                     }
-
-                    case EMaterialParameterType::Vector:
-                    {
-                        if (Param.Index >= MAX_VECTORS)
-                        {
-                            ImGui::TextDisabled("Invalid index");
-                            break;
-                        }
-                        FVector4 Value = Override ? Override->Vector : Instance->GetMaterialUniforms()->Vectors[Param.Index];
-                        if (ImGui::ColorEdit4("##Vector", Math::ValuePtr(Value), ImGuiColorEditFlags_Float))
-                        {
-                            Instance->SetVectorValue(Param.ParameterName, Value);
-                            Asset->GetPackage()->MarkDirty();
-                        }
-                        break;
-                    }
-
-                    case EMaterialParameterType::Texture:
-                    {
-                        DrawTextureParameterColumn(Instance, Param, bEnabled);
-                        break;
-                    }
-                    }
-
-                    ImGui::EndDisabled();
-                    ImGui::PopID();
                 }
+                Asset->GetPackage()->MarkDirty();
+            };
 
-                ImGui::EndTable();
-            }
+            ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4, 8));
+            ParameterRows.Draw("MaterialInstanceParamsTable", Instance->Material.Get(), Find, Write);
             ImGui::PopStyleVar();
         }
 
@@ -547,49 +479,6 @@ namespace Lumina
 
         ImGui::Spacing();
         ImGui::Separator();
-    }
-
-    void FMaterialInstanceEditorTool::DrawTextureParameterColumn(CMaterialInstance* Instance, const SMaterialParameter& Param, bool bEnabled)
-    {
-        // This instance's override, else the parent material's default for the slot.
-        CTexture* DisplayTexture = nullptr;
-        for (SMaterialParameterOverride& O : Instance->Overrides)
-        {
-            if (O.ParameterName == Param.ParameterName && O.Type == EMaterialParameterType::Texture)
-            {
-                DisplayTexture = O.Texture.Get();
-                break;
-            }
-        }
-        if (DisplayTexture == nullptr)
-        {
-            // Through the parent, not the root, so a chained instance shows the texture it inherits.
-            DisplayTexture = Instance->Material->GetTextureParameterTexture(Param.ParameterName, Param.Index);
-        }
-
-        // Delegates to the engine picker rather than a second implementation that drifted from it.
-        if (TexturePicker == nullptr)
-        {
-            FProperty* TextureProp = SMaterialParameterOverride::StaticStruct()->GetProperty(FName("Texture"));
-            if (TextureProp == nullptr)
-            {
-                return;
-            }
-            TexturePicker = FCObjectPropertyCustomization::MakeInstance();
-            TextureHandle = MakeShared<FPropertyHandle>(&TextureScratch, TextureProp);
-        }
-
-        // Seeded before the draw, since UpdateAndDraw syncs the picker from the handle first.
-        TextureScratch.Texture = DisplayTexture;
-
-        const EPropertyChangeOp Op = TexturePicker->UpdateAndDraw(TextureHandle, FPropertyDrawArgs{ !bEnabled });
-        if (Op != EPropertyChangeOp::None && bEnabled)
-        {
-            // UpdateAndDraw leaves the write-back to its caller, so push it through the instance here.
-            TexturePicker->UpdatePropertyValue(TextureHandle);
-            Instance->SetTextureValue(Param.ParameterName, TextureScratch.Texture.Get());
-            Asset->GetPackage()->MarkDirty();
-        }
     }
 
     void FMaterialInstanceEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const

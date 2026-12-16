@@ -2,9 +2,12 @@
 #include "ScenePrimitiveSet.h"
 #include "ScenePrimitiveSetInternal.h"
 
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Containers/Algorithm.h"
+#include "Containers/HashPrimitives.h"
+#include "Renderer/RenderManager.h"
 #include "Renderer/RHIUpload.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/World.h"
@@ -158,6 +161,7 @@ namespace Lumina
         Work.bHadCustomDepth = Prim.CustomDepthStencil != 0u;
         Work.NewBoneCount    = Prim.BoneCount;
         Work.bContentChanged = false;
+        Work.MaterialParameters = nullptr;
 
         Prim.Surfaces = nullptr;
         Work.bPresent = Prim.Source == EPrimitiveSource::DynamicMesh ? ReadDynamicMeshState(Pools, Work) : ReadMeshState(Pools, Work);
@@ -167,6 +171,7 @@ namespace Lumina
         }
 
         Prim.CaptureFilterMask = CaptureFilterMasks.FindRef(Prim.Entity);
+        SyncParameterOverrides(Prim, Work.MaterialParameters);
 
         if (const SGlobalTransformComponent* Transform = Pools.Transform->TryRead(Prim.Entity))
         {
@@ -199,6 +204,7 @@ namespace Lumina
                 return false;
             }
             ScenePrimitiveSetInternal::ReadCommonMeshState(Prim, Cull, *Component);
+            Work.MaterialParameters = &Component->MaterialParameters;
             Base     = Component;
             LiveMesh = (const void*)Component->StaticMesh.Get();
         }
@@ -210,6 +216,7 @@ namespace Lumina
                 return false;
             }
             ScenePrimitiveSetInternal::ReadCommonMeshState(Prim, Cull, *Component);
+            Work.MaterialParameters = &Component->MaterialParameters;
             Base     = Component;
             LiveMesh = (const void*)Component->SkeletalMesh.Get();
 
@@ -274,6 +281,7 @@ namespace Lumina
             return false;
         }
         ScenePrimitiveSetInternal::ReadCommonMeshState(Prim, Cull, *Component);
+        Work.MaterialParameters = &Component->MaterialParameters;
 
         // A worker can publish after this frame's upload flush, so new data waits for its batch rather than draw an unwritten header.
         const uint32 Version = Component->LoadRenderDataVersion();
@@ -327,6 +335,66 @@ namespace Lumina
         // The identity test is blind here; see BindingsMatchSurfaces.
         Work.bContentChanged = !BindingsMatchSurfaces(Work.Index, Data->Surfaces);
         return true;
+    }
+
+    void FScenePrimitiveSet::SyncParameterOverrides(FScenePrimitive& Prim, const SMaterialParameters* Overrides)
+    {
+        const uint64 Hash = Overrides != nullptr ? Overrides->Hash() : 0u;
+        uint64 Key = 0u;
+        if (Hash != 0u && Prim.Surfaces != nullptr)
+        {
+            // The surfaces themselves are keyed rather than their address, which a republished dynamic mesh can reuse.
+            Key = Containers::CombineHash(Hash, Prim.ResolveGeneration);
+            for (const FResolvedSurface& Surface : *Prim.Surfaces)
+            {
+                Key = Containers::CombineHash(Key, (uint64)(uintptr_t)Surface.SourceMaterial ^ ((uint64)Surface.MaterialIdx << 40) ^ (uint64)(uint32)Surface.MaterialSlot);
+            }
+            Key |= 1u;
+        }
+
+        if (Key == Prim.OverrideKey)
+        {
+            return;
+        }
+        Prim.OverrideKey = Key;
+
+        // Released only once the new ones are taken, so a slot this primitive alone held can be rewritten rather than freed.
+        TVector<FMaterialOverrideSlots::FHandle> Previous = Move(Prim.OverrideSlots);
+        Prim.OverrideSlots.Reset();
+
+        FMaterialOverrideSlots* Registry = Render().GetMaterialOverrideSlots();
+        if (Key == 0u || Registry == nullptr)
+        {
+            return;
+        }
+
+        const TVector<FResolvedSurface>& Surfaces = *Prim.Surfaces;
+        Prim.OverrideSlots.SetNum(Surfaces.Num());
+
+        TInlineVector<SMaterialParameterOverride, 8> ForSurface;
+        for (int32 s = 0; s < Surfaces.Num(); ++s)
+        {
+            const FResolvedSurface& Surface = Surfaces[s];
+            CMaterialInterface* Source = Surface.SourceMaterial;
+
+            // A surface drawing a fallback keeps it, and its own material resolving changes the key and lands here again.
+            if (!IsValid(Source) || Source->GetGUID() != Surface.SourceMaterialGuid || Source->GetMaterialIndex() != (int32)Surface.MaterialIdx)
+            {
+                continue;
+            }
+
+            ForSurface.Reset();
+            Overrides->CollectForSlot(Surface.MaterialSlot, ForSurface);
+            if (ForSurface.IsEmpty())
+            {
+                continue;
+            }
+            if (s < Previous.Num())
+            {
+                Prim.OverrideSlots[s] = Move(Previous[s]);
+            }
+            Registry->Assign(Prim.OverrideSlots[s], Source, ForSurface);
+        }
     }
 
     void FScenePrimitiveSet::BindPrimitiveState(uint32 WorkIndex)

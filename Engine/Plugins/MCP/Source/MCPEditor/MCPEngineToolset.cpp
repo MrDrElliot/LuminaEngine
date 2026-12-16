@@ -15,6 +15,9 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Renderer/GPUProfiler.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RenderManager.h"
+#include "Renderer/MaterialManager.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 #include "World/ECS/Registry.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
@@ -64,6 +67,11 @@ namespace Lumina::MCP
             Out.GpuAllocations = (int32)Gpu.TotalAllocations;
 
             Out.TrackedNativeMB = (int32)(Memory::GetTrackedLiveBytes() / Constants::kMiB);
+            if (FRenderManager* Render = TryRender())
+            {
+                Out.MaterialSlots = (int32)Render->GetMaterialManager().GetNumMaterials();
+                Out.MaterialOverrideSlots = (int32)Render->GetMaterialOverrideSlots()->GetNumSlots();
+            }
             DotNet::FScriptDiagnostics Managed;
             if (DotNet::GetRuntimeDiagnostics(Managed, false))
             {

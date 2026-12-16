@@ -318,7 +318,7 @@ namespace Lumina
         // Advanced before the first PointAtView so every view this frame stamps the same tick.
         ++OptionalImageTick;
 
-        // Allocated once; BuildViewSceneRoot publishes its address to the primary view's shaders.
+        // BuildViewSceneRoot publishes its address to the primary view's shaders, so a regrow lands before any pass writes.
         EnsureStreamingFeedbackBuffer();
 
         // IBL cube reconciliation already ran serially in PrepareRender (it issues WaitDeviceIdle).
@@ -2290,17 +2290,22 @@ namespace Lumina
 
     void FDefaultSceneRenderer::EnsureStreamingFeedbackBuffer()
     {
-        // One uint per MATERIAL slot, not per texture; the streamer expands that to textures.
-        if (StreamingFeedbackBuffer)
+        // One uint per material slot, not per texture, so it grows with the table or slots past it never stream in.
+        constexpr uint32 kMinFeedbackSlots = 4096;
+        const uint32 WantedSlots = (uint32)Math::NextPowerOfTwo((int)Math::Max(Render().GetMaterialManager().GetCapacity(), kMinFeedbackSlots));
+        if (StreamingFeedbackBuffer && StreamingFeedbackSlots >= WantedSlots)
         {
             return;
         }
 
-        // Fixed rather than tracking the material table, so the address never moves under a readback.
-        StreamingFeedbackSlots = 4096;
+        StreamingFeedbackSlots = WantedSlots;
         const uint64 Bytes     = (uint64)StreamingFeedbackSlots * sizeof(uint32);
 
         StreamingFeedbackBuffer = CreateSceneBuffer(Bytes, "Streaming.Feedback");
+        const TVector<uint32> Zeros(StreamingFeedbackSlots, 0u);
+        RHI::UploadBuffer(StreamingFeedbackBuffer, Zeros.GetData(), Bytes);
+
+        // Zeroed stamps leave any readback of the old size behind the published mark, so it is never read.
         for (uint32 i = 0; i < RHI::kFramesInFlight; ++i)
         {
             StreamingFeedbackReadback[i] = RHI::Malloc(Bytes, RHI::kDefaultAlign, RHI::EMemoryType::CPURead);

@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "Memory/MemoryTracking.h"
 #include "MaterialInstance.h"
+#include "MaterialOverrideSlots.h"
 #include "Material.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
 #include "Core/Engine/Engine.h"
@@ -27,60 +28,6 @@ namespace Lumina
             }
             return "unknown";
         }
-
-        // Writes an override into a block without uploading, for the full rebuild that uploads once at the end.
-        void ApplyOverride(const SMaterialParameter& Param, const SMaterialParameterOverride& Override, FMaterialUniforms& Uniforms)
-        {
-            switch (Override.Type)
-            {
-            case EMaterialParameterType::Scalar:
-                if (Param.Index < MAX_SCALARS)
-                {
-                    Uniforms.Scalars[Param.Index] = Override.Scalar;
-                }
-                break;
-
-            case EMaterialParameterType::Vector:
-                if (Param.Index < MAX_VECTORS)
-                {
-                    Uniforms.Vectors[Param.Index] = Override.Vector;
-                }
-                break;
-
-            case EMaterialParameterType::Texture:
-                if (Param.Index < MAX_TEXTURES && Override.Texture && Override.Texture->GetResourceID() >= 0)
-                {
-                    Uniforms.Textures[Param.Index] = (uint32)Override.Texture->GetResourceID();
-                }
-                break;
-            }
-        }
-    }
-
-    TStrongObjectPtr<CMaterialInstance> CMaterialInstance::CreateDynamic(CMaterialInterface* Parent)
-    {
-        if (Parent == nullptr)
-        {
-            LOG_ERROR("CreateDynamic: no parent material.");
-            return nullptr;
-        }
-
-        TStrongObjectPtr<CMaterialInstance> Instance = NewObject<CMaterialInstance>(nullptr, "DynamicMaterialInstance");
-        if (Instance == nullptr)
-        {
-            return nullptr;
-        }
-
-        // Parented before the slot is taken, so the slot starts from a resolved block rather than zeros.
-        if (!Instance->SetParentMaterial(Parent))
-        {
-            Instance->DestroyIfUnreferenced();
-            return nullptr;
-        }
-
-        Instance->AcquireOrUploadMaterialSlot();
-        Instance->SetReadyForRender(true);
-        return Instance;
     }
 
     void CMaterialInstance::PostLoad()
@@ -269,10 +216,9 @@ namespace Lumina
 
         for (const SMaterialParameterOverride& Override : Overrides)
         {
-            SMaterialParameter Param;
-            if (Override.bEnabled && Root->GetParameterValue(Override.Type, Override.ParameterName, Param))
+            if (const SMaterialParameter* Param = Override.bEnabled ? Root->FindParameter(Override.ParameterName) : nullptr)
             {
-                ApplyOverride(Param, Override, MaterialUniforms);
+                MaterialParameterOverrides::Apply(*Param, Override, MaterialUniforms);
             }
         }
 
@@ -299,7 +245,7 @@ namespace Lumina
 
         const bool bOverridden = Algo::AnyOf(Overrides, [&](const SMaterialParameterOverride& Override)
         {
-            return Override.Type == Type && Override.bEnabled && Override.ParameterName == Name;
+            return Override.bEnabled && Override.ParameterName == Name;
         });
         if (bOverridden)
         {
@@ -356,7 +302,7 @@ namespace Lumina
             return false;
         }
 
-        SMaterialParameterOverride& Override = FindOrAddOverride(Name, Type);
+        SMaterialParameterOverride& Override = FindOrAddOverride(Name);
         Override.bEnabled = true;
         Apply(Override, Param.Index);
 
@@ -409,9 +355,9 @@ namespace Lumina
         return Root != nullptr ? Root->Parameters : Empty;
     }
 
-    SMaterialParameterOverride& CMaterialInstance::FindOrAddOverride(const FName& Name, EMaterialParameterType Type)
+    SMaterialParameterOverride& CMaterialInstance::FindOrAddOverride(const FName& Name)
     {
-        auto It = Algo::FindIf(Overrides, [&](const SMaterialParameterOverride& Override) { return Override.ParameterName == Name && Override.Type == Type; });
+        auto It = Algo::FindIf(Overrides, [&](const SMaterialParameterOverride& Override) { return Override.ParameterName == Name; });
         if (It != Overrides.end())
         {
             return *It;
@@ -419,7 +365,6 @@ namespace Lumina
 
         SMaterialParameterOverride& Added = Overrides.EmplaceGetRef();
         Added.ParameterName = Name;
-        Added.Type = Type;
         return Added;
     }
 
@@ -459,32 +404,18 @@ namespace Lumina
             return;
         }
 
-        SMaterialParameter Param;
-        const bool bFound = GetParameterValue(EMaterialParameterType::Scalar,  Name, Param)
-                         || GetParameterValue(EMaterialParameterType::Vector,  Name, Param)
-                         || GetParameterValue(EMaterialParameterType::Texture, Name, Param);
-        if (!bFound)
+        const CMaterial* Root = GetMaterial();
+        const SMaterialParameter* Param = Root != nullptr ? Root->FindParameter(Name) : nullptr;
+        if (Param == nullptr)
         {
             LOG_ERROR("Cannot override unknown parameter '{}'", Name);
             return;
         }
 
         // Seeded from the immediate parent, so the override starts where the instance already renders.
-        const FMaterialUniforms& Inherited = *Material->GetMaterialUniforms();
-        SMaterialParameterOverride& Override = FindOrAddOverride(Name, Param.Type);
+        SMaterialParameterOverride& Override = FindOrAddOverride(Name);
         Override.bEnabled = true;
-        switch (Param.Type)
-        {
-        case EMaterialParameterType::Scalar:
-            Override.Scalar = Param.Index < MAX_SCALARS ? Inherited.Scalars[Param.Index] : 0.0f;
-            break;
-        case EMaterialParameterType::Vector:
-            Override.Vector = Param.Index < MAX_VECTORS ? Inherited.Vectors[Param.Index] : FVector4(0.0f);
-            break;
-        case EMaterialParameterType::Texture:
-            Override.Texture = Material->GetTextureParameterTexture(Name, Param.Index);
-            break;
-        }
+        Override.SeedFrom(*Param, *Material->GetMaterialUniforms(), Material->GetTextureParameterTexture(Name, Param->Index));
 
         RefreshSubtree();
     }
@@ -512,7 +443,7 @@ namespace Lumina
         for (const SMaterialParameterOverride& Override : Overrides)
         {
             SMaterialParameter Param;
-            if (Override.Type == EMaterialParameterType::Texture && Override.bEnabled && Override.Texture != nullptr
+            if (Override.bEnabled && Override.Texture != nullptr
                 && Root->GetParameterValue(EMaterialParameterType::Texture, Override.ParameterName, Param) && Param.Index < MAX_TEXTURES)
             {
                 Mask |= (1u << Param.Index);
@@ -536,7 +467,7 @@ namespace Lumina
     {
         for (const SMaterialParameterOverride& Override : Overrides)
         {
-            if (Override.Type == EMaterialParameterType::Texture && Override.bEnabled && Override.ParameterName == Name && Override.Texture != nullptr)
+            if (Override.bEnabled && Override.ParameterName == Name && Override.Texture != nullptr)
             {
                 return Override.Texture.Get();
             }
@@ -572,7 +503,7 @@ namespace Lumina
 
         if (FirstChanged <= LastChanged)
         {
-            UploadUniformField(TextureFieldOffset(FirstChanged), &MaterialUniforms.Textures[FirstChanged], (LastChanged - FirstChanged + 1) * (uint32)sizeof(uint32));
+            UploadUniformField(TextureFieldOffset(FirstChanged), (LastChanged - FirstChanged + 1) * (uint32)sizeof(uint32));
         }
     }
 
@@ -582,7 +513,7 @@ namespace Lumina
         const bool bReferences = ChangedTexture == nullptr
             || Algo::AnyOf(Overrides, [ChangedTexture](const SMaterialParameterOverride& Override)
                {
-                   return Override.Type == EMaterialParameterType::Texture && Override.Texture.Get() == ChangedTexture;
+                   return Override.Texture.Get() == ChangedTexture;
                })
             || (GetMaterial() != nullptr && GetMaterial()->ReferencesTexture(ChangedTexture));
 
@@ -612,8 +543,7 @@ namespace Lumina
         for (const SMaterialParameterOverride& Override : Overrides)
         {
             SMaterialParameter Param;
-            const bool bBinds = Override.Type == EMaterialParameterType::Texture && Override.bEnabled
-                             && GetParameterValue(EMaterialParameterType::Texture, Override.ParameterName, Param);
+            const bool bBinds = Override.bEnabled && GetParameterValue(EMaterialParameterType::Texture, Override.ParameterName, Param);
             if (bBinds && Override.Texture != nullptr && Override.Texture->GetResourceID() < 0)
             {
                 return false;

@@ -58,6 +58,7 @@ namespace Lumina
     };
     
     struct FObjectImport;
+    struct FObjectPackageIndex;
 
     class RUNTIME_API FPackageSaver : public FMemoryWriter
     {
@@ -86,8 +87,11 @@ namespace Lumina
 
         virtual FStringView SetSoftReferenceBundles(FStringView Bundles) override;
 
+        virtual bool SetEditorOnlyReferences(bool bInEditorOnly) override;
+
         /** Build the ImportTable: hard imports first (discovery order),
          *  then soft imports not already present as hard. */
+        // An import only editor state reaches is typed EditorOnly, so a game build and a cook leave it out.
         void PopulateImportTable(TVector<FObjectImport>& Out) const;
 
         uint32 GetImportCount() const { return CurrentImportIndex; }
@@ -119,5 +123,12 @@ namespace Lumina
         TVector<uint8>              BulkBytes;
         uint32                      CurrentImportIndex = 0;
         const THashSet<CObject*>*   SavedExports = nullptr;
+
+        // Imports and soft targets some runtime state references, as opposed to only editor state.
+        THashSet<uint32>            RuntimeImports;
+        THashSet<FGuid>             RuntimeSoftGUIDs;
+        bool                        bEditorOnly = false;
+
+        FObjectPackageIndex IndexOf(CObject* Object);
     };
 }

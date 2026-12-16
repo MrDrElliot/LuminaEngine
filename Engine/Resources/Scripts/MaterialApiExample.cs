@@ -4,7 +4,7 @@ using Lumina;
 
 namespace LuminaExamples;
 
-// Drives a dynamic material instance and a parameter collection from gameplay.
+// Drives one mesh's material parameters and a parameter collection from gameplay.
 [Reflect]
 public class MaterialApiExample : CEntityScript
 {
@@ -26,7 +26,7 @@ public class MaterialApiExample : CEntityScript
     [Property(Category = "Collection")]
     public float GlobalValue = 1.0f;
 
-    private CMaterialInstance? Material;
+    private bool bHasColor;
     private FVector4 RestColor;
     private float FlashRemaining;
 
@@ -38,47 +38,47 @@ public class MaterialApiExample : CEntityScript
             return;
         }
 
-        // Transient, so nothing written below reaches the material asset on disk.
-        Material = Mesh.Get().CreateDynamicMaterialInstance(0);
-        if (Material == null)
-        {
-            return;
-        }
-
-        if (!Material.HasVectorParameter(ColorParameter))
+        CMaterialInterface? Material = Mesh.Get().GetMaterialForSlot(0);
+        if (Material == null || !Material.HasVectorParameter(ColorParameter))
         {
             Debug.Log($"MaterialApiExample: the material exposes no vector parameter '{ColorParameter}'.");
-            Material = null;
             return;
         }
 
+        bHasColor = true;
         RestColor = Material.GetVectorValue(ColorParameter, new FVector4(1.0f, 1.0f, 1.0f, 1.0f));
     }
 
     // Flashes the surface, then fades it back over FlashDuration.
     public void Hit()
     {
-        if (Material == null)
+        if (!bHasColor)
         {
             return;
         }
 
         FlashRemaining = FlashDuration;
-        Material.SetVectorValue(ColorParameter, FlashColor);
+        SetColor(FlashColor);
     }
 
     public override void OnUpdate(float DeltaTime)
     {
-        if (Material != null && FlashRemaining > 0.0f)
+        if (bHasColor && FlashRemaining > 0.0f)
         {
             FlashRemaining -= DeltaTime;
 
             float Alpha = FlashDuration > 0.0f ? Math.Max(FlashRemaining, 0.0f) / FlashDuration : 0.0f;
-            Material.SetVectorValue(ColorParameter, Lerp(RestColor, FlashColor, Alpha));
+            SetColor(Lerp(RestColor, FlashColor, Alpha));
         }
 
         // One write, and every material binding this collection reads the new value on the next frame.
         Collection?.SetScalarValue(CollectionParameter, GlobalValue);
+    }
+
+    // On this mesh alone, so the material asset and every other mesh wearing it keep their color.
+    private void SetColor(FVector4 Color)
+    {
+        World.GetComponent<SStaticMeshComponent>(Entity).SetMaterialVector(ColorParameter, Color, 0);
     }
 
     private static FVector4 Lerp(FVector4 A, FVector4 B, float T)

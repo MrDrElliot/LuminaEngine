@@ -21,6 +21,7 @@
 namespace Lumina
 {
     class CMesh;
+    class FMaterialOverrideSlots;
     class IImGuiRenderer;
     class FSpirVShaderCompiler;
     class FShaderLibrary;
@@ -202,6 +203,9 @@ namespace Lumina
         NODISCARD RHI::FMaterialManager& GetMaterialManager() const { return *MaterialManager.get(); }
         NODISCARD RHI::FMaterialCollectionManager& GetCollectionManager() const { return *CollectionManager.get(); }
 
+        // Null once shutdown has begun, so a late release finds nothing to call into.
+        NODISCARD FMaterialOverrideSlots* GetMaterialOverrideSlots() const { return MaterialOverrideSlots.get(); }
+
         // Deferred release of renderer-side state whose owner has gone away.
         NODISCARD RHI::FRenderReleaseQueue& GetReleaseQueue() { return ReleaseQueue; }
 
@@ -247,6 +251,7 @@ namespace Lumina
 
         TUniquePtr<RHI::FMaterialManager>   MaterialManager;
         TUniquePtr<RHI::FMaterialCollectionManager> CollectionManager;
+        TUniquePtr<FMaterialOverrideSlots>  MaterialOverrideSlots;
 
         RHI::FRenderReleaseQueue            ReleaseQueue;
 

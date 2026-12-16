@@ -60,6 +60,9 @@ int LuminaMain(int ArgC, char** ArgV)  // NOLINT(misc-use-internal-linkage)
     Global::GConfig = &Config;
 
     #if WITH_EDITOR
+    // A headless editor serves its tools to a command line or an agent, with no window, input or audio.
+    Global::GIsHeadless = Parsed.Has("headless");
+
     FEditorEngine EdEngine{};
     Global::GEditorEngine = &EdEngine;
     Global::GEngine = Global::GEditorEngine;
@@ -73,25 +76,33 @@ int LuminaMain(int ArgC, char** ArgV)  // NOLINT(misc-use-internal-linkage)
     {
         Engine.EnableCookedRuntimeStartup();
     }
+    #endif
 
-    // Named so a standalone run stops rotating the log the editor that launched it is still writing.
+    // Named so a second process stops rotating the log another one on the same project is still writing.
     if (TOptional<FFixedString> LogName = Parsed.Get("logfile"))
     {
         Logging::SetLogFileName(LogName.GetValue());
         CrashReporting::ClearAttachments();
         CrashReporting::AddAttachment(Logging::GetLogFilePath());
     }
+
+    #if !WITH_EDITOR
     if (Parsed.Has("project"))
     {
         LOG_DISPLAY("Standalone: running the project tree uncooked, so no pak is mounted.");
     }
     #endif
 
-    CrashHandler::SetAllowModalDialog(!Global::GIsHeadless);
+    CrashHandler::SetAllowModalDialog(!Global::GIsHeadless && !Parsed.Has("unattended"));
 
     // A second editor on a project already open hands focus to the first and leaves before opening a window.
     #if WITH_EDITOR
-    if (EdEngine.ClaimStartupProject())
+    if (!EdEngine.ClaimStartupProject())
+    {
+        // A windowed editor hands focus over, but a headless one was started to serve that project and failed to.
+        Result = Global::GIsHeadless ? 1 : 0;
+    }
+    else
     #endif
     {
         Result = Application.Run();

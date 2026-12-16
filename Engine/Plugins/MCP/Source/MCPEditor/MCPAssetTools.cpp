@@ -760,4 +760,57 @@ namespace Lumina
         Out.bDeleted = true;
         return {};
     }
+    FString CAssetsToolset::Resave(const SResaveAssetsParams& In, SResaveAssetsResult& Out)
+    {
+        if (!In.Folder.IsEmpty() && !In.Folder.StartsWith("/"))
+        {
+            return Lumina::Format("'{}' is not a content folder. Pass one such as /Game/Content/Materials.", In.Folder);
+        }
+
+        SessionOps::FResaveReport Report = SessionOps::ResavePackages(FStringView(In.Folder), In.bForce, In.bDryRun);
+        Out.Checked = Report.Checked;
+        Out.Resaved = Lumina::Move(Report.Resaved);
+        Out.Failed = Lumina::Move(Report.Failed);
+        if (!Out.Failed.IsEmpty())
+        {
+            return Lumina::Format("{} of {} packages could not be resaved, first {}. The log names each.", Out.Failed.Num(), Out.Checked, Out.Failed[0]);
+        }
+        return {};
+    }
+
+    FString CAssetsToolset::Validate(const SValidateAssetsParams& In, SValidateAssetsResult& Out)
+    {
+        if (!In.Folder.IsEmpty() && !In.Folder.StartsWith("/"))
+        {
+            return Lumina::Format("'{}' is not a content folder. Pass one such as /Game/Content/Materials.", In.Folder);
+        }
+
+        TVector<SessionOps::FAssetIssue> Issues = SessionOps::ValidateAssets(FStringView(In.Folder), In.bLoad, Out.Checked);
+        Algo::StableSort(Issues, [](const SessionOps::FAssetIssue& A, const SessionOps::FAssetIssue& B) { return A.Severity > B.Severity; });
+
+        for (const SessionOps::FAssetIssue& Issue : Issues)
+        {
+            const bool bError = Issue.Severity == SessionOps::EAssetIssueSeverity::Error;
+            ++(bError ? Out.Errors : Out.Warnings);
+            if (Out.Issues.Num() < Math::Max(In.MaxIssues, 0))
+            {
+                Out.Issues.Add({ Issue.Path, bError ? "Error" : "Warning", Issue.Message });
+            }
+        }
+        Out.bTruncated = Out.Issues.Num() < Issues.Num();
+
+        if (In.bFailOnErrors && Out.Errors > 0)
+        {
+            FString Summary = Lumina::Format("{} errors in {} packages.", Out.Errors, Out.Checked);
+            for (const SAssetIssueInfo& Issue : Out.Issues)
+            {
+                if (Issue.Severity == "Error")
+                {
+                    Summary += Lumina::Format("\n{}: {}", Issue.Path, Issue.Message);
+                }
+            }
+            return Summary;
+        }
+        return {};
+    }
 }

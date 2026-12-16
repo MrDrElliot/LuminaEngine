@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
+#include "Assets/AssetTypes/Material/MaterialParameterOverride.h"
 #include "Core/Math/AABB.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/CustomPrimitiveData.h"
@@ -14,14 +15,7 @@
 namespace Lumina
 {
     class CMaterialInterface;
-    class CMaterialInstance;
     struct FPropertyChangedEvent;
-
-    namespace MeshComponentUtils
-    {
-        /** Current itself when it is already a transient instance, else a new one parented to it. */
-        RUNTIME_API TStrongObjectPtr<CMaterialInstance> MakeDynamicMaterialInstance(CMaterialInterface* Current);
-    }
 
     REFLECT(OnScriptWrite = MarkRenderStateDirty)
     struct RUNTIME_API SMeshComponent
@@ -94,6 +88,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Rendering")
         TVector<TStrongObjectPtr<CMaterialInterface>> MaterialOverrides;
 
+        // Parameter values this mesh draws its materials with, shared with every mesh asking for the same values.
+        PROPERTY(Editable, Category = "Rendering")
+        SMaterialParameters MaterialParameters;
+
         /** Per-instance shader data packed into a single primitive data slot. */
         PROPERTY(Editable, Category = "Rendering")
         SCustomPrimitiveData CustomPrimitiveData{};
@@ -136,6 +134,20 @@ namespace Lumina
             MaterialOverrides[Slot] = Material;
             InvalidateRenderResolve();
         }
+
+        // Slot -1 sets it on every slot whose material has the parameter.
+        FUNCTION()
+        void SetMaterialScalar(FName Name, float Value, int32 Slot = -1) { MaterialParameters.SetScalar(Name, Value, Slot); }
+
+        FUNCTION()
+        void SetMaterialVector(FName Name, FVector4 Value, int32 Slot = -1) { MaterialParameters.SetVector(Name, Value, Slot); }
+
+        FUNCTION()
+        void SetMaterialTexture(FName Name, CTexture* Texture, int32 Slot = -1) { MaterialParameters.SetTexture(Name, Texture, Slot); }
+
+        // Back to the material's own value. False when nothing was overridden.
+        FUNCTION()
+        bool ClearMaterialParameter(FName Name, int32 Slot = -1) { return MaterialParameters.Remove(Name, Slot); }
 
         // Forces a full re-resolve; the renderer learns of the write itself from the mutable access that made it, as Bevy's Changed does.
         FUNCTION()

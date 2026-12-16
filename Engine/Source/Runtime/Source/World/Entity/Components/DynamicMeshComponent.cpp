@@ -2,7 +2,6 @@
 #include "DynamicMeshComponent.h"
 
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
-#include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "Core/Math/SIMD/PackHalf.h"
 #include "Core/Object/ObjectCore.h"
@@ -139,16 +138,6 @@ namespace Lumina
         return *BuildData;
     }
 
-    CMaterialInstance* SDynamicMeshComponent::CreateDynamicMaterialInstance(uint32 Slot)
-    {
-        const TStrongObjectPtr<CMaterialInstance> Dynamic = MeshComponentUtils::MakeDynamicMaterialInstance(GetMaterialForSlot(Slot));
-        if (Dynamic != nullptr)
-        {
-            SetMaterialAtSlot(Dynamic.Get(), Slot);
-        }
-        return Dynamic.Get();
-    }
-
     CMaterialInterface* SDynamicMeshComponent::GetMaterialForSlot(uint32 Slot) const
     {
         if (Slot < static_cast<uint32>(MaterialOverrides.Num()))
@@ -212,6 +201,7 @@ namespace Lumina
         {
             // -1 means unassigned, and reading it unsigned keeps it out of range of any slot.
             const uint32 Slot = (uint32)Geometry[i].MaterialIndex;
+            Data.Surfaces[i].MaterialSlot = Geometry[i].MaterialIndex;
             if (!MeshResolve::ResolveSurfaceMaterial(Data.Surfaces[i], GetMaterialForSlot(Slot), Data.Resource->UsesDerivedTangents()))
             {
                 bAllReady = false;
@@ -691,4 +681,5 @@ namespace Lumina
         ResolveMaterialsInto(*Built);
         PublishRenderData(Move(Built));
     }
+
 }

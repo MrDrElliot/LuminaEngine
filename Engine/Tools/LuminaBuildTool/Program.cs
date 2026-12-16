@@ -78,6 +78,9 @@ public static class Program
                 "headers" => await HeadersMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "setup" => await SetupMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "package" => await PackageMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
+                "editor" => await EditorMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
+                "cook" => await EditorMode.RunPackageAsync(Arguments, Directories, bBuildExecutable: false, Cancellation.Token).ConfigureAwait(false),
+                "packagegame" => await EditorMode.RunPackageAsync(Arguments, Directories, bBuildExecutable: true, Cancellation.Token).ConfigureAwait(false),
                 "generateprojectfiles" or "genprojects" => ProjectFilesMode.Run(Arguments, Directories),
                 _ => UnknownMode(Mode),
             };
@@ -137,6 +140,23 @@ public static class Program
               GenerateProjectFiles      Write IDE project and solution files
                                         (-SolutionFormat=Slnx | Sln, default Slnx)
               Package                   Build and zip a prebuilt editor that runs without sources or a toolchain
+              Editor <Command|tool.name> Call a tool in the editor holding -Project, starting a headless one
+                                        when none does (Status, Start, Stop, Tools [toolset], or a tool name)
+              Cook <File.lproject>      Cook a project to pak files through its editor
+              PackageGame <File.lproject>  Cook a project and build its standalone game
+
+            Editor, Cook and PackageGame options:
+              Key=Value                 A tool argument, read as JSON when it parses (Path=/Game/M.lasset Limit=5)
+              -Json=<object>            Tool arguments as one JSON object, or -JsonFile=<path>
+              -Once                     Stop the headless editor afterward if this command started it
+              -IdleExit=<n>             Seconds a started headless editor waits for a call before quitting (900)
+              -NoBuild                  Start the editor as built, skipping the build check
+              -Save | -Discard          With Stop, what to do with unsaved changes
+              -Force                    With Stop, also close a windowed editor someone is working in
+              -Configuration=<c>        For Cook and PackageGame, the package's configuration (Shipping)
+              -OutputDirectory=<dir>    For Cook and PackageGame, where the package goes
+              -Server                   For PackageGame, the dedicated server instead of the game
+            The result prints on stdout as JSON and progress on stderr, so a script can read one apart.
 
             Profile options:
               -Seconds=<n>              Capture window, default 15

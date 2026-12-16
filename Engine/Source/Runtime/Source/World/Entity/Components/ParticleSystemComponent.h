@@ -1,5 +1,6 @@
 ﻿#pragma once
 
+#include "Assets/AssetTypes/Material/MaterialParameterOverride.h"
 #include "Assets/AssetTypes/ParticleSystem/ParticleSystem.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/RenderLayers.h"
@@ -9,7 +10,6 @@
 namespace Lumina
 {
     class CMaterialInterface;
-    class CMaterialInstance;
 
     // One EmitParticle call waiting for the next render extract, already in the GPU event layout.
     struct FParticleScriptEmit
@@ -45,6 +45,7 @@ namespace Lumina
             , bBurstOnSpawn(Other.bBurstOnSpawn)
             , ParameterOverrides(Other.ParameterOverrides)
             , MaterialOverrides(Other.MaterialOverrides)
+            , MaterialParameters(Other.MaterialParameters)
             , RenderLayers(Other.RenderLayers)
         {
         }
@@ -61,6 +62,7 @@ namespace Lumina
                 bBurstOnSpawn       = Other.bBurstOnSpawn;
                 ParameterOverrides  = Other.ParameterOverrides;
                 MaterialOverrides   = Other.MaterialOverrides;
+                MaterialParameters  = Other.MaterialParameters;
                 RenderLayers        = Other.RenderLayers;
                 // Transient activation intents never carry across a copy, and the render scene allocates fresh state.
                 bForceBurst         = false;
@@ -104,21 +106,39 @@ namespace Lumina
         PROPERTY(Editable, Category = "Particle System")
         TVector<TStrongObjectPtr<CMaterialInterface>> MaterialOverrides;
 
+        // Material parameter values per emitter, where a Slot of -1 applies to every emitter.
+        PROPERTY(Editable, Category = "Particle System")
+        SMaterialParameters MaterialParameters;
+
         // Drawn by any camera whose CullMask shares one of these layers. A hidden system keeps simulating.
         PROPERTY(Editable, Category = "Rendering")
         SRenderLayerMask RenderLayers;
 
-        /** This component's material for EmitterIndex, falling back to the one the asset authored. */
+        // This component's material for an emitter, falling back to the one the asset authored. Each emitter is one material slot.
         FUNCTION()
-        CMaterialInterface* GetMaterialForEmitter(int32 EmitterIndex) const;
+        CMaterialInterface* GetMaterialForSlot(uint32 Slot) const;
+
+        FUNCTION()
+        uint32 GetNumMaterialSlots() const;
+
 
         /** Diverges one emitter from the asset for this component alone. Null clears the override. */
         FUNCTION()
         void SetMaterialForEmitter(CMaterialInterface* Material, int32 EmitterIndex);
 
-        /** A transient instance over EmitterIndex, so its parameters diverge for this component alone. */
+        // Emitter -1 sets it on every emitter whose material has the parameter.
         FUNCTION()
-        CMaterialInstance* CreateDynamicMaterialInstance(int32 EmitterIndex);
+        void SetMaterialScalar(FName Name, float Value, int32 Emitter = -1) { MaterialParameters.SetScalar(Name, Value, Emitter); }
+
+        FUNCTION()
+        void SetMaterialVector(FName Name, FVector4 Value, int32 Emitter = -1) { MaterialParameters.SetVector(Name, Value, Emitter); }
+
+        FUNCTION()
+        void SetMaterialTexture(FName Name, CTexture* Texture, int32 Emitter = -1) { MaterialParameters.SetTexture(Name, Texture, Emitter); }
+
+        // Back to the material's own value. False when nothing was overridden.
+        FUNCTION()
+        bool ClearMaterialParameter(FName Name, int32 Emitter = -1) { return MaterialParameters.Remove(Name, Emitter); }
 
         // Game-thread activation intents consumed by Extract, where bForceBurst re-arms the burst and bForceReset also clears live particles. Transient.
         bool bForceBurst = false;

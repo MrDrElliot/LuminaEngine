@@ -48,6 +48,11 @@ namespace Lumina::Dialogs
 
     EResult ShowInternal(ESeverity Severity, EType Type, const FString& Title, const FString& Message)
     {
+        if (IsUnattended())
+        {
+            return AnswerUnattended(Severity, Type, Title, Message);
+        }
+
         FString Params;
 
         const bool bAsksAQuestion = Type != EType::Ok;

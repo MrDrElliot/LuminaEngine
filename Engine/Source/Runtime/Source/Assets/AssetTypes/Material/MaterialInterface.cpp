@@ -199,17 +199,19 @@ namespace Lumina
 
     void CMaterialInterface::UploadMaterialUniforms()
     {
+        UniformRevision.fetch_add(1u, std::memory_order_acq_rel);
         if (MaterialIndex != -1)
         {
             Render().GetMaterialManager().UpdateMaterialUniforms(&MaterialUniforms, (uint32)MaterialIndex);
         }
     }
 
-    void CMaterialInterface::UploadUniformField(uint32 ByteOffset, const void* Data, uint32 ByteSize)
+    void CMaterialInterface::UploadUniformField(uint32 ByteOffset, uint32 ByteSize)
     {
+        UniformRevision.fetch_add(1u, std::memory_order_acq_rel);
         if (MaterialIndex != -1)
         {
-            Render().GetMaterialManager().UpdateMaterialUniformRange((uint32)MaterialIndex, ByteOffset, Data, ByteSize);
+            Render().GetMaterialManager().UpdateMaterialUniformRange((uint32)MaterialIndex, MaterialUniforms, ByteOffset, ByteSize);
         }
     }
 
@@ -218,7 +220,7 @@ namespace Lumina
         if (Index < MAX_SCALARS)
         {
             MaterialUniforms.Scalars[Index] = Value;
-            UploadUniformField(ScalarFieldOffset(Index), &MaterialUniforms.Scalars[Index], sizeof(float));
+            UploadUniformField(ScalarFieldOffset(Index), sizeof(float));
         }
     }
 
@@ -227,7 +229,7 @@ namespace Lumina
         if (Index < MAX_VECTORS)
         {
             MaterialUniforms.Vectors[Index] = Value;
-            UploadUniformField(VectorFieldOffset(Index), &MaterialUniforms.Vectors[Index], sizeof(FVector4));
+            UploadUniformField(VectorFieldOffset(Index), sizeof(FVector4));
         }
     }
 
@@ -236,7 +238,7 @@ namespace Lumina
         if (Index < MAX_TEXTURES)
         {
             MaterialUniforms.Textures[Index] = ResourceID;
-            UploadUniformField(TextureFieldOffset(Index), &MaterialUniforms.Textures[Index], sizeof(uint32));
+            UploadUniformField(TextureFieldOffset(Index), sizeof(uint32));
         }
     }
 

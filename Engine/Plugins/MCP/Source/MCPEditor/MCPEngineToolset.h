@@ -115,6 +115,13 @@ namespace Lumina
         PROPERTY()
         int32 LiveObjects = 0;
 
+        PROPERTY()
+        int32 MaterialSlots = 0;
+
+        // Slots holding per-component parameter overrides, shared by every component asking for the same values.
+        PROPERTY()
+        int32 MaterialOverrideSlots = 0;
+
         // Managed listeners bound to native delegates, which should fall back after a world goes away.
         PROPERTY()
         int32 ManagedBindings = 0;

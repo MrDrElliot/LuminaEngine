@@ -2790,10 +2790,11 @@ namespace Lumina
         // Record indices in draw order, rebuilt only when DecalOrderKey says the order could differ.
         TRetainedTable<uint32>                     DecalOrder = TRetainedTable<uint32>("Records.DecalOrder");
         TVector<uint32>                            DecalOrderScratch;
-        struct FDecalRun { CMaterial* ShaderOwner; uint32 First; uint32 Count; };
+        struct FDecalRun { CMaterial* ShaderOwner; uint64 SwitchKey; uint32 First; uint32 Count; };
         TVector<FDecalRun>                         DecalRuns;
         uint64                                     DecalOrderKey = 0;
         FDecalMaterialResolver                     DecalMaterials;
+        FDecalParameterSlots                       DecalParameters;
         // The whole retained light set on the GPU, grown with the set's capacity.
         FSceneBuffer                            RetainedLightBuffer      = FSceneBuffer("Lights.Retained", kSceneBufferGrowth);
         FSceneBuffer                            RetainedLightBoundsBuffer = FSceneBuffer("Lights.RetainedBounds", kSceneBufferGrowth);
@@ -2888,6 +2889,8 @@ namespace Lumina
         {
             FShaderH   VertexShader = {};
             FShaderH   PixelShader  = {};
+            // Valid for the frame it was resolved in, the base a component's parameter overrides apply over.
+            CMaterialInterface* Material = nullptr;
             int32      MaterialIndex = -1;
             EBlendMode BlendMode     = EBlendMode::Translucent;
             bool       bWritesDepth  = false;

@@ -82,6 +82,13 @@ namespace Lumina
 
 	using FTextAssetMap = THashSet<FTextAssetDataPtr, FTextAssetPtrHash, FTextAssetPtrEqual>;
 
+	struct FAssetGuidClash
+	{
+		FGuid			GUID;
+		FFixedString	FirstPath;
+		FFixedString	SecondPath;
+	};
+
 
 	class RUNTIME_API FAssetRegistry final
 	{
@@ -130,6 +137,9 @@ namespace Lumina
 
 		// Every asset listing GUID in its Dependencies; O(1) avg via a reverse map built lazily after change.
 		TVector<FAssetDataPtr> GetReferencersOf(const FGuid& GUID) const;
+
+		// Files the latest discovery kept out of the registry because they share a GUID, until the next discovery.
+		TVector<FAssetGuidClash> GetGuidClashes() const;
 
 		// The cooker bundles this pre-baked registry into the PAK so runtime skips the rescan; the editor cache is JSON.
 		void WriteToArchive(FArchive& Ar) const;
@@ -248,6 +258,7 @@ namespace Lumina
 		TVector<FFixedString>			LastDiscoveryWalkedRoots;
 		TVector<FFixedString>			LastDiscoveryVisitedPaths; // sorted
 		THashSet<FGuid>					DiscoveryGuidClashes;
+		TVector<FAssetGuidClash>		GuidClashes;
 
 		// What the last discovery did, for its summary line and to skip rewriting a cache nothing changed.
 		uint64							DiscoveryStartCycles = 0;

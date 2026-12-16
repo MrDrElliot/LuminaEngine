@@ -5,6 +5,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Object/Package/Package.h"
 #include "Renderer/MeshDistanceField.h"
+#include "Renderer/RenderManager.h"
 #include "TaskSystem/TaskSystem.h"
 #include "Tools/Import/ImportHelpers.h"
 #include "World/Scene/RenderScene/SceneMeshes.h"
@@ -69,7 +70,7 @@ namespace Lumina
             Resource.GeometrySurfaces.Add(Surface);
 
             // Baked before staging, since the live resource only publishes once its upload lands, and the field rides that upload.
-            if (Primitive.bDistanceField && !Global::GIsHeadless)
+            if (Primitive.bDistanceField && TryRender() != nullptr)
             {
                 Import::Mesh::GenerateMeshlets(Resource);
                 DistanceField::Build(Resource, FieldSettings, Resource.DistanceField);
@@ -82,7 +83,7 @@ namespace Lumina
         {
             Primitive.Mesh = NewObject<CStaticMesh>(TransientPackage, Primitive.ObjectName, FGuid::NewDeterministic(Primitive.DeterministicTag));
             Primitive.Mesh->Materials.SetNum(1);
-            if (Primitive.bDistanceField && !Global::GIsHeadless)
+            if (Primitive.bDistanceField && TryRender() != nullptr)
             {
                 Primitive.Mesh->DistanceFieldSettings.bEnabled   = FieldSettings.bEnabled;
                 Primitive.Mesh->DistanceFieldSettings.Resolution = FieldSettings.Resolution;

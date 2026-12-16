@@ -27,17 +27,38 @@ public static class OpenMode
             await WaitForEditorToCloseAsync(ProjectRoot, Cancellation).ConfigureAwait(false);
         }
 
+        // The open editor holds the project's binaries, and gets focus from the one launched below.
+        bool bBuild = !(TypeValue == TargetType.Editor && IsEditorOpen(ProjectRoot));
+        if (!bBuild)
+        {
+            Log.Info("{0} is already open in the editor, so it is not rebuilt.", Path.GetFileName(ProjectFile));
+        }
+
+        RunMode.LaunchCommand? Command = await PrepareLaunchAsync(Arguments, ProjectDirectories, ProjectFile, TypeValue, bBuild, Cancellation).ConfigureAwait(false);
+        if (Command is null)
+        {
+            return 1;
+        }
+
+        // Its own log, or a game started beside the editor rotates the file the editor is writing.
+        if (TypeValue == TargetType.Game)
+        {
+            Command.Arguments.Add("--logfile=Standalone");
+        }
+
+        return RunMode.Launch(Command, bWaitForExit: false);
+    }
+
+    // Builds the project's target when asked, then resolves what to run with the project named. Null when the build failed.
+    internal static async Task<RunMode.LaunchCommand?> PrepareLaunchAsync(
+        CommandLine Arguments, BuildDirectories ProjectDirectories, string ProjectFile, TargetType TypeValue, bool bBuild, CancellationToken Cancellation)
+    {
         BuildDirectories EngineDirectories = ProjectDirectories.ToEngineOnly();
         BuildPlatform PlatformValue = BuildPlatformRegistry.HostPlatform;
         BuildConfiguration ConfigurationValue = Arguments.GetEnum("Configuration", BuildConfiguration.Development);
         RulesAssembly Assembly = RulesAssembly.Create(ProjectDirectories, Arguments.HasFlag("RecompileRules"));
 
-        // The open editor holds the project's binaries, and gets focus from the one launched below.
-        if (TypeValue == TargetType.Editor && IsEditorOpen(ProjectRoot))
-        {
-            Log.Info("{0} is already open in the editor, so it is not rebuilt.", Path.GetFileName(ProjectFile));
-        }
-        else
+        if (bBuild)
         {
             // A script-only project has no target of its own and needs only the engine, built as the engine's so it lands there.
             string ProjectTargetName = Path.GetFileNameWithoutExtension(ProjectFile);
@@ -59,25 +80,18 @@ public static class OpenMode
             if (Result != 0)
             {
                 Log.Error("{0} did not build, so nothing was started.", BuildTargetName);
-                return Result;
+                return null;
             }
         }
 
         RunMode.LaunchCommand Command = RunMode.ResolveLaunch(
             Assembly, EngineDirectories, Arguments, EngineTargetName, TypeValue, PlatformValue, ConfigurationValue);
         Command.Arguments.Add($"--Project={ProjectFile}");
-
-        // Its own log, or a game started beside the editor rotates the file the editor is writing.
-        if (TypeValue == TargetType.Game)
-        {
-            Command.Arguments.Add("--logfile=Standalone");
-        }
-
-        return RunMode.Launch(Command, bWaitForExit: false);
+        return Command;
     }
 
     // Every editor with the project open holds this file, and the OS lets go of it when that editor exits.
-    private static bool IsEditorOpen(string ProjectRoot)
+    internal static bool IsEditorOpen(string ProjectRoot)
     {
         string LockFile = Path.Combine(ProjectRoot, "Intermediates", "Editor.lock");
         if (!File.Exists(LockFile))
@@ -100,7 +114,7 @@ public static class OpenMode
         }
     }
 
-    private static async Task WaitForEditorToCloseAsync(string ProjectRoot, CancellationToken Cancellation)
+    internal static async Task WaitForEditorToCloseAsync(string ProjectRoot, CancellationToken Cancellation)
     {
         Stopwatch Waited = Stopwatch.StartNew();
         while (IsEditorOpen(ProjectRoot))

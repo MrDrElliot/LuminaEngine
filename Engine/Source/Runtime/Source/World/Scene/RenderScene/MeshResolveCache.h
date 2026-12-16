@@ -45,6 +45,8 @@ namespace Lumina
         EInstanceFlags  MaterialFlags = EInstanceFlags::None;
         uint64          MaterialID    = 0;
         uint32          MaterialIdx   = 0;
+        // The mesh material slot this surface draws, -1 when unassigned, which component parameter overrides are keyed by.
+        int32           MaterialSlot  = -1;
         bool            bMaterialCastsShadows = true;
         // The material moves its vertices, so its shadow changes every frame unless the instance casts from the still mesh.
         bool            bWorldPositionOffset = false;

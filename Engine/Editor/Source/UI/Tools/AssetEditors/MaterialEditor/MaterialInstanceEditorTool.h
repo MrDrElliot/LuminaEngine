@@ -4,6 +4,7 @@
 
 #include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Core/Reflection/PropertyCustomization/PropertyCustomization.h"
+#include "UI/Properties/Customizations/MaterialParameterRows.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 
 namespace Lumina
@@ -46,7 +47,6 @@ namespace Lumina
         /** The root's static switches, with a per-switch override toggle. Flipping one selects a different
             permutation of the root's shaders, which the editor compiles in the background. */
         void DrawStaticSwitchSection(class CMaterialInstance* Instance);
-        void DrawTextureParameterColumn(class CMaterialInstance* Instance, const struct SMaterialParameter& Param, bool bEnabled);
 
         /** Parent picker plus the root-to-here chain, so it is clear which level a value comes from. */
         void DrawInheritanceSection(class CMaterialInstance* Instance);
@@ -64,9 +64,6 @@ namespace Lumina
         ECS::FEntity DirectionalLightEntity;
         EDebugMesh   DebugMesh = EDebugMesh::Sphere;
 
-        // Shared across texture rows via a handle over Scratch, which is safe since UpdateAndDraw re-syncs each frame under a per-parameter ID.
-        TSharedPtr<IPropertyTypeCustomization> TexturePicker;
-        TSharedPtr<FPropertyHandle>            TextureHandle;
-        SMaterialParameterOverride             TextureScratch;
+        FMaterialParameterRows ParameterRows;
     };
 }

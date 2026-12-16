@@ -8,6 +8,11 @@ namespace Lumina::Dialogs
 {
     EResult ShowInternal(ESeverity Severity, EType Type, const FString& Title, const FString& Message)
     {
+        if (IsUnattended())
+        {
+            return AnswerUnattended(Severity, Type, Title, Message);
+        }
+
         UINT Style = MB_TOPMOST | MB_SYSTEMMODAL;
 
         switch (Severity)

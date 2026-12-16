@@ -39,7 +39,7 @@ namespace Lumina
                 FVector3 Point  = Sample.Position + Right * (Half * (Side * 2.0f - 1.0f));
                 FVector3 Normal = Up;
                 Point.y = Level;
-                for (uint32 Ground = 0; !Shape.bLevel && Ground < Grounds.Num(); ++Ground)
+                for (int32 Ground = 0; !Shape.bLevel && Ground < Grounds.Num(); ++Ground)
                 {
                     float Height = 0.0f;
                     if (Grounds[Ground].SampleHeight(Point.x, Point.z, Height))

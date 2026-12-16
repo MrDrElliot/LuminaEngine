@@ -1,5 +1,6 @@
 ﻿#include "RuntimePCH.h"
 #include "RenderManager.h"
+#include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"
 
 #include "Tools/UI/ImGui/Vulkan/VulkanImGuiRender.h"
 
@@ -573,14 +574,18 @@ namespace Lumina
         FWindow::OnWindowResized.Remove(WindowResizedHandle);
 
         #if USING(WITH_DEV_UI)
-        ImGuiRenderer->Deinitialize();
-        Memory::Delete(ImGuiRenderer);
-        ImGuiRenderer = nullptr;
+        if (ImGuiRenderer != nullptr)
+        {
+            ImGuiRenderer->Deinitialize();
+            Memory::Delete(ImGuiRenderer);
+            ImGuiRenderer = nullptr;
+        }
         #endif
 
         // There is no next frame to clear the extract gate, and slot writes need the manager alive.
         ReleaseQueue.FlushAll();
 
+        MaterialOverrideSlots = nullptr;
         MaterialManager   = nullptr;
         CollectionManager = nullptr;
 
@@ -685,12 +690,15 @@ namespace Lumina
             RenderBootLast = Now;
         };
 
+        // A headless editor has no window, so it renders offscreen with no surface or swapchain.
+        FWindow* Window = Windowing::TryGetPrimaryWindowHandle();
+
         const FString CachePath = PipelineCachePath();
         RHI::CreateDevice(RHI::FDeviceDesc
         {
             .bValidation = bValidation,
             .bDebugUtils = bDebugUtils,
-            .bHeadless   = false,
+            .bHeadless   = Window == nullptr,
             // Meshlets draw through the vertex path without mesh shading, and -nomeshshaders forces that path.
             .DisabledFeatures = Global::GCommandLine != nullptr && Global::GCommandLine->Has("nomeshshaders") ? RHI::EDeviceFeature::MeshShading : RHI::EDeviceFeature::None,
             .MinDeviceLocalMemoryMiB = MinVRAMMiB,
@@ -710,21 +718,26 @@ namespace Lumina
         ShaderCompiler->Initialize();
         RenderBootMark("ShaderCompiler::Initialize");
 
-        FWindow* Window = Windowing::GetPrimaryWindowHandle();
-        SwapchainTarget.Initialize(RHI::CreateSurface(Window->GetWindow()), Window->GetExtent());
+        if (Window != nullptr)
+        {
+            SwapchainTarget.Initialize(RHI::CreateSurface(Window->GetWindow()), Window->GetExtent());
+            WindowResizedHandle = FWindow::OnWindowResized.AddMember(this, &FRenderManager::OnWindowResized);
+        }
         RenderBootMark("Swapchain");
-
-        WindowResizedHandle = FWindow::OnWindowResized.AddMember(this, &FRenderManager::OnWindowResized);
 
         MaterialManager   = MakeUnique<RHI::FMaterialManager>();
         CollectionManager = MakeUnique<RHI::FMaterialCollectionManager>();
+        MaterialOverrideSlots = MakeUnique<FMaterialOverrideSlots>();
 
         RenderBootMark("Material managers");
 
 #if USING(WITH_DEV_UI)
         // A game draws its developer overlay over the game image, while the editor's UI owns the whole window.
-        ImGuiRenderer = Memory::New<FVulkanImGuiRender>(!WITH_EDITOR);
-        ImGuiRenderer->Initialize();
+        if (Window != nullptr)
+        {
+            ImGuiRenderer = Memory::New<FVulkanImGuiRender>(!WITH_EDITOR);
+            ImGuiRenderer->Initialize();
+        }
 #endif
         RenderBootMark("ImGuiRenderer");
     }
@@ -770,11 +783,17 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
 
         #if USING(WITH_DEV_UI)
-        ImGuiRenderer->StartFrame(UpdateContext);
+        if (ImGuiRenderer != nullptr)
+        {
+            ImGuiRenderer->StartFrame(UpdateContext);
+        }
         #endif
 
         // Before the worlds sync, so a resource that landed is resolved and drawn this frame.
         PublishPendingMeshes();
+
+        // Before the worlds sync too, so a draw picking up an override slot this frame reads its base's current values.
+        MaterialOverrideSlots->Refresh();
     }
 
     void FRenderManager::WatchMeshPublish(CMesh* Mesh)
@@ -814,7 +833,10 @@ namespace Lumina
 
         [[maybe_unused]] ImDrawData* ImGuiDrawData = nullptr;
         #if USING(WITH_DEV_UI)
-        ImGuiDrawData = ImGuiRenderer->BuildFrame();
+        if (ImGuiRenderer != nullptr)
+        {
+            ImGuiDrawData = ImGuiRenderer->BuildFrame();
+        }
         #endif
 
         {

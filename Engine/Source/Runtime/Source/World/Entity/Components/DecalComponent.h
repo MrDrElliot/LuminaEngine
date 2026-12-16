@@ -1,6 +1,7 @@
 #pragma once
 
 #include "Assets/AssetTypes/Material/MaterialInterface.h"
+#include "Assets/AssetTypes/Material/MaterialParameterOverride.h"
 #include "Core/Math/Math.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/RenderLayers.h"
@@ -19,6 +20,10 @@ namespace Lumina
         /** Material to project. Must have its domain set to Decal. */
         PROPERTY(Editable, Category = "Decal")
         TStrongObjectPtr<CMaterialInterface> DecalMaterial;
+
+        // Parameter values this decal projects its material with, shared with every draw asking for the same values.
+        PROPERTY(Editable, Category = "Decal")
+        SMaterialParameters MaterialParameters;
 
         /** Box dimensions in local units (before the entity transform scale). The decal projects along -Z. */
         PROPERTY(Editable, Category = "Decal", Units = "m")
@@ -88,5 +93,24 @@ namespace Lumina
 
         // World time the decal appeared, stamped by the world when the component is added and nothing set it.
         float SpawnTime = -1.0f;
+
+        FUNCTION()
+        void SetMaterialScalar(FName Name, float Value) { MaterialParameters.SetScalar(Name, Value, -1); }
+
+        FUNCTION()
+        void SetMaterialVector(FName Name, FVector4 Value) { MaterialParameters.SetVector(Name, Value, -1); }
+
+        FUNCTION()
+        void SetMaterialTexture(FName Name, CTexture* Texture) { MaterialParameters.SetTexture(Name, Texture, -1); }
+
+        // Back to the material's own value. False when nothing was overridden.
+        FUNCTION()
+        bool ClearMaterialParameter(FName Name) { return MaterialParameters.Remove(Name, -1); }
+
+        FUNCTION()
+        uint32 GetNumMaterialSlots() const { return 1u; }
+
+        FUNCTION()
+        CMaterialInterface* GetMaterialForSlot(uint32 Slot) const { return Slot == 0u ? DecalMaterial.Get() : nullptr; }
     };
 }

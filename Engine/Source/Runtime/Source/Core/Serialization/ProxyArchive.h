@@ -48,6 +48,7 @@ namespace Lumina
 
         void RegisterSoftAssetReference(const FGuid& AssetGUID) override { InnerArchive->RegisterSoftAssetReference(AssetGUID); }
         FStringView SetSoftReferenceBundles(FStringView Bundles) override { return InnerArchive->SetSoftReferenceBundles(Bundles); }
+        bool SetEditorOnlyReferences(bool bEditorOnly) override { return InnerArchive->SetEditorOnlyReferences(bEditorOnly); }
 
         bool SupportsBulkData() const override { return InnerArchive->SupportsBulkData(); }
         bool WriteBulkData(FBulkDataRef& OutRef, const void* Data, int64 Size) override { return InnerArchive->WriteBulkData(OutRef, Data, Size); }

@@ -36,7 +36,7 @@ fi
 # rules behaviour that is very hard to diagnose.
 if [ -z "${LUMINA_SKIP_TOOL_BUILD:-}" ]; then
     # Skipping the restore is a third of this step, and a fresh clone falls back to the full build below.
-    if ! dotnet build "$BuildToolProject" -v quiet --nologo --no-restore         && ! dotnet build "$BuildToolProject" -v quiet --nologo; then
+    if ! dotnet build "$BuildToolProject" -v quiet --nologo --no-restore 1>&2         && ! dotnet build "$BuildToolProject" -v quiet --nologo 1>&2; then
         exit 1
     fi
 fi

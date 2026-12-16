@@ -909,8 +909,8 @@ namespace Lumina
 
     void CMesh::GenerateGPUBuffers()
     {
-        // A headless process has no RHI, and it keeps the CPU streams a mesh collider still reads.
-        if (Global::GIsHeadless)
+        // A process with no renderer has no RHI, and it keeps the CPU streams a mesh collider still reads.
+        if (TryRender() == nullptr)
         {
             return;
         }
@@ -986,14 +986,14 @@ namespace Lumina
         {
             // Measured while the raw positions are still around, since the upload drops them.
             PendingMeshResources->LocalBounds = ComputeMeshLocalBounds(*PendingMeshResources);
-            if (!Global::GIsHeadless)
+            if (TryRender() != nullptr)
             {
                 UploadGeometry(*PendingMeshResources);
             }
         }
 
-        // Nothing is drawing the current resource, so there is no previous geometry to keep live.
-        if (MeshResources == nullptr || Global::GIsHeadless)
+        // Nothing draws the current resource, or ever will in a headless process with no renderer, so there is no previous geometry to keep live.
+        if (MeshResources == nullptr || (Global::GIsHeadless && TryRender() == nullptr))
         {
             PublishPendingMeshResource();
         }
