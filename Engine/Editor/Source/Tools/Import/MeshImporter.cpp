@@ -179,7 +179,8 @@ namespace Lumina
                     Path.AppendChar(FStringView("\\/:*?\"<>|").Find(Character) == Constants::kIndexNone ? Character : '_');
                 }
             }
-            return Path;
+            // The package on disk loses a trailing space or dot, so the export must lose it too or the registry refuses the file.
+            return SanitizeObjectName(Path);
         }
 
         FString ClipSuffix(const Import::Mesh::FMeshImportData& Data, const FAnimationResource& Clip)
