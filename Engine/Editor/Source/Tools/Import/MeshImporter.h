@@ -228,6 +228,9 @@ namespace Lumina
         static void ReplaceAnimationInPlace(CAnimation* Existing, TUniquePtr<FAnimationResource>&& NewClip,
                                             CSkeleton* NewSkeleton);
 
+        // Swaps the parsed clips into animations a fresh import of the same file already made beside the mesh.
+        void RefreshImportedClips(const FFixedString& MeshPackagePath, const FImportRequest& Request);
+
         /**
          * Builds the scene prefab from SourceData.SceneNodes and the meshes just created. ResourceToMesh is
          * indexed by FMeshImportData::Resources index. Returns null when the source has no usable hierarchy.

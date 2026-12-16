@@ -167,6 +167,26 @@ namespace Lumina
             Collider.bAffectsNavigation = bNav && !bTrigger;
         }
 
+        // Clip and skeleton names come from the source file, where a separator would open a folder.
+        FFixedString SiblingAssetPath(FStringView Prefix, FStringView Suffix)
+        {
+            FFixedString Path(Prefix);
+            if (!Suffix.IsEmpty())
+            {
+                Path.Append("_");
+                for (char Character : Suffix)
+                {
+                    Path.AppendChar(FStringView("\\/:*?\"<>|").Find(Character) == Constants::kIndexNone ? Character : '_');
+                }
+            }
+            return Path;
+        }
+
+        FString ClipSuffix(const Import::Mesh::FMeshImportData& Data, const FAnimationResource& Clip)
+        {
+            return Data.Animations.Num() > 1 ? Clip.Name.ToString() : FString("Animation");
+        }
+
         // Importing over an existing asset replaces it in place, so its GUID and every reference to it survive.
         CAnimation* FindAnimationToOverwrite(const FFixedString& Path)
         {
@@ -1286,20 +1306,11 @@ namespace Lumina
         FFixedString MaterialsDir = DestinationDir; MaterialsDir.Append("Materials/");
 
         FUniquePathAllocator Paths(Request.DestinationPath);
+        FFixedString Prefix = DestinationDir;
+        Prefix.Append(BaseName);
         auto DesiredPath = [&](FStringView Suffix) -> FFixedString
         {
-            FFixedString Path = DestinationDir;
-            Path.Append(BaseName);
-            if (!Suffix.IsEmpty())
-            {
-                Path.Append("_");
-                // Clip and skeleton names come from the source file, where a separator would open a folder.
-                for (char Character : Suffix)
-                {
-                    Path.AppendChar(FStringView("\\/:*?\"<>|").Find(Character) == Constants::kIndexNone ? Character : '_');
-                }
-            }
-            return Path;
+            return SiblingAssetPath(Prefix, Suffix);
         };
         auto BuildPath = [&](FStringView Suffix) -> FFixedString
         {
@@ -1443,7 +1454,6 @@ namespace Lumina
             ResourceToMesh[i] = NewMesh.Get();
         }
 
-        const bool bMultipleAnims = SourceData.Animations.Num() > 1;
         for (int32 i = 0; bImportAnimations && i < SourceData.Animations.Num(); ++i)
         {
             TUniquePtr<FAnimationResource>& Clip = SourceData.Animations[i];
@@ -1454,7 +1464,7 @@ namespace Lumina
 
             AnimCompression::Build(*Clip);
 
-            const FString AnimSuffix = bMultipleAnims ? Clip->Name.ToString() : FString("Animation");
+            const FString AnimSuffix = ClipSuffix(SourceData, *Clip);
             CSkeleton* AnimSkeleton = TargetSkeleton != nullptr ? TargetSkeleton.Get() : PrimarySkeleton.Get();
 
             if (CAnimation* Existing = FindAnimationToOverwrite(DesiredPath(AnimSuffix)))
@@ -1869,7 +1879,7 @@ namespace Lumina
             return false;
         }
 
-        // Reimport replaces one asset's data and does not mint the assets a fresh import would.
+        // Reimport replaces this mesh and the clips already imported beside it, and does not mint the assets a fresh import would.
         FMeshImportOptions Options = BuildOptions(false);
         Options.bImportMeshes     = true;
         Options.bImportSkeleton   = false;
@@ -1925,9 +1935,49 @@ namespace Lumina
         if (CPackage* Package = Mesh->GetPackage())
         {
             Package->MarkDirty();
+            RefreshImportedClips(Package->GetPackagePath(), Request);
         }
 
         return true;
+    }
+
+    void CMeshImporter::RefreshImportedClips(const FFixedString& MeshPackagePath, const FImportRequest& Request)
+    {
+        FFixedString MeshPath = MeshPackagePath;
+        if (VFS::HasExtension(MeshPath, ".lasset"))
+        {
+            MeshPath = MeshPath.Mid(0, MeshPath.Len() - FStringView(".lasset").Len());
+        }
+        const int32 LastSlash = MeshPath.FindLastOf('/');
+        FFixedString FilePrefix = LastSlash == Constants::kIndexNone ? FFixedString() : MeshPath.Mid(0, LastSlash + 1);
+        FilePrefix.Append(VFS::FileName(Request.SourcePath, true));
+
+        int32 Refreshed = 0;
+        for (TUniquePtr<FAnimationResource>& Clip : SourceData.Animations)
+        {
+            if (!Clip)
+            {
+                continue;
+            }
+            const FString Suffix = ClipSuffix(SourceData, *Clip);
+            // A file holding several meshes names them File_Mesh, so its clips sit under the file's name rather than the mesh's.
+            CAnimation* Existing = FindAnimationToOverwrite(SiblingAssetPath(MeshPath, Suffix));
+            if (Existing == nullptr)
+            {
+                Existing = FindAnimationToOverwrite(SiblingAssetPath(FilePrefix, Suffix));
+            }
+            if (Existing == nullptr)
+            {
+                continue;
+            }
+            AnimCompression::Build(*Clip);
+            ReplaceAnimationInPlace(Existing, Move(Clip), nullptr);
+            ++Refreshed;
+        }
+        if (Refreshed > 0)
+        {
+            LOG_INFO("Reimport: refreshed {} clip(s) imported beside '{}'.", Refreshed, *MeshPath);
+        }
     }
 
     void CMeshImporter::DrawSourcePreview()
