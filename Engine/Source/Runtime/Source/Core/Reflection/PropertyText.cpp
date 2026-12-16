@@ -1,6 +1,8 @@
 ﻿#include "RuntimePCH.h"
 #include "PropertyText.h"
 
+#include <cerrno>
+
 #include "Core/Object/Class.h"
 #include "Core/Object/Object.h"
 #include "Core/Object/ObjectCore.h"
@@ -13,19 +15,22 @@
 #include "Core/Object/SoftObjectPtr.h"
 #include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Containers/StringFormat.h"
+#include "Core/Templates/NumericLimits.h"
 
 namespace Lumina::Reflection
 {
     namespace
     {
-        // Trailing junk is an error rather than ignored, since a stray suffix is a typo in a CSV.
+        // Trailing junk and a value the field cannot hold are errors rather than wrapped, since either is a typo in a CSV.
         template <typename T>
         bool ParseSigned(FStringView Text, T& Out)
         {
             char* End = nullptr;
             const FString Owned(Text.GetData(), Text.Len());
+            errno = 0;
             const long long Parsed = std::strtoll(*Owned, &End, 10);
-            if (End == *Owned || *End != '\0')
+            if (End == *Owned || *End != '\0' || errno == ERANGE
+                || Parsed < static_cast<long long>(TNumericLimits<T>::Min()) || Parsed > static_cast<long long>(TNumericLimits<T>::Max()))
             {
                 return false;
             }
@@ -33,13 +38,19 @@ namespace Lumina::Reflection
             return true;
         }
 
+        // strtoull negates a leading minus instead of refusing it, so "-1" would otherwise read as the maximum.
         template <typename T>
         bool ParseUnsigned(FStringView Text, T& Out)
         {
+            if (Text.Find('-') != Constants::kIndexNone)
+            {
+                return false;
+            }
             char* End = nullptr;
             const FString Owned(Text.GetData(), Text.Len());
+            errno = 0;
             const unsigned long long Parsed = std::strtoull(*Owned, &End, 10);
-            if (End == *Owned || *End != '\0')
+            if (End == *Owned || *End != '\0' || errno == ERANGE || Parsed > static_cast<unsigned long long>(TNumericLimits<T>::Max()))
             {
                 return false;
             }

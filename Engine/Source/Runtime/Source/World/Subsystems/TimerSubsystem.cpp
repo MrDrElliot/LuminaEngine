@@ -157,7 +157,9 @@ namespace Lumina
             CTimerSubsystem* Timers = Timer->Timers.Get();
             if (FTimerManager* TimerManager = Timers != nullptr ? Timers->EnsureTimerManager() : nullptr)
             {
-                TimerManager->ClearTimer(Timer->Handle);
+                // Copied out, since destroying the timer frees the FManagedTimer that holds the handle.
+                STimerHandle Handle = Timer->Handle;
+                TimerManager->ClearTimer(Handle);
             }
         }
     }

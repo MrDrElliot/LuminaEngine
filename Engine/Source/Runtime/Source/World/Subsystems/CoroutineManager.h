@@ -53,6 +53,7 @@ namespace Lumina
 
         void Add(FWait&& Wait);
         bool IsReady(FWait& Wait, bool bPaused) const;
+        bool IsCanceledWhileTicking(uint64 Id) const;
 
         double Clocks[3] = {};
         uint64 NextId = 0;
@@ -60,6 +61,10 @@ namespace Lumina
         mutable FMutex                          WaitLock;
         TVector<FWait>                          Waits;
         TVector<FWait>                          TickingWaits;
+
+        // A tick holds its waits outside Waits, so a cancel landing meanwhile is recorded here and applied by the tick.
+        TVector<uint64>                         CanceledWhileTicking;
+        bool                                    bTicking = false;
 
         mutable FMutex                          TrackLock;
         TVector<CoroDetail::FCoroutineState*>   Tracked;

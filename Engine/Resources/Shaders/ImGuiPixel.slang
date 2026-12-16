@@ -32,6 +32,12 @@ float4 FragmentMain(FImGuiInterpolants Input) : SV_Target0
     {
         Texel.rgb = EncodeSRGB(Texel.rgb * max(Draw.Exposure, 0.0));
     }
+    else if (Draw.DisplayMode == IMGUI_DISPLAY_NORMAL_MAP)
+    {
+        float2 XY = Texel.rg * 2.0 - 1.0;
+        Texel.b = sqrt(saturate(1.0 - dot(XY, XY))) * 0.5 + 0.5;
+        Texel.a = 1.0;
+    }
 
     // ImGui tints are already display-encoded, so multiplying after the transform keeps a tinted HDR image matching an untinted one.
     return Input.Color * Texel;

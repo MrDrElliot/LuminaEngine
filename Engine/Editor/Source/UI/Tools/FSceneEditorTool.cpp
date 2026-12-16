@@ -3341,11 +3341,6 @@ namespace Lumina
         GetSceneRegistry().EmplaceOrReplace<FCopiedTag>(Entity);
     }
 
-    void FSceneEditorTool::RemoveEntityFromCopies(ECS::FEntity Entity)
-    {
-        GetSceneRegistry().Remove<FCopiedTag>(Entity);
-    }
-
     void FSceneEditorTool::ClearCopies() const
     {
         GetSceneRegistry().ClearComponent<FCopiedTag>();
@@ -4541,7 +4536,7 @@ namespace Lumina
                 }
                 else if (Dialogs::Confirmation("Confirm Deletion",
                     "Are you sure you want to delete entity \"{0}\"?",
-                    (uint32)Entity))
+                    EntityName))
                 {
                     EntityDestroyRequests.Enqueue(Entity);
                 }

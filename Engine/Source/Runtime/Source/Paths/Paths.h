@@ -13,8 +13,6 @@ namespace Lumina::Paths
 
     RUNTIME_API FString GetExtension(const FString& InPath);
 
-    RUNTIME_API bool IsDirectory(const FString& Path);
-
     RUNTIME_API bool Exists(FStringView Filename);
 
     RUNTIME_API bool CreateDirectories(FStringView Path);
@@ -70,15 +68,6 @@ namespace Lumina::Paths
     // The per-user writable root, LOCALAPPDATA on Windows and the XDG config directory elsewhere.
     RUNTIME_API FString GetUserDataDirectory();
 
-    template<typename T>
-    concept ValidStringType = requires(T s)
-    {
-        typename T::value_type;
-    } && (
-        requires(T s) { { *s } -> std::convertible_to<const typename T::value_type*>; } ||
-        requires(T s) { { s.GetData() } -> std::convertible_to<const typename T::value_type*>; }
-    );
-    
     template <typename... Paths>
     NODISCARD FFixedString Combine(Paths&&... InPaths)
     {
@@ -108,17 +97,5 @@ namespace Lumina::Paths
         (AppendPath(Forward<Paths>(InPaths)), ...);
 
         return Result;
-    }
-    
-
-    template<ValidStringType StringType>
-    NODISCARD StringType DirName(const StringType& String)
-    {
-        int32 LastSlash = String.FindLastOf("/\\");
-        if (LastSlash != Constants::kIndexNone)
-        {
-            return String.Mid(0, LastSlash);
-        }
-        return String;
     }
 }

@@ -160,14 +160,12 @@ namespace Lumina
 
     SWorldRay CCameraSubsystem::ViewportCenterRay()
     {
-        CWorld* World = GetWorld();
         const FVector2 Viewport = GetViewportSize();
         return ScreenToWorldRay(FVector2(Viewport.x * 0.5f, Viewport.y * 0.5f));
     }
 
     FVector3 CCameraSubsystem::DeprojectScreenToWorld(FVector2 ScreenPosition, float WorldDistance)
     {
-        CWorld* World = GetWorld();
         const SWorldRay Ray = ScreenToWorldRay(ScreenPosition);
         return Ray.bValid ? (Ray.Origin + Ray.Direction * WorldDistance) : FVector3(0.0f);
     }

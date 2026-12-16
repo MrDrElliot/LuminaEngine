@@ -30,8 +30,6 @@ namespace Lumina::VFS
         bool IsEmpty(FStringView Path) const override;
         int64 Size(FStringView Path) const override;
 
-        void PlatformOpen(FStringView Path) const override                     {}
-
         void DirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const override;
         void RecursiveDirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const override;
 

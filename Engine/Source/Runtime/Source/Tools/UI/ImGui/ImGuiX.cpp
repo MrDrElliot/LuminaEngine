@@ -114,7 +114,14 @@ namespace Lumina::ImGuiX
         }
 
         Detail::FImGuiDisplayState State;
-        State.DisplayMode = Texture->SamplesLinearColor() || IsHDRFormat(Format) ? Detail::GDisplayModeLinear : Detail::GDisplayModeDirect;
+        if (Texture->ColorSpace == ETextureColorSpace::NormalMap)
+        {
+            State.DisplayMode = Detail::GDisplayModeNormalMap;
+        }
+        else
+        {
+            State.DisplayMode = Texture->SamplesLinearColor() || IsHDRFormat(Format) ? Detail::GDisplayModeLinear : Detail::GDisplayModeDirect;
+        }
         State.Exposure    = std::exp2(ExposureStops);
         DrawList->AddCallback(Detail::GetDisplayStateCallback(), &State, sizeof(State));
     }

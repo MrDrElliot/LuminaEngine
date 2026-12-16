@@ -298,6 +298,10 @@ namespace Lumina
             Prim.DynamicRenderData = Move(Prim.PendingDynamicRenderData);
             Prim.PendingDynamicRenderData = Move(Latest);
         }
+        else
+        {
+            Work.OldDynamicData = Move(Latest);
+        }
 
         const FDynamicMeshRenderData* Data = Prim.DynamicRenderData.get();
         if (Data == nullptr || Data->MeshletHeaderSlot == 0 || Data->Surfaces.IsEmpty())

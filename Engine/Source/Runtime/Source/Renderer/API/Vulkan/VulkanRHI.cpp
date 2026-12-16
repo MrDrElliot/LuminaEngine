@@ -1963,13 +1963,9 @@ namespace Lumina::RHI
     static constexpr uint64 kCPUWriteApertureDivisor = 4;
     static constexpr uint64 kMinCPUWriteSlice        = 8 * Constants::kMiB;
 
-    uint64 GetCPUWriteSliceCap(uint32 SliceCount)
+    // Zero under ReBAR, and zero with no host-visible VRAM heap, where a CPU write already lands in system memory.
+    static uint64 SmallCPUWriteAperture()
     {
-        if (GDevice == nullptr || SliceCount == 0)
-        {
-            return ~0ull;
-        }
-
         FGPUMemoryStats Stats;
         GetGPUMemoryStats(Stats);
 
@@ -1982,12 +1978,21 @@ namespace Lumina::RHI
             }
             if (Heap.bReBAR)
             {
-                return ~0ull;
+                return 0;
             }
             Aperture = Math::Max(Aperture, Heap.BudgetBytes);
         }
+        return Aperture;
+    }
 
-        // With no host-visible VRAM heap, a CPU write already lands in system memory.
+    uint64 GetCPUWriteSliceCap(uint32 SliceCount)
+    {
+        if (GDevice == nullptr || SliceCount == 0)
+        {
+            return ~0ull;
+        }
+
+        const uint64 Aperture = SmallCPUWriteAperture();
         if (Aperture == 0)
         {
             return ~0ull;
@@ -2005,19 +2010,8 @@ namespace Lumina::RHI
             return DesiredSliceSize;
         }
 
-        uint64 Aperture = 0;
-        FGPUMemoryStats Stats;
-        GetGPUMemoryStats(Stats);
-        for (const FGPUMemoryHeapStats& Heap : Stats.Heaps)
-        {
-            if (Heap.bDeviceLocal && Heap.bHostVisible)
-            {
-                Aperture = Math::Max(Aperture, Heap.BudgetBytes);
-            }
-        }
-
         LOG_DISPLAY("RHI: {} ring clamped {} MiB -> {} MiB/slice x{} (ReBAR off, {} MiB CPU-visible aperture).",
-            RingName, DesiredSliceSize >> 20, Cap >> 20, SliceCount, Aperture >> 20);
+            RingName, DesiredSliceSize >> 20, Cap >> 20, SliceCount, SmallCPUWriteAperture() >> 20);
         return Cap;
     }
 
@@ -4004,8 +3998,8 @@ namespace Lumina::RHI
             RebuildPageOrderLocked();
         }
 
-        const uint32 TypeIndex = (uint32)Block.MemType;
-        GDevice->HeldBytes[TypeIndex] += Block.Size;
+        const uint32 TypeIndex = (uint32)Inserted->MemType;
+        GDevice->HeldBytes[TypeIndex] += Inserted->Size;
         GDevice->PeakHeldBytes[TypeIndex] = Math::Max(GDevice->PeakHeldBytes[TypeIndex], GDevice->HeldBytes[TypeIndex]);
         GMemoryBlockGeneration.fetch_add(1, std::memory_order_release);
         return Inserted;
@@ -4779,6 +4773,172 @@ namespace Lumina::RHI
         return Shader.DebugName.IsEmpty() ? FStringView("<unnamed>") : Shader.DebugName;
     }
 
+    // Everything but the stages and input assembly is shared by vertex and mesh pipelines, the rest being dynamic state.
+    static VkPipeline CreateRasterPipeline(FMemMark& Mark, const FRasterDesc& Desc, const VkPipelineShaderStageCreateInfo* Stages, uint32 StageCount,
+                                           const VkPipelineVertexInputStateCreateInfo* VertexInput, const VkPipelineInputAssemblyStateCreateInfo* InputAssembly)
+    {
+        VkFormat DepthAttachmentFormat   = ConvertFormat(Desc.DepthFormat);
+        VkFormat StencilAttachmentFormat = ConvertFormat(Desc.StencilFormat);
+
+        const uint32 ColorTargetCount = static_cast<uint32>(Desc.ColorTargets.Num());
+
+        auto* ColorBlendAttachments  = Mark.AllocArray<VkPipelineColorBlendAttachmentState>(ColorTargetCount);
+        auto* ColorAttachmentFormats = Mark.AllocArray<VkFormat>(ColorTargetCount);
+
+        for (uint32 i = 0; i < ColorTargetCount; ++i)
+        {
+            const FBlendDesc& Blend = Desc.ColorTargets[i].Blend;
+
+            ColorBlendAttachments[i].blendEnable         = Blend.bBlendEnable;
+            ColorBlendAttachments[i].srcColorBlendFactor = ToVkBlendFactor(Blend.SrcColorFactor);
+            ColorBlendAttachments[i].dstColorBlendFactor = ToVkBlendFactor(Blend.DstColorFactor);
+            ColorBlendAttachments[i].colorBlendOp        = ToVkBlendOp(Blend.ColorOp);
+            ColorBlendAttachments[i].srcAlphaBlendFactor = ToVkBlendFactor(Blend.SrcAlphaFactor);
+            ColorBlendAttachments[i].dstAlphaBlendFactor = ToVkBlendFactor(Blend.DstAlphaFactor);
+            ColorBlendAttachments[i].alphaBlendOp        = ToVkBlendOp(Blend.AlphaOp);
+            ColorBlendAttachments[i].colorWriteMask      = static_cast<VkColorComponentFlags>(Blend.ColorWriteMask & 0xF);
+
+            ColorAttachmentFormats[i] = ConvertFormat(Desc.ColorTargets[i].Format);
+        }
+
+        VkPipelineColorBlendStateCreateInfo ColorBlendStates
+        {
+            .sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
+            .pNext           = nullptr,
+            .flags           = 0,
+            .logicOpEnable   = false,
+            .logicOp         = VK_LOGIC_OP_NO_OP,
+            .attachmentCount = ColorTargetCount,
+            .pAttachments    = ColorBlendAttachments,
+            .blendConstants  = {1.f, 1.f, 1.f, 1.f},
+        };
+
+        VkPipelineRasterizationStateCreateInfo RasterState
+        {
+            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
+            .pNext                   = nullptr,
+            .flags                   = 0,
+            .depthClampEnable        = false,
+            .rasterizerDiscardEnable = false,
+            .polygonMode             = Desc.bWireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
+            .cullMode                = VK_CULL_MODE_BACK_BIT,
+            .frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE,
+            .depthBiasEnable         = true,
+            .depthBiasConstantFactor = 0,
+            .depthBiasClamp          = 0,
+            .depthBiasSlopeFactor    = 0,
+            .lineWidth               = 1.0f,
+        };
+
+        const VkSampleCountFlagBits SampleCount = static_cast<VkSampleCountFlagBits>(Desc.SampleCount == 0 ? 1 : Desc.SampleCount);
+
+        VkPipelineMultisampleStateCreateInfo MultiSampleState
+        {
+            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
+            .pNext                 = nullptr,
+            .flags                 = 0,
+            .rasterizationSamples  = SampleCount,
+            .sampleShadingEnable   = false,
+            .minSampleShading      = 1.0f,
+            .pSampleMask           = nullptr,
+            .alphaToCoverageEnable = Desc.bAlphaToCoverage,
+            .alphaToOneEnable      = false,
+        };
+
+        VkPipelineDepthStencilStateCreateInfo DepthStencilState
+        {
+            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
+            .pNext                 = nullptr,
+            .flags                 = 0,
+            .depthTestEnable       = VK_FALSE,
+            .depthWriteEnable      = VK_FALSE,
+            .depthCompareOp        = VK_COMPARE_OP_ALWAYS,
+            .depthBoundsTestEnable = VK_FALSE,
+            .stencilTestEnable     = VK_FALSE,
+            .minDepthBounds        = 0.0f,
+            .maxDepthBounds        = 1.0f,
+        };
+
+        VkDynamicState DynamicState[] =
+        {
+            VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
+            VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
+            VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
+            VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE,
+            VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
+            VK_DYNAMIC_STATE_STENCIL_OP,
+            VK_DYNAMIC_STATE_DEPTH_BOUNDS,
+            VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT,
+            VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT,
+            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
+            VK_DYNAMIC_STATE_CULL_MODE,
+            VK_DYNAMIC_STATE_FRONT_FACE,
+            VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
+            VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
+            VK_DYNAMIC_STATE_DEPTH_BIAS,
+            VK_DYNAMIC_STATE_LINE_WIDTH,
+        };
+
+        VkPipelineViewportStateCreateInfo ViewportState
+        {
+            .sType          = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
+            .pNext          = nullptr,
+            .flags          = 0,
+            .viewportCount  = 0,
+            .pViewports     = nullptr,
+            .scissorCount   = 0,
+            .pScissors      = nullptr
+        };
+
+        VkPipelineDynamicStateCreateInfo DynamicStateInfo
+        {
+            .sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
+            .pNext             = nullptr,
+            .flags             = 0,
+            .dynamicStateCount = std::size(DynamicState),
+            .pDynamicStates    = DynamicState,
+        };
+
+        VkPipelineRenderingCreateInfo PipelineCreate
+        {
+            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
+            .pNext                   = nullptr,
+            .viewMask                = 0,
+            .colorAttachmentCount    = ColorTargetCount,
+            .pColorAttachmentFormats = ColorAttachmentFormats,
+            .depthAttachmentFormat   = DepthAttachmentFormat,
+            .stencilAttachmentFormat = StencilAttachmentFormat,
+        };
+
+        VkGraphicsPipelineCreateInfo CreateInfo
+        {
+            .sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
+            .pNext               = &PipelineCreate,
+            .flags               = PipelineCreateFlags(),
+            .stageCount          = StageCount,
+            .pStages             = Stages,
+            .pVertexInputState   = VertexInput,
+            .pInputAssemblyState = InputAssembly,
+            .pTessellationState  = nullptr,
+            .pViewportState      = &ViewportState,
+            .pRasterizationState = &RasterState,
+            .pMultisampleState   = &MultiSampleState,
+            .pDepthStencilState  = &DepthStencilState,
+            .pColorBlendState    = &ColorBlendStates,
+            .pDynamicState       = &DynamicStateInfo,
+            .layout              = GDevice->PipelineLayout,
+            .renderPass          = VK_NULL_HANDLE,
+            .subpass             = 0,
+            .basePipelineHandle  = VK_NULL_HANDLE,
+            .basePipelineIndex   = 0,
+        };
+
+        VkPipeline VulkanPipeline = VK_NULL_HANDLE;
+        VK_CHECK(Vk().CreateGraphicsPipelines(*GDevice, GDevice->PipelineCache, 1, &CreateInfo, Vulkan::HostAllocator(), &VulkanPipeline));
+        NameObject(VK_OBJECT_TYPE_PIPELINE, (uint64)VulkanPipeline, Desc.DebugName);
+        return VulkanPipeline;
+    }
+
     FPipelineH CreateGraphicsPipeline(const FShaderSource& Vertex, const FShaderSource& Fragment, const FRasterDesc& Desc, TSpan<const FSpecializationConstant> Constants)
     {
         if (GDevice == nullptr)
@@ -4851,165 +5011,8 @@ namespace Lumina::RHI
             .primitiveRestartEnable = false,
         };
         
-        VkFormat DepthAttachmentFormat   = ConvertFormat(Desc.DepthFormat);
-        VkFormat StencilAttachmentFormat = ConvertFormat(Desc.StencilFormat);
-
-        const uint32 ColorTargetCount = static_cast<uint32>(Desc.ColorTargets.Num());
-
-        auto* ColorBlendAttachments = Mark.AllocArray<VkPipelineColorBlendAttachmentState>(ColorTargetCount);
-        auto* ColorAttachmentFormats = Mark.AllocArray<VkFormat>(ColorTargetCount);
-
-        for (uint32 i = 0; i < ColorTargetCount; ++i)
-        {
-            const FBlendDesc& Blend = Desc.ColorTargets[i].Blend;
-
-            ColorBlendAttachments[i].blendEnable         = Blend.bBlendEnable;
-            ColorBlendAttachments[i].srcColorBlendFactor = ToVkBlendFactor(Blend.SrcColorFactor);
-            ColorBlendAttachments[i].dstColorBlendFactor = ToVkBlendFactor(Blend.DstColorFactor);
-            ColorBlendAttachments[i].colorBlendOp        = ToVkBlendOp(Blend.ColorOp);
-            ColorBlendAttachments[i].srcAlphaBlendFactor = ToVkBlendFactor(Blend.SrcAlphaFactor);
-            ColorBlendAttachments[i].dstAlphaBlendFactor = ToVkBlendFactor(Blend.DstAlphaFactor);
-            ColorBlendAttachments[i].alphaBlendOp        = ToVkBlendOp(Blend.AlphaOp);
-            ColorBlendAttachments[i].colorWriteMask      = static_cast<VkColorComponentFlags>(Blend.ColorWriteMask & 0xF);
-
-            ColorAttachmentFormats[i] = ConvertFormat(Desc.ColorTargets[i].Format);
-        }
-
-        VkPipelineColorBlendStateCreateInfo ColorBlendStates
-        {
-            .sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .pNext           = nullptr,
-            .flags           = 0,
-            .logicOpEnable   = false,
-            .logicOp         = VK_LOGIC_OP_NO_OP,
-            .attachmentCount = ColorTargetCount,
-            .pAttachments    = ColorBlendAttachments,
-            .blendConstants  = {1.f, 1.f, 1.f, 1.f},
-        };
-        
-        VkPipelineRasterizationStateCreateInfo RasterState
-        {
-            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-            .pNext                   = nullptr,
-            .flags                   = 0,
-            .depthClampEnable        = false,
-            .rasterizerDiscardEnable = false,
-            .polygonMode             = Desc.bWireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
-            .cullMode                = VK_CULL_MODE_BACK_BIT,
-            .frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-            .depthBiasEnable         = true,
-            .depthBiasConstantFactor = 0,
-            .depthBiasClamp          = 0,
-            .depthBiasSlopeFactor    = 0,
-            .lineWidth               = 1.0f,
-        };
-
-        const VkSampleCountFlagBits SampleCount = static_cast<VkSampleCountFlagBits>(Desc.SampleCount == 0 ? 1 : Desc.SampleCount);
-
-        VkPipelineMultisampleStateCreateInfo MultiSampleState
-        {
-            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .pNext                 = nullptr,
-            .flags                 = 0,
-            .rasterizationSamples  = SampleCount,
-            .sampleShadingEnable   = false,
-            .minSampleShading      = 1.0f,
-            .pSampleMask           = nullptr,
-            .alphaToCoverageEnable = Desc.bAlphaToCoverage,
-            .alphaToOneEnable      = false,
-        };
-
-        VkPipelineDepthStencilStateCreateInfo DepthStencilState
-        {
-            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-            .pNext                 = nullptr,
-            .flags                 = 0,
-            .depthTestEnable       = VK_FALSE,
-            .depthWriteEnable      = VK_FALSE,
-            .depthCompareOp        = VK_COMPARE_OP_ALWAYS,
-            .depthBoundsTestEnable = VK_FALSE,
-            .stencilTestEnable     = VK_FALSE,
-            .minDepthBounds        = 0.0f,
-            .maxDepthBounds        = 1.0f,
-        };
-
-        VkDynamicState DynamicState[] =
-        {
-            VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
-            VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
-            VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
-            VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE,
-            VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
-            VK_DYNAMIC_STATE_STENCIL_OP,
-            VK_DYNAMIC_STATE_DEPTH_BOUNDS,
-            VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT,
-            VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT,
-            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-            VK_DYNAMIC_STATE_CULL_MODE,
-            VK_DYNAMIC_STATE_FRONT_FACE,
-            VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-            VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
-            VK_DYNAMIC_STATE_DEPTH_BIAS,
-            VK_DYNAMIC_STATE_LINE_WIDTH,
-        };
-        
-        VkPipelineViewportStateCreateInfo ViewportState
-        {
-            .sType          = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-            .pNext          = nullptr,
-            .flags          = 0,
-            .viewportCount  = 0,
-            .pViewports     = nullptr,
-            .scissorCount   = 0,
-            .pScissors      = nullptr 
-        };
-        
-        VkPipelineDynamicStateCreateInfo DynamicStateInfo
-        {
-            .sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .pNext             = nullptr,
-            .flags             = 0,
-            .dynamicStateCount = std::size(DynamicState),
-            .pDynamicStates    = DynamicState,
-        };
-        
-        VkPipelineRenderingCreateInfo PipelineCreate
-        {
-            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-            .pNext                   = nullptr,
-            .viewMask                = 0,
-            .colorAttachmentCount    = ColorTargetCount,
-            .pColorAttachmentFormats = ColorAttachmentFormats,
-            .depthAttachmentFormat   = DepthAttachmentFormat,
-            .stencilAttachmentFormat = StencilAttachmentFormat,
-        };
-        
-        VkGraphicsPipelineCreateInfo CreateInfo
-        {
-            .sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-            .pNext               = &PipelineCreate,
-            .flags               = PipelineCreateFlags(),
-            .stageCount          = FragModule != VK_NULL_HANDLE ? 2u : 1u,
-            .pStages             = Stages,
-            .pVertexInputState   = &VertexInputAssembly,
-            .pInputAssemblyState = &InputAssemblyState,
-            .pTessellationState  = nullptr,
-            .pViewportState      = &ViewportState,
-            .pRasterizationState = &RasterState,
-            .pMultisampleState   = &MultiSampleState,
-            .pDepthStencilState  = &DepthStencilState,
-            .pColorBlendState    = &ColorBlendStates,
-            .pDynamicState       = &DynamicStateInfo,
-            .layout              = GDevice->PipelineLayout,
-            .renderPass          = VK_NULL_HANDLE,
-            .subpass             = 0,
-            .basePipelineHandle  = VK_NULL_HANDLE,
-            .basePipelineIndex   = 0,
-        };
-        
-        VkPipeline VulkanPipeline;
-        VK_CHECK(Vk().CreateGraphicsPipelines(*GDevice, GDevice->PipelineCache, 1, &CreateInfo, Vulkan::HostAllocator(), &VulkanPipeline));
-        NameObject(VK_OBJECT_TYPE_PIPELINE, (uint64)VulkanPipeline, Desc.DebugName);
+        const VkPipeline VulkanPipeline = CreateRasterPipeline(Mark, Desc, Stages, FragModule != VK_NULL_HANDLE ? 2u : 1u,
+                                                               &VertexInputAssembly, &InputAssemblyState);
 
         Vk().DestroyShaderModule(*GDevice, VertModule, Vulkan::HostAllocator());
         if (FragModule != VK_NULL_HANDLE)
@@ -5552,166 +5555,8 @@ namespace Lumina::RHI
             };
         }
 
-        VkFormat DepthAttachmentFormat   = ConvertFormat(Desc.DepthFormat);
-        VkFormat StencilAttachmentFormat = ConvertFormat(Desc.StencilFormat);
-
-        const uint32 ColorTargetCount = static_cast<uint32>(Desc.ColorTargets.Num());
-
-        auto* ColorBlendAttachments  = Mark.AllocArray<VkPipelineColorBlendAttachmentState>(ColorTargetCount);
-        auto* ColorAttachmentFormats = Mark.AllocArray<VkFormat>(ColorTargetCount);
-
-        for (uint32 i = 0; i < ColorTargetCount; ++i)
-        {
-            const FBlendDesc& Blend = Desc.ColorTargets[i].Blend;
-
-            ColorBlendAttachments[i].blendEnable         = Blend.bBlendEnable;
-            ColorBlendAttachments[i].srcColorBlendFactor = ToVkBlendFactor(Blend.SrcColorFactor);
-            ColorBlendAttachments[i].dstColorBlendFactor = ToVkBlendFactor(Blend.DstColorFactor);
-            ColorBlendAttachments[i].colorBlendOp        = ToVkBlendOp(Blend.ColorOp);
-            ColorBlendAttachments[i].srcAlphaBlendFactor = ToVkBlendFactor(Blend.SrcAlphaFactor);
-            ColorBlendAttachments[i].dstAlphaBlendFactor = ToVkBlendFactor(Blend.DstAlphaFactor);
-            ColorBlendAttachments[i].alphaBlendOp        = ToVkBlendOp(Blend.AlphaOp);
-            ColorBlendAttachments[i].colorWriteMask      = static_cast<VkColorComponentFlags>(Blend.ColorWriteMask & 0xF);
-
-            ColorAttachmentFormats[i] = ConvertFormat(Desc.ColorTargets[i].Format);
-        }
-
-        VkPipelineColorBlendStateCreateInfo ColorBlendStates
-        {
-            .sType           = VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO,
-            .pNext           = nullptr,
-            .flags           = 0,
-            .logicOpEnable   = false,
-            .logicOp         = VK_LOGIC_OP_NO_OP,
-            .attachmentCount = ColorTargetCount,
-            .pAttachments    = ColorBlendAttachments,
-            .blendConstants  = {1.f, 1.f, 1.f, 1.f},
-        };
-
-        VkPipelineRasterizationStateCreateInfo RasterState
-        {
-            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO,
-            .pNext                   = nullptr,
-            .flags                   = 0,
-            .depthClampEnable        = false,
-            .rasterizerDiscardEnable = false,
-            .polygonMode             = Desc.bWireframe ? VK_POLYGON_MODE_LINE : VK_POLYGON_MODE_FILL,
-            .cullMode                = VK_CULL_MODE_BACK_BIT,
-            .frontFace               = VK_FRONT_FACE_COUNTER_CLOCKWISE,
-            .depthBiasEnable         = true,
-            .depthBiasConstantFactor = 0,
-            .depthBiasClamp          = 0,
-            .depthBiasSlopeFactor    = 0,
-            .lineWidth               = 1.0f,
-        };
-
-        const VkSampleCountFlagBits SampleCount = static_cast<VkSampleCountFlagBits>(Desc.SampleCount == 0 ? 1 : Desc.SampleCount);
-
-        VkPipelineMultisampleStateCreateInfo MultiSampleState
-        {
-            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO,
-            .pNext                 = nullptr,
-            .flags                 = 0,
-            .rasterizationSamples  = SampleCount,
-            .sampleShadingEnable   = false,
-            .minSampleShading      = 1.0f,
-            .pSampleMask           = nullptr,
-            .alphaToCoverageEnable = Desc.bAlphaToCoverage,
-            .alphaToOneEnable      = false,
-        };
-
-        VkPipelineDepthStencilStateCreateInfo DepthStencilState
-        {
-            .sType                 = VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO,
-            .pNext                 = nullptr,
-            .flags                 = 0,
-            .depthTestEnable       = VK_FALSE,
-            .depthWriteEnable      = VK_FALSE,
-            .depthCompareOp        = VK_COMPARE_OP_ALWAYS,
-            .depthBoundsTestEnable = VK_FALSE,
-            .stencilTestEnable     = VK_FALSE,
-            .minDepthBounds        = 0.0f,
-            .maxDepthBounds        = 1.0f,
-        };
-
-        VkDynamicState DynamicState[] =
-        {
-            VK_DYNAMIC_STATE_DEPTH_TEST_ENABLE,
-            VK_DYNAMIC_STATE_DEPTH_WRITE_ENABLE,
-            VK_DYNAMIC_STATE_DEPTH_COMPARE_OP,
-            VK_DYNAMIC_STATE_DEPTH_BOUNDS_TEST_ENABLE,
-            VK_DYNAMIC_STATE_STENCIL_TEST_ENABLE,
-            VK_DYNAMIC_STATE_STENCIL_OP,
-            VK_DYNAMIC_STATE_DEPTH_BOUNDS,
-            VK_DYNAMIC_STATE_VIEWPORT_WITH_COUNT,
-            VK_DYNAMIC_STATE_SCISSOR_WITH_COUNT,
-            VK_DYNAMIC_STATE_STENCIL_REFERENCE,
-            VK_DYNAMIC_STATE_CULL_MODE,
-            VK_DYNAMIC_STATE_FRONT_FACE,
-            VK_DYNAMIC_STATE_STENCIL_COMPARE_MASK,
-            VK_DYNAMIC_STATE_STENCIL_WRITE_MASK,
-            VK_DYNAMIC_STATE_DEPTH_BIAS,
-            VK_DYNAMIC_STATE_LINE_WIDTH,
-        };
-
-        VkPipelineViewportStateCreateInfo ViewportState
-        {
-            .sType          = VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO,
-            .pNext          = nullptr,
-            .flags          = 0,
-            .viewportCount  = 0,
-            .pViewports     = nullptr,
-            .scissorCount   = 0,
-            .pScissors      = nullptr
-        };
-
-        VkPipelineDynamicStateCreateInfo DynamicStateInfo
-        {
-            .sType             = VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO,
-            .pNext             = nullptr,
-            .flags             = 0,
-            .dynamicStateCount = std::size(DynamicState),
-            .pDynamicStates    = DynamicState,
-        };
-
-        VkPipelineRenderingCreateInfo PipelineCreate
-        {
-            .sType                   = VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO,
-            .pNext                   = nullptr,
-            .viewMask                = 0,
-            .colorAttachmentCount    = ColorTargetCount,
-            .pColorAttachmentFormats = ColorAttachmentFormats,
-            .depthAttachmentFormat   = DepthAttachmentFormat,
-            .stencilAttachmentFormat = StencilAttachmentFormat,
-        };
-
         // Mesh pipelines have no input assembler, so those state pointers are ignored and left null.
-        VkGraphicsPipelineCreateInfo CreateInfo
-        {
-            .sType               = VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO,
-            .pNext               = &PipelineCreate,
-            .flags               = PipelineCreateFlags(),
-            .stageCount          = StageCount,
-            .pStages             = Stages,
-            .pVertexInputState   = nullptr,
-            .pInputAssemblyState = nullptr,
-            .pTessellationState  = nullptr,
-            .pViewportState      = &ViewportState,
-            .pRasterizationState = &RasterState,
-            .pMultisampleState   = &MultiSampleState,
-            .pDepthStencilState  = &DepthStencilState,
-            .pColorBlendState    = &ColorBlendStates,
-            .pDynamicState       = &DynamicStateInfo,
-            .layout              = GDevice->PipelineLayout,
-            .renderPass          = VK_NULL_HANDLE,
-            .subpass             = 0,
-            .basePipelineHandle  = VK_NULL_HANDLE,
-            .basePipelineIndex   = 0,
-        };
-
-        VkPipeline VulkanPipeline;
-        VK_CHECK(Vk().CreateGraphicsPipelines(*GDevice, GDevice->PipelineCache, 1, &CreateInfo, Vulkan::HostAllocator(), &VulkanPipeline));
-        NameObject(VK_OBJECT_TYPE_PIPELINE, (uint64)VulkanPipeline, Desc.DebugName);
+        const VkPipeline VulkanPipeline = CreateRasterPipeline(Mark, Desc, Stages, StageCount, nullptr, nullptr);
 
         if (TaskModule != VK_NULL_HANDLE)
         {
@@ -7706,15 +7551,8 @@ namespace Lumina::RHI
             return;
         }
 
-        // vkCmdFillBuffer requires a 4-multiple size (VUID-vkCmdFillBuffer-size-00028).
-        const uint64 FillSize = Size & ~3ull;
-        if (FillSize == 0)
-        {
-            return;
-        }
-
         auto* VkCmdBuf = GDevice->CommandLists[CL].CommandBuffer;
-        Vk().CmdFillBuffer(VkCmdBuf, DestRange.Buffer, DestRange.Offset, FillSize, Value);
+        Vk().CmdFillBuffer(VkCmdBuf, DestRange.Buffer, DestRange.Offset, AddressFillSize, Value);
     }
 
     void CmdMemzero(FCmdListH CL, FGPURange Dest)
@@ -7778,6 +7616,44 @@ namespace Lumina::RHI
         };
     }
 
+    // Shared by the queued and host copy paths, since both take the same callers' extents.
+    static bool ClampMemoryCopyToMip(const FTexture& Texture, const FTextureSlice& Slice, uint32 RowLength, const char* CopyKind,
+                                     VkExtent3D& OutExtent, uint32& OutRowLengthBlocks)
+    {
+        const uint8 BlockW = RHI::Format::Info(Texture.Desc.Format).BlockSize;
+        OutRowLengthBlocks = (BlockW > 1) ? Math::AlignUp(RowLength, (uint32)BlockW) : RowLength;
+
+        // imageOffset has no clamp, so an offset already outside the subresource is dropped.
+        const FTextureDesc& Desc = Texture.Desc;
+        const uint32 DepthDim = (Desc.Type == ETextureType::Tex3D) ? Math::Max(Desc.Dimension.z, 1u) : 1u;
+
+        const uint32 MipW = Math::Max(Desc.Dimension.x >> Slice.Mip, 1u);
+        const uint32 MipH = Math::Max(Desc.Dimension.y >> Slice.Mip, 1u);
+        const uint32 MipD = Math::Max(DepthDim >> Slice.Mip, 1u);
+
+        if (Slice.Offset.x >= MipW || Slice.Offset.y >= MipH || Slice.Offset.z >= MipD)
+        {
+            LOG_ERROR("RHI: dropped a {} whose offset ({}, {}, {}) is outside mip {} "
+                      "({}x{}x{}). The caller's mip dimensions disagree with the image's own chain.",
+                CopyKind, Slice.Offset.x, Slice.Offset.y, Slice.Offset.z, Slice.Mip, MipW, MipH, MipD);
+            return false;
+        }
+
+        OutExtent = SliceExtent(Texture, Slice);
+        OutExtent.width  = Math::Min(OutExtent.width,  MipW - Slice.Offset.x);
+        OutExtent.height = Math::Min(OutExtent.height, MipH - Slice.Offset.y);
+        OutExtent.depth  = Math::Min(OutExtent.depth,  MipD - Slice.Offset.z);
+
+        // A shorter row is out of spec and surfaces only as a device-lost with a write fault at address 0.
+        if (OutRowLengthBlocks != 0 && OutRowLengthBlocks < OutExtent.width)
+        {
+            LOG_ERROR("RHI: dropped a {} with an out-of-spec region (rowLength {} < extent width {}, mip {}). "
+                      "Pass the mip's own dimensions to Upload.", CopyKind, OutRowLengthBlocks, OutExtent.width, Slice.Mip);
+            return false;
+        }
+        return true;
+    }
+
     void CmdCopyTexture(FCmdListH CL, FTextureH Source, const FTextureSlice& SourceSlice, FTextureH Dest, const FTextureSlice& DestSlice)
     {
         const FTexture& SourceTexture = GDevice->Textures[Source];
@@ -7814,37 +7690,10 @@ namespace Lumina::RHI
 
         const FTexture& DestTexture = GDevice->Textures[Dest];
 
-        const uint8 BlockW = RHI::Format::Info(DestTexture.Desc.Format).BlockSize;
-        const uint32 RowLengthBlocks = (BlockW > 1) ? Math::AlignUp(RowLength, (uint32)BlockW) : RowLength;
-
-        // imageOffset has no clamp, so an offset already outside the subresource is dropped.
-        VkExtent3D Extent = SliceExtent(DestTexture, Slice);
+        VkExtent3D Extent = {};
+        uint32 RowLengthBlocks = 0;
+        if (!ClampMemoryCopyToMip(DestTexture, Slice, RowLength, "texture copy", Extent, RowLengthBlocks))
         {
-            const FTextureDesc& Desc = DestTexture.Desc;
-            const uint32 DepthDim = (Desc.Type == ETextureType::Tex3D) ? Math::Max(Desc.Dimension.z, 1u) : 1u;
-
-            const uint32 MipW = Math::Max(Desc.Dimension.x >> Slice.Mip, 1u);
-            const uint32 MipH = Math::Max(Desc.Dimension.y >> Slice.Mip, 1u);
-            const uint32 MipD = Math::Max(DepthDim >> Slice.Mip, 1u);
-
-            if (Slice.Offset.x >= MipW || Slice.Offset.y >= MipH || Slice.Offset.z >= MipD)
-            {
-                LOG_ERROR("RHI: dropped a texture copy whose offset ({}, {}, {}) is outside mip {} "
-                          "({}x{}x{}). The caller's mip dimensions disagree with the image's own chain.",
-                    Slice.Offset.x, Slice.Offset.y, Slice.Offset.z, Slice.Mip, MipW, MipH, MipD);
-                return;
-            }
-
-            Extent.width  = Math::Min(Extent.width,  MipW - Slice.Offset.x);
-            Extent.height = Math::Min(Extent.height, MipH - Slice.Offset.y);
-            Extent.depth  = Math::Min(Extent.depth,  MipD - Slice.Offset.z);
-        }
-
-        // A shorter row is out of spec and surfaces only as a device-lost with a write fault at address 0.
-        if (RowLengthBlocks != 0 && RowLengthBlocks < Extent.width)
-        {
-            LOG_ERROR("RHI: dropped a texture copy with an out-of-spec region (rowLength {} < extent width {}, mip {}). "
-                      "Pass the mip's own dimensions to Upload.", RowLengthBlocks, Extent.width, Slice.Mip);
             return;
         }
 
@@ -7888,36 +7737,10 @@ namespace Lumina::RHI
             return false;
         }
 
-        const uint8 BlockW = RHI::Format::Info(DestTexture.Desc.Format).BlockSize;
-        const uint32 RowLengthBlocks = (BlockW > 1) ? Math::AlignUp(RowLength, (uint32)BlockW) : RowLength;
-
-        // Clamped exactly as CmdCopyMemoryToTexture does, since the two paths take the same callers' extents.
-        VkExtent3D Extent = SliceExtent(DestTexture, Slice);
+        VkExtent3D Extent = {};
+        uint32 RowLengthBlocks = 0;
+        if (!ClampMemoryCopyToMip(DestTexture, Slice, RowLength, "host texture copy", Extent, RowLengthBlocks))
         {
-            const FTextureDesc& Desc = DestTexture.Desc;
-            const uint32 DepthDim = (Desc.Type == ETextureType::Tex3D) ? Math::Max(Desc.Dimension.z, 1u) : 1u;
-
-            const uint32 MipW = Math::Max(Desc.Dimension.x >> Slice.Mip, 1u);
-            const uint32 MipH = Math::Max(Desc.Dimension.y >> Slice.Mip, 1u);
-            const uint32 MipD = Math::Max(DepthDim >> Slice.Mip, 1u);
-
-            if (Slice.Offset.x >= MipW || Slice.Offset.y >= MipH || Slice.Offset.z >= MipD)
-            {
-                LOG_ERROR("RHI: dropped a host texture copy whose offset ({}, {}, {}) is outside mip {} "
-                          "({}x{}x{}). The caller's mip dimensions disagree with the image's own chain.",
-                    Slice.Offset.x, Slice.Offset.y, Slice.Offset.z, Slice.Mip, MipW, MipH, MipD);
-                return false;
-            }
-
-            Extent.width  = Math::Min(Extent.width,  MipW - Slice.Offset.x);
-            Extent.height = Math::Min(Extent.height, MipH - Slice.Offset.y);
-            Extent.depth  = Math::Min(Extent.depth,  MipD - Slice.Offset.z);
-        }
-
-        if (RowLengthBlocks != 0 && RowLengthBlocks < Extent.width)
-        {
-            LOG_ERROR("RHI: dropped a host texture copy with an out-of-spec region (rowLength {} < extent width {}, "
-                      "mip {}). Pass the mip's own dimensions to Upload.", RowLengthBlocks, Extent.width, Slice.Mip);
             return false;
         }
 

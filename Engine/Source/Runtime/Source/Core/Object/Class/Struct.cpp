@@ -546,6 +546,19 @@ namespace Lumina
         }
     }
 
+    // A scratch archive mints references into the same maps the live one would.
+    static void CopyNetReferenceHooks(FNetArchive& Into, const FNetArchive& From)
+    {
+        Into.EntityToNetGUID       = From.EntityToNetGUID;
+        Into.NetGUIDToEntity       = From.NetGUIDToEntity;
+        Into.ObjectToNetIndex      = From.ObjectToNetIndex;
+        Into.NetIndexToObject      = From.NetIndexToObject;
+        Into.DocumentRefToNetIndex = From.DocumentRefToNetIndex;
+        Into.NetIndexToDocumentRef = From.NetIndexToDocumentRef;
+        Into.NameToNetIndex        = From.NameToNetIndex;
+        Into.NetIndexToName        = From.NetIndexToName;
+    }
+
     // Centralized so the count, the writer diff and the reader mask walk the identical set in order.
     static bool IsNetSyncField(const FProperty* P)
     {
@@ -585,16 +598,7 @@ namespace Lumina
         OutOffsets.Add(0u);
 
         FNetArchive Tmp(OutBytes);
-
-        // Copied once for the whole struct so refs mint into the same maps as the live archive would.
-        Tmp.EntityToNetGUID    = HookSource.EntityToNetGUID;
-        Tmp.NetGUIDToEntity    = HookSource.NetGUIDToEntity;
-        Tmp.ObjectToNetIndex   = HookSource.ObjectToNetIndex;
-        Tmp.NetIndexToObject   = HookSource.NetIndexToObject;
-        Tmp.DocumentRefToNetIndex = HookSource.DocumentRefToNetIndex;
-        Tmp.NetIndexToDocumentRef = HookSource.NetIndexToDocumentRef;
-        Tmp.NameToNetIndex     = HookSource.NameToNetIndex;
-        Tmp.NetIndexToName     = HookSource.NetIndexToName;
+        CopyNetReferenceHooks(Tmp, HookSource);
 
         for (FProperty* Current : AllProperties)
         {
@@ -637,14 +641,7 @@ namespace Lumina
             {
                 Out.Reset();
                 FNetArchive Tmp(Out);
-                Tmp.EntityToNetGUID    = Ar.EntityToNetGUID;
-                Tmp.NetGUIDToEntity    = Ar.NetGUIDToEntity;
-                Tmp.ObjectToNetIndex   = Ar.ObjectToNetIndex;
-                Tmp.NetIndexToObject   = Ar.NetIndexToObject;
-                Tmp.DocumentRefToNetIndex = Ar.DocumentRefToNetIndex;
-                Tmp.NetIndexToDocumentRef = Ar.NetIndexToDocumentRef;
-                Tmp.NameToNetIndex     = Ar.NameToNetIndex;
-                Tmp.NetIndexToName     = Ar.NetIndexToName;
+                CopyNetReferenceHooks(Tmp, Ar);
                 Property->NetSerialize(Tmp, Property->GetValuePtr<void>(Source));
                 Tmp.AlignToByte();
             };

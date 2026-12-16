@@ -42,5 +42,4 @@ namespace Lumina::Physics
 
     // Process-wide and read as shapes are built, so it has to be set before any body exists.
     RUNTIME_API void SetLengthUnitsPerMeter(float LengthUnits);
-    RUNTIME_API float GetLengthUnitsPerMeter();
 }

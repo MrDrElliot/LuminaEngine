@@ -72,12 +72,6 @@ namespace Lumina
 
     constexpr uint32 MAX_MESHLETS_PER_SURFACE_LOD = (1u << MESHLET_DRAW_INDEX_BITS);
 
-    // FGPUInstance::SurfaceDescIndex when the instance's LOD is fixed and no view may re-select it.
-    constexpr uint32 kNoSurfaceDescIndex = NO_SURFACE_DESC_INDEX;
-
-    // RetainedSlot of a CPU-fed skinned instance, out of range so it reads as not visible last frame and the late phase draws it.
-    constexpr uint32 kNoRetainedSlot = Constants::kIndexNoneU32;
-
     // Mutually-exclusive debug viz; values must match DEBUG_MODE_* in Common.slang.
     enum class ERenderSceneDebugFlags : uint8
     {
@@ -119,50 +113,6 @@ namespace Lumina
         WorldDistanceField  = 36,
         Num                 = 37,
     };
-
-    constexpr FStringView RenderFlagsAsString(ERenderSceneDebugFlags Flags)
-    {
-        switch (Flags)
-        {
-            case ERenderSceneDebugFlags::None:              return "Lit";
-            case ERenderSceneDebugFlags::Unlit:             return "Unlit";
-            case ERenderSceneDebugFlags::Meshlets:          return "Meshlets";
-            case ERenderSceneDebugFlags::WorldNormal:       return "World Normal";
-            case ERenderSceneDebugFlags::ShadingNormal:     return "Shading Normal";
-            case ERenderSceneDebugFlags::BaseColor:         return "Base Color";
-            case ERenderSceneDebugFlags::Roughness:         return "Roughness";
-            case ERenderSceneDebugFlags::Metallic:          return "Metallic";
-            case ERenderSceneDebugFlags::AmbientOcclusion:  return "Ambient Occlusion";
-            case ERenderSceneDebugFlags::Emissive:          return "Emissive";
-            case ERenderSceneDebugFlags::UV:                return "UV";
-            case ERenderSceneDebugFlags::LightComplexity:   return "Light Complexity";
-            case ERenderSceneDebugFlags::ClusterGrid:       return "Light Clusters";
-            case ERenderSceneDebugFlags::ShadowLevels:      return "Shadow Levels";
-            case ERenderSceneDebugFlags::SunFarShadow:      return "Sun Far Shadow";
-            case ERenderSceneDebugFlags::GTAO:              return "GTAO";
-            case ERenderSceneDebugFlags::MaterialID:        return "Material ID";
-            case ERenderSceneDebugFlags::TriangleID:        return "Triangle ID";
-            case ERenderSceneDebugFlags::OITAccumColor:     return "OIT Accum Color";
-            case ERenderSceneDebugFlags::OITTransmittance:  return "OIT Transmittance";
-            case ERenderSceneDebugFlags::OITLayerCount:     return "OIT Layer Count";
-            case ERenderSceneDebugFlags::ProbeInfluence:    return "Reflection Probe Influence";
-            case ERenderSceneDebugFlags::ProbeRadiance:     return "Reflection Probe Radiance";
-            case ERenderSceneDebugFlags::Specular:          return "Specular";
-            case ERenderSceneDebugFlags::ShadingModel:      return "Shading Model";
-            case ERenderSceneDebugFlags::Clearcoat:         return "Clearcoat";
-            case ERenderSceneDebugFlags::ClearcoatRoughness:return "Clearcoat Roughness";
-            case ERenderSceneDebugFlags::SelfShadow:        return "Self Shadow";
-            case ERenderSceneDebugFlags::WireframeOverlay:  return "Wireframe Overlay";
-            case ERenderSceneDebugFlags::Velocity:          return "Velocity";
-            case ERenderSceneDebugFlags::QuadEfficiency:    return "Quad Efficiency";
-            case ERenderSceneDebugFlags::ScreenSpaceGI:     return "Screen Space GI";
-            case ERenderSceneDebugFlags::ShadowRaster:      return "Shadow Raster";
-            case ERenderSceneDebugFlags::BentNormal:        return "Bent Normal";
-            case ERenderSceneDebugFlags::DistanceFieldAO:   return "Distance Field AO";
-            case ERenderSceneDebugFlags::WorldDistanceField: return "World Distance Field";
-            default:                                        return "Lit";
-        }
-    }
 
     enum class ELightType : uint8
     {
@@ -270,10 +220,6 @@ namespace Lumina
         // Last frame's jittered view-projection, so reprojection lands on the pixel the history actually holds.
         FMatrix4 PrevViewProjection = {};
     };
-
-    constexpr uint32 LIGHT_TYPE_MASK      = 0x0000FFFF; // lower 16 bits
-    constexpr uint32 LIGHT_SHADOW_MASK    = 0xFFFF0000; // upper 16 bits
-    constexpr int    LIGHT_SHADOW_SHIFT   = 16;
 
     // Mirrors ELightFlags in Common.slang.
     enum class ELightFlags : uint32
@@ -1053,14 +999,6 @@ namespace Lumina
     VERIFY_SSBO_ALIGNMENT(FGPUSpline);
 
     
-    struct FLightClusterPC
-    {
-        FMatrix4 InverseProjection;
-        FVector2 zNearFar;
-        FUIntVector2 ScreenSize;
-        FUIntVector4 GridSize;
-    };
-
     struct alignas(16) FSurfaceDescGPU
     {
         uint32  LODMeshletOffset[MAX_MESH_LODS];
@@ -1961,12 +1899,6 @@ namespace Lumina
                   offsetof(FSceneGlobalData, FogParams) == offsetof(FSceneGlobalData, AlphaTestFlags) + sizeof(FSceneGlobalData::AlphaTestFlags),
                   "FogParams must follow the field before it with no C++ padding, since the shader's scalar layout has none.");
 
-    struct FMeshPass
-    {
-        uint32 MeshDrawOffset;
-        uint32 MeshDrawSize;
-        uint32 IndirectDrawOffset;
-    };
     
 #if !defined(LE_SHIPPING)
     // The main view's counts r.Debug.Stats shows, filled only while it is on; the GPU ones arrive through the cull readback, frames late.

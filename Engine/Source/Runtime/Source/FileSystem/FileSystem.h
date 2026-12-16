@@ -48,7 +48,6 @@ namespace Lumina::VFS
     RUNTIME_API bool CreateDir(FStringView Path);
     RUNTIME_API bool IsUnderDirectory(FStringView Parent, FStringView Path);
     RUNTIME_API bool IsDirectory(FStringView Path);
-    RUNTIME_API bool IsLuminaAsset(FStringView Path);
     RUNTIME_API FStringView Parent(FStringView Path, bool bRemoveTrailingSlash = false);
 
     RUNTIME_API bool ReadFile(TVector<uint8>& Result, FStringView Path);
@@ -68,8 +67,6 @@ namespace Lumina::VFS
     RUNTIME_API bool AtomicWriteFileSpliced(FStringView Path, TSpan<const uint8> Prefix,
                                             FStringView SrcPath, int64 SrcOffset, int64 SrcSize,
                                             TSpan<const uint8> Suffix);
-
-    RUNTIME_API void PlatformOpen(FStringView Path);
 
     RUNTIME_API bool Exists(FStringView Path);
 

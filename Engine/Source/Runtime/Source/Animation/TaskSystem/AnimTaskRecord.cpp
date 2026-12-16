@@ -4,7 +4,6 @@
 #include "Animation/AnimationGraphVM.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Containers/Algorithm.h"
-#include "Memory/Memcpy.h"
 
 namespace Lumina
 {
@@ -91,39 +90,6 @@ namespace Lumina
             return NoStateRef;
         }
 
-        struct FTopologyHash
-        {
-            uint64 Value = 0x84222325CBF29CE4ull;
-
-            FORCEINLINE void Mix(uint64 Word)
-            {
-                Value = (Value ^ Word) * 0x9E3779B97F4A7C15ull;
-                Value ^= Value >> 29;
-            }
-
-            FORCEINLINE void MixFloat(float Value32)
-            {
-                uint32 Bits;
-                Memory::Memcpy(&Bits, &Value32, sizeof(Bits));
-                Mix(Bits);
-            }
-
-            FORCEINLINE void MixVector(const FVector3& Vector)
-            {
-                MixFloat(Vector.x);
-                MixFloat(Vector.y);
-                MixFloat(Vector.z);
-            }
-
-            FORCEINLINE void MixQuat(const FQuat& Quat)
-            {
-                MixFloat(Quat.x);
-                MixFloat(Quat.y);
-                MixFloat(Quat.z);
-                MixFloat(Quat.w);
-            }
-        };
-
         FORCEINLINE float FlagsOf(const FAnimTask& Task)
         {
             return (float)((Task.bCapture ? 1 : 0) | (Task.bApply ? 2 : 0));
@@ -152,36 +118,6 @@ namespace Lumina
                 Payload.Add(Task.R.z);
                 Payload.Add(Task.R.w);
             }
-        }
-
-        void RecordTaskList(const FAnimTaskList& Tasks, const FAnimGraphVMState& State, FAnimTaskRecord& Out)
-        {
-            Out.Payload.Reset();
-            FTopologyHash Hash;
-            Hash.Mix((uint64)(uint16)Tasks.OutputTask | ((uint64)Tasks.bLockRoot << 16) | ((uint64)(uint32)Tasks.RootBoneIndex << 32));
-            Hash.Mix((uint64)Tasks.Tasks.Num());
-            Hash.Mix((uint64)(uintptr_t)Tasks.Skeleton);
-
-            for (const FAnimTask& Task : Tasks.Tasks)
-            {
-                const uint8 Payload = PayloadOf(Task.Type);
-                Hash.Mix((uint64)Task.Type | ((uint64)Task.Stage << 8) | ((uint64)(uint16)Task.DepA << 16) | ((uint64)(uint16)Task.DepB << 32)
-                         | ((uint64)Task.AdditiveSpace << 48) | ((uint64)Task.Space << 56));
-                Hash.Mix((uint64)Task.Mode | ((uint64)Task.BoneA << 16) | ((uint64)Task.BoneB << 32) | ((uint64)Task.BoneC << 48));
-                Hash.Mix((uint64)(uintptr_t)Task.Clip);
-                Hash.Mix((uint64)(uintptr_t)Task.MaskWeights);
-                Hash.Mix((uint64)(uint32)StateRefOf(Task, State));
-                Hash.MixVector(Task.S);
-
-                if (!(Payload & PayloadTime))  { Hash.MixFloat(Task.Time); }
-                if (!(Payload & PayloadAlpha)) { Hash.MixFloat(Task.Alpha); }
-                if (!(Payload & PayloadDelta)) { Hash.MixFloat(Task.DeltaTime); }
-                if (!(Payload & PayloadFlags)) { Hash.MixFloat(FlagsOf(Task)); }
-                if (!(Payload & PayloadT))     { Hash.MixVector(Task.T); }
-                if (!(Payload & PayloadR))     { Hash.MixQuat(Task.R); }
-                AppendTaskPayload(Task, Out.Payload);
-            }
-            Out.TopologyKey = Hash.Value;
         }
 
         void MakeTopology(const FAnimTaskList& Tasks, const FAnimGraphVMState& State, FAnimTopology& Out)

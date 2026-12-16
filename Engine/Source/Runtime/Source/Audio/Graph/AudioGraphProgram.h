@@ -98,7 +98,6 @@ namespace Lumina
         void Reset();
 
         const FAudioGraphParameterDecl* FindInput(const FName& Name) const;
-        const FAudioGraphParameterDecl* FindOutput(const FName& Name) const;
 
         friend RUNTIME_API FArchive& operator << (FArchive& Ar, FAudioGraphProgram& Data);
     };

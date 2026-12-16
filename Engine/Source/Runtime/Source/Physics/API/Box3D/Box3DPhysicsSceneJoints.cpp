@@ -145,7 +145,8 @@ namespace Lumina::Physics
             return 0;
         }
 
-        b3JointDef Base{};
+        // Every typed default shares this base, whose draw scale and validity cookie a zeroed def lacks.
+        b3JointDef Base = b3DefaultWeldJointDef().base;
         Base.bodyIdA = BodyA;
         Base.bodyIdB = BodyB;
         Base.collideConnected = false;
@@ -323,7 +324,11 @@ namespace Lumina::Physics
         // Box3D has no joint enable flag, so a disabled joint is one with no force budget left.
         FBox3DConstraint& Constraint = (*It);
         Constraint.bEnabled = bEnabled;
-        b3Joint_SetConstraintTuning(Constraint.JointId, bEnabled ? 60.0f : 0.0f, bEnabled ? 2.0f : 0.0f);
+        const SConstraintDesc& Desc = Constraint.Description;
+        const bool bAuthoredTuning = Desc.LimitFrequency > 0.0f;
+        const float Hertz = bAuthoredTuning ? Desc.LimitFrequency : 60.0f;
+        const float DampingRatio = bAuthoredTuning ? Desc.LimitDamping : 2.0f;
+        b3Joint_SetConstraintTuning(Constraint.JointId, bEnabled ? Hertz : 0.0f, bEnabled ? DampingRatio : 0.0f);
     }
 
     // Caller holds ConstraintsMutex, reached from SynchronizeConstraints.

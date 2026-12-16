@@ -172,13 +172,14 @@ namespace Lumina::DataTableCSV
 
             GatherColumns(Struct->GetSuperStruct(), Out);
 
-            Struct->ForEachProperty<FProperty>([&Out](FProperty* Property)
+            // Own properties only, since the flattened list repeats every super's that the recursion already added.
+            for (FProperty* Property : Struct->GetOwnProperties())
             {
                 if (Reflection::IsTextConvertible(Property))
                 {
                     Out.Add(Property);
                 }
-            });
+            }
         }
     }
 

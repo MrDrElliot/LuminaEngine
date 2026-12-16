@@ -129,8 +129,6 @@ namespace Lumina
         // A play world for PlayerIndex, where player zero hosts a listen server and clients target the chosen server.
         CWorld* StartPlayerWorld(CWorld* Source, int32 PlayerIndex) const;
 
-        void NotifyPlayInEditorStart();
-        void NotifyPlayInEditorStop();
         bool HasSimulatingWorld() const { return bSimulatingWorld || bGamePreviewRunning; }
         void StopAllSimulations();
 

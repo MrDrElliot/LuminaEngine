@@ -54,13 +54,13 @@ namespace Lumina
 
             GatherColumns(Struct->GetSuperStruct(), Out);
 
-            Struct->ForEachProperty<FProperty>([&Out](FProperty* Property)
+            for (FProperty* Property : Struct->GetOwnProperties())
             {
                 if (Reflection::IsTextConvertible(Property))
                 {
                     Out.Add(Property);
                 }
-            });
+            }
         }
     }
 

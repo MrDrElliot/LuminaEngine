@@ -47,12 +47,22 @@ namespace Lumina
 
     void FCoroutineManager::CancelWait(uint64 Id)
     {
+        // A coroutine's own wait carries id zero, and only a script wait can be canceled by id.
+        if (Id == 0)
+        {
+            return;
+        }
+
         FWaitCallback Dropped;
         {
             TScopeLock Guard(WaitLock);
             auto It = Algo::FindIf(Waits, [Id](const FWait& Wait) { return Wait.Id == Id; });
             if (It == Waits.end())
             {
+                if (bTicking)
+                {
+                    CanceledWhileTicking.Add(Id);
+                }
                 return;
             }
             Dropped = Move(It->Callback);
@@ -108,12 +118,17 @@ namespace Lumina
         {
             TScopeLock Guard(WaitLock);
             Memory::Swap(Waits, TickingWaits);
+            bTicking = true;
         }
 
         TickingWaits.RemoveAll([this, bPaused](FWait& Wait)
         {
             if (!Wait.State)
             {
+                if (IsCanceledWhileTicking(Wait.Id))
+                {
+                    return true;
+                }
                 if (!IsReady(Wait, bPaused))
                 {
                     return false;
@@ -148,12 +163,24 @@ namespace Lumina
             return true;
         });
 
-        TScopeLock Guard(WaitLock);
-        for (FWait& Wait : TickingWaits)
+        // Dropped after the lock, since freeing a script callback can reach back into this manager.
+        TVector<FWait> Canceled;
         {
-            Waits.Add(Move(Wait));
+            TScopeLock Guard(WaitLock);
+            for (FWait& Wait : TickingWaits)
+            {
+                (Wait.Id != 0 && Algo::Contains(CanceledWhileTicking, Wait.Id) ? Canceled : Waits).Add(Move(Wait));
+            }
+            TickingWaits.Reset();
+            CanceledWhileTicking.Reset();
+            bTicking = false;
         }
-        TickingWaits.Reset();
+    }
+
+    bool FCoroutineManager::IsCanceledWhileTicking(uint64 Id) const
+    {
+        TScopeLock Guard(WaitLock);
+        return !CanceledWhileTicking.IsEmpty() && Algo::Contains(CanceledWhileTicking, Id);
     }
 
     void FCoroutineManager::Clear()

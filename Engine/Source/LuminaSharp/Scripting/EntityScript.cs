@@ -34,9 +34,12 @@ public partial class CEntityScript
     public CWorld World => CachedWorld ??= GetWorld();
 
     private System.Threading.CancellationTokenSource? DestroyCts;
+    private bool bLifetimeReleased;
 
     // Canceled when this script is detached or destroyed, so a GameTask await given it stops cleanly.
-    protected System.Threading.CancellationToken DestroyToken => (DestroyCts ??= new System.Threading.CancellationTokenSource()).Token;
+    protected System.Threading.CancellationToken DestroyToken => bLifetimeReleased
+        ? new System.Threading.CancellationToken(true)
+        : (DestroyCts ??= new System.Threading.CancellationTokenSource()).Token;
 
     // The token GameTask falls back to, so an await started by a script ends with it even when no token was passed.
     internal System.Threading.CancellationToken LifetimeToken => DestroyToken;
@@ -59,6 +62,7 @@ public partial class CEntityScript
 
     internal void ReleaseLifetime()
     {
+        bLifetimeReleased = true;
         if (DestroyCts != null)
         {
             DestroyCts.Cancel();

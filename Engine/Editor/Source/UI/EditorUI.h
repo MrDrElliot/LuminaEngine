@@ -373,8 +373,6 @@ namespace Lumina
         // Lives here rather than in the material editor because a material with a closed editor still renders stale.
         FDelegateHandle AssetDataChangedHandle;
 
-        void HandleUserInput(const FUpdateContext& UpdateContext);
-
         // Launches the bundled Tracy profiler, reporting the path it looked at when missing.
         void LaunchTracyProfiler();
 

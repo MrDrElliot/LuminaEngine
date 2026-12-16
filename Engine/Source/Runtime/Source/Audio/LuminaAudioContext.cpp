@@ -81,13 +81,21 @@ namespace Lumina
 
 		if (Device->GetSampleRate() != Mixer.GetSampleRate() || Device->GetChannelCount() != Mixer.GetChannelCount())
 		{
-			// The endpoint settled on a different format, so the mixer is rebuilt to match it exactly.
+			// The endpoint settled on a different format, so the mixer is rebuilt to match it exactly, with the render thread parked.
+			const uint32 DeviceSampleRate = Device->GetSampleRate();
+			const uint32 DeviceChannels = Device->GetChannelCount();
+			Device->Stop();
 			Mixer.Shutdown();
-			if (!Mixer.Initialize(Device->GetSampleRate(), Device->GetChannelCount()))
+			if (!Mixer.Initialize(DeviceSampleRate, DeviceChannels))
 			{
 				LOG_ERROR("[Audio] mixer could not adopt the device format");
 				Device.reset();
 				return false;
+			}
+			if (!Device->Start())
+			{
+				LOG_WARN("[Audio] output device failed to restart; the mixer will run silent");
+				Device.reset();
 			}
 		}
 

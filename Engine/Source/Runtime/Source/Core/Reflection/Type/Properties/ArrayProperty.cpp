@@ -51,6 +51,7 @@ namespace Lumina::ArrayPropertyInternal
         }
     }
 
+    // Chunked through Serialize rather than Seek, since Seek is a no-op on the base archive.
     void DrainBytes(FArchive& Ar, SIZE_T Remaining)
     {
         uint8 Scratch[1024];
@@ -341,18 +342,6 @@ namespace Lumina
             return true;
         }
 
-        void SkipBytes(FArchive& Ar, SIZE_T Remaining)
-        {
-            // Chunked through Serialize rather than Seek, since Seek is a no-op on the base archive.
-            uint8 Scratch[1024];
-            while (Remaining > 0 && !Ar.HasError())
-            {
-                const SIZE_T Chunk = Remaining < sizeof(Scratch) ? Remaining : sizeof(Scratch);
-                Ar.Serialize(Scratch, static_cast<int64>(Chunk));
-                Remaining -= Chunk;
-            }
-        }
-
         // Padding bytes are zeroed on the way out, so saving the same data twice writes the same file.
         void WritePlainStructs(FArchive& Ar, const FArrayProperty& Array, void* Value, TVector<FPlainField>& Layout)
         {
@@ -481,7 +470,7 @@ namespace Lumina
             {
                 LOG_WARN("Array property '{}' no longer holds structs, skipping its {} saved elements.", Array.Name, Count);
                 Array.SetNum(Value, 0);
-                SkipBytes(Ar, Count * SavedStride);
+                ArrayPropertyInternal::DrainBytes(Ar, Count * SavedStride);
                 return;
             }
 
@@ -636,18 +625,8 @@ namespace Lumina
         {
             LOG_ERROR("Inner element size changed for array '{}' (inner '{}'), skipping it: Current=({}) Serialized=({})", Name, Inner->Name, CurrentInnerElementSize, SerializedInnerElementSize);
 
-            // Chunked through Serialize rather than Seek, since Seek is a no-op on the base archive.
             SetNum(Value, 0);
-
-            SIZE_T Remaining = ElementCount * SerializedInnerElementSize;
-            uint8 Scratch[1024];
-            while (Remaining > 0 && !Ar.HasError())
-            {
-                const SIZE_T Chunk = Remaining < sizeof(Scratch) ? Remaining : sizeof(Scratch);
-                Ar.Serialize(Scratch, static_cast<int64>(Chunk));
-                Remaining -= Chunk;
-            }
-
+            ArrayPropertyInternal::DrainBytes(Ar, ElementCount * SerializedInnerElementSize);
             return;
         }
 

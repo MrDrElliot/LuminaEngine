@@ -1019,9 +1019,9 @@ namespace Lumina
                     for (TStrongObjectPtr<CEntityScript>& Held : Scripts)
                     {
                         CEntityScript* Script = Held.Get();
-                        if (NeedsAttach(Script) && IsStillAttached(Registry, Position.Entity, Script))
+                        // A script this world's realm leaves out stays unattached, which is no work and must not spin the rounds.
+                        if (NeedsAttach(Script) && IsStillAttached(Registry, Position.Entity, Script) && AttachScript(Script, Position.Entity, World))
                         {
-                            AttachScript(Script, Position.Entity, World);
                             bAnyWork = true;
                         }
                     }

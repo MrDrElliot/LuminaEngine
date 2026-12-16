@@ -2243,12 +2243,6 @@ namespace Lumina
 
         TArray<FSceneBuffer, RHI::kFramesInFlight> VisibleInstanceRing = MakeSceneRing<RHI::kFramesInFlight>("Cull.VisibleInstances", kSceneBufferGrowth);
 
-
-        // CPU-fed head of the visible buffer, which CullInstances never claims and so never writes a range for.
-
-        RHI::FGPUAllocation GetVisibleInstances()  const { return VisibleInstanceRing[CurrentFrameSlot]; }
-
-
         // Must run before anything reads Bones(): the skinning dispatch and the in-draw skinning fallback both do.
         void UploadBoneArena(RHI::FCmdListH CL, const FFrameData& Frame);
 

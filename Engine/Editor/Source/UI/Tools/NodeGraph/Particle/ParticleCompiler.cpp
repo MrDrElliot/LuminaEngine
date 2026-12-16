@@ -433,17 +433,6 @@ namespace Lumina
         return V;
     }
 
-    FParticleInputValue FParticleCompiler::GetInputFloat4(CParticleInput* Pin, const FVector4& Default)
-    {
-        FParticleInputValue V = GetInputValue(Pin);
-        if (V.Value.IsEmpty())
-        {
-            V.Value = "float4(" + Format("{}", Default.x) + ", " + Format("{}", Default.y) + ", " + Format("{}", Default.z) + ", " + Format("{}", Default.w) + ")";
-            V.Type  = EParticlePinType::Float4;
-        }
-        return V;
-    }
-
     FString FParticleCompiler::Coerce(const FParticleInputValue& Value, EParticlePinType Target)
     {
         if (Value.Type == Target)

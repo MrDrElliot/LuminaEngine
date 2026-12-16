@@ -46,12 +46,9 @@ namespace Lumina
         STimerHandle SetTimerForEntity(ECS::FEntity Owner, float Rate, FTimerCallback Callback, bool bLoop = false, float FirstDelay = -1.0f);
 
         void ClearTimer(STimerHandle& Handle);
-        void ClearTimersForEntity(ECS::FEntity Owner);
         void Clear();
 
         bool  IsTimerActive(STimerHandle Handle) const;
-        bool  IsTimerPaused(STimerHandle Handle) const;
-        float GetTimerRate(STimerHandle Handle) const;
         float GetTimerRemaining(STimerHandle Handle) const;
         float GetTimerElapsed(STimerHandle Handle) const;
 
@@ -64,6 +61,9 @@ namespace Lumina
         void FireDue();
 
         NODISCARD bool HasDue() const { return !DueTimers.IsEmpty(); }
+
+        // The registry owners live in, so a timer set for an entity stops once that entity is destroyed.
+        void SetWorldRegistry(const ECS::FRegistry* InRegistry) { WorldRegistry = InRegistry; }
 
     private:
 
@@ -82,7 +82,10 @@ namespace Lumina
 
         ECS::FEntity CreateTimer(float Rate, bool bLoop, float FirstDelay, ECS::FEntity Owner, FTimerCallback NativeCallback);
 
+        NODISCARD bool IsOwnerGone(const FTimer& Timer) const;
+
         mutable ECS::FRegistry  Registry;
         TVector<ECS::FEntity>   DueTimers;
+        const ECS::FRegistry*   WorldRegistry = nullptr;
     };
 }

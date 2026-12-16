@@ -2337,33 +2337,6 @@ namespace Lumina
         }
     }
 
-    bool FEditorTool::BeginViewportToolbarGroup(char const* GroupID, ImVec2 GroupSize, const ImVec2& Padding)
-    {
-        ImGui::PushStyleColor(ImGuiCol_ChildBg, 0xFF2C2C2C);
-        ImGui::PushStyleColor(ImGuiCol_Header, 0xFF2C2C2C);
-        ImGui::PushStyleColor(ImGuiCol_FrameBg, 0xFF2C2C2C);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, 0xFF303030);
-        ImGui::PushStyleColor(ImGuiCol_FrameBgActive, 0xFF3A3A3A);
-
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, Padding);
-        ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
-
-        // Adjust "use available" height to default toolbar height
-        if (GroupSize.y <= 0)
-        {
-            GroupSize.y = ImGui::GetFrameHeight();
-        }
-
-        return ImGui::BeginChild(GroupID, GroupSize, ImGuiChildFlags_AlwaysUseWindowPadding, ImGuiWindowFlags_NoScrollbar);
-    }
-
-    void FEditorTool::EndViewportToolbarGroup()
-    {
-        ImGui::EndChild();
-        ImGui::PopStyleVar(2);
-        ImGui::PopStyleColor(5);
-    }
-
     void FEditorTool::Internal_CreateViewportTool()
     {
         FToolWindow* Tool = CreateToolWindow(ViewportWindowName, nullptr);
@@ -2377,11 +2350,6 @@ namespace Lumina
         return ToolWindows.EmplaceGetRef(MakeUnique<FToolWindow>(FToolWindow{ .Name = InName, .DrawFunction = DrawFunction, .Options = Options })).get();
     }
 
-    void FEditorTool::RemoveToolWindow(const FName& InName)
-    {
-        ToolWindows.RemoveAll([&](const TUniquePtr<FToolWindow>& Window) { return Window->Name == InName; });
-    }
-    
     void FEditorTool::DrawKeybindsMenu()
     {
         const TVector<FEditorAction>* ModeActions = GetModeActions();

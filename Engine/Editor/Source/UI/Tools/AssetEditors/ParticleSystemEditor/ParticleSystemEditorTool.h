@@ -90,7 +90,6 @@ namespace Lumina
         void DrawAddModulePopup(int32 EmitterIndex, EParticleModuleStage Stage);
         void DrawGridTargetPreview(int32 EmitterIndex);
         void DrawModuleGraph();
-        void DrawSystemProperties();
 
         /** Points the Details panel at an object: the system, an emitter, or a module. */
         void SelectObject(CObject* Object);

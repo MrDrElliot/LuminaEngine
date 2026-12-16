@@ -149,7 +149,6 @@ namespace Lumina
         void AppendMessageText(FString& Out, const FConsoleMessage& Message) const;
 
         const char* GetLevelIcon(ELogLevel Level) const;
-        const char* GetLevelLabel(ELogLevel Level) const;
         static ImVec4 GetColorForLevel(ELogLevel Level);
 
         int32 PreviousMessageSize = 0;

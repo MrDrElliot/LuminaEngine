@@ -103,9 +103,6 @@ namespace Lumina
         // Appends the fields this task's type rewrites every frame, in the order ExpandTaskList reads them back.
         RUNTIME_API void AppendTaskPayload(const FAnimTask& Task, TVector<float>& Payload);
 
-        // Equal keys mean equal topologies, so a crowd shares one template per path instead of a task list per character.
-        RUNTIME_API void RecordTaskList(const FAnimTaskList& Tasks, const FAnimGraphVMState& State, FAnimTaskRecord& Out);
-
         RUNTIME_API void MakeTopology(const FAnimTaskList& Tasks, const FAnimGraphVMState& State, FAnimTopology& Out);
 
         // Rebuilds the exact task list a record came from, pointing at this character's own records.

@@ -113,10 +113,7 @@ namespace Lumina
 
 
 
-    // One grain for the whole gather, since all primitive types share a single dense array.
-    inline constexpr uint32 GPrimitiveGrain = 256;
-
-    // Finer because these are candidates rather than a sparse scan, so every entry works.
+    // Small because these are candidates rather than a sparse scan, so every entry works.
     inline constexpr uint32 GSkinnedEmitGrain = 16;
 
     // A multiple of the 8-wide batch, so a range never splits one mid-way into the scalar tail.

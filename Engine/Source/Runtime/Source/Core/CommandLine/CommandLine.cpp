@@ -1,4 +1,5 @@
 ﻿#include "RuntimePCH.h"
+#include <charconv>
 #include <string>
 #include "CommandLine.h"
 
@@ -98,7 +99,20 @@ namespace Lumina
     TOptional<int> FCommandLine::GetInt(const FString& name) const
     {
         auto it = Args.Find(LookupKey(name));
-        return it != nullptr ? TOptional(std::stoi(*(*it))) : NullOpt;
+        if (it == nullptr)
+        {
+            return NullOpt;
+        }
+
+        // A bare flag or a malformed number yields no value rather than throwing.
+        int Value = 0;
+        const char* End = it->GetData() + it->Len();
+        const auto [Parsed, Error] = std::from_chars(it->GetData(), End, Value);
+        if (it->IsEmpty() || Error != std::errc() || Parsed != End)
+        {
+            return NullOpt;
+        }
+        return Value;
     }
 
     TOptional<bool> FCommandLine::GetBool(const FString& name) const

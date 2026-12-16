@@ -6,7 +6,26 @@
 
 namespace Lumina
 {
-    // One reusable scratch buffer per call, since a hash map cannot create a slot before the key exists.
+    namespace
+    {
+        // A hash map cannot create a slot before its key exists, so each key is read into one reused scratch buffer first.
+        template<typename TReadKey, typename TReadValue>
+        void ReadPairs(const FMapProperty& Map, void* Value, int32 Count, const FArchive* Ar, TReadKey&& ReadKey, TReadValue&& ReadValue)
+        {
+            Map.Reset(Value);
+            Map.Reserve(Value, Count);
+
+            void* KeyScratch = Memory::Malloc(Map.GetKeySize(), 16);
+            for (int32 i = 0; i < Count && (Ar == nullptr || !Ar->HasError()); ++i)
+            {
+                Map.ConstructKey(Value, KeyScratch);
+                ReadKey(KeyScratch);
+                ReadValue(Map.Add(Value, KeyScratch, nullptr));
+                Map.DestructKey(Value, KeyScratch);
+            }
+            Memory::Free(KeyScratch);
+        }
+    }
 
     void FMapProperty::NetSerialize(FNetArchive& Ar, void* Value)
     {
@@ -30,20 +49,9 @@ namespace Lumina
                 Ar.SetHasError(true);
                 return;
             }
-            const int32 Count = static_cast<int32>(WireCount);
-            Reset(Value);
-            Reserve(Value, Count);
-
-            void* KeyScratch = Memory::Malloc(GetKeySize(), 16);
-            for (int32 i = 0; i < Count && !Ar.HasError(); ++i)
-            {
-                Ops->ConstructKey(Value, KeyScratch);
-                KeyProperty->NetSerialize(Ar, KeyScratch);
-                void* Slot = Add(Value, KeyScratch, nullptr);
-                ValueProperty->NetSerialize(Ar, Slot);
-                Ops->DestructKey(Value, KeyScratch);
-            }
-            Memory::Free(KeyScratch);
+            ReadPairs(*this, Value, static_cast<int32>(WireCount), &Ar,
+                [&](void* Key) { KeyProperty->NetSerialize(Ar, Key); },
+                [&](void* Slot) { ValueProperty->NetSerialize(Ar, Slot); });
         }
     }
 
@@ -75,20 +83,9 @@ namespace Lumina
         }
         else
         {
-            const int32 Count = static_cast<int32>(SerializedCount);
-            Reset(Value);
-            Reserve(Value, Count);
-
-            void* KeyScratch = Memory::Malloc(GetKeySize(), 16);
-            for (int32 i = 0; i < Count; ++i)
-            {
-                Ops->ConstructKey(Value, KeyScratch);
-                KeyProperty->Serialize(Ar, KeyScratch);
-                void* Slot = Add(Value, KeyScratch, nullptr);
-                ValueProperty->Serialize(Ar, Slot);
-                Ops->DestructKey(Value, KeyScratch);
-            }
-            Memory::Free(KeyScratch);
+            ReadPairs(*this, Value, static_cast<int32>(SerializedCount), &Ar,
+                [&](void* Key) { KeyProperty->Serialize(Ar, Key); },
+                [&](void* Slot) { ValueProperty->Serialize(Ar, Slot); });
         }
     }
 
@@ -100,20 +97,9 @@ namespace Lumina
 
         if (Slot.GetArchiver().IsReading())
         {
-            const int32 PairCount = NumSlots / 2;
-            Reset(Value);
-            Reserve(Value, PairCount);
-
-            void* KeyScratch = Memory::Malloc(GetKeySize(), 16);
-            for (int32 i = 0; i < PairCount; ++i)
-            {
-                Ops->ConstructKey(Value, KeyScratch);
-                KeyProperty->SerializeItem(Array.EnterElement(), KeyScratch);
-                void* ValueSlot = Add(Value, KeyScratch, nullptr);
-                ValueProperty->SerializeItem(Array.EnterElement(), ValueSlot);
-                Ops->DestructKey(Value, KeyScratch);
-            }
-            Memory::Free(KeyScratch);
+            ReadPairs(*this, Value, NumSlots / 2, nullptr,
+                [&](void* Key) { KeyProperty->SerializeItem(Array.EnterElement(), Key); },
+                [&](void* ValueSlot) { ValueProperty->SerializeItem(Array.EnterElement(), ValueSlot); });
         }
         else
         {

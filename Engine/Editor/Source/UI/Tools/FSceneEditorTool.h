@@ -321,7 +321,6 @@ namespace Lumina
 
         // The entity clipboard, mirrored on the registry as FCopiedTag.
         void AddEntityToCopies(ECS::FEntity Entity);
-        void RemoveEntityFromCopies(ECS::FEntity Entity);
         void ClearCopies() const;
         void CopyEntity(ECS::FEntity& To, ECS::FEntity From);
 

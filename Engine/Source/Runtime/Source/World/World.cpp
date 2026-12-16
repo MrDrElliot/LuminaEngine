@@ -474,7 +474,7 @@ namespace Lumina
         EntityRegistry.Ctx().Emplace<SCameraGlobalState>();
         EntityRegistry.Ctx().Emplace<FResolvedSceneView>();
         EntityRegistry.Ctx().Emplace<SWorldSettingsState>();
-        EntityRegistry.Ctx().GetOrEmplace<FTimerManager>();
+        EntityRegistry.Ctx().GetOrEmplace<FTimerManager>().SetWorldRegistry(&EntityRegistry);
         EntityRegistry.Ctx().GetOrEmplace<FCoroutineManager>();
         EntityRegistry.Ctx().GetOrEmplace<FTweenManager>().SetWorldRegistry(&EntityRegistry);
         SyncWorldSettingsState();

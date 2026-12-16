@@ -119,7 +119,10 @@ namespace Lumina
                 }
                 else if (Opt.Len() > 5 && Opt.Mid(0, 5) == "port=")
                 {
-                    Port = static_cast<uint16>(atoi(*Opt.Mid(5)));
+                    if (const int32 Parsed = ParsePort(Opt.Mid(5)); Parsed >= 0)
+                    {
+                        Port = static_cast<uint16>(Parsed);
+                    }
                 }
                 else if (!Opt.IsEmpty())
                 {

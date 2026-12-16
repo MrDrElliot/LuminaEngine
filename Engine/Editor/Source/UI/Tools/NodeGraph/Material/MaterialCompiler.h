@@ -117,9 +117,6 @@ namespace Lumina
     public:
         FMaterialCompiler();
 
-        // Backwards-compatible single-stage path (pixel shader only).
-        FString BuildTree(size_t& StartReplacement, size_t& EndReplacement, EMaterialType MaterialType = EMaterialType::PBR) const;
-
         // Substitutes the pixel and vertex tokens, with a vertex alias preamble so names like WorldPosition and UV0 resolve.
         void BuildShaders(FString& OutPixelShader, FString& OutVertexShader, EMaterialType MaterialType = EMaterialType::PBR) const;
 
@@ -217,7 +214,6 @@ namespace Lumina
         void ComponentMask(CMaterialInput* A);
 
         // Texture operations
-        void DefineTextureSample(const FString& ID);
         void TextureSample(const FString& ID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node = nullptr,
                            FStringView SamplerName = "SAMPLER_LINEAR_WRAP", EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
         void TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input,

@@ -169,6 +169,31 @@ namespace Lumina::Platform
         }
     }
 
+    namespace
+    {
+        // Wide, since the ANSI call returns the system code page, not UTF-8, for a path outside ASCII.
+        FString GetModulePath(HMODULE Module)
+        {
+            TVector<wchar_t, 512> Buffer(512);
+            for (;;)
+            {
+                const DWORD Length = ::GetModuleFileNameW(Module, Buffer.GetData(), static_cast<DWORD>(Buffer.Num()));
+                if (Length == 0)
+                {
+                    return {};
+                }
+
+                if (Length < static_cast<DWORD>(Buffer.Num()))
+                {
+                    const auto Narrow = StringCast<ANSICHAR>(Buffer.GetData(), static_cast<int32>(Length));
+                    return FString(Narrow.Get(), Narrow.Length());
+                }
+
+                Buffer.SetNum(Buffer.Num() * 2);
+            }
+        }
+    }
+
     FString GetRuntimeModulePath()
     {
         HMODULE Module = nullptr;
@@ -178,21 +203,12 @@ namespace Lumina::Platform
             return "";
         }
 
-        char Buffer[MAX_PATH];
-        const DWORD Length = GetModuleFileNameA(Module, Buffer, MAX_PATH);
-        return Length == 0 ? FString() : FString(Buffer, Length);
+        return GetModulePath(Module);
     }
 
     FString GetCurrentProcessPath()
     {
-        char Buffer[MAX_PATH];
-        DWORD Length = GetModuleFileNameA(nullptr, Buffer, MAX_PATH);
-        if (Length == 0)
-        {
-            return "";
-        }
-        
-        return FString(Buffer, Length);
+        return GetModulePath(nullptr);
     }
 
     bool SetEnvVariable(const FString& Name, const FString& Value)
@@ -895,16 +911,6 @@ namespace Lumina::Platform
         return 0;
     }
 
-
-    const TCHAR* BaseDir()
-    {
-        static TCHAR Buffer[MAX_PATH] = {};
-        if (Buffer[0] == 0)
-        {
-            GetModuleFileNameW(nullptr, Buffer, MAX_PATH);
-        }
-        return Buffer;
-    }
 
     FVoidFuncPtr LumGetProcAddress(void* Handle, const char* Procedure)
     {

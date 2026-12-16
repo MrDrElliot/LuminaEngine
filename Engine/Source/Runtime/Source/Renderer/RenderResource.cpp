@@ -28,7 +28,7 @@
         { EFormat::RGBA8_SNORM,       "RGBA8_SNORM",       4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, true,  false },
         { EFormat::BGRA8_UNORM,       "BGRA8_UNORM",       4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, false, false },
         { EFormat::SRGBA8_UNORM,      "SRGBA8_UNORM",      4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, false, true  },
-        { EFormat::SBGRA8_UNORM,      "SBGRA8_UNORM",      4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, false, false },
+        { EFormat::SBGRA8_UNORM,      "SBGRA8_UNORM",      4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, false, true  },
         { EFormat::R10G10B10A2_UNORM, "R10G10B10A2_UNORM", 4,   1, EFormatKind::Normalized,   true,  true,  true,  true,  false, false, false, false },
         { EFormat::R11G11B10_FLOAT,   "R11G11B10_FLOAT",   4,   1, EFormatKind::Float,        true,  true,  true,  false, false, false, false, false },
         { EFormat::RG16_UINT,         "RG16_UINT",         4,   1, EFormatKind::Integer,      true,  true,  false, false, false, false, false, false },

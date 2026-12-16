@@ -104,40 +104,6 @@ namespace Lumina
 		return true;
 	}
 
-	FString FMaterialCompiler::BuildTree(size_t& StartReplacement, size_t& EndReplacement, EMaterialType MaterialType) const
-	{
-		const FString BasePath = Paths::GetEngineResourceDirectory() + "/Shaders/MaterialShader/";
-		const FString FragmentPath = (MaterialType == EMaterialType::Terrain)
-			? BasePath + "TerrainDeferredMaterial.slang"
-			: BasePath + "BasePixelPass.slang";
-
-		FString LoadedString;
-		if (!FileHelper::LoadFileIntoString(LoadedString, FragmentPath))
-		{
-			LOG_ERROR("Failed to find {}!", FragmentPath);
-			return LoadedString;
-		}
-
-		const char* Token = "$MATERIAL_INPUTS";
-		int32 Pos = LoadedString.Find(Token);
-
-		FString Combined = PixelChunks + PixelOutputChunks;
-
-		if (Pos != Constants::kIndexNone)
-		{
-			StartReplacement = Pos;
-			LoadedString.RemoveAt(Pos, IntCastChecked<int32>(strlen(Token))).InsertAt(Pos, Combined);
-			EndReplacement = Pos + Combined.Len();
-		}
-		else
-		{
-			LOG_ERROR("Missing [$MATERIAL_INPUTS] in base shader!");
-			return LoadedString;
-		}
-
-		return LoadedString;
-	}
-
 	// The pixel template each domain rasterizes through; the vertex stage is picked separately below.
 	static const char* PixelTemplateName(EMaterialType MaterialType)
 	{
@@ -1475,11 +1441,6 @@ namespace Lumina
 		}
 
 		SetOwningOutputType(A, GetTypeFromComponentCount(ComponentCount));
-	}
-
-	void FMaterialCompiler::DefineTextureSample(const FString& ID)
-	{
-		return;
 	}
 
 	int32 FMaterialCompiler::BindTexture(CTexture* Texture, CEdGraphNode* Node)

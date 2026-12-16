@@ -133,10 +133,6 @@ namespace Lumina
         // Lit through ShadeSurface, which reads the model off the material flags at runtime.
         constexpr bool SupportsShadingModel(EMaterialType Type)       { return Type == EMaterialType::PBR || Type == EMaterialType::Terrain; }
 
-        // Shadow casting, two-sidedness, decal receipt and depth test only mean something on a mesh surface.
-        constexpr bool SupportsSurfaceRenderState(EMaterialType Type) { return Type == EMaterialType::PBR; }
-        constexpr bool SupportsDepthWrite(EMaterialType Type)         { return Type == EMaterialType::PBR || Type == EMaterialType::Particle; }
-
         RUNTIME_API const char* ToString(EMaterialType Type);
     }
 

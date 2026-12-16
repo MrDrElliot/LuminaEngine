@@ -114,6 +114,7 @@ namespace Lumina::VFS
                     .VirtualPath    = FString(EntryPath.GetData(), EntryPath.Len()),
                     .PathSource     = FString(EntryPath.GetData(), EntryPath.Len()),
                     .LastModifyTime = 0,
+                    .Size           = static_cast<uint64>(Bytes),
                     .Flags          = FlagsForPath(EntryPath, false, true),
                 };
                 Callback(Info);
@@ -148,7 +149,7 @@ namespace Lumina::VFS
         {
             return;
         }
-        Archive->ForEachEntryUnder(Path, [&](FStringView EntryPath, size_t)
+        Archive->ForEachEntryUnder(Path, [&](FStringView EntryPath, size_t Bytes)
         {
             FFileInfo Info
             {
@@ -156,6 +157,7 @@ namespace Lumina::VFS
                 .VirtualPath    = FString(EntryPath.GetData(), EntryPath.Len()),
                 .PathSource     = FString(EntryPath.GetData(), EntryPath.Len()),
                 .LastModifyTime = 0,
+                .Size           = static_cast<uint64>(Bytes),
                 .Flags          = FlagsForPath(EntryPath, false, true),
             };
             Callback(Info);

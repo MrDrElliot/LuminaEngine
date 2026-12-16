@@ -445,6 +445,7 @@ namespace Lumina
 
 		const uint32 Version = ListenerVersion[Index].load(Atomic::MemoryOrderRelaxed);
 		ListenerVersion[Index].store(Version + 1, Atomic::MemoryOrderRelease);
+		std::atomic_thread_fence(Atomic::MemoryOrderRelease);
 
 		Listeners[Index].Position = Position;
 		Listeners[Index].Forward  = Forward;
@@ -464,6 +465,7 @@ namespace Lumina
 
 		const uint32 Version = ListenerVersion[Index].load(Atomic::MemoryOrderRelaxed);
 		ListenerVersion[Index].store(Version + 1, Atomic::MemoryOrderRelease);
+		std::atomic_thread_fence(Atomic::MemoryOrderRelease);
 		Listeners[Index].bEnabled = bEnabled;
 		ListenerVersion[Index].store(Version + 2, Atomic::MemoryOrderRelease);
 	}
@@ -480,6 +482,7 @@ namespace Lumina
 			}
 
 			Out = Listeners[Index];
+			std::atomic_thread_fence(Atomic::MemoryOrderAcquire);
 
 			if (ListenerVersion[Index].load(Atomic::MemoryOrderAcquire) == Before)
 			{

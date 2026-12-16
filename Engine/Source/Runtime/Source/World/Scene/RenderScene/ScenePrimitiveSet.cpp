@@ -274,22 +274,6 @@ namespace Lumina
         return Record != nullptr && Record->Entity == Entity.Value ? Record->Links[(uint32)Source] : Constants::kIndexNoneU32;
     }
 
-    uint8 FScenePrimitiveSet::GetSourceMask(ECS::FEntity Entity) const
-    {
-        const FEntityRecord* Record = EntityRecords.Find(Entity);
-        if (Record == nullptr || Record->Entity != Entity.Value)
-        {
-            return 0u;
-        }
-
-        uint8 Mask = 0u;
-        for (uint32 s = 0; s < kLinkedSources; ++s)
-        {
-            Mask |= (Record->Links[s] != Constants::kIndexNoneU32) ? (uint8)(1u << s) : (uint8)0u;
-        }
-        return Mask;
-    }
-
     void FScenePrimitiveSet::SetLink(ECS::FEntity Entity, EPrimitiveSource Source, uint32 Index)
     {
         DEBUG_ASSERT((uint32)Source < kLinkedSources);

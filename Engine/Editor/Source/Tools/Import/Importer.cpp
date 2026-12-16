@@ -110,12 +110,6 @@ namespace Lumina
         return Best;
     }
 
-    CImporter* CImporterRegistry::CreateImporterFor(FStringView SourcePath) const
-    {
-        CImporter* CDO = FindImporterForExtension(VFS::Extension(SourcePath));
-        return CDO != nullptr ? CreateImporterOfClass(CDO->GetClass()) : nullptr;
-    }
-
     CImporter* CImporterRegistry::CreateImporterOfClass(CClass* ImporterClass)
     {
         if (ImporterClass == nullptr)
@@ -149,48 +143,5 @@ namespace Lumina
         Importer->ReleaseSourceData();
         // The root set holds the only strong reference, so unrooting is what destroys it.
         Importer->RemoveFromRoot();
-    }
-
-    bool CImporterRegistry::IsExtensionSupported(FStringView Ext) const
-    {
-        return FindImporterForExtension(Ext) != nullptr;
-    }
-
-    FFixedString CImporterRegistry::BuildFileDialogFilter() const
-    {
-        TVector<FStringView> Extensions;
-        for (CImporter* Importer : Importers)
-        {
-            Importer->GetSupportedExtensions(Extensions);
-        }
-
-        if (Extensions.IsEmpty())
-        {
-            return FFixedString("All Files (*.*)\0*.*\0\0", 21);
-        }
-
-        FFixedString Patterns;
-        for (const FStringView& Ext : Extensions)
-        {
-            if (!Patterns.IsEmpty())
-            {
-                Patterns.Append(";");
-            }
-            Patterns.Append("*").Append(Ext.GetData(), Ext.Len());
-        }
-
-        // Win32 filters are a double-null-terminated run of null-separated pairs.
-        FFixedString Filter;
-        Filter.Append("Supported Files (").Append(Patterns).Append(")");
-        Filter.AppendChar('\0');
-        Filter.Append(Patterns);
-        Filter.AppendChar('\0');
-        Filter.Append("All Files (*.*)");
-        Filter.AppendChar('\0');
-        Filter.Append("*.*");
-        Filter.AppendChar('\0');
-        Filter.AppendChar('\0');
-
-        return Filter;
     }
 }

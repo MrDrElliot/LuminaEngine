@@ -264,6 +264,7 @@ namespace Lumina::ImGuiX
         constexpr uint32 GDisplayModeHDR    = 1u;
         constexpr uint32 GDisplayModeLinear = 2u;
         constexpr uint32 GDisplayModeScene  = 3u;
+        constexpr uint32 GDisplayModeNormalMap = 4u;
 
         // Mirrors FImGuiDraw's display fields in Includes/ImGuiCommon.slang.
         struct FImGuiDisplayState

@@ -271,9 +271,6 @@ namespace Lumina
         void DrawGameFocusIndicator(ImVec2 ViewportSize);
         virtual void DrawWorldGrid();
 
-        bool BeginViewportToolbarGroup(char const* GroupID, ImVec2 GroupSize, const ImVec2& Padding);
-        void EndViewportToolbarGroup();
-
         // False when the bar should not draw, such as while the game has input; End must be called either way.
         bool BeginViewportToolbarWindow(float& OutButtonSize);
         void EndViewportToolbarWindow();
@@ -365,7 +362,6 @@ namespace Lumina
         FTransactionManager& GetTransactionManager() { return TransactionManager; }
 
         FToolWindow* CreateToolWindow(FName InName, const TFunction<void(bool)>& DrawFunction, const FToolWindowOptions& Options = {});
-        void RemoveToolWindow(const FName& InName);
 
         virtual void DrawHelpMenu() { DrawHelpTextRow("No Help Available", ""); }
         void DrawHelpTextRow(const char* Label, const char* Text) const;

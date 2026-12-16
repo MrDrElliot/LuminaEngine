@@ -2595,6 +2595,13 @@ namespace Lumina
 
     void FWorldEditorTool::OnSave()
     {
+        // World is the packageless play copy here, which the Save As path below would rename into a new asset.
+        if (HasSimulatingWorld())
+        {
+            ImGuiX::Notifications::NotifyWarning("Stop play before saving the world.");
+            return;
+        }
+
         // A transient world has no package yet; prompt for a destination instead of saving.
         if (!World->GetPackage())
         {
@@ -3119,16 +3126,6 @@ namespace Lumina
     bool FWorldEditorTool::IsAssetEditorTool() const
     {
         return true;
-    }
-
-    void FWorldEditorTool::NotifyPlayInEditorStart()
-    {
-        bGamePreviewRunning = true;
-    }
-
-    void FWorldEditorTool::NotifyPlayInEditorStop()
-    {
-         bGamePreviewRunning = false;
     }
 
     void FWorldEditorTool::SetWorld(CWorld* InWorld)
@@ -4861,6 +4858,9 @@ namespace Lumina
         // A dirty package keeps its world alive after the teardown empties it, so the next open or save would reuse the empty one.
         DiscardUnsavedEdits();
         SetWorld(NewWorld);
+
+        // The steps belong to the world just closed, and undoing one would silently edit and re-dirty it.
+        ClearTransactionHistory();
     }
 
     TVector<FString> FWorldEditorTool::GetUnsavedItemLabels()

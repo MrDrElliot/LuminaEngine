@@ -81,18 +81,14 @@ namespace Lumina::Paths
 
     FString GetExtension(const FString& InPath)
     {
-        int32 Dot = InPath.FindLastOf('.');
-        if (Dot != Constants::kIndexNone && Dot + 1 < InPath.Len())
+        const int32 Dot = InPath.FindLastOf('.');
+        const int32 LastSlash = InPath.FindLastOf("/\\");
+        if (Dot != Constants::kIndexNone && Dot > LastSlash && Dot + 1 < InPath.Len())
         {
             return InPath.Mid(Dot);
         }
 
         return {};
-    }
-
-    bool IsDirectory(const FString& Path)
-    {
-        return Filesystem::IsDirectory(Path);
     }
 
     bool Exists(FStringView Filename)

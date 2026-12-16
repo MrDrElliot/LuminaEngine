@@ -196,12 +196,6 @@ namespace Lumina
         return Policy;
     }
 
-    // Whether a group's textures get a mip chain at cook time.
-    inline bool TextureGroupGeneratesMips(ETextureGroup Group)
-    {
-        return GetTextureGroupPolicy(Group).bGenerateMips;
-    }
-
     REFLECT()
     class RUNTIME_API CTexture : public CAsset
     {

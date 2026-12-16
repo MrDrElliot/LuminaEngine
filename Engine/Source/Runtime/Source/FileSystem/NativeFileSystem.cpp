@@ -4,7 +4,6 @@
 #include "FileInfo.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
-#include "Platform/Process/PlatformProcess.h"
 #include "Log/Log.h"
 #include "Memory/Memcpy.h"
 
@@ -163,11 +162,6 @@ namespace Lumina::VFS
     bool FNativeFileSystem::IsEmpty(FStringView Path) const
     {
         return Filesystem::IsDirectoryEmpty(ResolveVirtualPath(Path));
-    }
-
-    void FNativeFileSystem::PlatformOpen(FStringView Path) const
-    {
-        Platform::LaunchURL(UTF8_TO_TCHAR(*ResolveVirtualPath(Path)));
     }
 
     void FNativeFileSystem::Iterate(FStringView Path, bool bRecursive, const TFunction<void(FFileInfo&)>& Callback) const

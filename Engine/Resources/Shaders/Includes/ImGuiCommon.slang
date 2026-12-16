@@ -7,6 +7,7 @@
 #define IMGUI_DISPLAY_HDR    1u
 #define IMGUI_DISPLAY_LINEAR 2u   // sRGB encode, for a texture whose sampler hands back linear values
 #define IMGUI_DISPLAY_SCENE  3u   // a scene display image, drawn opaque so its alpha HDR gain reaches the composite
+#define IMGUI_DISPLAY_NORMAL_MAP 4u   // a normal map, which stores X and Y only, shown with Z rebuilt
 
 // One block for every ImGui command in the draw data, which indexes its own FImGuiDraw by first instance.
 struct FImGuiArgs

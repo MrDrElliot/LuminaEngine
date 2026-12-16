@@ -482,14 +482,26 @@ namespace Lumina
             return;
         }
         SCameraGlobalState& State = Registry.Ctx().Get<SCameraGlobalState>();
-        for (FCameraShakeInstance& S : State.Shakes)
+        for (int32 Index = 0; Index < State.Shakes.Num(); ++Index)
         {
-            if (S.Handle == Handle.Id)
+            FCameraShakeInstance& S = State.Shakes[Index];
+            if (S.Handle != Handle.Id)
             {
-                // Turn a (possibly looping) shake into one that ends after its blend-out, for a smooth stop.
-                S.Duration = S.Elapsed + S.BlendOutTime;
-                break;
+                continue;
             }
+
+            // Turn a (possibly looping) shake into one that ends after its blend-out, for a smooth stop.
+            const float StopAt = S.Elapsed + S.BlendOutTime;
+            if (StopAt <= 0.0f)
+            {
+                // A zero duration reads as looping, so a shake stopped before it ever advanced goes now.
+                State.Shakes.RemoveAt(Index);
+            }
+            else if (S.Duration <= 0.0f || StopAt < S.Duration)
+            {
+                S.Duration = StopAt;
+            }
+            break;
         }
     }
 

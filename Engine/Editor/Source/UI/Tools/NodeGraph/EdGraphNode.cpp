@@ -118,11 +118,6 @@ namespace Lumina
         return PinItr != Pins.end() ? PinItr->Get() : nullptr;
     }
 
-    CEdNodeGraphPin* CEdGraphNode::GetPinByIndex(uint32 Index, ENodePinDirection Direction)
-    {
-        return NodePins[uint32(Direction)][Index].Get();
-    }
-
     // Two live pins sharing an id self-link the editor's chain, so the id is salted until unique.
     bool CEdGraphNode::IsPinIDTaken(uint32 ID) const
     {

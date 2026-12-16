@@ -220,49 +220,4 @@ namespace Lumina::ImGuiX
         default:                                         return false;
         }
     }
-
-    // True when the chord described by Key was pressed this frame with its modifiers held exactly.
-    inline bool IsChordPressed(const SKey& Key)
-    {
-        if (!Key.IsValid())
-        {
-            return false;
-        }
-
-        // A bound modifier holds its own flag down while pressed, so that flag is expected rather than compared.
-        const ImGuiIO& Io = ImGui::GetIO();
-        const bool bSelfCtrl  = Key.IsKeyboard() && (Key.Key == EKey::LeftControl || Key.Key == EKey::RightControl);
-        const bool bSelfShift = Key.IsKeyboard() && (Key.Key == EKey::LeftShift || Key.Key == EKey::RightShift);
-        const bool bSelfAlt   = Key.IsKeyboard() && (Key.Key == EKey::LeftAlt || Key.Key == EKey::RightAlt);
-        if ((Key.bCtrl || bSelfCtrl) != Io.KeyCtrl || (Key.bShift || bSelfShift) != Io.KeyShift || (Key.bAlt || bSelfAlt) != Io.KeyAlt)
-        {
-            return false;
-        }
-
-        if (Key.IsMouse())
-        {
-            switch (Key.MouseButton)
-            {
-            case EMouseKey::ButtonLeft:   return ImGui::IsMouseClicked(ImGuiMouseButton_Left, false);
-            case EMouseKey::ButtonRight:  return ImGui::IsMouseClicked(ImGuiMouseButton_Right, false);
-            case EMouseKey::ButtonMiddle: return ImGui::IsMouseClicked(ImGuiMouseButton_Middle, false);
-            default:                      return false;
-            }
-        }
-
-        // Find an ImGuiKey pressed this frame that maps to the bound EKey.
-        for (int K = ImGuiKey_NamedKey_BEGIN; K < ImGuiKey_NamedKey_END; ++K)
-        {
-            const ImGuiKey IK = static_cast<ImGuiKey>(K);
-            if (IK >= ImGuiKey_MouseLeft && IK <= ImGuiKey_MouseWheelY) continue;
-            if (IK >= ImGuiKey_GamepadStart && IK <= ImGuiKey_GamepadRStickDown) continue;
-            if (IK >= ImGuiKey_ReservedForModCtrl && IK <= ImGuiKey_ReservedForModSuper) continue;
-
-            if (ImGui::IsKeyPressed(IK, /*repeat*/ false) && ImGuiKeyToEKey(IK) == Key.Key)
-            {
-                return true;
-            }
-        }
-        return false;
-    }
 }

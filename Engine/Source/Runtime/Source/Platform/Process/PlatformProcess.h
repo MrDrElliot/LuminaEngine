@@ -121,8 +121,6 @@ namespace Lumina::Platform
     RUNTIME_API void GetAddressSpaceStats(FAddressSpaceStats& Out, bool bIncludeHeaps);
 
 
-    RUNTIME_API const TCHAR* BaseDir();
-    
     RUNTIME_API FVoidFuncPtr LumGetProcAddress(void* Handle, const char* Procedure);
     RUNTIME_API void* LoadLibraryWithSearchPaths(const FString& Filename, const TVector<FString>& SearchPaths);
 

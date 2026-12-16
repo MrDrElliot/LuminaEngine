@@ -63,8 +63,6 @@ namespace Lumina::VFS
         virtual bool RemoveAll(FStringView Path) = 0;
         virtual bool Rename(FStringView Old, FStringView New) = 0;
 
-        virtual void PlatformOpen(FStringView Path) const = 0;
-
         // The info is the walk's own copy, so a callback that keeps it may move from it.
         virtual void DirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const = 0;
         virtual void RecursiveDirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const = 0;

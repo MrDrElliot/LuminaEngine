@@ -50,6 +50,12 @@ public static class GameTask
 
         public void Cancel()
         {
+            // A token canceled on a worker, as CancelAfter's timer does, would otherwise reach into the world's waits off the game thread.
+            if (WaitWorld != null && !GameThreadContext.OnGameThread)
+            {
+                GameThreadContext.Run(Cancel);
+                return;
+            }
             if (!Finish())
             {
                 return;
@@ -110,6 +116,11 @@ public static class GameTask
         Lumina.CWorld World = Engine.World;
         FPending<bool> Pending = new(World);
         Pending.CancelOn(Token);
+        // A token already canceled ended the await inside CancelOn, and a wait started now would sit in the world until it fired.
+        if (Pending.Source.Task.IsCompleted)
+        {
+            return Pending.Source.Task;
+        }
         ulong Wait = Start(World, ScriptCallback.Of<int>(Completed =>
         {
             if (Completed != 0)

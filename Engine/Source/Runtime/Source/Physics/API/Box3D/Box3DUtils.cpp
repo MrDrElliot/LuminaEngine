@@ -83,14 +83,4 @@ namespace Lumina::Box3DUtils
         Math::Decompose(Mat, Scale, Rotation, Translation);
         return b3Transform{ ToB3Vec3(Translation), ToB3Quat(Rotation) };
     }
-
-    FMatrix4 FromB3Transform(const b3Transform& Transform)
-    {
-        FMatrix4 Result = Math::ToMatrix4(FromB3Quat(Transform.q));
-        Result[3][0] = Transform.p.x;
-        Result[3][1] = Transform.p.y;
-        Result[3][2] = Transform.p.z;
-        Result[3][3] = 1.0f;
-        return Result;
-    }
 }

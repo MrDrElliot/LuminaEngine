@@ -3714,11 +3714,6 @@ namespace Lumina
         ExtraGamePreviews.Reset();
     }
 
-    void FEditorUI::HandleUserInput(const FUpdateContext& UpdateContext)
-    {
-        
-    }
-
     void FEditorUI::OpenAssetSearchModal()
     {
         // A package has a thumbnail and its own editor, while a loose file opens by path.
@@ -4647,6 +4642,13 @@ namespace Lumina
         ImGui::SetCursorPosY(ImFloor((BarHeight - IconSize) * 0.5f));
         ImGui::Image(LuminaIconTexture, ImVec2(IconSize, IconSize));
         ImGui::SetCursorPosY(RowY);
+
+        ImGuiX::Font::PushFont(ImGuiX::Font::EFont::Small);
+        ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::WithAlpha(EditorColors::TextDim(), 0.6f));
+        ImGuiX::Text("v{}", LUMINA_VERSION);
+        ImGui::PopStyleColor();
+        ImGuiX::Font::PopFont();
+        ImGuiX::TextTooltip("Lumina {}, {} build", LUMINA_VERSION, LUMINA_CONFIGURATION_NAME);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImFloor(ImVec2(12.0f * Scale, 10.0f * Scale)));
         ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImFloor(ImVec2(8.0f * Scale, 8.0f * Scale)));

@@ -669,8 +669,6 @@ namespace Lumina
 
         // ~0u when this entity owns no primitive for that source. Source must not be Foliage.
         uint32  FindLinked(ECS::FEntity Entity, EPrimitiveSource Source) const;
-        // Bitmask of sources this entity owns a primitive for; 0 when it is not renderable at all.
-        uint8   GetSourceMask(ECS::FEntity Entity) const;
         void    SetLink(ECS::FEntity Entity, EPrimitiveSource Source, uint32 Index);
         void    ClearLink(ECS::FEntity Entity, EPrimitiveSource Source);
         void    RemoveRecycledIndexPrimitives(ECS::FEntity Entity);

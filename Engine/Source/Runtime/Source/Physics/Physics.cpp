@@ -34,9 +34,4 @@ namespace Lumina::Physics
     {
         b3SetLengthUnitsPerMeter(LengthUnits);
     }
-
-    float GetLengthUnitsPerMeter()
-    {
-        return b3GetLengthUnitsPerMeter();
-    }
 }

@@ -1260,8 +1260,9 @@ namespace Lumina
         // A shared emitter edited from this system is saved with it, since it has no tab of its own here.
         for (const TStrongObjectPtr<CParticleEmitter>& Emitter : GetSystem()->Emitters)
         {
-            CPackage* Package = Emitter->GetPackage();
-            if (Package != Asset->GetPackage() && Package->IsDirty() && !CPackage::SavePackage(Package, Package->GetPackagePath()))
+            // A slot whose shared emitter was deleted or failed to load is null.
+            CPackage* Package = Emitter.IsValid() ? Emitter->GetPackage() : nullptr;
+            if (Package != nullptr && Package != Asset->GetPackage() && Package->IsDirty() && !CPackage::SavePackage(Package, Package->GetPackagePath()))
             {
                 ImGuiX::Notifications::NotifyError("Failed to save emitter asset '{0}'.", *Emitter->GetName());
             }

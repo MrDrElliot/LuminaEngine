@@ -106,19 +106,8 @@ namespace Lumina
 
         CImporter* FindReimporter(const CStruct* AssetClass) const;
 
-        /**
-         * A fresh instance for one import, seeded from the CDO's property defaults and rooted for the
-         * duration. Null when nothing claims the extension. Release with DestroyImporter.
-         */
-        CImporter* CreateImporterFor(FStringView SourcePath) const;
-
         static CImporter* CreateImporterOfClass(CClass* ImporterClass);
         static void DestroyImporter(CImporter* Importer);
-
-        NODISCARD bool IsExtensionSupported(FStringView Ext) const;
-
-        /** Win32 double-null-terminated filter spanning every registered importer. */
-        FFixedString BuildFileDialogFilter() const;
 
     private:
 

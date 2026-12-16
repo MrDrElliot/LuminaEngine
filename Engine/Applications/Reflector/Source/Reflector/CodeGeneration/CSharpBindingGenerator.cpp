@@ -396,6 +396,18 @@ namespace Lumina::Reflection
             return Root;
         }
 
+        FTypeView ReflectedParentType(const FTypeView& Type, const FReflectionModel& Db)
+        {
+            const std::string& Parent = Type.Parent();
+            if (Parent.empty())
+            {
+                return {};
+            }
+            const bool bQualified = Parent.find("::") != std::string::npos;
+            FTypeView Found = Db.FindType((bQualified || Type.Namespace().empty()) ? Parent : (Type.Namespace() + "::" + Parent));
+            return Found && Found != Type ? Found : FTypeView{};
+        }
+
         // The function a script write must call, named on the type or the nearest parent that names one.
         std::string FindScriptWriteHook(const FTypeView& Type, const FReflectionModel& Db)
         {
@@ -406,15 +418,8 @@ namespace Lumina::Reflection
                 {
                     return *Hook;
                 }
-                const std::string& Parent = Current.Parent();
-                if (Parent.empty())
-                {
-                    break;
-                }
-                const bool bQualified = Parent.find("::") != std::string::npos;
-                const std::string Qualified = (bQualified || Current.Namespace().empty()) ? Parent : (Current.Namespace() + "::" + Parent);
-                FTypeView Found = Db.FindType(Qualified);
-                if (!Found || Found.Kind() == ETypeKind::Enum || Found == Current)
+                const FTypeView Found = ReflectedParentType(Current, Db);
+                if (!Found || Found.Kind() == ETypeKind::Enum)
                 {
                     break;
                 }
@@ -1846,18 +1851,6 @@ namespace Lumina::Reflection
                 && FindMetadata(Fn.Metadata(), "ScriptInternal") == nullptr;
         }
 
-        FTypeView ReflectedParentType(const FTypeView& Type, const FReflectionModel& Db)
-        {
-            const std::string& Parent = Type.Parent();
-            if (Parent.empty())
-            {
-                return {};
-            }
-            const bool bQualified = Parent.find("::") != std::string::npos;
-            FTypeView Found = Db.FindType((bQualified || Type.Namespace().empty()) ? Parent : (Type.Namespace() + "::" + Parent));
-            return Found && Found != Type ? Found : FTypeView{};
-        }
-
         bool DerivesFrom(FTypeView Type, const FTypeView& Base, const FReflectionModel& Db)
         {
             for (int32_t Depth = 0; Depth < 32 && Type; ++Depth)
@@ -2325,18 +2318,8 @@ namespace Lumina::Reflection
 
         FTypeView FindScriptableParent(const FTypeView& Type, const FReflectionModel& Db)
         {
-            FTypeView Current = Type;
-            while (!Current.Parent().empty())
+            for (FTypeView Current = ReflectedParentType(Type, Db); Current && Current.Kind() == ETypeKind::Class; Current = ReflectedParentType(Current, Db))
             {
-                const std::string& Parent = Current.Parent();
-                const bool bQualified = Parent.find("::") != std::string::npos;
-                const std::string Qualified = (bQualified || Current.Namespace().empty()) ? Parent : (Current.Namespace() + "::" + Parent);
-                FTypeView Found = Db.FindType(Qualified);
-                if (!Found || Found.Kind() != ETypeKind::Class || Found == Current)
-                {
-                    return {};
-                }
-                Current = Found;
                 if (Current.HasMetadata("Scriptable"))
                 {
                     return Current;
@@ -2775,18 +2758,12 @@ namespace Lumina::Reflection
         std::vector<FTypeView> ReflectedAncestors(const FTypeView& Type, const FReflectionModel& Db)
         {
             std::vector<FTypeView> Chain;
-            FTypeView Current = Type;
-            while (!Current.Parent().empty() && Chain.size() < 32)
+            for (FTypeView Current = ReflectedParentType(Type, Db); Current && Chain.size() < 32; Current = ReflectedParentType(Current, Db))
             {
-                const std::string& Parent = Current.Parent();
-                const bool bQualified = Parent.find("::") != std::string::npos;
-                const std::string Qualified = (bQualified || Current.Namespace().empty()) ? Parent : (Current.Namespace() + "::" + Parent);
-                FTypeView Found = Db.FindType(Qualified);
-                if (!Found || Found.Kind() != ETypeKind::Struct || Found == Current || IsExcludedFromCSharp(Found))
+                if (Current.Kind() != ETypeKind::Struct || IsExcludedFromCSharp(Current))
                 {
                     break;
                 }
-                Current = Found;
                 Chain.push_back(Current);
             }
             return Chain;

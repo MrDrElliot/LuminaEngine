@@ -3,6 +3,26 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        // Split on '|' and trimmed, which reads both the " | " the writer emits and a hand-typed spelling.
+        int64 ParseBitmask(CEnum* Enum, FStringView Rest)
+        {
+            int64 EnumValue = 0;
+            while (!Rest.IsEmpty())
+            {
+                const int32 Bar = Rest.Find('|');
+                const FStringView Token = (Bar == Constants::kIndexNone ? Rest : Rest.Left(Bar)).TrimStartAndEnd();
+                if (!Token.IsEmpty())
+                {
+                    EnumValue |= (int64)Enum->GetEnumValueByName(FName(Token));
+                }
+                Rest = Bar == Constants::kIndexNone ? FStringView() : Rest.RightChop(Bar + 1);
+            }
+            return EnumValue;
+        }
+    }
+
     void FEnumProperty::SetEnum(CEnum* InEnum)
     {
         Enum = InEnum;
@@ -18,25 +38,9 @@ namespace Lumina
             {
                 FName BitfieldString;
                 Ar << BitfieldString;
-                
-                int64 EnumValue = 0;
 
-                FString Str(*BitfieldString);
-                FString Delimiter(" | ");
-                int32 Start = 0;
-                int32 End = 0;
-
-                while ((End = Str.Find(Delimiter, Start)) != Constants::kIndexNone)
-                {
-                    FName Token(*Str.Mid(Start, End - Start));
-                    EnumValue |= (int64)Enum->GetEnumValueByName(Token);
-                    Start = End + Delimiter.Len();
-                }
-
-                FName Token(*Str.Mid(Start));
-                EnumValue |= (int64)Enum->GetEnumValueByName(Token);
-
-                InnerProperty->SetIntPropertyValue(Value, EnumValue);
+                const FString Text(*BitfieldString);
+                InnerProperty->SetIntPropertyValue(Value, ParseBitmask(Enum, Text.View()));
             }
             else
             {
@@ -79,27 +83,7 @@ namespace Lumina
                 return;
             }
 
-            int64 EnumValue = 0;
-            if (bIsBitmaskEnum)
-            {
-                const FString Text(*EnumName);
-                FStringView Rest = Text.View();
-                while (!Rest.IsEmpty())
-                {
-                    const int32 Bar = Rest.Find('|');
-                    const FStringView Token = (Bar == Constants::kIndexNone ? Rest : Rest.Left(Bar)).TrimStartAndEnd();
-                    if (!Token.IsEmpty())
-                    {
-                        EnumValue |= (int64)Enum->GetEnumValueByName(FName(Token));
-                    }
-                    Rest = Bar == Constants::kIndexNone ? FStringView() : Rest.RightChop(Bar + 1);
-                }
-            }
-            else
-            {
-                EnumValue = (int64)Enum->GetEnumValueByName(EnumName);
-            }
-
+            const int64 EnumValue = bIsBitmaskEnum ? ParseBitmask(Enum, FString(*EnumName).View()) : (int64)Enum->GetEnumValueByName(EnumName);
             InnerProperty->SetIntPropertyValue(Value, EnumValue);
         }
         else

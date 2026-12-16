@@ -115,7 +115,6 @@ namespace Lumina::Box3DUtils
     }
 
     RUNTIME_API b3Transform ToB3Transform(const FMatrix4& Mat);
-    RUNTIME_API FMatrix4 FromB3Transform(const b3Transform& Transform);
 
     FORCEINLINE b3HexColor ToB3Color(const FVector4& Color)
     {

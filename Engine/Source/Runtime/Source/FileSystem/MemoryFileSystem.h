@@ -41,8 +41,6 @@ namespace Lumina::VFS
         bool RemoveAll(FStringView Path) override;
         bool Rename(FStringView Old, FStringView New) override;
 
-        void PlatformOpen(FStringView Path) const override;
-
         void DirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const override;
         void RecursiveDirectoryIterator(FStringView Path, const TFunction<void(FFileInfo&)>& Callback) const override;
 

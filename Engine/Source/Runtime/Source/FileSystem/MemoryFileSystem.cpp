@@ -309,11 +309,6 @@ namespace Lumina::VFS
         return true;
     }
 
-    void FMemoryFileSystem::PlatformOpen(FStringView /*Path*/) const
-    {
-        // A no-op, since in-memory entries have no shell representation.
-    }
-
     void FMemoryFileSystem::EmitFileInfo(const FFixedString& Key, const FEntry& Entry, const TFunction<void(FFileInfo&)>& Callback) const
     {
         FStringView KeyView(Key.GetData(), Key.Len());

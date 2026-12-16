@@ -84,18 +84,6 @@ namespace Lumina
         return nullptr;
     }
 
-    const FAudioGraphParameterDecl* FAudioGraphProgram::FindOutput(const FName& Name) const
-    {
-        for (const FAudioGraphParameterDecl& Decl : Outputs)
-        {
-            if (Decl.Name == Name)
-            {
-                return &Decl;
-            }
-        }
-        return nullptr;
-    }
-
     FArchive& operator << (FArchive& Ar, FAudioGraphProgram& Data)
     {
         Ar << Data.Version;

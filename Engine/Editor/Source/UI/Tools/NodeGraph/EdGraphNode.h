@@ -166,7 +166,6 @@ namespace Lumina
         void ClearDiagnostics() { Errors.Reset(); Warnings.Reset(); }
         
         CEdNodeGraphPin* GetPin(uint32 ID, ENodePinDirection Direction);
-        CEdNodeGraphPin* GetPinByIndex(uint32 Index, ENodePinDirection Direction);
         
         int64 GetNodeID() const { return NodeID; }
 
