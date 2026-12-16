@@ -719,6 +719,21 @@ namespace Lumina::UIScripts
             {
                 Open.Path = Path;
                 Reopen(Open, false);
+                return;
+            }
+            // A HUD that opens a panel flips bInteractive while shown, so the cursor follows the flag, not just Show.
+            const CUIScript* UIScript = Cast<CUIScript>(Open.Script);
+            const bool bInteractive = UIScript != nullptr && UIScript->bInteractive;
+            if (Open.bWantShown && Open.Document != nullptr && bInteractive != (Open.CursorLease != 0))
+            {
+                if (bInteractive)
+                {
+                    Present(Open);
+                }
+                else
+                {
+                    ReleaseHeldCursor(Open);
+                }
             }
         });
     }
