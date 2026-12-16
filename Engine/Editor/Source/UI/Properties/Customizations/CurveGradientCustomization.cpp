@@ -51,6 +51,8 @@ namespace Lumina
         const ImVec2 Min = ImGui::GetCursorScreenPos();
         const ImVec2 Max(Min.x + Size.x, Min.y + Size.y);
 
+        ImGui::Dummy(Size);
+
         DrawList->AddRectFilled(Min, Max, IM_COL32(28, 28, 32, 255), 3.0f);
         DrawList->AddRect(Min, Max, IM_COL32(70, 70, 78, 255), 3.0f);
 
@@ -85,8 +87,6 @@ namespace Lumina
             Points[i].y = Max.y - Pad - (Size.y - Pad * 2.0f) * Math::Clamp(Norm, 0.0f, 1.0f);
         }
         DrawList->AddPolyline(Points, kThumbnailSamples, IM_COL32(120, 190, 255, 255), 1.5f, 0);
-
-        ImGui::Dummy(Size);
     }
 
     bool FCurvePropertyCustomization::DrawAssetSlot()
