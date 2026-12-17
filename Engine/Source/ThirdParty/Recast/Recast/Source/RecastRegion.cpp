@@ -1330,6 +1330,20 @@ struct rcSweepSpan
 	unsigned short nei;	// neighbour id
 };
 
+// Every span of a row can open its own sweep, ids start at one, and stacked floors put several spans in a cell.
+static int sweepCapacity(const rcCompactHeightfield& chf, const int borderSize)
+{
+	int most = rcMax(chf.width, chf.height);
+	for (int y = borderSize; y < chf.height - borderSize; ++y)
+	{
+		int spans = 0;
+		for (int x = borderSize; x < chf.width - borderSize; ++x)
+			spans += (int)chf.cells[x + y*chf.width].count;
+		most = rcMax(most, spans);
+	}
+	return most + 1;
+}
+
 /// @par
 /// 
 /// Non-null regions will consist of connected, non-overlapping walkable spans that form a single contour.
@@ -1368,7 +1382,7 @@ bool rcBuildRegionsMonotone(rcContext* ctx, rcCompactHeightfield& chf,
 	}
 	memset(srcReg,0,sizeof(unsigned short)*chf.spanCount);
 
-	const int nsweeps = rcMax(chf.width,chf.height);
+	const int nsweeps = sweepCapacity(chf, borderSize);
 	rcScopedDelete<rcSweepSpan> sweeps((rcSweepSpan*)rcAlloc(sizeof(rcSweepSpan)*nsweeps, RC_ALLOC_TEMP));
 	if (!sweeps)
 	{
@@ -1677,7 +1691,7 @@ bool rcBuildLayerRegions(rcContext* ctx, rcCompactHeightfield& chf,
 	}
 	memset(srcReg,0,sizeof(unsigned short)*chf.spanCount);
 	
-	const int nsweeps = rcMax(chf.width,chf.height);
+	const int nsweeps = sweepCapacity(chf, borderSize);
 	rcScopedDelete<rcSweepSpan> sweeps((rcSweepSpan*)rcAlloc(sizeof(rcSweepSpan)*nsweeps, RC_ALLOC_TEMP));
 	if (!sweeps)
 	{
