@@ -98,19 +98,19 @@ namespace Lumina
         NODISCARD ECS::FEntity FindSelectedEntity(CWorld* World) const;
         NODISCARD bool GetEditorView(CWorld* World, FVector3& OutLocation, FVector3& OutRotation) const;
 
-        NODISCARD CSequenceTrack_Transform* FindTransformTrack(int32 BindingIndex) const;
-        CSequenceTrack_Transform* FindOrCreateTransformTrack(int32 BindingIndex);
+        NODISCARD SSequenceTrack_Transform* FindTransformTrack(int32 BindingIndex) const;
+        SSequenceTrack_Transform* FindOrCreateTransformTrack(int32 BindingIndex);
         void KeyTransform(CWorld* World, int32 BindingIndex);
         void KeyFromView(CWorld* World, int32 BindingIndex);
         void AddCameraFromView(CWorld* World);
         void DeleteSelectedKey(CWorld* World);
 
-        NODISCARD CSequenceTrack_CameraCut* FindCameraCutTrack() const;
-        CSequenceTrack_CameraCut* FindOrCreateCameraCutTrack();
+        NODISCARD SSequenceTrack_CameraCut* FindCameraCutTrack() const;
+        SSequenceTrack_CameraCut* FindOrCreateCameraCutTrack();
         void AddCameraCutAtPlayhead(CWorld* World);
 
-        CSequenceTrack* AddTrackOfClass(CWorld* World, CClass* Class, int32 BindingIndex);
-        void KeyTrackAtPlayhead(CWorld* World, CSequenceTrack* Track);
+        void AddTrackOfType(CWorld* World, CStruct* Type, int32 BindingIndex);
+        void KeyTrackAtPlayhead(CWorld* World, FSequenceTrack* Track);
         void RemoveTrack(CWorld* World, int32 TrackIndex);
 
         void SetPreviewCameras(CWorld* World, bool bPreview);
@@ -120,7 +120,7 @@ namespace Lumina
         TVector<FAutoKeyPose>           AutoKeyWatch;
 
         TUniquePtr<FPropertyTable>      Details;
-        CObject*                        DetailsTarget = nullptr;
+        const void*                     DetailsTarget = nullptr;
 
         FString                         LastFiredEvent;
         double                          LastFiredEventTime = 0.0;

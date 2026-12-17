@@ -40,13 +40,13 @@ namespace MCPSequenceToolsTestsInternal
             ExpectSucceeded("sequence.add_camera_cut", FStringView(Format(R"({{"Sequence":"{}","Camera":"{}","Start":{},"End":{}}})", Guid, Camera, Start, End)));
         }
 
-        template<std::derived_from<CSequenceTrack> T>
+        template<std::derived_from<SSequenceTrack> T>
         TVector<T*> TracksOf()
         {
             TVector<T*> Found;
-            for (const TStrongObjectPtr<CSequenceTrack>& Track : Sequence->Tracks)
+            for (FSequenceTrack& Track : Sequence->Tracks)
             {
-                if (T* Typed = Cast<T>(Track.Get()))
+                if (T* Typed = TrackCast<T>(Track))
                 {
                     Found.Add(Typed);
                 }
@@ -79,17 +79,17 @@ TEST_F(MCPSequenceToolsTest, RemovingAMiddleBindingRenumbersAndDropsWhatPointedA
     ASSERT_EQ(Sequence->Bindings.Num(), 2);
     EXPECT_EQ(Sequence->Bindings[1].Name, FName("C"));
 
-    const TVector<CSequenceTrack_Transform*> Transforms = TracksOf<CSequenceTrack_Transform>();
+    const TVector<SSequenceTrack_Transform*> Transforms = TracksOf<SSequenceTrack_Transform>();
     ASSERT_EQ(Transforms.Num(), 1);
     EXPECT_EQ(Transforms[0]->BindingIndex, 1);
 
-    const TVector<CSequenceTrack_LookAt*> LookAts = TracksOf<CSequenceTrack_LookAt>();
+    const TVector<SSequenceTrack_LookAt*> LookAts = TracksOf<SSequenceTrack_LookAt>();
     ASSERT_EQ(LookAts.Num(), 2);
     EXPECT_EQ(LookAts[0]->BindingIndex, 0);
     EXPECT_EQ(LookAts[0]->TargetBindingIndex, Constants::kIndexNone);
     EXPECT_EQ(LookAts[1]->TargetBindingIndex, 1);
 
-    const TVector<CSequenceTrack_CameraCut*> CutTracks = TracksOf<CSequenceTrack_CameraCut>();
+    const TVector<SSequenceTrack_CameraCut*> CutTracks = TracksOf<SSequenceTrack_CameraCut>();
     ASSERT_EQ(CutTracks.Num(), 1);
     ASSERT_EQ(CutTracks[0]->Cuts.Num(), 1);
     EXPECT_EQ(CutTracks[0]->Cuts[0].BindingIndex, 1);

@@ -68,7 +68,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_Transform::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_Transform::Evaluate(const FSequenceEvalContext& Context) const
     {
         const ECS::FEntity Entity = Context.Resolve(BindingIndex);
         if (Entity == ECS::NullEntity || Context.World == nullptr || !Context.World->IsValidEntity(Entity))
@@ -101,7 +101,7 @@ namespace Lumina
         ECS::Utils::SetEntityLocalTransformIfChanged(Context.World->GetEntityRegistry(), Entity, Local);
     }
 
-    int32 CSequenceTrack_CameraCut::FindCutAt(float Time) const
+    int32 SSequenceTrack_CameraCut::FindCutAt(float Time) const
     {
         for (int32 i = 0; i < Cuts.Num(); ++i)
         {
@@ -115,7 +115,7 @@ namespace Lumina
         return Constants::kIndexNone;
     }
 
-    void CSequenceTrack_CameraCut::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_CameraCut::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.World == nullptr)
         {
@@ -148,7 +148,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_Event::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_Event::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.Instance == nullptr)
         {
@@ -203,7 +203,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_Property::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_Property::Evaluate(const FSequenceEvalContext& Context) const
     {
         const ECS::FEntity Entity = Context.Resolve(BindingIndex);
         if (Entity == ECS::NullEntity || Context.World == nullptr || !Context.World->IsValidEntity(Entity) || PropertyPath.IsEmpty())
@@ -257,7 +257,7 @@ namespace Lumina
         Ops->Patch(Registry, Entity);
     }
 
-    bool CSequenceTrack_Property::SampleValue(CWorld* World, ECS::FEntity Entity, float& OutValue) const
+    bool SSequenceTrack_Property::SampleValue(CWorld* World, ECS::FEntity Entity, float& OutValue) const
     {
         if (World == nullptr || Entity == ECS::NullEntity || !World->IsValidEntity(Entity) || PropertyPath.IsEmpty())
         {
@@ -289,7 +289,7 @@ namespace Lumina
         return true;
     }
 
-    void CSequenceTrack_Audio::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_Audio::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.Instance == nullptr)
         {
@@ -365,7 +365,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_Audio::OnRelease(FSequenceInstance& Instance, CWorld* World) const
+    void SSequenceTrack_Audio::OnRelease(FSequenceInstance& Instance, CWorld* World) const
     {
         for (int32 Index = 0; Index < Instance.Sounds.Num();)
         {
@@ -379,7 +379,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_CameraShake::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_CameraShake::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.Instance == nullptr || Context.World == nullptr)
         {
@@ -428,7 +428,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_CameraShake::OnRelease(FSequenceInstance& Instance, CWorld* World) const
+    void SSequenceTrack_CameraShake::OnRelease(FSequenceInstance& Instance, CWorld* World) const
     {
         for (int32 Index = 0; Index < Instance.Shakes.Num();)
         {
@@ -445,7 +445,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_Fade::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_Fade::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.Instance == nullptr)
         {
@@ -460,7 +460,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_TimeDilation::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_TimeDilation::Evaluate(const FSequenceEvalContext& Context) const
     {
         if (Context.World != nullptr)
         {
@@ -468,7 +468,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_TimeDilation::OnRelease(FSequenceInstance& Instance, CWorld* World) const
+    void SSequenceTrack_TimeDilation::OnRelease(FSequenceInstance& Instance, CWorld* World) const
     {
         if (World != nullptr)
         {
@@ -476,7 +476,7 @@ namespace Lumina
         }
     }
 
-    void CSequenceTrack_LookAt::Evaluate(const FSequenceEvalContext& Context) const
+    void SSequenceTrack_LookAt::Evaluate(const FSequenceEvalContext& Context) const
     {
         const ECS::FEntity Entity = Context.Resolve(BindingIndex);
         if (Context.World == nullptr || Entity == ECS::NullEntity || !Context.World->IsValidEntity(Entity))
@@ -620,11 +620,11 @@ namespace Lumina
         {
             if (BoundSequence != nullptr)
             {
-                for (const TStrongObjectPtr<CSequenceTrack>& Track : BoundSequence->Tracks)
+                for (const FSequenceTrack& Track : BoundSequence->Tracks)
                 {
-                    if (Track.IsValid())
+                    if (const SSequenceTrack* Released = Track.Get())
                     {
-                        Track->OnRelease(*this, World);
+                        Released->OnRelease(*this, World);
                     }
                 }
             }
@@ -728,21 +728,21 @@ namespace Lumina
     void CSequence::Evaluate(const FSequenceEvalContext& Context) const
     {
         // Tracks run in their declared order, so a look-at aims from where the transform put the camera and cuts read both.
-        TInlineVector<const CSequenceTrack*, 64> Ordered;
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Tracks)
+        TInlineVector<const SSequenceTrack*, 64> Ordered;
+        for (const FSequenceTrack& Track : Tracks)
         {
-            if (Track.IsValid() && Track->bEnabled)
+            if (const SSequenceTrack* Enabled = Track.Get(); Enabled != nullptr && Enabled->bEnabled)
             {
-                Ordered.Add(Track.Get());
+                Ordered.Add(Enabled);
             }
         }
 
-        Algo::StableSort(Ordered.begin(), Ordered.end(), [](const CSequenceTrack* A, const CSequenceTrack* B)
+        Algo::StableSort(Ordered.begin(), Ordered.end(), [](const SSequenceTrack* A, const SSequenceTrack* B)
         {
             return A->GetEvaluationOrder() < B->GetEvaluationOrder();
         });
 
-        for (const CSequenceTrack* Track : Ordered)
+        for (const SSequenceTrack* Track : Ordered)
         {
             Track->Evaluate(Context);
         }

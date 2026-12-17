@@ -28,21 +28,22 @@ using namespace Lumina;
 
 namespace
 {
-    // Two tracks open in a matrix, with Source A spreading BindingIndex to B, plus C waiting to stand in for one of them.
+    // Two sequences open in a matrix, with Source A spreading FrameRate to B, plus C waiting to stand in for one of them.
     struct FMatrixFixture
     {
         explicit FMatrixFixture(const char* PackagePath)
         {
             RegisterPendingTypes();
+            CSequence::StaticClass()->GetDefaultObject();
             CPackage* Package = CPackage::CreatePackage(PackagePath);
-            A = NewObjectUnowned<CSequenceTrack_Event>(Package, "A");
-            B = NewObjectUnowned<CSequenceTrack_Event>(Package, "B");
-            C = NewObjectUnowned<CSequenceTrack_Event>(Package, "C");
-            Property = CSequenceTrack_Event::StaticClass()->GetProperty("BindingIndex");
+            A = NewObjectUnowned<CSequence>(Package, "A");
+            B = NewObjectUnowned<CSequence>(Package, "B");
+            C = NewObjectUnowned<CSequence>(Package, "C");
+            Property = CSequence::StaticClass()->GetProperty("FrameRate");
 
-            Tool = MakeUnique<FPropertyMatrixTool>(nullptr, TVector<FGuid>{ A->GetGUID(), B->GetGUID() });
+            Tool = MakeUnique<FPropertyMatrixTool>(nullptr, TVector<FGuid>{});
             FPropertyMatrixTestAccess::BeginEdit(*Tool, { A, B }, A, Property);
-            A->BindingIndex = 7;
+            A->FrameRate = 7;
         }
 
         void Remap(CObject* From, CObject* To)
@@ -50,9 +51,9 @@ namespace
             Tool->VisitObjectReferences([From, To](CObject* Object) { return Object == From ? To : Object; });
         }
 
-        CSequenceTrack_Event*           A = nullptr;
-        CSequenceTrack_Event*           B = nullptr;
-        CSequenceTrack_Event*           C = nullptr;
+        CSequence*                      A = nullptr;
+        CSequence*                      B = nullptr;
+        CSequence*                      C = nullptr;
         FProperty*                      Property = nullptr;
         TUniquePtr<FPropertyMatrixTool> Tool;
     };
@@ -69,8 +70,8 @@ TEST(PropertyMatrix, ReinstancedTargetReceivesTheSpreadInsteadOfTheOldObject)
 
     FPropertyMatrixTestAccess::SpreadEdit(*Matrix.Tool);
     FPropertyMatrixTestAccess::FinishEdit(*Matrix.Tool);
-    EXPECT_EQ(Matrix.C->BindingIndex, 7);
-    EXPECT_EQ(Matrix.B->BindingIndex, Constants::kIndexNone);
+    EXPECT_EQ(Matrix.C->FrameRate, 7);
+    EXPECT_EQ(Matrix.B->FrameRate, 30);
     EXPECT_TRUE(FPropertyMatrixTestAccess::CanUndo(*Matrix.Tool));
 }
 
@@ -85,7 +86,7 @@ TEST(PropertyMatrix, NulledTargetLeavesTheEdit)
 
     FPropertyMatrixTestAccess::SpreadEdit(*Matrix.Tool);
     FPropertyMatrixTestAccess::FinishEdit(*Matrix.Tool);
-    EXPECT_EQ(Matrix.B->BindingIndex, Constants::kIndexNone);
+    EXPECT_EQ(Matrix.B->FrameRate, 30);
     EXPECT_TRUE(FPropertyMatrixTestAccess::CanUndo(*Matrix.Tool));
 }
 
@@ -94,11 +95,11 @@ TEST(PropertyMatrix, NulledSourceRollsTheEditBack)
     FMatrixFixture Matrix("/PropertyMatrix/NullSource");
     ASSERT_NE(Matrix.Property, nullptr);
     FPropertyMatrixTestAccess::SpreadEdit(*Matrix.Tool);
-    ASSERT_EQ(Matrix.B->BindingIndex, 7);
+    ASSERT_EQ(Matrix.B->FrameRate, 7);
 
     Matrix.Remap(Matrix.A, nullptr);
     EXPECT_FALSE(FPropertyMatrixTestAccess::IsEditing(*Matrix.Tool));
-    EXPECT_EQ(Matrix.B->BindingIndex, Constants::kIndexNone);
+    EXPECT_EQ(Matrix.B->FrameRate, 30);
     EXPECT_FALSE(FPropertyMatrixTestAccess::IsRecording(*Matrix.Tool));
 
     FPropertyMatrixTestAccess::SpreadEdit(*Matrix.Tool);

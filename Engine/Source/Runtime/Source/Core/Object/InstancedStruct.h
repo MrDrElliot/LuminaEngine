@@ -103,6 +103,9 @@ namespace Lumina
         T* GetMutable() { return FInstancedStruct::GetMutablePtr<T>(); }
         const T* Get() const { return FInstancedStruct::GetPtr<T>(); }
 
+        T* operator->() { return GetMutable(); }
+        const T* operator->() const { return Get(); }
+
         // The compile-time base struct every assignable value must derive from.
         static CStruct* StaticBaseStruct() { return T::StaticStruct(); }
     };

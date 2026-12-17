@@ -1259,8 +1259,16 @@ namespace Lumina::Reflection::Visitor
 			ReflectField(Context, Type, Cursor);
 		}
 		break;
+		case(CXCursor_Destructor):
+		{
+			// A vtable pointer is layout the reflector does not see, so the type cannot be mirrored by value.
+			Type->bHasUnreflectedFields |= clang_CXXMethod_isVirtual(Cursor) != 0;
+		}
+		break;
 		case(CXCursor_CXXMethod):
 		{
+			Type->bHasUnreflectedFields |= clang_CXXMethod_isVirtual(Cursor) != 0;
+
 			std::string Specifiers;
 			if (!ClangUtils::TryGetAnnotation(Cursor, "lumina.function:", Specifiers))
 			{

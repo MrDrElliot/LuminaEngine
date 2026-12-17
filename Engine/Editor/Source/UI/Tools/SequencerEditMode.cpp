@@ -159,19 +159,19 @@ namespace Lumina::SequencerEditModeInternal
         }
     }
 
-    void RefreshTangents(CSequenceTrack_Transform* Track)
+    void RefreshTangents(SSequenceTrack_Transform* Track)
     {
         ForEachInlineCurve(Track, [](SKeyedCurve& Curve) { Curve.ComputeAutoTangents(); });
     }
 
-    bool HasTransformKeyAt(const CSequenceTrack_Transform* Track, float Time)
+    bool HasTransformKeyAt(const SSequenceTrack_Transform* Track, float Time)
     {
         bool bFound = false;
         ForEachInlineCurve(Track, [&](const SKeyedCurve& Curve) { bFound |= HasKeyNear(Curve, Time); });
         return bFound;
     }
 
-    void MoveTransformKeys(CSequenceTrack_Transform* Track, float FromTime, float ToTime)
+    void MoveTransformKeys(SSequenceTrack_Transform* Track, float FromTime, float ToTime)
     {
         ForEachInlineCurve(Track, [&](SKeyedCurve& Curve)
         {
@@ -185,7 +185,7 @@ namespace Lumina::SequencerEditModeInternal
         });
     }
 
-    void DeleteTransformKeys(CSequenceTrack_Transform* Track, float AtTime)
+    void DeleteTransformKeys(SSequenceTrack_Transform* Track, float AtTime)
     {
         ForEachInlineCurve(Track, [&](SKeyedCurve& Curve)
         {
@@ -201,7 +201,7 @@ namespace Lumina::SequencerEditModeInternal
     }
 
     // Tangents are zero on a linear key, and a zero-slope Hermite is not the arc the mode is chosen for.
-    void SetTransformKeyInterp(CSequenceTrack_Transform* Track, float AtTime, ECurveInterpMode Mode)
+    void SetTransformKeyInterp(SSequenceTrack_Transform* Track, float AtTime, ECurveInterpMode Mode)
     {
         ForEachInlineCurve(Track, [&](SKeyedCurve& Curve)
         {
@@ -215,7 +215,7 @@ namespace Lumina::SequencerEditModeInternal
     }
 
     // Read from Location.X, since the nine channels are keyed and retimed as a unit.
-    ECurveInterpMode GetTransformKeyInterp(const CSequenceTrack_Transform* Track, float AtTime)
+    ECurveInterpMode GetTransformKeyInterp(const SSequenceTrack_Transform* Track, float AtTime)
     {
         if (Track == nullptr)
         {
@@ -227,43 +227,43 @@ namespace Lumina::SequencerEditModeInternal
         return KeyItr != Keys.end() ? KeyItr->InterpMode : ECurveInterpMode::Linear;
     }
 
-    const SKeyedCurve* FindCurve(const CSequenceTrack* Track)
+    const SKeyedCurve* FindCurve(const FSequenceTrack* Track)
     {
-        if (const CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track))        { return &Property->Curve.Curve; }
-        if (const CSequenceTrack_Fade* Fade = Cast<CSequenceTrack_Fade>(Track))                    { return &Fade->Amount.Curve; }
-        if (const CSequenceTrack_TimeDilation* Dilation = Cast<CSequenceTrack_TimeDilation>(Track)) { return &Dilation->Scale.Curve; }
-        if (const CSequenceTrack_LookAt* LookAt = Cast<CSequenceTrack_LookAt>(Track))              { return &LookAt->Weight.Curve; }
-        if (const CSequenceTrack_CameraShake* Shake = Cast<CSequenceTrack_CameraShake>(Track))     { return &Shake->Intensity.Curve; }
+        if (const SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track))        { return &Property->Curve.Curve; }
+        if (const SSequenceTrack_Fade* Fade = TrackCast<SSequenceTrack_Fade>(Track))                    { return &Fade->Amount.Curve; }
+        if (const SSequenceTrack_TimeDilation* Dilation = TrackCast<SSequenceTrack_TimeDilation>(Track)) { return &Dilation->Scale.Curve; }
+        if (const SSequenceTrack_LookAt* LookAt = TrackCast<SSequenceTrack_LookAt>(Track))              { return &LookAt->Weight.Curve; }
+        if (const SSequenceTrack_CameraShake* Shake = TrackCast<SSequenceTrack_CameraShake>(Track))     { return &Shake->Intensity.Curve; }
         return nullptr;
     }
 
-    SKeyedCurve* FindCurve(CSequenceTrack* Track)
+    SKeyedCurve* FindCurve(FSequenceTrack* Track)
     {
-        return const_cast<SKeyedCurve*>(FindCurve(static_cast<const CSequenceTrack*>(Track)));
+        return const_cast<SKeyedCurve*>(FindCurve(static_cast<const FSequenceTrack*>(Track)));
     }
 
-    float RestingValue(const CSequenceTrack* Track)
+    float RestingValue(const FSequenceTrack* Track)
     {
-        return Track->IsA<CSequenceTrack_Fade>() ? 0.0f : 1.0f;
+        return (TrackCast<SSequenceTrack_Fade>(Track) != nullptr) ? 0.0f : 1.0f;
     }
 
-    int32 KeyCount(const CSequenceTrack* Track)
+    int32 KeyCount(const FSequenceTrack* Track)
     {
         if (const SKeyedCurve* Curve = FindCurve(Track))                            { return Curve->NumKeys(); }
-        if (const CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track)) { return Events->Keys.Num(); }
-        if (const CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track))  { return Audio->Clips.Num(); }
+        if (const SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track)) { return Events->Keys.Num(); }
+        if (const SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track))  { return Audio->Clips.Num(); }
         return 0;
     }
 
-    float KeyTime(const CSequenceTrack* Track, int32 Index)
+    float KeyTime(const FSequenceTrack* Track, int32 Index)
     {
         if (const SKeyedCurve* Curve = FindCurve(Track))                            { return Curve->Keys[Index].Time; }
-        if (const CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track)) { return Events->Keys[Index].Time; }
-        if (const CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track))  { return Audio->Clips[Index].StartTime; }
+        if (const SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track)) { return Events->Keys[Index].Time; }
+        if (const SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track))  { return Audio->Clips[Index].StartTime; }
         return 0.0f;
     }
 
-    int32 RetimeKey(CSequenceTrack* Track, int32 Index, float NewTime)
+    int32 RetimeKey(FSequenceTrack* Track, int32 Index, float NewTime)
     {
         if (SKeyedCurve* Curve = FindCurve(Track))
         {
@@ -276,7 +276,7 @@ namespace Lumina::SequencerEditModeInternal
             Curve->ComputeAutoTangents();
             return Landed;
         }
-        if (CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track))
+        if (SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track))
         {
             SSequenceEventKey Moved = Events->Keys[Index];
             Moved.Time = NewTime;
@@ -286,14 +286,14 @@ namespace Lumina::SequencerEditModeInternal
             Events->Keys.Insert(Moved, Landed);
             return Landed;
         }
-        if (CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track))
+        if (SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track))
         {
             Audio->Clips[Index].StartTime = NewTime;
         }
         return Index;
     }
 
-    void RemoveKey(CSequenceTrack* Track, int32 Index)
+    void RemoveKey(FSequenceTrack* Track, int32 Index)
     {
         if (Index < 0 || Index >= KeyCount(Track))
         {
@@ -305,28 +305,28 @@ namespace Lumina::SequencerEditModeInternal
             Curve->RemoveKey(Index);
             Curve->ComputeAutoTangents();
         }
-        else if (CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track))
+        else if (SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track))
         {
             Events->Keys.RemoveAt(Index);
         }
-        else if (CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track))
+        else if (SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track))
         {
             Audio->Clips.RemoveAt(Index);
         }
     }
 
-    FStringView RowLabel(const CSequenceTrack* Track)
+    FStringView RowLabel(const FSequenceTrack* Track)
     {
-        if (const CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track))
+        if (const SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track))
         {
             return Property->PropertyPath.IsEmpty() ? FStringView("Property (unset)") : FStringView(*Property->PropertyPath, Property->PropertyPath.Len());
         }
-        return Track->GetTrackDisplayName();
+        return (*Track)->GetTrackDisplayName();
     }
 
-    bool IsGenericRowTrack(const CSequenceTrack* Track)
+    bool IsGenericRowTrack(const FSequenceTrack* Track)
     {
-        return Track != nullptr && !Track->IsA<CSequenceTrack_Transform>() && !Track->IsA<CSequenceTrack_CameraCut>();
+        return Track != nullptr && Track->IsValid() && TrackCast<SSequenceTrack_Transform>(Track) == nullptr && TrackCast<SSequenceTrack_CameraCut>(Track) == nullptr;
     }
 
     void GatherTimelineRows(const CSequence* Sequence, TVector<FTimelineRow>& OutRows)
@@ -342,8 +342,8 @@ namespace Lumina::SequencerEditModeInternal
             OutRows.Emplace(BindingIndex, Constants::kIndexNone);
             for (int32 TrackIndex = 0; TrackIndex < TrackCount; ++TrackIndex)
             {
-                const CSequenceTrack* Track = Sequence->Tracks[TrackIndex].Get();
-                if (IsGenericRowTrack(Track) && Track->BindingIndex == BindingIndex)
+                const FSequenceTrack* Track = &Sequence->Tracks[TrackIndex];
+                if (IsGenericRowTrack(Track) && (*Track)->BindingIndex == BindingIndex)
                 {
                     OutRows.Emplace(BindingIndex, TrackIndex);
                 }
@@ -352,8 +352,8 @@ namespace Lumina::SequencerEditModeInternal
 
         for (int32 TrackIndex = 0; TrackIndex < TrackCount; ++TrackIndex)
         {
-            const CSequenceTrack* Track = Sequence->Tracks[TrackIndex].Get();
-            if (IsGenericRowTrack(Track) && (Track->BindingIndex < 0 || Track->BindingIndex >= BindingCount))
+            const FSequenceTrack* Track = &Sequence->Tracks[TrackIndex];
+            if (IsGenericRowTrack(Track) && ((*Track)->BindingIndex < 0 || (*Track)->BindingIndex >= BindingCount))
             {
                 OutRows.Emplace(Constants::kIndexNone, TrackIndex);
             }
@@ -469,14 +469,6 @@ namespace Lumina
         CSequence* Edited = static_cast<CSequence*>(Object);
         Edited->GetClass()->SerializeProperties(Ar, Edited);
 
-        // A restore reads the Tracks list first, so this loop meets the tracks in the order they were written.
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Edited->Tracks)
-        {
-            if (Track.IsValid())
-            {
-                Track->GetClass()->SerializeProperties(Ar, Track.Get());
-            }
-        }
     }
 
     void FSequencerEditMode::BeginDragEdit(const char* Name)
@@ -962,21 +954,21 @@ namespace Lumina
         struct FTrackChoice
         {
             const char* Label;
-            CClass*     Class;
+            CStruct*    Type;
             bool        bNeedsBinding;
             const char* Tooltip;
         };
 
         const FTrackChoice Choices[] =
         {
-            { LE_ICON_AXIS_ARROW " Transform",  CSequenceTrack_Transform::StaticClass(),    true,  "Keys the binding's location, rotation and scale." },
-            { LE_ICON_TUNE " Property",         CSequenceTrack_Property::StaticClass(),     true,  "A curve on one number of one component, such as a camera's FOV or a light's intensity." },
-            { LE_ICON_EYE " Look At",           CSequenceTrack_LookAt::StaticClass(),       true,  "Aims the binding at another binding or a fixed point, and can pull focus onto it." },
-            { LE_ICON_FLAG " Events",           CSequenceTrack_Event::StaticClass(),        false, "Named moments gameplay reacts to." },
-            { LE_ICON_MUSIC " Audio",           CSequenceTrack_Audio::StaticClass(),        false, "Music and sounds started on cue." },
-            { LE_ICON_CIRCLE_HALF_FULL " Fade", CSequenceTrack_Fade::StaticClass(),         false, "Fades the whole picture to a color." },
-            { LE_ICON_TIMER " Time Dilation",   CSequenceTrack_TimeDilation::StaticClass(), false, "Slow motion while the edit keeps real time." },
-            { LE_ICON_VIBRATE " Camera Shake",  CSequenceTrack_CameraShake::StaticClass(),  false, "A handheld drift over whichever camera is live." },
+            { LE_ICON_AXIS_ARROW " Transform",  SSequenceTrack_Transform::StaticStruct(),    true,  "Keys the binding's location, rotation and scale." },
+            { LE_ICON_TUNE " Property",         SSequenceTrack_Property::StaticStruct(),     true,  "A curve on one number of one component, such as a camera's FOV or a light's intensity." },
+            { LE_ICON_EYE " Look At",           SSequenceTrack_LookAt::StaticStruct(),       true,  "Aims the binding at another binding or a fixed point, and can pull focus onto it." },
+            { LE_ICON_FLAG " Events",           SSequenceTrack_Event::StaticStruct(),        false, "Named moments gameplay reacts to." },
+            { LE_ICON_MUSIC " Audio",           SSequenceTrack_Audio::StaticStruct(),        false, "Music and sounds started on cue." },
+            { LE_ICON_CIRCLE_HALF_FULL " Fade", SSequenceTrack_Fade::StaticStruct(),         false, "Fades the whole picture to a color." },
+            { LE_ICON_TIMER " Time Dilation",   SSequenceTrack_TimeDilation::StaticStruct(), false, "Slow motion while the edit keeps real time." },
+            { LE_ICON_VIBRATE " Camera Shake",  SSequenceTrack_CameraShake::StaticStruct(),  false, "A handheld drift over whichever camera is live." },
         };
 
         for (const FTrackChoice& Choice : Choices)
@@ -984,7 +976,7 @@ namespace Lumina
             const bool bDisabled = Choice.bNeedsBinding && SelectedBinding == Constants::kIndexNone;
             if (ImGui::MenuItem(Choice.Label, nullptr, false, !bDisabled))
             {
-                EditSequence("Add Sequence Track", [&] { AddTrackOfClass(World, Choice.Class, Choice.bNeedsBinding ? SelectedBinding : Constants::kIndexNone); });
+                EditSequence("Add Sequence Track", [&] { AddTrackOfType(World, Choice.Type, Choice.bNeedsBinding ? SelectedBinding : Constants::kIndexNone); });
             }
             ImGuiX::TextTooltip("{}", bDisabled ? "Select a binding first." : Choice.Tooltip);
         }
@@ -1154,7 +1146,7 @@ namespace Lumina
         DrawList->AddLine(ImVec2(ViewLeft, RowY), ImVec2(ViewLeft, RowMax.y), ColGridMajor);
         DrawList->AddText(ImVec2(Left + 10.0f, RowY + 5.0f), IM_COL32(255, 205, 130, 235), LE_ICON_MOVIE_OPEN "  Camera Cuts");
 
-        CSequenceTrack_CameraCut* Track = FindCameraCutTrack();
+        SSequenceTrack_CameraCut* Track = FindCameraCutTrack();
         if (Track == nullptr)
         {
             return;
@@ -1300,7 +1292,7 @@ namespace Lumina
             ImGui::OpenPopup("##BindingContext");
         }
 
-        const CSequenceTrack_Transform* Transform = FindTransformTrack(BindingIndex);
+        const SSequenceTrack_Transform* Transform = FindTransformTrack(BindingIndex);
         if (Transform == nullptr)
         {
             return;
@@ -1346,7 +1338,8 @@ namespace Lumina
     {
         using namespace SequencerEditModeInternal;
 
-        CSequenceTrack* Track = Sequence->Tracks[TrackIndex].Get();
+        FSequenceTrack* Track = &Sequence->Tracks[TrackIndex];
+        const SSequenceTrack& Base = *Track->Get();
 
         const float Left = ViewLeft - LabelWidth;
         const ImVec2 RowMin(Left, RowY);
@@ -1357,17 +1350,17 @@ namespace Lumina
         DrawList->AddRectFilled(RowMin, RowMax, PickRowColor(bSelected, bHovered, RowIndex));
         DrawList->AddLine(ImVec2(ViewLeft, RowY), ImVec2(ViewLeft, RowMax.y), ColGridMajor);
 
-        const FVector4 Tint = Track->GetTrackColor();
-        const float Alpha = Track->bEnabled ? 1.0f : 0.35f;
+        const FVector4 Tint = Base.GetTrackColor();
+        const float Alpha = Base.bEnabled ? 1.0f : 0.35f;
         const ImU32 TintColor = ImGui::ColorConvertFloat4ToU32(ImVec4(Tint.x, Tint.y, Tint.z, Alpha));
         const ImU32 TintFaint = ImGui::ColorConvertFloat4ToU32(ImVec4(Tint.x, Tint.y, Tint.z, 0.28f * Alpha));
 
-        const float Indent = Track->BindingIndex != Constants::kIndexNone ? 24.0f : 10.0f;
+        const float Indent = Base.BindingIndex != Constants::kIndexNone ? 24.0f : 10.0f;
         DrawList->AddRectFilled(ImVec2(Left + Indent - 7.0f, RowY + 6.0f), ImVec2(Left + Indent - 3.0f, RowMax.y - 6.0f), TintColor, 1.0f);
 
         const FStringView Label = RowLabel(Track);
         DrawList->PushClipRect(RowMin, ImVec2(ViewLeft - 4.0f, RowMax.y), true);
-        DrawList->AddText(ImVec2(Left + Indent, RowY + 5.0f), Track->bEnabled ? (bSelected ? ColText : ColTextDim) : ColTextOff, Label.GetData(), Label.GetData() + Label.Len());
+        DrawList->AddText(ImVec2(Left + Indent, RowY + 5.0f), Base.bEnabled ? (bSelected ? ColText : ColTextDim) : ColTextOff, Label.GetData(), Label.GetData() + Label.Len());
         DrawList->PopClipRect();
 
         if (bHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left) && !bDraggingTrackKey)
@@ -1418,7 +1411,7 @@ namespace Lumina
             const ImU32 Fill = bKeySelected ? ColKeySelected : TintColor;
             float HitRight = X + 6.0f;
 
-            if (const CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track))
+            if (const SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track))
             {
                 const char* Name = *Events->Keys[KeyIndex].Name;
                 DrawList->AddLine(ImVec2(X, RowY + 3.0f), ImVec2(X, RowMax.y - 3.0f), Fill, 2.0f);
@@ -1426,7 +1419,7 @@ namespace Lumina
                 DrawList->AddText(ImVec2(X + 11.0f, RowY + 5.0f), ColText, Name);
                 HitRight = X + 11.0f + ImGui::CalcTextSize(Name).x;
             }
-            else if (const CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track))
+            else if (const SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track))
             {
                 const SSequenceAudioClip& Clip = Audio->Clips[KeyIndex];
                 const char* Name = Clip.Sound.IsValid() ? *Clip.Sound->GetName() : "<no sound>";
@@ -1475,7 +1468,7 @@ namespace Lumina
 
         if (bDraggingKey)
         {
-            CSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding);
+            SSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding);
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || Track == nullptr)
             {
                 bDraggingKey = false;
@@ -1492,7 +1485,7 @@ namespace Lumina
 
         if (bDraggingTrackKey)
         {
-            CSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? Sequence->Tracks[SelectedTrack].Get() : nullptr;
+            FSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? &Sequence->Tracks[SelectedTrack] : nullptr;
             if (!ImGui::IsMouseDown(ImGuiMouseButton_Left) || Track == nullptr || SelectedTrackKey < 0 || SelectedTrackKey >= KeyCount(Track))
             {
                 bDraggingTrackKey = false;
@@ -1538,7 +1531,7 @@ namespace Lumina
 
         if (ImGui::BeginPopup("##KeyContext"))
         {
-            CSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding);
+            SSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding);
 
             // The mode belongs to the key it leaves, so this shapes the segment from here to the next key.
             if (Track != nullptr && ImGui::BeginMenu(LE_ICON_VECTOR_CURVE " Interpolation"))
@@ -1570,15 +1563,15 @@ namespace Lumina
     {
         using namespace SequencerEditModeInternal;
 
-        CSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? Sequence->Tracks[SelectedTrack].Get() : nullptr;
+        FSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? &Sequence->Tracks[SelectedTrack] : nullptr;
 
         if (ImGui::BeginPopup("##TrackContext"))
         {
             if (Track != nullptr)
             {
-                if (ImGui::MenuItem(Track->bEnabled ? LE_ICON_EYE_OFF " Disable" : LE_ICON_EYE " Enable"))
+                if (ImGui::MenuItem((*Track)->bEnabled ? LE_ICON_EYE_OFF " Disable" : LE_ICON_EYE " Enable"))
                 {
-                    EditSequence("Toggle Sequence Track", [&] { Track->bEnabled = !Track->bEnabled; });
+                    EditSequence("Toggle Sequence Track", [&] { (*Track)->bEnabled = !(*Track)->bEnabled; });
                     CommitEdit(World);
                 }
 
@@ -1587,7 +1580,7 @@ namespace Lumina
                     KeyTrackAtPlayhead(World, Track);
                 }
 
-                if (CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track); Events != nullptr && ImGui::MenuItem(LE_ICON_FLAG " Add Event At Playhead"))
+                if (SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track); Events != nullptr && ImGui::MenuItem(LE_ICON_FLAG " Add Event At Playhead"))
                 {
                     EditSequence("Add Sequence Event", [&]
                     {
@@ -1599,7 +1592,7 @@ namespace Lumina
                     MarkSequenceDirty();
                 }
 
-                if (CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track); Audio != nullptr && ImGui::MenuItem(LE_ICON_MUSIC " Add Clip At Playhead"))
+                if (SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track); Audio != nullptr && ImGui::MenuItem(LE_ICON_MUSIC " Add Clip At Playhead"))
                 {
                     EditSequence("Add Audio Clip", [&] { Audio->Clips.EmplaceGetRef().StartTime = Sequence->SnapToFrame(PlayTime); });
                     SelectedTrackKey = Audio->Clips.Num() - 1;
@@ -1647,7 +1640,7 @@ namespace Lumina
     {
         using namespace SequencerEditModeInternal;
 
-        CSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? Sequence->Tracks[SelectedTrack].Get() : nullptr;
+        FSequenceTrack* Track = SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num() ? &Sequence->Tracks[SelectedTrack] : nullptr;
         if (Track == nullptr)
         {
             Details.reset();
@@ -1675,7 +1668,7 @@ namespace Lumina
             ImGui::SameLine();
             ImGui::TextDisabled("at %.2fs", Selected.Time);
         }
-        else if (CSequenceTrack_Event* Events = Cast<CSequenceTrack_Event>(Track); Events != nullptr && SelectedTrackKey >= 0 && SelectedTrackKey < Events->Keys.Num())
+        else if (SSequenceTrack_Event* Events = TrackCast<SSequenceTrack_Event>(Track); Events != nullptr && SelectedTrackKey >= 0 && SelectedTrackKey < Events->Keys.Num())
         {
             SSequenceEventKey& Selected = Events->Keys[SelectedTrackKey];
 
@@ -1702,7 +1695,7 @@ namespace Lumina
                 bChanged = true;
             }
         }
-        else if (CSequenceTrack_Audio* Audio = Cast<CSequenceTrack_Audio>(Track); Audio != nullptr && SelectedTrackKey >= 0 && SelectedTrackKey < Audio->Clips.Num())
+        else if (SSequenceTrack_Audio* Audio = TrackCast<SSequenceTrack_Audio>(Track); Audio != nullptr && SelectedTrackKey >= 0 && SelectedTrackKey < Audio->Clips.Num())
         {
             SSequenceAudioClip& Clip = Audio->Clips[SelectedTrackKey];
 
@@ -1734,13 +1727,14 @@ namespace Lumina
             }
         }
 
-        if (DetailsTarget != Track || !Details)
+        // Keyed by the instance's memory, which a vector grow or an undo moves out from under the table.
+        if (DetailsTarget != Track->GetMemory() || !Details)
         {
-            Details = MakeUnique<FPropertyTable>(static_cast<CObject*>(Track));
+            Details = MakeUnique<FPropertyTable>(Track->GetMutableMemory(), Track->GetScriptStruct());
             Details->SetShowSearchBar(false);
             Details->SetStartEditCallback([this](const FPropertyChangedEvent&) { BeginDragEdit("Edit Sequence Track"); });
             Details->SetPostEditCallback([this](const FPropertyChangedEvent&) { bDetailsEdited = true; });
-            DetailsTarget = Track;
+            DetailsTarget = Track->GetMemory();
             bDetailsEdited = false;
         }
         Details->DrawTree();
@@ -1762,21 +1756,21 @@ namespace Lumina
             return;
         }
 
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Sequence->Tracks)
+        for (const FSequenceTrack& Track : Sequence->Tracks)
         {
             if (!Track.IsValid())
             {
                 continue;
             }
 
-            if (const CSequenceTrack_Transform* Transform = Cast<CSequenceTrack_Transform>(Track.Get()))
+            if (const SSequenceTrack_Transform* Transform = TrackCast<SSequenceTrack_Transform>(Track))
             {
                 for (const SCurveKey& Key : Transform->Location.X.Resolve().Keys)
                 {
                     OutTimes.Add(Key.Time);
                 }
             }
-            else if (const CSequenceTrack_CameraCut* Cuts = Cast<CSequenceTrack_CameraCut>(Track.Get()))
+            else if (const SSequenceTrack_CameraCut* Cuts = TrackCast<SSequenceTrack_CameraCut>(Track))
             {
                 for (const SSequenceCameraCut& Cut : Cuts->Cuts)
                 {
@@ -1786,10 +1780,10 @@ namespace Lumina
             }
             else
             {
-                const int32 Count = SequencerEditModeInternal::KeyCount(Track.Get());
+                const int32 Count = SequencerEditModeInternal::KeyCount(&Track);
                 for (int32 Index = 0; Index < Count; ++Index)
                 {
-                    OutTimes.Add(SequencerEditModeInternal::KeyTime(Track.Get(), Index));
+                    OutTimes.Add(SequencerEditModeInternal::KeyTime(&Track, Index));
                 }
             }
         }
@@ -1922,10 +1916,10 @@ namespace Lumina
         // Spawned entities belong to this binding, so normal teardown destroys them before it disappears.
         ReleaseBindings(World);
 
-        TVector<TStrongObjectPtr<CSequenceTrack>> Kept;
+        TVector<FSequenceTrack> Kept;
         Kept.Reserve(Sequence->Tracks.Num());
 
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Sequence->Tracks)
+        for (FSequenceTrack& Track : Sequence->Tracks)
         {
             if (!Track.IsValid() || Track->BindingIndex == BindingIndex)
             {
@@ -1937,7 +1931,7 @@ namespace Lumina
                 --Track->BindingIndex;
             }
 
-            if (CSequenceTrack_LookAt* LookAt = Cast<CSequenceTrack_LookAt>(Track.Get()))
+            if (SSequenceTrack_LookAt* LookAt = TrackCast<SSequenceTrack_LookAt>(Track))
             {
                 if (LookAt->TargetBindingIndex == BindingIndex)
                 {
@@ -1948,7 +1942,7 @@ namespace Lumina
                     --LookAt->TargetBindingIndex;
                 }
             }
-            else if (CSequenceTrack_CameraCut* Cuts = Cast<CSequenceTrack_CameraCut>(Track.Get()))
+            else if (SSequenceTrack_CameraCut* Cuts = TrackCast<SSequenceTrack_CameraCut>(Track))
             {
                 TVector<SSequenceCameraCut> KeptCuts;
                 KeptCuts.Reserve(Cuts->Cuts.Num());
@@ -1971,7 +1965,7 @@ namespace Lumina
                 Cuts->Cuts = Move(KeptCuts);
             }
 
-            Kept.Add(Track);
+            Kept.Add(Move(Track));
         }
 
         Sequence->Tracks = Move(Kept);
@@ -1982,18 +1976,18 @@ namespace Lumina
         BindToWorld(World);
     }
 
-    CSequenceTrack_Transform* FSequencerEditMode::FindTransformTrack(int32 BindingIndex) const
+    SSequenceTrack_Transform* FSequencerEditMode::FindTransformTrack(int32 BindingIndex) const
     {
         if (!Sequence.IsValid() || BindingIndex == Constants::kIndexNone)
         {
             return nullptr;
         }
 
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Sequence->Tracks)
+        for (FSequenceTrack& Track : Sequence->Tracks)
         {
             if (Track.IsValid() && Track->BindingIndex == BindingIndex)
             {
-                if (CSequenceTrack_Transform* Transform = Cast<CSequenceTrack_Transform>(Track.Get()))
+                if (SSequenceTrack_Transform* Transform = TrackCast<SSequenceTrack_Transform>(Track))
                 {
                     return Transform;
                 }
@@ -2003,24 +1997,21 @@ namespace Lumina
         return nullptr;
     }
 
-    CSequenceTrack_Transform* FSequencerEditMode::FindOrCreateTransformTrack(int32 BindingIndex)
+    SSequenceTrack_Transform* FSequencerEditMode::FindOrCreateTransformTrack(int32 BindingIndex)
     {
-        if (CSequenceTrack_Transform* Existing = FindTransformTrack(BindingIndex))
+        if (SSequenceTrack_Transform* Existing = FindTransformTrack(BindingIndex))
         {
             return Existing;
         }
 
-        // Outered to the sequence's package so the track is an export and survives a save.
-        TStrongObjectPtr<CSequenceTrack_Transform> Created = NewObject<CSequenceTrack_Transform>(Sequence->GetPackage(), "TransformTrack");
-        Created->BindingIndex = BindingIndex;
+        SSequenceTrack_Transform& Created = Sequence->Tracks.AddDefaultedGetRef().InitializeAs<SSequenceTrack_Transform>();
+        Created.BindingIndex = BindingIndex;
 
         // Keying is the usual way a track gets made, and a track that drives nothing is a trap.
-        Created->Location.bEnabled = true;
-        Created->Rotation.bEnabled = true;
-        Created->Scale.bEnabled = true;
-
-        Sequence->Tracks.Add(Created);
-        return Created.Get();
+        Created.Location.bEnabled = true;
+        Created.Rotation.bEnabled = true;
+        Created.Scale.bEnabled = true;
+        return &Created;
     }
 
     void FSequencerEditMode::KeyTransform(CWorld* World, int32 BindingIndex)
@@ -2045,7 +2036,7 @@ namespace Lumina
 
         EditSequence("Key Transform", [&]
         {
-            CSequenceTrack_Transform* Track = FindOrCreateTransformTrack(BindingIndex);
+            SSequenceTrack_Transform* Track = FindOrCreateTransformTrack(BindingIndex);
             const float Time = Sequence->SnapToFrame(PlayTime);
 
             SequencerEditModeInternal::KeyVector(Track->Location, Time, Transform->GetLocation(), false);
@@ -2088,7 +2079,7 @@ namespace Lumina
 
         EditSequence("Key From View", [&]
         {
-            CSequenceTrack_Transform* Track = FindOrCreateTransformTrack(BindingIndex);
+            SSequenceTrack_Transform* Track = FindOrCreateTransformTrack(BindingIndex);
             const float Time = Sequence->SnapToFrame(PlayTime);
 
             Track->Location.bEnabled = true;
@@ -2142,7 +2133,7 @@ namespace Lumina
 
         if (SelectedKeyBinding != Constants::kIndexNone)
         {
-            if (CSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding))
+            if (SSequenceTrack_Transform* Track = FindTransformTrack(SelectedKeyBinding))
             {
                 EditSequence("Delete Sequence Key", [&] { SequencerEditModeInternal::DeleteTransformKeys(Track, SelectedKeyTime); });
                 CommitEdit(World);
@@ -2153,7 +2144,7 @@ namespace Lumina
 
         if (SelectedTrackKey != Constants::kIndexNone && SelectedTrack >= 0 && SelectedTrack < Sequence->Tracks.Num())
         {
-            if (CSequenceTrack* Track = Sequence->Tracks[SelectedTrack].Get())
+            if (FSequenceTrack* Track = &Sequence->Tracks[SelectedTrack])
             {
                 EditSequence("Delete Sequence Key", [&] { SequencerEditModeInternal::RemoveKey(Track, SelectedTrackKey); });
                 CommitEdit(World);
@@ -2162,16 +2153,16 @@ namespace Lumina
         }
     }
 
-    CSequenceTrack_CameraCut* FSequencerEditMode::FindCameraCutTrack() const
+    SSequenceTrack_CameraCut* FSequencerEditMode::FindCameraCutTrack() const
     {
         if (!Sequence.IsValid())
         {
             return nullptr;
         }
 
-        for (const TStrongObjectPtr<CSequenceTrack>& Track : Sequence->Tracks)
+        for (FSequenceTrack& Track : Sequence->Tracks)
         {
-            if (CSequenceTrack_CameraCut* Cut = Track.IsValid() ? Cast<CSequenceTrack_CameraCut>(Track.Get()) : nullptr)
+            if (SSequenceTrack_CameraCut* Cut = TrackCast<SSequenceTrack_CameraCut>(Track))
             {
                 return Cut;
             }
@@ -2180,17 +2171,15 @@ namespace Lumina
         return nullptr;
     }
 
-    CSequenceTrack_CameraCut* FSequencerEditMode::FindOrCreateCameraCutTrack()
+    SSequenceTrack_CameraCut* FSequencerEditMode::FindOrCreateCameraCutTrack()
     {
-        if (CSequenceTrack_CameraCut* Existing = FindCameraCutTrack())
+        if (SSequenceTrack_CameraCut* Existing = FindCameraCutTrack())
         {
             return Existing;
         }
 
         // Cuts are one exclusive choice over time, so a second track would just fight for the same slot.
-        TStrongObjectPtr<CSequenceTrack_CameraCut> Created = NewObject<CSequenceTrack_CameraCut>(Sequence->GetPackage(), "CameraCutTrack");
-        Sequence->Tracks.Add(Created);
-        return Created.Get();
+        return &Sequence->Tracks.AddDefaultedGetRef().InitializeAs<SSequenceTrack_CameraCut>();
     }
 
     void FSequencerEditMode::AddCameraCutAtPlayhead(CWorld* World)
@@ -2214,7 +2203,7 @@ namespace Lumina
 
         EditSequence("Add Camera Cut", [&]
         {
-            CSequenceTrack_CameraCut* Track = FindOrCreateCameraCutTrack();
+            SSequenceTrack_CameraCut* Track = FindOrCreateCameraCutTrack();
 
             SSequenceCameraCut& Cut = Track->Cuts.EmplaceGetRef();
             Cut.BindingIndex = SelectedBinding;
@@ -2232,26 +2221,26 @@ namespace Lumina
         CommitEdit(World);
     }
 
-    CSequenceTrack* FSequencerEditMode::AddTrackOfClass(CWorld* World, CClass* Class, int32 BindingIndex)
+    void FSequencerEditMode::AddTrackOfType(CWorld* World, CStruct* Type, int32 BindingIndex)
     {
         if (!Sequence.IsValid())
         {
-            return nullptr;
+            return;
         }
 
-        if (Class == CSequenceTrack_Transform::StaticClass())
+        if (Type == SSequenceTrack_Transform::StaticStruct())
         {
-            CSequenceTrack_Transform* Transform = FindOrCreateTransformTrack(BindingIndex);
+            FindOrCreateTransformTrack(BindingIndex);
             MarkSequenceDirty();
-            return Transform;
+            return;
         }
 
-        // Outered to the sequence's package so the track is an export and survives a save.
-        TStrongObjectPtr<CSequenceTrack> Track = NewObject<CSequenceTrack>(Class, Sequence->GetPackage());
+        FSequenceTrack& Track = Sequence->Tracks.AddDefaultedGetRef();
+        Track.InitializeAs(Type);
         Track->BindingIndex = BindingIndex;
 
         // A camera's lens is what a property track drives most, so a camera binding starts on its FOV.
-        if (CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track.Get()))
+        if (SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track))
         {
             const ECS::FEntity Entity = BindingIndex >= 0 && BindingIndex < Instance.BoundEntities.Num() ? Instance.BoundEntities[BindingIndex] : ECS::NullEntity;
             if (Entity != ECS::NullEntity && World != nullptr && World->IsValidEntity(Entity) && World->TryGetComponent<SCameraComponent>(Entity) != nullptr)
@@ -2261,19 +2250,17 @@ namespace Lumina
             }
         }
 
-        Sequence->Tracks.Add(Track);
         SelectedTrack = Sequence->Tracks.Num() - 1;
         SelectedTrackKey = Constants::kIndexNone;
         MarkSequenceDirty();
 
-        if (SequencerEditModeInternal::FindCurve(Track.Get()) != nullptr)
+        if (SequencerEditModeInternal::FindCurve(&Track) != nullptr)
         {
-            KeyTrackAtPlayhead(World, Track.Get());
+            KeyTrackAtPlayhead(World, &Track);
         }
-        return Track.Get();
     }
 
-    void FSequencerEditMode::KeyTrackAtPlayhead(CWorld* World, CSequenceTrack* Track)
+    void FSequencerEditMode::KeyTrackAtPlayhead(CWorld* World, FSequenceTrack* Track)
     {
         SKeyedCurve* Curve = SequencerEditModeInternal::FindCurve(Track);
         if (Curve == nullptr)
@@ -2285,7 +2272,7 @@ namespace Lumina
         float Value = Curve->NumKeys() > 0 ? Curve->Evaluate(Time) : SequencerEditModeInternal::RestingValue(Track);
 
         // A property keys what the entity holds now, so posing it in the details panel and keying is the workflow.
-        if (const CSequenceTrack_Property* Property = Cast<CSequenceTrack_Property>(Track))
+        if (const SSequenceTrack_Property* Property = TrackCast<SSequenceTrack_Property>(Track))
         {
             const int32 Binding = Property->BindingIndex;
             if (Binding >= 0 && Binding < Instance.BoundEntities.Num())
@@ -2300,7 +2287,7 @@ namespace Lumina
             Curve->Keys[Index].InterpMode = ECurveInterpMode::Cubic;
             Curve->ComputeAutoTangents();
 
-            SelectedTrack = Algo::IndexOfIf(Sequence->Tracks, [Track](const TStrongObjectPtr<CSequenceTrack>& Other) { return Other.Get() == Track; });
+            SelectedTrack = Algo::IndexOfIf(Sequence->Tracks, [Track](const FSequenceTrack& Other) { return &Other == Track; });
             SelectedTrackKey = Index;
         });
         CommitEdit(World);
