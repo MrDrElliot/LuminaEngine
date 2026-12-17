@@ -559,7 +559,7 @@ namespace Lumina
             return NewData;
         }
 
-        // Low priority, so the frame's own jobs run first.
+        // Background, since a thread waiting on its own jobs helps every other band and would take a whole build into its frame.
         TSharedPtr<FDynamicMeshBuildJob> SpawnBuild(TSharedPtr<FDynamicMeshBuildData> Data, const FMeshBuildOptions& Options, bool bUpload, bool bKeepCPUMeshletData,
                                                     bool bKeepSettleSource)
         {
@@ -571,7 +571,7 @@ namespace Lumina
 
             TSharedPtr<FDynamicMeshBuildJob> Job = MakeShared<FDynamicMeshBuildJob>();
             Job->SourceTriangles = Data->Indices.Num() / 3;
-            Jobs::Spawn(Jobs::EJobPriority::Low,
+            Jobs::Spawn(Jobs::EJobPriority::Background,
                 [](TSharedPtr<FDynamicMeshBuildJob> Target, TSharedPtr<FDynamicMeshBuildData> Source, FMeshBuildOptions InOptions, bool bInUpload, bool bInKeepCPU,
                    bool bInKeepSettle) -> Jobs::TTask<void>
                 {

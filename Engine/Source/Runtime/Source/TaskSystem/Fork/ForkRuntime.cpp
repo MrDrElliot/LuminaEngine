@@ -105,6 +105,8 @@ namespace Lumina::Jobs
             uint32   SlotIndex  = kNoSlot;
             uint32   Generation = 0;
             uint32   TaskDepth  = 0;
+            // The band of the frame this thread is running, which caps the roots it starts.
+            EJobPriority RunningBand = EJobPriority::High;
             bool     bWorker    = false;
             bool     bOwnsExternalSlot = false;
 
@@ -449,9 +451,12 @@ namespace Lumina::Jobs
             {
                 Hooks.SegmentBegin(Context.SlotIndex, Found.bInjected);
             }
+            const EJobPriority OuterBand = Context.RunningBand;
+            Context.RunningBand = Found.Frame->Band;
             ++Context.TaskDepth;
             Found.Frame->Handle.resume();
             --Context.TaskDepth;
+            Context.RunningBand = OuterBand;
             if (Hooks.SegmentEnd != nullptr)
             {
                 Hooks.SegmentEnd(Context.SlotIndex);
@@ -673,7 +678,8 @@ namespace Lumina::Jobs
             Context.AllocStack = Context.Stack;
             Root.Stack = Stack;
             Root.Kind  = EFrameKind::Root;
-            Root.Band  = Band;
+            // Work started inside a job is never more urgent than that job, so a waiting thread does not take a background job's pieces.
+            Root.Band  = static_cast<EJobPriority>(Math::Max(static_cast<uint32>(Band), static_cast<uint32>(Context.RunningBand)));
         }
 
         // Floors keep this wait off the outer task's continuations, and the swapped stack keeps the outer frames intact.
@@ -744,9 +750,12 @@ namespace Lumina::Jobs
             std::atomic<uint32> Done{0};
             Root.Root.Done = &Done;
             AdoptStack(Context, Root.Stack);
+            const EJobPriority OuterBand = Context.RunningBand;
+            Context.RunningBand = Root.Band;
             ++Context.TaskDepth;
             Root.Handle.resume();
             --Context.TaskDepth;
+            Context.RunningBand = OuterBand;
 
             const auto IsDone = [](const void* Word) { return static_cast<const std::atomic<uint32>*>(Word)->load(std::memory_order_acquire) != 0; };
             HelpLoop(Context, IsDone, &Done, Done, BandLimit);

@@ -209,6 +209,21 @@ namespace
         co_await Jobs::Call(Jobs::ForEach(kAssistProbeCount, [Probe](uint32) { Probe->Run(); }, 1));
     }
 
+    // Each piece busy-waits a little, so the split outlasts the foreground wait it must stay away from.
+    Jobs::TTask<void> ProbeParallelFor(FAssistProbe* Probe)
+    {
+        Jobs::ParallelFor(kAssistProbeCount, [Probe](uint32)
+        {
+            const double Until = PlatformTime::Seconds() + 0.0001;
+            while (PlatformTime::Seconds() < Until)
+            {
+                PlatformTime::YieldThread();
+            }
+            Probe->Run();
+        }, 1);
+        co_return;
+    }
+
     bool WaitForCount(const std::atomic<uint32>& Counter, uint32 Target, double TimeoutSeconds)
     {
         const double Deadline = PlatformTime::Seconds() + TimeoutSeconds;
@@ -729,6 +744,28 @@ TEST(TaskSystem, Priority_BackgroundIsNeverRunByAForegroundWait)
     Releaser.join();
 
     EXPECT_EQ(Probe.RanOnWaitingThread.load(), 0u);
+    EXPECT_TRUE(WaitForCount(Probe.RanTotal, kAssistProbeCount, 10.0));
+    Jobs::WaitForSpawned();
+    EXPECT_EQ(Probe.RanOnWaitingThread.load(), 0u);
+}
+
+TEST(TaskSystem, Priority_ParallelForInsideABackgroundJobIsNeverRunByAForegroundWait)
+{
+    FAssistProbe Probe;
+    Probe.WaitingThread = std::this_thread::get_id();
+
+    Jobs::Spawn(Jobs::EJobPriority::Background, &ProbeParallelFor, &Probe);
+
+    Jobs::FTaskEvent Gate;
+    FThread Releaser([&Gate]
+    {
+        PlatformTime::SleepMilliseconds(50);
+        Gate.Signal();
+        Jobs::ReleaseThreadSlot();
+    });
+    Gate.Wait();
+    Releaser.join();
+
     EXPECT_TRUE(WaitForCount(Probe.RanTotal, kAssistProbeCount, 10.0));
     Jobs::WaitForSpawned();
     EXPECT_EQ(Probe.RanOnWaitingThread.load(), 0u);

@@ -580,7 +580,8 @@ namespace Lumina
 
             const FVector2 Min = GetTileMin(*State.Rules, Want.Key);
             const float MinViewDistance = GetBandStart(State, Want.Key.Band);
-            Jobs::Spawn(Jobs::EJobPriority::Low, [](TSharedPtr<FBuild> Target, TSharedPtr<const Forest::FRules> TileRules, FVector2 TileMin, float NearestView) -> Jobs::TTask<void>
+            // Background, so a game thread waiting on its own jobs never scatters a whole tile inside its frame.
+            Jobs::Spawn(Jobs::EJobPriority::Background, [](TSharedPtr<FBuild> Target, TSharedPtr<const Forest::FRules> TileRules, FVector2 TileMin, float NearestView) -> Jobs::TTask<void>
             {
                 if (!Target->bCanceled.load(std::memory_order_relaxed))
                 {
