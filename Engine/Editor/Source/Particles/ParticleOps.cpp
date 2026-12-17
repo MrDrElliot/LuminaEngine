@@ -206,19 +206,8 @@ namespace Lumina::ParticleOps
         TVector<CClass*> Types;
         CClass* BaseClass = CParticleModule::StaticClass();
 
-        ForEachObject([&](CObjectBase* Object, int32)
+        BaseClass->ForEachSubclass([&](CClass* Class)
         {
-            if (Object == nullptr || !Object->IsA<CClass>())
-            {
-                return;
-            }
-
-            CClass* Class = static_cast<CClass*>(Object);
-            if (Class == BaseClass || !Class->IsChildOf(BaseClass))
-            {
-                return;
-            }
-
             // The CDO carries every label and is the only way to ask whether the class wants listing.
             CParticleModule* CDO = Class->GetDefaultObject<CParticleModule>();
             if (CDO != nullptr && CDO->IsPaletteVisible())

@@ -86,17 +86,10 @@ namespace Lumina::WorldSubsystems
     {
         CClass* BaseClass = CWorldSubsystem::StaticClass();
 
-        // Collected before anything is built, because creating a CDO or an instance mutates the object array.
         TVector<CClass*> Candidates;
-        ForEachObject([&](CObjectBase* Object, int32)
+        BaseClass->ForEachSubclass([&](CClass* Class)
         {
-            if (Object == nullptr || !Object->IsA<CClass>())
-            {
-                return;
-            }
-
-            CClass* Class = static_cast<CClass*>(Object);
-            if (Class != BaseClass && Class->IsChildOf(BaseClass) && Class->CanInstantiate() && !AlreadyPresent(Out, Class))
+            if (!AlreadyPresent(Out, Class))
             {
                 Candidates.Add(Class);
             }

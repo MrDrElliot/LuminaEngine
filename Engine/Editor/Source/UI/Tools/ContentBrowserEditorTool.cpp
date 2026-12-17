@@ -1299,7 +1299,7 @@ namespace Lumina
                     {
                         if (CObject* Resident = FindObject<CObject>(TileAsset->AssetGUID))
                         {
-                            TilePainter = FAssetTilePainterRegistry::Get().Find(Resident->GetClass());
+                            TilePainter = FThumbnailManager::Get().FindTilePainter(Resident->GetClass());
                             if (TilePainter != nullptr)
                             {
                                 PainterAsset = Resident;
@@ -1411,7 +1411,7 @@ namespace Lumina
             const bool bActionHeld = ImGui::GetActiveID() == ImGui::GetID(ContentBrowserEditorToolInternal::kTileActionId);
             if (TileAsset != nullptr && (bMouseOverTile || bActionHeld || TilePreview.IsActiveFor(TileAsset->AssetGUID)))
             {
-                if (const FAssetTileAction* Action = FAssetTilePainterRegistry::Get().FindAction(FindObject<CClass>(TileAsset->AssetClass)))
+                if (const FAssetTileAction* Action = FThumbnailManager::Get().FindTileAction(FindObject<CClass>(TileAsset->AssetClass)))
                 {
                     const bool bActive = TilePreview.IsActiveFor(TileAsset->AssetGUID);
                     if (ContentBrowserEditorToolInternal::DrawTileActionButton(*DrawList, BodyMin, BodyMax, bActive ? Action->ActiveIcon : Action->Icon))

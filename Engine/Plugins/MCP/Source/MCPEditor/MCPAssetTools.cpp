@@ -921,13 +921,13 @@ namespace Lumina
             List(Class, Factory);
 
             // A factory for a base such as CDataAsset also makes every subclass, script ones included.
-            for (TObjectIterator<CClass> It; It; ++It)
+            Class->ForEachSubclass([&](CClass* Subclass)
             {
-                if (*It != Class && (*It)->IsChildOf(Class) && CFactory::FindFactory(*It) == Factory)
+                if (CFactory::FindFactory(Subclass) == Factory)
                 {
-                    List(*It, Factory);
+                    List(Subclass, Factory);
                 }
-            }
+            });
         }
 
         return {};

@@ -36,30 +36,14 @@ namespace Lumina
     {
         CClass* NodeBase = CEdGraphNode::StaticClass();
 
-        // GetDefaultObject allocates objects, so the walk collects before it resolves.
+        // NotPlaceable marks family bases and the root nodes a graph creates itself.
         TVector<CClass*> Candidates;
-        ForEachObject([&](CObjectBase* Object, int32)
+        NodeBase->ForEachSubclass([&Candidates](CClass* Class)
         {
-            if (Object == nullptr || !Object->IsA<CClass>())
+            if (!Class->HasMeta("NotPlaceable"))
             {
-                return;
+                Candidates.Add(Class);
             }
-
-            CClass* Class = static_cast<CClass*>(Object);
-
-            // IsChildOf is reflexive, so the base itself has to be excluded by hand.
-            if (Class == NodeBase || !Class->IsChildOf(NodeBase))
-            {
-                return;
-            }
-
-            // Family bases and graph-created root nodes, which is class metadata rather than a virtual.
-            if (Class->HasMeta("NotPlaceable") || !Class->CanInstantiate())
-            {
-                return;
-            }
-
-            Candidates.Add(Class);
         });
 
         THashSet<CClass*> Supported;

@@ -534,37 +534,11 @@ namespace Lumina
 
     namespace EntitySystems
     {
-        void ForEachSystemClass(TFunctionRef<void(CClass*)> Visitor)
-        {
-            CClass* BaseClass = CEntitySystem::StaticClass();
-
-            // Collected before anything is visited, because creating a CDO mutates the object array.
-            TVector<CClass*> Classes;
-            ForEachObject([&](CObjectBase* Object, int32)
-            {
-                if (Object == nullptr || !Object->IsA<CClass>())
-                {
-                    return;
-                }
-
-                CClass* Class = static_cast<CClass*>(Object);
-                if (Class != BaseClass && Class->IsChildOf(BaseClass) && Class->CanInstantiate())
-                {
-                    Classes.Add(Class);
-                }
-            });
-
-            for (CClass* Class : Classes)
-            {
-                Visitor(Class);
-            }
-        }
-
         int32 CreateMissing(CWorld& World, const THashSet<FName>& Disabled, TVector<TStrongObjectPtr<CEntitySystem>>& Out)
         {
             const int32 FirstNew = Out.Num();
 
-            ForEachSystemClass([&](CClass* Class)
+            CEntitySystem::StaticClass()->ForEachSubclass([&](CClass* Class)
             {
                 if (Disabled.Contains(Class->GetName()) != 0 || EntitySystemInternal::AlreadyPresent(Out, Class))
                 {

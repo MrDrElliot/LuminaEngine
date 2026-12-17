@@ -3,6 +3,7 @@
 #include "ThumbnailManager.h"
 #include "ThumbnailUtils.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "AI/StateTree/StateTree.h"
 #include "Assets/AssetTypes/Audio/SoundBase.h"
 #include "Assets/AssetTypes/Curve/CurveAsset.h"
 #include "Audio/AudioGlobals.h"
@@ -17,58 +18,6 @@
 
 namespace Lumina
 {
-    FAssetTilePainterRegistry& FAssetTilePainterRegistry::Get()
-    {
-        static FAssetTilePainterRegistry Instance;
-        return Instance;
-    }
-
-    void FAssetTilePainterRegistry::Register(CClass* AssetClass, FAssetTilePainterFn Painter)
-    {
-        if (AssetClass == nullptr || !Painter)
-        {
-            return;
-        }
-        Painters.Add(AssetClass, std::move(Painter));
-    }
-
-    void FAssetTilePainterRegistry::RegisterAction(CClass* AssetClass, FAssetTileAction Action)
-    {
-        if (AssetClass == nullptr || !Action.Start)
-        {
-            return;
-        }
-        Actions.Add(AssetClass, std::move(Action));
-    }
-
-    namespace
-    {
-        // Most-derived first, matching the editor-tool registry, so a subclass can override its base.
-        template<typename TValue>
-        TValue* FindInClassHierarchy(THashMap<CClass*, TValue>& Map, CClass* AssetClass)
-        {
-            for (CClass* Current = AssetClass; Current != nullptr; Current = Cast<CClass>(Current->GetSuperStruct()))
-            {
-                auto It = Map.Find(Current);
-                if (It != nullptr)
-                {
-                    return &(*It);
-                }
-            }
-            return nullptr;
-        }
-    }
-
-    FAssetTilePainterFn* FAssetTilePainterRegistry::Find(CClass* AssetClass)
-    {
-        return FindInClassHierarchy(Painters, AssetClass);
-    }
-
-    const FAssetTileAction* FAssetTilePainterRegistry::FindAction(CClass* AssetClass)
-    {
-        return FindInClassHierarchy(Actions, AssetClass);
-    }
-
     void FAssetTilePreviewSlot::Request(const FAssetTileAction& InAction, const FAssetData& InAsset)
     {
         Stop();
@@ -228,6 +177,23 @@ namespace Lumina
                 Out.KeyY[i] = ToNormalizedY(Curve.Keys[i].Value);
             }
         }
+        // The compiled states as indented bars, the way the editor's outline lays them out.
+        void PaintStateTreeTile(CObject* Asset, ImDrawList& DrawList, const ImVec2& Min, const ImVec2& Max)
+        {
+            const TSharedPtr<const FStateTreeRuntime> Runtime = static_cast<CStateTree*>(Asset)->GetRuntime();
+            const float Padding = (Max.x - Min.x) * 0.12f;
+            const float RowHeight = (Max.y - Min.y - Padding * 2.0f) / 8.0f;
+            const float Indent = RowHeight * 0.8f;
+            for (int32 Index = 0; Runtime != nullptr && Index < Math::Min(Runtime->States.Num(), 8); ++Index)
+            {
+                const FStateTreeRuntimeState& State = Runtime->States[Index];
+                const ImVec4 Color = State.Kind == EStateTreeStateKind::State ? EditorColors::Accent() : State.Kind == EStateTreeStateKind::Group ? EditorColors::AccentAlt() : EditorColors::Warning();
+                const ImVec2 BarMin(Min.x + Padding + State.Depth * Indent, Min.y + Padding + Index * RowHeight);
+                const ImVec2 BarMax(Max.x - Padding, BarMin.y + RowHeight * 0.7f);
+                DrawList.AddRectFilled(BarMin, BarMax, EditorColors::U32(EditorColors::WithAlpha(Color, 0.75f)), RowHeight * 0.25f);
+            }
+        }
+
 
         void PaintCurveTile(CObject* Asset, ImDrawList& DrawList, const ImVec2& Min, const ImVec2& Max)
         {
@@ -405,9 +371,11 @@ namespace Lumina
     {
         void RegisterBuiltin()
         {
-            FAssetTilePainterRegistry::Get().Register(CCurveAsset::StaticClass(), &PaintCurveTile);
-            FAssetTilePainterRegistry::Get().RegisterAction(CSoundBase::StaticClass(), FAssetTileAction{ LE_ICON_PLAY, LE_ICON_STOP, &StartSoundPreview });
-            FThumbnailManager::Get().RegisterThumbnailPainter(CCurveAsset::StaticClass(), &PaintCurveThumbnail);
+            FThumbnailManager& Thumbnails = FThumbnailManager::Get();
+            Thumbnails.RegisterTilePainter(CCurveAsset::StaticClass(), &PaintCurveTile);
+            Thumbnails.RegisterTilePainter(CStateTree::StaticClass(), &PaintStateTreeTile);
+            Thumbnails.RegisterTileAction(CSoundBase::StaticClass(), FAssetTileAction{ LE_ICON_PLAY, LE_ICON_STOP, &StartSoundPreview });
+            Thumbnails.RegisterThumbnailPainter(CCurveAsset::StaticClass(), &PaintCurveThumbnail);
         }
     }
 }

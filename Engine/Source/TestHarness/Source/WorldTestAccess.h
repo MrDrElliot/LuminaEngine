@@ -86,7 +86,7 @@ namespace Lumina
         static THashSet<FName> AllSystemsExcept(TSpan<const FName> Kept)
         {
             THashSet<FName> Disabled;
-            EntitySystems::ForEachSystemClass([&](CClass* Class)
+            CEntitySystem::StaticClass()->ForEachSubclass([&](CClass* Class)
             {
                 if (!Algo::Contains(Kept, Class->GetName()))
                 {

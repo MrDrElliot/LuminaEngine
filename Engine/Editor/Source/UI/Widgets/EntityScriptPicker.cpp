@@ -62,12 +62,11 @@ namespace Lumina::EntityScriptPicker
         Out.Reset();
         const FScriptSourceIndex SourceIndex;
 
-        for (TObjectIterator<CClass> It; It; ++It)
+        CEntityScript::StaticClass()->ForEachSubclass([&](CClass* Class)
         {
-            CClass* Class = *It;
             if (!IsAttachableScriptClass(Class))
             {
-                continue;
+                return;
             }
 
             const FString FullName = Class->GetName().ToString();
@@ -101,7 +100,7 @@ namespace Lumina::EntityScriptPicker
             {
                 Item.Tooltip = Lumina::Format("{}\n{}", Class->GetMeta("ToolTip"), Item.Tooltip);
             }
-        }
+        });
     }
 
     CClass* FindScriptClassForSource(FStringView VirtualPath)

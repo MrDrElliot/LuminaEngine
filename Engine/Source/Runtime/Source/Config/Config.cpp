@@ -64,21 +64,8 @@ namespace Lumina
     {
         CClass* BaseClass = CDeveloperSettings::StaticClass();
 
-        // Collect candidates first; creating CDOs/snapshots mutates the object array.
         TVector<CClass*> Candidates;
-        ForEachObject([&](CObjectBase* Object, int32)
-        {
-            if (Object == nullptr || !Object->IsA<CClass>())
-            {
-                return;
-            }
-
-            CClass* Class = static_cast<CClass*>(Object);
-            if (Class != BaseClass && Class->IsChildOf(BaseClass))
-            {
-                Candidates.Add(Class);
-            }
-        });
+        BaseClass->ForEachSubclass([&Candidates](CClass* Class) { Candidates.Add(Class); });
 
         // 1) Discover + snapshot pristine code defaults for any class not seen yet.
         for (CClass* Class : Candidates)

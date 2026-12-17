@@ -234,9 +234,6 @@ namespace Lumina
         // Runs OnStartup on every system that has not had it yet.
         RUNTIME_API void StartupPending(const SSystemContext& Context, TVector<TStrongObjectPtr<CEntitySystem>>& Systems);
 
-        // Every system class in the process, for the editor's system list. Includes disabled ones.
-        RUNTIME_API void ForEachSystemClass(TFunctionRef<void(CClass*)> Visitor);
-
         // Runs OnTeardown on each and empties the list.
         RUNTIME_API void DestroyAll(const SSystemContext& Context, TVector<TStrongObjectPtr<CEntitySystem>>& Systems);
 

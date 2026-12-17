@@ -181,14 +181,14 @@ namespace Lumina::Agent
         TVector<CClass*> Found;
         {
             FReadScopeLock Lock(ToolsMutex);
-            for (TObjectIterator<CClass> It; It; ++It)
+            // Already registered, so calling this again after more modules load adds only their toolsets.
+            CAgentToolset::StaticClass()->ForEachSubclass([&](CClass* Class)
             {
-                // Already registered, so calling this again after more modules load adds only their toolsets.
-                if (*It != CAgentToolset::StaticClass() && (*It)->IsChildOf(CAgentToolset::StaticClass()) && !Toolsets.Contains(ToolsetNameOf(**It)))
+                if (!Toolsets.Contains(ToolsetNameOf(*Class)))
                 {
-                    Found.Add(*It);
+                    Found.Add(Class);
                 }
-            }
+            });
         }
 
         int32 Registered = 0;

@@ -2343,7 +2343,7 @@ namespace Lumina
     {
         Out.Reset();
 
-        EntitySystems::ForEachSystemClass([&](CClass* Class)
+        CEntitySystem::StaticClass()->ForEachSubclass([&](CClass* Class)
         {
             CEntitySystem* Described = Class->GetDefaultObject<CEntitySystem>();
             if (Described == nullptr || !Described->ShouldCreate())

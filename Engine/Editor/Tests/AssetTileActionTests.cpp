@@ -53,14 +53,14 @@ TEST(AssetTileActions, ADerivedClassFindsTheActionOnItsBase)
     RegisterPendingTypes();
 
     FFakePreview Fake;
-    FAssetTilePainterRegistry Registry;
-    Registry.RegisterAction(CSoundBase::StaticClass(), MakeFakeAction(Fake));
+    FThumbnailManager Registry;
+    Registry.RegisterTileAction(CSoundBase::StaticClass(), MakeFakeAction(Fake));
 
-    const FAssetTileAction* StreamAction = Registry.FindAction(CAudioStream::StaticClass());
+    const FAssetTileAction* StreamAction = Registry.FindTileAction(CAudioStream::StaticClass());
     ASSERT_NE(StreamAction, nullptr);
-    EXPECT_EQ(StreamAction, Registry.FindAction(CAudioGraph::StaticClass()));
-    EXPECT_EQ(Registry.FindAction(CObject::StaticClass()), nullptr) << "a base never sees its subclass's action";
-    EXPECT_EQ(Registry.FindAction(nullptr), nullptr);
+    EXPECT_EQ(StreamAction, Registry.FindTileAction(CAudioGraph::StaticClass()));
+    EXPECT_EQ(Registry.FindTileAction(CObject::StaticClass()), nullptr) << "a base never sees its subclass's action";
+    EXPECT_EQ(Registry.FindTileAction(nullptr), nullptr);
 }
 
 TEST(AssetTileActions, AClickStartsThePreviewAndItClearsWhenItEnds)
@@ -69,14 +69,14 @@ TEST(AssetTileActions, AClickStartsThePreviewAndItClearsWhenItEnds)
     RegisterPendingTypes();
 
     FFakePreview Fake;
-    FAssetTilePainterRegistry Registry;
-    Registry.RegisterAction(CSoundBase::StaticClass(), MakeFakeAction(Fake));
+    FThumbnailManager Registry;
+    Registry.RegisterTileAction(CSoundBase::StaticClass(), MakeFakeAction(Fake));
 
     const FAssetDataPtr Asset = CreateStream("/AssetTileActions/Ends", "Ends");
     ASSERT_NE(Asset, nullptr);
 
     FAssetTilePreviewSlot Slot;
-    Slot.Request(*Registry.FindAction(CAudioStream::StaticClass()), *Asset);
+    Slot.Request(*Registry.FindTileAction(CAudioStream::StaticClass()), *Asset);
     EXPECT_EQ(Fake.Started, FindObject<CObject>(Asset->AssetGUID)) << "a resident asset starts on the click";
     EXPECT_TRUE(Slot.IsActiveFor(Asset->AssetGUID));
 

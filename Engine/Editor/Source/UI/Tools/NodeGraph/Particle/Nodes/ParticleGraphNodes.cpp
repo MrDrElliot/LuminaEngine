@@ -254,20 +254,10 @@ namespace Lumina
     static void ForEachFormulaClass(TVisit&& Visit)
     {
         CClass* Base = CMaterialExpression_Formula::StaticClass();
-        TVector<CClass*> Classes;
-        ForEachObject([&](CObjectBase* Object, int32)
-        {
-            if (Object != nullptr && Object->IsA<CClass>() && Object != Base && static_cast<CClass*>(Object)->IsChildOf(Base))
-            {
-                Classes.Add(static_cast<CClass*>(Object));
-            }
-        });
-
-        // Resolving a default object can create objects, so it waits until the walk is over.
-        for (CClass* Class : Classes)
+        Base->ForEachSubclass([&Visit](CClass* Class)
         {
             Visit(Class, Class->GetDefaultObject<CMaterialExpression_Formula>()->GetFormula());
-        }
+        });
     }
 
     static const FMaterialFormula* FindFormula(const FName& ClassName)

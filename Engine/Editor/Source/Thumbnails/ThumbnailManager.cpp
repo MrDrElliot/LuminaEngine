@@ -537,6 +537,32 @@ namespace Lumina
         return FindInClassHierarchy(ThumbnailPainters, AssetClass);
     }
 
+    void FThumbnailManager::RegisterTilePainter(CClass* AssetClass, FAssetTilePainterFn Painter)
+    {
+        if (AssetClass != nullptr && Painter)
+        {
+            TilePainters.Add(AssetClass, Move(Painter));
+        }
+    }
+
+    void FThumbnailManager::RegisterTileAction(CClass* AssetClass, FAssetTileAction Action)
+    {
+        if (AssetClass != nullptr && Action.Start)
+        {
+            TileActions.Add(AssetClass, Move(Action));
+        }
+    }
+
+    FAssetTilePainterFn* FThumbnailManager::FindTilePainter(CClass* AssetClass)
+    {
+        return FindInClassHierarchy(TilePainters, AssetClass);
+    }
+
+    const FAssetTileAction* FThumbnailManager::FindTileAction(CClass* AssetClass)
+    {
+        return FindInClassHierarchy(TileActions, AssetClass);
+    }
+
     bool FThumbnailManager::CanGenerateFor(CClass* AssetClass)
     {
         return FindPainter(AssetClass) != nullptr || FindRenderer(AssetClass) != nullptr;
