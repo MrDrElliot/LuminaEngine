@@ -40,6 +40,9 @@ namespace Lumina::VFS
     RUNTIME_API FFixedString MakeUniqueFilePath(FStringView BasePath);
     RUNTIME_API FStringView Extension(FStringView Path);
     RUNTIME_API FStringView FileName(FStringView Path, bool bRemoveExtension = false);
+
+    // The asset a package path names, which drops only .lasset because a dot inside an asset name is part of it.
+    RUNTIME_API FStringView AssetName(FStringView PackagePath);
     RUNTIME_API bool Remove(FStringView Path);
     RUNTIME_API int64 Size(FStringView Path);
     RUNTIME_API bool RemoveAll(FStringView Path);

@@ -172,7 +172,7 @@ namespace Lumina
 
             NODISCARD FStringView GetName() const override
             {
-                return VFS::FileName(FileInfo->PathSource, true);
+                return FileInfo->IsLAsset() ? VFS::AssetName(FileInfo->PathSource) : VFS::FileName(FileInfo->PathSource, true);
             }
             
             NODISCARD const VFS::FFileInfo& GetFileInfo() const { return *FileInfo; }

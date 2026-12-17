@@ -158,6 +158,13 @@ namespace Lumina::VFS
         return Move(FilePart);
     }
 
+    FStringView AssetName(FStringView PackagePath)
+    {
+        constexpr FStringView PackageExtension = ".lasset";
+        const FStringView Name = FileName(PackagePath);
+        return HasExtension(Name, PackageExtension) ? Name.Mid(0, Name.Len() - PackageExtension.Len()) : Name;
+    }
+
     bool Remove(FStringView Path)
     {
         return Detail::VisitFileSystems(Path, [&](IFileSystem& FS)

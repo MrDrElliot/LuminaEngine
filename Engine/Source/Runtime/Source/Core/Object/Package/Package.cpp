@@ -881,8 +881,8 @@ namespace Lumina
         // FName::ToString returns by value, so bind to locals or the string views dangle.
         const FString NewNameStr = NewName.ToString();
         const FString OldNameStr = GetName().ToString();
-        FStringView FileName = VFS::FileName(NewNameStr, true);
-        FStringView OldFileName = VFS::FileName(OldNameStr, true);
+        FStringView FileName = VFS::AssetName(NewNameStr);
+        FStringView OldFileName = VFS::AssetName(OldNameStr);
         bool bFileNameDirty = FileName != OldFileName;
 
         if (bFileNameDirty)
@@ -918,7 +918,7 @@ namespace Lumina
     CPackage* CPackage::CreatePackage(FStringView Path)
     {
         // A folder path names no asset, and its object would save as a nameless .lasset that can never load again.
-        if (VFS::FileName(Path, true).IsEmpty())
+        if (VFS::AssetName(Path).IsEmpty())
         {
             LOG_ERROR("CreatePackage: {} names a folder rather than an asset", Path);
             return nullptr;
@@ -1020,7 +1020,7 @@ namespace Lumina
             return false;
         }
 
-        FName PackageFileName = VFS::FileName(Path, true);
+        FName PackageFileName = VFS::AssetName(Path);
 
         TOptional<FObjectExport> Export;
         for (const FObjectExport& E : Exports)
@@ -1063,7 +1063,7 @@ namespace Lumina
 
         (void)PackageToDestroy->FullyLoad();
 
-        FName PackageFileName = VFS::FileName(PackagePath, true);
+        FName PackageFileName = VFS::AssetName(PackagePath);
         FGuid AssetGUID;
         for (const FObjectExport& Export : PackageToDestroy->ExportTable)
         {

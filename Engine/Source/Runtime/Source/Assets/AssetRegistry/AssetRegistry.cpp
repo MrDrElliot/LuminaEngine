@@ -683,7 +683,7 @@ namespace Lumina
             // Inserted as a new entry, which also drops any stale one already at NewPath.
             auto Renamed = MakeShared<FAssetData>(*Found);
             Renamed->Path         = NewPath;
-            Renamed->AssetName    = VFS::FileName(NewPath, true);
+            Renamed->AssetName    = VFS::AssetName(NewPath);
             Renamed->OwningPlugin = ExtractOwningPlugin(NewPath);
             InsertAssetLocked(Move(Renamed));
         }
@@ -1169,7 +1169,7 @@ namespace Lumina
             return nullptr;
         }
 
-        FName PackageFileName = VFS::FileName(Path, true);
+        FName PackageFileName = VFS::AssetName(Path);
 
         FPackageContainerReader Reader(Bytes);
         Reader.SetFileVersion(Header.Version);

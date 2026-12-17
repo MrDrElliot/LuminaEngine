@@ -2750,7 +2750,7 @@ namespace Lumina
             }
 
             const FName OriginalName = World->GetName();
-            FStringView FileName = VFS::FileName(Path, true);
+            FStringView FileName = VFS::AssetName(Path);
             World->Rename(FName(FileName), NewPackage);
             World->SetFlag(OF_Public);
 
@@ -2912,7 +2912,7 @@ namespace Lumina
         CPackage* NewPackage = CPackage::CreatePackage(Path);
         if (NewPackage == nullptr) { OutError = "Failed to create package."; return nullptr; }
 
-        const FStringView FileName = VFS::FileName(Path, true);
+        const FStringView FileName = VFS::AssetName(Path);
         TStrongObjectPtr<CPrefab> Prefab = NewObject<CPrefab>(NewPackage, FName(FileName));
         if (Prefab == nullptr)
         {

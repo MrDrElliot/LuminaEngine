@@ -51,7 +51,7 @@ namespace Lumina
                 return nullptr;
             }
 
-            TStrongObjectPtr<CObject> New = Make(FName(VFS::FileName(Path, true)), Package);
+            TStrongObjectPtr<CObject> New = Make(FName(VFS::AssetName(Path)), Package);
             if (New == nullptr)
             {
                 CFactory::DiscardNewPackage(Package);

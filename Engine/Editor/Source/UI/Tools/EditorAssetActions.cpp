@@ -64,7 +64,7 @@ namespace Lumina
     {
         const FStringView NoExt  = VFS::RemoveExtension(SourceVirtualPath);
         const FStringView Parent = VFS::Parent(NoExt);
-        const FStringView Base   = VFS::FileName(NoExt, true);
+        const FStringView Base   = VFS::FileName(NoExt);
 
         FFixedString Name(Base.GetData(), Base.Len());
         Name.Append(Suffix);

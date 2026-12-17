@@ -178,7 +178,7 @@ namespace Lumina::ParticleOps
         CPackage* Package = Source != nullptr ? CPackage::CreatePackage(Path) : nullptr;
 
         // Held strongly, since a fresh object dies the first time a ref the save takes is released.
-        TStrongObjectPtr<CParticleEmitter> Asset(CopyEmitter(Source, Package, FName(VFS::FileName(Path, true))));
+        TStrongObjectPtr<CParticleEmitter> Asset(CopyEmitter(Source, Package, FName(VFS::AssetName(Path))));
         if (!Asset || !CPackage::SavePackage(Package, Path))
         {
             Asset.Reset();

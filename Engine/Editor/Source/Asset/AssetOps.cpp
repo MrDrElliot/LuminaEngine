@@ -222,7 +222,7 @@ namespace Lumina::AssetOps
         {
             return FPathOpResult::Fail(Lumina::Format("'{}' is not a valid name. {}", Leaf, LeafReason));
         }
-        if (!VFS::IsDirectory(OldPath) && VFS::FileName(NewPath, true).IsEmpty())
+        if (!VFS::IsDirectory(OldPath) && VFS::AssetName(NewPath).IsEmpty())
         {
             return FPathOpResult::Fail("A file needs a name before its extension.");
         }
