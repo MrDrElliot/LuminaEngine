@@ -16,6 +16,7 @@ namespace Lumina
     class CPrefab;
     class CAnimation;
     struct FAnimationResource;
+    struct FMeshResource;
 
     /** How a source file's light intensities are interpreted when they become light components. */
     REFLECT()
@@ -230,6 +231,16 @@ namespace Lumina
 
         // Swaps the parsed clips into animations a fresh import of the same file already made beside the mesh.
         void RefreshImportedClips(const FFixedString& MeshPackagePath, const FImportRequest& Request);
+
+        // Regenerates the materials beside the mesh and points every slot still holding an imported material at its new one.
+        void RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const FMeshResource& NewResource,
+                                      const TVector<int16>& SlotToSource, TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials);
+
+        // Cooks the parsed images, recooking in place any existing texture whose source bytes changed.
+        TVector<CTexture*> ImportSourceImages(const FFixedString& TexturesDir, TVector<TStrongObjectPtr<CObject>>& OutCreated,
+                                              TVector<TStrongObjectPtr<CObject>>& OutRecooked);
+
+        static bool SourceBytesChanged(CTexture* Texture, const Import::Mesh::FSourceImage& Image);
 
         /**
          * Builds the scene prefab from SourceData.SceneNodes and the meshes just created. ResourceToMesh is
