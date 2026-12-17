@@ -138,18 +138,10 @@ namespace Lumina
             return (uint32)Math::Min<uint64>((uint64)Demand + Demand / 4u, 0xFFFFFFFFull);
         }
 
-        // Below this the visible-instance rings hold every retained slot, so no instance is ever refused one.
-        uint64 ExactVisibleBoundBytes()
+        // Below this the visible-instance rings hold every retained slot, so no instance is ever refused one; above it they follow what the cull counted.
+        constexpr uint64 ExactVisibleBoundBytes()
         {
-            static const uint64 Resolved = []
-            {
-                const uint64 MiB = Math::Max(DeviceLocalVRAMMiB() * 2ull / 100ull, 64ull);
-                LOG_INFO("RenderScene: exact visible-instance bound auto-set to {} MiB, 2% of {} MiB device-local VRAM.",
-                         MiB, DeviceLocalVRAMMiB());
-                return MiB << 20;
-            }();
-
-            return Resolved;
+            return 32ull << 20;
         }
 
         // Every ring slot's visible instances plus their per-view ranges.

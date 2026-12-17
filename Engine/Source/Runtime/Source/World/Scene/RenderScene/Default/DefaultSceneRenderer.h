@@ -2326,6 +2326,10 @@ namespace Lumina
             // The counters a frame ended with, read back once its slot comes around again.
             TArray<RHI::FUniqueGPUAllocation, RHI::kFramesInFlight> StatsReadback = {};
             uint32       PoolPages = 0u;
+            // The pool the read-back requests call for, which it grows toward up to the light's limit.
+            uint32       WantedPages = 0u;
+            // Read-backs still holding counters from the pool before the last resize.
+            uint32       SettleFrames = 0u;
             bool         bInitialized = false;
             // Set when the buffers are new, so the page pass empties the table and fills the free stack first.
             bool         bNeedsTable = false;

@@ -280,7 +280,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Shadows|Resolution", ClampMin = 0.25f, ClampMax = 32.0f, Delta = 0.25f)
         float ShadowLODTexels = 6.0f;
 
-        // Physical pages held for the sun, each 128 by 128 texels in a static and a dynamic layer, so 2048 costs 256 MB.
+        // The most physical pages the sun may hold, each 128 by 128 texels in a static and a dynamic layer, so 2048 costs 256 MB; the pool starts at 512 and grows to what the view requests.
         PROPERTY(Editable, Category = "Shadows|Resolution", ClampMin = 256, ClampMax = 4096)
         int32 ShadowPoolPages = 2048;
 

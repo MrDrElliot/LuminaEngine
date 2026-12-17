@@ -77,6 +77,20 @@ namespace Lumina
 
         constexpr uint32 kTotalPages = VSM_MAX_LEVELS * VSM_PAGES_PER_LEVEL;
 
+        // The pool a view starts with, 64 MB across both layers, before its requests show what it needs.
+        constexpr uint32 kInitialPoolPages = 512u;
+
+        uint32 RoundToPoolRows(uint32 Pages)
+        {
+            return (Pages + VSM_POOL_PAGES_X - 1u) / VSM_POOL_PAGES_X * VSM_POOL_PAGES_X;
+        }
+
+        // A frame's requested pages plus half again and two rows, so pages the camera just left stay cached.
+        uint32 PoolPagesForRequests(uint32 Requested)
+        {
+            return RoundToPoolRows(Requested + Requested / 2u + 2u * VSM_POOL_PAGES_X);
+        }
+
         // One thread per item, folded into rows past the dispatch axis limit as the page shader unfolds it.
         FUIntVector2 FoldedGroups(uint32 Items)
         {
@@ -102,12 +116,16 @@ namespace Lumina
         {
             return false;
         }
-        if (Res.bInitialized && Res.PoolPages == Virtual.PoolPages)
+        // Grows only and by half at least, since each resize throws away every cached page.
+        const uint32 Current   = Res.bInitialized ? Res.PoolPages : 0u;
+        const uint32 Wanted    = Math::Max(Res.WantedPages, kInitialPoolPages);
+        const uint32 Grown     = Wanted > Current ? Math::Max(Wanted, Current + Current / 2u) : Current;
+        const uint32 PoolPages = Math::Min(RoundToPoolRows(Grown), Virtual.PoolPages);
+        if (Res.bInitialized && Res.PoolPages == PoolPages)
         {
             return true;
         }
 
-        const uint32 PoolPages = Virtual.PoolPages;
         const uint32 PoolRows  = PoolPages / VSM_POOL_PAGES_X;
         Res.Pages.Allocate((uint64)kTotalPages * sizeof(FVirtualShadowPageGPU));
         Res.Masks.Allocate((uint64)VSM_MAX_LEVELS * VSM_MASK_CELLS_PER_LEVEL * sizeof(uint32));
@@ -136,7 +154,14 @@ namespace Lumina
         RHI::CmdMemset(CL, { Res.Counters.Gpu, Res.Counters.Size }, 0u);
         Barriers::TransferToCompute(CL);
 
+        if (Res.bInitialized)
+        {
+            LOG_INFO("VirtualShadow: page pool grew from {} to {} pages ({} MiB) of the light's {}.",
+                     Res.PoolPages, PoolPages, ((uint64)PoolPages * VSM_PAGE_SIZE * VSM_PAGE_SIZE * sizeof(uint32) * 2u) >> 20, Virtual.PoolPages);
+        }
+
         Res.PoolPages    = PoolPages;
+        Res.SettleFrames = RHI::kFramesInFlight;
         Res.bInitialized = true;
         Res.bNeedsTable  = true;
         return true;
@@ -288,6 +313,16 @@ namespace Lumina
             LUMINA_PROFILE_VALUE("Shadows/VirtualPagesDrawn",     (int64)Counters[kStaticCount]);
             LUMINA_PROFILE_VALUE("Shadows/VirtualPagesResident",  (int64)(PoolPages - Math::Min(Counters[kFreeCount], PoolPages)));
             LUMINA_PROFILE_VALUE("Shadows/VirtualPageFailures",   (int64)Counters[kAllocFailures]);
+            if (Res.SettleFrames > 0u)
+            {
+                --Res.SettleFrames;
+            }
+            else
+            {
+                const uint32 ForRequests = PoolPagesForRequests(Counters[kRequestedCount]);
+                const uint32 ForFailures = Counters[kAllocFailures] > 0u ? PoolPages * 2u : 0u;
+                Res.WantedPages = Math::Max(Res.WantedPages, Math::Max(ForRequests, ForFailures));
+            }
             Res.ComputeRasterDemand = Counters[kComputeRasterCount] + Counters[kComputeRasterCount + 1u];
             LUMINA_PROFILE_VALUE("Shadows/ComputeRasterMeshlets", (int64)Res.ComputeRasterDemand);
         }
