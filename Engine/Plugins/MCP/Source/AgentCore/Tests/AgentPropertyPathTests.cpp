@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Agent/AgentPropertyPath.h"
+#include "Assets/AssetTypes/Sequence/Sequence.h"
 #include "World/Entity/Components/AudioSourceComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/MeshComponent.h"
@@ -113,4 +114,16 @@ TEST(AgentPropertyPath, SteppingThroughANullElementNamesTheFieldAndIndex)
     Mesh.MaterialOverrides.Add(nullptr);
 
     EXPECT_NE(ResolveError(Mesh, "MaterialOverrides[0].Foo").Find("'MaterialOverrides[0]' is null"), Constants::kIndexNone);
+}
+
+// A derived struct's flattened properties already hold the inherited ones, so each name is listed once.
+TEST(AgentPropertyPath, AWrongNameListsInheritedFieldsOnce)
+{
+    SSequenceTrack_TimeDilation Track;
+    const FString Error = ResolveError(Track, "Amount");
+    const FStringView Fields(Error);
+    EXPECT_NE(Fields.Find("Scale"), Constants::kIndexNone) << *Error;
+    const int32 First = Fields.Find("BindingIndex");
+    ASSERT_NE(First, Constants::kIndexNone) << *Error;
+    EXPECT_EQ(Fields.Find("BindingIndex", First + 1), Constants::kIndexNone) << *Error;
 }

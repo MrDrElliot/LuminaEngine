@@ -1,7 +1,6 @@
 #include "AgentCorePCH.h"
 #include "Agent/AgentToolSchema.h"
 
-#include "Agent/AgentReflectionUtils.h"
 #include "Containers/StringFormat.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectCore.h"
@@ -98,41 +97,38 @@ namespace Lumina::Agent
             FString FieldError;
             bool bOk = true;
 
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
+                if (!bOk || Property == nullptr)
                 {
-                    if (!bOk || Property == nullptr)
-                    {
-                        return;
-                    }
-
-                    const FString FieldName(*Property->GetPropertyName().ToString());
-                    const FString FieldPath = Path.IsEmpty()
-                        ? FieldName
-                        : Lumina::Format("{}.{}", Path, FieldName);
-
-                    FJsonValue Field;
-                    if (!BuildProperty(Property, FStringView(FieldPath), Depth + 1, Field, FieldError))
-                    {
-                        bOk = false;
-                        return;
-                    }
-
-                    // A null schema means the field is deliberately invisible, not a failure.
-                    if (Field.IsNull())
-                    {
-                        return;
-                    }
-
-                    Properties.Set(FieldName, Move(Field));
-                });
-
-                if (!bOk)
-                {
-                    OutError = FieldError;
-                    return false;
+                    return;
                 }
+
+                const FString FieldName(*Property->GetPropertyName().ToString());
+                const FString FieldPath = Path.IsEmpty()
+                    ? FieldName
+                    : Lumina::Format("{}.{}", Path, FieldName);
+
+                FJsonValue Field;
+                if (!BuildProperty(Property, FStringView(FieldPath), Depth + 1, Field, FieldError))
+                {
+                    bOk = false;
+                    return;
+                }
+
+                // A null schema means the field is deliberately invisible, not a failure.
+                if (Field.IsNull())
+                {
+                    return;
+                }
+
+                Properties.Set(FieldName, Move(Field));
+            });
+
+            if (!bOk)
+            {
+                OutError = FieldError;
+                return false;
             }
 
             Out.Set("type", "object");

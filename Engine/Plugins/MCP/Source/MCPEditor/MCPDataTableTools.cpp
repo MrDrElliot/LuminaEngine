@@ -1,7 +1,6 @@
 #include "MCPDataTableTools.h"
 
 #include "Agent/AgentObjectEdit.h"
-#include "Agent/AgentReflectionUtils.h"
 #include "Agent/AgentToolMarshal.h"
 #include "Agent/AgentToolRegistry.h"
 #include "Assets/AssetTypes/DataTable/DataTable.h"
@@ -250,22 +249,19 @@ namespace Lumina
         TVector<FString> Unwritable;
         Agent::CollectUnwritableFields(RowType, FStringView(), Unwritable);
 
-        for (CStruct* Current : Agent::Detail::CollectStructChain(RowType))
+        RowType->ForEachProperty<FProperty>([&](FProperty* Property)
         {
-            Current->ForEachProperty<FProperty>([&](FProperty* Property)
+            if (Property == nullptr)
             {
-                if (Property == nullptr)
-                {
-                    return;
-                }
+                return;
+            }
 
-                SDataTableColumnInfo Column;
-                Column.Name      = FString(*Property->GetPropertyName().ToString());
-                Column.Type      = FString(*Property->GetTypeName().ToString());
-                Column.bWritable = !Algo::Contains(Unwritable.begin(), Unwritable.end(), Column.Name);
-                Out.Columns.Add(Move(Column));
-            });
-        }
+            SDataTableColumnInfo Column;
+            Column.Name      = FString(*Property->GetPropertyName().ToString());
+            Column.Type      = FString(*Property->GetTypeName().ToString());
+            Column.bWritable = !Algo::Contains(Unwritable.begin(), Unwritable.end(), Column.Name);
+            Out.Columns.Add(Move(Column));
+        });
 
         return {};
     }

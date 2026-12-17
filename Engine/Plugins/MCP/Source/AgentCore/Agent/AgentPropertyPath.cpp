@@ -109,15 +109,7 @@ namespace Lumina::Agent
 
         FProperty* FindProperty(CStruct* Struct, const FString& Name)
         {
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
-            {
-                if (FProperty* Found = Current->GetProperty(FName(*Name)))
-                {
-                    return Found;
-                }
-            }
-
-            return nullptr;
+            return Struct->GetProperty(FName(*Name));
         }
     }
 

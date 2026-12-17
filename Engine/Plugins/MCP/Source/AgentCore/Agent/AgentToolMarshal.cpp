@@ -48,32 +48,29 @@ namespace Lumina::Agent
                 return true;
             }
 
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            bool bOk = true;
+
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                bool bOk = true;
-
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
+                if (!bOk || Property == nullptr)
                 {
-                    if (!bOk || Property == nullptr)
-                    {
-                        return;
-                    }
-
-                    const FString Name(*Property->GetPropertyName().ToString());
-
-                    FJsonValue* Found = Value.Find(FStringView(Name));
-                    if (Found == nullptr)
-                    {
-                        return;
-                    }
-
-                    bOk = CanonicalizeProperty(Property, *Found, FStringView(JoinPath(Path, FStringView(Name))), OutError);
-                });
-
-                if (!bOk)
-                {
-                    return false;
+                    return;
                 }
+
+                const FString Name(*Property->GetPropertyName().ToString());
+
+                FJsonValue* Found = Value.Find(FStringView(Name));
+                if (Found == nullptr)
+                {
+                    return;
+                }
+
+                bOk = CanonicalizeProperty(Property, *Found, FStringView(JoinPath(Path, FStringView(Name))), OutError);
+            });
+
+            if (!bOk)
+            {
+                return false;
             }
 
             return true;
@@ -287,16 +284,13 @@ namespace Lumina::Agent
             }
 
             TVector<FProperty*> Properties;
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&Properties](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&Properties](FProperty* Property)
+                if (Property != nullptr)
                 {
-                    if (Property != nullptr)
-                    {
-                        Properties.Add(Property);
-                    }
-                });
-            }
+                    Properties.Add(Property);
+                }
+            });
 
             // A misspelled name would otherwise be dropped, leaving the caller sure it had been applied.
             for (const FJsonMember& Entry : Value.Members())
@@ -662,13 +656,10 @@ namespace Lumina::Agent
             }
 
             bool bAny = false;
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
-                {
-                    bAny = bAny || (Property != nullptr && HoldsObjects(Property, Depth + 1));
-                });
-            }
+                bAny = bAny || (Property != nullptr && HoldsObjects(Property, Depth + 1));
+            });
 
             return bAny;
         }
@@ -859,33 +850,30 @@ namespace Lumina::Agent
 
         bool ApplyStructObjects(CStruct* Struct, void* Data, const FJsonValue& Value, FStringView Path, FString& OutError)
         {
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            bool bOk = true;
+
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                bool bOk = true;
-
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
+                if (!bOk || Property == nullptr || !HoldsObjects(Property))
                 {
-                    if (!bOk || Property == nullptr || !HoldsObjects(Property))
-                    {
-                        return;
-                    }
-
-                    const FString Name(*Property->GetPropertyName().ToString());
-
-                    const FJsonValue* Found = Value.Find(FStringView(Name));
-                    if (Found == nullptr)
-                    {
-                        return;
-                    }
-
-                    bOk = ApplyPropertyObjects(Property, Property->GetValuePtr<uint8>(Data),
-                        *Found, FStringView(JoinPath(Path, FStringView(Name))), OutError);
-                });
-
-                if (!bOk)
-                {
-                    return false;
+                    return;
                 }
+
+                const FString Name(*Property->GetPropertyName().ToString());
+
+                const FJsonValue* Found = Value.Find(FStringView(Name));
+                if (Found == nullptr)
+                {
+                    return;
+                }
+
+                bOk = ApplyPropertyObjects(Property, Property->GetValuePtr<uint8>(Data),
+                    *Found, FStringView(JoinPath(Path, FStringView(Name))), OutError);
+            });
+
+            if (!bOk)
+            {
+                return false;
             }
 
             return true;
@@ -1011,21 +999,18 @@ namespace Lumina::Agent
             {
                 return;
             }
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&Out](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&Out](FProperty* Property)
+                if (Property == nullptr)
                 {
-                    if (Property == nullptr)
-                    {
-                        return;
-                    }
-                    const FString Name(*Property->GetPropertyName().ToString());
-                    if (FJsonValue* Found = Out.Find(FStringView(Name)))
-                    {
-                        EmbedPropertyRawJson(Property, *Found);
-                    }
-                });
-            }
+                    return;
+                }
+                const FString Name(*Property->GetPropertyName().ToString());
+                if (FJsonValue* Found = Out.Find(FStringView(Name)))
+                {
+                    EmbedPropertyRawJson(Property, *Found);
+                }
+            });
         }
 
         void CaptureStructObjects(CStruct* Struct, void* Data, FJsonValue& Out);
@@ -1133,23 +1118,20 @@ namespace Lumina::Agent
                 return;
             }
 
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
+                if (Property == nullptr || !HoldsObjects(Property))
                 {
-                    if (Property == nullptr || !HoldsObjects(Property))
-                    {
-                        return;
-                    }
+                    return;
+                }
 
-                    const FString Name(*Property->GetPropertyName().ToString());
+                const FString Name(*Property->GetPropertyName().ToString());
 
-                    if (FJsonValue* Field = Out.Find(FStringView(Name)))
-                    {
-                        CapturePropertyObjects(Property, Property->GetValuePtr<uint8>(Data), *Field);
-                    }
-                });
-            }
+                if (FJsonValue* Field = Out.Find(FStringView(Name)))
+                {
+                    CapturePropertyObjects(Property, Property->GetValuePtr<uint8>(Data), *Field);
+                }
+            });
         }
     }
 

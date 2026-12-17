@@ -2,7 +2,6 @@
 #include "Agent/AgentObjectEdit.h"
 
 #include "Agent/AgentPropertyPath.h"
-#include "Agent/AgentReflectionUtils.h"
 #include "Agent/AgentToolMarshal.h"
 #include "Containers/StringFormat.h"
 #include "Core/Object/Package/Package.h"
@@ -29,42 +28,39 @@ namespace Lumina::Agent
                 return;
             }
 
-            for (CStruct* Current : Detail::CollectStructChain(Struct))
+            Struct->ForEachProperty<FProperty>([&](FProperty* Property)
             {
-                Current->ForEachProperty<FProperty>([&](FProperty* Property)
+                if (Property == nullptr)
                 {
-                    if (Property == nullptr)
+                    return;
+                }
+
+                const FString Name(*Property->GetPropertyName().ToString());
+                const FString Path = Prefix.IsEmpty() ? Name : Lumina::Format("{}.{}", Prefix, Name);
+
+                switch (Property->GetType())
+                {
+                case EPropertyTypeFlags::Delegate:
+                    OutPaths.Add(Path);
+                    break;
+
+                case EPropertyTypeFlags::Struct:
+                    CollectUnwritable(static_cast<FStructProperty*>(Property)->GetStruct(), FStringView(Path), Depth + 1, OutPaths);
+                    break;
+
+                case EPropertyTypeFlags::Vector:
+                    if (FProperty* Inner = static_cast<FArrayProperty*>(Property)->GetInternalProperty();
+                        Inner != nullptr && Inner->GetType() == EPropertyTypeFlags::Struct)
                     {
-                        return;
+                        CollectUnwritable(static_cast<FStructProperty*>(Inner)->GetStruct(),
+                            FStringView(Lumina::Format("{}[]", Path)), Depth + 1, OutPaths);
                     }
+                    break;
 
-                    const FString Name(*Property->GetPropertyName().ToString());
-                    const FString Path = Prefix.IsEmpty() ? Name : Lumina::Format("{}.{}", Prefix, Name);
-
-                    switch (Property->GetType())
-                    {
-                    case EPropertyTypeFlags::Delegate:
-                        OutPaths.Add(Path);
-                        break;
-
-                    case EPropertyTypeFlags::Struct:
-                        CollectUnwritable(static_cast<FStructProperty*>(Property)->GetStruct(), FStringView(Path), Depth + 1, OutPaths);
-                        break;
-
-                    case EPropertyTypeFlags::Vector:
-                        if (FProperty* Inner = static_cast<FArrayProperty*>(Property)->GetInternalProperty();
-                            Inner != nullptr && Inner->GetType() == EPropertyTypeFlags::Struct)
-                        {
-                            CollectUnwritable(static_cast<FStructProperty*>(Inner)->GetStruct(),
-                                FStringView(Lumina::Format("{}[]", Path)), Depth + 1, OutPaths);
-                        }
-                        break;
-
-                    default:
-                        break;
-                    }
-                });
-            }
+                default:
+                    break;
+                }
+            });
         }
     }
 
