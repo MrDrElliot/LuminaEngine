@@ -72,7 +72,7 @@ namespace MCPGraphToolsTestsInternal
 
     TEST_F(MCPGraphToolsetTest, EveryToolRefusesWithoutAnEditorTab)
     {
-        const char* Expected = "The editor UI is not running.";
+        const char* Expected = "The editor has no tools running.";
         ExpectRefused("graph.describe", R"({"Tab":"Nothing"})", Expected);
         ExpectRefused("graph.list_node_types", R"({"Tab":"Nothing"})", Expected);
         ExpectRefused("graph.node", R"({"Tab":"Nothing","NodeType":"CEdGraphNode"})", Expected);
