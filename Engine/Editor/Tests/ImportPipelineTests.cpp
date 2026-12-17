@@ -13,6 +13,7 @@
 #include "Tools/Import/GLTFImporter.h"
 #include "Tools/Import/ImportPipeline.h"
 #include "Tools/Import/ImportPreset.h"
+#include "Tools/Import/ImportProcessor.h"
 
 using namespace Lumina;
 
@@ -189,6 +190,22 @@ namespace LuminaImportPipelineTests
 
         Fixture.WriteSource(*(FString(kTwoPropsGLTF) + " "));
         EXPECT_EQ(ImportPipeline::GetImportStatus(Mesh, Detail), ImportPipeline::EImportStatus::SourceChanged) << *Detail;
+    }
+
+    TEST(ImportPipeline, AProcessorGivenWithoutDataKeepsItsDefaults)
+    {
+        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(CGLTFImporter::StaticClass());
+        ASSERT_NE(Importer, nullptr);
+
+        FString Error;
+        FJsonValue Patch;
+        ASSERT_TRUE(FJsonValue::Parse(R"({"Processors": [{"StructType": "SSkipMeshesProcessor", "Data": {}}]})", Patch));
+        ASSERT_TRUE(ImportPipeline::ApplySettings(Importer, Patch, Error)) << *Error;
+        ASSERT_EQ(Importer->Processors.Num(), 1);
+        const SSkipMeshesProcessor* Skip = Importer->Processors[0].GetPtr<SSkipMeshesProcessor>();
+        ASSERT_NE(Skip, nullptr);
+        EXPECT_EQ(Skip->Patterns.Num(), SSkipMeshesProcessor().Patterns.Num());
+        CImporterRegistry::DestroyImporter(Importer);
     }
 
     TEST(ImportPipeline, ProcessorsSkipMeshesAndFitHeight)

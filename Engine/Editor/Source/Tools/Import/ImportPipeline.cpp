@@ -14,6 +14,10 @@
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Scripting/ScriptTypeRegistry.h"
 #include "Core/Math/Hash/Hash.h"
+#include "Core/Object/InstancedStruct.h"
+#include "Core/Reflection/Type/Properties/ArrayProperty.h"
+#include "Core/Reflection/Type/Properties/InstancedStructProperty.h"
+#include "Core/Reflection/Type/Properties/StructProperty.h"
 
 namespace Lumina::ImportPipeline
 {
@@ -47,6 +51,71 @@ namespace Lumina::ImportPipeline
         {
             Out = FJsonValue::MakeObject();
             return Text.IsEmpty() || FJsonValue::Parse(Text, Out);
+        }
+
+        void CompleteFromDefaults(FProperty* Property, FJsonValue& Value);
+
+        // A JSON load empties any array whose key is missing, so a partial struct is filled from its type's defaults first.
+        void CompleteStructFromDefaults(CStruct* Struct, FJsonValue& Value)
+        {
+            if (Struct == nullptr || !Value.IsObject())
+            {
+                return;
+            }
+            for (FJsonMember& Member : Value.Members())
+            {
+                if (FProperty* Property = Struct->GetProperty(FName(Member.Key.View())))
+                {
+                    CompleteFromDefaults(Property, Member.Value);
+                }
+            }
+
+            FInstancedStruct Defaults;
+            Defaults.InitializeAs(Struct);
+            if (Defaults.GetScriptStruct() == nullptr)
+            {
+                return;
+            }
+            FJsonValue Complete;
+            FJsonStructuredArchive::SaveStruct(Complete, Struct, Defaults.GetMutableMemory());
+            Complete.MergePatch(Value);
+            Value = Lumina::Move(Complete);
+        }
+
+        void CompleteFromDefaults(FProperty* Property, FJsonValue& Value)
+        {
+            switch (Property->GetType())
+            {
+            case EPropertyTypeFlags::Vector:
+                if (FProperty* Inner = static_cast<FArrayProperty*>(Property)->GetInternalProperty(); Inner != nullptr && Value.IsArray())
+                {
+                    for (FJsonValue& Element : Value.AsArray())
+                    {
+                        CompleteFromDefaults(Inner, Element);
+                    }
+                }
+                break;
+
+            case EPropertyTypeFlags::InstancedStruct:
+                if (Value.IsObject() && Value["StructType"].IsString())
+                {
+                    CStruct* Type = ResolveInstancedStructType(static_cast<FInstancedStructProperty*>(Property)->GetMetaStruct(), FName(Value["StructType"].AsString()));
+                    FJsonValue& Data = Value.FindOrAdd("Data");
+                    if (!Data.IsObject())
+                    {
+                        Data = FJsonValue::MakeObject();
+                    }
+                    CompleteStructFromDefaults(Type, Data);
+                }
+                break;
+
+            case EPropertyTypeFlags::Struct:
+                CompleteStructFromDefaults(static_cast<FStructProperty*>(Property)->GetStruct(), Value);
+                break;
+
+            default:
+                break;
+            }
         }
 
         FString UnknownSetting(const CImporter* Importer, const FJsonValue& Patch)
@@ -109,8 +178,13 @@ namespace Lumina::ImportPipeline
             OutError = Format("'{}' is not a setting of {}", Unknown, Importer->GetClass()->GetName());
             return false;
         }
+        FJsonValue Complete = Patch;
+        for (FJsonMember& Member : Complete.Members())
+        {
+            CompleteFromDefaults(Importer->GetClass()->GetProperty(FName(Member.Key.View())), Member.Value);
+        }
         FJsonValue Settings = SaveSettings(Importer);
-        Settings.MergePatch(Patch);
+        Settings.MergePatch(Complete);
         LoadSettings(Importer, Settings);
         return true;
     }
