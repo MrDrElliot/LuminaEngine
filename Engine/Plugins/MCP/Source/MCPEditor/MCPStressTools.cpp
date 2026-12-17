@@ -8,7 +8,7 @@
 #include "Core/Math/Random.h"
 #include "Core/Object/Cast.h"
 #include "Session/SessionOps.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
 #include "World/Entity/Components/BillboardComponent.h"
 #include "World/Entity/Components/CameraComponent.h"
@@ -117,7 +117,7 @@ namespace Lumina::MCP
         {
             if (Asset.IsEmpty())
             {
-                return CPrimitiveManager::Get().CubeMesh.Get();
+                return Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube);
             }
 
             CObject* Object = nullptr;
@@ -512,8 +512,8 @@ namespace Lumina::MCP
                 return Error;
             }
 
-            CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
-            CStaticMesh* Sphere = CPrimitiveManager::Get().SphereMesh.Get();
+            CStaticMesh* Cube = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube);
+            CStaticMesh* Sphere = Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere);
 
             THashMap<int32, ECS::FEntity> Cells;
             TVector<ECS::FEntity> Decoys;

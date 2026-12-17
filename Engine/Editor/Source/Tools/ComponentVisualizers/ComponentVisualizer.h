@@ -13,32 +13,17 @@ namespace Lumina
     struct SSplineComponent;
 
     REFLECT()
-    class EDITOR_API CComponentVisualizerRegistry : public CObject
-    {
-        GENERATED_BODY()
-    public:
-        
-        static CComponentVisualizerRegistry& Get();
-        
-        void RegisterComponentVisualizer(CComponentVisualizer* Visualizer);
-        
-        CComponentVisualizer* GetComponentVisualizer(CStruct* Component);
-        
-        const THashMap<CStruct*, CComponentVisualizer*>& GetVisualizers() const { return Visualizers; }
-        
-    private:
-        
-        THashMap<CStruct*, CComponentVisualizer*> Visualizers;
-    };
-    
-    REFLECT()
     class EDITOR_API CComponentVisualizer : public CObject
     {
         GENERATED_BODY()
     public:
-        
-        void PostCreateCDO() override;
-        
+
+        // The default object of every visualizer class that names a component type.
+        static TVector<CComponentVisualizer*> GetVisualizers();
+
+        // The first visualizer for Component, or null.
+        static CComponentVisualizer* FindVisualizer(const CStruct* Component);
+
         virtual CStruct* GetSupportedComponentType() const { return nullptr; }
         
         // Worker-thread pass. World-space primitives only, no ImGui and no input.

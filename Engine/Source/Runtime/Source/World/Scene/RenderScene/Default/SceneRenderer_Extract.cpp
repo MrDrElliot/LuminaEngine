@@ -603,7 +603,7 @@ namespace Lumina
             }
         }
 
-        if (CFont* DefaultFont = CFontManager::Get().GetDefaultFont())
+        if (CFont* DefaultFont = Fonts::GetDefaultFont())
         {
             DefaultFont->GetAtlasResourceID();
         }

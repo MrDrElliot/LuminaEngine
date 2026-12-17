@@ -58,6 +58,22 @@ namespace Lumina
         Platform::ReleaseInstanceLock(ProjectLock);
     }
 
+    FThumbnailManager& FEditorEngine::GetThumbnails()
+    {
+        CallOnce(ThumbnailsOnce, [this]()
+        {
+            Thumbnails = MakeUnique<FThumbnailManager>();
+            Thumbnails->Initialize();
+        });
+        return *Thumbnails;
+    }
+
+    void FEditorEngine::ReleaseOwnedObjects()
+    {
+        Thumbnails.Reset();
+        FEngine::ReleaseOwnedObjects();
+    }
+
     void FEditorEngine::OnUpdateStage(const FUpdateContext& Context)
     {
         if (Context.GetUpdateStage() != EUpdateStage::FrameStart)
@@ -66,7 +82,7 @@ namespace Lumina
         }
 
         // A small budget avoids a hitch while cold thumbnails fill in a few per frame.
-        CThumbnailManager::Get().ProcessRenderQueue();
+        GetThumbnails().ProcessRenderQueue();
 
         MaterialCompiles->Tick();
         ParticleCompiles->Tick();

@@ -1,31 +1,17 @@
-﻿#pragma once
+#pragma once
 
-#include "Core/Object/Object.h"
 #include "Core/Object/ObjectHandleTyped.h"
-#include "Core/Object/ObjectMacros.h"
-#include "FontManager.generated.h"
 
 namespace Lumina
 {
     class CFont;
 
-    // Holds engine-default font assets, and world text with no usable font falls back to DefaultFont.
-    REFLECT()
-    class RUNTIME_API CFontManager : public CObject
+    namespace Fonts
     {
-        GENERATED_BODY()
-    public:
+        // Bakes the engine's default font (Lexend), which FEngine creates once and holds.
+        RUNTIME_API TStrongObjectPtr<CFont> CreateDefaultFont();
 
-        CFontManager();
-
-        void Initialize();
-
-        static CFontManager& Get();
-
-        CFont* GetDefaultFont() const { return DefaultFont.Get(); }
-
-        /** Default engine font (Lexend), MSDF-baked at startup. */
-        PROPERTY(Hidden, NoSerialize)
-        TStrongObjectPtr<CFont> DefaultFont;
-    };
+        // The font world text falls back to when it has no usable one, null with no engine or on a headless one.
+        RUNTIME_API CFont* GetDefaultFont();
+    }
 }

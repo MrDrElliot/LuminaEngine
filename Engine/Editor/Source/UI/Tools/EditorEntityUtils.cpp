@@ -219,7 +219,7 @@ namespace Lumina::EditorEntityUtils
             CFont* Font = Text->Font.Get();
             if (Font == nullptr || !Font->HasAtlas())
             {
-                Font = CFontManager::Get().GetDefaultFont();
+                Font = Fonts::GetDefaultFont();
             }
             if (Font != nullptr && Font->HasAtlas())
             {

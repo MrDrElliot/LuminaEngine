@@ -56,7 +56,7 @@ namespace Lumina
             TOptional<ImTextureRef> ButtonTexture;
             if (bHasPath)
             {
-                if (FPackageThumbnail* Thumbnail = CThumbnailManager::Get().GetThumbnailForPackage(PathName))
+                if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(PathName))
                 {
                     ButtonTexture = ImGuiX::ToImTextureRef(Thumbnail->LoadedImage);
                 }
@@ -163,7 +163,7 @@ namespace Lumina
                             ImGuiX::TextTooltip("{}", Asset->Path);
                             ImGui::SameLine();
 
-                            if (FPackageThumbnail* Thumbnail = CThumbnailManager::Get().GetThumbnailForPackage(FName(*Asset->Path)))
+                            if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(FName(*Asset->Path)))
                             {
                                 ImGui::Image(ImGuiX::ToImTextureRef(Thumbnail->LoadedImage), ImVec2(42, 42));
                             }

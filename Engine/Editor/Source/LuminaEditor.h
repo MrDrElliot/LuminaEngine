@@ -7,6 +7,7 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Service/EditorService.h"
 #include "Session/HeadlessToolHost.h"
+#include "Thumbnails/ThumbnailManager.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompileScheduler.h"
 
 namespace Lumina
@@ -28,6 +29,9 @@ namespace Lumina
 
         // Run whether or not the editor UI is up, so a headless editor compiles the same as a windowed one.
         FMaterialCompileScheduler& GetMaterialCompiles() { return *MaterialCompiles; }
+
+        // Built on first use, since the editor UI asks for it partway through engine init.
+        FThumbnailManager& GetThumbnails();
         FParticleCompileScheduler& GetParticleCompiles() { return *ParticleCompiles; }
 
         FEditorService& GetService() { return Service; }
@@ -74,6 +78,10 @@ namespace Lumina
         bool ClaimProject(FStringView ProjectDirectory) override;
         void StartHeadlessTools() override;
 
+    protected:
+
+        void ReleaseOwnedObjects() override;
+
     private:
 
         void StopGeneratingProjectFiles();
@@ -86,6 +94,8 @@ namespace Lumina
         TUniquePtr<FParticleCompileScheduler> ParticleCompiles;
         FEditorService                        Service;
         TUniquePtr<FHeadlessToolHost>         HeadlessTools;
+        FOnceFlag                             ThumbnailsOnce;
+        TUniquePtr<FThumbnailManager>         Thumbnails;
     };
     
     

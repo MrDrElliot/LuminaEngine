@@ -1308,7 +1308,7 @@ namespace Lumina
                     }
 
                     // A rendered thumbnail is the asset's own likeness and always beats a generic card.
-                    if (FPackageThumbnail* MaybeThumbnail = CThumbnailManager::Get().GetThumbnailForPackage(ContentItem->GetVirtualPath()))
+                    if (FPackageThumbnail* MaybeThumbnail = FThumbnailManager::Get().GetThumbnailForPackage(ContentItem->GetVirtualPath()))
                     {
                         ImTexture = ImGuiX::ToImTextureRef(MaybeThumbnail->LoadedImage);
                         bDrawTypeCard = false;
@@ -2793,7 +2793,7 @@ namespace Lumina
 
             MainThread::Enqueue([Self, InImporter, InRequest, bSucceeded, Error]()
             {
-                CImporterRegistry::DestroyImporter(InImporter);
+                CImporter::DestroyImporter(InImporter);
 
                 // Released only now, since on success the package is registered and on failure the name frees up.
                 Import::PathReservations::Release(InRequest.DestinationPath);
@@ -2830,7 +2830,7 @@ namespace Lumina
         // Only importers that ask something are queued, so forty PNGs and one FBX is a single prompt.
         for (const FFixedString& Path : Paths)
         {
-            CImporter* ImporterCDO = CImporterRegistry::Get().FindImporterForExtension(VFS::Extension(Path));
+            CImporter* ImporterCDO = CImporter::FindImporterForExtension(VFS::Extension(Path));
             if (ImporterCDO == nullptr)
             {
                 ImGuiX::Notifications::NotifyWarning("No importer for \"{0}\"", VFS::FileName(Path).GetData());
@@ -2896,7 +2896,7 @@ namespace Lumina
             // Canceled means the build never ran, so nothing else releases the name or the importer.
             if (!bStarted)
             {
-                CImporterRegistry::DestroyImporter(Importer);
+                CImporter::DestroyImporter(Importer);
                 if (bQueued)
                 {
                     Import::PathReservations::Release(Request.DestinationPath);
@@ -2928,7 +2928,7 @@ namespace Lumina
                 return;
             }
 
-            ImporterCDO = CImporterRegistry::Get().FindImporterForExtension(VFS::Extension(Path));
+            ImporterCDO = CImporter::FindImporterForExtension(VFS::Extension(Path));
             if (ImporterCDO == nullptr)
             {
                 continue;
@@ -2973,7 +2973,7 @@ namespace Lumina
                 if (!bParsed)
                 {
                     ImGuiX::Notifications::NotifyError("Failed to import \"{0}\": {1}", InRequest.SourcePath, Error);
-                    CImporterRegistry::DestroyImporter(InImporter);
+                    CImporter::DestroyImporter(InImporter);
                     // Nothing will be created at the reserved name, so hand it back.
                     Import::PathReservations::Release(InRequest.DestinationPath);
                     Self->bImportWindowOpen = false;
@@ -3354,7 +3354,7 @@ namespace Lumina
 
         // Decided from the registry's class name, so drawing the menu never loads the asset.
         CClass* AssetClass = FindObject<CClass>(Data->AssetClass);
-        CImporter* ImporterCDO = CImporterRegistry::Get().FindReimporter(AssetClass);
+        CImporter* ImporterCDO = CImporter::FindReimporter(AssetClass);
         if (ImporterCDO == nullptr)
         {
             return;
@@ -3470,7 +3470,7 @@ namespace Lumina
                 if (!bParsed)
                 {
                     ImGuiX::Notifications::NotifyError("Failed to read \"{0}\": {1}", InRequest.SourcePath, Error);
-                    CImporterRegistry::DestroyImporter(InImporter);
+                    CImporter::DestroyImporter(InImporter);
                     Self->bImportWindowOpen = false;
                     Self->ProcessNextReimport();
                     return;
@@ -3560,7 +3560,7 @@ namespace Lumina
             {
                 MainThread::Enqueue([Self, InImporter, InSourceFile]()
                 {
-                    CImporterRegistry::DestroyImporter(InImporter);
+                    CImporter::DestroyImporter(InImporter);
                     ImGuiX::Notifications::NotifyError("The asset was gone before \"{0}\" could be applied.", InSourceFile);
                     Self->ProcessNextReimport();
                 });
@@ -3572,7 +3572,7 @@ namespace Lumina
                 MainThread::Enqueue([Self, InImporter, InSourceFile]()
                 {
                     Self->ProcessNextReimport();
-                    CImporterRegistry::DestroyImporter(InImporter);
+                    CImporter::DestroyImporter(InImporter);
                     // ReimportAsset leaves the asset untouched when it fails, so there is nothing to undo.
                     ImGuiX::Notifications::NotifyError("Reimport failed; \"{0}\" was left unchanged.", InSourceFile);
                 });
@@ -3582,7 +3582,7 @@ namespace Lumina
             // It RENDERS into the package's thumbnail slot, so it must precede the save that embeds it.
             MainThread::Enqueue([Self, InAssetGUID, InImporter, InSourceFile]()
             {
-                CImporterRegistry::DestroyImporter(InImporter);
+                CImporter::DestroyImporter(InImporter);
 
                 CObject* ReimportedAsset = LoadObject<CObject>(InAssetGUID);
                 if (ReimportedAsset == nullptr)
@@ -3596,8 +3596,8 @@ namespace Lumina
                 if (Package != nullptr)
                 {
                     // A type with no renderer keeps its old image, and the cache drop still forces a re-read.
-                    CThumbnailManager::Get().GenerateThumbnail(ReimportedAsset, Package);
-                    CThumbnailManager::Get().InvalidateThumbnail(Package->GetName());
+                    FThumbnailManager::Get().GenerateThumbnail(ReimportedAsset, Package);
+                    FThumbnailManager::Get().InvalidateThumbnail(Package->GetName());
                 }
 
                 // Off the main thread for the write, since a mesh package is megabytes of meshlet data.
@@ -4207,7 +4207,7 @@ namespace Lumina
         }
 
         // Aggregated asset creation submenu (factory-driven), grouped into per-category submenus.
-        const TVector<CFactory*>& Factories = CFactoryRegistry::Get().GetFactories();
+        const TVector<CFactory*>& Factories = CFactory::GetFactories();
         if (!bScriptDir && ImGui::BeginMenu(LE_ICON_PLUS_BOX " New Asset"))
         {
             auto CreateFromFactory = [this](CFactory* Factory)

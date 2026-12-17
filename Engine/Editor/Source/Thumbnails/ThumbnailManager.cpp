@@ -1,6 +1,7 @@
 ﻿#include "Core/Threading/Thread.h"
 #include "World/ECS/Registry.h"
 #include "ThumbnailManager.h"
+#include "LuminaEditor.h"
 #include "Memory/MemoryTracking.h"
 #include "ThumbnailCache.h"
 #include "ThumbnailScene.h"
@@ -26,7 +27,7 @@
 
 #include "TaskSystem/TaskSystem.h"
 #include "TaskSystem/ThreadedCallback.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "World/Entity/Components/EnvironmentComponent.h"
 #include "World/Entity/Components/SkyLightComponent.h"
 #include "World/Entity/Components/LightComponent.h"
@@ -40,7 +41,6 @@
 namespace Lumina
 {
 
-    static CThumbnailManager* ThumbnailManagerSingleton = nullptr;
 
     // Callers key records by the asset path with or without its extension, so both spellings name one package.
     static bool IsSamePackagePath(FStringView A, FStringView B)
@@ -116,18 +116,22 @@ namespace Lumina
         }
     }
 
-    CThumbnailManager::CThumbnailManager()
+    FThumbnailManager::FThumbnailManager()
     {
     }
 
-    CThumbnailManager::~CThumbnailManager() = default;
-
-    void CThumbnailManager::Initialize()
+    FThumbnailManager::~FThumbnailManager()
     {
-        (void)CPackage::OnPackageDestroyed.AddMember(this, &ThisClass::OnPackageDestroyed);
+        CPackage::OnPackageDestroyed.Remove(PackageDestroyedHandle);
+        FAssetRegistry::Get().GetOnAssetRegistryUpdated().Remove(RegistryUpdatedHandle);
+    }
+
+    void FThumbnailManager::Initialize()
+    {
+        PackageDestroyedHandle = CPackage::OnPackageDestroyed.AddMember(this, &FThumbnailManager::OnPackageDestroyed);
 
         // Any registry change may have altered content hashes, so flag a sweep for stale records.
-        (void)FAssetRegistry::Get().GetOnAssetRegistryUpdated().AddLambda([this]()
+        RegistryUpdatedHandle = FAssetRegistry::Get().GetOnAssetRegistryUpdated().AddLambda([this]()
         {
             bRegistryDirty.store(true, std::memory_order_relaxed);
         });
@@ -252,7 +256,7 @@ namespace Lumina
 
                 ECS::FEntity MeshEntity = Scene.SpawnEntity("PreviewSphere");
                 SStaticMeshComponent& MeshComp = World->EmplaceComponent<SStaticMeshComponent>(MeshEntity);
-                MeshComp.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());
+                MeshComp.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));
                 if (!bIsPostProcess)
                 {
                     MeshComp.MaterialOverrides.Add(Material);
@@ -292,19 +296,12 @@ namespace Lumina
             });
     }
 
-    CThumbnailManager& CThumbnailManager::Get()
+    FThumbnailManager& FThumbnailManager::Get()
     {
-        static FOnceFlag Flag;
-        CallOnce(Flag, []()
-        {
-            ThumbnailManagerSingleton = NewRootedObject<CThumbnailManager>();
-            ThumbnailManagerSingleton->Initialize();
-        });
-
-        return *ThumbnailManagerSingleton;
+        return Global::GEditorEngine->GetThumbnails();
     }
 
-    FPackageThumbnail* CThumbnailManager::GetThumbnailForPackage(const FName& Package)
+    FPackageThumbnail* FThumbnailManager::GetThumbnailForPackage(const FName& Package)
     {
         {
             FReadScopeLock Lock(ThumbnailLock);
@@ -337,10 +334,10 @@ namespace Lumina
         return nullptr;
     }
 
-    void CThumbnailManager::ResolveThumbnailAsync(FName Package)
+    void FThumbnailManager::ResolveThumbnailAsync(FName Package)
     {
         LUMINA_MEMORY_SCOPE("Thumbnails");
-        Jobs::Spawn(Jobs::EJobPriority::Normal, [](CThumbnailManager* Self, FName PackageName) -> Jobs::TTask<void>
+        Jobs::Spawn(Jobs::EJobPriority::Normal, [](FThumbnailManager* Self, FName PackageName) -> Jobs::TTask<void>
         {
             // The returned pointer is only valid under the registry's momentary lock, so snapshot it now.
             FGuid        GUID;
@@ -413,7 +410,7 @@ namespace Lumina
         }, this, Package);
     }
 
-    bool CThumbnailManager::StageThumbnail(FThumbnailScene& Scene, CObject* Asset)
+    bool FThumbnailManager::StageThumbnail(FThumbnailScene& Scene, CObject* Asset)
     {
         FThumbnailRendererFn* Renderer = Asset != nullptr ? FindRenderer(Asset->GetClass()) : nullptr;
         if (Renderer == nullptr)
@@ -426,7 +423,7 @@ namespace Lumina
         return true;
     }
 
-    RHI::FManagedTexture CThumbnailManager::CreateThumbnailTexture(const FPackageThumbnail& Thumbnail, const FString& DebugName)
+    RHI::FManagedTexture FThumbnailManager::CreateThumbnailTexture(const FPackageThumbnail& Thumbnail, const FString& DebugName)
     {
         const uint32 Width  = Thumbnail.ImageWidth;
         const uint32 Height = Thumbnail.ImageHeight;
@@ -450,7 +447,7 @@ namespace Lumina
         return Image;
     }
 
-    void CThumbnailManager::UploadAndStore(const FName& Package, const FPackageThumbnail& Source)
+    void FThumbnailManager::UploadAndStore(const FName& Package, const FPackageThumbnail& Source)
     {
         LUMINA_MEMORY_SCOPE("Thumbnails");
         const uint32 Width  = Source.ImageWidth;
@@ -483,7 +480,7 @@ namespace Lumina
         Dest.LoadState.store(FPackageThumbnail::EState::Loaded, std::memory_order_release);
     }
 
-    void CThumbnailManager::SetRecordIdentity(const FName& Package, const FGuid& GUID, uint64 Key)
+    void FThumbnailManager::SetRecordIdentity(const FName& Package, const FGuid& GUID, uint64 Key)
     {
         FWriteScopeLock Lock(ThumbnailLock);
         auto It = Thumbnails.Find(Package);
@@ -494,7 +491,7 @@ namespace Lumina
         }
     }
 
-    void CThumbnailManager::SetRecordState(const FName& Package, FPackageThumbnail::EState State)
+    void FThumbnailManager::SetRecordState(const FName& Package, FPackageThumbnail::EState State)
     {
         FWriteScopeLock Lock(ThumbnailLock);
         auto It = Thumbnails.Find(Package);
@@ -504,7 +501,7 @@ namespace Lumina
         }
     }
 
-    void CThumbnailManager::CompleteRequest(const FRenderRequest& Request, bool bCaptured, FPackageThumbnail& Captured)
+    void FThumbnailManager::CompleteRequest(const FRenderRequest& Request, bool bCaptured, FPackageThumbnail& Captured)
     {
         if (bCaptured)
         {
@@ -530,22 +527,22 @@ namespace Lumina
         return nullptr;
     }
 
-    CThumbnailManager::FThumbnailRendererFn* CThumbnailManager::FindRenderer(CClass* AssetClass)
+    FThumbnailManager::FThumbnailRendererFn* FThumbnailManager::FindRenderer(CClass* AssetClass)
     {
         return FindInClassHierarchy(ThumbnailRenderers, AssetClass);
     }
 
-    CThumbnailManager::FThumbnailPainterFn* CThumbnailManager::FindPainter(CClass* AssetClass)
+    FThumbnailManager::FThumbnailPainterFn* FThumbnailManager::FindPainter(CClass* AssetClass)
     {
         return FindInClassHierarchy(ThumbnailPainters, AssetClass);
     }
 
-    bool CThumbnailManager::CanGenerateFor(CClass* AssetClass)
+    bool FThumbnailManager::CanGenerateFor(CClass* AssetClass)
     {
         return FindPainter(AssetClass) != nullptr || FindRenderer(AssetClass) != nullptr;
     }
 
-    bool CThumbnailManager::RenderThumbnail(CObject* Asset, FPackageThumbnail& Out)
+    bool FThumbnailManager::RenderThumbnail(CObject* Asset, FPackageThumbnail& Out)
     {
         LUMINA_MEMORY_SCOPE("Thumbnails");
         if (Asset == nullptr)
@@ -579,7 +576,7 @@ namespace Lumina
         return PersistentScene->Capture(Out);
     }
 
-    bool CThumbnailManager::AcquireScene()
+    bool FThumbnailManager::AcquireScene()
     {
         if (PersistentScene == nullptr)
         {
@@ -596,7 +593,7 @@ namespace Lumina
         return true;
     }
 
-    bool CThumbnailManager::BeginThumbnailRender(CObject* Asset)
+    bool FThumbnailManager::BeginThumbnailRender(CObject* Asset)
     {
         FThumbnailRendererFn* Renderer = FindRenderer(Asset->GetClass());
         if (Renderer == nullptr || !AcquireScene())
@@ -609,7 +606,7 @@ namespace Lumina
         return PersistentScene->BeginCapture();
     }
 
-    void CThumbnailManager::FlushPendingCapture()
+    void FThumbnailManager::FlushPendingCapture()
     {
         if (!bHasPendingRequest)
         {
@@ -621,13 +618,13 @@ namespace Lumina
         ClearPendingRequest();
     }
 
-    void CThumbnailManager::ClearPendingRequest()
+    void FThumbnailManager::ClearPendingRequest()
     {
         PendingRequest     = FRenderRequest{};
         bHasPendingRequest = false;
     }
 
-    void CThumbnailManager::ProcessRenderQueue(uint32 Budget)
+    void FThumbnailManager::ProcessRenderQueue(uint32 Budget)
     {
         LUMINA_MEMORY_SCOPE("Thumbnails");
         if (bRegistryDirty.exchange(false, std::memory_order_acquire))
@@ -771,7 +768,7 @@ namespace Lumina
         }
     }
 
-    void CThumbnailManager::SweepInvalidatedRecords()
+    void FThumbnailManager::SweepInvalidatedRecords()
     {
         FWriteScopeLock Lock(ThumbnailLock);
         for (auto It = Thumbnails.begin(); It != Thumbnails.end(); )
@@ -800,13 +797,13 @@ namespace Lumina
         }
     }
 
-    void CThumbnailManager::InvalidateThumbnail(const FName& Package)
+    void FThumbnailManager::InvalidateThumbnail(const FName& Package)
     {
         FWriteScopeLock Lock(ThumbnailLock);
         Thumbnails.Remove(Package);
     }
 
-    void CThumbnailManager::RegisterThumbnailRenderer(CClass* AssetClass, FThumbnailRendererFn Renderer)
+    void FThumbnailManager::RegisterThumbnailRenderer(CClass* AssetClass, FThumbnailRendererFn Renderer)
     {
         if (AssetClass == nullptr)
         {
@@ -815,7 +812,7 @@ namespace Lumina
         ThumbnailRenderers.Add(AssetClass, Move(Renderer));
     }
 
-    void CThumbnailManager::RegisterThumbnailPainter(CClass* AssetClass, FThumbnailPainterFn Painter)
+    void FThumbnailManager::RegisterThumbnailPainter(CClass* AssetClass, FThumbnailPainterFn Painter)
     {
         if (AssetClass == nullptr)
         {
@@ -824,7 +821,7 @@ namespace Lumina
         ThumbnailPainters.Add(AssetClass, Move(Painter));
     }
 
-    bool CThumbnailManager::GenerateThumbnail(CObject* Asset, CPackage* Package)
+    bool FThumbnailManager::GenerateThumbnail(CObject* Asset, CPackage* Package)
     {
         if (Asset == nullptr || Package == nullptr)
         {
@@ -841,7 +838,7 @@ namespace Lumina
         return RenderThumbnail(Asset, *Thumbnail);
     }
 
-    void CThumbnailManager::OnPackageDestroyed(FName Package)
+    void FThumbnailManager::OnPackageDestroyed(FName Package)
     {
         FGuid GUID;
         if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(*Package))

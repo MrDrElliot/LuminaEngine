@@ -30,7 +30,7 @@
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizer.h"
 #include "Tools/Dialogs/Dialogs.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
@@ -3910,13 +3910,12 @@ namespace Lumina
     {
         OutBindings.Reset();
 
-        CComponentVisualizerRegistry& ComponentVisualizerRegistry = CComponentVisualizerRegistry::Get();
         ECS::FRegistry& Registry = GetSceneRegistry();
 
         // Memoized because a type's visualizer is fixed once registered; a new registration drops the table.
         THashMap<uint32, CComponentVisualizer*>& VisualizerByType = VisualizerCache;
 
-        const int32 RegisteredVisualizers = ComponentVisualizerRegistry.GetVisualizers().Num();
+        const int32 RegisteredVisualizers = CComponentVisualizer::GetVisualizers().Num();
         if (CachedVisualizerCount != static_cast<size_t>(RegisteredVisualizers))
         {
             VisualizerByType.Reset();
@@ -3938,7 +3937,7 @@ namespace Lumina
             {
                 if (CStruct* StructType = FindComponentStructByTypeId(ID))
                 {
-                    Visualizer = ComponentVisualizerRegistry.GetComponentVisualizer(StructType);
+                    Visualizer = CComponentVisualizer::FindVisualizer(StructType);
                 }
                 VisualizerByType[TypeHash] = Visualizer;
             }
@@ -4014,7 +4013,7 @@ namespace Lumina
         }
 
         const CComponentVisualizer* Visualizer =
-            CComponentVisualizerRegistry::Get().GetComponentVisualizer(VisualizerInteraction.SelectedComponentType);
+            CComponentVisualizer::FindVisualizer(VisualizerInteraction.SelectedComponentType);
 
         return Visualizer != nullptr && Visualizer->ClaimsDeleteKey();
     }
@@ -4883,12 +4882,12 @@ namespace Lumina
 
                     static const FPrimitiveEntry PrimitiveEntries[] =
                     {
-                        { LE_ICON_CUBE,         "Cube",     []() -> CStaticMesh* { return CPrimitiveManager::Get().CubeMesh.Get(); } },
-                        { LE_ICON_CIRCLE,       "Sphere",   []() -> CStaticMesh* { return CPrimitiveManager::Get().SphereMesh.Get(); } },
-                        { LE_ICON_SQUARE,       "Plane",    []() -> CStaticMesh* { return CPrimitiveManager::Get().PlaneMesh.Get(); } },
-                        { LE_ICON_CYLINDER,     "Cylinder", []() -> CStaticMesh* { return CPrimitiveManager::Get().CylinderMesh.Get(); } },
-                        { LE_ICON_CONE,         "Cone",     []() -> CStaticMesh* { return CPrimitiveManager::Get().ConeMesh.Get(); } },
-                        { LE_ICON_GAS_CYLINDER, "Capsule",  []() -> CStaticMesh* { return CPrimitiveManager::Get().CapsuleMesh.Get(); } },
+                        { LE_ICON_CUBE,         "Cube",     []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube); } },
+                        { LE_ICON_CIRCLE,       "Sphere",   []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere); } },
+                        { LE_ICON_SQUARE,       "Plane",    []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Plane); } },
+                        { LE_ICON_CYLINDER,     "Cylinder", []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Cylinder); } },
+                        { LE_ICON_CONE,         "Cone",     []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Cone); } },
+                        { LE_ICON_GAS_CYLINDER, "Capsule",  []() -> CStaticMesh* { return Meshes::GetPrimitiveMesh(EPrimitiveShape::Capsule); } },
                     };
 
                     TVector<const FPrimitiveEntry*> FilteredPrimitives;

@@ -407,7 +407,7 @@ namespace Lumina
         {
             FAssetTilePainterRegistry::Get().Register(CCurveAsset::StaticClass(), &PaintCurveTile);
             FAssetTilePainterRegistry::Get().RegisterAction(CSoundBase::StaticClass(), FAssetTileAction{ LE_ICON_PLAY, LE_ICON_STOP, &StartSoundPreview });
-            CThumbnailManager::Get().RegisterThumbnailPainter(CCurveAsset::StaticClass(), &PaintCurveThumbnail);
+            FThumbnailManager::Get().RegisterThumbnailPainter(CCurveAsset::StaticClass(), &PaintCurveThumbnail);
         }
     }
 }

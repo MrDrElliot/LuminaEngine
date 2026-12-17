@@ -201,7 +201,7 @@ namespace Lumina
 
             --Preview->CapturesLeft;
             Preview->NextCaptureTime = Now + kRecaptureSeconds * (double)(kCapturesPerCompile - Preview->CapturesLeft);
-            if (CThumbnailManager::Get().StageThumbnail(*Scene, Preview->Material.GetMaterial()) && Scene->BeginCapture())
+            if (FThumbnailManager::Get().StageThumbnail(*Scene, Preview->Material.GetMaterial()) && Scene->BeginCapture())
             {
                 CapturingNode = NodeID;
             }
@@ -229,7 +229,7 @@ namespace Lumina
         {
             RHI::Textures::Release((*Found)->Texture);
         }
-        (*Found)->Texture = CThumbnailManager::CreateThumbnailTexture(Captured, "MaterialNodePreview");
+        (*Found)->Texture = FThumbnailManager::CreateThumbnailTexture(Captured, "MaterialNodePreview");
     }
 
     bool FMaterialNodePreviews::GetTexture(int64 NodeID, ImTextureRef& OutTexture, const char*& OutStatus) const

@@ -127,7 +127,7 @@ namespace Lumina::MCP
         {
             for (const FJsonMember& Setting : Settings.Members())
             {
-                const bool bKnown = Algo::AnyOf(CImporterRegistry::Get().GetImporters(), [&](CImporter* ImporterCDO)
+                const bool bKnown = Algo::AnyOf(CImporter::GetImporters(), [&](CImporter* ImporterCDO)
                 {
                     return ImportPipeline::IsSetting(ImporterCDO->GetClass(), Setting.Key.View());
                 });
@@ -178,7 +178,7 @@ namespace Lumina::MCP
         // A class name such as CGLTFImporter, or a file extension the importer reads.
         CClass* ResolveImporterClass(FStringView Name)
         {
-            for (CImporter* ImporterCDO : CImporterRegistry::Get().GetImporters())
+            for (CImporter* ImporterCDO : CImporter::GetImporters())
             {
                 if (ImporterCDO->GetClass()->GetName() == FName(Name))
                 {
@@ -186,7 +186,7 @@ namespace Lumina::MCP
                 }
             }
             const FString Extension = Name.StartsWith(".") ? FString(Name) : FString(".") + FString(Name);
-            CImporter* ByExtension = CImporterRegistry::Get().FindImporterForExtension(FStringView(Extension));
+            CImporter* ByExtension = CImporter::FindImporterForExtension(FStringView(Extension));
             return ByExtension != nullptr ? ByExtension->GetClass() : nullptr;
         }
 
@@ -218,7 +218,7 @@ namespace Lumina::MCP
             const FString SourcePath(File);
             const FString FileName(VFS::FileName(File));
 
-            CImporter* ImporterCDO = CImporterRegistry::Get().FindImporterForExtension(VFS::Extension(File));
+            CImporter* ImporterCDO = CImporter::FindImporterForExtension(VFS::Extension(File));
             if (ImporterCDO == nullptr)
             {
                 return;
@@ -268,7 +268,7 @@ namespace Lumina::MCP
                     {
                         Out.Failed.Add(FileName + ": " + Error);
                     }
-                    CImporterRegistry::DestroyImporter(Importer);
+                    CImporter::DestroyImporter(Importer);
                     return;
                 }
             }
@@ -297,7 +297,7 @@ namespace Lumina::MCP
             }
 
             Result.Finish(Request);
-            CImporterRegistry::DestroyImporter(Importer);
+            CImporter::DestroyImporter(Importer);
 
             if (Result.Succeeded())
             {
@@ -637,7 +637,7 @@ namespace Lumina
         }
         else
         {
-            CImporter* ImporterCDO = CImporterRegistry::Get().FindImporterForExtension(VFS::Extension(Source));
+            CImporter* ImporterCDO = CImporter::FindImporterForExtension(VFS::Extension(Source));
             if (Preset != nullptr && ImporterCDO != nullptr && !ImportPipeline::PresetAppliesTo(Preset, ImporterCDO->GetClass()))
             {
                 return Lumina::Format("{} is a preset for {}, not for {}.", In.Preset, Preset->Importer.IsValid() ? Preset->Importer->GetName().ToString() : FString("no importer"), ImporterCDO->GetClass()->GetName());
@@ -674,7 +674,7 @@ namespace Lumina
         }
 
         const bool bReimported = ImportPipeline::ApplySettings(Importer, Settings, Error) && ReimportAndSave(Importer, Object, Request, Error);
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
         if (!bReimported)
         {
             return Error;
@@ -736,7 +736,7 @@ namespace Lumina
         CClass* ImporterClass = Source.IsEmpty() ? ResolveImporterClass(FStringView(In.Importer)) : nullptr;
         if (!Source.IsEmpty())
         {
-            CImporter* ImporterCDO = CImporterRegistry::Get().FindImporterForExtension(VFS::Extension(FStringView(*Source, Source.Len())));
+            CImporter* ImporterCDO = CImporter::FindImporterForExtension(VFS::Extension(FStringView(*Source, Source.Len())));
             ImporterClass = ImporterCDO != nullptr ? ImporterCDO->GetClass() : nullptr;
         }
         if (ImporterClass == nullptr)
@@ -765,7 +765,7 @@ namespace Lumina
         Out.Settings = ImportPipeline::SaveSettings(Importer).ToString();
         Out.Changed  = ImportPipeline::SettingsFromDefaults(Importer).ToString();
         Out.Rules    = Importer->Provenance.Rules;
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
 
         for (CImportPreset* Candidate : ImportPipeline::FindPresetsFor(ImporterClass))
         {
@@ -807,14 +807,14 @@ namespace Lumina
         {
             return Error;
         }
-        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(ImporterClass);
+        CImporter* Importer = CImporter::CreateImporterOfClass(ImporterClass);
         if (Importer == nullptr)
         {
             return "No importer could be created.";
         }
         if (!ImportPipeline::ApplySettings(Importer, Settings, Error))
         {
-            CImporterRegistry::DestroyImporter(Importer);
+            CImporter::DestroyImporter(Importer);
             return Error;
         }
 
@@ -822,7 +822,7 @@ namespace Lumina
         CImportPreset* Preset = Existing != nullptr ? Cast<CImportPreset>(LoadObject<CObject>(Existing->AssetGUID)) : nullptr;
         if (Existing != nullptr && Preset == nullptr)
         {
-            CImporterRegistry::DestroyImporter(Importer);
+            CImporter::DestroyImporter(Importer);
             return Lumina::Format("{} is already an asset that is not an import preset.", In.Path);
         }
 
@@ -844,7 +844,7 @@ namespace Lumina
             Preset = NewPreset.Get();
             bSaved = Preset != nullptr;
         }
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
         if (!bSaved)
         {
             return Error;
@@ -911,7 +911,7 @@ namespace Lumina
             }
         };
 
-        for (CFactory* Factory : CFactoryRegistry::Get().GetFactories())
+        for (CFactory* Factory : CFactory::GetFactories())
         {
             CClass* Class = Factory != nullptr ? Factory->GetAssetClass() : nullptr;
             if (Class == nullptr)
@@ -923,7 +923,7 @@ namespace Lumina
             // A factory for a base such as CDataAsset also makes every subclass, script ones included.
             for (TObjectIterator<CClass> It; It; ++It)
             {
-                if (*It != Class && (*It)->IsChildOf(Class) && CFactoryRegistry::Get().FindFactory(*It) == Factory)
+                if (*It != Class && (*It)->IsChildOf(Class) && CFactory::FindFactory(*It) == Factory)
                 {
                     List(*It, Factory);
                 }
@@ -944,7 +944,7 @@ namespace Lumina
             return Error + " Call assets.list_classes.";
         }
 
-        CFactory* Factory = CFactoryRegistry::Get().FindFactory(Class);
+        CFactory* Factory = CFactory::FindFactory(Class);
         if (Factory == nullptr)
         {
             return Lumina::Format(

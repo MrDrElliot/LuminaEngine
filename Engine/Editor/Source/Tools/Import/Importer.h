@@ -72,7 +72,16 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        void PostCreateCDO() override;
+        // The default object of every importer class, which is what the lookups below search.
+        static TVector<CImporter*> GetImporters();
+
+        // The highest-priority importer claiming Ext, or null.
+        static CImporter* FindImporterForExtension(FStringView Ext);
+
+        static CImporter* FindReimporter(const CStruct* AssetClass);
+
+        static CImporter* CreateImporterOfClass(CClass* ImporterClass);
+        static void DestroyImporter(CImporter* Importer);
 
         /** Each including the leading dot. */
         virtual void GetSupportedExtensions(TVector<FStringView>& OutExtensions) const { }
@@ -133,30 +142,5 @@ namespace Lumina
     private:
 
         void BeginBuild(const FImportRequest& Request);
-    };
-
-    REFLECT()
-    class EDITOR_API CImporterRegistry : public CObject
-    {
-        GENERATED_BODY()
-    public:
-
-        static CImporterRegistry& Get();
-
-        void RegisterImporter(CImporter* Importer);
-
-        const TVector<CImporter*>& GetImporters() const { return Importers; }
-
-        /** The highest-priority importer CDO claiming Ext, or null. */
-        CImporter* FindImporterForExtension(FStringView Ext) const;
-
-        CImporter* FindReimporter(const CStruct* AssetClass) const;
-
-        static CImporter* CreateImporterOfClass(CClass* ImporterClass);
-        static void DestroyImporter(CImporter* Importer);
-
-    private:
-
-        TVector<CImporter*> Importers;
     };
 }

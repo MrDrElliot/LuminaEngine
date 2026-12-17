@@ -30,42 +30,27 @@
 
 namespace Lumina
 {
-    static CComponentVisualizerRegistry* Singleton = nullptr;
-    
-    
-    CComponentVisualizerRegistry& CComponentVisualizerRegistry::Get()
+    TVector<CComponentVisualizer*> CComponentVisualizer::GetVisualizers()
     {
-        static FOnceFlag Flag;
-        CallOnce(Flag, []()
+        // A subclass inheriting its parent's component type would draw it twice, so the first one found keeps it.
+        TVector<CComponentVisualizer*> Visualizers;
+        ForEachSubclassDefault<CComponentVisualizer>([&Visualizers](CComponentVisualizer& Visualizer)
         {
-            Singleton = NewRootedObject<CComponentVisualizerRegistry>();
+            const CStruct* Type = Visualizer.GetSupportedComponentType();
+            const bool bTaken = Algo::AnyOf(Visualizers, [Type](const CComponentVisualizer* Existing) { return Existing->GetSupportedComponentType() == Type; });
+            if (Type != nullptr && !bTaken)
+            {
+                Visualizers.Add(&Visualizer);
+            }
         });
-
-        return *Singleton;
+        return Visualizers;
     }
 
-    void CComponentVisualizerRegistry::RegisterComponentVisualizer(CComponentVisualizer* Visualizer)
+    CComponentVisualizer* CComponentVisualizer::FindVisualizer(const CStruct* Component)
     {
-        if (CStruct* SupportedType = Visualizer->GetSupportedComponentType())
-        {
-            Visualizers.TryAdd(SupportedType, Visualizer);
-        }
-    }
-
-    CComponentVisualizer* CComponentVisualizerRegistry::GetComponentVisualizer(CStruct* Component)
-    {
-        auto It = Visualizers.Find(Component);
-        if (It != nullptr)
-        {
-            return (*It);
-        }
-        
-        return nullptr;
-    }
-
-    void CComponentVisualizer::PostCreateCDO()
-    {
-        CComponentVisualizerRegistry::Get().RegisterComponentVisualizer(this);
+        const TVector<CComponentVisualizer*> Visualizers = GetVisualizers();
+        const auto Found = Algo::FindIf(Visualizers, [Component](const CComponentVisualizer* Visualizer) { return Visualizer->GetSupportedComponentType() == Component; });
+        return Found != Visualizers.end() ? *Found : nullptr;
     }
 
     namespace

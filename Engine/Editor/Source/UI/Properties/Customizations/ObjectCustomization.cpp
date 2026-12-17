@@ -49,7 +49,7 @@ namespace Lumina
             TOptional<ImTextureRef> ButtonTexture;
             if (Object.IsValid() && HardObject->GetPackage())
             {
-                if (FPackageThumbnail* Thumbnail = CThumbnailManager::Get().GetThumbnailForPackage(HardObject->GetPackage()->GetName()))
+                if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(HardObject->GetPackage()->GetName()))
                 {
                     ButtonTexture = ImGuiX::ToImTextureRef(Thumbnail->LoadedImage);
                 }
@@ -162,7 +162,7 @@ namespace Lumina
                             
                             ImGui::SameLine();
                             
-                            if (FPackageThumbnail* Thumbnail = CThumbnailManager::Get().GetThumbnailForPackage(Asset->Path))
+                            if (FPackageThumbnail* Thumbnail = FThumbnailManager::Get().GetThumbnailForPackage(Asset->Path))
                             {
                                 ImGui::Image(ImGuiX::ToImTextureRef(Thumbnail->LoadedImage), ImVec2(42, 42));
                             }

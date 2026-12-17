@@ -97,8 +97,26 @@ namespace Lumina
 
     void CStruct::SetSuperStruct(CStruct* InSuper)
     {
+        if (SuperStruct != nullptr)
+        {
+            SuperStruct->DerivedStructs.Remove(this);
+        }
+
         SuperStruct = InSuper;
+        if (SuperStruct != nullptr && !SuperStruct->DerivedStructs.Contains(this))
+        {
+            SuperStruct->DerivedStructs.Add(this);
+        }
         RebuildBaseChain();
+    }
+
+    void CStruct::OnDestroy()
+    {
+        if (SuperStruct != nullptr)
+        {
+            SuperStruct->DerivedStructs.Remove(this);
+        }
+        Super::OnDestroy();
     }
 
     void CStruct::RebuildBaseChain()

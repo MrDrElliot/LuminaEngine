@@ -15,26 +15,6 @@ namespace Lumina
         struct FImportSettings;
     }
 
-    class CFactory;
-    
-    REFLECT()
-    class EDITOR_API CFactoryRegistry : public CObject
-    {
-        GENERATED_BODY()
-    public:
-
-        static CFactoryRegistry& Get();
-        
-        void RegistryFactory(CFactory* Factory);
-
-        const TVector<CFactory*>& GetFactories() const { return Factories; }
-
-        // The factory for Class itself, else one for a base class it derives from.
-        CFactory* FindFactory(CClass* Class) const;
-
-        TVector<CFactory*> Factories;
-    };
-    
     REFLECT(Abstract)
     class EDITOR_API CFactory : public CObject
     {
@@ -42,7 +22,11 @@ namespace Lumina
 
     public:
 
-        void PostCreateCDO() override;
+        // The default object of every factory class.
+        static TVector<CFactory*> GetFactories();
+
+        // The factory for Class itself, else one for a base class it derives from.
+        static CFactory* FindFactory(CClass* Class);
 
         template<Concept::IsACObject T>
         [[nodiscard]] TStrongObjectPtr<T> TryCreateNew(FStringView Path)

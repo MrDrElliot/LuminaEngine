@@ -16,7 +16,7 @@ namespace Lumina
 
     FImportPresetEditorTool::~FImportPresetEditorTool()
     {
-        CImporterRegistry::DestroyImporter(Settings);
+        CImporter::DestroyImporter(Settings);
     }
 
     void FImportPresetEditorTool::OnInitialize()
@@ -55,7 +55,7 @@ namespace Lumina
     void FImportPresetEditorTool::RebuildSettings()
     {
         CImportPreset* Preset = GetAsset<CImportPreset>();
-        CImporterRegistry::DestroyImporter(Settings);
+        CImporter::DestroyImporter(Settings);
         Settings      = nullptr;
         SettingsClass = Preset->Importer.Get();
         WrittenSettings = Preset->Settings;
@@ -64,7 +64,7 @@ namespace Lumina
             return;
         }
 
-        Settings = CImporterRegistry::CreateImporterOfClass(SettingsClass);
+        Settings = CImporter::CreateImporterOfClass(SettingsClass);
         FJsonValue Patch;
         FString Error;
         if (!Preset->Settings.IsEmpty() && (!FJsonValue::Parse(Preset->Settings.View(), Patch) || !ImportPipeline::ApplySettings(Settings, Patch, Error)))

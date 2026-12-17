@@ -87,7 +87,7 @@ namespace Lumina
 
     namespace AssetTilePainters
     {
-        // Also registers the matching CThumbnailManager painters, so call it after the thumbnail manager exists.
+        // Also registers the matching FThumbnailManager painters, so call it after the thumbnail manager exists.
         void RegisterBuiltin();
     }
 }

@@ -14,7 +14,7 @@
 #include "Paths/Paths.h"
 #include "Renderer/RenderManager.h"
 #include "Thumbnails/ThumbnailManager.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/Tools/ContentBrowserEditorTool.h"
@@ -69,7 +69,7 @@ namespace Lumina
 
         MeshEntity = World->ConstructEntity("MeshEntity");
         SStaticMeshComponent& StaticMeshComponent = World->EmplaceComponent<SStaticMeshComponent>(MeshEntity);
-        StaticMeshComponent.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());
+        StaticMeshComponent.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));
 
         const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
         SetOrbitTarget(MeshTransform.GetLocation(), 2.0f);
@@ -125,11 +125,11 @@ namespace Lumina
         SStaticMeshComponent& Component = World->GetComponent<SStaticMeshComponent>(MeshEntity);
         switch (Mesh)
         {
-        case EDebugMesh::Sphere:    Component.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());   break;
-        case EDebugMesh::Cube:      Component.SetStaticMesh(CPrimitiveManager::Get().CubeMesh.Get());     break;
-        case EDebugMesh::Plane:     Component.SetStaticMesh(CPrimitiveManager::Get().PlaneMesh.Get());    break;
-        case EDebugMesh::Cylinder:  Component.SetStaticMesh(CPrimitiveManager::Get().CylinderMesh.Get()); break;
-        case EDebugMesh::Cone:      Component.SetStaticMesh(CPrimitiveManager::Get().ConeMesh.Get());     break;
+        case EDebugMesh::Sphere:    Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));   break;
+        case EDebugMesh::Cube:      Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube));     break;
+        case EDebugMesh::Plane:     Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Plane));    break;
+        case EDebugMesh::Cylinder:  Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cylinder)); break;
+        case EDebugMesh::Cone:      Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cone));     break;
         }
     }
 

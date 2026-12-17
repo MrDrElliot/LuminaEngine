@@ -6,7 +6,7 @@
 #include "Containers/StringFormat.h"
 #include "Log/Log.h"
 #include "Renderer/MaterialTypes.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "UI/Tools/TerrainEditMode.h"
 #include "World/Entity/Components/CameraComponent.h"
 #include "World/Entity/Components/CloudComponent.h"
@@ -155,7 +155,7 @@ namespace Lumina::DefaultScene
 
         void BuildGround(CWorld* World, const FSurface* Surface)
         {
-            const ECS::FEntity Ground = SpawnMesh(World, "Ground", CPrimitiveManager::Get().CubeMesh.Get(),
+            const ECS::FEntity Ground = SpawnMesh(World, "Ground", Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube),
                 FVector3(0.0f, -kGroundThickness * 0.5f, 0.0f),
                 FVector3(kGroundSize, kGroundThickness, kGroundSize), Surface);
             World->EmplaceComponent<SBoxColliderComponent>(Ground);
@@ -172,7 +172,7 @@ namespace Lumina::DefaultScene
 
         void BuildStage(CWorld* World)
         {
-            CStaticMesh* Cylinder = CPrimitiveManager::Get().CylinderMesh.Get();
+            CStaticMesh* Cylinder = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cylinder);
             const FSurface StageSurface = { FVector3(0.03f, 0.032f, 0.036f), 0.0f, 0.18f };
             const FSurface RimSurface   = { FVector3(0.02f), 0.0f, 0.5f, kAccentGlow };
 
@@ -207,7 +207,7 @@ namespace Lumina::DefaultScene
                 { "Glow Sphere",     { FVector3(0.02f), 0.0f, 0.4f, kAccentGlow } },
             };
 
-            CStaticMesh* SphereMesh = CPrimitiveManager::Get().SphereMesh.Get();
+            CStaticMesh* SphereMesh = Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere);
             const float  FirstX     = -kShowcaseSpacing * (float)(std::size(Spheres) - 1) * 0.5f;
 
             for (size_t i = 0; i < std::size(Spheres); ++i)
@@ -251,7 +251,7 @@ namespace Lumina::DefaultScene
         // Two dark slabs with a lit seam each, the same cyan as the stage rim so the frame reads as one piece.
         void BuildMonoliths(CWorld* World)
         {
-            CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
+            CStaticMesh* Cube = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube);
             const float  StripHeight = kMonolithHeight - kStripInset * 2.0f;
             const float  FrontFaceZ  = kMonolithZ + kMonolithWidth * 0.5f + kStripDepth * 0.5f;
             const FSurface SlabSurface  = { FVector3(0.025f, 0.027f, 0.03f), 0.6f, 0.25f };
@@ -436,7 +436,7 @@ namespace Lumina::DefaultScene
         // Each distance gets a warm and a cool tower, so the shadow range reads against two surface tints.
         void BuildRangeTowers(CWorld* World)
         {
-            CStaticMesh* Cube = CPrimitiveManager::Get().CubeMesh.Get();
+            CStaticMesh* Cube = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube);
             const FSurface WarmSurface = { FVector3(0.72f, 0.55f, 0.38f), 0.0f, 0.8f };
             const FSurface CoolSurface = { FVector3(0.36f, 0.42f, 0.50f), 0.0f, 0.8f };
 
@@ -459,8 +459,8 @@ namespace Lumina::DefaultScene
         // Two blocks of simple trees on the valley walls.
         void BuildRangeForests(CWorld* World)
         {
-            CStaticMesh* Cylinder = CPrimitiveManager::Get().CylinderMesh.Get();
-            CStaticMesh* Sphere   = CPrimitiveManager::Get().SphereMesh.Get();
+            CStaticMesh* Cylinder = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cylinder);
+            CStaticMesh* Sphere   = Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere);
             const FSurface Bark  = { FVector3(0.20f, 0.14f, 0.09f), 0.0f, 0.9f };
             const FSurface Crown = { FVector3(0.10f, 0.20f, 0.07f), 0.0f, 0.85f };
 

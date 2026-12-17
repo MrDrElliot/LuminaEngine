@@ -21,7 +21,7 @@
 #include "Settings/EditorSettings.h"
 #include "Thumbnails/ThumbnailUtils.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizer.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Tools/Screenshot/MovieCapture.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
@@ -659,7 +659,7 @@ namespace Lumina
         ECS::FEntity FloorEntity = World->ConstructEntity("FloorPlane", Transform);
         World->EmplaceComponent<FHideInSceneOutliner>(FloorEntity);
         SStaticMeshComponent& MeshComponent = World->EmplaceComponent<SStaticMeshComponent>(FloorEntity);
-        MeshComponent.SetStaticMesh(CPrimitiveManager::Get().PlaneMesh.Get());
+        MeshComponent.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Plane));
         
         return FloorEntity;
     }
@@ -1383,8 +1383,9 @@ namespace Lumina
             ImGui::SetItemTooltip("Draws every visualizer in the selected entity's tree, from its root down, not only the selection.");
             ImGui::Separator();
 
-            for (auto&& [Struct, Visualizer] : CComponentVisualizerRegistry::Get().GetVisualizers())
+            for (CComponentVisualizer* Visualizer : CComponentVisualizer::GetVisualizers())
             {
+                CStruct* Struct = Visualizer->GetSupportedComponentType();
                 bool bVisible = !HiddenVisualizerTypes.Contains(Struct);
                 if (ImGui::Checkbox(*Struct->MakeDisplayName(), &bVisible))
                 {

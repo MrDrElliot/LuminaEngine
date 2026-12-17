@@ -14,6 +14,8 @@
 namespace Lumina
 {
     class FWorldManager;
+    class FPrimitiveManager;
+    class CFont;
     class FAssetRegistry;
     class FRenderManager;
     class IImGuiRenderer;
@@ -91,6 +93,12 @@ namespace Lumina
         NODISCARD RUNTIME_API FStringView GetProjectPath() const { return ProjectPath; }
         NODISCARD RUNTIME_API FStringView GetProjectFile() const { return ProjectFile; }
         NODISCARD RUNTIME_API FArtifactCache& GetArtifactCache() { return ArtifactCache; }
+
+        // The built-in primitive meshes, null before reflection is up.
+        NODISCARD const FPrimitiveManager* GetPrimitiveManager() const { return PrimitiveManager.Get(); }
+
+        // Null on a headless engine, which draws no text.
+        NODISCARD CFont* GetDefaultFont() const { return DefaultFont.Get(); }
         NODISCARD RUNTIME_API FTerrainStoreRegistry& GetTerrainStores() { return TerrainStores; }
         NODISCARD RUNTIME_API FFixedString GetProjectContentDirectory() const;
         NODISCARD RUNTIME_API FFixedString GetProjectScriptsDirectory() const;
@@ -143,6 +151,9 @@ namespace Lumina
         RUNTIME_API void ConnectToServer(FStringView Host, uint16 Port = 7777);
 
     protected:
+
+        // Drops the objects the engine holds, after every job has finished and before the object system goes.
+        RUNTIME_API virtual void ReleaseOwnedObjects();
 
         /** Loads Project.GameStartupMap as a Game world. Editor overrides to no-op. */
         RUNTIME_API virtual void LoadStartupMap();
@@ -232,6 +243,9 @@ namespace Lumina
         #if USING(WITH_DEV_UI)
         TUniquePtr<IDevelopmentToolUI> DeveloperToolUI;
         #endif
+
+        TUniquePtr<FPrimitiveManager> PrimitiveManager;
+        TStrongObjectPtr<CFont>       DefaultFont;
         
         FString                     ProjectName;
         FFixedString                ProjectPath;

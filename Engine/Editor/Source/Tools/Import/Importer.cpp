@@ -30,15 +30,6 @@ namespace Lumina
         UnsavedPackages.Reset();
     }
 
-    namespace
-    {
-        CImporterRegistry* GImporterRegistry = nullptr;
-    }
-
-    void CImporter::PostCreateCDO()
-    {
-        CImporterRegistry::Get().RegisterImporter(this);
-    }
 
     bool CImporter::SupportsExtension(FStringView Ext) const
     {
@@ -132,32 +123,17 @@ namespace Lumina
         return Record;
     }
 
-    CImporterRegistry& CImporterRegistry::Get()
+    TVector<CImporter*> CImporter::GetImporters()
     {
-        static FOnceFlag Flag;
-        CallOnce(Flag, []()
-        {
-            GImporterRegistry = NewRootedObject<CImporterRegistry>();
-
-        });
-
-        return *GImporterRegistry;
+        TVector<CImporter*> Importers;
+        ForEachSubclassDefault<CImporter>([&Importers](CImporter& Importer) { Importers.Add(&Importer); });
+        return Importers;
     }
 
-    void CImporterRegistry::RegisterImporter(CImporter* Importer)
-    {
-        // The base CDO claims nothing, so keeping it out lets every lookup skip a concreteness test.
-        if (Importer == nullptr || Importer->GetClass() == CImporter::StaticClass())
-        {
-            return;
-        }
-        Importers.Add(Importer);
-    }
-
-    CImporter* CImporterRegistry::FindImporterForExtension(FStringView Ext) const
+    CImporter* CImporter::FindImporterForExtension(FStringView Ext)
     {
         CImporter* Best = nullptr;
-        for (CImporter* Importer : Importers)
+        for (CImporter* Importer : GetImporters())
         {
             if (!Importer->SupportsExtension(Ext))
             {
@@ -171,7 +147,7 @@ namespace Lumina
         return Best;
     }
 
-    CImporter* CImporterRegistry::FindReimporter(const CStruct* AssetClass) const
+    CImporter* CImporter::FindReimporter(const CStruct* AssetClass)
     {
         if (AssetClass == nullptr)
         {
@@ -179,7 +155,7 @@ namespace Lumina
         }
 
         CImporter* Best = nullptr;
-        for (CImporter* Importer : Importers)
+        for (CImporter* Importer : GetImporters())
         {
             if (!Importer->CanReimport(AssetClass))
             {
@@ -193,7 +169,7 @@ namespace Lumina
         return Best;
     }
 
-    CImporter* CImporterRegistry::CreateImporterOfClass(CClass* ImporterClass)
+    CImporter* CImporter::CreateImporterOfClass(CClass* ImporterClass)
     {
         if (ImporterClass == nullptr)
         {
@@ -210,7 +186,7 @@ namespace Lumina
         return Instance.Get();
     }
 
-    void CImporterRegistry::DestroyImporter(CImporter* Importer)
+    void CImporter::DestroyImporter(CImporter* Importer)
     {
         if (Importer == nullptr)
         {

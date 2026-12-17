@@ -16,7 +16,7 @@
 #include "Paths/Paths.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Session/SessionOps.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "UI/Tools/TerrainEditMode.h"
 #include "World/ECS/Registry.h"
 #include "World/Entity/Components/EntityTags.h"
@@ -82,7 +82,7 @@ namespace Lumina::MCP
         struct FLookDevProbe
         {
             const char* Name;
-            TStrongObjectPtr<CStaticMesh> CPrimitiveManager::* Mesh;
+            EPrimitiveShape Shape;
             FVector3 Center;
             FVector3 Scale;
         };
@@ -90,12 +90,12 @@ namespace Lumina::MCP
         // Offsets from kOrigin, whose height is the ground's top; every primitive spans one meter at unit scale around its center.
         const FLookDevProbe kProbes[] =
         {
-            { "LookDev Ground",    &CPrimitiveManager::CubeMesh,     FVector3(0.0f, -kGroundThickness * 0.5f, 0.0f), FVector3(kGroundSize, kGroundThickness, kGroundSize) },
-            { "LookDev Cube 10cm", &CPrimitiveManager::CubeMesh,     FVector3(0.0f, 0.05f, 0.0f),   FVector3(0.1f) },
-            { "LookDev Pole 5cm",  &CPrimitiveManager::CylinderMesh, FVector3(0.6f, 0.5f, 0.0f),    FVector3(0.05f, 1.0f, 0.05f) },
-            { "LookDev Sphere",    &CPrimitiveManager::SphereMesh,   FVector3(-0.6f, 0.25f, 0.0f),  FVector3(0.5f) },
-            { "LookDev Pole 10m",  &CPrimitiveManager::CylinderMesh, FVector3(0.0f, 5.0f, -4.0f),   FVector3(0.2f, 10.0f, 0.2f) },
-            { "LookDev Overhang",  &CPrimitiveManager::CubeMesh,     FVector3(2.5f, 0.55f, 0.0f),   FVector3(1.5f, 0.1f, 1.0f) },
+            { "LookDev Ground",    EPrimitiveShape::Cube,     FVector3(0.0f, -kGroundThickness * 0.5f, 0.0f), FVector3(kGroundSize, kGroundThickness, kGroundSize) },
+            { "LookDev Cube 10cm", EPrimitiveShape::Cube,     FVector3(0.0f, 0.05f, 0.0f),   FVector3(0.1f) },
+            { "LookDev Pole 5cm",  EPrimitiveShape::Cylinder, FVector3(0.6f, 0.5f, 0.0f),    FVector3(0.05f, 1.0f, 0.05f) },
+            { "LookDev Sphere",    EPrimitiveShape::Sphere,   FVector3(-0.6f, 0.25f, 0.0f),  FVector3(0.5f) },
+            { "LookDev Pole 10m",  EPrimitiveShape::Cylinder, FVector3(0.0f, 5.0f, -4.0f),   FVector3(0.2f, 10.0f, 0.2f) },
+            { "LookDev Overhang",  EPrimitiveShape::Cube,     FVector3(2.5f, 0.55f, 0.0f),   FVector3(1.5f, 0.1f, 1.0f) },
         };
 
         // Alpha-tested hedge pairs at three ranges, spread wider as they come nearer so GrassGrazing sees each one past the nearer ones.
@@ -199,7 +199,7 @@ namespace Lumina::MCP
             }
 
             TStrongObjectPtr<CGrassType> Grass = NewObject<CGrassType>(OF_Transient);
-            Grass->Mesh     = CPrimitiveManager::Get().ConeMesh;
+            Grass->Mesh     = Meshes::GetPrimitiveMesh(EPrimitiveShape::Cone);
             Grass->Density  = kGrassDensity;
             Grass->ScaleMin = kGrassScaleMin;
             Grass->ScaleMax = kGrassScaleMax;
@@ -292,18 +292,17 @@ namespace Lumina::MCP
                 State.GlossyClearcoat = MakeGlossyClearcoatMaterial();
             }
 
-            CPrimitiveManager& Primitives = CPrimitiveManager::Get();
             for (const FLookDevHedge& Hedge : kHedges)
             {
                 const auto Card = [&Hedge](float X) { return FTransform(kOrigin + FVector3(X, kHedgeCenterY, Hedge.Depth), FVector3(0.0f), kHedgeScale); };
-                SpawnMesh(State, World, "LookDev Leaves Mipped", Primitives.CubeMesh.Get(), Card(-Hedge.HalfGap), State.MippedLeaves.Get());
-                SpawnMesh(State, World, "LookDev Leaves Coverage", Primitives.CubeMesh.Get(), Card(Hedge.HalfGap), State.CoverageLeaves.Get());
+                SpawnMesh(State, World, "LookDev Leaves Mipped", Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube), Card(-Hedge.HalfGap), State.MippedLeaves.Get());
+                SpawnMesh(State, World, "LookDev Leaves Coverage", Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube), Card(Hedge.HalfGap), State.CoverageLeaves.Get());
             }
 
-            SpawnMesh(State, World, "LookDev Glossy Ripples", Primitives.SphereMesh.Get(),
+            SpawnMesh(State, World, "LookDev Glossy Ripples", Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere),
                 FTransform(kOrigin + kGlossyProbeCenter, FVector3(0.0f), FVector3(kGlossyProbeScale)), State.GlossyRipples.Get());
 
-            SpawnMesh(State, World, "LookDev Glossy Clearcoat", Primitives.SphereMesh.Get(),
+            SpawnMesh(State, World, "LookDev Glossy Clearcoat", Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere),
                 FTransform(kOrigin + kClearcoatProbeCenter, FVector3(0.0f), FVector3(kGlossyProbeScale)), State.GlossyClearcoat.Get());
         }
 
@@ -365,7 +364,7 @@ namespace Lumina::MCP
 
             for (const FLookDevProbe& Probe : kProbes)
             {
-                SpawnMesh(State, World, Probe.Name, (CPrimitiveManager::Get().*Probe.Mesh).Get(), FTransform(kOrigin + Probe.Center, FVector3(0.0f), Probe.Scale));
+                SpawnMesh(State, World, Probe.Name, Meshes::GetPrimitiveMesh(Probe.Shape), FTransform(kOrigin + Probe.Center, FVector3(0.0f), Probe.Scale));
             }
 
             State.Entities.Add(BuildTerrainPatch(World, GrassMaterial));

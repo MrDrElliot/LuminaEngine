@@ -101,6 +101,25 @@ namespace Lumina
         return static_cast<CClass*>(GetSuperStruct());
     }
 
+    void CClass::ForEachSubclass(TFunctionRef<void(CClass*)> Visitor) const
+    {
+        // Copied first, because a visitor building a default object may register types.
+        TVector<CStruct*> Derived;
+        for (CStruct* Struct : GetDerivedStructs())
+        {
+            Derived.Add(Struct);
+        }
+        for (CStruct* Struct : Derived)
+        {
+            CClass* Class = static_cast<CClass*>(Struct);
+            if (Class->CanInstantiate())
+            {
+                Visitor(Class);
+            }
+            Class->ForEachSubclass(Visitor);
+        }
+    }
+
     // One recursive lock for every class, since building a CDO runs constructors that ask for others.
     static FRecursiveMutex GDefaultObjectMutex;
 

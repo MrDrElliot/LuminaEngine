@@ -742,7 +742,7 @@ namespace Lumina
         }
 
         // Held strongly, since the export table only watches it and a compile job releasing its ref would free it.
-        const TStrongObjectPtr<CParticleSystem> System(CFactoryRegistry::Get().FindFactory(CParticleSystem::StaticClass())->TryCreateNew<CParticleSystem>(FStringView(*Path, Path.Len())));
+        const TStrongObjectPtr<CParticleSystem> System(CFactory::FindFactory(CParticleSystem::StaticClass())->TryCreateNew<CParticleSystem>(FStringView(*Path, Path.Len())));
         if (!System || System->Emitters.IsEmpty())
         {
             if (System)

@@ -364,14 +364,15 @@ namespace Lumina
         Boot.Mark("Phase PreEngineInit");
 
         // Built-in primitive meshes must exist before any world deserializes.
-        CPrimitiveManager::Get();
-        Boot.Mark("CPrimitiveManager");
+        PrimitiveManager = MakeUnique<FPrimitiveManager>();
+        PrimitiveManager->Initialize();
+        Boot.Mark("Primitives");
 
         if (!Global::GIsHeadless)
         {
-            CFontManager::Get();
+            DefaultFont = Fonts::CreateDefaultFont();
         }
-        Boot.Mark("CFontManager");
+        Boot.Mark("DefaultFont");
 
         Global::GWorldManager = Memory::New<FWorldManager>();
         Boot.Mark("WorldManager");
@@ -419,6 +420,12 @@ namespace Lumina
         #endif
     }
 
+    void FEngine::ReleaseOwnedObjects()
+    {
+        DefaultFont.Reset();
+        PrimitiveManager.Reset();
+    }
+
     void FEngine::Shutdown()
     {
         LUMINA_PROFILE_SCOPE();
@@ -452,6 +459,8 @@ namespace Lumina
 
         // After WaitForSpawned since in-flight reads write into its records, and before the CObject shutdown.
         FTextureStreamingManager::Shutdown();
+
+        ReleaseOwnedObjects();
 
         ShutdownCObjectSystem();
 

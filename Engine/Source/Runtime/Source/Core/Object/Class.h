@@ -104,6 +104,11 @@ namespace Lumina
 
         RUNTIME_API CStruct* GetSuperStruct() const { return SuperStruct; }
 
+        // The types naming this one as their super, kept by SetSuperStruct so finding subtypes never scans every object.
+        NODISCARD TSpan<CStruct* const> GetDerivedStructs() const { return DerivedStructs; }
+
+        RUNTIME_API void OnDestroy() override;
+
         /** Searches full inheritance chain. */
         RUNTIME_API FProperty* GetProperty(const FName& Name) const;
 
@@ -269,6 +274,7 @@ namespace Lumina
         RUNTIME_API void RebuildBaseChain();
 
         TVector<CStruct*> BaseChain;
+        TVector<CStruct*> DerivedStructs;
         TUniquePtr<FStructOps> StructOps;
 
         // Declaration order, and contiguous, so every walker reads them the way they were laid out.
@@ -337,6 +343,9 @@ namespace Lumina
 
         RUNTIME_API CClass* GetSuperClass() const;
 
+        // Every instantiable class deriving from this one, not counting itself, read from the derived lists alone.
+        RUNTIME_API void ForEachSubclass(TFunctionRef<void(CClass*)> Visitor) const;
+
         RUNTIME_API CObject* GetDefaultObject() const;
 
         /** The CDO if one has been created; never creates it (unlike GetDefaultObject). */
@@ -372,6 +381,19 @@ namespace Lumina
         bool                  bCreatingDefaultObject = false;
 
     };
+
+    // The default object of every instantiable class deriving from T, which is how a base whose subclasses are registrations finds them.
+    template<Concept::IsACObject T, typename TVisitor>
+    void ForEachSubclassDefault(TVisitor&& Visitor)
+    {
+        T::StaticClass()->ForEachSubclass([&Visitor](CClass* Class)
+        {
+            if (T* Defaults = Class->template GetDefaultObject<T>())
+            {
+                Visitor(*Defaults);
+            }
+        });
+    }
 
     RUNTIME_API void AllocateStaticClass(const TCHAR* Package, const TCHAR* Name, CClass** OutClass, uint32 Size, uint32 Alignment, CClass* (*SuperClassFn)(), CClass::FactoryFunctionType FactoryFunc);
 

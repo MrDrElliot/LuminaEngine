@@ -90,7 +90,7 @@ namespace LuminaImportPipelineTests
             }
             if (OutImporter == nullptr)
             {
-                CImporterRegistry::DestroyImporter(Importer);
+                CImporter::DestroyImporter(Importer);
             }
             return Meshes;
         }
@@ -110,12 +110,12 @@ namespace LuminaImportPipelineTests
         CImporter* First = ImportPipeline::CreateImporter(CGLTFImporter::StaticClass(), Fixture.Request(), {}, Error);
         ASSERT_NE(First, nullptr);
         Cast<CMeshImporter>(First)->Scale = 7.0f;
-        CImporterRegistry::DestroyImporter(First);
+        CImporter::DestroyImporter(First);
 
         CImporter* Second = ImportPipeline::CreateImporter(CGLTFImporter::StaticClass(), Fixture.Request(), {}, Error);
         ASSERT_NE(Second, nullptr);
         EXPECT_FLOAT_EQ(Cast<CMeshImporter>(Second)->Scale, 1.0f);
-        CImporterRegistry::DestroyImporter(Second);
+        CImporter::DestroyImporter(Second);
     }
 
     TEST(ImportPipeline, UnknownSettingIsRefused)
@@ -146,7 +146,7 @@ namespace LuminaImportPipelineTests
         ASSERT_NE(Reimporter, nullptr) << *Error;
         EXPECT_FLOAT_EQ(Cast<CMeshImporter>(Reimporter)->Scale, 3.0f);
         EXPECT_EQ(Request.SourcePath.View(), Fixture.Source());
-        CImporterRegistry::DestroyImporter(Reimporter);
+        CImporter::DestroyImporter(Reimporter);
     }
 
     TEST(ImportPipeline, StatusNoticesSourceAndRuleChanges)
@@ -164,7 +164,7 @@ namespace LuminaImportPipelineTests
         CImporter* Source = ImportPipeline::CreateImporter(CGLTFImporter::StaticClass(), Fixture.Request(), { nullptr, ParseJson(R"({"Scale": 2})") }, Error);
         ASSERT_NE(Source, nullptr);
         TStrongObjectPtr<CImportPreset> Preset = ImportPipeline::CreatePreset(Source, "/Game/IP_Half", Error);
-        CImporterRegistry::DestroyImporter(Source);
+        CImporter::DestroyImporter(Source);
         ASSERT_TRUE(Preset.IsValid()) << *Error;
         Fixture.Created.Add(TStrongObjectPtr<CObject>(Preset.Get()));
 
@@ -183,7 +183,7 @@ namespace LuminaImportPipelineTests
         EXPECT_FLOAT_EQ(Cast<CMeshImporter>(Ruled)->Scale, 2.0f);
         ASSERT_EQ(Ruled->Provenance.Rules.Num(), 1);
         EXPECT_EQ(Ruled->Provenance.Rules[0], FString("Props"));
-        CImporterRegistry::DestroyImporter(Ruled);
+        CImporter::DestroyImporter(Ruled);
 
         Settings->Rules = SavedRules;
         EXPECT_EQ(ImportPipeline::GetImportStatus(Mesh, Detail), ImportPipeline::EImportStatus::UpToDate) << *Detail;
@@ -194,7 +194,7 @@ namespace LuminaImportPipelineTests
 
     TEST(ImportPipeline, AProcessorGivenWithoutDataKeepsItsDefaults)
     {
-        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(CGLTFImporter::StaticClass());
+        CImporter* Importer = CImporter::CreateImporterOfClass(CGLTFImporter::StaticClass());
         ASSERT_NE(Importer, nullptr);
 
         FString Error;
@@ -205,7 +205,7 @@ namespace LuminaImportPipelineTests
         const SSkipMeshesProcessor* Skip = Importer->Processors[0].GetPtr<SSkipMeshesProcessor>();
         ASSERT_NE(Skip, nullptr);
         EXPECT_EQ(Skip->Patterns.Num(), SSkipMeshesProcessor().Patterns.Num());
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
     }
 
     TEST(ImportPipeline, ProcessorsSkipMeshesAndFitHeight)
@@ -219,7 +219,7 @@ namespace LuminaImportPipelineTests
             Template->Processors.EmplaceGetRef().InitializeAs<SSkipMeshesProcessor>();
             Template->Processors.EmplaceGetRef().InitializeAs<SFitToHeightProcessor>().TargetHeight = 1.0f;
             const FJsonValue Patch = ImportPipeline::SettingsFromDefaults(Template);
-            CImporterRegistry::DestroyImporter(Template);
+            CImporter::DestroyImporter(Template);
 
             const TVector<CMesh*> Meshes = Fixture.Import({ nullptr, Patch }, &Importer);
             ASSERT_EQ(Meshes.Num(), 1);
@@ -230,6 +230,6 @@ namespace LuminaImportPipelineTests
         EXPECT_NE(Importer->Processors[0].Get(), nullptr);
         EXPECT_NE(Importer->Processors[1].Get(), nullptr);
         EXPECT_NEAR(Cast<CMeshImporter>(Importer)->Scale, 0.5f, 1e-4f);
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
     }
 }

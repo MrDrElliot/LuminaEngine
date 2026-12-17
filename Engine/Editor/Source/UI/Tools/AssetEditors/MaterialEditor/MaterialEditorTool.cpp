@@ -25,7 +25,7 @@
 #include "Thumbnails/ThumbnailManager.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetRegistry/AssetData.h"
-#include "Tools/PrimitiveManager/PrimitiveManager.h"
+#include "Assets/AssetTypes/Mesh/MeshLibrary.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/RmlUiBridge.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
@@ -170,7 +170,7 @@ namespace Lumina
 
         MeshEntity = World->ConstructEntity("MeshEntity");
         SStaticMeshComponent& StaticMeshComponent = World->EmplaceComponent<SStaticMeshComponent>(MeshEntity);
-        StaticMeshComponent.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());
+        StaticMeshComponent.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));
 
         // Kept alongside the mesh rather than created on demand, so switching domains never rebuilds it.
         ParticleEntity = World->ConstructEntity("ParticlePreview");
@@ -218,7 +218,7 @@ namespace Lumina
         }
         if (!bHidesPreviewMesh && StaticMeshComponent.GetStaticMesh() == nullptr)
         {
-            StaticMeshComponent.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());
+            StaticMeshComponent.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));
         }
 
         // Null leaves the emitter out of the extract entirely, so no other domain pays for this entity.
@@ -334,11 +334,11 @@ namespace Lumina
         SStaticMeshComponent& Component = World->GetComponent<SStaticMeshComponent>(MeshEntity);
         switch (Mesh)
         {
-        case EDebugMesh::Sphere:    Component.SetStaticMesh(CPrimitiveManager::Get().SphereMesh.Get());   break;
-        case EDebugMesh::Cube:      Component.SetStaticMesh(CPrimitiveManager::Get().CubeMesh.Get());     break;
-        case EDebugMesh::Plane:     Component.SetStaticMesh(CPrimitiveManager::Get().PlaneMesh.Get());    break;
-        case EDebugMesh::Cylinder:  Component.SetStaticMesh(CPrimitiveManager::Get().CylinderMesh.Get()); break;
-        case EDebugMesh::Cone:      Component.SetStaticMesh(CPrimitiveManager::Get().ConeMesh.Get());     break;
+        case EDebugMesh::Sphere:    Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));   break;
+        case EDebugMesh::Cube:      Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cube));     break;
+        case EDebugMesh::Plane:     Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Plane));    break;
+        case EDebugMesh::Cylinder:  Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cylinder)); break;
+        case EDebugMesh::Cone:      Component.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Cone));     break;
         }
     }
 

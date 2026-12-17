@@ -12,13 +12,7 @@
 
 namespace Lumina
 {
-    static CPrimitiveManager* PrimitiveManagerSingleton = nullptr;
-
-    CPrimitiveManager::CPrimitiveManager()
-    {
-    }
-
-    void CPrimitiveManager::Initialize()
+    void FPrimitiveManager::Initialize()
     {
         struct FPrimitive
         {
@@ -92,15 +86,17 @@ namespace Lumina
         }
     }
 
-    CPrimitiveManager& CPrimitiveManager::Get()
+    CStaticMesh* FPrimitiveManager::Get(EPrimitiveShape Shape) const
     {
-        static FOnceFlag Flag;
-        CallOnce(Flag, []()
+        switch (Shape)
         {
-            PrimitiveManagerSingleton = NewRootedObject<CPrimitiveManager>();
-            PrimitiveManagerSingleton->Initialize();
-        });
-
-        return *PrimitiveManagerSingleton;
+        case EPrimitiveShape::Cube:     return CubeMesh.Get();
+        case EPrimitiveShape::Sphere:   return SphereMesh.Get();
+        case EPrimitiveShape::Plane:    return PlaneMesh.Get();
+        case EPrimitiveShape::Cylinder: return CylinderMesh.Get();
+        case EPrimitiveShape::Cone:     return ConeMesh.Get();
+        case EPrimitiveShape::Capsule:  return CapsuleMesh.Get();
+        }
+        return nullptr;
     }
 }

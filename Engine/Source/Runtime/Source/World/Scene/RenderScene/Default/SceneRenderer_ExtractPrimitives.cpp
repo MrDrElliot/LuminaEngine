@@ -83,7 +83,7 @@ namespace Lumina
         TextSet.Sync(Context);
 
         // Fall back to the engine default font when none is set, or its atlas failed to bake.
-        CFont* const DefaultFont = CFontManager::Get().GetDefaultFont();
+        CFont* const DefaultFont = Fonts::GetDefaultFont();
         const auto ResolveFont = [DefaultFont](CFont* Font) -> CFont*
         {
             Font = (Font != nullptr && Font->HasAtlas()) ? Font : DefaultFont;
@@ -514,7 +514,7 @@ namespace Lumina
         {
             const TVector<FDebugTextLine>& DebugLines = Frame.Primitives.DebugDraw.Text;
 
-            CFont* DebugFont = CFontManager::Get().GetDefaultFont();
+            CFont* DebugFont = Fonts::GetDefaultFont();
             const int32 DebugAtlasID = DebugFont ? DebugFont->GetAtlasResourceID() : -1;
             if (!DebugLines.IsEmpty() && DebugFont && DebugFont->HasAtlas() && DebugAtlasID >= 0)
             {

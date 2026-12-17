@@ -441,7 +441,7 @@ namespace Lumina
 
         if (ShouldGenerateThumbnailOnSave())
         {
-            if (!CThumbnailManager::Get().GenerateThumbnail(Asset.Get(), Package))
+            if (!FThumbnailManager::Get().GenerateThumbnail(Asset.Get(), Package))
             {
                 GenerateThumbnail(Package);
             }

@@ -290,7 +290,7 @@ namespace Lumina::ImportPipeline
 
     CImporter* CreateImporter(CClass* ImporterClass, const FImportRequest& Request, const FImportSetup& Setup, FString& OutError)
     {
-        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(ImporterClass);
+        CImporter* Importer = CImporter::CreateImporterOfClass(ImporterClass);
         if (Importer == nullptr)
         {
             OutError = "no importer could be created";
@@ -298,7 +298,7 @@ namespace Lumina::ImportPipeline
         }
         if (!ResolveSettings(Importer, Request, Setup, OutError))
         {
-            CImporterRegistry::DestroyImporter(Importer);
+            CImporter::DestroyImporter(Importer);
             return nullptr;
         }
         return Importer;
@@ -362,7 +362,7 @@ namespace Lumina::ImportPipeline
         {
             return Recorded;
         }
-        CImporter* Reimporter = CImporterRegistry::Get().FindReimporter(Asset->GetClass());
+        CImporter* Reimporter = CImporter::FindReimporter(Asset->GetClass());
         return Reimporter != nullptr ? Reimporter->GetClass() : nullptr;
     }
 
@@ -389,7 +389,7 @@ namespace Lumina::ImportPipeline
         const SImportRecord& Record = Asset->GetImportRecord();
         const FStringView Source(*Request.SourcePath, Request.SourcePath.Len());
         const uint64 Fingerprint = ComputeFingerprint(Importer, SettingsFromDefaults(Importer).ToString());
-        CImporterRegistry::DestroyImporter(Importer);
+        CImporter::DestroyImporter(Importer);
 
         if (!Filesystem::Exists(Source))
         {
@@ -433,7 +433,7 @@ namespace Lumina::ImportPipeline
                 return *Known;
             }
             const CClass* Class = FindObject<CClass>(ClassName);
-            return Reimportable[ClassName] = Class != nullptr && CImporterRegistry::Get().FindReimporter(Class) != nullptr;
+            return Reimportable[ClassName] = Class != nullptr && CImporter::FindReimporter(Class) != nullptr;
         };
 
         TVector<CAsset*> Assets;

@@ -2,14 +2,12 @@
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
 #include "Containers/Function.h"
-#include "Core/Object/Object.h"
-#include "Core/Object/ObjectMacros.h"
+#include "Core/Delegates/Delegate.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/Package/Thumbnail/PackageThumbnail.h"
 #include "Core/Threading/Thread.h"
 #include "GUID/GUID.h"
 #include "Memory/SmartPtr.h"
-#include "ThumbnailManager.generated.h"
 
 namespace Lumina
 {
@@ -20,10 +18,9 @@ namespace Lumina
 
 namespace Lumina
 {
-    REFLECT()
-    class CThumbnailManager : public CObject
+    // Owned by FEditorEngine and reached through Get, which builds it the first time the editor asks.
+    class EDITOR_API FThumbnailManager
     {
-        GENERATED_BODY()
     public:
 
         // Populates a freshly-spun-up FThumbnailScene with what the asset's thumbnail should show; camera is already created and active.
@@ -32,12 +29,14 @@ namespace Lumina
         // Draws a curve or gradient straight into Out with no world or GPU, and false falls through to the renderer.
         using FThumbnailPainterFn = TFunction<bool(CObject* Asset, uint32 Size, FPackageThumbnail& Out)>;
 
-        CThumbnailManager();
-        ~CThumbnailManager();
+        FThumbnailManager();
+        ~FThumbnailManager();
+        FThumbnailManager(const FThumbnailManager&) = delete;
+        FThumbnailManager& operator=(const FThumbnailManager&) = delete;
 
         void Initialize();
 
-        static CThumbnailManager& Get();
+        static FThumbnailManager& Get();
 
         // Null until ready, and a miss starts an async resolve, so callers show a generic icon meanwhile.
         FPackageThumbnail* GetThumbnailForPackage(const FName& Package);
@@ -145,5 +144,8 @@ namespace Lumina
         void ClearPendingRequest();
 
         std::atomic<bool> bRegistryDirty{false};
+
+        FDelegateHandle PackageDestroyedHandle;
+        FDelegateHandle RegistryUpdatedHandle;
     };
 }
