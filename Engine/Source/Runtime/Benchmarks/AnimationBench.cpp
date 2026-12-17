@@ -5,6 +5,7 @@
 #include "Animation/AnimGpuClip.h"
 #include "Animation/BoneLOD.h"
 #include "Animation/Pose.h"
+#include "Animation/RootMotion.h"
 #include "Animation/TaskSystem/AnimTask.h"
 #include "Animation/TaskSystem/AnimTaskExecutor.h"
 #include "Animation/TaskSystem/AnimTaskRecord.h"
@@ -1562,9 +1563,11 @@ namespace
                 {
                     FQuat QS = Skeleton->BindLocalRotations[b];
                     FVector3 TS = Skeleton->BindLocalTranslations[b];
-                    if (Clips[s] != nullptr && b != RootLockBone)
+                    const bool bPinned = b == RootLockBone;
+                    if (Clips[s] != nullptr && (!bPinned || RootMotion::IsBodyRoot(Skeleton->BindLocalTranslations[b])))
                     {
                         SampleBone(*Clips[s], Samples[s].Time, b, QS, TS);
+                        TS = bPinned ? FVector3(Skeleton->BindLocalTranslations[b].x, TS.y, Skeleton->BindLocalTranslations[b].z) : TS;
                     }
                     Reference = s == 0 ? QS : Reference;
                     if (Math::Dot(Reference, QS) < 0.0f)

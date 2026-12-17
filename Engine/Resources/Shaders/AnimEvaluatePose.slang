@@ -131,6 +131,8 @@ void ComputeMain(uint3 Group : SV_GroupID, uint Lane : SV_GroupIndex)
     {
         const float4 BindRotation    = Pass().BindLocal.Get(BoneEntry * 2u);
         const float3 BindTranslation = Pass().BindLocal.Get(BoneEntry * 2u + 1u).xyz;
+        const bool bPinned = int(Lane) == Job.RootLockBone;
+        const bool bBodyRoot = length(BindTranslation) > 1e-3;
 
         // Every sample is sign-aligned to the first, so the weighted sum stays on one hemisphere before it normalizes.
         float4 Q = 0;
@@ -142,10 +144,11 @@ void ComputeMain(uint3 Group : SV_GroupID, uint Lane : SV_GroupIndex)
             float4 QS = BindRotation;
             float3 TS = BindTranslation;
 
-            // A root pinned for root motion holds its bind pose in every sample, as the CPU sampler pins it.
-            if (S.Clip != kBindClip && int(Lane) != Job.RootLockBone)
+            // A pinned root holds its bind pose, or only its ground-plane spot for a hips root, as RootMotion::PinRootToBindPose does.
+            if (S.Clip != kBindClip && (!bPinned || bBodyRoot))
             {
                 SampleBone(Pass().Clips.Get(S.Clip), S.Time, Lane, QS, TS);
+                TS = bPinned ? float3(BindTranslation.x, TS.y, BindTranslation.z) : TS;
             }
             Reference = s == 0u ? QS : Reference;
             QS = dot(Reference, QS) < 0.0 ? -QS : QS;

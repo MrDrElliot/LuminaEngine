@@ -59,18 +59,25 @@ namespace Lumina::RootMotion
             return;
         }
 
-        if (Skeleton->HasBindPoseCache())
-        {
-            Pose.SetBone(RootIndex,
-                         Skeleton->BindLocalTranslations[RootIndex],
-                         Skeleton->BindLocalRotations[RootIndex],
-                         Skeleton->BindLocalScales[RootIndex]);
-            return;
-        }
-
         FVector3 T, S;
         FQuat R;
-        AnimPose::DecomposeTRS(Skeleton->GetBone(RootIndex).LocalTransform, T, R, S);
+        if (Skeleton->HasBindPoseCache())
+        {
+            T = Skeleton->BindLocalTranslations[RootIndex];
+            R = Skeleton->BindLocalRotations[RootIndex];
+            S = Skeleton->BindLocalScales[RootIndex];
+        }
+        else
+        {
+            AnimPose::DecomposeTRS(Skeleton->GetBone(RootIndex).LocalTransform, T, R, S);
+        }
+
+        if (IsBodyRoot(T))
+        {
+            const FVector3 Sampled = Pose.GetTranslation(RootIndex);
+            Pose.SetTranslation(RootIndex, FVector3(T.x, Sampled.y, T.z));
+            return;
+        }
         Pose.SetBone(RootIndex, T, R, S);
     }
 

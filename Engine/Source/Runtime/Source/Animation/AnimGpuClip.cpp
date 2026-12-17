@@ -2,6 +2,7 @@
 #include "AnimGpuClip.h"
 
 #include "Animation/BindPose.h"
+#include "Animation/RootMotion.h"
 #include "Animation/TaskSystem/AnimTaskRecord.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Renderer/SkeletonResource.h"
@@ -89,9 +90,14 @@ namespace Lumina
                     const FAnimWeightedSample& Sample = Samples[s];
                     FVector3 T = BindT, S = BindS;
                     FQuat R = BindR;
-                    if (Sample.Clip != nullptr && b != RootLockBone)
+                    const bool bPinned = b == RootLockBone;
+                    if (Sample.Clip != nullptr && (!bPinned || RootMotion::IsBodyRoot(BindT)))
                     {
                         Sample.Clip->SampleBoneLocal(Sample.Time, &Skeleton, b, T, R, S);
+                        if (bPinned)
+                        {
+                            T = FVector3(BindT.x, T.y, BindT.z);
+                        }
                     }
                     Reference = s == 0 ? R : Reference;
                     R = Math::Dot(Reference, R) < 0.0f ? -R : R;
