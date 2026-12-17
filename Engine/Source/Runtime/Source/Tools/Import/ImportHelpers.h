@@ -325,6 +325,7 @@ namespace Lumina::Import
         struct FSourceMeshInstance
         {
             uint32   SlotIndex;
+            // Index into SceneNodes, or kIndexNone for a mesh that no node places.
             uint32   NodeIndex;
             FMatrix4 WorldTransform;
         };

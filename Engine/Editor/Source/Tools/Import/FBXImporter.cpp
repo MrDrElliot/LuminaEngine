@@ -812,7 +812,7 @@ namespace Lumina
                 SceneNode.MeshSlot = (int32)MeshIndex;
 
                 // geometry_to_world, since helper nodes carry the mesh offset the merge path bakes in.
-                OutData.MeshInstances.Emplace(MeshIndex, (uint32)Node.typed_id, Basis.WorldToEngine(Node.geometry_to_world));
+                OutData.MeshInstances.Emplace(MeshIndex, (uint32)SceneNodeIndex, Basis.WorldToEngine(Node.geometry_to_world));
 
                 if (Node.light != nullptr)
                 {
@@ -871,7 +871,7 @@ namespace Lumina
             for (int32 i = 0, Limit = IntCastChecked<int32>(Scene->meshes.count); i < Limit; ++i)
             {
                 MeshReferenced[i] = 1;
-                OutData.MeshInstances.Emplace((uint32)i, 0u, FMatrix4(1.0f));
+                OutData.MeshInstances.Emplace((uint32)i, static_cast<uint32>(Constants::kIndexNone), FMatrix4(1.0f));
             }
         }
 
