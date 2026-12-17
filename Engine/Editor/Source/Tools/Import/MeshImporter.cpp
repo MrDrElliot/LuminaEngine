@@ -170,7 +170,7 @@ namespace Lumina
             Collider.bAffectsNavigation = bNav && !bTrigger;
         }
 
-        // Clip and skeleton names come from the source file, where a separator would open a folder.
+        // Clip and skeleton names come from the source file, where a separator would open a folder and a dot reads as the object name, as in a Blender copy named walk.001.
         FFixedString SiblingAssetPath(FStringView Prefix, FStringView Suffix)
         {
             FFixedString Path(Prefix);
@@ -179,7 +179,7 @@ namespace Lumina
                 Path.Append("_");
                 for (char Character : Suffix)
                 {
-                    Path.AppendChar(FStringView("\\/:*?\"<>|").Find(Character) == Constants::kIndexNone ? Character : '_');
+                    Path.AppendChar(FStringView("\\/:*?\"<>|.").Find(Character) == Constants::kIndexNone ? Character : '_');
                 }
             }
             // The package on disk loses a trailing space or dot, so the export must lose it too or the registry refuses the file.
