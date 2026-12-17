@@ -6,7 +6,9 @@
 #include "Audio/AudioGlobals.h"
 #include "Audio/SoundPlayback.h"
 #include "Core/Object/ObjectCore.h"
+#include "World/World.h"
 #include "World/WorldTypes.h"
+#include "World/Subsystems/CameraSubsystem.h"
 
 namespace Lumina
 {
@@ -169,6 +171,14 @@ namespace Lumina
 				}
 			});
 		}
+	}
+
+	bool CAudioSystem::HasWork(const SSystemContext& Context)
+	{
+		// A game whose sounds are all played from code still hears from its camera, so the listener is placed every frame.
+		CWorld* World = GetOwningWorld();
+		return CEntitySystem::HasWork(Context)
+			|| (Context.GetWorldType() == EWorldType::Game && World != nullptr && World->GetCamera()->GetActiveCameraEntity() != ECS::NullEntity);
 	}
 
 	void CAudioSystem::OnTeardown(const SExclusiveContext& Context)
