@@ -271,6 +271,7 @@ namespace Lumina
             Out.ImageWidth  = Size;
             Out.ImageHeight = Size;
             Out.ImageData.Init(0, IntCastChecked<int32>(static_cast<int64>(Size) * Size * BytesPerPixel));
+            Out.EncodedPng.Reset();
 
             const FRGBA Background = ToRGBA8(ImVec4(0.16f, 0.16f, 0.17f, 1.0f));   // matches the tile frame
             const FRGBA CurveColor = ToRGBA8(EditorColors::Accent());

@@ -22,6 +22,8 @@ namespace Lumina
         uint32 ImageWidth = 0;
         uint32 ImageHeight = 0;
         TVector<uint8> ImageData;
+        // The PNG as loaded, decoded into ImageData only when something draws it. Writers of ImageData clear it.
+        TVector<uint8> EncodedPng;
         RHI::FManagedTexture LoadedImage;
 
         ~FPackageThumbnail()
@@ -44,7 +46,15 @@ namespace Lumina
             return LoadState.load(std::memory_order_acquire) == EState::Loaded;
         }
 
-        // Raw RGBA8 in memory and lossless PNG on disk, while legacy uncompressed thumbnails still load.
+        bool HasImage() const { return !ImageData.IsEmpty() || !EncodedPng.IsEmpty(); }
+
+        // Fills ImageData from EncodedPng when it is empty, and says whether there are pixels.
+        RUNTIME_API bool DecodePixels();
+
+        // Frees decoded pixels the PNG can rebuild, once they are on the GPU.
+        RUNTIME_API void ReleaseDecodedPixels();
+
+        // Lossless PNG on disk and kept encoded once loaded, while legacy uncompressed thumbnails still load.
         RUNTIME_API void Serialize(FArchive& Ar);
     };
 }

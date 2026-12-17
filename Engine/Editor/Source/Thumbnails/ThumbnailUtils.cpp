@@ -20,6 +20,7 @@ namespace Lumina::ThumbnailUtils
         Thumbnail.ImageWidth  = Size;
         Thumbnail.ImageHeight = Size;
         Thumbnail.ImageData.SetNum(Size * Size * BytesPerPixel);
+        Thumbnail.EncodedPng.Reset();
 
         uint8* DestData = Thumbnail.ImageData.GetData();
 

@@ -380,10 +380,12 @@ namespace Lumina
                 {
                     if (FPackageThumbnail* Embedded = Pkg->GetPackageThumbnail())
                     {
-                        if (!Embedded->ImageData.IsEmpty())
+                        if (Embedded->HasImage())
                         {
                             ThumbnailCache::Save(GUID, Key, *Embedded);
+                            Embedded->DecodePixels();
                             Self->UploadAndStore(PackageName, *Embedded);
+                            Embedded->ReleaseDecodedPixels();
                             co_return;
                         }
                     }

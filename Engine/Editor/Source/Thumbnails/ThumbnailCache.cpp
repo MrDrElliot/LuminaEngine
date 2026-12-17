@@ -82,7 +82,7 @@ namespace Lumina::ThumbnailCache
         }
 
         OutThumbnail.Serialize(Ar);
-        if (Ar.HasError() || OutThumbnail.ImageData.IsEmpty())
+        if (Ar.HasError() || !OutThumbnail.DecodePixels())
         {
             Filesystem::RemoveFile(Path);
             return false;
@@ -92,7 +92,7 @@ namespace Lumina::ThumbnailCache
 
     bool Save(const FGuid& GUID, uint64 Key, FPackageThumbnail& Thumbnail)
     {
-        if (!GUID.IsValid() || Thumbnail.ImageData.IsEmpty())
+        if (!GUID.IsValid() || !Thumbnail.HasImage())
         {
             return false;
         }
