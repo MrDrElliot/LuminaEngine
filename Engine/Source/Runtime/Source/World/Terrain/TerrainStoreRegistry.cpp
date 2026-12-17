@@ -18,9 +18,12 @@ namespace Lumina
         }
         const FString Key(DataFile);
         TScopeLock Guard(Lock);
-        if (TSharedPtr<FTerrainStore>* Found = Stores.Find(Key))
+        if (const TWeakPtr<FTerrainStore>* Found = Stores.Find(Key))
         {
-            return *Found;
+            if (TSharedPtr<FTerrainStore> Live = Found->Pin())
+            {
+                return Live;
+            }
         }
         const FString DiskPath = ResolveDiskPath(DataFile);
         if (DiskPath.IsEmpty() || !Filesystem::IsFile(DiskPath))
@@ -30,7 +33,7 @@ namespace Lumina
         TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(DiskPath);
         if (Store != nullptr)
         {
-            Stores.Add(Key, Store);
+            Stores.FindOrAdd(Key) = Store;
         }
         return Store;
     }
@@ -47,7 +50,6 @@ namespace Lumina
 
     void FTerrainStoreRegistry::Collect()
     {
-        // Trimming walks a store's cache, so the check runs about once a second of frames.
         constexpr uint32 kCollectInterval = 64u;
         if (++CollectCalls % kCollectInterval != 0u)
         {
@@ -55,23 +57,15 @@ namespace Lumina
         }
 
         TScopeLock Guard(Lock);
-        TVector<FString> Released;
-        for (auto& [DataFile, Store] : Stores)
+        TVector<FString> Gone;
+        for (const auto& [DataFile, Store] : Stores)
         {
-            if (!Store.IsUnique())
+            if (Store.IsExpired())
             {
-                continue;
-            }
-            if (Store->HasFile() && !Store->IsDirty())
-            {
-                Released.Add(DataFile);
-            }
-            else
-            {
-                Store->ReleaseCleanTiles();
+                Gone.Add(DataFile);
             }
         }
-        for (const FString& DataFile : Released)
+        for (const FString& DataFile : Gone)
         {
             Stores.Remove(DataFile);
         }

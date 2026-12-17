@@ -1,6 +1,7 @@
 #pragma once
 
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/TerrainComponent.h"
 
 #include "EditorTransaction.h"
 #include "Containers/Vector.h"
@@ -8,6 +9,7 @@
 
 namespace Lumina
 {
+    class FTerrainStore;
     class CWorld;
 
     // TRANSITIONAL bridge: whole-registry before/after snapshot so the world/prefab editors run on the shared manager. Retired in Phase 3.
@@ -31,11 +33,14 @@ namespace Lumina
 
         void Capture(TVector<uint8>& Out) const;
         void Restore(const TVector<uint8>& In) const;
+        void KeepTerrainStores();
 
         // Weak, since a strong ref would keep a torn-down world alive and stop a stale undo from no-opping.
         TWeakObjectPtr<CWorld> World;
         TVector<ECS::FEntity> Edited;
         TVector<uint8>     Before;
         TVector<uint8>     After;
+        // Undo rebuilds a terrain from its data file, so the step keeps its unsaved edits alive.
+        TVector<TSharedPtr<FTerrainStore>> TerrainStores;
     };
 }

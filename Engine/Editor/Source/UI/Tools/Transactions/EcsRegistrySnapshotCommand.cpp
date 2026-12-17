@@ -1,4 +1,5 @@
 #include "EcsRegistrySnapshotCommand.h"
+#include "World/Entity/Components/TerrainComponent.h"
 #include "World/ECS/Registry.h"
 
 #include "Core/Serialization/MemoryArchiver.h"
@@ -16,11 +17,21 @@ namespace Lumina
         , Edited(Move(InEdited))
     {
         Capture(Before);
+        KeepTerrainStores();
+    }
+
+    void FEcsRegistrySnapshotCommand::KeepTerrainStores()
+    {
+        if (CWorld* W = World.Get())
+        {
+            STerrainComponent::CollectStores(W->GetEntityRegistry(), TSpan<const ECS::FEntity>(Edited.GetData(), Edited.Num()), TerrainStores);
+        }
     }
 
     void FEcsRegistrySnapshotCommand::Finalize()
     {
         Capture(After);
+        KeepTerrainStores();
     }
 
     void FEcsRegistrySnapshotCommand::Capture(TVector<uint8>& Out) const

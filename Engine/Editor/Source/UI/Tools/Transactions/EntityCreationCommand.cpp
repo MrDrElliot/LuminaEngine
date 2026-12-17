@@ -1,4 +1,5 @@
 #include "EntityCreationCommand.h"
+#include "World/Entity/Components/TerrainComponent.h"
 #include "World/ECS/Registry.h"
 
 #include <algorithm>
@@ -77,6 +78,7 @@ namespace Lumina
         {
             return;
         }
+        STerrainComponent::CollectStores(Registry, TSpan<const ECS::FEntity>(Created.GetData(), Created.Num()), TerrainStores);
 
         // SerializeEntity records each parent and sibling index, so links inside and outside the created set restore.
         FMemoryWriter Writer(CreatedData);

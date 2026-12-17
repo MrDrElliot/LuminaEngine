@@ -4,12 +4,15 @@
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/RenderResource.h"
 #include "World/Scene/RenderScene/TerrainRenderTypes.h"
+#include "World/ECS/Entity.h"
 #include "World/Terrain/TerrainStore.h"
 #include "World/Entity/Components/VirtualTextureComponent.h"
 #include "TerrainComponent.generated.h"
 
 namespace Lumina
 {
+    namespace ECS { class FRegistry; }
+
     /** One weighted texture layer painted across the terrain surface. */
     REFLECT()
     struct RUNTIME_API STerrainLayer
@@ -175,6 +178,9 @@ namespace Lumina
         void SetStore(TSharedPtr<FTerrainStore> NewStore, FStringView InDataFile = {});
         // Writes unsaved edits, or the whole store when it has never been written, to DataFile.
         bool SaveStore() const;
+
+        // The stores of the terrains among Entities, or of every terrain when it is empty, which an undo step holds while it can rebuild them from DataFile.
+        static void CollectStores(ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TVector<TSharedPtr<FTerrainStore>>& Out);
 
         void MarkHeightDirty(const FIntVector2& Min, const FIntVector2& Max)
         {

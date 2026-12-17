@@ -1,4 +1,5 @@
 #include "EntityDestroyCommand.h"
+#include "World/Entity/Components/TerrainComponent.h"
 #include "World/ECS/Registry.h"
 
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
@@ -65,6 +66,7 @@ namespace Lumina
             Entry.Size = Ar.Tell() - Entry.Offset;
             Entries.Add(Entry);
         }
+        STerrainComponent::CollectStores(Registry, TSpan<const ECS::FEntity>(InCandidates.GetData(), InCandidates.Num()), TerrainStores);
     }
 
     void FEntityDestroyCommand::Finalize()

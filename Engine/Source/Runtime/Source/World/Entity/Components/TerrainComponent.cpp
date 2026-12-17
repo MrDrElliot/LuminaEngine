@@ -2,6 +2,7 @@
 #include "TerrainComponent.h"
 #include "Core/Engine/Engine.h"
 #include "World/Terrain/TerrainStoreRegistry.h"
+#include "World/ECS/Registry.h"
 
 namespace Lumina
 {
@@ -70,6 +71,33 @@ namespace Lumina
         }
         MarkHeightmapReplaced();
         CPUState.bFullWeightsDirty = true;
+    }
+
+    void STerrainComponent::CollectStores(ECS::FRegistry& Registry, TSpan<const ECS::FEntity> Entities, TVector<TSharedPtr<FTerrainStore>>& Out)
+    {
+        auto Keep = [&Out](const STerrainComponent& Terrain)
+        {
+            if (Terrain.Store != nullptr)
+            {
+                Out.AddUnique(Terrain.Store);
+            }
+        };
+        const ECS::FRegistry& Reader = Registry;
+        if (Entities.IsEmpty())
+        {
+            for (ECS::FEntity Entity : Registry.View<ECS::Read<STerrainComponent>>())
+            {
+                Keep(Reader.Get<STerrainComponent>(Entity));
+            }
+            return;
+        }
+        for (ECS::FEntity Entity : Entities)
+        {
+            if (const STerrainComponent* Terrain = Reader.IsValid(Entity) ? Reader.TryGet<STerrainComponent>(Entity) : nullptr)
+            {
+                Keep(*Terrain);
+            }
+        }
     }
 
     bool STerrainComponent::SaveStore() const

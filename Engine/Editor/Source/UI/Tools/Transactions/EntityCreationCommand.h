@@ -9,6 +9,7 @@
 
 namespace Lumina
 {
+    class FTerrainStore;
     class CWorld;
 
     /**
@@ -60,5 +61,7 @@ namespace Lumina
 
         // Serialized image of every entity in Created, for Redo.
         TVector<uint8>          CreatedData;
+        // Undo rebuilds a terrain from its data file, so the step keeps its unsaved edits alive.
+        TVector<TSharedPtr<FTerrainStore>> TerrainStores;
     };
 }

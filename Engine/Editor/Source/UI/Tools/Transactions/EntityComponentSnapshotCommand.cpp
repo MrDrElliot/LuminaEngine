@@ -1,4 +1,5 @@
 #include "EntityComponentSnapshotCommand.h"
+#include "World/Entity/Components/TerrainComponent.h"
 #include "World/ECS/Registry.h"
 
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
@@ -46,6 +47,15 @@ namespace Lumina
                 PresentBefore[i] = Registry.IsValid(Entities[i]) && Ops->Has(Registry, Entities[i]) != 0;
             }
         }
+        KeepTerrainStores();
+    }
+
+    void FEntityComponentSnapshotCommand::KeepTerrainStores()
+    {
+        if (CWorld* W = World.Get())
+        {
+            STerrainComponent::CollectStores(W->GetEntityRegistry(), TSpan<const ECS::FEntity>(Entities.GetData(), Entities.Num()), TerrainStores);
+        }
     }
 
     CStruct* FEntityComponentSnapshotCommand::ResolveType() const
@@ -64,6 +74,7 @@ namespace Lumina
     {
         TVector<TVector<FName>> Unused;
         Capture(After, Unused);
+        KeepTerrainStores();
 
         CWorld* W = World.Get();
         CStruct* Type = ResolveType();

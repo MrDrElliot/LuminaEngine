@@ -9,6 +9,7 @@
 
 namespace Lumina
 {
+    class FTerrainStore;
     class CWorld;
 
     // Undo record for an operation that DESTROYS entities, the mirror of FEntityCreationCommand.
@@ -47,5 +48,7 @@ namespace Lumina
 
         TVector<FEntry>         Entries;
         TVector<uint8>          Data;
+        // Undo rebuilds a terrain from its data file, so the step keeps its unsaved edits alive.
+        TVector<TSharedPtr<FTerrainStore>> TerrainStores;
     };
 }

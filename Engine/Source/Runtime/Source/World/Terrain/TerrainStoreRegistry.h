@@ -9,7 +9,7 @@ namespace Lumina
 {
     class FTerrainStore;
 
-    // The terrain stores open by data file, so a component rebuilt by undo, PIE or a reload finds the same edits.
+    // Finds a live terrain store by data file, so a component rebuilt by undo, PIE or a reload shares the edits its holders keep alive.
     class RUNTIME_API FTerrainStoreRegistry
     {
     public:
@@ -17,11 +17,11 @@ namespace Lumina
         FTerrainStoreRegistry();
         ~FTerrainStoreRegistry();
 
-        // The registered store, else the file opened from disk, else null.
+        // The registered store while something holds it, else the file opened from disk, else null.
         TSharedPtr<FTerrainStore> Acquire(FStringView DataFile);
         void Register(FStringView DataFile, const TSharedPtr<FTerrainStore>& Store);
 
-        // Frees stores nothing else holds once the disk has all their data, and trims the cached tiles of those it lacks. Cheap every frame.
+        // Forgets the data files whose stores are gone. Cheap every frame.
         void Collect();
 
         // A fresh data file under the project content, which the world saves the store to.
@@ -31,9 +31,8 @@ namespace Lumina
 
     private:
 
-        // A deleted terrain's undo may still want its edits, so a store stays here until the disk has them.
         FMutex Lock;
-        THashMap<FString, TSharedPtr<FTerrainStore>> Stores;
+        THashMap<FString, TWeakPtr<FTerrainStore>> Stores;
         uint32 CollectCalls = 0;
     };
 }

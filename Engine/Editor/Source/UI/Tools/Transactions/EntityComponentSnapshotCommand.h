@@ -1,6 +1,7 @@
 #pragma once
 
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/TerrainComponent.h"
 
 
 #include "Containers/Vector.h"
@@ -9,6 +10,7 @@
 
 namespace Lumina
 {
+    class FTerrainStore;
     class CStruct;
     class CWorld;
     struct FComponentOps;
@@ -41,6 +43,7 @@ namespace Lumina
 
         void Capture(TVector<uint8>& Out, TVector<TVector<FName>>& OutOverrides) const;
         void Restore(const TVector<uint8>& In, const TVector<TVector<FName>>& Overrides) const;
+        void KeepTerrainStores();
 
         // Weak, since a strong ref would keep a torn-down world alive and stop a stale undo from no-opping.
         TWeakObjectPtr<CWorld>  World;
@@ -60,5 +63,7 @@ namespace Lumina
 
         // Whether each entity carried the component when the before-image was taken.
         TVector<uint8>          PresentBefore;
+        // Undo rebuilds a terrain from its data file, so the step keeps its unsaved edits alive.
+        TVector<TSharedPtr<FTerrainStore>> TerrainStores;
     };
 }

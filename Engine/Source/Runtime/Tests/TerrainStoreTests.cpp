@@ -216,7 +216,7 @@ TEST(TerrainStore, StreamedImportMatchesArrays)
     }
 }
 
-TEST(TerrainStore, RegistryFreesStoresTheDiskCanGiveBack)
+TEST(TerrainStore, RegistryFindsStoresOnlyWhileTheyAreHeld)
 {
     constexpr int32 Res = 129;
     constexpr int32 kCollectCalls = 64;
@@ -244,7 +244,7 @@ TEST(TerrainStore, RegistryFreesStoresTheDiskCanGiveBack)
         }
         EXPECT_TRUE(Saved.IsExpired());
 
-        // Edited after its save, so undoing the terrain's delete still needs the edit.
+        // Edited after its save, so only a holder such as an undo step keeps the edit.
         TWeakPtr<FTerrainStore> Edited;
         {
             TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(SavedPath);
@@ -258,8 +258,7 @@ TEST(TerrainStore, RegistryFreesStoresTheDiskCanGiveBack)
         {
             Registry.Collect();
         }
-        ASSERT_FALSE(Edited.IsExpired());
-        EXPECT_NEAR(Edited.Pin()->GetHeight(10, 10), 0.9f, 1e-6f);
+        EXPECT_TRUE(Edited.IsExpired());
     }
     Filesystem::RemoveFile(SavedPath);
 }
@@ -416,3 +415,4 @@ TEST(TerrainStore, CoarseWeightsMatchTheScalarAverageExactly)
         }
     }
 }
+
