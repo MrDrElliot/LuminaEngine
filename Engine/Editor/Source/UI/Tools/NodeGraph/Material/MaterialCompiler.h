@@ -19,8 +19,8 @@ namespace Lumina
     class CMaterialFunction;
     class FMaterialNodePin;
     class CMaterialGraphNode;
-    class CMaterialInput;
-    class CMaterialOutput;
+    class FMaterialInput;
+    class FMaterialOutput;
     struct FMaterialFormula;
     struct FMaterialUniforms;
     struct SMaterialParameter;
@@ -202,21 +202,21 @@ namespace Lumina
         void DefineConstantFloat4(const FString& ID, float Value[4]);
 
         // Data Type operations.
-        void BreakFloat2(CMaterialInput* A);
-        void BreakFloat3(CMaterialInput* A);
-        void BreakFloat4(CMaterialInput* A);
+        void BreakFloat2(FMaterialInput* A);
+        void BreakFloat3(FMaterialInput* A);
+        void BreakFloat4(FMaterialInput* A);
 
-        void MakeFloat2(CMaterialInput* R, CMaterialInput* G);
-        void MakeFloat3(CMaterialInput* R, CMaterialInput* G, CMaterialInput* B);
-        void MakeFloat4(CMaterialInput* R, CMaterialInput* G, CMaterialInput* B, CMaterialInput* A);
+        void MakeFloat2(FMaterialInput* R, FMaterialInput* G);
+        void MakeFloat3(FMaterialInput* R, FMaterialInput* G, FMaterialInput* B);
+        void MakeFloat4(FMaterialInput* R, FMaterialInput* G, FMaterialInput* B, FMaterialInput* A);
 
-        void Append(CMaterialInput* A, CMaterialInput* B);
-        void ComponentMask(CMaterialInput* A);
+        void Append(FMaterialInput* A, FMaterialInput* B);
+        void ComponentMask(FMaterialInput* A);
 
         // Texture operations
-        void TextureSample(const FString& ID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node = nullptr,
+        void TextureSample(const FString& ID, CTexture* Texture, FMaterialInput* Input, CEdGraphNode* Node = nullptr,
                            FStringView SamplerName = "SAMPLER_LINEAR_WRAP", EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
-        void TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input,
+        void TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, FMaterialInput* Input,
                                     CEdGraphNode* Node = nullptr, FStringView SamplerName = "SAMPLER_LINEAR_WRAP",
                                     EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture);
 
@@ -224,7 +224,7 @@ namespace Lumina
         void ApplySampleColorSpace(const FString& ID, const CTexture* Texture, EMaterialSampleColorSpace ColorSpace);
 
         // Samples one sprite of an atlas, mapping UV 0 to 1 across that sprite's rectangle on the sheet.
-        void AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input,
+        void AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, FMaterialInput* Input,
                                CEdGraphNode* Node, FStringView SamplerName);
 
         // Warns when UVValue has no analytic derivative, so the deferred pass samples it with UV0's gradient.
@@ -235,95 +235,95 @@ namespace Lumina
 
         // NumLayers clamps the Slice input at compile time, and 0 skips the clamp.
         void TextureSampleArray(CMaterialGraphNode* Node, int32 TextureIndex, uint32 NumLayers,
-                                CMaterialInput* UV, CMaterialInput* Slice);
+                                FMaterialInput* UV, FMaterialInput* Slice);
 
         // The curve is baked into shader constants, so an edit only takes effect on the next recompile.
-        void CurveSample(const FString& ID, const SKeyedCurve& Curve, CMaterialInput* TimeInput);
+        void CurveSample(const FString& ID, const SKeyedCurve& Curve, FMaterialInput* TimeInput);
 
         // Built-in inputs
         void VertexNormal(const FString& ID, CMaterialGraphNode* Node = nullptr);
         void VertexTangent(const FString& ID, CMaterialGraphNode* Node = nullptr);
         void VertexBitangent(const FString& ID, CMaterialGraphNode* Node = nullptr);
         void VertexColor(const FString& ID, CMaterialGraphNode* Node = nullptr);
-        void TexCoords(const FString& ID, uint32 Index, CMaterialInput* Tiling, float UTiling, float VTiling,
-                       CMaterialInput* Rotation = nullptr, float RotationDegrees = 0.0f);
-        void Panner(CMaterialInput* UV, CMaterialInput* Time, CMaterialInput* Speed);
-        void RotateUV(CMaterialInput* UV, CMaterialInput* Center, CMaterialInput* Rotation);
-        void TilingAndOffset(CMaterialInput* UV, CMaterialInput* Tiling, CMaterialInput* Offset);
-        void FlipBookUV(CMaterialInput* UV, CMaterialInput* NumCols, CMaterialInput* NumRows, CMaterialInput* Time, CMaterialInput* FPS);
-        void PolarCoordinates(CMaterialInput* UV, CMaterialInput* Center);
-        void TwirlUV(CMaterialInput* UV, CMaterialInput* Center, CMaterialInput* Strength);
+        void TexCoords(const FString& ID, uint32 Index, FMaterialInput* Tiling, float UTiling, float VTiling,
+                       FMaterialInput* Rotation = nullptr, float RotationDegrees = 0.0f);
+        void Panner(FMaterialInput* UV, FMaterialInput* Time, FMaterialInput* Speed);
+        void RotateUV(FMaterialInput* UV, FMaterialInput* Center, FMaterialInput* Rotation);
+        void TilingAndOffset(FMaterialInput* UV, FMaterialInput* Tiling, FMaterialInput* Offset);
+        void FlipBookUV(FMaterialInput* UV, FMaterialInput* NumCols, FMaterialInput* NumRows, FMaterialInput* Time, FMaterialInput* FPS);
+        void PolarCoordinates(FMaterialInput* UV, FMaterialInput* Center);
+        void TwirlUV(FMaterialInput* UV, FMaterialInput* Center, FMaterialInput* Strength);
 
         // Emits the height-field march and binds the displaced UV and the sun self-shadow term by ResolvedVar.
         struct FParallaxInputs
         {
-            CMaterialInput* UV           = nullptr;
-            CMaterialInput* HeightScale  = nullptr;
-            CMaterialInput* MinSamples   = nullptr;
-            CMaterialInput* MaxSamples   = nullptr;
-            CMaterialInput* LODThreshold = nullptr;
-            CMaterialInput* ShadowSamples = nullptr;
-            CMaterialInput* ShadowSoftness = nullptr;
+            FMaterialInput* UV           = nullptr;
+            FMaterialInput* HeightScale  = nullptr;
+            FMaterialInput* MinSamples   = nullptr;
+            FMaterialInput* MaxSamples   = nullptr;
+            FMaterialInput* LODThreshold = nullptr;
+            FMaterialInput* ShadowSamples = nullptr;
+            FMaterialInput* ShadowSoftness = nullptr;
         };
         void ParallaxOcclusionMapping(CMaterialGraphNode* Node, int32 HeightTextureIndex, const FParallaxInputs& Inputs,
-                                      CMaterialOutput* UVOut, CMaterialOutput* ShadowOut, CMaterialOutput* HeightOut);
+                                      FMaterialOutput* UVOut, FMaterialOutput* ShadowOut, FMaterialOutput* HeightOut);
 
         // Declares a float4 named ID like TextureSample, and a negative TextureIndex with no wired handle declares only the neutral value.
         struct FTriplanarInputs
         {
-            CMaterialInput* TextureHandle = nullptr;
-            CMaterialInput* Position  = nullptr;
-            CMaterialInput* Normal    = nullptr;
-            CMaterialInput* Tiling    = nullptr;
-            CMaterialInput* Sharpness = nullptr;
+            FMaterialInput* TextureHandle = nullptr;
+            FMaterialInput* Position  = nullptr;
+            FMaterialInput* Normal    = nullptr;
+            FMaterialInput* Tiling    = nullptr;
+            FMaterialInput* Sharpness = nullptr;
         };
         void TriplanarSample(const FString& ID, CMaterialGraphNode* Node, int32 TextureIndex,
                              const FTriplanarInputs& Inputs, FStringView SamplerName, bool bNormalMap);
 
         // A runtime virtual texture at a world position, the pixel's own unless Position is wired or bObjectOrigin asks for the instance's pivot.
-        void VirtualTextureSample(CMaterialGraphNode* Node, CTexture* Texture, CMaterialInput* Position, bool bObjectOrigin,
-                                  CMaterialOutput* RGBAOut, CMaterialOutput* RGBOut, CMaterialOutput* AlphaOut, CMaterialOutput* ValidOut);
+        void VirtualTextureSample(CMaterialGraphNode* Node, CTexture* Texture, FMaterialInput* Position, bool bObjectOrigin,
+                                  FMaterialOutput* RGBAOut, FMaterialOutput* RGBOut, FMaterialOutput* AlphaOut, FMaterialOutput* ValidOut);
 
         // Mesh distance field.
-        void MeshDistanceField(CMaterialGraphNode* Node, CMaterialInput* Position,
-                               CMaterialOutput* DistanceOut, CMaterialOutput* GradientOut, CMaterialOutput* ValidOut);
+        void MeshDistanceField(CMaterialGraphNode* Node, FMaterialInput* Position,
+                               FMaterialOutput* DistanceOut, FMaterialOutput* GradientOut, FMaterialOutput* ValidOut);
 
         struct FDistanceFieldOcclusionInputs
         {
-            CMaterialInput* Normal    = nullptr;
-            CMaterialInput* Radius    = nullptr;
-            CMaterialInput* ConeAngle = nullptr;
-            CMaterialInput* Intensity = nullptr;
+            FMaterialInput* Normal    = nullptr;
+            FMaterialInput* Radius    = nullptr;
+            FMaterialInput* ConeAngle = nullptr;
+            FMaterialInput* Intensity = nullptr;
         };
         void MeshDistanceFieldOcclusion(CMaterialGraphNode* Node, const FDistanceFieldOcclusionInputs& Inputs,
-                                        int32 StepCount, CMaterialOutput* OcclusionOut);
+                                        int32 StepCount, FMaterialOutput* OcclusionOut);
 
-        void MeshDistanceFieldThickness(CMaterialGraphNode* Node, CMaterialInput* Normal, CMaterialInput* MaxDistance,
-                                        int32 StepCount, CMaterialOutput* ThicknessOut, CMaterialOutput* NormalizedOut);
+        void MeshDistanceFieldThickness(CMaterialGraphNode* Node, FMaterialInput* Normal, FMaterialInput* MaxDistance,
+                                        int32 StepCount, FMaterialOutput* ThicknessOut, FMaterialOutput* NormalizedOut);
 
         // Vertex-stage only. Octaves is baked into the call so the fBm loop unrolls.
         struct FWindInputs
         {
-            CMaterialInput* Position   = nullptr;
-            CMaterialInput* Direction  = nullptr;
-            CMaterialInput* Strength   = nullptr;
-            CMaterialInput* Speed      = nullptr;
-            CMaterialInput* Frequency  = nullptr;
-            CMaterialInput* Lacunarity = nullptr;
-            CMaterialInput* Gain       = nullptr;
-            CMaterialInput* Mask       = nullptr;
-            CMaterialInput* Phase      = nullptr;
-            CMaterialInput* Gustiness  = nullptr;
-            CMaterialInput* FadeStart  = nullptr;
-            CMaterialInput* FadeEnd    = nullptr;
+            FMaterialInput* Position   = nullptr;
+            FMaterialInput* Direction  = nullptr;
+            FMaterialInput* Strength   = nullptr;
+            FMaterialInput* Speed      = nullptr;
+            FMaterialInput* Frequency  = nullptr;
+            FMaterialInput* Lacunarity = nullptr;
+            FMaterialInput* Gain       = nullptr;
+            FMaterialInput* Mask       = nullptr;
+            FMaterialInput* Phase      = nullptr;
+            FMaterialInput* Gustiness  = nullptr;
+            FMaterialInput* FadeStart  = nullptr;
+            FMaterialInput* FadeEnd    = nullptr;
         };
         // GlobalWindReference above zero follows the weather's wind, bending by Strength at that many meters per second.
         void WindAnimation(CMaterialGraphNode* Node, const FWindInputs& Inputs, int32 Octaves, bool bLODGate, float GlobalWindReference,
-                           CMaterialOutput* OffsetOut, CMaterialOutput* WeightOut, CMaterialOutput* NoiseOut);
-        void GlobalWind(CMaterialGraphNode* Node, CMaterialInput* Position, CMaterialOutput* DirectionOut, CMaterialOutput* SpeedOut,
-                        CMaterialOutput* GustOut, CMaterialOutput* ShelterOut, CMaterialOutput* VelocityOut);
-        void MetallicFlakes(CMaterialGraphNode* Node, CMaterialInput* Position, CMaterialInput* Size, CMaterialInput* Tilt,
-                            CMaterialOutput* NormalOut, CMaterialOutput* GlintOut, CMaterialOutput* VisibilityOut);
+                           FMaterialOutput* OffsetOut, FMaterialOutput* WeightOut, FMaterialOutput* NoiseOut);
+        void GlobalWind(CMaterialGraphNode* Node, FMaterialInput* Position, FMaterialOutput* DirectionOut, FMaterialOutput* SpeedOut,
+                        FMaterialOutput* GustOut, FMaterialOutput* ShelterOut, FMaterialOutput* VelocityOut);
+        void MetallicFlakes(CMaterialGraphNode* Node, FMaterialInput* Position, FMaterialInput* Size, FMaterialInput* Tilt,
+                            FMaterialOutput* NormalOut, FMaterialOutput* GlintOut, FMaterialOutput* VisibilityOut);
 
         // Every stage declares both names, so the vertex lane returns the same value for either flag.
         void WorldPos(const FString& ID, bool bCameraRelative, bool bExcludeOffsets, CMaterialGraphNode* Node = nullptr);
@@ -332,11 +332,11 @@ namespace Lumina
         void ObjectPosition(const FString& ID, CMaterialGraphNode* Node = nullptr);
 
         // Binds four outputs by ResolvedVar; a lane with no mesh instance gets a unit box at the origin.
-        void LocalBounds(CMaterialGraphNode* Node, CMaterialOutput* HalfExtentsOut, CMaterialOutput* FullExtentsOut,
-                         CMaterialOutput* MinOut, CMaterialOutput* MaxOut);
+        void LocalBounds(CMaterialGraphNode* Node, FMaterialOutput* HalfExtentsOut, FMaterialOutput* FullExtentsOut,
+                         FMaterialOutput* MinOut, FMaterialOutput* MaxOut);
 
         // Local needs the instance transform, so outside a Surface (PBR) material the position passes through.
-        void TransformPosition(const FString& ID, CMaterialGraphNode* Node, CMaterialInput* Position,
+        void TransformPosition(const FString& ID, CMaterialGraphNode* Node, FMaterialInput* Position,
                                EMaterialCoordinateSpace SourceSpace, EMaterialCoordinateSpace DestinationSpace);
         void EntityID(const FString& ID);
         void Time(const FString& ID);
@@ -346,112 +346,112 @@ namespace Lumina
         void FragmentDepth(const FString& ID, bool bLinear, CMaterialGraphNode* Node = nullptr);
         void ViewportSize(const FString& ID);
         void AspectRatio(const FString& ID);
-        void SceneColor(const FString& ID, CMaterialInput* UV);
-        void SceneDepth(const FString& ID, CMaterialInput* UV, bool bLinear);
-        void SceneHDRColor(const FString& ID, CMaterialInput* UV);
-        void CustomDepth(const FString& ID, CMaterialInput* UV, bool bLinear);
-        void CustomStencil(const FString& ID, CMaterialInput* UV);
+        void SceneColor(const FString& ID, FMaterialInput* UV);
+        void SceneDepth(const FString& ID, FMaterialInput* UV, bool bLinear);
+        void SceneHDRColor(const FString& ID, FMaterialInput* UV);
+        void CustomDepth(const FString& ID, FMaterialInput* UV, bool bLinear);
+        void CustomStencil(const FString& ID, FMaterialInput* UV);
         void NumericConstant(const FString& ID, float Value);
         void CustomPrimitiveData(CMaterialExpression_CustomPrimitiveData* Node, ECustomPrimitiveDataType Type);
 
         // Math operations - binary
-        void Multiply(CMaterialInput* A, CMaterialInput* B);
-        void Divide(CMaterialInput* A, CMaterialInput* B);
-        void Add(CMaterialInput* A, CMaterialInput* B);
-        void Subtract(CMaterialInput* A, CMaterialInput* B);
-        void Power(CMaterialInput* A, CMaterialInput* B);
-        void Mod(CMaterialInput* A, CMaterialInput* B);
-        void Min(CMaterialInput* A, CMaterialInput* B);
-        void Max(CMaterialInput* A, CMaterialInput* B);
-        void Step(CMaterialInput* A, CMaterialInput* B);
-        void Atan2Op(CMaterialInput* Y, CMaterialInput* X);
+        void Multiply(FMaterialInput* A, FMaterialInput* B);
+        void Divide(FMaterialInput* A, FMaterialInput* B);
+        void Add(FMaterialInput* A, FMaterialInput* B);
+        void Subtract(FMaterialInput* A, FMaterialInput* B);
+        void Power(FMaterialInput* A, FMaterialInput* B);
+        void Mod(FMaterialInput* A, FMaterialInput* B);
+        void Min(FMaterialInput* A, FMaterialInput* B);
+        void Max(FMaterialInput* A, FMaterialInput* B);
+        void Step(FMaterialInput* A, FMaterialInput* B);
+        void Atan2Op(FMaterialInput* Y, FMaterialInput* X);
 
         // Math operations - unary
-        void Sin(CMaterialInput* A);
-        void Cos(CMaterialInput* A);
-        void Tan(CMaterialInput* A);
-        void Asin(CMaterialInput* A);
-        void Acos(CMaterialInput* A);
-        void Atan(CMaterialInput* A);
-        void Sinh(CMaterialInput* A);
-        void Cosh(CMaterialInput* A);
-        void Tanh(CMaterialInput* A);
-        void Sqrt(CMaterialInput* A);
-        void Rsqrt(CMaterialInput* A);
-        void Log(CMaterialInput* A);
-        void Log2(CMaterialInput* A);
-        void Log10(CMaterialInput* A);
-        void Exp(CMaterialInput* A);
-        void Exp2(CMaterialInput* A);
-        void Sign(CMaterialInput* A);
-        void OneMinus(CMaterialInput* A);
-        void Reciprocal(CMaterialInput* A);
-        void Round(CMaterialInput* A);
-        void Truncate(CMaterialInput* A);
-        void Negate(CMaterialInput* A);
-        void Square(CMaterialInput* A);
-        void DegreesToRadians(CMaterialInput* A);
-        void RadiansToDegrees(CMaterialInput* A);
-        void Fract(CMaterialInput* A);
-        void Floor(CMaterialInput* A);
-        void Ceil(CMaterialInput* A);
-        void Abs(CMaterialInput* A);
-        void Saturate(CMaterialInput* A);
+        void Sin(FMaterialInput* A);
+        void Cos(FMaterialInput* A);
+        void Tan(FMaterialInput* A);
+        void Asin(FMaterialInput* A);
+        void Acos(FMaterialInput* A);
+        void Atan(FMaterialInput* A);
+        void Sinh(FMaterialInput* A);
+        void Cosh(FMaterialInput* A);
+        void Tanh(FMaterialInput* A);
+        void Sqrt(FMaterialInput* A);
+        void Rsqrt(FMaterialInput* A);
+        void Log(FMaterialInput* A);
+        void Log2(FMaterialInput* A);
+        void Log10(FMaterialInput* A);
+        void Exp(FMaterialInput* A);
+        void Exp2(FMaterialInput* A);
+        void Sign(FMaterialInput* A);
+        void OneMinus(FMaterialInput* A);
+        void Reciprocal(FMaterialInput* A);
+        void Round(FMaterialInput* A);
+        void Truncate(FMaterialInput* A);
+        void Negate(FMaterialInput* A);
+        void Square(FMaterialInput* A);
+        void DegreesToRadians(FMaterialInput* A);
+        void RadiansToDegrees(FMaterialInput* A);
+        void Fract(FMaterialInput* A);
+        void Floor(FMaterialInput* A);
+        void Ceil(FMaterialInput* A);
+        void Abs(FMaterialInput* A);
+        void Saturate(FMaterialInput* A);
 
         // Math operations - ternary
-        void Lerp(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C);
-        void Clamp(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C);
-        void SmoothStep(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C);
-        void Remap(CMaterialInput* X, CMaterialInput* InMin, CMaterialInput* InMax, CMaterialInput* OutMin, CMaterialInput* OutMax);
+        void Lerp(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C);
+        void Clamp(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C);
+        void SmoothStep(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C);
+        void Remap(FMaterialInput* X, FMaterialInput* InMin, FMaterialInput* InMax, FMaterialInput* OutMin, FMaterialInput* OutMax);
 
         // Vector operations
-        void Normalize(CMaterialInput* A);
-        void Distance(CMaterialInput* A, CMaterialInput* B);
-        void Length(CMaterialInput* A);
-        void Dot(CMaterialInput* A, CMaterialInput* B);
-        void Cross(CMaterialInput* A, CMaterialInput* B);
-        void Reflect(CMaterialInput* I, CMaterialInput* N);
-        void Refract(CMaterialInput* I, CMaterialInput* N, CMaterialInput* Eta);
-        void RotateAboutAxis(CMaterialInput* Position, CMaterialInput* Axis, CMaterialInput* Angle, CMaterialInput* Pivot);
+        void Normalize(FMaterialInput* A);
+        void Distance(FMaterialInput* A, FMaterialInput* B);
+        void Length(FMaterialInput* A);
+        void Dot(FMaterialInput* A, FMaterialInput* B);
+        void Cross(FMaterialInput* A, FMaterialInput* B);
+        void Reflect(FMaterialInput* I, FMaterialInput* N);
+        void Refract(FMaterialInput* I, FMaterialInput* N, FMaterialInput* Eta);
+        void RotateAboutAxis(FMaterialInput* Position, FMaterialInput* Axis, FMaterialInput* Angle, FMaterialInput* Pivot);
 
         // Color operations
-        void Desaturate(CMaterialInput* Color, CMaterialInput* Amount);
-        void Luminance(CMaterialInput* Color);
-        void RGBToHSV(CMaterialInput* RGB);
-        void HSVToRGB(CMaterialInput* HSV);
-        void Posterize(CMaterialInput* Color, CMaterialInput* Steps);
-        void GammaCorrection(CMaterialInput* Color, CMaterialInput* Gamma);
-        void Contrast(CMaterialInput* Color, CMaterialInput* Amount);
-        void Brightness(CMaterialInput* Color, CMaterialInput* Amount);
-        void Tint(CMaterialInput* Color, CMaterialInput* TintColor, CMaterialInput* Amount);
-        void LinearToSRGB(CMaterialInput* Color);
-        void SRGBToLinear(CMaterialInput* Color);
+        void Desaturate(FMaterialInput* Color, FMaterialInput* Amount);
+        void Luminance(FMaterialInput* Color);
+        void RGBToHSV(FMaterialInput* RGB);
+        void HSVToRGB(FMaterialInput* HSV);
+        void Posterize(FMaterialInput* Color, FMaterialInput* Steps);
+        void GammaCorrection(FMaterialInput* Color, FMaterialInput* Gamma);
+        void Contrast(FMaterialInput* Color, FMaterialInput* Amount);
+        void Brightness(FMaterialInput* Color, FMaterialInput* Amount);
+        void Tint(FMaterialInput* Color, FMaterialInput* TintColor, FMaterialInput* Amount);
+        void LinearToSRGB(FMaterialInput* Color);
+        void SRGBToLinear(FMaterialInput* Color);
 
         // Noise / procedural
-        void Hash11(CMaterialInput* X);
-        void Hash21(CMaterialInput* UV);
-        void Hash22(CMaterialInput* UV);
-        void Hash33(CMaterialInput* P);
-        void ValueNoise(CMaterialInput* UV);
-        void GradientNoise(CMaterialInput* UV);
-        void PerlinNoise(CMaterialInput* UV);
-        void VoronoiNoise(CMaterialInput* UV);
-        void SimpleNoise(CMaterialInput* UV);
-        void Checkerboard(CMaterialInput* UV);
+        void Hash11(FMaterialInput* X);
+        void Hash21(FMaterialInput* UV);
+        void Hash22(FMaterialInput* UV);
+        void Hash33(FMaterialInput* P);
+        void ValueNoise(FMaterialInput* UV);
+        void GradientNoise(FMaterialInput* UV);
+        void PerlinNoise(FMaterialInput* UV);
+        void VoronoiNoise(FMaterialInput* UV);
+        void SimpleNoise(FMaterialInput* UV);
+        void Checkerboard(FMaterialInput* UV);
 
         // Conditional / comparison
-        void If(CMaterialInput* X, CMaterialInput* Y, CMaterialInput* GreaterThan, CMaterialInput* EqualTo, CMaterialInput* LessThan, float Threshold);
-        void Compare(const FString& Op, CMaterialInput* A, CMaterialInput* B);
+        void If(FMaterialInput* X, FMaterialInput* Y, FMaterialInput* GreaterThan, FMaterialInput* EqualTo, FMaterialInput* LessThan, float Threshold);
+        void Compare(const FString& Op, FMaterialInput* A, FMaterialInput* B);
 
         // Values holds each input's unwired value by pin index.
         void EmitFormula(CMaterialGraphNode* Node, const FMaterialFormula& Formula, const TVector<float>& Values);
 
         // Advanced shading helpers
-        void Fresnel(CMaterialInput* Exponent, CMaterialInput* BaseReflect, CMaterialInput* Normal);
-        void DepthFade(CMaterialInput* FadeDistance);
-        void NormalFromHeight(CMaterialInput* Height, CMaterialInput* Strength);
-        void DeriveNormalZ(CMaterialInput* InputXY);
-        void BlendNormals(CMaterialInput* A, CMaterialInput* B);
+        void Fresnel(FMaterialInput* Exponent, FMaterialInput* BaseReflect, FMaterialInput* Normal);
+        void DepthFade(FMaterialInput* FadeDistance);
+        void NormalFromHeight(FMaterialInput* Height, FMaterialInput* Strength);
+        void DeriveNormalZ(FMaterialInput* InputXY);
+        void BlendNormals(FMaterialInput* A, FMaterialInput* B);
 
         // Particle-only inputs (emit an error outside the Particle domain so the graph reports it).
         void ParticleColor(const FString& ID, CMaterialGraphNode* Node);
@@ -466,7 +466,7 @@ namespace Lumina
         // Terrain-only helpers (emit an error on non-terrain materials so the graph reports it).
         void TerrainLayerWeight(const FString& ID, uint32 LayerIndex, CMaterialGraphNode* Node);
         void TerrainLayerWeights(const FString& ID, CMaterialGraphNode* Node);
-        void TerrainLayerBlend(CMaterialInput* const (&Layers)[8]);
+        void TerrainLayerBlend(FMaterialInput* const (&Layers)[8]);
 
         void SetMaterialType(EMaterialType InType) { CurrentMaterialType = InType; }
         EMaterialType GetMaterialType() const { return CurrentMaterialType; }
@@ -487,8 +487,8 @@ namespace Lumina
         FShaderStats GetStats() const;
 
         // Compiles only what feeds Pin, shown as unlit emissive, in place of the material itself.
-        void SetPreviewOutput(CMaterialOutput* Pin) { PreviewOutput = Pin; }
-        CMaterialOutput* GetPreviewOutput() const { return PreviewOutput; }
+        void SetPreviewOutput(FMaterialOutput* Pin) { PreviewOutput = Pin; }
+        FMaterialOutput* GetPreviewOutput() const { return PreviewOutput; }
 
         // The same weighting GetStats uses, for any slice of generated code such as one node's share.
         static uint32 EstimateCost(const FString& PixelCode, const FString& VertexCode);
@@ -507,12 +507,12 @@ namespace Lumina
         FORCEINLINE void AddWarning(const EdNodeGraph::FError& Warning) { Warnings.Add(Warning); }
         FORCEINLINE const TVector<EdNodeGraph::FError>& GetWarnings() const { return Warnings; }
 
-        FInputValue GetTypedInputValue(CMaterialInput* Input, float DefaultValue = 0.0f);
-        FInputValue GetTypedInputValue(CMaterialInput* Input, const FString& DefaultValueStr);
+        FInputValue GetTypedInputValue(FMaterialInput* Input, float DefaultValue = 0.0f);
+        FInputValue GetTypedInputValue(FMaterialInput* Input, const FString& DefaultValueStr);
 
-        bool RequirePostProcess(const FString& ID, CMaterialInput* UV, const char* NodeName, const char* Type, const char* Fallback);
+        bool RequirePostProcess(const FString& ID, FMaterialInput* UV, const char* NodeName, const char* Type, const char* Fallback);
         // The connected UV's xy, or the screen UV when nothing is connected.
-        FString ScreenUV(CMaterialInput* UV);
+        FString ScreenUV(FMaterialInput* UV);
 
         // An unconnected input falling back to a varying alias such as UV0 takes the gradient pair its pixel template declares, not a literal's zero.
         void ApplyFallbackAliasDeriv(FInputValue& Value) const;
@@ -556,7 +556,7 @@ namespace Lumina
                                  EMaterialInputType ResultType);
 
         // Reroutes emit no variable, so anything reading a connected pin's node must resolve through this. Nullptr means no connection.
-        static CMaterialOutput* ResolveThroughReroutes(CMaterialOutput* OutputPin);
+        static FMaterialOutput* ResolveThroughReroutes(FMaterialOutput* OutputPin);
 
         static int32 GetComponentCount(EComponentMask Mask);
         static int32 GetComponentCount(EMaterialInputType Type);
@@ -586,15 +586,15 @@ namespace Lumina
 
         EMaterialInputType DetermineResultType(EMaterialInputType A, EMaterialInputType B, bool IsComponentWise = true);
 
-        NODISCARD EMaterialInputType EmitBinaryOp(const FString& Op, CMaterialInput* A, CMaterialInput* B, float DefaultA, float DefaultB, bool IsComponentWise = true);
+        NODISCARD EMaterialInputType EmitBinaryOp(const FString& Op, FMaterialInput* A, FMaterialInput* B, float DefaultA, float DefaultB, bool IsComponentWise = true);
 
         // Generic helpers used by most node operations to keep call sites tiny.
-        EMaterialInputType EmitUnaryFunc(const FString& Func, CMaterialInput* A, float DefaultA);
-        EMaterialInputType EmitBinaryFunc(const FString& Func, CMaterialInput* A, CMaterialInput* B, float DefaultA, float DefaultB);
-        EMaterialInputType EmitTernaryFunc(const FString& Func, CMaterialInput* A, CMaterialInput* B, CMaterialInput* C, float DA, float DB, float DC);
+        EMaterialInputType EmitUnaryFunc(const FString& Func, FMaterialInput* A, float DefaultA);
+        EMaterialInputType EmitBinaryFunc(const FString& Func, FMaterialInput* A, FMaterialInput* B, float DefaultA, float DefaultB);
+        EMaterialInputType EmitTernaryFunc(const FString& Func, FMaterialInput* A, FMaterialInput* B, FMaterialInput* C, float DA, float DB, float DC);
 
         // Sets the owning node's output type so downstream nodes see the right width/swizzle.
-        void SetOwningOutputType(CMaterialInput* AnyInputOnNode, EMaterialInputType Type);
+        void SetOwningOutputType(FMaterialInput* AnyInputOnNode, EMaterialInputType Type);
 
         // The vertex and pixel lanes reach the instance differently.
         FString EmitInstanceModelMatrix(const FString& ID);
@@ -616,7 +616,7 @@ namespace Lumina
         FString VertexOutputChunks;
 
         EMaterialCompileStage CurrentStage = EMaterialCompileStage::Pixel;
-        CMaterialOutput* PreviewOutput = nullptr;
+        FMaterialOutput* PreviewOutput = nullptr;
         bool bMasked = false;
         bool bWorldPositionOffsetDriven = false;
         bool bExtendedSurfaceDriven = false;

@@ -28,7 +28,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Alias", Picker = "AnimState")
         TVector<FName> SourceStates;
 
-        CAnimGraphPin* OutPin = nullptr;
+        FAnimGraphPin* OutPin = nullptr;
     };
 
     // A routing hub with an edge in and edges out, compiled away into the direct edges it stands for.
@@ -54,7 +54,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Conduit")
         FName ConduitName;
 
-        CAnimGraphPin* InPin = nullptr;
-        CAnimGraphPin* OutPin = nullptr;
+        FAnimGraphPin* InPin = nullptr;
+        FAnimGraphPin* OutPin = nullptr;
     };
 }

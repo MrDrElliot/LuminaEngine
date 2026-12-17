@@ -375,13 +375,13 @@ namespace Lumina
         CurrentContext = Saved;
     }
 
-    FParticleInputValue FParticleCompiler::GetInputValue(CParticleInput* Pin)
+    FParticleInputValue FParticleCompiler::GetInputValue(FParticleInput* Pin)
     {
         FParticleInputValue Result;
 
         if (Pin && Pin->HasConnection())
         {
-            CParticleOutput* Out = Pin->GetConnection<CParticleOutput>(0);
+            FParticleOutput* Out = Pin->GetConnection<FParticleOutput>(0);
             if (Out)
             {
                 CParticleGraphNode* SourceNode = Cast<CParticleGraphNode>(Out->GetOwningNode());
@@ -411,7 +411,7 @@ namespace Lumina
         return Result;
     }
 
-    FParticleInputValue FParticleCompiler::GetInputFloat(CParticleInput* Pin, float Default)
+    FParticleInputValue FParticleCompiler::GetInputFloat(FParticleInput* Pin, float Default)
     {
         FParticleInputValue V = GetInputValue(Pin);
         if (V.Value.IsEmpty())
@@ -422,7 +422,7 @@ namespace Lumina
         return V;
     }
 
-    FParticleInputValue FParticleCompiler::GetInputFloat3(CParticleInput* Pin, const FVector3& Default)
+    FParticleInputValue FParticleCompiler::GetInputFloat3(FParticleInput* Pin, const FVector3& Default)
     {
         FParticleInputValue V = GetInputValue(Pin);
         if (V.Value.IsEmpty())

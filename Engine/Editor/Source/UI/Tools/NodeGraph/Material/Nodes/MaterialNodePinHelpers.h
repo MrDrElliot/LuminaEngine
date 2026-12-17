@@ -14,10 +14,10 @@ namespace Lumina
      * copies compile fine one translation unit at a time, but collide the moment those files share
      * one, which is what a unity build makes them do.
      */
-    inline CMaterialInput* MakeIn(
+    inline FMaterialInput* MakeIn(
         CMaterialExpression* Self, const char* Name, EMaterialInputType Type = EMaterialInputType::Float)
     {
-        CMaterialInput* P = Cast<CMaterialInput>(Self->CreatePin(CMaterialInput::StaticClass(), Name, ENodePinDirection::Input));
+        FMaterialInput* P = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>(Name, ENodePinDirection::Input));
         P->SetPinName(Name);
         P->SetInputType(Type);
         return P;
@@ -32,10 +32,10 @@ namespace Lumina
      * Lives here for the same reason MakeIn does: a file-scope copy per node .cpp is fine until a
      * unity build puts two of them in one translation unit and they collide.
      */
-    inline CMaterialOutput* MakeOut(CMaterialExpression* Self, const char* Name, EMaterialInputType Type)
+    inline FMaterialOutput* MakeOut(CMaterialExpression* Self, const char* Name, EMaterialInputType Type)
     {
-        CMaterialOutput* Pin = Cast<CMaterialOutput>(
-            Self->CreatePin(CMaterialOutput::StaticClass(), Name, ENodePinDirection::Output));
+        FMaterialOutput* Pin = PinCast<FMaterialOutput>(
+            Self->CreatePin<FMaterialOutput>(Name, ENodePinDirection::Output));
         Pin->SetPinName(Name);
         Pin->SetShouldDrawEditor(true);
         Pin->SetHideDuringConnection(false);

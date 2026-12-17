@@ -11,7 +11,7 @@ namespace Lumina
     class CAnimation;
     class CBlendSpace;
     class CEdGraphNode;
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
 
     // The last few seconds of one live value, oldest first.
     using FAnimValueHistory = TRingBuffer<float>;
@@ -56,10 +56,10 @@ namespace Lumina
         TVector<float> Scalars;
 
         // Refreshed by every compile, which keeps the pin and node pointers valid.
-        THashMap<const CEdNodeGraphPin*, uint16> PinRegisters;
+        THashMap<const FEdNodeGraphPin*, uint16> PinRegisters;
         THashMap<const CEdGraphNode*, uint16>    Playheads;
 
-        THashMap<const CEdNodeGraphPin*, FAnimValueHistory> Histories;
+        THashMap<const FEdNodeGraphPin*, FAnimValueHistory> Histories;
         THashMap<const CEdGraphNode*, FAnimMachineStatus>   Machines;
 
         // How much of the displayed graph's result each pose node supplies, filled only while weights are shown.
@@ -71,9 +71,9 @@ namespace Lumina
         FAnimGraphCrowdView Crowd;
 
         // An input reads its own register when it has one, else whatever its wire carries.
-        TOptional<float> ReadPin(const CEdNodeGraphPin* Pin) const;
+        TOptional<float> ReadPin(const FEdNodeGraphPin* Pin) const;
         TOptional<float> ReadPlayhead(const CEdGraphNode* Node) const;
-        const FAnimValueHistory* FindHistory(const CEdNodeGraphPin* Pin) const;
+        const FAnimValueHistory* FindHistory(const FEdNodeGraphPin* Pin) const;
 
         // 1 for a node outside the weighted set, so a graph with weights off draws as it always has.
         float GetNodeWeight(const CEdGraphNode* Node) const;

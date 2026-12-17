@@ -22,7 +22,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Slot")
         FName SlotName = "DefaultSlot";
 
-        CAnimGraphPin* SourcePin = nullptr;
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* SourcePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 }

@@ -12,7 +12,7 @@ namespace Lumina
     // Walks back from the Result node, writing the steps for a node's inputs ahead of the step that uses them.
     struct FFormulaEmitter
     {
-        void EmitInput(CEdNodeGraphPin* Input);
+        void EmitInput(FEdNodeGraphPin* Input);
 
         TVector<SFormulaStep>  Steps;
         TVector<CFormulaNode*> Open;

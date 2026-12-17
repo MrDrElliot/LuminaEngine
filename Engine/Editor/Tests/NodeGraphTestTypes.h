@@ -17,7 +17,7 @@ namespace Lumina
 
     public:
 
-        void BuildNode() override { CreatePin(CEdNodeGraphPin::StaticClass(), "Level", ENodePinDirection::Input); }
+        void BuildNode() override { CreatePin<FEdNodeGraphPin>("Level", ENodePinDirection::Input); }
         FStringView GetNodeDisplayName() const override { return "Gain"; }
         void GetPinRenames(TVector<FGraphPinRename>& OutRenames) const override { OutRenames.Add({ "Volume", "Level" }); }
         void GetFormerDisplayNames(TVector<FStringView>& OutNames) const override { OutNames.Add("Node"); }

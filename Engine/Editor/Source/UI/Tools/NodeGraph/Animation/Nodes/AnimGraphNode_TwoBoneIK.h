@@ -19,7 +19,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
+        bool GetViewportTargetPins(FAnimGraphPin*& OutX, FAnimGraphPin*& OutY, FAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Root joint (e.g. shoulder, hip). */
         PROPERTY(Editable, Category = "Chain", Picker = "Bone")
@@ -38,11 +38,11 @@ namespace Lumina
         PROPERTY(Editable, Category = "Pole")
         FVector3 PoleVector = FVector3(0.0f, 0.0f, 1.0f);
 
-        CAnimGraphPin* PoseInPin = nullptr;
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* TargetXPin = nullptr;
-        CAnimGraphPin* TargetYPin = nullptr;
-        CAnimGraphPin* TargetZPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* TargetXPin = nullptr;
+        FAnimGraphPin* TargetYPin = nullptr;
+        FAnimGraphPin* TargetZPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 }

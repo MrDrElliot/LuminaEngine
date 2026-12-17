@@ -8,12 +8,12 @@ namespace Lumina
 {
     static void BuildBinaryMathPins(CMaterialExpression_Math* Self)
     {
-        Self->A = Cast<CMaterialInput>(Self->CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         Self->A->SetPinName("X");
         Self->A->SetShouldDrawEditor(true);
         Self->A->SetIndex(0);
 
-        Self->B = Cast<CMaterialInput>(Self->CreatePin(CMaterialInput::StaticClass(), "Y", ENodePinDirection::Input));
+        Self->B = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
         Self->B->SetPinName("Y");
         Self->B->SetShouldDrawEditor(true);
         Self->B->SetIndex(1);
@@ -21,7 +21,7 @@ namespace Lumina
 
     static void BuildUnaryMathPin(CMaterialExpression_Math* Self)
     {
-        Self->A = Cast<CMaterialInput>(Self->CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         Self->A->SetPinName("X");
         Self->A->SetShouldDrawEditor(true);
         Self->A->SetIndex(0);
@@ -40,9 +40,9 @@ namespace Lumina
     void CMaterialExpression_Atan2::BuildNode()
     {
         Super::BuildNode();
-        A = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Y", ENodePinDirection::Input));
+        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
         A->SetPinName("Y"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         B->SetPinName("X"); B->SetShouldDrawEditor(true); B->SetIndex(1);
     }
 
@@ -126,11 +126,11 @@ namespace Lumina
     void CMaterialExpression_Lerp::BuildNode()
     {
         Super::BuildNode();
-        A = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         A->SetPinName("X"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Y", ENodePinDirection::Input));
+        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
         B->SetPinName("Y"); B->SetShouldDrawEditor(true); B->SetIndex(1);
-        C = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "A", ENodePinDirection::Input));
+        C = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
         C->SetPinName("A"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
     }
     void CMaterialExpression_Lerp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Lerp(A, B, C); }
@@ -138,11 +138,11 @@ namespace Lumina
     void CMaterialExpression_Clamp::BuildNode()
     {
         Super::BuildNode();
-        X = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        X = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         X->SetPinName("X");
-        A = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
         A->SetPinName("A"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "B", ENodePinDirection::Input));
+        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("B", ENodePinDirection::Input));
         B->SetPinName("B"); B->SetShouldDrawEditor(true); B->SetIndex(1);
     }
     void CMaterialExpression_Clamp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Clamp(A, B, X); }
@@ -150,11 +150,11 @@ namespace Lumina
     void CMaterialExpression_SmoothStep::BuildNode()
     {
         Super::BuildNode();
-        A = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Edge0", ENodePinDirection::Input));
+        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Edge0", ENodePinDirection::Input));
         A->SetPinName("Edge0"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Edge1", ENodePinDirection::Input));
+        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Edge1", ENodePinDirection::Input));
         B->SetPinName("Edge1"); B->SetShouldDrawEditor(true); B->SetIndex(1);
-        C = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
+        C = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
         C->SetPinName("X"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
     }
     void CMaterialExpression_SmoothStep::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.SmoothStep(A, B, C); }
@@ -162,11 +162,11 @@ namespace Lumina
     void CMaterialExpression_Remap::BuildNode()
     {
         Super::BuildNode();
-        X      = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "X", ENodePinDirection::Input));
-        InMin  = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "InMin", ENodePinDirection::Input));
-        InMax  = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "InMax", ENodePinDirection::Input));
-        OutMin = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "OutMin", ENodePinDirection::Input));
-        OutMax = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "OutMax", ENodePinDirection::Input));
+        X      = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
+        InMin  = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("InMin", ENodePinDirection::Input));
+        InMax  = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("InMax", ENodePinDirection::Input));
+        OutMin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("OutMin", ENodePinDirection::Input));
+        OutMax = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("OutMax", ENodePinDirection::Input));
     }
     void CMaterialExpression_Remap::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Remap(X, InMin, InMax, OutMin, OutMax); }
 }

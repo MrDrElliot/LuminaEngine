@@ -10,6 +10,12 @@
 
 namespace Lumina
 {
+    const void* FEdNodeGraphPin::StaticPinKind()
+    {
+        static constexpr uint8 Tag = 0;
+        return &Tag;
+    }
+
     namespace
     {
         using FWildcardGroup = TPair<const CEdGraphNode*, FName>;
@@ -25,13 +31,13 @@ namespace Lumina
 
             for (const auto* Pins : { &Node->GetInputPins(), &Node->GetOutputPins() })
             {
-                for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : *Pins)
+                for (const TUniquePtr<FEdNodeGraphPin>& Pin : *Pins)
                 {
                     if (Pin->WildcardGroup != Group || !Pin->SchemaType.IsNone())
                     {
                         continue;
                     }
-                    for (const CEdNodeGraphPin* Connected : Pin->Connections)
+                    for (const FEdNodeGraphPin* Connected : Pin->Connections)
                     {
                         const FName Type = Connected->SchemaType.IsNone() && !Connected->WildcardGroup.IsNone()
                             ? ResolveWildcardType(Connected->OwningNode, Connected->WildcardGroup, Visited)
@@ -47,7 +53,7 @@ namespace Lumina
         }
     }
 
-    FName CEdNodeGraphPin::GetSchemaType() const
+    FName FEdNodeGraphPin::GetSchemaType() const
     {
         if (!SchemaType.IsNone() || WildcardGroup.IsNone() || OwningNode == nullptr)
         {
@@ -57,25 +63,25 @@ namespace Lumina
         return ResolveWildcardType(OwningNode, WildcardGroup, Visited);
     }
 
-    const FGraphPinType* CEdNodeGraphPin::FindSchemaType() const
+    const FGraphPinType* FEdNodeGraphPin::FindSchemaType() const
     {
         const CEdNodeGraph* Graph = OwningNode != nullptr ? OwningNode->GetOwningGraph() : nullptr;
         const FName Type = GetSchemaType();
         return Graph != nullptr && !Type.IsNone() ? Graph->GetSchema().FindPinType(Type) : nullptr;
     }
 
-    void* CEdNodeGraphPin::GetDefaultValuePtr() const
+    void* FEdNodeGraphPin::GetDefaultValuePtr() const
     {
         return DefaultProperty != nullptr && OwningNode != nullptr ? DefaultProperty->GetValuePtr<uint8>(OwningNode) : nullptr;
     }
 
-    float CEdNodeGraphPin::ReadFloatDefault() const
+    float FEdNodeGraphPin::ReadFloatDefault() const
     {
         const void* Value = GetDefaultValuePtr();
         return Value != nullptr ? *static_cast<const float*>(Value) : 0.0f;
     }
 
-    int32 CEdNodeGraphPin::ReadIntDefault() const
+    int32 FEdNodeGraphPin::ReadIntDefault() const
     {
         const void* Value = GetDefaultValuePtr();
         if (Value == nullptr)
@@ -94,19 +100,19 @@ namespace Lumina
         return *static_cast<const int32*>(Value);
     }
 
-    bool CEdNodeGraphPin::ReadBoolDefault() const
+    bool FEdNodeGraphPin::ReadBoolDefault() const
     {
         const void* Value = GetDefaultValuePtr();
         return Value != nullptr ? *static_cast<const bool*>(Value) : false;
     }
 
-    CObject* CEdNodeGraphPin::ReadObjectDefault() const
+    CObject* FEdNodeGraphPin::ReadObjectDefault() const
     {
         void* Value = GetDefaultValuePtr();
         return Value != nullptr ? static_cast<TStrongObjectPtr<CObject>*>(Value)->Get() : nullptr;
     }
 
-    bool CEdNodeGraphPin::HasInlineEditor() const
+    bool FEdNodeGraphPin::HasInlineEditor() const
     {
         if (!bInputPin || HasConnection() || DefaultProperty == nullptr)
         {
@@ -125,7 +131,7 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraphPin::DrawPin()
+    void FEdNodeGraphPin::DrawPin()
     {
         void* Value = HasInlineEditor() ? GetDefaultValuePtr() : nullptr;
         if (Value == nullptr)
@@ -161,7 +167,7 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraphPin::DrawEnumButton(void* Value)
+    void FEdNodeGraphPin::DrawEnumButton(void* Value)
     {
         FEnumProperty* EnumProperty = static_cast<FEnumProperty*>(DefaultProperty);
         CEnum* Enum = EnumProperty->GetEnum();
@@ -198,19 +204,19 @@ namespace Lumina
         }
     }
 
-    uint32 CEdNodeGraphPin::GetPinColor() const
+    uint32 FEdNodeGraphPin::GetPinColor() const
     {
         const FGraphPinType* Type = FindSchemaType();
         return Type != nullptr ? Type->Color : PinColor;
     }
 
-    bool CEdNodeGraphPin::IsExecutionPin() const
+    bool FEdNodeGraphPin::IsExecutionPin() const
     {
         const FGraphPinType* Type = FindSchemaType();
         return bExecutionPin || (Type != nullptr && Type->bExecution);
     }
 
-    EGraphPinShape CEdNodeGraphPin::GetPinShape() const
+    EGraphPinShape FEdNodeGraphPin::GetPinShape() const
     {
         if (IsExecutionPin())
         {
@@ -220,18 +226,18 @@ namespace Lumina
         return Type != nullptr ? Type->Shape : EGraphPinShape::Circle;
     }
 
-    FString CEdNodeGraphPin::GetPinTypeName() const
+    FString FEdNodeGraphPin::GetPinTypeName() const
     {
         const FName Type = GetSchemaType();
         return Type.IsNone() ? FString() : Type.ToString();
     }
 
-    void CEdNodeGraphPin::RemoveConnection(CEdNodeGraphPin* Pin)
+    void FEdNodeGraphPin::RemoveConnection(FEdNodeGraphPin* Pin)
     {
         Connections.RemoveSingle(Pin);
     }
 
-    void CEdNodeGraphPin::DisconnectFrom(CEdNodeGraphPin* OtherPin)
+    void FEdNodeGraphPin::DisconnectFrom(FEdNodeGraphPin* OtherPin)
     {
         if (!OtherPin)
         {
@@ -242,9 +248,9 @@ namespace Lumina
         OtherPin->Connections.RemoveSingle(this);
     }
 
-    void CEdNodeGraphPin::ClearConnections()
+    void FEdNodeGraphPin::ClearConnections()
     {
-        for (CEdNodeGraphPin* ConnectedPin : Connections)
+        for (FEdNodeGraphPin* ConnectedPin : Connections)
         {
             ConnectedPin->Connections.RemoveSingle(this);
         }

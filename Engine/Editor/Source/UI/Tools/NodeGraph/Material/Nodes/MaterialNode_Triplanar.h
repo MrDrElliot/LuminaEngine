@@ -45,10 +45,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Texture")
         bool bNormalMap = false;
 
-        CMaterialInput* TextureHandle = nullptr;
-        CMaterialInput* Position  = nullptr;
-        CMaterialInput* Normal    = nullptr;
-        CMaterialInput* Tiling    = nullptr;
-        CMaterialInput* Sharpness = nullptr;
+        FMaterialInput* TextureHandle = nullptr;
+        FMaterialInput* Position  = nullptr;
+        FMaterialInput* Normal    = nullptr;
+        FMaterialInput* Tiling    = nullptr;
+        FMaterialInput* Sharpness = nullptr;
     };
 }

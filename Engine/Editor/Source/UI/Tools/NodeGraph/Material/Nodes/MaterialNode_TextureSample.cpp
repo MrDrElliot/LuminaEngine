@@ -80,38 +80,38 @@ namespace Lumina
         }
     }
 
-    CMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node)
+    FMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node)
     {
-        CMaterialOutput* ValuePin = Cast<CMaterialOutput>(Node->CreatePin(CMaterialOutput::StaticClass(), "RGBA", ENodePinDirection::Output));
+        FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("RGBA", ENodePinDirection::Output));
         ValuePin->SetShouldDrawEditor(true);
         ValuePin->SetHideDuringConnection(false);
         ValuePin->SetPinName("RGBA");
         ValuePin->SetComponentMask(EComponentMask::RGBA);
         ValuePin->SetInputType(EMaterialInputType::Texture);
 
-        CMaterialInput* UV = Cast<CMaterialInput>(Node->CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        FMaterialInput* UV = PinCast<FMaterialInput>(Node->CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
         
-        CMaterialOutput* R = Cast<CMaterialOutput>(Node->CreatePin(CMaterialOutput::StaticClass(), "R", ENodePinDirection::Output));
+        FMaterialOutput* R = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
         R->SetPinColor(IM_COL32(255, 10, 10, 255));
         R->SetHideDuringConnection(false);
         R->SetPinName("R");
         R->SetComponentMask(EComponentMask::R);
         
-        CMaterialOutput* G = Cast<CMaterialOutput>(Node->CreatePin(CMaterialOutput::StaticClass(), "G", ENodePinDirection::Output));
+        FMaterialOutput* G = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
         G->SetPinColor(IM_COL32(10, 255, 10, 255));
         G->SetHideDuringConnection(false);
         G->SetPinName("G");
         G->SetComponentMask(EComponentMask::G);
         
-        CMaterialOutput* B = Cast<CMaterialOutput>(Node->CreatePin(CMaterialOutput::StaticClass(), "B", ENodePinDirection::Output));
+        FMaterialOutput* B = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
         B->SetPinColor(IM_COL32(10, 10, 255, 255));
         B->SetHideDuringConnection(false);
         B->SetPinName("B");
         B->SetComponentMask(EComponentMask::B);
         
-        CMaterialOutput* A = Cast<CMaterialOutput>(Node->CreatePin(CMaterialOutput::StaticClass(), "A", ENodePinDirection::Output));
+        FMaterialOutput* A = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("A", ENodePinDirection::Output));
         A->SetHideDuringConnection(false);
         A->SetPinName("A");
         A->SetComponentMask(EComponentMask::A);

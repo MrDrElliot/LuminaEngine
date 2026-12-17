@@ -11,6 +11,12 @@
 
 namespace Lumina
 {
+    const void* FAudioGraphPin::StaticPinKind()
+    {
+        static constexpr uint8 Tag = 0;
+        return &Tag;
+    }
+
     namespace
     {
         /** Property name for a pin, which is its label with the spaces taken out. */
@@ -33,9 +39,9 @@ namespace Lumina
         return CAudioNodeGraph::StaticClass();
     }
 
-    CEdNodeGraphPin* CAudioGraphNode::CreateMemberPin(FProperty* Member, ENodePinDirection Direction)
+    FEdNodeGraphPin* CAudioGraphNode::CreateMemberPin(FProperty* Member, ENodePinDirection Direction)
     {
-        CAudioGraphPin* Pin = static_cast<CAudioGraphPin*>(CreatePin(CAudioGraphPin::StaticClass(), FString(Member->GetPropertyDisplayName()), Direction));
+        FAudioGraphPin* Pin = static_cast<FAudioGraphPin*>(CreatePin<FAudioGraphPin>(FString(Member->GetPropertyDisplayName()), Direction));
         const FStringView Tooltip = Member->GetMetadata("ToolTip");
         Pin->SetPinTooltip(FString(Tooltip));
 
@@ -62,10 +68,10 @@ namespace Lumina
         return Pin;
     }
 
-    CAudioGraphPin* CAudioGraphNode::CreateInputPin(const char* PinName, EAudioGraphType Type)
+    FAudioGraphPin* CAudioGraphNode::CreateInputPin(const char* PinName, EAudioGraphType Type)
     {
-        CAudioGraphPin* Pin = static_cast<CAudioGraphPin*>(
-            CreatePin(CAudioGraphPin::StaticClass(), FString(PinName), ENodePinDirection::Input));
+        FAudioGraphPin* Pin = static_cast<FAudioGraphPin*>(
+            CreatePin<FAudioGraphPin>(FString(PinName), ENodePinDirection::Input));
 
         Pin->SetPinType(Type);
         Pin->SetShouldDrawEditor(true);
@@ -82,10 +88,10 @@ namespace Lumina
         return Pin;
     }
 
-    CAudioGraphPin* CAudioGraphNode::CreateOutputPin(const char* PinName, EAudioGraphType Type)
+    FAudioGraphPin* CAudioGraphNode::CreateOutputPin(const char* PinName, EAudioGraphType Type)
     {
-        CAudioGraphPin* Pin = static_cast<CAudioGraphPin*>(
-            CreatePin(CAudioGraphPin::StaticClass(), FString(PinName), ENodePinDirection::Output));
+        FAudioGraphPin* Pin = static_cast<FAudioGraphPin*>(
+            CreatePin<FAudioGraphPin>(FString(PinName), ENodePinDirection::Output));
 
         Pin->SetPinType(Type);
         return Pin;

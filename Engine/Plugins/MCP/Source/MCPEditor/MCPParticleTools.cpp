@@ -980,8 +980,8 @@ namespace Lumina
             return "Both nodes have to be in this graph.";
         }
 
-        CEdNodeGraphPin* Output = NodeGraphOps::FindPin(From, FStringView(In.FromPin), ENodePinDirection::Output);
-        CEdNodeGraphPin* Input  = NodeGraphOps::FindPin(To, FStringView(In.ToPin), ENodePinDirection::Input);
+        FEdNodeGraphPin* Output = NodeGraphOps::FindPin(From, FStringView(In.FromPin), ENodePinDirection::Output);
+        FEdNodeGraphPin* Input  = NodeGraphOps::FindPin(To, FStringView(In.ToPin), ENodePinDirection::Input);
         if (Output == nullptr)
         {
             return Lumina::Format("No output '{}'. It has {}.", In.FromPin, NodeGraphOps::DescribePinNames(From, ENodePinDirection::Output));

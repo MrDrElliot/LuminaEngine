@@ -114,7 +114,7 @@ namespace Lumina
         void DrawGraph();
         virtual void DrawGraphContextMenu();
         virtual void DrawNodeContextMenu(CEdGraphNode* Node);
-        virtual void DrawPinContextMenu(CEdNodeGraphPin* Pin);
+        virtual void DrawPinContextMenu(FEdNodeGraphPin* Pin);
 
         // Rebuilds the saved link list from the pins, so an override calls this before reconciling data keyed off links.
         virtual void ValidateGraph();
@@ -128,10 +128,10 @@ namespace Lumina
         void OpenNodeBodyPopup(CEdGraphNode* Node, const ImRect& CanvasRect);
 
         // Override for type-aware matching; the default takes the first opposite-direction pin the schema accepts.
-        virtual CEdNodeGraphPin* FindAutoConnectPin(CEdGraphNode* NewNode, CEdNodeGraphPin* SourcePin) const;
+        virtual FEdNodeGraphPin* FindAutoConnectPin(CEdGraphNode* NewNode, FEdNodeGraphPin* SourcePin) const;
 
         // Breaks an existing single-input link first, and no-ops if either pin is null or the schema refuses.
-        void TryAutoConnect(CEdNodeGraphPin* SourcePin, CEdNodeGraphPin* TargetPin);
+        void TryAutoConnect(FEdNodeGraphPin* SourcePin, FEdNodeGraphPin* TargetPin);
 
         virtual CEdGraphNode* OnNodeRemoved(CEdGraphNode* Node) { return nullptr; }
 
@@ -226,11 +226,11 @@ namespace Lumina
         bool GetVisibleCanvasRect(ImVec2& OutMin, ImVec2& OutMax, float& OutZoom) const;
 
         // The pin carrying this GUID, or null. Linear, and only walked for the one pin under the cursor.
-        CEdNodeGraphPin* FindPinByGUID(uint32 PinID) const;
+        FEdNodeGraphPin* FindPinByGUID(uint32 PinID) const;
 
         // Hover tooltips, drawn in screen space after the canvas.
-        virtual void DrawPinTooltip(CEdNodeGraphPin* Pin);
-        virtual void DrawLinkTooltip(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin) {}
+        virtual void DrawPinTooltip(FEdNodeGraphPin* Pin);
+        virtual void DrawLinkTooltip(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin) {}
 
         // Runs at the tail of DrawGraph with the host window current, the only place a canvas-wide drop target works.
         virtual void DrawCanvasDropTarget() {}
@@ -239,17 +239,17 @@ namespace Lumina
         virtual CClass* GetRerouteNodeClass() const { return nullptr; }
 
         // Splits the link with a reroute node centered on CanvasPos, unless GetRerouteNodeClass returns null.
-        CEdGraphNode* InsertRerouteOnLink(CEdNodeGraphPin* OutputPin, CEdNodeGraphPin* InputPin, ImVec2 CanvasPos);
+        CEdGraphNode* InsertRerouteOnLink(FEdNodeGraphPin* OutputPin, FEdNodeGraphPin* InputPin, ImVec2 CanvasPos);
 
         // Bundles these wires through CanvasPos, taking them out of any tie that already held them.
-        void AddZipTie(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links, ImVec2 CanvasPos);
+        void AddZipTie(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links, ImVec2 CanvasPos);
 
         // Drops tied wires that no longer exist, and ties left holding none.
         void PruneZipTies();
 
         
         // Every wire as its input and output pin.
-        void CollectLinks(TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& OutLinks) const;
+        void CollectLinks(TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& OutLinks) const;
 
         void SetNodeSelectedCallback(const TFunction<void(CEdGraphNode*)>& Callback) { NodeSelectedCallback = Callback; }
         void SetPreNodeDeletedCallback(const TFunction<void(CEdGraphNode*)>& Callback) { PreNodeDeletedCallback = Callback; }
@@ -258,14 +258,14 @@ namespace Lumina
         void SetNodeDoubleClickedCallback(const TFunction<void(CEdGraphNode*)>& Callback) { NodeDoubleClickedCallback = Callback; }
 
         // Fired every frame with the selected link's two pins, or (null, null) when none is selected.
-        void SetLinkSelectedCallback(const TFunction<void(CEdNodeGraphPin*, CEdNodeGraphPin*)>& Callback) { LinkSelectedCallback = Callback; }
+        void SetLinkSelectedCallback(const TFunction<void(FEdNodeGraphPin*, FEdNodeGraphPin*)>& Callback) { LinkSelectedCallback = Callback; }
 
         // Caller-owned overlay data, valid for the one frame an asset editor pushes it.
         struct FGraphDebugContext
         {
             bool                                            bEnabled = false;
             bool                                            bFlowLinks = false;
-            const THashMap<CEdNodeGraphPin*, FString>*      PinValues = nullptr;
+            const THashMap<FEdNodeGraphPin*, FString>*      PinValues = nullptr;
             const THashSet<const CEdGraphNode*>*            ActiveNodes = nullptr;
         };
 
@@ -283,19 +283,19 @@ namespace Lumina
         virtual bool DrawCustomNode(CEdGraphNode* Node) { return false; }
 
         // A transparent wire is left for the graph to draw itself in DrawGraphOverlay.
-        virtual void GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const;
+        virtual void GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const;
 
         // Pin and wire sizes for this canvas, read once a frame. The base answers with the user's preference.
         virtual FGraphStyle GetGraphStyle() const;
 
         // The color an output's wires carry, which for a reroute is whatever feeds it.
-        ImU32 GetWireColor(const CEdNodeGraphPin* OutputPin) const;
+        ImU32 GetWireColor(const FEdNodeGraphPin* OutputPin) const;
 
         // A short label riding the middle of a wire, such as an implicit conversion.
-        virtual bool GetLinkBadge(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) { return false; }
+        virtual bool GetLinkBadge(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) { return false; }
 
         // Dots run along a wire whose value changes from frame to frame.
-        virtual bool WantsLinkFlow(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin) { return false; }
+        virtual bool WantsLinkFlow(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin) { return false; }
 
         // A 0 to 1 share of the graph's cost and its label, drawn along the node while a cost view is on.
         virtual bool GetNodeHeat(const CEdGraphNode* Node, float& OutHeat, FString& OutLabel) { return false; }
@@ -322,10 +322,10 @@ namespace Lumina
         virtual bool IsNodePreviewed(const CEdGraphNode* Node) { return false; }
 
         // Called before any node is submitted, so coordinates are canvas space and wires land under the nodes.
-        virtual void DrawGraphOverlay(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links) {}
+        virtual void DrawGraphOverlay(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links) {}
 
         // A wire is identified by its two endpoints, so ids survive deleting some other wire.
-        static uint64 MakeLinkID(const CEdNodeGraphPin* InputPin, const CEdNodeGraphPin* OutputPin);
+        static uint64 MakeLinkID(const FEdNodeGraphPin* InputPin, const FEdNodeGraphPin* OutputPin);
 
         // Package for newly constructed nodes, defaulting to this graph's own package.
         virtual CPackage* GetNodeOuter();
@@ -363,10 +363,10 @@ namespace Lumina
         bool RemoveNodes(const TVector<CEdGraphNode*>& InNodes, FString* OutError = nullptr);
 
         // Applies the schema and the single-link input rule, replacing an input's existing link.
-        bool ConnectPins(CEdNodeGraphPin* Output, CEdNodeGraphPin* Input, FString* OutError = nullptr);
+        bool ConnectPins(FEdNodeGraphPin* Output, FEdNodeGraphPin* Input, FString* OutError = nullptr);
 
-        void BreakPinLinks(CEdNodeGraphPin* Pin);
-        void BreakLink(CEdNodeGraphPin* PinA, CEdNodeGraphPin* PinB);
+        void BreakPinLinks(FEdNodeGraphPin* Pin);
+        void BreakLink(FEdNodeGraphPin* PinA, FEdNodeGraphPin* PinB);
 
         void MoveNode(CEdGraphNode* Node, float X, float Y);
 
@@ -411,11 +411,11 @@ namespace Lumina
         void HandleCommentShortcut();
 
         // Acts on what the canvas reported from the frame just drawn.
-        void HandleCanvasRequests(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links);
+        void HandleCanvasRequests(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links);
         void HandleLinkDrag();
-        void HandleStroke(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links);
-        void DeleteSelection(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links);
-        void DrawCanvasPopups(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links);
+        void HandleStroke(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links);
+        void DeleteSelection(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links);
+        void DrawCanvasPopups(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links);
         void SubmitZipTies();
 
         // Q straightens, Ctrl+F finds, and Ctrl or Shift with a digit sets or recalls a bookmark.
@@ -429,12 +429,12 @@ namespace Lumina
         void DrawNodeBadge(CEdGraphNode* Node, const FString& Text, ImU32 Color);
 
         // A lone node dropped on a wire takes it in through FindAutoConnectPin on both ends, and only into a free input.
-        void HandleSplice(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links);
-        bool FindSplicePins(const FGraphSplice& Splice, const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links,
-                            CEdNodeGraphPin*& OutInput, CEdNodeGraphPin*& OutOutput) const;
+        void HandleSplice(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links);
+        bool FindSplicePins(const FGraphSplice& Splice, const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links,
+                            FEdNodeGraphPin*& OutInput, FEdNodeGraphPin*& OutOutput) const;
 
-        EGraphPinHighlight GetPinDragHighlight(CEdNodeGraphPin* Pin) const;
-        FGraphPinIcon MakePinIcon(CEdNodeGraphPin* Pin, ImU32 Color, bool bDisabled) const;
+        EGraphPinHighlight GetPinDragHighlight(FEdNodeGraphPin* Pin) const;
+        FGraphPinIcon MakePinIcon(FEdNodeGraphPin* Pin, ImU32 Color, bool bDisabled) const;
 
 
         // Adopts a position the canvas wrote back while the node was dragged.
@@ -447,7 +447,7 @@ namespace Lumina
         void DrawChoicePopup();
 
         // Draws a pin's live debug value inline in the pin row when the debug context supplies one.
-        void DrawPinDebugValue(CEdNodeGraphPin* Pin);
+        void DrawPinDebugValue(FEdNodeGraphPin* Pin);
 
         // Framing waits for the next draw, which lays out any node created since.
         bool           bHasPendingFrame     = false;
@@ -502,7 +502,7 @@ namespace Lumina
         const THashSet<CClass*>& GetSupportedNodes();
 
         // Classes with a pin that takes a wire from SourcePin, found by building one throwaway node of each.
-        void CollectClassesAccepting(CEdNodeGraphPin* SourcePin, THashSet<CClass*>& OutClasses);
+        void CollectClassesAccepting(FEdNodeGraphPin* SourcePin, THashSet<CClass*>& OutClasses);
 
         // Per-instance escape hatch for a node discovery cannot reach. Prefer GetSupportedGraphClass.
         void RegisterGraphNode(CClass* InClass);
@@ -542,17 +542,17 @@ namespace Lumina
         TFunction<void(CEdGraphNode*)>                  NodeSelectedCallback;
         TFunction<void(CEdGraphNode*)>                  PreNodeDeletedCallback;
         TFunction<void(CEdGraphNode*)>                  NodeDoubleClickedCallback;
-        TFunction<void(CEdNodeGraphPin*, CEdNodeGraphPin*)> LinkSelectedCallback;
+        TFunction<void(FEdNodeGraphPin*, FEdNodeGraphPin*)> LinkSelectedCallback;
 
         int64                                           NextID = 0;
 
         FGraphActionMenu                                ActionMenu;
 
         // Pin dragged off onto empty space, consumed by the action menu to auto-connect the new node.
-        CEdNodeGraphPin*                                PendingSourcePin = nullptr;
+        FEdNodeGraphPin*                                PendingSourcePin = nullptr;
 
         // The pin a wire is being pulled from this frame, which every other pin answers in its icon.
-        CEdNodeGraphPin*                                DragSourcePin = nullptr;
+        FEdNodeGraphPin*                                DragSourcePin = nullptr;
         bool                                            bDragMovesLinks = false;
 
         bool                                            bOpenFind = false;

@@ -11,7 +11,7 @@ namespace Lumina
         constexpr const char* kDefaultSurface = "DefaultMaterialInputs()";
         constexpr float kDefaultHeightContrast = 8.0f;
 
-        void MakeSurfaceOutput(CMaterialOutput* Output)
+        void MakeSurfaceOutput(FMaterialOutput* Output)
         {
             Output->SetPinName("Surface");
             Output->SetHideDuringConnection(false);

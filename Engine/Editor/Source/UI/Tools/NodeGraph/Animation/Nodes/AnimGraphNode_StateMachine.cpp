@@ -194,7 +194,7 @@ namespace Lumina
 
             if (EntryNode->OutPin->HasConnection())
             {
-                CEdNodeGraphPin* TargetPin = EntryNode->OutPin->GetConnection(0);
+                FEdNodeGraphPin* TargetPin = EntryNode->OutPin->GetConnection(0);
                 CAnimGraphNode_State* TargetState = Cast<CAnimGraphNode_State>(TargetPin->GetOwningNode());
                 if (TargetState != nullptr)
                 {

@@ -14,17 +14,23 @@
 
 namespace Lumina
 {
-    FString CMaterialOutput::GetPinTypeName() const
+    const void* FMaterialOutput::StaticPinKind()
+    {
+        static constexpr uint8 Tag = 0;
+        return &Tag;
+    }
+
+    FString FMaterialOutput::GetPinTypeName() const
     {
         return FMaterialCompiler::GetHLSLTypeName(InputType);
     }
 
-    EGraphPinShape CMaterialOutput::GetPinShape() const
+    EGraphPinShape FMaterialOutput::GetPinShape() const
     {
-        return CMaterialInput::ShapeFor(InputType, Mask);
+        return FMaterialInput::ShapeFor(InputType, Mask);
     }
 
-    uint32 CMaterialOutput::GetPinColor() const
+    uint32 FMaterialOutput::GetPinColor() const
     {
         if (PinColor != IM_COL32_WHITE)
         {

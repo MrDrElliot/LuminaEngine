@@ -15,11 +15,11 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Selects between three values based on the relation of X and Y. AGreater used when X > Y, AEqual when |X-Y|<Threshold, ALess when X < Y."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* X = nullptr;
-        CMaterialInput* Y = nullptr;
-        CMaterialInput* AGreater = nullptr;
-        CMaterialInput* AEqual = nullptr;
-        CMaterialInput* ALess = nullptr;
+        FMaterialInput* X = nullptr;
+        FMaterialInput* Y = nullptr;
+        FMaterialInput* AGreater = nullptr;
+        FMaterialInput* AEqual = nullptr;
+        FMaterialInput* ALess = nullptr;
 
         /** Equality tolerance, values within +/- Threshold of each other are considered equal. */
         PROPERTY(Editable) float Threshold = 0.00001f;
@@ -47,8 +47,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Returns 1.0 if the comparison succeeds, 0.0 otherwise."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* A = nullptr;
-        CMaterialInput* B = nullptr;
+        FMaterialInput* A = nullptr;
+        FMaterialInput* B = nullptr;
 
         PROPERTY(Editable) ECompareOp Op = ECompareOp::Greater;
     };

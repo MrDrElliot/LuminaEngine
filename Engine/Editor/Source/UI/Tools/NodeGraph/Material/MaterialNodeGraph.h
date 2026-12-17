@@ -6,7 +6,7 @@
 namespace Lumina
 {
     class CMaterial;
-    class CMaterialOutput;
+    class FMaterialOutput;
     class FMaterialCompiler;
 }
 
@@ -29,18 +29,18 @@ namespace Lumina
         void ApplyDiagnosticsToNodes(const FMaterialCompiler& Compiler);
 
         // Adds the declared and actually-received types, which is what a mismatch error is about.
-        void DrawPinTooltip(CEdNodeGraphPin* Pin) override;
+        void DrawPinTooltip(FEdNodeGraphPin* Pin) override;
 
         bool ShouldDrawInlinePinEditors() const override { return true; }
 
         // Vector wires draw wider, so a float4 reads heavier than a float at a glance.
-        void GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
+        void GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
 
         // A wire into a strictly typed input of another width, which the compiler pads, broadcasts or swizzles.
-        bool GetLinkBadge(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) override;
+        bool GetLinkBadge(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) override;
 
         // Wires downstream of anything whose compiled code reads GetTime().
-        bool WantsLinkFlow(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin) override;
+        bool WantsLinkFlow(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin) override;
 
         bool GetNodeHeat(const CEdGraphNode* Node, float& OutHeat, FString& OutLabel) override;
         bool GetNodeGeneratedCode(const CEdGraphNode* Node, FString& OutCode) override;
@@ -54,7 +54,7 @@ namespace Lumina
         // Hands back a node's rendered preview, or what is happening instead, from the editor that renders them.
         TFunction<bool(int64, ImTextureRef&, const char*&)> NodePreviewSource;
 
-        void DrawPinContextMenu(CEdNodeGraphPin* Pin) override;
+        void DrawPinContextMenu(FEdNodeGraphPin* Pin) override;
         void DrawNodeMenuItems(CEdGraphNode* Node) override;
         bool HasNodePreview(const CEdGraphNode* Node) override;
         void DrawNodePreviewContent(CEdGraphNode* Node) override;
@@ -110,7 +110,7 @@ namespace Lumina
         void RefreshTimeVaryingNodes();
 
         // Emits what feeds Pin and nothing else, for a compile that previews one output.
-        void CompilePreview(FMaterialCompiler& Compiler, CMaterialOutput* Pin);
+        void CompilePreview(FMaterialCompiler& Compiler, FMaterialOutput* Pin);
 
         TStrongObjectPtr<CMaterial>     Material;
         THashMap<int64, FNodeInsight>   NodeInsights;

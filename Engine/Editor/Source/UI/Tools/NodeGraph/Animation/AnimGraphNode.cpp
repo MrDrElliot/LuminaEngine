@@ -19,17 +19,17 @@ namespace Lumina
         return CAnimationGraphNodeGraph::StaticClass();
     }
 
-    CAnimGraphPin* CAnimGraphNode::CreateAnimPin(const FString& Name, ENodePinDirection Direction, EAnimPinType Type, float DefaultValue)
+    FAnimGraphPin* CAnimGraphNode::CreateAnimPin(const FString& Name, ENodePinDirection Direction, EAnimPinType Type, float DefaultValue)
     {
-        CEdNodeGraphPin* Pin = CreatePin(CAnimGraphPin::StaticClass(), Name, Direction);
-        CAnimGraphPin* AnimPin = static_cast<CAnimGraphPin*>(Pin);
+        FEdNodeGraphPin* Pin = CreatePin<FAnimGraphPin>(Name, Direction);
+        FAnimGraphPin* AnimPin = static_cast<FAnimGraphPin*>(Pin);
         AnimPin->SetPinName(Name);
         AnimPin->SetPinType(Type);
         AnimPin->DefaultValue = DefaultValue;
         return AnimPin;
     }
 
-    float CAnimGraphNode::GetValuePinDefault(const CAnimGraphPin* Pin) const
+    float CAnimGraphNode::GetValuePinDefault(const FAnimGraphPin* Pin) const
     {
         if (Pin == nullptr)
         {
@@ -47,7 +47,7 @@ namespace Lumina
         return Pin->DefaultValue;
     }
 
-    void CAnimGraphNode::SetValuePinDefault(const CAnimGraphPin* Pin, float Value)
+    void CAnimGraphNode::SetValuePinDefault(const FAnimGraphPin* Pin, float Value)
     {
         if (Pin == nullptr)
         {
@@ -84,7 +84,7 @@ namespace Lumina
         }
     }
 
-    void CAnimGraphNode::BindFloatPinEditor(CAnimGraphPin* Pin, float Speed, const char* Format)
+    void CAnimGraphNode::BindFloatPinEditor(FAnimGraphPin* Pin, float Speed, const char* Format)
     {
         if (Pin == nullptr)
         {
@@ -106,7 +106,7 @@ namespace Lumina
         };
     }
 
-    void CAnimGraphNode::BindEnumPinEditor(CAnimGraphPin* Pin, const TVector<const char*>& Items,
+    void CAnimGraphNode::BindEnumPinEditor(FAnimGraphPin* Pin, const TVector<const char*>& Items,
                                            const TFunction<int()>& Get, const TFunction<void(int)>& Set)
     {
         if (Pin == nullptr)
@@ -154,11 +154,11 @@ namespace Lumina
         };
     }
 
-    uint16 CAnimGraphNode::ResolvePoseInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
+    uint16 CAnimGraphNode::ResolvePoseInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
     {
         if (InputPin != nullptr && InputPin->HasConnection())
         {
-            CEdNodeGraphPin* Source = InputPin->GetConnection(0);
+            FEdNodeGraphPin* Source = InputPin->GetConnection(0);
             uint16 Register;
             if (Compiler.TryGetPinRegister(Source, Register))
             {
@@ -170,11 +170,11 @@ namespace Lumina
         return Compiler.EmitRefPose();
     }
 
-    int32 CAnimGraphNode::ResolveObjectInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
+    int32 CAnimGraphNode::ResolveObjectInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
     {
         if (InputPin != nullptr && InputPin->HasConnection())
         {
-            CEdNodeGraphPin* Source = InputPin->GetConnection(0);
+            FEdNodeGraphPin* Source = InputPin->GetConnection(0);
             uint16 Register;
             if (Compiler.TryGetPinRegister(Source, Register))
             {
@@ -186,13 +186,13 @@ namespace Lumina
         return Constants::kIndexNone;
     }
 
-    uint16 CAnimGraphNode::ResolveValueInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
+    uint16 CAnimGraphNode::ResolveValueInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler)
     {
         uint16 Register = 0;
         if (InputPin == nullptr || !InputPin->HasConnection() || !Compiler.TryGetPinRegister(InputPin->GetConnection(0), Register))
         {
             float Default = 0.0f;
-            if (CAnimGraphPin* AnimPin = Cast<CAnimGraphPin>(InputPin))
+            if (FAnimGraphPin* AnimPin = PinCast<FAnimGraphPin>(InputPin))
             {
                 Default = AnimPin->DefaultValue;
                 if (CAnimGraphNode* Node = Cast<CAnimGraphNode>(AnimPin->GetOwningNode()))
@@ -208,7 +208,7 @@ namespace Lumina
         return Register;
     }
 
-    uint16 CAnimGraphNode::ResolveAlphaInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler,
+    uint16 CAnimGraphNode::ResolveAlphaInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler,
         EAnimAlphaEasing Easing)
     {
         const uint16 Register = Compiler.EmitEaseAlpha(ResolveValueInput(InputPin, Compiler), Easing);
@@ -216,7 +216,7 @@ namespace Lumina
         return Register;
     }
 
-    float CAnimGraphNode::ReadValueInput(const CAnimGraphPin* Pin, const FAnimGraphDebugView* View) const
+    float CAnimGraphNode::ReadValueInput(const FAnimGraphPin* Pin, const FAnimGraphDebugView* View) const
     {
         if (View != nullptr)
         {
@@ -228,11 +228,11 @@ namespace Lumina
         return GetValuePinDefault(Pin);
     }
 
-    const CAnimGraphPin* CAnimGraphNode::FindFirstValueOutput() const
+    const FAnimGraphPin* CAnimGraphNode::FindFirstValueOutput() const
     {
         for (const auto& PinRef : GetOutputPins())
         {
-            const CAnimGraphPin* Pin = Cast<CAnimGraphPin>(PinRef.Get());
+            const FAnimGraphPin* Pin = PinCast<FAnimGraphPin>(PinRef.Get());
             if (Pin != nullptr && Pin->GetPinType() == EAnimPinType::Value)
             {
                 return Pin;
@@ -248,7 +248,7 @@ namespace Lumina
 
     void CAnimGraphNode::DrawPreview(const FAnimGraphDebugView* View)
     {
-        const CAnimGraphPin* Output = FindFirstValueOutput();
+        const FAnimGraphPin* Output = FindFirstValueOutput();
         const FAnimValueHistory* History = View != nullptr ? View->FindHistory(Output) : nullptr;
         AnimDebugDraw::Plot(History != nullptr ? *History : FAnimValueHistory(), ImVec2(kAnimNodePreviewWidth, 54.0f), Output->GetPinColor());
     }

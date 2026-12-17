@@ -60,7 +60,7 @@ namespace Lumina
         if (TransmissionPin)         TransmissionPin->SetDisabled(bUnshaded || bDecal);
         if (ThicknessPin)            ThicknessPin->SetDisabled(bUnshaded || bDecal);
         // Lobes the lighting evaluates, which a sprite never receives and a projected decal has no slot for.
-        for (CEdNodeGraphPin* LobePin : { SubsurfaceColorPin, SubsurfaceRadiusPin, AnisotropyPin, AnisotropyRotationPin,
+        for (FEdNodeGraphPin* LobePin : { SubsurfaceColorPin, SubsurfaceRadiusPin, AnisotropyPin, AnisotropyRotationPin,
                                           SecondRoughnessPin, SecondRoughnessWeightPin, FuzzAmountPin, FuzzColorPin,
                                           FuzzRoughnessPin, ThinFilmThicknessPin, ThinFilmIORPin, BottomNormalPin })
         {
@@ -78,95 +78,95 @@ namespace Lumina
 
     void CMaterialOutputNode::BuildNode()
     {
-        SurfacePin = CreatePin(CMaterialInput::StaticClass(), "Surface", ENodePinDirection::Input);
-        static_cast<CMaterialInput*>(SurfacePin)->SetInputType(EMaterialInputType::Surface);
+        SurfacePin = CreatePin<FMaterialInput>("Surface", ENodePinDirection::Input);
+        static_cast<FMaterialInput*>(SurfacePin)->SetInputType(EMaterialInputType::Surface);
 
         // Base Color (Albedo)
-        BaseColorPin = CreatePin(CMaterialInput::StaticClass(), "Base Color (RGBA)", ENodePinDirection::Input);
+        BaseColorPin = CreatePin<FMaterialInput>("Base Color (RGBA)", ENodePinDirection::Input);
         BaseColorPin->SetPinName("Base Color (RGBA)");
     
         // Metallic (Determines if the material is metal or non-metal)
-        MetallicPin = CreatePin(CMaterialInput::StaticClass(), "Metallic", ENodePinDirection::Input);
+        MetallicPin = CreatePin<FMaterialInput>("Metallic", ENodePinDirection::Input);
         MetallicPin->SetPinName("Metallic");
         
         // Roughness (Controls how smooth or rough the surface is)
-        RoughnessPin = CreatePin(CMaterialInput::StaticClass(), "Roughness", ENodePinDirection::Input);
+        RoughnessPin = CreatePin<FMaterialInput>("Roughness", ENodePinDirection::Input);
         RoughnessPin->SetPinName("Roughness");
 
         // Specular (Affects intensity of reflections for non-metals)
-        SpecularPin = CreatePin(CMaterialInput::StaticClass(), "Specular", ENodePinDirection::Input);
+        SpecularPin = CreatePin<FMaterialInput>("Specular", ENodePinDirection::Input);
         SpecularPin->SetPinName("Specular");
 
         // Emissive (Self-illumination, for glowing objects)
-        EmissivePin = CreatePin(CMaterialInput::StaticClass(), "Emissive", ENodePinDirection::Input);
+        EmissivePin = CreatePin<FMaterialInput>("Emissive", ENodePinDirection::Input);
         EmissivePin->SetPinName("Emissive (RGB)");
 
         // Ambient Occlusion (Shadows in crevices to add realism)
-        AOPin = CreatePin(CMaterialInput::StaticClass(), "Ambient Occlusion", ENodePinDirection::Input);
+        AOPin = CreatePin<FMaterialInput>("Ambient Occlusion", ENodePinDirection::Input);
         AOPin->SetPinName("Ambient Occlusion");
 
         // Normal Map (For surface detail)
-        NormalPin = CreatePin(CMaterialInput::StaticClass(), "Normal Map (XYZ)", ENodePinDirection::Input);
+        NormalPin = CreatePin<FMaterialInput>("Normal Map (XYZ)", ENodePinDirection::Input);
         NormalPin->SetPinName("Normal Map (XYZ)");
         
         // Opacity (For transparent materials)
-        OpacityPin = CreatePin(CMaterialInput::StaticClass(), "Opacity", ENodePinDirection::Input);
+        OpacityPin = CreatePin<FMaterialInput>("Opacity", ENodePinDirection::Input);
         OpacityPin->SetPinName("Opacity");
 
         // Unconnected means 1, unshadowed, which is exactly the pre-parallax behavior.
-        SelfShadowPin = CreatePin(CMaterialInput::StaticClass(), "Self Shadow", ENodePinDirection::Input);
+        SelfShadowPin = CreatePin<FMaterialInput>("Self Shadow", ENodePinDirection::Input);
         SelfShadowPin->SetPinName("Self Shadow");
 
         // A clear dielectric layer over the base, and a strength of 0 is the same as not having one.
-        ClearcoatPin = CreatePin(CMaterialInput::StaticClass(), "Clearcoat", ENodePinDirection::Input);
+        ClearcoatPin = CreatePin<FMaterialInput>("Clearcoat", ENodePinDirection::Input);
         ClearcoatPin->SetPinName("Clearcoat");
 
-        ClearcoatRoughnessPin = CreatePin(CMaterialInput::StaticClass(), "Clearcoat Roughness", ENodePinDirection::Input);
+        ClearcoatRoughnessPin = CreatePin<FMaterialInput>("Clearcoat Roughness", ENodePinDirection::Input);
         ClearcoatRoughnessPin->SetPinName("Clearcoat Roughness");
 
-        TransmissionPin = CreatePin(CMaterialInput::StaticClass(), "Transmission", ENodePinDirection::Input);
+        TransmissionPin = CreatePin<FMaterialInput>("Transmission", ENodePinDirection::Input);
         TransmissionPin->SetPinName("Transmission");
 
-        ThicknessPin = CreatePin(CMaterialInput::StaticClass(), "Thickness", ENodePinDirection::Input);
+        ThicknessPin = CreatePin<FMaterialInput>("Thickness", ENodePinDirection::Input);
         ThicknessPin->SetPinName("Thickness");
 
         // Subsurface shading model only, the color light picks up inside and how far past the shadow edge it spreads.
-        SubsurfaceColorPin  = CreatePin(CMaterialInput::StaticClass(), "Subsurface Color", ENodePinDirection::Input);
-        SubsurfaceRadiusPin = CreatePin(CMaterialInput::StaticClass(), "Subsurface Radius", ENodePinDirection::Input);
+        SubsurfaceColorPin  = CreatePin<FMaterialInput>("Subsurface Color", ENodePinDirection::Input);
+        SubsurfaceRadiusPin = CreatePin<FMaterialInput>("Subsurface Radius", ENodePinDirection::Input);
 
         // Stretches the highlight along the tangent at positive values and across it at negative ones, as on brushed metal.
-        AnisotropyPin         = CreatePin(CMaterialInput::StaticClass(), "Anisotropy", ENodePinDirection::Input);
-        AnisotropyRotationPin = CreatePin(CMaterialInput::StaticClass(), "Anisotropy Rotation", ENodePinDirection::Input);
+        AnisotropyPin         = CreatePin<FMaterialInput>("Anisotropy", ENodePinDirection::Input);
+        AnisotropyRotationPin = CreatePin<FMaterialInput>("Anisotropy Rotation", ENodePinDirection::Input);
 
         // A second, rougher specular lobe blended in by its weight, the soft halo around a highlight on hazy plastic or skin.
-        SecondRoughnessPin       = CreatePin(CMaterialInput::StaticClass(), "Second Roughness", ENodePinDirection::Input);
-        SecondRoughnessWeightPin = CreatePin(CMaterialInput::StaticClass(), "Second Roughness Weight", ENodePinDirection::Input);
+        SecondRoughnessPin       = CreatePin<FMaterialInput>("Second Roughness", ENodePinDirection::Input);
+        SecondRoughnessWeightPin = CreatePin<FMaterialInput>("Second Roughness Weight", ENodePinDirection::Input);
 
         // A fiber layer on top of everything, the soft rim of velvet, peach skin and dust.
-        FuzzAmountPin    = CreatePin(CMaterialInput::StaticClass(), "Fuzz Amount", ENodePinDirection::Input);
-        FuzzColorPin     = CreatePin(CMaterialInput::StaticClass(), "Fuzz Color", ENodePinDirection::Input);
-        FuzzRoughnessPin = CreatePin(CMaterialInput::StaticClass(), "Fuzz Roughness", ENodePinDirection::Input);
+        FuzzAmountPin    = CreatePin<FMaterialInput>("Fuzz Amount", ENodePinDirection::Input);
+        FuzzColorPin     = CreatePin<FMaterialInput>("Fuzz Color", ENodePinDirection::Input);
+        FuzzRoughnessPin = CreatePin<FMaterialInput>("Fuzz Roughness", ENodePinDirection::Input);
 
         // A film a fraction of a micrometer thick over the base, which shifts its reflections through the colors of soap and oil.
-        ThinFilmThicknessPin = CreatePin(CMaterialInput::StaticClass(), "Thin Film Thickness", ENodePinDirection::Input);
-        ThinFilmIORPin       = CreatePin(CMaterialInput::StaticClass(), "Thin Film IOR", ENodePinDirection::Input);
+        ThinFilmThicknessPin = CreatePin<FMaterialInput>("Thin Film Thickness", ENodePinDirection::Input);
+        ThinFilmIORPin       = CreatePin<FMaterialInput>("Thin Film IOR", ENodePinDirection::Input);
 
         // Clearcoat model only, the normal map of the base beneath the coat, such as metallic flakes or a carbon weave.
-        BottomNormalPin = CreatePin(CMaterialInput::StaticClass(), "Bottom Normal", ENodePinDirection::Input);
+        BottomNormalPin = CreatePin<FMaterialInput>("Bottom Normal", ENodePinDirection::Input);
 
         // When connected, the vertex shader adds the graph emission to WorldPos before view and projection.
-        WorldPositionOffsetPin = CreatePin(CMaterialInput::StaticClass(), "World Position Offset (WPO)", ENodePinDirection::Input);
+        WorldPositionOffsetPin = CreatePin<FMaterialInput>("World Position Offset (WPO)", ENodePinDirection::Input);
         WorldPositionOffsetPin->SetPinName("World Position Offset (XYZ)");
 
         // Declared so tooltips, pin shapes and conversion badges know what each attribute takes.
-        for (CEdNodeGraphPin* VectorPin : { BaseColorPin, EmissivePin, NormalPin, TransmissionPin, SubsurfaceColorPin, FuzzColorPin, BottomNormalPin, WorldPositionOffsetPin })
+        for (FEdNodeGraphPin* VectorPin : { BaseColorPin, EmissivePin, NormalPin, TransmissionPin, SubsurfaceColorPin, FuzzColorPin, BottomNormalPin, WorldPositionOffsetPin })
         {
-            static_cast<CMaterialInput*>(VectorPin)->SetInputType(EMaterialInputType::Float3);
+            static_cast<FMaterialInput*>(VectorPin)->SetInputType(EMaterialInputType::Float3);
         }
     }
 
     // Handles component widening/narrowing; shared by pixel-stage assignments, vertex-stage WPO and pin previews.
-    static FString EmitAssignmentFrom(const FString& Target, const FString& MemberName, CMaterialOutput* ConnectedPin, const FString& DefaultValue, int32 RequiredComponents)
+    static FString EmitAssignmentFrom(const FString& Target, const FString& MemberName, FMaterialOutput* ConnectedPin, const FString& DefaultValue, int32 RequiredComponents)
     {
         FString Out = "\t" + Target + "." + MemberName + " = ";
         if (ConnectedPin == nullptr)
@@ -209,11 +209,11 @@ namespace Lumina
         return Out;
     }
 
-    FString CMaterialOutputNode::EmitFieldAssignment(const FString& Target, const FString& Member, CEdNodeGraphPin* Pin, const FString& Default, int32 Width)
+    FString CMaterialOutputNode::EmitFieldAssignment(const FString& Target, const FString& Member, FEdNodeGraphPin* Pin, const FString& Default, int32 Width)
     {
         // A reroute emits no variable, so binding to its node name would reference an undeclared identifier.
-        CMaterialOutput* ConnectedPin = Pin != nullptr && Pin->HasConnection()
-            ? FMaterialCompiler::ResolveThroughReroutes(Pin->GetConnection<CMaterialOutput>(0))
+        FMaterialOutput* ConnectedPin = Pin != nullptr && Pin->HasConnection()
+            ? FMaterialCompiler::ResolveThroughReroutes(Pin->GetConnection<FMaterialOutput>(0))
             : nullptr;
         return EmitAssignmentFrom(Target, Member, ConnectedPin, Default, Width);
     }
@@ -226,12 +226,12 @@ namespace Lumina
     }
 
     // Must match what EmitFieldAssignment wrote, or a dead-end reroute default gets corrupted.
-    bool CMaterialOutputNode::IsPinDriven(CEdNodeGraphPin* Pin)
+    bool CMaterialOutputNode::IsPinDriven(FEdNodeGraphPin* Pin)
     {
-        return Pin != nullptr && Pin->HasConnection() && FMaterialCompiler::ResolveThroughReroutes(Pin->GetConnection<CMaterialOutput>(0)) != nullptr;
+        return Pin != nullptr && Pin->HasConnection() && FMaterialCompiler::ResolveThroughReroutes(Pin->GetConnection<FMaterialOutput>(0)) != nullptr;
     }
 
-    void CMaterialOutputNode::GeneratePreviewDefinition(FMaterialCompiler& Compiler, CMaterialOutput* Pin)
+    void CMaterialOutputNode::GeneratePreviewDefinition(FMaterialCompiler& Compiler, FMaterialOutput* Pin)
     {
         // A surface previews as itself, lit, since no single channel of it says what it looks like.
         if (Pin != nullptr && Pin->InputType == EMaterialInputType::Surface)
@@ -251,10 +251,10 @@ namespace Lumina
         Compiler.AddVertexOutput("\n\tMaterial.WorldPositionOffset = float3(0.0, 0.0, 0.0);\n");
     }
 
-    void CMaterialOutputNode::GetPixelStagePins(TVector<CEdNodeGraphPin*>& OutPins) const
+    void CMaterialOutputNode::GetPixelStagePins(TVector<FEdNodeGraphPin*>& OutPins) const
     {
         // Adding a pixel-stage pin means adding it in BOTH places, see the header for what breaks.
-        CEdNodeGraphPin* const Pins[] =
+        FEdNodeGraphPin* const Pins[] =
         {
             BaseColorPin, MetallicPin, RoughnessPin, SpecularPin,
             EmissivePin,  AOPin,       NormalPin,    OpacityPin,
@@ -265,7 +265,7 @@ namespace Lumina
         };
 
         OutPins.Reserve(OutPins.Num() + std::size(Pins));
-        for (CEdNodeGraphPin* Pin : Pins)
+        for (FEdNodeGraphPin* Pin : Pins)
         {
             OutPins.Add(Pin);
         }
@@ -273,14 +273,14 @@ namespace Lumina
 
     void CMaterialOutputNode::GenerateDefinition(FMaterialCompiler& Compiler)
     {
-        TVector<CEdNodeGraphPin*> FieldPins;
+        TVector<FEdNodeGraphPin*> FieldPins;
         GetPixelStagePins(FieldPins);
 
         // A connected surface replaces the defaults, and only the pins driven directly are layered over it.
         const bool bSurface = IsPinDriven(SurfacePin);
         FString PixelOut = "\n\n\tFMaterialPixelInputs Material = ";
         PixelOut += bSurface
-            ? Compiler.GetTypedInputValue(static_cast<CMaterialInput*>(SurfacePin), "DefaultMaterialInputs()").Value
+            ? Compiler.GetTypedInputValue(static_cast<FMaterialInput*>(SurfacePin), "DefaultMaterialInputs()").Value
             : FString("DefaultMaterialInputs()");
         PixelOut += ";\n";
 
@@ -299,7 +299,7 @@ namespace Lumina
         for (int32 i = 0; i < (int32)std::size(kMaterialSurfaceFields); ++i)
         {
             const FMaterialSurfaceField& Field = kMaterialSurfaceFields[i];
-            CEdNodeGraphPin* Pin = FieldPins[i];
+            FEdNodeGraphPin* Pin = FieldPins[i];
             if (bSurface && !IsPinDriven(Pin))
             {
                 continue;

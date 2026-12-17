@@ -12,13 +12,13 @@ namespace Lumina
         return CMaterialNodeGraph::StaticClass();
     }
 
-    CClass* CMaterialReroute::GetInputPinClass() const
+    TUniquePtr<FEdNodeGraphPin> CMaterialReroute::MakeInputPin() const
     {
-        return CMaterialInput::StaticClass();
+        return MakeUnique<FMaterialInput>();
     }
 
-    CClass* CMaterialReroute::GetOutputPinClass() const
+    TUniquePtr<FEdNodeGraphPin> CMaterialReroute::MakeOutputPin() const
     {
-        return CMaterialOutput::StaticClass();
+        return MakeUnique<FMaterialOutput>();
     }
 }

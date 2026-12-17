@@ -436,7 +436,7 @@ namespace Lumina
         ImGui::SameLine();
         DrawCameraModeSelector();
 
-        const CEdNodeGraphPin* PreviewPin = NodeGraph->PreviewPinID != 0 ? NodeGraph->FindPinByGUID(NodeGraph->PreviewPinID) : nullptr;
+        const FEdNodeGraphPin* PreviewPin = NodeGraph->PreviewPinID != 0 ? NodeGraph->FindPinByGUID(NodeGraph->PreviewPinID) : nullptr;
         if (PreviewPin != nullptr)
         {
             const FString PinName = PreviewPin->GetPinName().IsEmpty() ? FString() : FString(".") + PreviewPin->GetPinName();

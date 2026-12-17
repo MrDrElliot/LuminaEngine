@@ -110,9 +110,9 @@ namespace Lumina
 
     namespace
     {
-        CEdNodeGraphPin* FindPinNamed(const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Pins, const char* Name)
+        FEdNodeGraphPin* FindPinNamed(const TVector<TUniquePtr<FEdNodeGraphPin>>& Pins, const char* Name)
         {
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Pins)
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Pins)
             {
                 if (Pin.IsValid() && Pin->GetPinName() == Name)
                 {
@@ -126,7 +126,7 @@ namespace Lumina
     void CAudioNodeGraph::WireDroppedWavePlayer(CAudioNode_WavePlayer* Player)
     {
         CAudioGraphInputNode* OnPlay = FindOnPlayNode();
-        CEdNodeGraphPin* Play = FindPinNamed(Player->GetInputPins(), "Play");
+        FEdNodeGraphPin* Play = FindPinNamed(Player->GetInputPins(), "Play");
         if (OnPlay != nullptr && OnPlay->Type == EAudioGraphType::Trigger && !OnPlay->GetOutputPins().IsEmpty() && Play != nullptr)
         {
             ConnectPins(OnPlay->GetOutputPins()[0].Get(), Play);
@@ -141,8 +141,8 @@ namespace Lumina
 
         for (const char* PinName : { "Out Left", "Out Right", "On Finished" })
         {
-            CEdNodeGraphPin* Destination = FindPinNamed(Output->GetInputPins(), PinName);
-            CEdNodeGraphPin* Source      = FindPinNamed(Player->GetOutputPins(), PinName);
+            FEdNodeGraphPin* Destination = FindPinNamed(Output->GetInputPins(), PinName);
+            FEdNodeGraphPin* Source      = FindPinNamed(Player->GetOutputPins(), PinName);
             if (Destination != nullptr && Source != nullptr && !Destination->HasConnection())
             {
                 ConnectPins(Source, Destination);

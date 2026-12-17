@@ -918,7 +918,7 @@ namespace Lumina
         return Found != OpOwners.end() && Found->Offset == Offset ? Found->Node : nullptr;
     }
 
-    void FAnimationGraphCompiler::SetPinRegister(const CEdNodeGraphPin* Pin, uint16 Register)
+    void FAnimationGraphCompiler::SetPinRegister(const FEdNodeGraphPin* Pin, uint16 Register)
     {
         if (Pin != nullptr)
         {
@@ -926,7 +926,7 @@ namespace Lumina
         }
     }
 
-    bool FAnimationGraphCompiler::TryGetPinRegister(const CEdNodeGraphPin* Pin, uint16& OutRegister) const
+    bool FAnimationGraphCompiler::TryGetPinRegister(const FEdNodeGraphPin* Pin, uint16& OutRegister) const
     {
         auto It = PinRegisters.Find(Pin);
         if (It == nullptr)

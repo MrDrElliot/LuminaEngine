@@ -196,7 +196,7 @@ namespace Lumina
                 CEdGraphNode* Node = Sorted[i];
                 for (const auto& InputPinRef : Node->GetInputPins())
                 {
-                    for (CEdNodeGraphPin* Connected : InputPinRef->GetConnections())
+                    for (FEdNodeGraphPin* Connected : InputPinRef->GetConnections())
                     {
                         CEdGraphNode* Producer = Connected->GetOwningNode();
                         if (Block.Contains(Producer))
@@ -230,7 +230,7 @@ namespace Lumina
                     int32 Count = 0;
                     for (const auto& OutputPinRef : Node->GetOutputPins())
                     {
-                        for (CEdNodeGraphPin* Connected : OutputPinRef->GetConnections())
+                        for (FEdNodeGraphPin* Connected : OutputPinRef->GetConnections())
                         {
                             if (const float* Placed = PlacedY.Find(Connected->GetOwningNode()))
                             {
@@ -335,8 +335,8 @@ namespace Lumina
             }
 
             // The first wire in is the one a reader follows, and a node fed by nothing lines up with what it feeds.
-            CEdNodeGraphPin* Pin = nullptr;
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Input : Node->GetInputPins())
+            FEdNodeGraphPin* Pin = nullptr;
+            for (const TUniquePtr<FEdNodeGraphPin>& Input : Node->GetInputPins())
             {
                 if (Input->HasConnection())
                 {
@@ -344,7 +344,7 @@ namespace Lumina
                     break;
                 }
             }
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Output : Node->GetOutputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Output : Node->GetOutputPins())
             {
                 if (Pin == nullptr && Output->HasConnection())
                 {

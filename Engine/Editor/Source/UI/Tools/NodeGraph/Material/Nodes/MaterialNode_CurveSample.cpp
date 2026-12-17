@@ -14,7 +14,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        Time = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "Time", ENodePinDirection::Input));
+        Time = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Time", ENodePinDirection::Input));
         Time->SetPinName("Time");
         Time->SetInputType(EMaterialInputType::Float);
         Time->SetHideDuringConnection(false);

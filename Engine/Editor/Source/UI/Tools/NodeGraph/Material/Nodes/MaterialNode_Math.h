@@ -512,7 +512,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Value")
         float Alpha = 0;
 
-        CMaterialInput* C = nullptr;
+        FMaterialInput* C = nullptr;
     };
 
     REFLECT()
@@ -529,7 +529,7 @@ namespace Lumina
         void* GetNodeDefaultValue() override { return &ConstA; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* X = nullptr;
+        FMaterialInput* X = nullptr;
     };
 
     REFLECT()
@@ -547,7 +547,7 @@ namespace Lumina
         float* GetPinDefaultValue(uint32 PinIndex) override { return PinIndex == kThirdPin ? &X : Super::GetPinDefaultValue(PinIndex); }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* C = nullptr;
+        FMaterialInput* C = nullptr;
 
         /** Constant smoothstep position used when the C input pin is not connected. */
         PROPERTY(Editable, Category = "Value")
@@ -565,10 +565,10 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Remaps X from [InMin, InMax] to [OutMin, OutMax]."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* X = nullptr;
-        CMaterialInput* InMin = nullptr;
-        CMaterialInput* InMax = nullptr;
-        CMaterialInput* OutMin = nullptr;
-        CMaterialInput* OutMax = nullptr;
+        FMaterialInput* X = nullptr;
+        FMaterialInput* InMin = nullptr;
+        FMaterialInput* InMax = nullptr;
+        FMaterialInput* OutMin = nullptr;
+        FMaterialInput* OutMax = nullptr;
     };
 }

@@ -35,16 +35,16 @@ namespace Lumina
         PROPERTY(Editable, Category = "Parameter")
         FName ParameterName;
 
-        CMaterialInput* UV             = nullptr;
-        CMaterialInput* HeightScale    = nullptr;
-        CMaterialInput* MinSamples     = nullptr;
-        CMaterialInput* MaxSamples     = nullptr;
-        CMaterialInput* LODThreshold   = nullptr;
-        CMaterialInput* ShadowSamples  = nullptr;
-        CMaterialInput* ShadowSoftness = nullptr;
+        FMaterialInput* UV             = nullptr;
+        FMaterialInput* HeightScale    = nullptr;
+        FMaterialInput* MinSamples     = nullptr;
+        FMaterialInput* MaxSamples     = nullptr;
+        FMaterialInput* LODThreshold   = nullptr;
+        FMaterialInput* ShadowSamples  = nullptr;
+        FMaterialInput* ShadowSoftness = nullptr;
 
-        CMaterialOutput* UVOut     = nullptr;
-        CMaterialOutput* ShadowOut = nullptr;
-        CMaterialOutput* HeightOut = nullptr;
+        FMaterialOutput* UVOut     = nullptr;
+        FMaterialOutput* ShadowOut = nullptr;
+        FMaterialOutput* HeightOut = nullptr;
     };
 }

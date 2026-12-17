@@ -28,7 +28,7 @@ namespace Lumina
 		// A graph sees true world positions, and the engine's own helpers take render-space ones.
 		constexpr const char* kAbsoluteWorldPosition = "RenderToWorld(WorldPosition)";
 
-		FString RenderPositionArg(const CMaterialInput* Input, const FString& Wired)
+		FString RenderPositionArg(const FMaterialInput* Input, const FString& Wired)
 		{
 			return Input->HasConnection() ? "WorldToRender(" + Wired + ")" : FString("WorldPosition");
 		}
@@ -367,12 +367,12 @@ namespace Lumina
 		}
 	}
 
-	FMaterialCompiler::FInputValue FMaterialCompiler::GetTypedInputValue(CMaterialInput* Input, float DefaultValue)
+	FMaterialCompiler::FInputValue FMaterialCompiler::GetTypedInputValue(FMaterialInput* Input, float DefaultValue)
 	{
 		return GetTypedInputValue(Input, Format("{}", DefaultValue));
 	}
 
-	CMaterialOutput* FMaterialCompiler::ResolveThroughReroutes(CMaterialOutput* OutputPin)
+	FMaterialOutput* FMaterialCompiler::ResolveThroughReroutes(FMaterialOutput* OutputPin)
 	{
 		// Cap the walk so a malformed/cyclic graph can't hang the compiler.
 		constexpr int MaxHops = 64;
@@ -386,13 +386,13 @@ namespace Lumina
 			}
 
 			// A plain reroute chases its own input pin, while a named one chases its declaration's input.
-			CEdNodeGraphPin* RerouteInput = Owner->GetRerouteSourcePin();
+			FEdNodeGraphPin* RerouteInput = Owner->GetRerouteSourcePin();
 			if (RerouteInput == nullptr || !RerouteInput->HasConnection())
 			{
 				return nullptr;
 			}
 
-			OutputPin = static_cast<CMaterialOutput*>(RerouteInput->GetConnection(0));
+			OutputPin = static_cast<FMaterialOutput*>(RerouteInput->GetConnection(0));
 		}
 		return nullptr;
 	}
@@ -415,13 +415,13 @@ namespace Lumina
 		return (First == '-' || First == '.' || (First >= '0' && First <= '9')) ? 1 : 0;
 	}
 
-	FMaterialCompiler::FInputValue FMaterialCompiler::GetTypedInputValue(CMaterialInput* Input, const FString& DefaultValueStr)
+	FMaterialCompiler::FInputValue FMaterialCompiler::GetTypedInputValue(FMaterialInput* Input, const FString& DefaultValueStr)
 	{
 		FInputValue Result;
 
 		if (Input->HasConnection())
 		{
-			CMaterialOutput* Conn	= Input->GetConnection<CMaterialOutput>(0);
+			FMaterialOutput* Conn	= Input->GetConnection<FMaterialOutput>(0);
 			Conn					= ResolveThroughReroutes(Conn);
 
 			if (Conn == nullptr)
@@ -698,7 +698,7 @@ namespace Lumina
 		RegisterDeriv(ID, EDerivState::Valid, Ddx, Ddy, ResultComponents);
 	}
 
-	void FMaterialCompiler::SetOwningOutputType(CMaterialInput* AnyInputOnNode, EMaterialInputType Type)
+	void FMaterialCompiler::SetOwningOutputType(FMaterialInput* AnyInputOnNode, EMaterialInputType Type)
 	{
 		if (!AnyInputOnNode)
 		{
@@ -737,7 +737,7 @@ namespace Lumina
 		}
 	}
 
-	EMaterialInputType FMaterialCompiler::EmitBinaryOp(const FString& Op, CMaterialInput* A, CMaterialInput* B, float DefaultA, float DefaultB, bool IsComponentWise)
+	EMaterialInputType FMaterialCompiler::EmitBinaryOp(const FString& Op, FMaterialInput* A, FMaterialInput* B, float DefaultA, float DefaultB, bool IsComponentWise)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -770,7 +770,7 @@ namespace Lumina
 		return ResultType;
 	}
 
-	EMaterialInputType FMaterialCompiler::EmitUnaryFunc(const FString& Func, CMaterialInput* A, float DefaultA)
+	EMaterialInputType FMaterialCompiler::EmitUnaryFunc(const FString& Func, FMaterialInput* A, float DefaultA)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, DefaultA);
@@ -814,7 +814,7 @@ namespace Lumina
 		return AValue.Type;
 	}
 
-	EMaterialInputType FMaterialCompiler::EmitBinaryFunc(const FString& Func, CMaterialInput* A, CMaterialInput* B, float DefaultA, float DefaultB)
+	EMaterialInputType FMaterialCompiler::EmitBinaryFunc(const FString& Func, FMaterialInput* A, FMaterialInput* B, float DefaultA, float DefaultB)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, DefaultA);
@@ -899,7 +899,7 @@ namespace Lumina
 		}
 	}
 
-	EMaterialInputType FMaterialCompiler::EmitTernaryFunc(const FString& Func, CMaterialInput* A, CMaterialInput* B, CMaterialInput* C, float DA, float DB, float DC)
+	EMaterialInputType FMaterialCompiler::EmitTernaryFunc(const FString& Func, FMaterialInput* A, FMaterialInput* B, FMaterialInput* C, float DA, float DB, float DC)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, DA);
@@ -1103,7 +1103,7 @@ namespace Lumina
 		RegisterDeriv(ID, EDerivState::Zero);
 		}
 
-	void FMaterialCompiler::BreakFloat2(CMaterialInput* A)
+	void FMaterialCompiler::BreakFloat2(FMaterialInput* A)
 	{
 		const FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -1132,7 +1132,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::BreakFloat3(CMaterialInput* A)
+	void FMaterialCompiler::BreakFloat3(FMaterialInput* A)
 	{
 		const FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -1160,7 +1160,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::BreakFloat4(CMaterialInput* A)
+	void FMaterialCompiler::BreakFloat4(FMaterialInput* A)
 	{
 		const FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -1221,7 +1221,7 @@ namespace Lumina
 		RegisterDeriv(ID, EDerivState::Valid, Ddx + ")", Ddy + ")", Count);
 	}
 
-	void FMaterialCompiler::MakeFloat2(CMaterialInput* R, CMaterialInput* G)
+	void FMaterialCompiler::MakeFloat2(FMaterialInput* R, FMaterialInput* G)
 	{
 		const FString OwningNode = R->GetOwningNode()->GetNodeFullName();
 		FInputValue ValueR = GetTypedInputValue(R, 0.0f);
@@ -1250,7 +1250,7 @@ namespace Lumina
 		RegisterComposedDeriv(OwningNode, { &ValueR, &ValueG });
 	}
 
-	void FMaterialCompiler::MakeFloat3(CMaterialInput* R, CMaterialInput* G, CMaterialInput* B)
+	void FMaterialCompiler::MakeFloat3(FMaterialInput* R, FMaterialInput* G, FMaterialInput* B)
 	{
 		const FString OwningNode = R->GetOwningNode()->GetNodeFullName();
 		FInputValue ValueR = GetTypedInputValue(R, 0.0f);
@@ -1282,7 +1282,7 @@ namespace Lumina
 		RegisterComposedDeriv(OwningNode, { &ValueR, &ValueG, &ValueB });
 	}
 
-	void FMaterialCompiler::MakeFloat4(CMaterialInput* R, CMaterialInput* G, CMaterialInput* B, CMaterialInput* A)
+	void FMaterialCompiler::MakeFloat4(FMaterialInput* R, FMaterialInput* G, FMaterialInput* B, FMaterialInput* A)
 	{
 		const FString OwningNode = R->GetOwningNode()->GetNodeFullName();
 		FInputValue ValueR = GetTypedInputValue(R, 0.0f);
@@ -1317,7 +1317,7 @@ namespace Lumina
 		RegisterComposedDeriv(OwningNode, { &ValueR, &ValueG, &ValueB, &ValueA });
 	}
 
-	void FMaterialCompiler::Append(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Append(FMaterialInput* A, FMaterialInput* B)
 	{
 		const FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, 0.0f);
@@ -1346,7 +1346,7 @@ namespace Lumina
 		SetOwningOutputType(A, ResultType);
 	}
 
-	void FMaterialCompiler::ComponentMask(CMaterialInput* A)
+	void FMaterialCompiler::ComponentMask(FMaterialInput* A)
 	{
 		CMaterialExpression_ComponentMask* OwningNode = A->GetOwningNode<CMaterialExpression_ComponentMask>();
 		const FString ResultName = OwningNode->GetNodeFullName();
@@ -1746,7 +1746,7 @@ namespace Lumina
 		AddWarning(Warning);
 	}
 
-	void FMaterialCompiler::TextureSample(const FString& ID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName, EMaterialSampleColorSpace ColorSpace)
+	void FMaterialCompiler::TextureSample(const FString& ID, CTexture* Texture, FMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName, EMaterialSampleColorSpace ColorSpace)
 	{
 		if (!CheckSampledTexture(ID, Texture, Node))
 		{
@@ -1863,7 +1863,7 @@ namespace Lumina
 		ApplySampleColorSpace(ID, Texture, ColorSpace);
 	}
 
-	void FMaterialCompiler::AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)
+	void FMaterialCompiler::AtlasSpriteSample(const FString& ID, CTextureAtlas* Atlas, const FName& SpriteName, FMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName)
 	{
 		// Checked ahead of the GPU resource, since an atlas that was never packed has neither and the sprite error says what to do.
 		const SAtlasSprite* Sprite = Atlas != nullptr ? Atlas->FindSprite(SpriteName) : nullptr;
@@ -1924,7 +1924,7 @@ namespace Lumina
 		SampleTexture2D(ID, Atlas, SpriteValue, Node, SamplerName);
 	}
 
-	void FMaterialCompiler::TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, CMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName, EMaterialSampleColorSpace ColorSpace)
+	void FMaterialCompiler::TextureSampleParameter(const FString& ID, const FName& ParamID, CTexture* Texture, FMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName, EMaterialSampleColorSpace ColorSpace)
 	{
 		FInputValue UVValue = GetTypedInputValue(Input, "float2(UV0)");
 
@@ -1974,7 +1974,7 @@ namespace Lumina
 	}
 
 	void FMaterialCompiler::TextureSampleArray(CMaterialGraphNode* Node, int32 TextureIndex, uint32 NumLayers,
-	                                           CMaterialInput* UV, CMaterialInput* Slice)
+	                                           FMaterialInput* UV, FMaterialInput* Slice)
 	{
 		const FString OwningNode = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 
@@ -2040,7 +2040,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::CurveSample(const FString& ID, const SKeyedCurve& Curve, CMaterialInput* TimeInput)
+	void FMaterialCompiler::CurveSample(const FString& ID, const SKeyedCurve& Curve, FMaterialInput* TimeInput)
 	{
 		SetOwningOutputType(TimeInput, EMaterialInputType::Float);
 
@@ -2433,8 +2433,8 @@ namespace Lumina
 		RegisterDeriv(ID, EDerivState::Valid, "VertexColor_DDX", "VertexColor_DDY", 4);
 	}
 
-	void FMaterialCompiler::TexCoords(const FString& ID, uint32 Index, CMaterialInput* Tiling, float UTiling, float VTiling,
-	                                  CMaterialInput* Rotation, float RotationDegrees)
+	void FMaterialCompiler::TexCoords(const FString& ID, uint32 Index, FMaterialInput* Tiling, float UTiling, float VTiling,
+	                                  FMaterialInput* Rotation, float RotationDegrees)
 	{
 		// Connected Tiling pin overrides the inline UTiling/VTiling defaults.
 		FInputValue TilingValue = GetTypedInputValue(Tiling, "float2(" + Format("{}", UTiling) + ", " + Format("{}", VTiling) + ")");
@@ -2530,7 +2530,7 @@ namespace Lumina
 		              2);
 	}
 
-	void FMaterialCompiler::Panner(CMaterialInput* UV, CMaterialInput* Time, CMaterialInput* Speed)
+	void FMaterialCompiler::Panner(FMaterialInput* UV, FMaterialInput* Time, FMaterialInput* Speed)
 	{
 		CMaterialExpression_Panner* PannerNode = UV->GetOwningNode<CMaterialExpression_Panner>();
 
@@ -2561,7 +2561,7 @@ namespace Lumina
 		PannerNode->Output->SetComponentMask(EComponentMask::RG);
 	}
 
-	void FMaterialCompiler::RotateUV(CMaterialInput* UV, CMaterialInput* Center, CMaterialInput* Rotation)
+	void FMaterialCompiler::RotateUV(FMaterialInput* UV, FMaterialInput* Center, FMaterialInput* Rotation)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue UVValue = GetTypedInputValue(UV, "float2(UV0)");
@@ -2599,7 +2599,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float2);
 	}
 
-	void FMaterialCompiler::TilingAndOffset(CMaterialInput* UV, CMaterialInput* Tiling, CMaterialInput* Offset)
+	void FMaterialCompiler::TilingAndOffset(FMaterialInput* UV, FMaterialInput* Tiling, FMaterialInput* Offset)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue UVValue = GetTypedInputValue(UV, "float2(UV0)");
@@ -2621,7 +2621,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float2);
 	}
 
-	void FMaterialCompiler::FlipBookUV(CMaterialInput* UV, CMaterialInput* NumCols, CMaterialInput* NumRows, CMaterialInput* Time, CMaterialInput* FPS)
+	void FMaterialCompiler::FlipBookUV(FMaterialInput* UV, FMaterialInput* NumCols, FMaterialInput* NumRows, FMaterialInput* Time, FMaterialInput* FPS)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue UVValue = GetTypedInputValue(UV, "float2(UV0)");
@@ -2640,7 +2640,7 @@ namespace Lumina
 	}
 
 	void FMaterialCompiler::ParallaxOcclusionMapping(CMaterialGraphNode* Node, int32 HeightTextureIndex, const FParallaxInputs& Inputs,
-	                                                 CMaterialOutput* UVOut, CMaterialOutput* ShadowOut, CMaterialOutput* HeightOut)
+	                                                 FMaterialOutput* UVOut, FMaterialOutput* ShadowOut, FMaterialOutput* HeightOut)
 	{
 		const FString Prefix = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString UVVar     = Prefix + "_UV";
@@ -2874,8 +2874,8 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::VirtualTextureSample(CMaterialGraphNode* Node, CTexture* Texture, CMaterialInput* Position, bool bObjectOrigin,
-	                                             CMaterialOutput* RGBAOut, CMaterialOutput* RGBOut, CMaterialOutput* AlphaOut, CMaterialOutput* ValidOut)
+	void FMaterialCompiler::VirtualTextureSample(CMaterialGraphNode* Node, CTexture* Texture, FMaterialInput* Position, bool bObjectOrigin,
+	                                             FMaterialOutput* RGBAOut, FMaterialOutput* RGBOut, FMaterialOutput* AlphaOut, FMaterialOutput* ValidOut)
 	{
 		const FString Prefix   = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString ValueVar = Prefix + "_Value";
@@ -2928,9 +2928,9 @@ namespace Lumina
 		RegisterDeriv(ValidVar, EDerivState::Zero);
 	}
 
-	void FMaterialCompiler::MeshDistanceField(CMaterialGraphNode* Node, CMaterialInput* Position,
-	                                          CMaterialOutput* DistanceOut, CMaterialOutput* GradientOut,
-	                                          CMaterialOutput* ValidOut)
+	void FMaterialCompiler::MeshDistanceField(CMaterialGraphNode* Node, FMaterialInput* Position,
+	                                          FMaterialOutput* DistanceOut, FMaterialOutput* GradientOut,
+	                                          FMaterialOutput* ValidOut)
 	{
 		const FString Prefix       = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString DistanceVar  = Prefix + "_Distance";
@@ -2967,7 +2967,7 @@ namespace Lumina
 	}
 
 	void FMaterialCompiler::MeshDistanceFieldOcclusion(CMaterialGraphNode* Node, const FDistanceFieldOcclusionInputs& Inputs,
-	                                                   int32 StepCount, CMaterialOutput* OcclusionOut)
+	                                                   int32 StepCount, FMaterialOutput* OcclusionOut)
 	{
 		const FString Prefix        = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString OcclusionVar  = Prefix + "_Occlusion";
@@ -3023,9 +3023,9 @@ namespace Lumina
 		AddRaw("}\n");
 	}
 
-	void FMaterialCompiler::MeshDistanceFieldThickness(CMaterialGraphNode* Node, CMaterialInput* Normal,
-	                                                   CMaterialInput* MaxDistance, int32 StepCount,
-	                                                   CMaterialOutput* ThicknessOut, CMaterialOutput* NormalizedOut)
+	void FMaterialCompiler::MeshDistanceFieldThickness(CMaterialGraphNode* Node, FMaterialInput* Normal,
+	                                                   FMaterialInput* MaxDistance, int32 StepCount,
+	                                                   FMaterialOutput* ThicknessOut, FMaterialOutput* NormalizedOut)
 	{
 		const FString Prefix         = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString ThicknessVar   = Prefix + "_Thickness";
@@ -3074,8 +3074,8 @@ namespace Lumina
 	}
 
 	void FMaterialCompiler::WindAnimation(CMaterialGraphNode* Node, const FWindInputs& Inputs, int32 Octaves,
-	                                      bool bLODGate, float GlobalWindReference, CMaterialOutput* OffsetOut,
-	                                      CMaterialOutput* WeightOut, CMaterialOutput* NoiseOut)
+	                                      bool bLODGate, float GlobalWindReference, FMaterialOutput* OffsetOut,
+	                                      FMaterialOutput* WeightOut, FMaterialOutput* NoiseOut)
 	{
 		const FString Prefix    = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString OffsetVar = Prefix + "_Offset";
@@ -3155,8 +3155,8 @@ namespace Lumina
 		AddRaw(NoiseVar + " = " + Prefix + "_W.Noise;\n");
 	}
 
-	void FMaterialCompiler::MetallicFlakes(CMaterialGraphNode* Node, CMaterialInput* Position, CMaterialInput* Size, CMaterialInput* Tilt,
-	                                       CMaterialOutput* NormalOut, CMaterialOutput* GlintOut, CMaterialOutput* VisibilityOut)
+	void FMaterialCompiler::MetallicFlakes(CMaterialGraphNode* Node, FMaterialInput* Position, FMaterialInput* Size, FMaterialInput* Tilt,
+	                                       FMaterialOutput* NormalOut, FMaterialOutput* GlintOut, FMaterialOutput* VisibilityOut)
 	{
 		const FString Prefix        = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString NormalVar     = Prefix + "_Normal";
@@ -3228,8 +3228,8 @@ namespace Lumina
 		AddRaw(VisibilityVar + " = " + FlakesVar + ".Visibility;\n");
 	}
 
-	void FMaterialCompiler::GlobalWind(CMaterialGraphNode* Node, CMaterialInput* Position, CMaterialOutput* DirectionOut, CMaterialOutput* SpeedOut,
-	                                   CMaterialOutput* GustOut, CMaterialOutput* ShelterOut, CMaterialOutput* VelocityOut)
+	void FMaterialCompiler::GlobalWind(CMaterialGraphNode* Node, FMaterialInput* Position, FMaterialOutput* DirectionOut, FMaterialOutput* SpeedOut,
+	                                   FMaterialOutput* GustOut, FMaterialOutput* ShelterOut, FMaterialOutput* VelocityOut)
 	{
 		const FString Prefix       = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString DirectionVar = Prefix + "_Direction";
@@ -3268,7 +3268,7 @@ namespace Lumina
 		GetActiveChunk().Append(VelocityVar + " = " + Prefix + "_W.Velocity;\n");
 	}
 
-	void FMaterialCompiler::PolarCoordinates(CMaterialInput* UV, CMaterialInput* Center)
+	void FMaterialCompiler::PolarCoordinates(FMaterialInput* UV, FMaterialInput* Center)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue UVValue = GetTypedInputValue(UV, "float2(UV0)");
@@ -3279,7 +3279,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float2);
 	}
 
-	void FMaterialCompiler::TwirlUV(CMaterialInput* UV, CMaterialInput* Center, CMaterialInput* Strength)
+	void FMaterialCompiler::TwirlUV(FMaterialInput* UV, FMaterialInput* Center, FMaterialInput* Strength)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue UVValue = GetTypedInputValue(UV, "float2(UV0)");
@@ -3383,8 +3383,8 @@ namespace Lumina
 		return HeaderVar;
 	}
 
-	void FMaterialCompiler::LocalBounds(CMaterialGraphNode* Node, CMaterialOutput* HalfExtentsOut,
-	                                    CMaterialOutput* FullExtentsOut, CMaterialOutput* MinOut, CMaterialOutput* MaxOut)
+	void FMaterialCompiler::LocalBounds(CMaterialGraphNode* Node, FMaterialOutput* HalfExtentsOut,
+	                                    FMaterialOutput* FullExtentsOut, FMaterialOutput* MinOut, FMaterialOutput* MaxOut)
 	{
 		const FString Prefix  = GetCurrentInlinePrefix() + Node->GetNodeFullName();
 		const FString MinVar  = Prefix + "_Min";
@@ -3415,7 +3415,7 @@ namespace Lumina
 		GetActiveChunk().Append("float3 " + HalfVar + " = " + FullVar + " * 0.5;\n");
 	}
 
-	void FMaterialCompiler::TransformPosition(const FString& ID, CMaterialGraphNode* Node, CMaterialInput* Position,
+	void FMaterialCompiler::TransformPosition(const FString& ID, CMaterialGraphNode* Node, FMaterialInput* Position,
 	                                          EMaterialCoordinateSpace SourceSpace, EMaterialCoordinateSpace DestinationSpace)
 	{
 		const FInputValue PositionValue = GetTypedInputValue(Position, kAbsoluteWorldPosition);
@@ -3568,7 +3568,7 @@ namespace Lumina
 		}
 
 	// Other domains have no such binding, so emit a graph error rather than a shader that fails to link.
-	bool FMaterialCompiler::RequirePostProcess(const FString& ID, CMaterialInput* UV, const char* NodeName, const char* Type, const char* Fallback)
+	bool FMaterialCompiler::RequirePostProcess(const FString& ID, FMaterialInput* UV, const char* NodeName, const char* Type, const char* Fallback)
 	{
 		if (CurrentMaterialType == EMaterialType::PostProcess)
 		{
@@ -3584,13 +3584,13 @@ namespace Lumina
 		return false;
 	}
 
-	FString FMaterialCompiler::ScreenUV(CMaterialInput* UV)
+	FString FMaterialCompiler::ScreenUV(FMaterialInput* UV)
 	{
 		FInputValue UVValue = GetTypedInputValue(UV, "UV0");
 		return (UV && UV->HasConnection()) ? (UVValue.Value + ".xy") : FString("UV0");
 	}
 
-	void FMaterialCompiler::SceneColor(const FString& ID, CMaterialInput* UV)
+	void FMaterialCompiler::SceneColor(const FString& ID, FMaterialInput* UV)
 	{
 		if (RequirePostProcess(ID, UV, "SceneColor", "float4", "float4(0.0, 0.0, 0.0, 1.0)"))
 		{
@@ -3598,7 +3598,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::SceneDepth(const FString& ID, CMaterialInput* UV, bool bLinear)
+	void FMaterialCompiler::SceneDepth(const FString& ID, FMaterialInput* UV, bool bLinear)
 	{
 		if (RequirePostProcess(ID, UV, "SceneDepth", "float", "1.0"))
 		{
@@ -3607,7 +3607,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::SceneHDRColor(const FString& ID, CMaterialInput* UV)
+	void FMaterialCompiler::SceneHDRColor(const FString& ID, FMaterialInput* UV)
 	{
 		if (RequirePostProcess(ID, UV, "SceneHDRColor", "float4", "float4(0.0, 0.0, 0.0, 1.0)"))
 		{
@@ -3615,7 +3615,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::CustomDepth(const FString& ID, CMaterialInput* UV, bool bLinear)
+	void FMaterialCompiler::CustomDepth(const FString& ID, FMaterialInput* UV, bool bLinear)
 	{
 		if (RequirePostProcess(ID, UV, "CustomDepth", "float", "0.0"))
 		{
@@ -3624,7 +3624,7 @@ namespace Lumina
 		}
 	}
 
-	void FMaterialCompiler::CustomStencil(const FString& ID, CMaterialInput* UV)
+	void FMaterialCompiler::CustomStencil(const FString& ID, FMaterialInput* UV)
 	{
 		if (RequirePostProcess(ID, UV, "CustomStencil", "float", "0.0"))
 		{
@@ -3674,13 +3674,13 @@ namespace Lumina
 
 	// Math Operations - binary
 
-	void FMaterialCompiler::Multiply(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Multiply(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		Node->Output->InputType = EmitBinaryOp("*", A, B, Node->ConstA, Node->ConstB, true);
 	}
 
-	void FMaterialCompiler::Divide(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Divide(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		if ((B == nullptr || !B->HasConnection()) && Node->ConstB == 0.0f)
@@ -3694,49 +3694,49 @@ namespace Lumina
 		Node->Output->InputType = EmitBinaryOp("/", A, B, Node->ConstA, Node->ConstB, true);
 	}
 
-	void FMaterialCompiler::Add(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Add(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		Node->Output->InputType = EmitBinaryOp("+", A, B, Node->ConstA, Node->ConstB, true);
 	}
 
-	void FMaterialCompiler::Subtract(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Subtract(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		Node->Output->InputType = EmitBinaryOp("-", A, B, Node->ConstA, Node->ConstB, true);
 	}
 
-	void FMaterialCompiler::Power(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Power(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("pow", A, B, Node->ConstA, Node->ConstB);
 	}
 
-	void FMaterialCompiler::Mod(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Mod(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("fmod", A, B, Node->ConstA, Node->ConstB);
 	}
 
-	void FMaterialCompiler::Min(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Min(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("min", A, B, Node->ConstA, Node->ConstB);
 	}
 
-	void FMaterialCompiler::Max(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Max(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("max", A, B, Node->ConstA, Node->ConstB);
 	}
 
-	void FMaterialCompiler::Step(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Step(FMaterialInput* A, FMaterialInput* B)
 	{
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("step", A, B, Node->ConstA, Node->ConstB);
 	}
 
-	void FMaterialCompiler::Atan2Op(CMaterialInput* Y, CMaterialInput* X)
+	void FMaterialCompiler::Atan2Op(FMaterialInput* Y, FMaterialInput* X)
 	{
 		CMaterialExpression_Math* Node = Y->GetOwningNode<CMaterialExpression_Math>();
 		EmitBinaryFunc("atan2", Y, X, Node->ConstA, Node->ConstB);
@@ -3744,32 +3744,32 @@ namespace Lumina
 
 	// Math Operations - unary
 
-	void FMaterialCompiler::Sin(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sin", A, N->ConstA); }
-	void FMaterialCompiler::Cos(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("cos", A, N->ConstA); }
-	void FMaterialCompiler::Tan(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("tan", A, N->ConstA); }
-	void FMaterialCompiler::Asin(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("asin", A, N->ConstA); }
-	void FMaterialCompiler::Acos(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("acos", A, N->ConstA); }
-	void FMaterialCompiler::Atan(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("atan", A, N->ConstA); }
-	void FMaterialCompiler::Sinh(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sinh", A, N->ConstA); }
-	void FMaterialCompiler::Cosh(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("cosh", A, N->ConstA); }
-	void FMaterialCompiler::Tanh(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("tanh", A, N->ConstA); }
-	void FMaterialCompiler::Sqrt(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sqrt", A, N->ConstA); }
-	void FMaterialCompiler::Rsqrt(CMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("rsqrt", A, N->ConstA); }
-	void FMaterialCompiler::Log(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log", A, N->ConstA); }
-	void FMaterialCompiler::Log2(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log2", A, N->ConstA); }
-	void FMaterialCompiler::Log10(CMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log10", A, N->ConstA); }
-	void FMaterialCompiler::Exp(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("exp", A, N->ConstA); }
-	void FMaterialCompiler::Exp2(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("exp2", A, N->ConstA); }
-	void FMaterialCompiler::Sign(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sign", A, N->ConstA); }
-	void FMaterialCompiler::Round(CMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("round", A, N->ConstA); }
-	void FMaterialCompiler::Truncate(CMaterialInput* A)   { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("trunc", A, N->ConstA); }
-	void FMaterialCompiler::Fract(CMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("frac", A, N->ConstA); }
-	void FMaterialCompiler::Floor(CMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("floor", A, N->ConstA); }
-	void FMaterialCompiler::Ceil(CMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("ceil", A, N->ConstA); }
-	void FMaterialCompiler::Abs(CMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("abs", A, N->ConstA); }
-	void FMaterialCompiler::Saturate(CMaterialInput* A)   { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("saturate", A, N->ConstA); }
+	void FMaterialCompiler::Sin(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sin", A, N->ConstA); }
+	void FMaterialCompiler::Cos(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("cos", A, N->ConstA); }
+	void FMaterialCompiler::Tan(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("tan", A, N->ConstA); }
+	void FMaterialCompiler::Asin(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("asin", A, N->ConstA); }
+	void FMaterialCompiler::Acos(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("acos", A, N->ConstA); }
+	void FMaterialCompiler::Atan(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("atan", A, N->ConstA); }
+	void FMaterialCompiler::Sinh(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sinh", A, N->ConstA); }
+	void FMaterialCompiler::Cosh(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("cosh", A, N->ConstA); }
+	void FMaterialCompiler::Tanh(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("tanh", A, N->ConstA); }
+	void FMaterialCompiler::Sqrt(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sqrt", A, N->ConstA); }
+	void FMaterialCompiler::Rsqrt(FMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("rsqrt", A, N->ConstA); }
+	void FMaterialCompiler::Log(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log", A, N->ConstA); }
+	void FMaterialCompiler::Log2(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log2", A, N->ConstA); }
+	void FMaterialCompiler::Log10(FMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("log10", A, N->ConstA); }
+	void FMaterialCompiler::Exp(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("exp", A, N->ConstA); }
+	void FMaterialCompiler::Exp2(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("exp2", A, N->ConstA); }
+	void FMaterialCompiler::Sign(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("sign", A, N->ConstA); }
+	void FMaterialCompiler::Round(FMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("round", A, N->ConstA); }
+	void FMaterialCompiler::Truncate(FMaterialInput* A)   { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("trunc", A, N->ConstA); }
+	void FMaterialCompiler::Fract(FMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("frac", A, N->ConstA); }
+	void FMaterialCompiler::Floor(FMaterialInput* A)      { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("floor", A, N->ConstA); }
+	void FMaterialCompiler::Ceil(FMaterialInput* A)       { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("ceil", A, N->ConstA); }
+	void FMaterialCompiler::Abs(FMaterialInput* A)        { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("abs", A, N->ConstA); }
+	void FMaterialCompiler::Saturate(FMaterialInput* A)   { CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>(); EmitUnaryFunc("saturate", A, N->ConstA); }
 
-	void FMaterialCompiler::OneMinus(CMaterialInput* A)
+	void FMaterialCompiler::OneMinus(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3794,7 +3794,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::Reciprocal(CMaterialInput* A)
+	void FMaterialCompiler::Reciprocal(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3805,7 +3805,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::Negate(CMaterialInput* A)
+	void FMaterialCompiler::Negate(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3816,7 +3816,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::Square(CMaterialInput* A)
+	void FMaterialCompiler::Square(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3828,7 +3828,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::DegreesToRadians(CMaterialInput* A)
+	void FMaterialCompiler::DegreesToRadians(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3839,7 +3839,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::RadiansToDegrees(CMaterialInput* A)
+	void FMaterialCompiler::RadiansToDegrees(FMaterialInput* A)
 	{
 		CMaterialExpression_Math* N = A->GetOwningNode<CMaterialExpression_Math>();
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
@@ -3852,25 +3852,25 @@ namespace Lumina
 
 	// Math Operations - ternary
 
-	void FMaterialCompiler::Lerp(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C)
+	void FMaterialCompiler::Lerp(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C)
 	{
 		CMaterialExpression_Lerp* Node = A->GetOwningNode<CMaterialExpression_Lerp>();
 		EmitTernaryFunc("lerp", A, B, C, Node->ConstA, Node->ConstB, Node->Alpha);
 	}
 
-	void FMaterialCompiler::Clamp(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C)
+	void FMaterialCompiler::Clamp(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C)
 	{
 		CMaterialExpression_Clamp* Node = A->GetOwningNode<CMaterialExpression_Clamp>();
 		Node->Output->SetInputType(EmitTernaryFunc("clamp", C, A, B, 1.0f, Node->ConstA, Node->ConstB));
 	}
 
-	void FMaterialCompiler::SmoothStep(CMaterialInput* A, CMaterialInput* B, CMaterialInput* C)
+	void FMaterialCompiler::SmoothStep(FMaterialInput* A, FMaterialInput* B, FMaterialInput* C)
 	{
 		CMaterialExpression_SmoothStep* Node = A->GetOwningNode<CMaterialExpression_SmoothStep>();
 		EmitTernaryFunc("smoothstep", A, B, C, Node->ConstA, Node->ConstB, Node->X);
 	}
 
-	void FMaterialCompiler::Remap(CMaterialInput* X, CMaterialInput* InMin, CMaterialInput* InMax, CMaterialInput* OutMin, CMaterialInput* OutMax)
+	void FMaterialCompiler::Remap(FMaterialInput* X, FMaterialInput* InMin, FMaterialInput* InMax, FMaterialInput* OutMin, FMaterialInput* OutMax)
 	{
 		FString OwningNode = X->GetOwningNode()->GetNodeFullName();
 		FInputValue XV = GetTypedInputValue(X, 0.5f);
@@ -3898,7 +3898,7 @@ namespace Lumina
 
 	// Vector operations
 
-	void FMaterialCompiler::Normalize(CMaterialInput* A)
+	void FMaterialCompiler::Normalize(FMaterialInput* A)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -3922,7 +3922,7 @@ namespace Lumina
 		SetOwningOutputType(A, AValue.Type);
 	}
 
-	void FMaterialCompiler::Distance(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Distance(FMaterialInput* A, FMaterialInput* B)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 
@@ -3942,7 +3942,7 @@ namespace Lumina
 		SetOwningOutputType(A, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Length(CMaterialInput* A)
+	void FMaterialCompiler::Length(FMaterialInput* A)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, "0.0");
@@ -3950,7 +3950,7 @@ namespace Lumina
 		SetOwningOutputType(A, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Dot(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Dot(FMaterialInput* A, FMaterialInput* B)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, "0.0");
@@ -3969,7 +3969,7 @@ namespace Lumina
 		SetOwningOutputType(A, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Cross(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Cross(FMaterialInput* A, FMaterialInput* B)
 	{
 		FString OwningNode = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AValue = GetTypedInputValue(A, "float3(1.0, 0.0, 0.0)");
@@ -3979,7 +3979,7 @@ namespace Lumina
 		SetOwningOutputType(A, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::Reflect(CMaterialInput* I, CMaterialInput* N)
+	void FMaterialCompiler::Reflect(FMaterialInput* I, FMaterialInput* N)
 	{
 		FString OwningNode = I->GetOwningNode()->GetNodeFullName();
 		FInputValue IV = GetTypedInputValue(I, "float3(0.0, 0.0, -1.0)");
@@ -3988,7 +3988,7 @@ namespace Lumina
 		SetOwningOutputType(I, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::Refract(CMaterialInput* I, CMaterialInput* N, CMaterialInput* Eta)
+	void FMaterialCompiler::Refract(FMaterialInput* I, FMaterialInput* N, FMaterialInput* Eta)
 	{
 		FString OwningNode = I->GetOwningNode()->GetNodeFullName();
 		FInputValue IV = GetTypedInputValue(I, "float3(0.0, 0.0, -1.0)");
@@ -3998,7 +3998,7 @@ namespace Lumina
 		SetOwningOutputType(I, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::RotateAboutAxis(CMaterialInput* Position, CMaterialInput* Axis, CMaterialInput* Angle, CMaterialInput* Pivot)
+	void FMaterialCompiler::RotateAboutAxis(FMaterialInput* Position, FMaterialInput* Axis, FMaterialInput* Angle, FMaterialInput* Pivot)
 	{
 		FString OwningNode = Position->GetOwningNode()->GetNodeFullName();
 
@@ -4032,7 +4032,7 @@ namespace Lumina
 
 	// Color
 
-	void FMaterialCompiler::Luminance(CMaterialInput* Color)
+	void FMaterialCompiler::Luminance(FMaterialInput* Color)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, "float3(1.0, 1.0, 1.0)");
@@ -4040,7 +4040,7 @@ namespace Lumina
 		SetOwningOutputType(Color, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Desaturate(CMaterialInput* Color, CMaterialInput* Amount)
+	void FMaterialCompiler::Desaturate(FMaterialInput* Color, FMaterialInput* Amount)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, "float3(1.0, 1.0, 1.0)");
@@ -4050,7 +4050,7 @@ namespace Lumina
 		SetOwningOutputType(Color, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::RGBToHSV(CMaterialInput* RGB)
+	void FMaterialCompiler::RGBToHSV(FMaterialInput* RGB)
 	{
 		FString OwningNode = RGB->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(RGB, "float3(1.0, 1.0, 1.0)");
@@ -4063,7 +4063,7 @@ namespace Lumina
 		SetOwningOutputType(RGB, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::HSVToRGB(CMaterialInput* HSV)
+	void FMaterialCompiler::HSVToRGB(FMaterialInput* HSV)
 	{
 		FString OwningNode = HSV->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(HSV, "float3(0.0, 0.0, 1.0)");
@@ -4073,7 +4073,7 @@ namespace Lumina
 		SetOwningOutputType(HSV, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::Posterize(CMaterialInput* Color, CMaterialInput* Steps)
+	void FMaterialCompiler::Posterize(FMaterialInput* Color, FMaterialInput* Steps)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, 0.5f);
@@ -4083,7 +4083,7 @@ namespace Lumina
 		SetOwningOutputType(Color, C.Type);
 	}
 
-	void FMaterialCompiler::GammaCorrection(CMaterialInput* Color, CMaterialInput* Gamma)
+	void FMaterialCompiler::GammaCorrection(FMaterialInput* Color, FMaterialInput* Gamma)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, 1.0f);
@@ -4093,7 +4093,7 @@ namespace Lumina
 		SetOwningOutputType(Color, C.Type);
 	}
 
-	void FMaterialCompiler::Contrast(CMaterialInput* Color, CMaterialInput* Amount)
+	void FMaterialCompiler::Contrast(FMaterialInput* Color, FMaterialInput* Amount)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, 0.5f);
@@ -4103,7 +4103,7 @@ namespace Lumina
 		SetOwningOutputType(Color, C.Type);
 	}
 
-	void FMaterialCompiler::Brightness(CMaterialInput* Color, CMaterialInput* Amount)
+	void FMaterialCompiler::Brightness(FMaterialInput* Color, FMaterialInput* Amount)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, 0.5f);
@@ -4113,7 +4113,7 @@ namespace Lumina
 		SetOwningOutputType(Color, C.Type);
 	}
 
-	void FMaterialCompiler::Tint(CMaterialInput* Color, CMaterialInput* TintColor, CMaterialInput* Amount)
+	void FMaterialCompiler::Tint(FMaterialInput* Color, FMaterialInput* TintColor, FMaterialInput* Amount)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, "float3(1.0, 1.0, 1.0)");
@@ -4123,7 +4123,7 @@ namespace Lumina
 		SetOwningOutputType(Color, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::LinearToSRGB(CMaterialInput* Color)
+	void FMaterialCompiler::LinearToSRGB(FMaterialInput* Color)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, "float3(1.0, 1.0, 1.0)");
@@ -4131,7 +4131,7 @@ namespace Lumina
 		SetOwningOutputType(Color, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::SRGBToLinear(CMaterialInput* Color)
+	void FMaterialCompiler::SRGBToLinear(FMaterialInput* Color)
 	{
 		FString OwningNode = Color->GetOwningNode()->GetNodeFullName();
 		FInputValue C = GetTypedInputValue(Color, "float3(1.0, 1.0, 1.0)");
@@ -4141,7 +4141,7 @@ namespace Lumina
 
 	// Noise / procedural
 
-	void FMaterialCompiler::Hash11(CMaterialInput* X)
+	void FMaterialCompiler::Hash11(FMaterialInput* X)
 	{
 		FString OwningNode = X->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(X, 0.0f);
@@ -4149,7 +4149,7 @@ namespace Lumina
 		SetOwningOutputType(X, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Hash21(CMaterialInput* UV)
+	void FMaterialCompiler::Hash21(FMaterialInput* UV)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(0.0, 0.0)");
@@ -4157,7 +4157,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Hash22(CMaterialInput* UV)
+	void FMaterialCompiler::Hash22(FMaterialInput* UV)
 	{
 		FString OwningNode = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(0.0, 0.0)");
@@ -4165,7 +4165,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float2);
 	}
 
-	void FMaterialCompiler::Hash33(CMaterialInput* P)
+	void FMaterialCompiler::Hash33(FMaterialInput* P)
 	{
 		FString OwningNode = P->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(P, "float3(0.0, 0.0, 0.0)");
@@ -4173,7 +4173,7 @@ namespace Lumina
 		SetOwningOutputType(P, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::ValueNoise(CMaterialInput* UV)
+	void FMaterialCompiler::ValueNoise(FMaterialInput* UV)
 	{
 		FString N = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(UV0)");
@@ -4189,7 +4189,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::GradientNoise(CMaterialInput* UV)
+	void FMaterialCompiler::GradientNoise(FMaterialInput* UV)
 	{
 		FString N = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(UV0)");
@@ -4205,13 +4205,13 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::PerlinNoise(CMaterialInput* UV)
+	void FMaterialCompiler::PerlinNoise(FMaterialInput* UV)
 	{
 		// Use the gradient-noise variant which is closer to classic Perlin output.
 		GradientNoise(UV);
 	}
 
-	void FMaterialCompiler::VoronoiNoise(CMaterialInput* UV)
+	void FMaterialCompiler::VoronoiNoise(FMaterialInput* UV)
 	{
 		FString N = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(UV0)");
@@ -4232,7 +4232,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::SimpleNoise(CMaterialInput* UV)
+	void FMaterialCompiler::SimpleNoise(FMaterialInput* UV)
 	{
 		FString N = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(UV0)");
@@ -4240,7 +4240,7 @@ namespace Lumina
 		SetOwningOutputType(UV, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::Checkerboard(CMaterialInput* UV)
+	void FMaterialCompiler::Checkerboard(FMaterialInput* UV)
 	{
 		FString N = UV->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(UV, "float2(UV0)");
@@ -4251,7 +4251,7 @@ namespace Lumina
 
 	// Conditional
 
-	void FMaterialCompiler::If(CMaterialInput* X, CMaterialInput* Y, CMaterialInput* GreaterThan, CMaterialInput* EqualTo, CMaterialInput* LessThan, float Threshold)
+	void FMaterialCompiler::If(FMaterialInput* X, FMaterialInput* Y, FMaterialInput* GreaterThan, FMaterialInput* EqualTo, FMaterialInput* LessThan, float Threshold)
 	{
 		FString N = X->GetOwningNode()->GetNodeFullName();
 		FInputValue XV = GetTypedInputValue(X, 0.0f);
@@ -4269,7 +4269,7 @@ namespace Lumina
 		SetOwningOutputType(X, ResultType);
 	}
 
-	void FMaterialCompiler::Compare(const FString& Op, CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::Compare(const FString& Op, FMaterialInput* A, FMaterialInput* B)
 	{
 		FString N = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AV = GetTypedInputValue(A, 0.0f);
@@ -4296,7 +4296,7 @@ namespace Lumina
 		{
 			const FMaterialFormulaPin& Pin = Formula.Inputs[Index];
 			const FString Unwired = Pin.Fallback != nullptr ? FString(Pin.Fallback) : FloatLiteral(Index < Values.Num() ? Values[Index] : Pin.Default);
-			const FInputValue Value = GetTypedInputValue(static_cast<CMaterialInput*>(Pins[Index].Get()), Unwired);
+			const FInputValue Value = GetTypedInputValue(static_cast<FMaterialInput*>(Pins[Index].Get()), Unwired);
 
 			int32 Width = Pin.Fallback != nullptr ? Math::Max(Pin.Width, 1) : 1;
 			FString Expr = Unwired;
@@ -4318,9 +4318,9 @@ namespace Lumina
 		const bool bRejected = (Formula.Limit == EMaterialFormulaLimit::PixelOnly && !RequirePixelStage(Node, FString(Formula.Name.GetData())))
 		                    || (Formula.Limit == EMaterialFormulaLimit::NoUI && RejectInUI(Node, Formula.Name.GetData()));
 
-		auto Bind = [&](CEdNodeGraphPin* Pin, const FString& Var, int32 Width)
+		auto Bind = [&](FEdNodeGraphPin* Pin, const FString& Var, int32 Width)
 		{
-			CMaterialOutput* Output = static_cast<CMaterialOutput*>(Pin);
+			FMaterialOutput* Output = static_cast<FMaterialOutput*>(Pin);
 			Output->ResolvedVar = Var;
 			Output->SetInputType(GetTypeFromComponentCount(Width));
 			Output->SetComponentMask(GetMaskFromComponentCount(Width));
@@ -4349,7 +4349,7 @@ namespace Lumina
 
 	// Advanced shading helpers
 
-	void FMaterialCompiler::Fresnel(CMaterialInput* Exponent, CMaterialInput* BaseReflect, CMaterialInput* Normal)
+	void FMaterialCompiler::Fresnel(FMaterialInput* Exponent, FMaterialInput* BaseReflect, FMaterialInput* Normal)
 	{
 		FString N = Exponent->GetOwningNode()->GetNodeFullName();
 		FInputValue ExpV = GetTypedInputValue(Exponent, 5.0f);
@@ -4362,7 +4362,7 @@ namespace Lumina
 		SetOwningOutputType(Exponent, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::DepthFade(CMaterialInput* FadeDistance)
+	void FMaterialCompiler::DepthFade(FMaterialInput* FadeDistance)
 	{
 		FString N = FadeDistance->GetOwningNode()->GetNodeFullName();
 		FInputValue F = GetTypedInputValue(FadeDistance, 100.0f);
@@ -4370,7 +4370,7 @@ namespace Lumina
 		SetOwningOutputType(FadeDistance, EMaterialInputType::Float);
 	}
 
-	void FMaterialCompiler::NormalFromHeight(CMaterialInput* Height, CMaterialInput* Strength)
+	void FMaterialCompiler::NormalFromHeight(FMaterialInput* Height, FMaterialInput* Strength)
 	{
 		FString N = Height->GetOwningNode()->GetNodeFullName();
 		FInputValue H = GetTypedInputValue(Height, 0.0f);
@@ -4381,7 +4381,7 @@ namespace Lumina
 		SetOwningOutputType(Height, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::DeriveNormalZ(CMaterialInput* InputXY)
+	void FMaterialCompiler::DeriveNormalZ(FMaterialInput* InputXY)
 	{
 		FString N = InputXY->GetOwningNode()->GetNodeFullName();
 		FInputValue V = GetTypedInputValue(InputXY, "float2(0.0, 0.0)");
@@ -4390,7 +4390,7 @@ namespace Lumina
 		SetOwningOutputType(InputXY, EMaterialInputType::Float3);
 	}
 
-	void FMaterialCompiler::BlendNormals(CMaterialInput* A, CMaterialInput* B)
+	void FMaterialCompiler::BlendNormals(FMaterialInput* A, FMaterialInput* B)
 	{
 		FString N = A->GetOwningNode()->GetNodeFullName();
 		FInputValue AV = GetTypedInputValue(A, "float3(0.0, 0.0, 1.0)");
@@ -4530,7 +4530,7 @@ namespace Lumina
 		GetActiveChunk().Append("float4 " + ID + " = GetTerrainLayerWeights4(HeightUV);\n");
 	}
 
-	void FMaterialCompiler::TerrainLayerBlend(CMaterialInput* const (&Layers)[8])
+	void FMaterialCompiler::TerrainLayerBlend(FMaterialInput* const (&Layers)[8])
 	{
 		FString OwningNode = Layers[0]->GetOwningNode()->GetNodeFullName();
 
@@ -4564,7 +4564,7 @@ namespace Lumina
 
 		// The blend formula lives once, in BlendTerrainLayers8 of TerrainData.slang, shared with the default terrain material.
 		FString Call = "float3 " + OwningNode + " = BlendTerrainLayers8(";
-		for (CMaterialInput* Layer : Layers)
+		for (FMaterialInput* Layer : Layers)
 		{
 			Call += Coerce(GetTypedInputValue(Layer, "float3(0.0)")) + ", ";
 		}

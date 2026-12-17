@@ -111,7 +111,7 @@ namespace Lumina
                 const auto Connections = Input->GetConnections();
                 int32 ConnectionCount = Connections.Num();
                 Ar << InputID << ConnectionCount;
-                for (const CEdNodeGraphPin* Source : Connections)
+                for (const FEdNodeGraphPin* Source : Connections)
                 {
                     uint32 SourceID = Source->GetPinGUID();
                     int64 SourceNodeID = Source->GetOwningNode()->GetNodeID();
@@ -129,7 +129,7 @@ namespace Lumina
     }
 
     // Reroutes are traversed but not added, since the compile loop skips them anyway.
-    static void CollectInputClosure(CEdNodeGraphPin* StartPin, THashSet<CEdGraphNode*>& OutSet)
+    static void CollectInputClosure(FEdNodeGraphPin* StartPin, THashSet<CEdGraphNode*>& OutSet)
     {
         if (StartPin == nullptr || !StartPin->HasConnection())
         {
@@ -137,7 +137,7 @@ namespace Lumina
         }
 
         TQueue<CEdGraphNode*> Q;
-        for (CEdNodeGraphPin* Conn : StartPin->GetConnections())
+        for (FEdNodeGraphPin* Conn : StartPin->GetConnections())
         {
             CEdGraphNode* N = Conn->GetOwningNode();
             if (N != nullptr && !N->IsRerouteNode())
@@ -184,9 +184,9 @@ namespace Lumina
             // A named reroute usage carries no input pins; its source is the declaration's input.
             if (Node->IsRerouteNode())
             {
-                if (CEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
+                if (FEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
                 {
-                    for (CEdNodeGraphPin* Conn : Source->GetConnections())
+                    for (FEdNodeGraphPin* Conn : Source->GetConnections())
                     {
                         Enqueue(Conn->GetOwningNode());
                     }
@@ -196,8 +196,8 @@ namespace Lumina
 
             for (const auto& InputPinRef : Node->GetInputPins())
             {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Conn : InputPin->GetConnections())
+                FEdNodeGraphPin* InputPin = InputPinRef.Get();
+                for (FEdNodeGraphPin* Conn : InputPin->GetConnections())
                 {
                     Enqueue(Conn->GetOwningNode());
                 }
@@ -226,9 +226,9 @@ namespace Lumina
             {
                 return;
             }
-            if (CEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
+            if (FEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
             {
-                for (CEdNodeGraphPin* Conn : Source->GetConnections())
+                for (FEdNodeGraphPin* Conn : Source->GetConnections())
                 {
                     CollectEmitOrderDepthFirst(Conn->GetOwningNode(), StageSet, Emitted, InProgress, OutOrder, Depth + 1);
                 }
@@ -247,8 +247,8 @@ namespace Lumina
 
         for (const auto& InputPinRef : Node->GetInputPins())
         {
-            CEdNodeGraphPin* InputPin = InputPinRef.Get();
-            for (CEdNodeGraphPin* Conn : InputPin->GetConnections())
+            FEdNodeGraphPin* InputPin = InputPinRef.Get();
+            for (FEdNodeGraphPin* Conn : InputPin->GetConnections())
             {
                 CollectEmitOrderDepthFirst(Conn->GetOwningNode(), StageSet, Emitted, InProgress, OutOrder, Depth + 1);
             }
@@ -259,14 +259,14 @@ namespace Lumina
     }
 
     // A thin alias so all reroute resolution lives in FMaterialCompiler::ResolveThroughReroutes.
-    static CMaterialOutput* ResolveOutputThroughReroutes(CMaterialOutput* OutputPin)
+    static FMaterialOutput* ResolveOutputThroughReroutes(FMaterialOutput* OutputPin)
     {
         return FMaterialCompiler::ResolveThroughReroutes(OutputPin);
     }
 
 
     // Infers the promoted output type after binary-op promotion without running full emit.
-    static EMaterialInputType InferOutputType(CEdNodeGraphPin* InputPin, int32 Depth = 0);
+    static EMaterialInputType InferOutputType(FEdNodeGraphPin* InputPin, int32 Depth = 0);
 
     // The promoted width is stamped during emit, so the pin still reads Float at validation time.
     static EMaterialInputType InferMathOutputType(CMaterialExpression_Math* Node, int32 Depth)
@@ -294,7 +294,7 @@ namespace Lumina
     }
 
     // What an output pin actually carries, which is not its declared type until emit stamps the promotion.
-    static EMaterialInputType InferOutputPinType(CMaterialOutput* OutputPin, int32 Depth = 0)
+    static EMaterialInputType InferOutputPinType(FMaterialOutput* OutputPin, int32 Depth = 0)
     {
         if (OutputPin == nullptr)
         {
@@ -314,14 +314,14 @@ namespace Lumina
         return OutputPin->InputType;
     }
 
-    static EMaterialInputType InferOutputType(CEdNodeGraphPin* InputPin, int32 Depth)
+    static EMaterialInputType InferOutputType(FEdNodeGraphPin* InputPin, int32 Depth)
     {
         if (InputPin == nullptr || !InputPin->HasConnection())
         {
             return EMaterialInputType::Float;
         }
 
-        CMaterialOutput* SourcePin = InputPin->GetConnection<CMaterialOutput>(0);
+        FMaterialOutput* SourcePin = InputPin->GetConnection<FMaterialOutput>(0);
         SourcePin = ResolveOutputThroughReroutes(SourcePin);
         if (SourcePin == nullptr)
         {
@@ -341,7 +341,7 @@ namespace Lumina
 
         struct FPinSpec
         {
-            CEdNodeGraphPin* Pin;
+            FEdNodeGraphPin* Pin;
             const char*      AttributeName;
             int32            RequiredComponents;
             bool             bAllowBroadcast;
@@ -367,7 +367,7 @@ namespace Lumina
                 continue;
             }
 
-            CMaterialOutput* SourcePin = Spec.Pin->GetConnection<CMaterialOutput>(0);
+            FMaterialOutput* SourcePin = Spec.Pin->GetConnection<FMaterialOutput>(0);
             SourcePin = ResolveOutputThroughReroutes(SourcePin);
             if (SourcePin == nullptr)
             {
@@ -441,7 +441,7 @@ namespace Lumina
         }
 
         // A preview compile leaves every node's status as the last real compile set it.
-        CMaterialOutput* const PreviewPin = Compiler.GetPreviewOutput();
+        FMaterialOutput* const PreviewPin = Compiler.GetPreviewOutput();
         for (const auto& NodeRef : Nodes)
         {
             CEdGraphNode* Node = NodeRef.Get();
@@ -503,14 +503,14 @@ namespace Lumina
         THashSet<CEdGraphNode*> VertexSet;
         THashSet<CEdGraphNode*> PixelSet;
         // A pin the output assigns from but that is missing here emits a reference nothing declared.
-        TVector<CEdNodeGraphPin*> PixelPins;
+        TVector<FEdNodeGraphPin*> PixelPins;
         if (OutputNode)
         {
             // Only World Position Offset contributes to the vertex stage for now.
             CollectInputClosure(OutputNode->WorldPositionOffsetPin, VertexSet);
 
             OutputNode->GetPixelStagePins(PixelPins);
-            for (CEdNodeGraphPin* P : PixelPins)
+            for (FEdNodeGraphPin* P : PixelPins)
             {
                 CollectInputClosure(P, PixelSet);
             }
@@ -521,20 +521,20 @@ namespace Lumina
 
         // The fallback is the previous behavior, still correct but with longer live ranges.
         auto BuildEmitOrder = [&SortedNodes](const THashSet<CEdGraphNode*>& StageSet,
-                                             const TVector<CEdNodeGraphPin*>& RootPins) -> TVector<CEdGraphNode*>
+                                             const TVector<FEdNodeGraphPin*>& RootPins) -> TVector<CEdGraphNode*>
         {
             TVector<CEdGraphNode*> Order;
             Order.Reserve(StageSet.Num());
 
             THashSet<CEdGraphNode*> Emitted;
             THashSet<CEdGraphNode*> InProgress;
-            for (CEdNodeGraphPin* Pin : RootPins)
+            for (FEdNodeGraphPin* Pin : RootPins)
             {
                 if (Pin == nullptr || !Pin->HasConnection())
                 {
                     continue;
                 }
-                for (CEdNodeGraphPin* Conn : Pin->GetConnections())
+                for (FEdNodeGraphPin* Conn : Pin->GetConnections())
                 {
                     CollectEmitOrderDepthFirst(Conn->GetOwningNode(), StageSet, Emitted, InProgress, Order, 0);
                 }
@@ -555,7 +555,7 @@ namespace Lumina
         };
 
         // The same list the closure came from, so a collected node always has a root to be ordered from.
-        const TVector<CEdNodeGraphPin*>& PixelRoots = PixelPins;
+        const TVector<FEdNodeGraphPin*>& PixelRoots = PixelPins;
 
         // Each node's share of the chunks is kept, for its cost and its code in the graph.
         THashMap<int64, FNodeInsight> Insights;
@@ -587,7 +587,7 @@ namespace Lumina
         {
             Compiler.SetStage(EMaterialCompileStage::Vertex);
 
-            TVector<CEdNodeGraphPin*> VertexRoots;
+            TVector<FEdNodeGraphPin*> VertexRoots;
             VertexRoots.Add(OutputNode ? OutputNode->WorldPositionOffsetPin : nullptr);
 
             for (CEdGraphNode* Node : BuildEmitOrder(VertexSet, VertexRoots))
@@ -622,9 +622,9 @@ namespace Lumina
         ApplyDiagnosticsToNodes(Compiler);
     }
 
-    void CMaterialNodeGraph::CompilePreview(FMaterialCompiler& Compiler, CMaterialOutput* Pin)
+    void CMaterialNodeGraph::CompilePreview(FMaterialCompiler& Compiler, FMaterialOutput* Pin)
     {
-        CMaterialOutput* Source = FMaterialCompiler::ResolveThroughReroutes(Pin);
+        FMaterialOutput* Source = FMaterialCompiler::ResolveThroughReroutes(Pin);
         CEdGraphNode*    Node   = Source != nullptr ? Source->GetOwningNode() : nullptr;
         if (Node == nullptr || Node->IsA<CMaterialOutputNode>())
         {
@@ -637,7 +637,7 @@ namespace Lumina
 
         THashSet<CEdGraphNode*> Closure;
         Closure.Add(Node);
-        for (const TStrongObjectPtr<CEdNodeGraphPin>& Input : Node->GetInputPins())
+        for (const TUniquePtr<FEdNodeGraphPin>& Input : Node->GetInputPins())
         {
             CollectInputClosure(Input.Get(), Closure);
         }
@@ -659,10 +659,10 @@ namespace Lumina
         CMaterialOutputNode::GeneratePreviewDefinition(Compiler, Source);
     }
 
-    void CMaterialNodeGraph::DrawPinContextMenu(CEdNodeGraphPin* Pin)
+    void CMaterialNodeGraph::DrawPinContextMenu(FEdNodeGraphPin* Pin)
     {
         Super::DrawPinContextMenu(Pin);
-        if (Cast<CMaterialOutput>(Pin) == nullptr)
+        if (PinCast<FMaterialOutput>(Pin) == nullptr)
         {
             return;
         }
@@ -706,12 +706,12 @@ namespace Lumina
         // One outside source becomes one function input, and one inside result one function output.
         struct FBoundary
         {
-            CEdNodeGraphPin*          Source;
-            TVector<CEdNodeGraphPin*> Targets;
+            FEdNodeGraphPin*          Source;
+            TVector<FEdNodeGraphPin*> Targets;
         };
         TVector<FBoundary> Incoming;
         TVector<FBoundary> Outgoing;
-        TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Links;
+        TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Links;
         CollectLinks(Links);
         for (const auto& [InputPin, OutputPin] : Links)
         {
@@ -723,7 +723,7 @@ namespace Lumina
             }
 
             TVector<FBoundary>& Side = bInputInside ? Incoming : Outgoing;
-            CEdNodeGraphPin* Source = OutputPin;
+            FEdNodeGraphPin* Source = OutputPin;
             auto Found = Algo::FindIf(Side, [Source](const FBoundary& Boundary) { return Boundary.Source == Source; });
             if (Found == Side.end())
             {
@@ -761,7 +761,7 @@ namespace Lumina
         }
 
         const THashMap<CEdGraphNode*, CEdGraphNode*> Clones = FunctionGraph->CloneNodes(Selected, ImVec2(-Pivot.x, -Pivot.y));
-        auto CopiedPin = [&Clones](CEdNodeGraphPin* Pin, bool bInput) -> CEdNodeGraphPin*
+        auto CopiedPin = [&Clones](FEdNodeGraphPin* Pin, bool bInput) -> FEdNodeGraphPin*
         {
             auto Found = Clones.Find(Pin->GetOwningNode());
             if (Found == nullptr)
@@ -782,7 +782,7 @@ namespace Lumina
 
         // Named after what they carry, so the call node's pins say where each one came from.
         TVector<FName> TakenNames;
-        auto PinIdentifier = [&TakenNames](const CEdNodeGraphPin* Pin)
+        auto PinIdentifier = [&TakenNames](const FEdNodeGraphPin* Pin)
         {
             FString Base = Pin->GetOwningNode()->GetNodeTitleText() + (Pin->GetPinName().IsEmpty() ? FString() : "_" + Pin->GetPinName());
             for (char& Character : Base)
@@ -815,13 +815,13 @@ namespace Lumina
         {
             TStrongObjectPtr<CMaterialExpression_FunctionInput> Input = NewObject<CMaterialExpression_FunctionInput>(FunctionGraph->GetNodeOuter());
             Input->InputName    = PinIdentifier(Incoming[Index].Source);
-            Input->InputType    = ToMaterialValueType(InferOutputPinType(Cast<CMaterialOutput>(Incoming[Index].Source)));
+            Input->InputType    = ToMaterialValueType(InferOutputPinType(PinCast<FMaterialOutput>(Incoming[Index].Source)));
             Input->SortPriority = Index;
             Input->SetGridPos(MinX - BoundaryGap, MinY + BoundarySpacing * (float)Index);
             FunctionGraph->AddNode(Input.Get());
-            for (CEdNodeGraphPin* Target : Incoming[Index].Targets)
+            for (FEdNodeGraphPin* Target : Incoming[Index].Targets)
             {
-                if (CEdNodeGraphPin* Copied = CopiedPin(Target, true))
+                if (FEdNodeGraphPin* Copied = CopiedPin(Target, true))
                 {
                     FunctionGraph->ConnectPins(Input->Output, Copied);
                 }
@@ -832,11 +832,11 @@ namespace Lumina
         {
             TStrongObjectPtr<CMaterialFunctionOutput> Output = NewObject<CMaterialFunctionOutput>(FunctionGraph->GetNodeOuter());
             Output->OutputName   = PinIdentifier(Outgoing[Index].Source);
-            Output->OutputType   = ToMaterialValueType(InferOutputPinType(Cast<CMaterialOutput>(Outgoing[Index].Source)));
+            Output->OutputType   = ToMaterialValueType(InferOutputPinType(PinCast<FMaterialOutput>(Outgoing[Index].Source)));
             Output->SortPriority = Index;
             Output->SetGridPos(MaxX + BoundaryGap, MinY + BoundarySpacing * (float)Index);
             FunctionGraph->AddNode(Output.Get());
-            if (CEdNodeGraphPin* Copied = CopiedPin(Outgoing[Index].Source, false))
+            if (FEdNodeGraphPin* Copied = CopiedPin(Outgoing[Index].Source, false))
             {
                 FunctionGraph->ConnectPins(Copied, Output->Input);
             }
@@ -864,7 +864,7 @@ namespace Lumina
         }
         for (int32 Index = 0; Index < Outgoing.Num() && Index < Call->FunctionOutputPins.Num(); ++Index)
         {
-            for (CEdNodeGraphPin* Target : Outgoing[Index].Targets)
+            for (FEdNodeGraphPin* Target : Outgoing[Index].Targets)
             {
                 ConnectPins(Call->FunctionOutputPins[Index], Target);
             }
@@ -934,16 +934,16 @@ namespace Lumina
 
     bool CMaterialNodeGraph::IsNodePreviewed(const CEdGraphNode* Node)
     {
-        const CEdNodeGraphPin* Pin = PreviewPinID != 0 ? FindPinByGUID(PreviewPinID) : nullptr;
+        const FEdNodeGraphPin* Pin = PreviewPinID != 0 ? FindPinByGUID(PreviewPinID) : nullptr;
         return Pin != nullptr && Pin->GetOwningNode() == Node;
     }
 
-    void CMaterialNodeGraph::GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const
+    void CMaterialNodeGraph::GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const
     {
         constexpr float WidthPerComponent = 0.5f;
 
         Super::GetLinkStyle(InputPin, OutputPin, OutColor, OutThickness);
-        const CMaterialOutput* Source = FMaterialCompiler::ResolveThroughReroutes(Cast<CMaterialOutput>(OutputPin));
+        const FMaterialOutput* Source = FMaterialCompiler::ResolveThroughReroutes(PinCast<FMaterialOutput>(OutputPin));
         if (Source == nullptr)
         {
             return;
@@ -954,10 +954,10 @@ namespace Lumina
         OutThickness += (float)(Math::Clamp(Components, 1, 4) - 1) * WidthPerComponent;
     }
 
-    bool CMaterialNodeGraph::GetLinkBadge(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor)
+    bool CMaterialNodeGraph::GetLinkBadge(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor)
     {
         // Float inputs take any width component-wise, so only the vector-typed ones convert.
-        CMaterialInput* Input = Cast<CMaterialInput>(InputPin);
+        FMaterialInput* Input = PinCast<FMaterialInput>(InputPin);
         if (Input == nullptr || Input->GetInputType() < EMaterialInputType::Float2 || Input->GetInputType() > EMaterialInputType::Float4)
         {
             return false;
@@ -1000,9 +1000,9 @@ namespace Lumina
         {
             const CEdGraphNode* Node = Frontier.Last();
             Frontier.Pop();
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Output : Node->GetOutputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Output : Node->GetOutputPins())
             {
-                for (CEdNodeGraphPin* Connection : Output->GetConnections())
+                for (FEdNodeGraphPin* Connection : Output->GetConnections())
                 {
                     const CEdGraphNode* Downstream = Connection->GetOwningNode();
                     if (Downstream != nullptr && TimeVaryingNodes.TryAdd(Downstream))
@@ -1014,7 +1014,7 @@ namespace Lumina
         }
     }
 
-    bool CMaterialNodeGraph::WantsLinkFlow(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin)
+    bool CMaterialNodeGraph::WantsLinkFlow(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin)
     {
         RefreshTimeVaryingNodes();
         return TimeVaryingNodes.Contains(OutputPin->GetOwningNode());
@@ -1046,13 +1046,13 @@ namespace Lumina
         return true;
     }
 
-    void CMaterialNodeGraph::DrawPinTooltip(CEdNodeGraphPin* Pin)
+    void CMaterialNodeGraph::DrawPinTooltip(FEdNodeGraphPin* Pin)
     {
         constexpr ImVec4 TypeColor(0.60f, 0.80f, 1.00f, 1.0f);
         constexpr ImVec4 MismatchColor(1.00f, 0.72f, 0.30f, 1.0f);
         constexpr float  ValueColumn = 70.0f;
 
-        if (CMaterialOutput* Output = Cast<CMaterialOutput>(Pin))
+        if (FMaterialOutput* Output = PinCast<FMaterialOutput>(Pin))
         {
             const EMaterialInputType Produced = InferOutputPinType(Output);
             ImGui::TextColored(TypeColor, "%s", *FMaterialCompiler::GetHLSLTypeName(Produced));
@@ -1061,7 +1061,7 @@ namespace Lumina
             return;
         }
 
-        CMaterialInput* Input = Cast<CMaterialInput>(Pin);
+        FMaterialInput* Input = PinCast<FMaterialInput>(Pin);
         if (Input == nullptr)
         {
             Super::DrawPinTooltip(Pin);
@@ -1090,7 +1090,7 @@ namespace Lumina
         ImGui::TextColored(bWidthDiffers ? MismatchColor : TypeColor, "%s",
             *FMaterialCompiler::GetHLSLTypeName(Incoming));
 
-        CMaterialOutput* SourcePin = ResolveOutputThroughReroutes(Input->GetConnection<CMaterialOutput>(0));
+        FMaterialOutput* SourcePin = ResolveOutputThroughReroutes(Input->GetConnection<FMaterialOutput>(0));
         if (SourcePin != nullptr && SourcePin->GetOwningNode() != nullptr)
         {
             ImGui::SameLine();

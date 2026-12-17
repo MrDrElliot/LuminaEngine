@@ -1,7 +1,6 @@
 #pragma once
 
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
-#include "ParticlePin.generated.h"
 
 namespace Lumina
 {
@@ -13,11 +12,13 @@ namespace Lumina
         Float4,
     };
 
-    REFLECT()
-    class CParticleInput : public CEdNodeGraphPin
+    class FParticleInput : public FEdNodeGraphPin
     {
-        GENERATED_BODY()
     public:
+
+        static const void* StaticPinKind();
+        const void* GetPinKind() const override { return StaticPinKind(); }
+
 
         void SetPinType(EParticlePinType InType) { PinType = InType; }
         EParticlePinType GetPinType() const { return PinType; }
@@ -36,11 +37,13 @@ namespace Lumina
         FVector4         InitialDefault = FVector4(0.0f);
     };
 
-    REFLECT()
-    class CParticleOutput : public CEdNodeGraphPin
+    class FParticleOutput : public FEdNodeGraphPin
     {
-        GENERATED_BODY()
     public:
+
+        static const void* StaticPinKind();
+        const void* GetPinKind() const override { return StaticPinKind(); }
+
 
         void SetPinType(EParticlePinType InType) { PinType = InType; }
         EParticlePinType GetPinType() const { return PinType; }

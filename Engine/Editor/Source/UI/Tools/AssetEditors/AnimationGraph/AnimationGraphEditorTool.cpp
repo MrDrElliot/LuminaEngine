@@ -390,7 +390,7 @@ namespace Lumina
             }
         });
 
-        Graph->SetLinkSelectedCallback([this](CEdNodeGraphPin* PinA, CEdNodeGraphPin* PinB)
+        Graph->SetLinkSelectedCallback([this](FEdNodeGraphPin* PinA, FEdNodeGraphPin* PinB)
         {
             // No single link selected -> drop a previously inspected transition.
             if (PinA == nullptr || PinB == nullptr)
@@ -404,8 +404,8 @@ namespace Lumina
             }
 
             // Links arrive as input pin then connected output pin, but stay order agnostic anyway.
-            CEdNodeGraphPin* InPin  = PinA->bInputPin ? PinA : PinB;
-            CEdNodeGraphPin* OutPin = PinA->bInputPin ? PinB : PinA;
+            FEdNodeGraphPin* InPin  = PinA->bInputPin ? PinA : PinB;
+            FEdNodeGraphPin* OutPin = PinA->bInputPin ? PinB : PinA;
 
             CEdGraphNode* ToNode   = InPin->GetOwningNode();
             CEdGraphNode* FromNode = OutPin->GetOwningNode();
@@ -622,9 +622,9 @@ namespace Lumina
     bool FAnimationGraphEditorTool::ReadViewportTarget(FVector3& OutWorldPoint, bool& bOutEditable) const
     {
         const CAnimGraphNode* Node = Cast<CAnimGraphNode>(SelectedNode);
-        CAnimGraphPin* X = nullptr;
-        CAnimGraphPin* Y = nullptr;
-        CAnimGraphPin* Z = nullptr;
+        FAnimGraphPin* X = nullptr;
+        FAnimGraphPin* Y = nullptr;
+        FAnimGraphPin* Z = nullptr;
         if (Node == nullptr || !World.IsValid() || !World->IsValidEntity(MeshEntity) || !Node->GetViewportTargetPins(X, Y, Z))
         {
             return false;
@@ -680,9 +680,9 @@ namespace Lumina
     void FAnimationGraphEditorTool::ApplyGizmoMatrix(const FMatrix4& Matrix)
     {
         CAnimGraphNode* Node = Cast<CAnimGraphNode>(SelectedNode);
-        CAnimGraphPin* X = nullptr;
-        CAnimGraphPin* Y = nullptr;
-        CAnimGraphPin* Z = nullptr;
+        FAnimGraphPin* X = nullptr;
+        FAnimGraphPin* Y = nullptr;
+        FAnimGraphPin* Z = nullptr;
         if (Node == nullptr || !World->IsValidEntity(MeshEntity) || !Node->GetViewportTargetPins(X, Y, Z))
         {
             return;
@@ -1220,10 +1220,10 @@ namespace Lumina
             // An input shows its value in its own editor, so only outputs get one beside the pin.
             for (const auto& [Pin, Reg] : DebugView.PinRegisters)
             {
-                const CAnimGraphPin* AnimPin = Cast<CAnimGraphPin>(Pin);
+                const FAnimGraphPin* AnimPin = PinCast<FAnimGraphPin>(Pin);
                 if (AnimPin != nullptr && !AnimPin->bInputPin && AnimPin->GetPinType() == EAnimPinType::Value && Reg < DebugView.Scalars.Num())
                 {
-                    DebugPinValues[const_cast<CEdNodeGraphPin*>(Pin)] = Format("{:.2f}", DebugView.Scalars[Reg]);
+                    DebugPinValues[const_cast<FEdNodeGraphPin*>(Pin)] = Format("{:.2f}", DebugView.Scalars[Reg]);
                 }
             }
 
@@ -1261,7 +1261,7 @@ namespace Lumina
         DebugView.Histories.RemoveAll([this](const auto& Pair) { return !DebugView.PinRegisters.Contains(Pair.Key); });
         for (const auto& [Pin, Reg] : DebugView.PinRegisters)
         {
-            const CAnimGraphPin* AnimPin = Cast<CAnimGraphPin>(Pin);
+            const FAnimGraphPin* AnimPin = PinCast<FAnimGraphPin>(Pin);
             if (AnimPin == nullptr || AnimPin->bInputPin || AnimPin->GetPinType() != EAnimPinType::Value || Reg >= DebugView.Scalars.Num())
             {
                 continue;
@@ -1547,7 +1547,7 @@ namespace Lumina
     }
 
     // An axis named like a scalar on the parameter struct is almost always meant to be driven by it.
-    void FAnimationGraphEditorTool::WireAxisParameter(FName AxisName, CEdNodeGraphPin* AxisPin, ImVec2 ScreenPos)
+    void FAnimationGraphEditorTool::WireAxisParameter(FName AxisName, FEdNodeGraphPin* AxisPin, ImVec2 ScreenPos)
     {
         CAnimationGraph* Graph = Cast<CAnimationGraph>(Asset.Get());
         CStruct* ParameterStruct = Graph != nullptr ? Graph->GetParameterStruct() : nullptr;

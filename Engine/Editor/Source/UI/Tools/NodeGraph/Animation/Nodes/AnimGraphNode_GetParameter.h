@@ -26,6 +26,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Parameter")
         float DefaultValue = 0.0f;
 
-        CAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
     };
 }

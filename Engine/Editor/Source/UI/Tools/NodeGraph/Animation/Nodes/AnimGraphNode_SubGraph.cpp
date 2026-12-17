@@ -47,7 +47,7 @@ namespace Lumina
         PoseOutPin = CreateAnimPin("Result", ENodePinDirection::Output, EAnimPinType::Pose);
         for (const SAnimSubGraphPin& Pin : Pins)
         {
-            CAnimGraphPin* Input = CreateAnimPin(Pin.Name.ToString(), ENodePinDirection::Input,
+            FAnimGraphPin* Input = CreateAnimPin(Pin.Name.ToString(), ENodePinDirection::Input,
                 Pin.bPose ? EAnimPinType::Pose : EAnimPinType::Value, Pin.Default);
             if (!Pin.bPose)
             {

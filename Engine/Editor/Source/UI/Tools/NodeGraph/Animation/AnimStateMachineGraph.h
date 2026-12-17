@@ -52,9 +52,9 @@ namespace Lumina
         const TVector<TStrongObjectPtr<CAnimStateTransition>>& GetTransitions() const { return Transitions; }
 
         bool DrawCustomNode(CEdGraphNode* Node) override;
-        void GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
-        void DrawGraphOverlay(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links) override;
-        void DrawLinkTooltip(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin) override;
+        void GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
+        void DrawGraphOverlay(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links) override;
+        void DrawLinkTooltip(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin) override;
 
         /** Transition data behind each State -> State wire. Reconciled in ValidateGraph. */
         PROPERTY(Hidden)

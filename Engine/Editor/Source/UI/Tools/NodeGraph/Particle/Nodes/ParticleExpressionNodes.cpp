@@ -13,7 +13,7 @@ namespace Lumina
 
     void CParticleExpression_ConstantFloat::BuildNode()
     {
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Value", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Value", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -24,7 +24,7 @@ namespace Lumina
 
     void CParticleExpression_ConstantFloat3::BuildNode()
     {
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Value", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Value", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float3);
     }
 
@@ -36,7 +36,7 @@ namespace Lumina
 
     void CParticleExpression_ConstantFloat4::BuildNode()
     {
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Value", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Value", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float4);
     }
 
@@ -48,13 +48,13 @@ namespace Lumina
 
     void CParticleExpression_BinaryOp::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float);
 
-        B = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "B", ENodePinDirection::Input));
+        B = PinCast<FParticleInput>(CreatePin<FParticleInput>("B", ENodePinDirection::Input));
         B->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -77,16 +77,16 @@ namespace Lumina
 
     void CParticleExpression_Lerp::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float);
 
-        B = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "B", ENodePinDirection::Input));
+        B = PinCast<FParticleInput>(CreatePin<FParticleInput>("B", ENodePinDirection::Input));
         B->SetPinType(EParticlePinType::Float);
 
-        Alpha = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "Alpha", ENodePinDirection::Input));
+        Alpha = PinCast<FParticleInput>(CreatePin<FParticleInput>("Alpha", ENodePinDirection::Input));
         Alpha->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -111,10 +111,10 @@ namespace Lumina
 
     void CParticleExpression_Saturate::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -131,10 +131,10 @@ namespace Lumina
 
     void CParticleExpression_Sin::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -151,10 +151,10 @@ namespace Lumina
 
     void CParticleExpression_Cos::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float);
     }
 
@@ -171,10 +171,10 @@ namespace Lumina
 
     void CParticleExpression_Normalize::BuildNode()
     {
-        A = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "A", ENodePinDirection::Input));
+        A = PinCast<FParticleInput>(CreatePin<FParticleInput>("A", ENodePinDirection::Input));
         A->SetPinType(EParticlePinType::Float3);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float3);
     }
 
@@ -192,16 +192,16 @@ namespace Lumina
 
     void CParticleExpression_MakeFloat3::BuildNode()
     {
-        X = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "X", ENodePinDirection::Input));
+        X = PinCast<FParticleInput>(CreatePin<FParticleInput>("X", ENodePinDirection::Input));
         X->SetPinType(EParticlePinType::Float);
 
-        Y = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "Y", ENodePinDirection::Input));
+        Y = PinCast<FParticleInput>(CreatePin<FParticleInput>("Y", ENodePinDirection::Input));
         Y->SetPinType(EParticlePinType::Float);
 
-        Z = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "Z", ENodePinDirection::Input));
+        Z = PinCast<FParticleInput>(CreatePin<FParticleInput>("Z", ENodePinDirection::Input));
         Z->SetPinType(EParticlePinType::Float);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float3);
     }
 
@@ -220,20 +220,20 @@ namespace Lumina
 
     void CParticleExpression_MakeFloat4::BuildNode()
     {
-        X = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "X", ENodePinDirection::Input));
+        X = PinCast<FParticleInput>(CreatePin<FParticleInput>("X", ENodePinDirection::Input));
         X->SetPinType(EParticlePinType::Float);
 
-        Y = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "Y", ENodePinDirection::Input));
+        Y = PinCast<FParticleInput>(CreatePin<FParticleInput>("Y", ENodePinDirection::Input));
         Y->SetPinType(EParticlePinType::Float);
 
-        Z = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "Z", ENodePinDirection::Input));
+        Z = PinCast<FParticleInput>(CreatePin<FParticleInput>("Z", ENodePinDirection::Input));
         Z->SetPinType(EParticlePinType::Float);
 
-        W = Cast<CParticleInput>(CreatePin(CParticleInput::StaticClass(), "W", ENodePinDirection::Input));
+        W = PinCast<FParticleInput>(CreatePin<FParticleInput>("W", ENodePinDirection::Input));
         W->SetPinType(EParticlePinType::Float);
         W->SetDefaultFloat(1.0f);
 
-        Output = Cast<CParticleOutput>(CreatePin(CParticleOutput::StaticClass(), "Result", ENodePinDirection::Output));
+        Output = PinCast<FParticleOutput>(CreatePin<FParticleOutput>("Result", ENodePinDirection::Output));
         Output->SetPinType(EParticlePinType::Float4);
     }
 

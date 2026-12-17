@@ -55,6 +55,6 @@ namespace Lumina
         PROPERTY(Hidden)
         TStrongObjectPtr<CAnimStateMachineGraph> StateMachineGraph;
 
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

@@ -39,17 +39,17 @@ namespace Lumina
         uint32 GetNodeTitleColor() const override { return IM_COL32(60, 110, 70, 255); }
 
         // The saved per-node override if one exists, else the pin's builtin DefaultValue.
-        float GetValuePinDefault(const CAnimGraphPin* Pin) const;
-        void  SetValuePinDefault(const CAnimGraphPin* Pin, float Value);
+        float GetValuePinDefault(const FAnimGraphPin* Pin) const;
+        void  SetValuePinDefault(const FAnimGraphPin* Pin, float Value);
 
         // A value input's live value when something runs the graph, else the default it compiles to.
-        float ReadValueInput(const CAnimGraphPin* Pin, const FAnimGraphDebugView* View) const;
+        float ReadValueInput(const FAnimGraphPin* Pin, const FAnimGraphDebugView* View) const;
 
         // Share of this node's own weight a pose input passes on, read from live alphas. All of it by default.
-        virtual float GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const { return 1.0f; }
+        virtual float GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const { return 1.0f; }
 
         // The value inputs holding a component-space point the preview viewport shows and drags. False when the node has none.
-        virtual bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const { return false; }
+        virtual bool GetViewportTargetPins(FAnimGraphPin*& OutX, FAnimGraphPin*& OutY, FAnimGraphPin*& OutZ) const { return false; }
 
         // A picture under the pins, opened from the node's chevron. View is null when nothing runs the graph.
         virtual bool HasPreview() const;
@@ -61,32 +61,32 @@ namespace Lumina
 
     protected:
 
-        const CAnimGraphPin* FindFirstValueOutput() const;
+        const FAnimGraphPin* FindFirstValueOutput() const;
 
-        // Creates a typed animation pin already cast to CAnimGraphPin.
-        CAnimGraphPin* CreateAnimPin(const FString& Name, ENodePinDirection Direction, EAnimPinType Type, float DefaultValue = 0.0f);
+        // Creates a typed animation pin already cast to FAnimGraphPin.
+        FAnimGraphPin* CreateAnimPin(const FString& Name, ENodePinDirection Direction, EAnimPinType Type, float DefaultValue = 0.0f);
 
         // Binds an inline DragFloat that edits the node's saved default for the pin.
-        void BindFloatPinEditor(CAnimGraphPin* Pin, float Speed = 0.01f, const char* Format = "%.2f");
+        void BindFloatPinEditor(FAnimGraphPin* Pin, float Speed = 0.01f, const char* Format = "%.2f");
 
         // Items are the enum's display names in value order, and the backing property stays the source of truth.
-        void BindEnumPinEditor(CAnimGraphPin* Pin, const TVector<const char*>& Items,
+        void BindEnumPinEditor(FAnimGraphPin* Pin, const TVector<const char*>& Items,
                                const TFunction<int()>& Get, const TFunction<void(int)>& Set);
 
         // Marks the owning asset package dirty after an inline edit completes.
         void MarkGraphDirty();
 
         // Emits a bind-pose RefPose when the pin is unconnected.
-        static uint16 ResolvePoseInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
+        static uint16 ResolvePoseInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
 
         // Emits a LoadConst of the pin's DefaultValue when the pin is unconnected.
-        static uint16 ResolveValueInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
+        static uint16 ResolveValueInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
 
         // Object register feeding InputPin, or Constants::kIndexNone when the pin is unconnected.
-        static int32 ResolveObjectInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
+        static int32 ResolveObjectInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler);
 
         // ResolveValueInput reshaped by Easing, for the nodes that expose an alpha pin.
-        static uint16 ResolveAlphaInput(CEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler,
+        static uint16 ResolveAlphaInput(FEdNodeGraphPin* InputPin, FAnimationGraphCompiler& Compiler,
             EAnimAlphaEasing Easing);
     };
 }

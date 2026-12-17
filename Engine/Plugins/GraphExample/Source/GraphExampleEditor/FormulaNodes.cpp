@@ -7,7 +7,7 @@
 
 namespace Lumina
 {
-    void FFormulaEmitter::EmitInput(CEdNodeGraphPin* Input)
+    void FFormulaEmitter::EmitInput(FEdNodeGraphPin* Input)
     {
         CEdGraphNode* Owner = Input->GetOwningNode();
         CFormulaNode* Source = Input->HasConnection() ? Cast<CFormulaNode>(Input->GetConnection(0)->GetOwningNode()) : nullptr;
@@ -56,14 +56,14 @@ namespace Lumina
 
     void CFormulaNode_Select::Emit(FFormulaEmitter& Emitter)
     {
-        for (const TStrongObjectPtr<CEdNodeGraphPin>& Input : GetInputPins())
+        for (const TUniquePtr<FEdNodeGraphPin>& Input : GetInputPins())
         {
             Emitter.EmitInput(Input.Get());
         }
         Emitter.Steps.Add({ EFormulaOp::Select });
 
-        const CEdNodeGraphPin* True  = GetInputPins()[1].Get();
-        const CEdNodeGraphPin* False = GetInputPins()[2].Get();
+        const FEdNodeGraphPin* True  = GetInputPins()[1].Get();
+        const FEdNodeGraphPin* False = GetInputPins()[2].Get();
         if (True->HasConnection() && False->HasConnection() && True->GetConnection(0) == False->GetConnection(0))
         {
             AddWarning({ "Same Choices", "If True and If False read the same value, so the condition changes nothing.", this });

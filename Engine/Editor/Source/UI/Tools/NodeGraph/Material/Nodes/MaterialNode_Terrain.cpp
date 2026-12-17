@@ -37,7 +37,7 @@ namespace Lumina
         for (int32 Index = 0; Index < 8; ++Index)
         {
             const FString Name = Format("Layer{}", Index);
-            CMaterialInput* Layer = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), Name, ENodePinDirection::Input));
+            FMaterialInput* Layer = PinCast<FMaterialInput>(CreatePin<FMaterialInput>(Name, ENodePinDirection::Input));
             Layer->SetPinName(Name);
             Layer->SetInputType(EMaterialInputType::Float3);
             Layer->SetComponentMask(EComponentMask::RGB);

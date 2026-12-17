@@ -27,7 +27,7 @@ namespace Lumina
     class CBlendSpace;
     class CEdGraphNode;
     class CEdNodeGraph;
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
     class CStruct;
     class CWorld;
     struct FAnimGraphVMState;
@@ -136,7 +136,7 @@ namespace Lumina
 
         void SpawnClipPlayerNode(CAnimation* Clip, ImVec2 ScreenPos);
         void SpawnBlendSpaceNode(CBlendSpace* BlendSpace, ImVec2 ScreenPos);
-        void WireAxisParameter(FName AxisName, CEdNodeGraphPin* AxisPin, ImVec2 ScreenPos);
+        void WireAxisParameter(FName AxisName, FEdNodeGraphPin* AxisPin, ImVec2 ScreenPos);
         void FinishSpawnedNode(CEdGraphNode* Node, ImVec2 ScreenPos);
 
         TStrongObjectPtr<CAnimationGraphNodeGraph>                      NodeGraph;
@@ -178,7 +178,7 @@ namespace Lumina
         float                                                           DebugTransitionWeight = 0.0f;
 
         // Members so the pointers handed to FGraphDebugContext stay valid through the draw.
-        THashMap<CEdNodeGraphPin*, FString>                             DebugPinValues;
+        THashMap<FEdNodeGraphPin*, FString>                             DebugPinValues;
         THashSet<const CEdGraphNode*>                                   DebugActiveNodes;
 
         TVector<FClipEntry>                                             ClipEntries;

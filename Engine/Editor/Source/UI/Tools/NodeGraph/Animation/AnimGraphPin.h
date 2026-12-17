@@ -2,7 +2,6 @@
 
 #include "Containers/Function.h"
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
-#include "AnimGraphPin.generated.h"
 
 namespace Lumina
 {
@@ -18,11 +17,13 @@ namespace Lumina
     FName GetAnimPinTypeName(EAnimPinType Type);
 
     // Typed pin for the animation node graph, connectable only to the same EAnimPinType.
-    REFLECT()
-    class CAnimGraphPin : public CEdNodeGraphPin
+    class FAnimGraphPin : public FEdNodeGraphPin
     {
-        GENERATED_BODY()
     public:
+
+        static const void* StaticPinKind();
+        const void* GetPinKind() const override { return StaticPinKind(); }
+
 
         void SetPinType(EAnimPinType InType) { PinType = InType; SetSchemaType(GetAnimPinTypeName(InType)); }
         EAnimPinType GetPinType() const { return PinType; }

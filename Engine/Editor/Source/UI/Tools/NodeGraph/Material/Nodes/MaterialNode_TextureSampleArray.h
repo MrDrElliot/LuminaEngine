@@ -39,7 +39,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Parameter")
         FName ParameterName;
 
-        CMaterialInput* UV    = nullptr;
-        CMaterialInput* Slice = nullptr;
+        FMaterialInput* UV    = nullptr;
+        FMaterialInput* Slice = nullptr;
     };
 }

@@ -19,7 +19,7 @@ namespace Lumina
      */
     struct FMaterialGraphSchema : public FEdGraphSchema
     {
-        bool CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To, FString* OutReason = nullptr) const override;
+        bool CanCreateConnection(FEdNodeGraphPin* From, FEdNodeGraphPin* To, FString* OutReason = nullptr) const override;
     };
 
     const FMaterialGraphSchema& GetMaterialGraphSchema();

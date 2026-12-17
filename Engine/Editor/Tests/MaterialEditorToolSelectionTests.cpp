@@ -96,7 +96,7 @@ TEST(MaterialEditorTool, AutoCompileTracksTheGraphFeedingTheOutput)
     THashSet<CEdGraphNode*> Contributing;
     Graph->CollectContributingNodes(Contributing);
     ASSERT_EQ(Contributing.Num(), 1);
-    CEdNodeGraphPin* OutputInput = NodeGraphOps::FindPin(*Contributing.begin(), "Roughness", ENodePinDirection::Input);
+    FEdNodeGraphPin* OutputInput = NodeGraphOps::FindPin(*Contributing.begin(), "Roughness", ENodePinDirection::Input);
     ASSERT_NE(OutputInput, nullptr);
 
     CClass* ConstantClass = FindObject<CClass>(FName("CMaterialExpression_ConstantFloat"));
@@ -104,7 +104,7 @@ TEST(MaterialEditorTool, AutoCompileTracksTheGraphFeedingTheOutput)
     CEdGraphNode* Constant = Graph->CreateNode(ConstantClass);
     ASSERT_NE(Constant, nullptr);
     ASSERT_FALSE(Constant->GetOutputPins().IsEmpty());
-    CEdNodeGraphPin* ConstantOutput = Constant->GetOutputPins()[0].Get();
+    FEdNodeGraphPin* ConstantOutput = Constant->GetOutputPins()[0].Get();
     FProperty* Value = ConstantClass->GetProperty("Value");
     ASSERT_NE(Value, nullptr);
 

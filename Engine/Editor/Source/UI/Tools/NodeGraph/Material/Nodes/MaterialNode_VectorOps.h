@@ -18,7 +18,7 @@ namespace Lumina
         void* GetNodeDefaultValue() override { return nullptr; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* InputPin = nullptr;
+        FMaterialInput* InputPin = nullptr;
 
         PROPERTY(Editable) bool R = true;
         PROPERTY(Editable) bool G = true;
@@ -37,8 +37,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Concatenates the channels of A and B into a wider vector (max 4)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* InputA = nullptr;
-        CMaterialInput* InputB = nullptr;
+        FMaterialInput* InputA = nullptr;
+        FMaterialInput* InputB = nullptr;
     };
 
     REFLECT()
@@ -52,8 +52,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Combines two scalars into a float2 (R, G)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* R = nullptr;
-        CMaterialInput* G = nullptr;
+        FMaterialInput* R = nullptr;
+        FMaterialInput* G = nullptr;
     };
 
     REFLECT()
@@ -67,9 +67,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Combines three scalars into a float3 (R, G, B)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* R = nullptr;
-        CMaterialInput* G = nullptr;
-        CMaterialInput* B = nullptr;
+        FMaterialInput* R = nullptr;
+        FMaterialInput* G = nullptr;
+        FMaterialInput* B = nullptr;
     };
 
     REFLECT()
@@ -83,10 +83,10 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Combines four scalars into a float4 (R, G, B, A)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* R = nullptr;
-        CMaterialInput* G = nullptr;
-        CMaterialInput* B = nullptr;
-        CMaterialInput* A = nullptr;
+        FMaterialInput* R = nullptr;
+        FMaterialInput* G = nullptr;
+        FMaterialInput* B = nullptr;
+        FMaterialInput* A = nullptr;
     };
 
     REFLECT()
@@ -100,9 +100,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Splits a float2 into its R and G scalar components."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* InputPin = nullptr;
-        CMaterialOutput* R = nullptr;
-        CMaterialOutput* G = nullptr;
+        FMaterialInput* InputPin = nullptr;
+        FMaterialOutput* R = nullptr;
+        FMaterialOutput* G = nullptr;
     };
 
     REFLECT()
@@ -115,7 +115,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Splits a float3 into its R, G and B scalar components."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialOutput* B = nullptr;
+        FMaterialOutput* B = nullptr;
     };
 
     REFLECT()
@@ -128,7 +128,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Splits a float4 into its R, G, B and A scalar components."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialOutput* A = nullptr;
+        FMaterialOutput* A = nullptr;
     };
 
     REFLECT()
@@ -207,8 +207,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Reflects incident vector I across normal N. Result direction is I - 2*dot(N,I)*N."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* I = nullptr;
-        CMaterialInput* N = nullptr;
+        FMaterialInput* I = nullptr;
+        FMaterialInput* N = nullptr;
     };
 
     REFLECT()
@@ -222,9 +222,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Snell-law refraction of I through normal N at relative IOR Eta."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* I = nullptr;
-        CMaterialInput* N = nullptr;
-        CMaterialInput* Eta = nullptr;
+        FMaterialInput* I = nullptr;
+        FMaterialInput* N = nullptr;
+        FMaterialInput* Eta = nullptr;
     };
 
     REFLECT()
@@ -238,10 +238,10 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Rotates Position around Axis by Angle (radians) using Rodrigues' formula."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Position = nullptr;
-        CMaterialInput* Axis = nullptr;
-        CMaterialInput* Angle = nullptr;
-        CMaterialInput* Pivot = nullptr;
+        FMaterialInput* Position = nullptr;
+        FMaterialInput* Axis = nullptr;
+        FMaterialInput* Angle = nullptr;
+        FMaterialInput* Pivot = nullptr;
     };
 
     REFLECT()
@@ -263,7 +263,7 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Position = nullptr;
+        FMaterialInput* Position = nullptr;
 
         PROPERTY(Editable, Category = "Transform")
         EMaterialCoordinateSpace SourceSpace = EMaterialCoordinateSpace::World;

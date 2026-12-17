@@ -43,7 +43,7 @@ namespace Lumina
         int32 Index = 0;
         for (const char* Expr : Exprs)
         {
-            CParticleOutput* Output = Index < Outputs.Num() ? Cast<CParticleOutput>(Outputs[Index].Get()) : nullptr;
+            FParticleOutput* Output = Index < Outputs.Num() ? PinCast<FParticleOutput>(Outputs[Index].Get()) : nullptr;
             if (Output != nullptr)
             {
                 Output->ResolvedVar = Node->GetNodeFullName() + "_" + *Format("{}", Index);
@@ -107,7 +107,7 @@ namespace Lumina
     void CParticleNode_Parameter::GenerateDefinition(FParticleCompiler& Compiler)
     {
         // The details panel can change the type after the pins were built, so the output follows it here.
-        CParticleOutput* Output = Cast<CParticleOutput>(GetOutputPins()[0].Get());
+        FParticleOutput* Output = PinCast<FParticleOutput>(GetOutputPins()[0].Get());
         Output->SetPinType(FParticleCompiler::TypeOfWidth((int32)ParticleParamComponents(Value.Type)));
         const FString Read = Compiler.Param("Value", Value);
         BindOutputs(Compiler, this, { *Read });
@@ -122,8 +122,8 @@ namespace Lumina
 
     void CParticleNode_Random::GenerateDefinition(FParticleCompiler& Compiler)
     {
-        const FString Min  = FParticleCompiler::Coerce(Compiler.GetInputValue(Cast<CParticleInput>(GetInputPins()[0].Get())), EParticlePinType::Float);
-        const FString Max  = FParticleCompiler::Coerce(Compiler.GetInputValue(Cast<CParticleInput>(GetInputPins()[1].Get())), EParticlePinType::Float);
+        const FString Min  = FParticleCompiler::Coerce(Compiler.GetInputValue(PinCast<FParticleInput>(GetInputPins()[0].Get())), EParticlePinType::Float);
+        const FString Max  = FParticleCompiler::Coerce(Compiler.GetInputValue(PinCast<FParticleInput>(GetInputPins()[1].Get())), EParticlePinType::Float);
         const uint32  Salt = (uint32)GetNodeID() * 2654435761u;
 
         FString Unit;
@@ -169,7 +169,7 @@ namespace Lumina
     void CParticleNode_ArrayElement::GenerateDefinition(FParticleCompiler& Compiler)
     {
         const FString Array = Compiler.ArrayInput(ArrayName);
-        const FString Index = FParticleCompiler::Coerce(Compiler.GetInputValue(Cast<CParticleInput>(GetInputPins()[0].Get())), EParticlePinType::Float);
+        const FString Index = FParticleCompiler::Coerce(Compiler.GetInputValue(PinCast<FParticleInput>(GetInputPins()[0].Get())), EParticlePinType::Float);
         const FString Value = "ArrayAt(" + Array + ", (uint)max(" + Index + ", 0.0))";
         const FString Count = "(float)ArrayCount(" + Array + ")";
         BindOutputs(Compiler, this, { *Value, *Count });
@@ -184,7 +184,7 @@ namespace Lumina
 
     void CParticleNode_SampleGrid::GenerateDefinition(FParticleCompiler& Compiler)
     {
-        CParticleInput* PositionPin = Cast<CParticleInput>(GetInputPins()[0].Get());
+        FParticleInput* PositionPin = PinCast<FParticleInput>(GetInputPins()[0].Get());
         const FString Position = PositionPin->HasConnection()
             ? FParticleCompiler::Coerce(Compiler.GetInputValue(PositionPin), EParticlePinType::Float3)
             : FString(IsOnCell(Compiler.GetContext()) ? "WorldPos" : "P.Position");
@@ -412,7 +412,7 @@ namespace Lumina
         for (int32 Index = 0; Index < Formula->Inputs.Num() && Index < Inputs.Num(); ++Index)
         {
             const FMaterialFormulaPin& Spec = Formula->Inputs[Index];
-            CParticleInput* Pin = Cast<CParticleInput>(Inputs[Index].Get());
+            FParticleInput* Pin = PinCast<FParticleInput>(Inputs[Index].Get());
 
             FString Expr;
             int32   Width = 1;
@@ -446,7 +446,7 @@ namespace Lumina
         const auto& Outputs = GetOutputPins();
         auto Bind = [&](int32 Index, const FString& Var, int32 Width)
         {
-            if (CParticleOutput* Output = Outputs.IsValidIndex(Index) ? Cast<CParticleOutput>(Outputs[Index].Get()) : nullptr)
+            if (FParticleOutput* Output = Outputs.IsValidIndex(Index) ? PinCast<FParticleOutput>(Outputs[Index].Get()) : nullptr)
             {
                 Output->ResolvedVar = Var;
                 Output->SetPinType(FParticleCompiler::TypeOfWidth(Width == 0 ? SharedWidth : Width));
@@ -477,7 +477,7 @@ namespace Lumina
         const auto& Inputs = GetInputPins();
         for (int32 Index = 0; Index < Inputs.Num(); ++Index)
         {
-            CParticleInput* Pin = Cast<CParticleInput>(Inputs[Index].Get());
+            FParticleInput* Pin = PinCast<FParticleInput>(Inputs[Index].Get());
             const FString Read = FParticleCompiler::Coerce(Compiler.GetInputValue(Pin), Pin->GetPinType());
             Compiler.EmitCurrent("const " + FParticleCompiler::TypeName(Pin->GetPinType()) + " " + InputVar(Index) + " = " + Read + ";");
         }

@@ -15,10 +15,10 @@ TEST(GraphEditor, ExecutionPinsRejectDataLinks)
     TStrongObjectPtr<CEdNodeGraph> Graph = NewObject<CEdNodeGraph>(Package, "Graph");
     CEdGraphNode* Source = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* Target = Graph->CreateNode(CEdGraphNode::StaticClass());
-    CEdNodeGraphPin* ExecutionOutput = Source->CreateExecutionPin("Then", ENodePinDirection::Output);
-    CEdNodeGraphPin* ExecutionInput = Target->CreateExecutionPin("Execute", ENodePinDirection::Input);
-    CEdNodeGraphPin* DataOutput = Source->CreatePin(CEdNodeGraphPin::StaticClass(), "Value", ENodePinDirection::Output);
-    CEdNodeGraphPin* DataInput = Target->CreatePin(CEdNodeGraphPin::StaticClass(), "Value", ENodePinDirection::Input);
+    FEdNodeGraphPin* ExecutionOutput = Source->CreateExecutionPin("Then", ENodePinDirection::Output);
+    FEdNodeGraphPin* ExecutionInput = Target->CreateExecutionPin("Execute", ENodePinDirection::Input);
+    FEdNodeGraphPin* DataOutput = Source->CreatePin<FEdNodeGraphPin>("Value", ENodePinDirection::Output);
+    FEdNodeGraphPin* DataInput = Target->CreatePin<FEdNodeGraphPin>("Value", ENodePinDirection::Input);
 
     EXPECT_EQ(ExecutionOutput->GetPinShape(), EGraphPinShape::Execution);
     EXPECT_FALSE(Graph->ConnectPins(ExecutionOutput, DataInput));

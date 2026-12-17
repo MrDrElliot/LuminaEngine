@@ -15,7 +15,7 @@ namespace Lumina
         False = MakeIn(this, "False");
     }
 
-    CEdNodeGraphPin* CMaterialExpression_StaticSwitch::GetRerouteSourcePin() const
+    FEdNodeGraphPin* CMaterialExpression_StaticSwitch::GetRerouteSourcePin() const
     {
         return bResolvedValue ? True : False;
     }

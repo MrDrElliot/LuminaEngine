@@ -10,7 +10,7 @@ namespace Lumina
         FAnimGraphSchema();
 
         // Honors bAllowMultipleConnections so the State Machine's States pin can collect every state.
-        bool AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const override;
+        bool AllowsMultipleConnections(FEdNodeGraphPin* InputPin) const override;
     };
 
     const FAnimGraphSchema& GetAnimGraphSchema();

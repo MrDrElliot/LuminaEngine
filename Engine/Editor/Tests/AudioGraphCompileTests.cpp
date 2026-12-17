@@ -38,9 +38,9 @@ TEST(AudioGraphCompile, TriggerPinsUseExecutionArrows)
     CEdGraphNode* Player = Graph->CreateNode(CAudioNode_WavePlayer::StaticClass());
     ASSERT_NE(Player, nullptr);
 
-    CEdNodeGraphPin* TriggerOutput = OnPlay->GetOutputPins()[0].Get();
-    CEdNodeGraphPin* TriggerInput = Player->GetInputPins()[1].Get();
-    CEdNodeGraphPin* DataInput = Player->GetInputPins()[0].Get();
+    FEdNodeGraphPin* TriggerOutput = OnPlay->GetOutputPins()[0].Get();
+    FEdNodeGraphPin* TriggerInput = Player->GetInputPins()[1].Get();
+    FEdNodeGraphPin* DataInput = Player->GetInputPins()[0].Get();
 
     EXPECT_TRUE(TriggerOutput->IsExecutionPin());
     EXPECT_EQ(TriggerOutput->GetPinShape(), EGraphPinShape::Execution);

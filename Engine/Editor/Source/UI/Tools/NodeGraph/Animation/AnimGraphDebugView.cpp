@@ -18,7 +18,7 @@ namespace Lumina
     static constexpr int32 kCurveSamples   = 48;
     static constexpr int32 kMaxClipCurves  = 4;
 
-    TOptional<float> FAnimGraphDebugView::ReadPin(const CEdNodeGraphPin* Pin) const
+    TOptional<float> FAnimGraphDebugView::ReadPin(const FEdNodeGraphPin* Pin) const
     {
         if (!bLive || Pin == nullptr)
         {
@@ -48,7 +48,7 @@ namespace Lumina
         return Scalars[(*It)];
     }
 
-    const FAnimValueHistory* FAnimGraphDebugView::FindHistory(const CEdNodeGraphPin* Pin) const
+    const FAnimValueHistory* FAnimGraphDebugView::FindHistory(const FEdNodeGraphPin* Pin) const
     {
         auto It = Histories.Find(Pin);
         return It != nullptr ? &(*It) : nullptr;

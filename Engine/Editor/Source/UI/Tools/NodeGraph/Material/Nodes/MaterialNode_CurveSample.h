@@ -25,6 +25,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Curve")
         TStrongObjectPtr<CCurveAsset> Curve;
 
-        CMaterialInput* Time = nullptr;
+        FMaterialInput* Time = nullptr;
     };
 }

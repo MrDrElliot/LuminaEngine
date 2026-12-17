@@ -11,27 +11,27 @@ namespace Lumina
     namespace
     {
         // Float for a non-material pin, the permissive answer that keeps unknown pins connecting freely.
-        EMaterialInputType PinInputType(CEdNodeGraphPin* Pin)
+        EMaterialInputType PinInputType(FEdNodeGraphPin* Pin)
         {
-            if (CMaterialInput* In = Cast<CMaterialInput>(Pin))
+            if (FMaterialInput* In = PinCast<FMaterialInput>(Pin))
             {
                 return In->GetInputType();
             }
-            if (CMaterialOutput* Out = Cast<CMaterialOutput>(Pin))
+            if (FMaterialOutput* Out = PinCast<FMaterialOutput>(Pin))
             {
                 return Out->InputType;
             }
             return EMaterialInputType::Float;
         }
 
-        bool IsRerouteEndpoint(CEdNodeGraphPin* Pin)
+        bool IsRerouteEndpoint(FEdNodeGraphPin* Pin)
         {
             CEdGraphNode* Owner = Pin != nullptr ? Pin->GetOwningNode() : nullptr;
             return Owner != nullptr && Owner->IsUntypedPassthrough();
         }
     }
 
-    bool FMaterialGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To, FString* OutReason) const
+    bool FMaterialGraphSchema::CanCreateConnection(FEdNodeGraphPin* From, FEdNodeGraphPin* To, FString* OutReason) const
     {
         if (!FEdGraphSchema::CanCreateConnection(From, To, OutReason))
         {

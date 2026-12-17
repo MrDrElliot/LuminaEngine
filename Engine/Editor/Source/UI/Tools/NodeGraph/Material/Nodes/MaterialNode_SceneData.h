@@ -91,7 +91,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Samples the scene color render target. Only valid in PostProcess materials. Optional UV input defaults to the screen UV."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -108,7 +108,7 @@ namespace Lumina
         /** When true, returns linear view-space distance; otherwise raw NDC z. */
         PROPERTY(Editable) bool bLinear = true;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -124,7 +124,7 @@ namespace Lumina
 
         PROPERTY(Editable) bool bLinear = true;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -138,7 +138,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Returns the Custom Depth Stencil Value of the nearest custom depth mesh under the pixel, from 0 to 255, and 0 where none is. Only valid in PostProcess materials."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -152,6 +152,6 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Samples the pre-tone-mapping HDR scene color. Useful for custom tonemapping or HDR-aware effects. Only valid in PostProcess materials."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 }

@@ -38,7 +38,7 @@ namespace MCPMaterialToolsTestsInternal
             return Result["structuredContent"]["Id"].AsInt64();
         }
 
-        CEdNodeGraphPin* OutputPin(const char* Name) const
+        FEdNodeGraphPin* OutputPin(const char* Name) const
         {
             return NodeGraphOps::FindPin(MaterialOps::FindOutputNode(Graph()), Name, ENodePinDirection::Input);
         }

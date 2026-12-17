@@ -17,15 +17,15 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        float GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
+        float GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
 
-        CAnimGraphPin* PoseAPin = nullptr;
-        CAnimGraphPin* PoseBPin = nullptr;
+        FAnimGraphPin* PoseAPin = nullptr;
+        FAnimGraphPin* PoseBPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

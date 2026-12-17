@@ -24,11 +24,11 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Position = nullptr;
+        FMaterialInput* Position = nullptr;
 
-        CMaterialOutput* DistanceOut = nullptr;
-        CMaterialOutput* GradientOut = nullptr;
-        CMaterialOutput* ValidOut    = nullptr;
+        FMaterialOutput* DistanceOut = nullptr;
+        FMaterialOutput* GradientOut = nullptr;
+        FMaterialOutput* ValidOut    = nullptr;
     };
 
     /** Cone-traced self-occlusion against the primitive's own field. */
@@ -57,12 +57,12 @@ namespace Lumina
         PROPERTY(Editable, Category = "Quality", ClampMin = "2", ClampMax = "64")
         int32 Steps = 12;
 
-        CMaterialInput* Normal    = nullptr;
-        CMaterialInput* Radius    = nullptr;
-        CMaterialInput* ConeAngle = nullptr;
-        CMaterialInput* Intensity = nullptr;
+        FMaterialInput* Normal    = nullptr;
+        FMaterialInput* Radius    = nullptr;
+        FMaterialInput* ConeAngle = nullptr;
+        FMaterialInput* Intensity = nullptr;
 
-        CMaterialOutput* OcclusionOut = nullptr;
+        FMaterialOutput* OcclusionOut = nullptr;
     };
 
     /** Marches into the mesh along -Normal to measure how thick it is under this pixel. */
@@ -88,10 +88,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Quality", ClampMin = "2", ClampMax = "64")
         int32 Steps = 12;
 
-        CMaterialInput* Normal      = nullptr;
-        CMaterialInput* MaxDistance = nullptr;
+        FMaterialInput* Normal      = nullptr;
+        FMaterialInput* MaxDistance = nullptr;
 
-        CMaterialOutput* ThicknessOut  = nullptr;
-        CMaterialOutput* NormalizedOut = nullptr;
+        FMaterialOutput* ThicknessOut  = nullptr;
+        FMaterialOutput* NormalizedOut = nullptr;
     };
 }

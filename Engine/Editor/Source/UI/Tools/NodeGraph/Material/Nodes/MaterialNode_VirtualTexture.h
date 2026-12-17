@@ -33,10 +33,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Virtual Texture")
         bool bSampleAtObjectOrigin = false;
 
-        CMaterialInput*  Position = nullptr;
-        CMaterialOutput* RGBAOut  = nullptr;
-        CMaterialOutput* RGBOut   = nullptr;
-        CMaterialOutput* AlphaOut = nullptr;
-        CMaterialOutput* ValidOut = nullptr;
+        FMaterialInput*  Position = nullptr;
+        FMaterialOutput* RGBAOut  = nullptr;
+        FMaterialOutput* RGBOut   = nullptr;
+        FMaterialOutput* AlphaOut = nullptr;
+        FMaterialOutput* ValidOut = nullptr;
     };
 }

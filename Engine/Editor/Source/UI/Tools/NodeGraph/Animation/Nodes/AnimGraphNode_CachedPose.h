@@ -25,7 +25,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Cached Pose")
         FName CacheName = "CachedPose";
 
-        CAnimGraphPin* PoseInputPin = nullptr;
+        FAnimGraphPin* PoseInputPin = nullptr;
     };
 
     // Reuses a pose a Save Cached Pose node already evaluated this frame.
@@ -51,6 +51,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Cached Pose")
         FName CacheName = "CachedPose";
 
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 }

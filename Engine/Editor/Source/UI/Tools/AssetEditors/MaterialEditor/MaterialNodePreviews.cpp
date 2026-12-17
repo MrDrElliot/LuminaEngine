@@ -25,7 +25,7 @@ namespace Lumina
 
     bool FPinPreviewMaterial::Launch(CMaterialNodeGraph* Graph, uint32 InPinID)
     {
-        CMaterialOutput* Pin = Cast<CMaterialOutput>(Graph->FindPinByGUID(InPinID));
+        FMaterialOutput* Pin = PinCast<FMaterialOutput>(Graph->FindPinByGUID(InPinID));
         if (Pin == nullptr || Job != nullptr)
         {
             return false;

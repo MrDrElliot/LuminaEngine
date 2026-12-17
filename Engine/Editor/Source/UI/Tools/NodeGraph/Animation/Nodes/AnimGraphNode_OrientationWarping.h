@@ -82,15 +82,15 @@ namespace Lumina
         PROPERTY(Editable, Category = "Orientation Warping", ClampMin = 0.0f, Units = "Seconds")
         float SmoothingHalfLife = 0.15f;
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
 
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* AnglePin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* AnglePin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // The angle a warp node computes, exposed on its own so a blend space can steer by it too.
@@ -128,6 +128,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Movement Angle", ClampMin = 0.0f, Units = "Seconds")
         float SmoothingHalfLife = 0.15f;
 
-        CAnimGraphPin* AngleOutPin = nullptr;
+        FAnimGraphPin* AngleOutPin = nullptr;
     };
 }

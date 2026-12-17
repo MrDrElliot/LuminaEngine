@@ -5,22 +5,28 @@
 
 namespace Lumina
 {
-    FString CMaterialInput::GetPinTypeName() const
+    const void* FMaterialInput::StaticPinKind()
+    {
+        static constexpr uint8 Tag = 0;
+        return &Tag;
+    }
+
+    FString FMaterialInput::GetPinTypeName() const
     {
         return FMaterialCompiler::GetHLSLTypeName(InputType);
     }
 
-    bool CMaterialInput::HasInlineEditor() const
+    bool FMaterialInput::HasInlineEditor() const
     {
         return ShouldDrawEditor() && InputType == EMaterialInputType::Float;
     }
 
-    EGraphPinShape CMaterialInput::GetPinShape() const
+    EGraphPinShape FMaterialInput::GetPinShape() const
     {
         return ShapeFor(InputType, EComponentMask::None);
     }
 
-    EGraphPinShape CMaterialInput::ShapeFor(EMaterialInputType Type, EComponentMask Mask)
+    EGraphPinShape FMaterialInput::ShapeFor(EMaterialInputType Type, EComponentMask Mask)
     {
         if (Type == EMaterialInputType::TextureHandle || Type == EMaterialInputType::Surface)
         {
@@ -43,7 +49,7 @@ namespace Lumina
         }
     }
 
-    void CMaterialInput::DrawPin()
+    void FMaterialInput::DrawPin()
     {
         CMaterialGraphNode* MaterialNode = static_cast<CMaterialGraphNode*>(OwningNode);
         float* NodeValue = MaterialNode->GetPinDefaultValue(Index);

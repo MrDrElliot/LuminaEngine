@@ -20,10 +20,10 @@ namespace Lumina
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
 
-        CAnimGraphPin* PoseInputPin = nullptr;
-        CAnimGraphPin* RequestPin = nullptr;
-        CAnimGraphPin* DurationPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* PoseInputPin = nullptr;
+        FAnimGraphPin* RequestPin = nullptr;
+        FAnimGraphPin* DurationPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 
     // Same seam, extrapolated instead of offset, which suits a source that was moving fast.
@@ -40,10 +40,10 @@ namespace Lumina
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
 
-        CAnimGraphPin* PoseInputPin = nullptr;
-        CAnimGraphPin* RequestPin = nullptr;
-        CAnimGraphPin* DurationPin = nullptr;
-        CAnimGraphPin* HalfLifePin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* PoseInputPin = nullptr;
+        FAnimGraphPin* RequestPin = nullptr;
+        FAnimGraphPin* DurationPin = nullptr;
+        FAnimGraphPin* HalfLifePin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

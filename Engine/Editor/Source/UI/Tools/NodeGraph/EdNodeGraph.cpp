@@ -99,7 +99,7 @@ namespace Lumina
 
     void CEdNodeGraph::ValidateGraph()
     {
-        TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Links;
+        TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Links;
         CollectLinks(Links);
 
         Connections.Reset();
@@ -115,14 +115,14 @@ namespace Lumina
     {
         constexpr int32 kMaxNamedLostLinks = 8;
 
-        THashMap<uint32, CEdNodeGraphPin*> Pins[(uint32)ENodePinDirection::Count];
-        THashMap<uint32, CEdNodeGraphPin*> FormerPins;
+        THashMap<uint32, FEdNodeGraphPin*> Pins[(uint32)ENodePinDirection::Count];
+        THashMap<uint32, FEdNodeGraphPin*> FormerPins;
         for (const TStrongObjectPtr<CEdGraphNode>& Node : Nodes)
         {
             for (uint32 Direction = 0; Direction < (uint32)ENodePinDirection::Count; ++Direction)
             {
-                const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& NodePins = Direction == (uint32)ENodePinDirection::Input ? Node->GetInputPins() : Node->GetOutputPins();
-                for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : NodePins)
+                const TVector<TUniquePtr<FEdNodeGraphPin>>& NodePins = Direction == (uint32)ENodePinDirection::Input ? Node->GetInputPins() : Node->GetOutputPins();
+                for (const TUniquePtr<FEdNodeGraphPin>& Pin : NodePins)
                 {
                     Pins[Direction].TryAdd(Pin->PinID, Pin.Get());
                 }
@@ -130,13 +130,13 @@ namespace Lumina
             Node->CollectFormerPinIDs(FormerPins);
         }
 
-        auto Resolve = [&](uint32 ID, ENodePinDirection Direction) -> CEdNodeGraphPin*
+        auto Resolve = [&](uint32 ID, ENodePinDirection Direction) -> FEdNodeGraphPin*
         {
-            if (CEdNodeGraphPin* const* Live = Pins[(uint32)Direction].Find(ID))
+            if (FEdNodeGraphPin* const* Live = Pins[(uint32)Direction].Find(ID))
             {
                 return *Live;
             }
-            CEdNodeGraphPin* const* Former = FormerPins.Find(ID);
+            FEdNodeGraphPin* const* Former = FormerPins.Find(ID);
             return Former != nullptr && (bool)(*Former)->bInputPin == (Direction == ENodePinDirection::Input) ? *Former : nullptr;
         };
 
@@ -144,13 +144,13 @@ namespace Lumina
         FString LostEnds;
         for (int32 i = 0; i + 1 < Connections.Num(); i += 2)
         {
-            CEdNodeGraphPin* InputPin  = Resolve(Connections[i], ENodePinDirection::Input);
-            CEdNodeGraphPin* OutputPin = Resolve(Connections[i + 1], ENodePinDirection::Output);
+            FEdNodeGraphPin* InputPin  = Resolve(Connections[i], ENodePinDirection::Input);
+            FEdNodeGraphPin* OutputPin = Resolve(Connections[i + 1], ENodePinDirection::Output);
 
             if (!InputPin || !OutputPin)
             {
                 // Named by the end that survived, since the missing pin left only an id behind.
-                const CEdNodeGraphPin* Survivor = InputPin != nullptr ? InputPin : OutputPin;
+                const FEdNodeGraphPin* Survivor = InputPin != nullptr ? InputPin : OutputPin;
                 if (Survivor != nullptr && ++LostLinks <= kMaxNamedLostLinks)
                 {
                     LostEnds += Format("{}'{}' on '{}'", LostEnds.IsEmpty() ? "" : ", ", Survivor->GetPinName(), Survivor->GetOwningNode()->GetNodeTitleText());
@@ -188,7 +188,7 @@ namespace Lumina
         return GetPackage();
     }
 
-    CEdGraphNode* CEdNodeGraph::InsertRerouteOnLink(CEdNodeGraphPin* OutputPin, CEdNodeGraphPin* InputPin, ImVec2 CanvasPos)
+    CEdGraphNode* CEdNodeGraph::InsertRerouteOnLink(FEdNodeGraphPin* OutputPin, FEdNodeGraphPin* InputPin, ImVec2 CanvasPos)
     {
         if (OutputPin == nullptr || InputPin == nullptr)
         {
@@ -207,8 +207,8 @@ namespace Lumina
             return nullptr;
         }
 
-        CEdNodeGraphPin* RerouteIn  = RerouteNode->GetInputPins().IsEmpty()  ? nullptr : RerouteNode->GetInputPins()[0].Get();
-        CEdNodeGraphPin* RerouteOut = RerouteNode->GetOutputPins().IsEmpty() ? nullptr : RerouteNode->GetOutputPins()[0].Get();
+        FEdNodeGraphPin* RerouteIn  = RerouteNode->GetInputPins().IsEmpty()  ? nullptr : RerouteNode->GetInputPins()[0].Get();
+        FEdNodeGraphPin* RerouteOut = RerouteNode->GetOutputPins().IsEmpty() ? nullptr : RerouteNode->GetOutputPins()[0].Get();
         if (RerouteIn == nullptr || RerouteOut == nullptr)
         {
             return RerouteNode;
@@ -333,7 +333,7 @@ namespace Lumina
         }
     }
 
-    CEdNodeGraphPin* CEdNodeGraph::FindPinByGUID(uint32 PinID) const
+    FEdNodeGraphPin* CEdNodeGraph::FindPinByGUID(uint32 PinID) const
     {
         for (const TStrongObjectPtr<CEdGraphNode>& Node : Nodes)
         {
@@ -344,7 +344,7 @@ namespace Lumina
 
             for (uint32 Direction = 0; Direction < (uint32)ENodePinDirection::Count; ++Direction)
             {
-                if (CEdNodeGraphPin* Pin = Node->GetPin(PinID, (ENodePinDirection)Direction))
+                if (FEdNodeGraphPin* Pin = Node->GetPin(PinID, (ENodePinDirection)Direction))
                 {
                     return Pin;
                 }
@@ -354,12 +354,12 @@ namespace Lumina
         return nullptr;
     }
 
-    uint64 CEdNodeGraph::MakeLinkID(const CEdNodeGraphPin* InputPin, const CEdNodeGraphPin* OutputPin)
+    uint64 CEdNodeGraph::MakeLinkID(const FEdNodeGraphPin* InputPin, const FEdNodeGraphPin* OutputPin)
     {
         return ((uint64)OutputPin->GetPinGUID() << 32) | (uint64)InputPin->GetPinGUID();
     }
 
-    void CEdNodeGraph::CollectLinks(TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& OutLinks) const
+    void CEdNodeGraph::CollectLinks(TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& OutLinks) const
     {
         OutLinks.Reset();
         OutLinks.Reserve(Nodes.Num() * 2);
@@ -367,8 +367,8 @@ namespace Lumina
         {
             for (const auto& InputPinRef : NodeRef->GetInputPins())
             {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
+                FEdNodeGraphPin* InputPin = InputPinRef.Get();
+                for (FEdNodeGraphPin* Connection : InputPin->GetConnections())
                 {
                     OutLinks.Emplace(InputPin, Connection);
                 }
@@ -376,7 +376,7 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraph::CollectClassesAccepting(CEdNodeGraphPin* SourcePin, THashSet<CClass*>& OutClasses)
+    void CEdNodeGraph::CollectClassesAccepting(FEdNodeGraphPin* SourcePin, THashSet<CClass*>& OutClasses)
     {
         for (CClass* NodeClass : GetSupportedNodes())
         {
@@ -439,7 +439,7 @@ namespace Lumina
         }
     }
 
-    CEdNodeGraphPin* CEdNodeGraph::FindAutoConnectPin(CEdGraphNode* NewNode, CEdNodeGraphPin* SourcePin) const
+    FEdNodeGraphPin* CEdNodeGraph::FindAutoConnectPin(CEdGraphNode* NewNode, FEdNodeGraphPin* SourcePin) const
     {
         if (NewNode == nullptr || SourcePin == nullptr)
         {
@@ -448,19 +448,19 @@ namespace Lumina
 
         const FEdGraphSchema& Schema = GetSchema();
         const bool bSourceIsInput = SourcePin->bInputPin;
-        const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Candidates = bSourceIsInput
+        const TVector<TUniquePtr<FEdNodeGraphPin>>& Candidates = bSourceIsInput
             ? NewNode->GetOutputPins()
             : NewNode->GetInputPins();
 
-        for (const TStrongObjectPtr<CEdNodeGraphPin>& Candidate : Candidates)
+        for (const TUniquePtr<FEdNodeGraphPin>& Candidate : Candidates)
         {
             if (!Candidate.IsValid() || Candidate->IsDisabled())
             {
                 continue;
             }
 
-            CEdNodeGraphPin* From = bSourceIsInput ? Candidate.Get() : SourcePin;
-            CEdNodeGraphPin* To   = bSourceIsInput ? SourcePin : Candidate.Get();
+            FEdNodeGraphPin* From = bSourceIsInput ? Candidate.Get() : SourcePin;
+            FEdNodeGraphPin* To   = bSourceIsInput ? SourcePin : Candidate.Get();
             if (Schema.CanCreateConnection(From, To))
             {
                 return Candidate.Get();
@@ -470,7 +470,7 @@ namespace Lumina
         return nullptr;
     }
 
-    void CEdNodeGraph::TryAutoConnect(CEdNodeGraphPin* SourcePin, CEdNodeGraphPin* TargetPin)
+    void CEdNodeGraph::TryAutoConnect(FEdNodeGraphPin* SourcePin, FEdNodeGraphPin* TargetPin)
     {
         if (SourcePin == nullptr || TargetPin == nullptr)
         {
@@ -606,11 +606,11 @@ namespace Lumina
                 PreNodeDeletedCallback(Node);
             }
 
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Node->GetInputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Node->GetInputPins())
             {
                 Pin->ClearConnections();
             }
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Node->GetOutputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Node->GetOutputPins())
             {
                 Pin->ClearConnections();
             }
@@ -624,7 +624,7 @@ namespace Lumina
         return true;
     }
 
-    bool CEdNodeGraph::ConnectPins(CEdNodeGraphPin* Output, CEdNodeGraphPin* Input, FString* OutError)
+    bool CEdNodeGraph::ConnectPins(FEdNodeGraphPin* Output, FEdNodeGraphPin* Input, FString* OutError)
     {
         auto Fail = [OutError](const FString& Message)
         {
@@ -658,7 +658,7 @@ namespace Lumina
                 Refusal.IsEmpty() ? FString("The graph refuses that pairing.") : Refusal));
         }
 
-        const TVector<CEdNodeGraphPin*> Existing = Input->GetConnections();
+        const TVector<FEdNodeGraphPin*> Existing = Input->GetConnections();
         if (Algo::Find(Existing, Output) != Existing.end())
         {
             return true;
@@ -679,7 +679,7 @@ namespace Lumina
         return true;
     }
 
-    void CEdNodeGraph::BreakPinLinks(CEdNodeGraphPin* Pin)
+    void CEdNodeGraph::BreakPinLinks(FEdNodeGraphPin* Pin)
     {
         if (Pin == nullptr || !Pin->HasConnection())
         {
@@ -692,7 +692,7 @@ namespace Lumina
         ValidateGraph();
     }
 
-    void CEdNodeGraph::BreakLink(CEdNodeGraphPin* PinA, CEdNodeGraphPin* PinB)
+    void CEdNodeGraph::BreakLink(FEdNodeGraphPin* PinA, FEdNodeGraphPin* PinB)
     {
         if (PinA == nullptr || PinB == nullptr)
         {

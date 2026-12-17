@@ -46,7 +46,7 @@ namespace Lumina
 
     void CMaterialNamedRerouteDeclaration::BuildNode()
     {
-        Input = static_cast<CMaterialInput*>(CreatePin(CMaterialInput::StaticClass(), "", ENodePinDirection::Input));
+        Input = static_cast<FMaterialInput*>(CreatePin<FMaterialInput>("", ENodePinDirection::Input));
         Input->SetShouldDrawEditor(false);
     }
 
@@ -80,7 +80,7 @@ namespace Lumina
 
     void CMaterialNamedRerouteUsage::BuildNode()
     {
-        Output = static_cast<CMaterialOutput*>(CreatePin(CMaterialOutput::StaticClass(), "", ENodePinDirection::Output));
+        Output = static_cast<FMaterialOutput*>(CreatePin<FMaterialOutput>("", ENodePinDirection::Output));
         Output->SetShouldDrawEditor(false);
     }
 
@@ -105,7 +105,7 @@ namespace Lumina
         return nullptr;
     }
 
-    CEdNodeGraphPin* CMaterialNamedRerouteUsage::GetRerouteSourcePin() const
+    FEdNodeGraphPin* CMaterialNamedRerouteUsage::GetRerouteSourcePin() const
     {
         CMaterialNamedRerouteDeclaration* Declaration = FindDeclaration();
         return Declaration != nullptr ? Declaration->Input : nullptr;

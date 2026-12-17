@@ -84,13 +84,13 @@ namespace Lumina
         PROPERTY(Editable, Category = "Trace", ClampMin = 0.0f, Units = "Seconds")
         float SmoothingHalfLife = 0.08f;
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
 
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 }

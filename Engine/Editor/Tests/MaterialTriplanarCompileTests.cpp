@@ -101,7 +101,7 @@ TEST(MaterialTriplanar, ConnectedTextureHandleOverridesTheBoundIndex)
     FTriplanarFixture F;
     auto Source = NewObject<CMaterialExpression_TriplanarSample>();
     Source->BuildNode();
-    CMaterialOutput* HandleOut = static_cast<CMaterialOutput*>(Source->GetOutputPins()[0].Get());
+    FMaterialOutput* HandleOut = static_cast<FMaterialOutput*>(Source->GetOutputPins()[0].Get());
     HandleOut->SetInputType(EMaterialInputType::TextureHandle);
     HandleOut->ResolvedVar = "WiredHandle";
     F.Node->TextureHandle->AddConnection(HandleOut);

@@ -39,7 +39,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float4);
         Output->SetComponentMask(EComponentMask::RGBA);
 
-        UV = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
     }
@@ -55,7 +55,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
     }
@@ -71,7 +71,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
     }
@@ -87,7 +87,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
     }
@@ -103,7 +103,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float4);
         Output->SetComponentMask(EComponentMask::RGBA);
 
-        UV = Cast<CMaterialInput>(CreatePin(CMaterialInput::StaticClass(), "UV", ENodePinDirection::Input));
+        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
         UV->SetHideDuringConnection(false);
         UV->SetPinName("UV");
     }

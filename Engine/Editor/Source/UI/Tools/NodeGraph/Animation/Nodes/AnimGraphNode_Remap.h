@@ -24,11 +24,11 @@ namespace Lumina
         PROPERTY(Editable, Category = "Remap")
         bool bClampToRange = true;
 
-        CAnimGraphPin* ValuePin = nullptr;
-        CAnimGraphPin* InMinPin = nullptr;
-        CAnimGraphPin* InMaxPin = nullptr;
-        CAnimGraphPin* OutMinPin = nullptr;
-        CAnimGraphPin* OutMaxPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* InMinPin = nullptr;
+        FAnimGraphPin* InMaxPin = nullptr;
+        FAnimGraphPin* OutMinPin = nullptr;
+        FAnimGraphPin* OutMaxPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

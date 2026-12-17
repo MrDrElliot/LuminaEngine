@@ -4,27 +4,26 @@
 #include "Containers/Vector.h"
 #include "Containers/String.h"
 #include "Core/Math/Color.h"
-#include "Core/Object/Object.h"
+#include "Memory/SmartPtr.h"
 #include "Containers/Name.h"
 #include "GraphEditor.h"
-#include "EdNodeGraphPin.generated.h"
 
 namespace Lumina
 {
     class CEdGraphNode;
+    class CObject;
     class FProperty;
     struct FGraphPinType;
 
-    REFLECT()
-    class EDITOR_API CEdNodeGraphPin : public CObject
+    // A connection point on a node, owned by that node and rebuilt with it, so never saved on its own.
+    class EDITOR_API FEdNodeGraphPin
     {
-        GENERATED_BODY()
     public:
 
         friend class CEdNodeGraph;
         friend class CEdGraphNode;
 
-        CEdNodeGraphPin()
+        FEdNodeGraphPin()
             : PinID(0)
             , bSingleInput(0)
             , bInputPin(0)
@@ -32,6 +31,15 @@ namespace Lumina
             , bHidePinDuringConnection(true)
             , bDisabled(false)
         {}
+
+        virtual ~FEdNodeGraphPin() = default;
+
+        FEdNodeGraphPin(const FEdNodeGraphPin&) = delete;
+        FEdNodeGraphPin& operator=(const FEdNodeGraphPin&) = delete;
+
+        // Pins carry no reflected class, so each pin type answers with the address of its own tag for PinCast.
+        static const void* StaticPinKind();
+        virtual const void* GetPinKind() const { return StaticPinKind(); }
         
         // Draws the bound member's editor on an unwired input.
         virtual void DrawPin();
@@ -80,11 +88,11 @@ namespace Lumina
         virtual FString GetPinTypeName() const;
         void SetPinColor(uint32 Color) { PinColor = Color;}
                 
-        void AddConnection(CEdNodeGraphPin* Pin) { Connections.Add(Pin); }
-        void RemoveConnection(CEdNodeGraphPin* Pin);
-        FORCEINLINE TVector<CEdNodeGraphPin*> GetConnections() const { return Connections; }
-        FORCEINLINE CEdNodeGraphPin* GetConnection(int32 Index) const { return Connections[Index]; }
-        void DisconnectFrom(CEdNodeGraphPin* OtherPin);
+        void AddConnection(FEdNodeGraphPin* Pin) { Connections.Add(Pin); }
+        void RemoveConnection(FEdNodeGraphPin* Pin);
+        FORCEINLINE TVector<FEdNodeGraphPin*> GetConnections() const { return Connections; }
+        FORCEINLINE FEdNodeGraphPin* GetConnection(int32 Index) const { return Connections[Index]; }
+        void DisconnectFrom(FEdNodeGraphPin* OtherPin);
         void ClearConnections();
 
         bool IsSingleInput() const { return bSingleInput; }
@@ -107,10 +115,17 @@ namespace Lumina
         }
 
         template<typename T>
-        requires(std::is_base_of_v<CEdNodeGraphPin, T>)
+        requires(std::is_base_of_v<FEdNodeGraphPin, T>)
         T* GetConnection(int32 Index)
         {
             return static_cast<T*>(Connections[Index]);
+        }
+
+        template<typename T>
+        requires(std::is_base_of_v<FEdNodeGraphPin, T>)
+        bool IsA() const
+        {
+            return std::is_same_v<T, FEdNodeGraphPin> || GetPinKind() == T::StaticPinKind();
         }
         
     
@@ -126,7 +141,7 @@ namespace Lumina
             16-bit space collided on large graphs and mis-restored links on load. */
         uint32                          PinID;
         
-        TVector<CEdNodeGraphPin*>       Connections;
+        TVector<FEdNodeGraphPin*>       Connections;
         
         CEdGraphNode*                   OwningNode = nullptr;
         uint8                           bSingleInput:1;
@@ -143,4 +158,18 @@ namespace Lumina
         FProperty* DefaultProperty = nullptr;
         bool       bExecutionPin = false;
     };
+
+    template<typename T>
+    requires(std::is_base_of_v<FEdNodeGraphPin, T>)
+    T* PinCast(FEdNodeGraphPin* Pin)
+    {
+        return Pin != nullptr && Pin->IsA<T>() ? static_cast<T*>(Pin) : nullptr;
+    }
+
+    template<typename T>
+    requires(std::is_base_of_v<FEdNodeGraphPin, T>)
+    const T* PinCast(const FEdNodeGraphPin* Pin)
+    {
+        return Pin != nullptr && Pin->IsA<T>() ? static_cast<const T*>(Pin) : nullptr;
+    }
 }

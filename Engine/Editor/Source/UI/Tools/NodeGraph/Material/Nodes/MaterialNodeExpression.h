@@ -24,7 +24,7 @@ namespace Lumina
         // Null when the node has no parameter, and non-const because the title bar's inline rename writes through it.
         virtual FName* GetParameterName() { return nullptr; }
 
-        CMaterialOutput* Output;
+        FMaterialOutput* Output;
 
         /** When true, this expression's result varies per-instance at runtime via dynamic parameters. */
         PROPERTY(Editable, Category = "Dynamic")
@@ -53,8 +53,8 @@ namespace Lumina
 
         FFixedString GetNodeCategory() const override { return "Math"; }
 
-        CMaterialInput* A = nullptr;
-        CMaterialInput* B = nullptr;
+        FMaterialInput* A = nullptr;
+        FMaterialInput* B = nullptr;
 
         // ConstA and ConstB hold the first two pins' values, so a third pin's value is a member of the node that adds it.
         static constexpr uint32 kThirdPin = 2;

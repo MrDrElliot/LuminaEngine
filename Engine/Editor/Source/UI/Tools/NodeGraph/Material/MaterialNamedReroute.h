@@ -6,8 +6,8 @@
 namespace Lumina
 {
     class CClass;
-    class CMaterialInput;
-    class CMaterialOutput;
+    class FMaterialInput;
+    class FMaterialOutput;
 }
 
 namespace Lumina
@@ -45,7 +45,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Named Reroute")
         FString Name = "NewNamedReroute";
 
-        CMaterialInput* Input = nullptr;
+        FMaterialInput* Input = nullptr;
     };
 
     // Reads a declaration's source by name, with GetImplicitInputNode keeping the upstream reachable and ordered first.
@@ -63,7 +63,7 @@ namespace Lumina
         bool IsRerouteNode() const override { return true; }
         bool WantsRerouteDotRendering() const override { return false; }
 
-        CEdNodeGraphPin* GetRerouteSourcePin() const override;
+        FEdNodeGraphPin* GetRerouteSourcePin() const override;
         CEdGraphNode* GetImplicitInputNode() const override;
 
         FStringView GetNodeDisplayName() const override { return "Named Reroute Usage"; }
@@ -81,7 +81,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Named Reroute")
         FString Name;
 
-        CMaterialOutput* Output = nullptr;
+        FMaterialOutput* Output = nullptr;
 
     private:
 

@@ -24,9 +24,9 @@ namespace Lumina
         PROPERTY(Editable, Category = "Additive")
         EAdditiveSpace Space = EAdditiveSpace::LocalSpace;
 
-        CAnimGraphPin* PoseInputPin = nullptr;
-        CAnimGraphPin* BasePosePin = nullptr;
-        CAnimGraphPin* DeltaOutputPin = nullptr;
+        FAnimGraphPin* PoseInputPin = nullptr;
+        FAnimGraphPin* BasePosePin = nullptr;
+        FAnimGraphPin* DeltaOutputPin = nullptr;
     };
 
     // Layers an additive delta on a base pose, where alpha 0 leaves the base unchanged and 1 applies the full delta.
@@ -42,15 +42,15 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        float GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
+        float GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
 
-        CAnimGraphPin* BasePin = nullptr;
-        CAnimGraphPin* DeltaPin = nullptr;
+        FAnimGraphPin* BasePin = nullptr;
+        FAnimGraphPin* DeltaPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

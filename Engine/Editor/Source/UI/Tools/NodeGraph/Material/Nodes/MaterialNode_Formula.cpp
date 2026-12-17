@@ -166,7 +166,7 @@ namespace Lumina
         for (int32 Index = 0; Index < Formula.Inputs.Num(); ++Index)
         {
             const FMaterialFormulaPin& Pin = Formula.Inputs[Index];
-            CMaterialInput* Input = MakeIn(this, Pin.Name, Pin.Fallback != nullptr ? TypeForWidth(Pin.Width) : EMaterialInputType::Float);
+            FMaterialInput* Input = MakeIn(this, Pin.Name, Pin.Fallback != nullptr ? TypeForWidth(Pin.Width) : EMaterialInputType::Float);
             Input->SetIndex((uint32)Index);
             Input->SetShouldDrawEditor(Pin.Fallback == nullptr);
             if (Index >= Saved)

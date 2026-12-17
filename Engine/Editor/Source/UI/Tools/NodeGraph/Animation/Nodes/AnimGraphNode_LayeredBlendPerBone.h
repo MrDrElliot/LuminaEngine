@@ -18,7 +18,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        float GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
+        float GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const override;
 
         /** Bone whose subtree the overlay affects (this bone + descendants), no authored mask needed.
          *  Takes priority over Mask Name; leave None to use a named mask instead. */
@@ -35,13 +35,13 @@ namespace Lumina
         PROPERTY(Editable, Category = "Bone Mask")
         FName MaskName;
 
-        CAnimGraphPin* BasePin = nullptr;
-        CAnimGraphPin* OverlayPin = nullptr;
+        FAnimGraphPin* BasePin = nullptr;
+        FAnimGraphPin* OverlayPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

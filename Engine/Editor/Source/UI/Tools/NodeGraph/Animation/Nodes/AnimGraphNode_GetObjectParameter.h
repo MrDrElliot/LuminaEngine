@@ -28,6 +28,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Parameter")
         EAnimObjectParamType ObjectType = EAnimObjectParamType::Animation;
 
-        CAnimGraphPin* ObjectPin = nullptr;
+        FAnimGraphPin* ObjectPin = nullptr;
     };
 }

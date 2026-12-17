@@ -220,7 +220,7 @@ namespace Lumina
 
             if (Graph->PendingSourcePin != nullptr)
             {
-                if (CEdNodeGraphPin* TargetPin = Graph->FindAutoConnectPin(NewNode, Graph->PendingSourcePin))
+                if (FEdNodeGraphPin* TargetPin = Graph->FindAutoConnectPin(NewNode, Graph->PendingSourcePin))
                 {
                     Graph->TryAutoConnect(Graph->PendingSourcePin, TargetPin);
                 }

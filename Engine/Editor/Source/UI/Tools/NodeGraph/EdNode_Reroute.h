@@ -6,7 +6,7 @@
 namespace Lumina
 {
     class CClass;
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
 }
 
 namespace Lumina
@@ -27,16 +27,16 @@ namespace Lumina
         FFixedString GetNodeCategory() const override { return "Utility"; }
         FStringView GetNodeTooltip() const override { return "Reroute -- visual wire passthrough."; }
 
-        // Called from BuildNode at construction, so changing the return value afterward has no effect.
-        virtual CClass* GetInputPinClass() const;
-        virtual CClass* GetOutputPinClass() const;
+        // Called from BuildNode, so a derived graph can hand back its own typed pins.
+        virtual TUniquePtr<FEdNodeGraphPin> MakeInputPin() const;
+        virtual TUniquePtr<FEdNodeGraphPin> MakeOutputPin() const;
 
-        CEdNodeGraphPin* GetInputPin() const { return Input; }
-        CEdNodeGraphPin* GetOutputPin() const { return Output; }
+        FEdNodeGraphPin* GetInputPin() const { return Input; }
+        FEdNodeGraphPin* GetOutputPin() const { return Output; }
 
     protected:
 
-        CEdNodeGraphPin* Input = nullptr;
-        CEdNodeGraphPin* Output = nullptr;
+        FEdNodeGraphPin* Input = nullptr;
+        FEdNodeGraphPin* Output = nullptr;
     };
 }

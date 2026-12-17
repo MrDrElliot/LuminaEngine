@@ -25,9 +25,9 @@ namespace Lumina
         PROPERTY(Editable, Category = "Snapshot")
         FName SnapshotName = "Snapshot";
 
-        CAnimGraphPin* PoseInputPin = nullptr;
-        CAnimGraphPin* RequestPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* PoseInputPin = nullptr;
+        FAnimGraphPin* RequestPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 
     // Reads a named buffer back as a pose.
@@ -50,6 +50,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Snapshot")
         FName SnapshotName = "Snapshot";
 
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 }

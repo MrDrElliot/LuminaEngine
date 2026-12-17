@@ -9,7 +9,7 @@
 
 namespace Lumina
 {
-    class CAudioGraphPin;
+    class FAudioGraphPin;
     class CAudioStream;
 
     // A member of this type is an audio pin, which carries a block of samples and has no value to type in.
@@ -47,11 +47,11 @@ namespace Lumina
     protected:
 
         // A tagged member becomes the pin its type names, and a value member doubles as the pin's default.
-        CEdNodeGraphPin* CreateMemberPin(FProperty* Member, ENodePinDirection Direction) override;
+        FEdNodeGraphPin* CreateMemberPin(FProperty* Member, ENodePinDirection Direction) override;
 
         // Binds the pin to the node property whose name matches, spaces removed, when one exists.
-        CAudioGraphPin* CreateInputPin(const char* PinName, EAudioGraphType Type);
-        CAudioGraphPin* CreateOutputPin(const char* PinName, EAudioGraphType Type);
+        FAudioGraphPin* CreateInputPin(const char* PinName, EAudioGraphType Type);
+        FAudioGraphPin* CreateOutputPin(const char* PinName, EAudioGraphType Type);
     };
 
     /** Declares a named value gameplay can write on a live instance. */

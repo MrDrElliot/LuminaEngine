@@ -9,7 +9,7 @@ namespace Lumina
 {
     class CClass;
     class CEdNodeGraph;
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
 }
 
 namespace Lumina::NodeGraphOps
@@ -25,17 +25,17 @@ namespace Lumina::NodeGraphOps
     // Every mutation here leaves the serialized connection list rebuilt, which a raw pin edit does not.
     NODISCARD EDITOR_API CEdGraphNode* FindNode(CEdNodeGraph* Graph, int64 NodeId);
 
-    NODISCARD EDITOR_API CEdNodeGraphPin* FindPin(CEdGraphNode* Node, FStringView PinName,
+    NODISCARD EDITOR_API FEdNodeGraphPin* FindPin(CEdGraphNode* Node, FStringView PinName,
         ENodePinDirection Direction);
 
     // Names every pin on Node in the given direction, for an error that can be acted on.
     NODISCARD EDITOR_API FString DescribePinNames(CEdGraphNode* Node, ENodePinDirection Direction);
 
     // Applies the schema and the single-link input rule the interactive editor applies.
-    NODISCARD EDITOR_API bool ConnectPins(CEdNodeGraph* Graph, CEdNodeGraphPin* Output,
-        CEdNodeGraphPin* Input, FString& OutError);
+    NODISCARD EDITOR_API bool ConnectPins(CEdNodeGraph* Graph, FEdNodeGraphPin* Output,
+        FEdNodeGraphPin* Input, FString& OutError);
 
-    NODISCARD EDITOR_API bool DisconnectPin(CEdNodeGraph* Graph, CEdNodeGraphPin* Pin, FString& OutError);
+    NODISCARD EDITOR_API bool DisconnectPin(CEdNodeGraph* Graph, FEdNodeGraphPin* Pin, FString& OutError);
 
     NODISCARD EDITOR_API CEdGraphNode* AddNode(CEdNodeGraph* Graph, CClass* NodeClass, float X, float Y, FName Variant = FName());
 

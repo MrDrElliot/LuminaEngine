@@ -12,9 +12,9 @@ namespace Lumina
         AddPinType({ GetAnimPinTypeName(EAnimPinType::Object),    IM_COL32(210, 130, 235, 255) });
     }
 
-    bool FAnimGraphSchema::AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const
+    bool FAnimGraphSchema::AllowsMultipleConnections(FEdNodeGraphPin* InputPin) const
     {
-        CAnimGraphPin* AnimPin = Cast<CAnimGraphPin>(InputPin);
+        FAnimGraphPin* AnimPin = PinCast<FAnimGraphPin>(InputPin);
         return AnimPin != nullptr && AnimPin->bAllowMultipleConnections;
     }
 

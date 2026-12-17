@@ -19,8 +19,8 @@ namespace Lumina
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
 
-        CAnimGraphPin* ValuePin = nullptr;
-        CAnimGraphPin* HalfLifePin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* HalfLifePin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

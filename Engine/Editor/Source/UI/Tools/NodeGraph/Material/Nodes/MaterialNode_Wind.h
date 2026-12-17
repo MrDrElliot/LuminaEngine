@@ -54,22 +54,22 @@ namespace Lumina
         PROPERTY(Editable, Category = "Wind", EditCondition = "bUseGlobalWind", ClampMin = "0.1", ClampMax = "60", ToolTip = "Wind speed in meters per second at which the mesh bends by exactly Strength, twice as far at double the speed.")
         float ReferenceWindSpeed = 5.0f;
 
-        CMaterialInput* Position   = nullptr;
-        CMaterialInput* Direction  = nullptr;
-        CMaterialInput* Strength   = nullptr;
-        CMaterialInput* Speed      = nullptr;
-        CMaterialInput* Frequency  = nullptr;
-        CMaterialInput* Lacunarity = nullptr;
-        CMaterialInput* Gain       = nullptr;
-        CMaterialInput* Mask       = nullptr;
-        CMaterialInput* Phase      = nullptr;
-        CMaterialInput* Gustiness  = nullptr;
-        CMaterialInput* FadeStart  = nullptr;
-        CMaterialInput* FadeEnd    = nullptr;
+        FMaterialInput* Position   = nullptr;
+        FMaterialInput* Direction  = nullptr;
+        FMaterialInput* Strength   = nullptr;
+        FMaterialInput* Speed      = nullptr;
+        FMaterialInput* Frequency  = nullptr;
+        FMaterialInput* Lacunarity = nullptr;
+        FMaterialInput* Gain       = nullptr;
+        FMaterialInput* Mask       = nullptr;
+        FMaterialInput* Phase      = nullptr;
+        FMaterialInput* Gustiness  = nullptr;
+        FMaterialInput* FadeStart  = nullptr;
+        FMaterialInput* FadeEnd    = nullptr;
 
-        CMaterialOutput* OffsetOut = nullptr;
-        CMaterialOutput* WeightOut = nullptr;
-        CMaterialOutput* NoiseOut  = nullptr;
+        FMaterialOutput* OffsetOut = nullptr;
+        FMaterialOutput* WeightOut = nullptr;
+        FMaterialOutput* NoiseOut  = nullptr;
     };
 
     // The weather's wind at a point, for steering foliage sway, flags, particles or panning textures.
@@ -93,12 +93,12 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Position = nullptr;
+        FMaterialInput* Position = nullptr;
 
-        CMaterialOutput* DirectionOut = nullptr;
-        CMaterialOutput* SpeedOut     = nullptr;
-        CMaterialOutput* GustOut      = nullptr;
-        CMaterialOutput* ShelterOut   = nullptr;
-        CMaterialOutput* VelocityOut  = nullptr;
+        FMaterialOutput* DirectionOut = nullptr;
+        FMaterialOutput* SpeedOut     = nullptr;
+        FMaterialOutput* GustOut      = nullptr;
+        FMaterialOutput* ShelterOut   = nullptr;
+        FMaterialOutput* VelocityOut  = nullptr;
     };
 }

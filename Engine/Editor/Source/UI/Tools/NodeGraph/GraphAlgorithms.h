@@ -50,8 +50,8 @@ namespace Lumina::GraphAlgorithms
 
             for (const auto& OutputPinRef : Node->GetOutputPins())
             {
-                CEdNodeGraphPin* OutputPin = OutputPinRef.Get();
-                for (CEdNodeGraphPin* ConnectedPin : OutputPin->GetConnections())
+                FEdNodeGraphPin* OutputPin = OutputPinRef.Get();
+                for (FEdNodeGraphPin* ConnectedPin : OutputPin->GetConnections())
                 {
                     CEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode();
                     if (ReachableNodes.Contains(ConnectedNode))
@@ -83,8 +83,8 @@ namespace Lumina::GraphAlgorithms
 
             for (const auto& OutputPinRef : Node->GetOutputPins())
             {
-                CEdNodeGraphPin* OutputPin = OutputPinRef.Get();
-                for (CEdNodeGraphPin* ConnectedPin : OutputPin->GetConnections())
+                FEdNodeGraphPin* OutputPin = OutputPinRef.Get();
+                for (FEdNodeGraphPin* ConnectedPin : OutputPin->GetConnections())
                 {
                     CEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode();
                     if (!ReachableNodes.Contains(ConnectedNode))
@@ -140,9 +140,9 @@ namespace Lumina::GraphAlgorithms
             CEdGraphNode* Node = ReverseQueue.Peek();
             ReverseQueue.Pop();
 
-            const auto Descend = [&ReachableNodes, &ReverseQueue](CEdNodeGraphPin* Pin)
+            const auto Descend = [&ReachableNodes, &ReverseQueue](FEdNodeGraphPin* Pin)
             {
-                for (CEdNodeGraphPin* ConnectedPin : Pin->GetConnections())
+                for (FEdNodeGraphPin* ConnectedPin : Pin->GetConnections())
                 {
                     CEdGraphNode* ConnectedNode = ConnectedPin->GetOwningNode();
                     if (ReachableNodes.TryAdd(ConnectedNode))
@@ -155,7 +155,7 @@ namespace Lumina::GraphAlgorithms
             // Resolving a passthrough through its single source is what makes a dead branch unreachable.
             if (Node->IsRerouteNode())
             {
-                if (CEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
+                if (FEdNodeGraphPin* Source = Node->GetRerouteSourcePin())
                 {
                     Descend(Source);
                 }
@@ -164,7 +164,7 @@ namespace Lumina::GraphAlgorithms
             {
                 for (const auto& InputPinRef : Node->GetInputPins())
                 {
-                    CEdNodeGraphPin* InputPin = InputPinRef.Get();
+                    FEdNodeGraphPin* InputPin = InputPinRef.Get();
                     Descend(InputPin);
                 }
             }

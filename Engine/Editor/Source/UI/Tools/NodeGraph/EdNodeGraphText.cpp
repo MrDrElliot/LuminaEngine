@@ -25,18 +25,18 @@
 namespace Lumina
 {
     // Matched by name, since a lazily rebuilt pin set would make an index match wire the wrong pin.
-    static CEdNodeGraphPin* FindPinByName(CEdGraphNode* Node, const FString& Name, ENodePinDirection Direction)
+    static FEdNodeGraphPin* FindPinByName(CEdGraphNode* Node, const FString& Name, ENodePinDirection Direction)
     {
         if (Node == nullptr)
         {
             return nullptr;
         }
 
-        const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Pins = Direction == ENodePinDirection::Input
+        const TVector<TUniquePtr<FEdNodeGraphPin>>& Pins = Direction == ENodePinDirection::Input
             ? Node->GetInputPins()
             : Node->GetOutputPins();
 
-        for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Pins)
+        for (const TUniquePtr<FEdNodeGraphPin>& Pin : Pins)
         {
             if (Pin.IsValid() && Pin->GetPinName() == Name)
             {
@@ -58,7 +58,7 @@ namespace Lumina
         return Type != nullptr && Type->AsString() == FStringView(GGraphTextType);
     }
 
-    static FJsonValue ExportLink(const CEdNodeGraphPin* Output, const CEdNodeGraphPin* Input)
+    static FJsonValue ExportLink(const FEdNodeGraphPin* Output, const FEdNodeGraphPin* Input)
     {
         FJsonValue Link = FJsonValue::MakeObject();
         Link.Set("From", FJsonValue(Output->GetOwningNode()->GetNodeID()));
@@ -69,7 +69,7 @@ namespace Lumina
     }
 
     // The pasted output and input pins an exported link names, or a null pair when either end did not paste.
-    static TPair<CEdNodeGraphPin*, CEdNodeGraphPin*> ImportLink(const FJsonValue& Link, const THashMap<int64, CEdGraphNode*>& Created)
+    static TPair<FEdNodeGraphPin*, FEdNodeGraphPin*> ImportLink(const FJsonValue& Link, const THashMap<int64, CEdGraphNode*>& Created)
     {
         auto From = Created.Find(Link.GetValue<int64>("From", 0));
         auto To   = Created.Find(Link.GetValue<int64>("To", 0));
@@ -134,14 +134,14 @@ namespace Lumina
             ExportedNodes.Add(Move(Exported));
 
             // Walking input pins visits each link once, and a link leaving the set would hang the copy off the original's neighbor.
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Input : Node->GetInputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Input : Node->GetInputPins())
             {
                 if (!Input.IsValid())
                 {
                     continue;
                 }
 
-                for (CEdNodeGraphPin* Upstream : Input->GetConnections())
+                for (FEdNodeGraphPin* Upstream : Input->GetConnections())
                 {
                     if (Upstream == nullptr || !NodeIDs.Contains(Upstream->GetOwningNode()->GetNodeID()))
                     {
@@ -160,7 +160,7 @@ namespace Lumina
         SourceGraph->ExportExtras(NodeIDs, Extras);
 
         // A tie travels with whichever of its wires the set holds both ends of.
-        THashMap<uint32, const CEdNodeGraphPin*> CopiedPins;
+        THashMap<uint32, const FEdNodeGraphPin*> CopiedPins;
         for (const CEdGraphNode* Node : SourceNodes)
         {
             if (Node == nullptr)
@@ -169,7 +169,7 @@ namespace Lumina
             }
             for (const auto* Pins : { &Node->GetInputPins(), &Node->GetOutputPins() })
             {
-                for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : *Pins)
+                for (const TUniquePtr<FEdNodeGraphPin>& Pin : *Pins)
                 {
                     if (Pin.IsValid())
                     {
@@ -305,7 +305,7 @@ namespace Lumina
         {
             for (const FJsonValue& Tie : ZipTieList->AsArray())
             {
-                TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Wires;
+                TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Wires;
                 for (const FJsonValue& Link : Tie["Links"].AsArray())
                 {
                     const auto [Output, Input] = ImportLink(Link, Created);

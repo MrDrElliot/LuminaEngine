@@ -32,7 +32,7 @@ namespace Lumina
     static constexpr uint32 GNodeWarningBubbleColor = IM_COL32(54, 42, 14, 240);
     static constexpr uint32 GNodeErrorTextColor     = IM_COL32(255, 220, 220, 255);
 
-    void CEdNodeGraph::DrawPinDebugValue(CEdNodeGraphPin* Pin)
+    void CEdNodeGraph::DrawPinDebugValue(FEdNodeGraphPin* Pin)
     {
         if (!DebugContext.bEnabled || DebugContext.PinValues == nullptr || Pin == nullptr)
         {
@@ -54,8 +54,8 @@ namespace Lumina
         // The knot itself moves the node, and a lobe either side of it takes or gives a wire.
         constexpr float LobeReach = NodeGraphPrivate::kRerouteKnotRadius * 2.5f;
 
-        CEdNodeGraphPin* InputPin  = Node->GetInputPins().IsEmpty() ? nullptr : Node->GetInputPins()[0].Get();
-        CEdNodeGraphPin* OutputPin = Node->GetOutputPins().IsEmpty() ? nullptr : Node->GetOutputPins()[0].Get();
+        FEdNodeGraphPin* InputPin  = Node->GetInputPins().IsEmpty() ? nullptr : Node->GetInputPins()[0].Get();
+        FEdNodeGraphPin* OutputPin = Node->GetOutputPins().IsEmpty() ? nullptr : Node->GetOutputPins()[0].Get();
         const ImU32 Color = OutputPin != nullptr ? GetWireColor(OutputPin) : IM_COL32_WHITE;
 
         FGraphNodeStyle Style;
@@ -194,7 +194,7 @@ namespace Lumina
         bHasPendingFrame  = true;
     }
 
-    void CEdNodeGraph::DrawPinTooltip(CEdNodeGraphPin* Pin)
+    void CEdNodeGraph::DrawPinTooltip(FEdNodeGraphPin* Pin)
     {
         const FString TypeName = Pin->IsExecutionPin() ? FString("Execution") : Pin->GetPinTypeName();
         if (!TypeName.IsEmpty())
@@ -229,13 +229,13 @@ namespace Lumina
         }
     }
 
-    ImU32 CEdNodeGraph::GetWireColor(const CEdNodeGraphPin* OutputPin) const
+    ImU32 CEdNodeGraph::GetWireColor(const FEdNodeGraphPin* OutputPin) const
     {
         // Followed back through reroutes to the output that makes the value, with a hop limit in case reroutes loop.
         for (int32 Hop = 0; OutputPin != nullptr && Hop < 64; ++Hop)
         {
             const CEdGraphNode* Owner = OutputPin->GetOwningNode();
-            const CEdNodeGraphPin* Source = Owner != nullptr && Owner->IsRerouteNode() ? Owner->GetRerouteSourcePin() : nullptr;
+            const FEdNodeGraphPin* Source = Owner != nullptr && Owner->IsRerouteNode() ? Owner->GetRerouteSourcePin() : nullptr;
             if (Source == nullptr || !Source->HasConnection())
             {
                 break;
@@ -251,7 +251,7 @@ namespace Lumina
         return FGraphStyle{ Settings->PinRadius, Settings->ExecutionPinRadius, Settings->WireThickness, Settings->ExecutionWireThickness };
     }
 
-    void CEdNodeGraph::GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const
+    void CEdNodeGraph::GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const
     {
         OutColor     = GetWireColor(OutputPin);
         OutThickness = OutputPin != nullptr && OutputPin->IsExecutionPin() ? Style.ExecutionWireThickness : Style.WireThickness;
@@ -312,7 +312,7 @@ namespace Lumina
 
         for (const auto& InputPinRef : Node->GetInputPins())
         {
-            CEdNodeGraphPin* InputPin = InputPinRef.Get();
+            FEdNodeGraphPin* InputPin = InputPinRef.Get();
             ImU32 PinColor = InputPin->HasConnection() ? GetWireColor(InputPin->GetConnection(0)) : InputPin->GetPinColor();
             PinColor = Node->HasError() ? GNodeErrorPinColor : PinColor;
             const bool  bDisabled = InputPin->IsDisabled();
@@ -355,7 +355,7 @@ namespace Lumina
 
         for (const auto& OutputPinRef : Node->GetOutputPins())
         {
-            CEdNodeGraphPin* OutputPin = OutputPinRef.Get();
+            FEdNodeGraphPin* OutputPin = OutputPinRef.Get();
             const ImU32 PinColor  = Node->HasError() ? GNodeErrorPinColor : OutputPin->GetPinColor();
             const bool  bDisabled = OutputPin->IsDisabled();
 
@@ -444,7 +444,7 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
 
-        TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Links;
+        TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Links;
         CollectLinks(Links);
 
         // The view is not saved with the asset, so the content is framed once every node has been measured.
@@ -587,7 +587,7 @@ namespace Lumina
         if (LinkSelectedCallback)
         {
             const TVector<uint64> SelectedLinks = Editor.GetSelectedLinks();
-            const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Selected = SelectedLinks.IsEmpty() ? nullptr : NodeGraphPrivate::FindLink(Links, SelectedLinks[0]);
+            const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Selected = SelectedLinks.IsEmpty() ? nullptr : NodeGraphPrivate::FindLink(Links, SelectedLinks[0]);
             LinkSelectedCallback(Selected != nullptr ? Selected->Key : nullptr, Selected != nullptr ? Selected->Value : nullptr);
         }
 
@@ -609,7 +609,7 @@ namespace Lumina
         bFirstDraw = false;
     }
 
-    EGraphPinHighlight CEdNodeGraph::GetPinDragHighlight(CEdNodeGraphPin* Pin) const
+    EGraphPinHighlight CEdNodeGraph::GetPinDragHighlight(FEdNodeGraphPin* Pin) const
     {
         if (DragSourcePin == nullptr || Pin == DragSourcePin)
         {
@@ -629,12 +629,12 @@ namespace Lumina
             return EGraphPinHighlight::Refuses;
         }
 
-        CEdNodeGraphPin* Output = Pin->bInputPin ? DragSourcePin : Pin;
-        CEdNodeGraphPin* Input  = Pin->bInputPin ? Pin : DragSourcePin;
+        FEdNodeGraphPin* Output = Pin->bInputPin ? DragSourcePin : Pin;
+        FEdNodeGraphPin* Input  = Pin->bInputPin ? Pin : DragSourcePin;
         return GetSchema().CanCreateConnection(Output, Input) ? EGraphPinHighlight::Accepts : EGraphPinHighlight::Refuses;
     }
 
-    FGraphPinIcon CEdNodeGraph::MakePinIcon(CEdNodeGraphPin* Pin, ImU32 Color, bool bDisabled) const
+    FGraphPinIcon CEdNodeGraph::MakePinIcon(FEdNodeGraphPin* Pin, ImU32 Color, bool bDisabled) const
     {
         const ImU32 Alpha = bDisabled ? 80 : 255;
 

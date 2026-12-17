@@ -55,14 +55,14 @@ namespace Lumina
         void DrawNodePreviewContent(CEdGraphNode* Node) override;
         bool IsNodeIdle(const CEdGraphNode* Node) const override;
         bool GetNodeBadge(const CEdGraphNode* Node, FString& OutText, ImU32& OutColor) override;
-        void GetLinkStyle(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
-        bool GetLinkBadge(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) override;
-        bool WantsLinkFlow(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin) override;
+        void GetLinkStyle(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, ImU32& OutColor, float& OutThickness) const override;
+        bool GetLinkBadge(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin, FString& OutText, ImU32& OutColor) override;
+        bool WantsLinkFlow(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin) override;
 
     private:
 
         // The share of the result a pose wire carries, unset for a value wire or while weights are hidden.
-        TOptional<float> GetPoseLinkWeight(const CEdNodeGraphPin* InputPin, const CEdNodeGraphPin* OutputPin) const;
+        TOptional<float> GetPoseLinkWeight(const FEdNodeGraphPin* InputPin, const FEdNodeGraphPin* OutputPin) const;
 
         // Cache names read by Use Cached Pose nodes under these, nested state blend trees included.
         static void CollectReadCacheNames(const THashSet<CEdGraphNode*>& SubtreeNodes, THashSet<FName>& OutNames);

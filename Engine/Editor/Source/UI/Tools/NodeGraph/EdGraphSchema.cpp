@@ -35,7 +35,7 @@ namespace Lumina
         return Mapped != ValueTypes.end() ? Mapped->Value : FName();
     }
 
-    bool FEdGraphSchema::CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To, FString* OutReason) const
+    bool FEdGraphSchema::CanCreateConnection(FEdNodeGraphPin* From, FEdNodeGraphPin* To, FString* OutReason) const
     {
         auto Refuse = [OutReason](FString Reason)
         {
@@ -72,7 +72,7 @@ namespace Lumina
         return Refuse(Format("{} does not convert to {}.", FromType, ToType));
     }
 
-    bool FEdGraphSchema::AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const
+    bool FEdGraphSchema::AllowsMultipleConnections(FEdNodeGraphPin* InputPin) const
     {
         return false;
     }

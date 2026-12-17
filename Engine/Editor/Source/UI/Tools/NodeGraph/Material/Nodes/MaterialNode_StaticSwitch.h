@@ -38,7 +38,7 @@ namespace Lumina
         // The branch pins carry real types, so the schema still has to police what connects to them.
         bool IsUntypedPassthrough() const override { return false; }
 
-        CEdNodeGraphPin* GetRerouteSourcePin() const override;
+        FEdNodeGraphPin* GetRerouteSourcePin() const override;
 
         /** Value the compile is running with, stamped by FMaterialCompiler::ResolveStaticSwitches. */
         void SetResolvedValue(bool bValue) { bResolvedValue = bValue; }
@@ -52,8 +52,8 @@ namespace Lumina
         PROPERTY(Editable, Category = "Value")
         bool bDefaultValue = true;
 
-        CMaterialInput* True = nullptr;
-        CMaterialInput* False = nullptr;
+        FMaterialInput* True = nullptr;
+        FMaterialInput* False = nullptr;
 
     private:
 

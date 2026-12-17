@@ -64,7 +64,7 @@ namespace Lumina
             return Node;
         }
 
-        void Connect(CEdNodeGraphPin* OutputPin, CEdNodeGraphPin* InputPin)
+        void Connect(FEdNodeGraphPin* OutputPin, FEdNodeGraphPin* InputPin)
         {
             if (OutputPin == nullptr || InputPin == nullptr)
             {
@@ -278,7 +278,7 @@ namespace Lumina
             FacBase->Value = FVector4(1.0f, 1.0f, 1.0f, 1.0f);
 
             CMaterialExpression_TextureSample* TexBase = nullptr;
-            CEdNodeGraphPin* BaseColorSource = FacBase->GetOutputPins()[0].Get();
+            FEdNodeGraphPin* BaseColorSource = FacBase->GetOutputPins()[0].Get();
             if ((FeatureSignature & MFB_BaseColorTexture) != 0)
             {
                 TexBase = AddNode<CMaterialExpression_TextureSample>(Graph, ColTex, 0.0f * VS);
@@ -321,8 +321,8 @@ namespace Lumina
             FacRough->ParameterName = "RoughnessFactor";
             FacRough->Value = FVector4(1.0f, 0.0f, 0.0f, 0.0f);
 
-            CEdNodeGraphPin* MetalSource = nullptr;
-            CEdNodeGraphPin* RoughSource = nullptr;
+            FEdNodeGraphPin* MetalSource = nullptr;
+            FEdNodeGraphPin* RoughSource = nullptr;
 
             if (!bSplitMetalRough && (FeatureSignature & MFB_MetalRoughTexture) == 0)
             {

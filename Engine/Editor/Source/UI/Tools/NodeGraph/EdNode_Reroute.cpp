@@ -7,20 +7,20 @@ namespace Lumina
 {
     void CEdNode_Reroute::BuildNode()
     {
-        Output = CreatePin(GetOutputPinClass(), "", ENodePinDirection::Output);
+        Output = AddPin(MakeOutputPin(), "", ENodePinDirection::Output);
         Output->SetShouldDrawEditor(false);
 
-        Input = CreatePin(GetInputPinClass(), "", ENodePinDirection::Input);
+        Input = AddPin(MakeInputPin(), "", ENodePinDirection::Input);
         Input->SetShouldDrawEditor(false);
     }
 
-    CClass* CEdNode_Reroute::GetInputPinClass() const
+    TUniquePtr<FEdNodeGraphPin> CEdNode_Reroute::MakeInputPin() const
     {
-        return CEdNodeGraphPin::StaticClass();
+        return MakeUnique<FEdNodeGraphPin>();
     }
 
-    CClass* CEdNode_Reroute::GetOutputPinClass() const
+    TUniquePtr<FEdNodeGraphPin> CEdNode_Reroute::MakeOutputPin() const
     {
-        return CEdNodeGraphPin::StaticClass();
+        return MakeUnique<FEdNodeGraphPin>();
     }
 }

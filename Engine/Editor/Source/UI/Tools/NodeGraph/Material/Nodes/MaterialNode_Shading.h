@@ -15,9 +15,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Schlick fresnel: BaseReflect + (1 - BaseReflect) * (1 - NoV)^Exponent. Defaults to surface normal."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Exponent = nullptr;
-        CMaterialInput* BaseReflect = nullptr;
-        CMaterialInput* Normal = nullptr;
+        FMaterialInput* Exponent = nullptr;
+        FMaterialInput* BaseReflect = nullptr;
+        FMaterialInput* Normal = nullptr;
     };
 
     REFLECT()
@@ -31,7 +31,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Returns saturate(viewDepth / FadeDistance), useful for distance-based fading."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* FadeDistance = nullptr;
+        FMaterialInput* FadeDistance = nullptr;
     };
 
     REFLECT()
@@ -45,8 +45,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Builds a tangent-space normal from a height field using ddx/ddy. Output is already decoded (no *2-1 needed)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Height = nullptr;
-        CMaterialInput* Strength = nullptr;
+        FMaterialInput* Height = nullptr;
+        FMaterialInput* Strength = nullptr;
     };
 
     REFLECT()
@@ -60,7 +60,7 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Reconstructs Z for a tangent-space normal stored as XY (e.g. BC5). Decodes from [0,1] to [-1,1] internally."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* InputXY = nullptr;
+        FMaterialInput* InputXY = nullptr;
     };
 
     REFLECT()
@@ -74,8 +74,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Reoriented Normal Mapping (RNM) blend of two tangent-space normals. Input/output stored in [0,1]."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* A = nullptr;
-        CMaterialInput* B = nullptr;
+        FMaterialInput* A = nullptr;
+        FMaterialInput* B = nullptr;
     };
 
     REFLECT()
@@ -97,12 +97,12 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Position = nullptr;
-        CMaterialInput* Size     = nullptr;
-        CMaterialInput* Tilt     = nullptr;
+        FMaterialInput* Position = nullptr;
+        FMaterialInput* Size     = nullptr;
+        FMaterialInput* Tilt     = nullptr;
 
-        CMaterialOutput* NormalOut     = nullptr;
-        CMaterialOutput* GlintOut      = nullptr;
-        CMaterialOutput* VisibilityOut = nullptr;
+        FMaterialOutput* NormalOut     = nullptr;
+        FMaterialOutput* GlintOut      = nullptr;
+        FMaterialOutput* VisibilityOut = nullptr;
     };
 }

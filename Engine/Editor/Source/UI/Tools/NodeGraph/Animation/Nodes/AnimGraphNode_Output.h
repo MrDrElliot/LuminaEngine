@@ -23,7 +23,7 @@ namespace Lumina
         // Resolved during the last compile, and the owning graph emits the Output opcode or threads it into a state machine.
         uint16 GetResolvedPoseRegister() const { return ResolvedPoseRegister; }
 
-        CAnimGraphPin* ResultPosePin = nullptr;
+        FAnimGraphPin* ResultPosePin = nullptr;
 
     private:
 

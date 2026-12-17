@@ -7,8 +7,8 @@
 
 namespace Lumina
 {
-    class CMaterialInput;
-    class CMaterialOutput;
+    class FMaterialInput;
+    class FMaterialOutput;
 
     // What an unconnected input falls back to, using stage-agnostic aliases valid wherever the node compiles.
     REFLECT()
@@ -114,8 +114,8 @@ namespace Lumina
         // Pure and safe to call from UI. Returns false with one message per problem.
         bool Validate(TVector<FString>& OutProblems) const;
 
-        TVector<CMaterialInput*>  CustomInputPins;
-        TVector<CMaterialOutput*> CustomOutputPins;
+        TVector<FMaterialInput*>  CustomInputPins;
+        TVector<FMaterialOutput*> CustomOutputPins;
 
     private:
 

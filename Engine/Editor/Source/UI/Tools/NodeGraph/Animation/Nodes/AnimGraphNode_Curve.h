@@ -22,8 +22,8 @@ namespace Lumina
         PROPERTY(Editable, Category = "Curve", Picker = "Curve")
         FName CurveName;
 
-        CAnimGraphPin* PosePin = nullptr;
-        CAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
     };
 
     // Overrides a named curve on the incoming pose. The pose itself passes through untouched.
@@ -43,8 +43,8 @@ namespace Lumina
         PROPERTY(Editable, Category = "Curve", Picker = "Curve")
         FName CurveName;
 
-        CAnimGraphPin* PosePin = nullptr;
-        CAnimGraphPin* ValuePin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 }

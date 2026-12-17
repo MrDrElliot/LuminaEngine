@@ -11,7 +11,7 @@ namespace Lumina
 {
     void CMaterialExpression::BuildNode()
     {
-        Output = Cast<CMaterialOutput>(CreatePin(CMaterialOutput::StaticClass(), "", ENodePinDirection::Output));
+        Output = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("", ENodePinDirection::Output));
         Output->SetShouldDrawEditor(false);
     }
 

@@ -45,7 +45,7 @@ TEST(MCPGraphTools, ADescribedNodeCarriesItsPinTypesAndProblems)
     TStrongObjectPtr<CEdNodeGraph> Graph = NewObject<CEdNodeGraph>(CPackage::CreatePackage("/MCPGraphTools/Describe"), "Graph");
     CEdGraphNode* Node = Graph->CreateNode(CEdGraphNode::StaticClass());
     Node->CreateExecutionPin("Then", ENodePinDirection::Output);
-    Node->CreatePin(CEdNodeGraphPin::StaticClass(), "Value", ENodePinDirection::Input);
+    Node->CreatePin<FEdNodeGraphPin>("Value", ENodePinDirection::Input);
     Node->AddError({ "Missing Input", "Value is not connected.", Node });
 
     SGraphNodeInfo Info;

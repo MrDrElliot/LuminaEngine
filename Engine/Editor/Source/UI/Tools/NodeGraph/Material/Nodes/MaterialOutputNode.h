@@ -5,7 +5,7 @@
 
 namespace Lumina
 {
-    class CMaterialOutput;
+    class FMaterialOutput;
     class FMaterialCompiler;
 
     struct FMaterialSurfaceField
@@ -81,49 +81,49 @@ namespace Lumina
          *
          * WorldPositionOffsetPin is deliberately absent; it is the vertex stage's only root.
          */
-        void GetPixelStagePins(TVector<CEdNodeGraphPin*>& OutPins) const;
+        void GetPixelStagePins(TVector<FEdNodeGraphPin*>& OutPins) const;
 
         // Shows Pin's value as emissive on an otherwise black, unlit surface.
-        static void GeneratePreviewDefinition(FMaterialCompiler& Compiler, CMaterialOutput* Pin);
+        static void GeneratePreviewDefinition(FMaterialCompiler& Compiler, FMaterialOutput* Pin);
 
         // Assigns Target.Member from the pin's connection, or from Default when it has none, and also serves Make Surface.
-        static FString EmitFieldAssignment(const FString& Target, const FString& Member, CEdNodeGraphPin* Pin, const FString& Default, int32 Width);
+        static FString EmitFieldAssignment(const FString& Target, const FString& Member, FEdNodeGraphPin* Pin, const FString& Default, int32 Width);
 
         // Decodes a normal map sample in Target.Member into a unit tangent-space normal.
         static FString EmitNormalDecode(const FString& Target, const FString& Member);
 
-        static bool IsPinDriven(CEdNodeGraphPin* Pin);
+        static bool IsPinDriven(FEdNodeGraphPin* Pin);
 
         bool IsDeletable() const override { return false; }
 
-        CEdNodeGraphPin* BaseColorPin = nullptr;
-        CEdNodeGraphPin* MetallicPin = nullptr;
-        CEdNodeGraphPin* RoughnessPin = nullptr;
-        CEdNodeGraphPin* SpecularPin = nullptr;
-        CEdNodeGraphPin* EmissivePin = nullptr;
-        CEdNodeGraphPin* AOPin = nullptr;
-        CEdNodeGraphPin* NormalPin = nullptr;
-        CEdNodeGraphPin* OpacityPin = nullptr;
-        CEdNodeGraphPin* SelfShadowPin = nullptr;
-        CEdNodeGraphPin* ClearcoatPin = nullptr;
-        CEdNodeGraphPin* ClearcoatRoughnessPin = nullptr;
-        CEdNodeGraphPin* TransmissionPin = nullptr;
-        CEdNodeGraphPin* ThicknessPin = nullptr;
-        CEdNodeGraphPin* SubsurfaceColorPin = nullptr;
-        CEdNodeGraphPin* SubsurfaceRadiusPin = nullptr;
-        CEdNodeGraphPin* AnisotropyPin = nullptr;
-        CEdNodeGraphPin* AnisotropyRotationPin = nullptr;
-        CEdNodeGraphPin* SecondRoughnessPin = nullptr;
-        CEdNodeGraphPin* SecondRoughnessWeightPin = nullptr;
-        CEdNodeGraphPin* FuzzAmountPin = nullptr;
-        CEdNodeGraphPin* FuzzColorPin = nullptr;
-        CEdNodeGraphPin* FuzzRoughnessPin = nullptr;
-        CEdNodeGraphPin* ThinFilmThicknessPin = nullptr;
-        CEdNodeGraphPin* ThinFilmIORPin = nullptr;
-        CEdNodeGraphPin* BottomNormalPin = nullptr;
-        CEdNodeGraphPin* WorldPositionOffsetPin = nullptr;
+        FEdNodeGraphPin* BaseColorPin = nullptr;
+        FEdNodeGraphPin* MetallicPin = nullptr;
+        FEdNodeGraphPin* RoughnessPin = nullptr;
+        FEdNodeGraphPin* SpecularPin = nullptr;
+        FEdNodeGraphPin* EmissivePin = nullptr;
+        FEdNodeGraphPin* AOPin = nullptr;
+        FEdNodeGraphPin* NormalPin = nullptr;
+        FEdNodeGraphPin* OpacityPin = nullptr;
+        FEdNodeGraphPin* SelfShadowPin = nullptr;
+        FEdNodeGraphPin* ClearcoatPin = nullptr;
+        FEdNodeGraphPin* ClearcoatRoughnessPin = nullptr;
+        FEdNodeGraphPin* TransmissionPin = nullptr;
+        FEdNodeGraphPin* ThicknessPin = nullptr;
+        FEdNodeGraphPin* SubsurfaceColorPin = nullptr;
+        FEdNodeGraphPin* SubsurfaceRadiusPin = nullptr;
+        FEdNodeGraphPin* AnisotropyPin = nullptr;
+        FEdNodeGraphPin* AnisotropyRotationPin = nullptr;
+        FEdNodeGraphPin* SecondRoughnessPin = nullptr;
+        FEdNodeGraphPin* SecondRoughnessWeightPin = nullptr;
+        FEdNodeGraphPin* FuzzAmountPin = nullptr;
+        FEdNodeGraphPin* FuzzColorPin = nullptr;
+        FEdNodeGraphPin* FuzzRoughnessPin = nullptr;
+        FEdNodeGraphPin* ThinFilmThicknessPin = nullptr;
+        FEdNodeGraphPin* ThinFilmIORPin = nullptr;
+        FEdNodeGraphPin* BottomNormalPin = nullptr;
+        FEdNodeGraphPin* WorldPositionOffsetPin = nullptr;
         // A whole surface the material starts from, which any directly driven pin then overrides.
-        CEdNodeGraphPin* SurfacePin = nullptr;
+        FEdNodeGraphPin* SurfacePin = nullptr;
 
     };
     

@@ -20,21 +20,21 @@ namespace Lumina
         ShadowSamples  = MakeIn(this, "Shadow Samples");
         ShadowSoftness = MakeIn(this, "Shadow Softness");
 
-        UVOut = Cast<CMaterialOutput>(CreatePin(CMaterialOutput::StaticClass(), "UV", ENodePinDirection::Output));
+        UVOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("UV", ENodePinDirection::Output));
         UVOut->SetPinName("UV");
         UVOut->SetShouldDrawEditor(true);
         UVOut->SetHideDuringConnection(false);
         UVOut->SetInputType(EMaterialInputType::Float2);
         UVOut->SetComponentMask(EComponentMask::None);
 
-        ShadowOut = Cast<CMaterialOutput>(CreatePin(CMaterialOutput::StaticClass(), "Shadow", ENodePinDirection::Output));
+        ShadowOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("Shadow", ENodePinDirection::Output));
         ShadowOut->SetPinName("Shadow");
         ShadowOut->SetShouldDrawEditor(true);
         ShadowOut->SetHideDuringConnection(false);
         ShadowOut->SetInputType(EMaterialInputType::Float);
         ShadowOut->SetComponentMask(EComponentMask::None);
 
-        HeightOut = Cast<CMaterialOutput>(CreatePin(CMaterialOutput::StaticClass(), "Height", ENodePinDirection::Output));
+        HeightOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("Height", ENodePinDirection::Output));
         HeightOut->SetPinName("Height");
         HeightOut->SetShouldDrawEditor(true);
         HeightOut->SetHideDuringConnection(false);

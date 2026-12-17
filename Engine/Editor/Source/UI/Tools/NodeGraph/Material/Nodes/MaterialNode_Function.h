@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    class CMaterialInput;
+    class FMaterialInput;
 
     // The type helpers live in MaterialGraphTypes.h so any node can use them without this header.
 
@@ -85,7 +85,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Function Output")
         FString Description;
 
-        CMaterialInput* Input = nullptr;
+        FMaterialInput* Input = nullptr;
     };
 
     // Calls a material function by inlining its body at compile time.
@@ -114,8 +114,8 @@ namespace Lumina
         bool NeedsPinRebuild() const;
 
         // The input/output pins, in signature order. Parallel to Function's Inputs/Outputs.
-        TVector<CMaterialInput*>  FunctionInputPins;
-        TVector<CMaterialOutput*> FunctionOutputPins;
+        TVector<FMaterialInput*>  FunctionInputPins;
+        TVector<FMaterialOutput*> FunctionOutputPins;
 
     private:
 

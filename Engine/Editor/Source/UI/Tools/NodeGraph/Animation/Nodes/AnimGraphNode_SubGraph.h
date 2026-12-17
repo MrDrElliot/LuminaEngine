@@ -39,7 +39,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Input", ToolTip = "The pin this input shows as on a Sub Graph node.")
         FName InputName = "Pose";
 
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 
     REFLECT()
@@ -62,7 +62,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Input", ToolTip = "Used when the Sub Graph node leaves the pin unwired and unedited.")
         float DefaultValue = 0.0f;
 
-        CAnimGraphPin* ValuePin = nullptr;
+        FAnimGraphPin* ValuePin = nullptr;
     };
 
     // Runs another animation graph in place, its Input nodes becoming this node's pins.
@@ -90,6 +90,6 @@ namespace Lumina
         PROPERTY(Hidden)
         TVector<SAnimSubGraphPin> Pins;
 
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 }

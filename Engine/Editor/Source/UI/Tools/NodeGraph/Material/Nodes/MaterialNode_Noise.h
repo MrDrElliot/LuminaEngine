@@ -14,7 +14,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Hash11"; }
         FStringView GetNodeTooltip() const override { return "Cheap 1D -> 1D pseudo-random hash."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* X = nullptr;
+        FMaterialInput* X = nullptr;
     };
 
     REFLECT()
@@ -27,7 +27,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Hash21"; }
         FStringView GetNodeTooltip() const override { return "Cheap 2D -> 1D pseudo-random hash."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -40,7 +40,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Hash22"; }
         FStringView GetNodeTooltip() const override { return "Cheap 2D -> 2D pseudo-random hash."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -53,7 +53,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Hash33"; }
         FStringView GetNodeTooltip() const override { return "Cheap 3D -> 3D pseudo-random hash."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* P = nullptr;
+        FMaterialInput* P = nullptr;
     };
 
     REFLECT()
@@ -66,7 +66,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "ValueNoise"; }
         FStringView GetNodeTooltip() const override { return "Smooth-interpolated 2D value noise in [0,1]."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -79,7 +79,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "GradientNoise"; }
         FStringView GetNodeTooltip() const override { return "2D gradient noise in [0,1] (Perlin-like)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -92,7 +92,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "PerlinNoise"; }
         FStringView GetNodeTooltip() const override { return "2D Perlin gradient noise in [0,1]."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -105,7 +105,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "VoronoiNoise"; }
         FStringView GetNodeTooltip() const override { return "2D Voronoi/Worley noise, distance to the closest cell point."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -118,7 +118,7 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "SimpleNoise"; }
         FStringView GetNodeTooltip() const override { return "Cheapest pseudo-random noise, a single sin-hash. High-frequency sparkle."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 
     REFLECT()
@@ -131,6 +131,6 @@ namespace Lumina
         FStringView GetNodeDisplayName() const override { return "Checkerboard"; }
         FStringView GetNodeTooltip() const override { return "Returns a 0/1 checkerboard pattern based on UV cells."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 }

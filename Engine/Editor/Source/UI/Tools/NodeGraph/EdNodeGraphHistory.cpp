@@ -181,11 +181,11 @@ namespace Lumina
             {
                 return;
             }
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Node->GetInputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Node->GetInputPins())
             {
                 Pin->ClearConnections();
             }
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Node->GetOutputPins())
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Node->GetOutputPins())
             {
                 Pin->ClearConnections();
             }

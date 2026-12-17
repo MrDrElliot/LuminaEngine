@@ -3,7 +3,13 @@
 
 namespace Lumina
 {
-    void CAnimGraphPin::DrawPin()
+    const void* FAnimGraphPin::StaticPinKind()
+    {
+        static constexpr uint8 Tag = 0;
+        return &Tag;
+    }
+
+    void FAnimGraphPin::DrawPin()
     {
         if (InlineEditor && !HasConnection())
         {

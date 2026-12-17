@@ -33,7 +33,7 @@ namespace Lumina
 
     protected:
 
-        CParticleInput*  AddInput(const char* Name, EParticlePinType Type, const FVector4& Default = FVector4(0.0f));
-        CParticleOutput* AddOutput(const char* Name, EParticlePinType Type);
+        FParticleInput*  AddInput(const char* Name, EParticlePinType Type, const FVector4& Default = FVector4(0.0f));
+        FParticleOutput* AddOutput(const char* Name, EParticlePinType Type);
     };
 }

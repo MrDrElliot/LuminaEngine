@@ -31,9 +31,9 @@ namespace Lumina
         PROPERTY(Editable, Category = "Animation")
         bool bNormalizedTime = true;
 
-        CAnimGraphPin* AnimationPin = nullptr;
-        CAnimGraphPin* TimePin = nullptr;
-        CAnimGraphPin* StartPositionPin = nullptr;
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* AnimationPin = nullptr;
+        FAnimGraphPin* TimePin = nullptr;
+        FAnimGraphPin* StartPositionPin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 }

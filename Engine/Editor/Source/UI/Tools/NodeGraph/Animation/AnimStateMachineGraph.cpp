@@ -351,8 +351,8 @@ namespace Lumina
 
             for (const auto& InputPinRef : Node->GetInputPins())
             {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                for (CEdNodeGraphPin* Connection : InputPin->GetConnections())
+                FEdNodeGraphPin* InputPin = InputPinRef.Get();
+                for (FEdNodeGraphPin* Connection : InputPin->GetConnections())
                 {
                     CEdGraphNode* FromNode = Connection->GetOwningNode();
                     const bool bTransitionSource = FromNode != nullptr &&
@@ -445,7 +445,7 @@ namespace Lumina
         }
     }
 
-    void CAnimStateMachineGraph::GetLinkStyle(CEdNodeGraphPin*, CEdNodeGraphPin*, ImU32& OutColor, float& OutThickness) const
+    void CAnimStateMachineGraph::GetLinkStyle(FEdNodeGraphPin*, FEdNodeGraphPin*, ImU32& OutColor, float& OutThickness) const
     {
         // Every wire is drawn by the overlay, which reports the one under the cursor itself.
         OutColor = 0;
@@ -570,13 +570,13 @@ namespace Lumina
             // The middle drags the node while an edge band starts a transition, both pivoting at the center.
             const float EdgeW = Math::Clamp((NodeMax.x - NodeMin.x) * 0.27f, 12.0f, 46.0f);
 
-            CAnimGraphPin* InPin = State != nullptr ? State->InPin : (Conduit != nullptr ? Conduit->InPin : nullptr);
+            FAnimGraphPin* InPin = State != nullptr ? State->InPin : (Conduit != nullptr ? Conduit->InPin : nullptr);
             if (InPin != nullptr)
             {
                 GetEditor().Pin(InPin->GetPinGUID(), EGraphPinKind::Input, InPin->GetPinColor(), ImRect(NodeMin, ImVec2(NodeMin.x + EdgeW, NodeMax.y)), NodeCenter);
             }
 
-            CAnimGraphPin* OutPin = State != nullptr ? State->OutPin
+            FAnimGraphPin* OutPin = State != nullptr ? State->OutPin
                 : (Entry != nullptr ? Entry->OutPin
                 : (Alias != nullptr ? Alias->OutPin
                 : (Conduit != nullptr ? Conduit->OutPin : AnyState->OutPin)));
@@ -589,7 +589,7 @@ namespace Lumina
         return true;
     }
 
-    void CAnimStateMachineGraph::DrawGraphOverlay(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CAnimStateMachineGraph::DrawGraphOverlay(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
         if (Links.IsEmpty())
         {
@@ -607,8 +607,8 @@ namespace Lumina
 
         for (int32 Index = 0; Index < Links.Num(); ++Index)
         {
-            CEdNodeGraphPin* InputPin  = Links[Index].Key;
-            CEdNodeGraphPin* OutputPin = Links[Index].Value;
+            FEdNodeGraphPin* InputPin  = Links[Index].Key;
+            FEdNodeGraphPin* OutputPin = Links[Index].Value;
             if (InputPin == nullptr || OutputPin == nullptr)
             {
                 continue;
@@ -762,7 +762,7 @@ namespace Lumina
         }
     }
 
-    void CAnimStateMachineGraph::DrawLinkTooltip(CEdNodeGraphPin* InputPin, CEdNodeGraphPin* OutputPin)
+    void CAnimStateMachineGraph::DrawLinkTooltip(FEdNodeGraphPin* InputPin, FEdNodeGraphPin* OutputPin)
     {
         CEdGraphNode* ToNode   = InputPin->GetOwningNode();
         CEdGraphNode* FromNode = OutputPin->GetOwningNode();

@@ -154,10 +154,10 @@ namespace Lumina
 
         /** Resolves an input pin to an HLSL expression: connected emits the upstream node once and returns
          *  its full name; unconnected returns the pin default literal. */
-        FParticleInputValue GetInputValue(CParticleInput* Pin);
+        FParticleInputValue GetInputValue(FParticleInput* Pin);
 
-        FParticleInputValue GetInputFloat(CParticleInput* Pin,  float Default = 0.0f);
-        FParticleInputValue GetInputFloat3(CParticleInput* Pin, const FVector3& Default = FVector3(0.0f));
+        FParticleInputValue GetInputFloat(FParticleInput* Pin,  float Default = 0.0f);
+        FParticleInputValue GetInputFloat3(FParticleInput* Pin, const FVector3& Default = FVector3(0.0f));
 
         /** Scalar / float3 / float4 coercion helpers. Used by nodes that need a specific type. */
         static FString Coerce(const FParticleInputValue& Value, EParticlePinType Target);

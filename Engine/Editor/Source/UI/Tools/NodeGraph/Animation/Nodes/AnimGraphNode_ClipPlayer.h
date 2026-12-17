@@ -42,11 +42,11 @@ namespace Lumina
         PROPERTY(Editable, Category = "Animation")
         FName SyncGroup;
 
-        CAnimGraphPin* AnimationPin = nullptr;
-        CAnimGraphPin* SpeedPin = nullptr;
-        CAnimGraphPin* StartPositionPin = nullptr;
-        CAnimGraphPin* LoopModePin = nullptr;
-        CAnimGraphPin* PosePin = nullptr;
-        CAnimGraphPin* FinishedPin = nullptr;
+        FAnimGraphPin* AnimationPin = nullptr;
+        FAnimGraphPin* SpeedPin = nullptr;
+        FAnimGraphPin* StartPositionPin = nullptr;
+        FAnimGraphPin* LoopModePin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* FinishedPin = nullptr;
     };
 }

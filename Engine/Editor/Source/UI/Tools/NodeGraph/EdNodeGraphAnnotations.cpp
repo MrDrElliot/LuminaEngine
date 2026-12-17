@@ -160,7 +160,7 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraph::AddZipTie(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links, ImVec2 CanvasPos)
+    void CEdNodeGraph::AddZipTie(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links, ImVec2 CanvasPos)
     {
         if (Links.IsEmpty())
         {
@@ -194,7 +194,7 @@ namespace Lumina
             return;
         }
 
-        TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Links;
+        TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Links;
         CollectLinks(Links);
         THashSet<uint64> Live;
         for (const auto& [InputPin, OutputPin] : Links)

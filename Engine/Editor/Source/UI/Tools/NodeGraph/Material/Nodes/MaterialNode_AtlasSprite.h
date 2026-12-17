@@ -39,6 +39,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Texture")
         EMaterialSampler Sampler = EMaterialSampler::LinearClamp;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 }

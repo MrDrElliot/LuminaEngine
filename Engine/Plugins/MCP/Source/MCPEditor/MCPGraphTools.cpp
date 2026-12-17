@@ -15,9 +15,9 @@ namespace Lumina::MCP
 {
     void CollectPins(CEdGraphNode* Node, TVector<SGraphPinInfo>& Out)
     {
-        const auto Append = [&](const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Pins, const char* Direction)
+        const auto Append = [&](const TVector<TUniquePtr<FEdNodeGraphPin>>& Pins, const char* Direction)
         {
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& Pin : Pins)
+            for (const TUniquePtr<FEdNodeGraphPin>& Pin : Pins)
             {
                 if (!Pin.IsValid())
                 {
@@ -33,7 +33,7 @@ namespace Lumina::MCP
                     Info.Type = "Execution";
                 }
 
-                for (CEdNodeGraphPin* Other : Pin->GetConnections())
+                for (FEdNodeGraphPin* Other : Pin->GetConnections())
                 {
                     if (Other != nullptr && Other->GetOwningNode() != nullptr)
                     {
@@ -98,7 +98,7 @@ namespace Lumina::MCP
             return false;
         }
 
-        CEdNodeGraphPin* OutputPin = NodeGraphOps::FindPin(From, FStringView(FromPin), ENodePinDirection::Output);
+        FEdNodeGraphPin* OutputPin = NodeGraphOps::FindPin(From, FStringView(FromPin), ENodePinDirection::Output);
         if (OutputPin == nullptr)
         {
             OutError = Lumina::Format("Node {} has no output pin '{}'. It has {}.",
@@ -106,7 +106,7 @@ namespace Lumina::MCP
             return false;
         }
 
-        CEdNodeGraphPin* InputPin = NodeGraphOps::FindPin(To, FStringView(ToPin), ENodePinDirection::Input);
+        FEdNodeGraphPin* InputPin = NodeGraphOps::FindPin(To, FStringView(ToPin), ENodePinDirection::Input);
         if (InputPin == nullptr)
         {
             OutError = Lumina::Format("Node {} has no input pin '{}'. It has {}.",
@@ -126,7 +126,7 @@ namespace Lumina::MCP
             return false;
         }
 
-        CEdNodeGraphPin* Pin = NodeGraphOps::FindPin(Node, FStringView(PinName), ENodePinDirection::Input);
+        FEdNodeGraphPin* Pin = NodeGraphOps::FindPin(Node, FStringView(PinName), ENodePinDirection::Input);
         if (Pin == nullptr)
         {
             Pin = NodeGraphOps::FindPin(Node, FStringView(PinName), ENodePinDirection::Output);

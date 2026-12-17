@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
     class CEdGraphNode;
     class FProperty;
 }
@@ -44,9 +44,9 @@ namespace Lumina
         FName FindPinTypeForValue(const FProperty& Member) const;
 
         // OutReason, when given, is filled with why a refused pair was refused.
-        virtual bool CanCreateConnection(CEdNodeGraphPin* From, CEdNodeGraphPin* To, FString* OutReason = nullptr) const;
+        virtual bool CanCreateConnection(FEdNodeGraphPin* From, FEdNodeGraphPin* To, FString* OutReason = nullptr) const;
 
-        virtual bool AllowsMultipleConnections(CEdNodeGraphPin* InputPin) const;
+        virtual bool AllowsMultipleConnections(FEdNodeGraphPin* InputPin) const;
 
     private:
 

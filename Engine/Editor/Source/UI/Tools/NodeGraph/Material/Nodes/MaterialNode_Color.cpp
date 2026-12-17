@@ -6,9 +6,9 @@
 
 namespace Lumina
 {
-    static CMaterialInput* MakeInput(CMaterialExpression* Self, const char* Name)
+    static FMaterialInput* MakeInput(CMaterialExpression* Self, const char* Name)
     {
-        CMaterialInput* Pin = Cast<CMaterialInput>(Self->CreatePin(CMaterialInput::StaticClass(), Name, ENodePinDirection::Input));
+        FMaterialInput* Pin = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>(Name, ENodePinDirection::Input));
         Pin->SetPinName(Name);
         return Pin;
     }

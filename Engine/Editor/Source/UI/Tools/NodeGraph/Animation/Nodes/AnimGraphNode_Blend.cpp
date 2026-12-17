@@ -24,7 +24,7 @@ namespace Lumina
         Compiler.SetPinRegister(ResultPin, Result);
     }
 
-    float CAnimGraphNode_Blend::GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const
+    float CAnimGraphNode_Blend::GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const
     {
         const float Alpha = Math::Clamp(ReadValueInput(AlphaPin, &View), 0.0f, 1.0f);
         return PoseInput == PoseBPin ? Alpha : 1.0f - Alpha;

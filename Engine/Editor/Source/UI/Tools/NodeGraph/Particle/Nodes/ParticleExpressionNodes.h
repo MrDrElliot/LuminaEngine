@@ -22,7 +22,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Value")
         float Value = 0.0f;
 
-        CParticleOutput* Output = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -41,7 +41,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Value")
         FVector3 Value = FVector3(0.0f);
 
-        CParticleOutput* Output = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -60,7 +60,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Value")
         FVector4 Value = FVector4(1.0f);
 
-        CParticleOutput* Output = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     /** Shared base for binary math operators. Both inputs get promoted to a common type. */
@@ -73,9 +73,9 @@ namespace Lumina
 
         void BuildNode() override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleInput*  B      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleInput*  B      = nullptr;
+        FParticleOutput* Output = nullptr;
 
     protected:
 
@@ -140,10 +140,10 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleInput*  B      = nullptr;
-        CParticleInput*  Alpha  = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleInput*  B      = nullptr;
+        FParticleInput*  Alpha  = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -159,8 +159,8 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -176,8 +176,8 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -193,8 +193,8 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -210,8 +210,8 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  A      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  A      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -227,10 +227,10 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  X      = nullptr;
-        CParticleInput*  Y      = nullptr;
-        CParticleInput*  Z      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  X      = nullptr;
+        FParticleInput*  Y      = nullptr;
+        FParticleInput*  Z      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 
     REFLECT()
@@ -246,10 +246,10 @@ namespace Lumina
         void BuildNode() override;
         void GenerateDefinition(FParticleCompiler& Compiler) override;
 
-        CParticleInput*  X      = nullptr;
-        CParticleInput*  Y      = nullptr;
-        CParticleInput*  Z      = nullptr;
-        CParticleInput*  W      = nullptr;
-        CParticleOutput* Output = nullptr;
+        FParticleInput*  X      = nullptr;
+        FParticleInput*  Y      = nullptr;
+        FParticleInput*  Z      = nullptr;
+        FParticleInput*  W      = nullptr;
+        FParticleOutput* Output = nullptr;
     };
 }

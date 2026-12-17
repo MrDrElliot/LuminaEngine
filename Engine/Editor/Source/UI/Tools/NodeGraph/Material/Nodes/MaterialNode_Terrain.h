@@ -44,6 +44,6 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Blends up to 8 per-layer float3 inputs by the painted layer weights."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Layers[8] = {};
+        FMaterialInput* Layers[8] = {};
     };
 }

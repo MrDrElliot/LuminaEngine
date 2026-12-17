@@ -2,15 +2,16 @@
 
 #include "MaterialGraphTypes.h"
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
-#include "MaterialOutput.generated.h"
 
 namespace Lumina
 {
-    REFLECT()
-    class CMaterialOutput : public CEdNodeGraphPin
+    class FMaterialOutput : public FEdNodeGraphPin
     {
-        GENERATED_BODY()
     public:
+
+        static const void* StaticPinKind();
+        const void* GetPinKind() const override { return StaticPinKind(); }
+
         
         FString GetPinTypeName() const override;
 

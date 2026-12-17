@@ -15,18 +15,18 @@ namespace Lumina
     namespace
     {
         /** Producer pin feeding InputPin, looking through any passthrough node between them. */
-        CEdNodeGraphPin* ResolveSourcePin(CEdNodeGraphPin* InputPin)
+        FEdNodeGraphPin* ResolveSourcePin(FEdNodeGraphPin* InputPin)
         {
             if (InputPin == nullptr || !InputPin->HasConnection())
             {
                 return nullptr;
             }
 
-            CEdNodeGraphPin* Source = InputPin->GetConnection(0);
+            FEdNodeGraphPin* Source = InputPin->GetConnection(0);
 
             while (Source != nullptr && Source->GetOwningNode() != nullptr && Source->GetOwningNode()->IsRerouteNode())
             {
-                CEdNodeGraphPin* Upstream = Source->GetOwningNode()->GetRerouteSourcePin();
+                FEdNodeGraphPin* Upstream = Source->GetOwningNode()->GetRerouteSourcePin();
                 if (Upstream == nullptr || !Upstream->HasConnection())
                 {
                     return nullptr;
@@ -40,7 +40,7 @@ namespace Lumina
         struct FCompileContext
         {
             FAudioGraphCompileResult*          Result = nullptr;
-            THashMap<CEdNodeGraphPin*, uint16> PinSlots;
+            THashMap<FEdNodeGraphPin*, uint16> PinSlots;
 
             uint16 Allocate(EAudioGraphType Type)
             {
@@ -87,8 +87,8 @@ namespace Lumina
 
             for (const auto& InputPinRef : Node->GetInputPins())
             {
-                CEdNodeGraphPin* InputPin = InputPinRef.Get();
-                CEdNodeGraphPin* Source = ResolveSourcePin(InputPin);
+                FEdNodeGraphPin* InputPin = InputPinRef.Get();
+                FEdNodeGraphPin* Source = ResolveSourcePin(InputPin);
                 if (Source == nullptr || Source->GetOwningNode() == nullptr)
                 {
                     continue;
@@ -107,9 +107,9 @@ namespace Lumina
         }
 
         /** Slot an input pin reads from, either its producer's slot or a fresh one holding its literal. */
-        uint16 ResolveInputSlot(CEdNodeGraphPin* InputPin, FCompileContext& Context)
+        uint16 ResolveInputSlot(FEdNodeGraphPin* InputPin, FCompileContext& Context)
         {
-            if (CEdNodeGraphPin* Source = ResolveSourcePin(InputPin))
+            if (FEdNodeGraphPin* Source = ResolveSourcePin(InputPin))
             {
                 auto Found = Context.PinSlots.Find(Source);
                 if (Found != nullptr)
@@ -118,7 +118,7 @@ namespace Lumina
                 }
             }
 
-            CAudioGraphPin* AudioPin = Cast<CAudioGraphPin>(InputPin);
+            FAudioGraphPin* AudioPin = PinCast<FAudioGraphPin>(InputPin);
             if (AudioPin == nullptr)
             {
                 return kAudioGraphInvalidSlot;
@@ -162,8 +162,8 @@ namespace Lumina
         /** Pins must match the operator's ABI, or its Execute would index a neighbor's slot. */
         bool ValidateAgainstOperator(CAudioGraphNode* Node, const FAudioGraphNodeClass& Operator, FCompileContext& Context)
         {
-            const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Inputs = Node->GetInputPins();
-            const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& Outputs = Node->GetOutputPins();
+            const TVector<TUniquePtr<FEdNodeGraphPin>>& Inputs = Node->GetInputPins();
+            const TVector<TUniquePtr<FEdNodeGraphPin>>& Outputs = Node->GetOutputPins();
 
             const FString Label = Node->GetNodeTitleText();
 
@@ -178,7 +178,7 @@ namespace Lumina
 
             for (int32 Index = 0; Index < Inputs.Num(); ++Index)
             {
-                const CAudioGraphPin* Pin = Cast<CAudioGraphPin>(Inputs[Index].Get());
+                const FAudioGraphPin* Pin = PinCast<FAudioGraphPin>(Inputs[Index].Get());
                 if (Pin == nullptr || Pin->GetPinType() != Operator.Signature.Inputs[Index])
                 {
                     Context.Error("Node '" + Label + "' input " + Format("{}", (uint32)Index)
@@ -189,7 +189,7 @@ namespace Lumina
 
             for (int32 Index = 0; Index < Outputs.Num(); ++Index)
             {
-                const CAudioGraphPin* Pin = Cast<CAudioGraphPin>(Outputs[Index].Get());
+                const FAudioGraphPin* Pin = PinCast<FAudioGraphPin>(Outputs[Index].Get());
                 if (Pin == nullptr || Pin->GetPinType() != Operator.Signature.Outputs[Index])
                 {
                     Context.Error("Node '" + Label + "' output " + Format("{}", (uint32)Index)
@@ -242,7 +242,7 @@ namespace Lumina
 
             if (CAudioGraphInputNode* InputNode = Cast<CAudioGraphInputNode>(Node))
             {
-                const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& OutputPins = InputNode->GetOutputPins();
+                const TVector<TUniquePtr<FEdNodeGraphPin>>& OutputPins = InputNode->GetOutputPins();
                 if (OutputPins.IsEmpty())
                 {
                     continue;
@@ -286,7 +286,7 @@ namespace Lumina
 
             if (CAudioGraphNamedOutputNode* NamedOutput = Cast<CAudioGraphNamedOutputNode>(Node))
             {
-                const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& InputPins = NamedOutput->GetInputPins();
+                const TVector<TUniquePtr<FEdNodeGraphPin>>& InputPins = NamedOutput->GetInputPins();
                 if (InputPins.IsEmpty())
                 {
                     continue;
@@ -302,7 +302,7 @@ namespace Lumina
 
             if (CAudioGraphTriggerOutputNode* TriggerOutput = Cast<CAudioGraphTriggerOutputNode>(Node))
             {
-                const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& InputPins = TriggerOutput->GetInputPins();
+                const TVector<TUniquePtr<FEdNodeGraphPin>>& InputPins = TriggerOutput->GetInputPins();
                 if (InputPins.IsEmpty())
                 {
                     continue;
@@ -318,7 +318,7 @@ namespace Lumina
 
             if (Cast<CAudioGraphOutputNode>(Node) != nullptr)
             {
-                const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& InputPins = Node->GetInputPins();
+                const TVector<TUniquePtr<FEdNodeGraphPin>>& InputPins = Node->GetInputPins();
 
                 if (InputPins.Num() >= 3)
                 {
@@ -359,9 +359,9 @@ namespace Lumina
             Instance.OperatorName = OperatorName;
             Instance.SourceNodeID = Node->GetNodeID();
 
-            const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& InputPins = Node->GetInputPins();
+            const TVector<TUniquePtr<FEdNodeGraphPin>>& InputPins = Node->GetInputPins();
             Instance.InputSlots.Reserve(InputPins.Num());
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& InputPin : InputPins)
+            for (const TUniquePtr<FEdNodeGraphPin>& InputPin : InputPins)
             {
                 Instance.InputSlots.Add(ResolveInputSlot(InputPin.Get(), Context));
             }
@@ -392,11 +392,11 @@ namespace Lumina
                 }
             }
 
-            const TVector<TStrongObjectPtr<CEdNodeGraphPin>>& OutputPins = Node->GetOutputPins();
+            const TVector<TUniquePtr<FEdNodeGraphPin>>& OutputPins = Node->GetOutputPins();
             Instance.OutputSlots.Reserve(OutputPins.Num());
-            for (const TStrongObjectPtr<CEdNodeGraphPin>& OutputPin : OutputPins)
+            for (const TUniquePtr<FEdNodeGraphPin>& OutputPin : OutputPins)
             {
-                const CAudioGraphPin* Pin = Cast<CAudioGraphPin>(OutputPin.Get());
+                const FAudioGraphPin* Pin = PinCast<FAudioGraphPin>(OutputPin.Get());
                 const uint16 Slot = Pin != nullptr ? Context.Allocate(Pin->GetPinType()) : kAudioGraphInvalidSlot;
 
                 Context.PinSlots[OutputPin.Get()] = Slot;

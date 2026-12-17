@@ -27,11 +27,11 @@ namespace Lumina
         PROPERTY(Editable, Category = "Animation")
         TStrongObjectPtr<CBlendSpace> BlendSpace;
 
-        CAnimGraphPin* BlendSpacePin = nullptr;
-        CAnimGraphPin* XPin = nullptr;
-        CAnimGraphPin* YPin = nullptr;
-        CAnimGraphPin* SpeedPin = nullptr;
-        CAnimGraphPin* StartPositionPin = nullptr;
-        CAnimGraphPin* PosePin = nullptr;
+        FAnimGraphPin* BlendSpacePin = nullptr;
+        FAnimGraphPin* XPin = nullptr;
+        FAnimGraphPin* YPin = nullptr;
+        FAnimGraphPin* SpeedPin = nullptr;
+        FAnimGraphPin* StartPositionPin = nullptr;
+        FAnimGraphPin* PosePin = nullptr;
     };
 }

@@ -31,8 +31,8 @@ TEST(NodeGraphBase, APlainGraphKeepsItsSavedLinkListCurrent)
     CEdNodeGraph* Graph = MakeGraph("/NodeGraphBase/SavedLinks");
     CEdGraphNode* Feed   = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* Target = Graph->CreateNode(CEdGraphNode::StaticClass());
-    CEdNodeGraphPin* Output = Feed->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output);
-    CEdNodeGraphPin* Input  = Target->CreatePin(CEdNodeGraphPin::StaticClass(), "In", ENodePinDirection::Input);
+    FEdNodeGraphPin* Output = Feed->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output);
+    FEdNodeGraphPin* Input  = Target->CreatePin<FEdNodeGraphPin>("In", ENodePinDirection::Input);
 
     ASSERT_TRUE(Graph->ConnectPins(Output, Input));
     ASSERT_EQ(Graph->Connections.Num(), 2);
@@ -51,19 +51,19 @@ TEST(NodeGraphBase, ARenamedPinKeepsTheLinkSavedUnderItsOldName)
     CEdGraphNode* OldFeed   = Before->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* OldTarget = Before->CreateNode(CEdGraphNode::StaticClass());
     ASSERT_TRUE(Before->ConnectPins(
-        OldFeed->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output),
-        OldTarget->CreatePin(CEdNodeGraphPin::StaticClass(), "Volume", ENodePinDirection::Input)));
+        OldFeed->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output),
+        OldTarget->CreatePin<FEdNodeGraphPin>("Volume", ENodePinDirection::Input)));
 
     CEdNodeGraph* After = MakeGraph("/NodeGraphBase/RenameAfter");
     CEdGraphNode* Feed   = AddNodeWithID(After, CEdGraphNode::StaticClass(), OldFeed->GetNodeID());
     CEdGraphNode* Target = AddNodeWithID(After, CRenamedPinTestNode::StaticClass(), OldTarget->GetNodeID());
-    CEdNodeGraphPin* Output = Feed->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output);
+    FEdNodeGraphPin* Output = Feed->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output);
 
     After->Connections = Before->Connections;
     After->PostLoad();
 
     ASSERT_EQ(Target->GetInputPins().Num(), 1);
-    CEdNodeGraphPin* Level = Target->GetInputPins()[0].Get();
+    FEdNodeGraphPin* Level = Target->GetInputPins()[0].Get();
     ASSERT_TRUE(Level->HasConnection());
     EXPECT_EQ(Level->GetConnection(0), Output);
 
@@ -78,14 +78,14 @@ TEST(NodeGraphBase, ALinkToAPinThatIsGoneIsDroppedOnLoad)
     CEdGraphNode* OldFeed   = Before->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* OldTarget = Before->CreateNode(CEdGraphNode::StaticClass());
     ASSERT_TRUE(Before->ConnectPins(
-        OldFeed->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output),
-        OldTarget->CreatePin(CEdNodeGraphPin::StaticClass(), "Volume", ENodePinDirection::Input)));
+        OldFeed->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output),
+        OldTarget->CreatePin<FEdNodeGraphPin>("Volume", ENodePinDirection::Input)));
 
     CEdNodeGraph* After = MakeGraph("/NodeGraphBase/GoneAfter");
     CEdGraphNode* Feed   = AddNodeWithID(After, CEdGraphNode::StaticClass(), OldFeed->GetNodeID());
     CEdGraphNode* Target = AddNodeWithID(After, CEdGraphNode::StaticClass(), OldTarget->GetNodeID());
-    Feed->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output);
-    CEdNodeGraphPin* Level = Target->CreatePin(CEdNodeGraphPin::StaticClass(), "Level", ENodePinDirection::Input);
+    Feed->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output);
+    FEdNodeGraphPin* Level = Target->CreatePin<FEdNodeGraphPin>("Level", ENodePinDirection::Input);
 
     After->Connections = Before->Connections;
     After->PostLoad();
@@ -99,13 +99,13 @@ TEST(NodeGraphBase, TypedPinsConnectByTypeAndSayWhyNot)
     CTypedTestGraph* Graph = MakeGraph<CTypedTestGraph>("/NodeGraphBase/TypedPins");
     CEdGraphNode* Source = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* Target = Graph->CreateNode(CEdGraphNode::StaticClass());
-    CEdNodeGraphPin* NumberOut = Source->CreateTypedPin("Number", ENodePinDirection::Output, "Number");
-    CEdNodeGraphPin* TextOut   = Source->CreateTypedPin("Text", ENodePinDirection::Output, "Text");
-    CEdNodeGraphPin* PulseOut  = Source->CreateTypedPin("Pulse", ENodePinDirection::Output, "Pulse");
-    CEdNodeGraphPin* NumberIn  = Target->CreateTypedPin("Number", ENodePinDirection::Input, "Number");
-    CEdNodeGraphPin* TextIn    = Target->CreateTypedPin("Text", ENodePinDirection::Input, "Text");
-    CEdNodeGraphPin* PulseIn   = Target->CreateTypedPin("Pulse", ENodePinDirection::Input, "Pulse");
-    CEdNodeGraphPin* AnyIn     = Target->CreatePin(CEdNodeGraphPin::StaticClass(), "Any", ENodePinDirection::Input);
+    FEdNodeGraphPin* NumberOut = Source->CreateTypedPin("Number", ENodePinDirection::Output, "Number");
+    FEdNodeGraphPin* TextOut   = Source->CreateTypedPin("Text", ENodePinDirection::Output, "Text");
+    FEdNodeGraphPin* PulseOut  = Source->CreateTypedPin("Pulse", ENodePinDirection::Output, "Pulse");
+    FEdNodeGraphPin* NumberIn  = Target->CreateTypedPin("Number", ENodePinDirection::Input, "Number");
+    FEdNodeGraphPin* TextIn    = Target->CreateTypedPin("Text", ENodePinDirection::Input, "Text");
+    FEdNodeGraphPin* PulseIn   = Target->CreateTypedPin("Pulse", ENodePinDirection::Input, "Pulse");
+    FEdNodeGraphPin* AnyIn     = Target->CreatePin<FEdNodeGraphPin>("Any", ENodePinDirection::Input);
 
     EXPECT_EQ(NumberOut->GetPinColor(), IM_COL32(120, 200, 120, 255));
     EXPECT_EQ(TextOut->GetPinShape(), EGraphPinShape::Square);
@@ -136,7 +136,7 @@ TEST(NodeGraphBase, TaggedMembersBecomePinsTypedByTheSchema)
 
     ASSERT_EQ(Node->GetInputPins().Num(), 3);
     ASSERT_EQ(Node->GetOutputPins().Num(), 1);
-    CEdNodeGraphPin* Gain = Node->GetInputPins()[0].Get();
+    FEdNodeGraphPin* Gain = Node->GetInputPins()[0].Get();
     EXPECT_EQ(Gain->GetPinName(), "Gain");
     EXPECT_EQ(Gain->GetPinTypeName(), "Number");
     EXPECT_EQ(Gain->GetPinTooltip(), "Scales the level.");
@@ -148,7 +148,7 @@ TEST(NodeGraphBase, TaggedMembersBecomePinsTypedByTheSchema)
     Node->Gain = 2.5f;
     EXPECT_EQ(Gain->ReadFloatDefault(), 2.5f);
 
-    CEdNodeGraphPin* Any = Node->GetInputPins()[1].Get();
+    FEdNodeGraphPin* Any = Node->GetInputPins()[1].Get();
     EXPECT_TRUE(Any->GetPinTypeName().IsEmpty());
     ASSERT_TRUE(Graph->ConnectPins(Source->CreateTypedPin("Text", ENodePinDirection::Output, "Text"), Any));
     EXPECT_EQ(Any->GetPinTypeName(), "Text");
@@ -162,9 +162,9 @@ TEST(NodeGraphBase, RebuildingPinsKeepsTheWiresWhosePinsRemain)
     CMemberPinTestNode* Node = static_cast<CMemberPinTestNode*>(Graph->CreateNode(CMemberPinTestNode::StaticClass()));
     CEdGraphNode* Source = Graph->CreateNode(CEdGraphNode::StaticClass());
     CEdGraphNode* Target = Graph->CreateNode(CEdGraphNode::StaticClass());
-    CEdNodeGraphPin* Kept    = Source->CreateTypedPin("Kept", ENodePinDirection::Output, "Number");
-    CEdNodeGraphPin* Dropped = Source->CreateTypedPin("Dropped", ENodePinDirection::Output, "Number");
-    CEdNodeGraphPin* Reader  = Target->CreateTypedPin("In", ENodePinDirection::Input, "Number");
+    FEdNodeGraphPin* Kept    = Source->CreateTypedPin("Kept", ENodePinDirection::Output, "Number");
+    FEdNodeGraphPin* Dropped = Source->CreateTypedPin("Dropped", ENodePinDirection::Output, "Number");
+    FEdNodeGraphPin* Reader  = Target->CreateTypedPin("In", ENodePinDirection::Input, "Number");
 
     ASSERT_TRUE(Graph->ConnectPins(Kept, Node->GetInputPins()[0].Get()));
     ASSERT_TRUE(Graph->ConnectPins(Dropped, Node->GetInputPins()[2].Get()));
@@ -210,11 +210,11 @@ TEST(NodeGraphBase, ArrangeLaysUnrootedNodesOutByTheirLinks)
     CEdGraphNode* Alone  = Graph->CreateNode(CEdGraphNode::StaticClass());
 
     ASSERT_TRUE(Graph->ConnectPins(
-        First->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output),
-        Second->CreatePin(CEdNodeGraphPin::StaticClass(), "In", ENodePinDirection::Input)));
+        First->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output),
+        Second->CreatePin<FEdNodeGraphPin>("In", ENodePinDirection::Input)));
     ASSERT_TRUE(Graph->ConnectPins(
-        Second->CreatePin(CEdNodeGraphPin::StaticClass(), "Out", ENodePinDirection::Output),
-        Third->CreatePin(CEdNodeGraphPin::StaticClass(), "In", ENodePinDirection::Input)));
+        Second->CreatePin<FEdNodeGraphPin>("Out", ENodePinDirection::Output),
+        Third->CreatePin<FEdNodeGraphPin>("In", ENodePinDirection::Input)));
 
     Graph->TidyGraph();
 

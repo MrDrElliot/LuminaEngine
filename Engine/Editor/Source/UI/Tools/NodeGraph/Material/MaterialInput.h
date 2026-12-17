@@ -4,16 +4,16 @@
 #include "Core/Object/ObjectMacros.h"
 #include "Platform/GenericPlatform.h"
 #include "UI/Tools/NodeGraph/EdNodeGraphPin.h"
-#include "MaterialInput.generated.h"
 
 namespace Lumina
 {
-    REFLECT()
-    class CMaterialInput : public CEdNodeGraphPin
+    class FMaterialInput : public FEdNodeGraphPin
     {
-        GENERATED_BODY()
-        
     public:
+
+        static const void* StaticPinKind();
+        const void* GetPinKind() const override { return StaticPinKind(); }
+
         
         void DrawPin() override;
         FString GetPinTypeName() const override;

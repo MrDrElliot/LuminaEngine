@@ -25,18 +25,18 @@
 
 namespace Lumina
 {
-    void CEdNodeGraph::HandleCanvasRequests(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CEdNodeGraph::HandleCanvasRequests(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
         if (const uint32 HoveredPinID = Editor.GetHoveredPin())
         {
-            if (CEdNodeGraphPin* HoveredPin = FindPinByGUID(HoveredPinID))
+            if (FEdNodeGraphPin* HoveredPin = FindPinByGUID(HoveredPinID))
             {
                 ImGui::BeginTooltip();
                 DrawPinTooltip(HoveredPin);
                 ImGui::EndTooltip();
             }
         }
-        else if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* HoveredLink = NodeGraphPrivate::FindLink(Links, Editor.GetHoveredLink()))
+        else if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* HoveredLink = NodeGraphPrivate::FindLink(Links, Editor.GetHoveredLink()))
         {
             DrawLinkTooltip(HoveredLink->Key, HoveredLink->Value);
         }
@@ -97,7 +97,7 @@ namespace Lumina
             }
         }
 
-        if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* DoubleClickedLink = NodeGraphPrivate::FindLink(Links, Editor.GetDoubleClickedLink()))
+        if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* DoubleClickedLink = NodeGraphPrivate::FindLink(Links, Editor.GetDoubleClickedLink()))
         {
             if (GetRerouteNodeClass() != nullptr)
             {
@@ -106,7 +106,7 @@ namespace Lumina
             }
         }
 
-        if (CEdNodeGraphPin* Pin = Editor.GetBreakLinksPin() != 0 ? FindPinByGUID(Editor.GetBreakLinksPin()) : nullptr)
+        if (FEdNodeGraphPin* Pin = Editor.GetBreakLinksPin() != 0 ? FindPinByGUID(Editor.GetBreakLinksPin()) : nullptr)
         {
             SetPendingEditLabel("Break Links");
             BreakPinLinks(Pin);
@@ -202,10 +202,10 @@ namespace Lumina
         HandleGraphHotkeys();
     }
 
-    bool CEdNodeGraph::FindSplicePins(const FGraphSplice& Splice, const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links,
-                                      CEdNodeGraphPin*& OutInput, CEdNodeGraphPin*& OutOutput) const
+    bool CEdNodeGraph::FindSplicePins(const FGraphSplice& Splice, const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links,
+                                      FEdNodeGraphPin*& OutInput, FEdNodeGraphPin*& OutOutput) const
     {
-        const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Splice.LinkID);
+        const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Splice.LinkID);
         CEdGraphNode* Node = FindNode(Splice.NodeID);
         if (Link == nullptr || Node == nullptr)
         {
@@ -217,10 +217,10 @@ namespace Lumina
         return OutInput != nullptr && OutOutput != nullptr && !OutInput->HasConnection();
     }
 
-    void CEdNodeGraph::HandleSplice(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CEdNodeGraph::HandleSplice(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
-        CEdNodeGraphPin* NodeInput  = nullptr;
-        CEdNodeGraphPin* NodeOutput = nullptr;
+        FEdNodeGraphPin* NodeInput  = nullptr;
+        FEdNodeGraphPin* NodeOutput = nullptr;
         if (const FGraphSplice* Candidate = Editor.GetSpliceCandidate())
         {
             Editor.AcceptSplice(FindSplicePins(*Candidate, Links, NodeInput, NodeOutput));
@@ -232,9 +232,9 @@ namespace Lumina
             return;
         }
 
-        const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Drop->LinkID);
-        CEdNodeGraphPin* WireInput  = Link->Key;
-        CEdNodeGraphPin* WireOutput = Link->Value;
+        const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Drop->LinkID);
+        FEdNodeGraphPin* WireInput  = Link->Key;
+        FEdNodeGraphPin* WireOutput = Link->Value;
 
         SetPendingEditLabel("Insert Node");
         BreakLink(WireInput, WireOutput);
@@ -451,7 +451,7 @@ namespace Lumina
             return;
         }
 
-        CEdNodeGraphPin* FromPin = FindPinByGUID(Drag->FromPin);
+        FEdNodeGraphPin* FromPin = FindPinByGUID(Drag->FromPin);
         if (FromPin == nullptr || FromPin->IsDisabled())
         {
             Editor.RejectLinkDrag();
@@ -460,11 +460,11 @@ namespace Lumina
 
         if (Drag->bMoveLinks)
         {
-            CEdNodeGraphPin* Target = Drag->ToPin != 0 ? FindPinByGUID(Drag->ToPin) : nullptr;
-            const TVector<CEdNodeGraphPin*> Moving = FromPin->GetConnections();
+            FEdNodeGraphPin* Target = Drag->ToPin != 0 ? FindPinByGUID(Drag->ToPin) : nullptr;
+            const TVector<FEdNodeGraphPin*> Moving = FromPin->GetConnections();
             const FEdGraphSchema& Schema = GetSchema();
             const bool bValid = Target != nullptr && Target->bInputPin == FromPin->bInputPin && !Target->IsDisabled()
-                && Algo::AllOf(Moving, [&](CEdNodeGraphPin* Other)
+                && Algo::AllOf(Moving, [&](FEdNodeGraphPin* Other)
                 {
                     return Target->bInputPin ? Schema.CanCreateConnection(Other, Target) : Schema.CanCreateConnection(Target, Other);
                 });
@@ -477,7 +477,7 @@ namespace Lumina
             if (Drag->bDropped && bValid)
             {
                 SetPendingEditLabel("Move Wires");
-                for (CEdNodeGraphPin* Other : Moving)
+                for (FEdNodeGraphPin* Other : Moving)
                 {
                     BreakLink(FromPin, Other);
                     if (Target->bInputPin)
@@ -494,7 +494,7 @@ namespace Lumina
         }
 
         // Dropped on a node rather than a pin, the wire goes to the first pin there that takes it.
-        CEdNodeGraphPin* ToPin = Drag->ToPin != 0 ? FindPinByGUID(Drag->ToPin) : nullptr;
+        FEdNodeGraphPin* ToPin = Drag->ToPin != 0 ? FindPinByGUID(Drag->ToPin) : nullptr;
         if (ToPin == nullptr && Drag->ToNode != 0)
         {
             CEdGraphNode* TargetNode = FindNode(Drag->ToNode);
@@ -504,8 +504,8 @@ namespace Lumina
             }
         }
 
-        CEdNodeGraphPin* Output = FromPin->bInputPin ? ToPin : FromPin;
-        CEdNodeGraphPin* Input  = FromPin->bInputPin ? FromPin : ToPin;
+        FEdNodeGraphPin* Output = FromPin->bInputPin ? ToPin : FromPin;
+        FEdNodeGraphPin* Input  = FromPin->bInputPin ? FromPin : ToPin;
         const bool bOverTarget = Drag->ToPin != 0 || Drag->ToNode != 0;
         FString Refusal;
         const bool bValid = Output != nullptr && Input != nullptr && !Output->bInputPin && Input->bInputPin
@@ -538,7 +538,7 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraph::HandleStroke(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CEdNodeGraph::HandleStroke(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
         TVector<FGraphStrokeHit> Hits;
         const EGraphStroke Stroke = Editor.GetFinishedStroke(Hits);
@@ -547,11 +547,11 @@ namespace Lumina
             return;
         }
 
-        TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Crossed;
+        TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Crossed;
         ImVec2 Center(0.0f, 0.0f);
         for (const FGraphStrokeHit& Hit : Hits)
         {
-            if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Hit.LinkID))
+            if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Hit.LinkID))
             {
                 Crossed.Add(*Link);
                 Center += Hit.Point;
@@ -585,7 +585,7 @@ namespace Lumina
                 SetPendingEditLabel("Insert Reroutes");
                 for (const FGraphStrokeHit& Hit : Hits)
                 {
-                    if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Hit.LinkID))
+                    if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, Hit.LinkID))
                     {
                         InsertRerouteOnLink(Link->Value, Link->Key, Hit.Point);
                     }
@@ -603,12 +603,12 @@ namespace Lumina
         }
     }
 
-    void CEdNodeGraph::DeleteSelection(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CEdNodeGraph::DeleteSelection(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
         // Wires go first, while every pin they name is still alive.
         for (uint64 LinkID : Editor.GetSelectedLinks())
         {
-            if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, LinkID))
+            if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, LinkID))
             {
                 SetPendingEditLabel("Break Link");
                 BreakLink(Link->Key, Link->Value);
@@ -646,7 +646,7 @@ namespace Lumina
         bBodyPopupRequested = true;
     }
 
-    void CEdNodeGraph::DrawCanvasPopups(const TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>>& Links)
+    void CEdNodeGraph::DrawCanvasPopups(const TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>>& Links)
     {
         const ImVec2 BodyPopupMin = Editor.CanvasToScreen(ImVec2(BodyPopupRect.Min.x, BodyPopupRect.Max.y));
         const ImVec2 BodyPopupMax = Editor.CanvasToScreen(BodyPopupRect.Max);
@@ -688,7 +688,7 @@ namespace Lumina
 
         if (ImGui::BeginPopup("Pin Context Menu"))
         {
-            if (CEdNodeGraphPin* Pin = FindPinByGUID(ContextMenuPinID))
+            if (FEdNodeGraphPin* Pin = FindPinByGUID(ContextMenuPinID))
             {
                 ImGui::TextDisabled("%s", Pin->GetPinName().IsEmpty() ? "Pin" : *Pin->GetPinName());
                 ImGui::Separator();
@@ -705,7 +705,7 @@ namespace Lumina
         if (ImGui::BeginPopup("Link Context Menu"))
         {
             const ImVec2 OpenedAt = Editor.ScreenToCanvas(ImGui::GetMousePosOnOpeningCurrentPopup());
-            if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, ContextMenuLinkID))
+            if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* Link = NodeGraphPrivate::FindLink(Links, ContextMenuLinkID))
             {
                 if (ImGui::MenuItem(LE_ICON_LINK_OFF " Break Link", "Alt+Delete"))
                 {
@@ -719,10 +719,10 @@ namespace Lumina
                     InsertRerouteOnLink(Link->Value, Link->Key, OpenedAt);
                 }
 
-                TVector<TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>> Selected;
+                TVector<TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>> Selected;
                 for (uint64 LinkID : Editor.GetSelectedLinks())
                 {
-                    if (const TPair<CEdNodeGraphPin*, CEdNodeGraphPin*>* SelectedLink = NodeGraphPrivate::FindLink(Links, LinkID))
+                    if (const TPair<FEdNodeGraphPin*, FEdNodeGraphPin*>* SelectedLink = NodeGraphPrivate::FindLink(Links, LinkID))
                     {
                         Selected.Add(*SelectedLink);
                     }
@@ -834,7 +834,7 @@ namespace Lumina
                             "them; this removes them from the canvas.");
     }
 
-    void CEdNodeGraph::DrawPinContextMenu(CEdNodeGraphPin* Pin)
+    void CEdNodeGraph::DrawPinContextMenu(FEdNodeGraphPin* Pin)
     {
     }
 

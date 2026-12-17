@@ -55,8 +55,8 @@ namespace Lumina
         // StateName, or a placeholder when unnamed. What the canvas and transition lists label it with.
         FString GetStateLabel() const;
 
-        CAnimGraphPin* InPin = nullptr;
-        CAnimGraphPin* OutPin = nullptr;
+        FAnimGraphPin* InPin = nullptr;
+        FAnimGraphPin* OutPin = nullptr;
     };
 
     // The single entry point of a state machine canvas, created by the graph itself and not deletable.
@@ -78,7 +78,7 @@ namespace Lumina
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override {}
 
-        CAnimGraphPin* OutPin = nullptr;
+        FAnimGraphPin* OutPin = nullptr;
     };
 
     // Source of transitions checked from any active state, compiled as FromState -1.
@@ -99,6 +99,6 @@ namespace Lumina
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override {}
 
-        CAnimGraphPin* OutPin = nullptr;
+        FAnimGraphPin* OutPin = nullptr;
     };
 }

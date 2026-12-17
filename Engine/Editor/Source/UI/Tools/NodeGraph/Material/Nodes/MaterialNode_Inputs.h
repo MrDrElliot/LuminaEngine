@@ -17,10 +17,10 @@ namespace Lumina
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
         // Tiling multiplier. A scalar applies to both axes; wider than float2 is truncated to xy.
-        CMaterialInput* Tiling = nullptr;
+        FMaterialInput* Tiling = nullptr;
 
         // Radians about the UV origin after tiling, overriding RotationDegrees when connected. Only a uniform keeps exact UV gradients.
-        CMaterialInput* Rotation = nullptr;
+        FMaterialInput* Rotation = nullptr;
 
         /** Index of the UV set to sample from the mesh. */
         PROPERTY(Editable)
@@ -51,9 +51,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Offsets UV coordinates over time. UV += Time * Speed."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* Time = nullptr;
-        CMaterialInput* Speed = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* Time = nullptr;
+        FMaterialInput* Speed = nullptr;
 
         PROPERTY(Editable) 
         float SpeedX = 1.0f;
@@ -157,10 +157,10 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialOutput* HalfExtentsOut = nullptr;
-        CMaterialOutput* FullExtentsOut = nullptr;
-        CMaterialOutput* MinOut         = nullptr;
-        CMaterialOutput* MaxOut         = nullptr;
+        FMaterialOutput* HalfExtentsOut = nullptr;
+        FMaterialOutput* FullExtentsOut = nullptr;
+        FMaterialOutput* MinOut         = nullptr;
+        FMaterialOutput* MaxOut         = nullptr;
     };
 
     REFLECT()

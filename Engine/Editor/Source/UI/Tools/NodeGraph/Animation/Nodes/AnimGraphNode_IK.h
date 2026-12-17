@@ -19,7 +19,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
+        bool GetViewportTargetPins(FAnimGraphPin*& OutX, FAnimGraphPin*& OutY, FAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Top of the chain. Tip Bone must descend from it. */
         PROPERTY(Editable, Category = "Chain", Picker = "Bone")
@@ -33,16 +33,16 @@ namespace Lumina
         PROPERTY(Editable, Category = "Chain", ClampMin = 1, ClampMax = 32)
         int32 Iterations = 10;
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* TargetXPin = nullptr;
-        CAnimGraphPin* TargetYPin = nullptr;
-        CAnimGraphPin* TargetZPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* TargetXPin = nullptr;
+        FAnimGraphPin* TargetYPin = nullptr;
+        FAnimGraphPin* TargetZPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // Turns one bone toward a target, which is how a head or a gun tracks something.
@@ -59,7 +59,7 @@ namespace Lumina
 
         void BuildNode() override;
         void GenerateBytecode(FAnimationGraphCompiler& Compiler) override;
-        bool GetViewportTargetPins(CAnimGraphPin*& OutX, CAnimGraphPin*& OutY, CAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
+        bool GetViewportTargetPins(FAnimGraphPin*& OutX, FAnimGraphPin*& OutY, FAnimGraphPin*& OutZ) const override { OutX = TargetXPin; OutY = TargetYPin; OutZ = TargetZPin; return true; }
 
         /** Bone that turns. */
         PROPERTY(Editable, Category = "Look At", Picker = "Bone")
@@ -73,16 +73,16 @@ namespace Lumina
         PROPERTY(Editable, Category = "Look At", ClampMin = 0.0f, ClampMax = 180.0f, Units = "Degrees")
         float MaxAngle = 70.0f;
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* TargetXPin = nullptr;
-        CAnimGraphPin* TargetYPin = nullptr;
-        CAnimGraphPin* TargetZPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* TargetXPin = nullptr;
+        FAnimGraphPin* TargetYPin = nullptr;
+        FAnimGraphPin* TargetZPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // Secondary motion for tails, hair, antennas and straps, driven by how the character moves.
@@ -112,12 +112,12 @@ namespace Lumina
         PROPERTY(Editable, Category = "Alpha", ToolTip = "Interpolation applied to Alpha before it blends. Linear leaves the input untouched.")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* PoseInPin = nullptr;
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* StiffnessPin = nullptr;
-        CAnimGraphPin* DampingPin = nullptr;
-        CAnimGraphPin* GravityPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* StiffnessPin = nullptr;
+        FAnimGraphPin* DampingPin = nullptr;
+        FAnimGraphPin* GravityPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // One bone follows another, for roll bones, props held in two hands and weapon bones.
@@ -147,11 +147,11 @@ namespace Lumina
         PROPERTY(Editable, Category = "Alpha", ToolTip = "Interpolation applied to Alpha before it blends. Linear leaves the input untouched.")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* PoseInPin = nullptr;
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* RotationWeightPin = nullptr;
-        CAnimGraphPin* TranslationWeightPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* RotationWeightPin = nullptr;
+        FAnimGraphPin* TranslationWeightPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // One leg planted on ground the game has already traced for.
@@ -185,20 +185,20 @@ namespace Lumina
         PROPERTY(Editable, Category = "Leg")
         FVector3 FootUpAxis = FVector3(0.0f, 1.0f, 0.0f);
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* OffsetXPin = nullptr;
-        CAnimGraphPin* OffsetYPin = nullptr;
-        CAnimGraphPin* OffsetZPin = nullptr;
-        CAnimGraphPin* NormalXPin = nullptr;
-        CAnimGraphPin* NormalYPin = nullptr;
-        CAnimGraphPin* NormalZPin = nullptr;
-        CAnimGraphPin* AlignPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* OffsetXPin = nullptr;
+        FAnimGraphPin* OffsetYPin = nullptr;
+        FAnimGraphPin* OffsetZPin = nullptr;
+        FAnimGraphPin* NormalXPin = nullptr;
+        FAnimGraphPin* NormalYPin = nullptr;
+        FAnimGraphPin* NormalZPin = nullptr;
+        FAnimGraphPin* AlignPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 
     // Displaces a bone by a runtime value, which a baked Bone Transform cannot express.
@@ -220,15 +220,15 @@ namespace Lumina
         PROPERTY(Editable, Category = "Bone", Picker = "Bone")
         FName Bone;
 
-        CAnimGraphPin* PoseInPin = nullptr;
+        FAnimGraphPin* PoseInPin = nullptr;
         /** Interpolation applied to Alpha before it blends. Linear leaves the input untouched. */
         PROPERTY(Editable, Category = "Alpha")
         EAnimAlphaEasing AlphaEasing = EAnimAlphaEasing::Linear;
 
-        CAnimGraphPin* AlphaPin = nullptr;
-        CAnimGraphPin* OffsetXPin = nullptr;
-        CAnimGraphPin* OffsetYPin = nullptr;
-        CAnimGraphPin* OffsetZPin = nullptr;
-        CAnimGraphPin* PoseOutPin = nullptr;
+        FAnimGraphPin* AlphaPin = nullptr;
+        FAnimGraphPin* OffsetXPin = nullptr;
+        FAnimGraphPin* OffsetYPin = nullptr;
+        FAnimGraphPin* OffsetZPin = nullptr;
+        FAnimGraphPin* PoseOutPin = nullptr;
     };
 }

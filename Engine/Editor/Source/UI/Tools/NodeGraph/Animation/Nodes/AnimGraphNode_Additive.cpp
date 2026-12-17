@@ -43,7 +43,7 @@ namespace Lumina
         Compiler.SetPinRegister(ResultPin, Result);
     }
 
-    float CAnimGraphNode_ApplyAdditive::GetPoseInputShare(const CEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const
+    float CAnimGraphNode_ApplyAdditive::GetPoseInputShare(const FEdNodeGraphPin* PoseInput, const FAnimGraphDebugView& View) const
     {
         return PoseInput == DeltaPin ? Math::Clamp(ReadValueInput(AlphaPin, &View), 0.0f, 1.0f) : 1.0f;
     }

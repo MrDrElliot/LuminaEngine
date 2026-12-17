@@ -135,7 +135,7 @@ TEST(AnimSubGraph, CompilingARigRecompilesTheGraphsThatEmbedIt)
     const int32 Before = Character.Asset->Bytecode.Num();
 
     CAnimGraphNode_Blend* Second = Rig.Add<CAnimGraphNode_Blend>("Second");
-    CEdNodeGraphPin* RigResult = Rig.Output->ResultPosePin->GetConnection(0);
+    FEdNodeGraphPin* RigResult = Rig.Output->ResultPosePin->GetConnection(0);
     Rig.Output->ResultPosePin->ClearConnections();
     RigResult->ClearConnections();
     ASSERT_TRUE(Rig.Nodes->ConnectPins(RigResult, Second->PoseAPin));

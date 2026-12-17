@@ -38,7 +38,7 @@ namespace Lumina
     FStringView MaterialSamplerToSlang(EMaterialSampler Sampler);
 
     // The RGBA, R, G, B and A outputs and the UV input every 2D sample node shares, returning the UV input.
-    CMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node);
+    FMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node);
 
     REFLECT()
     class CMaterialExpression_TextureSample : public CMaterialExpression
@@ -78,6 +78,6 @@ namespace Lumina
         PROPERTY(Editable, Category = "Texture")
         EMaterialSampleColorSpace ColorSpace = EMaterialSampleColorSpace::FromTexture;
 
-        CMaterialInput* UV = nullptr;
+        FMaterialInput* UV = nullptr;
     };
 }

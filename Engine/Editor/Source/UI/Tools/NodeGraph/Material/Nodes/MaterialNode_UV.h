@@ -15,9 +15,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Rotates UV around Center by Rotation (radians)."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* Center = nullptr;
-        CMaterialInput* Rotation = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* Center = nullptr;
+        FMaterialInput* Rotation = nullptr;
     };
 
     REFLECT()
@@ -31,9 +31,9 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Returns UV * Tiling + Offset."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* Tiling = nullptr;
-        CMaterialInput* Offset = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* Tiling = nullptr;
+        FMaterialInput* Offset = nullptr;
     };
 
     REFLECT()
@@ -47,11 +47,11 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Animated sprite-sheet UV, slices the input UV into NumColumns x NumRows tiles, advances at FPS frames per second."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* NumColumns = nullptr;
-        CMaterialInput* NumRows = nullptr;
-        CMaterialInput* Time = nullptr;
-        CMaterialInput* FPS = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* NumColumns = nullptr;
+        FMaterialInput* NumRows = nullptr;
+        FMaterialInput* Time = nullptr;
+        FMaterialInput* FPS = nullptr;
     };
 
     REFLECT()
@@ -65,8 +65,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Converts UV to polar coordinates (radius, angle) around Center."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* Center = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* Center = nullptr;
     };
 
     REFLECT()
@@ -80,8 +80,8 @@ namespace Lumina
         FStringView GetNodeTooltip() const override { return "Twists UV around Center by Strength * radius."; }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* UV = nullptr;
-        CMaterialInput* Center = nullptr;
-        CMaterialInput* Strength = nullptr;
+        FMaterialInput* UV = nullptr;
+        FMaterialInput* Center = nullptr;
+        FMaterialInput* Strength = nullptr;
     };
 }

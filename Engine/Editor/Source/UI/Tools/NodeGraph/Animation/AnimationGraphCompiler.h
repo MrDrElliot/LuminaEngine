@@ -174,11 +174,11 @@ namespace Lumina
         void   EmitHalt();
 
         // Keyed on the pin pointer, and valid for one CompileGraph pass.
-        void SetPinRegister(const CEdNodeGraphPin* Pin, uint16 Register);
-        bool TryGetPinRegister(const CEdNodeGraphPin* Pin, uint16& OutRegister) const;
+        void SetPinRegister(const FEdNodeGraphPin* Pin, uint16 Register);
+        bool TryGetPinRegister(const FEdNodeGraphPin* Pin, uint16& OutRegister) const;
 
         // Captured after compile to drive the live debug overlay.
-        const THashMap<const CEdNodeGraphPin*, uint16>& GetPinRegisters() const { return PinRegisters; }
+        const THashMap<const FEdNodeGraphPin*, uint16>& GetPinRegisters() const { return PinRegisters; }
 
         void AddDebugStateNode(CEdGraphNode* Node, uint16 CurrentStateSlot, uint16 FromStateSlot,
                                uint16 MachineIndex, int32 StateIndex)
@@ -364,7 +364,7 @@ namespace Lumina
         TVector<FAnimGraphStateMachine>         StateMachines;
         TVector<EdNodeGraph::FError>            Errors;
         TVector<EdNodeGraph::FError>            Warnings;
-        THashMap<const CEdNodeGraphPin*, uint16> PinRegisters;
+        THashMap<const FEdNodeGraphPin*, uint16> PinRegisters;
         TVector<FAnimGraphDebugStateNode>       DebugStateNodes;
         THashMap<const CEdGraphNode*, uint16>   DebugPlayheads;
         TVector<const CEdGraphNode*>            NodeStack;

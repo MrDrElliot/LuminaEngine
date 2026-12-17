@@ -17,7 +17,7 @@ namespace
         return Node;
     }
 
-    float* EditedBy(CMaterialGraphNode* Node, const CMaterialInput* Pin)
+    float* EditedBy(CMaterialGraphNode* Node, const FMaterialInput* Pin)
     {
         return Node->GetPinDefaultValue(Pin->GetIndex());
     }

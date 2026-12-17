@@ -24,9 +24,9 @@ namespace Lumina
         virtual float GetDefaultA() const { return 0.0f; }
         virtual float GetDefaultB() const { return 0.0f; }
 
-        CAnimGraphPin* APin = nullptr;
-        CAnimGraphPin* BPin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* APin = nullptr;
+        FAnimGraphPin* BPin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 
     // Shared base for unary scalar nodes.
@@ -44,8 +44,8 @@ namespace Lumina
         virtual EAnimScalarOp GetScalarOp() const { return EAnimScalarOp::Clamp01; }
         virtual float GetDefaultA() const { return 0.0f; }
 
-        CAnimGraphPin* APin = nullptr;
-        CAnimGraphPin* ResultPin = nullptr;
+        FAnimGraphPin* APin = nullptr;
+        FAnimGraphPin* ResultPin = nullptr;
     };
 
     REFLECT()

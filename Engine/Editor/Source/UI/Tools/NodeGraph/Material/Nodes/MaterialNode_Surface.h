@@ -20,7 +20,7 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        TVector<CMaterialInput*> FieldPins;
+        TVector<FMaterialInput*> FieldPins;
     };
 
     REFLECT()
@@ -38,9 +38,9 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* A     = nullptr;
-        CMaterialInput* B     = nullptr;
-        CMaterialInput* Alpha = nullptr;
+        FMaterialInput* A     = nullptr;
+        FMaterialInput* B     = nullptr;
+        FMaterialInput* Alpha = nullptr;
     };
 
     REFLECT()
@@ -59,10 +59,10 @@ namespace Lumina
         }
         void GenerateDefinition(FMaterialCompiler& Compiler) override;
 
-        CMaterialInput* Bottom         = nullptr;
-        CMaterialInput* Top            = nullptr;
-        CMaterialInput* Coverage       = nullptr;
-        CMaterialInput* Height         = nullptr;
-        CMaterialInput* HeightContrast = nullptr;
+        FMaterialInput* Bottom         = nullptr;
+        FMaterialInput* Top            = nullptr;
+        FMaterialInput* Coverage       = nullptr;
+        FMaterialInput* Height         = nullptr;
+        FMaterialInput* HeightContrast = nullptr;
     };
 }

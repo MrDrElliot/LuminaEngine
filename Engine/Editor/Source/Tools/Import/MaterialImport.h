@@ -14,7 +14,7 @@ namespace Lumina
     class CMaterialNodeGraph;
     class CMaterialOutputNode;
     class CEdGraphNode;
-    class CEdNodeGraphPin;
+    class FEdNodeGraphPin;
     class CTexture;
 
     // Procedural material-graph authoring so import code can build a CMaterialNodeGraph headlessly. Call FinalizeGraph once after a batch of wires.
@@ -34,7 +34,7 @@ namespace Lumina
         }
 
         // Connects an output pin to an input pin (registers the link on both pins). Call FinalizeGraph after.
-        EDITOR_API void Connect(CEdNodeGraphPin* OutputPin, CEdNodeGraphPin* InputPin);
+        EDITOR_API void Connect(FEdNodeGraphPin* OutputPin, FEdNodeGraphPin* InputPin);
 
         // Rebuilds the serialized connection list from the live pin links (so the graph saves correctly).
         EDITOR_API void FinalizeGraph(CMaterialNodeGraph* Graph);

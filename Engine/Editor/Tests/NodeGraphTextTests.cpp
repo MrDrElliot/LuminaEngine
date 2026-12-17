@@ -416,7 +416,7 @@ TEST(NodeGraphText, LinksTheGraphRefusesAreDropped)
     })").View()), ImVec2(0.0f, 0.0f), EGraphImport::Paste);
     ASSERT_EQ(Created.Num(), 3);
 
-    CEdNodeGraphPin* Pin = Created.FindChecked(2)->GetInputPins()[0].Get();
+    FEdNodeGraphPin* Pin = Created.FindChecked(2)->GetInputPins()[0].Get();
     ASSERT_EQ(Pin->GetConnections().Num(), 1);
     EXPECT_EQ(Pin->GetConnection(0)->GetOwningNode(), Created.FindChecked(3));
     EXPECT_FALSE(Created.FindChecked(1)->GetOutputPins()[0]->HasConnection());
