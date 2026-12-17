@@ -136,6 +136,7 @@ namespace Lumina
             Progress->EnterProgressFrame(0.5f, "Saving package...");
         }
 
+        PrepareImportedAsset(Stream.Get(), Request);
         CPackage* Package = Stream->GetPackage();
         if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
         {

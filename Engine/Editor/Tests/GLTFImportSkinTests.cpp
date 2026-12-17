@@ -48,7 +48,7 @@ TEST(GLTFImportSkin, ZeroCountInverseBindMatricesImportsIdentityBindPose)
     ASSERT_TRUE(Importer->ParseSource(Request, ParseError, nullptr)) << *ParseError;
 
     FImportResult Result;
-    Importer->BuildAssets(Request, Result, nullptr);
+    Importer->Build(Request, Result, nullptr);
     ASSERT_TRUE(Result.Succeeded()) << *Result.Error;
 
     CSkeleton* Skeleton = nullptr;

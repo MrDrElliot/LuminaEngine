@@ -91,6 +91,7 @@ namespace Lumina
             Progress->EnterProgressFrame(0.5f, "Saving package...");
         }
 
+        PrepareImportedAsset(Font.Get(), Request);
         CPackage* Package = Font->GetPackage();
         if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
         {

@@ -38,6 +38,19 @@ namespace Lumina
         ConvexHull,
     };
 
+    REFLECT()
+    struct EDITOR_API SImportMaterialOverride
+    {
+        GENERATED_BODY()
+
+        // Wildcards over the material names in the source file.
+        PROPERTY(Editable)
+        FString SourceMaterial;
+
+        PROPERTY(Editable)
+        TStrongObjectPtr<CMaterialInterface> Material;
+    };
+
     /**
      * Shared stages of every mesh-format import. A format importer implements ParseMeshSource (parse ->
      * discovery -> dedup) and inherits processing, asset creation and serialization from here, so the
@@ -80,6 +93,10 @@ namespace Lumina
         // Fills every slot of every imported mesh with this material instead of generating any.
         PROPERTY(Editable, Category = "Import")
         TStrongObjectPtr<CMaterialInterface> OverrideMaterial;
+
+        // Each source material matching a pattern gets this material in place of a generated one.
+        PROPERTY(Editable, Category = "Import", TitleProperty = "SourceMaterial")
+        TVector<SImportMaterialOverride> MaterialOverrides;
 
         /** Uniform scale applied to all imported geometry, skeletons and animation translations. */
         PROPERTY(Editable, Category = "Transform", ClampMin = "0.001", ClampMax = "1000.0")
@@ -196,15 +213,19 @@ namespace Lumina
 
         bool ParseSource(const FImportRequest& Request, FString& OutError, FScopedSlowTask* Progress) override;
         void PrepareSettingsPreview() override;
-        void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) override;
         void DrawSourcePreview() override;
         void ReleaseSourceData() override;
 
         bool CanReimport(const CStruct* AssetClass) const override;
-        bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) override;
         FString GetReimportSourcePath(const CObject* Asset) const override;
 
     protected:
+
+        void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) override;
+        bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) override;
+
+        // The material each source material lands as, an override where one matches and the generated instance otherwise.
+        NODISCARD TVector<CMaterialInterface*> ResolveSourceMaterials(const TVector<CMaterialInstance*>& Generated) const;
 
         /**
          * The one stage a format importer supplies: read SourcePath into OutData, already deduplicated.

@@ -5,12 +5,18 @@
 #include "Core/Object/Object.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/ObjectMacros.h"
+#include "Core/Json/Json.h"
+#include "Core/Object/InstancedStruct.h"
+#include "Assets/Asset.h"
+#include "Tools/Import/ImportProcessor.h"
 #include "Importer.generated.h"
 
 namespace Lumina
 {
     class CStruct;
     class FScopedSlowTask;
+    struct SImportRecord;
+    class CAsset;
 
     struct FImportRequest
     {
@@ -38,6 +44,20 @@ namespace Lumina
 
         // Turns an import that made nothing into an error, then lets every created asset go and frees the names of unsaved ones.
         EDITOR_API void Finish(const FImportRequest& Request);
+    };
+
+    // Where an importer's settings came from, which each asset it can reimport records.
+    struct FImportProvenance
+    {
+        // The settings the rules produced, before the preset.
+        FJsonValue       Ruled;
+        // The settings rules and the preset produced, before anything was set by hand.
+        FJsonValue       Base;
+        // The settings as the import was committed, before any processor ran.
+        FJsonValue       Confirmed;
+        FString          Preset;
+        TVector<FString> Rules;
+        uint64           SourceHash = 0;
     };
 
     /**
@@ -73,8 +93,8 @@ namespace Lumina
         /** Main-thread pass over the parse result, for work the worker deliberately skipped (thumbnails). */
         virtual void PrepareSettingsPreview() { }
 
-        /** Processing + asset creation + serialization. Runs on a worker. */
-        virtual void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) { }
+        // Commits the settings, runs the processors' first step, then BuildAssets.
+        void Build(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress);
 
         /** Drawn under the reflected property table in the import dialogue. */
         virtual void DrawSourcePreview() { }
@@ -85,8 +105,34 @@ namespace Lumina
         //~ Reimport replaces the data of an existing asset in place, so every reference to it survives.
 
         virtual bool CanReimport(const CStruct* AssetClass) const { return false; }
-        virtual bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) { return false; }
         virtual FString GetReimportSourcePath(const CObject* Asset) const { return FString(); }
+
+        // ReimportAsset bracketed like Build, then the asset's record rewritten; the caller saves the asset.
+        bool Reimport(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress);
+
+        void RunPostParseMesh(const FImportRequest& Request, Import::Mesh::FMeshImportData& Data);
+
+        // Runs the processors' last step on Asset and writes its import record, so call it just before the asset is saved.
+        void PrepareImportedAsset(CObject* Asset, const FImportRequest& Request);
+
+        NODISCARD SImportRecord MakeImportRecord(const FImportRequest& Request);
+
+        // Run in order at each stage of the import, and kept with the other settings in presets, rules and records.
+        PROPERTY(Editable, Category = "Processors")
+        TVector<TInstancedStruct<SImportProcessor>> Processors;
+
+        FImportProvenance Provenance;
+
+    protected:
+
+        /** Processing + asset creation + serialization. Runs on a worker. */
+        virtual void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) { }
+
+        virtual bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) { return false; }
+
+    private:
+
+        void BeginBuild(const FImportRequest& Request);
     };
 
     REFLECT()

@@ -1076,6 +1076,40 @@ namespace Lumina
         }
     }
 
+    FJsonValue FJsonValue::MakeMergePatch(const FJsonValue& From, const FJsonValue& To)
+    {
+        if (!From.IsObject() || !To.IsObject())
+        {
+            return To;
+        }
+        FJsonValue Patch = MakeObject();
+        for (const FJsonMember& Member : From.Members())
+        {
+            if (!To.Contains(Member.Key.View()))
+            {
+                Patch.Set(Member.Key.View(), FJsonValue());
+            }
+        }
+        for (const FJsonMember& Member : To.Members())
+        {
+            const FJsonValue* Before = From.Find(Member.Key.View());
+            if (Before == nullptr || !Before->IsObject() || !Member.Value.IsObject())
+            {
+                if (Before == nullptr || !Before->Equals(Member.Value))
+                {
+                    Patch.Set(Member.Key.View(), Member.Value);
+                }
+                continue;
+            }
+            FJsonValue Nested = MakeMergePatch(*Before, Member.Value);
+            if (!Nested.IsEmpty())
+            {
+                Patch.Set(Member.Key.View(), Move(Nested));
+            }
+        }
+        return Patch;
+    }
+
     bool FJsonValue::Equals(const FJsonValue& Other) const noexcept
     {
         if (IsNumber() && Other.IsNumber())

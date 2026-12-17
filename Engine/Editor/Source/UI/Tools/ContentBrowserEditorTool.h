@@ -11,6 +11,7 @@
 #include "Platform/Filesystem/DirectoryWatcher.h"
 #include "Thumbnails/AssetTilePainters.h"
 #include "Tools/Actions/DeferredActions.h"
+#include "Tools/Import/ImportPipeline.h"
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/Widgets/TileViewWidget.h"
@@ -142,6 +143,12 @@ namespace Lumina
         // True when the user confirmed.
         bool DrawImportWindow(CImporter* Importer, const FImportRequest& Request, int32 RemainingCount, bool& bShouldClose, bool& bOutApplyToAll);
 
+        // The preset picker, Save as Preset, and which rules and preset the settings came from.
+        void DrawImportPresetBar(CImporter* Importer, const FImportRequest& Request);
+
+        // The settings table over Importer, tagging each setting a rule, the preset or the user changed.
+        void OpenImportSettingsTable(CImporter* Importer);
+
         // Imports become extensionless packages, so a free destination is checked in the package namespace.
         FFixedString MakeUniqueImportDestination(FStringView SourcePath);
 
@@ -155,10 +162,15 @@ namespace Lumina
         void DrawReimportAssetMenuItem(const FTileItem* ContentItem, bool bIsProtected);
 
         // Takes a GUID rather than a pointer, since the asset can be destroyed before the async parse returns.
-        void StartReimport(const FGuid& AssetGUID, CClass* ImporterClass, const FFixedString& SourceFile);
+        // An empty SourceFile reads the asset's own source, and without bAskSettings its recorded settings apply as they are.
+        void StartReimport(const FGuid& AssetGUID, const FFixedString& SourceFile, bool bAskSettings);
 
         // The off-thread half of a reimport, which takes ownership of Importer.
-        void FinishReimport(const FGuid& AssetGUID, CImporter* Importer, const FFixedString& SourceFile);
+        void FinishReimport(const FGuid& AssetGUID, CImporter* Importer, const FImportRequest& Request);
+
+        // Queues every asset under the folder whose source or resolved settings changed since it was imported.
+        void ReimportOutOfDate(const FFixedString& Folder);
+        void ProcessNextReimport();
 
         void ExportAssets(const TVector<FGuid>& Assets);
 
@@ -229,6 +241,17 @@ namespace Lumina
         bool                        bListingRecursive = false;
 
         TUniquePtr<FPropertyTable>  ImportSettingsTable;
+
+        // Refreshed every frame the import window draws, for the per-setting source tags.
+        FJsonValue                  ImportDialogSettings;
+        FJsonValue                  ImportDialogDefaults;
+        FFixedString                PresetSavePath;
+
+        // What Import All chose for each importer class, applied to the rest of the batch.
+        THashMap<CClass*, ImportPipeline::FImportSetup> BatchImportSetups;
+
+        TQueue<FGuid>               PendingReimports;
+        bool                        bReimportRunning = false;
 
         // Files still waiting on an options window, drained one at a time by ProcessNextImport.
         TQueue<FFixedString>        PendingImports;

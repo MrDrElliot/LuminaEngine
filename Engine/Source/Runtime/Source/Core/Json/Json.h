@@ -252,6 +252,9 @@ namespace Lumina
         // RFC 7386: null members of Patch delete, objects merge recursively, everything else replaces.
         void MergePatch(const FJsonValue& Patch);
 
+        // The smallest RFC 7386 patch that turns From into To.
+        NODISCARD static FJsonValue MakeMergePatch(const FJsonValue& From, const FJsonValue& To);
+
         void Reset() noexcept { Release(); Type = EJsonType::Null; }
 
         NODISCARD friend bool operator==(const FJsonValue& A, const FJsonValue& B) noexcept { return A.Equals(B); }

@@ -18,10 +18,12 @@ namespace Lumina
             OutExtensions.Append({ ".ttf", ".otf" });
         }
 
-        void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) override;
-
         bool CanReimport(const CStruct* AssetClass) const override;
-        bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) override;
         FString GetReimportSourcePath(const CObject* Asset) const override;
+
+    protected:
+
+        void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) override;
+        bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) override;
     };
 }

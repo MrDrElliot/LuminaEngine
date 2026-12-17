@@ -527,6 +527,43 @@ namespace Lumina::Containers
         return View.Len() >= Suffix.Len() && EqualsIgnoreCase(View.Mid(View.Len() - Suffix.Len()), Suffix);
     }
 
+    // Case-insensitive, where * spans any run of characters and ? any single one.
+    template <typename TChar>
+    NODISCARD constexpr bool MatchesWildcard(TStringView<TChar> Text, std::type_identity_t<TStringView<TChar>> Pattern) noexcept
+    {
+        int32 TextIndex = 0;
+        int32 PatternIndex = 0;
+        int32 StarPattern = -1;
+        int32 StarText = 0;
+        while (TextIndex < Text.Len())
+        {
+            if (PatternIndex < Pattern.Len() && Pattern[PatternIndex] == '*')
+            {
+                StarPattern = PatternIndex++;
+                StarText = TextIndex;
+            }
+            else if (PatternIndex < Pattern.Len() && (Pattern[PatternIndex] == '?' || FoldAscii(Pattern[PatternIndex]) == FoldAscii(Text[TextIndex])))
+            {
+                ++TextIndex;
+                ++PatternIndex;
+            }
+            else if (StarPattern >= 0)
+            {
+                PatternIndex = StarPattern + 1;
+                TextIndex = ++StarText;
+            }
+            else
+            {
+                return false;
+            }
+        }
+        while (PatternIndex < Pattern.Len() && Pattern[PatternIndex] == '*')
+        {
+            ++PatternIndex;
+        }
+        return PatternIndex == Pattern.Len();
+    }
+
     // Advances Index past one codepoint, returning U+FFFD on bad input and leaving a byte that broke the sequence unread.
     NODISCARD constexpr uint32 DecodeUTF8Codepoint(TStringView<char> Text, int32& Index) noexcept
     {

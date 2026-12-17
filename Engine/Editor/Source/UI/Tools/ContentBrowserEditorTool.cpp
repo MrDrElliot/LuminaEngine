@@ -2575,6 +2575,9 @@ namespace Lumina
 
         if (ImGui::BeginChild("##ImportSettings", ImVec2(0.0f, -FooterHeight), ImGuiChildFlags_AlwaysUseWindowPadding))
         {
+            DrawImportPresetBar(Importer, Request);
+            ImportDialogSettings = ImportPipeline::SaveSettings(Importer);
+
             // Options come from the importer's reflected properties, so a new importer gets its UI free.
             if (ImportSettingsTable)
             {
@@ -2606,19 +2609,9 @@ namespace Lumina
         const float ButtonsWidth = ButtonWidth * ButtonCount + ImGui::GetStyle().ItemSpacing.x * (ButtonCount - 1.0f);
         ImGui::SetCursorPosX(ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x - ButtonsWidth);
 
-        // The chosen values become the defaults for the next import of this type, which is what a batch wants.
-        auto CommitSettings = [Importer]()
-        {
-            if (CImporter* CDO = Importer->GetClass()->GetDefaultObject<CImporter>())
-            {
-                Importer->CopyPropertiesTo(CDO);
-            }
-        };
-
         bool bConfirmed = false;
         if (ImGui::Button("Import", ImVec2(ButtonWidth, 0.0f)))
         {
-            CommitSettings();
             bConfirmed = true;
             bShouldClose = true;
         }
@@ -2630,7 +2623,9 @@ namespace Lumina
             // These become the answer for everything still queued, so the rest import without asking.
             if (ImGui::Button("Import All", ImVec2(ButtonWidth, 0.0f)))
             {
-                CommitSettings();
+                BatchImportSetups[Importer->GetClass()] = ImportPipeline::FImportSetup{
+                    TStrongObjectPtr<CImportPreset>(ImportPipeline::FindProvenancePreset(Importer)),
+                    FJsonValue::MakeMergePatch(Importer->Provenance.Base, ImportPipeline::SaveSettings(Importer)) };
                 bConfirmed = true;
                 bShouldClose = true;
                 bOutApplyToAll = true;
@@ -2647,6 +2642,129 @@ namespace Lumina
         ImGui::PopStyleColor();
 
         return bConfirmed;
+    }
+
+    void FContentBrowserEditorTool::DrawImportPresetBar(CImporter* Importer, const FImportRequest& Request)
+    {
+        CImportPreset* Current = ImportPipeline::FindProvenancePreset(Importer);
+
+        ImGui::AlignTextToFramePadding();
+        ImGui::TextUnformatted("Preset");
+        ImGui::SameLine();
+        ImGui::SetNextItemWidth(280.0f);
+        if (ImGui::BeginCombo("##ImportPreset", Current != nullptr ? *Current->GetName() : "None"))
+        {
+            // Picking a preset resolves the settings afresh, so changes made by hand in this window are dropped.
+            auto Apply = [&](CImportPreset* Preset)
+            {
+                FString Error;
+                if (!ImportPipeline::ResolveSettings(Importer, Request, ImportPipeline::FImportSetup{ TStrongObjectPtr<CImportPreset>(Preset), FJsonValue() }, Error))
+                {
+                    ImGuiX::Notifications::NotifyError("Could not apply the preset: {0}", Error);
+                }
+            };
+            if (ImGui::Selectable("None", Current == nullptr))
+            {
+                Apply(nullptr);
+            }
+            for (CImportPreset* Preset : ImportPipeline::FindPresetsFor(Importer->GetClass()))
+            {
+                ImGui::PushID(Preset);
+                if (ImGui::Selectable(*Preset->GetName(), Preset == Current))
+                {
+                    Apply(Preset);
+                }
+                ImGui::PopID();
+            }
+            ImGui::EndCombo();
+        }
+
+        ImGui::SameLine();
+        if (ImGui::Button(LE_ICON_CONTENT_SAVE " Save as Preset..."))
+        {
+            const FStringView ImporterName = Importer->GetImporterDisplayName();
+            PresetSavePath = SelectedPath;
+            PresetSavePath.Append("/IP_").Append(ImporterName.GetData(), ImporterName.Len());
+            ImGui::OpenPopup("##SaveImportPreset");
+        }
+        if (ImGui::BeginPopup("##SaveImportPreset"))
+        {
+            ImGui::SetNextItemWidth(420.0f);
+            ImGuiX::InputText("##PresetPath", PresetSavePath);
+            if (ImGui::Button("Save"))
+            {
+                FString Error;
+                if (TStrongObjectPtr<CImportPreset> Preset = ImportPipeline::CreatePreset(Importer, FStringView(*PresetSavePath, PresetSavePath.Len()), Error))
+                {
+                    Importer->Provenance.Preset = Preset->GetGUID().ToString();
+                    Importer->Provenance.Base   = ImportPipeline::SaveSettings(Importer);
+                    ImGuiX::Notifications::NotifySuccess("Saved preset \"{0}\"", PresetSavePath);
+                    RefreshContentBrowser();
+                }
+                else
+                {
+                    ImGuiX::Notifications::NotifyError("Could not save the preset: {0}", Error);
+                }
+                ImGui::CloseCurrentPopup();
+            }
+            ImGui::EndPopup();
+        }
+
+        if (!Importer->Provenance.Rules.IsEmpty())
+        {
+            FString Rules;
+            for (const FString& Rule : Importer->Provenance.Rules)
+            {
+                Rules += (Rules.IsEmpty() ? "" : ", ") + Rule;
+            }
+            ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::TextDim());
+            ImGui::Text("Rules applied: %s", *Rules);
+            ImGui::PopStyleColor();
+        }
+        ImGui::Spacing();
+    }
+
+    void FContentBrowserEditorTool::OpenImportSettingsTable(CImporter* Importer)
+    {
+        ImportSettingsTable = MakeUnique<FPropertyTable>(Importer);
+        ImportSettingsTable->SetShowSearchBar(false);
+        ImportDialogDefaults = ImportPipeline::SaveSettings(Importer->GetClass()->GetDefaultObject<CImporter>());
+        ImportDialogSettings = ImportPipeline::SaveSettings(Importer);
+
+        const float TagWidth = ImGui::CalcTextSize("edited").x + ImGui::GetStyle().ItemSpacing.x;
+        ImportSettingsTable->SetTrailingControl([this, Importer](FProperty* Property)
+        {
+            // Nested rows have no entry of their own in the settings, so only top-level ones are tagged.
+            if (Importer->GetClass()->GetProperty(Property->GetPropertyName()) != Property)
+            {
+                return;
+            }
+            const FStringView Key(*Property->GetPropertyName());
+            auto Same = [](const FJsonValue* A, const FJsonValue* B) { return A != nullptr && B != nullptr ? *A == *B : A == B; };
+            const FJsonValue* Settings = ImportDialogSettings.Find(Key);
+            const FJsonValue* Base     = Importer->Provenance.Base.Find(Key);
+            const FJsonValue* Ruled    = Importer->Provenance.Ruled.Find(Key);
+
+            const char* Tag = nullptr;
+            if (!Same(Settings, Base))
+            {
+                Tag = "edited";
+            }
+            else if (!Same(Base, Ruled))
+            {
+                Tag = "preset";
+            }
+            else if (!Same(Ruled, ImportDialogDefaults.Find(Key)))
+            {
+                Tag = "rule";
+            }
+            if (Tag != nullptr)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::TextDim());
+                ImGui::TextUnformatted(Tag);
+                ImGui::PopStyleColor();
+            }
+        }, TagWidth);
     }
 
     FFixedString FContentBrowserEditorTool::MakeUniqueImportDestination(FStringView SourcePath)
@@ -2667,7 +2785,7 @@ namespace Lumina
             FScopedSlowTask SlowTask(1.0f, Title, "Processing...");
 
             FImportResult Result;
-            InImporter->BuildAssets(InRequest, Result, &SlowTask);
+            InImporter->Build(InRequest, Result, &SlowTask);
             Result.Finish(InRequest);
 
             const bool bSucceeded = Result.Succeeded();
@@ -2728,8 +2846,16 @@ namespace Lumina
                     continue;
                 }
 
-                CImporter* Importer = CImporterRegistry::CreateImporterOfClass(ImporterCDO->GetClass());
-                StartImport(Importer, FImportRequest{ Path, Destination });
+                const FImportRequest Request{ Path, Destination };
+                FString Error;
+                CImporter* Importer = ImportPipeline::CreateImporter(ImporterCDO->GetClass(), Request, ImportPipeline::FImportSetup(), Error);
+                if (Importer == nullptr)
+                {
+                    ImGuiX::Notifications::NotifyError("Failed to import \"{0}\": {1}", Path, Error);
+                    Import::PathReservations::Release(Destination);
+                    continue;
+                }
+                StartImport(Importer, Request);
                 continue;
             }
 
@@ -2798,6 +2924,7 @@ namespace Lumina
             {
                 // The batch is over, so the next one starts by asking again.
                 bApplyImportSettingsToAll = false;
+                BatchImportSetups.Reset();
                 return;
             }
 
@@ -2817,10 +2944,19 @@ namespace Lumina
             break;
         }
 
-        bImportWindowOpen = true;
-
         const FImportRequest Request{ Path, DestinationPath };
-        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(ImporterCDO->GetClass());
+        const ImportPipeline::FImportSetup* Batch = BatchImportSetups.Find(ImporterCDO->GetClass());
+        FString CreateError;
+        CImporter* Importer = ImportPipeline::CreateImporter(ImporterCDO->GetClass(), Request, Batch != nullptr ? *Batch : ImportPipeline::FImportSetup(), CreateError);
+        if (Importer == nullptr)
+        {
+            ImGuiX::Notifications::NotifyError("Failed to import \"{0}\": {1}", Path, CreateError);
+            Import::PathReservations::Release(DestinationPath);
+            MainThread::Enqueue([this]() { ProcessNextImport(); });
+            return;
+        }
+
+        bImportWindowOpen = true;
 
         // Import All reuses the chosen OPTIONS, not the previous file's parse, so each file still parses.
         Jobs::Spawn(Jobs::EJobPriority::Normal, [](FContentBrowserEditorTool* Self, CImporter* InImporter, FImportRequest InRequest) -> Jobs::TTask<void>
@@ -2855,9 +2991,7 @@ namespace Lumina
 
                 // The preview mints a GPU texture per source image, wasted on an import that never asks.
                 InImporter->PrepareSettingsPreview();
-
-                Self->ImportSettingsTable = MakeUnique<FPropertyTable>(InImporter);
-                Self->ImportSettingsTable->SetShowSearchBar(false);
+                Self->OpenImportSettingsTable(InImporter);
 
                 constexpr bool bQueued = true;
                 auto SharedState = MakeShared<FImportDialogState>(Self, InImporter, InRequest, bQueued);
@@ -3228,6 +3362,12 @@ namespace Lumina
 
         const FGuid AssetGUID = Data->AssetGUID;
 
+        if (ImGui::MenuItem(LE_ICON_REFRESH " Reimport", nullptr, false, !bIsProtected))
+        {
+            StartReimport(AssetGUID, FFixedString(), false);
+        }
+        ImGuiX::TextTooltip("{}", "Rebuild this asset from its source file with the settings it was last imported with.");
+
         if (ImGui::MenuItem(LE_ICON_FILE_REPLACE " Reimport From File...", nullptr, false, !bIsProtected))
         {
             // The modal manager allows a single owner, and a reimport under a batch would lose its dialogue.
@@ -3282,13 +3422,13 @@ namespace Lumina
                 return;
             }
 
-            StartReimport(AssetGUID, ImporterCDO->GetClass(), Picked);
+            StartReimport(AssetGUID, Picked, true);
         }
         ImGuiX::TextTooltip("{}", "Replace this asset's contents from a source file. The asset keeps its "
                                   "name, path and GUID, so everything referencing it stays pointed at it.");
     }
 
-    void FContentBrowserEditorTool::StartReimport(const FGuid& AssetGUID, CClass* ImporterClass, const FFixedString& SourceFile)
+    void FContentBrowserEditorTool::StartReimport(const FGuid& AssetGUID, const FFixedString& SourceFile, bool bAskSettings)
     {
         // One settings dialog at a time, and an open import owns the flag its queue waits on.
         if (bImportWindowOpen)
@@ -3297,22 +3437,26 @@ namespace Lumina
             return;
         }
 
-        CObject* Asset = LoadObject<CObject>(AssetGUID);
+        CAsset* Asset = Cast<CAsset>(LoadObject<CObject>(AssetGUID));
         if (Asset == nullptr)
         {
+            ProcessNextReimport();
             return;
         }
 
-        // The asset's own path, so the header reads as the thing being replaced rather than a new one.
-        CPackage* Package = Asset->GetPackage();
-        const FFixedString AssetPath = Package != nullptr ? Package->GetPackagePath() : FFixedString();
+        FImportRequest Request;
+        FString Error;
+        CImporter* Importer = ImportPipeline::CreateReimporter(Asset, FStringView(*SourceFile, SourceFile.Len()), Request, Error);
+        if (Importer == nullptr)
+        {
+            ImGuiX::Notifications::NotifyError("Cannot reimport '{0}': {1}", Asset->GetName(), Error);
+            ProcessNextReimport();
+            return;
+        }
 
         bImportWindowOpen = true;
 
-        CImporter* Importer = CImporterRegistry::CreateImporterOfClass(ImporterClass);
-        const FImportRequest Request{ SourceFile, AssetPath };
-
-        Jobs::Spawn(Jobs::EJobPriority::Normal, [](FContentBrowserEditorTool* Self, FGuid InAssetGUID, CImporter* InImporter, FImportRequest InRequest) -> Jobs::TTask<void>
+        Jobs::Spawn(Jobs::EJobPriority::Normal, [](FContentBrowserEditorTool* Self, FGuid InAssetGUID, CImporter* InImporter, FImportRequest InRequest, bool bInAskSettings) -> Jobs::TTask<void>
         {
             const FStringView SourceName = VFS::FileName(InRequest.SourcePath, true);
             const FFixedString Title = FormatAs<FFixedString>("Reading {}", FStringView(SourceName.GetData(), SourceName.Len()));
@@ -3321,28 +3465,27 @@ namespace Lumina
             FString Error;
             const bool bParsed = InImporter->ParseSource(InRequest, Error, &SlowTask);
 
-            MainThread::Enqueue([Self, InAssetGUID, InImporter, InRequest, bParsed, Error]() mutable
+            MainThread::Enqueue([Self, InAssetGUID, InImporter, InRequest, bParsed, bInAskSettings, Error]() mutable
             {
                 if (!bParsed)
                 {
                     ImGuiX::Notifications::NotifyError("Failed to read \"{0}\": {1}", InRequest.SourcePath, Error);
                     CImporterRegistry::DestroyImporter(InImporter);
                     Self->bImportWindowOpen = false;
+                    Self->ProcessNextReimport();
                     return;
                 }
 
                 // Importers with no options go straight through, matching a fresh import of the same file.
-                if (!InImporter->HasSettingsDialogue())
+                if (!bInAskSettings || !InImporter->HasSettingsDialogue())
                 {
-                    Self->FinishReimport(InAssetGUID, InImporter, InRequest.SourcePath);
+                    Self->FinishReimport(InAssetGUID, InImporter, InRequest);
                     Self->bImportWindowOpen = false;
                     return;
                 }
 
                 InImporter->PrepareSettingsPreview();
-
-                Self->ImportSettingsTable = MakeUnique<FPropertyTable>(InImporter);
-                Self->ImportSettingsTable->SetShowSearchBar(false);
+                Self->OpenImportSettingsTable(InImporter);
 
                 constexpr bool bQueued = false;
                 auto SharedState = MakeShared<FImportDialogState>(Self, InImporter, InRequest, bQueued);
@@ -3356,22 +3499,64 @@ namespace Lumina
                         if (Self->DrawImportWindow(InImporter, InRequest, 0, SharedState->bShouldClose, bApplyToAll))
                         {
                             SharedState->bStarted = true;
-                            Self->FinishReimport(InAssetGUID, InImporter, InRequest.SourcePath);
+                            Self->FinishReimport(InAssetGUID, InImporter, InRequest);
                         }
 
                         return SharedState->bShouldClose;
                     });
             });
             co_return;
-        }, this, AssetGUID, Importer, Request);
+        }, this, AssetGUID, Importer, Request, bAskSettings);
     }
 
-    void FContentBrowserEditorTool::FinishReimport(const FGuid& AssetGUID, CImporter* Importer,
-                                                   const FFixedString& SourceFile)
+    void FContentBrowserEditorTool::ReimportOutOfDate(const FFixedString& Folder)
+    {
+        const FStringView Prefix(*Folder, Folder.Len());
+        uint32 Queued = 0;
+        for (const FAssetDataPtr& Data : FAssetRegistry::Get().FindByPredicate([Prefix](const FAssetData& Candidate)
+             {
+                 return Candidate.Path.View().StartsWith(Prefix);
+             }))
+        {
+            CAsset* Asset = Cast<CAsset>(LoadObject<CObject>(Data->AssetGUID));
+            FString Detail;
+            const ImportPipeline::EImportStatus Status = ImportPipeline::GetImportStatus(Asset, Detail);
+            if (Status == ImportPipeline::EImportStatus::SourceChanged || Status == ImportPipeline::EImportStatus::SettingsChanged)
+            {
+                LOG_INFO("[Import] '{}' is out of date: {}", Data->Path, Detail);
+                PendingReimports.Enqueue(Data->AssetGUID);
+                ++Queued;
+            }
+        }
+
+        if (Queued == 0)
+        {
+            ImGuiX::Notifications::NotifySuccess("Everything under \"{0}\" is up to date.", Folder);
+            return;
+        }
+        ImGuiX::Notifications::NotifyInfo("Reimporting {0} out-of-date asset(s).", Queued);
+        if (!bReimportRunning)
+        {
+            ProcessNextReimport();
+        }
+    }
+
+    void FContentBrowserEditorTool::ProcessNextReimport()
+    {
+        FGuid Next;
+        bReimportRunning = PendingReimports.Dequeue(Next);
+        if (bReimportRunning)
+        {
+            StartReimport(Next, FFixedString(), false);
+        }
+    }
+
+    void FContentBrowserEditorTool::FinishReimport(const FGuid& AssetGUID, CImporter* Importer, const FImportRequest& Request)
     {
         // The RHI takes multi-threaded submission, and a geometry finalize would otherwise freeze the editor.
-        Jobs::Spawn(Jobs::EJobPriority::Normal, [](FContentBrowserEditorTool* Self, FGuid InAssetGUID, CImporter* InImporter, FFixedString InSourceFile) -> Jobs::TTask<void>
+        Jobs::Spawn(Jobs::EJobPriority::Normal, [](FContentBrowserEditorTool* Self, FGuid InAssetGUID, CImporter* InImporter, FImportRequest InRequest) -> Jobs::TTask<void>
         {
+            const FFixedString InSourceFile = InRequest.SourcePath;
             const FStringView SourceName = VFS::FileName(InSourceFile, true);
             const FFixedString Title = FormatAs<FFixedString>("Reimporting {}", FStringView(SourceName.GetData(), SourceName.Len()));
             FScopedSlowTask SlowTask(1.0f, Title, "Processing...");
@@ -3379,18 +3564,20 @@ namespace Lumina
             CObject* Asset = LoadObject<CObject>(InAssetGUID);
             if (Asset == nullptr)
             {
-                MainThread::Enqueue([InImporter, InSourceFile]()
+                MainThread::Enqueue([Self, InImporter, InSourceFile]()
                 {
                     CImporterRegistry::DestroyImporter(InImporter);
                     ImGuiX::Notifications::NotifyError("The asset was gone before \"{0}\" could be applied.", InSourceFile);
+                    Self->ProcessNextReimport();
                 });
                 co_return;
             }
 
-            if (!InImporter->ReimportAsset(Asset, FImportRequest{ InSourceFile, FFixedString() }, &SlowTask))
+            if (!InImporter->Reimport(Asset, InRequest, &SlowTask))
             {
-                MainThread::Enqueue([InImporter, InSourceFile]()
+                MainThread::Enqueue([Self, InImporter, InSourceFile]()
                 {
+                    Self->ProcessNextReimport();
                     CImporterRegistry::DestroyImporter(InImporter);
                     // ReimportAsset leaves the asset untouched when it fails, so there is nothing to undo.
                     ImGuiX::Notifications::NotifyError("Reimport failed; \"{0}\" was left unchanged.", InSourceFile);
@@ -3407,6 +3594,7 @@ namespace Lumina
                 if (ReimportedAsset == nullptr)
                 {
                     ImGuiX::Notifications::NotifyError("The asset was gone before \"{0}\" could be applied.", InSourceFile);
+                    Self->ProcessNextReimport();
                     return;
                 }
 
@@ -3443,6 +3631,7 @@ namespace Lumina
                         }
 
                         Tool->RefreshContentBrowser();
+                        Tool->ProcessNextReimport();
 
                         if (bSaved)
                         {
@@ -3457,7 +3646,7 @@ namespace Lumina
                 }, Self, InAssetGUID, InSourceFile);
             });
             co_return;
-        }, this, AssetGUID, Importer, SourceFile);
+        }, this, AssetGUID, Importer, Request);
     }
 
     void FContentBrowserEditorTool::DrawDuplicateAssetMenuItem(const FTileItem* ContentItem, bool bIsProtected)
@@ -4006,6 +4195,12 @@ namespace Lumina
 
         // This is what stops scripts landing outside Scripts and assets landing inside it.
         const bool bScriptDir = MountRoots::IsInFolder(FStringView(*SelectedPath, SelectedPath.Len()), MountRoots::kScripts);
+
+        if (!bScriptDir && ImGui::MenuItem(LE_ICON_SYNC " Reimport Out-of-Date Assets", nullptr, false, !bImportWindowOpen && !bReimportRunning))
+        {
+            ReimportOutOfDate(SelectedPath);
+        }
+        ImGuiX::TextTooltip("{}", "Reimport every asset in this folder whose source file, rules, preset or processors changed since its last import.");
 
         ContentBrowserEditorToolInternal::DrawMenuSection("CREATE");
 

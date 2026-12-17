@@ -158,17 +158,84 @@ namespace Lumina
         PROPERTY()
         bool Recursive = true;
 
-        // Mip policy for imported textures. UI skips the mip chain.
-        PROPERTY()
-        ETextureGroup TextureGroup = ETextureGroup::World;
-
-        // JSON object of importer properties, such as {"bImportAsPrefab": true}.
+        // JSON object of importer properties, such as bImportAsPrefab or a texture Group, laid over the rules and the preset.
         PROPERTY()
         FString Settings;
+
+        // GUID or content path of an import preset, laid over the project's import rules before Settings.
+        PROPERTY()
+        FString Preset;
 
         // Reimport existing assets in place instead of skipping the file.
         PROPERTY()
         bool ReplaceExisting = false;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SReimportAssetParams
+    {
+        GENERATED_BODY()
+
+        // GUID or content path of the asset, from assets.search.
+        PROPERTY()
+        FString Asset;
+
+        // OS path of a different source file, or empty for the one the asset was imported from.
+        PROPERTY()
+        FString Source;
+
+        // JSON object of importer properties merged over the settings the asset was last imported with.
+        PROPERTY()
+        FString Settings;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SImportStatusParams
+    {
+        GENERATED_BODY()
+
+        // GUID or content path of an asset, or a content folder whose assets are all checked.
+        PROPERTY()
+        FString Path;
+
+        // Report only assets whose source, rules, preset or processors changed since their import.
+        PROPERTY()
+        bool bOnlyOutOfDate = false;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SImportStatusEntry
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        FString Path;
+
+        // NotImported, UpToDate, SourceChanged, SettingsChanged or SourceMissing.
+        PROPERTY()
+        FString Status;
+
+        PROPERTY()
+        FString Detail;
+
+        // The source file, the preset and the settings that differ from the importer's defaults.
+        PROPERTY()
+        FString Source;
+
+        PROPERTY()
+        FString Preset;
+
+        PROPERTY()
+        FString Settings;
+    };
+
+    REFLECT()
+    struct MCPEDITOR_API SImportStatusResult
+    {
+        GENERATED_BODY()
+
+        PROPERTY()
+        TVector<SImportStatusEntry> Assets;
     };
 
     REFLECT()
@@ -468,6 +535,14 @@ namespace Lumina
         // Import a source file, or every importable file in a directory, into a content folder. Existing assets are skipped unless ReplaceExisting, so a rerun resumes an import that timed out.
         FUNCTION()
         static FString Import(const SImportAssetsParams& Params, SImportAssetsResult& Result);
+
+        // Rebuild an asset from its source with the settings it was last imported with, then save it. Keeps its GUID and references.
+        FUNCTION()
+        static FString Reimport(const SReimportAssetParams& Params, SPathOpResult& Result);
+
+        // Whether imported assets are out of date with their source file, import rules, preset or processors, and what they were imported with.
+        FUNCTION(ReadOnly)
+        static FString ImportStatus(const SImportStatusParams& Params, SImportStatusResult& Result);
 
         // List every asset class assets.create can make.
         FUNCTION(ReadOnly)

@@ -147,6 +147,8 @@
 #include "Tools/AssetEditors/CurveEditor/CurveAssetEditorTool.h"
 #include "Assets/AssetTypes/Material/MaterialParameterCollection.h"
 #include "Tools/AssetEditors/DataAsset/DataAssetEditorTool.h"
+#include "Tools/AssetEditors/ImportPreset/ImportPresetEditorTool.h"
+#include "Tools/Import/ImportPreset.h"
 #include "Assets/AssetTypes/DataTable/DataTable.h"
 #include "Tools/AssetEditors/DataTable/DataTableEditorTool.h"
 #include "Thumbnails/AssetTilePainters.h"
@@ -1797,6 +1799,7 @@ namespace Lumina
         Registry.RegisterAssetEditor<CMaterialFunction,   FMaterialFunctionEditorTool>(Owner);
         Registry.RegisterAssetEditor<CAnimationGraph,     FAnimationGraphEditorTool>(Owner);
         Registry.RegisterAssetEditor<CDataAsset,          FDataAssetEditorTool>(Owner);
+        Registry.RegisterAssetEditor<CImportPreset,       FImportPresetEditorTool>(Owner);
         Registry.RegisterAssetEditor<CMaterialParameterCollection, FDataAssetEditorTool>(Owner);
         Registry.RegisterAssetEditor<CDataTable,          FDataTableEditorTool>(Owner);
         Registry.RegisterAssetEditor<CPhysicsMaterial,    FPhysicsMaterialEditorTool>(Owner);

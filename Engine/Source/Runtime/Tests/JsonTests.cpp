@@ -364,4 +364,23 @@ namespace LuminaJsonTests
         EXPECT_EQ(FJsonValue(Array).ToString(), "[]");
         EXPECT_EQ(ParseOrFail("{\"a\":[],\"b\":{}}").ToString(), "{\"a\":[],\"b\":{}}");
     }
+
+    TEST(Json, MakeMergePatchTurnsFromIntoTo)
+    {
+        const FJsonValue From = ParseOrFail(R"({"a":1,"b":{"c":2,"d":3},"e":[1,2],"f":"x"})");
+        const FJsonValue To   = ParseOrFail(R"({"a":1,"b":{"c":5,"d":3},"e":[2],"g":true})");
+
+        const FJsonValue Patch = FJsonValue::MakeMergePatch(From, To);
+        EXPECT_EQ(Patch.Members().Num(), 4);
+        EXPECT_EQ(Patch.Find("a"), nullptr);
+        ASSERT_NE(Patch.Find("b"), nullptr);
+        EXPECT_EQ(Patch.Find("b")->ToString(), R"({"c":5})");
+        ASSERT_NE(Patch.Find("f"), nullptr);
+        EXPECT_TRUE(Patch.Find("f")->IsNull());
+
+        FJsonValue Patched = From;
+        Patched.MergePatch(Patch);
+        EXPECT_EQ(Patched, To);
+        EXPECT_TRUE(FJsonValue::MakeMergePatch(To, To).IsEmpty());
+    }
 }

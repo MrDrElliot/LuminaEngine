@@ -71,6 +71,7 @@ namespace Lumina
             Progress->EnterProgressFrame(0.9f, "Saving package...");
         }
 
+        PrepareImportedAsset(Texture.Get(), Request);
         CPackage* Package = Texture->GetPackage();
         if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
         {

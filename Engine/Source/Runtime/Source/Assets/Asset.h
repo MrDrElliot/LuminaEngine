@@ -15,6 +15,39 @@ namespace Lumina
         GENERATED_BODY()
     };
 
+    // How an asset was imported, so a reimport repeats it and a changed rule, preset or source shows up as out of date.
+    REFLECT()
+    struct RUNTIME_API SImportRecord
+    {
+        GENERATED_BODY()
+
+        PROPERTY(ReadOnly)
+        FName Importer;
+
+        PROPERTY(ReadOnly)
+        FString Preset;
+
+        PROPERTY(ReadOnly)
+        TVector<FString> Rules;
+
+        // JSON merge patch of what was set by hand on top of the rules and the preset.
+        PROPERTY(ReadOnly)
+        FString Overrides;
+
+        // JSON of every setting that differed from the importer's defaults.
+        PROPERTY(ReadOnly)
+        FString Settings;
+
+        PROPERTY(ReadOnly)
+        uint64 SourceHash = 0;
+
+        // Hash of Settings and the processor versions that ran.
+        PROPERTY(ReadOnly)
+        uint64 Fingerprint = 0;
+
+        NODISCARD bool IsSet() const { return !Importer.IsNone(); }
+    };
+
     // Base of every asset type, carrying the extensions a project attached to it.
     REFLECT()
     class RUNTIME_API CAsset : public CObject
@@ -81,9 +114,16 @@ namespace Lumina
         FUNCTION()
         void MarkExtensionsChanged();
 
+        NODISCARD const SImportRecord& GetImportRecord() const { return ImportRecord; }
+
+        void SetImportRecord(const SImportRecord& Record) { ImportRecord = Record; }
+
     protected:
 
         PROPERTY(Editable, Category = "Extensions")
         TVector<TInstancedStruct<SAssetExtension>> Extensions;
+
+        PROPERTY(ReadOnly, DefaultCollapsed, Category = "Import")
+        SImportRecord ImportRecord;
     };
 }

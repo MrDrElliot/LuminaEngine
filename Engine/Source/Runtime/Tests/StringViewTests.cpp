@@ -220,4 +220,19 @@ namespace LuminaStringViewTests
         const FStr Owner("no copy needed");
         EXPECT_EQ(std::strlen(*Owner.CView()), Owner.Len());
     }
+
+    TEST(StringViewWildcard, MatchesStarsAndQuestionMarksIgnoringCase)
+    {
+        using Lumina::MatchesWildcard;
+        EXPECT_TRUE(MatchesWildcard(FView("Rock_N.png"), FView("*_n.PNG")));
+        EXPECT_TRUE(MatchesWildcard(FView("/Game/Content/Creatures/Rat"), FView("/Game/Content/Creatures/*")));
+        EXPECT_TRUE(MatchesWildcard(FView("abc"), FView("a?c")));
+        EXPECT_TRUE(MatchesWildcard(FView("anything"), FView("*")));
+        EXPECT_TRUE(MatchesWildcard(FView(""), FView("*")));
+        EXPECT_TRUE(MatchesWildcard(FView("a*b"), FView("a*b")));
+        EXPECT_FALSE(MatchesWildcard(FView("abc"), FView("a?")));
+        EXPECT_FALSE(MatchesWildcard(FView("Rock_N.png"), FView("*_r.png")));
+        EXPECT_FALSE(MatchesWildcard(FView("abc"), FView("")));
+        EXPECT_TRUE(MatchesWildcard(FView("aaab"), FView("*a*ab")));
+    }
 }
