@@ -67,6 +67,15 @@ namespace Lumina
         // Notify events that fired this frame, cleared every update. Transient.
         TVector<FAnimNotifyEvent> NotifyEvents;
 
+        // The clip a blended PlayAnimation left, still sampled under the new one until the fade completes. Transient.
+        TStrongObjectPtr<CAnimation> FadeFrom;
+        float FadeFromTime = 0.0f;
+        bool bFadeFromLooping = false;
+        float FadeDuration = 0.0f;
+        float FadeElapsed = 0.0f;
+
+        bool IsFading() const { return FadeFrom.IsValid() && FadeElapsed < FadeDuration; }
+
         /** True if the named point notify fired this frame. */
         FUNCTION()
         bool WasNotifyTriggered(const FName& NotifyName) const
@@ -98,8 +107,14 @@ namespace Lumina
          * passing nullptr stops playback and clears the active clip.
          */
         FUNCTION()
-        void PlayAnimation(CAnimation* InAnimation, bool bLoop = false, float Speed = 1.0f)
+        void PlayAnimation(CAnimation* InAnimation, bool bLoop = false, float Speed = 1.0f, float BlendTime = 0.0f)
         {
+            const bool bFade = BlendTime > 0.0f && Animation.IsValid() && InAnimation != nullptr;
+            FadeFrom         = bFade ? Animation : TStrongObjectPtr<CAnimation>();
+            FadeFromTime     = CurrentTime;
+            bFadeFromLooping = bLooping;
+            FadeDuration     = bFade ? BlendTime : 0.0f;
+            FadeElapsed      = 0.0f;
             Animation       = InAnimation;
             CurrentTime     = 0.0f;
             PreviousTime    = 0.0f;

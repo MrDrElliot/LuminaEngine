@@ -500,7 +500,7 @@ namespace Lumina
                 return;
             }
 
-            if (!Anim.bPlaying && !Anim.bDirty)
+            if (!Anim.bPlaying && !Anim.bDirty && !Anim.IsFading())
             {
                 Anim.bAdvancedThisFrame = false;
                 return;
@@ -656,6 +656,34 @@ namespace Lumina
             else
             {
                 Tasks.OutputTask = Tasks.Add(Sample);
+            }
+
+            if (Anim.IsFading())
+            {
+                const float FromDuration = Anim.FadeFrom->GetDuration();
+                Anim.FadeElapsed += StepTime;
+                Anim.FadeFromTime += StepTime * Anim.PlaybackSpeed;
+                if (FromDuration > 0.0f && Anim.FadeFromTime >= FromDuration)
+                {
+                    Anim.FadeFromTime = Anim.bFadeFromLooping ? fmodf(Anim.FadeFromTime, FromDuration) : FromDuration;
+                }
+
+                FAnimTask From;
+                From.Type = EAnimTaskType::SampleClip;
+                From.Clip = Anim.FadeFrom.Get();
+                From.Time = Anim.FadeFromTime;
+
+                const float U = Math::Clamp(Anim.FadeElapsed / Anim.FadeDuration, 0.0f, 1.0f);
+                FAnimTask Fade;
+                Fade.Type  = EAnimTaskType::Blend;
+                Fade.DepA  = Tasks.Add(From);
+                Fade.DepB  = Tasks.OutputTask;
+                Fade.Alpha = U * U * (3.0f - 2.0f * U);
+                Tasks.OutputTask = Tasks.Add(Fade);
+            }
+            else if (Anim.FadeFrom.IsValid())
+            {
+                Anim.FadeFrom = nullptr;
             }
 
             if (RootIdx != Constants::kIndexNone)
