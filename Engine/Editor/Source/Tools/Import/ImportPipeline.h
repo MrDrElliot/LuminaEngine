@@ -43,6 +43,13 @@ namespace Lumina::ImportPipeline
     // An importer set up the way Asset was last imported, reading SourcePath, or the asset's own source when that is empty.
     NODISCARD EDITOR_API CImporter* CreateReimporter(CAsset* Asset, FStringView SourcePath, FImportRequest& OutRequest, FString& OutError);
 
+    // The importer that rebuilds Asset, the one it was imported with while that can still reimport it.
+    NODISCARD EDITOR_API CClass* FindReimportClass(CAsset* Asset);
+
+    NODISCARD EDITOR_API FString FindSourcePath(CAsset* Asset);
+
+    NODISCARD EDITOR_API bool IsSetting(const CClass* ImporterClass, FStringView Key);
+
     // Every setting as JSON, object references as GUIDs.
     NODISCARD EDITOR_API FJsonValue SaveSettings(CImporter* Importer);
 
@@ -58,6 +65,11 @@ namespace Lumina::ImportPipeline
 
     NODISCARD EDITOR_API EImportStatus GetImportStatus(CAsset* Asset, FString& OutDetail);
 
+    NODISCARD EDITOR_API bool IsOutOfDate(EImportStatus Status);
+
+    // Every asset under Folder, or Folder itself when it names one asset, that carries an import record.
+    NODISCARD EDITOR_API TVector<CAsset*> FindImportedAssets(FStringView Folder);
+
     NODISCARD EDITOR_API const char* ToString(EImportStatus Status);
 
     // The preset an importer's settings were resolved with, if it still exists.
@@ -68,6 +80,9 @@ namespace Lumina::ImportPipeline
 
     // A new preset at PackagePath holding the importer's settings, saved to disk.
     NODISCARD EDITOR_API TStrongObjectPtr<CImportPreset> CreatePreset(CImporter* Importer, FStringView PackagePath, FString& OutError);
+
+    // Stores the importer's class and its settings minus defaults in Preset, and writes it to disk.
+    EDITOR_API bool SavePreset(CImportPreset* Preset, CImporter* Importer, FString& OutError);
 
     // True when the preset was saved for ImporterClass or a class it derives from.
     NODISCARD EDITOR_API bool PresetAppliesTo(const CImportPreset* Preset, const CClass* ImporterClass);

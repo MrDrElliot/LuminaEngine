@@ -5,19 +5,19 @@
 #include "Assets/Asset.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/Factories/Factory.h"
+#include "Core/Math/Hash/Hash.h"
 #include "Core/Object/Class.h"
+#include "Core/Object/InstancedStruct.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
+#include "Core/Reflection/Type/Properties/ArrayProperty.h"
+#include "Core/Reflection/Type/Properties/InstancedStructProperty.h"
+#include "Core/Reflection/Type/Properties/StructProperty.h"
 #include "Core/Serialization/Structured/JsonStructuredArchive.h"
 #include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Scripting/ScriptTypeRegistry.h"
-#include "Core/Math/Hash/Hash.h"
-#include "Core/Object/InstancedStruct.h"
-#include "Core/Reflection/Type/Properties/ArrayProperty.h"
-#include "Core/Reflection/Type/Properties/InstancedStructProperty.h"
-#include "Core/Reflection/Type/Properties/StructProperty.h"
 
 namespace Lumina::ImportPipeline
 {
@@ -118,34 +118,47 @@ namespace Lumina::ImportPipeline
             }
         }
 
-        FString UnknownSetting(const CImporter* Importer, const FJsonValue& Patch)
-        {
-            for (const FJsonMember& Member : Patch.Members())
-            {
-                if (Importer->GetClass()->GetProperty(FName(Member.Key.View())) == nullptr)
-                {
-                    return Member.Key.ToString();
-                }
-            }
-            return FString();
-        }
-
         // Settings an importer no longer has are dropped rather than failing a reimport the asset cannot change.
-        FJsonValue WithoutUnknownSettings(const CImporter* Importer, const FJsonValue& Patch)
+        FJsonValue WithoutUnknownSettings(const CClass* ImporterClass, const FJsonValue& Patch)
         {
             FJsonValue Known = FJsonValue::MakeObject();
             for (const FJsonMember& Member : Patch.Members())
             {
-                if (Importer->GetClass()->GetProperty(FName(Member.Key.View())) != nullptr)
+                if (IsSetting(ImporterClass, Member.Key.View()))
                 {
                     Known.Set(Member.Key.View(), Member.Value);
                 }
                 else
                 {
-                    LOG_WARN("[Import] '{}' is no longer a setting of {}, so it is ignored.", Member.Key.View(), Importer->GetClass()->GetName());
+                    LOG_WARN("[Import] '{}' is no longer a setting of {}, so it is ignored.", Member.Key.View(), ImporterClass->GetName());
                 }
             }
             return Known;
+        }
+
+        void MergeSettings(const CClass* ImporterClass, FJsonValue& Settings, const FJsonValue& Patch)
+        {
+            FJsonValue Complete = Patch;
+            for (FJsonMember& Member : Complete.Members())
+            {
+                if (FProperty* Property = ImporterClass->GetProperty(FName(Member.Key.View())))
+                {
+                    CompleteFromDefaults(Property, Member.Value);
+                }
+            }
+            Settings.MergePatch(Complete);
+        }
+
+        bool LayPreset(const CClass* ImporterClass, const CImportPreset& Preset, FJsonValue& Settings, FString& OutError)
+        {
+            FJsonValue Patch;
+            if (!ParsePatch(Preset.Settings.View(), Patch) || !Patch.IsObject())
+            {
+                OutError = Format("preset '{}' holds settings that are not a JSON object", Preset.GetName());
+                return false;
+            }
+            MergeSettings(ImporterClass, Settings, WithoutUnknownSettings(ImporterClass, Patch));
+            return true;
         }
 
         void LoadSettings(CImporter* Importer, const FJsonValue& Settings)
@@ -153,6 +166,11 @@ namespace Lumina::ImportPipeline
             FJsonValue Copy = Settings;
             FJsonStructuredArchive::LoadStruct(Copy, Importer->GetClass(), Importer, true);
         }
+    }
+
+    bool IsSetting(const CClass* ImporterClass, FStringView Key)
+    {
+        return ImporterClass != nullptr && ImporterClass->GetProperty(FName(Key)) != nullptr;
     }
 
     FJsonValue SaveSettings(CImporter* Importer)
@@ -173,18 +191,16 @@ namespace Lumina::ImportPipeline
             OutError = "settings must be a JSON object";
             return false;
         }
-        if (const FString Unknown = UnknownSetting(Importer, Patch); !Unknown.IsEmpty())
+        for (const FJsonMember& Member : Patch.Members())
         {
-            OutError = Format("'{}' is not a setting of {}", Unknown, Importer->GetClass()->GetName());
-            return false;
-        }
-        FJsonValue Complete = Patch;
-        for (FJsonMember& Member : Complete.Members())
-        {
-            CompleteFromDefaults(Importer->GetClass()->GetProperty(FName(Member.Key.View())), Member.Value);
+            if (!IsSetting(Importer->GetClass(), Member.Key.View()))
+            {
+                OutError = Format("'{}' is not a setting of {}", Member.Key.View(), Importer->GetClass()->GetName());
+                return false;
+            }
         }
         FJsonValue Settings = SaveSettings(Importer);
-        Settings.MergePatch(Complete);
+        MergeSettings(Importer->GetClass(), Settings, Patch);
         LoadSettings(Importer, Settings);
         return true;
     }
@@ -243,13 +259,11 @@ namespace Lumina::ImportPipeline
             {
                 continue;
             }
-            FJsonValue Patch;
-            if (!ParsePatch(Preset->Settings.View(), Patch))
+            if (!LayPreset(ImporterClass, *Preset, Settings, OutError))
             {
-                OutError = Format("the preset of rule '{}' holds settings that are not valid JSON", Rule.Name);
+                OutError = Format("rule '{}': {}", Rule.Name, OutError);
                 return false;
             }
-            Settings.MergePatch(WithoutUnknownSettings(Importer, Patch));
             Importer->Provenance.Rules.Add(Rule.Name.IsEmpty() ? Preset->GetName().ToString() : Rule.Name);
         }
 
@@ -262,13 +276,10 @@ namespace Lumina::ImportPipeline
                 OutError = Format("preset '{}' is not for {}", Setup.Preset->GetName(), ImporterClass->GetName());
                 return false;
             }
-            FJsonValue Patch;
-            if (!ParsePatch(Setup.Preset->Settings.View(), Patch))
+            if (!LayPreset(ImporterClass, *Setup.Preset, Settings, OutError))
             {
-                OutError = Format("preset '{}' holds settings that are not valid JSON", Setup.Preset->GetName());
                 return false;
             }
-            Settings.MergePatch(WithoutUnknownSettings(Importer, Patch));
             Importer->Provenance.Preset = Setup.Preset->GetGUID().ToString();
         }
 
@@ -301,19 +312,14 @@ namespace Lumina::ImportPipeline
             return nullptr;
         }
 
-        const SImportRecord& Record = Asset->GetImportRecord();
-        CClass* ImporterClass = Record.IsSet() ? FindObject<CClass>(Record.Importer) : nullptr;
-        if (ImporterClass == nullptr || !ImporterClass->GetDefaultObject<CImporter>()->CanReimport(Asset->GetClass()))
-        {
-            CImporter* Reimporter = CImporterRegistry::Get().FindReimporter(Asset->GetClass());
-            ImporterClass = Reimporter != nullptr ? Reimporter->GetClass() : nullptr;
-        }
+        CClass* ImporterClass = FindReimportClass(Asset);
         if (ImporterClass == nullptr)
         {
             OutError = Format("no importer can rebuild a {}", Asset->GetClass()->GetName());
             return nullptr;
         }
 
+        const SImportRecord& Record = Asset->GetImportRecord();
         const FString Source = SourcePath.IsEmpty() ? ImporterClass->GetDefaultObject<CImporter>()->GetReimportSourcePath(Asset) : FString(SourcePath);
         if (Source.IsEmpty())
         {
@@ -335,20 +341,35 @@ namespace Lumina::ImportPipeline
         }
 
         FJsonValue Overrides;
-        if (!ParsePatch(Record.Overrides.View(), Overrides))
+        if (!ParsePatch(Record.Overrides.View(), Overrides) || !Overrides.IsObject())
         {
-            LOG_WARN("[Import] '{}' recorded settings that are not valid JSON, so it reimports without them.", Asset->GetName());
+            LOG_WARN("[Import] '{}' recorded settings that are not a JSON object, so it reimports without them.", Asset->GetName());
             Overrides = FJsonValue::MakeObject();
         }
+        Setup.Overrides = WithoutUnknownSettings(ImporterClass, Overrides);
+        return CreateImporter(ImporterClass, OutRequest, Setup, OutError);
+    }
 
-        CImporter* Importer = CreateImporter(ImporterClass, OutRequest, Setup, OutError);
-        if (Importer == nullptr)
+    CClass* FindReimportClass(CAsset* Asset)
+    {
+        if (Asset == nullptr)
         {
             return nullptr;
         }
-        FString Ignored;
-        ApplySettings(Importer, WithoutUnknownSettings(Importer, Overrides), Ignored);
-        return Importer;
+        const SImportRecord& Record = Asset->GetImportRecord();
+        CClass* Recorded = Record.IsSet() ? FindObject<CClass>(Record.Importer) : nullptr;
+        if (Recorded != nullptr && Recorded->GetDefaultObject<CImporter>()->CanReimport(Asset->GetClass()))
+        {
+            return Recorded;
+        }
+        CImporter* Reimporter = CImporterRegistry::Get().FindReimporter(Asset->GetClass());
+        return Reimporter != nullptr ? Reimporter->GetClass() : nullptr;
+    }
+
+    FString FindSourcePath(CAsset* Asset)
+    {
+        CClass* ImporterClass = FindReimportClass(Asset);
+        return ImporterClass != nullptr ? ImporterClass->GetDefaultObject<CImporter>()->GetReimportSourcePath(Asset) : FString();
     }
 
     EImportStatus GetImportStatus(CAsset* Asset, FString& OutDetail)
@@ -386,6 +407,44 @@ namespace Lumina::ImportPipeline
             return EImportStatus::SettingsChanged;
         }
         return EImportStatus::UpToDate;
+    }
+
+    bool IsOutOfDate(EImportStatus Status)
+    {
+        return Status == EImportStatus::SourceChanged || Status == EImportStatus::SettingsChanged;
+    }
+
+    TVector<CAsset*> FindImportedAssets(FStringView Folder)
+    {
+        while (Folder.Len() > 1 && Folder[Folder.Len() - 1] == '/')
+        {
+            Folder = Folder.Mid(0, Folder.Len() - 1);
+        }
+
+        THashMap<FName, bool> Reimportable;
+        auto InFolder = [Folder](FStringView Path)
+        {
+            return Path.StartsWith(Folder) && (Path.Len() == Folder.Len() || Path[Folder.Len()] == '/' || Path[Folder.Len()] == '.');
+        };
+        auto CanReimport = [&Reimportable](const FName& ClassName)
+        {
+            if (const bool* Known = Reimportable.Find(ClassName))
+            {
+                return *Known;
+            }
+            const CClass* Class = FindObject<CClass>(ClassName);
+            return Reimportable[ClassName] = Class != nullptr && CImporterRegistry::Get().FindReimporter(Class) != nullptr;
+        };
+
+        TVector<CAsset*> Assets;
+        for (const FAssetDataPtr& Data : FAssetRegistry::Get().FindByPredicate([&](const FAssetData& Candidate) { return InFolder(Candidate.Path.View()) && CanReimport(Candidate.AssetClass); }))
+        {
+            if (CAsset* Asset = Cast<CAsset>(LoadObject<CObject>(Data->AssetGUID)); Asset != nullptr && Asset->GetImportRecord().IsSet())
+            {
+                Assets.Add(Asset);
+            }
+        }
+        return Assets;
     }
 
     const char* ToString(EImportStatus Status)
@@ -430,18 +489,28 @@ namespace Lumina::ImportPipeline
             OutError = Format("a preset could not be created at '{}'", PackagePath);
             return {};
         }
-        Preset->Importer = Importer->GetClass();
-        Preset->Settings = SettingsFromDefaults(Importer).ToString();
-
-        CPackage* Package = Preset->GetPackage();
-        if (!CPackage::SavePackage(Package, Package->GetPackagePath()))
+        if (!SavePreset(Preset.Get(), Importer, OutError))
         {
-            OutError = Format("the preset at '{}' could not be saved", PackagePath);
+            CPackage* Package = Preset->GetPackage();
             Preset.Reset();
             CFactory::DiscardNewPackage(Package);
             return {};
         }
         FAssetRegistry::Get().AssetCreated(Preset.Get());
         return Preset;
+    }
+
+    bool SavePreset(CImportPreset* Preset, CImporter* Importer, FString& OutError)
+    {
+        Preset->Importer = Importer->GetClass();
+        Preset->Settings = SettingsFromDefaults(Importer).ToString();
+
+        CPackage* Package = Preset->GetPackage();
+        if (Package == nullptr || !CPackage::SavePackage(Package, Package->GetPackagePath()))
+        {
+            OutError = Format("the preset '{}' could not be saved", Preset->GetName());
+            return false;
+        }
+        return true;
     }
 }

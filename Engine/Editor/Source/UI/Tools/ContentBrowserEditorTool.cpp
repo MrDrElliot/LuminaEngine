@@ -3511,20 +3511,14 @@ namespace Lumina
 
     void FContentBrowserEditorTool::ReimportOutOfDate(const FFixedString& Folder)
     {
-        const FStringView Prefix(*Folder, Folder.Len());
         uint32 Queued = 0;
-        for (const FAssetDataPtr& Data : FAssetRegistry::Get().FindByPredicate([Prefix](const FAssetData& Candidate)
-             {
-                 return Candidate.Path.View().StartsWith(Prefix);
-             }))
+        for (CAsset* Asset : ImportPipeline::FindImportedAssets(FStringView(*Folder, Folder.Len())))
         {
-            CAsset* Asset = Cast<CAsset>(LoadObject<CObject>(Data->AssetGUID));
             FString Detail;
-            const ImportPipeline::EImportStatus Status = ImportPipeline::GetImportStatus(Asset, Detail);
-            if (Status == ImportPipeline::EImportStatus::SourceChanged || Status == ImportPipeline::EImportStatus::SettingsChanged)
+            if (ImportPipeline::IsOutOfDate(ImportPipeline::GetImportStatus(Asset, Detail)))
             {
-                LOG_INFO("[Import] '{}' is out of date: {}", Data->Path, Detail);
-                PendingReimports.Enqueue(Data->AssetGUID);
+                LOG_INFO("[Import] '{}' is out of date: {}", Asset->GetName(), Detail);
+                PendingReimports.Enqueue(Asset->GetGUID());
                 ++Queued;
             }
         }

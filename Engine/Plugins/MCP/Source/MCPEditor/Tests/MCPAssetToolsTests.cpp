@@ -1,5 +1,6 @@
 #include "MCPAssetTools.h"
 #include "MCPToolTestUtil.h"
+#include "ImportTestData.h"
 #include "ScopedTempMountTestUtil.h"
 
 #include "Agent/AgentAssetResolve.h"
@@ -8,6 +9,9 @@
 #include "Assets/AssetTypes/PhysicsMaterial/PhysicsMaterial.h"
 #include "Core/Object/ObjectCore.h"
 #include "GUID/GUID.h"
+#include "Paths/Paths.h"
+#include "FileSystem/FileSystem.h"
+#include "Platform/Filesystem/PlatformFilesystem.h"
 
 using namespace Lumina;
 using namespace Lumina::MCP;
@@ -77,6 +81,44 @@ namespace MCPAssetToolsTestsInternal
             FString Error;
             EXPECT_TRUE(Agent::ResolveAsset<T>(FStringView(Reference), Asset, Error)) << *Error;
             return Asset;
+        }
+
+        // The two-prop glTF written outside Content, its path with forward slashes so it sits in JSON as is.
+        FString WriteTwoProps()
+        {
+            const FFixedString Normalized = Paths::Normalize(FStringView(Mount.Dir + "/Source/" + Name + ".gltf"));
+            const FString Path(*Normalized);
+            EXPECT_TRUE(Filesystem::MakeDirectoryTree(FStringView(Mount.Dir + "/Source")));
+            const TSpan64<const uint8> Bytes(reinterpret_cast<const uint8*>(TestUtil::kTwoPropsGLTF), static_cast<int64>(strlen(TestUtil::kTwoPropsGLTF)));
+            EXPECT_TRUE(Filesystem::WriteFile(FStringView(Path), Bytes));
+            return Path;
+        }
+
+        static FString Arguments(std::initializer_list<std::pair<const char*, FJsonValue>> Members)
+        {
+            FJsonValue Object = FJsonValue::MakeObject();
+            for (const auto& [Key, Value] : Members)
+            {
+                Object.Set(FStringView(Key), Value);
+            }
+            return Object.ToString();
+        }
+
+        FJsonValue Succeed(const char* Tool, const FString& Args)
+        {
+            return ExpectSucceeded(FStringView(Tool), FStringView(Args))["structuredContent"];
+        }
+
+        // Every created path is deleted from the registry when the test ends.
+        void Track(const FJsonValue& Paths)
+        {
+            for (const FJsonValue& Path : Paths.AsArray())
+            {
+                if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(Path.AsString()))
+                {
+                    Created.Add(Data->AssetGUID);
+                }
+            }
         }
 
         TestUtil::FScopedTempMount Mount{ "/Game", "LuminaMCPAssetToolsTests" };
@@ -201,4 +243,80 @@ TEST_F(MCPAssetToolsTest, DuplicateCopiesTheSavedAssetBesideItself)
     CPhysicsMaterial* Duplicate = Resolve<CPhysicsMaterial>(CopyPath);
     ASSERT_NE(Duplicate, nullptr);
     EXPECT_FLOAT_EQ(Duplicate->Density, 250.0f);
+}
+
+TEST_F(MCPAssetToolsTest, ImportLaysSettingsOverDefaultsAndRecordsThem)
+{
+    const FString Source = WriteTwoProps();
+    const FJsonValue Imported = Succeed("assets.import", Arguments({ { "Source", FStringView(Source) }, { "DestinationFolder", "/Game/Content/Props" },
+        { "Settings", R"({"Scale": 2.0, "Processors": [{"StructType": "SSkipMeshesProcessor", "Data": {}}]})" } }));
+    Track(Imported["Imported"]);
+    ASSERT_EQ(Imported["Imported"].Num(), 1) << "a processor given no data keeps its default patterns, which skip Prop_noimp";
+
+    const FJsonValue Status = Succeed("assets.import_status", Arguments({ { "Path", Imported["Imported"][0] } }))["Assets"][0];
+    EXPECT_EQ(FString(Status["Status"].AsString()), "UpToDate");
+    EXPECT_EQ(FString(Status["Source"].AsString()), Source);
+    EXPECT_NE(FString(Status["Settings"].AsString()).Find("\"Scale\":2"), Constants::kIndexNone) << *FString(Status["Settings"].AsString());
+}
+
+TEST_F(MCPAssetToolsTest, ImportRefusesASettingNoImporterHas)
+{
+    ExpectRefused("assets.import", FStringView(Arguments({ { "Source", FStringView(WriteTwoProps()) }, { "DestinationFolder", "/Game/Content/Props" },
+        { "Settings", R"({"Scael": 2.0})" } })), "'Scael' is not a setting of any importer");
+}
+
+TEST_F(MCPAssetToolsTest, ReimportReplaysTheRecordAndStatusSeesTheSourceChange)
+{
+    const FString Source = WriteTwoProps();
+    const FJsonValue Imported = Succeed("assets.import", Arguments({ { "Source", FStringView(Source) }, { "DestinationFolder", "/Game/Content/Props" },
+        { "Settings", R"({"Scale": 2.0})" } }));
+    Track(Imported["Imported"]);
+    ASSERT_GE(Imported["Imported"].Num(), 1);
+    const FJsonValue Mesh = Imported["Imported"][0];
+
+    const FString ChangedSource = FString(TestUtil::kTwoPropsGLTF) + " ";
+    ASSERT_TRUE(Filesystem::WriteFile(FStringView(Source), TSpan64<const uint8>(reinterpret_cast<const uint8*>(*ChangedSource), ChangedSource.Len())));
+    EXPECT_EQ(FString(Succeed("assets.import_status", Arguments({ { "Path", "/Game/Content/Props" }, { "bOnlyOutOfDate", true } }))["Assets"][0]["Status"].AsString()), "SourceChanged");
+
+    ExpectRefused("assets.reimport", FStringView(Arguments({ { "Asset", Mesh }, { "Settings", R"({"Group": "UI"})" } })), "'Group' is not a setting of CGLTFImporter");
+    Succeed("assets.reimport", Arguments({ { "Asset", Mesh } }));
+
+    const FJsonValue Status = Succeed("assets.import_status", Arguments({ { "Path", Mesh } }))["Assets"][0];
+    EXPECT_EQ(FString(Status["Status"].AsString()), "UpToDate");
+    EXPECT_NE(FString(Status["Settings"].AsString()).Find("\"Scale\":2"), Constants::kIndexNone) << "the reimport kept the recorded scale";
+}
+
+TEST_F(MCPAssetToolsTest, SavedPresetIsUpdatedInPlaceAndResolvesThroughImportSettings)
+{
+    const FString PresetPath = "/Game/Content/Props/P_" + Name;
+    const FJsonValue Saved = Succeed("assets.save_import_preset", Arguments({ { "Path", FStringView(PresetPath) }, { "Importer", "gltf" }, { "Settings", R"({"Scale": 3.0})" } }));
+    const FAssetDataPtr Preset = FAssetRegistry::Get().GetAssetByPath(Saved["Path"].AsString());
+    ASSERT_NE(Preset, nullptr);
+    Created.Add(Preset->AssetGUID);
+
+    Succeed("assets.save_import_preset", Arguments({ { "Path", FStringView(PresetPath) }, { "Importer", "CGLTFImporter" }, { "Settings", R"({"Scale": 4.0})" } }));
+    EXPECT_EQ(FAssetRegistry::Get().GetAssetByPath(Saved["Path"].AsString())->AssetGUID, Preset->AssetGUID) << "saving again updates the same preset";
+
+    const FJsonValue Resolved = Succeed("assets.import_settings", Arguments({ { "Source", FStringView(WriteTwoProps()) }, { "DestinationFolder", "/Game/Content/Props" },
+        { "Preset", FStringView(PresetPath) }, { "Settings", R"({"bImportMaterials": false})" } }));
+    EXPECT_EQ(FString(Resolved["Importer"].AsString()), "CGLTFImporter");
+    const FString Changed(Resolved["Changed"].AsString());
+    EXPECT_NE(Changed.Find("\"Scale\":4"), Constants::kIndexNone) << *Changed;
+    EXPECT_NE(Changed.Find("bImportMaterials"), Constants::kIndexNone) << *Changed;
+    EXPECT_TRUE(Algo::AnyOf(Resolved["Presets"].AsArray(), [&](const FJsonValue& Path) { return FString(Path.AsString()).Find(*("P_" + Name)) != Constants::kIndexNone; }));
+    EXPECT_TRUE(Algo::AnyOf(Resolved["Processors"].AsArray(), [](const FJsonValue& Processor) { return FString(Processor.AsString()).Find("*_noimp") != Constants::kIndexNone; }));
+
+    ExpectRefused("assets.save_import_preset", FStringView(Arguments({ { "Path", FStringView(PresetPath) }, { "Importer", "gltf" }, { "Settings", R"({"Group": "UI"})" } })),
+        "'Group' is not a setting of CGLTFImporter");
+
+    const FString TexturePresetPath = "/Game/Content/Props/P_" + Name + "_Texture";
+    const FJsonValue TexturePreset = Succeed("assets.save_import_preset", Arguments({ { "Path", FStringView(TexturePresetPath) }, { "Importer", "png" }, { "Settings", R"({"Group": "UI"})" } }));
+    Created.Add(FAssetRegistry::Get().GetAssetByPath(TexturePreset["Path"].AsString())->AssetGUID);
+    ExpectRefused("assets.import", FStringView(Arguments({ { "Source", FStringView(WriteTwoProps()) }, { "DestinationFolder", "/Game/Content/Props" },
+        { "Preset", FStringView(TexturePresetPath) } })), "not for CGLTFImporter");
+}
+
+TEST_F(MCPAssetToolsTest, SetImportRulesRefusesARuleWithoutAPreset)
+{
+    ExpectRefused("assets.set_import_rules", R"({"Rules": [{"Name": "Creatures", "DestinationPattern": "/Game/Content/Creatures/*"}]})", "Rule 'Creatures'");
 }
