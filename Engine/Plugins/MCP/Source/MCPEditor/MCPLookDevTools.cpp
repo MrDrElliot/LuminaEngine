@@ -192,7 +192,7 @@ namespace Lumina::MCP
         TStrongObjectPtr<CMaterial> MakeGrassTerrainMaterial(FString& OutReason)
         {
             const CMaterial* Default = CMaterial::GetDefaultTerrainMaterial();
-            if (Default == nullptr || Default->Stages.IsEmpty())
+            if (Default == nullptr || !Default->HasRequiredStages())
             {
                 OutReason = "The default terrain material has no compiled shaders to copy, so the patch has no grass.";
                 return {};
@@ -209,7 +209,14 @@ namespace Lumina::MCP
 
             TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>(OF_Transient);
             Material->MaterialType = EMaterialType::Terrain;
-            Material->Stages       = Default->Stages;
+            for (size_t s = 0; s < (size_t)EMaterialShaderStage::Count; ++s)
+            {
+                const TVector<uint32>& Spirv = Default->GetShaderStageBinaries((EMaterialShaderStage)s);
+                if (!Spirv.IsEmpty())
+                {
+                    Material->SetStageBinaries((EMaterialShaderStage)s, TSpan<const uint32>(Spirv.GetData(), Spirv.Num()));
+                }
+            }
             SGrassOutput& Output   = Material->GrassOutputs.EmplaceGetRef();
             Output.GrassType  = Grass;
             Output.LayerIndex = kGrassLayer;

@@ -365,6 +365,27 @@ namespace Lumina
         }
     }
 
+    // PostLoad hands the bytecode to the library, so the material keeps no copy and still reads it back.
+    TEST(MaterialPermutation, PostLoadLeavesTheBytecodeOnlyInTheLibrary)
+    {
+        FScopedShaderLibrary Scope;
+
+        CMaterial* Material = NewObjectUnowned<CMaterial>();
+        ASSERT_NE(Material, nullptr);
+        Material->SourceHash = 1;
+
+        const TVector<uint32> Blob = MakeBlob(5);
+        Material->SetStageBinaries(EMaterialShaderStage::Pixel, TSpan<const uint32>(Blob.GetData(), Blob.Num()));
+        Material->PostLoad();
+
+        for (const SMaterialStageBlob& Stage : Material->Stages)
+        {
+            EXPECT_TRUE(Stage.Spirv.IsEmpty()) << "stage " << (int)Stage.Stage << " kept its own copy";
+        }
+        EXPECT_TRUE(Material->GetShaderStageBinaries(EMaterialShaderStage::Pixel) == Blob);
+        EXPECT_NE(Material->GetPixelShader(), nullptr);
+    }
+
     // A material with no switches must not pay for any of this, and keys as zero.
     TEST(MaterialPermutation, AMaterialWithNoSwitchesKeysAsZero)
     {

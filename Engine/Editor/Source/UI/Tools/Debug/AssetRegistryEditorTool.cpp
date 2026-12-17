@@ -190,9 +190,9 @@ namespace Lumina
         if (const CMaterial* Material = Cast<CMaterial>(Asset))
         {
             uint64 Bytes = 0;
-            for (const SMaterialStageBlob& Blob : Material->Stages)
+            for (size_t s = 0; s < (size_t)EMaterialShaderStage::Count; ++s)
             {
-                Bytes += Blob.Spirv.Max() * sizeof(uint32);
+                Bytes += Material->GetShaderStageBinaries((EMaterialShaderStage)s).Num() * sizeof(uint32);
             }
             Bytes += Material->Parameters.Max() * sizeof(SMaterialParameter);
             return Bytes;

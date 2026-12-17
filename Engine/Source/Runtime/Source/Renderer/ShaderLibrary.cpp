@@ -2,6 +2,8 @@
 #include "ShaderLibrary.h"
 #include "ShaderCompiler.h"
 #include "ShaderPaths.h"
+#include "SpirvStrip.h"
+#include "Core/CommandLine/CommandLine.h"
 #include "FileSystem/FileSystem.h"
 #include "Memory/Memcpy.h"
 #include "Memory/Memory.h"
@@ -31,7 +33,10 @@ namespace Lumina
         return Hash;
     }
 
-    FShaderLibrary::FShaderLibrary() = default;
+    FShaderLibrary::FShaderLibrary()
+        : bKeepRawDebugInfo(Global::GCommandLine != nullptr && Global::GCommandLine->Has("shaderdebuginfo"))
+    {
+    }
 
     FShaderLibrary::~FShaderLibrary() = default;
 
@@ -428,6 +433,15 @@ namespace Lumina
         if (Library == nullptr)
         {
             return FShaderH();
+        }
+
+        // Only a shader debugger reads the line tables, and they are a third of every material binary.
+        TVector<uint32> Stripped;
+        if (!Library->bKeepRawDebugInfo)
+        {
+            Stripped.Append(Spirv.begin(), Spirv.end());
+            Lumina::Spirv::StripDebugInfo(Stripped);
+            Spirv = TSpan<const uint32>(Stripped.GetData(), Stripped.Num());
         }
 
         FScopeLock Lock(Library->Mutex);

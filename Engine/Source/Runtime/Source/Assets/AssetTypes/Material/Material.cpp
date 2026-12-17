@@ -156,11 +156,34 @@ namespace Lumina
             return It != Blobs.end() ? &*It : nullptr;
         }
 
-        const TVector<uint32>& StageBinaries(const TVector<SMaterialStageBlob>& Blobs, EMaterialShaderStage Stage)
+        // The blob until PostLoad commits it, and the library's copy after that.
+        const TVector<uint32>& StageBinaries(const TVector<SMaterialStageBlob>& Blobs, FShaderH Entry, EMaterialShaderStage Stage)
         {
             static const TVector<uint32> Empty;
             auto It = Algo::FindIf(Blobs, [Stage](const SMaterialStageBlob& Blob) { return Blob.Stage == (uint8)Stage; });
-            return It != Blobs.end() ? It->Spirv : Empty;
+            if (It != Blobs.end() && !It->Spirv.IsEmpty())
+            {
+                return It->Spirv;
+            }
+            const FShaderEntry* Committed = FShaderLibrary::Resolve(Entry);
+            return Committed != nullptr ? Committed->Spirv : Empty;
+        }
+
+        // Every stage with bytecode, whether it is still a blob or already lives only in the library.
+        TVector<SMaterialStageBlob> GatherStageBlobs(const TVector<SMaterialStageBlob>& Blobs, const FShaderH (&Entries)[(size_t)EMaterialShaderStage::Count])
+        {
+            TVector<SMaterialStageBlob> Gathered;
+            for (size_t s = 0; s < (size_t)EMaterialShaderStage::Count; ++s)
+            {
+                const TVector<uint32>& Spirv = StageBinaries(Blobs, Entries[s], (EMaterialShaderStage)s);
+                if (!Spirv.IsEmpty())
+                {
+                    SMaterialStageBlob& Blob = Gathered.EmplaceGetRef();
+                    Blob.Stage = (uint8)s;
+                    Blob.Spirv = Spirv;
+                }
+            }
+            return Gathered;
         }
 
         // Copies Spirv into Stage's blob. The source may already be that blob, which PostLoad commits in place.
@@ -398,8 +421,13 @@ namespace Lumina
 
         // The shipped game never debugs its shaders, and the embedded source and line tables are a third of each binary.
         FRecursiveScopeLock Lock(ShaderStageMutex);
-        TVector<SMaterialStageBlob> EditorStages = Stages;
+        TVector<SMaterialStageBlob> EditorStages = Move(Stages);
         TVector<SMaterialShaderPermutation> EditorPermutations = Permutations;
+        Stages = GatherStageBlobs(EditorStages, DefaultEntries);
+        for (SMaterialShaderPermutation& Permutation : Permutations)
+        {
+            Permutation.Stages = GatherStageBlobs(Permutation.Stages, Permutation.Entries);
+        }
 
         auto StripBlobs = [](TVector<SMaterialStageBlob>& Blobs)
         {
@@ -493,7 +521,13 @@ namespace Lumina
                 PropagateToChildren();
             }
 
-#if !USING(WITH_EDITOR)
+#if USING(WITH_EDITOR)
+            // A legacy asset has no source hash to find its bytecode in the artifact cache again.
+            if (SourceHash != 0)
+            {
+                DropCommittedBinaries();
+            }
+#else
             DropCommittedBinaries();
 #endif
         }
@@ -910,7 +944,7 @@ namespace Lumina
     const TVector<uint32>& CMaterial::GetShaderStageBinaries(EMaterialShaderStage Stage) const
     {
         FRecursiveScopeLock Lock(ShaderStageMutex);
-        return StageBinaries(Stages, Stage);
+        return StageBinaries(Stages, DefaultEntries[(size_t)Stage], Stage);
     }
 
     bool CMaterial::HasPermutation(uint64 Key) const
@@ -951,7 +985,7 @@ namespace Lumina
         static const TVector<uint32> Empty;
         FRecursiveScopeLock Lock(ShaderStageMutex);
         const SMaterialShaderPermutation* Permutation = FindPermutation(Key);
-        return Permutation != nullptr ? StageBinaries(Permutation->Stages, Stage) : Empty;
+        return Permutation != nullptr ? StageBinaries(Permutation->Stages, Permutation->Entries[(size_t)Stage], Stage) : Empty;
     }
 
     void CMaterial::ClearPermutation(uint64 Key)
@@ -1065,7 +1099,8 @@ namespace Lumina
     {
         // A compile dispatched before this one landed can still be writing Stages from a worker.
         FRecursiveScopeLock Lock(ShaderStageMutex);
-        return Algo::AnyOf(Stages, [](const SMaterialStageBlob& Blob) { return !Blob.Spirv.IsEmpty(); });
+        return Algo::AnyOf(Stages, [](const SMaterialStageBlob& Blob) { return !Blob.Spirv.IsEmpty(); })
+            || Algo::AnyOf(DefaultEntries, [](FShaderH Entry) { return Entry != nullptr; });
     }
 
     void CMaterial::CommitSerializedShaders()
@@ -1132,6 +1167,7 @@ namespace Lumina
         {
             CommitPermutationStage(Key, (EMaterialShaderStage)Blob.Stage, TSpan<const uint32>(Blob.Spirv.GetData(), Blob.Spirv.Num()));
         }
+        DropCommittedBinaries();
         return true;
     }
 
@@ -1145,7 +1181,7 @@ namespace Lumina
         TVector<uint8> Bytes;
         {
             FRecursiveScopeLock Lock(ShaderStageMutex);
-            Bytes = PackStageBlobs(Stages);
+            Bytes = PackStageBlobs(GatherStageBlobs(Stages, DefaultEntries));
         }
         StoreStageBytes(MakeArtifactKey(GetDefaultStaticSwitchKey()), Bytes);
     }
@@ -1165,7 +1201,7 @@ namespace Lumina
             {
                 return;
             }
-            Bytes = PackStageBlobs(Permutation->Stages);
+            Bytes = PackStageBlobs(GatherStageBlobs(Permutation->Stages, Permutation->Entries));
         }
         StoreStageBytes(MakeArtifactKey(Key), Bytes);
     }

@@ -119,5 +119,7 @@ namespace Lumina
         THashMap<FName, FName>      PathsByName;
         TVector<FShaderH>           PendingRelease;
         uint32                      NextID = 1;
+        // Set by -shaderdebuginfo, for a session that debugs material or particle shaders.
+        bool                        bKeepRawDebugInfo = false;
     };
 }

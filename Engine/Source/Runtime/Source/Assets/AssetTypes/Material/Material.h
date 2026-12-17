@@ -295,7 +295,7 @@ namespace Lumina
         void BindParameterCollections();
         void RebuildParameterLookup();
 
-        // The library owns the bytecode once committed, and a cooked build never recompiles.
+        // The library owns the bytecode once committed, and the cache store and the cook gather it back from there.
         void DropCommittedBinaries();
 
         // Guards Stages, Permutations and DefaultEntries, which a compile writes from a worker per stage.

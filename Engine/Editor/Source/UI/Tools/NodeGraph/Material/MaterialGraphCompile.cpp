@@ -712,9 +712,7 @@ namespace Lumina
             Material->bExtendedSurface          = Compiler.IsExtendedSurfaceDriven();
         }
 
-        Material->PostLoad();
-
-        // Published so the next load, on this machine or any sharing the cache, skips the compile.
+        // Stored before PostLoad drops the bytecode, so the next load anywhere sharing the cache skips the compile.
         if (Target.bPermutation)
         {
             Material->StorePermutationInArtifactCache(Target.Key);
@@ -723,6 +721,8 @@ namespace Lumina
         {
             Material->StoreShadersInArtifactCache();
         }
+
+        Material->PostLoad();
 
         Result.bSuccess = true;
     }
