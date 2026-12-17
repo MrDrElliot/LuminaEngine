@@ -2090,7 +2090,8 @@ namespace Lumina
         if (CPackage* Package = Mesh->GetPackage())
         {
             Package->MarkDirty();
-            RefreshImportedClips(Package->GetPackagePath(), Request);
+            const CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Mesh);
+            RefreshImportedClips(Package->GetPackagePath(), SkeletalMesh != nullptr ? SkeletalMesh->Skeleton.Get() : nullptr, Request);
         }
 
         return true;
@@ -2148,7 +2149,7 @@ namespace Lumina
         Result.Finish(FImportRequest{ FFixedString(), FFixedString(), true });
     }
 
-    void CMeshImporter::RefreshImportedClips(const FFixedString& MeshPackagePath, const FImportRequest& Request)
+    void CMeshImporter::RefreshImportedClips(const FFixedString& MeshPackagePath, CSkeleton* Skeleton, const FImportRequest& Request)
     {
         FFixedString MeshPath = MeshPackagePath;
         if (VFS::HasExtension(MeshPath, ".lasset"))
@@ -2159,7 +2160,9 @@ namespace Lumina
         FFixedString FilePrefix = LastSlash == Constants::kIndexNone ? FFixedString() : MeshPath.Mid(0, LastSlash + 1);
         FilePrefix.Append(VFS::FileName(Request.SourcePath, true));
 
-        int32 Refreshed = 0;
+        // A file holding several meshes names them File_Mesh, so its clips sit under the file's name rather than the mesh's.
+        const FFixedString* NewClipPrefix = &MeshPath;
+        TVector<TPair<TUniquePtr<FAnimationResource>*, CAnimation*>> Matched;
         for (TUniquePtr<FAnimationResource>& Clip : SourceData.Animations)
         {
             if (!Clip)
@@ -2167,24 +2170,61 @@ namespace Lumina
                 continue;
             }
             const FString Suffix = ClipSuffix(SourceData, *Clip);
-            // A file holding several meshes names them File_Mesh, so its clips sit under the file's name rather than the mesh's.
             CAnimation* Existing = FindAnimationToOverwrite(SiblingAssetPath(MeshPath, Suffix));
             if (Existing == nullptr)
             {
                 Existing = FindAnimationToOverwrite(SiblingAssetPath(FilePrefix, Suffix));
+                NewClipPrefix = Existing != nullptr ? &FilePrefix : NewClipPrefix;
             }
-            if (Existing == nullptr)
-            {
-                continue;
-            }
-            AnimCompression::Build(*Clip);
-            ReplaceAnimationInPlace(Existing, Move(Clip), nullptr);
-            ++Refreshed;
+            Matched.Emplace(&Clip, Existing);
         }
-        if (Refreshed > 0)
+
+        int32 Refreshed = 0;
+        int32 Created = 0;
+        for (auto& [Clip, Existing] : Matched)
         {
-            LOG_INFO("Reimport: refreshed {} clip(s) imported beside '{}'.", Refreshed, *MeshPath);
+            if (Existing != nullptr)
+            {
+                AnimCompression::Build(**Clip);
+                ReplaceAnimationInPlace(Existing, Move(*Clip), nullptr);
+                ++Refreshed;
+            }
+            else if (bImportAnimations && Skeleton != nullptr)
+            {
+                const FFixedString Path = SiblingAssetPath(*NewClipPrefix, ClipSuffix(SourceData, **Clip));
+                AnimCompression::Build(**Clip);
+                CreateAnimationAt(Path, Move(*Clip), Skeleton);
+                ++Created;
+            }
         }
+        if (Refreshed + Created > 0)
+        {
+            LOG_INFO("Reimport: refreshed {} and created {} clip(s) beside '{}'.", Refreshed, Created, *MeshPath);
+        }
+    }
+
+    void CMeshImporter::CreateAnimationAt(const FFixedString& Path, TUniquePtr<FAnimationResource>&& Clip, CSkeleton* Skeleton)
+    {
+        MainThread::Enqueue([Path, Clip = Move(Clip), Skeleton = TStrongObjectPtr<CSkeleton>(Skeleton)]() mutable
+        {
+            TStrongObjectPtr<CAnimation> Animation = CFactory::CreateNewOf<CAnimation>(Path);
+            if (Animation == nullptr)
+            {
+                LOG_ERROR("[Import] Could not create the clip '{}'.", *Path);
+                return;
+            }
+            Animation->AnimationResource = Move(Clip);
+            Animation->AnimationResource->RebuildSyncTrack();
+            Animation->Skeleton = Skeleton;
+
+            CPackage* Package = Animation->GetPackage();
+            if (Package == nullptr || !CPackage::SavePackage(Package, Package->GetPackagePath()))
+            {
+                LOG_ERROR("[Import] Created '{}' in memory but could not save it.", *Path);
+                return;
+            }
+            FAssetRegistry::Get().AssetSaved(Animation.Get());
+        });
     }
 
     void CMeshImporter::DrawSourcePreview()

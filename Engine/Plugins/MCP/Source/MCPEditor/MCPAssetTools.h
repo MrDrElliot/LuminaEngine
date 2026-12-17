@@ -499,7 +499,7 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        // GUID or content path of the asset.
+        // GUID or content path of the asset, which may also name a .lasset file the registry refused.
         PROPERTY()
         FString Asset;
 

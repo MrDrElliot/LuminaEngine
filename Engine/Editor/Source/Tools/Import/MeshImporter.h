@@ -250,8 +250,11 @@ namespace Lumina
         static void ReplaceAnimationInPlace(CAnimation* Existing, TUniquePtr<FAnimationResource>&& NewClip,
                                             CSkeleton* NewSkeleton);
 
-        // Swaps the parsed clips into animations a fresh import of the same file already made beside the mesh.
-        void RefreshImportedClips(const FFixedString& MeshPackagePath, const FImportRequest& Request);
+        // Swaps the parsed clips into the animations beside the mesh, and creates the ones the source gained when animations are imported.
+        void RefreshImportedClips(const FFixedString& MeshPackagePath, CSkeleton* Skeleton, const FImportRequest& Request);
+
+        // Saves Clip as a new animation at Path on the main thread, the way a first import would have made it.
+        static void CreateAnimationAt(const FFixedString& Path, TUniquePtr<FAnimationResource>&& Clip, CSkeleton* Skeleton);
 
         // Regenerates the materials beside the mesh and points every slot still holding an imported material at its new one.
         void RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const FMeshResource& NewResource,

@@ -224,6 +224,25 @@ TEST_F(MCPAssetToolsTest, DeleteRefusesWhileReferencedUnlessForced)
     ExpectRefused("assets.delete", FStringView(Format(R"({{"Asset":"{}"}})", Guid)), "No asset has GUID");
 }
 
+// The registry refuses a file whose object does not carry its name, so only its path can name it for deletion.
+TEST_F(MCPAssetToolsTest, DeleteRemovesAFileTheRegistryRefused)
+{
+    Create("CPhysicsMaterial", Name);
+    TVector<uint8> Bytes;
+    ASSERT_TRUE(VFS::ReadFile(Bytes, FStringView(Format("/Game/Content/Props/{}.lasset", Name))));
+    const FString Refused = Format("/Game/Content/Props/{}_Refused", Name);
+    const FString RefusedFile = Refused + ".lasset";
+    ASSERT_TRUE(VFS::WriteFile(FStringView(RefusedFile), TSpan<const uint8>(Bytes.GetData(), Bytes.Num())));
+    ASSERT_EQ(FAssetRegistry::Get().GetAssetByPath(FStringView(RefusedFile)), nullptr);
+
+    const FJsonValue Deleted = Succeed("assets.delete", Format(R"({{"Asset":"{}"}})", Refused));
+    EXPECT_TRUE(Deleted["bDeleted"].AsBool(false));
+    EXPECT_EQ(FString(Deleted["Path"].AsString()), RefusedFile);
+    EXPECT_FALSE(VFS::Exists(FStringView(RefusedFile)));
+
+    ExpectRefused("assets.delete", FStringView(Format(R"({{"Asset":"{}"}})", Refused)), "neither a GUID nor an asset path");
+}
+
 TEST_F(MCPAssetToolsTest, DuplicateCopiesTheSavedAssetBesideItself)
 {
     const FString Guid(Create("CPhysicsMaterial", Name)["Guid"].AsString());

@@ -1045,7 +1045,20 @@ namespace Lumina
         const TOptional<FGuid> Guid = Agent::ParseAssetGuid(FStringView(In.Asset));
         if (!Guid.IsSet())
         {
-            return Lumina::Format("'{}' is neither a GUID nor an asset path.", In.Asset);
+            // A file the registry refused has no GUID and nothing can reference it, so it goes by its path alone.
+            FFixedString File(In.Asset);
+            if (!VFS::HasExtension(File, ".lasset"))
+            {
+                File.Append(".lasset");
+            }
+            if (!In.Asset.StartsWith("/") || !VFS::Exists(File) || VFS::IsDirectory(File))
+            {
+                return Lumina::Format("'{}' is neither a GUID nor an asset path.", In.Asset);
+            }
+            const AssetOps::FDeleteAssetResult Deleted = AssetOps::DeleteAsset(FStringView(File), SessionOps::GetToolContext());
+            Out.Path     = FString(*File);
+            Out.bDeleted = Deleted.bDeleted;
+            return Deleted.Error;
         }
 
         // The registry knows the path without loading, which a file about to go should not need.
