@@ -883,6 +883,8 @@ namespace Lumina::RHI
                 VkImage                   Image  = VK_NULL_HANDLE;
                 VkImageView               View   = VK_NULL_HANDLE;
                 Vulkan::FMemoryAllocation Memory;
+                // A whole image block the allocator has already let go of.
+                VkDeviceMemory            BlockMemory = VK_NULL_HANDLE;
             };
             TVector<FItem>     Items;
             FMutex             Mutex;
@@ -925,6 +927,10 @@ namespace Lumina::RHI
         else if (Item.Buffer != VK_NULL_HANDLE)
         {
             Vk().DestroyBuffer(GDevice->Device, Item.Buffer, Vulkan::HostAllocator());
+        }
+        if (Item.BlockMemory != VK_NULL_HANDLE)
+        {
+            Vk().FreeMemory(GDevice->Device, Item.BlockMemory, Vulkan::HostAllocator());
         }
         Vulkan::FMemoryAllocation Memory = Item.Memory;
         GDevice->MemoryAllocator.Free(Memory);
@@ -4221,6 +4227,9 @@ namespace Lumina::RHI
     // The driver's budget query is not free, so trims only ask it this often.
     static constexpr uint64 kTrimsPerBudgetCheck = 30;
 
+    // An empty page or image block larger than this holds more memory than the churn it saves is worth, so it goes once idle.
+    static constexpr uint64 kMaxKeptSpareBytes = 64ull << 20;
+
     // Caller holds MemoryMutex exclusively.
     static void ReleasePageLocked(int32 PageIndex)
     {
@@ -4248,13 +4257,19 @@ namespace Lumina::RHI
         if (bCheckBudget)
         {
             GDevice->MemoryAllocator.GetHeapBudgets(Budgets);
-            GDevice->MemoryAllocator.ReleaseEmptyBlocksOverBudget(Budgets);
         }
 
         FWriteScopeLock Lock(GDevice->MemoryMutex);
         const uint64 Trim = ++GDevice->TrimCount;
 
-        // One empty page per type stays, so allocation churn around a single page never reaches the driver, unless its heap is over budget.
+        TVector<VkDeviceMemory> IdleBlocks;
+        GDevice->MemoryAllocator.TakeIdleBlocks(Trim, kPageIdleTrimsBeforeRelease, kMaxKeptSpareBytes, bCheckBudget ? Budgets : nullptr, IdleBlocks);
+        for (VkDeviceMemory Block : IdleBlocks)
+        {
+            QueueRelease({ .BlockMemory = Block });
+        }
+
+        // One small empty page per type stays, so allocation churn around it never reaches the driver, unless its heap is over budget.
         bool bKeptSpare[kNumMemoryTypes] = {};
         for (int32 i = GDevice->MemoryPages.Num(); i-- > 0;)
         {
@@ -4277,7 +4292,7 @@ namespace Lumina::RHI
             }
 
             const uint32 TypeIndex = (uint32)Page.MemType;
-            if (!bKeptSpare[TypeIndex])
+            if (!bKeptSpare[TypeIndex] && Page.Size <= kMaxKeptSpareBytes)
             {
                 bKeptSpare[TypeIndex] = true;
                 continue;

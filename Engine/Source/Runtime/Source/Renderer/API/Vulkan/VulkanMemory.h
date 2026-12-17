@@ -84,8 +84,8 @@ namespace Lumina::Vulkan
         // One line per shared image block, so slack in partly used blocks can be told apart from blocks held empty.
         void LogSharedBlocks(FStringView Label) const;
 
-        // Frees every empty image block, the spare included, in heaps these budgets put over the limit.
-        void ReleaseEmptyBlocksOverBudget(const FHeapBudget (&Budgets)[VK_MAX_MEMORY_HEAPS]);
+        // Takes out the image blocks empty for IdleTrims, keeping one spare per type up to MaxSpareBytes, or every empty one in a heap Budgets puts over its limit. The caller frees Out.
+        void TakeIdleBlocks(uint64 Trim, uint64 IdleTrims, uint64 MaxSpareBytes, const FHeapBudget* Budgets, TVector<VkDeviceMemory>& Out);
 
     private:
 

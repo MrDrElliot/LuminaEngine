@@ -17,6 +17,8 @@ namespace Lumina::Vulkan
         uint64          Size      = 0;
         uint32          TypeIndex = 0;
         FRangeAllocator Ranges;
+        // The trim that first saw it empty, zero while it holds an image.
+        uint64          EmptySinceTrim = 0;
     };
 
     namespace
@@ -444,28 +446,41 @@ namespace Lumina::Vulkan
         LOG_DISPLAY("RHI pools [{}] image blocks: {} held, {} MiB held, {} MiB used.", Label, SharedBlocks.Num(), HeldBytes >> 20, UsedBytes >> 20);
     }
 
-    void FDeviceMemoryAllocator::ReleaseEmptyBlocksOverBudget(const FHeapBudget (&Budgets)[VK_MAX_MEMORY_HEAPS])
+    void FDeviceMemoryAllocator::TakeIdleBlocks(uint64 Trim, uint64 IdleTrims, uint64 MaxSpareBytes, const FHeapBudget* Budgets, TVector<VkDeviceMemory>& Out)
     {
-        TVector<VkDeviceMemory> Released;
+        FScopeLock Lock(Mutex);
+        bool bKeptSpare[VK_MAX_MEMORY_TYPES] = {};
+        SharedBlocks.RemoveAll([&](const TUniquePtr<FSharedMemoryBlock>& Block)
         {
-            FScopeLock Lock(Mutex);
-            SharedBlocks.RemoveAll([&](const TUniquePtr<FSharedMemoryBlock>& Block)
+            if (!Block->Ranges.IsEmpty())
             {
-                if (!Block->Ranges.IsEmpty() || !Budgets[HeapOf(Block->TypeIndex)].IsOverBudget())
+                Block->EmptySinceTrim = 0;
+                return false;
+            }
+            if (Block->EmptySinceTrim == 0)
+            {
+                Block->EmptySinceTrim = Trim;
+            }
+
+            const bool bOverBudget = Budgets != nullptr && Budgets[HeapOf(Block->TypeIndex)].IsOverBudget();
+            if (!bOverBudget)
+            {
+                if (!bKeptSpare[Block->TypeIndex] && Block->Size <= MaxSpareBytes)
+                {
+                    bKeptSpare[Block->TypeIndex] = true;
+                    return false;
+                }
+                if (Trim - Block->EmptySinceTrim < IdleTrims)
                 {
                     return false;
                 }
-                Released.Add(Block->Memory);
-                NoteBlockLocked(Block->TypeIndex, Block->Size, false);
-                LOG_INFO("RHI: released an empty {} MiB image memory block, memory type {} is over budget.", Block->Size >> 20, Block->TypeIndex);
-                return true;
-            });
-        }
+            }
 
-        for (VkDeviceMemory Memory : Released)
-        {
-            Api->FreeMemory(Device, Memory, HostAllocator());
-        }
+            Out.Add(Block->Memory);
+            NoteBlockLocked(Block->TypeIndex, Block->Size, false);
+            LOG_INFO("RHI: released an empty {} MiB image memory block in memory type {}.", Block->Size >> 20, Block->TypeIndex);
+            return true;
+        });
     }
 
     void FDeviceMemoryAllocator::GetHeapBudgets(FHeapBudget (&Out)[VK_MAX_MEMORY_HEAPS]) const
