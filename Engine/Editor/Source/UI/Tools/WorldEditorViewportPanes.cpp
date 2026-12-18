@@ -287,7 +287,8 @@ namespace Lumina
             FVector3 Forward;
             FVector3 Up;
             OrthoPaneAxes(Kind, Forward, Up);
-            const FVector3 Right = Math::Normalize(Math::Cross(Forward, Up));
+            // Matches the perspective pane, whose right is Up cross Forward, so the world follows the drag.
+            const FVector3 Right = Math::Normalize(Math::Cross(Up, Forward));
             if (Pane.bLooking || Pane.bPanning)
             {
                 const float WorldPerPixel = Pane.OrthoWidth / Math::Max(Size.x, 1.0f);
