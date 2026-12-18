@@ -96,7 +96,7 @@ namespace Lumina
                         Sample.Clip->SampleBoneLocal(Sample.Time, &Skeleton, b, T, R, S);
                         if (bPinned)
                         {
-                            T = FVector3(BindT.x, T.y, BindT.z);
+                            RootMotion::PinBodyRoot(BindT, BindR, T, R);
                         }
                     }
                     Reference = s == 0 ? R : Reference;

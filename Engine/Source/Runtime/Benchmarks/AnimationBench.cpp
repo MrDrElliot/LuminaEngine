@@ -1567,7 +1567,10 @@ namespace
                     if (Clips[s] != nullptr && (!bPinned || RootMotion::IsBodyRoot(Skeleton->BindLocalTranslations[b])))
                     {
                         SampleBone(*Clips[s], Samples[s].Time, b, QS, TS);
-                        TS = bPinned ? FVector3(Skeleton->BindLocalTranslations[b].x, TS.y, Skeleton->BindLocalTranslations[b].z) : TS;
+                        if (bPinned)
+                        {
+                            RootMotion::PinBodyRoot(Skeleton->BindLocalTranslations[b], Skeleton->BindLocalRotations[b], TS, QS);
+                        }
                     }
                     Reference = s == 0 ? QS : Reference;
                     if (Math::Dot(Reference, QS) < 0.0f)

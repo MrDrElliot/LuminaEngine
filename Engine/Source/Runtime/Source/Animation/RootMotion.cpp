@@ -1,4 +1,4 @@
-﻿#include "RuntimePCH.h"
+#include "RuntimePCH.h"
 #include "RootMotion.h"
 
 #include "Animation/Pose.h"
@@ -74,8 +74,11 @@ namespace Lumina::RootMotion
 
         if (IsBodyRoot(T))
         {
-            const FVector3 Sampled = Pose.GetTranslation(RootIndex);
-            Pose.SetTranslation(RootIndex, FVector3(T.x, Sampled.y, T.z));
+            FVector3 PinnedT = Pose.GetTranslation(RootIndex);
+            FQuat    PinnedR = Pose.GetRotation(RootIndex);
+            PinBodyRoot(T, R, PinnedT, PinnedR);
+            Pose.SetTranslation(RootIndex, PinnedT);
+            Pose.SetRotation(RootIndex, PinnedR);
             return;
         }
         Pose.SetBone(RootIndex, T, R, S);
