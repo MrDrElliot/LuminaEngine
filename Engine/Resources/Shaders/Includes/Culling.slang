@@ -354,6 +354,11 @@ float HiZOcclusionMip(float4 UvAABB, float2 PyramidSize)
 
 bool IsHiZOccluded(FCullSphereProjection P)
 {
+    if (!Scene().CullData.DepthPyramid.IsValid())
+    {
+        return false;
+    }
+
     const float ZNear = Scene().CullData.CullNearPlane;
     const float ZFar  = Scene().CullData.CullFarPlane;
 

@@ -897,6 +897,9 @@ namespace Lumina
         Globals.CullData.CullNearPlane             = Globals.NearPlane;
         Globals.CullData.CullFarPlane              = Globals.FarPlane;
 
+        // The pyramid is built from the primary's depth, so fog culled by it would leave this view's fog missing in the primary's shapes.
+        Globals.CullData.DepthPyramidIndex = Constants::kIndexNoneU32;
+
         // This view's own depth, since the sky pass discards wherever that depth holds geometry.
         Globals.SceneDepthIndex = (uint32)CurrentView->Images[(int)ENamedImage::DepthAttachment].GetResourceID();
 

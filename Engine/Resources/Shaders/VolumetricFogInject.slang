@@ -49,6 +49,10 @@ float3 FroxelToWorld(uint3 Coord, float3 Jitter, float Reach = kUnbounded)
 float VisibleReach(uint3 Coord, float MaxTileDist)
 {
     const float2 UV    = (float2(Coord.xy) + Pass().Jitter.xy) / float2(Pass().GridSize.xy);
+    if (!Scene().CullData.DepthPyramid.IsValid())
+    {
+        return kUnbounded;
+    }
     const float  Depth = Scene().CullData.DepthPyramid.SampleLevel(Samplers::MinReduction, UV, 0.0).x;
     if (Depth <= 0.0)
     {
@@ -230,6 +234,7 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     // Froxels behind opaque geometry (with a 2-slice margin for the apply pass's filter) are never sampled.
     float MaxTileDist = kUnbounded;
+    if (Scene().CullData.DepthPyramid.IsValid())
     {
         float2 TileUV  = (float2(DispatchID.xy) + 0.5) / float2(Pass().GridSize.xy);
         float  TexelsX = Scene().CullData.PyramidWidth / float(Pass().GridSize.x);
