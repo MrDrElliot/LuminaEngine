@@ -424,7 +424,7 @@ namespace Lumina
     bool FInputViewportRegistry::IsGameOwningInput() const
     {
         const CWorld* ActiveWorld = ActiveViewport != nullptr ? ActiveViewport->GetWorld() : nullptr;
-        return bGameInputFocused && ActiveWorld != nullptr && ActiveWorld->IsGameWorld();
+        return bGameInputFocused && !bDevOverlayCapturing && ActiveWorld != nullptr && ActiveWorld->IsGameWorld();
     }
 
     void FInputViewportRegistry::SetHoveredViewport(FInputViewport* Viewport)
@@ -660,7 +660,19 @@ namespace Lumina
         }
 
         FInputViewport* Target = bIsKeyEvent ? ActiveViewport : ResolveMouseTarget(Event);
-        return Target != nullptr && Target->RouteEvent(Event);
+        if (Target == nullptr)
+        {
+            return false;
+        }
+        if (Target->RouteEvent(Event))
+        {
+            return true;
+        }
+
+        // A key the game has bound is handled here, so it never reaches the console or the editor below.
+        const bool bKeyPress = Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>();
+        return bKeyPress && Target == ActiveViewport && IsGameOwningInput()
+            && FInputActionMap::Get().IsKeyBound(SKey(static_cast<FKeyEvent&>(Event).GetKeyCode()), Target->GetContext());
     }
 
     FInputViewport* FInputViewportRegistry::ResolveMouseTarget(FEvent& Event)
@@ -765,7 +777,7 @@ namespace Lumina
     const FInputViewport* FInputViewportRegistry::GetGameCursorViewport() const
     {
         // Over the editor or a dev overlay, or with the cursor hidden or captured, the window keeps the editor's or the system's own.
-        if (ActiveViewport == nullptr || bDevOverlayCapturing || !IsGameOwningInput())
+        if (ActiveViewport == nullptr || !IsGameOwningInput())
         {
             return nullptr;
         }

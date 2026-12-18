@@ -1,39 +1,83 @@
-#pragma once
+﻿#pragma once
 
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Core/Delegates/Delegate.h"
+#include "Core/Math/Vector/VectorTypes.h"
+#include "Events/EventProcessor.h"
 
 struct ImGuiInputTextCallbackData;
 
 namespace Lumina
 {
-    // The game overlay's console, a log tail over a command line with history and tab completion of console names.
-    class FDevConsole
+    class CWorld;
+
+    // The console that drops down over a game viewport, in a packaged game and in the editor's play viewport alike.
+    class RUNTIME_API FDevConsole
     {
     public:
 
-        // Draws the console docked along the top of the window, with the overlay's setting for script windows in its header.
-        void Draw(bool bFocusInput, bool& bKeepScriptWindowsVisible);
+        FDevConsole();
+        FDevConsole(const FDevConsole&) = delete;
+        FDevConsole& operator=(const FDevConsole&) = delete;
+
+        // Joins the input chain, taking input ahead of the game while open and the toggle key only after the game passes on it.
+        void Register(FEventProcessor& Processor);
+        void Unregister(FEventProcessor& Processor);
+
+        bool IsOpen() const { return bOpen; }
+        void SetOpen(bool bInOpen);
+
+        // Draws along the top of the rectangle the world's viewport fills, while open.
+        void Draw(const FVector2& Min, const FVector2& Size, CWorld* World, bool* bKeepScriptWindowsVisible = nullptr);
 
     private:
 
-        void DrawLog();
-        void DrawInput(bool bFocusInput);
-        void DrawSuggestions();
-        void Submit();
+        // Runs the lines typed since the last pump, and closes a console nobody drew since then.
+        void Tick();
 
+
+        struct FCaptureLayer : IEventHandler
+        {
+            FDevConsole* Owner = nullptr;
+            bool OnEvent(FEvent& Event) override;
+        };
+
+        struct FToggleLayer : IEventHandler
+        {
+            FDevConsole* Owner = nullptr;
+            bool OnEvent(FEvent& Event) override;
+        };
+
+        struct FPendingLine
+        {
+            FString Line;
+            CWorld* World = nullptr;
+        };
+
+        void DrawLog();
+        void DrawInput();
+        void DrawSuggestions();
+        void Submit(CWorld* World);
         static int InputCallback(ImGuiInputTextCallbackData* Data);
         int HandleInputCallback(ImGuiInputTextCallbackData* Data);
-
         // Console variable and command names starting with Prefix, ignoring case, sorted.
         void GatherMatches(FStringView Prefix, TVector<FString>& Out) const;
 
         static constexpr int32 kInputCapacity = 256;
-
-        char             InputBuffer[kInputCapacity] = {};
-        TVector<FString> History;
+        char                 InputBuffer[kInputCapacity] = {};
+        TVector<FString>     History;
+        TVector<FPendingLine> Pending;
+        FDelegateHandle      PumpHandle;
+        FCaptureLayer        Capture;
+        FToggleLayer         Toggle;
         // An index into History while walking it with the arrow keys, or -1 at a fresh line.
-        int32            HistoryPosition = -1;
-        bool             bScrollToBottom = true;
+        int32                HistoryPosition = -1;
+        // How far down the console has slid, from 0 closed to 1 open.
+        float                Drop = 0.0f;
+        bool                 bOpen = false;
+        bool                 bFocusInput = false;
+        bool                 bDrawnSinceTick = false;
+        bool                 bScrollToBottom = true;
     };
 }

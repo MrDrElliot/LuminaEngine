@@ -14,6 +14,7 @@
 #include "FileSystem/FileSystem.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
+#include "Tools/UI/DevUI/DevConsole.h"
 #include "Log/Log.h"
 #include "Renderer/RHI.h"
 #include "Renderer/RHICore.h"
@@ -1287,6 +1288,14 @@ namespace Lumina
         {
             const float ToolbarBottom = Math::Max(ViewportToolbarBottom - WindowPosition.y, 0.0f);
             Scene->SetDebugTextTopInset(ToolbarBottom * (float)Scene->GetRenderExtent().y / ViewportSize.y);
+        }
+
+        if (World != nullptr && World->IsGameWorld() && FInputViewportRegistry::Get().GetActiveViewport() == InputViewport.get())
+        {
+            if (FDevConsole* Console = ToolContext->GetPlayConsole())
+            {
+                Console->Draw(FVector2(WindowPosition.x, WindowPosition.y), FVector2(ViewportSize.x, ViewportSize.y), World.Get());
+            }
         }
 
         // Not while ejected, since the editor owns the camera and a click is a selection.

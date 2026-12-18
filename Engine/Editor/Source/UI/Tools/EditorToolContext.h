@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Assets/AssetRegistry/AssetData.h"
 #include "imgui.h"
@@ -9,6 +9,7 @@
 
 namespace Lumina
 {
+    class FDevConsole;
     class FEditorTool;
     class CObject;
     class CClass;
@@ -64,6 +65,9 @@ namespace Lumina
 
         // Asks before touching files that are read-only on disk and runs Then once they are writable. True when none were, so the caller goes ahead now.
         virtual bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) = 0;
+
+        // The console that drops down over a play viewport, or null in a host with no screen.
+        virtual FDevConsole* GetPlayConsole() { return nullptr; }
         
     };
 }

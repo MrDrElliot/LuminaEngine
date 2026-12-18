@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Containers/HashTable.h"
 #include "Containers/Name.h"
@@ -80,7 +80,7 @@ namespace Lumina
         // A game's developer overlay holds the keyboard, mouse and pad while open, freeing the cursor without touching the game's own mode.
         RUNTIME_API void SetDevOverlayCapturing(bool bCapturing);
 
-        // A game world is the active viewport and holds game focus, so editor UI must leave the keyboard and mouse alone.
+        // A game world is the active viewport and holds game focus with no console open over it, so editor UI must leave the keyboard and mouse alone.
         RUNTIME_API bool IsGameOwningInput() const;
 
         // The cursor mode the active window shows right now, which forces Normal while the editor holds a game world's input.

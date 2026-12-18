@@ -1,4 +1,4 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "GameDevUI.h"
 
 #if USING(WITH_DEV_UI)
@@ -7,6 +7,7 @@
 #include "Core/CommandLine/CommandLine.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Core/Delegates/CoreDelegates.h"
+#include "Core/Application/Application.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
 #include "Core/Object/Class.h"
@@ -28,19 +29,10 @@ namespace Lumina
 {
     namespace
     {
-        constexpr EKey kToggleKey = EKey::GraveAccent;
-
         // Long enough for the startup map's first frames to present, so an -exec screenshot shows the game rather than a black window.
         constexpr int32 kExecStartDelayFrames = 90;
 
-        bool IsInputEvent(FEvent& Event)
-        {
-            return Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>() || Event.IsA<FCharInputEvent>()
-                || Event.IsA<FMouseMovedEvent>() || Event.IsA<FMouseButtonPressedEvent>()
-                || Event.IsA<FMouseButtonReleasedEvent>() || Event.IsA<FMouseScrolledEvent>();
-        }
-
-        // Console commands take no arguments, so they reach the overlay through the engine that owns it.
+        // The overlay is reached through the engine that owns it.
         FGameDevUI* GetGameDevUI()
         {
             return Global::GEngine != nullptr ? static_cast<FGameDevUI*>(Global::GEngine->GetDevelopmentToolsUI()) : nullptr;
@@ -94,6 +86,7 @@ namespace Lumina
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("screenshot", "Saves the next frame to the project's Saved/Screenshots.", &ScreenshotCommand));
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("quit", "Closes the game.", &QuitCommand));
         FConsoleRegistry::Get().RegisterCommand(FConsoleCommand("DevUI.Toggle", "Opens or closes the developer overlay, as the grave key does.", &ToggleCommand));
+        Console.Register(Global::GApp->GetEventProcessor());
 
         if (Global::GCommandLine != nullptr)
         {
@@ -127,18 +120,7 @@ namespace Lumina
     void FGameDevUI::Deinitialize(const FUpdateContext& UpdateContext)
     {
         FCoreDelegates::Get().OnInputPumped.Remove(ExecPumpHandle);
-        SetOpen(false);
-    }
-
-    void FGameDevUI::SetOpen(bool bInOpen)
-    {
-        if (bOpen == bInOpen)
-        {
-            return;
-        }
-        bOpen = bInOpen;
-        bFocusConsoleNextFrame = bOpen;
-        FInputViewportRegistry::Get().SetDevOverlayCapturing(bOpen);
+        Console.Unregister(Global::GApp->GetEventProcessor());
         ApplyImGuiInputFlags();
     }
 
@@ -152,44 +134,20 @@ namespace Lumina
     {
         constexpr ImGuiConfigFlags PassThroughFlags = ImGuiConfigFlags_NoMouse | ImGuiConfigFlags_NoKeyboard | ImGuiConfigFlags_NoMouseCursorChange;
         ImGuiIO& IO = ImGui::GetIO();
-        IO.ConfigFlags = bOpen ? (IO.ConfigFlags & ~PassThroughFlags) : (IO.ConfigFlags | PassThroughFlags);
-    }
-
-    bool FGameDevUI::OnEvent(FEvent& Event)
-    {
-        if (Event.IsA<FKeyPressedEvent>())
-        {
-            const FKeyPressedEvent& Key = Event.As<FKeyPressedEvent>();
-            if (Key.GetKeyCode() == kToggleKey)
-            {
-                if (!Key.IsRepeat())
-                {
-                    SetOpen(!bOpen);
-                }
-                return true;
-            }
-            if (bOpen && Key.GetKeyCode() == EKey::Escape)
-            {
-                SetOpen(false);
-                return true;
-            }
-        }
-
-        // ImGui reads the window itself, so swallowing these only keeps the game from acting on input meant for the overlay.
-        return bOpen && IsInputEvent(Event);
+        IO.ConfigFlags = Console.IsOpen() ? (IO.ConfigFlags & ~PassThroughFlags) : (IO.ConfigFlags | PassThroughFlags);
     }
 
     void FGameDevUI::OnEndFrame(const FUpdateContext& UpdateContext)
     {
         FinishPendingScreenshot();
+        ApplyImGuiInputFlags();
 
-        if (bOpen)
-        {
-            Console.Draw(bFocusConsoleNextFrame, bKeepScriptWindowsVisible);
-            bFocusConsoleNextFrame = false;
-        }
+        const ImGuiViewport* Main = ImGui::GetMainViewport();
+        const FInputViewport* Active = FInputViewportRegistry::Get().GetActiveViewport();
+        Console.Draw(FVector2(Main->Pos.x, Main->Pos.y), FVector2(Main->Size.x, Main->Size.y),
+            Active != nullptr ? Active->GetWorld() : nullptr, &bKeepScriptWindowsVisible);
 
-        if (!bOpen && !bKeepScriptWindowsVisible)
+        if (!Console.IsOpen() && !bKeepScriptWindowsVisible)
         {
             return;
         }
@@ -238,7 +196,8 @@ namespace Lumina
         }
         else
         {
-            FConsoleRegistry::Get().ExecuteLine(Line, true);
+            const FInputViewport* Active = FInputViewportRegistry::Get().GetActiveViewport();
+            FConsoleRegistry::Get().ExecuteLine(Line, true, Active != nullptr ? Active->GetWorld() : nullptr);
         }
     }
 

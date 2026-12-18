@@ -185,6 +185,21 @@ namespace Lumina
         return NAME_None;
     }
 
+    bool FInputActionMap::IsKeyBound(const SKey& Key, const FInputContext& Context) const
+    {
+        for (const SInputAction& Action : Actions)
+        {
+            for (const SInputActionBinding& Binding : Action.Bindings)
+            {
+                if (Binding.Source == EInputAxisSource::Key && Binding.Key == Key && PassesGate(Action, Context))
+                {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
     const SInputMappingContext* FInputActionMap::FindMappingContext(FName Name) const
     {
         for (const SInputMappingContext& Layer : MappingContexts)

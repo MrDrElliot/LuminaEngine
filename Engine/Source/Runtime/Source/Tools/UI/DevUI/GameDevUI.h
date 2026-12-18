@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Core/Delegates/Delegate.h"
 #include "Tools/UI/DevelopmentToolUI.h"
@@ -6,7 +6,7 @@
 
 namespace Lumina
 {
-    // A game build's developer overlay, opened with the grave key, holding the console and every world's OnDebugGui windows.
+    // A game build's developer overlay, the console over the game's viewport and every world's OnDebugGui windows while it is open.
     class FGameDevUI : public IDevelopmentToolUI
     {
     public:
@@ -14,10 +14,9 @@ namespace Lumina
         void Initialize(const FUpdateContext& UpdateContext) override;
         void Deinitialize(const FUpdateContext& UpdateContext) override;
         void OnEndFrame(const FUpdateContext& UpdateContext) override;
-        bool OnEvent(FEvent& Event) override;
 
-        RUNTIME_API bool IsOpen() const { return bOpen; }
-        RUNTIME_API void SetOpen(bool bInOpen);
+        RUNTIME_API bool IsOpen() const { return Console.IsOpen(); }
+        RUNTIME_API void SetOpen(bool bInOpen) { Console.SetOpen(bInOpen); }
 
         // Saves the next presented frame, overlay included, under the project's Saved/Screenshots.
         RUNTIME_API void RequestScreenshot();
@@ -43,7 +42,5 @@ namespace Lumina
         bool             bScreenshotPending = false;
         // Off by default, so closing the overlay hides every script's debug window with it.
         bool             bKeepScriptWindowsVisible = false;
-        bool             bOpen = false;
-        bool             bFocusConsoleNextFrame = false;
     };
 }

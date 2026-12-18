@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Containers/HashTable.h"
 #include "Containers/Vector.h"
@@ -36,6 +36,9 @@ namespace Lumina
 
         // An action other than IgnoreAction with a key binding equal to Key, for flagging a rebind conflict, or none.
         RUNTIME_API FName FindActionUsingKey(const SKey& Key, FName IgnoreAction) const;
+
+        // Whether an action the context's layers let fire listens to Key, which makes the key the game's.
+        RUNTIME_API bool IsKeyBound(const SKey& Key, const FInputContext& Context) const;
 
         // Runs before the world update, so every query in the frame reads one consistent snapshot.
         RUNTIME_API void UpdateContext(FInputContext& Context, float DeltaSeconds) const;

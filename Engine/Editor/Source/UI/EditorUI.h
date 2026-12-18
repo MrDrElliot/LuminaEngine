@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Containers/FunctionRef.h"
 #include "Containers/Queue.h"
@@ -8,6 +8,7 @@
 #include "Tools/EditorToolHost.h"
 #include "Tools/EditorToolModal.h"
 #include "Tools/UI/DevelopmentToolUI.h"
+#include "Tools/UI/DevUI/DevConsole.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/Impostor/ImpostorBaker.h"
 #include "Play/StandaloneLauncher.h"
@@ -164,6 +165,7 @@ namespace Lumina
         void OpenPropertyMatrix(TVector<FGuid> Assets) override;
         void OpenSettings(CClass* Page, FStringView Search = {}) override;
         bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) override;
+        FDevConsole* GetPlayConsole() override { return &PlayConsole; }
 
         // Exits a few frames from now past the unsaved-changes prompt and any other modal, so an agent's reply goes out first.
         void QuitWithoutPrompt();
@@ -328,6 +330,7 @@ namespace Lumina
             bool OnEvent(FEvent& Event) override { return Owner->OnShortcutEvent(Event); }
         };
         FShortcutLayer                                  ShortcutLayer;
+        FDevConsole                                     PlayConsole;
 
         // Extra-player Game Preview tools, non-owning since each tool owns its own PIE world.
         struct FExtraGamePreview

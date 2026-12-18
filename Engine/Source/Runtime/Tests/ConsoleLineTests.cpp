@@ -1,4 +1,4 @@
-#include <gtest/gtest.h>
+﻿#include <gtest/gtest.h>
 
 #include "Containers/StringFormat.h"
 #include "Core/Console/ConsoleVariable.h"
@@ -50,6 +50,27 @@ TEST(ConsoleLine, RunsACommand)
     const FConsoleLineResult Result = FConsoleRegistry::Get().ExecuteLine("Mesh.GeometryStats", false);
     EXPECT_EQ(Result.Kind, EConsoleLineResult::RanCommand);
     EXPECT_EQ(Result.Name, FString("Mesh.GeometryStats"));
+}
+
+TEST(ConsoleLine, ArgumentsSplitOnSpacesAndKeepQuotedRuns)
+{
+    const FConsoleArgs Args = FConsoleArgs::Parse("  give  \"tin can\" 3 2.5  ", nullptr);
+    ASSERT_EQ(Args.Num(), 4);
+    EXPECT_EQ(Args.Get(0), FStringView("give"));
+    EXPECT_EQ(Args.Get(1), FStringView("tin can"));
+    EXPECT_EQ(Args.GetInt(2, 0), 3);
+    EXPECT_FLOAT_EQ(Args.GetFloat(3, 0.0f), 2.5f);
+    EXPECT_EQ(Args.Get(9), FStringView());
+    EXPECT_EQ(Args.GetInt(1, 7), 7);
+}
+
+TEST(ConsoleLine, UnregisteredCommandIsGone)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    Registry.RegisterCommand(FConsoleCommand("Test.TakesArgs", "", [](const FConsoleArgs&) {}));
+    EXPECT_EQ(Registry.ExecuteLine("Test.TakesArgs one two", false).Kind, EConsoleLineResult::RanCommand);
+    Registry.UnregisterCommand("Test.TakesArgs");
+    EXPECT_EQ(Registry.ExecuteLine("Test.TakesArgs", false).Kind, EConsoleLineResult::Unknown);
 }
 
 TEST(ConsoleConfig, SavedValueIsRestoredOnLoad)

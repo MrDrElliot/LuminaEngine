@@ -1,4 +1,4 @@
-#include "MCPEditorSessionTools.h"
+﻿#include "MCPEditorSessionTools.h"
 
 #include <cmath>
 
@@ -787,7 +787,9 @@ namespace Lumina::MCP
                 }
             }
 
-            const FConsoleLineResult Result = FConsoleRegistry::Get().ExecuteLine(Line, false);
+            // The world in front, the play world while playing, as the console over the viewport would run it.
+            FString NoWorld;
+            const FConsoleLineResult Result = FConsoleRegistry::Get().ExecuteLine(Line, false, SessionOps::GetSceneWorld(NoWorld));
             switch (Result.Kind)
             {
             case EConsoleLineResult::RanCommand:

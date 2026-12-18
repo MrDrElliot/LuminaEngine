@@ -5,12 +5,63 @@
 #include "Platform/Filesystem/FileHelper.h"
 #include "Containers/StringFormat.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
+#include <cstdlib>
+#include <cctype>
+#include "Log/Log.h"
+#include "Containers/Algorithm.h"
 
 
 namespace Lumina
 {
     namespace
     {
+        bool ContainsIgnoringCase(FStringView Text, FStringView Word)
+        {
+            if (Word.IsEmpty())
+            {
+                return true;
+            }
+            for (int32 Start = 0; Start + Word.Len() <= Text.Len(); ++Start)
+            {
+                int32 Matched = 0;
+                while (Matched < Word.Len() && std::tolower((unsigned char)Text[Start + Matched]) == std::tolower((unsigned char)Word[Matched]))
+                {
+                    ++Matched;
+                }
+                if (Matched == Word.Len())
+                {
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        void HelpCommand(const FConsoleArgs& Args)
+        {
+            const FStringView Filter = Args.Get(0);
+            TVector<FString> Lines;
+            for (const auto& [Name, Command] : FConsoleRegistry::Get().GetAllCommands())
+            {
+                if (ContainsIgnoringCase(Name, Filter))
+                {
+                    Lines.Add(Lumina::Format("  {}  {}", Name, Command.Hint));
+                }
+            }
+            for (const auto& [Name, Variable] : FConsoleRegistry::Get().GetAll())
+            {
+                if (ContainsIgnoringCase(Name, Filter))
+                {
+                    Lines.Add(Lumina::Format("  {} = {}  {}", Name, ConsoleHelpers::FormatValue(Variable->Value), Variable->Hint));
+                }
+            }
+            Algo::Sort(Lines);
+            LOG_INFO("{} match(es){}", Lines.Num(), Filter.IsEmpty() ? FString() : Lumina::Format(" for '{}'", Filter));
+            for (const FString& Line : Lines)
+            {
+                LOG_INFO("{}", Line);
+            }
+        }
+
         // Applied in place, since a saved value has the type it was written with and a mismatch keeps the default.
         bool ApplySavedValue(FConsoleVariable& ConsoleVar, const FJsonValue& Saved)
         {
@@ -39,6 +90,11 @@ namespace Lumina
                 return FString(Format("{}", Held));
             }
         }, Value);
+    }
+
+    FConsoleRegistry::FConsoleRegistry()
+    {
+        RegisterCommand(FConsoleCommand("help", "Lists commands and variables, or only those whose name contains the word given.", &HelpCommand));
     }
 
     FConsoleRegistry& FConsoleRegistry::Get() noexcept
@@ -70,10 +126,73 @@ namespace Lumina
         }
     }
 
+    FConsoleArgs FConsoleArgs::Parse(FStringView Text, CWorld* World)
+    {
+        FConsoleArgs Args;
+        Args.Text = Text.TrimStartAndEnd();
+        Args.World = World;
+        int32 Index = 0;
+        const int32 Length = Args.Text.Len();
+        while (Index < Length)
+        {
+            while (Index < Length && Args.Text[Index] == ' ')
+            {
+                ++Index;
+            }
+            if (Index >= Length)
+            {
+                break;
+            }
+            const bool bQuoted = Args.Text[Index] == '"';
+            const int32 Start = bQuoted ? Index + 1 : Index;
+            int32 End = Start;
+            while (End < Length && Args.Text[End] != (bQuoted ? '"' : ' '))
+            {
+                ++End;
+            }
+            Args.Words.Add(Args.Text.Mid(Start, End - Start));
+            Index = bQuoted ? End + 1 : End;
+        }
+        return Args;
+    }
+
+    int32 FConsoleArgs::GetInt(int32 Index, int32 Default) const
+    {
+        const FString Word(Get(Index));
+        char* End = nullptr;
+        const long Value = std::strtol(*Word, &End, 10);
+        return Word.IsEmpty() || End == *Word ? Default : static_cast<int32>(Value);
+    }
+
+    float FConsoleArgs::GetFloat(int32 Index, float Default) const
+    {
+        const FString Word(Get(Index));
+        char* End = nullptr;
+        const float Value = std::strtof(*Word, &End);
+        return Word.IsEmpty() || End == *Word ? Default : Value;
+    }
+
+    void FConsoleCommand::Run(const FConsoleArgs& Args) const
+    {
+        if (Execute != nullptr)
+        {
+            Execute(Args);
+        }
+        else if (ExecuteBare != nullptr)
+        {
+            ExecuteBare();
+        }
+    }
+
     void FConsoleRegistry::RegisterCommand(FConsoleCommand&& Cmd) noexcept
     {
         FStringView CmdName = Cmd.Name;
         ConsoleCommands.TryAdd(CmdName, Move(Cmd));
+    }
+
+    void FConsoleRegistry::UnregisterCommand(FStringView Name) noexcept
+    {
+        ConsoleCommands.Remove(Name);
     }
 
     FConsoleVariable* FConsoleRegistry::FindOrAdd(FStringView Name, const CVarValueType& DefaultValue, FStringView Hint)
@@ -128,15 +247,17 @@ namespace Lumina
         return ConsoleCommands;
     }
 
-    bool FConsoleRegistry::ExecuteCommand(FStringView Name)
+    bool FConsoleRegistry::ExecuteCommand(FStringView Name, const FConsoleArgs& Args)
     {
         FConsoleCommand* Cmd = FindCommand(Name);
-        if (Cmd == nullptr || Cmd->Execute == nullptr)
+        if (Cmd == nullptr || (Cmd->Execute == nullptr && Cmd->ExecuteBare == nullptr))
         {
             return false;
         }
 
-        Cmd->Execute();
+        // Copied first, since a command may register or drop others and move the one it was found in.
+        const FConsoleCommand Running = *Cmd;
+        Running.Run(Args);
         return true;
     }
 
@@ -150,7 +271,7 @@ namespace Lumina
         return Parts;
     }
 
-    FConsoleLineResult FConsoleRegistry::ExecuteLine(FStringView InLine, bool bEchoToLog)
+    FConsoleLineResult FConsoleRegistry::ExecuteLine(FStringView InLine, bool bEchoToLog, CWorld* World)
     {
         const auto [Line, Name, Value] = SplitLine(InLine);
 
@@ -168,11 +289,7 @@ namespace Lumina
 
         if (FindCommand(Name) != nullptr)
         {
-            if (bEchoToLog && !Value.IsEmpty())
-            {
-                LOG_WARN("'{}' is a command and takes no arguments; ignoring '{}'", Name, Value);
-            }
-            ExecuteCommand(Name);
+            ExecuteCommand(Name, FConsoleArgs::Parse(Value, World));
             Result.Kind = EConsoleLineResult::RanCommand;
             return Result;
         }

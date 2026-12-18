@@ -1,26 +1,62 @@
-#include "RuntimePCH.h"
+﻿#include "RuntimePCH.h"
 #include "DevConsole.h"
 
 #if USING(WITH_DEV_UI)
 
 #include "Containers/Algorithm.h"
 #include "Core/Console/ConsoleVariable.h"
+#include "Core/Delegates/CoreDelegates.h"
+#include "Events/Event.h"
+#include "Input/InputViewport.h"
+#include "World/World.h"
+#include "World/WorldManager.h"
 #include "Log/Log.h"
 #include "Log/LogMessage.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 
 #include <cctype>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 namespace Lumina
 {
     namespace
     {
-        constexpr float kConsoleHeightFraction = 0.4f;
+        constexpr float kConsoleHeightFraction = 0.42f;
+        // Fraction of the way down the console slides each second.
+        constexpr float kDropRate = 7.0f;
         constexpr int32 kMaxSuggestions = 8;
 
         // See-through enough to keep the game readable behind the log.
-        constexpr float kConsoleBackgroundAlpha = 0.7f;
+        constexpr float kConsoleBackgroundAlpha = 0.82f;
+        constexpr ImU32 kConsoleEdgeColor = IM_COL32(214, 150, 60, 255);
+
+        bool IsInputEvent(FEvent& Event)
+        {
+            return Event.IsA<FKeyPressedEvent>() || Event.IsA<FKeyReleasedEvent>() || Event.IsA<FCharInputEvent>()
+                || Event.IsA<FMouseMovedEvent>() || Event.IsA<FMouseButtonPressedEvent>()
+                || Event.IsA<FMouseButtonReleasedEvent>() || Event.IsA<FMouseScrolledEvent>();
+        }
+
+        bool IsToggleKey(FEvent& Event)
+        {
+            if (!Event.IsA<FKeyPressedEvent>())
+            {
+                return false;
+            }
+            const FKeyPressedEvent& Key = Event.As<FKeyPressedEvent>();
+            return Key.GetKeyCode() == EKey::GraveAccent && !Key.IsRepeat() && !Key.IsCtrlDown() && !Key.IsAltDown() && !Key.IsShiftDown();
+        }
+
+        bool IsLiveWorld(const CWorld* World)
+        {
+            bool bLive = false;
+            Global::GWorldManager->ForEachWorld([&](CWorld& Candidate)
+            {
+                bLive = bLive || &Candidate == World;
+            });
+            return bLive;
+        }
 
         // The grave key opens and closes the overlay, so its characters never reach the command line.
         bool IsToggleCharacter(ImWchar Character)
@@ -65,25 +101,147 @@ namespace Lumina
         }
     }
 
-    void FDevConsole::Draw(bool bFocusInput, bool& bKeepScriptWindowsVisible)
+    FDevConsole::FDevConsole()
     {
-        const ImGuiViewport* Viewport = ImGui::GetMainViewport();
-        ImGui::SetNextWindowPos(Viewport->WorkPos, ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowSize(ImVec2(Viewport->WorkSize.x, Viewport->WorkSize.y * kConsoleHeightFraction), ImGuiCond_FirstUseEver);
-        ImGui::SetNextWindowBgAlpha(kConsoleBackgroundAlpha);
+        Capture.Owner = this;
+        Toggle.Owner = this;
+    }
 
-        if (ImGui::Begin(LE_ICON_CONSOLE " Console###DevConsole", nullptr, ImGuiWindowFlags_NoCollapse))
+    void FDevConsole::Register(FEventProcessor& Processor)
+    {
+        Processor.RegisterEventHandler(&Capture, (int32)EInputLayer::DevOverlay);
+        Processor.RegisterEventHandler(&Toggle, (int32)EInputLayer::Console);
+        // With the input pump, ahead of the world update, so a command can change the scene safely.
+        PumpHandle = FCoreDelegates::Get().OnInputPumped.AddMember(this, &FDevConsole::Tick);
+    }
+
+    void FDevConsole::Unregister(FEventProcessor& Processor)
+    {
+        SetOpen(false);
+        FCoreDelegates::Get().OnInputPumped.Remove(PumpHandle);
+        Processor.UnregisterEventHandler(&Capture);
+        Processor.UnregisterEventHandler(&Toggle);
+    }
+
+    void FDevConsole::SetOpen(bool bInOpen)
+    {
+        if (bOpen == bInOpen)
         {
-            ImGui::Checkbox("Keep script windows visible when closed", &bKeepScriptWindowsVisible);
-            ImGui::SameLine();
-            ImGui::TextDisabled("` to close");
-            ImGui::Separator();
+            return;
+        }
+        bOpen = bInOpen;
+        bFocusInput = bOpen;
+        // Counts as drawn, since the key that opens it arrives before the frame that will draw it.
+        bDrawnSinceTick = bOpen;
+        FInputViewportRegistry::Get().SetDevOverlayCapturing(bOpen);
+    }
+
+    bool FDevConsole::FCaptureLayer::OnEvent(FEvent& Event)
+    {
+        if (!Owner->bOpen)
+        {
+            return false;
+        }
+        if (IsToggleKey(Event) || (Event.IsA<FKeyPressedEvent>() && Event.As<FKeyPressedEvent>().GetKeyCode() == EKey::Escape))
+        {
+            Owner->SetOpen(false);
+            return true;
+        }
+        // ImGui reads the window itself, so swallowing these only keeps the game and the editor from acting on typing.
+        return IsInputEvent(Event);
+    }
+
+    bool FDevConsole::FToggleLayer::OnEvent(FEvent& Event)
+    {
+        if (Owner->bOpen || !IsToggleKey(Event) || !FInputViewportRegistry::Get().IsGameOwningInput())
+        {
+            return false;
+        }
+        Owner->SetOpen(true);
+        return true;
+    }
+
+    void FDevConsole::Tick()
+    {
+        TVector<FPendingLine> Lines = Move(Pending);
+        Pending.Reset();
+        for (const FPendingLine& Entry : Lines)
+        {
+            FConsoleRegistry::Get().ExecuteLine(Entry.Line, true, IsLiveWorld(Entry.World) ? Entry.World : nullptr);
+        }
+        if (bOpen && !bDrawnSinceTick)
+        {
+            SetOpen(false);
+        }
+        bDrawnSinceTick = false;
+    }
+
+    void FDevConsole::Draw(const FVector2& Min, const FVector2& Size, CWorld* World, bool* bKeepScriptWindowsVisible)
+    {
+        if (!bOpen)
+        {
+            Drop = 0.0f;
+            return;
+        }
+        bDrawnSinceTick = true;
+        Drop = Math::Min(Drop + ImGui::GetIO().DeltaTime * kDropRate, 1.0f);
+        const float Eased = 1.0f - (1.0f - Drop) * (1.0f - Drop);
+        const float Height = Size.y * kConsoleHeightFraction * Eased;
+        if (Height < 2.0f)
+        {
+            return;
+        }
+
+        // Inside a tool window the console stays in that window's viewport, so a torn-off play viewport keeps it.
+        if (const ImGuiWindow* Host = ImGui::GetCurrentContext()->CurrentWindow; Host != nullptr && Host->Viewport != nullptr)
+        {
+            ImGui::SetNextWindowViewport(Host->Viewport->ID);
+        }
+        ImGui::SetNextWindowPos(ImVec2(Min.x, Min.y));
+        ImGui::SetNextWindowSize(ImVec2(Size.x, Height));
+        ImGui::SetNextWindowBgAlpha(kConsoleBackgroundAlpha);
+        if (bFocusInput)
+        {
+            ImGui::SetNextWindowFocus();
+        }
+
+        constexpr ImGuiWindowFlags Flags = ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove
+            | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoDocking | ImGuiWindowFlags_NoScrollbar;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.03f, 0.03f, 0.04f, 1.0f));
+        if (ImGui::Begin("###ViewportConsole", nullptr, Flags))
+        {
+            ImGui::TextDisabled(LE_ICON_CONSOLE " Console");
+            if (World != nullptr)
+            {
+                ImGui::SameLine();
+                ImGui::TextDisabled("  %s", *World->GetName().ToString());
+            }
+            if (bKeepScriptWindowsVisible != nullptr)
+            {
+                ImGui::SameLine();
+                ImGui::Checkbox("Keep script windows when closed", bKeepScriptWindowsVisible);
+            }
+            ImGui::SameLine(ImGui::GetWindowWidth() - ImGui::CalcTextSize("` or Esc closes").x - ImGui::GetStyle().WindowPadding.x);
+            ImGui::TextDisabled("` or Esc closes");
 
             DrawLog();
-            DrawInput(bFocusInput);
+            DrawInput();
+            if (ImGui::IsItemDeactivatedAfterEdit() || (ImGui::IsItemActive() && ImGui::IsKeyPressed(ImGuiKey_Enter, false)))
+            {
+                Submit(World);
+                ImGui::SetKeyboardFocusHere(-1);
+            }
             DrawSuggestions();
+
+            const ImVec2 WindowMin = ImGui::GetWindowPos();
+            const ImVec2 WindowMax(WindowMin.x + ImGui::GetWindowWidth(), WindowMin.y + ImGui::GetWindowHeight());
+            ImGui::GetWindowDrawList()->AddLine(ImVec2(WindowMin.x, WindowMax.y - 1.0f), ImVec2(WindowMax.x, WindowMax.y - 1.0f), kConsoleEdgeColor, 2.0f);
         }
         ImGui::End();
+        ImGui::PopStyleColor();
+        ImGui::PopStyleVar(2);
     }
 
     void FDevConsole::DrawLog()
@@ -118,21 +276,21 @@ namespace Lumina
         ImGui::EndChild();
     }
 
-    void FDevConsole::DrawInput(bool bFocusInput)
+    void FDevConsole::DrawInput()
     {
-        constexpr ImGuiInputTextFlags Flags = ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_CallbackHistory
+        constexpr ImGuiInputTextFlags Flags = ImGuiInputTextFlags_CallbackHistory
             | ImGuiInputTextFlags_CallbackCompletion | ImGuiInputTextFlags_CallbackCharFilter;
 
+        ImGui::TextUnformatted(">");
+        ImGui::SameLine();
         ImGui::SetNextItemWidth(-FLT_MIN);
-        if (bFocusInput)
+        // A game build hands ImGui the keyboard a frame after the console opens, and focus asked for before then is lost.
+        if (bFocusInput && (ImGui::GetIO().ConfigFlags & ImGuiConfigFlags_NoKeyboard) == 0)
         {
             ImGui::SetKeyboardFocusHere();
+            bFocusInput = false;
         }
-        if (ImGui::InputTextWithHint("##DevConsoleInput", "Command or variable, Tab completes", InputBuffer, kInputCapacity, Flags, &FDevConsole::InputCallback, this))
-        {
-            Submit();
-            ImGui::SetKeyboardFocusHere(-1);
-        }
+        ImGui::InputTextWithHint("##DevConsoleInput", "Command and arguments, or a variable and its value. Tab completes.", InputBuffer, kInputCapacity, Flags, &FDevConsole::InputCallback, this);
     }
 
     void FDevConsole::DrawSuggestions()
@@ -179,16 +337,20 @@ namespace Lumina
         }
     }
 
-    void FDevConsole::Submit()
+    void FDevConsole::Submit(CWorld* World)
     {
-        const FStringView Line(InputBuffer);
-        if (!Line.IsEmpty() && (History.IsEmpty() || History.Last() != Line))
+        const FStringView Line = FStringView(InputBuffer).TrimStartAndEnd();
+        if (Line.IsEmpty())
+        {
+            return;
+        }
+        if (History.IsEmpty() || History.Last() != Line)
         {
             History.Emplace(Line.GetData(), Line.Len());
         }
         HistoryPosition = -1;
 
-        FConsoleRegistry::Get().ExecuteLine(Line, true);
+        Pending.Add(FPendingLine{ FString(Line), World });
         InputBuffer[0] = '\0';
         bScrollToBottom = true;
     }

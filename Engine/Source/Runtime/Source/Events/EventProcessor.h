@@ -1,4 +1,4 @@
-#pragma once
+﻿#pragma once
 
 #include "Containers/Vector.h"
 #include "Events/Event.h"
@@ -10,9 +10,12 @@ namespace Lumina
     {
         EditorShortcuts = 1500,
 
-        // A game's developer overlay, which takes the keyboard and mouse ahead of the game while it is open.
+        // An open console or developer overlay, which takes the keyboard and mouse ahead of the game.
         DevOverlay   = 1200,
+        // The game in the active viewport, which keeps every key one of its input actions listens to.
         Viewport     = 1000,
+        // The console's toggle key, reached only by keys the game left alone.
+        Console      = 900,
         EditorChrome = 500,
         Default      = 0,
     };

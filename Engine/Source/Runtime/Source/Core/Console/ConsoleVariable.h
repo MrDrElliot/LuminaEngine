@@ -13,6 +13,8 @@
 
 namespace Lumina
 {
+    class CWorld;
+
     using CVarValueType = TVariant<int32, float, bool, FString>;
 
     template<typename T, typename Variant>
@@ -89,17 +91,45 @@ namespace Lumina
         void        (*OnChange)(const CVarValueType&) = nullptr;
     };
 
+    // The words typed after a command's name, and the world whose console ran it, null when no world's did.
+    struct RUNTIME_API FConsoleArgs
+    {
+        FStringView          Text;
+        TVector<FStringView> Words;
+        CWorld*              World = nullptr;
+
+        // Splits on spaces, keeping a double-quoted run as one word without its quotes.
+        static FConsoleArgs Parse(FStringView Text, CWorld* World);
+
+        int32 Num() const { return Words.Num(); }
+        FStringView Get(int32 Index) const { return Index < Words.Num() ? Words[Index] : FStringView(); }
+        int32 GetInt(int32 Index, int32 Default) const;
+        float GetFloat(int32 Index, float Default) const;
+    };
+
+    using FConsoleCommandFunction = void(*)(const FConsoleArgs&);
+
+    // A command reads its arguments and world through Execute, or runs bare through ExecuteBare when it needs neither.
     struct RUNTIME_API FConsoleCommand
     {
         FStringView Name;
         FStringView Hint;
-        void (*Execute)();
+        FConsoleCommandFunction Execute = nullptr;
+        void (*ExecuteBare)() = nullptr;
 
         constexpr FConsoleCommand(FStringView InName, FStringView InHint, void(*InExec)())
             : Name(InName)
             , Hint(InHint)
+            , ExecuteBare(InExec)
+        {}
+
+        constexpr FConsoleCommand(FStringView InName, FStringView InHint, FConsoleCommandFunction InExec)
+            : Name(InName)
+            , Hint(InHint)
             , Execute(InExec)
         {}
+
+        void Run(const FConsoleArgs& Args) const;
     };
 
     enum class EConsoleLineResult : uint8
@@ -138,7 +168,7 @@ namespace Lumina
 
         static FConsoleRegistry& Get() noexcept;
 
-        FConsoleRegistry() = default;
+        FConsoleRegistry();
         FConsoleRegistry(const FConsoleRegistry&) = delete;
         FConsoleRegistry& operator=(const FConsoleRegistry&) = delete;
 
@@ -146,6 +176,8 @@ namespace Lumina
         void Register(FConsoleVariable& Var) noexcept;
         void Unregister(FConsoleVariable& Var) noexcept;
         void RegisterCommand(FConsoleCommand&& Cmd) noexcept;
+        // A module that registered commands drops them before it unloads, since their names and functions live in it.
+        void UnregisterCommand(FStringView Name) noexcept;
 
         // A variable the registry owns, for callers such as scripts with no storage of their own. Null when the name holds another type.
         FConsoleVariable* FindOrAdd(FStringView Name, const CVarValueType& DefaultValue, FStringView Hint);
@@ -187,12 +219,12 @@ namespace Lumina
         bool SetValueFromString(FStringView TargetName, FStringView StrValue);
         TOptional<FString> GetValueAsString(FStringView VariableName);
 
-        bool ExecuteCommand(FStringView Name);
+        bool ExecuteCommand(FStringView Name, const FConsoleArgs& Args = {});
 
         static FConsoleLineParts SplitLine(FStringView Line);
 
         // A command name, or a variable name with an optional new value, as every console types it. Successful sets are saved to config.
-        FConsoleLineResult ExecuteLine(FStringView Line, bool bEchoToLog);
+        FConsoleLineResult ExecuteLine(FStringView Line, bool bEchoToLog, CWorld* World = nullptr);
 
         void SaveToConfig();
         void LoadFromConfig();
@@ -263,6 +295,11 @@ namespace Lumina
     public:
 
         FAutoConsoleCommand(FStringView Name, FStringView Hint, void(*Execute)()) noexcept
+        {
+            FConsoleRegistry::Get().RegisterCommand(FConsoleCommand(Name, Hint, Execute));
+        }
+
+        FAutoConsoleCommand(FStringView Name, FStringView Hint, FConsoleCommandFunction Execute) noexcept
         {
             FConsoleRegistry::Get().RegisterCommand(FConsoleCommand(Name, Hint, Execute));
         }

@@ -607,6 +607,7 @@ namespace Lumina
 
         ShortcutLayer.Owner = this;
         Global::GApp->GetEventProcessor().RegisterEventHandler(&ShortcutLayer, (int32)EInputLayer::EditorShortcuts);
+        PlayConsole.Register(Global::GApp->GetEventProcessor());
 
         RegisterBuiltinEditorTools();
         RegisterBuiltinAssetActions();
@@ -797,6 +798,7 @@ namespace Lumina
         FObjectReferenceProviders::Unregister(this);
         CPrefab::SetLoadedWorldRefreshHook({});
         Global::GApp->GetEventProcessor().UnregisterEventHandler(&ShortcutLayer);
+        PlayConsole.Unregister(Global::GApp->GetEventProcessor());
 
         if (AssetDataChangedHandle.IsValid())
         {
@@ -2508,8 +2510,9 @@ namespace Lumina
             }
         }
 
-        // Backtick works like a game console, opening the log ready to type and closing it from the command line.
-        if (ConsoleLogTool != nullptr && ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false) && ImGui::GetIO().KeyMods == ImGuiMod_None)
+        // Backtick works like a game console, opening the log ready to type, unless a play viewport has the key for its own console.
+        if (ConsoleLogTool != nullptr && !PlayConsole.IsOpen() && !FInputViewportRegistry::Get().IsGameOwningInput()
+            && ImGui::IsKeyPressed(ImGuiKey_GraveAccent, false) && ImGui::GetIO().KeyMods == ImGuiMod_None)
         {
             if (FFooterDrawer* ConsoleDrawer = FindDrawerForTool(ConsoleLogTool))
             {
