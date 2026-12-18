@@ -1,4 +1,4 @@
-﻿#include "MCPEditorSessionTools.h"
+#include "MCPEditorSessionTools.h"
 
 #include <cmath>
 
@@ -194,6 +194,12 @@ namespace Lumina::MCP
             }
 
             FString SessionError;
+            if (Action == EEditorPlayAction::AddPlayer)
+            {
+                const bool bAdded = SessionOps::AddPlayer(SessionError);
+                FillEditorPlayState(Out);
+                return bAdded ? FString() : SessionError;
+            }
             if (Action == EEditorPlayAction::Stop)
             {
                 SessionOps::StopPlay(SessionError);

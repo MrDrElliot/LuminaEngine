@@ -1,4 +1,4 @@
-﻿#include "EditorUI.h"
+#include "EditorUI.h"
 #include "World/WorldContext.h"
 #include "Containers/Algorithm.h"
 #include "Core/Console/ConsoleVariable.h"
@@ -746,6 +746,10 @@ namespace Lumina
         {
             CreateGameViewportTool();
             CGameUserSettings::Get().ApplyQuality();
+        });
+        (void)WorldEditorTool->GetOnAddPlayerRequestedDelegate().AddLambda([this]()
+        {
+            AddGamePreviewPlayer();
         });
         (void)WorldEditorTool->GetOnPreviewStopRequestedDelegate().AddLambda([this]()
         {
@@ -3497,26 +3501,52 @@ namespace Lumina
         const int32 NumPlayers = WorldEditorTool->GetPIEPlayerCount();
         for (int32 PlayerIndex = 1; PlayerIndex < NumPlayers; ++PlayerIndex)
         {
-            // Each call duplicates the editor source world -> an independent, self-contained PIE world.
-            CWorld* PreviewWorld = WorldEditorTool->StartPlayerWorld(Source, PlayerIndex);
-            if (PreviewWorld == nullptr)
-            {
-                LOG_WARN("Failed to start PIE world for player {}", PlayerIndex + 1);
-                continue;
-            }
-
-            if (CVarPIEClientBots.GetValue())
-            {
-                if (FWorldContext* BotContext = Global::GWorldManager->FindContext(PreviewWorld))
-                {
-                    BotContext->bBot = true;
-                }
-            }
-
-            // The tool owns the world, and PlayerIndex is the client number with player 1 in the main viewport.
-            FGamePreviewTool* Tool = CreateTool<FGamePreviewTool>(this, PreviewWorld, PlayerIndex);
-            ExtraGamePreviews.Emplace(PreviewWorld, Tool);
+            StartGamePreviewPlayer(Source, PlayerIndex);
         }
+    }
+
+    void FEditorUI::AddGamePreviewPlayer()
+    {
+        CWorld* Source = WorldEditorTool != nullptr ? WorldEditorTool->GetPIESourceWorld() : nullptr;
+        if (Source == nullptr)
+        {
+            return;
+        }
+
+        // The lowest free number, so closing a client window frees its number for the next one.
+        for (int32 PlayerIndex = 1; PlayerIndex < FWorldEditorTool::MaxPlayers; ++PlayerIndex)
+        {
+            if (!Algo::AnyOf(ExtraGamePreviews, [PlayerIndex](const FExtraGamePreview& Preview) { return Preview.PlayerIndex == PlayerIndex; }))
+            {
+                StartGamePreviewPlayer(Source, PlayerIndex);
+                return;
+            }
+        }
+        LOG_WARN("Play already has {} players, the most it takes.", FWorldEditorTool::MaxPlayers);
+    }
+
+    bool FEditorUI::StartGamePreviewPlayer(CWorld* Source, int32 PlayerIndex)
+    {
+        // Each call duplicates the editor source world, giving an independent, self-contained PIE world.
+        CWorld* PreviewWorld = WorldEditorTool->StartPlayerWorld(Source, PlayerIndex);
+        if (PreviewWorld == nullptr)
+        {
+            LOG_WARN("Failed to start PIE world for player {}", PlayerIndex + 1);
+            return false;
+        }
+
+        if (CVarPIEClientBots.GetValue())
+        {
+            if (FWorldContext* BotContext = Global::GWorldManager->FindContext(PreviewWorld))
+            {
+                BotContext->bBot = true;
+            }
+        }
+
+        // The tool owns the world, and PlayerIndex is the client number with player 1 in the main viewport.
+        FGamePreviewTool* Tool = CreateTool<FGamePreviewTool>(this, PreviewWorld, PlayerIndex);
+        ExtraGamePreviews.Emplace(PreviewWorld, Tool, PlayerIndex);
+        return true;
     }
 
     void FEditorUI::DestroyGameViewportTool()

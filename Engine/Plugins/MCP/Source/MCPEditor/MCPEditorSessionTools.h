@@ -63,6 +63,8 @@ namespace Lumina
         Pause,
         Resume,
         State,
+        // Joins one more client to a running listen-server or client session, in its own window.
+        AddPlayer,
     };
 
     REFLECT()
@@ -768,7 +770,7 @@ namespace Lumina
         FUNCTION()
         static FString History(const SEditorHistoryParams& Params, SEditorHistoryResult& Result);
 
-        // Start, Stop, Pause or Resume play-in-editor on the open world, or report its State. Start can run a networked session with several players.
+        // Start, Stop, Pause or Resume play-in-editor on the open world, or report its State. Start can run a networked session with several players, and AddPlayer joins one more mid-session.
         FUNCTION()
         static FString Play(const SEditorPlayParams& Params, SPlayState& Result);
 

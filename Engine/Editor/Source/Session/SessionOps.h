@@ -80,6 +80,9 @@ namespace Lumina::SessionOps
     EDITOR_API bool SetPlayNetwork(int32 NumPlayers, FStringView NetMode, FString& OutError);
     EDITOR_API bool StopPlay(FString& OutError);
 
+    // Joins one more client to the running session on the next update, which needs a listen-server or client net mode.
+    EDITOR_API bool AddPlayer(FString& OutError);
+
     //~ Viewport modes, such as Select, Terrain and Foliage.
 
     EDITOR_API bool GetEditorModes(TVector<FString>& OutModes, FString& OutActive, FString& OutError);

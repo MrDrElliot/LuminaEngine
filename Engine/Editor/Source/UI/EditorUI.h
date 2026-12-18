@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #include "Containers/FunctionRef.h"
 #include "Containers/Queue.h"
@@ -211,6 +211,8 @@ namespace Lumina
 
         // Multiplayer PIE spawns and destroys the extra-player Game Preview tools (players 2..N).
         void CreateGameViewportTool();
+        void AddGamePreviewPlayer();
+        bool StartGamePreviewPlayer(CWorld* Source, int32 PlayerIndex);
         void DestroyGameViewportTool();
 
         void DrawTitleBarMenu(const FUpdateContext& UpdateContext);
@@ -337,6 +339,7 @@ namespace Lumina
         {
             CWorld*           World = nullptr;
             FGamePreviewTool* Tool  = nullptr;
+            int32             PlayerIndex = 0;
         };
         TVector<FExtraGamePreview>                      ExtraGamePreviews;
 

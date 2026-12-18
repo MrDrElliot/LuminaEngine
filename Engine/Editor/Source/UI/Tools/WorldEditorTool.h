@@ -1,4 +1,4 @@
-﻿#pragma once
+#pragma once
 
 #define USE_IMGUI_API
 #include <imgui.h>
@@ -122,6 +122,15 @@ namespace Lumina
 
         FOnGamePreview& GetOnPreviewStartRequestedDelegate() { return OnGamePreviewStartRequested; }
         FOnGamePreview& GetOnPreviewStopRequestedDelegate() { return OnGamePreviewStopRequested; }
+        FOnGamePreview& GetOnAddPlayerRequestedDelegate() { return OnAddPlayerRequested; }
+
+        static constexpr int32 MaxPlayers = 4;
+
+        // Another client can join only a networked play session, since a standalone one has no server to join.
+        NODISCARD bool CanAddPlayer() const { return bGamePreviewRunning && PlaySettings.NetMode != ENetMode::Standalone; }
+
+        // Starts one more client on the next update, in its own window.
+        void RequestAddPlayer() { bAddPlayerRequested = CanAddPlayer(); }
 
         NODISCARD int32 GetPIEPlayerCount() const { return PlaySettings.NumPlayers; }
         NODISCARD CWorld* GetPIESourceWorld() const { return ProxyWorld.Get(); }
@@ -146,6 +155,7 @@ namespace Lumina
 
         void DrawSimulationControls(float ButtonSize);
         void DrawPauseResumeButton(const ImVec2& ButtonSize);
+        void DrawAddPlayerButton(const ImVec2& ButtonSize);
         void DrawEjectButton(const ImVec2& ButtonSize);
 
         // Shift and a left drag while simulating springs the grabbed body toward the cursor, as the physics asset editor does.
@@ -271,7 +281,6 @@ namespace Lumina
         bool AllowCameraPreview() const override { return !bGameViewMode; }
         void PersistCameraPreviewScale() override;
 
-        static constexpr int32                  MaxPlayers = 4;
         static constexpr int32                  NumCameraBookmarks = 9;
 
         TStrongObjectPtr<CWorld>                ProxyWorld;
@@ -288,6 +297,7 @@ namespace Lumina
         FPlayInEditorSettings                   PlaySettings;
         FOnGamePreview                          OnGamePreviewStartRequested;
         FOnGamePreview                          OnGamePreviewStopRequested;
+        FOnGamePreview                          OnAddPlayerRequested;
         FDelegateHandle                         WorldTraveledHandle;
         FDelegateHandle                         GameQuitHandle;
         bool                                    bGameQuitRequested = false;
@@ -296,6 +306,7 @@ namespace Lumina
 
         // Set by Shift+Escape or the Escape action and consumed at the end of Update, since stopping tears the play world down mid-dispatch otherwise.
         bool                                    bStopPlayRequested = false;
+        bool                                    bAddPlayerRequested = false;
 
         // An eject spawns a free-fly editor camera into the running play world, which possess reverses.
         bool                                    bEjectedFromPlay = false;

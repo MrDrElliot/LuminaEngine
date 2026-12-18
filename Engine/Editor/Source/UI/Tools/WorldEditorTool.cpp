@@ -1,4 +1,4 @@
-﻿#include <string>
+#include <string>
 #include "World/World.h"
 #include "Tools/Import/ImportPaths.h"
 #include "Transactions/EntityStorageConvertCommand.h"
@@ -860,6 +860,15 @@ namespace Lumina
         FSceneEditorTool::Update(UpdateContext);
         
         TickEjectState();
+
+        if (bAddPlayerRequested)
+        {
+            bAddPlayerRequested = false;
+            if (CanAddPlayer())
+            {
+                OnAddPlayerRequested.Broadcast();
+            }
+        }
 
         if (bStopPlayRequested)
         {
@@ -3281,6 +3290,7 @@ namespace Lumina
         {
             DrawPauseResumeButton(BtnSize);
             DrawEjectButton(BtnSize);
+            DrawAddPlayerButton(BtnSize);
 
             ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.8f, 0.2f, 0.2f, 0.5f));
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.9f, 0.3f, 0.3f, 0.75f));
@@ -3370,6 +3380,25 @@ namespace Lumina
             ImGui::SetTooltip(bEjected
                 ? "Possess (F8): hand the view and input back to the game camera"
                 : "Eject (F8): detach to a free-fly editor camera; the game keeps running");
+        }
+
+        ImGui::SameLine();
+    }
+
+    void FWorldEditorTool::DrawAddPlayerButton(const ImVec2& ButtonSize)
+    {
+        ImGui::BeginDisabled(!CanAddPlayer());
+        if (ImGuiX::IconButton(LE_ICON_ACCOUNT_PLUS, "##AddPlayerBtn", 0xFFFFFFFF, ButtonSize))
+        {
+            RequestAddPlayer();
+        }
+        ImGui::EndDisabled();
+
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort | ImGuiHoveredFlags_AllowWhenDisabled))
+        {
+            ImGui::SetTooltip(CanAddPlayer()
+                ? "Add a client: join one more player to this session in its own window"
+                : "Add a client: needs Listen Server or Client in the play settings");
         }
 
         ImGui::SameLine();

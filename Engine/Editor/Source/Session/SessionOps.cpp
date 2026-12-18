@@ -277,6 +277,22 @@ namespace Lumina::SessionOps
         return true;
     }
 
+    bool AddPlayer(FString& OutError)
+    {
+        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
+        if (Tool == nullptr)
+        {
+            return false;
+        }
+        if (!Tool->CanAddPlayer())
+        {
+            OutError = "A client can only join while playing as a listen server or client. Start play with NetMode listen or client.";
+            return false;
+        }
+        Tool->RequestAddPlayer();
+        return true;
+    }
+
     bool GetEditorModes(TVector<FString>& OutModes, FString& OutActive, FString& OutError)
     {
         FWorldEditorTool* Tool = RequireSceneEditor(OutError);
