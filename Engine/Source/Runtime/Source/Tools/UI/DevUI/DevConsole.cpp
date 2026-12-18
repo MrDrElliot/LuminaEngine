@@ -27,8 +27,9 @@ namespace Lumina
         constexpr float kDropRate = 7.0f;
         constexpr int32 kMaxSuggestions = 8;
 
-        // See-through enough to keep the game readable behind the log.
-        constexpr float kConsoleBackgroundAlpha = 0.82f;
+        // See-through, so the game stays in view behind the log.
+        constexpr float kConsoleBackgroundAlpha = 0.45f;
+        constexpr ImVec4 kConsoleInputColor(0.0f, 0.0f, 0.0f, 0.35f);
         constexpr ImU32 kConsoleEdgeColor = IM_COL32(214, 150, 60, 255);
 
         bool IsInputEvent(FEvent& Event)
@@ -210,6 +211,8 @@ namespace Lumina
         ImGui::PushStyleVar(ImGuiStyleVar_WindowRounding, 0.0f);
         ImGui::PushStyleVar(ImGuiStyleVar_WindowBorderSize, 0.0f);
         ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.03f, 0.03f, 0.04f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, kConsoleInputColor);
         if (ImGui::Begin("###ViewportConsole", nullptr, Flags))
         {
             ImGui::TextDisabled(LE_ICON_CONSOLE " Console");
@@ -240,7 +243,7 @@ namespace Lumina
             ImGui::GetWindowDrawList()->AddLine(ImVec2(WindowMin.x, WindowMax.y - 1.0f), ImVec2(WindowMax.x, WindowMax.y - 1.0f), kConsoleEdgeColor, 2.0f);
         }
         ImGui::End();
-        ImGui::PopStyleColor();
+        ImGui::PopStyleColor(3);
         ImGui::PopStyleVar(2);
     }
 
