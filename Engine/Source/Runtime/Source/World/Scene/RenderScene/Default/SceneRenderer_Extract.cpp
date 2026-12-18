@@ -148,7 +148,16 @@ namespace Lumina
 
         for (FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
         {
-            AimGlobalsAtView(Capture.SceneGlobalData, Frame.SceneGlobalData, Frame.Origin.ToRender(Capture.ViewVolume), SceneViews[Capture.SceneViewIndex].Size);
+            FSceneView& View = SceneViews[Capture.SceneViewIndex];
+            const FViewVolume RenderView = Frame.Origin.ToRender(Capture.ViewVolume);
+            AimGlobalsAtView(Capture.SceneGlobalData, Frame.SceneGlobalData, RenderView, View.Size);
+
+            // Reprojects through this view's own last camera, while a pooled view served other captures in between.
+            const FMatrix4 ViewProjection = RenderView.GetProjectionMatrix() * RenderView.GetViewMatrix();
+            Capture.bHasLastDepth = View.bPrevViewProjectionValid && !View.bCapturePool;
+            Capture.SceneGlobalData.CameraData.PrevViewProjection = Capture.bHasLastDepth ? View.PrevViewProjection : ViewProjection;
+            View.PrevViewProjection       = ViewProjection;
+            View.bPrevViewProjectionValid = true;
         }
 
         if (Frame.ReflectionProbes.BakingProbe >= 0)

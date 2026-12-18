@@ -33,21 +33,32 @@ namespace Lumina
     void FDefaultSceneRenderer::PickerResolvePass(RHI::FCmdListH CL)
     {
         // Only the selection outline reads the whole image; a hover reads one cursor window, and otherwise nothing does.
-        const bool   bOutline = !RenderFrame->Extracts.SelectionBits.IsEmpty();
-        const uint64 Cursor   = PickerCursorPacked.load(std::memory_order_relaxed);
-        const bool   bHover   = (Cursor & 1ull) != 0;
+        const bool bPrimary = CurrentView->bIsPrimary;
+        const bool bOutline = !RenderFrame->Extracts.SelectionBits.IsEmpty();
 
-        // The readback copies the window this resolve scissors to, so both read the cursor once.
-        PickerCursorThisFrame = Cursor;
-
-        const uint32 SnapshotRequest = SurfaceSnapshotRequest.load(std::memory_order_acquire);
-        bSurfaceSnapshotThisFrame    = bSurfaceSnapshotWanted.load(std::memory_order_acquire) && SnapshotRequest != SurfaceSnapshotServed;
-        if (bSurfaceSnapshotThisFrame)
+        // The main view renders first, so it latches which view the cursor is over for every view this frame.
+        if (bPrimary)
         {
-            SurfaceSnapshotServed = SnapshotRequest;
+            PickerViewThisFrame   = PickerCursorView.load(std::memory_order_relaxed);
+            PickerCursorThisFrame = PickerCursorPacked.load(std::memory_order_relaxed);
+        }
+        const uint64 Cursor = IsPickerTargetView() ? PickerCursorThisFrame : 0ull;
+        const bool   bHover = (Cursor & 1ull) != 0;
+
+        // Surface snapshots serve placement in the main view alone.
+        bool bSnapshot = false;
+        if (bPrimary)
+        {
+            const uint32 SnapshotRequest = SurfaceSnapshotRequest.load(std::memory_order_acquire);
+            bSurfaceSnapshotThisFrame    = bSurfaceSnapshotWanted.load(std::memory_order_acquire) && SnapshotRequest != SurfaceSnapshotServed;
+            if (bSurfaceSnapshotThisFrame)
+            {
+                SurfaceSnapshotServed = SnapshotRequest;
+            }
+            bSnapshot = bSurfaceSnapshotThisFrame;
         }
 
-        if (!bOutline && !bHover && !bSurfaceSnapshotThisFrame)
+        if (!bOutline && !bHover && !bSnapshot)
         {
             return;
         }
@@ -98,7 +109,7 @@ namespace Lumina
 
         RHI::CmdBeginRenderPass(CL, Pass);
         SetViewportScissor(CL, Extent);
-        if (!bOutline && !bSurfaceSnapshotThisFrame && Extent.x > 0 && Extent.y > 0)
+        if (!bOutline && !bSnapshot && Extent.x > 0 && Extent.y > 0)
         {
             const FPickerRegion Region = PickerCursorRegion(Cursor, Extent.x, Extent.y, PickerRegionExtent);
             RHI::CmdSetScissor(CL, RHI::FRect{ (int)Region.X, (int)(Region.X + Region.Width), (int)Region.Y, (int)(Region.Y + Region.Height) });
@@ -133,7 +144,8 @@ namespace Lumina
     {
         const FFrameData& Frame = *RenderFrame;
         const FEditorGridRequest& Grid = Frame.Extracts.Grid;
-        if (!Grid.bEnabled || !CurrentView->Output.IsValid())
+        const bool bInThisView = CurrentView->bIsPrimary ? Grid.bInMainView : true;
+        if (!Grid.bEnabled || !bInThisView || !ShowsEditorOverlays() || !CurrentView->Output.IsValid())
         {
             return;
         }
@@ -381,26 +393,32 @@ namespace Lumina
     }
 #endif
 
-    FUIntVector2 FDefaultSceneRenderer::DisplayToPickerTexel(uint32 X, uint32 Y) const
+    FUIntVector2 FDefaultSceneRenderer::DisplayToPickerTexel(uint32 X, uint32 Y, int32 ViewHandle) const
     {
-        if (SceneViews.IsEmpty())
+        if (ViewHandle < 0 || ViewHandle >= SceneViews.Num())
         {
             return FUIntVector2(X, Y);
         }
-        const FSceneView& Primary = SceneViews[0];
-        const uint64 PickerX = (uint64)X * Primary.Size.x / Math::Max(Primary.DisplaySize.x, 1u);
-        const uint64 PickerY = (uint64)Y * Primary.Size.y / Math::Max(Primary.DisplaySize.y, 1u);
+        const FSceneView& View = SceneViews[ViewHandle];
+        const uint64 PickerX = (uint64)X * View.Size.x / Math::Max(View.DisplaySize.x, 1u);
+        const uint64 PickerY = (uint64)Y * View.Size.y / Math::Max(View.DisplaySize.y, 1u);
         return FUIntVector2((uint32)PickerX, (uint32)PickerY);
+    }
+
+    bool FDefaultSceneRenderer::IsPickerTargetView() const
+    {
+        return PickerViewThisFrame == 0 ? CurrentView->bIsPrimary
+            : PickerViewThisFrame < SceneViews.Num() && CurrentView == &SceneViews[PickerViewThisFrame];
     }
 
     #if USING(WITH_EDITOR)
     // Only the newest landed copy answers, since an older one would report what the cursor was over before.
-    const FDefaultSceneRenderer::FPickerReadbackSlot* FDefaultSceneRenderer::FindPickerReadbackSlot(FUIntVector2 Texel) const
+    const FDefaultSceneRenderer::FPickerReadbackSlot* FDefaultSceneRenderer::FindPickerReadbackSlot(FUIntVector2 Texel, int32 ViewHandle) const
     {
         const FPickerReadbackSlot* Best = nullptr;
         for (const FPickerReadbackSlot& Slot : PickerReadbackRing)
         {
-            if (!Slot.bPending || Slot.Readback.Gpu == 0 || PickerReadbackFrame - Slot.SubmittedFrame <= RHI::kFramesInFlight)
+            if (!Slot.bPending || Slot.Readback.Gpu == 0 || Slot.ViewHandle != ViewHandle || PickerReadbackFrame - Slot.SubmittedFrame <= RHI::kFramesInFlight)
             {
                 continue;
             }
@@ -419,11 +437,11 @@ namespace Lumina
     }
     #endif
 
-    ECS::FEntity FDefaultSceneRenderer::GetEntityAtPixel(uint32 DisplayX, uint32 DisplayY) const
+    ECS::FEntity FDefaultSceneRenderer::GetEntityAtPixel(uint32 DisplayX, uint32 DisplayY, int32 ViewHandle) const
     {
     #if USING(WITH_EDITOR)
-        const FUIntVector2 Texel = DisplayToPickerTexel(DisplayX, DisplayY);
-        const FPickerReadbackSlot* Slot = FindPickerReadbackSlot(Texel);
+        const FUIntVector2 Texel = DisplayToPickerTexel(DisplayX, DisplayY, ViewHandle);
+        const FPickerReadbackSlot* Slot = FindPickerReadbackSlot(Texel, ViewHandle);
 
         // CPURead allocations are persistently mapped; the readback is tightly packed (RowLength = Width).
         const uint32* Pixels = Slot != nullptr ? Slot->Readback.CpuAs<const uint32>() : nullptr;
@@ -437,6 +455,7 @@ namespace Lumina
     #else
         (void)DisplayX;
         (void)DisplayY;
+        (void)ViewHandle;
         return ECS::NullEntity;
     #endif
     }
@@ -445,7 +464,7 @@ namespace Lumina
     {
     #if USING(WITH_EDITOR)
         const FUIntVector2 Texel = DisplayToPickerTexel(DisplayX, DisplayY);
-        const FPickerReadbackSlot* Slot = FindPickerReadbackSlot(Texel);
+        const FPickerReadbackSlot* Slot = FindPickerReadbackSlot(Texel, 0);
 
         // The snapshot predates whatever is being placed, so it sees under it, but only while the camera matches the live window.
         if (IsSurfaceSnapshotReady() && (Slot == nullptr || Slot->InverseView == SurfaceSnapshot.InverseView)
@@ -581,9 +600,10 @@ namespace Lumina
     }
 
     #if USING(WITH_EDITOR)
-    void FDefaultSceneRenderer::SetPickerCursor(uint32 DisplayX, uint32 DisplayY, bool bOverViewport)
+    void FDefaultSceneRenderer::SetPickerCursor(uint32 DisplayX, uint32 DisplayY, bool bOverViewport, int32 ViewHandle)
     {
-        const FUIntVector2 Texel = DisplayToPickerTexel(DisplayX, DisplayY);
+        PickerCursorView.store(ViewHandle, std::memory_order_relaxed);
+        const FUIntVector2 Texel = DisplayToPickerTexel(DisplayX, DisplayY, ViewHandle);
         const uint32 X = Texel.x;
         const uint32 Y = Texel.y;
         const uint64 Packed = (bOverViewport ? 1ull : 0ull)
@@ -654,7 +674,7 @@ namespace Lumina
             RHI::EStageFlags::Host,
             RHI::EAccessFlags::HostRead);
 
-        const FCameraData& Camera  = RenderFrame->SceneGlobalData.CameraData;
+        const FCameraData& Camera  = GetCurrentViewGlobals().CameraData;
         Slot.InverseView           = RenderFrame->Origin.InverseViewToWorld(Camera.InverseView);
         Slot.InverseViewProjection = Slot.InverseView * Camera.InverseProjection;
         Slot.CameraLocation        = RenderFrame->Origin.ToWorld(FVector3(Camera.Location));
@@ -663,6 +683,7 @@ namespace Lumina
         Slot.OriginX               = OriginX;
         Slot.OriginY               = OriginY;
         Slot.SubmittedFrame        = PickerReadbackFrame;
+        Slot.ViewHandle            = CurrentView->bIsPrimary ? 0 : PickerViewThisFrame;
         Slot.bPending              = true;
     }
 
@@ -680,7 +701,7 @@ namespace Lumina
             return;
         }
 
-        if (bSurfaceSnapshotThisFrame)
+        if (bSurfaceSnapshotThisFrame && CurrentView->bIsPrimary)
         {
             SCENE_GPU_SCOPE(CL, "Picker Readback");
             bSurfaceSnapshotThisFrame = false;
@@ -688,7 +709,7 @@ namespace Lumina
         }
 
         const uint64 Packed = PickerCursorThisFrame;
-        if ((Packed & 1ull) == 0)
+        if ((Packed & 1ull) == 0 || !IsPickerTargetView())
         {
             // The cursor is not over the viewport, so no pick can happen and the copy is skipped.
             return;

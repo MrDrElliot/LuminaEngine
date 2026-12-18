@@ -13,6 +13,53 @@ namespace Lumina
 {
     // All editor settings persist into a single grouped file, one JSON section per class.
 
+    // What an extra viewport pane looks at.
+    REFLECT()
+    enum class EViewportPaneKind : uint8
+    {
+        Perspective,
+        Top,
+        Front,
+        Side,
+        Game,
+    };
+
+    // Which side of the main view the extra panes stack on.
+    REFLECT()
+    enum class EViewportPaneDock : uint8
+    {
+        Right,
+        Bottom,
+    };
+
+    REFLECT()
+    struct SViewportPaneSettings
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Editable)
+        EViewportPaneKind Kind = EViewportPaneKind::Perspective;
+    };
+
+    // The main view plus up to MaxPanes extra panes beside it.
+    REFLECT()
+    struct SViewportLayoutSettings
+    {
+        GENERATED_BODY()
+
+        static constexpr int32 MaxPanes = 3;
+
+        PROPERTY(Editable)
+        EViewportPaneDock Dock = EViewportPaneDock::Right;
+
+        /** Fraction of the viewport the main view keeps once extra panes are open. */
+        PROPERTY(Editable, ClampMin = 0.2f, ClampMax = 0.85f)
+        float MainShare = 0.6f;
+
+        PROPERTY(Editable)
+        TVector<SViewportPaneSettings> Panes;
+    };
+
     // Transform-gizmo snapping defaults for the world editor.
     REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "World Tool", Category = "Editor")
     class CWorldEditorSettings : public CDeveloperSettings
@@ -43,6 +90,18 @@ namespace Lumina
         /** Empty the console each time play in editor starts, so it shows only that session's output. */
         PROPERTY(Editable, Category = "Play")
         bool bClearConsoleOnPIE = false;
+
+        /** Extra viewport panes shown while editing. */
+        PROPERTY(Editable, Category = "Viewport Layout")
+        SViewportLayoutSettings EditLayout;
+
+        /** Extra viewport panes shown while playing, beside the game view. */
+        PROPERTY(Editable, Category = "Viewport Layout")
+        SViewportLayoutSettings PlayLayout;
+
+        /** Changes made to the play world from the editor during play are copied into the level being edited. */
+        PROPERTY(Editable, Category = "Viewport Layout")
+        bool bKeepPlayEdits = false;
     };
 
     // Transform-gizmo snapping defaults for the prefab editor (kept distinct from the world editor).

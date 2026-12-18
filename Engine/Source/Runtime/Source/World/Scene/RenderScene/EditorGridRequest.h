@@ -17,7 +17,9 @@ namespace Lumina
         float    FadeDistance = 0.0f;
         float    LineWidth    = 0.0f;
         float    AxisWidth    = 0.0f;
+        // Editor views beside the game draw it whenever it is on, and the main view only while the editor flies it.
         bool     bEnabled     = false;
+        bool     bInMainView  = false;
     };
 }
 

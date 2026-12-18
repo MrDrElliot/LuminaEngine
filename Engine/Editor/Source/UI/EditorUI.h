@@ -198,6 +198,10 @@ namespace Lumina
         bool SubmitToolMainWindow(const FUpdateContext& UpdateContext, FEditorTool* EditorTool, ImGuiID TopLevelDockspaceID);
         void DrawToolContents(const FUpdateContext& UpdateContext, FEditorTool* Tool);
 
+        // The main view alone, or split with the tool's extra panes beside it.
+        void DrawToolViewportContent(const FUpdateContext& UpdateContext, FEditorTool* Tool);
+        void DrawToolMainViewport(const FUpdateContext& UpdateContext, FEditorTool* Tool);
+
         // Right-click menu on a tool's dock tab, called between the tool's Begin() and End() where the last item is its tab.
         void DrawToolTabContextMenu(FEditorTool* EditorTool);
 

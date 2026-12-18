@@ -164,7 +164,7 @@ namespace Lumina
 
         // Component billboards come from the retained table, and the frame's own list holds editor icons and immediate draws.
         const RHI::TGPUSpan<FBillboardInstance> Retained = BillboardRecords.Table;
-        if ((BillboardInstances.IsEmpty() && Retained.Count == 0u) || !FrameSettings.ShouldDrawBillboards())
+        if ((BillboardInstances.IsEmpty() && Retained.Count == 0u) || !FrameSettings.bDrawBillboards || !ShowsEditorOverlays())
         {
             return;
         }

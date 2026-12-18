@@ -63,7 +63,8 @@ namespace Lumina
 
         //~ Entity picking (editor)
 
-        virtual ECS::FEntity GetEntityAtPixel(uint32 X, uint32 Y) const { return ECS::NullEntity; }
+        // A view handle other than zero reads an editor view's own picker, which its SetPickerCursor aimed at.
+        virtual ECS::FEntity GetEntityAtPixel(uint32 X, uint32 Y, int32 ViewHandle = 0) const { return ECS::NullEntity; }
 
         // The world-space surface and its normal under a pixel, read through foliage and Ignored. False when nothing near it counts.
         virtual bool GetSurfaceAtPixel(uint32 X, uint32 Y, TSpan<const ECS::FEntity> Ignored, FVector3& OutPosition, FVector3& OutNormal) const { return false; }
@@ -73,13 +74,17 @@ namespace Lumina
         virtual void ReleaseSurfaceSnapshot() {}
         virtual bool IsSurfaceSnapshotReady() const { return false; }
 
-        virtual void SetPickerCursor(uint32 X, uint32 Y, bool bOverViewport) {}
+        virtual void SetPickerCursor(uint32 X, uint32 Y, bool bOverViewport, int32 ViewHandle = 0) {}
 
         //~ Scene-capture views
 
         virtual int32 RegisterCaptureView(const FUIntVector2& Size) { return -1; }
-        virtual bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled) { return false; }
+        // An editor view also draws the grid, icons, debug lines and selection outline the main view does.
+        virtual bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, bool bEditorView = false) { return false; }
         virtual int32 GetCaptureDisplayResourceID(int32 Handle) const { return -1; }
+
+        // Frees the view's images at the next extract, unless a register of the same size takes it back first.
+        virtual void  ReleaseCaptureView(int32 Handle) {}
 
         //~ Render callbacks
 

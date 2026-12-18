@@ -51,6 +51,8 @@ namespace Lumina
 
         struct FMarkPC
         {
+            FMatrix4                             ScreenToWorld = FMatrix4(1.0f);
+            FVector4                             CameraPosition = FVector4(0.0f);
             RHI::TGPUSpan<FVirtualShadowPageGPU> Pages;
             uint32                               Depth = 0u;
             uint32                               ScreenW = 0u;
@@ -61,7 +63,7 @@ namespace Lumina
             uint32                               _Pad1 = 0u;
             uint32                               _Pad2 = 0u;
         };
-        static_assert(sizeof(FMarkPC) == 48, "FMarkPC must match VirtualShadowMark.slang.");
+        static_assert(sizeof(FMarkPC) == 128, "FMarkPC must match VirtualShadowMark.slang.");
 
         struct FFillPC
         {
@@ -367,16 +369,34 @@ namespace Lumina
 
         {
             SCENE_GPU_SCOPE(CL, "Mark Requested Pages");
-            const FSceneImage& Depth = GetNamedImage(ENamedImage::DepthAttachment);
-            FMarkPC Mark;
-            Mark.Pages        = PC.Pages;
-            Mark.Depth        = (uint32)Depth.GetResourceID();
-            Mark.ScreenW      = Depth.GetSizeX();
-            Mark.ScreenH      = Depth.GetSizeY();
-            Mark.Frame        = Virtual.Frame;
-            Mark.MarginTexels = kMarkMarginTexels;
-            DispatchCompute(CL, MarkShader, Mark, RenderUtils::GetGroupCount(Mark.ScreenW, VSM_MARK_GROUP_SIZE),
-                            RenderUtils::GetGroupCount(Mark.ScreenH, VSM_MARK_GROUP_SIZE));
+            const auto Mark = [&](const FSceneImage& Depth, const FMatrix4& ScreenToWorld, const FVector4& CameraPosition)
+            {
+                FMarkPC Args;
+                Args.ScreenToWorld  = ScreenToWorld;
+                Args.CameraPosition = CameraPosition;
+                Args.Pages          = PC.Pages;
+                Args.Depth          = (uint32)Depth.GetResourceID();
+                Args.ScreenW        = Depth.GetSizeX();
+                Args.ScreenH        = Depth.GetSizeY();
+                Args.Frame          = Virtual.Frame;
+                Args.MarginTexels   = kMarkMarginTexels;
+                DispatchCompute(CL, MarkShader, Args, RenderUtils::GetGroupCount(Args.ScreenW, VSM_MARK_GROUP_SIZE),
+                                RenderUtils::GetGroupCount(Args.ScreenH, VSM_MARK_GROUP_SIZE));
+            };
+
+            const FCameraData& Camera = Frame.SceneGlobalData.CameraData;
+            Mark(GetNamedImage(ENamedImage::DepthAttachment), Camera.InverseView * Camera.InverseProjection, Camera.Location);
+
+            // An editor view beside the main one samples the same pages, so its last frame's depth asks for them too.
+            for (const FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
+            {
+                const FSceneView& View = SceneViews[Capture.SceneViewIndex];
+                if (View.bEditorView && View.bEnabled && Capture.bHasLastDepth)
+                {
+                    const FCameraData& Last = Capture.SceneGlobalData.CameraData;
+                    Mark(View.Images[(int)ENamedImage::DepthAttachment], Math::Inverse(Last.PrevViewProjection), Last.Location);
+                }
+            }
             ComputeToCompute(CL);
         }
 

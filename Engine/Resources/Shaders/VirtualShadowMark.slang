@@ -4,6 +4,9 @@
 
 struct FPushConstants
 {
+    // The camera the depth was drawn from, which for an editor view is its last frame's.
+    float4x4                    ScreenToWorld;
+    float4                      CameraPosition;
     GPUSpan<FVirtualShadowPage> Pages;
     FTexture2D                  Depth;
     uint                        ScreenW;
@@ -58,8 +61,9 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     }
 
     const float2 UV       = (float2(DTid.xy) + 0.5) / float2(Pass().ScreenW, Pass().ScreenH);
-    const float3 WorldPos = ReconstructWorldPos(UV, Depth);
-    const float  Distance = length(WorldPos - GetCameraPosition());
+    const float4 World    = mul(Pass().ScreenToWorld, float4(UV * 2.0 - 1.0, Depth, 1.0));
+    const float3 WorldPos = World.xyz / World.w;
+    const float  Distance = length(WorldPos - Pass().CameraPosition.xyz);
     const int    Wanted   = VirtualShadowLevelForDistance(Distance);
     if (Wanted > (int)LightData().SunShadow.LastLevel)
     {

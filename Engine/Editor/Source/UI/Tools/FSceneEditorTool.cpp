@@ -3695,8 +3695,8 @@ namespace Lumina
     void FSceneEditorTool::RegisterSceneEditorActions()
     {
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered = [this] { return bViewportHovered && !CameraState.bWasLooking; };
-        auto SelectionEditable = [this] { return bViewportHovered || bOutlinerActive; };
+        auto Hovered = [this] { return (bViewportHovered || bPaneHovered) && !CameraState.bWasLooking && !bPaneLooking; };
+        auto SelectionEditable = [this] { return bViewportHovered || bPaneHovered || bOutlinerActive; };
 
         RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
             FInputChord{ImGuiKey_W}, [this] { GuizmoOp = ImGuizmo::TRANSLATE; }, Hovered});

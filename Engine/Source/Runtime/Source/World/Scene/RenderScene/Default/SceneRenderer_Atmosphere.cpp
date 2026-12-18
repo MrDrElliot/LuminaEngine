@@ -258,10 +258,21 @@ namespace Lumina
         return Frame.SceneGlobalData;
     }
 
+    bool FDefaultSceneRenderer::IsOrthographicView(const FSceneGlobalData& Globals)
+    {
+        return Globals.CameraData.Projection[3][3] != 0.0f;
+    }
+
+    bool FDefaultSceneRenderer::CurrentViewHasFog() const
+    {
+        // Distance fog means nothing when every ray is parallel, and an overhead view would be fog to its edges.
+        return RenderFrame->Volumetrics.bHasFog && !IsOrthographicView(GetCurrentViewGlobals());
+    }
+
     void FDefaultSceneRenderer::PublishFogGlobals(FSceneGlobalData& Globals) const
     {
         const FFrameData& Frame = *RenderFrame;
-        const bool bHasFog      = Frame.Volumetrics.bHasFog;
+        const bool bHasFog      = Frame.Volumetrics.bHasFog && !IsOrthographicView(Globals);
         const bool bVolumetric  = bHasFog && UsesVolumetricFog();
         const AtmosphereInternal::FFogViewTerms Fog = AtmosphereInternal::MakeFogViewTerms(Frame, *CurrentView, Globals, bCapturingProbe);
 
@@ -373,7 +384,7 @@ namespace Lumina
     void FDefaultSceneRenderer::FroxelInjectPass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame = *RenderFrame;
-        if (!Frame.Volumetrics.bHasFog || !Frame.Volumetrics.bVolumetricFog)
+        if (!CurrentViewHasFog() || !Frame.Volumetrics.bVolumetricFog)
         {
             // Off for a while means whatever the history holds is stale by the time the fog returns.
             CurrentView->bFroxelHistoryValid = false;
@@ -462,7 +473,7 @@ namespace Lumina
     void FDefaultSceneRenderer::FroxelIntegratePass(RHI::FCmdListH CL)
     {
         const FFrameData& Frame = *RenderFrame;
-        if (!Frame.Volumetrics.bHasFog || !Frame.Volumetrics.bVolumetricFog)
+        if (!CurrentViewHasFog() || !Frame.Volumetrics.bVolumetricFog)
         {
             return;
         }
@@ -510,7 +521,7 @@ namespace Lumina
         AtmosphereTerms.FogShaftIndex      = Constants::kIndexNoneU32;
         AtmosphereTerms.FogShaftDepthIndex = Constants::kIndexNoneU32;
 
-        if (!Frame.Volumetrics.bHasFog || Frame.Volumetrics.FarShaftSteps == 0u)
+        if (!CurrentViewHasFog() || Frame.Volumetrics.FarShaftSteps == 0u)
         {
             return;
         }
@@ -570,7 +581,7 @@ namespace Lumina
         AtmosphereTerms.FogScatterIntensity = 0.0f;
 
         const float Intensity = Frame.Volumetrics.ScreenScatterIntensity;
-        if (!Frame.Volumetrics.bHasFog || Intensity <= 0.0f)
+        if (!CurrentViewHasFog() || Intensity <= 0.0f)
         {
             return;
         }
@@ -613,7 +624,7 @@ namespace Lumina
     {
         const FFrameData& Frame = *RenderFrame;
 
-        const bool bFog    = Frame.Volumetrics.bHasFog;
+        const bool bFog    = CurrentViewHasFog();
         const bool bAerial = AtmosphereTerms.AerialInScatterIndex != Constants::kIndexNoneU32;
         const bool bClouds = AtmosphereTerms.CloudScatterIndex != Constants::kIndexNoneU32;
         const bool bGroundFog = AtmosphereTerms.GroundFogIndex != Constants::kIndexNoneU32;

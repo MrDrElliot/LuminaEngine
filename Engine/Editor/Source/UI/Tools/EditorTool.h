@@ -31,6 +31,7 @@ namespace Lumina
     class FProperty;
     class FSceneEditorTool;
     class FUpdateContext;
+    struct SViewportLayoutSettings;
     class IEditorToolContext;
     struct SCameraComponent;
     struct STransformComponent;
@@ -251,6 +252,13 @@ namespace Lumina
         virtual void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize);
         virtual void DrawViewportToolbar(const FUpdateContext& UpdateContext);
 
+        // The extra panes shown beside the main view, or null for a tool that only has the main view.
+        NODISCARD virtual SViewportLayoutSettings* GetViewportLayout() { return nullptr; }
+        virtual void OnViewportLayoutEdited() {}
+
+        // Draws extra pane Index into the current child window, which spans the pane.
+        virtual void DrawViewportPane(const FUpdateContext& UpdateContext, int32 Index) {}
+
         // The panel area the world draws into, narrowed to the movie's aspect while one records so the edges are not cropped.
         static void GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize);
 
@@ -355,6 +363,13 @@ namespace Lumina
         virtual void EndTransaction(FName Name);
         virtual void AbortTransaction();
 
+        // A play world is never transacted, so these report its edits to a tool that wants to carry them elsewhere.
+        virtual void OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) {}
+        virtual void OnPlayEditEnd() {}
+
+        // Hides and locks the cursor to Viewport while it drags a camera, or gives it back.
+        void SetViewportLookCapture(FInputViewport* Viewport, bool bCaptured);
+
         virtual bool AllowsUndoRedo() const { return true; }
         virtual void OnPostUndoRedo() {}
         bool CanUndo() const { return TransactionManager.CanUndo(); }
@@ -392,6 +407,10 @@ namespace Lumina
         bool                                bRestoringTransaction = false;
         bool                                bViewportFocused = false;
         bool                                bViewportHovered = false;
+
+        // An extra viewport pane is under the cursor, or one is flying its camera.
+        bool                                bPaneHovered = false;
+        bool                                bPaneLooking = false;
         bool                                bWorldGridEnabled = true;
 
         // True for the frame on the tool that owns keyboard focus, through Update and its windows, so only its shortcuts fire.

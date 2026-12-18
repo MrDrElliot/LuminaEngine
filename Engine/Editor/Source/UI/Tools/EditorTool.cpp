@@ -2297,22 +2297,21 @@ namespace Lumina
 
     void FEditorTool::BeginEditorLookCapture()
     {
-        if (InputViewport == nullptr)
-        {
-            return;
-        }
-        InputViewport->GetContext().SetMouseMode(EMouseMode::Captured);
-        FInputViewportRegistry::Get().ApplyActiveCursorMode();
-        SyncImGuiInputFlags();
+        SetViewportLookCapture(InputViewport.get(), true);
     }
 
     void FEditorTool::EndEditorLookCapture()
     {
-        if (InputViewport == nullptr)
+        SetViewportLookCapture(InputViewport.get(), false);
+    }
+
+    void FEditorTool::SetViewportLookCapture(FInputViewport* Viewport, bool bCaptured)
+    {
+        if (Viewport == nullptr)
         {
             return;
         }
-        InputViewport->GetContext().SetMouseMode(EMouseMode::Normal);
+        Viewport->GetContext().SetMouseMode(bCaptured ? EMouseMode::Captured : EMouseMode::Normal);
         FInputViewportRegistry::Get().ApplyActiveCursorMode();
         SyncImGuiInputFlags();
     }
@@ -2326,7 +2325,8 @@ namespace Lumina
         }
 
         FEditorGridRequest& Grid = GridWorld->GetEntityRegistry().Ctx().GetOrEmplace<FEditorGridRequest>();
-        Grid.bEnabled = HasEditorCameraControl() && bWorldGridEnabled;
+        Grid.bEnabled    = bWorldGridEnabled;
+        Grid.bInMainView = HasEditorCameraControl();
         if (!Grid.bEnabled)
         {
             return;
@@ -2340,7 +2340,7 @@ namespace Lumina
         Grid.MinorColor   = Settings->MinorLineColor;
         Grid.MajorColor   = Settings->MajorLineColor;
 
-        if (Settings->bShowVerticalAxis)
+        if (Settings->bShowVerticalAxis && Grid.bInMainView)
         {
             GridWorld->GetDebugInterface()->DrawLine(FVector3(0.0f, 0.0f, 0.0f), FVector3(0.0f, Grid.FadeDistance, 0.0f),
                                                      FVector4(0.0f, 1.0f, 0.0f, 1.0f), Settings->VerticalAxisThickness);
@@ -2450,6 +2450,7 @@ namespace Lumina
     {
         if (!CanTransact())
         {
+            OnPlayEditBegin(Entities, STransformComponent::StaticStruct());
             return;
         }
 
@@ -2472,6 +2473,7 @@ namespace Lumina
     {
         if (!CanTransact())
         {
+            OnPlayEditBegin(Entities, ComponentType);
             return;
         }
 
@@ -2559,6 +2561,7 @@ namespace Lumina
     {
         if (!CanTransact())
         {
+            OnPlayEditEnd();
             return;
         }
 

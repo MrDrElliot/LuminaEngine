@@ -310,8 +310,10 @@ namespace Lumina
         for (int32 i = 1; i < SceneViews.Num(); ++i)
         {
             FSceneView& View = SceneViews[i];
-            if (View.bCapturePool && View.Size != FUIntVector2(0u) && ExtractSerial - View.CapturePoolLastUsed > kIdleViewExtracts)
+            const bool bIdlePooled = View.bCapturePool && ExtractSerial - View.CapturePoolLastUsed > kIdleViewExtracts;
+            if (View.Size != FUIntVector2(0u) && (bIdlePooled || View.bReleasePending))
             {
+                View.bReleasePending = false;
                 ReleaseViewImages(View);
                 View.Size        = FUIntVector2(0u);
                 View.DisplaySize = FUIntVector2(0u);

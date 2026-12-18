@@ -80,12 +80,32 @@ namespace Lumina
     int32 FDefaultSceneRenderer::RegisterCaptureView(const FUIntVector2& Size)
     {
         const FUIntVector2 ClampedSize = Math::Max(Size, FUIntVector2(1));
+        int32 Released = -1;
         for (int32 i = 1; i < SceneViews.Num(); ++i)
         {
-            if (!SceneViews[i].bEnabled && !SceneViews[i].bReservedForProbeBake && !SceneViews[i].bCapturePool && SceneViews[i].Size == ClampedSize)
+            FSceneView& View = SceneViews[i];
+            if (View.bEnabled || View.bReservedForProbeBake || View.bCapturePool)
             {
+                continue;
+            }
+            if (View.Size == ClampedSize)
+            {
+                View.bReleasePending = false;
                 return i;
             }
+            if (Released < 0 && View.Size == FUIntVector2(0u))
+            {
+                Released = i;
+            }
+        }
+
+        if (Released >= 0)
+        {
+            FSceneView& View = SceneViews[Released];
+            View.Size        = ClampedSize;
+            View.DisplaySize = ClampedSize;
+            InitViewImages(View);
+            return Released;
         }
 
         if (static_cast<uint32>(SceneViews.Num()) >= MaxSceneViews)
@@ -98,7 +118,7 @@ namespace Lumina
         return Handle;
     }
 
-    bool FDefaultSceneRenderer::SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled)
+    bool FDefaultSceneRenderer::SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, bool bEditorView)
     {
         if (Handle <= 0 || Handle >= SceneViews.Num())
         {
@@ -106,7 +126,18 @@ namespace Lumina
         }
         SceneViews[Handle].PendingViewVolume = View;
         SceneViews[Handle].bEnabled          = bEnabled;
+        SceneViews[Handle].bEditorView       = bEditorView;
         return true;
+    }
+
+    void FDefaultSceneRenderer::ReleaseCaptureView(int32 Handle)
+    {
+        if (Handle <= 0 || Handle >= SceneViews.Num() || SceneViews[Handle].bCapturePool || SceneViews[Handle].bReservedForProbeBake)
+        {
+            return;
+        }
+        SceneViews[Handle].bEnabled        = false;
+        SceneViews[Handle].bReleasePending = true;
     }
 
     int32 FDefaultSceneRenderer::GetCaptureDisplayResourceID(int32 Handle) const
@@ -920,6 +951,12 @@ namespace Lumina
         VisBufferClassifyPass(CL);
         MaterialGBufferPass(CL);
         DeferredLightingPass(CL);
+        #if USING(WITH_EDITOR)
+        if (CurrentView->bEditorView)
+        {
+            PickerResolvePass(CL);
+        }
+        #endif
         if (CaptureHas(ECaptureFeature::Reflections))
         {
             ScreenSpaceReflectionsPass(CL);
@@ -949,6 +986,33 @@ namespace Lumina
             OITResolvePass(CL);
             UnorderedTranslucentPass(CL);
         }
+
+        // A view the editor asked for shows what the scene holds, its particles and world text among it, which a capture component leaves out.
+        if (CurrentCapture == nullptr)
+        {
+            #if USING(WITH_EDITOR)
+            if (CurrentView->bEditorView)
+            {
+                DebugDrawPass(CL);
+            }
+            #endif
+            ParticleRenderPass(CL);
+            #if USING(WITH_EDITOR)
+            if (CurrentView->bEditorView)
+            {
+                SCENE_GPU_SCOPE(CL, "Billboards");
+                BillboardPass(CL);
+            }
+            #endif
+            SpritePass(CL);
+            TextPass(CL);
+            #if USING(WITH_EDITOR)
+            if (CurrentView->bEditorView)
+            {
+                IssuePickerReadback(CL);
+            }
+            #endif
+        }
         if (bPostProcess)
         {
             DepthOfFieldPass(CL);
@@ -972,6 +1036,14 @@ namespace Lumina
             SMAABlendWeightPass(CL);
             SMAANeighborhoodBlendPass(CL);
         }
+
+        #if USING(WITH_EDITOR)
+        if (CurrentView->bEditorView)
+        {
+            EditorGridPass(CL);
+            SelectionOutlinePass(CL);
+        }
+        #endif
     }
 
     void FDefaultSceneRenderer::SwapchainResized(FVector2 NewSize)
@@ -1862,6 +1934,10 @@ namespace Lumina
         const FUIntVector2 Extent        = View.Size;
         const FUIntVector2 DisplayExtent = View.DisplaySize;
 
+        // A view taken over by a new owner, or resized, has no last camera worth reprojecting through.
+        View.bPrevViewProjectionValid = false;
+        View.bCloudHistoryValid       = false;
+        View.bFroxelHistoryValid      = false;
         for (int i = 0; i < (int)ENamedImage::Num; ++i)
         {
             View.Images[i] = NamedImages[i].Borrow();

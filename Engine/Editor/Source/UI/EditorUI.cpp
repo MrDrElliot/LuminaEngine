@@ -141,6 +141,7 @@
 #include "Tools/Debug/ProjectPackagerEditorTool.h"
 #include "Tools/Debug/SettingsEditorTool.h"
 #include "Settings/EditorSettings.h"
+#include <cmath>
 #include "Config/EngineSettings.h"
 #include "Tools/AssetEditors/Animation/AnimationEditorTool.h"
 #include "Tools/AssetEditors/AnimationGraph/AnimationGraphEditorTool.h"
@@ -3084,6 +3085,112 @@ namespace Lumina
         ImGui::EndPopup();
     }
 
+    void FEditorUI::DrawToolMainViewport(const FUpdateContext& UpdateContext, FEditorTool* Tool)
+    {
+        // Null once ReclaimIdleRenderer has freed it out from under a still-drawn tool.
+        IRenderScene* SceneRenderer = Tool->GetWorld()->GetRenderer();
+
+        ImTextureRef ViewportTexture = ImGuiX::ToImTextureRef(RHI::kInvalidHeapSlot);
+        if (SceneRenderer != nullptr)
+        {
+            // ImGui works in physical pixels here, so the content region is already the right unit.
+            ImVec2 ViewportMin;
+            ImVec2 ViewportAvail;
+            FEditorTool::GetViewportImageRect(ViewportMin, ViewportAvail);
+            uint32 RecordingWidth = 0;
+            uint32 RecordingHeight = 0;
+            const bool bRecording = MovieCapture::GetRecordingSize(SceneRenderer, RecordingWidth, RecordingHeight);
+            SceneRenderer->SetPrimaryViewSize(bRecording
+                ? FUIntVector2(RecordingWidth, RecordingHeight)
+                : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y));
+
+            ViewportTexture = ImGuiX::ToImTextureRef(SceneRenderer->GetDisplayResourceID());
+        }
+
+        Tool->bViewportFocused = ImGui::IsWindowFocused();
+        Tool->bViewportHovered = ImGui::IsWindowHovered();
+        Tool->UpdateViewportInput(UpdateContext);
+        Tool->DrawViewport(UpdateContext, ViewportTexture);
+    }
+
+    void FEditorUI::DrawToolViewportContent(const FUpdateContext& UpdateContext, FEditorTool* Tool)
+    {
+        Tool->bPaneHovered = false;
+        Tool->bPaneLooking = false;
+
+        SViewportLayoutSettings* Layout = Tool->GetViewportLayout();
+        const int32 NumPanes = Layout != nullptr ? Math::Min(Layout->Panes.Num(), SViewportLayoutSettings::MaxPanes) : 0;
+        if (NumPanes == 0)
+        {
+            DrawToolMainViewport(UpdateContext, Tool);
+            return;
+        }
+
+        // The panes are child windows, which carry no dock node of their own to hide the tab bar on.
+        if (ImGuiDockNode* DockNode = ImGui::GetWindowDockNode())
+        {
+            DockNode->LocalFlags = ImGuiDockNodeFlags_NoDockingOverMe | ImGuiDockNodeFlags_NoTabBar;
+        }
+
+        constexpr ImGuiWindowFlags PaneFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavInputs;
+
+        const ImVec2 Origin = ImGui::GetCursorScreenPos();
+        const ImVec2 Avail  = ImGui::GetContentRegionAvail();
+        const bool   bRight = Layout->Dock == EViewportPaneDock::Right;
+        const float  Gap    = std::round(4.0f * ImGuiX::GetUIScale());
+        const float  Span   = Math::Max((bRight ? Avail.x : Avail.y) - Gap, 64.0f);
+        const float  Main   = std::floor(Math::Clamp(Layout->MainShare, 0.2f, 0.85f) * Span);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+
+        ImGui::SetCursorScreenPos(Origin);
+        if (ImGui::BeginChild("##MainView", bRight ? ImVec2(Main, Avail.y) : ImVec2(Avail.x, Main), ImGuiChildFlags_None, PaneFlags))
+        {
+            DrawToolMainViewport(UpdateContext, Tool);
+        }
+        ImGui::EndChild();
+
+        const ImVec2 SplitMin = bRight ? ImVec2(Origin.x + Main, Origin.y) : ImVec2(Origin.x, Origin.y + Main);
+        const ImVec2 SplitSize = bRight ? ImVec2(Gap, Avail.y) : ImVec2(Avail.x, Gap);
+        ImGui::SetCursorScreenPos(SplitMin);
+        ImGui::InvisibleButton("##ViewSplit", SplitSize);
+        const bool bSplitHot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (bSplitHot)
+        {
+            ImGui::SetMouseCursor(bRight ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        }
+        if (ImGui::IsItemActive())
+        {
+            const float Along = bRight ? ImGui::GetMousePos().x - Origin.x : ImGui::GetMousePos().y - Origin.y;
+            Layout->MainShare = Math::Clamp(Along / Span, 0.2f, 0.85f);
+        }
+        if (ImGui::IsItemDeactivated())
+        {
+            Tool->OnViewportLayoutEdited();
+        }
+        ImGui::GetWindowDrawList()->AddRectFilled(SplitMin, ImVec2(SplitMin.x + SplitSize.x, SplitMin.y + SplitSize.y),
+            EditorColors::U32(bSplitHot ? EditorColors::Accent() : EditorColors::PanelBg()));
+
+        const ImVec2 PanesMin = bRight ? ImVec2(SplitMin.x + Gap, Origin.y) : ImVec2(Origin.x, SplitMin.y + Gap);
+        const ImVec2 PanesSize = bRight ? ImVec2(Avail.x - Main - Gap, Avail.y) : ImVec2(Avail.x, Avail.y - Main - Gap);
+        const float  Each = std::floor(((bRight ? PanesSize.y : PanesSize.x) - Gap * (float)(NumPanes - 1)) / (float)NumPanes);
+
+        for (int32 Index = 0; Index < NumPanes; ++Index)
+        {
+            const float Offset = (Each + Gap) * Index;
+            ImGui::SetCursorScreenPos(bRight ? ImVec2(PanesMin.x, PanesMin.y + Offset) : ImVec2(PanesMin.x + Offset, PanesMin.y));
+            ImGui::PushID(Index);
+            if (ImGui::BeginChild("##ViewPane", bRight ? ImVec2(PanesSize.x, Each) : ImVec2(Each, PanesSize.y), ImGuiChildFlags_None, PaneFlags))
+            {
+                Tool->DrawViewportPane(UpdateContext, Index);
+            }
+            ImGui::EndChild();
+            ImGui::PopID();
+        }
+
+        ImGui::PopStyleVar();
+    }
+
     void FEditorUI::DrawToolContents(const FUpdateContext& UpdateContext, FEditorTool* Tool)
     {
         LUMINA_PROFILE_SCOPE();
@@ -3350,30 +3457,7 @@ namespace Lumina
                         {
                             ImGui::BringWindowToDisplayFront(ImGui::GetCurrentWindow());
 
-                            // Null once ReclaimIdleRenderer has freed it out from under a still-drawn tool.
-                            IRenderScene* SceneRenderer = Tool->GetWorld()->GetRenderer();
-
-                            ImTextureRef ViewportTexture = ImGuiX::ToImTextureRef(RHI::kInvalidHeapSlot);
-                            if (SceneRenderer != nullptr)
-                            {
-                                // ImGui works in physical pixels here, so the content region is already the right unit.
-                                ImVec2 ViewportMin;
-                                ImVec2 ViewportAvail;
-                                FEditorTool::GetViewportImageRect(ViewportMin, ViewportAvail);
-                                uint32 RecordingWidth = 0;
-                                uint32 RecordingHeight = 0;
-                                const bool bRecording = MovieCapture::GetRecordingSize(SceneRenderer, RecordingWidth, RecordingHeight);
-                                SceneRenderer->SetPrimaryViewSize(bRecording
-                                    ? FUIntVector2(RecordingWidth, RecordingHeight)
-                                    : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y));
-
-                                ViewportTexture = ImGuiX::ToImTextureRef(SceneRenderer->GetDisplayResourceID());
-                            }
-
-                            Tool->bViewportFocused = ImGui::IsWindowFocused();
-                            Tool->bViewportHovered = ImGui::IsWindowHovered();
-                            Tool->UpdateViewportInput(UpdateContext);
-                            Tool->DrawViewport(UpdateContext, ViewportTexture);
+                            DrawToolViewportContent(UpdateContext, Tool);
                         }
 
                         ImGui::End();
@@ -3388,30 +3472,7 @@ namespace Lumina
 
                         if (DrawViewportWindow)
                         {
-                            // Null once ReclaimIdleRenderer has freed it out from under a still-drawn tool.
-                            IRenderScene* SceneRenderer = Tool->GetWorld()->GetRenderer();
-
-                            ImTextureRef ViewportTexture = ImGuiX::ToImTextureRef(RHI::kInvalidHeapSlot);
-                            if (SceneRenderer != nullptr)
-                            {
-                                // ImGui works in physical pixels here, so the content region is already the right unit.
-                                ImVec2 ViewportMin;
-                                ImVec2 ViewportAvail;
-                                FEditorTool::GetViewportImageRect(ViewportMin, ViewportAvail);
-                                uint32 RecordingWidth = 0;
-                                uint32 RecordingHeight = 0;
-                                const bool bRecording = MovieCapture::GetRecordingSize(SceneRenderer, RecordingWidth, RecordingHeight);
-                                SceneRenderer->SetPrimaryViewSize(bRecording
-                                    ? FUIntVector2(RecordingWidth, RecordingHeight)
-                                    : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y));
-
-                                ViewportTexture = ImGuiX::ToImTextureRef(SceneRenderer->GetDisplayResourceID());
-                            }
-
-                            Tool->bViewportFocused = ImGui::IsWindowFocused();
-                            Tool->bViewportHovered = ImGui::IsWindowHovered();
-                            Tool->UpdateViewportInput(UpdateContext);
-                            Tool->DrawViewport(UpdateContext, ViewportTexture);
+                            DrawToolViewportContent(UpdateContext, Tool);
                         }
 
                         ImGui::End();
