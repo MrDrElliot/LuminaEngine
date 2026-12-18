@@ -7,6 +7,7 @@
 #include "Core/Object/ObjectCore.h"
 #include "Log/Log.h"
 #include "Core/Windows/Window.h"
+#include "Platform/Process/PlatformProcess.h"
 #include "LuminaAudioContext.h"
 
 
@@ -50,17 +51,19 @@ namespace Lumina
 		{
 			bool bShouldSuspend = Window->IsWindowMinimized();
 
-			#if !USING(WITH_EDITOR)
-			// PIE previews are separate native windows, so an unfocused primary window is not the app leaving.
 			if (!bShouldSuspend)
 			{
 				const CAudioSettings* Settings = GetDefault<CAudioSettings>();
 				if (Settings != nullptr && Settings->bMuteWhenUnfocused)
 				{
+					#if USING(WITH_EDITOR)
+					// PIE previews and floating panels are separate native windows, so the editor asks about the whole process.
+					bShouldSuspend = !Platform::IsProcessForeground();
+					#else
 					bShouldSuspend = !Windowing::IsNativeWindowFocused(Window->GetWindow());
+					#endif
 				}
 			}
-			#endif
 
 			Audio::Context().SetSuspended(bShouldSuspend);
 		}
