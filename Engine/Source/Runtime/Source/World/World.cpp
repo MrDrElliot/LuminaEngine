@@ -220,6 +220,8 @@ namespace Lumina
         , SystemContext(this)
     {
         DebugInterface.World = this;
+        EditorDebugInterface.World       = this;
+        EditorDebugInterface.bEditorOnly = true;
         ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SInheritedDisabledTag>(), ECS::GetComponentTypeID<SDisabledTag>());
 
         // Made up front, so a query's cached probes of its pools are complete before anything is disabled.
@@ -2440,14 +2442,14 @@ namespace Lumina
         RenderScene->DrawBillboard(ResourceID, Location, Scale);
     }
 
-    FDebugDrawRenderer* CWorld::GetDebugDraw() const
+    FDebugDrawRenderer* CWorld::GetDebugDraw(bool bEditorOnly) const
     {
         if (IsSuspended() || RenderScene == nullptr)
         {
             return nullptr;
         }
 
-        return RenderScene->GetDebugDraw();
+        return RenderScene->GetDebugDraw(bEditorOnly);
     }
 
     EUpdateStage CWorld::GetUpdateStage() const

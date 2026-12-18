@@ -395,7 +395,7 @@ namespace Lumina
 
     void FSceneEditorTool::DrawPlacementAdjustment(const FViewportHit& Hit) const
     {
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetEditorDebugInterface();
 
         // Sized from the mesh's footprint so the ring sits just outside it, with a floor for things too small to see.
         const CMesh*   Mesh     = Cast<CMesh>(PlacementPreviewAsset);
@@ -4050,7 +4050,7 @@ namespace Lumina
         FComponentVisualizerContext Context(VisualizerInteraction, this);
         Context.World = GetObservedWorld();
         Context.Registry = &Registry;
-        Context.PDI = GetObservedWorld() != nullptr ? GetObservedWorld()->GetDebugInterface() : nullptr;
+        Context.PDI = GetObservedWorld() != nullptr ? GetObservedWorld()->GetEditorDebugInterface() : nullptr;
         Context.DrawList = ImGui::GetWindowDrawList();
         Context.View.SetFromCamera(Camera, ViewportOrigin, ViewportSize);
         Context.bViewportHovered = bViewportHovered;
@@ -4148,7 +4148,7 @@ namespace Lumina
             {
                 if (Binding.Storage->Contains(Entity))
                 {
-                    Binding.Visualizer->Draw(World->GetDebugInterface(), Registry, Entity);
+                    Binding.Visualizer->Draw(World->GetEditorDebugInterface(), Registry, Entity);
                 }
             }
         }, 32);

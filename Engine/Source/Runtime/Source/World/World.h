@@ -768,11 +768,13 @@ namespace Lumina
         //~ Debug drawing, where the drawing calls themselves live on GetDebug.
 
         NODISCARD FWorldDebugInterface* GetDebugInterface() { return &DebugInterface; }
+        // For editor marks such as selection visualizers, which a game view leaves out.
+        NODISCARD FWorldDebugInterface* GetEditorDebugInterface() { return &EditorDebugInterface; }
 
         void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale);
 
         // Where this frame's debug drawing goes, or null when the world has no renderer or is suspended.
-        FDebugDrawRenderer* GetDebugDraw() const;
+        FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly = false) const;
 
         //~ Settings and scene folders.
 
@@ -936,6 +938,7 @@ namespace Lumina
 
         // Bound under World.Debug, with its World pointing back here.
         FWorldDebugInterface                DebugInterface;
+        FWorldDebugInterface                EditorDebugInterface;
 
         //~ Context, time and throttling.
 

@@ -338,7 +338,7 @@ namespace Lumina
         Options.JointDistance  = EditorToolInternal::CVarSkeletonJointDist.GetValue();
         Options.ShapeDistance  = EditorToolInternal::CVarSkeletonShapeDist.GetValue();
 
-        SkeletonDebugDraw::DrawWorldSkeletons(World.Get(), World->GetDebugInterface(), Options);
+        SkeletonDebugDraw::DrawWorldSkeletons(World.Get(), World->GetEditorDebugInterface(), Options);
     }
 
     void FEditorTool::DrawSkeletonNameLabels(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
@@ -2342,7 +2342,7 @@ namespace Lumina
 
         if (Settings->bShowVerticalAxis && Grid.bInMainView)
         {
-            GridWorld->GetDebugInterface()->DrawLine(FVector3(0.0f, 0.0f, 0.0f), FVector3(0.0f, Grid.FadeDistance, 0.0f),
+            GridWorld->GetEditorDebugInterface()->DrawLine(FVector3(0.0f, 0.0f, 0.0f), FVector3(0.0f, Grid.FadeDistance, 0.0f),
                                                      FVector4(0.0f, 1.0f, 0.0f, 1.0f), Settings->VerticalAxisThickness);
         }
     }
@@ -2706,7 +2706,7 @@ namespace Lumina
         }
 
         const FVector4 Color(0.35f, 0.85f, 1.0f, 1.0f);
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetEditorDebugInterface();
         Draw->DrawCircle(Hit.Location, Hit.Normal, 0.25f, Color, 2.0f, false);
         Draw->DrawArrow(Hit.Location, Hit.Normal, 0.4f, Color, 2.0f, false, 0.0f, 0.08f);
     }

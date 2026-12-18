@@ -616,6 +616,7 @@ namespace Lumina
             struct FPrimitives
             {
                 FDebugDrawRenderer::FFrame       DebugDraw;
+                FDebugDrawRenderer::FFrame       EditorDebugDraw;
                 TVector<FBillboardInstance>      BillboardInstances;
                 float                            DecalWorldTime = 0.0f;
                 TVector<FDecalBatch>             DecalBatches;
@@ -1018,8 +1019,8 @@ namespace Lumina
 
         void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) override;
 
-        FDebugDrawRenderer* GetDebugDraw() override { return &DebugDraw; }
-        void BeginDebugDraw() override { DebugDraw.BeginFrame(); }
+        FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly) override { return bEditorOnly ? &EditorDebugDraw : &DebugDraw; }
+        void BeginDebugDraw() override { DebugDraw.BeginFrame(); EditorDebugDraw.BeginFrame(); }
 
         RHI::FGPUAllocation GetPreSkinnedVerticesBuffer() const { return PreSkinnedVerticesBuffer; }
         const FSceneImage& GetNamedImage(ENamedImage Image) const { return CurrentView ? CurrentView->Images[(int)Image] : NamedImages[(int)Image]; }
@@ -1431,6 +1432,7 @@ namespace Lumina
         void PrefilterEnvMapPass(RHI::FCmdListH CL);
         void DispatchPrefilterMips(RHI::FCmdListH CL, const FSceneImage& Source, const FSceneImage& Target, uint32 DstLayerOffset);
         void DebugDrawPass(RHI::FCmdListH CL);
+        void DrawDebugFrame(RHI::FCmdListH CL, const FDebugDrawRenderer::FFrame& Debug);
         void DepthOfFieldPass(RHI::FCmdListH CL);
         void BloomPass(RHI::FCmdListH CL);
         // Levels of a half resolution chain worth blurring, which stops before the mips get too small to filter.
@@ -2961,6 +2963,8 @@ namespace Lumina
         TVector<FThreadLocalDrawData>           ThreadLocalStorage;
 
         FDebugDrawRenderer                      DebugDraw;
+        // Drawn only by views that show editor overlays, so a selection's marks stay out of the game view.
+        FDebugDrawRenderer                      EditorDebugDraw;
 
         Jobs::FLatch                            ExtractLatch{0};
         Jobs::FTaskEvent                        LightsReady;

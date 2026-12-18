@@ -103,6 +103,7 @@ namespace Lumina
 
         // Hides the grid, billboards, AABBs and gizmos so the viewport shows what a runtime camera would.
         void ToggleGameViewMode();
+        void SetGameViewMode(bool bEnabled);
 
         // Swaps in a transient world holding the shadow range demo, discarding whatever world was open.
         void OpenShadowRangeDemo();
@@ -429,7 +430,6 @@ namespace Lumina
 
         bool                                    bDrawEntityDebugInfo = false;
         bool                                    bGameViewMode = false;
-        bool                                    bSavedShowComponentVisualizers = true;
 
         bool                                    bVertexSnapAnchorValid = false;
         bool                                    bVertexSnapApplied = false;

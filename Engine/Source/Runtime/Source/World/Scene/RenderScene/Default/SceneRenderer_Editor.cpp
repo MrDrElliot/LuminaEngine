@@ -234,7 +234,7 @@ namespace Lumina
     void FDefaultSceneRenderer::SelectionOutlinePass(RHI::FCmdListH CL)
     {
         const TVector<uint32>& SelectionBits = RenderFrame->Extracts.SelectionBits;
-        if (SelectionBits.IsEmpty() || !CurrentView->Output.IsValid())
+        if (SelectionBits.IsEmpty() || !ShowsEditorOverlays() || !CurrentView->Output.IsValid())
         {
             return;
         }

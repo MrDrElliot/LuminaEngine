@@ -173,6 +173,7 @@ namespace Lumina
         Frame.Lighting.AtlasTiles = ShadowAtlas.GetAllocatedTiles();
 
         DebugDraw.Snapshot(Frame.SceneGlobalData.DeltaTime, Frame.Primitives.DebugDraw);
+        EditorDebugDraw.Snapshot(Frame.SceneGlobalData.DeltaTime, Frame.Primitives.EditorDebugDraw);
         ExtractDebugText(Frame);
 
         // After every task, since it also expires escaped pointers; sound because no world simulates while extract runs, so no write lands between the epoch reads and here.
@@ -974,6 +975,7 @@ namespace Lumina
         FFrameData& Frame = *ExtractFrame;
 
         Frame.Primitives.DebugDraw.Reset();
+        Frame.Primitives.EditorDebugDraw.Reset();
         Frame.Views.CullViews.Reset();
         Frame.Views.CaptureViews.Reset();
         Frame.Views.CaptureLODViews.Reset();

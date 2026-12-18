@@ -97,7 +97,8 @@ namespace Lumina
         // ResourceID is the global-heap slot of the billboard texture, as CTexture::GetResourceID returns it.
         virtual void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) {}
 
-        virtual FDebugDrawRenderer* GetDebugDraw() { return nullptr; }
+        // The editor-only one is drawn just by views that show editor overlays.
+        virtual FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly = false) { return nullptr; }
 
         virtual void BeginDebugDraw() {}
 

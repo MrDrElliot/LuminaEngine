@@ -32,6 +32,7 @@ namespace Lumina
     struct RUNTIME_API FWorldDebugInterface
     {
         CWorld* World = nullptr;
+        bool    bEditorOnly = false;
 
         // Where draws land this frame, or null when nothing would draw, for producers that write many instances at once.
         NODISCARD FDebugDrawRenderer* GetRenderer() const;

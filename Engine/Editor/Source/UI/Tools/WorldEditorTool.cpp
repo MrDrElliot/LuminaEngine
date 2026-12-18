@@ -1037,19 +1037,13 @@ namespace Lumina
 
     void FWorldEditorTool::ToggleGameViewMode()
     {
-        // The renderer hides the grid and icons from the main view alone, so editor views beside it keep them.
-        if (!bGameViewMode)
-        {
-            bSavedShowComponentVisualizers = bShowComponentVisualizers;
-            bShowComponentVisualizers = false;
-            bGameViewMode = true;
-        }
-        else
-        {
-            bShowComponentVisualizers = bSavedShowComponentVisualizers;
-            bGameViewMode = false;
-        }
+        SetGameViewMode(!bGameViewMode);
+    }
 
+    void FWorldEditorTool::SetGameViewMode(bool bEnabled)
+    {
+        // The renderer leaves the grid, icons, outline and editor debug marks out of the main view alone, so editor views beside it keep them.
+        bGameViewMode = bEnabled;
         if (World != nullptr && World->GetRenderer() != nullptr)
         {
             World->GetRenderSettings().bHideEditorOverlays = bGameViewMode;
@@ -1291,8 +1285,8 @@ namespace Lumina
 
         Scene->AddForceAtTarget(GrabbedTarget, Acceleration * BodyMass, AttachPoint);
 
-        World->GetDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
-        World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
+        World->GetEditorDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
+        World->GetEditorDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
     }
 
     FModeGizmoSettings FWorldEditorTool::GetModeGizmoSettings() const
@@ -4022,7 +4016,6 @@ namespace Lumina
             }
 
             bGamePreviewRunning = true;
-            bGameViewMode = true; // default to a clean game view on play; toggle off to see editor/debug overlays
             PropertyTables.Reset();
             SelectedEntities.Reset();
             LastSelectedEntity = ECS::NullEntity;
@@ -4071,6 +4064,7 @@ namespace Lumina
             RebindToWorld(PIEWorld);
             EnterActiveMode();
             EditorEntity = ECS::NullEntity;
+            SetGameViewMode(true);
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
@@ -4113,7 +4107,6 @@ namespace Lumina
             bDetailsDirty = true;
             World->SetPaused(true);
             bGamePreviewRunning = false;
-            bGameViewMode = false; // back to the editor view on stop
 
             // Hand input back to the editor on stop.
             FInputViewportRegistry::Get().SetGameInputFocused(false);
@@ -4147,6 +4140,7 @@ namespace Lumina
             }
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
+            SetGameViewMode(false);
 
             ProxyWorld = nullptr;
 

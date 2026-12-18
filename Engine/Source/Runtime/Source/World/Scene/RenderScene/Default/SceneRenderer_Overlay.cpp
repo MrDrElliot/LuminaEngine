@@ -608,8 +608,16 @@ namespace Lumina
 
     void FDefaultSceneRenderer::DebugDrawPass(RHI::FCmdListH CL)
     {
+        DrawDebugFrame(CL, RenderFrame->Primitives.DebugDraw);
+        if (ShowsEditorOverlays())
+        {
+            DrawDebugFrame(CL, RenderFrame->Primitives.EditorDebugDraw);
+        }
+    }
+
+    void FDefaultSceneRenderer::DrawDebugFrame(RHI::FCmdListH CL, const FDebugDrawRenderer::FFrame& Debug)
+    {
         using FDebug = FDebugDrawRenderer;
-        const FDebug::FFrame& Debug = RenderFrame->Primitives.DebugDraw;
         if (!Debug.HasGeometry())
         {
             return;
