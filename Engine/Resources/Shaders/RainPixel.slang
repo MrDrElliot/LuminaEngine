@@ -1,4 +1,5 @@
 #include "Includes/RainCommon.slang"
+#include "Includes/Fog.slang"
 
 // Light a drop sends back from its middle, with the rim's Fresnel reflection making up the rest.
 static const float kCoreLight   = 0.7;
@@ -75,6 +76,8 @@ float4 PixelMain(FRainVertexOutput In) : SV_Target0
         Soft = saturate((LinearizeSceneDepth(SceneRaw) - In.ViewDepth) / RainArgs().SoftFadeDistance);
     }
 
-    const float Alpha = saturate(In.Alpha * Shape * Soft);
-    return float4(Radiance * Alpha, Alpha);
+    // Drawn after the fog composite, so distant rain fades into the fog instead of standing out against it.
+    const float4 Fog   = Fog_EvaluateAtPixel(In.Position.xy, In.ViewDepth);
+    const float  Alpha = saturate(In.Alpha * Shape * Soft);
+    return float4((Radiance * Fog.a + Fog.rgb) * Alpha, Alpha);
 }

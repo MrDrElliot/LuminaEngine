@@ -1,4 +1,5 @@
 #include "Includes/ParticleSpriteCommon.slang"
+#include "Includes/Fog.slang"
 
 // Particle material pixel template; sprites are unlit, so Emissive is the color and Opacity the coverage.
 
@@ -43,6 +44,11 @@ float4 FragmentMain(FParticleMaterialVertexOutput Input) : SV_Target0
     float  Alpha = saturate(Material.Opacity) * ParticleSoftFade(Input.Position);
     float3 Color = Material.Emissive;
 
+    // Drawn after the fog composite, so each sprite fades into the fog by itself, as translucent surfaces do.
+    const float4 FogTerm = Fog_EvaluateForTranslucent(ViewPosition, Input.Position.xy);
+    const bool   bAdditive = (GetMaterialFlags(MaterialIndex) & MatFlag_Additive) != 0u;
+    Color = Color * FogTerm.a + (bAdditive ? float3(0.0) : FogTerm.rgb);
+
 #ifdef MASKED
 
     if (Alpha < GetMaterialOpacityClip(MaterialIndex))
@@ -54,7 +60,7 @@ float4 FragmentMain(FParticleMaterialVertexOutput Input) : SV_Target0
 #elif defined(MODULATE)
 
     // Blended as DstColor * Src, so opacity has to fade the color toward the multiplicative identity.
-    return float4(lerp(float3(1.0, 1.0, 1.0), Color, Alpha), 1.0);
+    return float4(lerp(float3(1.0, 1.0, 1.0), Material.Emissive, Alpha * FogTerm.a), 1.0);
 
 #else
 

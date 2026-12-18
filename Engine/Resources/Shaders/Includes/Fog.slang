@@ -380,3 +380,11 @@ float4 Fog_EvaluateForTranslucent(float3 ViewPos, float2 PixelPos)
 
     return Fog_EvaluateAtPoint(CamPos, RayDir, ViewDist, ZPerT, ScreenUV);
 }
+
+// The same for a pixel known only by its linear view depth, as screen-facing sprites are.
+float4 Fog_EvaluateAtPixel(float2 PixelPos, float ViewDepth)
+{
+    const float2 UV  = PixelPos / float2(Scene().ScreenSize.xy);
+    const float3 Ray = ReconstructViewPos(UV, 0.5, GetInverseCameraProjection());
+    return Fog_EvaluateForTranslucent(Ray * (ViewDepth / max(Ray.z, 1e-6)), PixelPos);
+}
