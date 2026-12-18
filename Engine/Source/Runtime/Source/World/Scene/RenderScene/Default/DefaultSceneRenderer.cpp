@@ -899,9 +899,18 @@ namespace Lumina
         // This view's own depth, since the sky pass discards wherever that depth holds geometry.
         Globals.SceneDepthIndex = (uint32)CurrentView->Images[(int)ENamedImage::DepthAttachment].GetResourceID();
 
-        // The far shadow mask and indirect diffuse are traced from the primary camera's depth, which no other view shares.
+        // Every screen-space term is traced from the primary camera's depth, so another view would stamp the primary's image onto its own.
+        Globals.GTAOSettings.AOTextureIndex       = Constants::kIndexNoneU32;
         Globals.GTAOSettings.SunShadowMaskIndex   = Constants::kIndexNoneU32;
+        Globals.GTAOSettings.SkyOcclusionIndex    = Constants::kIndexNoneU32;
         Globals.GTAOSettings.IndirectDiffuseIndex = Constants::kIndexNoneU32;
+
+        // This view writes its own extension targets, so lighting has to read those and not the primary's.
+        if (Globals.GBufferEIndex != Constants::kIndexNoneU32)
+        {
+            Globals.GBufferEIndex = (uint32)CurrentView->Images[(int)ENamedImage::GBufferE].GetResourceID();
+            Globals.GBufferFIndex = (uint32)CurrentView->Images[(int)ENamedImage::GBufferF].GetResourceID();
+        }
 
         PublishFogGlobals(Globals);
         PublishWeatherGlobals(Globals);
