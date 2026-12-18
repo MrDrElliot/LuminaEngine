@@ -407,6 +407,8 @@ namespace Lumina
         bool                                bRestoringTransaction = false;
         bool                                bViewportFocused = false;
         bool                                bViewportHovered = false;
+        // The size the main view last asked the renderer for, held while a drag moves the panel.
+        FUIntVector2                        RequestedViewportSize = FUIntVector2(0u);
 
         // An extra viewport pane is under the cursor, or one is flying its camera.
         bool                                bPaneHovered = false;

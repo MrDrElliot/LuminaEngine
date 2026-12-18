@@ -259,6 +259,9 @@ namespace Lumina
             const IRenderScene*         CaptureRenderer = nullptr;
             int32                       CaptureHandle = -1;
             FUIntVector2                CaptureSize = FUIntVector2(0u);
+            // The size the pane last asked for and when it changed, so a drag reallocates once it ends.
+            FUIntVector2                WantedSize = FUIntVector2(0u);
+            double                      WantedSinceSeconds = 0.0;
             FVector3                    Position = FVector3(0.0f);
             float                       Yaw = 0.0f;
             float                       Pitch = 0.0f;
@@ -290,7 +293,7 @@ namespace Lumina
         void PlaceViewportPaneCamera(FViewportPaneState& Pane);
         void TickViewportPaneCamera(FViewportPaneState& Pane, EViewportPaneKind Kind, bool bHovered, const ImVec2& Size);
         bool BuildViewportPaneView(const FViewportPaneState& Pane, EViewportPaneKind Kind, float Aspect, FViewVolume& OutView) const;
-        ECS::FEntity PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local) const;
+        ECS::FEntity PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local, const ImVec2& Size) const;
         void DrawViewportPaneSelection(const FViewVolume& View, const ImVec2& Origin, const ImVec2& Size) const;
         // Returns the header's lower right corner, inside which a click belongs to its widgets.
         ImVec2 DrawViewportPaneHeader(int32 Index, SViewportLayoutSettings& Layout, bool bPlaying);

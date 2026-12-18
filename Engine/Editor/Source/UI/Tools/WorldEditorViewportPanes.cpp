@@ -33,6 +33,13 @@ namespace Lumina
     {
         constexpr float kPaneFieldOfView   = 60.0f;
         constexpr float kPaneOrthoDistance = 500.0f;
+        constexpr double kPaneResizeSettleSeconds = 0.25;
+
+        // A pane's image keeps its size through a resize drag and is stretched over the pane, so a point in the pane maps to its texel by scale.
+        ImVec2 PaneToCaptureTexel(const FUIntVector2& CaptureSize, const ImVec2& Local, const ImVec2& Size)
+        {
+            return ImVec2(Local.x * float(CaptureSize.x) / Math::Max(Size.x, 1.0f), Local.y * float(CaptureSize.y) / Math::Max(Size.y, 1.0f));
+        }
         constexpr float kPaneOrthoFar      = 4000.0f;
         constexpr float kPaneClickSlop     = 4.0f;
         constexpr float kPanePitchLimit    = 1.55f;
@@ -349,14 +356,15 @@ namespace Lumina
         }
     }
 
-    ECS::FEntity FWorldEditorTool::PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local) const
+    ECS::FEntity FWorldEditorTool::PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local, const ImVec2& Size) const
     {
         const IRenderScene* Renderer = GetViewportPaneRenderer(Pane);
         if (Renderer == nullptr || Local.x < 0.0f || Local.y < 0.0f)
         {
             return ECS::NullEntity;
         }
-        const ECS::FEntity Hit = Renderer->GetEntityAtPixel(static_cast<uint32>(Local.x), static_cast<uint32>(Local.y), Pane.CaptureHandle);
+        const ImVec2 Texel = PaneToCaptureTexel(Pane.CaptureSize, Local, Size);
+        const ECS::FEntity Hit = Renderer->GetEntityAtPixel(static_cast<uint32>(Texel.x), static_cast<uint32>(Texel.y), Pane.CaptureHandle);
         return WorldEditorToolInternal::ResolveSelectionRootForViewportPick(World->GetEntityRegistry(), Hit);
     }
 
@@ -510,8 +518,15 @@ namespace Lumina
         const FUIntVector2 CaptureSize(static_cast<uint32>(Size.x), static_cast<uint32>(Size.y));
         if (Renderer != nullptr && bHasView)
         {
-            // A new world or renderer owns none of the old handles, and a new size needs new images.
-            const bool bStale = Pane.CaptureRenderer != Renderer || Pane.CaptureSize != CaptureSize || Pane.CaptureHandle <= 0;
+            if (CaptureSize != Pane.WantedSize)
+            {
+                Pane.WantedSize         = CaptureSize;
+                Pane.WantedSinceSeconds = ImGui::GetTime();
+            }
+
+            // Each new size is a full set of images, so a drag keeps the old ones stretched and reallocates once it settles.
+            const bool bSettled = ImGui::GetTime() - Pane.WantedSinceSeconds >= kPaneResizeSettleSeconds && !ImGui::IsMouseDown(ImGuiMouseButton_Left);
+            const bool bStale   = Pane.CaptureRenderer != Renderer || Pane.CaptureHandle <= 0 || (Pane.CaptureSize != CaptureSize && bSettled);
             if (bStale)
             {
                 ReleaseViewportPaneCapture(Pane);
@@ -567,7 +582,8 @@ namespace Lumina
             {
                 if (IRenderScene* Renderer = GetViewportPaneRenderer(Pane))
                 {
-                    Renderer->SetPickerCursor(static_cast<uint32>(Mouse.x - Origin.x), static_cast<uint32>(Mouse.y - Origin.y), true, Pane.CaptureHandle);
+                    const ImVec2 Texel = PaneToCaptureTexel(Pane.CaptureSize, ImVec2(Mouse.x - Origin.x, Mouse.y - Origin.y), Size);
+                    Renderer->SetPickerCursor(static_cast<uint32>(Texel.x), static_cast<uint32>(Texel.y), true, Pane.CaptureHandle);
                 }
             }
 
@@ -583,7 +599,7 @@ namespace Lumina
                 const float Travel = Math::Length(FVector2(Mouse.x - Pane.PressPosition.x, Mouse.y - Pane.PressPosition.y));
                 if (Travel <= kPaneClickSlop && !bGizmoOwnsMouse)
                 {
-                    const ECS::FEntity Picked = PickInViewportPane(Pane, ImVec2(Mouse.x - Origin.x, Mouse.y - Origin.y));
+                    const ECS::FEntity Picked = PickInViewportPane(Pane, ImVec2(Mouse.x - Origin.x, Mouse.y - Origin.y), Size);
                     if (ImGui::GetIO().KeyCtrl)
                     {
                         if (Picked != ECS::NullEntity)
@@ -605,7 +621,7 @@ namespace Lumina
             if (Pane.bContextMenuPending)
             {
                 Pane.bContextMenuPending = false;
-                const ECS::FEntity Picked = PickInViewportPane(Pane, ImVec2(Pane.RightPressPosition.x - Origin.x, Pane.RightPressPosition.y - Origin.y));
+                const ECS::FEntity Picked = PickInViewportPane(Pane, ImVec2(Pane.RightPressPosition.x - Origin.x, Pane.RightPressPosition.y - Origin.y), Size);
                 if (Picked != ECS::NullEntity && !IsEntitySelected(Picked))
                 {
                     SetSingleSelectedEntity(Picked);

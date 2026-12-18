@@ -2986,7 +2986,7 @@ namespace Lumina
         FUIntVector2                            PendingPrimarySize = FUIntVector2(0);
         bool                                    bHasPendingPrimarySize = false;
         FUIntVector2                            LastRequestedPrimarySize = FUIntVector2(0);
-        uint32                                  PrimarySizeStableFrames = 0;
+        double                                  PrimarySizeChangedSeconds = 0.0;
 
 #if USING(WITH_EDITOR)
         // One past the frames in flight plus one, so the newest landed copy is never the one this frame rewrites.

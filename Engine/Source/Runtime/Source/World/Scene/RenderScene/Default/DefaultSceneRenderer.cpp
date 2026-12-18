@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
 #include "FileSystem/FileSystem.h"
+#include "Platform/Time/PlatformTime.h"
 #include "Renderer/SMAA/AreaTex.h"
 #include "Renderer/SMAA/SearchTex.h"
 #include "Renderer/LTC/LTCTables.h"
@@ -1067,7 +1068,7 @@ namespace Lumina
         bHasPendingPrimarySize = true;
     }
 
-    // Quantized with hysteresis while the panel is moving, since each apply is a full image realloc, then exact once it settles.
+    // Each apply is a full image realloc, so a moving panel keeps the last size stretched over it and applies the exact one once it settles.
     void FDefaultSceneRenderer::SetPrimaryViewSize(const FUIntVector2& SizePixels)
     {
         bPrimaryTracksSwapchain = false;
@@ -1077,58 +1078,26 @@ namespace Lumina
             return;
         }
 
-        constexpr uint32 kViewSizeGranularity = 128;
-        constexpr uint32 kShrinkDeadBand      = 2 * kViewSizeGranularity;
-        constexpr uint32 kSettleFrames        = 8;
+        // Timed rather than counted, since a fast editor runs through a frame count between two steps of one drag.
+        constexpr double kSettleSeconds = 0.25;
 
+        const double Now = PlatformTime::Seconds();
         const FUIntVector2 Exact(Math::Max(SizePixels.x, 1u), Math::Max(SizePixels.y, 1u));
-        if (Exact == LastRequestedPrimarySize)
+        if (Exact != LastRequestedPrimarySize)
         {
-            PrimarySizeStableFrames = Math::Min(PrimarySizeStableFrames + 1u, kSettleFrames);
-        }
-        else
-        {
-            LastRequestedPrimarySize = Exact;
-            PrimarySizeStableFrames  = 0;
+            LastRequestedPrimarySize  = Exact;
+            PrimarySizeChangedSeconds = Now;
         }
 
-        // The panel blits the whole image, so any slack would resample the scene and the UI text with it.
-        if (PrimarySizeStableFrames == kSettleFrames)
-        {
-            if (Exact != SceneViews[0].DisplaySize)
-            {
-                PendingPrimarySize     = Exact;
-                bHasPendingPrimarySize = true;
-            }
-            return;
-        }
-
-        auto RoundUp = [](uint32 V)
-        {
-            const uint32 Clamped = Math::Max(V, 1u);
-            return ((Clamped + kViewSizeGranularity - 1u) / kViewSizeGranularity) * kViewSizeGranularity;
-        };
-
-        const FUIntVector2 Wanted(RoundUp(SizePixels.x), RoundUp(SizePixels.y));
+        // A view that was never sized has nothing worth stretching, so it takes the size at once.
         const FUIntVector2 Current = SceneViews[0].DisplaySize;
-
-        auto Pick = [](uint32 WantedAxis, uint32 CurrentAxis)
+        const bool bUnsized = Current.x <= 1u || Current.y <= 1u;
+        if ((Now - PrimarySizeChangedSeconds >= kSettleSeconds || bUnsized) && Exact != Current)
         {
-            const bool bGrow   = WantedAxis > CurrentAxis;
-            const bool bShrink = WantedAxis + kShrinkDeadBand <= CurrentAxis;
-            return (bGrow || bShrink) ? WantedAxis : CurrentAxis;
-        };
-
-        const FUIntVector2 Target(Pick(Wanted.x, Current.x), Pick(Wanted.y, Current.y));
-        if (Target == Current)
-        {
-            bHasPendingPrimarySize = false;
-            return;
+            // Resizing here would drop the last good frame of a world that cannot repaint; Extract applies it.
+            PendingPrimarySize     = Exact;
+            bHasPendingPrimarySize = true;
         }
-
-        // Resizing here would drop the last good frame of a world that cannot repaint; Extract applies it.
-        PendingPrimarySize     = Target;
-        bHasPendingPrimarySize = true;
     }
 
     void FDefaultSceneRenderer::ApplyPendingPrimarySize()

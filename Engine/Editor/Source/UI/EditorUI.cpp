@@ -3100,9 +3100,14 @@ namespace Lumina
             uint32 RecordingWidth = 0;
             uint32 RecordingHeight = 0;
             const bool bRecording = MovieCapture::GetRecordingSize(SceneRenderer, RecordingWidth, RecordingHeight);
-            SceneRenderer->SetPrimaryViewSize(bRecording
-                ? FUIntVector2(RecordingWidth, RecordingHeight)
-                : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y));
+            const FUIntVector2 Wanted = bRecording ? FUIntVector2(RecordingWidth, RecordingHeight) : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y);
+
+            // Each new size is a full set of images, so a drag keeps the old ones stretched and asks once the button comes up.
+            if (bRecording || Tool->RequestedViewportSize == FUIntVector2(0u) || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            {
+                Tool->RequestedViewportSize = Wanted;
+            }
+            SceneRenderer->SetPrimaryViewSize(Tool->RequestedViewportSize);
 
             ViewportTexture = ImGuiX::ToImTextureRef(SceneRenderer->GetDisplayResourceID());
         }
