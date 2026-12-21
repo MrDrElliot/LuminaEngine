@@ -306,7 +306,7 @@ namespace Lumina
         // On any failure, give each output pin a zero local so the host shader still compiles.
         auto EmitNeutralOutputs = [&]()
         {
-            const FString Prefix = Compiler.GetCurrentInlinePrefix() + "MF" + Format("{}", GetNodeID()) + "_";
+            const FString Prefix = Compiler.GetCurrentInlinePrefix() + "MF" + Format("{}", GetCodegenIndex()) + "_";
             for (int32 j = 0; j < FunctionOutputPins.Num(); ++j)
             {
                 FMaterialOutput* OutPin = FunctionOutputPins[j];
@@ -342,7 +342,7 @@ namespace Lumina
         }
 
         // Per-call variable prefix, composed with any enclosing call's prefix so nesting never collides.
-        const FString CallPrefix = Compiler.GetCurrentInlinePrefix() + "MF" + Format("{}", GetNodeID()) + "_";
+        const FString CallPrefix = Compiler.GetCurrentInlinePrefix() + "MF" + Format("{}", GetCodegenIndex()) + "_";
         Compiler.PushInlinePrefix(CallPrefix);
         const int32 FirstBodyError   = Compiler.GetErrors().Num();
         const int32 FirstBodyWarning = Compiler.GetWarnings().Num();

@@ -36,7 +36,7 @@ namespace Lumina
         constexpr const char* kMaterialShaderDirectory = "/Engine/Resources/Shaders/MaterialShader/";
 
         // Folded into every material artifact key, so bumping it orphans entries whose layout or codegen no longer matches.
-        constexpr uint64 kMaterialArtifactVersion = 1;
+        constexpr uint64 kMaterialArtifactVersion = 2;
 
         // Stage count, then per stage its id, word count and words.
         TVector<uint8> PackStageBlobs(const TVector<SMaterialStageBlob>& Blobs)

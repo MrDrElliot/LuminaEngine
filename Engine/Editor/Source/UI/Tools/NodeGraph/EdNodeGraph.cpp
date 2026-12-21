@@ -534,7 +534,8 @@ namespace Lumina
         }
 
         InNode->PinHashName = FString(InNode->GetNodeDisplayName()) + "_" + Format("{}", NodeID);
-        InNode->FullName = SanitizeNodeIdentifier(InNode->PinHashName);
+        InNode->CodegenIndex = NextCodegenIndex++;
+        InNode->FullName = SanitizeNodeIdentifier(FString(InNode->GetNodeDisplayName()) + "_" + Format("{}", InNode->CodegenIndex));
         InNode->NodeID = NodeID;
         InNode->OwningGraph = this;
 

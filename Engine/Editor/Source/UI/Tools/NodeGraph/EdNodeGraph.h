@@ -576,6 +576,9 @@ namespace Lumina
 
         // Set each frame by an asset editor's debug overlay; default is "off".
         FGraphDebugContext DebugContext;
+
+        // Names emitted code by add order, so two graphs built the same way compile to the same source and share caches.
+        uint32 NextCodegenIndex = 0;
     };
     
     

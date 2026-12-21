@@ -462,7 +462,7 @@ namespace Lumina
     void CMaterialExpression_CustomSlang::GenerateDefinition(FMaterialCompiler& Compiler)
     {
         // Compose with any enclosing material-function inline prefix so nested use never collides.
-        const FString Prefix = Compiler.GetCurrentInlinePrefix() + "CS" + Format("{}", GetNodeID()) + "_";
+        const FString Prefix = Compiler.GetCurrentInlinePrefix() + "CS" + Format("{}", GetCodegenIndex()) + "_";
 
         auto EmitError = [&](const FString& Description)
         {

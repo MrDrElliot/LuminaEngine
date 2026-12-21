@@ -2519,10 +2519,17 @@ namespace Lumina
 
     namespace
     {
+        // By bytecode where it is known, so materials that compile to the same code share one pipeline.
+        uint64 PipelineShaderKey(FShaderH Shader)
+        {
+            const FShaderEntry* Entry = FShaderLibrary::Resolve(Shader);
+            return Entry != nullptr && Entry->ContentHash != 0 ? Entry->ContentHash : Shader.Handle;
+        }
+
         uint64 HashComputeKey(FShaderH CS, TSpan<const RHI::FSpecializationConstant> Constants)
         {
             size_t Seed = 0;
-            Hash::HashCombine(Seed, CS.Handle);
+            Hash::HashCombine(Seed, PipelineShaderKey(CS));
             Hash::HashCombine(Seed, 0xC0C0C0C0ull);   // disambiguate from graphics keys
             for (const RHI::FSpecializationConstant& Constant : Constants)
             {
@@ -2695,9 +2702,9 @@ namespace Lumina
     uint64 FDefaultSceneRenderer::HashGraphicsKey(const FGraphicsPipelineKey& Key)
     {
         size_t Seed = 0;
-        Hash::HashCombine(Seed, Key.VS.Handle);
-        Hash::HashCombine(Seed, Key.PS.Handle);
-        Hash::HashCombine(Seed, Key.MS.Handle);
+        Hash::HashCombine(Seed, PipelineShaderKey(Key.VS));
+        Hash::HashCombine(Seed, PipelineShaderKey(Key.PS));
+        Hash::HashCombine(Seed, PipelineShaderKey(Key.MS));
         Hash::HashCombine(Seed, PackRasterState(Key));
         for (const RHI::FColorTarget& Target : Key.ColorTargets)
         {

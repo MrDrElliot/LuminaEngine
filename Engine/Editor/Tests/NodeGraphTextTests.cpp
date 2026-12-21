@@ -421,3 +421,28 @@ TEST(NodeGraphText, LinksTheGraphRefusesAreDropped)
     EXPECT_EQ(Pin->GetConnection(0)->GetOwningNode(), Created.FindChecked(3));
     EXPECT_FALSE(Created.FindChecked(1)->GetOutputPins()[0]->HasConnection());
 }
+
+// Emitted names follow add order rather than node IDs, so two graphs built alike compile to the same source.
+TEST(NodeGraphText, EmittedNamesIgnoreNodeIds)
+{
+    LinkTestClasses();
+
+    CPackage* Package = CPackage::CreatePackage("/GraphText/EmittedNames");
+    FString Names[2][2];
+    for (int32 GraphIndex = 0; GraphIndex < 2; ++GraphIndex)
+    {
+        CEdNodeGraph* Graph = NewMaterialGraph(Package, GraphIndex == 0 ? "First" : "Second");
+        for (int32 NodeIndex = 0; NodeIndex < 2; ++NodeIndex)
+        {
+            CMaterialExpression_StaticSwitch* Node = NewObjectUnowned<CMaterialExpression_StaticSwitch>(Package);
+            Node->NodeID = 1000 * (GraphIndex + 1) + NodeIndex + 1;
+            Graph->AddNode(Node);
+            EXPECT_EQ(Node->GetNodeID(), Node->NodeID);
+            Names[GraphIndex][NodeIndex] = Node->GetNodeFullName();
+        }
+    }
+
+    EXPECT_EQ(Names[0][0], Names[1][0]);
+    EXPECT_EQ(Names[0][1], Names[1][1]);
+    EXPECT_NE(Names[0][0], Names[0][1]);
+}

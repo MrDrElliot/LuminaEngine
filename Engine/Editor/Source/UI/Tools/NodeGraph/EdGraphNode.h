@@ -169,6 +169,9 @@ namespace Lumina
         
         int64 GetNodeID() const { return NodeID; }
 
+        // Stable for a graph built the same way, unlike the node ID, so emitted identifiers use this.
+        uint32 GetCodegenIndex() const { return CodegenIndex; }
+
         void SetGridPos(float X, float Y) { GridX = X; GridY = Y; }
         float GetNodeX() const { return GridX; }
         float GetNodeY() const { return GridY; }
@@ -239,6 +242,7 @@ namespace Lumina
 
 
         FString                             FullName;
+        uint32                              CodegenIndex = 0;
 
         // Pin IDs hash this rather than FullName so sanitizing the emitted identifier never drops serialized links.
         FString                             PinHashName;
