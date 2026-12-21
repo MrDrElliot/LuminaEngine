@@ -105,19 +105,20 @@ namespace Lumina::ECS
 
     private:
 
-        // The probes are loop-invariant, so a scan pays for the page arrays once rather than per element.
         static constexpr bool bRequiredAt[] = { TMembershipFilter<TFilter>::bRequired..., false };
 
+        // Each pool's own lookup rather than a copy, so a callback that grows a filtered pool mid-walk is seen at once.
         struct FFilterProbes
         {
-            FMembershipProbe Probes[FilterCount > 0 ? FilterCount : 1];
+            const FMembershipProbe* Probes[FilterCount > 0 ? FilterCount : 1] = {};
 
-            // A default probe holds no entity, so a With on a missing pool rejects everything.
+            // A missing pool holds no entity, so a With on it rejects everything.
             NODISCARD FORCEINLINE bool Rejects(FEntity Entity) const
             {
                 for (size_t Index = 0; Index < FilterCount; ++Index)
                 {
-                    if (Probes[Index].Contains(Entity) != bRequiredAt[Index])
+                    const bool bHeld = Probes[Index] != nullptr && Probes[Index]->Contains(Entity);
+                    if (bHeld != bRequiredAt[Index])
                     {
                         return true;
                     }
@@ -460,8 +461,8 @@ namespace Lumina::ECS
             const std::atomic<uint32>* Generation = FComponentTypeRegistry::Get().GetLayoutGeneration();
             uint32 SeenGeneration = Generation->load(std::memory_order_relaxed);
             auto Cursors = MakeWalkCursors(std::index_sequence_for<TInclude...>{});
-            FFilterProbes Probes = MakeFilterProbes();
-            const bool bProbeFilters = FilterCount > 0 && !FiltersAreInert();
+            const FFilterProbes Probes = MakeFilterProbes();
+            const bool bProbeFilters = FilterCount > 0 && !FiltersAreUnbound();
 
             // Backward, so removing the current entity only pulls an already visited one into its slot.
             for (int32 Index = Last; Index-- > Begin;)
@@ -477,7 +478,6 @@ namespace Lumina::ECS
                 {
                     SeenGeneration = Generation->load(std::memory_order_relaxed);
                     Cursors = MakeWalkCursors(std::index_sequence_for<TInclude...>{});
-                    Probes = MakeFilterProbes();
                 }
 
                 if (bProbeFilters && Probes.Rejects(Entity))
@@ -531,7 +531,7 @@ namespace Lumina::ECS
             }
 
             // A packed single pool has nothing to filter and no holes, so the walk is just the array.
-            const bool bUnfiltered = IncludeCount == 1 && (FilterCount == 0 || FiltersAreInert());
+            const bool bUnfiltered = IncludeCount == 1 && (FilterCount == 0 || FiltersAreUnbound());
             if (bUnfiltered && !Driver->HasTombstones())
             {
                 for (int32 Index = DenseSize; Index-- > 0;)
@@ -621,7 +621,7 @@ namespace Lumina::ECS
             const uint8* DriverPackedBlock = Driver->GetPackedBlock();
             const int32 Last = End < Group->Num ? End : Group->Num;
             const FFilterProbes Probes = MakeFilterProbes();
-            const bool bProbeFilters = FilterCount > 0 && !FiltersAreInert();
+            const bool bProbeFilters = FilterCount > 0 && !FiltersAreUnbound();
             const auto Bases = Apply([](const auto&... Storage) { return TTuple<decltype(GroupBase(Storage))...>(GroupBase(Storage)...); }, Includes);
             uint32 TickSink = 0;
 
@@ -737,12 +737,12 @@ namespace Lumina::ECS
             }
         }
 
-        // No With and every excluded pool missing or empty, so no entity can be rejected and a walk may skip the probes.
-        NODISCARD FORCEINLINE bool FiltersAreInert() const
+        // No With and every excluded pool missing, so no entity can be rejected; an empty pool still counts, since a callback can fill it mid-walk.
+        NODISCARD FORCEINLINE bool FiltersAreUnbound() const
         {
             for (size_t Index = 0; Index < FilterCount; ++Index)
             {
-                if (bRequiredAt[Index] || (Filters[Index] != nullptr && Filters[Index]->Num() != 0))
+                if (bRequiredAt[Index] || Filters[Index] != nullptr)
                 {
                     return false;
                 }
@@ -777,7 +777,7 @@ namespace Lumina::ECS
             {
                 if (Filters[Index] != nullptr)
                 {
-                    Result.Probes[Index] = Filters[Index]->MakeProbe();
+                    Result.Probes[Index] = &Filters[Index]->GetLookup()->Row.Membership;
                 }
             }
             return Result;
@@ -925,13 +925,12 @@ namespace Lumina::ECS
         template<typename TFunc>
         FORCEINLINE void ForEachDirectScan(TFunc Func) const
         {
-            if (FilterCount == 0 || FiltersAreInert())
+            if (FilterCount == 0 || FiltersAreUnbound())
             {
                 Lumina::Get<0>(Includes).ForEachDense(Move(Func));
             }
             else
             {
-                // The probes go in by value too, so the predicate carries its pages rather than a pointer.
                 Lumina::Get<0>(Includes).ForEachDenseWhere(
                     [Probes = MakeFilterProbes()](FEntity Entity) { return !Probes.Rejects(Entity); },
                     Move(Func));
