@@ -2294,6 +2294,8 @@ namespace Lumina::RHI
             && Memory::Memcmp(Header.pipelineCacheUUID, Props.pipelineCacheUUID, VK_UUID_SIZE) == 0;
     }
 
+    constexpr size_t kMaxPipelineCacheBytes = size_t(256) << 20;
+
     static void ReadPipelineCache(const FString& Path, TVector<uint8>& Data)
     {
         const FStringView PathView(*Path, Path.Len());
@@ -2310,6 +2312,13 @@ namespace Lumina::RHI
         if (!Data.IsEmpty() && !IsPipelineCacheCompatible(Data))
         {
             LOG_INFO("RHI: the pipeline cache at {} was written by another driver or GPU and is ignored.", Path);
+            Data.Reset();
+        }
+
+        // The driver never drops an entry, so every shader change grows the file and each save rewrites all of it.
+        if ((size_t)Data.Num() > kMaxPipelineCacheBytes)
+        {
+            LOG_INFO("RHI: the pipeline cache at {} reached {} MiB and starts over, keeping only what this run builds.", Path, (uint32)(Data.Num() >> 20));
             Data.Reset();
         }
 
