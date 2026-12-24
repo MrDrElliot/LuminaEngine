@@ -701,4 +701,16 @@ namespace Lumina
         PROPERTY(Editable, Category = "Wires", ClampMin = 1.0f, ClampMax = 6.0f)
         float ExecutionWireThickness = 3.25f;
     };
+
+    // Scene Graph preferences, shared by the world and prefab editors.
+    REFLECT(MinimalAPI, ConfigFile = "/Editor/Config/EditorPreferences.json", DisplayName = "Scene Graph", Category = "Editor")
+    class CSceneOutlinerSettings : public CDeveloperSettings
+    {
+        GENERATED_BODY()
+    public:
+
+        // Lists children in the order the scene keeps them, which dragging between rows changes, rather than by name.
+        PROPERTY(Editable, Category = "Order")
+        bool bManualOrder = false;
+    };
 }

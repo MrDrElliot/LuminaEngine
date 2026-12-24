@@ -386,424 +386,229 @@ namespace Lumina
 
         WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
         
-        OutlinerContext.bAllowRangeSelect = true;
-
-        OutlinerContext.SetDragDropFunction = [this] (FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            if (Data.FolderID != 0)
-            {
-                DragDrop::SetSceneFolderPayload(World.Get(), Data.FolderID);
-                return;
-            }
-
-            DragDrop::SetEntityPayload(World.Get(), Data.Entity);
-        };
-
-        OutlinerContext.ItemContextMenuFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            if (Data.FolderID != 0)
-            {
-                DrawFolderContextMenu(Data.FolderID);
-                return;
-            }
-
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-            const bool bLocked = WorldEditorToolInternal::IsLockedEntity(Registry, Data.Entity);
-
-            ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8));
-            ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,   ImVec2(8, 4));
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,  ImVec2(8, 4));
-
-            // A header of entity name and id, matching the viewport menu.
-            {
-                const SNameComponent* Name = Registry.TryGet<SNameComponent>(Data.Entity);
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
-                ImGui::TextUnformatted(Name ? *Name->Name : "<unnamed>");
-                ImGui::PopStyleColor();
-                ImGui::SameLine();
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1.0f));
-                ImGui::Text("#%u", (uint32)(Data.Entity).Value);
-                ImGui::PopStyleColor();
-
-                if (bLocked)
-                {
-                    ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.40f, 1.0f));
-                    ImGui::TextUnformatted(LE_ICON_LOCK " Locked (Prefab Instance)");
-                    ImGui::PopStyleColor();
-                    ImGuiX::TextTooltip("{}", "This entity belongs to a prefab instance. Edit the source prefab to change its hierarchy.");
-                }
-            }
-
-            ImGui::Separator();
-
-            // --- Components & scripts ---
-            DrawAddComponentMenu(Data.Entity);
-            DrawAddCollisionMenuItem(Data.Entity);
-            DrawScriptAttachMenuItems(Data.Entity);
-
-            ImGui::Separator();
-
-            // --- Edit ---
-            if (ImGui::MenuItem(LE_ICON_PENCIL " Rename"))
-            {
-                PushRenameEntityModal(Data.Entity);
-            }
-
-            if (!bLocked && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate"))
-            {
-                BeginCreationTransaction();
-                ECS::FEntity New = ECS::NullEntity;
-                CopyEntity(New, Data.Entity);
-                if (New != ECS::NullEntity)
-                {
-                    EndTransaction("Duplicate");
-                }
-                else
-                {
-                    AbortTransaction();
-                }
-            }
-
-            if (ImGui::MenuItem(LE_ICON_IDENTIFIER " Copy Entity ID"))
-            {
-                ImGui::SetClipboardText(*Format("{}", (Data.Entity).Value));
-            }
-            ImGuiX::TextTooltip("{}", "Copy entity identifier to platform clipboard");
-
-            ImGui::Separator();
-
-            // --- Hierarchy ---
-            if (!bLocked && Registry.GetHierarchy().GetParent(Data.Entity) != ECS::NullEntity)
-            {
-                if (ImGui::MenuItem(LE_ICON_ARROW_UP_BOLD " Unparent"))
-                {
-                    BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::ReparentEntity(Registry, Data.Entity, ECS::NullEntity);
-                    EndTransaction("Unparent");
-                    ReparentEntityInOutliner(Data.Entity);
-                }
-
-                // Attach to a socket on the parent's mesh (one click; adds/retargets the attachment component).
-                FSocketEditContext SocketData;
-                BuildSocketPickerData(Data.Entity, SocketData);
-                const SSocketAttachmentComponent* Attachment = Registry.TryGet<SSocketAttachmentComponent>(Data.Entity);
-
-                if (!SocketData.Sockets.IsEmpty() && ImGui::BeginMenu(LE_ICON_LINK " Attach to Socket"))
-                {
-                    for (const FName& Socket : SocketData.Sockets)
-                    {
-                        const bool bCurrent = Attachment != nullptr && Attachment->SocketName == Socket;
-                        if (ImGui::MenuItem(*Socket, nullptr, bCurrent))
-                        {
-                            const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Data.Entity);
-                            BeginRelationshipTransaction({ Data.Entity }, Parent);
-                            World->GetAnimation()->AttachEntityToSocket(Data.Entity, Parent, Socket);
-                            EndTransaction("Attach to Socket");
-                            if (Data.Entity == DetailsEntity)
-                            {
-                                bDetailsDirty = true;
-                            }
-                        }
-                    }
-                    ImGui::EndMenu();
-                }
-
-                if (Attachment != nullptr && ImGui::MenuItem(LE_ICON_LINK_OFF " Clear Socket Attachment"))
-                {
-                    BeginComponentTransaction({ Data.Entity }, SSocketAttachmentComponent::StaticStruct());
-                    Registry.Remove<SSocketAttachmentComponent>(Data.Entity);
-                    EndTransaction("Clear Socket Attachment");
-                    if (Data.Entity == DetailsEntity)
-                    {
-                        bDetailsDirty = true;
-                    }
-                }
-            }
-
-            // A level instance's children are its level, which leaves only by unloading.
-            if (!bLocked && Registry.GetHierarchy().GetChildCount(Data.Entity) != 0 && !Registry.HasAll<SLevelInstanceComponent>(Data.Entity))
-            {
-                if (ImGui::MenuItem(LE_ICON_CALL_SPLIT " Detach Children"))
-                {
-                    // Snapshot child IDs before mutating relationships, then move each in the tree.
-                    TInlineVector<ECS::FEntity, 20> Children;
-                    Registry.GetHierarchy().ForEachChild(Data.Entity, [&](ECS::FEntity Child) { Children.Add(Child); });
-                    BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::DetachImmediateChildren(Registry, Data.Entity);
-                    EndTransaction("Detach Children");
-                    for (ECS::FEntity Child : Children)
-                    {
-                        ReparentEntityInOutliner(Child);
-                    }
-                }
-            }
-
-            if (!bLocked)
-            {
-                DrawMoveToFolderMenuItems(GetComponentEditTargets(Data.Entity));
-
-                if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Folder from Selection"))
-                {
-                    const TVector<ECS::FEntity> Targets = GetComponentEditTargets(Data.Entity);
-                    const uint32 NewFolder = CreateSceneFolder(MakeUniqueFolderName(0), 0);
-                    MoveEntitiesToFolder(Targets, NewFolder);
-                    PendingFolderRename = NewFolder;
-                }
-                ImGuiX::TextTooltip("{}", "Groups the selection in the outliner. Folders never affect transforms.");
-
-                ImGui::Separator();
-            }
-
-            if (!bLocked)
-            {
-                const bool bIsSelectionRoot = Registry.HasAll<SSelectionRoot>(Data.Entity);
-                const char* RootLabel = bIsSelectionRoot
-                    ? LE_ICON_TARGET " Unmark Selection Root"
-                    : LE_ICON_TARGET " Mark as Selection Root";
-                if (ImGui::MenuItem(RootLabel))
-                {
-                    if (bIsSelectionRoot)
-                    {
-                        Registry.Remove<SSelectionRoot>(Data.Entity);
-                    }
-                    else
-                    {
-                        Registry.Emplace<SSelectionRoot>(Data.Entity);
-                    }
-                }
-                ImGuiX::TextTooltip("{}", "Viewport clicks on any descendant will resolve up to this entity. Outliner clicks still select directly.");
-            }
-
-            ImGui::Separator();
-
-            if (!bLocked && ImGui::MenuItem(LE_ICON_PACKAGE_VARIANT " Create Prefab from Entity..."))
-            {
-                PushCreatePrefabModalForEntity(Data.Entity);
-            }
-            ImGuiX::TextTooltip("{}", "Save this entity (and its descendants) as a reusable prefab asset.");
-            
-            if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Data.Entity);
-                Instance != nullptr && Instance->bIsRoot)
-            {
-                if (ImGui::MenuItem(LE_ICON_SYNC " Resync from Prefab", nullptr, false, Instance->SourcePrefab != nullptr))
-                {
-                    ResyncPrefabInstance(Data.Entity);
-                }
-                ImGuiX::TextTooltip("{}", "Re-apply the source prefab to this instance now. Per-instance overrides and the placed transform are kept.");
-
-                if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab"))
-                {
-                    DetachPrefabInstance(Data.Entity);
-                }
-                ImGuiX::TextTooltip("{}", "Unlink this instance from its source prefab; the entities become plain and stop syncing.");
-            }
-
-            DrawLevelInstanceMenuItems(Data.Entity);
-
-            if (!bLocked)
-            {
-                ImGui::Separator();
-                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-                if (ImGui::MenuItem(LE_ICON_TRASH_CAN " Delete"))
-                {
-                    EntityDestroyRequests.Enqueue(Data.Entity);
-                }
-                ImGui::PopStyleColor();
-            }
-
-            ImGui::PopStyleVar(3);
-        };
-        
-        OutlinerContext.VisibilityToggleFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            FTreeNodeState& State = Tree.Get<FTreeNodeState>(Item);
-
-            if (Data.FolderID != 0)
-            {
-                SetFolderContentsHidden(Data.FolderID, State.bDisabled);
-                return;
-            }
-
-            // Disabled is saved with the level and changes what the game runs, so it is an edit like any other.
-            BeginComponentTransaction({ Data.Entity }, SDisabledTag::StaticStruct());
-            if (State.bDisabled)
-            {
-                World->GetEntityRegistry().Emplace<SDisabledTag>(Data.Entity);
-            }
-            else
-            {
-                World->GetEntityRegistry().Remove<SDisabledTag>(Data.Entity);
-            }
-            EndTransaction(State.bDisabled ? "Disable Entity" : "Enable Entity");
-        };
-
-        OutlinerContext.SecondaryToggleFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            const FTreeNodeState& State = Tree.Get<FTreeNodeState>(Item);
-            if (Data.Entity == ECS::NullEntity)
-            {
-                return;
-            }
-
-            // Tag presence stops the script ticking while leaving the entity itself active.
-            if (State.bSecondaryToggled)
-            {
-                World->GetEntityRegistry().EmplaceOrReplace<SScriptDisabledTag>(Data.Entity);
-            }
-            else
-            {
-                World->GetEntityRegistry().Remove<SScriptDisabledTag>(Data.Entity);
-            }
-
-            ExternalEntities::MarkChanged(World.Get(), { Data.Entity });
-        };
-
-        OutlinerContext.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-            if (!Registry.IsValid(Data.Entity))
-            {
-                return;
-            }
-
-            // Tooltip building (component scan) is deferred from tree-build to first hover.
-            BuildEntityTooltip(Data.Entity, Tree.Get<FTreeNodeDisplay>(Item));
-
-            EditorEntityUtils::DrawEntityBounds(World.Get(), Data.Entity, FColor::White, 3.0f);
-        };
-
-        OutlinerContext.RebuildTreeFunction = [this](FTreeListView& Tree)
-        {
-            RebuildSceneOutliner(Tree);
-        };
-
-        OutlinerContext.BuildChildrenFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            BuildEntityChildren(Tree, Item);
-        };
-
-        OutlinerContext.RenameFunction = [this](FTreeListView& Tree, FTreeNodeID Item, FStringView NewName)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-
-            if (Data.FolderID != 0)
-            {
-                FFixedString FolderLabel;
-                FolderLabel.Append(LE_ICON_FOLDER).Append(" ").Append(NewName);
-
-                FTreeNodeDisplay& FolderDisplay = Tree.Get<FTreeNodeDisplay>(Item);
-                FolderDisplay.DisplayName = FolderLabel;
-                FolderDisplay.TooltipTitle = FString(LE_ICON_FOLDER " ") + FString(NewName.GetData(), NewName.Len());
-
-                RenameSceneFolder(Data.FolderID, NewName);
-                return;
-            }
-
-            RenameEntityTransacted(Data.Entity, NewName);
-        };
-        
-        OutlinerContext.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool bShouldClear)
-        {
-            // The selection mutators own writing bSelected, so set, tags and outliner rows stay in sync.
-            if (!Item.IsValid())
-            {
-                if (bShouldClear)
-                {
-                    ClearSelectedEntities();
-                }
-                return;
-            }
-
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-
-            // A folder is not an entity, so clicking one drops the entity selection rather than keeping it.
-            if (Data.FolderID != 0)
-            {
-                if (bShouldClear)
-                {
-                    ClearSelectedEntities();
-                }
-                return;
-            }
-
-            if (bShouldClear)
-            {
-                SetSingleSelectedEntity(Data.Entity);
-            }
-            else
-            {
-                ToggleSelectedEntity(Data.Entity);
-            }
-        };
-
-        OutlinerContext.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            if (Data.FolderID != 0)
-            {
-                HandleFolderDragDrop(Data.FolderID);
-                return;
-            }
-
-            HandleEntityEditorDragDrop(Tree, Data.Entity);
-        };
-
-        OutlinerContext.ItemDoubleClickedFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            if (Data.FolderID != 0)
-            {
-                return;
-            }
-
-            FocusViewportToEntity(Data.Entity);
-        };
-
-        OutlinerContext.FilterFunction = [&](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            
-            const FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Item);
-            
-            bool bPasses = ImGuiX::PassSearchFilter(EntityFilterState.FilterName, *Display.DisplayName);
-
-            // A folder carries no components, so any component filter necessarily excludes it.
-            if (Tree.Get<FEntityListViewItemData>(Item).FolderID != 0)
-            {
-                return bPasses && EntityFilterState.ComponentFilters.IsEmpty();
-            }
-
-            for (const FName& ComponentFilter : EntityFilterState.ComponentFilters)
-            {
-                FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-
-                ECS::FEntity Entity = Data.Entity;
-                
-                if (const FComponentOps* Ops = FindComponentOps(*ComponentFilter))
-                {
-                    if (Ops->Has(World->GetEntityRegistry(), Entity) == 0)
-                    {
-                        bPasses = false;
-                    }
-                }
-            }
-            
-            return bPasses;
-        };
-
-
         RebindRegistryObservers();
 
         WorldTraveledHandle = FCoreDelegates::OnWorldTraveled.AddMember(this, &FWorldEditorTool::OnWorldTraveled);
         GameQuitHandle = FCoreDelegates::Get().OnGameQuitRequested.AddMember(this, &FWorldEditorTool::OnGameQuitRequested);
+
+        LoadOpenOutlinerRows(GetScenePackage());
+    }
+
+    void FWorldEditorTool::DrawOutlinerEntityMenu(ECS::FEntity Entity)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        const bool bLocked = WorldEditorToolInternal::IsLockedEntity(Registry, Entity);
+        const TVector<ECS::FEntity> Targets = GetComponentEditTargets(Entity);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8));
+        ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing,   ImVec2(8, 4));
+        ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,  ImVec2(8, 4));
+
+        // A header of entity name and id, matching the viewport menu.
+        {
+            const SNameComponent* Name = Registry.TryGet<SNameComponent>(Entity);
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 1.0f, 1.0f, 1.0f));
+            ImGui::TextUnformatted(Name ? *Name->Name : "<unnamed>");
+            ImGui::PopStyleColor();
+            ImGui::SameLine();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(0.5f, 0.5f, 0.5f, 1.0f));
+            ImGui::Text("#%u", (uint32)(Entity).Value);
+            ImGui::PopStyleColor();
+
+            if (Targets.Num() > 1)
+            {
+                ImGui::SameLine();
+                ImGui::TextColored(EditorColors::AccentAlt(), "+%d more", Targets.Num() - 1);
+            }
+
+            if (bLocked)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.78f, 0.40f, 1.0f));
+                ImGui::TextUnformatted(LE_ICON_LOCK " Locked (Prefab Instance)");
+                ImGui::PopStyleColor();
+                ImGuiX::TextTooltip("{}", "This entity belongs to a prefab instance. Edit the source prefab to change its hierarchy.");
+            }
+        }
+
+        ImGui::Separator();
+
+        // --- Components & scripts ---
+        DrawAddComponentMenu(Entity);
+        DrawAddCollisionMenuItem(Entity);
+        DrawScriptAttachMenuItems(Entity);
+
+        ImGui::Separator();
+
+        // --- Edit ---
+        if (ImGui::MenuItem(LE_ICON_PENCIL " Rename"))
+        {
+            PushRenameEntityModal(Entity);
+        }
+
+        if (!bLocked && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate", "Ctrl+D"))
+        {
+            DuplicateAndSelect(Targets);
+        }
+
+        if (ImGui::MenuItem(LE_ICON_IDENTIFIER " Copy Entity ID"))
+        {
+            ImGui::SetClipboardText(*Format("{}", (Entity).Value));
+        }
+        ImGuiX::TextTooltip("{}", "Copy entity identifier to platform clipboard");
+
+        ImGui::Separator();
+
+        DrawEntityStateMenuItems(Entity);
+
+        ImGui::Separator();
+
+        // --- Hierarchy ---
+        if (!bLocked && Registry.GetHierarchy().GetParent(Entity) != ECS::NullEntity)
+        {
+            if (ImGui::MenuItem(LE_ICON_ARROW_UP_BOLD " Unparent"))
+            {
+                BeginRelationshipTransaction({ Entity });
+                ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity);
+                EndTransaction("Unparent");
+                ReparentEntityInOutliner(Entity);
+            }
+
+            // Attach to a socket on the parent's mesh (one click; adds/retargets the attachment component).
+            FSocketEditContext SocketData;
+            BuildSocketPickerData(Entity, SocketData);
+            const SSocketAttachmentComponent* Attachment = Registry.TryGet<SSocketAttachmentComponent>(Entity);
+
+            if (!SocketData.Sockets.IsEmpty() && ImGui::BeginMenu(LE_ICON_LINK " Attach to Socket"))
+            {
+                for (const FName& Socket : SocketData.Sockets)
+                {
+                    const bool bCurrent = Attachment != nullptr && Attachment->SocketName == Socket;
+                    if (ImGui::MenuItem(*Socket, nullptr, bCurrent))
+                    {
+                        const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
+                        BeginRelationshipTransaction({ Entity }, Parent);
+                        World->GetAnimation()->AttachEntityToSocket(Entity, Parent, Socket);
+                        EndTransaction("Attach to Socket");
+                        if (Entity == DetailsEntity)
+                        {
+                            bDetailsDirty = true;
+                        }
+                    }
+                }
+                ImGui::EndMenu();
+            }
+
+            if (Attachment != nullptr && ImGui::MenuItem(LE_ICON_LINK_OFF " Clear Socket Attachment"))
+            {
+                BeginComponentTransaction({ Entity }, SSocketAttachmentComponent::StaticStruct());
+                Registry.Remove<SSocketAttachmentComponent>(Entity);
+                EndTransaction("Clear Socket Attachment");
+                if (Entity == DetailsEntity)
+                {
+                    bDetailsDirty = true;
+                }
+            }
+        }
+
+        // A level instance's children are its level, which leaves only by unloading.
+        if (!bLocked && Registry.GetHierarchy().GetChildCount(Entity) != 0 && !Registry.HasAll<SLevelInstanceComponent>(Entity))
+        {
+            if (ImGui::MenuItem(LE_ICON_CALL_SPLIT " Detach Children"))
+            {
+                // Snapshot child IDs before mutating relationships, then move each in the tree.
+                TInlineVector<ECS::FEntity, 20> Children;
+                Registry.GetHierarchy().ForEachChild(Entity, [&](ECS::FEntity Child) { Children.Add(Child); });
+                BeginRelationshipTransaction({ Entity });
+                ECS::Utils::DetachImmediateChildren(Registry, Entity);
+                EndTransaction("Detach Children");
+                for (ECS::FEntity Child : Children)
+                {
+                    ReparentEntityInOutliner(Child);
+                }
+            }
+        }
+
+        if (!bLocked)
+        {
+            DrawMoveToFolderMenuItems(Targets);
+
+            if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Folder from Selection"))
+            {
+                const uint32 NewFolder = CreateSceneFolder(MakeUniqueFolderName(0), 0);
+                MoveEntitiesToFolder(Targets, NewFolder);
+                PendingFolderRename = NewFolder;
+            }
+            ImGuiX::TextTooltip("{}", "Groups the selection in the outliner. Folders never affect transforms.");
+
+            ImGui::Separator();
+        }
+
+        if (!bLocked)
+        {
+            const bool bIsSelectionRoot = Registry.HasAll<SSelectionRoot>(Entity);
+            const char* RootLabel = bIsSelectionRoot
+                ? LE_ICON_TARGET " Unmark Selection Root"
+                : LE_ICON_TARGET " Mark as Selection Root";
+            if (ImGui::MenuItem(RootLabel))
+            {
+                if (bIsSelectionRoot)
+                {
+                    Registry.Remove<SSelectionRoot>(Entity);
+                }
+                else
+                {
+                    Registry.Emplace<SSelectionRoot>(Entity);
+                }
+            }
+            ImGuiX::TextTooltip("{}", "Viewport clicks on any descendant will resolve up to this entity. Outliner clicks still select directly.");
+        }
+
+        ImGui::Separator();
+
+        if (!bLocked && ImGui::MenuItem(LE_ICON_PACKAGE_VARIANT " Create Prefab from Entity..."))
+        {
+            PushCreatePrefabModalForEntity(Entity);
+        }
+        ImGuiX::TextTooltip("{}", "Save this entity (and its descendants) as a reusable prefab asset.");
+
+        if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+            Instance != nullptr && Instance->bIsRoot)
+        {
+            if (ImGui::MenuItem(LE_ICON_SYNC " Resync from Prefab", nullptr, false, Instance->SourcePrefab != nullptr))
+            {
+                ResyncPrefabInstance(Entity);
+            }
+            ImGuiX::TextTooltip("{}", "Re-apply the source prefab to this instance now. Per-instance overrides and the placed transform are kept.");
+
+            if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab"))
+            {
+                DetachPrefabInstance(Entity);
+            }
+            ImGuiX::TextTooltip("{}", "Unlink this instance from its source prefab; the entities become plain and stop syncing.");
+        }
+
+        DrawLevelInstanceMenuItems(Entity);
+
+        if (!bLocked)
+        {
+            ImGui::Separator();
+            ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
+            if (ImGui::MenuItem(LE_ICON_TRASH_CAN " Delete", "Del"))
+            {
+                RequestDeleteEntities(Targets);
+            }
+            ImGui::PopStyleColor();
+        }
+
+        ImGui::PopStyleVar(3);
     }
 
     void FWorldEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
+        // A level being played is a copy without a package, whose rows go by the same saved ids.
+        const CWorld* PlaySource = GetPIESourceWorld();
+        SaveOpenOutlinerRows(PlaySource != nullptr ? PlaySource->GetPackage() : GetScenePackage());
+
         if (WorldEditorToolInternal::GActiveWorldEditor == this)
         {
             WorldEditorToolInternal::GActiveWorldEditor = nullptr;
@@ -854,11 +659,7 @@ namespace Lumina
             LastSelectedEntity = ECS::NullEntity;
             DetailsEntity = ECS::NullEntity;
             bDetailsDirty = true;
-            OutlinerListView.ClearTree();
-            OutlinerListView.MarkTreeDirty();
-            EntityToTreeNode.Reset();
-            PendingOutlinerAdds.Reset();
-            PendingExpanderRefresh.Reset();
+            ResetOutliner();
             RebindRegistryObservers();      // now binds to World
             ResyncSelectionFromRegistry();
         }
@@ -1491,7 +1292,8 @@ namespace Lumina
 
     void FWorldEditorTool::DrawEntityContextMenu()
     {
-        if (ImGui::BeginPopup("EntityContextMenu"))
+        // The selection belongs to the inspected world, while the viewport shows the tool's own.
+        if (!IsInspectingForeignWorld() && ImGui::BeginPopup("EntityContextMenu"))
         {
             const ECS::FEntity LastSelected = GetLastSelectedEntity();
 
@@ -1538,25 +1340,14 @@ namespace Lumina
                 {
                     if (ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate", "Ctrl+D"))
                     {
-                        BeginTransaction();
-                        ECS::FEntity To = ECS::NullEntity;
-                        CopyEntity(To, LastSelected);
-                        if (To != ECS::NullEntity)
-                        {
-                            EndTransaction("Duplicate");
-                        }
-                        else
-                        {
-                            AbortTransaction();
-                        }
+                        DuplicateSelection();
                         ImGui::CloseCurrentPopup();
                     }
                 }
 
                 if (ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy", "Ctrl+C"))
                 {
-                    ClearCopies();
-                    AddEntityToCopies(LastSelected);
+                    CopySelection();
                     ImGui::CloseCurrentPopup();
                 }
 
@@ -1597,6 +1388,12 @@ namespace Lumina
                     ImGui::PopStyleVar();
                     ImGui::EndMenu();
                 }
+
+                ImGui::Spacing();
+                ImGui::Separator();
+                ImGui::Spacing();
+
+                DrawEntityStateMenuItems(LastSelected);
 
                 ImGui::Spacing();
                 ImGui::Separator();
@@ -1699,11 +1496,14 @@ namespace Lumina
                 if (!bLastSelectedLocked)
                 {
                     ImGui::PushStyleColor(ImGuiCol_Text, ImVec4(1.0f, 0.4f, 0.4f, 1.0f));
-                    if (ImGui::MenuItem(LE_ICON_TRASH_CAN " Delete Entity", "Del"))
+                    if (ImGui::MenuItem(bMultiSelected ? LE_ICON_TRASH_CAN " Delete Selected" : LE_ICON_TRASH_CAN " Delete Entity", "Del"))
                     {
-                        if (Dialogs::Confirmation("Confirm Deletion", "Are you sure you want to delete entity \"{0}\"?", (LastSelected).Value))
+                        const bool bConfirmed = bMultiSelected
+                            ? Dialogs::Confirmation("Confirm Deletion", "Are you sure you want to delete {0} selected entities?", NumSelected)
+                            : Dialogs::Confirmation("Confirm Deletion", "Are you sure you want to delete entity \"{0}\"?", (LastSelected).Value);
+                        if (bConfirmed)
                         {
-                            EntityDestroyRequests.Enqueue(LastSelected);
+                            DeleteSelection();
                         }
                         ImGui::CloseCurrentPopup();
                     }
@@ -2669,6 +2469,8 @@ namespace Lumina
             return;
         }
 
+        SaveOpenOutlinerRows(GetScenePackage());
+
         if (!IsUnsavedDocument())
         {
             return;
@@ -3198,6 +3000,8 @@ namespace Lumina
             SetObservedWorld(nullptr);
         }
 
+        SaveOpenOutlinerRows(GetScenePackage());
+
         // RebindRegistryObservers re-binds to the new world, and tags clear on the current one.
         UnbindRegistryObservers();
         if (World)
@@ -3218,8 +3022,9 @@ namespace Lumina
 
         WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
+        ResetOutliner();
         RebindRegistryObservers();
-        OutlinerListView.MarkTreeDirty();
+        LoadOpenOutlinerRows(GetScenePackage());
 
         EnterActiveMode();
     }
@@ -3845,11 +3650,7 @@ namespace Lumina
 
         ObservedWorld = Target;
 
-        OutlinerListView.ClearTree();
-        OutlinerListView.MarkTreeDirty();
-        EntityToTreeNode.Reset();
-        PendingOutlinerAdds.Reset();
-        PendingExpanderRefresh.Reset();
+        ResetOutliner();
 
         RebindRegistryObservers();      // binds to GetObservedWorld()
         ResyncSelectionFromRegistry();  // adopt any selection tags already on the observed world
@@ -3979,11 +3780,7 @@ namespace Lumina
 
         WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
-        OutlinerListView.ClearTree();
-        OutlinerListView.MarkTreeDirty();
-        EntityToTreeNode.Reset();
-        PendingOutlinerAdds.Reset();
-        PendingExpanderRefresh.Reset();
+        ResetOutliner();
 
         RebindRegistryObservers();
 
@@ -4068,8 +3865,7 @@ namespace Lumina
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
-            OutlinerListView.ClearTree();
-            OutlinerListView.MarkTreeDirty();
+            ResetOutliner();
 
             RebindRegistryObservers();
 
@@ -4144,8 +3940,7 @@ namespace Lumina
 
             ProxyWorld = nullptr;
 
-            OutlinerListView.ClearTree();
-            OutlinerListView.MarkTreeDirty();
+            ResetOutliner();
 
             RebindRegistryObservers();
 
@@ -4231,8 +4026,7 @@ namespace Lumina
                 Patch = CameraCopy;
             });
 
-            OutlinerListView.ClearTree();
-            OutlinerListView.MarkTreeDirty();
+            ResetOutliner();
 
             RebindRegistryObservers();
             EnterActiveMode();
@@ -4270,8 +4064,7 @@ namespace Lumina
 
             ProxyWorld = nullptr;
 
-            OutlinerListView.ClearTree();
-            OutlinerListView.MarkTreeDirty();
+            ResetOutliner();
 
             if (InputViewport)
             {
@@ -4297,34 +4090,7 @@ namespace Lumina
         return FEditorTool::OnEvent(Event);
     }
 
-    void FWorldEditorTool::HandleEntityEditorDragDrop(FTreeListView& Tree, ECS::FEntity DropItem)
-    {
-        // Inspects the typed payload rather than racing two AcceptDragDropPayload calls.
-        const DragDrop::FPayload* Peek = DragDrop::PeekPayload();
-        if (Peek == nullptr)
-        {
-            return;
-        }
-
-        if (Peek->Kind == DragDrop::EPayloadKind::Entity)
-        {
-            CWorld* OutWorld = nullptr;
-            ECS::FEntity SourceEntity = ECS::NullEntity;
-            if (DragDrop::AcceptEntity(&OutWorld, &SourceEntity) && OutWorld == World)
-            {
-                FString Refusal;
-                if (!ReparentEntityTransacted(SourceEntity, DropItem, true, &Refusal))
-                {
-                    ImGuiX::Notifications::NotifyError("{}", Refusal);
-                }
-            }
-            return;
-        }
-
-        AcceptContentBrowserPayload(DropItem, /*bAttachToTarget*/ true);
-    }
-
-    void FWorldEditorTool::HandleFolderDragDrop(uint32 FolderID)
+    void FWorldEditorTool::HandleOutlinerFolderDrop(uint32 FolderID)
     {
         const DragDrop::FPayload* Peek = DragDrop::PeekPayload();
         if (Peek == nullptr)
@@ -4964,7 +4730,7 @@ namespace Lumina
 
     void FWorldEditorTool::GroupSelectedEntities()
     {
-        if (World == nullptr || World->IsSimulating())
+        if (World == nullptr || World->IsSimulating() || RefuseForeignEdit())
         {
             return;
         }

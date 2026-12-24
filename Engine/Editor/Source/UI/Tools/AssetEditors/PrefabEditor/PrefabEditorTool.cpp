@@ -73,188 +73,66 @@ namespace Lumina
         GuizmoSnapScale     = Settings->GizmoSnapScale;
         CameraPreviewScale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
 
-        OutlinerContext.RebuildTreeFunction = [this](FTreeListView& Tree)
-        {
-            RebuildSceneOutliner(Tree);
-        };
-
-        OutlinerContext.BuildChildrenFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            BuildEntityChildren(Tree, Item);
-        };
-
-        OutlinerContext.FilterFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            const FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Item);
-            return ImGuiX::PassSearchFilter(EntityFilterState.FilterName, *Display.DisplayName);
-        };
-
-        OutlinerContext.bAllowRangeSelect = true;
-
-        OutlinerContext.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool bShouldClear)
-        {
-            // Plain click replaces; Ctrl-click toggles. Mirrors WorldEditor.
-            if (!Item.IsValid())
-            {
-                if (bShouldClear)
-                {
-                    ClearSelectedEntities();
-                }
-                return;
-            }
-
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            if (Data.Entity == ECS::NullEntity || !World->IsValidEntity(Data.Entity))
-            {
-                return;
-            }
-
-            if (bShouldClear)
-            {
-                SetSingleSelectedEntity(Data.Entity);
-            }
-            else
-            {
-                ToggleSelectedEntity(Data.Entity);
-            }
-        };
-
-        OutlinerContext.ItemDoubleClickedFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            FocusViewportToEntity(Data.Entity);
-        };
-
-        OutlinerContext.ItemContextMenuFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-            if (!Registry.IsValid(Data.Entity))
-            {
-                return;
-            }
-
-            const ECS::FEntity Root = FindPrefabRoot();
-            const bool bIsRoot = (Data.Entity == Root);
-
-            if (ImGui::MenuItem("Copy Entity ID"))
-            {
-                ImGui::SetClipboardText(*Format("{}", (Data.Entity).Value));
-            }
-
-            DrawAddCollisionMenuItem(Data.Entity);
-
-            if (!bIsRoot && Registry.GetHierarchy().GetParent(Data.Entity) != ECS::NullEntity)
-            {
-                if (ImGui::MenuItem("Unparent"))
-                {
-                    BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::ReparentEntity(Registry, Data.Entity, ECS::NullEntity);
-                    EndTransaction("Unparent");
-                    OutlinerListView.MarkTreeDirty();
-                }
-            }
-
-            if (Registry.GetHierarchy().GetChildCount(Data.Entity) != 0)
-            {
-                if (ImGui::MenuItem("Detach Children"))
-                {
-                    TVector<ECS::FEntity> Children;
-                    Registry.GetHierarchy().ForEachChild(Data.Entity, [&](ECS::FEntity Child) { Children.Add(Child); });
-                    BeginRelationshipTransaction({ Data.Entity });
-                    ECS::Utils::DetachImmediateChildren(Registry, Data.Entity);
-                    EndTransaction("Detach Children");
-                    OutlinerListView.MarkTreeDirty();
-                }
-            }
-
-            if (!bIsRoot && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate"))
-            {
-                BeginTransaction();
-                ECS::FEntity New = DuplicatePrefabEntity(Data.Entity);
-                if (New != ECS::NullEntity)
-                {
-                    EndTransaction("Duplicate");
-                    OutlinerListView.MarkTreeDirty();
-                }
-                else
-                {
-                    AbortTransaction();
-                }
-            }
-
-            if (!bIsRoot && ImGui::MenuItem(LE_ICON_DELETE " Delete"))
-            {
-                RequestDestroyEntity(Data.Entity);
-            }
-        };
-
-        OutlinerContext.SetDragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            DragDrop::SetEntityPayload(World.Get(), Data.Entity);
-        };
-
-        OutlinerContext.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            HandleOutlinerDragDrop(Tree, Data.Entity);
-        };
-
-        OutlinerContext.RenameFunction = [this](FTreeListView& Tree, FTreeNodeID Item, FStringView NewName)
-        {
-            RenameEntityTransacted(Tree.Get<FEntityListViewItemData>(Item).Entity, NewName);
-        };
-
-        OutlinerContext.VisibilityToggleFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            FTreeNodeState& State = Tree.Get<FTreeNodeState>(Item);
-            if (!World->IsValidEntity(Data.Entity))
-            {
-                return;
-            }
-            BeginComponentTransaction({ Data.Entity }, SDisabledTag::StaticStruct());
-            if (State.bDisabled)
-            {
-                World->EmplaceComponent<SDisabledTag>(Data.Entity);
-            }
-            else
-            {
-                World->RemoveComponent<SDisabledTag>(Data.Entity);
-            }
-            EndTransaction(State.bDisabled ? "Disable Entity" : "Enable Entity");
-            MarkSceneDirty();
-        };
-
-        OutlinerContext.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
-        {
-            FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-            if (!Registry.IsValid(Data.Entity))
-            {
-                return;
-            }
-
-            // Tooltip building (component scan) is deferred from tree-build to first hover.
-            BuildEntityTooltip(Data.Entity, Tree.Get<FTreeNodeDisplay>(Item));
-
-            EditorEntityUtils::DrawEntityBounds(World.Get(), Data.Entity, FColor::White, 3.0f);
-        };
-
-        OutlinerContext.KeyPressedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, ImGuiKey Key) -> bool
-        {
-            if (Key == ImGuiKey_Delete)
-            {
-                FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
-                RequestDestroyEntity(Data.Entity);
-                return true;
-            }
-            return false;
-        };
-
         RegisterEditorActions();
+    }
+
+    void FPrefabEditorTool::DrawOutlinerEntityMenu(ECS::FEntity Entity)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        if (!Registry.IsValid(Entity))
+        {
+            return;
+        }
+
+        const bool bIsRoot = Entity == FindPrefabRoot();
+        const TVector<ECS::FEntity> Targets = GetComponentEditTargets(Entity);
+
+        if (ImGui::MenuItem("Copy Entity ID"))
+        {
+            ImGui::SetClipboardText(*Format("{}", Entity.Value));
+        }
+
+        DrawAddCollisionMenuItem(Entity);
+        DrawEntityStateMenuItems(Entity);
+
+        if (!bIsRoot && Registry.GetHierarchy().GetParent(Entity) != ECS::NullEntity)
+        {
+            if (ImGui::MenuItem("Unparent"))
+            {
+                BeginRelationshipTransaction({ Entity });
+                ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity);
+                EndTransaction("Unparent");
+                OutlinerListView.MarkTreeDirty();
+            }
+        }
+
+        if (Registry.GetHierarchy().GetChildCount(Entity) != 0)
+        {
+            if (ImGui::MenuItem("Detach Children"))
+            {
+                BeginRelationshipTransaction({ Entity });
+                ECS::Utils::DetachImmediateChildren(Registry, Entity);
+                EndTransaction("Detach Children");
+                OutlinerListView.MarkTreeDirty();
+            }
+        }
+
+        if (!bIsRoot && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate", "Ctrl+D"))
+        {
+            DuplicateAndSelect(Targets);
+        }
+
+        if (!bIsRoot && ImGui::MenuItem(LE_ICON_DELETE " Delete", "Del"))
+        {
+            RequestDeleteEntities(Targets);
+        }
+    }
+
+    FName FPrefabEditorTool::GetOutlinerRowKey(ECS::FEntity Entity) const
+    {
+        // The preview world is filled anew each time the prefab opens, and only the stable id carries over.
+        const SPrefabComponent* Prefab = GetSceneRegistry().TryGet<ECS::Read<SPrefabComponent>>(Entity);
+        return Prefab != nullptr ? Prefab->StableID : FName();
     }
 
     void FPrefabEditorTool::RegisterEditorActions()
@@ -323,6 +201,7 @@ namespace Lumina
         }
 
         LoadPrefabIntoPreviewWorld();
+        LoadOpenOutlinerRows(GetScenePackage());
         OutlinerListView.MarkTreeDirty();
 
         // Loading repopulates the registry, so nothing before this point is meaningful to undo into.
@@ -639,6 +518,7 @@ namespace Lumina
 
     void FPrefabEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
+        SaveOpenOutlinerRows(GetScenePackage());
         PropertyTables.Reset();
         SelectedEntities.Reset();
     }
@@ -688,15 +568,6 @@ namespace Lumina
     {
         // New prefab entities parent under the root at identity, not at the editor camera.
         return FTransform();
-    }
-
-    void FPrefabEditorTool::RequestDestroyEntity(ECS::FEntity Entity)
-    {
-        if (Entity == ECS::NullEntity)
-        {
-            return;
-        }
-        EntityDestroyRequests.Enqueue(Entity);
     }
 
     bool FPrefabEditorTool::IsComponentHiddenInDetails(const CStruct* Type) const
@@ -783,37 +654,6 @@ namespace Lumina
     {
         // Only prefab-owned entities belong in the outliner; preview lights/floor/camera are hidden.
         return Super::IsOutlinerEntityVisible(Entity) && GetSceneRegistry().HasAny<SPrefabComponent>(Entity);
-    }
-
-    void FPrefabEditorTool::HandleOutlinerDragDrop(FTreeListView& Tree, ECS::FEntity DropItem)
-    {
-        const DragDrop::FPayload* Peek = DragDrop::PeekPayload();
-        if (Peek == nullptr)
-        {
-            return;
-        }
-
-        if (Peek->Kind == DragDrop::EPayloadKind::Entity)
-        {
-            CWorld* SourceWorld = nullptr;
-            ECS::FEntity Source = ECS::NullEntity;
-            if (DragDrop::AcceptEntity(&SourceWorld, &Source) && SourceWorld == World)
-            {
-                if (Source == ECS::NullEntity || Source == DropItem)
-                {
-                    return;
-                }
-
-                FString Refusal;
-                if (!ReparentEntityTransacted(Source, DropItem, true, &Refusal))
-                {
-                    ImGuiX::Notifications::NotifyError("{}", Refusal);
-                }
-            }
-            return;
-        }
-
-        AcceptContentBrowserPayload(DropItem, /*bAttachToTarget*/ true);
     }
 
     FString FPrefabEditorTool::GetReparentRefusal(ECS::FEntity Entity, ECS::FEntity NewParent)

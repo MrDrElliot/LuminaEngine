@@ -4,6 +4,7 @@
 #include "Containers/Queue.h"
 #include "imgui.h"
 #include "ImGuizmo.h"
+#include "OutlinerQuery.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Properties/PropertyEditContexts.h"
@@ -84,6 +85,12 @@ namespace Lumina
         NODISCARD virtual FString GetReparentRefusal(ECS::FEntity Entity, ECS::FEntity NewParent);
         bool ReparentEntityTransacted(ECS::FEntity Entity, ECS::FEntity NewParent, bool bKeepWorldTransform = true, FString* OutRefusal = nullptr);
 
+        // Moves those that can go in one undo step, false when none can. OutRefusal tells why the first one left behind stayed.
+        bool ReparentEntitiesTransacted(const TVector<ECS::FEntity>& Entities, ECS::FEntity NewParent, bool bKeepWorldTransform = true, FString* OutRefusal = nullptr);
+
+        // The same, but to right before or after Sibling among the children of its parent, which it must have.
+        bool ReorderEntitiesTransacted(const TVector<ECS::FEntity>& Entities, ECS::FEntity Sibling, bool bAfter, FString* OutRefusal = nullptr);
+
         // Called from the viewport overlay once the gizmo has had the mouse.
         void DrawComponentVisualizerOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, const SCameraComponent& Camera, bool bAllowInput);
         NODISCARD bool AreVisualizersCapturingInput() const { return VisualizerInteraction.bCapturedInput; }
@@ -113,8 +120,28 @@ namespace Lumina
 
         struct FEntityListFilterState
         {
-            ImGuiTextFilter FilterName;
-            TVector<FName>  ComponentFilters;
+            ImGuiTextFilter         FilterName;
+            TVector<FName>          ComponentFilters;
+
+            // What Query was made from, to tell when either filter above changed.
+            FString                 QueriedText;
+            TVector<FName>          QueriedComponents;
+            FOutlinerQuery          Query;
+
+            TVector<ECS::FEntity>   Found;
+            THashSet<ECS::FEntity>  FoundSet;
+            double                  NextScanTime = 0.0;
+
+            // How many of Found are known to have a row, since rows below closed ones are built over several frames.
+            int32                   NumWithRows = 0;
+        };
+
+        // The order of the buttons at the end of an outliner row.
+        enum EOutlinerToggle : uint8
+        {
+            OutlinerToggle_Enabled,
+            OutlinerToggle_Script,
+            OutlinerToggle_Visible,
         };
 
         struct FComponentDestroyRequest
@@ -150,6 +177,11 @@ namespace Lumina
         virtual void DrawOutlinerWorldSelector() {}
 
         virtual void HandleOutlinerEmptyAreaDrop() {}
+        virtual void HandleOutlinerFolderDrop(uint32 FolderID) {}
+        virtual void DrawOutlinerEntityMenu(ECS::FEntity Entity) {}
+
+        // An id for Entity's row that outlives the session, which prefab entities keep elsewhere than level ones.
+        NODISCARD virtual FName GetOutlinerRowKey(ECS::FEntity Entity) const;
         virtual void HandlePrefabContentDrop(FStringView VirtualPath, ECS::FEntity DropTarget, bool bAttachToTarget, const FTransform* SpawnTransform = nullptr) {}
 
         // Attaches the script a .cs file declares to DropTarget, or to a new entity when there is none.
@@ -208,6 +240,65 @@ namespace Lumina
         // Grows the selection into what the wireframe pass draws, its children or with bShowHierarchyVisualizers every tree it is in.
         void ExpandVisualizerEntities(TVector<ECS::FEntity>& InOutEntities);
 
+        // A world other than the tool's own is only looked at, so nothing done to it is recorded.
+        NODISCARD bool CanTransact() const override { return !IsInspectingForeignWorld() && Super::CanTransact(); }
+
+        // True, after telling the user, when the outliner shows a world the tool does not edit.
+        NODISCARD bool RefuseForeignEdit() const;
+
+        void FocusViewportToEntity(ECS::FEntity Entity) override;
+        void OnPreUndoRedo() override;
+        void OnPostUndoRedo() override;
+
+        void SetupOutliner();
+
+        // Forgets every row but not which were open, for when the world behind the outliner changes.
+        void ResetOutliner();
+
+        // The tree is only asked for what is open, which settles its record of it.
+        void SaveOpenOutlinerRows(const CPackage* Scene);
+        void LoadOpenOutlinerRows(const CPackage* Scene);
+        NODISCARD uint64 GetOutlinerRowHash(ECS::FEntity Entity) const;
+        NODISCARD static uint64 GetFolderRowHash(uint32 FolderID) { return (0xF01DE4ull << 32) | FolderID; }
+
+        void PrepareOutlinerRow(FTreeListView& Tree, FTreeNodeID Item);
+        void HandleOutlinerDrop(FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone Zone);
+        void DrawInspectedEntityMenu(ECS::FEntity Entity);
+
+        // By name, reading numbers in it as numbers.
+        NODISCARD bool IsEntityListedBefore(ECS::FEntity A, ECS::FEntity B) const;
+        NODISCARD bool IsOutlinerRowBefore(FTreeNodeID A, FTreeNodeID B);
+
+        // Moves rows just added or renamed to their place among their siblings.
+        void PlaceOutlinerRows(const TVector<FTreeNodeID>& Rows);
+
+        // Creates the rows down to Entity's own without opening any of them.
+        void BuildOutlinerPath(ECS::FEntity Entity);
+
+        void UpdateOutlinerSearch();
+        void DrawOutlinerStatusRow();
+
+        // The menu entries for hiding and disabling, which act on the whole selection when Entity is in it.
+        void DrawEntityStateMenuItems(ECS::FEntity Entity);
+
+        // Only in the editor, for as long as the scene is open. The game never sees it.
+        void SetEntitiesHiddenInEditor(const TVector<ECS::FEntity>& Entities, bool bHidden);
+        void ShowAllEntities();
+
+        // Saved with the scene, and what the game starts with.
+        void SetEntitiesDisabled(const TVector<ECS::FEntity>& Entities, bool bDisabled);
+        void SetEntityScriptsDisabled(const TVector<ECS::FEntity>& Entities, bool bDisabled);
+
+        template<typename TTag>
+        void SetEntitiesTagged(const TVector<ECS::FEntity>& Entities, bool bTagged, FName Label);
+
+        // Those that can move under NewParent, without any whose ancestor moves too, in the order they are listed.
+        NODISCARD TVector<ECS::FEntity> GatherMovableEntities(const TVector<ECS::FEntity>& Entities, ECS::FEntity NewParent, FString* OutRefusal);
+        void MoveUnderParent(ECS::FEntity Entity, ECS::FEntity NewParent, bool bKeepWorldTransform);
+
+        // Queues those that may be deleted.
+        void RequestDeleteEntities(const TVector<ECS::FEntity>& Entities);
+
         void RebuildSceneOutliner(FTreeListView& Tree);
         FTreeNodeID AddEntityToOutliner(ECS::FEntity Entity);
 
@@ -245,7 +336,8 @@ namespace Lumina
         void MoveEntitiesToFolder(const TVector<ECS::FEntity>& Entities, uint32 FolderID);
 
         void SelectFolderContents(uint32 FolderID);
-        void SetFolderContentsHidden(uint32 FolderID, bool bHidden);
+        // True for a folder with entities in it or in its subfolders, all of which pass.
+        NODISCARD bool AreFolderContentsAll(uint32 FolderID, TFunctionRef<bool(ECS::FEntity)> Predicate) const;
         void DrawFolderContextMenu(uint32 FolderID);
         void DrawMoveToFolderMenuItems(const TVector<ECS::FEntity>& Entities);
         void DrawNewFolderButton(float ButtonSize);
@@ -366,6 +458,9 @@ namespace Lumina
         // Removed in one batch at the next flush, since a streaming burst destroys thousands.
         TVector<ECS::FEntity>                   PendingOutlinerRemovals;
         TVector<ECS::FEntity>                   PendingFolderRemovals;
+
+        // Hidden through an undo, which recreates entities without the tags that are not saved.
+        TVector<ECS::FEntity>                   HiddenThroughRestore;
 
         // A freshly created folder, whose row enters inline rename on the next draw.
         uint32                                  PendingFolderRename = 0;

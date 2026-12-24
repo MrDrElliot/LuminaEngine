@@ -2615,6 +2615,7 @@ namespace Lumina
         }
 
         const FName Name = TransactionManager.PeekUndoName();
+        OnPreUndoRedo();
         bRestoringTransaction = true;
         TransactionManager.Undo();
         bRestoringTransaction = false;
@@ -2630,6 +2631,7 @@ namespace Lumina
         }
 
         const FName Name = TransactionManager.PeekRedoName();
+        OnPreUndoRedo();
         bRestoringTransaction = true;
         TransactionManager.Redo();
         bRestoringTransaction = false;

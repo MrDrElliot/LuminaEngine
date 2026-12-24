@@ -204,9 +204,10 @@ namespace Lumina::DragDrop
         return true;
     }
 
-    bool AcceptEntity(CWorld** OutWorld, ECS::FEntity* OutEntity)
+    bool AcceptEntity(CWorld** OutWorld, ECS::FEntity* OutEntity, bool bHighlightTarget)
     {
-        const ImGuiPayload* P = ImGui::AcceptDragDropPayload(GImGuiPayloadType, ImGuiDragDropFlags_AcceptBeforeDelivery);
+        const ImGuiDragDropFlags Flags = ImGuiDragDropFlags_AcceptBeforeDelivery | (bHighlightTarget ? 0 : ImGuiDragDropFlags_AcceptNoDrawDefaultRect);
+        const ImGuiPayload* P = ImGui::AcceptDragDropPayload(GImGuiPayloadType, Flags);
         if (!P)
         {
             return false;

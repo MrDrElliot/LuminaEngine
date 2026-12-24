@@ -4,6 +4,7 @@
 #include "imgui_internal.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
+#include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 
 namespace Lumina
@@ -121,53 +122,11 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
 
-        if (bDirty)
-        {
-            RebuildTreeNow(Context);
-        }
-
-        if (bVisibleListDirty)
-        {
-            RebuildVisibleList();
-        }
-
-        // Dense row list, because the clipper measures row height from the first submitted index.
-        const TVector<int32>* Rows = &VisibleList;
-        if (Context.FilterFunction && Context.bFilterActive)
-        {
-            FilteredList.Reset();
-            FilteredList.Reserve(VisibleList.Num());
-            for (int32 NodeIdx : VisibleList)
-            {
-                if (Context.FilterFunction(*this, FTreeNodeID{NodeIdx}))
-                {
-                    FilteredList.Add(NodeIdx);
-                }
-            }
-            Rows = &FilteredList;
-        }
-
-        CurrentRows = Rows;
-
-        // Consumed either way, so a filtered or collapsed-out reveal request simply lapses.
-        int32 ScrollToRow = -1;
-        if (PendingScrollNode >= 0)
-        {
-            for (int32 i = 0; i < Rows->Num(); ++i)
-            {
-                if ((*Rows)[i] == PendingScrollNode)
-                {
-                    ScrollToRow = i;
-                    break;
-                }
-            }
-            PendingScrollNode = -1;
-        }
+        RebuildIfDirty(Context);
+        RefreshVisibleList(Context);
 
         ImGuiTableFlags TableFlags = ImGuiTableFlags_Resizable | ImGuiTableFlags_NoPadOuterX | ImGuiTableFlags_ScrollY | ImGuiTableFlags_ScrollX
         | ImGuiTableFlags_RowBg | ImGuiTableFlags_BordersOuterH | ImGuiTableFlags_NoBordersInBody | ImGuiTableFlags_BordersV;
-
-        bool bAnyRowExpansionChanged = false;
 
         // Rows sit flush, so the height cell padding used to add moves into the node's frame padding.
         const ImGuiStyle& DrawStyle = ImGui::GetStyle();
@@ -180,13 +139,35 @@ namespace Lumina
         {
             ImGui::TableSetupColumn("Label", ImGuiTableColumnFlags_WidthStretch);
 
+            HandleKeyboard(Context);
+            RefreshVisibleList(Context);
+
+            // Consumed either way, so a filtered or collapsed-out reveal request simply lapses.
+            const int32 ScrollToRow = PendingScrollNode >= 0 ? VisibleList.Find(PendingScrollNode) : Constants::kIndexNone;
+            PendingScrollNode = -1;
+
+            bDrawing = true;
             ImGuiListClipper Clipper;
-            Clipper.Begin(Rows->Num());
+            Clipper.Begin(VisibleList.Num());
 
             // The target row is off-screen by definition, and SetScrollHereY needs its real item rect.
-            if (ScrollToRow != -1)
+            if (ScrollToRow != Constants::kIndexNone)
             {
                 Clipper.IncludeItemByIndex(ScrollToRow);
+            }
+
+            // Submitted even while scrolled away, since a text field that misses a frame loses the keyboard.
+            if (RenamingNode >= 0)
+            {
+                const int32 RenamingRow = VisibleList.Find(RenamingNode);
+                if (RenamingRow != Constants::kIndexNone)
+                {
+                    Clipper.IncludeItemByIndex(RenamingRow);
+                }
+                else
+                {
+                    RenamingNode = -1;
+                }
             }
 
             // A row's callbacks can reparent mid-iteration, invalidating rows, nodes and the Nodes vector.
@@ -197,16 +178,23 @@ namespace Lumina
             {
                 for (int i = Clipper.DisplayStart; i < Clipper.DisplayEnd; ++i)
                 {
-                    // Already filtered above, so every index here submits exactly one row.
-                    const int32 NodeIdx = (*Rows)[i];
+                    const int32 NodeIdx = VisibleList[i];
+                    if (Context.PrepareRowFunction)
+                    {
+                        Context.PrepareRowFunction(*this, FTreeNodeID{NodeIdx});
+                    }
 
                     ImGui::TableNextRow();
                     ImGui::TableSetColumnIndex(0);
-                    DrawSingleRow(NodeIdx, Context, bAnyRowExpansionChanged);
+                    DrawSingleRow(NodeIdx, Context);
 
-                    if (i == ScrollToRow)
+                    if (i == ScrollToRow && bScrollCentersRow)
                     {
                         ImGui::SetScrollHereY(0.5f);
+                    }
+                    else if (i == ScrollToRow)
+                    {
+                        ImGui::ScrollToItem(ImGuiScrollFlags_KeepVisibleEdgeY);
                     }
 
                     if (StructureVersion != VersionAtStart)
@@ -222,6 +210,7 @@ namespace Lumina
             {
                 Clipper.End();
             }
+            bDrawing = false;
 
             ImGui::EndTable();
         }
@@ -233,15 +222,20 @@ namespace Lumina
 
         ImGui::PopStyleVar(2);
         ImGui::PopID();
+    }
 
-        if (bAnyRowExpansionChanged)
+    void FTreeListView::RebuildIfDirty(const FTreeListViewContext& Context)
+    {
+        if (bDirty)
         {
-            bVisibleListDirty = true;
+            RebuildTreeNow(Context);
         }
     }
 
     void FTreeListView::ClearTree()
     {
+        GatherExpandedHashes();
+
         for (FNode& Node : Nodes)
         {
             if (Node.bAlive && Node.UserData != nullptr && Node.UserDataDeleter != nullptr)
@@ -253,8 +247,9 @@ namespace Lumina
         FreeList.Reset();
         Roots.Reset();
         VisibleList.Reset();
-        CurrentRows = nullptr;
         SelectionAnchor = -1;
+        SelectionCursor = -1;
+        RenamingNode = -1;
         AliveCount = 0;
         bVisibleListDirty = true;
         ++StructureVersion;
@@ -265,81 +260,285 @@ namespace Lumina
         DEBUG_ASSERT(Context.RebuildTreeFunction);
         DEBUG_ASSERT(bDirty);
 
-        THashSet<uint64> CachedExpandedItems;
-        CachedExpandedItems.Reserve(AliveCount);
-        for (const FNode& Node : Nodes)
-        {
-            if (Node.bAlive && Node.State.bExpanded)
-            {
-                CachedExpandedItems.TryAdd(Node.Hash);
-            }
-        }
-
-        // Do NOT call ClearSelections, since a structural rebuild is not user intent.
+        // A rebuild is not user intent, so nothing is reported as deselected.
         ClearTree();
 
         // Cleared first, so a refresh requested while the tree rebuilds runs again next frame.
         bDirty = false;
         Context.RebuildTreeFunction(*this);
-
-        // Top-down, so an expanded lazy node rebuilds its children before the arrow shows open.
-        TVector<int32> Stack(Roots.begin(), Roots.end());
-        while (!Stack.IsEmpty())
-        {
-            const int32 Idx = Stack.Last();
-            Stack.Pop();
-
-            FNode& Node = Nodes[Idx];
-            if (CachedExpandedItems.Contains(Node.Hash))
-            {
-                Node.State.bExpanded = true;
-                if (Node.bHasLazyChildren && !Node.bChildrenBuilt)
-                {
-                    EnsureChildrenBuilt(Idx, Context); // may reallocate Nodes; do not touch Node after this
-                }
-            }
-
-            for (int32 Child : Nodes[Idx].Children)
-            {
-                Stack.Add(Child);
-            }
-        }
-
         bVisibleListDirty = true;
     }
 
-    void FTreeListView::RebuildVisibleList()
+    const THashSet<uint64>& FTreeListView::GatherExpandedHashes()
     {
+        // Two passes, since rows labeled alike share a hash and any open one keeps it.
+        for (const FNode& Node : Nodes)
+        {
+            if (Node.bAlive)
+            {
+                ExpandedHashes.Remove(Node.Hash);
+            }
+        }
+        for (const FNode& Node : Nodes)
+        {
+            if (Node.bAlive && Node.State.bExpanded)
+            {
+                ExpandedHashes.Add(Node.Hash);
+            }
+        }
+        return ExpandedHashes;
+    }
+
+    void FTreeListView::RefreshVisibleList(const FTreeListViewContext& Context)
+    {
+        const bool bWantsFilter = Context.FilterFunction && Context.bFilterActive;
+        const bool bFilterMoved = bWantsFilter && (Context.FilterVersion == 0 || Context.FilterVersion != AppliedFilterVersion);
+        if (bDrawing || (!bVisibleListDirty && !bFilterMoved && bWantsFilter == bFiltered))
+        {
+            return;
+        }
+
         LUMINA_PROFILE_SCOPE();
+
+        if (bFiltered && !bWantsFilter)
+        {
+            for (FNode& Node : Nodes)
+            {
+                Node.bFilterToggled = false;
+            }
+        }
+        bFiltered = bWantsFilter;
+        AppliedFilterVersion = Context.FilterVersion;
+        if (bFiltered)
+        {
+            MarkFilterMatches(Context);
+        }
 
         VisibleList.Reset();
         VisibleList.Reserve(AliveCount);
 
-        for (int32 RootIdx : Roots)
+        // By index, since building a row's children can grow the node pool.
+        for (int32 i = 0; i < Roots.Num(); ++i)
         {
-            AppendVisibleSubtree(RootIdx);
+            AppendVisibleSubtree(Roots[i], Context, false);
         }
 
         bVisibleListDirty = false;
     }
 
-    void FTreeListView::AppendVisibleSubtree(int32 NodeIdx)
+    void FTreeListView::MarkFilterMatches(const FTreeListViewContext& Context)
     {
-        VisibleList.Add(NodeIdx);
-        const FNode& Node = Nodes[NodeIdx];
-        if (!Node.State.bExpanded)
+        for (FNode& Node : Nodes)
+        {
+            Node.bFilterMatch = false;
+            Node.bMatchBelow = false;
+        }
+
+        for (int32 Idx = 0; Idx < Nodes.Num(); ++Idx)
+        {
+            if (!Nodes[Idx].bAlive || !Context.FilterFunction(*this, FTreeNodeID{Idx}))
+            {
+                continue;
+            }
+
+            Nodes[Idx].bFilterMatch = true;
+            for (int32 Above = Nodes[Idx].ParentIdx; Above >= 0 && !Nodes[Above].bMatchBelow; Above = Nodes[Above].ParentIdx)
+            {
+                Nodes[Above].bMatchBelow = true;
+            }
+        }
+    }
+
+    void FTreeListView::AppendVisibleSubtree(int32 NodeIdx, const FTreeListViewContext& Context, bool bShowUnmatched)
+    {
+        if (bFiltered && !bShowUnmatched && !Nodes[NodeIdx].bFilterMatch && !Nodes[NodeIdx].bMatchBelow)
         {
             return;
         }
 
-        const int32 NumChildren = Node.Children.Num();
-        for (int32 i = 0; i < NumChildren; ++i)
+        VisibleList.Add(NodeIdx);
+        if (Nodes[NodeIdx].ParentIdx >= 0)
         {
-            AppendVisibleSubtree(Nodes[NodeIdx].Children[i]);
+            Nodes[Nodes[NodeIdx].ParentIdx].LastShownChild = NodeIdx;
+        }
+        if (!IsNodeOpen(Nodes[NodeIdx]))
+        {
+            return;
+        }
+
+        BuildChildren(FTreeNodeID{NodeIdx}, Context);
+        const bool bShowEveryChild = bFiltered && !Nodes[NodeIdx].bMatchBelow;
+        for (int32 i = 0; i < Nodes[NodeIdx].Children.Num(); ++i)
+        {
+            AppendVisibleSubtree(Nodes[NodeIdx].Children[i], Context, bShowEveryChild);
         }
     }
 
-    void FTreeListView::DrawSingleRow(int32 NodeIdx, const FTreeListViewContext& Context, bool& bAnyRowExpansionChanged)
+    void FTreeListView::SetNodeOpen(int32 NodeIdx, bool bOpen, const FTreeListViewContext& Context)
+    {
+        if (IsNodeOpen(Nodes[NodeIdx]) == bOpen)
+        {
+            return;
+        }
+
+        if (bFiltered)
+        {
+            Nodes[NodeIdx].bFilterToggled = !Nodes[NodeIdx].bFilterToggled;
+        }
+        else
+        {
+            Nodes[NodeIdx].State.bExpanded = bOpen;
+        }
+        bVisibleListDirty = true;
+
+        if (bOpen)
+        {
+            BuildChildren(FTreeNodeID{NodeIdx}, Context);
+        }
+    }
+
+    TVector<FTreeNodeID> FTreeListView::GetDisplayedRows(const FTreeListViewContext& Context)
+    {
+        RebuildIfDirty(Context);
+        RefreshVisibleList(Context);
+
+        TVector<FTreeNodeID> Rows;
+        Rows.Reserve(VisibleList.Num());
+        for (int32 NodeIdx : VisibleList)
+        {
+            Rows.Add(FTreeNodeID{NodeIdx});
+        }
+        return Rows;
+    }
+
+    int32 FTreeListView::FindCursorRow() const
+    {
+        int32 FirstSelected = Constants::kIndexNone;
+        for (int32 Row = 0; Row < VisibleList.Num(); ++Row)
+        {
+            const FNode& Node = Nodes[VisibleList[Row]];
+            if (!Node.bAlive || !Node.State.bSelected)
+            {
+                continue;
+            }
+            if (VisibleList[Row] == SelectionCursor)
+            {
+                return Row;
+            }
+            FirstSelected = FirstSelected == Constants::kIndexNone ? Row : FirstSelected;
+        }
+        return FirstSelected;
+    }
+
+    bool FTreeListView::NavigateRows(ImGuiKey Key, bool bShift, const FTreeListViewContext& Context)
+    {
+        RefreshVisibleList(Context);
+        if (VisibleList.IsEmpty())
+        {
+            return false;
+        }
+
+        const int32 LastRow = VisibleList.Num() - 1;
+        const int32 CursorRow = FindCursorRow();
+        const int32 CursorNode = CursorRow >= 0 ? VisibleList[CursorRow] : Constants::kIndexNone;
+        const bool bCursorOpen = CursorNode >= 0 && IsNodeOpen(Nodes[CursorNode]);
+        const bool bCursorHasChildren = CursorNode >= 0 && (!Nodes[CursorNode].Children.IsEmpty() || Nodes[CursorNode].bHasLazyChildren);
+
+        int32 TargetRow = CursorRow;
+        switch (Key)
+        {
+        case ImGuiKey_DownArrow:  TargetRow = Math::Min(CursorRow + 1, LastRow); break;
+        case ImGuiKey_UpArrow:    TargetRow = Math::Max(CursorRow - 1, 0);       break;
+        case ImGuiKey_Home:       TargetRow = 0;                                 break;
+        case ImGuiKey_End:        TargetRow = LastRow;                           break;
+
+        case ImGuiKey_RightArrow:
+            if (!bCursorHasChildren)
+            {
+                return false;
+            }
+            if (!bCursorOpen)
+            {
+                SetNodeOpen(CursorNode, true, Context);
+                return true;
+            }
+            TargetRow = Math::Min(CursorRow + 1, LastRow);
+            break;
+
+        case ImGuiKey_LeftArrow:
+            if (bCursorOpen && bCursorHasChildren)
+            {
+                SetNodeOpen(CursorNode, false, Context);
+                return true;
+            }
+            TargetRow = CursorNode >= 0 ? VisibleList.Find(Nodes[CursorNode].ParentIdx) : Constants::kIndexNone;
+            break;
+
+        default:
+            return false;
+        }
+
+        if (TargetRow < 0 || TargetRow == CursorRow)
+        {
+            return false;
+        }
+
+        const int32 TargetNode = VisibleList[TargetRow];
+        ClickRow(FTreeNodeID{TargetNode}, bShift, false, Context);
+        PendingScrollNode = TargetNode;
+        bScrollCentersRow = false;
+        return true;
+    }
+
+    void FTreeListView::HandleKeyboard(const FTreeListViewContext& Context)
+    {
+        if (RenamingNode >= 0 || ImGui::GetIO().WantTextInput || ImGui::IsAnyItemActive())
+        {
+            return;
+        }
+
+        // Without the child window flag, which also counts this list's own context menu and would take its arrow keys.
+        const bool bFocused = ImGui::IsWindowFocused();
+        if ((bFocused || ImGui::IsWindowHovered()) && ImGui::IsKeyPressed(ImGuiKey_F2, false))
+        {
+            const int32 Row = FindCursorRow();
+            if (Row >= 0 && Nodes[VisibleList[Row]].Display.bAllowRenaming)
+            {
+                ImGuiX::LockKeyThisFrame(ImGuiKey_F2);
+                BeginRename(FTreeNodeID{VisibleList[Row]});
+            }
+        }
+
+        const ImGuiIO& IO = ImGui::GetIO();
+        if (!bFocused || IO.KeyCtrl || IO.KeyAlt)
+        {
+            return;
+        }
+
+        // Owned every frame, which keeps ImGui's own navigation from moving its focus outline with the same press.
+        const ImGuiID Owner = ImGui::GetCurrentWindow()->ID;
+        for (const ImGuiKey Key : { ImGuiKey_UpArrow, ImGuiKey_DownArrow, ImGuiKey_LeftArrow, ImGuiKey_RightArrow, ImGuiKey_Home, ImGuiKey_End })
+        {
+            ImGui::SetKeyOwner(Key, Owner);
+            if (ImGui::IsKeyPressed(Key, ImGuiInputFlags_Repeat, Owner))
+            {
+                NavigateRows(Key, IO.KeyShift, Context);
+                ImGuiX::LockKeyThisFrame(Key);
+            }
+        }
+    }
+
+    ETreeDropZone FTreeListView::DropZoneAt(float RowTop, float RowBottom, float Y, bool bRowOpen)
+    {
+        const float Edge = (RowBottom - RowTop) * 0.25f;
+        if (Y < RowTop + Edge)
+        {
+            return ETreeDropZone::Before;
+        }
+        return Y > RowBottom - Edge && !bRowOpen ? ETreeDropZone::After : ETreeDropZone::Onto;
+    }
+
+    void FTreeListView::DrawSingleRow(int32 NodeIdx, const FTreeListViewContext& Context)
     {
         FNode& Node = Nodes[NodeIdx];
         FTreeNodeDisplay& Display = Node.Display;
@@ -368,7 +567,7 @@ namespace Lumina
         }
         else
         {
-            ImGui::SetNextItemOpen(State.bExpanded);
+            ImGui::SetNextItemOpen(IsNodeOpen(Node));
             // Double-click toggles anywhere on the row, so a single click can select without collapsing.
             Flags |= ImGuiTreeNodeFlags_OpenOnArrow | ImGuiTreeNodeFlags_OpenOnDoubleClick;
         }
@@ -378,8 +577,9 @@ namespace Lumina
             Flags |= ImGuiTreeNodeFlags_Selected;
         }
 
+        // A row a filter only kept to place a match below it reads fainter than the matches.
         ImVec4 TextColor = Display.DisplayColor;
-        if (State.bDisabled)
+        if (State.bDimmed || (bFiltered && !Node.bFilterMatch))
         {
             TextColor.w *= 0.4f;
         }
@@ -412,37 +612,45 @@ namespace Lumina
         const float RowRightX   = RowCursorScreenPos.x + ImGui::GetContentRegionAvail().x;
         const float IconWidth   = Display.IconText.IsEmpty() ? 0.0f : ImGui::CalcTextSize(*Display.IconText).x;
         const float NameStartX  = LabelX + IconWidth + ImGui::GetFontSize() * kMinNameWidthInFonts;
-        bool bShowSecondary = Display.bShowSecondaryIcon;
-        bool bShowDisabled  = Display.bShowDisabledIcon;
-        auto TrailingCount = [&]() { return (bShowSecondary ? 1 : 0) + (bShowDisabled ? 1 : 0); };
-        if (bShowSecondary && NameStartX + TrailingCount() * ButtonWidth > RowRightX)
+
+        // Judged from the row's rect, since it is not submitted yet and a hovered toggle takes hover from the node.
+        const ImRect RowRect(ImVec2(ImGui::GetWindowPos().x, RowCursorScreenPos.y), ImVec2(RowRightX, RowCursorScreenPos.y + ButtonWidth));
+        const bool bRowHovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(RowRect.Min, RowRect.Max);
+
+        // The leftmost toggles give way first.
+        uint8 ShownToggles = 0;
+        int32 TrailingCount = 0;
+        for (int32 Index = Context.Toggles.Num() - 1; Index >= 0; --Index)
         {
-            bShowSecondary = false;
+            const uint8 Bit = static_cast<uint8>(1u << Index);
+            const bool bWanted = (State.ShownToggles & Bit) != 0 && (!Context.Toggles[Index].bQuiet || bRowHovered || State.bSelected || (State.OffToggles & Bit) != 0);
+            if (bWanted && NameStartX + (TrailingCount + 1) * ButtonWidth <= RowRightX)
+            {
+                ShownToggles |= Bit;
+                ++TrailingCount;
+            }
         }
-        if (bShowDisabled && NameStartX + TrailingCount() * ButtonWidth > RowRightX)
-        {
-            bShowDisabled = false;
-        }
-        const float LabelClipX = RowRightX - TrailingCount() * ButtonWidth - LabelStyle.ItemInnerSpacing.x;
+        const float LabelClipX = RowRightX - TrailingCount * ButtonWidth - LabelStyle.ItemInnerSpacing.x;
 
         // Scoped to the node, since pushing it wider also blanks selected rows in menus and tooltips.
         ImGui::PushStyleColor(ImGuiCol_Header, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
         const bool bNowExpanded = ImGui::TreeNodeEx("##TreeNode", Flags);
         ImGui::PopStyleColor();
 
-        // Hovering a trailing toggle takes hover from the node, so the row's own rect decides.
-        const bool bRowHovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(ImGui::GetItemRectMin(), ImGui::GetItemRectMax());
+        const ImVec2 RowMin = ImGui::GetItemRectMin();
+        const ImVec2 RowMax = ImGui::GetItemRectMax();
         if (bRowHovered && !State.bSelected)
         {
             ImGui::TableSetBgColor(ImGuiTableBgTarget_RowBg1, EditorColors::U32(EditorColors::RowBgHovered()));
         }
         if (State.bSelected)
         {
-            const ImVec2 RowMin(ImGui::GetWindowPos().x, ImGui::GetItemRectMin().y);
-            ImGui::GetWindowDrawList()->AddRectFilled(RowMin, ImVec2(RowMin.x + 3.0f, ImGui::GetItemRectMax().y), EditorColors::U32(EditorColors::Accent()));
+            const ImVec2 BarMin(ImGui::GetWindowPos().x, RowMin.y);
+            ImGui::GetWindowDrawList()->AddRectFilled(BarMin, ImVec2(BarMin.x + 3.0f, RowMax.y), EditorColors::U32(EditorColors::Accent()));
         }
 
-        if (!State.bEditingText)
+        const bool bRenaming = RenamingNode == NodeIdx;
+        if (!bRenaming)
         {
             ImDrawList* LabelDL = ImGui::GetWindowDrawList();
             const char* Label    = *Display.DisplayName;
@@ -456,10 +664,11 @@ namespace Lumina
             }
 
             // A collapsed parent says how much it hides, while there is room past its name.
-            if (!bNowExpanded && !Node.Children.IsEmpty())
+            const int32 ChildCount = Display.ChildCount >= 0 ? Display.ChildCount : Node.Children.Num();
+            if (!bNowExpanded && ChildCount > 0)
             {
                 char Count[16];
-                snprintf(Count, sizeof(Count), "%d", Node.Children.Num());
+                snprintf(Count, sizeof(Count), "%d", ChildCount);
                 const float CountX = LabelX + LabelSize.x + LabelStyle.ItemInnerSpacing.x * 2.0f;
                 if (CountX + ImGui::CalcTextSize(Count).x <= LabelClipX)
                 {
@@ -495,7 +704,7 @@ namespace Lumina
                 for (int32 d = MaxDepth; d >= 1 && Cur >= 0; --d)
                 {
                     const int32 PIdx = Nodes[Cur].ParentIdx;
-                    LastChild[d] = (PIdx < 0) || Nodes[PIdx].Children.IsEmpty() || (Nodes[PIdx].Children.Last() == Cur);
+                    LastChild[d] = (PIdx < 0) || Nodes[PIdx].LastShownChild == Cur;
                     Cur = PIdx;
                 }
 
@@ -549,52 +758,15 @@ namespace Lumina
             && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left)
             && !ImGui::IsItemToggledOpen();
 
-        if (bDeclaresChildren && bNowExpanded != State.bExpanded)
+        if (bRenaming)
         {
-            State.bExpanded = bNowExpanded;
-            bAnyRowExpansionChanged = true;
-
-            if (bNowExpanded && Node.bHasLazyChildren && !Node.bChildrenBuilt)
-            {
-                EnsureChildrenBuilt(NodeIdx, Context);
-            }
-        }
-
-        if (State.bEditingText && Display.bAllowRenaming)
-        {
-            ImVec2 ItemMin = ImGui::GetItemRectMin();
-            ImVec2 ItemMax = ImGui::GetItemRectMax();
-
-            float ArrowWidth = ImGui::GetFrameHeight();
-            ImGui::SetCursorScreenPos(ImVec2(ItemMin.x + ArrowWidth, ItemMin.y));
-
-            ImGui::SetNextItemWidth(ItemMax.x - ItemMin.x - ArrowWidth);
-            ImGui::SetKeyboardFocusHere();
-
-            ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.1f, 0.1f, 0.1f, 1.0f));
-            if (ImGuiX::InputText("##EditLabel", EditLabel, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll))
-            {
-                State.bEditingText = false;
-                if (Context.RenameFunction)
-                {
-                    Context.RenameFunction(*this, FTreeNodeID{NodeIdx}, EditLabel);
-                }
-
-                EditLabel.Reset();
-            }
-            ImGui::PopStyleColor();
-
-            if (ImGui::IsKeyPressed(ImGuiKey_Escape) ||
-                (!ImGui::IsItemHovered() && ImGui::IsMouseClicked(ImGuiMouseButton_Left)))
-            {
-                State.bEditingText = false;
-            }
+            DrawRenameField(NodeIdx, ImVec2(LabelX, RowMin.y), LabelClipX - LabelX, Context);
         }
 
         ImGui::PopStyleColor(); // text color
 
         // Selects only; expansion belongs to the arrow and to double-click.
-        bool bTreeNodeClicked = ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen();
+        bool bTreeNodeClicked = !bRenaming && ImGui::IsItemClicked(ImGuiMouseButton_Left) && !ImGui::IsItemToggledOpen();
 
         if (ImGui::IsItemHovered())
         {
@@ -606,11 +778,6 @@ namespace Lumina
             // Nothing is a shortcut while a text field owns the keyboard, or Delete kills the renamed row.
             if (!ImGui::GetIO().WantTextInput)
             {
-                if (ImGui::IsKeyDown(ImGuiKey_F2) && Display.bAllowRenaming)
-                {
-                    State.bEditingText = true;
-                }
-
                 for (int Key = ImGuiKey_NamedKey_BEGIN; Key < ImGuiKey_NamedKey_END; Key++)
                 {
                     if (ImGui::IsKeyPressed(static_cast<ImGuiKey>(Key)))
@@ -624,7 +791,7 @@ namespace Lumina
             }
         }
 
-        if (ImGui::BeginDragDropSource())
+        if (!bRenaming && ImGui::BeginDragDropSource())
         {
             if (Context.SetDragDropFunction)
             {
@@ -639,13 +806,20 @@ namespace Lumina
         {
             if (Context.DragDropFunction)
             {
-                Context.DragDropFunction(*this, FTreeNodeID{NodeIdx});
+                const bool bCanDropBeside = Context.CanDropBesideFunction && Context.CanDropBesideFunction(*this, FTreeNodeID{NodeIdx});
+                const ETreeDropZone Zone = bCanDropBeside ? DropZoneAt(RowMin.y, RowMax.y, ImGui::GetMousePos().y, bNowExpanded) : ETreeDropZone::Onto;
+                if (Zone != ETreeDropZone::Onto)
+                {
+                    const float LineY = Zone == ETreeDropZone::Before ? RowMin.y : RowMax.y;
+                    ImGui::GetWindowDrawList()->AddLine(ImVec2(LabelX, LineY), ImVec2(RowRightX, LineY), EditorColors::U32(EditorColors::Accent()), 2.0f);
+                }
+                Context.DragDropFunction(*this, FTreeNodeID{NodeIdx}, Zone);
             }
 
             ImGui::EndDragDropTarget();
         }
 
-        // A drop reparents here, freeing nodes and reallocating Nodes, so nothing below may run.
+        // A drop or a rename restructures the tree here, freeing nodes and reallocating Nodes, so nothing below may run.
         if (StructureVersion != VersionAtEntry)
         {
             UnwindRow();
@@ -672,89 +846,59 @@ namespace Lumina
         }
 
         bool bMouseOverTrailingButton = false;
+        int32 ClickedToggle = Constants::kIndexNone;
+        if (TrailingCount > 0)
         {
-            if (TrailingCount() > 0)
+            const float RowHeight = ImGui::GetFrameHeight();
+
+            ImGui::SameLine();
+            const float RightEdgeX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
+            ImGui::SetCursorPosX(RightEdgeX - TrailingCount * ButtonWidth);
+
+            // Keeping the row's vertical padding puts the buttons on the node's baseline, or the row grows by that padding below.
+            ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
+
+            for (int32 Index = 0; Index < Context.Toggles.Num(); ++Index)
             {
-                const float RowHeight = ImGui::GetFrameHeight();
-
-                ImGui::SameLine();
-                const float RightEdgeX = ImGui::GetCursorPosX() + ImGui::GetContentRegionAvail().x;
-                ImGui::SetCursorPosX(RightEdgeX - TrailingCount() * ButtonWidth);
-
-                // Keeping the row's vertical padding puts the buttons on the node's baseline, or the row grows by that padding below.
-                ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-                ImGui::PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(0.0f, ImGui::GetStyle().FramePadding.y));
+                const uint8 Bit = static_cast<uint8>(1u << Index);
+                if ((ShownToggles & Bit) == 0)
+                {
+                    continue;
+                }
 
                 // Quiet until the row is hovered, while a toggle that is off stays readable as the exception.
-                auto TrailingIconColor = [&](bool bOff)
-                {
-                    return bOff ? EditorColors::Warning() : (bRowHovered || State.bSelected ? EditorColors::TextPrimary() : EditorColors::TextMuted());
-                };
+                const FTreeRowToggle& Toggle = Context.Toggles[Index];
+                const bool bOff = (State.OffToggles & Bit) != 0;
+                const bool bInheritedOff = (State.InheritedOffToggles & Bit) != 0;
+                const ImVec4 IconColor = bOff ? EditorColors::Warning()
+                    : !bInheritedOff && (bRowHovered || State.bSelected) ? EditorColors::TextPrimary() : EditorColors::TextMuted();
 
-                if (bShowSecondary)
-                {
-                    ImGui::PushID("##SecondaryToggle");
-                    const char* Icon = State.bSecondaryToggled ? *Display.SecondaryIconOff : *Display.SecondaryIconOn;
-                    ImGui::PushStyleColor(ImGuiCol_Text, TrailingIconColor(State.bSecondaryToggled));
-                    ImGui::Button(Icon, ImVec2(ButtonWidth, RowHeight));
-                    ImGui::PopStyleColor();
-
-                    const bool bSecondaryClicked = ImGui::IsItemActivated();
-                    bMouseOverTrailingButton |= ImGui::IsItemHovered();
-                    ImGuiX::TextTooltip("{}", Display.SecondaryTooltip);
-                    ImGui::PopID();
-
-                    if (bSecondaryClicked)
-                    {
-                        State.bSecondaryToggled = !State.bSecondaryToggled;
-                        if (Context.SecondaryToggleFunction)
-                        {
-                            Context.SecondaryToggleFunction(*this, FTreeNodeID{NodeIdx});
-                        }
-                    }
-
-                    ImGui::SameLine(0.0f, 0.0f);
-                }
-
-                if (bShowDisabled)
-                {
-                    ImGui::PushID("##VisibilityToggle");
-                    const char* Icon = State.bDisabled ? LE_ICON_EYE_OFF : LE_ICON_EYE;
-                    ImGui::PushStyleColor(ImGuiCol_Text, TrailingIconColor(State.bDisabled));
-                    ImGui::Button(Icon, ImVec2(ButtonWidth, RowHeight));
-                    ImGui::PopStyleColor();
-                    const bool bSmallButtonClicked = ImGui::IsItemActivated();
-                    bMouseOverTrailingButton |= ImGui::IsItemHovered();
-                    ImGui::PopID();
-
-                    if (bSmallButtonClicked)
-                    {
-                        State.bDisabled = ~State.bDisabled;
-
-                        // Cascade disabled state down the subtree iteratively.
-                        TVector<int32> Stack(Nodes[NodeIdx].Children.begin(), Nodes[NodeIdx].Children.end());
-                        while (!Stack.IsEmpty())
-                        {
-                            int32 Current = Stack.Last();
-                            Stack.Pop();
-
-                            Nodes[Current].State.bDisabled = State.bDisabled;
-                            for (int32 Grandchild : Nodes[Current].Children)
-                            {
-                                Stack.Add(Grandchild);
-                            }
-                        }
-
-                        if (Context.VisibilityToggleFunction)
-                        {
-                            Context.VisibilityToggleFunction(*this, FTreeNodeID{NodeIdx});
-                        }
-                    }
-                }
-
-                ImGui::PopStyleVar();
+                ImGui::PushID(Index);
+                ImGui::PushStyleColor(ImGuiCol_Text, IconColor);
+                ImGui::Button(bOff || bInheritedOff ? Toggle.IconOff : Toggle.IconOn, ImVec2(ButtonWidth, RowHeight));
                 ImGui::PopStyleColor();
+                if (ImGui::IsItemActivated())
+                {
+                    ClickedToggle = Index;
+                }
+                bMouseOverTrailingButton |= ImGui::IsItemHovered();
+                ImGuiX::TextTooltip("{}", Toggle.Tooltip);
+                ImGui::PopID();
+                ImGui::SameLine(0.0f, 0.0f);
             }
+
+            ImGui::NewLine();
+            ImGui::PopStyleVar();
+            ImGui::PopStyleColor();
+        }
+
+        // Called last, since an owner may add or remove rows and invalidate everything held here.
+        if (ClickedToggle != Constants::kIndexNone && Context.Toggles[ClickedToggle].ClickedFunction)
+        {
+            Context.Toggles[ClickedToggle].ClickedFunction(*this, FTreeNodeID{NodeIdx});
+            UnwindRow();
+            return;
         }
 
         if (bTreeNodeClicked && !bMouseOverTrailingButton)
@@ -767,7 +911,77 @@ namespace Lumina
             Context.ItemDoubleClickedFunction(*this, FTreeNodeID{NodeIdx});
         }
 
+        if (bDeclaresChildren && StructureVersion == VersionAtEntry && bNowExpanded != IsNodeOpen(Nodes[NodeIdx]))
+        {
+            SetNodeOpen(NodeIdx, bNowExpanded, Context);
+        }
+
         UnwindRow();
+    }
+
+    void FTreeListView::DrawRenameField(int32 NodeIdx, const ImVec2& Position, float Width, const FTreeListViewContext& Context)
+    {
+        ImGui::SetCursorScreenPos(Position);
+        ImGui::SetNextItemWidth(Width);
+        if (bFocusRenameField)
+        {
+            ImGui::SetKeyboardFocusHere();
+        }
+
+        ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.1f, 0.1f, 0.1f, 1.0f));
+        const bool bAccepted = ImGuiX::InputText("##EditLabel", EditLabel, ImGuiInputTextFlags_EnterReturnsTrue | ImGuiInputTextFlags_AutoSelectAll);
+        ImGui::PopStyleColor();
+
+        // Asked for until it arrives, since a menu closing in the same frame can take the keyboard back.
+        bFocusRenameField &= !ImGui::IsItemActive();
+
+        // Escape, Tab and a click elsewhere all take the keyboard away, which drops the edit.
+        if (!bAccepted && !ImGui::IsItemDeactivated())
+        {
+            return;
+        }
+
+        RenamingNode = -1;
+        const FString NewName = Move(EditLabel);
+        EditLabel.Reset();
+        if (bAccepted && Context.RenameFunction)
+        {
+            Context.RenameFunction(*this, FTreeNodeID{NodeIdx}, NewName);
+        }
+    }
+
+    void FTreeListView::BeginRename(FTreeNodeID Handle)
+    {
+        if (!IsValid(Handle) || !Nodes[Handle.Index].Display.bAllowRenaming)
+        {
+            return;
+        }
+
+        // The icon leads the label to reserve its own room, so the name starts past it.
+        const FTreeNodeDisplay& Display = Nodes[Handle.Index].Display;
+        FStringView Name = Display.DisplayName;
+        if (!Display.IconText.IsEmpty() && Name.StartsWith(Display.IconText))
+        {
+            Name = Name.Mid(Display.IconText.Len());
+            while (!Name.IsEmpty() && Name[0] == ' ')
+            {
+                Name = Name.Mid(1);
+            }
+        }
+
+        EditLabel = FString(Name);
+        RenamingNode = Handle.Index;
+        bFocusRenameField = true;
+        PendingScrollNode = Handle.Index;
+        bScrollCentersRow = false;
+    }
+
+    void FTreeListView::BuildChildren(FTreeNodeID Handle, const FTreeListViewContext& Context)
+    {
+        if (IsValid(Handle) && Nodes[Handle.Index].bHasLazyChildren && !Nodes[Handle.Index].bChildrenBuilt)
+        {
+            EnsureChildrenBuilt(Handle.Index, Context);
+        }
     }
 
     void FTreeListView::ExpandNode(FTreeNodeID Handle, const FTreeListViewContext& Context)
@@ -777,11 +991,7 @@ namespace Lumina
             return;
         }
 
-        // Index-based because EnsureChildrenBuilt can reallocate Nodes and invalidate a reference.
-        if (!Nodes[Handle.Index].bChildrenBuilt && Nodes[Handle.Index].bHasLazyChildren)
-        {
-            EnsureChildrenBuilt(Handle.Index, Context);
-        }
+        BuildChildren(Handle, Context);
 
         if (!Nodes[Handle.Index].State.bExpanded)
         {
@@ -808,6 +1018,7 @@ namespace Lumina
         }
 
         PendingScrollNode = Handle.Index;
+        bScrollCentersRow = true;
     }
 
     void FTreeListView::EnsureChildrenBuilt(int32 NodeIdx, const FTreeListViewContext& Context)
@@ -848,12 +1059,10 @@ namespace Lumina
 
         const uint64 NodeHash = (Hash == 0) ? Hash::GetHash64(Name.GetData(), Name.Len()) : Hash;
 
-        bool bShouldBeDisabled = false;
         int32 ParentDepth = -1;
         if (Parent.IsValid() && Parent.Index < Nodes.Num() && Nodes[Parent.Index].bAlive)
         {
             ParentDepth = Nodes[Parent.Index].Depth;
-            bShouldBeDisabled = Nodes[Parent.Index].State.bDisabled;
             Nodes[Parent.Index].Children.Add(Idx);
             // Do NOT set bChildrenBuilt, since explicit CreateNode can mix with the lazy build callback.
         }
@@ -868,10 +1077,61 @@ namespace Lumina
         Node.Depth = ParentDepth + 1;
         Node.Display.DisplayName = FStringView(Name.GetData(), Name.Len());
         Node.Display.TooltipText = FStringView(Name.GetData(), Name.Len());
-        Node.State.bDisabled = bShouldBeDisabled;
+        Node.State.bExpanded = ExpandedHashes.Contains(NodeHash);
 
         bVisibleListDirty = true;
         return FTreeNodeID{Idx};
+    }
+
+    void FTreeListView::SortInChildren(FTreeNodeID Parent, const TVector<FTreeNodeID>& Added, TFunctionRef<bool(FTreeNodeID, FTreeNodeID)> Less)
+    {
+        TVector<int32>& Siblings = IsValid(Parent) ? Nodes[Parent.Index].Children : Roots;
+        const auto LessByIndex = [&Less](int32 A, int32 B) { return Less(FTreeNodeID{A}, FTreeNodeID{B}); };
+
+        THashSet<int32> Moving;
+        TVector<int32> Moved;
+        Moved.Reserve(Added.Num());
+        for (FTreeNodeID Handle : Added)
+        {
+            if (IsValid(Handle) && Nodes[Handle.Index].ParentIdx == (IsValid(Parent) ? Parent.Index : -1) && Moving.TryAdd(Handle.Index))
+            {
+                Moved.Add(Handle.Index);
+            }
+        }
+        if (Moved.IsEmpty())
+        {
+            return;
+        }
+        Algo::Sort(Moved, LessByIndex);
+
+        TVector<int32> Settled;
+        Settled.Reserve(Siblings.Num());
+        for (int32 Sibling : Siblings)
+        {
+            if (!Moving.Contains(Sibling))
+            {
+                Settled.Add(Sibling);
+            }
+        }
+
+        // One binary search per moved row and one pass over the rest, so a few rows joining a huge list stay cheap.
+        Siblings.Reset();
+        auto Next = Settled.begin();
+        for (int32 Row : Moved)
+        {
+            const auto Place = Algo::UpperBound(Next, Settled.end(), Row, LessByIndex);
+            for (; Next != Place; ++Next)
+            {
+                Siblings.Add(*Next);
+            }
+            Siblings.Add(Row);
+        }
+        for (; Next != Settled.end(); ++Next)
+        {
+            Siblings.Add(*Next);
+        }
+
+        bVisibleListDirty = true;
     }
 
     void FTreeListView::RemoveNode(FTreeNodeID Handle)
@@ -961,6 +1221,21 @@ namespace Lumina
     void FTreeListView::DestroyNodeData(int32 Idx)
     {
         FNode& Node = Nodes[Idx];
+
+        // So a row that comes back, through an undo or a move to another parent, opens as it was.
+        if (Node.State.bExpanded)
+        {
+            ExpandedHashes.Add(Node.Hash);
+        }
+        else
+        {
+            ExpandedHashes.Remove(Node.Hash);
+        }
+        if (RenamingNode == Idx)
+        {
+            RenamingNode = -1;
+        }
+
         if (Node.UserData != nullptr && Node.UserDataDeleter != nullptr)
         {
             Node.UserDataDeleter(Node.UserData);
@@ -988,6 +1263,7 @@ namespace Lumina
         if (bHasLazy)
         {
             Node.bChildrenBuilt = false;
+            bVisibleListDirty |= IsNodeOpen(Node);
         }
     }
 
@@ -1098,16 +1374,11 @@ namespace Lumina
             return;
         }
 
-        // Outside Draw there is no filtered list being iterated, so the run is taken over every displayed row.
-        if (CurrentRows == nullptr && bVisibleListDirty)
-        {
-            RebuildVisibleList();
-        }
-        const TVector<int32>& Rows = CurrentRows != nullptr ? *CurrentRows : VisibleList;
+        RefreshVisibleList(Context);
+        SelectionCursor = Row.Index;
 
-        const auto Target = Algo::Find(Rows, Row.Index);
-        const int32 TargetRow = Target != Rows.end() ? (int32)(Target - Rows.begin()) : -1;
-        const int32 AnchorRow = bShift && Context.bAllowRangeSelect && TargetRow >= 0 ? FindRangeAnchorRow(Rows, TargetRow) : -1;
+        const int32 TargetRow = VisibleList.Find(Row.Index);
+        const int32 AnchorRow = bShift && Context.bAllowRangeSelect && TargetRow >= 0 ? FindRangeAnchorRow(TargetRow) : -1;
         if (AnchorRow < 0)
         {
             SetSelection(Row, Context, !bCtrl);
@@ -1116,25 +1387,25 @@ namespace Lumina
         }
 
         // The anchor stays put, so a second shift-click grows or shrinks the same run.
-        SelectRange(Rows, AnchorRow, TargetRow, Context, !bCtrl);
+        SelectRange(AnchorRow, TargetRow, Context, !bCtrl);
     }
 
-    int32 FTreeListView::FindRangeAnchorRow(const TVector<int32>& Rows, int32 TargetRow) const
+    int32 FTreeListView::FindRangeAnchorRow(int32 TargetRow) const
     {
         // The last plain click, while it is still shown and still selected.
-        if (SelectionAnchor >= 0 && SelectionAnchor != Rows[TargetRow] && IsValid(FTreeNodeID{SelectionAnchor}) && Nodes[SelectionAnchor].State.bSelected)
+        if (SelectionAnchor >= 0 && SelectionAnchor != VisibleList[TargetRow] && IsValid(FTreeNodeID{SelectionAnchor}) && Nodes[SelectionAnchor].State.bSelected)
         {
-            if (const auto It = Algo::Find(Rows, SelectionAnchor); It != Rows.end())
+            if (const int32 AnchorRow = VisibleList.Find(SelectionAnchor); AnchorRow != Constants::kIndexNone)
             {
-                return (int32)(It - Rows.begin());
+                return AnchorRow;
             }
         }
 
         // Otherwise the selection came from elsewhere, such as the viewport or a rebuild, and the nearest selected row stands in.
         int32 Best = -1;
-        for (int32 i = 0; i < Rows.Num(); ++i)
+        for (int32 i = 0; i < VisibleList.Num(); ++i)
         {
-            if (i != TargetRow && Nodes[Rows[i]].bAlive && Nodes[Rows[i]].State.bSelected
+            if (i != TargetRow && Nodes[VisibleList[i]].bAlive && Nodes[VisibleList[i]].State.bSelected
                 && (Best < 0 || Math::Abs(i - TargetRow) < Math::Abs(Best - TargetRow)))
             {
                 Best = i;
@@ -1143,7 +1414,7 @@ namespace Lumina
         return Best;
     }
 
-    void FTreeListView::SelectRange(const TVector<int32>& Rows, int32 FromRow, int32 ToRow, const FTreeListViewContext& Context, bool bShouldClear)
+    void FTreeListView::SelectRange(int32 FromRow, int32 ToRow, const FTreeListViewContext& Context, bool bShouldClear)
     {
         if (bShouldClear)
         {
@@ -1161,7 +1432,7 @@ namespace Lumina
         const int32 Step = FromRow <= ToRow ? 1 : -1;
         for (int32 i = FromRow; i != ToRow + Step; i += Step)
         {
-            const int32 NodeIdx = Rows[i];
+            const int32 NodeIdx = VisibleList[i];
             if (!Nodes[NodeIdx].bAlive)
             {
                 continue;

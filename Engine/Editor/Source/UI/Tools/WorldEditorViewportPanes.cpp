@@ -763,6 +763,12 @@ namespace Lumina
 
     void FWorldEditorTool::OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType)
     {
+        // The edits carried back to the level are the ones made to this tool's own play world.
+        if (IsInspectingForeignWorld())
+        {
+            return;
+        }
+
         PlayEditEntities = Entities;
         PlayEditType     = ComponentType;
     }

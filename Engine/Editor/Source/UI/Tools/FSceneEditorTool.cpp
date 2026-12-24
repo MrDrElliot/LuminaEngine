@@ -85,6 +85,7 @@ namespace Lumina
         PropertyContext.Provide(&PickCtx);
         Asset = InAsset;
         World = InWorld;
+        SetupOutliner();
     }
 
     FSceneEditorTool::FSceneEditorTool(IEditorToolContext* Context, const FString& DisplayName, CWorld* InWorld)
@@ -98,6 +99,7 @@ namespace Lumina
 
         // The editor owns the world's lifetime, so a second owning ref here would corrupt the refcount.
         World = InWorld;
+        SetupOutliner();
     }
 
     void FSceneEditorTool::OnScriptsReloaded(const Scripting::FScriptReload& Reload)
@@ -1170,6 +1172,11 @@ namespace Lumina
 
     TVector<ECS::FEntity> FSceneEditorTool::DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label)
     {
+        if (RefuseForeignEdit())
+        {
+            return {};
+        }
+
         BeginCreationTransaction();
 
         // Filtered before gathering roots, so a selected but unduplicable parent (the prefab root) still lets its children copy.
@@ -1636,6 +1643,7 @@ namespace Lumina
         EntityToTreeNode.Reset();
         PendingOutlinerAdds.Reset();
         PendingExpanderRefresh.Reset();
+        EntityFilterState.NumWithRows = 0;
 
         BuildFolderNodes(Tree);
 
@@ -1658,18 +1666,7 @@ namespace Lumina
             Roots.Add(Entity);
         }
 
-        Task::ParallelSort(Roots.begin(), Roots.end(), [&](ECS::FEntity LHS, ECS::FEntity RHS)
-        {
-            const FName& A = View.Get<SNameComponent>(LHS).Name;
-            const FName& B = View.Get<SNameComponent>(RHS).Name;
-
-            if (A != B)
-            {
-                return A < B;
-            }
-            
-            return LHS < RHS;
-        });
+        Task::ParallelSort(Roots.begin(), Roots.end(), [this](ECS::FEntity LHS, ECS::FEntity RHS) { return IsEntityListedBefore(LHS, RHS); });
 
         for (ECS::FEntity Root : Roots)
         {
@@ -1759,7 +1756,7 @@ namespace Lumina
         FFixedString Name;
         Name.Append(Icon.Glyph).Append(" ").Append(*NameComponent.Name);
 
-        FTreeNodeID ItemEntity = OutlinerListView.CreateNode(ParentNode, FStringView(Name.GetData(), Name.Len()));
+        FTreeNodeID ItemEntity = OutlinerListView.CreateNode(ParentNode, FStringView(Name.GetData(), Name.Len()), GetOutlinerRowHash(Entity));
         EntityToTreeNode[Entity] = ItemEntity;
 
         FTreeNodeDisplay& Display = OutlinerListView.Get<FTreeNodeDisplay>(ItemEntity);
@@ -1768,33 +1765,13 @@ namespace Lumina
 
         // The component scan dominates the per-row cost, so tooltips build lazily on first hover.
 
-        Display.bShowDisabledIcon = true;
-        Display.bAllowRenaming = !bIsLockedPrefabChild;
-
-        // The per-entity script toggle is only shown when the entity carries a script.
-        if (Registry.HasAny<SEntityScriptComponent>(Entity))
-        {
-            Display.bShowSecondaryIcon = true;
-            Display.SecondaryIconOn    = LE_ICON_SCRIPT_TEXT;
-            Display.SecondaryIconOff   = LE_ICON_SCRIPT_TEXT_OUTLINE;
-            Display.SecondaryTooltip   = "Toggle this entity's script on/off (the entity stays active).";
-        }
+        Display.bAllowRenaming = !bIsLockedPrefabChild && !IsInspectingForeignWorld();
 
         OutlinerListView.EmplaceUserData<FEntityListViewItemData>(ItemEntity).Entity = Entity;
 
         if (Registry.HasAny<FSelectedInEditorComponent>(Entity))
         {
             OutlinerListView.Get<FTreeNodeState>(ItemEntity).bSelected = true;
-        }
-
-        if (Registry.HasAny<SDisabledTag>(Entity))
-        {
-            OutlinerListView.Get<FTreeNodeState>(ItemEntity).bDisabled = true;
-        }
-
-        if (Registry.HasAny<SScriptDisabledTag>(Entity))
-        {
-            OutlinerListView.Get<FTreeNodeState>(ItemEntity).bSecondaryToggled = true;
         }
 
         // Only show an expander if the entity actually has child entities; lazy expansion populates them.
@@ -1894,7 +1871,7 @@ namespace Lumina
 
         // Drop and re-add the row; new parent's lazy children rebuild on next expand.
         RemoveEntityFromOutliner(Entity);
-        AddEntityToOutliner(Entity);
+        PlaceOutlinerRows({ AddEntityToOutliner(Entity) });
 
         // The old parent's expander is stale if that was its only child.
         RefreshOutlinerExpander(OldParent);
@@ -1931,6 +1908,7 @@ namespace Lumina
         }
 
         // Newly-spawned rows are queued; without this a select-on-spawn would find no node.
+        OutlinerListView.RebuildIfDirty(OutlinerContext);
         FlushOutlinerPending();
 
         // Children are lazy, so each level has to be opened top-down before the next has a node.
@@ -1969,19 +1947,15 @@ namespace Lumina
         }
 
         // Skips filtered-out children and ones already present from an on_construct race.
+        TVector<FTreeNodeID> Added;
         Registry.GetHierarchy().ForEachChild(Data.Entity, [&](ECS::FEntity Child)
         {
-            if (!IsOutlinerEntityVisible(Child))
+            if (IsOutlinerEntityVisible(Child) && !EntityToTreeNode.Contains(Child))
             {
-                return;
+                Added.Add(AddEntityToOutliner(Child));
             }
-            if (EntityToTreeNode.Contains(Child))
-            {
-                return;
-            }
-
-            AddEntityToOutliner(Child);
         });
+        PlaceOutlinerRows(Added);
     }
 
     void FSceneEditorTool::OnOutlinerEntityConstructed(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -2104,11 +2078,13 @@ namespace Lumina
         FlushOutlinerRemovals();
 
         // Iterate by index; AddEntityToOutliner could grow the queue.
+        TVector<FTreeNodeID> Added;
         for (int32 i = 0; i < PendingOutlinerAdds.Num(); ++i)
         {
-            AddEntityToOutliner(PendingOutlinerAdds[i]);
+            Added.Add(AddEntityToOutliner(PendingOutlinerAdds[i]));
         }
         PendingOutlinerAdds.Reset();
+        PlaceOutlinerRows(Added);
 
         // The destroy has settled by now, and the refresh no-ops for parents that were removed too.
         for (ECS::FEntity Parent : PendingExpanderRefresh)
@@ -2233,6 +2209,7 @@ namespace Lumina
         }
 
         // Shallowest first, so a folder's parent row always exists by the time the folder is created.
+        TVector<FTreeNodeID> Added;
         TVector<const SSceneFolder*> Ordered;
         Ordered.Reserve(Folders->Folders.Num());
         for (const SSceneFolder& Folder : Folders->Folders)
@@ -2244,15 +2221,7 @@ namespace Lumina
         {
             const int32 LHSDepth = SceneEditorToolInternal::GetFolderDepth(*Folders, LHS->ID);
             const int32 RHSDepth = SceneEditorToolInternal::GetFolderDepth(*Folders, RHS->ID);
-            if (LHSDepth != RHSDepth)
-            {
-                return LHSDepth < RHSDepth;
-            }
-            if (LHS->Name != RHS->Name)
-            {
-                return LHS->Name < RHS->Name;
-            }
-            return LHS->ID < RHS->ID;
+            return LHSDepth != RHSDepth ? LHSDepth < RHSDepth : LHS->ID < RHS->ID;
         });
 
         for (const SSceneFolder* Folder : Ordered)
@@ -2260,20 +2229,17 @@ namespace Lumina
             FFixedString Label;
             Label.Append(LE_ICON_FOLDER).Append(" ").Append(*Folder->Name);
 
-            // Hashed by id so a rebuild restores the folder's expansion state (entity rows carry no hash).
-            constexpr uint64 FolderNodeHashSalt = 0xF01DE4ull << 32;
-
             const FTreeNodeID ParentNode = FindFolderNode(Folder->ParentID);
-            const FTreeNodeID Node = Tree.CreateNode(ParentNode, FStringView(Label.GetData(), Label.Len()), FolderNodeHashSalt | Folder->ID);
+            const FTreeNodeID Node = Tree.CreateNode(ParentNode, FStringView(Label.GetData(), Label.Len()), GetFolderRowHash(Folder->ID));
             FolderToTreeNode[Folder->ID] = Node;
+            Added.Add(Node);
 
             Tree.EmplaceUserData<FEntityListViewItemData>(Node).FolderID = Folder->ID;
 
             FTreeNodeDisplay& Display = Tree.Get<FTreeNodeDisplay>(Node);
             Display.IconText = LE_ICON_FOLDER;
             Display.IconColor = EditorColors::AccentAlt();
-            Display.bAllowRenaming = true;
-            Display.bShowDisabledIcon = true;
+            Display.bAllowRenaming = !IsInspectingForeignWorld();
             Display.TooltipTitle = FString(LE_ICON_FOLDER " ") + *Folder->Name;
             Display.TooltipSubtitle = "Outliner folder, organization only";
             Display.bTooltipBuilt = true;
@@ -2287,28 +2253,7 @@ namespace Lumina
             }
         }
 
-        // A folder reads as hidden only when everything inside it is.
-        for (const SSceneFolder* Folder : Ordered)
-        {
-            TVector<ECS::FEntity> Contents;
-            CollectFolderEntities(Folder->ID, Contents, true);
-            if (Contents.IsEmpty())
-            {
-                continue;
-            }
-
-            bool bAllHidden = true;
-            for (ECS::FEntity Member : Contents)
-            {
-                if (!Registry.HasAny<SDisabledTag>(Member))
-                {
-                    bAllHidden = false;
-                    break;
-                }
-            }
-
-            Tree.Get<FTreeNodeState>(FindFolderNode(Folder->ID)).bDisabled = bAllHidden;
-        }
+        PlaceOutlinerRows(Added);
     }
 
     void FSceneEditorTool::CollectFolderEntities(uint32 FolderID, TVector<ECS::FEntity>& OutEntities, bool bRecursive) const
@@ -2435,6 +2380,14 @@ namespace Lumina
         BeginFolderTransaction();
         Folders->RenameFolder(FolderID, FName(*FString(NewName.GetData(), NewName.Len())));
         EndTransaction("Rename Folder");
+
+        if (const FTreeNodeID Node = FindFolderNode(FolderID); OutlinerListView.IsValid(Node))
+        {
+            FTreeNodeDisplay& Display = OutlinerListView.Get<FTreeNodeDisplay>(Node);
+            Display.DisplayName = FString(LE_ICON_FOLDER " ") + FString(NewName);
+            Display.TooltipTitle = Display.DisplayName;
+            PlaceOutlinerRows({ Node });
+        }
 
         MarkSceneDirty();
     }
@@ -2594,57 +2547,6 @@ namespace Lumina
         }
     }
 
-    void FSceneEditorTool::SetFolderContentsHidden(uint32 FolderID, bool bHidden)
-    {
-        TVector<ECS::FEntity> Contents;
-        CollectFolderEntities(FolderID, Contents, true);
-        if (Contents.IsEmpty())
-        {
-            return;
-        }
-
-        // A pending rebuild re-derives every row's state from the registry, so stale ids are left alone.
-        const bool bRowsCurrent = !OutlinerListView.IsDirty();
-
-        ECS::FRegistry& Registry = GetSceneRegistry();
-        for (ECS::FEntity Entity : Contents)
-        {
-            // Recorded in the prefab ledger, or the next refresh prunes the tag and unhides the instance.
-            if (bHidden)
-            {
-                Registry.EmplaceOrReplace<SDisabledTag>(Entity);
-                CPrefab::NoteComponentAdded(Registry, Entity, SDisabledTag::StaticStruct());
-            }
-            else
-            {
-                Registry.Remove<SDisabledTag>(Entity);
-                CPrefab::NoteComponentRemoved(Registry, Entity, SDisabledTag::StaticStruct());
-            }
-
-            auto It = EntityToTreeNode.Find(Entity);
-            if (bRowsCurrent && It != nullptr && OutlinerListView.IsValid(*It))
-            {
-                OutlinerListView.Get<FTreeNodeState>(*It).bDisabled = bHidden;
-            }
-        }
-
-        if (const SSceneFolderComponent* Folders = GetSceneFolders(); Folders != nullptr && bRowsCurrent)
-        {
-            TVector<uint32> Subfolders;
-            Folders->CollectDescendants(FolderID, Subfolders);
-            for (uint32 Subfolder : Subfolders)
-            {
-                const FTreeNodeID Node = FindFolderNode(Subfolder);
-                if (OutlinerListView.IsValid(Node))
-                {
-                    OutlinerListView.Get<FTreeNodeState>(Node).bDisabled = bHidden;
-                }
-            }
-        }
-
-        MarkSceneEntitiesDirty(Contents);
-    }
-
     void FSceneEditorTool::DrawFolderContextMenu(uint32 FolderID)
     {
         const SSceneFolderComponent* Folders = GetSceneFolders();
@@ -2671,12 +2573,13 @@ namespace Lumina
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Subfolder"))
+        const bool bEditable = !IsInspectingForeignWorld();
+        if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Subfolder", nullptr, false, bEditable))
         {
             PendingFolderRename = CreateSceneFolder(MakeUniqueFolderName(FolderID), FolderID);
         }
 
-        if (ImGui::MenuItem(LE_ICON_PENCIL " Rename", "F2"))
+        if (ImGui::MenuItem(LE_ICON_PENCIL " Rename", "F2", false, bEditable))
         {
             PendingFolderRename = FolderID;
         }
@@ -2688,17 +2591,28 @@ namespace Lumina
             SelectFolderContents(FolderID);
         }
 
-        if (ImGui::MenuItem(LE_ICON_EYE_OFF " Hide Contents", nullptr, false, !Contents.IsEmpty()))
+        if (ImGui::MenuItem(LE_ICON_EYE_OFF " Hide Contents in Editor", nullptr, false, !Contents.IsEmpty()))
         {
-            SetFolderContentsHidden(FolderID, true);
+            SetEntitiesHiddenInEditor(Contents, true);
         }
 
-        if (ImGui::MenuItem(LE_ICON_EYE " Show Contents", nullptr, false, !Contents.IsEmpty()))
+        if (ImGui::MenuItem(LE_ICON_EYE " Show Contents in Editor", nullptr, false, !Contents.IsEmpty()))
         {
-            SetFolderContentsHidden(FolderID, false);
+            SetEntitiesHiddenInEditor(Contents, false);
         }
 
-        if (ImGui::BeginMenu(LE_ICON_FOLDER_MOVE " Move Folder Into"))
+        if (ImGui::MenuItem(LE_ICON_POWER " Disable Contents", nullptr, false, !Contents.IsEmpty()))
+        {
+            SetEntitiesDisabled(Contents, true);
+        }
+        ImGuiX::TextTooltip("{}", "Disabled entities do nothing in the game. Saved with the scene.");
+
+        if (ImGui::MenuItem(LE_ICON_POWER " Enable Contents", nullptr, false, !Contents.IsEmpty()))
+        {
+            SetEntitiesDisabled(Contents, false);
+        }
+
+        if (ImGui::BeginMenu(LE_ICON_FOLDER_MOVE " Move Folder Into", bEditable))
         {
             if (ImGui::MenuItem(LE_ICON_HOME " Root", nullptr, false, Folder->ParentID != SSceneFolderComponent::NoFolder))
             {
@@ -2726,14 +2640,14 @@ namespace Lumina
 
         ImGui::Separator();
 
-        if (ImGui::MenuItem(LE_ICON_FOLDER_REMOVE " Delete Folder"))
+        if (ImGui::MenuItem(LE_ICON_FOLDER_REMOVE " Delete Folder", nullptr, false, bEditable))
         {
             DeleteSceneFolder(FolderID, false);
         }
         ImGuiX::TextTooltip("{}", "Removes the folder. Its contents move up to the parent folder.");
 
         ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::Danger());
-        if (ImGui::MenuItem(LE_ICON_TRASH_CAN " Delete Folder and Contents"))
+        if (ImGui::MenuItem(LE_ICON_TRASH_CAN " Delete Folder and Contents", nullptr, false, bEditable))
         {
             DeleteSceneFolder(FolderID, true);
         }
@@ -2893,38 +2807,7 @@ namespace Lumina
 
     bool FSceneEditorTool::ReparentEntityTransacted(ECS::FEntity Entity, ECS::FEntity NewParent, bool bKeepWorldTransform, FString* OutRefusal)
     {
-        const FString Refusal = GetReparentRefusal(Entity, NewParent);
-        if (!Refusal.IsEmpty())
-        {
-            if (OutRefusal != nullptr)
-            {
-                *OutRefusal = Refusal;
-            }
-            return false;
-        }
-
-        ECS::FRegistry& Registry = GetSceneRegistry();
-
-        BeginRelationshipTransaction({ Entity }, NewParent);
-        RecordSceneFolderSnapshot();
-        ECS::Utils::ReparentEntity(Registry, Entity, NewParent, bKeepWorldTransform);
-
-        // An attached entity is shown under its parent, so its folder would be a hidden second home.
-        if (NewParent != ECS::NullEntity)
-        {
-            if (SSceneFolderComponent* Folders = GetEditableSceneFolders())
-            {
-                Folders->RemoveEntity(Entity);
-            }
-            EntityFolderCache.Remove(Entity);
-        }
-
-        EndTransaction("Reparent");
-
-        ReparentEntityInOutliner(Entity);
-        MarkSceneEntitiesDirty();
-        bDetailsDirty = true;
-        return true;
+        return ReparentEntitiesTransacted({ Entity }, NewParent, bKeepWorldTransform, OutRefusal);
     }
 
     void FSceneEditorTool::SelectEntities(const TVector<ECS::FEntity>& Entities)
@@ -3733,6 +3616,11 @@ namespace Lumina
 
     void FSceneEditorTool::CopySelection()
     {
+        if (RefuseForeignEdit())
+        {
+            return;
+        }
+
         ClearCopies();
         for (ECS::FEntity Selected : SelectedEntities)
         {
@@ -3761,13 +3649,7 @@ namespace Lumina
 
     void FSceneEditorTool::DeleteSelection()
     {
-        for (ECS::FEntity Selected : SelectedEntities)
-        {
-            if (GetSceneRegistry().IsValid(Selected) && CanDeleteEntity(Selected))
-            {
-                EntityDestroyRequests.Enqueue(Selected);
-            }
-        }
+        RequestDeleteEntities(TVector<ECS::FEntity>(SelectedEntities.begin(), SelectedEntities.end()));
     }
 
     void FSceneEditorTool::UpdateCameraPreview()
@@ -4271,7 +4153,7 @@ namespace Lumina
     void FSceneEditorTool::RenameEntityTransacted(ECS::FEntity Entity, FStringView NewName)
     {
         ECS::FRegistry& Registry = GetSceneRegistry();
-        if (!Registry.IsValid(Entity))
+        if (!Registry.IsValid(Entity) || RefuseForeignEdit())
         {
             return;
         }
@@ -4289,6 +4171,7 @@ namespace Lumina
         if (auto* Node = EntityToTreeNode.Find(Entity))
         {
             EditorEntityUtils::RenameOutlinerRow(OutlinerListView.Get<FTreeNodeDisplay>(*Node), NewName);
+            PlaceOutlinerRows({ *Node });
         }
     }
 
@@ -4524,20 +4407,14 @@ namespace Lumina
                         "Are you sure you want to delete {0} selected entities?",
                         (uint32)SelectedEntities.Num()))
                     {
-                        for (ECS::FEntity Selected : SelectedEntities)
-                        {
-                            if (CanDeleteEntity(Selected))
-                            {
-                                EntityDestroyRequests.Enqueue(Selected);
-                            }
-                        }
+                        DeleteSelection();
                     }
                 }
                 else if (Dialogs::Confirmation("Confirm Deletion",
                     "Are you sure you want to delete entity \"{0}\"?",
                     EntityName))
                 {
-                    EntityDestroyRequests.Enqueue(Entity);
+                    RequestDeleteEntities({ Entity });
                 }
             }
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
@@ -4673,6 +4550,8 @@ namespace Lumina
                 TextPos.y += Style.FramePadding.y;
                 DrawList->AddText(TextPos, EditorColors::U32(EditorColors::TextMuted()), LE_ICON_FILE_SEARCH " Search entities...");
             }
+            ImGui::SetItemTooltip("Finds names holding every word, in the whole scene.\n"
+                "c:Light  has a component\ntag:Enemy  has a tag\nis:disabled  also hidden, prefab, script or selected");
 
             ImGui::SameLine();
 
@@ -4712,24 +4591,16 @@ namespace Lumina
         DrawOutlinerWorldSelector();
 
         {
-            const float RefreshButtonOffset = ImGui::GetContentRegionAvail().x - 24 - ImGui::GetStyle().FramePadding.x;
-            const int32 ListedCount = CountOutlinerEntities();
-            ImGui::AlignTextToFramePadding();
-            ImGui::TextDisabled("%d %s", ListedCount, ListedCount == 1 ? "entity" : "entities");
-            ImGui::SetItemTooltip("%d in the world, counting those hidden from the outliner.", GetSceneRegistry().NumEntities());
-            ImGui::SameLine(RefreshButtonOffset);
-            if (ImGui::Button(LE_ICON_REFRESH))
-            {
-                OutlinerListView.MarkTreeDirty();
-            }
+            DrawOutlinerStatusRow();
 
             ImGui::PushStyleColor(ImGuiCol_ChildBg, EditorColors::PanelBg());
             ImGui::PushStyleVar(ImGuiStyleVar_ChildRounding, 4.0f);
             if (ImGui::BeginChild("EntityList", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollbar))
             {
                 LUMINA_PROFILE_SECTION("Draw Entity List");
+                OutlinerListView.RebuildIfDirty(OutlinerContext);
                 FlushOutlinerPending();
-                OutlinerContext.bFilterActive = EntityFilterState.FilterName.IsActive() || !EntityFilterState.ComponentFilters.IsEmpty();
+                UpdateOutlinerSearch();
                 OutlinerListView.Draw(OutlinerContext);
 
                 // A folder created this frame only gets its row on the rebuild the Draw above schedules.
@@ -4738,13 +4609,13 @@ namespace Lumina
                     const FTreeNodeID Node = FindFolderNode(PendingFolderRename);
                     if (Node.IsValid())
                     {
-                        OutlinerListView.Get<FTreeNodeState>(Node).bEditingText = true;
                         OutlinerListView.RequestScrollToNode(Node);
+                        OutlinerListView.BeginRename(Node);
                     }
                     PendingFolderRename = SSceneFolderComponent::NoFolder;
                 }
 
-                if (ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->Rect(), ImGui::GetCurrentWindow()->ID))
+                if (!IsInspectingForeignWorld() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->Rect(), ImGui::GetCurrentWindow()->ID))
                 {
                     HandleOutlinerEmptyAreaDrop();
                     ImGui::EndDragDropTarget();

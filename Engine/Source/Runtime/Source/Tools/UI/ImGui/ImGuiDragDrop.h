@@ -91,8 +91,8 @@ namespace Lumina::DragDrop
         return static_cast<T*>(AcceptAssetOfClass(T::StaticClass()));
     }
 
-    // Entity drop. On delivery, writes outputs and returns true.
-    RUNTIME_API bool AcceptEntity(CWorld** OutWorld, ECS::FEntity* OutEntity);
+    // Entity drop. On delivery, writes outputs and returns true. Without bHighlightTarget the caller marks the target itself.
+    RUNTIME_API bool AcceptEntity(CWorld** OutWorld, ECS::FEntity* OutEntity, bool bHighlightTarget = true);
 
     // Outliner folder drop. On delivery, writes outputs and returns true.
     RUNTIME_API bool AcceptSceneFolder(CWorld** OutWorld, uint32* OutFolderID);

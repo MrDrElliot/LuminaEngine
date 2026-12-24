@@ -200,6 +200,7 @@ namespace Lumina
         NODISCARD bool SupportsSceneFolders() const override { return true; }
         void DrawOutlinerWorldSelector() override;
         void HandleOutlinerEmptyAreaDrop() override;
+        void DrawOutlinerEntityMenu(ECS::FEntity Entity) override;
         void HandlePrefabContentDrop(FStringView VirtualPath, ECS::FEntity DropTarget, bool bAttachToTarget, const FTransform* SpawnTransform = nullptr) override;
         void OnDropSpawnedEntity(ECS::FEntity Entity) override;
 
@@ -222,10 +223,8 @@ namespace Lumina
         // Raised mid world tick, so it only flags and Update ends play at FrameStart.
         void OnGameQuitRequested() { bGameQuitRequested = true; }
 
-        void HandleEntityEditorDragDrop(FTreeListView& Tree, ECS::FEntity DropItem);
-
         // A drop onto a folder row files entities, reparents a folder, or spawns a dropped asset into it.
-        void HandleFolderDragDrop(uint32 FolderID);
+        void HandleOutlinerFolderDrop(uint32 FolderID) override;
 
         // Switches the world between one package and one file per entity, as an undo step the next save carries out.
         void ConvertEntityStorage();

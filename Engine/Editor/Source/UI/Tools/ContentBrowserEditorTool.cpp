@@ -1736,7 +1736,7 @@ namespace Lumina
             ImGuiX::PopMenuItemStyle();
         };
 
-        DirectoryContext.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        DirectoryContext.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone)
         {
             ContentBrowserEditorToolInternal::FContentBrowserListViewItemData& Data = Tree.Get<ContentBrowserEditorToolInternal::FContentBrowserListViewItemData>(Item);
 

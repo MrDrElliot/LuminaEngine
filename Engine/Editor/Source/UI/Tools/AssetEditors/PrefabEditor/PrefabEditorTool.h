@@ -51,6 +51,8 @@ namespace Lumina
     private:
 
         void HandleOutlinerEmptyAreaDrop() override;
+        void DrawOutlinerEntityMenu(ECS::FEntity Entity) override;
+        NODISCARD FName GetOutlinerRowKey(ECS::FEntity Entity) const override;
         void HandlePrefabContentDrop(FStringView VirtualPath, ECS::FEntity DropTarget, bool bAttachToTarget, const FTransform* SpawnTransform = nullptr) override;
 
         // The root cannot be deleted or duplicated, and the internal SPrefabComponent stays out of the details.
@@ -71,12 +73,9 @@ namespace Lumina
         // Names the parent above the Scene Graph when this prefab is a variant.
         void DrawVariantBanner();
 
-        void HandleOutlinerDragDrop(FTreeListView& Tree, ECS::FEntity DropItem);
-
         // Tags one entity as this prefab's own and strips the instance tracking a dropped prefab brings.
         void AdoptIntoPrefab(ECS::FEntity Entity);
 
-        void RequestDestroyEntity(ECS::FEntity Entity);
         void ProcessDestroyRequests();
         void ResetSelectionTransform();
         ECS::FEntity DuplicatePrefabEntity(ECS::FEntity Source);
