@@ -2,6 +2,7 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
+#include "AutoCollapse.h"
 #include "EditorTool.h"
 #include "FSceneEditorTool.h"
 #include "NavMeshEditMode.h"
@@ -72,9 +73,7 @@ namespace Lumina
         void EndGizmoDrag() override;
         void DrawViewportToolbarPlayControls(float ButtonSize) override;
         void DrawViewportToolbarModeSelector(float ButtonSize) override;
-        SViewportLayoutSettings* GetViewportLayout() override;
-        void OnViewportLayoutEdited() override;
-        void DrawViewportPane(const FUpdateContext& UpdateContext, int32 Index) override;
+        void DrawViewportPanel(const FUpdateContext& UpdateContext) override;
 
         // The ejected flycam is the editor's camera, so it gets the grid, view gizmo and F-to-focus back.
         NODISCARD bool HasEditorCameraControl() const override { return FEditorTool::HasEditorCameraControl() || (Play.Ejected.bActive && HasWorld()); }
@@ -236,7 +235,9 @@ namespace Lumina
         void OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override;
         void OnPlayEditEnd(bool bKeep) override;
 
-    private:
+        // The extra views for what the tool is doing now, since editing and playing each keep their own.
+        NODISCARD virtual SViewportLayoutSettings& GetViewportLayout();
+        virtual void OnViewportLayoutEdited();
 
         // An extra pane's camera and the renderer view it draws into, kept in step with the layout's pane list.
         struct FViewportPaneState
@@ -265,6 +266,21 @@ namespace Lumina
             bool                        bPanning = false;
             bool                        bClickArmed = false;
             int32                       DrawnFrame = 0;
+            // The layout's name for this view, kept as others come and go.
+            int32                       Slot = 0;
+        };
+
+        NODISCARD FViewportPaneState* FindViewportPane(int32 Slot);
+
+    private:
+
+        // The extra views beside the main one, or slid over it from a strip at the edge.
+        struct FViewportColumn
+        {
+            FAutoCollapse   Collapse;
+            float           ShareBeforeDrag = 0.0f;
+            bool            bHovered = false;
+            bool            bResizing = false;
         };
 
         // The selection gizmo in one view, where holding Ctrl while moving snaps vertices together.
@@ -275,10 +291,17 @@ namespace Lumina
         void DrawVertexSnapGuides(const FVisualizerView& View);
 
         void DrawViewportLayoutButton(float ButtonSize);
-        void SyncViewportPanes(int32 NumPanes);
+        void SyncViewportPanes(SViewportLayoutSettings& Layout);
+        void DrawViewportColumn(const FUpdateContext& UpdateContext, SViewportLayoutSettings& Layout, const TInlineVector<int32, 4>& Slots);
+        NODISCARD bool TickCollapsedColumn(const ImVec2& StripSize, bool bRight);
+        void DrawColumnSplitter(SViewportLayoutSettings& Layout, const ImVec2& Size, float PanelStart, float Span);
+        void DrawPoppedOutPane(SViewportLayoutSettings& Layout, int32 Slot);
+        // Fills the current window with one extra view.
+        void DrawViewportPane(SViewportLayoutSettings& Layout, int32 Slot);
         // Opened by name inside whichever view asked, since a popup belongs to the window it opens in.
         void DrawEntityContextMenu();
         void ReleaseViewportPane(FViewportPaneState& Pane);
+        void StopViewportPaneInput(FViewportPaneState& Pane);
         void ReleaseViewportPaneCapture(FViewportPaneState& Pane);
         void TickViewportPanes();
         NODISCARD static IRenderScene* GetViewportPaneRenderer(const FViewportPaneState& Pane);
@@ -288,7 +311,7 @@ namespace Lumina
         ECS::FEntity PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local, const ImVec2& Size) const;
         void DrawViewportPaneSelection(const FViewVolume& View, const ImVec2& Origin, const ImVec2& Size) const;
         // Returns the header's lower right corner, inside which a click belongs to its widgets.
-        ImVec2 DrawViewportPaneHeader(int32 Index, SViewportLayoutSettings& Layout, bool bPlaying);
+        ImVec2 DrawViewportPaneHeader(SViewportLayoutSettings& Layout, int32 Slot, const ImVec2& Origin);
 
         enum class ETransformDialogOrder : uint8 { Pre, Post };
 
@@ -446,6 +469,7 @@ namespace Lumina
         FVector3                                GizmoCameraRide = FVector3(0.0f);
 
         TVector<FViewportPaneState>             ViewportPanes;
+        FViewportColumn                         ViewportColumn;
 
         TOptional<FTransform>                   CopiedTransform;
         TOptional<FTransform>                   CameraBookmarks[NumCameraBookmarks];

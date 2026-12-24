@@ -39,6 +39,14 @@ namespace Lumina
 
         PROPERTY(Editable)
         EViewportPaneKind Kind = EViewportPaneKind::Perspective;
+
+        /** Shown in a window of its own instead of beside the main view. */
+        PROPERTY(Editable)
+        bool bPoppedOut = false;
+
+        // Tells the view apart as others come and go, so it keeps its own window and camera.
+        PROPERTY(Hidden)
+        int32 Slot = 0;
     };
 
     // The main view plus up to MaxPanes extra panes beside it.
@@ -55,6 +63,10 @@ namespace Lumina
         /** Fraction of the viewport the main view keeps once extra panes are open. */
         PROPERTY(Editable, ClampMin = 0.2f, ClampMax = 0.85f)
         float MainShare = 0.6f;
+
+        /** Folds the extra panes into a strip at the edge, which slides them over the main view while the cursor is there. */
+        PROPERTY(Editable)
+        bool bAutoCollapse = false;
 
         PROPERTY(Editable)
         TVector<SViewportPaneSettings> Panes;

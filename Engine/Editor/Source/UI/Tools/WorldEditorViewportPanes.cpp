@@ -1,6 +1,7 @@
 #include "WorldEditorTool.h"
 
 #include "Config/Config.h"
+#include "Containers/Algorithm.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "Core/Serialization/ObjectArchiver.h"
 #include "Core/Object/Package/Package.h"
@@ -45,6 +46,13 @@ namespace Lumina
         constexpr float kPanePitchLimit    = 1.55f;
         constexpr float kPaneMinOrthoWidth = 0.5f;
 
+        constexpr float kMinMainShare      = 0.2f;
+        constexpr float kMaxMainShare      = 0.85f;
+        // Letting go of the splitter past this folds the column away.
+        constexpr float kCollapseMainShare = 0.95f;
+
+        constexpr ImGuiWindowFlags kPaneWindowFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavInputs;
+
         const char* PaneKindName(EViewportPaneKind Kind)
         {
             switch (Kind)
@@ -56,6 +64,89 @@ namespace Lumina
             case EViewportPaneKind::Game:        return "Game Camera";
             }
             return "View";
+        }
+
+        template<typename TRange, typename TPredicate>
+        auto* FindPointer(TRange&& Range, TPredicate Predicate)
+        {
+            const auto Found = Algo::FindIf(Range, Predicate);
+            return Found != Range.end() ? &*Found : nullptr;
+        }
+
+        // The views a layout shows, since one edited by hand can list more than there is room for.
+        TSpan<SViewportPaneSettings> ShownPanes(SViewportLayoutSettings& Layout)
+        {
+            return TSpan<SViewportPaneSettings>(Layout.Panes.GetData(), Math::Min(Layout.Panes.Num(), SViewportLayoutSettings::MaxPanes));
+        }
+
+        SViewportPaneSettings* FindPaneSettings(SViewportLayoutSettings& Layout, int32 Slot)
+        {
+            return FindPointer(ShownPanes(Layout), [Slot](const SViewportPaneSettings& Pane) { return Pane.Slot == Slot; });
+        }
+
+        void RemovePane(SViewportLayoutSettings& Layout, int32 Slot)
+        {
+            Layout.Panes.RemoveAll([Slot](const SViewportPaneSettings& Pane) { return Pane.Slot == Slot; });
+        }
+
+        // Gives each view without a slot of its own the lowest one free.
+        void AssignPaneSlots(SViewportLayoutSettings& Layout)
+        {
+            uint32 Taken = 0;
+            for (SViewportPaneSettings& Pane : ShownPanes(Layout))
+            {
+                const bool bValid = Pane.Slot >= 1 && Pane.Slot <= SViewportLayoutSettings::MaxPanes && (Taken & (1u << Pane.Slot)) == 0;
+                Pane.Slot = bValid ? Pane.Slot : 0;
+                Taken |= bValid ? 1u << Pane.Slot : 0;
+            }
+            for (SViewportPaneSettings& Pane : ShownPanes(Layout))
+            {
+                for (int32 Slot = 1; Pane.Slot == 0; ++Slot)
+                {
+                    if ((Taken & (1u << Slot)) == 0)
+                    {
+                        Pane.Slot = Slot;
+                        Taken |= 1u << Slot;
+                    }
+                }
+            }
+        }
+
+        bool DrawPaneKindCombo(const char* Label, EViewportPaneKind& Kind)
+        {
+            bool bChanged = false;
+            if (ImGui::BeginCombo(Label, PaneKindName(Kind)))
+            {
+                for (EViewportPaneKind Option : { EViewportPaneKind::Perspective, EViewportPaneKind::Top, EViewportPaneKind::Front, EViewportPaneKind::Side, EViewportPaneKind::Game })
+                {
+                    if (ImGui::Selectable(PaneKindName(Option), Kind == Option))
+                    {
+                        Kind = Option;
+                        bChanged = true;
+                    }
+                }
+                ImGui::EndCombo();
+            }
+            return bChanged;
+        }
+
+        bool TooltipButton(const char* Label, const char* Tooltip)
+        {
+            const bool bPressed = ImGui::Button(Label);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            {
+                ImGui::SetTooltip("%s", Tooltip);
+            }
+            return bPressed;
+        }
+
+        bool DrawPopOutButton(const SViewportLayoutSettings& Layout, SViewportPaneSettings& Pane)
+        {
+            const char* DockIcon = Layout.Dock == EViewportPaneDock::Right ? LE_ICON_DOCK_RIGHT "##PopOut" : LE_ICON_DOCK_BOTTOM "##PopOut";
+            const bool bPressed = TooltipButton(Pane.bPoppedOut ? DockIcon : LE_ICON_OPEN_IN_NEW "##PopOut",
+                Pane.bPoppedOut ? "Put this view back beside the viewport" : "Pop this view out into its own window");
+            Pane.bPoppedOut ^= bPressed;
+            return bPressed;
         }
 
         bool IsOrthoPane(EViewportPaneKind Kind)
@@ -98,10 +189,10 @@ namespace Lumina
         }
     }
 
-    SViewportLayoutSettings* FWorldEditorTool::GetViewportLayout()
+    SViewportLayoutSettings& FWorldEditorTool::GetViewportLayout()
     {
         CWorldEditorSettings* Settings = GetMutableDefault<CWorldEditorSettings>();
-        return IsViewportPlaying() ? &Settings->PlayLayout : &Settings->EditLayout;
+        return IsViewportPlaying() ? Settings->PlayLayout : Settings->EditLayout;
     }
 
     void FWorldEditorTool::OnViewportLayoutEdited()
@@ -109,20 +200,33 @@ namespace Lumina
         Global::GConfig->SaveSettings(CWorldEditorSettings::StaticClass());
     }
 
-    void FWorldEditorTool::SyncViewportPanes(int32 NumPanes)
+    void FWorldEditorTool::SyncViewportPanes(SViewportLayoutSettings& Layout)
     {
-        while (ViewportPanes.Num() > NumPanes)
+        AssignPaneSlots(Layout);
+        for (int32 Index = ViewportPanes.Num() - 1; Index >= 0; --Index)
         {
-            ReleaseViewportPane(ViewportPanes.Last());
-            ViewportPanes.RemoveAt(ViewportPanes.Num() - 1);
+            if (FindPaneSettings(Layout, ViewportPanes[Index].Slot) == nullptr)
+            {
+                ReleaseViewportPane(ViewportPanes[Index]);
+                ViewportPanes.RemoveAt(Index);
+            }
         }
-        while (ViewportPanes.Num() < NumPanes)
+        for (const SViewportPaneSettings& Settings : ShownPanes(Layout))
         {
-            ViewportPanes.Emplace();
-            FViewportPaneState& Pane = ViewportPanes.Last();
-            Pane.Input = MakeUnique<FInputViewport>();
-            FInputViewportRegistry::Get().Register(Pane.Input.get());
+            if (FindViewportPane(Settings.Slot) == nullptr)
+            {
+                ViewportPanes.Emplace();
+                FViewportPaneState& Pane = ViewportPanes.Last();
+                Pane.Slot  = Settings.Slot;
+                Pane.Input = MakeUnique<FInputViewport>();
+                FInputViewportRegistry::Get().Register(Pane.Input.get());
+            }
         }
+    }
+
+    FWorldEditorTool::FViewportPaneState* FWorldEditorTool::FindViewportPane(int32 Slot)
+    {
+        return FindPointer(ViewportPanes, [Slot](const FViewportPaneState& Pane) { return Pane.Slot == Slot; });
     }
 
     IRenderScene* FWorldEditorTool::GetViewportPaneRenderer(const FViewportPaneState& Pane)
@@ -146,19 +250,15 @@ namespace Lumina
 
     void FWorldEditorTool::TickViewportPanes()
     {
-        const SViewportLayoutSettings* Layout = GetViewportLayout();
-        SyncViewportPanes(Math::Min(Layout->Panes.Num(), SViewportLayoutSettings::MaxPanes));
+        SyncViewportPanes(GetViewportLayout());
 
-        // A pane the editor stopped drawing, such as one in a hidden tab, stops costing a render.
+        // A pane the editor stopped drawing, such as one in a collapsed column, stops costing a render.
         const int32 Frame = ImGui::GetFrameCount();
         for (FViewportPaneState& Pane : ViewportPanes)
         {
             if (Pane.DrawnFrame < Frame - 1)
             {
-                if (Pane.Gizmo.IsDragging())
-                {
-                    EndGizmoDrag();
-                }
+                StopViewportPaneInput(Pane);
                 if (IRenderScene* Renderer = GetViewportPaneRenderer(Pane))
                 {
                     Renderer->SetCaptureView(Pane.CaptureHandle, FViewVolume(), false);
@@ -167,7 +267,7 @@ namespace Lumina
         }
     }
 
-    void FWorldEditorTool::ReleaseViewportPane(FViewportPaneState& Pane)
+    void FWorldEditorTool::StopViewportPaneInput(FViewportPaneState& Pane)
     {
         if (Pane.Gizmo.IsDragging())
         {
@@ -179,7 +279,13 @@ namespace Lumina
             Pane.bLooking = false;
             ViewportPanel.bPaneLooking = false;
         }
+        Pane.bPanning    = false;
+        Pane.bClickArmed = false;
+    }
 
+    void FWorldEditorTool::ReleaseViewportPane(FViewportPaneState& Pane)
+    {
+        StopViewportPaneInput(Pane);
         ReleaseViewportPaneCapture(Pane);
 
         if (Pane.Input)
@@ -427,43 +533,45 @@ namespace Lumina
         });
     }
 
-    ImVec2 FWorldEditorTool::DrawViewportPaneHeader(int32 Index, SViewportLayoutSettings& Layout, bool bPlaying)
+    ImVec2 FWorldEditorTool::DrawViewportPaneHeader(SViewportLayoutSettings& Layout, int32 Slot, const ImVec2& Origin)
     {
         const float Scale = ImGuiX::GetUIScale();
-        const ImVec2 WindowPos = ImGui::GetWindowPos();
-        ImGui::SetCursorScreenPos(ImVec2(WindowPos.x + 6.0f * Scale, WindowPos.y + 6.0f * Scale));
+        ImGui::SetCursorScreenPos(ImVec2(Origin.x + 6.0f * Scale, Origin.y + 6.0f * Scale));
         ImGui::BeginGroup();
 
         ImGui::PushStyleColor(ImGuiCol_FrameBg, ImVec4(0.05f, 0.05f, 0.06f, 0.75f));
         ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.05f, 0.05f, 0.06f, 0.75f));
 
-        SViewportPaneSettings& Settings = Layout.Panes[Index];
+        SViewportPaneSettings& Settings = *FindPaneSettings(Layout, Slot);
+        const bool bPoppedOut = Settings.bPoppedOut;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("Game Camera").x + ImGui::GetFrameHeight() * 2.0f);
-        if (ImGui::BeginCombo("##PaneKind", PaneKindName(Settings.Kind)))
-        {
-            for (EViewportPaneKind Kind : { EViewportPaneKind::Perspective, EViewportPaneKind::Top, EViewportPaneKind::Front, EViewportPaneKind::Side, EViewportPaneKind::Game })
-            {
-                if (ImGui::Selectable(PaneKindName(Kind), Settings.Kind == Kind))
-                {
-                    Settings.Kind = Kind;
-                    OnViewportLayoutEdited();
-                }
-            }
-            ImGui::EndCombo();
-        }
+        bool bEdited = DrawPaneKindCombo("##PaneKind", Settings.Kind);
 
         ImGui::SameLine();
-        bool bClose = false;
-        if (ImGui::Button(LE_ICON_CLOSE "##ClosePane"))
+        bEdited |= DrawPopOutButton(Layout, Settings);
+
+        // The whole column folds as one, so only its first view carries the button.
+        const SViewportPaneSettings* FirstDocked = FindPointer(ShownPanes(Layout), [](const SViewportPaneSettings& Pane) { return !Pane.bPoppedOut; });
+        if (FirstDocked == &Settings)
         {
-            bClose = true;
-        }
-        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-        {
-            ImGui::SetTooltip("Close this view");
+            ImGui::SameLine();
+            if (TooltipButton(Layout.bAutoCollapse ? LE_ICON_PIN_OFF "##Pin" : LE_ICON_PIN "##Pin",
+                Layout.bAutoCollapse ? "Keep these views open" : "Collapse these views to the edge until the cursor is over them"))
+            {
+                Layout.bAutoCollapse = !Layout.bAutoCollapse;
+                bEdited = true;
+            }
         }
 
-        if (bPlaying && Settings.Kind != EViewportPaneKind::Game)
+        // A window of its own already has a close button.
+        bool bClose = false;
+        if (!bPoppedOut)
+        {
+            ImGui::SameLine();
+            bClose = TooltipButton(LE_ICON_CLOSE "##ClosePane", "Close this view");
+        }
+
+        if (IsViewportPlaying() && Settings.Kind != EViewportPaneKind::Game)
         {
             const bool bKeep = GetDefault<CWorldEditorSettings>()->bKeepPlayEdits;
             ImGui::SameLine();
@@ -477,30 +585,227 @@ namespace Lumina
         // Removed last, so nothing above reads a pane the list no longer has.
         if (bClose)
         {
-            Layout.Panes.RemoveAt(Index);
+            RemovePane(Layout, Slot);
+        }
+        if (bClose || bEdited)
+        {
             OnViewportLayoutEdited();
         }
         return HeaderMax;
     }
 
-    void FWorldEditorTool::DrawViewportPane(const FUpdateContext& UpdateContext, int32 Index)
+    void FWorldEditorTool::DrawViewportPanel(const FUpdateContext& UpdateContext)
     {
-        SViewportLayoutSettings* Layout = GetViewportLayout();
-        if (Layout == nullptr || !Layout->Panes.IsValidIndex(Index) || World == nullptr)
+        ViewportPanel.bPaneHovered = false;
+        ViewportPanel.bPaneLooking = false;
+
+        SViewportLayoutSettings& Layout = GetViewportLayout();
+        SyncViewportPanes(Layout);
+
+        // Held by slot, because a view can be closed or popped out while they draw.
+        TInlineVector<int32, 4> Beside;
+        TInlineVector<int32, 4> PoppedOut;
+        for (const SViewportPaneSettings& Pane : ShownPanes(Layout))
+        {
+            (Pane.bPoppedOut ? PoppedOut : Beside).Add(Pane.Slot);
+        }
+
+        if (Beside.IsEmpty())
+        {
+            DrawMainView(UpdateContext);
+        }
+        else
+        {
+            DrawViewportColumn(UpdateContext, Layout, Beside);
+        }
+
+        for (int32 Slot : PoppedOut)
+        {
+            DrawPoppedOutPane(Layout, Slot);
+        }
+    }
+
+    void FWorldEditorTool::DrawViewportColumn(const FUpdateContext& UpdateContext, SViewportLayoutSettings& Layout, const TInlineVector<int32, 4>& Slots)
+    {
+        // The views are child windows, which carry no dock node of their own to hide the tab bar on.
+        if (ImGuiDockNode* DockNode = ImGui::GetWindowDockNode())
+        {
+            DockNode->LocalFlags = ImGuiDockNodeFlags_NoDockingOverMe | ImGuiDockNodeFlags_NoTabBar;
+        }
+
+        const bool   bRight    = Layout.Dock == EViewportPaneDock::Right;
+        const bool   bCollapse = Layout.bAutoCollapse;
+        const float  Scale     = ImGuiX::GetUIScale();
+        const float  Gap       = std::round(4.0f * Scale);
+        const float  Strip     = bCollapse ? std::round(18.0f * Scale) : 0.0f;
+        const ImVec2 Origin    = ImGui::GetCursorScreenPos();
+        const ImVec2 Avail     = ImGui::GetContentRegionAvail();
+        const float  Length    = (bRight ? Avail.x : Avail.y) - Strip;
+        const float  Span      = Math::Max(Length - Gap, 64.0f);
+        const float  Main      = std::floor(Math::Clamp(Layout.MainShare, kMinMainShare, kMaxMainShare) * Span);
+
+        // Moves the cursor to a band across the panel and returns the band's size.
+        const auto Band = [&](float Start, float Thickness)
+        {
+            ImGui::SetCursorScreenPos(bRight ? ImVec2(Origin.x + Start, Origin.y) : ImVec2(Origin.x, Origin.y + Start));
+            return bRight ? ImVec2(Thickness, Avail.y) : ImVec2(Avail.x, Thickness);
+        };
+
+        // Collapsed views slide over the main view, which keeps its size so nothing is reallocated.
+        const ImVec2 MainSize = Band(0.0f, bCollapse ? Math::Max(Length, 64.0f) : Main);
+        if (ImGui::BeginChild("##MainView", MainSize, ImGuiChildFlags_None, kPaneWindowFlags))
+        {
+            DrawMainView(UpdateContext);
+        }
+        ImGui::EndChild();
+
+        if (bCollapse && !TickCollapsedColumn(Band(Math::Max(Length, 64.0f), Strip), bRight))
+        {
+            ViewportColumn.bHovered = false;
+            return;
+        }
+
+        const ImVec2 ColumnSize = Band(Main, Math::Max(Length - Main, 32.0f));
+        const ImVec2 ColumnMin  = ImGui::GetCursorScreenPos();
+        if (ImGui::BeginChild("##ViewColumn", ColumnSize, ImGuiChildFlags_None, kPaneWindowFlags))
+        {
+            ImGui::GetWindowDrawList()->AddRectFilled(ColumnMin, ImVec2(ColumnMin.x + ColumnSize.x, ColumnMin.y + ColumnSize.y), EditorColors::U32(EditorColors::PanelBg()));
+            DrawColumnSplitter(Layout, bRight ? ImVec2(Gap, ColumnSize.y) : ImVec2(ColumnSize.x, Gap), bRight ? Origin.x : Origin.y, Span);
+
+            const float Across = bRight ? ColumnSize.y : ColumnSize.x;
+            const float Each   = std::floor((Across - Gap * float(Slots.Num() - 1)) / float(Slots.Num()));
+            for (int32 Index = 0; Index < Slots.Num(); ++Index)
+            {
+                const float Offset = (Each + Gap) * float(Index);
+                ImGui::SetCursorScreenPos(bRight ? ImVec2(ColumnMin.x + Gap, ColumnMin.y + Offset) : ImVec2(ColumnMin.x + Offset, ColumnMin.y + Gap));
+                ImGui::PushID(Slots[Index]);
+                if (ImGui::BeginChild("##ViewPane", bRight ? ImVec2(ColumnSize.x - Gap, Each) : ImVec2(Each, ColumnSize.y - Gap), ImGuiChildFlags_None, kPaneWindowFlags))
+                {
+                    DrawViewportPane(Layout, Slots[Index]);
+                }
+                ImGui::EndChild();
+                ImGui::PopID();
+            }
+        }
+        ViewportColumn.bHovered = ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows | ImGuiHoveredFlags_AllowWhenBlockedByPopup | ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        ImGui::EndChild();
+    }
+
+    bool FWorldEditorTool::TickCollapsedColumn(const ImVec2& StripSize, bool bRight)
+    {
+        const ImVec2 Min = ImGui::GetCursorScreenPos();
+        const ImVec2 Max(Min.x + StripSize.x, Min.y + StripSize.y);
+        ImGui::InvisibleButton("##ViewStrip", StripSize);
+
+        FAutoCollapse::FPointer Pointer;
+        Pointer.bOverStrip  = ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenBlockedByActiveItem);
+        Pointer.bOverPanel  = ViewportColumn.bHovered;
+        Pointer.bClicked    = ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle);
+        Pointer.bButtonDown = ImGui::IsAnyMouseDown();
+        Pointer.bPanelBusy  = ViewportColumn.bResizing || ImGui::IsPopupOpen(nullptr, ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel)
+            || Algo::AnyOf(ViewportPanes, [](const FViewportPaneState& Pane) { return Pane.bLooking || Pane.bPanning || Pane.bClickArmed || Pane.Gizmo.IsDragging(); });
+        const bool bOpen = ViewportColumn.Collapse.Update(Pointer, ImGui::GetTime());
+
+        const char* Icon = bRight ? LE_ICON_CHEVRON_LEFT : LE_ICON_CHEVRON_UP;
+        const ImVec2 IconSize = ImGui::CalcTextSize(Icon);
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        DrawList->AddRectFilled(Min, Max, EditorColors::U32(EditorColors::PanelBg()));
+        DrawList->AddText(ImVec2(std::floor((Min.x + Max.x - IconSize.x) * 0.5f), std::floor((Min.y + Max.y - IconSize.y) * 0.5f)),
+            EditorColors::U32(bOpen || Pointer.bOverStrip ? EditorColors::Accent() : EditorColors::TextMuted()), Icon);
+        return bOpen;
+    }
+
+    void FWorldEditorTool::DrawColumnSplitter(SViewportLayoutSettings& Layout, const ImVec2& Size, float PanelStart, float Span)
+    {
+        const bool bRight = Layout.Dock == EViewportPaneDock::Right;
+        const ImVec2 Min = ImGui::GetCursorScreenPos();
+        ImGui::InvisibleButton("##ViewSplit", Size);
+
+        if (ImGui::IsItemActivated())
+        {
+            ViewportColumn.ShareBeforeDrag = Layout.MainShare;
+        }
+        const float Share = ((bRight ? ImGui::GetMousePos().x : ImGui::GetMousePos().y) - PanelStart) / Span;
+        const bool bPastEdge = !Layout.bAutoCollapse && Share > kCollapseMainShare;
+        ViewportColumn.bResizing = ImGui::IsItemActive();
+        if (ViewportColumn.bResizing)
+        {
+            Layout.MainShare = Math::Clamp(Share, kMinMainShare, kMaxMainShare);
+            if (bPastEdge)
+            {
+                ImGui::SetTooltip("Release to collapse these views");
+            }
+        }
+        if (ImGui::IsItemDeactivated())
+        {
+            if (bPastEdge)
+            {
+                Layout.bAutoCollapse = true;
+                Layout.MainShare = ViewportColumn.ShareBeforeDrag;
+            }
+            OnViewportLayoutEdited();
+        }
+
+        const bool bHot = ViewportColumn.bResizing || ImGui::IsItemHovered();
+        if (bHot)
+        {
+            ImGui::SetMouseCursor(bRight ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        }
+        ImGui::GetWindowDrawList()->AddRectFilled(Min, ImVec2(Min.x + Size.x, Min.y + Size.y), EditorColors::U32(bHot ? EditorColors::Accent() : EditorColors::PanelBg()));
+    }
+
+    void FWorldEditorTool::DrawPoppedOutPane(SViewportLayoutSettings& Layout, int32 Slot)
+    {
+        const SViewportPaneSettings* Settings = FindPaneSettings(Layout, Slot);
+        if (Settings == nullptr)
         {
             return;
         }
-        SyncViewportPanes(Math::Min(Layout->Panes.Num(), SViewportLayoutSettings::MaxPanes));
 
-        FViewportPaneState& Pane = ViewportPanes[Index];
+        // The part after the marks is the window's identity, so its place survives a change of view.
+        const FFixedString WindowName = FormatAs<FFixedString>("{}###EditorView{}", PaneKindName(Settings->Kind), Slot);
+        const float Scale = ImGuiX::GetUIScale();
+        const float Step  = 48.0f * Scale * float(Slot);
+        ImGui::SetNextWindowClass(&Docking.PanelClass);
+        ImGui::SetNextWindowPos(ImVec2(ViewportPanel.Min.x + Step, ViewportPanel.Min.y + Step), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(640.0f * Scale, 400.0f * Scale), ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSizeConstraints(ImVec2(200.0f * Scale, 150.0f * Scale), ImVec2(FLT_MAX, FLT_MAX));
+
+        bool bStaysOpen = true;
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+        const bool bDraws = ImGui::Begin(*WindowName, &bStaysOpen, kPaneWindowFlags | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoFocusOnAppearing);
+        ImGui::PopStyleVar();
+        if (bDraws)
+        {
+            DrawViewportPane(Layout, Slot);
+        }
+        ImGui::End();
+
+        if (!bStaysOpen)
+        {
+            RemovePane(Layout, Slot);
+            OnViewportLayoutEdited();
+        }
+    }
+
+    void FWorldEditorTool::DrawViewportPane(SViewportLayoutSettings& Layout, int32 Slot)
+    {
+        const SViewportPaneSettings* Settings = FindPaneSettings(Layout, Slot);
+        FViewportPaneState* State = FindViewportPane(Slot);
+        if (Settings == nullptr || State == nullptr || World == nullptr)
+        {
+            return;
+        }
+
+        FViewportPaneState& Pane = *State;
         Pane.DrawnFrame = ImGui::GetFrameCount();
-        const EViewportPaneKind Kind = Layout->Panes[Index].Kind;
-        const bool bPlaying = IsViewportPlaying();
+        const EViewportPaneKind Kind = Settings->Kind;
 
         const ImVec2 Origin = ImGui::GetCursorScreenPos();
         const ImVec2 Avail  = ImGui::GetContentRegionAvail();
         const ImVec2 Size(Math::Max(Avail.x, 16.0f), Math::Max(Avail.y, 16.0f));
-        const bool bHovered = ImGui::IsWindowHovered();
+        // A window of its own also counts as hovered over its title bar, which is for moving it.
+        const bool bHovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(Origin, ImVec2(Origin.x + Size.x, Origin.y + Size.y));
         ViewportPanel.bPaneHovered = ViewportPanel.bPaneHovered || bHovered;
 
         if (!Pane.bPlaced)
@@ -667,7 +972,7 @@ namespace Lumina
             ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         }
 
-        Pane.HeaderMax = DrawViewportPaneHeader(Index, *Layout, bPlaying);
+        Pane.HeaderMax = DrawViewportPaneHeader(Layout, Slot, Origin);
     }
 
     void FWorldEditorTool::DrawViewportLayoutButton(float ButtonSize)
@@ -687,61 +992,57 @@ namespace Lumina
             return;
         }
 
-        SViewportLayoutSettings* Layout = GetViewportLayout();
+        SViewportLayoutSettings& Layout = GetViewportLayout();
         bool bEdited = false;
 
         ImGui::TextUnformatted(IsViewportPlaying() ? "Views while playing" : "Views while editing");
         ImGui::TextDisabled("Each layout is saved and comes back next time.");
         ImGui::Separator();
 
-        for (int32 Index = 0; Index < Layout->Panes.Num(); ++Index)
+        int32 RemovedSlot = 0;
+        for (SViewportPaneSettings& Pane : ShownPanes(Layout))
         {
-            ImGui::PushID(Index);
-            SViewportPaneSettings& Pane = Layout->Panes[Index];
+            ImGui::PushID(Pane.Slot);
             ImGui::SetNextItemWidth(160.0f * ImGuiX::GetUIScale());
-            if (ImGui::BeginCombo("##Kind", PaneKindName(Pane.Kind)))
-            {
-                for (EViewportPaneKind Kind : { EViewportPaneKind::Perspective, EViewportPaneKind::Top, EViewportPaneKind::Front, EViewportPaneKind::Side, EViewportPaneKind::Game })
-                {
-                    if (ImGui::Selectable(PaneKindName(Kind), Pane.Kind == Kind))
-                    {
-                        Pane.Kind = Kind;
-                        bEdited = true;
-                    }
-                }
-                ImGui::EndCombo();
-            }
+            bEdited |= DrawPaneKindCombo("##Kind", Pane.Kind);
             ImGui::SameLine();
-            const bool bRemove = ImGui::Button(LE_ICON_CLOSE);
+            bEdited |= DrawPopOutButton(Layout, Pane);
+            ImGui::SameLine();
+            RemovedSlot = ImGui::Button(LE_ICON_CLOSE) ? Pane.Slot : RemovedSlot;
             ImGui::PopID();
-            if (bRemove)
-            {
-                Layout->Panes.RemoveAt(Index);
-                bEdited = true;
-                break;
-            }
+        }
+        if (RemovedSlot != 0)
+        {
+            RemovePane(Layout, RemovedSlot);
+            bEdited = true;
         }
 
-        ImGui::BeginDisabled(Layout->Panes.Num() >= SViewportLayoutSettings::MaxPanes);
+        ImGui::BeginDisabled(Layout.Panes.Num() >= SViewportLayoutSettings::MaxPanes);
         if (ImGui::Button(LE_ICON_PLUS " Add View"))
         {
-            Layout->Panes.Emplace();
-            Layout->Panes.Last().Kind = IsViewportPlaying() ? EViewportPaneKind::Perspective : EViewportPaneKind::Top;
+            Layout.Panes.Emplace();
+            Layout.Panes.Last().Kind = IsViewportPlaying() ? EViewportPaneKind::Perspective : EViewportPaneKind::Top;
             bEdited = true;
         }
         ImGui::EndDisabled();
 
         ImGui::SameLine();
-        if (ImGui::RadioButton(LE_ICON_DOCK_RIGHT " Right", Layout->Dock == EViewportPaneDock::Right))
+        if (ImGui::RadioButton(LE_ICON_DOCK_RIGHT " Right", Layout.Dock == EViewportPaneDock::Right))
         {
-            Layout->Dock = EViewportPaneDock::Right;
+            Layout.Dock = EViewportPaneDock::Right;
             bEdited = true;
         }
         ImGui::SameLine();
-        if (ImGui::RadioButton(LE_ICON_DOCK_BOTTOM " Bottom", Layout->Dock == EViewportPaneDock::Bottom))
+        if (ImGui::RadioButton(LE_ICON_DOCK_BOTTOM " Bottom", Layout.Dock == EViewportPaneDock::Bottom))
         {
-            Layout->Dock = EViewportPaneDock::Bottom;
+            Layout.Dock = EViewportPaneDock::Bottom;
             bEdited = true;
+        }
+
+        bEdited |= ImGui::Checkbox("Collapse until hovered", &Layout.bAutoCollapse);
+        if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+        {
+            ImGui::SetTooltip("Folds the views beside the viewport into a strip at its edge, and slides them out while the cursor is there.");
         }
 
         ImGui::Separator();

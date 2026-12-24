@@ -34,7 +34,6 @@ namespace Lumina
     class FProperty;
     class FSceneEditorTool;
     class FUpdateContext;
-    struct SViewportLayoutSettings;
     class IEditorToolContext;
     struct SCameraComponent;
     struct STransformComponent;
@@ -212,18 +211,12 @@ namespace Lumina
 
         void UpdateViewportInput(const FUpdateContext& UpdateContext);
 
-        // Fills the current window with the main view, and with any extra panes beside it.
-        void DrawViewportPanel(const FUpdateContext& UpdateContext);
+        // Fills the current window with the main view, and with any extra panes a tool has beside it.
+        virtual void DrawViewportPanel(const FUpdateContext& UpdateContext) { DrawMainView(UpdateContext); }
+        void DrawMainView(const FUpdateContext& UpdateContext);
         virtual void DrawViewport(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture);
         virtual void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize);
         virtual void DrawViewportToolbar(const FUpdateContext& UpdateContext);
-
-        // The extra panes shown beside the main view, or null for a tool that only has the main view.
-        NODISCARD virtual SViewportLayoutSettings* GetViewportLayout() { return nullptr; }
-        virtual void OnViewportLayoutEdited() {}
-
-        // Draws extra pane Index into the current child window, which spans the pane.
-        virtual void DrawViewportPane(const FUpdateContext& UpdateContext, int32 Index) {}
 
         // The panel area the world draws into, narrowed to the movie's aspect while one records so the edges are not cropped.
         static void GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize);
@@ -353,7 +346,6 @@ namespace Lumina
     private:
 
         void Internal_CreateViewportTool();
-        void DrawMainView(const FUpdateContext& UpdateContext);
 
         // The editor's camera is what the viewport shows, so its gizmo and speed bar belong there.
         NODISCARD bool ShowsCameraControls() const;
