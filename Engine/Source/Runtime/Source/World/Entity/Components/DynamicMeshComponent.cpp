@@ -629,7 +629,8 @@ namespace Lumina
 
     bool SDynamicMeshComponent::IsCommitPending() const
     {
-        return QueuedData || (BuildJob && !BuildJob->bDone.load(std::memory_order_acquire));
+        // A finished build still holds its mesh until the commit system publishes it.
+        return QueuedData || (BuildJob && (!BuildJob->bDone.load(std::memory_order_acquire) || BuildJob->Built));
     }
 
     TSharedPtr<FDynamicMeshBuildJob> SDynamicMeshComponent::StartQueuedBuild()
