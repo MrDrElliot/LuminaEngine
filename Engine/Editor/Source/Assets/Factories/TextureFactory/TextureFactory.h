@@ -2,7 +2,7 @@
 #include "Assets/Factories/Factory.h"
 #include "Containers/String.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #include "TextureFactory.generated.h"
 
 
@@ -54,7 +54,7 @@ namespace Lumina
         static EDITOR_API bool CookLayerFromFile(CTexture* Scratch, FStringView SourcePath, ETextureColorSpace ColorSpace,
                                                  FUIntVector2 TargetSize = {});
 
-        /** Creates a 4x4 solid-color CTexture asset at Path, cooked via the normal Basis path. Used to mint the
+        /** Creates a 4x4 solid-color CTexture asset at Path, cooked like any other texture. Used to mint the
          *  neutral material-import defaults (white for color/MR/AO/emissive, 128,128,255 for flat normals).
          *  Returns the created object (NOT saved); the caller saves + registers it. */
         static EDITOR_API TStrongObjectPtr<CTexture> CreateSolidColorTexture(FStringView Path, uint8 R, uint8 G, uint8 B, uint8 A, ETextureColorSpace ColorSpace);

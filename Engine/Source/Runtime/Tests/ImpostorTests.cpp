@@ -1,9 +1,8 @@
 #include <gtest/gtest.h>
+#include "Renderer/BlockCompression.h"
 #include "Renderer/MeshImpostor.h"
 #include "World/Entity/Components/FoliageComponent.h"
 #include "World/Scene/RenderScene/SceneRenderTypes.h"
-#include "encoder/basisu_enc.h"
-#include "transcoder/basisu_transcoder_internal.h"
 
 using namespace Lumina;
 
@@ -56,8 +55,8 @@ namespace
         {
             for (uint32 Bx = 0; Bx < Side / 4u; ++Bx)
             {
-                basist::color_rgba Pixels[16];
-                EXPECT_TRUE(basist::bc7u::unpack_bc7(Packed + ((uint64)By * (Side / 4u) + Bx) * 16u, Pixels));
+                uint8 Pixels[BlockCompression::kTexelsPerBlock * 4];
+                EXPECT_TRUE(BlockCompression::DecodeBlock(EFormat::BC7_UNORM, Packed + ((uint64)By * (Side / 4u) + Bx) * 16u, Pixels));
                 for (uint32 i = 0; i < 16u; ++i)
                 {
                     const uint8* Expected = Rows + ((uint64)(By * 4u + i / 4u) * Side + Bx * 4u + i % 4u) * 4u;
@@ -65,7 +64,7 @@ namespace
                     const uint32 FirstChannel = bCoverageInAlpha && Expected[3] < 64u ? 3u : 0u;
                     for (uint32 c = FirstChannel; c < 4u; ++c)
                     {
-                        Worst = Math::Max(Worst, Math::Abs((int32)Pixels[i].m_comps[c] - (int32)Expected[c]));
+                        Worst = Math::Max(Worst, Math::Abs((int32)Pixels[i * 4u + c] - (int32)Expected[c]));
                     }
                 }
             }
@@ -76,7 +75,6 @@ namespace
 
 TEST(MeshImpostor, CompressKeepsEveryMipBlockForBlock)
 {
-    basisu::basisu_encoder_init();
     const FMeshImpostor Source = MakeAtlas();
     FMeshImpostor Compressed = Source;
     Impostor::Compress(Compressed);

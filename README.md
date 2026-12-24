@@ -558,7 +558,6 @@ Listed alphabetically.
 
 | Library | Purpose |
 | --------- | --------- |
-| basis_universal | GPU texture compression with runtime transcoding to BC7/ETC/ASTC |
 | Box3D | Multi-threaded rigid body physics with a stateless capsule character mover |
 | BugSplat | Crash and minidump upload to the engine's crash database |
 | cgltf | glTF 2.0 parser behind the mesh and material importers |

@@ -5,18 +5,17 @@
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Object/Package/Thumbnail/PackageThumbnail.h"
-#include "encoder/basisu_comp.h"
-#include "encoder/basisu_enc.h"
-#include "encoder/basisu_gpu_texture.h"
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/FileHelper.h"
+#include "Renderer/BlockCompression.h"
 #include "Renderer/RenderManager.h"
 #include "Renderer/RendererUtils.h"
 #include "Renderer/RHITexture.h"
 #include "TaskSystem/TaskSystem.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #include "Thumbnails/ThumbnailUtils.h"
 #include "Core/Math/Math.h"
+#include "Core/Math/SIMD/VFloat4.h"
 #include "Log/Log.h"
 #include "TextureAtlasFactory.h"
 
@@ -455,27 +454,14 @@ namespace Lumina
     }
 
     // Encoder effort. Higher settings cost cook time only; the stored format and size do not change.
-    static void ApplyCompressionQuality(ETextureCompressionQuality Quality, basisu::basis_compressor_params& Params)
+    static BlockCompression::EEffort EffortFor(ETextureCompressionQuality Quality)
     {
         switch (Quality)
         {
-        case ETextureCompressionQuality::Fastest:
-            Params.m_quality_level            = 64;
-            Params.m_pack_uastc_ldr_4x4_flags = basisu::cPackUASTCLevelFastest;
-            break;
-        case ETextureCompressionQuality::High:
-            Params.m_quality_level            = 192;
-            Params.m_pack_uastc_ldr_4x4_flags = basisu::cPackUASTCLevelDefault;
-            break;
-        case ETextureCompressionQuality::Highest:
-            Params.m_quality_level            = 255;
-            Params.m_pack_uastc_ldr_4x4_flags = basisu::cPackUASTCLevelSlower;
-            break;
-        case ETextureCompressionQuality::Default:
-        default:
-            Params.m_quality_level            = 128;
-            Params.m_pack_uastc_ldr_4x4_flags = basisu::cPackUASTCLevelFastest;
-            break;
+        case ETextureCompressionQuality::Fastest: return BlockCompression::EEffort::Fast;
+        case ETextureCompressionQuality::High:    return BlockCompression::EEffort::High;
+        case ETextureCompressionQuality::Highest: return BlockCompression::EEffort::Highest;
+        default:                                  return BlockCompression::EEffort::Normal;
         }
     }
 
@@ -638,34 +624,49 @@ namespace Lumina
         return C <= 0.0031308f ? C * 12.92f : 1.055f * std::pow(C, 1.0f / 2.4f) - 0.055f;
     }
 
-    // A box-filtered chain down to 1x1, each level's alpha scaled so an alpha test keeps mip 0's coverage.
-    static void BuildCoveragePreservingMips(const TVector<uint8>& Pixels, FUIntVector2 Dimensions, bool bSRGB, float Cutoff,
-                                            basisu::vector<basisu::image>& OutMips)
+    static float SRGB8ToLinear(uint8 Value)
     {
-        float ToLinear[256];
-        for (int32 i = 0; i < 256; ++i)
+        static const TArray<float, 256> Table = []
         {
-            const float C = float(i) / 255.0f;
-            ToLinear[i] = bSRGB ? SRGBToLinear(C) : C;
-        }
+            TArray<float, 256> Out;
+            for (int32 i = 0; i < 256; ++i)
+            {
+                Out[i] = SRGBToLinear(float(i) / 255.0f);
+            }
+            return Out;
+        }();
+        return Table[Value];
+    }
+
+    struct FRGBA8Level
+    {
+        uint32         Width  = 0;
+        uint32         Height = 0;
+        TVector<uint8> Texels;
+    };
+
+    // A box-filtered chain down to 1x1, each level's alpha scaled so an alpha test keeps mip 0's coverage.
+    static void AddCoveragePreservingMips(TVector<FRGBA8Level>& Levels, bool bSRGB, float Cutoff)
+    {
+        const TVector<uint8>& Pixels = Levels[0].Texels;
+        auto ToLinear = [bSRGB](uint8 Value) { return bSRGB ? SRGB8ToLinear(Value) : Value / 255.0f; };
         auto ToStored = [bSRGB](float C) -> uint8
         {
             return (uint8)Math::RoundToInt(Math::Clamp(bSRGB ? LinearToSRGB(C) : C, 0.0f, 1.0f) * 255.0f);
         };
 
-        uint32 Width = Dimensions.x;
-        uint32 Height = Dimensions.y;
+        uint32 Width = Levels[0].Width;
+        uint32 Height = Levels[0].Height;
         TVector<FVector3> Color(IntCastChecked<int32>(static_cast<int64>(Width) * Height));
         TVector<float> Alpha(IntCastChecked<int32>(static_cast<int64>(Width) * Height));
         for (int32 i = 0; i < Color.Num(); ++i)
         {
             const uint8* Texel = &Pixels[i * 4];
-            Color[i] = FVector3(ToLinear[Texel[0]], ToLinear[Texel[1]], ToLinear[Texel[2]]);
+            Color[i] = FVector3(ToLinear(Texel[0]), ToLinear(Texel[1]), ToLinear(Texel[2]));
             Alpha[i] = Texel[3] / 255.0f;
         }
 
         const float TargetCoverage = CoverageAtScale(Alpha, 1.0f, Cutoff);
-        TVector<uint8> Stored;
 
         while (Width > 1 || Height > 1)
         {
@@ -707,7 +708,7 @@ namespace Lumina
             Alpha = Move(NextAlpha);
 
             const float Scale = FindCoverageScale(Alpha, Cutoff, TargetCoverage);
-            Stored.SetNum(Color.Num() * 4);
+            TVector<uint8> Stored(Color.Num() * 4);
             for (int32 i = 0; i < Color.Num(); ++i)
             {
                 Stored[i * 4 + 0] = ToStored(Color[i].x);
@@ -716,239 +717,196 @@ namespace Lumina
                 Stored[i * 4 + 3] = (uint8)Math::RoundToInt(Math::Clamp(Alpha[i] * Scale, 0.0f, 1.0f) * 255.0f);
             }
 
-            OutMips.push_back(basisu::image());
-            OutMips.back().init(Stored.GetData(), Width, Height, 4);
+            Levels.Emplace(Width, Height, Move(Stored));
         }
     }
 
-    // Formats with no sRGB variant hold linear values, and these are the settings the cook writes without basisu.
-    static bool IsDirectEncoded(ETextureCompressionSettings Settings)
+    enum class EMipTexels : uint8
     {
-        switch (Settings)
-        {
-        case ETextureCompressionSettings::Grayscale:
-        case ETextureCompressionSettings::Alpha:
-        case ETextureCompressionSettings::TwoChannel:
-        case ETextureCompressionSettings::UserInterface2D:
-        case ETextureCompressionSettings::GrayscaleUncompressed:
-            return true;
-        default:
-            return false;
-        }
-    }
-
-    struct FRGBA8Level
-    {
-        uint32         Width  = 0;
-        uint32         Height = 0;
-        TVector<uint8> Texels;
+        Linear,
+        SRGB,
+        Normal,
     };
 
-    static FVector3 DecodeNormalTexel(const uint8* Texel)
+    enum class EMipFilter : uint8
     {
-        const float X = float(Texel[0]) / 127.5f - 1.0f;
-        const float Y = float(Texel[1]) / 127.5f - 1.0f;
-        return FVector3(X, Y, Math::Sqrt(Math::Max(0.0f, 1.0f - X * X - Y * Y)));
+        Box,
+        // A Kaiser-windowed sinc, which keeps color sharper but rings on hard edges.
+        Kaiser,
+    };
+
+    // The source texels each output texel reads along one axis, which wrap around past either end.
+    struct FMipAxis
+    {
+        int32          Taps = 0;
+        TVector<int32> First;
+        TVector<float> Weights;
+    };
+
+    static float KaiserSinc(float Distance)
+    {
+        constexpr float kSupport = 3.0f;
+        constexpr float kShape   = 4.122588f;
+        auto Bessel = [](float X)
+        {
+            float Sum = 1.0f;
+            float Term = 1.0f;
+            for (int32 k = 1; k < 24; ++k)
+            {
+                const float Half = X / (2.0f * k);
+                Term *= Half * Half;
+                Sum += Term;
+            }
+            return Sum;
+        };
+
+        Distance = Math::Abs(Distance);
+        if (Distance >= kSupport)
+        {
+            return 0.0f;
+        }
+        const float Angle = Distance * Math::Pi<float>();
+        const float Sinc  = Angle < 1e-4f ? 1.0f : Math::Sin(Angle) / Angle;
+        const float Ratio = Distance / kSupport;
+        return Sinc * Bessel(kShape * Math::Sqrt(1.0f - Ratio * Ratio)) / Bessel(kShape);
+    }
+
+    static FMipAxis BuildMipAxis(uint32 SourceSize, uint32 Size, EMipFilter Filter)
+    {
+        const float Scale = Filter == EMipFilter::Box ? 2.0f : float(SourceSize) / float(Size);
+        const float Reach = Filter == EMipFilter::Box ? 1.0f : 3.0f * Scale;
+
+        FMipAxis Axis;
+        Axis.Taps = 2 * (int32)Math::Ceil(Reach);
+        Axis.First.SetNum((int32)Size);
+        Axis.Weights.SetNum((int32)Size * Axis.Taps);
+        for (int32 i = 0; i < (int32)Size; ++i)
+        {
+            const float Center = (float(i) + 0.5f) * Scale - 0.5f;
+            Axis.First[i] = (int32)Math::Floor(Center) + 1 - Axis.Taps / 2;
+
+            float* const Weights = &Axis.Weights[i * Axis.Taps];
+            float Total = 0.0f;
+            for (int32 Tap = 0; Tap < Axis.Taps; ++Tap)
+            {
+                Weights[Tap] = Filter == EMipFilter::Box ? 1.0f : KaiserSinc((float(Axis.First[i] + Tap) - Center) / Scale);
+                Total += Weights[Tap];
+            }
+            for (int32 Tap = 0; Tap < Axis.Taps; ++Tap)
+            {
+                Weights[Tap] /= Total;
+            }
+        }
+        return Axis;
+    }
+
+    static SIMD::VFloat4 LoadMipTexel(const uint8* Texel, EMipTexels Kind)
+    {
+        switch (Kind)
+        {
+        case EMipTexels::SRGB:
+            return SIMD::VFloat4(SRGB8ToLinear(Texel[0]), SRGB8ToLinear(Texel[1]), SRGB8ToLinear(Texel[2]), Texel[3] / 255.0f);
+        case EMipTexels::Normal:
+        {
+            const float X = float(Texel[0]) / 127.5f - 1.0f;
+            const float Y = float(Texel[1]) / 127.5f - 1.0f;
+            return SIMD::VFloat4(X, Y, Math::Sqrt(Math::Max(0.0f, 1.0f - X * X - Y * Y)), 0.0f);
+        }
+        default:
+            return SIMD::VFloat4(Texel[0], Texel[1], Texel[2], Texel[3]) * SIMD::VFloat4(1.0f / 255.0f);
+        }
+    }
+
+    static void StoreMipTexel(SIMD::VFloat4 Value, EMipTexels Kind, uint8* Out)
+    {
+        LUMINA_SIMD_ALIGN16 float Lanes[4];
+        Value.StoreAligned(Lanes);
+        if (Kind == EMipTexels::Normal)
+        {
+            // Averaged as unit vectors and renormalized, so distant mips keep their bumps instead of flattening.
+            const FVector3 Sum(Lanes[0], Lanes[1], Lanes[2]);
+            const FVector3 N = Math::Length(Sum) > 1e-6f ? Math::Normalize(Sum) : FVector3(0.0f, 0.0f, 1.0f);
+            for (int32 Channel = 0; Channel < 3; ++Channel)
+            {
+                Lanes[Channel] = N[Channel] * 0.5f + 0.5f;
+            }
+            Lanes[3] = 1.0f;
+        }
+        for (int32 Channel = 0; Channel < 4; ++Channel)
+        {
+            const float Stored = Kind == EMipTexels::SRGB && Channel < 3 ? LinearToSRGB(Lanes[Channel]) : Math::Clamp(Lanes[Channel], 0.0f, 1.0f);
+            Out[Channel] = (uint8)Math::RoundToInt(Stored * 255.0f);
+        }
     }
 
     // Averaged in linear light for an sRGB source, since a gamma-space average darkens every mip.
-    static FRGBA8Level DownsampleRGBA8(const FRGBA8Level& Source, bool bSRGB, bool bNormalMap = false)
+    static FRGBA8Level DownsampleRGBA8(const FRGBA8Level& Source, EMipTexels Kind, EMipFilter Filter)
     {
-        static const TArray<float, 256> GToLinear = []
-        {
-            TArray<float, 256> Table;
-            for (int32 i = 0; i < 256; ++i)
-            {
-                Table[i] = SRGBToLinear(float(i) / 255.0f);
-            }
-            return Table;
-        }();
+        using SIMD::VFloat4;
 
         FRGBA8Level Next;
         Next.Width  = Math::Max(1u, Source.Width / 2);
         Next.Height = Math::Max(1u, Source.Height / 2);
         Next.Texels.SetNum(IntCastChecked<int32>(static_cast<int64>(Next.Width) * Next.Height * 4));
 
-        for (uint32 Y = 0; Y < Next.Height; ++Y)
-        {
-            const uint32 Y0 = Math::Min(Y * 2, Source.Height - 1);
-            const uint32 Y1 = Math::Min(Y * 2 + 1, Source.Height - 1);
-            for (uint32 X = 0; X < Next.Width; ++X)
-            {
-                const uint32 X0 = Math::Min(X * 2, Source.Width - 1);
-                const uint32 X1 = Math::Min(X * 2 + 1, Source.Width - 1);
-                const uint32 Taps[4] = { Y0 * Source.Width + X0, Y0 * Source.Width + X1,
-                                         Y1 * Source.Width + X0, Y1 * Source.Width + X1 };
+        const FMipAxis Across = BuildMipAxis(Source.Width, Next.Width, Filter);
+        const FMipAxis Down   = BuildMipAxis(Source.Height, Next.Height, Filter);
+        auto Wrap = [](int32 Index, uint32 Size) { return (uint32)(((Index % (int32)Size) + (int32)Size) % (int32)Size); };
 
-                uint8* Out = &Next.Texels[(Y * Next.Width + X) * 4];
-                if (bNormalMap)
+        constexpr uint32 kRowsPerTask = 16;
+        Jobs::ParallelForOrSerial((Next.Height + kRowsPerTask - 1) / kRowsPerTask, 2, [&](uint32 Task)
+        {
+            const uint32 FirstRow = Task * kRowsPerTask;
+            const uint32 LastRow  = Math::Min(FirstRow + kRowsPerTask, Next.Height) - 1;
+            const int32 FirstSource = Down.First[(int32)FirstRow];
+            const int32 SourceRows  = Down.First[(int32)LastRow] + Down.Taps - FirstSource;
+
+            // Each source row is widened once with its wrapped ends, then narrowed for every output row that reads it.
+            const int32 FirstTexel = Across.First[0];
+            TVector<VFloat4> Wide(Across.First.Last() + Across.Taps - FirstTexel);
+            TVector<VFloat4> Narrow(SourceRows * (int32)Next.Width);
+            for (int32 Row = 0; Row < SourceRows; ++Row)
+            {
+                const uint8* const Texels = &Source.Texels[IntCastChecked<int32>(static_cast<int64>(Wrap(FirstSource + Row, Source.Height)) * Source.Width * 4)];
+                for (int32 i = 0; i < Wide.Num(); ++i)
                 {
-                    // Averaged as unit vectors and renormalized, so distant mips keep their bumps instead of flattening.
-                    FVector3 Sum(0.0f);
-                    for (uint32 Tap : Taps)
-                    {
-                        Sum += DecodeNormalTexel(&Source.Texels[Tap * 4]);
-                    }
-                    const FVector3 N = Math::Length(Sum) > 1e-6f ? Math::Normalize(Sum) : FVector3(0.0f, 0.0f, 1.0f);
-                    Out[0] = (uint8)Math::RoundToInt(Math::Clamp(N.x * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
-                    Out[1] = (uint8)Math::RoundToInt(Math::Clamp(N.y * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
-                    Out[2] = (uint8)Math::RoundToInt(Math::Clamp(N.z * 0.5f + 0.5f, 0.0f, 1.0f) * 255.0f);
-                    Out[3] = 255;
-                    continue;
+                    Wide[i] = LoadMipTexel(Texels + Wrap(FirstTexel + i, Source.Width) * 4, Kind);
                 }
-                for (uint32 Channel = 0; Channel < 4; ++Channel)
+                for (int32 X = 0; X < (int32)Next.Width; ++X)
                 {
-                    const bool bGamma = bSRGB && Channel < 3;
-                    float Sum = 0.0f;
-                    for (uint32 Tap : Taps)
+                    const VFloat4* const Taps = &Wide[Across.First[X] - FirstTexel];
+                    const float* const Weights = &Across.Weights[X * Across.Taps];
+                    VFloat4 Sum = VFloat4::Zero();
+                    for (int32 Tap = 0; Tap < Across.Taps; ++Tap)
                     {
-                        const uint8 Value = Source.Texels[Tap * 4 + Channel];
-                        Sum += bGamma ? GToLinear[Value] : float(Value) / 255.0f;
+                        Sum = MulAdd(Taps[Tap], VFloat4(Weights[Tap]), Sum);
                     }
-                    const float Average = Sum * 0.25f;
-                    Out[Channel] = (uint8)Math::RoundToInt((bGamma ? LinearToSRGB(Average) : Math::Clamp(Average, 0.0f, 1.0f)) * 255.0f);
+                    Narrow[Row * (int32)Next.Width + X] = Sum;
                 }
             }
-        }
+
+            for (uint32 Y = FirstRow; Y <= LastRow; ++Y)
+            {
+                const VFloat4* const Rows  = &Narrow[(Down.First[(int32)Y] - FirstSource) * (int32)Next.Width];
+                const float* const Weights = &Down.Weights[(int32)Y * Down.Taps];
+                uint8* const Out = &Next.Texels[IntCastChecked<int32>(static_cast<int64>(Y) * Next.Width * 4)];
+                for (uint32 X = 0; X < Next.Width; ++X)
+                {
+                    VFloat4 Sum = VFloat4::Zero();
+                    for (int32 Tap = 0; Tap < Down.Taps; ++Tap)
+                    {
+                        Sum = MulAdd(Rows[(uint32)Tap * Next.Width + X], VFloat4(Weights[Tap]), Sum);
+                    }
+                    StoreMipTexel(Sum, Kind, Out + X * 4);
+                }
+            }
+        }, 1);
         return Next;
     }
 
-    // BC4 decodes to these eight values, kept unrounded because hardware interpolates at higher precision.
-    static void BC4Palette(int32 E0, int32 E1, float Out[8])
-    {
-        Out[0] = float(E0);
-        Out[1] = float(E1);
-        if (E0 > E1)
-        {
-            for (int32 i = 1; i <= 6; ++i)
-            {
-                Out[i + 1] = float((7 - i) * E0 + i * E1) / 7.0f;
-            }
-            return;
-        }
-
-        for (int32 i = 1; i <= 4; ++i)
-        {
-            Out[i + 1] = float((5 - i) * E0 + i * E1) / 5.0f;
-        }
-        Out[6] = 0.0f;
-        Out[7] = 255.0f;
-    }
-
-    static float FitBC4Indices(const float Values[16], int32 E0, int32 E1, uint8 Indices[16])
-    {
-        float Palette[8];
-        BC4Palette(E0, E1, Palette);
-
-        float Error = 0.0f;
-        for (int32 Texel = 0; Texel < 16; ++Texel)
-        {
-            float BestError = FLT_MAX;
-            for (uint8 Index = 0; Index < 8; ++Index)
-            {
-                const float Delta = Values[Texel] - Palette[Index];
-                if (Delta * Delta < BestError)
-                {
-                    BestError = Delta * Delta;
-                    Indices[Texel] = Index;
-                }
-            }
-            Error += BestError;
-        }
-        return Error;
-    }
-
-    // Values are 0 to 255, texels row by row; SearchRadius widens the endpoint search for higher quality settings.
-    static void EncodeBC4Block(const float Values[16], int32 SearchRadius, uint8 Out[8])
-    {
-        float Lo = 255.0f, Hi = 0.0f;
-        float InnerLo = 255.0f, InnerHi = 0.0f;
-        for (int32 Texel = 0; Texel < 16; ++Texel)
-        {
-            const float Value = Values[Texel];
-            Lo = Math::Min(Lo, Value);
-            Hi = Math::Max(Hi, Value);
-            if (Value > 0.5f && Value < 254.5f)
-            {
-                InnerLo = Math::Min(InnerLo, Value);
-                InnerHi = Math::Max(InnerHi, Value);
-            }
-        }
-
-        int32 BestE0 = 0, BestE1 = 0;
-        uint8 BestIndices[16] = {};
-        float BestError = FLT_MAX;
-        auto Try = [&](int32 E0, int32 E1)
-        {
-            E0 = Math::Clamp(E0, 0, 255);
-            E1 = Math::Clamp(E1, 0, 255);
-            uint8 Indices[16];
-            const float Error = FitBC4Indices(Values, E0, E1, Indices);
-            if (Error < BestError)
-            {
-                BestError = Error;
-                BestE0 = E0;
-                BestE1 = E1;
-                Memory::Memcpy(BestIndices, Indices, sizeof(Indices));
-            }
-        };
-
-        const int32 HiQ = Math::RoundToInt(Hi);
-        const int32 LoQ = Math::RoundToInt(Lo);
-        for (int32 D0 = -SearchRadius; D0 <= SearchRadius; ++D0)
-        {
-            for (int32 D1 = -SearchRadius; D1 <= SearchRadius; ++D1)
-            {
-                if (HiQ + D0 > LoQ + D1)
-                {
-                    Try(HiQ + D0, LoQ + D1);
-                }
-            }
-        }
-
-        // The six-value mode, which decodes a flat block exactly and gets pure black and white for free.
-        Try(LoQ, HiQ);
-        if (InnerLo <= InnerHi)
-        {
-            Try(Math::RoundToInt(InnerLo), Math::RoundToInt(InnerHi));
-        }
-
-        Out[0] = (uint8)BestE0;
-        Out[1] = (uint8)BestE1;
-        uint64 Bits = 0;
-        for (int32 Texel = 0; Texel < 16; ++Texel)
-        {
-            Bits |= uint64(BestIndices[Texel]) << (Texel * 3);
-        }
-        for (int32 Byte = 0; Byte < 6; ++Byte)
-        {
-            Out[2 + Byte] = uint8(Bits >> (Byte * 8));
-        }
-    }
-
-    static int32 BC4SearchRadius(ETextureCompressionQuality Quality)
-    {
-        switch (Quality)
-        {
-        case ETextureCompressionQuality::High:    return 1;
-        case ETextureCompressionQuality::Highest: return 2;
-        default:                                  return 0;
-        }
-    }
-
     // One BC4 block per listed channel, so BC4 takes one channel and BC5 takes red then green.
-    static TVector<uint8> EncodeBC4Channels(const FRGBA8Level& Level, TSpan<const uint32> Channels, bool bLinearizeColor, int32 SearchRadius)
+    static TVector<uint8> EncodeBC4Channels(const FRGBA8Level& Level, TSpan<const uint32> Channels, bool bLinearizeColor, BlockCompression::EEffort Effort)
     {
-        static const TArray<float, 256> GLinear255 = []
-        {
-            TArray<float, 256> Table;
-            for (int32 i = 0; i < 256; ++i)
-            {
-                Table[i] = SRGBToLinear(float(i) / 255.0f) * 255.0f;
-            }
-            return Table;
-        }();
-
         const uint32 BlocksX = (Level.Width + 3) / 4;
         const uint32 BlocksY = (Level.Height + 3) / 4;
         const uint32 BlockBytes = 8u * (uint32)Channels.Num();
@@ -972,10 +930,10 @@ namespace Lumina
                         {
                             const uint32 X = Math::Min(Bx * 4 + Tx, Level.Width - 1);
                             const uint8 Value = Level.Texels[(Y * Level.Width + X) * 4 + Channel];
-                            Values[Ty * 4 + Tx] = bLinearize ? GLinear255[Value] : float(Value);
+                            Values[Ty * 4 + Tx] = bLinearize ? SRGB8ToLinear(Value) * 255.0f : float(Value);
                         }
                     }
-                    EncodeBC4Block(Values, SearchRadius, Block + Slot * 8);
+                    BlockCompression::EncodeBC4Block(Values, Effort, Block + Slot * 8);
                 }
             }
         });
@@ -988,7 +946,7 @@ namespace Lumina
         for (int32 i = 0; i < Out.Num(); ++i)
         {
             const uint8 Value = Level.Texels[i * 4];
-            Out[i] = bLinearize ? (uint8)Math::RoundToInt(SRGBToLinear(float(Value) / 255.0f) * 255.0f) : Value;
+            Out[i] = bLinearize ? (uint8)Math::RoundToInt(SRGB8ToLinear(Value) * 255.0f) : Value;
         }
         return Out;
     }
@@ -1056,104 +1014,6 @@ namespace Lumina
         Mip.RowPitch   = RowPitch;
         Mip.SlicePitch = (uint32)Bytes.Num();
         Mip.Pixels     = Move(Bytes);
-    }
-
-    // The formats basisu cannot produce, encoded straight from the RGBA8 source with our own mips.
-    static bool CookDirectEncoded(CTexture* Texture, ETextureCompressionSettings Settings, TVector<uint8>& Pixels, FUIntVector2 Dimensions,
-                                  bool bSRGB, bool bNormalMap, bool bCreateGPUResource)
-    {
-        const bool bPreserveCoverage = Texture->bPreserveAlphaCoverage && !Texture->bCompressWithoutAlpha;
-        if (bPreserveCoverage)
-        {
-            BleedColorIntoCutout(Pixels, Dimensions, Texture->AlphaCoverageCutoff);
-        }
-
-        TVector<FRGBA8Level> Levels;
-        Levels.Emplace(Dimensions.x, Dimensions.y, Pixels);
-
-        if (Texture->GetResolvedPolicy().bGenerateMips)
-        {
-            if (bPreserveCoverage)
-            {
-                basisu::vector<basisu::image> CoverageMips;
-                BuildCoveragePreservingMips(Pixels, Dimensions, bSRGB, Texture->AlphaCoverageCutoff, CoverageMips);
-                for (const basisu::image& Image : CoverageMips)
-                {
-                    FRGBA8Level& Level = Levels.EmplaceGetRef();
-                    Level.Width  = Image.get_width();
-                    Level.Height = Image.get_height();
-                    Level.Texels.SetNum(IntCastChecked<int32>(static_cast<int64>(Level.Width) * Level.Height * 4));
-                    for (uint32 Y = 0; Y < Level.Height; ++Y)
-                    {
-                        for (uint32 X = 0; X < Level.Width; ++X)
-                        {
-                            const basisu::color_rgba& Texel = Image(X, Y);
-                            uint8* Out = &Level.Texels[(Y * Level.Width + X) * 4];
-                            Out[0] = Texel.r;
-                            Out[1] = Texel.g;
-                            Out[2] = Texel.b;
-                            Out[3] = Texel.a;
-                        }
-                    }
-                }
-            }
-            else
-            {
-                while (Levels.Last().Width > 1 || Levels.Last().Height > 1)
-                {
-                    FRGBA8Level Next = DownsampleRGBA8(Levels.Last(), bSRGB, bNormalMap);
-                    Levels.Add(Move(Next));
-                }
-            }
-        }
-
-        EFormat Format = EFormat::RGBA8_UNORM;
-        ETextureSwizzle Swizzle = ETextureSwizzle::Identity;
-        switch (Settings)
-        {
-        case ETextureCompressionSettings::Grayscale:             Format = EFormat::BC4_UNORM; Swizzle = ETextureSwizzle::Grayscale; break;
-        case ETextureCompressionSettings::Alpha:                 Format = EFormat::BC4_UNORM; Swizzle = ETextureSwizzle::Alpha; break;
-        case ETextureCompressionSettings::TwoChannel:            Format = EFormat::BC5_UNORM; break;
-        case ETextureCompressionSettings::GrayscaleUncompressed: Format = EFormat::R8_UNORM; Swizzle = ETextureSwizzle::Grayscale; break;
-        default:                                                 Format = bSRGB ? EFormat::SRGBA8_UNORM : EFormat::RGBA8_UNORM; break;
-        }
-
-        ResetCookedResource(Texture, Format, Swizzle, Dimensions, (uint32)Levels.Num());
-
-        const int32 SearchRadius = BC4SearchRadius(Texture->CompressionQuality);
-        constexpr uint32 RedOnly[]   = { 0 };
-        constexpr uint32 AlphaOnly[] = { 3 };
-        constexpr uint32 RedGreen[]  = { 0, 1 };
-
-        for (int32 MipIndex = 0; MipIndex < Levels.Num(); ++MipIndex)
-        {
-            FRGBA8Level& Level = Levels[MipIndex];
-            const uint32 BlocksX = (Level.Width + 3) / 4;
-            switch (Format)
-            {
-            case EFormat::BC4_UNORM:
-            {
-                const bool bAlpha = Swizzle == ETextureSwizzle::Alpha;
-                TVector<uint8> Encoded = bAlpha
-                    ? EncodeBC4Channels(Level, TSpan<const uint32>(AlphaOnly), false, SearchRadius)
-                    : EncodeBC4Channels(Level, TSpan<const uint32>(RedOnly), bSRGB, SearchRadius);
-                StoreMip(Texture, MipIndex, Level.Width, Level.Height, BlocksX * 8, Move(Encoded));
-                break;
-            }
-            case EFormat::BC5_UNORM:
-                StoreMip(Texture, MipIndex, Level.Width, Level.Height, BlocksX * 16,
-                         EncodeBC4Channels(Level, TSpan<const uint32>(RedGreen), bSRGB, SearchRadius));
-                break;
-            case EFormat::R8_UNORM:
-                StoreMip(Texture, MipIndex, Level.Width, Level.Height, Level.Width, ExtractR8(Level, bSRGB));
-                break;
-            default:
-                StoreMip(Texture, MipIndex, Level.Width, Level.Height, Level.Width * 4, Move(Level.Texels));
-                break;
-            }
-        }
-
-        return PublishCookedMips(Texture, bCreateGPUResource);
     }
 
     static bool IsFloatSourceFormat(EFormat Format)
@@ -1304,15 +1164,15 @@ namespace Lumina
         {
             for (uint32 Channel = 0; Channel < 4; ++Channel)
             {
-                const float Value = float(Source.Pixels[i * 4 + Channel]) / 255.0f;
-                Out[i * 4 + Channel] = (bSRGB && Channel < 3) ? SRGBToLinear(Value) : Value;
+                const uint8 Value = Source.Pixels[i * 4 + Channel];
+                Out[i * 4 + Channel] = (bSRGB && Channel < 3) ? SRGB8ToLinear(Value) : float(Value) / 255.0f;
             }
         }
         Source.Pixels = Move(Floats);
         Source.Format = EFormat::RGBA32_FLOAT;
     }
 
-    // Normal maps take our own BC5 rather than basisu's, whose BC5 packs red and alpha instead of red and green.
+    // A normal map only needs two channels, since the shader rebuilds the third.
     static ETextureCompressionSettings ResolveCompressionSettings(const CTexture* Texture, ETextureColorSpace ColorSpace)
     {
         if (ColorSpace == ETextureColorSpace::NormalMap && Texture->CompressionSettings == ETextureCompressionSettings::Default)
@@ -1322,7 +1182,7 @@ namespace Lumina
         return Texture->CompressionSettings;
     }
 
-    static bool CookTexturePixels(CTexture* Texture, TVector<uint8>& Pixels, FUIntVector2 Dimensions, ETextureColorSpace ColorSpace, uint32 EncodeThreads = 0, bool bCreateGPUResource = true)
+    static bool CookTexturePixels(CTexture* Texture, TVector<uint8>&& Pixels, FUIntVector2 Dimensions, ETextureColorSpace ColorSpace, bool bCreateGPUResource = true)
     {
         const int64 RequiredBytes = static_cast<int64>(Dimensions.x) * Dimensions.y * 4;
         if (RequiredBytes == 0 || Pixels.Num() < RequiredBytes)
@@ -1331,126 +1191,82 @@ namespace Lumina
                       *Texture->GetName(), Pixels.Num(), Dimensions.x, Dimensions.y, RequiredBytes);
             return false;
         }
-        
+
         ApplySourceAdjustments(Texture, Pixels, static_cast<int64>(Dimensions.x) * Dimensions.y);
 
-        const bool bIsSRGB     = (ColorSpace == ETextureColorSpace::SRGB);
-
-        const ETextureCompressionSettings Settings = ResolveCompressionSettings(Texture, ColorSpace);
-        if (IsDirectEncoded(Settings))
+        const bool bSRGB = ColorSpace == ETextureColorSpace::SRGB;
+        EFormat Format = EFormat::UNKNOWN;
+        ETextureSwizzle Swizzle = ETextureSwizzle::Identity;
+        switch (ResolveCompressionSettings(Texture, ColorSpace))
         {
-            return CookDirectEncoded(Texture, Settings, Pixels, Dimensions, bIsSRGB, ColorSpace == ETextureColorSpace::NormalMap, bCreateGPUResource);
+        case ETextureCompressionSettings::Grayscale:             Format = EFormat::BC4_UNORM; Swizzle = ETextureSwizzle::Grayscale; break;
+        case ETextureCompressionSettings::Alpha:                 Format = EFormat::BC4_UNORM; Swizzle = ETextureSwizzle::Alpha; break;
+        case ETextureCompressionSettings::TwoChannel:            Format = EFormat::BC5_UNORM; break;
+        case ETextureCompressionSettings::GrayscaleUncompressed: Format = EFormat::R8_UNORM; Swizzle = ETextureSwizzle::Grayscale; break;
+        case ETextureCompressionSettings::UserInterface2D:       Format = bSRGB ? EFormat::SRGBA8_UNORM : EFormat::RGBA8_UNORM; break;
+        case ETextureCompressionSettings::NoAlpha:               Format = bSRGB ? EFormat::BC1_UNORM_SRGB : EFormat::BC1_UNORM; break;
+        default:                                                 Format = bSRGB ? EFormat::BC7_UNORM_SRGB : EFormat::BC7_UNORM; break;
         }
 
-        basisu::basisu_encoder_init();
-
-        const uint32 TotalEncodeThreads = (EncodeThreads == 0)
-            ? Math::Max(1u, Threading::GetNumThreads() - 1u)
-            : Math::Max(1u, EncodeThreads);
-        basisu::job_pool JobPool(TotalEncodeThreads);   // total incl. caller; 1 => single-threaded (0 new threads)
-
-        basisu::basis_compressor_params Params;
-        Params.m_pJob_pool = &JobPool;
-
-        Params.m_source_images.resize(1);
-        Params.m_source_images[0].init(Pixels.GetData(), Dimensions.x, Dimensions.y, 4);
-
-        Params.m_uastc                      = true;
-        Params.m_print_stats                = false;
-        Params.m_status_output              = false;   // silence the per-slice progress spam during cook
-        const bool bGenerateMips = Texture->GetResolvedPolicy().bGenerateMips;
-        const bool bCoverageMips = bGenerateMips && Texture->bPreserveAlphaCoverage && !Texture->bCompressWithoutAlpha;
-        if (Texture->bPreserveAlphaCoverage && !Texture->bCompressWithoutAlpha)
+        const bool bPreserveCoverage = Texture->bPreserveAlphaCoverage && !Texture->bCompressWithoutAlpha;
+        if (bPreserveCoverage)
         {
             BleedColorIntoCutout(Pixels, Dimensions, Texture->AlphaCoverageCutoff);
-            Params.m_source_images[0].init(Pixels.GetData(), Dimensions.x, Dimensions.y, 4);
-        }
-        if (bCoverageMips)
-        {
-            Params.m_source_mipmap_images.resize(1);
-            BuildCoveragePreservingMips(Pixels, Dimensions, bIsSRGB, Texture->AlphaCoverageCutoff, Params.m_source_mipmap_images[0]);
         }
 
-        Params.m_mip_gen                    = bGenerateMips && !bCoverageMips;
-        Params.m_mip_fast                   = true;
-        Params.m_multithreading             = (TotalEncodeThreads > 1);
-        Params.m_create_ktx2_file           = false;
-        Params.m_perceptual                 = bIsSRGB;
-        Params.m_mip_srgb                   = bIsSRGB;
-
-        ApplyCompressionQuality(Texture->CompressionQuality, Params);
-
-        basisu::basis_compressor Compressor;
-        if (!Compressor.init(Params))
+        TVector<FRGBA8Level> Levels;
+        Levels.Emplace(Dimensions.x, Dimensions.y, Move(Pixels));
+        if (Texture->GetResolvedPolicy().bGenerateMips)
         {
-            return false;
-        }
-        if (Compressor.process() != basisu::basis_compressor::cECSuccess)
-        {
-            return false;
-        }
-
-        const basisu::uint8_vec& BasisData = Compressor.get_output_basis_file();
-        basist::basisu_transcoder Transcoder;
-        if (!Transcoder.start_transcoding(BasisData.data(), (uint32_t)BasisData.size()))
-        {
-            return false;
-        }
-
-        basist::basisu_file_info FileInfo;
-        Transcoder.get_file_info(BasisData.data(), (uint32_t)BasisData.size(), FileInfo);
-        const uint32 NumMips = FileInfo.m_image_mipmap_levels[0];
-
-        basist::basisu_image_info ImageInfo;
-        Transcoder.get_image_info(BasisData.data(), (uint32_t)BasisData.size(), ImageInfo, 0);
-        
-        const uint32 Width  = ImageInfo.m_orig_width;
-        const uint32 Height = ImageInfo.m_orig_height;
-
-        const bool bNoAlpha = Texture->CompressionSettings == ETextureCompressionSettings::NoAlpha;
-        const EFormat StoredFormat = bNoAlpha
-            ? (bIsSRGB ? EFormat::BC1_UNORM_SRGB : EFormat::BC1_UNORM)
-            : (bIsSRGB ? EFormat::BC7_UNORM_SRGB : EFormat::BC7_UNORM);
-        const basist::transcoder_texture_format TranscodeTarget = bNoAlpha
-            ? basist::transcoder_texture_format::cTFBC1_RGB
-            : basist::transcoder_texture_format::cTFBC7_RGBA;
-
-        ResetCookedResource(Texture, StoredFormat, ETextureSwizzle::Identity, FUIntVector2(Width, Height), NumMips);
-
-        const uint32 BytesPerBlock = RHI::Format::BytesPerBlock(StoredFormat);
-
-        for (uint32 MipIndex = 0; MipIndex < NumMips; ++MipIndex)
-        {
-            basist::basisu_image_level_info LevelInfo;
-            if (!Transcoder.get_image_level_info(BasisData.data(), (uint32_t)BasisData.size(), LevelInfo, 0, MipIndex))
+            if (bPreserveCoverage)
             {
-                continue;
+                AddCoveragePreservingMips(Levels, bSRGB, Texture->AlphaCoverageCutoff);
             }
-
-            const uint32 BlocksX     = LevelInfo.m_num_blocks_x;
-            const uint32 BlocksY     = LevelInfo.m_num_blocks_y;
-            const uint32 TotalBlocks = LevelInfo.m_total_blocks;
-            const uint32 RowPitch    = BlocksX * BytesPerBlock;
-            const uint32 DepthPitch  = RowPitch * BlocksY;
-
-            TVector<uint8> TranscodedData(TotalBlocks * BytesPerBlock);
-            if (!Transcoder.transcode_image_level(
-                    BasisData.data(), (uint32_t)BasisData.size(),
-                    0,
-                    MipIndex,
-                    TranscodedData.GetData(), TotalBlocks,
-                    TranscodeTarget))
+            const bool bColorBlocks = Format == EFormat::BC1_UNORM || Format == EFormat::BC1_UNORM_SRGB || Format == EFormat::BC7_UNORM || Format == EFormat::BC7_UNORM_SRGB;
+            const EMipFilter Filter = bColorBlocks ? EMipFilter::Kaiser : EMipFilter::Box;
+            const EMipTexels Kind   = bSRGB ? EMipTexels::SRGB : ColorSpace == ETextureColorSpace::NormalMap && !bColorBlocks ? EMipTexels::Normal : EMipTexels::Linear;
+            while (Levels.Last().Width > 1 || Levels.Last().Height > 1)
             {
-                continue;
+                FRGBA8Level Next = DownsampleRGBA8(Levels.Last(), Kind, Filter);
+                Levels.Add(Move(Next));
             }
+        }
 
-            FTextureResource::FMip& Mip = Texture->TextureResource->Mips[MipIndex];
-            Mip.Width      = LevelInfo.m_orig_width;
-            Mip.Height     = LevelInfo.m_orig_height;
-            Mip.RowPitch   = RowPitch;
-            Mip.Depth      = 1;
-            Mip.SlicePitch = DepthPitch;
-            Mip.Pixels     = Move(TranscodedData);
+        ResetCookedResource(Texture, Format, Swizzle, Dimensions, (uint32)Levels.Num());
+
+        const BlockCompression::EEffort Effort = EffortFor(Texture->CompressionQuality);
+        constexpr uint32 RedOnly[]   = { 0 };
+        constexpr uint32 AlphaOnly[] = { 3 };
+        constexpr uint32 RedGreen[]  = { 0, 1 };
+        for (int32 MipIndex = 0; MipIndex < Levels.Num(); ++MipIndex)
+        {
+            FRGBA8Level& Level = Levels[MipIndex];
+            TVector<uint8> Bytes;
+            uint32 RowPitch = (Level.Width + 3) / 4 * RHI::Format::BytesPerBlock(Format);
+            switch (Format)
+            {
+            case EFormat::BC4_UNORM:
+                Bytes = Swizzle == ETextureSwizzle::Alpha
+                    ? EncodeBC4Channels(Level, TSpan<const uint32>(AlphaOnly), false, Effort)
+                    : EncodeBC4Channels(Level, TSpan<const uint32>(RedOnly), bSRGB, Effort);
+                break;
+            case EFormat::BC5_UNORM:
+                Bytes = EncodeBC4Channels(Level, TSpan<const uint32>(RedGreen), bSRGB, Effort);
+                break;
+            case EFormat::R8_UNORM:
+                Bytes = ExtractR8(Level, bSRGB);
+                RowPitch = Level.Width;
+                break;
+            case EFormat::RGBA8_UNORM:
+            case EFormat::SRGBA8_UNORM:
+                Bytes = Move(Level.Texels);
+                RowPitch = Level.Width * 4;
+                break;
+            default:
+                Bytes = BlockCompression::Encode(Format, Level.Texels.GetData(), Level.Width, Level.Height, Effort);
+                break;
+            }
+            StoreMip(Texture, MipIndex, Level.Width, Level.Height, RowPitch, Move(Bytes));
         }
 
         return PublishCookedMips(Texture, bCreateGPUResource);
@@ -1606,7 +1422,7 @@ namespace Lumina
     }
 
     // Filename suffix heuristic for Auto; falls back to SRGB. Editable in the inspector for misclassifications.
-    static bool CookImportedSource(CTexture* Texture, Import::Textures::FTextureImportResult& Source, uint32 EncodeThreads, bool bCreateGPUResource)
+    static bool CookImportedSource(CTexture* Texture, Import::Textures::FTextureImportResult& Source, bool bCreateGPUResource)
     {
         const bool bFloatCook = Texture->CompressionSettings == ETextureCompressionSettings::HalfFloat
             || Texture->CompressionSettings == ETextureCompressionSettings::HDR
@@ -1642,8 +1458,7 @@ namespace Lumina
             return false;
         }
 
-        TVector<uint8> Pixels(Move(Source.Pixels));
-        return CookTexturePixels(Texture, Pixels, Source.Dimensions, Texture->ColorSpace, EncodeThreads, bCreateGPUResource);
+        return CookTexturePixels(Texture, TVector<uint8>(Move(Source.Pixels)), Source.Dimensions, Texture->ColorSpace, bCreateGPUResource);
     }
 
     ETextureColorSpace CTextureFactory::ClassifyColorSpaceByFilename(FStringView Path, bool bSixteenBitSource)
@@ -1888,20 +1703,7 @@ namespace Lumina
             return true;
         }
 
-        basisu::texture_format BlockFormat;
-        bool bLinearColor = false;
-        switch (Format)
-        {
-        case EFormat::BC7_UNORM:
-        case EFormat::BC7_UNORM_SRGB: BlockFormat = basisu::texture_format::cBC7; break;
-        case EFormat::BC1_UNORM:
-        case EFormat::BC1_UNORM_SRGB: BlockFormat = basisu::texture_format::cBC1; break;
-        case EFormat::BC4_UNORM:      BlockFormat = basisu::texture_format::cBC4; break;
-        case EFormat::BC5_UNORM:      BlockFormat = basisu::texture_format::cBC5; bLinearColor = true; break;
-        default:
-            return false;
-        }
-
+        const bool bLinearColor = Format == EFormat::BC5_UNORM;
         const uint32 BlocksX = (Width  + 3u) / 4u;
         const uint32 BlocksY = (Height + 3u) / 4u;
         const uint32 BytesPerBlock = RHI::Format::BytesPerBlock(Format);
@@ -1915,14 +1717,9 @@ namespace Lumina
         {
             for (uint32 Bx = 0; Bx < BlocksX; ++Bx)
             {
-                basisu::color_rgba Block[16];
-                for (basisu::color_rgba& Texel : Block)
-                {
-                    Texel.set(0, 0, 0, 255);
-                }
-
+                uint8 Block[BlockCompression::kTexelsPerBlock * 4];
                 const uint8* Source = Mip.Pixels.GetData() + ((uint64)By * BlocksX + Bx) * BytesPerBlock;
-                if (!basisu::unpack_block(BlockFormat, Source, Block, false))
+                if (!BlockCompression::DecodeBlock(Format, Source, Block))
                 {
                     return false;
                 }
@@ -1943,15 +1740,15 @@ namespace Lumina
                             break;
                         }
 
-                        const basisu::color_rgba& Texel = Block[Ty * 4 + Tx];
+                        const uint8* Texel = &Block[(Ty * 4 + Tx) * 4];
                         const int64 Index = static_cast<int64>(Y) * Width + X;
                         if (bLinearColor)
                         {
-                            WriteTexel(Index, Color(Texel.r), Color(Texel.g), 0, 0xFF);
+                            WriteTexel(Index, Color(Texel[0]), Color(Texel[1]), 0, 0xFF);
                         }
                         else
                         {
-                            WriteTexel(Index, Texel.r, Texel.g, Texel.b, Texel.a);
+                            WriteTexel(Index, Texel[0], Texel[1], Texel[2], Texel[3]);
                         }
                     }
                 }
@@ -2068,7 +1865,7 @@ namespace Lumina
             ? Request.ColorSpace
             : ClassifyColorSpaceByFilename(*SourcePath, IsSixteenBitSourceFormat(Result.Format));
 
-        // Float-source data must take the Environment path; Basis would silently corrupt it.
+        // Float data has to take the Environment path, since the block formats would clamp it.
         if (IsFloatSourceFormat(Result.Format) && Texture->CompressionSettings != ETextureCompressionSettings::HalfFloat)
         {
             Texture->ColorSpace = ETextureColorSpace::Environment;
@@ -2090,7 +1887,7 @@ namespace Lumina
             Texture->SourcePath = FString(*SourcePath);
         }
 
-        return CookImportedSource(Texture, MaybeResult.GetValue(), Request.EncodeThreadBudget, Request.bCreateGPUResource);
+        return CookImportedSource(Texture, MaybeResult.GetValue(), Request.bCreateGPUResource);
     }
 
     bool CTextureFactory::CookLayerFromFile(CTexture* Scratch, FStringView SourcePath, ETextureColorSpace ColorSpace,
@@ -2126,7 +1923,7 @@ namespace Lumina
 
         if (!NormalizeToRGBA8(Result))
         {
-            LOG_ERROR("TextureFactory: '{0}' has an unsupported pixel layout for the Basis cook (format {1}, {2}x{3}).",
+            LOG_ERROR("TextureFactory: '{0}' has an unsupported pixel layout for the cook (format {1}, {2}x{3}).",
                       *Path, (uint32)Result.Format, Result.Dimensions.x, Result.Dimensions.y);
             return false;
         }
@@ -2136,9 +1933,7 @@ namespace Lumina
             return false;
         }
 
-        // The caller cooks layers in a loop, so a full basisu pool per layer would oversubscribe.
-        TVector<uint8> Pixels(Move(Result.Pixels));
-        return CookTexturePixels(Scratch, Pixels, Result.Dimensions, ColorSpace, 1u, /*bCreateGPUResource*/ false);
+        return CookTexturePixels(Scratch, TVector<uint8>(Move(Result.Pixels)), Result.Dimensions, ColorSpace, /*bCreateGPUResource*/ false);
     }
 
     TStrongObjectPtr<CTexture> CTextureFactory::CreateSolidColorTexture(FStringView Path, uint8 R, uint8 G, uint8 B, uint8 A, ETextureColorSpace ColorSpace)
@@ -2168,7 +1963,7 @@ namespace Lumina
         }
 
         const FUIntVector2 Extent(Dim, Dim);
-        if (!CookTexturePixels(Texture.Get(), Pixels, Extent, ColorSpace))
+        if (!CookTexturePixels(Texture.Get(), Move(Pixels), Extent, ColorSpace))
         {
             CFactory::DiscardNew(Texture.Get());
             return {};
@@ -2314,7 +2109,7 @@ namespace Lumina
             Texture->ColorSpace = ETextureColorSpace::Environment;
         }
 
-        if (!CookImportedSource(Texture, Source, 0, true))
+        if (!CookImportedSource(Texture, Source, true))
         {
             return false;
         }

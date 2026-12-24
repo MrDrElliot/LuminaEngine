@@ -41,7 +41,6 @@ public class Runtime : LuminaModuleRules
             "DotNetHost",
 
             "MeshOptimizer",
-            "BasicUniversal",
             "MSDFGen",
 
             // Public because Runtime's own public headers (MeshData.h, SceneRenderTypes.h) include Shared/SharedConstants.h.

@@ -35,12 +35,10 @@ public class Editor : LuminaModuleRules
             "ImGui",
             "FreeType",
 
-            // Model format parsers for the glTF importer and the texture cooker.
             "TinyOBJLoader",
             "UFBX",
             "CGLTF",
             "MeshOptimizer",
-            "BasicUniversal",
         });
 
         if (LuminaFeatures.IsActive(Target, LuminaFeatures.Aftermath))

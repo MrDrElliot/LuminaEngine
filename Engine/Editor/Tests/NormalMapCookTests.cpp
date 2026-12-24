@@ -57,7 +57,6 @@ TEST(NormalMapCook, NormalSuffixesClassifyAsNormalMaps)
     EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Rock_BaseColor.png"), ETextureColorSpace::SRGB);
 }
 
-// Red and green must land in the two BC5 halves, which basisu's BC5 got wrong by packing red and alpha.
 TEST(NormalMapCook, SixteenBitSourcesReadAsLinearUnlessNamedAsColor)
 {
     EXPECT_EQ(CTextureFactory::ClassifyColorSpaceByFilename("Terrain_Mask.png", true), ETextureColorSpace::Linear);

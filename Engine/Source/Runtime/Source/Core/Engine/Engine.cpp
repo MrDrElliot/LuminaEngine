@@ -48,7 +48,6 @@
 #include "World/WorldContext.h"
 #include "World/WorldManager.h"
 #include "World/Entity/PersistentEntities.h"
-#include "encoder/basisu_enc.h"
 
 #if defined(LUMINA_WITH_GPU_PROFILING)
 #include "Renderer/GPUProfiler.h"
@@ -277,13 +276,6 @@ namespace Lumina
 
     void FEngine::InitializeRendererAndParallelSubsystems(FBootTimer& Boot, bool bProjectMounted)
     {
-        Jobs::FTaskEvent BasisuReady;
-        Jobs::Spawn(Jobs::EJobPriority::Normal, BasisuReady, []() -> Jobs::TTask<void>
-        {
-            basisu::basisu_encoder_init();
-            co_return;
-        });
-
         // Audio and .NET mostly wait on a device and on disk, so each gets a thread instead of idling a worker the renderer wants.
         FThread AudioThread;
         if (!Global::GIsHeadless)
@@ -341,7 +333,6 @@ namespace Lumina
         {
             AudioThread.Join();
         }
-        BasisuReady.Wait();
         if (GamepadThread.Joinable())
         {
             GamepadThread.Join();
