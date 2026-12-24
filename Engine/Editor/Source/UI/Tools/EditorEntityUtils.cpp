@@ -35,6 +35,7 @@ namespace Lumina::EditorEntityUtils
         return TypeHash == ECS::GetComponentTypeID<FSelectedInEditorComponent>()
             || TypeHash == ECS::GetComponentTypeID<FHideInSceneOutliner>()
             || TypeHash == ECS::GetComponentTypeID<FEditorComponent>()
+            || TypeHash == ECS::GetComponentTypeID<FHiddenInEditorTag>()
             || TypeHash == ECS::GetComponentTypeID<FLastSelectedTag>()
             || TypeHash == ECS::GetComponentTypeID<FCopiedTag>();
     }
@@ -44,6 +45,7 @@ namespace Lumina::EditorEntityUtils
         // CWorld::DuplicateEntity rebuilds parent links itself.
         const uint32 Hash = Type.TypeID;
         return !(Hash == ECS::GetComponentTypeID<FSelectedInEditorComponent>()
+              || Hash == ECS::GetComponentTypeID<FHiddenInEditorTag>()
               || Hash == ECS::GetComponentTypeID<FCopiedTag>()
               || Hash == ECS::GetComponentTypeID<FLastSelectedTag>());
     }

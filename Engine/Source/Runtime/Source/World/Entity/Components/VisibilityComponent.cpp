@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 #include "VisibilityComponent.h"
+#include "EditorComponent.h"
 #include "Containers/HashTable.h"
 #include "Memory/SmartPtr.h"
 #include "World/ECS/Registry.h"
@@ -24,7 +25,9 @@ namespace Lumina::ECS::Utils
     {
         const ECS::FSparseSet* Settings = Registry.FindStorage(ECS::GetComponentTypeID<SVisibilityComponent>());
         const ECS::FSparseSet* Hidden   = Registry.FindStorage(ECS::GetComponentTypeID<SInheritedHiddenTag>());
-        if ((Settings == nullptr || Settings->IsEmpty()) && (Hidden == nullptr || Hidden->IsEmpty()))
+        const ECS::FSparseSet* EditorHidden = Registry.FindStorage(ECS::GetComponentTypeID<FHiddenInEditorTag>());
+        const auto IsMissingOrEmpty = [](const ECS::FSparseSet* Storage) { return Storage == nullptr || Storage->IsEmpty(); };
+        if (IsMissingOrEmpty(Settings) && IsMissingOrEmpty(Hidden) && IsMissingOrEmpty(EditorHidden))
         {
             return;
         }
@@ -42,8 +45,11 @@ namespace Lumina::ECS::Utils
         }
 
         const uint32 Since = State->CheckedTick;
-        const bool bSettingsChanged = Settings != nullptr && (Settings->HasAnyChangeSince(Since) || Settings->HasRemovalsSince(Since));
-        if (!bSettingsChanged && !State->bHierarchyChanged)
+        const auto HasMoved = [Since](const ECS::FSparseSet* Storage)
+        {
+            return Storage != nullptr && (Storage->HasAnyChangeSince(Since) || Storage->HasRemovalsSince(Since));
+        };
+        if (!HasMoved(Settings) && !HasMoved(EditorHidden) && !State->bHierarchyChanged)
         {
             return;
         }
@@ -77,6 +83,16 @@ namespace Lumina::ECS::Utils
                         }
                     });
                 }
+            }
+        }
+
+        // The editor's own hide covers the whole subtree, whatever its descendants set for the game.
+        if (EditorHidden != nullptr)
+        {
+            for (ECS::FEntity Root : *EditorHidden)
+            {
+                NowHidden.Add(Root);
+                Registry.GetHierarchy().ForEachDescendant(Root, [&NowHidden](ECS::FEntity Entity) { NowHidden.Add(Entity); });
             }
         }
 

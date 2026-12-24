@@ -30,7 +30,7 @@ namespace Lumina
         EVisibility Visibility = EVisibility::Inherited;
     };
 
-    // Bevy's InheritedVisibility as a tag on every entity its own or an ancestor's SVisibilityComponent hides, so renderers and queries skip it.
+    // Bevy's InheritedVisibility as a tag on every entity its own or an ancestor's SVisibilityComponent or FHiddenInEditorTag hides, so renderers and queries skip it.
     REFLECT(Component, HideInComponentList, HideInDetails)
     struct RUNTIME_API SInheritedHiddenTag
     {

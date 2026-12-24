@@ -987,6 +987,7 @@ namespace Lumina::ECS::Utils
             || ID == ECS::GetComponentTypeID<FHideInSceneOutliner>()
             || ID == ECS::GetComponentTypeID<FEditorComponent>()
             || ID == ECS::GetComponentTypeID<FTransientEntityTag>()
+            || ID == ECS::GetComponentTypeID<FHiddenInEditorTag>()
             || ID == ECS::GetComponentTypeID<SStreamedEntityComponent>()
             || ID == ECS::GetComponentTypeID<SEntityGuidComponent>();
     }
