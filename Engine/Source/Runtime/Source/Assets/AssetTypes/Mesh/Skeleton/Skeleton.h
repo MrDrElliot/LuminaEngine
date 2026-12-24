@@ -16,8 +16,6 @@ namespace Lumina
     REFLECT()
     class RUNTIME_API CSkeleton : public CAsset
     {
-        friend class CMeshImporter;
-
         GENERATED_BODY()
 
     public:

@@ -161,6 +161,13 @@ namespace Lumina
         return Published->Layout.get();
     }
 
+    void CSkeletalMesh::SetJointIndicesSkeleton(CSkeleton* Source)
+    {
+        JointIndicesSkeleton = Source;
+        RemapJointIndicesToSkeleton();
+        BumpSocketGeneration();
+    }
+
     void CSkeletalMesh::RemapJointIndicesToSkeleton()
     {
         if (Skeleton == JointIndicesSkeleton || Skeleton == nullptr)

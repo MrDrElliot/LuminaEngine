@@ -17,8 +17,6 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        friend class CMeshImporter;
-
     public:
 
         void Serialize(FArchive& Ar) override;
@@ -29,6 +27,9 @@ namespace Lumina
 
         // Rewrites the joint indices into Skeleton's bone order, matching by name, after Skeleton is reassigned.
         void RemapJointIndicesToSkeleton();
+
+        // For a new resource whose joint indices follow Source's bone order, renumbering them when Skeleton is another one.
+        void SetJointIndicesSkeleton(CSkeleton* Source);
 
         // The order this mesh's poses evaluate in against Skeleton, which bone LOD cuts; null without skin data. Safe from any thread.
         const BoneLOD::FBoneLODLayout* GetBoneLODLayout(const FSkeletonResource* Skeleton) const;

@@ -6,11 +6,16 @@
 #include "ScopedTempMountTestUtil.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
+#include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
+#include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/Factories/Factory.h"
 #include "Core/Object/ObjectCore.h"
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
+#include "Renderer/SkeletonResource.h"
+#include "TaskSystem/ThreadedCallback.h"
 #include "Tools/Import/GLTFImporter.h"
 #include "Tools/Import/ImportPipeline.h"
 #include "Tools/Import/ImportPreset.h"
@@ -26,6 +31,8 @@ namespace LuminaImportPipelineTests
     {
         TestUtil::FScopedTempMount Mount{ "/Game", "LuminaImportPipelineTests" };
         FString SourcePath = Format("{}/TwoProps_{}.gltf", Filesystem::GetTempDirectory(), FGuid::New().ToString());
+        FFixedString Destination = "/Game/TwoProps";
+        bool bReplaceExisting = false;
         TVector<TStrongObjectPtr<CObject>> Created;
 
         FImportFixture()
@@ -56,7 +63,7 @@ namespace LuminaImportPipelineTests
 
         FImportRequest Request() const
         {
-            return FImportRequest{ FFixedString(*SourcePath, SourcePath.Len()), "/Game/TwoProps" };
+            return FImportRequest{ FFixedString(*SourcePath, SourcePath.Len()), Destination, bReplaceExisting };
         }
 
         // Every mesh the import made, in creation order.
@@ -147,6 +154,210 @@ namespace LuminaImportPipelineTests
         EXPECT_FLOAT_EQ(Cast<CMeshImporter>(Reimporter)->Scale, 3.0f);
         EXPECT_EQ(Request.SourcePath.View(), Fixture.Source());
         CImporter::DestroyImporter(Reimporter);
+    }
+
+    TEST(ImportPipeline, ReimportingAMergedMeshKeepsEachPieceWhereTheSourcePlacedIt)
+    {
+        FImportFixture Fixture;
+        FString Source(kTwoPropsGLTF);
+        Source.ReplaceInline(R"("mesh":1}])", R"("mesh":1,"translation":[10,0,0]}])");
+        Fixture.WriteSource(*Source);
+
+        const TVector<CMesh*> Meshes = Fixture.Import({ nullptr, ParseJson(R"({"bMergeMeshes": true})") });
+        ASSERT_EQ(Meshes.Num(), 1);
+        EXPECT_NEAR(Meshes[0]->GetAABB().GetSize().x, 13.0f, 1e-3f);
+
+        FImportRequest Request;
+        FString Error;
+        CImporter* Reimporter = ImportPipeline::CreateReimporter(Meshes[0], FStringView(), Request, Error);
+        ASSERT_NE(Reimporter, nullptr) << *Error;
+        ASSERT_TRUE(Reimporter->ParseSource(Request, Error, nullptr)) << *Error;
+        EXPECT_TRUE(Reimporter->Reimport(Meshes[0], Request, nullptr));
+        CImporter::DestroyImporter(Reimporter);
+
+        EXPECT_NEAR(Meshes[0]->GetAABB().GetSize().x, 13.0f, 1e-3f);
+    }
+
+    TEST(ImportPipeline, ReimportingOneMeshOfSeveralTakesItsOwnNewShape)
+    {
+        FImportFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        EXPECT_NEAR(Meshes[1]->GetAABB().GetSize().x, 3.0f, 1e-3f);
+
+        FImportRequest Request;
+        FString Error;
+        CImporter* Reimporter = ImportPipeline::CreateReimporter(Meshes[1], FStringView(), Request, Error);
+        ASSERT_NE(Reimporter, nullptr) << *Error;
+        Cast<CMeshImporter>(Reimporter)->Scale = 2.0f;
+        ASSERT_TRUE(Reimporter->ParseSource(Request, Error, nullptr)) << *Error;
+        EXPECT_TRUE(Reimporter->Reimport(Meshes[1], Request, nullptr));
+        CImporter::DestroyImporter(Reimporter);
+
+        EXPECT_NEAR(Meshes[1]->GetAABB().GetSize().x, 6.0f, 1e-3f);
+        EXPECT_NEAR(Meshes[0]->GetAABB().GetSize().x, 1.0f, 1e-3f);
+        EXPECT_GT(Meshes[1]->GetNumMaterials(), 0u);
+    }
+
+    TEST(ImportPipeline, ReimportLeavesAMeshAloneWhenNoneInTheFileHasItsName)
+    {
+        FImportFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+
+        FString Source(kTwoPropsGLTF);
+        Source.ReplaceInline(R"("name":"Prop")", R"("name":"Lamp")");
+        Source.ReplaceInline(R"("name":"Prop_noimp")", R"("name":"Chair")");
+        Fixture.WriteSource(*Source);
+
+        FImportRequest Request;
+        FString Error;
+        CImporter* Reimporter = ImportPipeline::CreateReimporter(Meshes[1], FStringView(), Request, Error);
+        ASSERT_NE(Reimporter, nullptr) << *Error;
+        ASSERT_TRUE(Reimporter->ParseSource(Request, Error, nullptr)) << *Error;
+        EXPECT_FALSE(Reimporter->Reimport(Meshes[1], Request, nullptr));
+        CImporter::DestroyImporter(Reimporter);
+        EXPECT_NEAR(Meshes[1]->GetAABB().GetSize().x, 3.0f, 1e-3f);
+    }
+
+    // A triangle that follows the Leg alone, on a Root with an Arm and a Leg.
+    constexpr const char* kRigGLTF = R"({"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[0,3]}],"nodes":[{"name":"Root","children":[1,2]},{"name":"Arm","translation":[1,0,0]},{"name":"Leg","translation":[0,1,0]},{"name":"Body","mesh":0,"skin":0}],"skins":[{"joints":[0,1,2]}],"animations":[{"name":"Walk","channels":[{"sampler":0,"target":{"node":2,"path":"translation"}}],"samplers":[{"input":5,"output":6}]}],"meshes":[{"name":"Body","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":1,"WEIGHTS_0":3},"indices":4}]}],"buffers":[{"byteLength":80,"uri":"data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAAEAAAAAAAgAAAAIAAAACAAAAAQAAAAEAAAABAAAA/wAAAP8AAAD/AAAAAAABAAIAAAA="}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":36,"byteLength":12},{"buffer":0,"byteOffset":48,"byteLength":12},{"buffer":0,"byteOffset":60,"byteLength":12},{"buffer":0,"byteOffset":72,"byteLength":6}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3","min":[0,0,0],"max":[1,2,0]},{"bufferView":1,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":2,"componentType":5121,"count":3,"type":"VEC4"},{"bufferView":3,"componentType":5121,"normalized":true,"count":3,"type":"VEC4"},{"bufferView":4,"componentType":5123,"count":3,"type":"SCALAR"},{"bufferView":0,"byteOffset":8,"componentType":5126,"count":2,"type":"SCALAR","min":[0],"max":[1]},{"bufferView":0,"componentType":5126,"count":2,"type":"VEC3"}]})";
+
+    // The same rig with the Leg numbered before the Arm.
+    FString LegFirst()
+    {
+        FString Source(kRigGLTF);
+        Source.ReplaceInline(R"("joints":[0,1,2])", R"("joints":[0,2,1])");
+        Source.ReplaceInline(R"("JOINTS_0":1)", R"("JOINTS_0":2)");
+        return Source;
+    }
+
+    CSkeleton* SkeletonOf(CMesh* Mesh)
+    {
+        CSkeletalMesh* Skinned = Cast<CSkeletalMesh>(Mesh);
+        return Skinned != nullptr ? Skinned->Skeleton.Get() : nullptr;
+    }
+
+    FName FollowedBone(CMesh* Mesh)
+    {
+        const CSkeleton* Skeleton = SkeletonOf(Mesh);
+        const TVector<uint32>& Bones = Mesh->GetMeshResource().MeshletData.MeshletBoneIndices;
+        if (Skeleton == nullptr || Bones.Num() != 1 || !Skeleton->GetSkeletonResource()->IsBoneIndexValid(static_cast<int32>(Bones[0])))
+        {
+            return FName();
+        }
+        return Skeleton->GetSkeletonResource()->GetBone(static_cast<int32>(Bones[0])).Name;
+    }
+
+    struct FRigFixture : FImportFixture
+    {
+        FRigFixture() { WriteSource(kRigGLTF); }
+
+        void ImportOver(const FString& Source, const ImportPipeline::FImportSetup& Setup = {})
+        {
+            WriteSource(*Source);
+            bReplaceExisting = true;
+            EXPECT_TRUE(Import(Setup).IsEmpty());
+            MainThread::ProcessQueue();
+        }
+
+        CAnimation* FirstClip() const
+        {
+            const auto Clip = Algo::FindIf(Created, [](const TStrongObjectPtr<CObject>& Object) { return Cast<CAnimation>(Object.Get()) != nullptr; });
+            return Clip != Created.end() ? Cast<CAnimation>(Clip->Get()) : nullptr;
+        }
+
+        int32 CountSkeletons() const
+        {
+            return static_cast<int32>(Algo::CountIf(Created, [](const TStrongObjectPtr<CObject>& Object) { return Cast<CSkeleton>(Object.Get()) != nullptr; }));
+        }
+    };
+
+    TEST(ImportPipeline, ImportingOverASkinnedMeshFollowsTheSameBonesWhateverTheirNewOrder)
+    {
+        FRigFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 1);
+        CSkeleton* Skeleton = SkeletonOf(Meshes[0]);
+        ASSERT_NE(Skeleton, nullptr);
+        ASSERT_EQ(FollowedBone(Meshes[0]), FName("Leg"));
+        ASSERT_NE(Fixture.FirstClip(), nullptr);
+
+        Fixture.ImportOver(LegFirst());
+        EXPECT_EQ(FollowedBone(Meshes[0]), FName("Leg"));
+        EXPECT_EQ(SkeletonOf(Meshes[0]), Skeleton);
+        EXPECT_EQ(Fixture.FirstClip()->Skeleton.Get(), Skeleton);
+        EXPECT_EQ(Fixture.CountSkeletons(), 1);
+    }
+
+    TEST(ImportPipeline, ImportingADifferentRigOverASkinnedMeshBringsItsSkeleton)
+    {
+        FRigFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 1);
+        ASSERT_NE(Fixture.FirstClip(), nullptr);
+
+        FString Source = LegFirst();
+        Source.ReplaceInline(R"("name":"Root")", R"("name":"Trunk")");
+        Source.ReplaceInline(R"("name":"Arm")", R"("name":"Branch")");
+        Source.ReplaceInline(R"("name":"Leg")", R"("name":"Twig")");
+        Fixture.ImportOver(Source);
+        EXPECT_EQ(FollowedBone(Meshes[0]), FName("Twig"));
+        EXPECT_EQ(Fixture.FirstClip()->Skeleton.Get(), SkeletonOf(Meshes[0]));
+        EXPECT_EQ(Fixture.CountSkeletons(), 2);
+    }
+
+    TEST(ImportPipeline, ImportingOverASkinnedMeshMovesItToAChosenSkeleton)
+    {
+        FRigFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        Fixture.Destination = "/Game/Other";
+        Fixture.WriteSource(*LegFirst());
+        const TVector<CMesh*> Others = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 1);
+        ASSERT_EQ(Others.Num(), 1);
+        CSkeleton* Chosen = SkeletonOf(Others[0]);
+
+        FString Error;
+        Fixture.Destination = "/Game/TwoProps";
+        CImporter* Template = ImportPipeline::CreateImporter(CGLTFImporter::StaticClass(), Fixture.Request(), {}, Error);
+        ASSERT_NE(Template, nullptr) << *Error;
+        Cast<CMeshImporter>(Template)->TargetSkeleton = Chosen;
+        const FJsonValue Patch = ImportPipeline::SettingsFromDefaults(Template);
+        CImporter::DestroyImporter(Template);
+
+        Fixture.ImportOver(FString(kRigGLTF), { nullptr, Patch });
+        EXPECT_EQ(SkeletonOf(Meshes[0]), Chosen);
+        EXPECT_EQ(FollowedBone(Meshes[0]), FName("Leg"));
+    }
+
+    TEST(ImportPipeline, ImportingOverMeshesOnDifferentSkeletonsKeepsEachOnItsOwn)
+    {
+        FRigFixture Fixture;
+        Fixture.Destination = "/Game/Other";
+        Fixture.WriteSource(*LegFirst());
+        const TVector<CMesh*> Others = Fixture.Import({});
+        ASSERT_EQ(Others.Num(), 1);
+        CSkeleton* Other = SkeletonOf(Others[0]);
+
+        FString Source(kRigGLTF);
+        Source.ReplaceInline(R"("nodes":[0,3])", R"("nodes":[0,3,4])");
+        Source.ReplaceInline(R"({"name":"Body","mesh":0,"skin":0})", R"({"name":"Body","mesh":0,"skin":0},{"name":"Hat","mesh":1,"skin":0})");
+        Source.ReplaceInline(R"(]}],"buffers")", R"(]},{"name":"Hat","primitives":[{"attributes":{"POSITION":0,"JOINTS_0":2,"WEIGHTS_0":3},"indices":4}]}],"buffers")");
+        Fixture.Destination = "/Game/TwoProps";
+        Fixture.WriteSource(*Source);
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CSkeleton* Own = SkeletonOf(Meshes[0]);
+        Cast<CSkeletalMesh>(Meshes[1])->Skeleton = Other;
+        Cast<CSkeletalMesh>(Meshes[1])->RemapJointIndicesToSkeleton();
+        ASSERT_EQ(FollowedBone(Meshes[1]), FName("Arm"));
+
+        Fixture.ImportOver(Source);
+        EXPECT_EQ(SkeletonOf(Meshes[0]), Own);
+        EXPECT_EQ(SkeletonOf(Meshes[1]), Other);
+        EXPECT_EQ(FollowedBone(Meshes[0]), FName("Leg"));
+        EXPECT_EQ(FollowedBone(Meshes[1]), FName("Arm"));
     }
 
     TEST(ImportPipeline, StatusNoticesSourceAndRuleChanges)
