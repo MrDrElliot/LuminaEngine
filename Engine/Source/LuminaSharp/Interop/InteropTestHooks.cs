@@ -1591,6 +1591,10 @@ internal static unsafe class InteropTestHooks
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static void Test_ComponentReadsRelease(IntPtr Handle) => GCHandle.FromIntPtr(Handle).Free();
 
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static void Test_LookRotation(FVector3* Direction, FVector3* Up, FQuat* Out) => *Out = FQuat.LookRotation(*Direction, *Up);
+
     // Bits are an invalid handle, wrong native defaults, a string that did not read back, then a later write lost.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

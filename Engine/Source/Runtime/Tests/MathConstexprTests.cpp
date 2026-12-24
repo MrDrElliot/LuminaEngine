@@ -42,6 +42,7 @@ static_assert(Math::FMod(-7.0, 3.0) == -1.0 && Math::Mod(-7.0, 3.0) == 2.0);
 static_assert(Math::IsNearlyEqual(Math::Length(FVector3(3.0f, 4.0f, 0.0f)), 5.0f));
 static_assert(Math::IsNearlyEqual(Math::Normalize(FVector3(0.0f, 0.0f, 2.0f)).z, 1.0f));
 static_assert(Math::IsNearlyEqual(Math::FindLookAtRotation(FVector3(0.0f, 0.0f, 10.0f), FVector3(0.0f)).w, 1.0f));
+static_assert(Math::IsNearlyEqual(Math::FindLookAtRotation(FVector3(0.0f, -10.0f, 0.0f), FVector3(0.0f)).x, 0.70710678f));
 static_assert(Math::IsNearlyEqual(Math::FromYawDegrees(90.0f).y, 0.70710678f));
 static_assert(Math::IsNearlyEqual(Math::YawDegrees(FVector3(1.0f, 0.0f, 0.0f)), 90.0f));
 static_assert(Math::IsNearlyEqual(Math::DeltaAngleDegrees(350.0f, 10.0f), 20.0f));

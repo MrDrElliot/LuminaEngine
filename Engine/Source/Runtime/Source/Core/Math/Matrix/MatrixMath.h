@@ -440,12 +440,20 @@ namespace Lumina::Math
     template<Concept::IsAMathScalar T>
     [[nodiscard]] constexpr TQuat<T> QuatLookAt(const TVec<T, 3>& Direction, const TVec<T, 3>& Up)
     {
-        TMat<T, 3, 3> Result(T(1));
-        Result[2] = Direction;                          // left-handed forward
-        const TVec<T, 3> Right = Cross(Up, Result[2]);
-        Result[0] = Right * (T(1) / Sqrt(Max(T(0.00001), Dot(Right, Right))));
-        Result[1] = Cross(Result[2], Result[0]);
-        return ToQuat(Result);
+        TVec<T, 3> Right = Cross(Up, Direction);
+        if (Dot(Right, Right) <= T(1e-8))
+        {
+            if (Dot(Direction, Direction) == T(0))
+            {
+                return TQuat<T>::Identity();
+            }
+
+            // Looking along Up leaves the heading open, and this one is a yaw of zero when Up is Y.
+            const TVec<T, 3> Side = Abs(Direction.x) < T(0.9) ? TVec<T, 3>(1, 0, 0) : TVec<T, 3>(0, 0, 1);
+            Right = Side - Direction * Dot(Side, Direction);
+        }
+        Right = Right * (T(1) / Sqrt(Dot(Right, Right)));
+        return ToQuat(TMat<T, 3, 3>(Right, Cross(Direction, Right), Direction));
     }
 
     // Affine TRS decompose for non-skewed, non-projective transforms. Returns false on singular.

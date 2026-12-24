@@ -2105,3 +2105,23 @@ TEST_F(FFrameMarshalTest, AScriptOwnsAReflectedStructItBuilt)
     EXPECT_EQ(Copy.MaxPlayers, 3);
     EXPECT_EQ(Copy.Port, 7777);
 }
+
+TEST_F(FFrameMarshalTest, TheScriptLookRotationMatchesTheNativeOne)
+{
+    using FLookRotationFn = void(*)(const FVector3*, const FVector3*, FQuat*);
+    auto* LookRotation = (FLookRotationFn)DotNet::ResolveManagedExport("Test_LookRotation");
+    ASSERT_NE(LookRotation, nullptr);
+
+    const FVector3 Axes[] = { FVector3(1.0f, 0.0f, 0.0f), FVector3(0.0f, 1.0f, 0.0f), FVector3(0.0f, 0.0f, 1.0f) };
+    for (const FVector3& Up : Axes)
+    {
+        for (const FVector3& Toward : { Up, -Up, Up + Axes[0] * 1e-5f, Up + Axes[2] * 0.001f, Axes[0], Axes[1], Axes[2], FVector3(1.0f, -2.0f, 3.0f), FVector3(0.0f) })
+        {
+            const FVector3 Direction = Math::Normalize(Toward);
+            FQuat Script;
+            LookRotation(&Direction, &Up, &Script);
+            EXPECT_NEAR(Math::Length(Script), 1.0f, 1e-5f) << Toward.x << " " << Toward.y << " " << Toward.z;
+            EXPECT_TRUE(Math::IsSameRotation(Script, Math::QuatLookAt(Direction, Up), 1e-5f)) << Toward.x << " " << Toward.y << " " << Toward.z;
+        }
+    }
+}

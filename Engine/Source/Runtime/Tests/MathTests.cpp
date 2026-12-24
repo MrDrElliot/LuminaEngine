@@ -237,3 +237,75 @@ TEST(MathTests, YawFirstEuler_KeepsTheHeadingOutOfPitchAndRoll)
     EXPECT_NEAR(Degrees(Euler.y), 150.0f, 1e-3f);
     EXPECT_NEAR(Degrees(Euler.z), 0.0f, 1e-3f);
 }
+
+namespace
+{
+    constexpr Lumina::FVector3 AxisX(1.0f, 0.0f, 0.0f);
+    constexpr Lumina::FVector3 AxisY(0.0f, 1.0f, 0.0f);
+    constexpr Lumina::FVector3 AxisZ(0.0f, 0.0f, 1.0f);
+}
+
+TEST(MathTests, FindLookAtRotation_AimsTrueAllTheWayToStraightUpAndDown)
+{
+    const Lumina::FVector3 From(12.0f, -3.0f, 40.0f);
+    for (const float Height : { -6.6f, 6.6f })
+    {
+        for (const float Off : { 0.0f, 1e-5f, 1e-4f, 1e-3f, 0.01f, 0.03f, 0.1f, 1.0f })
+        {
+            for (float Yaw = 0.0f; Yaw < 360.0f; Yaw += 30.0f)
+            {
+                const Lumina::FVector3 Target = From + Lumina::FVector3(Sin(Radians(Yaw)) * Off, Height, Cos(Radians(Yaw)) * Off);
+                const Lumina::FQuat    Look   = FindLookAtRotation(Target, From);
+                const Lumina::FVector3 Right  = Look * AxisX;
+                EXPECT_NEAR(Length(Look), 1.0f, 1e-5f) << Height << " " << Off << " " << Yaw;
+                EXPECT_LT(Distance(Look * AxisZ, Normalize(Target - From)), 1e-5f) << Height << " " << Off << " " << Yaw;
+                EXPECT_NEAR(Right.y, 0.0f, 1e-4f) << Height << " " << Off << " " << Yaw;
+            }
+        }
+    }
+}
+
+TEST(MathTests, FindLookAtRotation_KeepsTheHeadingJustOffVertical)
+{
+    for (float Yaw = 0.0f; Yaw < 360.0f; Yaw += 30.0f)
+    {
+        const Lumina::FVector3 Heading(Sin(Radians(Yaw)), 0.0f, Cos(Radians(Yaw)));
+        for (const float Height : { -5.0f, 5.0f })
+        {
+            const Lumina::FQuat Look = FindLookAtRotation(Heading * 0.002f + AxisY * Height, Lumina::FVector3(0.0f));
+            EXPECT_GT(Dot(Look * AxisX, Cross(AxisY, Heading)), 0.9999f) << Height << " " << Yaw;
+        }
+    }
+}
+
+// Straight up and down has no heading of its own, so it is the pitch alone.
+TEST(MathTests, FindLookAtRotation_StraightUpAndDownHasNoYawOrRoll)
+{
+    const Lumina::FQuat Down = FindLookAtRotation(Lumina::FVector3(0.0f), AxisY * 10.0f);
+    const Lumina::FQuat Up   = FindLookAtRotation(AxisY * 10.0f, Lumina::FVector3(0.0f));
+    EXPECT_TRUE(IsSameRotation(Down, FromYawFirstEuler(Lumina::FVector3(Radians(90.0f), 0.0f, 0.0f)), 1e-5f));
+    EXPECT_TRUE(IsSameRotation(Up, FromYawFirstEuler(Lumina::FVector3(Radians(-90.0f), 0.0f, 0.0f)), 1e-5f));
+}
+
+TEST(MathTests, FindLookAtRotation_FromThePointItselfIsIdentity)
+{
+    const Lumina::FVector3 Point(3.0f, 4.0f, 5.0f);
+    EXPECT_EQ(FindLookAtRotation(Point, Point), Lumina::FQuat::Identity());
+}
+
+TEST(MathTests, QuatLookAt_AlongItsOwnUpStaysARotation)
+{
+    for (const Lumina::FVector3& Up : { AxisX, AxisY, AxisZ, Normalize(Lumina::FVector3(1.0f, 2.0f, 3.0f)) })
+    {
+        for (const float Off : { 0.0f, 5e-5f, 1.5e-4f, 1e-3f, 0.01f })
+        {
+            for (const float Side : { -1.0f, 1.0f })
+            {
+                const Lumina::FVector3 Direction = Normalize(Up * Side + Lumina::FVector3(Off, -Off, Off));
+                const Lumina::FQuat    Look      = QuatLookAt(Direction, Up);
+                EXPECT_NEAR(Length(Look), 1.0f, 1e-3f) << Up.x << " " << Up.y << " " << Up.z << " " << Off;
+                EXPECT_LT(Distance(Normalize(Look) * AxisZ, Direction), 1e-3f) << Up.x << " " << Up.y << " " << Up.z << " " << Off;
+            }
+        }
+    }
+}

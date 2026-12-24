@@ -744,8 +744,18 @@ public struct FQuat : IEquatable<FQuat>
     {
         FVector3 F = Direction.Normalized();
         FVector3 R = FVector3.Cross(Up, F);
-        float RLenSq = R.LengthSquared;
-        R = RLenSq > 1e-8f ? R / MathF.Sqrt(RLenSq) : FVector3.UnitX;
+        if (R.LengthSquared <= 1e-8f)
+        {
+            if (F == FVector3.Zero)
+            {
+                return Identity;
+            }
+
+            // Looking along Up leaves the heading open, and this one is a yaw of zero when Up is Y.
+            FVector3 Side = MathF.Abs(F.X) < 0.9f ? FVector3.UnitX : FVector3.UnitZ;
+            R = Side - F * FVector3.Dot(Side, F);
+        }
+        R = R.Normalized();
         FVector3 U = FVector3.Cross(F, R);
 
         return new FMatrix4(new FVector4(R, 0.0f), new FVector4(U, 0.0f), new FVector4(F, 0.0f), new FVector4(0.0f, 0.0f, 0.0f, 1.0f)).ToQuat();

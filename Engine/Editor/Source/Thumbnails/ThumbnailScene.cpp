@@ -114,18 +114,13 @@ namespace Lumina
 
         STransformComponent& Transform = World->GetComponent<STransformComponent>(CameraEntity);
         Transform.SetLocation(Position);
-        const FQuat Rotation = Math::FindLookAtRotation(Target, Position);
-        Transform.SetRotation(Rotation);
+        Transform.SetRotation(Math::FindLookAtRotation(Target, Position));
 
         // World is never ticked so CameraSystem doesn't run; set view directly here.
         SCameraComponent& Camera = World->GetComponent<SCameraComponent>(CameraEntity);
         Camera.SetFOV(FOVDegrees);
         Camera.SetAspectRatio(1.0f);
-        const FVector3 Forward = Math::Normalize(Target - Position);
-        const FVector3 WorldUp(0.0f, 1.0f, 0.0f);
-        const FVector3 Right   = Math::Normalize(Math::Cross(WorldUp, Forward));
-        const FVector3 Up      = Math::Normalize(Math::Cross(Forward, Right));
-        Camera.SetView(Position, Forward, Up);
+        Camera.SetView(Position, Transform.GetForward(), Transform.GetUp());
         PublishCameraView();
     }
 
