@@ -562,14 +562,13 @@ Listed alphabetically.
 | BugSplat | Crash and minidump upload to the engine's crash database |
 | DPDK | Source of the vectorized memcpy in `Engine/Source/Runtime/Source/Memory/Memcpy.h`; vendored for its license only |
 | ENet | Reliable UDP transport behind the networking plugin |
-| FreeType | Font rasterization for RmlUi, MSDFGen, and editor text |
+| FreeType | Font outlines for RmlUi, world-space text, and editor text |
 | GLFW | Multi-platform window and input library for OpenGL and Vulkan |
 | GoogleTest | C++ testing framework with assertions, fixtures, and test discovery |
 | ImGui | Immediate-mode GUI for rapid tool development |
 | MeshOptimizer | Mesh optimization for vertex cache, overdraw, and buffer compression |
 | MikkTSpace | Reference tangent-space generation for imported meshes |
 | Miniz | Deflate compression for package and pak archive serialization |
-| MSDFGen | Multi-channel signed distance fields for crisp world-space text |
 | .NET Runtime | CoreCLR (.NET 10) bundled as the host for C# (LuminaSharp) scripting |
 | NVIDIA Aftermath | GPU crash debugging and post-mortem dump analysis |
 | NVIDIA DLSS | Upscaling behind the DLSS plugin |

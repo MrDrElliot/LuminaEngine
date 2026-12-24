@@ -251,19 +251,17 @@ It is on by default. `TargetRules.bUseUnityBuild` sets the default for a target;
 `ModuleRules.bUseUnityBuild` is a nullable override, so a module only has to say something when it
 disagrees.
 
-Vendored libraries are merged too, but individually rather than as a category: of 33 third-party
-modules, 27 merge and 6 are opted out in their own `Build.cs` with the error that made them opt
-out. Five fail to compile when merged, each in a way that is characteristic of the technique:
+Vendored libraries are merged too, but individually rather than as a category: most merge, and
+the rest are held back in their own `Build.cs` with the error that made them opt out. Three fail to
+compile when merged, each in a way that is characteristic of the technique:
 
 | module | why |
 | --- | --- |
-| `BasicUniversal` | `astc_6x6_hdr` becomes ambiguous across merged sources |
 | `ImGui` | the Vulkan backend expects to be the TU that includes the Vulkan headers |
-| `MSDFGen` | `_USE_MATH_DEFINES` only affects the first `<cmath>` include, so `M_PI` vanishes |
 | `Recast` | file-scope names collide, binding an initializer to a function |
 | `RmlUi` | `CommonSource.h` defines non-inline variables at namespace scope |
 
-The sixth, `EA`, is different and worth knowing about: it compiles and then fails to *link*. A
+A fourth, `EA`, is different and worth knowing about: it compiles and then fails to *link*. A
 static library lets the linker take only the objects it needs, and EASTL depends on that, since the
 engine supplies its own `eastl::AssertionFailure` in `EASTLImpl.cpp`. Merging puts EASTL's copy in
 the same object as symbols the engine does reference, so it is always pulled in and collides.
