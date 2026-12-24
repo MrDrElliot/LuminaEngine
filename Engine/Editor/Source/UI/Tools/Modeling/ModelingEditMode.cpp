@@ -169,9 +169,9 @@ namespace Lumina
         {
             CancelTool();
         }
-        if (bGizmoActive || ActiveHandle >= 0)
+        if (ElementGizmo.IsDragging() || ActiveHandle >= 0)
         {
-            bGizmoActive = false;
+            ElementGizmo.Reset();
             ActiveHandle = -1;
             EndMeshEdit("Edit Model");
         }
@@ -571,7 +571,7 @@ namespace Lumina
         else if (Target.IsValid())
         {
             TickElementInput(View, Target, bViewportHovered);
-            bGizmoHovered = bGizmoActive || ImGuizmo::IsOver();
+            bGizmoHovered = ElementGizmo.OwnsMouse();
         }
 
         if (Context != nullptr && (ElementMode != EModelingElement::Object || ActiveTool != EModelingTool::None || bGizmoHovered))

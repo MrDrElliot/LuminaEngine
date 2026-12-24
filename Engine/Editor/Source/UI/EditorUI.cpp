@@ -10,7 +10,6 @@
 #include <cstdlib>
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include <imgui.h>
-#include <ImGuizmo.h>
 #include <imgui_internal.h>
 #include <Lumina.h>
 #include <string.h>
@@ -843,8 +842,6 @@ namespace Lumina
     void FEditorUI::OnStartFrame(const FUpdateContext& UpdateContext)
     {
         LUMINA_PROFILE_SCOPE();
-        ImGuizmo::BeginFrame();
-
         if (bImGuiTakesNextEscape)
         {
             ImGuiX::ConsumeKeyPress(ImGuiKey_Escape);

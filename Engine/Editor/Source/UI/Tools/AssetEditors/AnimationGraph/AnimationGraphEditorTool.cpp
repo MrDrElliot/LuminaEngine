@@ -650,34 +650,27 @@ namespace Lumina
             return;
         }
 
-        FMatrix4 Projection = Camera->GetProjectionMatrix();
-        Projection[1][1] *= -1.0f;
-
-        DrawViewportLabel(Projection * Camera->GetViewMatrix(), ViewportScreenMin, ViewportSize, Target,
-                          bEditable ? "IK Target" : "IK Target (driven)", IM_COL32(76, 235, 178, 255));
-
         FShapeHandleFrame Frame;
-        Frame.World            = World.Get();
-        Frame.ViewMatrix       = Camera->GetViewMatrix();
-        Frame.Projection       = Projection;
-        Frame.ViewportOrigin   = ViewportScreenMin;
-        Frame.ViewportSize     = ViewportSize;
-        Frame.GizmoOp          = ImGuizmo::TRANSLATE;
+        Frame.View.SetFromCamera(*Camera, ViewportScreenMin, ViewportSize);
+        Frame.GizmoOperation   = EGizmoOperation::Translate;
         Frame.bViewportHovered = bViewportHovered;
         Frame.bSuppressClicks  = ShouldSuppressViewportClickInput();
         Frame.bHasGizmoTarget  = bEditable;
+
+        DrawViewportLabel(Frame.View.ViewProjection, ViewportScreenMin, ViewportSize, Target,
+                          bEditable ? "IK Target" : "IK Target (driven)", IM_COL32(76, 235, 178, 255));
         TickShapeHandles(*this, TargetHandleState, Frame);
     }
 
-    FMatrix4 FAnimationGraphEditorTool::GetGizmoMatrix()
+    FTransform FAnimationGraphEditorTool::GetGizmoPose()
     {
         FVector3 Target(0.0f);
         bool bEditable = false;
         ReadViewportTarget(Target, bEditable);
-        return Math::Translate(FMatrix4(1.0f), Target);
+        return FTransform(Target);
     }
 
-    void FAnimationGraphEditorTool::ApplyGizmoMatrix(const FMatrix4& Matrix)
+    void FAnimationGraphEditorTool::ApplyGizmoPose(const FTransform& Pose)
     {
         CAnimGraphNode* Node = Cast<CAnimGraphNode>(SelectedNode);
         FAnimGraphPin* X = nullptr;
@@ -688,7 +681,7 @@ namespace Lumina
             return;
         }
 
-        const FVector3 Local = FVector3(Math::Inverse(World->GetEntityTransform(MeshEntity).GetMatrix()) * Matrix[3]);
+        const FVector3 Local = FVector3(Math::Inverse(World->GetEntityTransform(MeshEntity).GetMatrix()) * FVector4(Pose.GetLocation(), 1.0f));
         Node->SetValuePinDefault(X, Local.x);
         Node->SetValuePinDefault(Y, Local.y);
         Node->SetValuePinDefault(Z, Local.z);

@@ -140,7 +140,8 @@ namespace Lumina
 
     void FModelingEditMode::TickElementInput(const FVisualizerView& View, const FTarget& Target, bool bViewportHovered)
     {
-        if (ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
+        // Mid-drag Escape backs out of the drag, not the selection.
+        if (!ElementGizmo.IsDragging() && ImGuiX::ConsumeKeyPress(ImGuiKey_Escape))
         {
             if (Selection.Count(ElementKind()) > 0)
             {
@@ -226,53 +227,34 @@ namespace Lumina
     bool FModelingEditMode::TickElementGizmo(const FVisualizerView& View, const FTarget& Target)
     {
         SPolyMesh& Mesh = Target.Model->Mesh;
-        if (!bGizmoActive && !HasElementSelection())
+        if (!ElementGizmo.IsDragging() && !HasElementSelection())
         {
             return false;
         }
 
-        const FModeGizmoSettings Settings = Context != nullptr ? Context->GetModeGizmoSettings() : FModeGizmoSettings();
-
-        if (!bGizmoActive)
+        const FGizmoSettings Settings = Context != nullptr ? Context->GetModeGizmoSettings() : FGizmoSettings();
+        FTransform Pose = ElementGizmo.GetDelta().Applied();
+        if (!ElementGizmo.IsDragging())
         {
-            const FVector3 Center = TransformModelPoint(Target.LocalToWorld, PolyOps::SelectionCenter(Mesh, Selection, ElementKind()));
-            GizmoMatrix = Math::Translate(FMatrix4(1.0f), Center);
-            if (Settings.Space == ImGuizmo::LOCAL)
+            Pose = FTransform(TransformModelPoint(Target.LocalToWorld, PolyOps::SelectionCenter(Mesh, Selection, ElementKind())));
+            if (Settings.Space == EGizmoSpace::Local)
             {
-                const FTransform Entity = World->GetEntityTransform(Target.Entity);
-                GizmoMatrix = GizmoMatrix * Math::ToMatrix4(Entity.GetRotation());
+                Pose.SetRotation(World->GetEntityTransform(Target.Entity).GetRotation());
             }
         }
 
-        float Snap[3] = {};
-        float* SnapValues = nullptr;
-        if (Settings.bSnap)
+        const EGizmoPhase Phase = ElementGizmo.Update(View, Pose, Settings, true);
+        const FGizmoDelta& Delta = ElementGizmo.GetDelta();
+        switch (Phase)
         {
-            const float Step = Settings.Operation == ImGuizmo::ROTATE ? Settings.SnapRotate
-                             : Settings.Operation == ImGuizmo::SCALE ? Settings.SnapScale
-                             : Settings.SnapTranslate;
-            Snap[0] = Snap[1] = Snap[2] = Step;
-            SnapValues = Snap;
-        }
-
-        const FVector3 NoOffset(0.0f);
-        ImGuizmo::SetTranslationOffset(&NoOffset.x);
-        ImGuizmo::Enable(true);
-        ImGuizmo::PushID("ModelingElementGizmo");
-        const FMatrix4 Before = GizmoMatrix;
-        ImGuizmo::Manipulate(Math::ValuePtr(View.ViewMatrix), Math::ValuePtr(View.ProjectionMatrix), Settings.Operation, Settings.Space,
-                             Math::ValuePtr(GizmoMatrix), nullptr, SnapValues);
-        const bool bUsing = ImGuizmo::IsUsing();
-        ImGuizmo::PopID();
-
-        if (bUsing && !bGizmoActive)
-        {
-            bGizmoActive = true;
-            GizmoStart = Before;
+        case EGizmoPhase::Began:
+            GizmoBackup = Mesh;
+            GizmoBackupSelection = Selection;
+            bGizmoWasParametric = Target.Model->bParametric;
             BeginMeshEdit(Target);
 
             // Shift with the move gizmo is the blockout extrude, pulling new geometry out of the selection.
-            if (ImGui::GetIO().KeyShift && Settings.Operation == ImGuizmo::TRANSLATE)
+            if (ImGui::GetIO().KeyShift && Settings.Operation == EGizmoOperation::Translate)
             {
                 if (ElementMode == EModelingElement::Face)
                 {
@@ -285,26 +267,47 @@ namespace Lumina
             }
             GizmoVertices = PolyOps::VerticesOf(Mesh, Selection, ElementKind());
             GizmoOriginal = Mesh.Positions;
-        }
+            break;
 
-        if (bGizmoActive && bUsing)
-        {
-            const FMatrix4 WorldDelta = GizmoMatrix * Math::Inverse(GizmoStart);
-            const FMatrix4 LocalDelta = Math::Inverse(Target.LocalToWorld) * WorldDelta * Target.LocalToWorld;
-            Mesh.Positions = GizmoOriginal;
-            PolyOps::TransformVertices(Mesh, GizmoVertices, LocalDelta, SoftFalloff);
-            Rebuild(Target, true);
-        }
-        else if (bGizmoActive)
-        {
-            bGizmoActive = false;
+        case EGizmoPhase::Dragged:
+            {
+                const FMatrix4 WorldDelta = Delta.Applied().GetMatrix() * Math::Inverse(Delta.Start.GetMatrix());
+                const FMatrix4 LocalDelta = Math::Inverse(Target.LocalToWorld) * WorldDelta * Target.LocalToWorld;
+                Mesh.Positions = GizmoOriginal;
+                PolyOps::TransformVertices(Mesh, GizmoVertices, LocalDelta, SoftFalloff);
+                Rebuild(Target, true);
+            }
+            break;
+
+        case EGizmoPhase::Ended:
             Rebuild(Target, false);
             EndMeshEdit("Move Elements");
-            GizmoOriginal.Reset();
-            GizmoVertices.Reset();
+            break;
+
+        case EGizmoPhase::Canceled:
+            Mesh = GizmoBackup;
+            Selection = GizmoBackupSelection;
+            Target.Model->bParametric = bGizmoWasParametric;
+            Rebuild(Target, false);
+            if (Context != nullptr)
+            {
+                Context->AbortModeTransaction();
+            }
+            break;
+
+        case EGizmoPhase::Idle:
+            break;
         }
 
-        return bGizmoActive || ImGuizmo::IsOver();
+        if (Phase == EGizmoPhase::Ended || Phase == EGizmoPhase::Canceled)
+        {
+            GizmoVertices.Reset();
+            GizmoOriginal.Reset();
+            GizmoBackup.Reset();
+        }
+
+        ElementGizmo.Draw(*ImGui::GetWindowDrawList(), View, ElementGizmo.IsDragging() ? Delta.Applied() : Pose);
+        return ElementGizmo.OwnsMouse();
     }
 
     bool FModelingEditMode::TickBlockoutHandles(const FVisualizerView& View, const FTarget& Target, bool bViewportHovered)

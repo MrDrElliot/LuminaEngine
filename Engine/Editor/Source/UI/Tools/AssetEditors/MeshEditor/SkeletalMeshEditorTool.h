@@ -5,7 +5,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 #include "MeshUVViewer.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 #include "SocketHierarchy.h"
@@ -102,7 +101,7 @@ namespace Lumina
         bool bShowAABB = false;
         bool bShowSockets = true;
 
-        ImGuizmo::OPERATION GuizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation GizmoOperation = EGizmoOperation::Translate;
         ECS::FEntity DirectionalLightEntity = ECS::NullEntity;
         ECS::FEntity MeshEntity = ECS::NullEntity;
         TWeakObjectPtr<CSkeleton> PreviewSkeleton;

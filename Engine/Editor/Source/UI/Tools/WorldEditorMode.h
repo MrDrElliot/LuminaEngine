@@ -2,7 +2,7 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
+#include "Tools/Gizmo/TransformGizmo.h"
 #include "EditorAction.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Transactions/ObjectSnapshotCommand.h"
@@ -13,17 +13,6 @@ namespace Lumina
     class CWorld;
     class CStruct;
     struct SCameraComponent;
-
-    // The host's gizmo choices, so a mode's own gizmo follows the same keys and snapping.
-    struct FModeGizmoSettings
-    {
-        ImGuizmo::OPERATION Operation = ImGuizmo::TRANSLATE;
-        ImGuizmo::MODE      Space     = ImGuizmo::WORLD;
-        bool  bSnap          = false;
-        float SnapTranslate  = 0.1f;
-        float SnapRotate     = 5.0f;
-        float SnapScale      = 0.1f;
-    };
 
     // What a mode may ask of its host, so it can wrap an interaction in undo without knowing the tool.
     class IEditorModeContext
@@ -53,7 +42,8 @@ namespace Lumina
         // Drops the open step without recording it, for a canceled preview the mode has already put back.
         virtual void AbortModeTransaction() = 0;
 
-        virtual FModeGizmoSettings GetModeGizmoSettings() const = 0;
+        // The host's gizmo choices, so a mode's own gizmo follows the same keys and snapping.
+        virtual FGizmoSettings GetModeGizmoSettings() const = 0;
 
         // Tells the camera a mode gizmo is under the cursor, so Alt and drag does not orbit away from it.
         virtual void SetModeGizmoHovered(bool bHovered) = 0;

@@ -12,7 +12,7 @@
 #include "Memory/SmartPtr.h"
 #include "Scripting/ManagedTypeRegistry.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
-#include "Tools/UI/ImGui/ImViewGuizmo.h"
+#include "Tools/Gizmo/ViewGizmo.h"
 #include "Transactions/EditorTransaction.h"
 #include "Transactions/ObjectSnapshotCommand.h"
 #include "World/ECS/Entity.h"
@@ -52,12 +52,9 @@ namespace Lumina
         float               SpeedScale = 1.0f;
         FVector3            Velocity = FVector3(0.0f);
 
-        // Degrees on +Z forward; a middle-drag pan moves OrbitTarget and ResetOrbitPan returns it to OrbitAnchor.
-        FVector3            OrbitTarget = FVector3(0.0f);
+        // A pan moves the target, and ResetOrbitPan returns it to OrbitAnchor.
+        FOrbitView          Orbit = { .Distance = 5.0f, .Pitch = -15.0f };
         FVector3            OrbitAnchor = FVector3(0.0f);
-        float               OrbitDistance = 5.0f;
-        float               OrbitYaw = 0.0f;
-        float               OrbitPitch = -15.0f;
 
         bool                bWasLooking = false;
 
@@ -65,11 +62,10 @@ namespace Lumina
         bool                bRightLookArmed = false;
         float               RightLookTravel = 0.0f;
 
-        // The Alt+LMB tumble pivot is latched for the whole drag, since recomputing it each frame crawls toward the camera.
+        // The Alt+LMB tumble view is latched for the whole drag, since recomputing it each frame crawls toward the camera.
         bool                bFreeOrbitActive = false;
-        bool                bFreeOrbitPivotValid = false;
-        FVector3            FreeOrbitPivot = FVector3(0.0f);
-        float               FreeOrbitDistance = 10.0f;
+        bool                bFreeOrbitValid = false;
+        FOrbitView          FreeOrbit;
 
         // A press with no camera modifier belongs to selection and the gizmo until it is released.
         bool                bLeftMouseDownPrev = false;
@@ -80,8 +76,8 @@ namespace Lumina
         bool                bHasLastFocusPoint = false;
         FVector3            LastFocusPoint = FVector3(0.0f);
 
-        bool                bViewGizmoActive = false;
-        FVector3            ViewGizmoPivot = FVector3(0.0f);
+        // What the view gizmo steers in free mode, held from when it takes over until it lets go.
+        FOrbitView          ViewGizmoOrbit;
 
         // Ortho width is rebuilt from the view distance each frame, so toggling keeps the framing at the pivot.
         bool                bOrthographic = false;
@@ -264,7 +260,6 @@ namespace Lumina
 
         // Drawn before the overlay, so ShouldSuppressViewportClickInput sees this frame's hover.
         void DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
-        void DrawProjectionToggle(const ImVec2& Position, float Radius);
 
         // A label-free bar showing the free camera's speed scale, Width wide with its top-right corner at TopRight.
         void DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width, float Alpha = 1.0f);
@@ -365,7 +360,7 @@ namespace Lumina
 
         // A play world is never transacted, so these report its edits to a tool that wants to carry them elsewhere.
         virtual void OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) {}
-        virtual void OnPlayEditEnd() {}
+        virtual void OnPlayEditEnd(bool bKeep) {}
 
         // Hides and locks the cursor to Viewport while it drags a camera, or gives it back.
         void SetViewportLookCapture(FInputViewport* Viewport, bool bCaptured);
@@ -441,6 +436,8 @@ namespace Lumina
         void TickOrbitCamera(const STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput);
 
         void ApplyOrbitTransform();
+        void SetEditorCameraView(const FOrbitView& View);
+        NODISCARD float GetFreePivotDistance() const;
         void BeginEditorLookCapture();
         void EndEditorLookCapture();
         void DrawKeybindsMenu();
@@ -448,9 +445,8 @@ namespace Lumina
         const SCameraComponent* FindViewCamera() const;
 
         TVector<FEditorAction>              EditorActions;
-        ImViewGuizmo::Context               ViewGizmoContext;
+        FViewGizmo                          ViewGizmo;
         bool                                bAssetReadOnlyOnDisk = false;
-        bool                                bViewGizmoOrthoHovered = false;
         bool                                bViewportFullscreen = false;
         // Screen Y where this frame's viewport toolbar ends, which the scene's corner debug text starts below.
         float                               ViewportToolbarBottom = 0.0f;

@@ -38,8 +38,6 @@ public class ImGui : LuminaThirdPartyModuleRules
             "implot_items.cpp",
             "implot_demo.cpp",
 
-            "ImGuizmo.cpp",
-
             "backends/imgui_impl_glfw.cpp",
         });
     }

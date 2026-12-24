@@ -1217,26 +1217,87 @@ namespace Lumina
         return Duplicates;
     }
 
-    void FSceneEditorTool::BeginGizmoDrag(const TVector<ECS::FEntity>& Dragged)
+    EGizmoPhase FSceneEditorTool::TickSelectionGizmo(FTransformGizmo& ViewGizmo, const FVisualizerView& View, bool bEnabled,
+                                                     const FVector3& CameraRide, const TFunction<void(FGizmoDelta&)>& Adjust)
     {
-        // Only the dragged transforms, since a whole-registry record serializes the level twice per drag.
-        BeginTransformTransaction(Dragged);
-        bImGuizmoUsedOnce = true;
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        const ECS::FEntity Pivot = GetLastSelectedEntity();
+        if (!Registry.IsValid(Pivot) || !Registry.HasAll<STransformComponent>(Pivot) || !IsEntitySelected(Pivot))
+        {
+            EndGizmoDrag();
+            return EGizmoPhase::Idle;
+        }
+
+        const EGizmoPhase Phase = ViewGizmo.Update(View, World->GetEntityTransform(Pivot), GizmoSettings, bEnabled, CameraRide);
+        switch (Phase)
+        {
+        case EGizmoPhase::Began:
+            {
+                TVector<ECS::FEntity> Dragged(SelectedEntities.begin(), SelectedEntities.end());
+                Dragged.RemoveAll([&](ECS::FEntity Entity) { return !Registry.IsValid(Entity) || !Registry.HasAll<STransformComponent>(Entity); });
+
+                // Only the dragged transforms, since a whole-registry record serializes the level twice per drag.
+                BeginTransformTransaction(Dragged);
+                GizmoDrag.Begin(Registry, Dragged);
+            }
+            break;
+
+        case EGizmoPhase::Dragged:
+            {
+                FGizmoDelta Delta = ViewGizmo.GetDelta();
+                if (Adjust)
+                {
+                    Adjust(Delta);
+                }
+                GizmoDrag.Apply(Registry, Delta);
+            }
+            break;
+
+        case EGizmoPhase::Canceled:
+            GizmoDrag.Apply(Registry, ViewGizmo.GetDelta());
+            EndGizmoDrag();
+            break;
+
+        case EGizmoPhase::Ended:
+            EndGizmoDrag();
+            break;
+
+        case EGizmoPhase::Idle:
+            break;
+        }
+
+        ViewGizmo.Draw(*ImGui::GetWindowDrawList(), View, World->GetEntityTransform(Pivot));
+        return Phase;
     }
 
     void FSceneEditorTool::EndGizmoDrag()
     {
-        if (!bImGuizmoUsedOnce)
+        if (!GizmoDrag.IsOpen())
         {
             return;
         }
-        EndTransaction("Transform");
-        bImGuizmoUsedOnce = false;
+        const bool bMoved = GizmoDrag.HasMoved();
+        GizmoDrag.Reset();
+
+        // Nothing to keep after a cancel or a plain click, which would otherwise mark the level unsaved.
+        if (bMoved)
+        {
+            EndTransaction("Transform");
+        }
+        else
+        {
+            AbortTransaction();
+        }
+
+        if (Gizmo.IsDragging())
+        {
+            Gizmo.Reset();
+        }
     }
 
     bool FSceneEditorTool::HandleAltDragCopy(bool bInputTaken)
     {
-        const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && GetCameraState().bGizmoHovered && !bImGuizmoUsedOnce && !bInputTaken;
+        const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && GetCameraState().bGizmoHovered && !GizmoDrag.IsOpen() && !bInputTaken;
         if (bAltGrabsGizmo && bViewportHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             const TVector<ECS::FEntity> ToCopy(SelectedEntities.begin(), SelectedEntities.end());
@@ -3234,11 +3295,6 @@ namespace Lumina
         World->DuplicateEntity(To, From, &EditorEntityUtils::DefaultDuplicateFilter);
     }
 
-    void FSceneEditorTool::CycleGuizmoOp()
-    {
-        EditorEntityUtils::CycleGizmoOp(GuizmoOp);
-    }
-
     void FSceneEditorTool::DrawViewportToolbar(const FUpdateContext& UpdateContext)
     {
         if (FInputViewportRegistry::Get().IsGameInputFocused())
@@ -3398,7 +3454,7 @@ namespace Lumina
             "Scale = multiplicative factor. Toggle quickly with the Snap button on the toolbar.");
         ImGui::Separator();
 
-        if (ImGui::Checkbox("Enable Snap", &bGuizmoSnapEnabled))
+        if (ImGui::Checkbox("Enable Snap", &GizmoSettings.bSnap))
         {
             PersistGizmoSettings();
         }
@@ -3411,14 +3467,14 @@ namespace Lumina
         {
             ImGui::PushID("Translate");
             ImGui::Indent();
-            ImGui::BeginDisabled(!bGuizmoSnapEnabled);
+            ImGui::BeginDisabled(!GizmoSettings.bSnap);
             ImGui::Text("Presets:"); ImGui::SameLine();
-            if (ImGui::Button("0.1")) { GuizmoSnapTranslate = 0.1f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("1.0")) { GuizmoSnapTranslate = 1.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("5.0")) { GuizmoSnapTranslate = 5.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("10"))  { GuizmoSnapTranslate = 10.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("50"))  { GuizmoSnapTranslate = 50.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Translation", &GuizmoSnapTranslate, 0.1f, 0.01f, 1000.0f, "%.2f units")) { bAnySettingDirty = true; }
+            if (ImGui::Button("0.1")) { GizmoSettings.TranslateStep = 0.1f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("1.0")) { GizmoSettings.TranslateStep = 1.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("5.0")) { GizmoSettings.TranslateStep = 5.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("10"))  { GizmoSettings.TranslateStep = 10.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("50"))  { GizmoSettings.TranslateStep = 50.0f; bAnySettingDirty = true; }
+            if (ImGui::DragFloat("Value##Translation", &GizmoSettings.TranslateStep, 0.1f, 0.01f, 1000.0f, "%.2f units")) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -3428,14 +3484,14 @@ namespace Lumina
         {
             ImGui::PushID("Rotate");
             ImGui::Indent();
-            ImGui::BeginDisabled(!bGuizmoSnapEnabled);
+            ImGui::BeginDisabled(!GizmoSettings.bSnap);
             ImGui::Text("Presets:"); ImGui::SameLine();
-            if (ImGui::Button("1 " LE_ICON_ANGLE_ACUTE))  { GuizmoSnapRotate = 1.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("5 " LE_ICON_ANGLE_ACUTE))  { GuizmoSnapRotate = 5.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("15 " LE_ICON_ANGLE_ACUTE)) { GuizmoSnapRotate = 15.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("45 " LE_ICON_ANGLE_ACUTE)) { GuizmoSnapRotate = 45.0f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("90 " LE_ICON_ANGLE_ACUTE)) { GuizmoSnapRotate = 90.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Rotation", &GuizmoSnapRotate, 0.5f, 0.1f, 180.0f, "%.1f " LE_ICON_ANGLE_ACUTE)) { bAnySettingDirty = true; }
+            if (ImGui::Button("1 " LE_ICON_ANGLE_ACUTE))  { GizmoSettings.RotateStepDegrees = 1.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("5 " LE_ICON_ANGLE_ACUTE))  { GizmoSettings.RotateStepDegrees = 5.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("15 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 15.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("45 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 45.0f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("90 " LE_ICON_ANGLE_ACUTE)) { GizmoSettings.RotateStepDegrees = 90.0f; bAnySettingDirty = true; }
+            if (ImGui::DragFloat("Value##Rotation", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 180.0f, "%.1f " LE_ICON_ANGLE_ACUTE)) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -3445,13 +3501,13 @@ namespace Lumina
         {
             ImGui::PushID("Scale");
             ImGui::Indent();
-            ImGui::BeginDisabled(!bGuizmoSnapEnabled);
+            ImGui::BeginDisabled(!GizmoSettings.bSnap);
             ImGui::Text("Presets:"); ImGui::SameLine();
-            if (ImGui::Button("0.1"))  { GuizmoSnapScale = 0.1f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("0.25")) { GuizmoSnapScale = 0.25f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("0.5"))  { GuizmoSnapScale = 0.5f; bAnySettingDirty = true; } ImGui::SameLine();
-            if (ImGui::Button("1.0"))  { GuizmoSnapScale = 1.0f; bAnySettingDirty = true; }
-            if (ImGui::DragFloat("Value##Scale", &GuizmoSnapScale, 0.01f, 0.01f, 10.0f, "%.2f")) { bAnySettingDirty = true; }
+            if (ImGui::Button("0.1"))  { GizmoSettings.ScaleStep = 0.1f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("0.25")) { GizmoSettings.ScaleStep = 0.25f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("0.5"))  { GizmoSettings.ScaleStep = 0.5f; bAnySettingDirty = true; } ImGui::SameLine();
+            if (ImGui::Button("1.0"))  { GizmoSettings.ScaleStep = 1.0f; bAnySettingDirty = true; }
+            if (ImGui::DragFloat("Value##Scale", &GizmoSettings.ScaleStep, 0.01f, 0.01f, 10.0f, "%.2f")) { bAnySettingDirty = true; }
             ImGui::EndDisabled();
             ImGui::Unindent();
             ImGui::PopID();
@@ -3491,48 +3547,45 @@ namespace Lumina
         ImGui::SameLine();
 
         const char* Icon = nullptr;
-        switch (GuizmoOp)
+        switch (GizmoSettings.Operation)
         {
-        case ImGuizmo::OPERATION::TRANSLATE: Icon = LE_ICON_AXIS_ARROW; break;
-        case ImGuizmo::OPERATION::ROTATE:    Icon = LE_ICON_ROTATE_360; break;
-        case ImGuizmo::OPERATION::SCALE:     Icon = LE_ICON_ARROW_TOP_RIGHT_BOTTOM_LEFT; break;
-
-        // The editor only ever cycles between the three whole-transform modes.
-        default:                             break;
+        case EGizmoOperation::Translate: Icon = LE_ICON_AXIS_ARROW; break;
+        case EGizmoOperation::Rotate:    Icon = LE_ICON_ROTATE_360; break;
+        case EGizmoOperation::Scale:     Icon = LE_ICON_ARROW_TOP_RIGHT_BOTTOM_LEFT; break;
         }
 
         if (ImGuiX::IconButton(Icon, "##GizmoMode", 0xFFFFFFFF, BtnSize))
         {
-            CycleGuizmoOp();
+            GizmoSettings.Operation = NextGizmoOperation(GizmoSettings.Operation);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         {
-            ImGui::SetTooltip("Gizmo: %s (R)", ImGuiX::ImGuizmoOpToString(GuizmoOp).GetData());
+            ImGui::SetTooltip("Gizmo: %s (Space)", ToString(GizmoSettings.Operation));
         }
 
         ImGui::SameLine();
 
-        const bool bIsLocalMode = (GuizmoMode == ImGuizmo::LOCAL);
+        const bool bIsLocalMode = GizmoSettings.Space == EGizmoSpace::Local;
         const char* ModeIcon = bIsLocalMode ? LE_ICON_AXIS_ARROW : LE_ICON_EARTH;
         const ImColor ModeIconColor = bIsLocalMode ? ImColor(EditorColors::Accent()) : ImColor(EditorColors::TextPrimary());
         if (ImGuiX::IconButton(ModeIcon, "##GizmoSpace", ModeIconColor, BtnSize))
         {
-            ToggleGuizmoMode();
+            GizmoSettings.ToggleSpace();
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         {
             ImGui::SetTooltip("Gizmo Space: %s (X)", bIsLocalMode ? "Local" : "World");
         }
 
-        if (bGuizmoSnapEnabled)
+        if (GizmoSettings.bSnap)
         {
             ImGui::PushStyleColor(ImGuiCol_Button, EditorColors::WithAlpha(EditorColors::Accent(), 0.6f));
         }
         ImGui::SameLine();
-        bool bSnapWasEnabled = bGuizmoSnapEnabled;
+        bool bSnapWasEnabled = GizmoSettings.bSnap;
         if (ImGuiX::IconButton(LE_ICON_MAGNET, "##SnapToggle", 0xFFFFFFFF, BtnSize))
         {
-            bGuizmoSnapEnabled = !bGuizmoSnapEnabled;
+            GizmoSettings.bSnap = !GizmoSettings.bSnap;
             PersistGizmoSettings();
         }
         if (bSnapWasEnabled)
@@ -3570,11 +3623,6 @@ namespace Lumina
 
     }
 
-    void FSceneEditorTool::ToggleGuizmoMode()
-    {
-        EditorEntityUtils::ToggleGizmoMode(GuizmoMode);
-    }
-
     void FSceneEditorTool::RegisterSceneEditorActions()
     {
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
@@ -3582,19 +3630,19 @@ namespace Lumina
         auto SelectionEditable = [this] { return bViewportHovered || bPaneHovered || bOutlinerActive; };
 
         RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
-            FInputChord{ImGuiKey_W}, [this] { GuizmoOp = ImGuizmo::TRANSLATE; }, Hovered});
+            FInputChord{ImGuiKey_W}, [this] { GizmoSettings.Operation = EGizmoOperation::Translate; }, Hovered});
 
         RegisterAction({"Rotate Mode", "Gizmo", "Switch the gizmo to rotate mode",
-            FInputChord{ImGuiKey_E}, [this] { GuizmoOp = ImGuizmo::ROTATE; }, Hovered});
+            FInputChord{ImGuiKey_E}, [this] { GizmoSettings.Operation = EGizmoOperation::Rotate; }, Hovered});
 
         RegisterAction({"Scale Mode", "Gizmo", "Switch the gizmo to scale mode",
-            FInputChord{ImGuiKey_R}, [this] { GuizmoOp = ImGuizmo::SCALE; }, Hovered});
+            FInputChord{ImGuiKey_R}, [this] { GizmoSettings.Operation = EGizmoOperation::Scale; }, Hovered});
 
         RegisterAction({"Toggle Local/World", "Gizmo", "Switch the gizmo between world-space and entity-local space",
-            FInputChord{ImGuiKey_X}, [this] { ToggleGuizmoMode(); }, Hovered});
+            FInputChord{ImGuiKey_X}, [this] { GizmoSettings.ToggleSpace(); }, Hovered});
 
         RegisterAction({"Cycle Gizmo", "Gizmo", "Cycle the gizmo through translate, rotate and scale",
-            FInputChord{ImGuiKey_Space}, [this] { CycleGuizmoOp(); }, Hovered});
+            FInputChord{ImGuiKey_Space}, [this] { GizmoSettings.Operation = NextGizmoOperation(GizmoSettings.Operation); }, Hovered});
 
         RegisterAction({"Focus Selection", "View", "Frame the camera on the last-selected entity",
             FInputChord{ImGuiKey_F}, [this] { FocusViewportToEntity(GetLastSelectedEntity()); }});

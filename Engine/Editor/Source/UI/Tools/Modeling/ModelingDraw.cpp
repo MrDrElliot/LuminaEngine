@@ -202,7 +202,7 @@ namespace Lumina
             }
         }
 
-        if (Hover.bValid && ActiveTool == EModelingTool::None && !bGizmoActive)
+        if (Hover.bValid && ActiveTool == EModelingTool::None && !ElementGizmo.IsDragging())
         {
             switch (Hover.Kind)
             {

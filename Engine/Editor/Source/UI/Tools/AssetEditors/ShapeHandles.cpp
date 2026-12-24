@@ -8,53 +8,59 @@
 
 namespace Lumina
 {
-    void TickShapeHandles(IShapeHandleHost& Host, FShapeHandleState& State, const FShapeHandleFrame& Frame)
+    namespace
     {
-        const FMatrix4 ViewProj = Frame.Projection * Frame.ViewMatrix;
-
-        // Frame gizmo first, so it owns the cursor before the resize dots or picking see it.
-        bool bGizmoOwnsInput = false;
-        if (Frame.bHasGizmoTarget)
+        // True while the gizmo has the mouse.
+        bool TickShapeGizmo(IShapeHandleHost& Host, FShapeHandleState& State, const FShapeHandleFrame& Frame)
         {
-            ImGuizmo::SetDrawlist(ImGui::GetWindowDrawList());
-            ImGuizmo::SetRect(Frame.ViewportOrigin.x, Frame.ViewportOrigin.y, Frame.ViewportSize.x, Frame.ViewportSize.y);
-
-            FMatrix4 Matrix = Host.GetGizmoMatrix();
-
-            const bool bGizmoInert = Frame.bSuppressClicks && !ImGuizmo::IsUsing();
-            if (bGizmoInert)
+            if (!Frame.bHasGizmoTarget)
             {
-                ImGuizmo::Enable(false);
-            }
-
-            ImGuizmo::Manipulate(Math::ValuePtr(Frame.ViewMatrix), Math::ValuePtr(Frame.Projection),
-                Frame.GizmoOp, ImGuizmo::LOCAL, Math::ValuePtr(Matrix));
-
-            if (bGizmoInert)
-            {
-                ImGuizmo::Enable(true);
-            }
-
-            if (ImGuizmo::IsUsing())
-            {
-                if (!State.bGizmoTransactionOpen)
+                State.Gizmo.Reset();
+                if (State.bGizmoTransactionOpen)
                 {
-                    Host.BeginShapeTransaction(Frame.GizmoOp == ImGuizmo::ROTATE
-                        ? Host.GetRotateTransactionName() : Host.GetMoveTransactionName());
-                    State.bGizmoTransactionOpen = true;
+                    State.bGizmoTransactionOpen = false;
+                    Host.EndShapeTransaction();
                 }
-
-                Host.ApplyGizmoMatrix(Matrix);
+                return false;
             }
-            else if (State.bGizmoTransactionOpen)
+
+            FTransformGizmo& Gizmo = State.Gizmo;
+            const FGizmoSettings Settings{ .Operation = Frame.GizmoOperation, .Space = EGizmoSpace::Local };
+            switch (Gizmo.Update(Frame.View, Host.GetGizmoPose(), Settings, !Frame.bSuppressClicks))
             {
+            case EGizmoPhase::Began:
+                Host.BeginShapeTransaction(Frame.GizmoOperation == EGizmoOperation::Rotate
+                    ? Host.GetRotateTransactionName() : Host.GetMoveTransactionName());
+                State.bGizmoTransactionOpen = true;
+                break;
+
+            case EGizmoPhase::Dragged:
+                Host.ApplyGizmoPose(Gizmo.GetDelta().Applied());
+                break;
+
+            case EGizmoPhase::Ended:
                 State.bGizmoTransactionOpen = false;
                 Host.EndShapeTransaction();
+                break;
+
+            case EGizmoPhase::Canceled:
+                State.bGizmoTransactionOpen = false;
+                Host.ApplyGizmoPose(Gizmo.GetDelta().Start);
+                Host.CancelShapeTransaction();
+                break;
+
+            case EGizmoPhase::Idle:
+                break;
             }
-
-            bGizmoOwnsInput = ImGuizmo::IsUsing() || ImGuizmo::IsOver();
+            Gizmo.Draw(*ImGui::GetWindowDrawList(), Frame.View, Host.GetGizmoPose());
+            return Gizmo.OwnsMouse();
         }
+    }
 
+    void TickShapeHandles(IShapeHandleHost& Host, FShapeHandleState& State, const FShapeHandleFrame& Frame)
+    {
+        // Frame gizmo first, so it owns the cursor before the resize dots or picking see it.
+        const bool bGizmoOwnsInput = TickShapeGizmo(Host, State, Frame);
         if (bGizmoOwnsInput && State.ActiveHandle == EShapeHandle::None)
         {
             return;
@@ -74,7 +80,7 @@ namespace Lumina
         for (int32 i = 0; i < Handles.Num(); ++i)
         {
             ImVec2 Screen;
-            if (!ShapeHandles::ProjectToScreen(ViewProj, Frame.ViewportOrigin, Frame.ViewportSize, Handles[i].Position, Screen))
+            if (!Frame.View.WorldToScreen(Handles[i].Position, Screen))
             {
                 continue;
             }
@@ -117,10 +123,8 @@ namespace Lumina
                     }
 
                     FVector3 RayOrigin, RayDirection;
-                    if (ShapeHandles::BuildViewportRay(Frame.World, Frame.ViewportOrigin, Frame.ViewportSize, MousePos, RayOrigin, RayDirection))
-                    {
-                        Host.ApplyShapeHandleDrag(Handle, RayOrigin, RayDirection);
-                    }
+                    Frame.View.ScreenToRay(MousePos, RayOrigin, RayDirection);
+                    Host.ApplyShapeHandleDrag(Handle, RayOrigin, RayDirection);
                     break;
                 }
             }
@@ -147,10 +151,8 @@ namespace Lumina
             if (Drag.x * Drag.x + Drag.y * Drag.y <= 16.0f)
             {
                 FVector3 RayOrigin, RayDirection;
-                if (ShapeHandles::BuildViewportRay(Frame.World, Frame.ViewportOrigin, Frame.ViewportSize, MousePos, RayOrigin, RayDirection))
-                {
-                    Host.PickShapeAtRay(RayOrigin, RayDirection);
-                }
+                Frame.View.ScreenToRay(MousePos, RayOrigin, RayDirection);
+                Host.PickShapeAtRay(RayOrigin, RayDirection);
             }
         }
     }
@@ -330,28 +332,22 @@ namespace Lumina::ShapeHandles
         return true;
     }
 
-    bool ProjectToScreen(const FMatrix4& ViewProj, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize,
-                         const FVector3& WorldPosition, ImVec2& OutScreen)
-    {
-        const FVector4 Clip = ViewProj * FVector4(WorldPosition, 1.0f);
-        if (Clip.w <= 1e-6f)
-        {
-            return false;
-        }
-
-        const FVector3 Ndc = FVector3(Clip) / Clip.w;
-        OutScreen = ImVec2(ViewportOrigin.x + (Ndc.x * 0.5f + 0.5f) * ViewportSize.x,
-                           ViewportOrigin.y + (0.5f - Ndc.y * 0.5f) * ViewportSize.y);
-        return true;
-    }
-
     void CloseOpenDragTransaction(IShapeHandleHost& Host, FShapeHandleState& State)
     {
         if (State.bHandleTransactionOpen || State.bGizmoTransactionOpen)
         {
             State.bHandleTransactionOpen = false;
             State.bGizmoTransactionOpen = false;
+            State.Gizmo.Reset();
             Host.EndShapeTransaction();
+        }
+    }
+
+    void HandleGizmoHotkey(EGizmoOperation& InOutOperation, bool bViewportHovered)
+    {
+        if (bViewportHovered && ImGui::IsKeyPressed(ImGuiKey_Space))
+        {
+            InOutOperation = InOutOperation == EGizmoOperation::Translate ? EGizmoOperation::Rotate : EGizmoOperation::Translate;
         }
     }
 }

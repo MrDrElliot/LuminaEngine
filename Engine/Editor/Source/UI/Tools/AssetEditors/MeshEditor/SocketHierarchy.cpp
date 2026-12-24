@@ -630,7 +630,7 @@ namespace Lumina
         }
     }
 
-    void FSocketHierarchy::TickViewport(CWorld* World, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, ImGuizmo::OPERATION& GizmoOp,
+    void FSocketHierarchy::TickViewport(CWorld* World, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, EGizmoOperation& GizmoOperation,
                                         bool bViewportHovered, bool bSuppressClicks, float MarkerRadius)
     {
         PickRadius = MarkerRadius * 1.8f;
@@ -640,39 +640,28 @@ namespace Lumina
             return;
         }
 
-        if (bViewportHovered && ImGui::IsKeyPressed(ImGuiKey_Space))
-        {
-            GizmoOp = (GizmoOp == ImGuizmo::TRANSLATE) ? ImGuizmo::ROTATE : ImGuizmo::TRANSLATE;
-        }
-
-        FMatrix4 Projection = Camera->GetProjectionMatrix();
-        Projection[1][1] *= -1.0f;
-
-        if (bShowNames)
-        {
-            DrawLabels(Projection * Camera->GetViewMatrix(), ViewportOrigin, ViewportSize);
-        }
+        ShapeHandles::HandleGizmoHotkey(GizmoOperation, bViewportHovered);
 
         FShapeHandleFrame Frame;
-        Frame.World            = World;
-        Frame.ViewMatrix       = Camera->GetViewMatrix();
-        Frame.Projection       = Projection;
-        Frame.ViewportOrigin   = ViewportOrigin;
-        Frame.ViewportSize     = ViewportSize;
-        Frame.GizmoOp          = GizmoOp;
+        Frame.View.SetFromCamera(*Camera, ViewportOrigin, ViewportSize);
+        Frame.GizmoOperation   = GizmoOperation;
         Frame.bViewportHovered = bViewportHovered;
         Frame.bSuppressClicks  = bSuppressClicks;
         Frame.bHasGizmoTarget  = Find(SelectedSocket) != nullptr;
 
+        if (bShowNames)
+        {
+            DrawLabels(Frame.View.ViewProjection, ViewportOrigin, ViewportSize);
+        }
         TickShapeHandles(*this, HandleState, Frame);
     }
 
-    FMatrix4 FSocketHierarchy::GetGizmoMatrix()
+    FTransform FSocketHierarchy::GetGizmoPose()
     {
-        return SocketWorldMatrix(*Find(SelectedSocket));
+        return FTransform(SocketWorldMatrix(*Find(SelectedSocket)));
     }
 
-    void FSocketHierarchy::ApplyGizmoMatrix(const FMatrix4& Matrix)
+    void FSocketHierarchy::ApplyGizmoPose(const FTransform& Pose)
     {
         SMeshSocket* Socket = Find(SelectedSocket);
         const int32 BoneIndex = Socket != nullptr ? BoneOf(*Socket) : Constants::kIndexNone;
@@ -681,7 +670,7 @@ namespace Lumina
             return;
         }
 
-        Socket->RelativeTransform = FTransform(Math::Inverse(BoneWorldTransforms[BoneIndex]) * Matrix);
+        Socket->RelativeTransform = FTransform(Math::Inverse(BoneWorldTransforms[BoneIndex]) * Pose.GetMatrix());
         MarkEdited(SelectedSocket.Owner);
     }
 
@@ -699,6 +688,11 @@ namespace Lumina
     {
         // Only the offset moved, so the bones carrying sockets and both generations stay as they were.
         Transactions->CommitTransaction();
+    }
+
+    void FSocketHierarchy::CancelShapeTransaction()
+    {
+        Transactions->CancelTransaction();
     }
 
     void FSocketHierarchy::PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection)

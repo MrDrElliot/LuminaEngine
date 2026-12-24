@@ -114,19 +114,6 @@ namespace Lumina
         constexpr const char* SceneGraphName = "Scene Graph";
         constexpr const char* SystemsName = "Systems";
     
-        FVector3 SanitizeManipulationScale(FVector3 Scale)
-        {
-            constexpr float MinScale = 0.001f;
-            for (int i = 0; i < 3; ++i)
-            {
-                if (!std::isfinite(Scale[i]) || std::abs(Scale[i]) < MinScale)
-                {
-                    Scale[i] = Scale[i] < 0.0f ? -MinScale : MinScale;
-                }
-            }
-            return Scale;
-        }
-
         // A prefab child is edited in its prefab and a streamed entity in its level, so neither is changed here.
         bool IsLockedEntity(const ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
@@ -346,8 +333,6 @@ namespace Lumina
     FWorldEditorTool::FWorldEditorTool(IEditorToolContext* Context, CWorld* InWorld)
         : FSceneEditorTool(Context, "World Editor", InWorld)
     {
-        GuizmoOp = ImGuizmo::TRANSLATE;
-        GuizmoMode = ImGuizmo::WORLD;
     }
 
     void FWorldEditorTool::OnInitialize()
@@ -375,10 +360,10 @@ namespace Lumina
 
         
         const CWorldEditorSettings* Settings = GetDefault<CWorldEditorSettings>();
-        bGuizmoSnapEnabled  = Settings->bGizmoSnapEnabled;
-        GuizmoSnapTranslate = Settings->GizmoSnapTranslate;
-        GuizmoSnapRotate    = Settings->GizmoSnapRotate;
-        GuizmoSnapScale     = Settings->GizmoSnapScale;
+        GizmoSettings.bSnap = Settings->bGizmoSnapEnabled;
+        GizmoSettings.TranslateStep = Settings->GizmoSnapTranslate;
+        GizmoSettings.RotateStepDegrees = Settings->GizmoSnapRotate;
+        GizmoSettings.ScaleStep = Settings->GizmoSnapScale;
         CameraPreviewScale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
 
         RegisterEditorActions();
@@ -946,7 +931,7 @@ namespace Lumina
         // Game focus hands Escape to the game, which Shift+Escape stops from OnEvent instead.
         RegisterAction({"Stop Play / Simulate", "Play", "End Play or Simulate",
             FInputChord{ImGuiKey_Escape}, [this] { bStopPlayRequested = true; },
-            [this] { return HasSimulatingWorld() && !FInputViewportRegistry::Get().IsGameInputFocused(); }});
+            [this] { return HasSimulatingWorld() && !FInputViewportRegistry::Get().IsGameInputFocused() && !GizmoDrag.IsOpen(); }});
     }
 
     void FWorldEditorTool::RegisterEditorModes()
@@ -1090,18 +1075,6 @@ namespace Lumina
         World->GetEditorDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
     }
 
-    FModeGizmoSettings FWorldEditorTool::GetModeGizmoSettings() const
-    {
-        FModeGizmoSettings Settings;
-        Settings.Operation = GuizmoOp;
-        Settings.Space = GuizmoMode;
-        Settings.bSnap = bGuizmoSnapEnabled;
-        Settings.SnapTranslate = GuizmoSnapTranslate;
-        Settings.SnapRotate = GuizmoSnapRotate;
-        Settings.SnapScale = GuizmoSnapScale;
-        return Settings;
-    }
-
     const TVector<FEditorAction>* FWorldEditorTool::GetModeActions() const
     {
         const IWorldEditorMode* Mode = GetActiveMode();
@@ -1151,16 +1124,14 @@ namespace Lumina
 
     void FWorldEditorTool::EndGizmoDrag()
     {
-        if (!bImGuizmoUsedOnce)
-        {
-            return;
-        }
         FSceneEditorTool::EndGizmoDrag();
-        GizmoDragView = -1;
-
-        // A vertex snap belongs to one drag, so the next drag picks its anchor afresh.
-        bVertexSnapAnchorValid = false;
-        bVertexSnapApplied     = false;
+        for (FViewportPaneState& Pane : ViewportPanes)
+        {
+            if (Pane.Gizmo.IsDragging())
+            {
+                Pane.Gizmo.Reset();
+            }
+        }
     }
 
     void FWorldEditorTool::SetActiveMode(int32 NewIndex)
@@ -1169,10 +1140,7 @@ namespace Lumina
         NewIndex = Math::Clamp(NewIndex, 0, EditorModes.Num() - 1);
         if (NewIndex == ActiveModeIndex) return;
 
-        // bImGuizmoUsedOnce sticks true otherwise and blocks clicks after switching back.
         EndGizmoDrag();
-        bVertexSnapAnchorValid = false;
-        bVertexSnapApplied     = false;
         SelectionBox.bActive   = false;
 
         ExitActiveMode();
@@ -1245,7 +1213,8 @@ namespace Lumina
             "Marquee-drag in the viewport for area selection. Esc clears.");
         DrawHelpTextRow("Gizmo",
             "W/E/R = Translate/Rotate/Scale. Spacebar cycles. X toggles World/Local space. "
-            "Hold Ctrl during a translate drag for vertex-snap to nearest unselected mesh vertex.");
+            "Hold Ctrl during a translate drag for vertex-snap to nearest unselected mesh vertex. "
+            "Escape or right-click during a drag puts everything back.");
         DrawHelpTextRow("Snap",
             "Snap settings (translate/rotate/scale step) live under the snap popup in the viewport toolbar.");
         DrawHelpTextRow("Camera",
@@ -1519,418 +1488,110 @@ namespace Lumina
         }
     }
 
-    bool FWorldEditorTool::DrawSelectionGizmo(const FGizmoView& View, ECS::FEntity PivotEntity, bool bAltGrabsGizmo)
+    EGizmoPhase FWorldEditorTool::TickViewGizmo(FTransformGizmo& ViewGizmo, const FVisualizerView& View, bool bEnabled, const FVector3& CameraRide)
     {
-        auto SelectionView = World->GetEntityRegistry().View<FSelectedInEditorComponent, STransformComponent>();
-
-        FMatrix4 ViewMatrix = View.Volume.GetViewMatrix();
-        FMatrix4 ProjectionMatrix = View.Volume.GetProjectionMatrix();
-        // Camera projection bakes Vulkan +Y-down NDC; ImGuizmo expects GL convention.
-        ProjectionMatrix[1][1] *= -1.0f;
-
-        const ImVec2 ViewportOrigin = View.Origin;
-        const ImVec2 ViewportSize = View.Size;
-        const bool bCameraOwnsInput = View.bInputBlocked;
-        bool bOwnsMouse = false;
-
-        ImGuizmo::SetDrawlist(ImGui::GetCurrentWindow()->DrawList);
-        ImGuizmo::SetRect(ViewportOrigin.x, ViewportOrigin.y, ViewportSize.x, ViewportSize.y);
-        ImGuizmo::SetOrthographic(View.Volume.IsOrthographic());
-
-        // The main view keeps ImGuizmo's default id, which the overlay's later IsUsing checks read.
-        if (View.Id != MainGizmoView)
+        // The anchor is shared, so only the dragging view may touch it, or the hovered one while nothing is dragged.
+        const bool bOwnsAnchor = ViewGizmo.IsDragging() || (!GizmoDrag.IsOpen() && ImGui::IsWindowHovered());
+        const bool bSnapping = bOwnsAnchor && ImGui::GetIO().KeyCtrl && !bCtrlConsumedByChord && !World->IsGameWorld()
+                            && GizmoSettings.Operation == EGizmoOperation::Translate && GizmoSettings.Space == EGizmoSpace::World;
+        if (bOwnsAnchor)
         {
-            ImGuizmo::PushID(View.Id);
+            bVertexSnapApplied = false;
+            bVertexSnapAnchorValid = bVertexSnapAnchorValid && bSnapping && ViewGizmo.IsDragging();
         }
 
-
-        // Padded AABB so the gizmo stays visible when the pivot is just outside the frustum but handles aren't.
-        const FVector3 PivotWorld = World->GetEntityTransform(PivotEntity).GetLocation();
-        const SAABB PivotBounds(PivotWorld - FVector3(1.0f), PivotWorld + FVector3(1.0f));
-        const bool bPivotVisible = View.Volume.GetFrustum().IsInside(PivotBounds);
-
-        // Mid-drag stays drawn so ImGuizmo's release fires; otherwise bImGuizmoUsedOnce sticks and IsOver() blocks clicks.
-        if (bPivotVisible || (bImGuizmoUsedOnce && GizmoDragView == View.Id))
+        // Follows the cursor until a drag starts, which then keeps the vertex it was over.
+        const ECS::FEntity Pivot = GetLastSelectedEntity();
+        if (bSnapping && !bVertexSnapAnchorValid && World->IsValidEntity(Pivot))
         {
-            FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
-
-            float* SnapValues = nullptr;
-            float SnapArray[3] = {};
-
-            if (bGuizmoSnapEnabled)
+            const SStaticMeshComponent* Mesh = World->GetEntityRegistry().TryGet<ECS::Read<SStaticMeshComponent>>(Pivot);
+            if (Mesh != nullptr && Mesh->StaticMesh)
             {
-                switch (GuizmoOp)
-                {
-                case ImGuizmo::TRANSLATE:
-                    SnapArray[0] = GuizmoSnapTranslate;
-                    SnapArray[1] = GuizmoSnapTranslate;
-                    SnapArray[2] = GuizmoSnapTranslate;
-                    SnapValues = SnapArray;
-                    break;
-
-                case ImGuizmo::ROTATE:
-                    SnapArray[0] = GuizmoSnapRotate;
-                    SnapArray[1] = GuizmoSnapRotate;
-                    SnapArray[2] = GuizmoSnapRotate;
-                    SnapValues = SnapArray;
-                    break;
-
-                case ImGuizmo::SCALE:
-                    SnapArray[0] = GuizmoSnapScale;
-                    SnapArray[1] = GuizmoSnapScale;
-                    SnapArray[2] = GuizmoSnapScale;
-                    SnapValues = SnapArray;
-                    break;
-
-                // The editor only ever cycles between the three whole-transform modes.
-                default:
-                    break;
-                }
-            }
-
-            FMatrix4 PreManipulateMatrix = EntityMatrix;
-            
-            const bool bCtrlHeld = ImGui::GetIO().KeyCtrl;
-            const bool bVertexSnapArmed = bCtrlHeld
-                                       && !bCtrlConsumedByChord
-                                       && GuizmoOp == ImGuizmo::TRANSLATE
-                                       && GuizmoMode == ImGuizmo::WORLD
-                                       && !World->IsGameWorld();
-
-            if (!bVertexSnapArmed)
-            {
-                bVertexSnapAnchorValid = false;
-            }
-            const FMatrix4 SnapViewProj = ProjectionMatrix * ViewMatrix;
-            FVector3 PreviewAnchorLocal(0.0f);
-            FVector3 PreviewAnchorWorld(0.0f);
-            bool bPreviewAnchorValid = false;
-            if (bVertexSnapArmed)
-            {
-                const SStaticMeshComponent* PivotMC = World->GetEntityRegistry().TryGet<ECS::Read<SStaticMeshComponent>>(PivotEntity);
-                if (PivotMC && PivotMC->StaticMesh)
-                {
-                    const ImVec2 MP = ImGui::GetMousePos();
-                    const ImVec2 MouseInViewport(MP.x - ViewportOrigin.x, MP.y - ViewportOrigin.y);
-                    bPreviewAnchorValid = WorldEditorToolInternal::FindClosestVertexToScreenPoint(
-                        *PivotMC->StaticMesh.Get(), PreManipulateMatrix, SnapViewProj,
-                        ViewportSize, MouseInViewport, FLT_MAX,
-                        PreviewAnchorLocal, PreviewAnchorWorld);
-                }
-            }
-
-            // Never applied mid-drag, since clearing the using state without a release strands the transaction.
-            const bool bGizmoInert = bCameraOwnsInput && !bImGuizmoUsedOnce && !bAltGrabsGizmo;
-            if (bGizmoInert)
-            {
-                ImGuizmo::Enable(false);
-            }
-
-            // The camera's ride so far, which the follow below put into the cursor ray and the drag must not count again.
-            const FVector3 NoFollowOffset(0.0f);
-            ImGuizmo::SetTranslationOffset(View.Id == MainGizmoView ? &GizmoFollowOffset.x : &NoFollowOffset.x);
-
-            FMatrix4 GizmoDeltaMatrix(1.0f);
-            ImGuizmo::Manipulate(Math::ValuePtr(ViewMatrix), Math::ValuePtr(ProjectionMatrix),
-                GuizmoOp, GuizmoMode, Math::ValuePtr(EntityMatrix), Math::ValuePtr(GizmoDeltaMatrix), SnapValues);
-
-            if (bGizmoInert)
-            {
-                ImGuizmo::Enable(true);
-            }
-            bOwnsMouse = ImGuizmo::IsOver() || ImGuizmo::IsUsing();
-            if (View.Id == MainGizmoView)
-            {
-                GetCameraState().bGizmoHovered = ImGuizmo::IsOver();
-            }
-
-            if (ImGuizmo::IsUsing())
-            {
-                if (!bImGuizmoUsedOnce)
-                {
-                    TVector<ECS::FEntity> Dragged;
-                    Dragged.Reserve(SelectionView.Num());
-                    for (ECS::FEntity Selected : SelectionView)
-                    {
-                        Dragged.Add(Selected);
-                    }
-                    BeginGizmoDrag(Dragged);
-                    GizmoDragView = View.Id;
-
-                    GizmoFollowOffset = FVector3(0.0f);
-                    // Click landed on the gizmo, not empty space, kill the marquee armed by IsMouseClicked.
-                    SelectionBox.bActive = false;
-                }
-                
-                const FMatrix4& DeltaMatrix = GizmoDeltaMatrix;
-
-                FVector3 DeltaTranslation, DeltaScale, DeltaSkew;
-                FQuat DeltaRotation;
-                FVector4 DeltaPerspective;
-                Math::Decompose(DeltaMatrix, DeltaScale, DeltaRotation, DeltaTranslation, DeltaSkew, DeltaPerspective);
-
-                // Override DeltaTranslation to align the anchor vertex to the closest non-selected vertex.
-                bVertexSnapApplied = false;
-                if (bVertexSnapArmed)
-                {
-                    // Lock in the preview anchor on first armed frame of the drag.
-                    if (!bVertexSnapAnchorValid && bPreviewAnchorValid)
-                    {
-                        VertexSnapAnchorLocal  = PreviewAnchorLocal;
-                        bVertexSnapAnchorValid = true;
-                    }
-
-                    if (bVertexSnapAnchorValid)
-                    {
-                        ECS::FRegistry& Registry = World->GetEntityRegistry();
-                        const FVector3 AnchorPreWorld = FVector3(PreManipulateMatrix * FVector4(VertexSnapAnchorLocal, 1.0f));
-                        const FVector3 AnchorCandidateWorld = AnchorPreWorld + DeltaTranslation;
-
-                        ImVec2 AnchorScreen;
-                        if (WorldEditorToolInternal::ProjectPointToScreen(AnchorCandidateWorld, SnapViewProj, ViewportSize, AnchorScreen))
-                        {
-                            float BestDistSq = VertexSnapPixelRadius * VertexSnapPixelRadius;
-                            FVector3 BestTargetWorld(0.0f);
-                            bool bFoundTarget = false;
-
-                            Registry.View<ECS::Read<SStaticMeshComponent>, ECS::Read<SGlobalTransformComponent>>().ForEach(
-                                [&](ECS::FEntity Entity, const SStaticMeshComponent& MeshComp, const SGlobalTransformComponent& Global)
-                            {
-                                if (Entity == EditorEntity || !MeshComp.StaticMesh)
-                                {
-                                    return;
-                                }
-                                if (Registry.HasAll<FSelectedInEditorComponent>(Entity))
-                                {
-                                    return;
-                                }
-
-                                FVector3 LP, WP;
-                                if (!WorldEditorToolInternal::FindClosestVertexToScreenPoint(*MeshComp.StaticMesh.Get(),
-                                                                    Global.GetMatrix(), SnapViewProj,
-                                                                    ViewportSize, AnchorScreen,
-                                                                    VertexSnapPixelRadius, LP, WP))
-                                {
-                                    return;
-                                }
-                                ImVec2 HitScreen;
-                                if (!WorldEditorToolInternal::ProjectPointToScreen(WP, SnapViewProj, ViewportSize, HitScreen)) return;
-                                const float dx = HitScreen.x - AnchorScreen.x;
-                                const float dy = HitScreen.y - AnchorScreen.y;
-                                const float DistSq = dx * dx + dy * dy;
-                                if (DistSq < BestDistSq)
-                                {
-                                    BestDistSq      = DistSq;
-                                    BestTargetWorld = WP;
-                                    bFoundTarget    = true;
-                                }
-                            });
-
-                            if (bFoundTarget)
-                            {
-                                DeltaTranslation       = BestTargetWorld - AnchorPreWorld;
-                                bVertexSnapApplied     = true;
-                                VertexSnapTargetWorld  = BestTargetWorld;
-                                VertexSnapAnchorWorld  = BestTargetWorld;
-                            }
-                            else
-                            {
-                                VertexSnapAnchorWorld = AnchorCandidateWorld;
-                            }
-                        }
-                    }
-                }
-                else
-                {
-                    bVertexSnapAnchorValid = false;
-                }
-
-                if (GuizmoMode == ImGuizmo::LOCAL)
-                {
-                    FMatrix4 LocalDeltaMatrix = Math::Inverse(PreManipulateMatrix) * EntityMatrix;
-
-                    FVector3 LocalDeltaTrans, LocalDeltaScaleVec, LocalDeltaSkew;
-                    FQuat LocalDeltaRot;
-                    FVector4 LocalDeltaPersp;
-                    const bool bLocalDeltaValid = Math::Decompose(
-                        LocalDeltaMatrix, LocalDeltaScaleVec, LocalDeltaRot, LocalDeltaTrans, LocalDeltaSkew, LocalDeltaPersp);
-
-                    SelectionView.ForEach([&](ECS::FEntity, STransformComponent& Transform)
-                    {
-                        if (!bLocalDeltaValid)
-                        {
-                            return;
-                        }
-
-                        switch (GuizmoOp)
-                        {
-                            case ImGuizmo::TRANSLATE:
-                            {
-                                // Delta is in entity-local axes; rotate into parent space before adding.
-                                FVector3 ParentSpaceDelta = Transform.GetRotation() * LocalDeltaTrans;
-                                Transform.SetLocation(Transform.GetLocation() + ParentSpaceDelta);
-                                break;
-                            }
-
-                            case ImGuizmo::ROTATE:
-                            {
-                                Transform.SetRotation(Math::Normalize(Transform.GetRotation() * LocalDeltaRot));
-                                break;
-                            }
-
-                            case ImGuizmo::SCALE:
-                            {
-                                Transform.SetScale(WorldEditorToolInternal::SanitizeManipulationScale(Transform.GetScale() * LocalDeltaScaleVec));
-                                break;
-                            }
-
-                        // The editor only ever cycles between the three whole-transform modes.
-                        default:
-                            break;
-                        }
-                    });
-                }
-                else
-                {
-                    FVector3 PivotPosition = World->GetEntityTransform(PivotEntity).GetLocation();
-
-                    SelectionView.ForEach([&](ECS::FEntity Entity, STransformComponent& Transform)
-                    {
-                        const FTransform CurrentWorld = World->GetEntityTransform(Entity);
-                        FTransform DesiredWorld = CurrentWorld;
-
-                        switch (GuizmoOp)
-                        {
-                            case ImGuizmo::TRANSLATE:
-                            {
-                                DesiredWorld.SetLocation(CurrentWorld.GetLocation() + DeltaTranslation);
-                                break;
-                            }
-
-                            case ImGuizmo::ROTATE:
-                            {
-                                const FVector3 OffsetFromPivot = CurrentWorld.GetLocation() - PivotPosition;
-                                DesiredWorld.SetLocation(PivotPosition + DeltaRotation * OffsetFromPivot);
-                                DesiredWorld.SetRotation(Math::Normalize(DeltaRotation * CurrentWorld.GetRotation()));
-                                break;
-                            }
-
-                            case ImGuizmo::SCALE:
-                            {
-                                const FVector3 CurrentWorldScale = CurrentWorld.GetScale();
-                                FVector3 ClampedDeltaScale       = DeltaScale;
-                                constexpr float MinScale          = 0.001f;
-                                for (int Axis = 0; Axis < 3; ++Axis)
-                                {
-                                    const float Target = CurrentWorldScale[Axis] * DeltaScale[Axis];
-                                    if (!std::isfinite(Target) || Math::Abs(Target) < MinScale)
-                                    {
-                                        const float SignedMin = (Target < 0.0f) ? -MinScale : MinScale;
-                                        ClampedDeltaScale[Axis] = (Math::Abs(CurrentWorldScale[Axis]) > 1e-8f)
-                                                                ? SignedMin / CurrentWorldScale[Axis]
-                                                                : 1.0f;
-                                    }
-                                }
-
-                                const FVector3 OffsetFromPivot = CurrentWorld.GetLocation() - PivotPosition;
-                                DesiredWorld.SetLocation(PivotPosition + OffsetFromPivot * ClampedDeltaScale);
-                                DesiredWorld.SetScale(CurrentWorldScale * ClampedDeltaScale);
-                                break;
-                            }
-
-                        // The editor only ever cycles between the three whole-transform modes.
-                        default:
-                            break;
-                        }
-
-                        const FTransform Local = ECS::Utils::WorldToLocal(World->GetEntityRegistry(), Entity, DesiredWorld);
-
-                        Transform.SetLocation(Local.GetLocation());
-                        Transform.SetRotation(Local.GetRotation());
-                        Transform.SetScale(WorldEditorToolInternal::SanitizeManipulationScale(Local.GetScale()));
-                    });
-                }
-
-                // Shift keeps the camera with the moved selection, so a long drag never leaves the view.
-                if (View.Id == MainGizmoView && GuizmoOp == ImGuizmo::TRANSLATE && ImGui::GetIO().KeyShift)
-                {
-                    const FVector3 PivotDelta = GuizmoMode == ImGuizmo::LOCAL
-                        ? FVector3(EntityMatrix[3]) - FVector3(PreManipulateMatrix[3])
-                        : DeltaTranslation;
-                    MoveEditorCameraBy(PivotDelta);
-                    GizmoFollowOffset += PivotDelta;
-                }
-            }
-            else if (GizmoDragView == View.Id)
-            {
-                EndGizmoDrag();
-            }
-
-            // A hint banner and anchor marker, with the locked target drawn while snapping.
-            if (bVertexSnapArmed)
-            {
-                ImDrawList* DL = ImGui::GetCurrentWindow()->DrawList;
-
-                const ImU32 ArmedCol = IM_COL32(120, 200, 255, 255);
-                const ImU32 SnapCol  = IM_COL32(255, 220,   0, 255);
-
-                const ImVec2 BannerPos(ViewportOrigin.x + 8.0f, ViewportOrigin.y + 8.0f);
-                const char* Label = bVertexSnapApplied ? "VERTEX SNAP" : "VERTEX SNAP (armed)";
-                const ImVec2 TextSize = ImGui::CalcTextSize(Label);
-                DL->AddRectFilled(BannerPos,
-                    ImVec2(BannerPos.x + TextSize.x + 12.0f, BannerPos.y + TextSize.y + 6.0f),
-                    IM_COL32(0, 0, 0, 160), 3.0f);
-                DL->AddText(ImVec2(BannerPos.x + 6.0f, BannerPos.y + 3.0f),
-                    bVertexSnapApplied ? SnapCol : ArmedCol, Label);
-
-                // Live anchor marker.
-                FVector3 AnchorWorld(0.0f);
-                bool bHaveAnchor = false;
-                if (bVertexSnapAnchorValid)
-                {
-                    AnchorWorld = bVertexSnapApplied
-                        ? VertexSnapAnchorWorld
-                        : FVector3(World->GetEntityTransform(PivotEntity).GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f));
-                    bHaveAnchor = true;
-                }
-                else if (bPreviewAnchorValid)
-                {
-                    AnchorWorld = PreviewAnchorWorld;
-                    bHaveAnchor = true;
-                }
-
-                if (bHaveAnchor)
-                {
-                    ImVec2 S;
-                    if (WorldEditorToolInternal::ProjectPointToScreen(AnchorWorld, SnapViewProj, ViewportSize, S))
-                    {
-                        const ImVec2 P(S.x + ViewportOrigin.x, S.y + ViewportOrigin.y);
-                        const ImU32 C = bVertexSnapApplied ? SnapCol : ArmedCol;
-                        DL->AddRectFilled(ImVec2(P.x - 3, P.y - 3), ImVec2(P.x + 3, P.y + 3), C);
-                        DL->AddRect(ImVec2(P.x - 7, P.y - 7), ImVec2(P.x + 7, P.y + 7), C, 0.0f, 2.0f, 0);
-                    }
-                }
-
-                // Snap-target marker.
-                if (bVertexSnapApplied)
-                {
-                    ImVec2 T;
-                    if (WorldEditorToolInternal::ProjectPointToScreen(VertexSnapTargetWorld, SnapViewProj, ViewportSize, T))
-                    {
-                        const ImVec2 P(T.x + ViewportOrigin.x, T.y + ViewportOrigin.y);
-                        DL->AddCircleFilled(P, 5.0f, SnapCol);
-                        DL->AddCircle(P, 10.0f, SnapCol, 0, 2.0f);
-                    }
-                }
+                const ImVec2 Mouse = ImGui::GetMousePos();
+                FVector3 AnchorWorld;
+                bVertexSnapAnchorValid = WorldEditorToolInternal::FindClosestVertexToScreenPoint(
+                    *Mesh->StaticMesh.Get(), World->GetEntityTransform(Pivot).GetMatrix(), View.ViewProjection, View.Size,
+                    ImVec2(Mouse.x - View.Origin.x, Mouse.y - View.Origin.y), FLT_MAX, VertexSnapAnchorLocal, AnchorWorld);
             }
         }
 
-
-        if (View.Id != MainGizmoView)
+        const EGizmoPhase Phase = TickSelectionGizmo(ViewGizmo, View, bEnabled, CameraRide, [&](FGizmoDelta& Delta)
         {
-            ImGuizmo::PopID();
+            if (bSnapping && bVertexSnapAnchorValid)
+            {
+                SnapGizmoToVertex(View, Delta);
+            }
+        });
+
+        if (bSnapping)
+        {
+            DrawVertexSnapGuides(View);
         }
-        return bOwnsMouse;
+        return Phase;
+    }
+
+    void FWorldEditorTool::SnapGizmoToVertex(const FVisualizerView& View, FGizmoDelta& Delta)
+    {
+        const FVector3 AnchorStart = FVector3(Delta.Start.GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f));
+        ImVec2 AnchorScreen;
+        if (!WorldEditorToolInternal::ProjectPointToScreen(AnchorStart + Delta.Translation, View.ViewProjection, View.Size, AnchorScreen))
+        {
+            return;
+        }
+
+        const ECS::FRegistry& Registry = World->GetEntityRegistry();
+        float BestDistance = VertexSnapPixelRadius;
+        World->GetEntityRegistry().View<ECS::Read<SStaticMeshComponent>, ECS::Read<SGlobalTransformComponent>>().ForEach(
+            [&](ECS::FEntity Entity, const SStaticMeshComponent& Mesh, const SGlobalTransformComponent& Global)
+        {
+            if (Entity == EditorEntity || !Mesh.StaticMesh || Registry.HasAll<FSelectedInEditorComponent>(Entity))
+            {
+                return;
+            }
+
+            FVector3 Local, Vertex;
+            ImVec2 Screen;
+            if (WorldEditorToolInternal::FindClosestVertexToScreenPoint(*Mesh.StaticMesh.Get(), Global.GetMatrix(), View.ViewProjection,
+                    View.Size, AnchorScreen, BestDistance, Local, Vertex)
+                && WorldEditorToolInternal::ProjectPointToScreen(Vertex, View.ViewProjection, View.Size, Screen))
+            {
+                BestDistance = Math::Length(FVector2(Screen.x - AnchorScreen.x, Screen.y - AnchorScreen.y));
+                VertexSnapTargetWorld = Vertex;
+                bVertexSnapApplied = true;
+            }
+        });
+
+        if (bVertexSnapApplied)
+        {
+            Delta.Translation = VertexSnapTargetWorld - AnchorStart;
+        }
+    }
+
+    void FWorldEditorTool::DrawVertexSnapGuides(const FVisualizerView& View)
+    {
+        ImDrawList* DrawList = ImGui::GetWindowDrawList();
+        const ImU32 Color = bVertexSnapApplied ? IM_COL32(255, 220, 0, 255) : IM_COL32(120, 200, 255, 255);
+
+        const char* Label = bVertexSnapApplied ? "VERTEX SNAP" : "VERTEX SNAP (armed)";
+        const ImVec2 TextSize = ImGui::CalcTextSize(Label);
+        const ImVec2 Banner(View.Origin.x + 8.0f, View.Origin.y + 8.0f);
+        DrawList->AddRectFilled(Banner, ImVec2(Banner.x + TextSize.x + 12.0f, Banner.y + TextSize.y + 6.0f), IM_COL32(0, 0, 0, 160), 3.0f);
+        DrawList->AddText(ImVec2(Banner.x + 6.0f, Banner.y + 3.0f), Color, Label);
+
+        ImVec2 Anchor;
+        if (bVertexSnapAnchorValid
+            && View.WorldToScreen(FVector3(World->GetEntityTransform(GetLastSelectedEntity()).GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f)), Anchor))
+        {
+            DrawList->AddRectFilled(ImVec2(Anchor.x - 3, Anchor.y - 3), ImVec2(Anchor.x + 3, Anchor.y + 3), Color);
+            DrawList->AddRect(ImVec2(Anchor.x - 7, Anchor.y - 7), ImVec2(Anchor.x + 7, Anchor.y + 7), Color, 0.0f, 2.0f, 0);
+        }
+
+        ImVec2 Target;
+        if (bVertexSnapApplied && View.WorldToScreen(VertexSnapTargetWorld, Target))
+        {
+            DrawList->AddCircleFilled(Target, 5.0f, Color);
+            DrawList->AddCircle(Target, 10.0f, Color, 0, 2.0f);
+        }
     }
 
     void FWorldEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
@@ -1941,20 +1602,17 @@ namespace Lumina
         // It needs only the world's net state, so it draws before the editor-only gizmo gate below.
         if (!HasEditorCameraControl() || bGameViewMode)
         {
+            // Only this view's own, since a pane may be dragging while the main view plays.
+            if (Gizmo.IsDragging())
+            {
+                EndGizmoDrag();
+            }
             return;
         }
         
         SCameraComponent& CameraComponent = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
 
-        FMatrix4 ViewMatrix = CameraComponent.GetViewMatrix();
-        FMatrix4 ProjectionMatrix = CameraComponent.GetProjectionMatrix();
-        // Camera projection bakes Vulkan +Y-down NDC; ImGuizmo expects GL convention.
-        ProjectionMatrix[1][1] *= -1.0f;
-
         const ImVec2 ViewportOrigin = ViewportScreenMin;
-
-        ImGuizmo::SetDrawlist(ImGui::GetCurrentWindow()->DrawList);
-        ImGuizmo::SetRect(ViewportOrigin.x, ViewportOrigin.y, ViewportSize.x, ViewportSize.y);
 
         const bool bDropHovering = DrawViewportDropTarget();
 
@@ -1975,31 +1633,32 @@ namespace Lumina
 
         const bool bAltGrabsGizmo = HandleAltDragCopy(bModeOwnsInput);
 
-        auto SelectionView = World->GetEntityRegistry().View<FSelectedInEditorComponent, STransformComponent>();
-
-        const ECS::FEntity PivotEntityForGizmo = GetLastSelectedEntity();
-        const bool bGizmoTargetValid = SelectionView.Num() && World->GetEntityRegistry().IsValid(PivotEntityForGizmo);
-
-        // ImGuizmo never sees the release, so end the transaction and reset or clicks stay blocked.
-        if (!bGizmoTargetValid)
+        FVisualizerView View;
+        View.SetFromCamera(CameraComponent, ViewportOrigin, ViewportSize);
+        if (!bModeOwnsInput)
         {
-            EndGizmoDrag();
-        }
+            const ECS::FEntity Pivot = GetLastSelectedEntity();
+            const bool bHasPivot = World->IsValidEntity(Pivot);
+            const FVector3 PivotBefore = bHasPivot ? World->GetEntityLocation(Pivot) : FVector3(0.0f);
+            const EGizmoPhase Phase = TickViewGizmo(Gizmo, View, bAltGrabsGizmo || !bCameraOwnsInput, GizmoCameraRide);
+            GetCameraState().bGizmoHovered = Gizmo.OwnsMouse();
 
-        if (bGizmoTargetValid && !bModeOwnsInput)
-        {
-            FGizmoView GizmoView;
-            GizmoView.Volume        = CameraComponent.GetViewVolume();
-            GizmoView.Origin        = ViewportOrigin;
-            GizmoView.Size          = ViewportSize;
-            GizmoView.Id            = MainGizmoView;
-            GizmoView.bInputBlocked = bCameraOwnsInput;
-            DrawSelectionGizmo(GizmoView, PivotEntityForGizmo, bAltGrabsGizmo);
+            // Shift keeps the camera with the moved selection, so a long drag never leaves the view.
+            if (Phase == EGizmoPhase::Began)
+            {
+                GizmoCameraRide = FVector3(0.0f);
+            }
+            else if (Phase == EGizmoPhase::Dragged && Gizmo.GetDelta().Operation == EGizmoOperation::Translate && ImGui::GetIO().KeyShift)
+            {
+                const FVector3 Carried = World->GetEntityLocation(Pivot) - PivotBefore;
+                MoveEditorCameraBy(Carried);
+                GizmoCameraRide += Carried;
+            }
         }
 
         // After the gizmo, which owns the mouse first whenever it is hovered or being dragged.
         DrawComponentVisualizerOverlay(ViewportOrigin, ViewportSize, CameraComponent,
-            !bModeOwnsInput && !bCameraOwnsInput && !bCameraPreviewMouseOver && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing());
+            !bModeOwnsInput && !bCameraOwnsInput && !bCameraPreviewMouseOver && !Gizmo.OwnsMouse());
 
         // Drops any armed marquee, so releasing cannot commit a box selection nobody asked for.
         if (bCameraOwnsInput || AreVisualizersCapturingInput())
@@ -2032,8 +1691,6 @@ namespace Lumina
             // Publish the cursor so the renderer copies just the window around it.
             World->GetRenderer()->SetPickerCursor(TexX, TexY, true);
 
-            bool bOverImGuizmo = bImGuizmoUsedOnce ? ImGuizmo::IsOver() : false;
-
             // Intercepted here so the click assigns the reference instead of selecting.
             if (PickCtx.Broker->IsRequested())
             {
@@ -2061,8 +1718,8 @@ namespace Lumina
                 // A right release short enough to be a tap rather than a camera look opens the context menu.
                 bool bRightWasShortClick = RightDragDistance < 15.0f;
 
-                // A right click is never a gizmo interaction, and the gizmo sits over the entity being asked about.
-                if (ImGui::IsMouseReleased(ImGuiMouseButton_Right))
+                // Works over the gizmo, which covers the entity being asked about, unless this click just canceled a drag.
+                if (ImGui::IsMouseReleased(ImGuiMouseButton_Right) && !Gizmo.IsAwaitingRelease())
                 {
                     if (bRightWasShortClick)
                     {
@@ -2088,8 +1745,8 @@ namespace Lumina
                 }
             }
 
-            // Unlike the context menu this DOES yield to the gizmo, which owns the pointer over a handle.
-            if (!PickCtx.Broker->IsRequested() && !bOverImGuizmo)
+            // Unlike the context menu this does yield to the gizmo, which owns the pointer over a handle.
+            if (!PickCtx.Broker->IsRequested() && !Gizmo.OwnsMouse())
             {
                 ImVec2 LeftDragDelta = ImGui::GetMouseDragDelta(ImGuiMouseButton_Left);
                 float LeftDragDistance = sqrtf(LeftDragDelta.x * LeftDragDelta.x + LeftDragDelta.y * LeftDragDelta.y);
@@ -2149,7 +1806,6 @@ namespace Lumina
                     {
                         const ImVec2 RectMin(Math::Min(Start.x, End.x), Math::Min(Start.y, End.y));
                         const ImVec2 RectMax(Math::Max(Start.x, End.x), Math::Max(Start.y, End.y));
-                        const FMatrix4 ViewProj = ProjectionMatrix * ViewMatrix;
 
                         ECS::FRegistry& Registry = World->GetEntityRegistry();
 
@@ -2166,7 +1822,7 @@ namespace Lumina
                             if (const SStaticMeshComponent* Mesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity))
                             {
                                 SAABB WorldAABB = Mesh->GetAABB().ToWorld(Global.GetMatrix());
-                                if (!WorldEditorToolInternal::ProjectAABBToScreenRect(WorldAABB, ViewProj, ViewportSize, ProjMin, ProjMax))
+                                if (!WorldEditorToolInternal::ProjectAABBToScreenRect(WorldAABB, View.ViewProjection, ViewportSize, ProjMin, ProjMax))
                                 {
                                     return;
                                 }
@@ -2174,7 +1830,7 @@ namespace Lumina
                             else
                             {
                                 const FVector3 P = Global.GetLocation();
-                                FVector4 Clip = ViewProj * FVector4(P, 1.0f);
+                                FVector4 Clip = View.ViewProjection * FVector4(P, 1.0f);
                                 if (Clip.w <= 1e-4f)
                                 {
                                     return;
@@ -2241,10 +1897,10 @@ namespace Lumina
     void FWorldEditorTool::PersistGizmoSettings()
     {
         CWorldEditorSettings* Settings = GetMutableDefault<CWorldEditorSettings>();
-        Settings->bGizmoSnapEnabled  = bGuizmoSnapEnabled;
-        Settings->GizmoSnapTranslate = GuizmoSnapTranslate;
-        Settings->GizmoSnapRotate    = GuizmoSnapRotate;
-        Settings->GizmoSnapScale     = GuizmoSnapScale;
+        Settings->bGizmoSnapEnabled = GizmoSettings.bSnap;
+        Settings->GizmoSnapTranslate = GizmoSettings.TranslateStep;
+        Settings->GizmoSnapRotate = GizmoSettings.RotateStepDegrees;
+        Settings->GizmoSnapScale = GizmoSettings.ScaleStep;
         Global::GConfig->SaveSettings(CWorldEditorSettings::StaticClass());
     }
 
@@ -2992,6 +2648,7 @@ namespace Lumina
 
     void FWorldEditorTool::SetWorld(CWorld* InWorld)
     {
+        EndGizmoDrag();
         ExitActiveMode();
 
         // Stop inspecting any foreign world (while its registry is still alive) before swapping the document.
@@ -5107,10 +4764,7 @@ namespace Lumina
         const float Distance = (Radius / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)))) * 1.5f;
 
         STransformComponent& EditorTransform = Registry.Get<STransformComponent>(EditorEntity);
-        const FVector3 Forward = EditorTransform.GetForward();
-        const FVector3 NewPos  = Center - Forward * Distance;
-        EditorTransform.SetLocation(NewPos);
-        EditorTransform.SetRotation(Math::FindLookAtRotation(Center, NewPos));
+        EditorTransform.SetLocation(Center - EditorTransform.GetForward() * Distance);
     }
 
     void FWorldEditorTool::CopyTransformFromLastSelected()

@@ -185,7 +185,7 @@ namespace Lumina
     {
         const ImVec2 ViewportOrigin = ViewportScreenMin;
         FAssetEditorTool::DrawViewportOverlayElements(UpdateContext, ViewportTexture, ViewportSize);
-        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GuizmoOp, bViewportHovered, ShouldSuppressViewportClickInput(), kSocketMarkerRadius);
+        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, bViewportHovered, ShouldSuppressViewportClickInput(), kSocketMarkerRadius);
     }
 
     void FSkeletonEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
@@ -236,7 +236,7 @@ namespace Lumina
         
         if (ImGui::BeginMenu(LE_ICON_MOVE_RESIZE " Gizmo Control"))
         {
-            DrawGizmoOperationCombo(GuizmoOp);
+            DrawGizmoOperationCombo(GizmoOperation);
             ImGui::EndMenu();
         }
 

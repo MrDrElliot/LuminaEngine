@@ -57,8 +57,8 @@ namespace Lumina
         void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize) override;
 
         //~ IShapeHandleHost, which drags the selected IK node's target in the preview viewport.
-        FMatrix4 GetGizmoMatrix() override;
-        void  ApplyGizmoMatrix(const FMatrix4& Matrix) override;
+        FTransform GetGizmoPose() override;
+        void  ApplyGizmoPose(const FTransform& Pose) override;
         void  GatherShapeHandles(TVector<FShapeHandle>& OutHandles) override { }
         void  ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) override { }
         void  PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection) override { }
@@ -67,6 +67,7 @@ namespace Lumina
         FName GetResizeTransactionName() const override { return "Move IK Target"; }
         void  BeginShapeTransaction(FName Name) override { }
         void  EndShapeTransaction() override;
+        void  CancelShapeTransaction() override { EndShapeTransaction(); }
 
         CEdNodeGraph* GetActiveNodeGraph() override;
         bool CompileNodeGraph(bool& bOutSucceeded, FString& OutLog) override;

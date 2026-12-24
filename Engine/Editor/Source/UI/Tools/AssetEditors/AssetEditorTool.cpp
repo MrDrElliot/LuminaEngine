@@ -133,15 +133,20 @@ namespace Lumina
         bAssetUndoImageStale = true;
     }
 
-    void FAssetEditorTool::DrawGizmoOperationCombo(ImGuizmo::OPERATION& InOutOp)
+    void FAssetEditorTool::DrawGizmoOperationCombo(EGizmoOperation& InOutOperation)
     {
-        constexpr ImGuizmo::OPERATION Ops[] = { ImGuizmo::TRANSLATE, ImGuizmo::ROTATE, ImGuizmo::SCALE };
-        const char* OpNames[] = { "Translate", "Rotate", "Scale" };
-        int Current = (InOutOp == ImGuizmo::ROTATE) ? 1 : (InOutOp == ImGuizmo::SCALE ? 2 : 0);
-        if (ImGui::Combo("##GizmoOp", &Current, OpNames, IM_ARRAYSIZE(OpNames)))
+        if (!ImGui::BeginCombo("##GizmoOp", ToString(InOutOperation)))
         {
-            InOutOp = Ops[Current];
+            return;
         }
+        for (EGizmoOperation Operation : { EGizmoOperation::Translate, EGizmoOperation::Rotate, EGizmoOperation::Scale })
+        {
+            if (ImGui::Selectable(ToString(Operation), Operation == InOutOperation))
+            {
+                InOutOperation = Operation;
+            }
+        }
+        ImGui::EndCombo();
     }
 
     void FAssetEditorTool::SetupPropertyUndo()

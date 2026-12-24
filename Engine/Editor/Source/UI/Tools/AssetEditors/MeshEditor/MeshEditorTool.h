@@ -6,7 +6,6 @@
 #define USE_IMGUI_API
 #include <imgui.h>
 
-#include "ImGuizmo.h"
 #include "MeshUVViewer.h"
 #include "Memory/SmartPtr.h"
 #include "MeshCollisionEditing.h"
@@ -74,6 +73,6 @@ namespace Lumina
         TUniquePtr<FMeshCollisionEditing> CollisionEditing;
 
         FSocketHierarchy    SocketHierarchy;
-        ImGuizmo::OPERATION SocketGizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation SocketGizmoOperation = EGizmoOperation::Translate;
     };
 }

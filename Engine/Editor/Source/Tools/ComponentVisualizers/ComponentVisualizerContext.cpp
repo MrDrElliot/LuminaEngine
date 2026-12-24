@@ -41,18 +41,17 @@ namespace Lumina
         }
     }
 
-    void FVisualizerView::SetFromCamera(const SCameraComponent& Camera, ImVec2 InOrigin, ImVec2 InSize)
+    void FVisualizerView::SetFromVolume(const FViewVolume& Volume, ImVec2 InOrigin, ImVec2 InSize)
     {
         Origin = InOrigin;
         Size = ImVec2(Math::Max(InSize.x, 1.0f), Math::Max(InSize.y, 1.0f));
 
-        ViewMatrix = Camera.GetViewMatrix();
-        ProjectionMatrix = Camera.GetProjectionMatrix();
+        ViewMatrix = Volume.GetViewMatrix();
+        ProjectionMatrix = Volume.GetProjectionMatrix();
         ProjectionMatrix[1][1] *= -1.0f;
         ViewProjection = ProjectionMatrix * ViewMatrix;
 
-        const FViewVolume& Volume = Camera.GetViewVolume();
-        CameraLocation = Camera.GetPosition();
+        CameraLocation = Volume.GetViewPosition();
         CameraForward = Volume.GetForwardVector();
         CameraUp = Volume.GetUpVector();
         CameraRight = Math::Normalize(Math::Cross(CameraUp, CameraForward));
@@ -60,6 +59,11 @@ namespace Lumina
         TanHalfFov = std::tan(Math::Radians(Volume.GetFOV()) * 0.5f);
         bOrthographic = Volume.IsOrthographic();
         OrthoWidth = Volume.GetOrthoWidth();
+    }
+
+    void FVisualizerView::SetFromCamera(const SCameraComponent& Camera, ImVec2 InOrigin, ImVec2 InSize)
+    {
+        SetFromVolume(Camera.GetViewVolume(), InOrigin, InSize);
     }
 
     bool FVisualizerView::WorldToScreen(const FVector3& World, ImVec2& OutScreen) const
@@ -781,13 +785,6 @@ namespace Lumina
             FVector3(0.0f, 0.0f, 1.0f),
         };
 
-        static const FVector4 AxisColors[3] =
-        {
-            FVector4(0.94f, 0.31f, 0.33f, 1.0f),
-            FVector4(0.44f, 0.87f, 0.33f, 1.0f),
-            FVector4(0.31f, 0.56f, 0.98f, 1.0f),
-        };
-
         const float ArmLength = View.WorldPerPixelAt(WorldPos) * kArmPixels;
 
         FVisualizerHandleResult Combined;
@@ -798,13 +795,13 @@ namespace Lumina
             const FVector3 Tip = WorldPos + Axes[Index] * ArmLength;
 
             FVisualizerHandleStyle AxisStyle;
-            AxisStyle.Color = AxisColors[Index];
+            AxisStyle.Color = HandleColors::Axes[Index];
             AxisStyle.HoverColor = Style.HoverColor;
             AxisStyle.ActiveColor = Style.ActiveColor;
             AxisStyle.PixelRadius = 4.0f;
             AxisStyle.GrabPixelRadius = 9.0f;
 
-            Line(WorldPos, Tip, WithAlpha(AxisColors[Index], 0.85f), 2.0f);
+            Line(WorldPos, Tip, WithAlpha(HandleColors::Axes[Index], 0.85f), 2.0f);
 
             FHandleDesc Desc;
             Desc.ID = ID;

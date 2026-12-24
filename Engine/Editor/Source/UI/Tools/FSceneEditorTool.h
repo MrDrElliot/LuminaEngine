@@ -3,7 +3,8 @@
 #include "AssetEditors/AssetEditorTool.h"
 #include "Containers/Queue.h"
 #include "imgui.h"
-#include "ImGuizmo.h"
+#include "Tools/Gizmo/EntityGizmoDrag.h"
+#include "Tools/Gizmo/TransformGizmo.h"
 #include "OutlinerQuery.h"
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
@@ -74,8 +75,11 @@ namespace Lumina
         // Alt pressed on the gizmo copies the selection first, so the drag moves the copies; true while Alt holds the gizmo.
         bool HandleAltDragCopy(bool bInputTaken);
 
-        // A gizmo drag's undo step, opened on the drag's first frame and committed wherever the drag finishes or is abandoned.
-        void BeginGizmoDrag(const TVector<ECS::FEntity>& Dragged);
+        // One frame of a view's gizmo over the selection, moving it as one undo step. Adjust may change a move before it lands.
+        EGizmoPhase TickSelectionGizmo(FTransformGizmo& ViewGizmo, const FVisualizerView& View, bool bEnabled,
+                                       const FVector3& CameraRide = FVector3(0.0f), const TFunction<void(FGizmoDelta&)>& Adjust = {});
+
+        // Commits the open drag as it stands, whichever view it is in, for when that view can no longer finish it.
         virtual void EndGizmoDrag();
 
         void SelectEntities(const TVector<ECS::FEntity>& Entities);
@@ -416,8 +420,6 @@ namespace Lumina
         void ClearCopies() const;
         void CopyEntity(ECS::FEntity& To, ECS::FEntity From);
 
-        void CycleGuizmoOp();
-        void ToggleGuizmoMode();
 
         // The gizmo, focus and entity clipboard shortcuts every scene editor shares, registered ahead of a tool's own.
         void RegisterSceneEditorActions();
@@ -503,13 +505,11 @@ namespace Lumina
         // Owned by the tool rather than the modal lambda, which cannot hold state across frames.
         FFixedString                            TextModalBuffer;
 
-        ImGuizmo::OPERATION                     GuizmoOp = ImGuizmo::TRANSLATE;
-        ImGuizmo::MODE                          GuizmoMode = ImGuizmo::WORLD;
-        float                                   GuizmoSnapTranslate = 0.1f;
-        float                                   GuizmoSnapRotate = 5.0f;
-        float                                   GuizmoSnapScale = 0.1f;
-        bool                                    bGuizmoSnapEnabled = true;
-        bool                                    bImGuizmoUsedOnce = false;
+        FGizmoSettings                          GizmoSettings;
+        FTransformGizmo                         Gizmo;
+
+        // Shared by every view's gizmo, since they all move the same selection.
+        FEntityGizmoDrag                        GizmoDrag;
 
         IRenderScene*                           CameraPreviewScene = nullptr;
         int32                                   CameraPreviewHandle = -1;

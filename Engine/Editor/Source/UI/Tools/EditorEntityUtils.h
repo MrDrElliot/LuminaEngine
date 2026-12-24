@@ -5,7 +5,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 #include "Containers/String.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Core/Math/Math.h"
@@ -32,15 +31,6 @@ namespace Lumina::EditorEntityUtils
 
     // Drops each entity with an ancestor also in Entities, since duplicating or saving that ancestor already carries it.
     TVector<ECS::FEntity> GatherHierarchyRoots(const ECS::FHierarchy& Hierarchy, TSpan<const ECS::FEntity> Entities);
-
-    /** Translate → Rotate → Scale → Translate. */
-    void CycleGizmoOp(ImGuizmo::OPERATION& InOutOp);
-
-    /** WORLD ↔ LOCAL. */
-    void ToggleGizmoMode(ImGuizmo::MODE& InOutMode);
-
-    /** Decompose a world matrix into the entity's local transform (parent-aware); writes
-     *  via the transform setters so the dirty flag is raised. Safe with no parent. */
 
     /** Relabels a renamed entity's outliner row, keeping its type icon and rebuilding its tooltip on next hover. */
     void RenameOutlinerRow(FTreeNodeDisplay& Display, FStringView NewName);

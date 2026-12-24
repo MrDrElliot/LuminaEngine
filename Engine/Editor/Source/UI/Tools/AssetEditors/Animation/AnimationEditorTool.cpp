@@ -332,7 +332,7 @@ namespace Lumina
 
         if (ImGui::BeginMenu(LE_ICON_MOVE_RESIZE " Gizmo Control"))
         {
-            DrawGizmoOperationCombo(GuizmoOp);
+            DrawGizmoOperationCombo(GizmoOperation);
             ImGui::EndMenu();
         }
 

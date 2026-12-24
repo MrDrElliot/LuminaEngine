@@ -181,11 +181,14 @@ namespace Lumina
 
         //~ Gizmo drag on the element selection.
 
-        bool              bGizmoActive = false;
-        FMatrix4          GizmoStart   = FMatrix4(1.0f);
-        FMatrix4          GizmoMatrix  = FMatrix4(1.0f);
+        FTransformGizmo   ElementGizmo;
         TVector<uint32>   GizmoVertices;
         TVector<FVector3> GizmoOriginal;
+
+        // As it all was before the drag, since starting one may extrude and stops the shape being parametric.
+        SPolyMesh         GizmoBackup;
+        FPolySelection    GizmoBackupSelection;
+        bool              bGizmoWasParametric = false;
 
         //~ Blockout face handles on a parametric shape.
 

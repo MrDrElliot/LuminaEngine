@@ -6,7 +6,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 
 #include "Assets/AssetTypes/PhysicsAsset/PhysicsAsset.h"
 #include "Containers/Vector.h"
@@ -131,8 +130,8 @@ namespace Lumina
 
         int32 PickBody(const FVector3& RayOrigin, const FVector3& RayDirection);
         //~ IShapeHandleHost
-        FMatrix4 GetGizmoMatrix() override;
-        void  ApplyGizmoMatrix(const FMatrix4& NewBodyMatrix) override;
+        FTransform GetGizmoPose() override;
+        void  ApplyGizmoPose(const FTransform& Pose) override;
         void  GatherShapeHandles(TVector<FShapeHandle>& OutHandles) override;
         void  ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) override;
         void  PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection) override;
@@ -141,6 +140,7 @@ namespace Lumina
         FName GetResizeTransactionName() const override { return SelectionMode == EPhysicsAssetSelection::Constraint ? "Edit Constraint Limit" : "Resize Body"; }
         void  BeginShapeTransaction(FName Name) override { BeginAssetTransaction(Name); }
         void  EndShapeTransaction() override             { EndAssetTransaction(); }
+        void  CancelShapeTransaction() override          { GetTransactionManager().CancelTransaction(); }
 
         // Mirrors a viewport pick into the bone tree so both panels agree on the selection.
         void SyncTreeSelectionToBody(int32 BodyIndex);
@@ -178,7 +178,7 @@ namespace Lumina
         FShapeHandleState           HandleState;
 
         // Size is owned by the dots, so the gizmo only ever moves or rotates the body frame.
-        ImGuizmo::OPERATION         BodyGizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation             BodyGizmoOperation = EGizmoOperation::Translate;
 
         // Distance keeps the body at its grab depth, and the local offset anchors the pull where it was hit.
         SPhysicsBodyTarget                      GrabbedTarget;

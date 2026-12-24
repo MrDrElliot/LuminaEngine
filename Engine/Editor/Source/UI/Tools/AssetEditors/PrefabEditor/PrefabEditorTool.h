@@ -2,7 +2,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 #include "Memory/SmartPtr.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Tools/FSceneEditorTool.h"

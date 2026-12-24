@@ -50,7 +50,7 @@ namespace Lumina
         void DrawSocketMarkers(CWorld* World, float MarkerRadius);
 
         // Gizmos the selected socket, otherwise lets a click on a marker select one. Space toggles move and rotate.
-        void TickViewport(CWorld* World, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, ImGuizmo::OPERATION& GizmoOp,
+        void TickViewport(CWorld* World, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, EGizmoOperation& GizmoOperation,
                           bool bViewportHovered, bool bSuppressClicks, float MarkerRadius);
 
         // Shows a static or skeletal mesh on the socket while it is positioned, and an invalid id clears it. Never saved.
@@ -70,8 +70,8 @@ namespace Lumina
         TFunction<void(int32)> OnBoneSelected;
 
         //~ IShapeHandleHost
-        FMatrix4 GetGizmoMatrix() override;
-        void  ApplyGizmoMatrix(const FMatrix4& Matrix) override;
+        FTransform GetGizmoPose() override;
+        void  ApplyGizmoPose(const FTransform& Pose) override;
         void  GatherShapeHandles(TVector<FShapeHandle>& OutHandles) override { }
         void  ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) override { }
         void  PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection) override;
@@ -80,6 +80,7 @@ namespace Lumina
         FName GetResizeTransactionName() const override { return "Scale Socket"; }
         void  BeginShapeTransaction(FName Name) override;
         void  EndShapeTransaction() override;
+        void  CancelShapeTransaction() override;
 
     private:
 

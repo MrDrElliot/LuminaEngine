@@ -6,7 +6,7 @@
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/Package/Package.h"
 #include "imgui.h"
-#include "ImGuizmo.h"
+#include "Tools/Gizmo/TransformGizmo.h"
 #include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/EditorTool.h"
 #include "UI/Tools/Transactions/ObjectSnapshotCommand.h"
@@ -81,7 +81,7 @@ namespace Lumina
             return Cast<T>(Asset.Get());
         }
 
-        static void DrawGizmoOperationCombo(ImGuizmo::OPERATION& InOutOp);
+        static void DrawGizmoOperationCombo(EGizmoOperation& InOutOperation);
 
         // A dockable window drawing DrawAssetExtensions for the tool's own asset.
         void CreateAssetExtensionsWindow();

@@ -7,7 +7,6 @@
 #include "World/WorldDebugInterface.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "UI/Tools/BrushModeUI.h"
-#include "Tools/Import/ImportHelpers.h"
 #include "Audio/AudioTypes.h"
 #include "Assets/AssetTypes/Audio/SoundBase.h"
 #include "World/Entity/Components/AudioSourceComponent.h"

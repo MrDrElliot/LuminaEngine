@@ -5,7 +5,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Properties/PropertyEditContexts.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
@@ -51,7 +50,7 @@ namespace Lumina
         static FBoneDepthStatistics ComputeBoneDepthStatistics(const FSkeletonResource& SkeletonResource);
 
 
-        ImGuizmo::OPERATION GuizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation GizmoOperation = EGizmoOperation::Translate;
         ECS::FEntity DirectionalLightEntity = ECS::NullEntity;
         ECS::FEntity MeshEntity = ECS::NullEntity;
         TWeakObjectPtr<CSkeletalMesh> PreviewMeshInUse;

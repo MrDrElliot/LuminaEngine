@@ -449,7 +449,7 @@ namespace Lumina
         const bool bSocketOwnsViewport = SocketHierarchy.HasSelectedSocket();
         if (Mesh != nullptr)
         {
-            SocketHierarchy.TickViewport(World.Get(), ViewportScreenMin, ViewportSize, SocketGizmoOp, bViewportHovered,
+            SocketHierarchy.TickViewport(World.Get(), ViewportScreenMin, ViewportSize, SocketGizmoOperation, bViewportHovered,
                                          !bSocketOwnsViewport || ShouldSuppressViewportClickInput(), FSocketHierarchy::MarkerRadiusFor(*Mesh));
         }
         if (!bSocketOwnsViewport)

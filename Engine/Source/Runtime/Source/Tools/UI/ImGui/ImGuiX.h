@@ -3,7 +3,6 @@
 #include "Containers/StringFormat.h"
 #include <iterator>
 #include "imgui.h"
-#include "ImGuizmo.h"
 #include "imgui_internal.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Containers/Function.h"
@@ -137,8 +136,6 @@ namespace Lumina::ImGuiX
         }
     }
     
-    RUNTIME_API FStringView ImGuizmoOpToString(ImGuizmo::OPERATION Op);
-
     RUNTIME_API bool ButtonEx(char const* pIcon, char const* pLabel, ImVec2 const& size = ImVec2( 0, 0 ), const ImColor& backgroundColor = ImGui::ColorConvertFloat4ToU32( ImGui::GetStyle().Colors[ImGuiCol_Button] ), const ImColor& iconColor = ImGui::ColorConvertFloat4ToU32( ImGui::GetStyle().Colors[ImGuiCol_Text] ), const ImColor& foregroundColor = ImGui::ColorConvertFloat4ToU32( ImGui::GetStyle().Colors[ImGuiCol_Text] ), bool shouldCenterContents = false );
 
     enum class EButtonTone : uint8

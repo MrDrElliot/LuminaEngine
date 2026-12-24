@@ -67,10 +67,10 @@ namespace Lumina
         CreateAssetExtensionsWindow();
 
         const CPrefabEditorSettings* Settings = GetDefault<CPrefabEditorSettings>();
-        bGuizmoSnapEnabled  = Settings->bGizmoSnapEnabled;
-        GuizmoSnapTranslate = Settings->GizmoSnapTranslate;
-        GuizmoSnapRotate    = Settings->GizmoSnapRotate;
-        GuizmoSnapScale     = Settings->GizmoSnapScale;
+        GizmoSettings.bSnap = Settings->bGizmoSnapEnabled;
+        GizmoSettings.TranslateStep = Settings->GizmoSnapTranslate;
+        GizmoSettings.RotateStepDegrees = Settings->GizmoSnapRotate;
+        GizmoSettings.ScaleStep = Settings->GizmoSnapScale;
         CameraPreviewScale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
 
         RegisterEditorActions();
@@ -645,9 +645,7 @@ namespace Lumina
         const float Distance = (Radius / Math::Tan(Math::Max(HalfFov, Math::Radians(1.0f)))) * 1.5f;
 
         STransformComponent& EditorTransform = Registry.Get<STransformComponent>(EditorEntity);
-        const FVector3 Forward = EditorTransform.GetForward();
-        EditorTransform.SetLocation(Center - Forward * Distance);
-        EditorTransform.SetRotation(Math::FindLookAtRotation(Center, Center - Forward * Distance));
+        EditorTransform.SetLocation(Center - EditorTransform.GetForward() * Distance);
     }
 
     bool FPrefabEditorTool::IsOutlinerEntityVisible(ECS::FEntity Entity) const
@@ -812,174 +810,27 @@ namespace Lumina
             return;
         }
 
-        FMatrix4 ViewMatrix = CameraComponent->GetViewMatrix();
-        FMatrix4 ProjectionMatrix = CameraComponent->GetProjectionMatrix();
-        ProjectionMatrix[1][1] *= -1.0f;
-
         const ImVec2 ViewportOrigin = ViewportScreenMin;
-
-        ImGuizmo::SetDrawlist(ImGui::GetCurrentWindow()->DrawList);
-        ImGuizmo::SetRect(ViewportOrigin.x, ViewportOrigin.y, ViewportSize.x, ViewportSize.y);
 
         DrawViewportDropTarget();
 
         // Selected-camera PiP (shared with the world editor); before the gizmo's early returns.
         DrawCameraPreviewOverlay(ViewportOrigin, ViewportSize);
 
-
-        // ImGuizmo only raises IsUsing() inside Manipulate, so picking that ran first stole the click.
-        [&]
+        // Before picking, so a click on a handle is not also a click on what lies behind it.
+        const bool bAltGrabsGizmo = HandleAltDragCopy(false);
+        FVisualizerView View;
+        View.SetFromCamera(*CameraComponent, ViewportOrigin, ViewportSize);
+        const EGizmoPhase Phase = TickSelectionGizmo(Gizmo, View, bAltGrabsGizmo || !ShouldSuppressViewportClickInput());
+        GetCameraState().bGizmoHovered = Gizmo.OwnsMouse();
+        if (Phase == EGizmoPhase::Dragged && GizmoDrag.HasMoved())
         {
-            const bool bAltGrabsGizmo = HandleAltDragCopy(false);
-            const ECS::FEntity PivotEntity = GetLastSelectedEntity();
-            const bool bGizmoTargetValid = PivotEntity != ECS::NullEntity && World->IsValidEntity(PivotEntity);
-
-            // Ending the transaction stops IsOver() blocking every future click after a mid-drag vanish.
-            if (!bGizmoTargetValid)
-            {
-                EndGizmoDrag();
-                return;
-            }
-
-            if (!World->HasComponent<STransformComponent>(PivotEntity))
-            {
-                return;
-            }
-
-            FMatrix4 EntityMatrix = World->GetEntityTransform(PivotEntity).GetMatrix();
-            FMatrix4 PreManipulate = EntityMatrix;
-
-            float* SnapValues = nullptr;
-            float SnapArray[3] = {};
-            if (bGuizmoSnapEnabled)
-            {
-                switch (GuizmoOp)
-                {
-                case ImGuizmo::TRANSLATE:
-                    SnapArray[0] = SnapArray[1] = SnapArray[2] = GuizmoSnapTranslate;
-                    SnapValues = SnapArray;
-                    break;
-                case ImGuizmo::ROTATE:
-                    SnapArray[0] = SnapArray[1] = SnapArray[2] = GuizmoSnapRotate;
-                    SnapValues = SnapArray;
-                    break;
-                case ImGuizmo::SCALE:
-                    SnapArray[0] = SnapArray[1] = SnapArray[2] = GuizmoSnapScale;
-                    SnapValues = SnapArray;
-                    break;
-
-                // The editor only ever cycles between the three whole-transform modes.
-                default:
-                    break;
-                }
-            }
-
-            // Never applied mid-drag, since clearing the using state without a release strands the transaction.
-            const bool bGizmoInert = ShouldSuppressViewportClickInput() && !bImGuizmoUsedOnce && !bAltGrabsGizmo;
-            if (bGizmoInert)
-            {
-                ImGuizmo::Enable(false);
-            }
-
-            ImGuizmo::Manipulate(Math::ValuePtr(ViewMatrix), Math::ValuePtr(ProjectionMatrix),
-                GuizmoOp, GuizmoMode, Math::ValuePtr(EntityMatrix), nullptr, SnapValues);
-
-            if (bGizmoInert)
-            {
-                ImGuizmo::Enable(true);
-            }
-            GetCameraState().bGizmoHovered = ImGuizmo::IsOver();
-
-            if (ImGuizmo::IsUsing())
-            {
-                if (!bImGuizmoUsedOnce)
-                {
-                    // The pivot is driven directly and the rest co-move, so the record covers both.
-                    TVector<ECS::FEntity> Dragged;
-                    Dragged.Reserve(SelectedEntities.Num() + 1);
-                    Dragged.Add(PivotEntity);
-                    for (ECS::FEntity Selected : SelectedEntities)
-                    {
-                        if (Selected != PivotEntity)
-                        {
-                            Dragged.Add(Selected);
-                        }
-                    }
-                    BeginGizmoDrag(Dragged);
-                }
-
-                ECS::FRegistry& Registry = World->GetEntityRegistry();
-
-                // Scale stays per-entity, so a mixed parent transform cannot skew the group.
-                FMatrix4 DeltaWorld = EntityMatrix * Math::Inverse(PreManipulate);
-                FVector3 DeltaTranslation, DeltaScale, DeltaSkew;
-                FQuat DeltaRotation;
-                FVector4 DeltaPersp;
-                Math::Decompose(DeltaWorld, DeltaScale, DeltaRotation, DeltaTranslation, DeltaSkew, DeltaPersp);
-
-                // The pivot itself is driven directly with the manipulator's full output.
-                World->SetEntityTransform(PivotEntity, FTransform(EntityMatrix));
-
-                // The prefab editor has no locked instances, so the only filter is valid and not the pivot.
-                const FVector3 PivotPreLocation = FVector3(PreManipulate[3]);
-                for (ECS::FEntity Other : SelectedEntities)
-                {
-                    if (Other == PivotEntity || !Registry.IsValid(Other))
-                    {
-                        continue;
-                    }
-                    if (!Registry.HasAll<STransformComponent>(Other))
-                    {
-                        continue;
-                    }
-
-                    const FMatrix4 OtherWorld = World->GetEntityTransform(Other).GetMatrix();
-                    FMatrix4 NewWorld = OtherWorld;
-
-                    switch (GuizmoOp)
-                    {
-                    case ImGuizmo::TRANSLATE:
-                        NewWorld[3] = FVector4(FVector3(OtherWorld[3]) + DeltaTranslation, 1.0f);
-                        break;
-                    case ImGuizmo::ROTATE:
-                    {
-                        const FVector3 OffsetFromPivot = FVector3(OtherWorld[3]) - PivotPreLocation;
-                        const FVector3 RotatedOffset   = DeltaRotation * OffsetFromPivot;
-                        NewWorld = Math::Translate(FMatrix4(1.f), PivotPreLocation + RotatedOffset)
-                                 * Math::ToMatrix4(DeltaRotation)
-                                 * FMatrix4(FMatrix3(OtherWorld));
-                        break;
-                    }
-                    case ImGuizmo::SCALE:
-                    {
-                        const FVector3 OffsetFromPivot = FVector3(OtherWorld[3]) - PivotPreLocation;
-                        const FVector3 ScaledOffset    = OffsetFromPivot * DeltaScale;
-                        FQuat OtherRot;
-                        FVector3 OtherTr, OtherSc, OtherSk;
-                        FVector4 OtherPe;
-                        Math::Decompose(OtherWorld, OtherSc, OtherRot, OtherTr, OtherSk, OtherPe);
-                        NewWorld = Math::Translate(FMatrix4(1.f), PivotPreLocation + ScaledOffset)
-                                 * Math::ToMatrix4(OtherRot)
-                                 * Math::Scale(FMatrix4(1.f), OtherSc * DeltaScale);
-                        break;
-                    }
-                    default: break;
-                    }
-
-                    World->SetEntityTransform(Other, FTransform(NewWorld));
-                }
-
-                Asset->GetPackage()->MarkDirty();
-            }
-            else
-            {
-                EndGizmoDrag();
-            }
-        }();
+            Asset->GetPackage()->MarkDirty();
+        }
 
         // After the gizmo, which owns the mouse first whenever it is hovered or being dragged.
         DrawComponentVisualizerOverlay(ViewportOrigin, ViewportSize, *CameraComponent,
-            !ShouldSuppressViewportClickInput() && !bCameraPreviewMouseOver && !ImGuizmo::IsOver() && !ImGuizmo::IsUsing());
+            !ShouldSuppressViewportClickInput() && !bCameraPreviewMouseOver && !Gizmo.OwnsMouse());
 
         // Selects the clicked entity itself, children included, with no instance-root resolution.
         if (bViewportHovered)
@@ -1000,9 +851,7 @@ namespace Lumina
                 // Publish the cursor so the renderer reads back the pixel under it.
                 Renderer->SetPickerCursor(TexX, TexY, true);
 
-                // IsOver() is only trusted mid-drag, since an undrawn gizmo hands back a stale hover forever.
-                const bool bOverGizmo = (bImGuizmoUsedOnce && ImGuizmo::IsOver()) || ImGuizmo::IsUsing();
-                if (!bOverGizmo && !bCameraPreviewMouseOver && !ShouldSuppressViewportClickInput()
+                if (!Gizmo.OwnsMouse() && !bCameraPreviewMouseOver && !ShouldSuppressViewportClickInput()
                     && !AreVisualizersCapturingInput()
                     && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                 {
@@ -1035,10 +884,10 @@ namespace Lumina
     void FPrefabEditorTool::PersistGizmoSettings()
     {
         CPrefabEditorSettings* Settings = GetMutableDefault<CPrefabEditorSettings>();
-        Settings->bGizmoSnapEnabled  = bGuizmoSnapEnabled;
-        Settings->GizmoSnapTranslate = GuizmoSnapTranslate;
-        Settings->GizmoSnapRotate    = GuizmoSnapRotate;
-        Settings->GizmoSnapScale     = GuizmoSnapScale;
+        Settings->bGizmoSnapEnabled = GizmoSettings.bSnap;
+        Settings->GizmoSnapTranslate = GizmoSettings.TranslateStep;
+        Settings->GizmoSnapRotate = GizmoSettings.RotateStepDegrees;
+        Settings->GizmoSnapScale = GizmoSettings.ScaleStep;
         Global::GConfig->SaveSettings(CPrefabEditorSettings::StaticClass());
     }
 
@@ -1074,19 +923,19 @@ namespace Lumina
 
         if (ImGui::BeginMenu(LE_ICON_MOVE_RESIZE " Gizmo"))
         {
-            DrawGizmoOperationCombo(GuizmoOp);
+            DrawGizmoOperationCombo(GizmoSettings.Operation);
 
             const char* Modes[] = { "World", "Local" };
-            int ModeIdx = (GuizmoMode == ImGuizmo::WORLD) ? 0 : 1;
+            int ModeIdx = GizmoSettings.Space == EGizmoSpace::World ? 0 : 1;
             if (ImGui::Combo("##GizmoMode", &ModeIdx, Modes, IM_ARRAYSIZE(Modes)))
             {
-                GuizmoMode = (ModeIdx == 0) ? ImGuizmo::WORLD : ImGuizmo::LOCAL;
+                GizmoSettings.Space = ModeIdx == 0 ? EGizmoSpace::World : EGizmoSpace::Local;
             }
 
-            ImGui::Checkbox("Snap", &bGuizmoSnapEnabled);
-            ImGui::DragFloat("Translate Step", &GuizmoSnapTranslate, 0.01f, 0.001f, 100.0f);
-            ImGui::DragFloat("Rotate Step (deg)", &GuizmoSnapRotate, 0.5f, 0.1f, 90.0f);
-            ImGui::DragFloat("Scale Step", &GuizmoSnapScale, 0.01f, 0.001f, 10.0f);
+            ImGui::Checkbox("Snap", &GizmoSettings.bSnap);
+            ImGui::DragFloat("Translate Step", &GizmoSettings.TranslateStep, 0.01f, 0.001f, 100.0f);
+            ImGui::DragFloat("Rotate Step (deg)", &GizmoSettings.RotateStepDegrees, 0.5f, 0.1f, 90.0f);
+            ImGui::DragFloat("Scale Step", &GizmoSettings.ScaleStep, 0.01f, 0.001f, 10.0f);
 
             ImGui::EndMenu();
         }

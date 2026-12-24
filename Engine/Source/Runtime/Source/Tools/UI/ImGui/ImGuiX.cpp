@@ -273,21 +273,6 @@ namespace Lumina::ImGuiX
     	ImGui::TextUnformatted(String.GetData(), String.GetData() + String.Len());
     }
 
-    FStringView ImGuizmoOpToString(ImGuizmo::OPERATION Op)
-    {
-    	switch (Op)
-    	{
-    		case ImGuizmo::OPERATION::TRANSLATE:	return "Translate";
-    		case ImGuizmo::OPERATION::ROTATE:		return "Rotate";
-    		case ImGuizmo::OPERATION::SCALE:		return "Scale";
-
-    		// ImGuizmo's per-axis and compound flags have no name of their own here.
-    		default:								break;
-    	}
-    	
-    	return "";
-    }
-
     bool ToneButton(const char* Label, EButtonTone Tone, const ImVec2& Size)
     {
         if (Tone == EButtonTone::Neutral)

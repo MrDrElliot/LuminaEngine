@@ -343,6 +343,11 @@ namespace Lumina
         Transactions->CommitTransaction();
     }
 
+    void FMeshCollisionEditing::CancelShapeTransaction()
+    {
+        Transactions->CancelTransaction();
+    }
+
     void FMeshCollisionEditing::CloseOpenDragTransaction()
     {
         ShapeHandles::CloseOpenDragTransaction(*this, HandleState);
@@ -892,7 +897,7 @@ namespace Lumina
         MarkChanged();
     }
 
-    void FMeshCollisionEditing::ApplyGizmoMatrix(const FMatrix4& NewMatrix)
+    void FMeshCollisionEditing::ApplyGizmoPose(const FTransform& Pose)
     {
         SMeshCollision* Collision = GetCollision();
         if (!HasSelection())
@@ -901,16 +906,16 @@ namespace Lumina
         }
 
         SCollisionPrimitive& Primitive = Collision->Primitives[SelectedPrimitive];
-        Primitive.Center   = FVector3(NewMatrix[3]);
-        Primitive.Rotation = Math::Degrees(Math::EulerAngles(Math::Normalize(Math::ToQuat(NewMatrix))));
+        Primitive.Center   = Pose.GetLocation();
+        Primitive.Rotation = Math::Degrees(Math::EulerAngles(Math::Normalize(Pose.GetRotation())));
 
         MarkChanged();
     }
 
-    FMatrix4 FMeshCollisionEditing::GetGizmoMatrix()
+    FTransform FMeshCollisionEditing::GetGizmoPose()
     {
         SMeshCollision* Collision = GetCollision();
-        return HasSelection() ? GetPrimitiveMatrix(Collision->Primitives[SelectedPrimitive]) : FMatrix4(1.0f);
+        return HasSelection() ? FTransform(GetPrimitiveMatrix(Collision->Primitives[SelectedPrimitive])) : FTransform();
     }
 
     void FMeshCollisionEditing::PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection)
@@ -1002,21 +1007,11 @@ namespace Lumina
             return;
         }
 
-        if (bViewportHovered && ImGui::IsKeyPressed(ImGuiKey_Space))
-        {
-            GizmoOp = (GizmoOp == ImGuizmo::TRANSLATE) ? ImGuizmo::ROTATE : ImGuizmo::TRANSLATE;
-        }
-
-        FMatrix4 Projection = Camera->GetProjectionMatrix();
-        Projection[1][1] *= -1.0f;
+        ShapeHandles::HandleGizmoHotkey(GizmoOperation, bViewportHovered);
 
         FShapeHandleFrame Frame;
-        Frame.World            = World;
-        Frame.ViewMatrix       = Camera->GetViewMatrix();
-        Frame.Projection       = Projection;
-        Frame.ViewportOrigin   = ViewportOrigin;
-        Frame.ViewportSize     = ViewportSize;
-        Frame.GizmoOp          = GizmoOp;
+        Frame.View.SetFromCamera(*Camera, ViewportOrigin, ViewportSize);
+        Frame.GizmoOperation   = GizmoOperation;
         Frame.bViewportHovered = bViewportHovered;
         Frame.bSuppressClicks  = bSuppressClicks;
         Frame.bHasGizmoTarget  = HasSelection();
@@ -1029,13 +1024,13 @@ namespace Lumina
         ImGui::MenuItem(LE_ICON_CUBE_OUTLINE " Show Collision", nullptr, &bDrawShapes);
         ImGui::MenuItem(LE_ICON_CUBE " Solid Shapes", nullptr, &bDrawSolid);
 
-        if (ImGui::MenuItem("Move Shape", "Space", GizmoOp == ImGuizmo::TRANSLATE))
+        if (ImGui::MenuItem("Move Shape", "Space", GizmoOperation == EGizmoOperation::Translate))
         {
-            GizmoOp = ImGuizmo::TRANSLATE;
+            GizmoOperation = EGizmoOperation::Translate;
         }
-        if (ImGui::MenuItem("Rotate Shape", "Space", GizmoOp == ImGuizmo::ROTATE))
+        if (ImGui::MenuItem("Rotate Shape", "Space", GizmoOperation == EGizmoOperation::Rotate))
         {
-            GizmoOp = ImGuizmo::ROTATE;
+            GizmoOperation = EGizmoOperation::Rotate;
         }
     }
 }

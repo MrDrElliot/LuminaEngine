@@ -6,7 +6,6 @@
 #define USE_IMGUI_API
 #include <imgui.h>
 
-#include "ImGuizmo.h"
 #include "UI/CurveEditor/CurveEditorWidget.h"
 #include "UI/Properties/PropertyTable.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
@@ -119,7 +118,7 @@ namespace Lumina
         // Inline editor for the selected notify's instanced type.
         FPropertyTable NotifyDetails;
 
-        ImGuizmo::OPERATION GuizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation GizmoOperation = EGizmoOperation::Translate;
         ECS::FEntity DirectionalLightEntity = ECS::NullEntity;
         ECS::FEntity MeshEntity = ECS::NullEntity;
         FPreviewMeshSelection PreviewMeshSelection;

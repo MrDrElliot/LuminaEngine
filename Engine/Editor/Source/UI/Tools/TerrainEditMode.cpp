@@ -1086,7 +1086,7 @@ namespace Lumina
             return;
         }
 
-        // The host suppresses gizmo manipulation entirely here, so ImGuizmo state is stale.
+        // The host suppresses gizmo manipulation entirely here, so nothing under the cursor belongs to it.
 
         if (Brush.Mode == ETerrainBrushMode::Flatten && !bFixedFlattenHeight && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {

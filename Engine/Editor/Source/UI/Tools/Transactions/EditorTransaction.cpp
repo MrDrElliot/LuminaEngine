@@ -117,6 +117,11 @@ namespace Lumina
         bApplying = true;
         Canceled.Undo();
         bApplying = false;
+
+        if (OnPostApply)
+        {
+            OnPostApply();
+        }
     }
 
     void FTransactionManager::PushCommitted(FTransaction&& Transaction)

@@ -2,11 +2,12 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
+#include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
+#include "Tools/Gizmo/TransformGizmo.h"
 
 namespace Lumina
 {
@@ -40,23 +41,20 @@ namespace Lumina
     /** Drag state the shared viewport tick owns, held by whichever editor is driving it. */
     struct FShapeHandleState
     {
-        EShapeHandle ActiveHandle = EShapeHandle::None;
-        bool         bGizmoTransactionOpen = false;
-        bool         bHandleTransactionOpen = false;
+        FTransformGizmo Gizmo;
+        EShapeHandle    ActiveHandle = EShapeHandle::None;
+        bool            bGizmoTransactionOpen = false;
+        bool            bHandleTransactionOpen = false;
     };
 
     /** Everything about this frame's viewport that the shared tick reads. */
     struct FShapeHandleFrame
     {
-        CWorld*             World = nullptr;
-        FMatrix4            ViewMatrix = FMatrix4(1.0f);
-        FMatrix4            Projection = FMatrix4(1.0f);
-        ImVec2              ViewportOrigin = ImVec2(0.0f, 0.0f);
-        ImVec2              ViewportSize = ImVec2(0.0f, 0.0f);
-        ImGuizmo::OPERATION GizmoOp = ImGuizmo::TRANSLATE;
-        bool                bViewportHovered = false;
-        bool                bSuppressClicks = false;
-        bool                bHasGizmoTarget = false;
+        FVisualizerView View;
+        EGizmoOperation GizmoOperation = EGizmoOperation::Translate;
+        bool            bViewportHovered = false;
+        bool            bSuppressClicks = false;
+        bool            bHasGizmoTarget = false;
     };
 
     /** What an editor supplies so the shared tick can gizmo, resize and pick its shapes. */
@@ -66,8 +64,8 @@ namespace Lumina
 
         virtual ~IShapeHandleHost() = default;
 
-        virtual FMatrix4 GetGizmoMatrix() = 0;
-        virtual void     ApplyGizmoMatrix(const FMatrix4& Matrix) = 0;
+        virtual FTransform GetGizmoPose() = 0;
+        virtual void       ApplyGizmoPose(const FTransform& Pose) = 0;
 
         virtual void GatherShapeHandles(TVector<FShapeHandle>& OutHandles) = 0;
         virtual void ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) = 0;
@@ -79,6 +77,9 @@ namespace Lumina
 
         virtual void BeginShapeTransaction(FName Name) = 0;
         virtual void EndShapeTransaction() = 0;
+
+        // Backs out of the open transaction, leaving no undo step.
+        virtual void CancelShapeTransaction() = 0;
     };
 
     /** Gizmo, then resize dots, then click-to-pick, in that priority order. */
@@ -86,6 +87,9 @@ namespace Lumina
 
     namespace ShapeHandles
     {
+        // Shapes are sized by their dots, so Space only swaps the gizmo between moving and rotating.
+        void HandleGizmoHotkey(EGizmoOperation& InOutOperation, bool bViewportHovered);
+
         /** Commits whichever drag left a transaction open, if either flag is set. */
         void CloseOpenDragTransaction(IShapeHandleHost& Host, FShapeHandleState& State);
 
@@ -111,9 +115,5 @@ namespace Lumina
         // Signed angle from Zero toward Ninety of where the ray crosses their plane through Anchor. False when the ray runs along the plane.
         bool AngleOnPlaneToRay(const FVector3& Anchor, const FVector3& Zero, const FVector3& Ninety,
                                const FVector3& RayOrigin, const FVector3& RayDirection, float& OutRadians);
-
-        /** World position to viewport pixels. False when the point is at or behind the eye. */
-        bool ProjectToScreen(const FMatrix4& ViewProj, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize,
-                             const FVector3& WorldPosition, ImVec2& OutScreen);
     }
 }

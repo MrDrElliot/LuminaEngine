@@ -918,7 +918,7 @@ namespace Lumina
         ShapeHandles::CloseOpenDragTransaction(*this, HandleState);
     }
 
-    void FPhysicsAssetEditorTool::ApplyGizmoMatrix(const FMatrix4& NewBodyMatrix)
+    void FPhysicsAssetEditorTool::ApplyGizmoPose(const FTransform& Pose)
     {
         FSkeletonResource* Resource = GetSkeletonResource();
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
@@ -937,7 +937,7 @@ namespace Lumina
         }
 
         // The gizmo hands back a world frame; the asset stores the frame relative to its bone.
-        const FMatrix4 LocalOffset = Math::Inverse(BoneWorldTransforms[BoneIndex]) * NewBodyMatrix;
+        const FMatrix4 LocalOffset = Math::Inverse(BoneWorldTransforms[BoneIndex]) * Pose.GetMatrix();
 
         Body.TranslationOffset = FVector3(LocalOffset[3]);
 
@@ -1048,10 +1048,10 @@ namespace Lumina
         World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
     }
 
-    FMatrix4 FPhysicsAssetEditorTool::GetGizmoMatrix()
+    FTransform FPhysicsAssetEditorTool::GetGizmoPose()
     {
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
-        return GetBodyWorldMatrix(PhysicsAsset->Bodies[SelectedBodyIndex]);
+        return FTransform(GetBodyWorldMatrix(PhysicsAsset->Bodies[SelectedBodyIndex]));
     }
 
     void FPhysicsAssetEditorTool::PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection)
@@ -1097,23 +1097,13 @@ namespace Lumina
             return;
         }
 
-        if (bViewportHovered && ImGui::IsKeyPressed(ImGuiKey_Space))
-        {
-            BodyGizmoOp = (BodyGizmoOp == ImGuizmo::TRANSLATE) ? ImGuizmo::ROTATE : ImGuizmo::TRANSLATE;
-        }
-
-        FMatrix4 Projection = Camera->GetProjectionMatrix();
-        Projection[1][1] *= -1.0f;
+        ShapeHandles::HandleGizmoHotkey(BodyGizmoOperation, bViewportHovered);
 
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
 
         FShapeHandleFrame Frame;
-        Frame.World            = World.Get();
-        Frame.ViewMatrix       = Camera->GetViewMatrix();
-        Frame.Projection       = Projection;
-        Frame.ViewportOrigin   = ViewportOrigin;
-        Frame.ViewportSize     = ViewportSize;
-        Frame.GizmoOp          = BodyGizmoOp;
+        Frame.View.SetFromCamera(*Camera, ViewportOrigin, ViewportSize);
+        Frame.GizmoOperation   = BodyGizmoOperation;
         Frame.bViewportHovered = bViewportHovered;
         Frame.bSuppressClicks  = ShouldSuppressViewportClickInput();
         Frame.bHasGizmoTarget  = SelectionMode == EPhysicsAssetSelection::Body
@@ -1924,13 +1914,13 @@ namespace Lumina
             ImGui::Separator();
 
             // Space cycles these in the viewport; scale is deliberately absent, the dots own size.
-            if (ImGui::MenuItem("Move Body Frame", "Space", BodyGizmoOp == ImGuizmo::TRANSLATE))
+            if (ImGui::MenuItem("Move Body Frame", "Space", BodyGizmoOperation == EGizmoOperation::Translate))
             {
-                BodyGizmoOp = ImGuizmo::TRANSLATE;
+                BodyGizmoOperation = EGizmoOperation::Translate;
             }
-            if (ImGui::MenuItem("Rotate Body Frame", "Space", BodyGizmoOp == ImGuizmo::ROTATE))
+            if (ImGui::MenuItem("Rotate Body Frame", "Space", BodyGizmoOperation == EGizmoOperation::Rotate))
             {
-                BodyGizmoOp = ImGuizmo::ROTATE;
+                BodyGizmoOperation = EGizmoOperation::Rotate;
             }
 
             ImGui::Separator();

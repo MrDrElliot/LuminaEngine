@@ -34,7 +34,6 @@
 #include <World/Entity/Components/TransformComponent.h>
 #include <World/World.h>
 #include <imgui.h>
-#include <ImGuizmo.h>
 #include <imgui_internal.h>
 #include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/SkeletonResource.h"
@@ -1070,7 +1069,7 @@ namespace Lumina
     {
         const ImVec2 ViewportOrigin = ViewportScreenMin;
         DrawCameraModeSelector();
-        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GuizmoOp, bViewportHovered, ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
+        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, bViewportHovered, ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
     }
 
     void FSkeletalMeshEditorTool::OnPostUndoRedo()
@@ -1195,7 +1194,7 @@ namespace Lumina
 
         if (ImGui::BeginMenu(LE_ICON_MOVE_RESIZE " Gizmo Control"))
         {
-            DrawGizmoOperationCombo(GuizmoOp);
+            DrawGizmoOperationCombo(GizmoOperation);
             ImGui::EndMenu();
         }
 

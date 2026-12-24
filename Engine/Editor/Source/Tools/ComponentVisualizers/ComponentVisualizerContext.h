@@ -11,6 +11,7 @@ namespace Lumina
 {
     class CStruct;
     class CWorld;
+    class FViewVolume;
     struct FWorldDebugInterface;
     struct SCameraComponent;
 
@@ -33,7 +34,8 @@ namespace Lumina
         float OrthoWidth = 0.0f;
         bool  bOrthographic = false;
 
-        // ProjectionMatrix is stored with the Vulkan +Y-down flip already undone, matching ImGuizmo.
+        // ProjectionMatrix is stored with the Vulkan +Y-down flip already undone.
+        void SetFromVolume(const FViewVolume& Volume, ImVec2 InOrigin, ImVec2 InSize);
         void SetFromCamera(const SCameraComponent& Camera, ImVec2 InOrigin, ImVec2 InSize);
 
         NODISCARD bool WorldToScreen(const FVector3& World, ImVec2& OutScreen) const;
@@ -53,11 +55,24 @@ namespace Lumina
         Diamond,
     };
 
+    // Shared by every handle in a viewport, so an axis, a hover and a drag look the same on all of them.
+    namespace HandleColors
+    {
+        inline constexpr FVector4 Axes[] =
+        {
+            FVector4(0.94f, 0.31f, 0.33f, 1.0f),
+            FVector4(0.44f, 0.87f, 0.33f, 1.0f),
+            FVector4(0.31f, 0.56f, 0.98f, 1.0f),
+        };
+        inline constexpr FVector4 Hover  = FVector4(1.00f, 0.78f, 0.25f, 1.0f);
+        inline constexpr FVector4 Active = FVector4(1.00f, 0.95f, 0.55f, 1.0f);
+    }
+
     struct FVisualizerHandleStyle
     {
         FVector4 Color = FVector4(0.30f, 0.68f, 1.00f, 0.95f);
-        FVector4 HoverColor = FVector4(1.00f, 0.78f, 0.25f, 1.00f);
-        FVector4 ActiveColor = FVector4(1.00f, 0.95f, 0.55f, 1.00f);
+        FVector4 HoverColor = HandleColors::Hover;
+        FVector4 ActiveColor = HandleColors::Active;
 
         float PixelRadius = 5.5f;
         float GrabPixelRadius = 11.0f;
@@ -203,7 +218,7 @@ namespace Lumina
         // Dot at the center of a quad that drags the quad along its own normal. Back faces are skipped.
         FVisualizerHandleResult FaceHandle(uint32 ID, const FVector3& Center, const FVector3& Normal, const FVector3& HalfU, const FVector3& HalfV, const FVisualizerHandleStyle& Style = FVisualizerHandleStyle());
 
-        // Three axis arms plus a center dot, giving axis-constrained translation without ImGuizmo.
+        // Three axis arms plus a center dot, giving axis-constrained translation for a point that is not an entity.
         FVisualizerHandleResult TranslateHandle(uint32 ID, const FVector3& WorldPos, const FVisualizerHandleStyle& Style = FVisualizerHandleStyle());
 
         // True once any handle this pass reported hover or drag, so a click can fall through when it is false.

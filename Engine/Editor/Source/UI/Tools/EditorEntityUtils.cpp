@@ -75,22 +75,6 @@ namespace Lumina::EditorEntityUtils
         return Roots;
     }
 
-    void CycleGizmoOp(ImGuizmo::OPERATION& InOutOp)
-    {
-        switch (InOutOp)
-        {
-        case ImGuizmo::TRANSLATE: InOutOp = ImGuizmo::ROTATE;    break;
-        case ImGuizmo::ROTATE:    InOutOp = ImGuizmo::SCALE;     break;
-        case ImGuizmo::SCALE:     InOutOp = ImGuizmo::TRANSLATE; break;
-        default:                  InOutOp = ImGuizmo::TRANSLATE; break;
-        }
-    }
-
-    void ToggleGizmoMode(ImGuizmo::MODE& InOutMode)
-    {
-        InOutMode = (InOutMode == ImGuizmo::WORLD) ? ImGuizmo::LOCAL : ImGuizmo::WORLD;
-    }
-
     void RenameOutlinerRow(FTreeNodeDisplay& Display, FStringView NewName)
     {
         const int32 IconEnd = Display.DisplayName.Find(' ');

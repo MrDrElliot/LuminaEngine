@@ -44,7 +44,6 @@ namespace Lumina
         constexpr float kPaneClickSlop     = 4.0f;
         constexpr float kPanePitchLimit    = 1.55f;
         constexpr float kPaneMinOrthoWidth = 0.5f;
-        constexpr int32 kPaneGizmoIdBase   = 1000;
 
         const char* PaneKindName(EViewportPaneKind Kind)
         {
@@ -156,6 +155,10 @@ namespace Lumina
         {
             if (Pane.DrawnFrame < Frame - 1)
             {
+                if (Pane.Gizmo.IsDragging())
+                {
+                    EndGizmoDrag();
+                }
                 if (IRenderScene* Renderer = GetViewportPaneRenderer(Pane))
                 {
                     Renderer->SetCaptureView(Pane.CaptureHandle, FViewVolume(), false);
@@ -166,6 +169,10 @@ namespace Lumina
 
     void FWorldEditorTool::ReleaseViewportPane(FViewportPaneState& Pane)
     {
+        if (Pane.Gizmo.IsDragging())
+        {
+            EndGizmoDrag();
+        }
         if (Pane.bLooking)
         {
             SetViewportLookCapture(Pane.Input.get(), false);
@@ -262,7 +269,7 @@ namespace Lumina
 
         const ImVec2 Mouse = ImGui::GetMousePos();
         const bool bOverHeader = Mouse.x <= Pane.HeaderMax.x && Mouse.y <= Pane.HeaderMax.y;
-        if (bHovered && !bOverHeader && !Pane.bLooking && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
+        if (bHovered && !bOverHeader && !Pane.bLooking && !Pane.Gizmo.IsDragging() && ImGui::IsMouseClicked(ImGuiMouseButton_Right))
         {
             ImGui::SetWindowFocus();
             FInputViewportRegistry::Get().UpdateViewportFocus(Pane.Input.get(), true, true);
@@ -563,16 +570,10 @@ namespace Lumina
             DrawViewportPaneSelection(View, Origin, Size);
 
             const ECS::FEntity Pivot = GetLastSelectedEntity();
-            if (World->GetEntityRegistry().IsValid(Pivot) && IsEntitySelected(Pivot))
-            {
-                FGizmoView GizmoView;
-                GizmoView.Volume        = View;
-                GizmoView.Origin        = Origin;
-                GizmoView.Size          = Size;
-                GizmoView.Id            = kPaneGizmoIdBase + Index;
-                GizmoView.bInputBlocked = Pane.bLooking || Pane.bPanning;
-                bGizmoOwnsMouse = DrawSelectionGizmo(GizmoView, Pivot, false);
-            }
+            FVisualizerView GizmoView;
+            GizmoView.SetFromVolume(View, Origin, Size);
+            TickViewGizmo(Pane.Gizmo, GizmoView, !Pane.bLooking && !Pane.bPanning);
+            bGizmoOwnsMouse = Pane.Gizmo.OwnsMouse();
 
             const ImVec2 Mouse = ImGui::GetMousePos();
             const bool bOverHeader = Mouse.x <= Pane.HeaderMax.x && Mouse.y <= Pane.HeaderMax.y;
@@ -773,14 +774,14 @@ namespace Lumina
         PlayEditType     = ComponentType;
     }
 
-    void FWorldEditorTool::OnPlayEditEnd()
+    void FWorldEditorTool::OnPlayEditEnd(bool bKeep)
     {
         CStruct* Type = PlayEditType;
         TVector<ECS::FEntity> Entities = Move(PlayEditEntities);
         PlayEditType = nullptr;
 
         CWorld* Source = ProxyWorld.Get();
-        if (Type == nullptr || Entities.IsEmpty() || Source == nullptr || World == nullptr || World.Get() == Source
+        if (!bKeep || Type == nullptr || Entities.IsEmpty() || Source == nullptr || World == nullptr || World.Get() == Source
             || !GetDefault<CWorldEditorSettings>()->bKeepPlayEdits)
         {
             return;

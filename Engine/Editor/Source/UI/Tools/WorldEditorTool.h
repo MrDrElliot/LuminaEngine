@@ -4,7 +4,6 @@
 #include <imgui.h>
 #include "EditorTool.h"
 #include "FSceneEditorTool.h"
-#include "ImGuizmo.h"
 #include "NavMeshEditMode.h"
 #include "WorldEditorMode.h"
 #include "Core/Delegates/Delegate.h"
@@ -87,7 +86,7 @@ namespace Lumina
         void RecordModeCommand(TUniquePtr<IUndoableCommand> Command) override { RecordCommand(Move(Command)); }
         void BeginModeComponentTransaction(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override { BeginComponentTransaction(Entities, ComponentType); }
         void AbortModeTransaction() override { AbortTransaction(); }
-        FModeGizmoSettings GetModeGizmoSettings() const override;
+        FGizmoSettings GetModeGizmoSettings() const override { return GizmoSettings; }
         void SetModeGizmoHovered(bool bHovered) override { GetCameraState().bGizmoHovered = bHovered; }
         const TVector<FEditorAction>* GetModeActions() const override;
         ECS::FEntity GetModeSelectionFocus() const override { return GetLastSelectedEntity(); }
@@ -234,25 +233,14 @@ namespace Lumina
         void DrawSelectedSystemDetails(const CWorld::FSystemInfo& Info, const TVector<FSystemScheduleEntry>& Schedule);
 
         void OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override;
-        void OnPlayEditEnd() override;
+        void OnPlayEditEnd(bool bKeep) override;
 
     private:
-
-        // One camera looking at the world, the main viewport or an extra pane, that the selection gizmo draws into.
-        struct FGizmoView
-        {
-            FViewVolume Volume;
-            ImVec2      Origin = ImVec2(0.0f, 0.0f);
-            ImVec2      Size = ImVec2(1.0f, 1.0f);
-            int32       Id = 0;
-            bool        bInputBlocked = false;
-        };
-
-        static constexpr int32 MainGizmoView = 0;
 
         // An extra pane's camera and the renderer view it draws into, kept in step with the layout's pane list.
         struct FViewportPaneState
         {
+            FTransformGizmo             Gizmo;
             TUniquePtr<FInputViewport>  Input;
             TWeakObjectPtr<CWorld>      CaptureWorld;
             const IRenderScene*         CaptureRenderer = nullptr;
@@ -278,8 +266,12 @@ namespace Lumina
             int32                       DrawnFrame = 0;
         };
 
-        // True while the gizmo is hovered or dragged in this view, so a click there is not a pick.
-        bool DrawSelectionGizmo(const FGizmoView& View, ECS::FEntity PivotEntity, bool bAltGrabsGizmo);
+        // The selection gizmo in one view, where holding Ctrl while moving snaps vertices together.
+        EGizmoPhase TickViewGizmo(FTransformGizmo& ViewGizmo, const FVisualizerView& View, bool bEnabled, const FVector3& CameraRide = FVector3(0.0f));
+
+        // Moves the anchor vertex onto the closest one of any unselected mesh, when there is one near it on screen.
+        void SnapGizmoToVertex(const FVisualizerView& View, FGizmoDelta& Delta);
+        void DrawVertexSnapGuides(const FVisualizerView& View);
 
         void DrawViewportLayoutButton(float ButtonSize);
         void SyncViewportPanes(int32 NumPanes);
@@ -413,11 +405,8 @@ namespace Lumina
         FTransformDialogState                   TransformDialog;
         FSelectionBox                           SelectionBox;
 
-        // How far a Shift drag has carried the camera, taken back off the gizmo's target.
-        FVector3                                GizmoFollowOffset = FVector3(0.0f);
-
-        // The view whose gizmo drag is open, so another view's gizmo never ends it.
-        int32                                   GizmoDragView = -1;
+        // How far a Shift drag has carried the camera, which the drag must not count as cursor movement.
+        FVector3                                GizmoCameraRide = FVector3(0.0f);
 
         TVector<FViewportPaneState>             ViewportPanes;
 
@@ -437,7 +426,6 @@ namespace Lumina
         bool                                    bVertexSnapApplied = false;
         FVector3                                VertexSnapAnchorLocal = FVector3(0.0f);
         FVector3                                VertexSnapTargetWorld = FVector3(0.0f);
-        FVector3                                VertexSnapAnchorWorld = FVector3(0.0f);
         float                                   VertexSnapPixelRadius = 16.0f;
 
         // Latched until Ctrl is released once it served a command chord such as Ctrl+D, so it cannot also mean vertex snap.

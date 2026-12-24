@@ -2,7 +2,6 @@
 
 #define USE_IMGUI_API
 #include <imgui.h>
-#include "ImGuizmo.h"
 
 #include "Assets/AssetTypes/Mesh/MeshCollision.h"
 #include "Containers/Vector.h"
@@ -82,8 +81,8 @@ namespace Lumina
         void EndTransaction();
 
         //~ IShapeHandleHost
-        FMatrix4 GetGizmoMatrix() override;
-        void  ApplyGizmoMatrix(const FMatrix4& Matrix) override;
+        FTransform GetGizmoPose() override;
+        void  ApplyGizmoPose(const FTransform& Pose) override;
         void  GatherShapeHandles(TVector<FShapeHandle>& OutHandles) override;
         void  ApplyShapeHandleDrag(const FShapeHandle& Handle, const FVector3& RayOrigin, const FVector3& RayDirection) override;
         void  PickShapeAtRay(const FVector3& RayOrigin, const FVector3& RayDirection) override;
@@ -92,6 +91,7 @@ namespace Lumina
         FName GetResizeTransactionName() const override { return "Resize Collision Shape"; }
         void  BeginShapeTransaction(FName Name) override { BeginTransaction(Name); }
         void  EndShapeTransaction() override             { EndTransaction(); }
+        void  CancelShapeTransaction() override;
 
         // Rebuilt from the points rather than serialized, so an edited hull is never drawn against a stale outline.
         struct FHullDrawData
@@ -110,6 +110,6 @@ namespace Lumina
         TVector<FHullDrawData>         HullDrawData;
         int32                          SelectedPrimitive = Constants::kIndexNone;
         FShapeHandleState              HandleState;
-        ImGuizmo::OPERATION            GizmoOp = ImGuizmo::TRANSLATE;
+        EGizmoOperation                GizmoOperation = EGizmoOperation::Translate;
     };
 }
