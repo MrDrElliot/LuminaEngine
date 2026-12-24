@@ -87,7 +87,7 @@ namespace Lumina
         template<Concept::IsAReflectedStruct T>
         T& FindOrAddExtension()
         {
-            return *FindOrAddExtension(T::StaticStruct()).GetMutablePtr<T>();
+            return *FindOrAddExtension(T::StaticStruct()).template GetMutablePtr<T>();
         }
 
         template<Concept::IsAReflectedStruct T>

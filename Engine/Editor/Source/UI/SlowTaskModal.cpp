@@ -3,9 +3,11 @@
 #include <cfloat>
 #include <cmath>
 #include <imgui.h>
+#include <imgui_internal.h>
 
 #include "Containers/Vector.h"
 #include "Containers/String.h"
+#include "Containers/StringFormat.h"
 #include "Core/Progress/SlowTask.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"

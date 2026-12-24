@@ -405,13 +405,13 @@ namespace Lumina
         return FUIntVector2((uint32)PickerX, (uint32)PickerY);
     }
 
+    #if USING(WITH_EDITOR)
     bool FDefaultSceneRenderer::IsPickerTargetView() const
     {
         return PickerViewThisFrame == 0 ? CurrentView->bIsPrimary
             : PickerViewThisFrame < SceneViews.Num() && CurrentView == &SceneViews[PickerViewThisFrame];
     }
 
-    #if USING(WITH_EDITOR)
     // Only the newest landed copy answers, since an older one would report what the cursor was over before.
     const FDefaultSceneRenderer::FPickerReadbackSlot* FDefaultSceneRenderer::FindPickerReadbackSlot(FUIntVector2 Texel, int32 ViewHandle) const
     {

@@ -307,7 +307,11 @@ namespace Lumina
             return true;
         }
         #endif
+        #if defined(LUMINA_WITH_GPU_PROFILING)
         return FGPUProfiler::Get().IsEnabled();
+        #else
+        return false;
+        #endif
     }
 
     #define SCENE_MARKER_CONCAT_INNER(A, B) A##B
