@@ -328,3 +328,143 @@ TEST(TransformBatch, ScatteredItemsReachTheirRowsAndTheirChildren)
     const FVector3 Expected = Storage.Read(Entities[299]).Transform.TransformPosition(FVector3(0.0f, 1.0f, 0.0f));
     EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<SGlobalTransformComponent>>(Child).GetLocation().y, Expected.y);
 }
+
+namespace
+{
+    enum class ETreeShape : uint8 { Forest, OneWideTree, Chains };
+
+    struct FPropagationCase
+    {
+        ETreeShape Shape;
+        uint32     Count;
+        uint32     MovesPerPass;
+    };
+}
+
+class TransformPropagation : public ::testing::TestWithParam<FPropagationCase> {};
+
+// Against a plain top-down recompute, bit for bit, with nested moves and linked entities that hold no transform.
+TEST_P(TransformPropagation, MatchesARecomputeOfEveryChain)
+{
+    const FPropagationCase& Case = GetParam();
+    uint32 Seed = 0x2545F491u;
+    const auto Random = [&](uint32 Limit)
+    {
+        Seed ^= Seed << 13; Seed ^= Seed >> 17; Seed ^= Seed << 5;
+        return Seed % Limit;
+    };
+    const auto RandomTransform = [&]
+    {
+        FTransform T(FVector3((float)Random(64) - 32.0f, (float)Random(64) * 0.25f, (float)Random(64)));
+        T.SetRotation(Math::AngleAxis(0.1f * (float)Random(60), Math::Normalize(FVector3(1.0f + (float)Random(4), (float)Random(4), 0.5f))));
+        T.SetScale(FVector3(0.5f + 0.25f * (float)Random(5)));
+        return T;
+    };
+
+    ECS::FRegistry Registry{};
+    TVector<ECS::FEntity> Entities;
+    TVector<int32> Parents;
+    for (uint32 i = 0; i < Case.Count; ++i)
+    {
+        const ECS::FEntity Entity = Registry.Create();
+        int32 Parent = -1;
+        switch (Case.Shape)
+        {
+        case ETreeShape::Forest:      Parent = i > 0 && Random(4) != 0 ? (int32)(i - 1 - Random(Math::Min(i, 40u))) : -1; break;
+        case ETreeShape::OneWideTree: Parent = i == 0 ? -1 : Random(3) != 0 ? 0 : (int32)Random(i); break;
+        case ETreeShape::Chains:      Parent = i % 300 == 0 ? -1 : (int32)i - 1; break;
+        }
+        if (i == 0 || Random(50) != 0)
+        {
+            Registry.Emplace<STransformComponent>(Entity, RandomTransform());
+        }
+        if (Parent >= 0)
+        {
+            Registry.AttachChild(Entity, Entities[Parent]);
+        }
+        Entities.Add(Entity);
+        Parents.Add(Parent);
+    }
+
+    const auto Locals  = Registry.GetStorage<STransformComponent>();
+    const auto Globals = Registry.GetStorage<SGlobalTransformComponent>();
+    TVector<FTransform> Previous;
+    Previous.SetNum((int32)Case.Count);
+    ECS::Utils::PropagateTransforms(Registry);
+
+    for (int32 Pass = 0; Pass < 6; ++Pass)
+    {
+        const uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+        if (Pass > 0)
+        {
+            // The last pass moves only the first root, whose whole tree has to follow.
+            const uint32 Moves = Pass == 5 ? 1u : Case.MovesPerPass;
+            for (uint32 Move = 0; Move < Moves; ++Move)
+            {
+                const ECS::FEntity Entity = Entities[Pass == 5 ? 0 : (int32)Random(Case.Count)];
+                if (Locals.Contains(Entity))
+                {
+                    Locals.Get(Entity).Transform = RandomTransform();
+                }
+            }
+            ECS::Utils::PropagateTransforms(Registry);
+        }
+
+        TVector<FTransform> Expected;
+        uint32 NumWrong = 0;
+        uint32 NumMisstamped = 0;
+        for (uint32 i = 0; i < Case.Count; ++i)
+        {
+            const bool bHeld = Locals.Contains(Entities[i]);
+            const bool bUnderTransform = Parents[i] >= 0 && Locals.Contains(Entities[Parents[i]]);
+            const FTransform Local = bHeld ? Locals.Read(Entities[i]).Transform : FTransform();
+            Expected.Add(bUnderTransform ? Expected[Parents[i]] * Local : Local);
+            if (bHeld)
+            {
+                NumWrong += Globals.Read(Entities[i]).Transform == Expected[i] ? 0u : 1u;
+                NumMisstamped += Pass > 0 && Globals.GetSet()->HasChangedSince(Entities[i], Since) != (Expected[i] != Previous[i]) ? 1u : 0u;
+            }
+        }
+        EXPECT_EQ(NumWrong, 0u) << "pass " << Pass;
+        EXPECT_EQ(NumMisstamped, 0u) << "pass " << Pass;
+        Previous = Expected;
+    }
+}
+
+// The pass number behind the moved marks is one byte, so it wraps while marks from its last use are still around.
+TEST(TransformPropagationMarks, StaysCorrectAsThePassNumberWraps)
+{
+    ECS::FRegistry Registry{};
+    TVector<ECS::FEntity> Entities;
+    MakeSpreadTransforms(Registry, Entities, 200);
+    for (uint32 i = 1; i < 200; ++i)
+    {
+        Registry.AttachChild(Entities[i], Entities[i - i % 2 - (i % 2 == 0 ? 2 : 0)]);
+    }
+    ECS::Utils::PropagateTransforms(Registry);
+
+    const auto Locals  = Registry.GetStorage<STransformComponent>();
+    const auto Globals = Registry.GetStorage<SGlobalTransformComponent>();
+    for (uint32 Pass = 0; Pass < 600; ++Pass)
+    {
+        const uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+        const ECS::FEntity Leaf = Entities[(Pass % 100) * 2 + 1];
+        Locals.Get(Leaf).SetLocation(FVector3((float)Pass, 1.0f, 0.0f));
+        ECS::Utils::PropagateTransforms(Registry);
+
+        const FTransform& Parent = Globals.Read(Registry.GetHierarchy().GetParent(Leaf)).Transform;
+        ASSERT_TRUE(Globals.Read(Leaf).Transform == Parent * Locals.Read(Leaf).Transform) << Pass;
+        TVector<ECS::FEntity> Stamped;
+        Globals.GetSet()->CollectChangedSince(Since, Stamped);
+        ASSERT_EQ(Stamped.Num(), 1) << Pass;
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Shapes, TransformPropagation, ::testing::Values(
+    FPropagationCase{ ETreeShape::Forest, 700, 40 },
+    FPropagationCase{ ETreeShape::Forest, 20'000, 25 },
+    FPropagationCase{ ETreeShape::Forest, 20'000, 9'000 },
+    FPropagationCase{ ETreeShape::OneWideTree, 20'000, 25 },
+    FPropagationCase{ ETreeShape::OneWideTree, 20'000, 9'000 },
+    FPropagationCase{ ETreeShape::Chains, 9'000, 25 },
+    FPropagationCase{ ETreeShape::Chains, 9'000, 4'000 }));

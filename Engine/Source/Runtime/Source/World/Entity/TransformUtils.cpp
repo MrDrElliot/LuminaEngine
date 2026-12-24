@@ -92,17 +92,10 @@ namespace Lumina::ECS::Utils
 
         FMutex Guard;
 
-        // Preorder slots of the changed hierarchical rows, one list per worker, then the subtree ranges that cover them.
-        TVector<TVector<uint32>>      HierBySlot;
-        TVector<uint32>               HierScratch;
-        TVector<uint32>               RangeStarts;
-        TVector<uint8>                SlotMarks;
-        TVector<SGlobalTransformComponent*> SlotTransforms;
-
-        FTransformPropagationState()
-        {
-            HierBySlot.SetNum(Jobs::IsRuntimeRunning() ? Jobs::GetNumThreadSlots() : 1);
-        }
+        // The last pass that found each preorder slot's own local changed, and the same for each block of slots. Numbered so no pass has to clear them.
+        TVector<uint8> MovedSlots;
+        TVector<uint8> MovedBlocks;
+        uint8          Pass = 0;
     };
 
     namespace
@@ -112,6 +105,28 @@ namespace Lumina::ECS::Utils
 
         // Below this many changed rows a pass stays on the calling thread, since waiting on busy workers costs more than the copies.
         constexpr uint32 kPropagateSerialRows = 1024;
+
+        // Preorder slots one job carries down the tree.
+        constexpr uint32 kPropagateBlockSlots = 1024;
+
+        // The first slot at or after Slot that this pass marked, or End.
+        uint32 NextMovedSlot(const uint8* Moved, uint8 Pass, uint32 Slot, uint32 End)
+        {
+            const __m256i Marked = _mm256_set1_epi8(static_cast<char>(Pass));
+            for (; Slot + sizeof(__m256i) <= End; Slot += sizeof(__m256i))
+            {
+                const __m256i Marks = _mm256_loadu_si256(reinterpret_cast<const __m256i*>(Moved + Slot));
+                if (const uint32 Hits = static_cast<uint32>(_mm256_movemask_epi8(_mm256_cmpeq_epi8(Marks, Marked))))
+                {
+                    return Slot + static_cast<uint32>(std::countr_zero(Hits));
+                }
+            }
+            while (Slot < End && Moved[Slot] != Pass)
+            {
+                ++Slot;
+            }
+            return Slot;
+        }
 
         // A new parent moves the child in world space while its local stays put.
         void OnHierarchyChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -270,26 +285,44 @@ namespace Lumina::ECS::Utils
                 Hierarchy.EnsureOrder();
             }
 
-            for (TVector<uint32>& Slot : State.HierBySlot)
+            const TVector<ECS::FEntity>& Order = Hierarchy.GetOrder();
+            const TVector<uint32>& SubtreeSizes = Hierarchy.GetSubtreeSizes();
+            const TVector<uint32>& ParentSlots  = Hierarchy.GetParentSlots();
+            const uint32 NumSlots = bAnyHierarchy ? (uint32)Order.Num() : 0u;
+            const uint32 NumBlocks = (NumSlots + kPropagateBlockSlots - 1) / kPropagateBlockSlots;
+            State.MovedSlots.SetNum(NumSlots);
+            State.MovedBlocks.SetNum(NumBlocks);
+            if (++State.Pass == 0)
             {
-                Slot.Reset();
+                State.MovedSlots.Init(0, NumSlots);
+                State.MovedBlocks.Init(0, NumBlocks);
+                State.Pass = 1;
             }
+            const uint8 Pass = State.Pass;
+            uint8* Moved = State.MovedSlots.GetData();
+            uint8* MovedBlocks = State.MovedBlocks.GetData();
+
+            // Entities under the changed ones, counting a nested change once per changed ancestor.
+            std::atomic<uint64> NumReached{ 0 };
 
             // Bevy's mark step. A changed root's world is its local, so it is stored here and only hierarchy rows seed a subtree.
             const uint32 NumRows = Pool.GetDenseSize();
             auto ScanChunk = [&](const Jobs::FRange& Chunk)
             {
-                uint32 Worker = Jobs::GetThreadSlot();
-                if (Worker >= static_cast<uint32>(State.HierBySlot.Num())) { Worker = 0; }
-                TVector<uint32>& WorkerSlots = State.HierBySlot[Worker];
-
+                uint64 Reached = 0;
                 bool bStamped = false;
                 const auto Visit = [&](ECS::FEntity Entity, uint32 Row)
                 {
                     const uint32 OrderSlot = bAnyHierarchy ? Hierarchy.GetSlotOfLive(Entity) : ECS::FHierarchy::NoSlot;
                     if (OrderSlot != ECS::FHierarchy::NoSlot)
                     {
-                        WorkerSlots.Add(OrderSlot);
+                        Moved[OrderSlot] = Pass;
+                        Reached += SubtreeSizes[OrderSlot];
+                        std::atomic_ref<uint8> BlockMoved(MovedBlocks[OrderSlot / kPropagateBlockSlots]);
+                        if (BlockMoved.load(std::memory_order_relaxed) != Pass)
+                        {
+                            BlockMoved.store(Pass, std::memory_order_relaxed);
+                        }
                         return;
                     }
                     if (const uint32 GlobalRow = GlobalRowOf(Entity, Row); GlobalRow != ECS::FSparseSet::InvalidDenseIndex)
@@ -313,6 +346,10 @@ namespace Lumina::ECS::Utils
                     }
                 }
                 NoteJobStamped(bStamped);
+                if (Reached != 0)
+                {
+                    NumReached.fetch_add(Reached, std::memory_order_relaxed);
+                }
             };
 
             LUMINA_PROFILE_VALUE("Transform/Rows", NumRows);
@@ -326,126 +363,135 @@ namespace Lumina::ECS::Utils
                 ScanChunk(Jobs::FRange{ 0, NumRows, 0 });
             }
 
-            TVector<uint32>& DirtySlots = State.HierScratch;
-            DirtySlots.Reset();
-            {
-                size_t Total = 0;
-                for (const TVector<uint32>& Slot : State.HierBySlot)
-                {
-                    Total += Slot.Num();
-                }
-
-                DirtySlots.Reserve(IntCastChecked<int32>(Total));
-                for (const TVector<uint32>& Slot : State.HierBySlot)
-                {
-                    DirtySlots.Append(Slot);
-                }
-            }
-
-            if (DirtySlots.IsEmpty())
+            const uint64 Reached = NumReached.load(std::memory_order_relaxed);
+            if (Reached == 0)
             {
                 NoteStamps();
                 return;
             }
 
-            const TVector<ECS::FEntity>& Order = Hierarchy.GetOrder();
-            const TVector<uint32>& SubtreeSizes = Hierarchy.GetSubtreeSizes();
-            const TVector<uint32>& ParentSlots  = Hierarchy.GetParentSlots();
-
-            // Ascending slots make a changed descendant of a changed ancestor fall inside the ancestor's range.
-            TVector<uint32>& RangeStarts = State.RangeStarts;
-            RangeStarts.Reset();
-            uint32 RangeTotal = 0;
-
-            constexpr size_t SortedDirtyRatio = 16;
-            if (DirtySlots.Num() * SortedDirtyRatio < static_cast<size_t>(Order.Num()))
+            struct FRows
             {
-                Algo::Sort(DirtySlots);
+                uint32 Local;
+                uint32 Global;
 
-                uint32 CoveredEnd = 0;
-                for (const uint32 Slot : DirtySlots)
+                NODISCARD bool IsValid() const { return Global != ECS::FSparseSet::InvalidDenseIndex; }
+            };
+            const auto RowsOf = [&](uint32 Slot) -> FRows
+            {
+                const uint32 Row = Pool.FindLiveDense(Order[Slot]);
+                return { Row, Row != ECS::FSparseSet::InvalidDenseIndex ? GlobalRowOf(Order[Slot], Row) : ECS::FSparseSet::InvalidDenseIndex };
+            };
+            const auto Compose = [&](const FTransform* Parent, uint32 LocalRow) -> FTransform
+            {
+                const FTransform& Local = TransformStorage.GetAtDense(LocalRow).Transform;
+                return Parent != nullptr ? *Parent * Local : Local;
+            };
+            // Only for a parent nothing moved, whose world this pass leaves alone while other blocks read it.
+            const auto SettledWorldOf = [&](uint32 Slot) -> const FTransform*
+            {
+                const SGlobalTransformComponent* Global = Slot != ECS::FHierarchy::NoSlot ? GlobalStorage.TryRead(Order[Slot]) : nullptr;
+                return Global != nullptr ? &Global->Transform : nullptr;
+            };
+
+            // In preorder a parent outside the block is always an ancestor of the block's first slot, so each block works those out itself and waits on no other.
+            auto PropagateBlock = [&](uint32 Block)
+            {
+                const uint32 Begin = Block * kPropagateBlockSlots;
+                const uint32 End   = Math::Min(Begin + kPropagateBlockSlots, NumSlots);
+
+                uint32 Topmost = ECS::FHierarchy::NoSlot;
+                for (uint32 Up = ParentSlots[Begin]; Up != ECS::FHierarchy::NoSlot; Up = ParentSlots[Up])
                 {
-                    if (Slot < CoveredEnd)
+                    Topmost = Moved[Up] == Pass ? Up : Topmost;
+                }
+                if (Topmost == ECS::FHierarchy::NoSlot && MovedBlocks[Block] != Pass)
+                {
+                    return;
+                }
+
+                struct FAncestor
+                {
+                    uint32     Slot;
+                    bool       bHasWorld;
+                    FTransform World;
+                };
+                TInlineVector<FAncestor, 16> Above;
+                uint32 ReachedEnd = Begin;
+                if (Topmost != ECS::FHierarchy::NoSlot)
+                {
+                    ReachedEnd = Topmost + SubtreeSizes[Topmost];
+                    for (uint32 Up = Begin; Up != Topmost;)
                     {
-                        continue;
+                        Up = ParentSlots[Up];
+                        Above.Add(FAncestor{ Up, false, FTransform() });
                     }
-                    RangeStarts.Add(Slot);
-                    CoveredEnd = Slot + SubtreeSizes[Slot];
-                    RangeTotal += SubtreeSizes[Slot];
-                }
-            }
-            else
-            {
-                // Most of the tree changed, so one pass over a mark per slot beats sorting the slots.
-                TVector<uint8>& Marks = State.SlotMarks;
-                Marks.Init(0, Order.Num());
-                for (const uint32 Slot : DirtySlots)
-                {
-                    Marks[Slot] = 1;
-                }
 
-                const uint32 NumSlots = (uint32)Order.Num();
-                for (uint32 Slot = 0; Slot < NumSlots;)
-                {
-                    if (Marks[Slot] == 0)
+                    const FTransform* Parent = SettledWorldOf(ParentSlots[Topmost]);
+                    for (int32 i = Above.Num(); i-- > 0;)
                     {
-                        ++Slot;
-                        continue;
+                        const FRows Rows = RowsOf(Above[i].Slot);
+                        Above[i].bHasWorld = Rows.IsValid();
+                        if (Rows.IsValid())
+                        {
+                            Above[i].World = Compose(Parent, Rows.Local);
+                        }
+                        Parent = Rows.IsValid() ? &Above[i].World : nullptr;
                     }
-                    RangeStarts.Add(Slot);
-                    RangeTotal += SubtreeSizes[Slot];
-                    Slot += SubtreeSizes[Slot];
                 }
-            }
+                const auto WorldAbove = [&](uint32 Slot) -> const FTransform*
+                {
+                    int32 i = 0;
+                    while (Above[i].Slot != Slot)
+                    {
+                        ++i;
+                    }
+                    return Above[i].bHasWorld ? &Above[i].World : nullptr;
+                };
 
-            TVector<SGlobalTransformComponent*>& SlotTransforms = State.SlotTransforms;
-            if (SlotTransforms.Num() < Order.Num())
-            {
-                SlotTransforms.SetNum(Order.Num());
-            }
-
-            auto PropagateRange = [&](uint32 RangeIndex)
-            {
-                const uint32 Begin = RangeStarts[RangeIndex];
-                const uint32 End   = Begin + SubtreeSizes[Begin];
-
-                // Every parent inside the range was written earlier in this walk, so only the head looks outside it.
-                const uint32 HeadParent = ParentSlots[Begin];
-                const SGlobalTransformComponent* HeadParentGlobal = HeadParent != ECS::FHierarchy::NoSlot ? GlobalStorage.TryRead(Order[HeadParent]) : nullptr;
-
+                const FTransform* Worlds[kPropagateBlockSlots];
+                uint32 SettledSlot = ECS::FHierarchy::NoSlot;
+                const FTransform* SettledWorld = nullptr;
                 bool bStamped = false;
                 for (uint32 Slot = Begin; Slot < End; ++Slot)
                 {
-                    const ECS::FEntity Entity = Order[Slot];
-                    const uint32 Row = Pool.FindLiveDense(Entity);
-                    const uint32 GlobalRow = Row != ECS::FSparseSet::InvalidDenseIndex ? GlobalRowOf(Entity, Row) : ECS::FSparseSet::InvalidDenseIndex;
-                    SlotTransforms[Slot] = GlobalRow != ECS::FSparseSet::InvalidDenseIndex ? &GlobalStorage.GetAtDense(GlobalRow) : nullptr;
-                    if (SlotTransforms[Slot] == nullptr)
+                    const FTransform* Parent = nullptr;
+                    if (Slot >= ReachedEnd)
                     {
-                        continue;
+                        Slot = NextMovedSlot(Moved, Pass, Slot, End);
+                        if (Slot == End)
+                        {
+                            break;
+                        }
+                        ReachedEnd = Slot + SubtreeSizes[Slot];
+
+                        // Siblings under a parent that held still share one lookup.
+                        if (ParentSlots[Slot] != SettledSlot)
+                        {
+                            SettledSlot  = ParentSlots[Slot];
+                            SettledWorld = SettledWorldOf(SettledSlot);
+                        }
+                        Parent = SettledWorld;
+                    }
+                    else
+                    {
+                        const uint32 ParentSlot = ParentSlots[Slot];
+                        Parent = ParentSlot >= Begin ? Worlds[ParentSlot - Begin] : WorldAbove(ParentSlot);
                     }
 
-                    const SGlobalTransformComponent* Parent = Slot == Begin ? HeadParentGlobal : SlotTransforms[ParentSlots[Slot]];
-                    const FTransform& Local = TransformStorage.GetAtDense(Row).Transform;
-                    bStamped |= StoreGlobal(GlobalRow, Parent != nullptr ? Parent->Transform * Local : Local);
+                    const FRows Rows = RowsOf(Slot);
+                    Worlds[Slot - Begin] = Rows.IsValid() ? &GlobalStorage.GetAtDense(Rows.Global).Transform : nullptr;
+                    if (Rows.IsValid())
+                    {
+                        bStamped |= StoreGlobal(Rows.Global, Compose(Parent, Rows.Local));
+                    }
                 }
                 NoteJobStamped(bStamped);
             };
 
-            LUMINA_PROFILE_VALUE("Transform/Ranges", RangeStarts.Num());
-            LUMINA_PROFILE_VALUE("Transform/RangeEntities", RangeTotal);
-            if (RangeTotal > 1000 && RangeStarts.Num() > 1)
-            {
-                LUMINA_PROFILE_SECTION("PropagateRanges");
-                Jobs::ParallelFor((uint32)RangeStarts.Num(), [&](uint32 RangeIndex) { PropagateRange(RangeIndex); });
-            }
-            else
-            {
-                for (uint32 RangeIndex = 0; RangeIndex < (uint32)RangeStarts.Num(); ++RangeIndex)
-                {
-                    PropagateRange(RangeIndex);
-                }
-            }
+            LUMINA_PROFILE_VALUE("Transform/Reached", Reached);
+            LUMINA_PROFILE_SECTION("PropagateBlocks");
+            Jobs::ParallelForOrSerial(NumBlocks, Reached > kPropagateSerialRows ? 2u : UINT32_MAX, [&](uint32 Block) { PropagateBlock(Block); });
             NoteStamps();
         }
     }

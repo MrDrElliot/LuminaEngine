@@ -352,6 +352,34 @@ TEST(TransformBench, DISABLED_CrowdPropagation)
     SUCCEED();
 }
 
+// The two ends of the crowd above, a handful moving in a large tree and one root carrying everything.
+TEST(TransformBench, DISABLED_FewMovesAndOneRoot)
+{
+    constexpr uint32 Count  = 100000;
+    constexpr int32  Frames = 200;
+
+    ECS::FRegistry Crowd{};
+    TVector<ECS::FEntity> Roots;
+    MakeCharacters(Crowd, Roots, Count, 1, false);
+    std::printf("\n");
+    for (const uint32 Moving : { 10u, 500u })
+    {
+        TVector<ECS::FEntity> Movers;
+        for (uint32 i = 0; i < Moving; ++i)
+        {
+            Movers.Add(Roots[i * (Count / Moving)]);
+        }
+        std::printf("  %3u of %u crowd roots move:  propagate %8.1f us/frame\n", Moving, Count, PropagateRootMoves(Crowd, Movers, Frames) / 1000.0);
+    }
+
+    ECS::FRegistry Ship{};
+    TVector<ECS::FEntity> Children;
+    MakeHierarchical(Ship, Children, Count);
+    const TVector<ECS::FEntity> Root{ Ship.GetHierarchy().GetParent(Children[0]) };
+    std::printf("  one root moves %u children:  propagate %8.1f us/frame\n", Count, PropagateRootMoves(Ship, Root, Frames) / 1000.0);
+    SUCCEED();
+}
+
 TEST(TransformBench, DISABLED_DeepChainPropagation)
 {
     constexpr uint32 Count  = 1000;
