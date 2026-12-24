@@ -25,7 +25,6 @@
 #include "Renderer/RenderManager.h"
 #include "Renderer/TextureStreamingManager.h"
 #include "TaskSystem/TaskSystem.h"
-#include "Tools/Import/ImportHelpers.h"
 #include "UI/RmlUiBridge.h"
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"

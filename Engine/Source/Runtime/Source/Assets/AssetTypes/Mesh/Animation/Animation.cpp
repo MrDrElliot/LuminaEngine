@@ -355,6 +355,12 @@ namespace Lumina
         return Result;
     }
 
+    void CAnimation::SetAnimationResource(TUniquePtr<FAnimationResource>&& NewResource)
+    {
+        AnimationResource = Move(NewResource);
+        AnimationResource->RebuildSyncTrack();
+    }
+
     void FAnimationResource::RebuildSyncTrack()
     {
         TVector<FSyncTrack::FMarker> Markers;

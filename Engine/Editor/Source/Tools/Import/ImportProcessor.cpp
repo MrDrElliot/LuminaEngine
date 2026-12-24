@@ -4,7 +4,7 @@
 #include "MeshImporter.h"
 #include "Core/Object/Cast.h"
 #include "Renderer/MeshData.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/SourceScene.h"
 
 namespace Lumina
 {

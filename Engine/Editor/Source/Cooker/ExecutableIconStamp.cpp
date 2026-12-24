@@ -7,7 +7,7 @@
 #if defined(LE_PLATFORM_WINDOWS)
 #include <Windows.h>
 #include "Tools/Image/ImageWrite.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #endif
 
 namespace Lumina::ExecutableIconStamp

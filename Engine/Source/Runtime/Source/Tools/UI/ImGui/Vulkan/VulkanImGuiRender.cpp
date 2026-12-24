@@ -15,7 +15,7 @@
 #include "Memory/Memcpy.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/RHITexture.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #include "Tools/UI/ImGui/ImGuiNativeFrames.h"
 
 namespace Lumina

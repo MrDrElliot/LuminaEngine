@@ -1,7 +1,7 @@
 #pragma once
 
 #include "Tools/Import/Importer.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #include "Assets/AssetTypes/Textures/Texture.h"
 #include "TextureImporter.generated.h"
 

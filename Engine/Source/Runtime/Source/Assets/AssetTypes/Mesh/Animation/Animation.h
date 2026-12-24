@@ -269,8 +269,6 @@ namespace Lumina
     {
         GENERATED_BODY()
         
-        friend class CMeshImporter;
-        
     public:
 
         CAnimation();
@@ -313,6 +311,7 @@ namespace Lumina
         FUNCTION()
         float GetDuration() const { return AnimationResource ? AnimationResource->Duration : 0.0f; }
         FAnimationResource* GetAnimationResource() const { return AnimationResource.get(); }
+        void SetAnimationResource(TUniquePtr<FAnimationResource>&& NewResource);
 
         const TVector<FAnimationNotify>& GetNotifies() const { return AnimationResource->Notifies; }
         const TVector<FAnimationNotifyState>& GetNotifyStates() const { return AnimationResource->NotifyStates; }

@@ -1,6 +1,6 @@
 ﻿#include "RuntimePCH.h"
 
-#include "ImportHelpers.h"
+#include "TextureImport.h"
 #include "Paths/Paths.h"
 #include "Memory/MemoryTracking.h"
 #include "Core/Math/SIMD/PixelOps.h"

@@ -560,7 +560,6 @@ Listed alphabetically.
 | --------- | --------- |
 | Box3D | Multi-threaded rigid body physics with a stateless capsule character mover |
 | BugSplat | Crash and minidump upload to the engine's crash database |
-| cgltf | glTF 2.0 parser behind the mesh and material importers |
 | DPDK | Source of the vectorized memcpy in `Engine/Source/Runtime/Source/Memory/Memcpy.h`; vendored for its license only |
 | ENet | Reliable UDP transport behind the networking plugin |
 | FreeType | Font rasterization for RmlUi, MSDFGen, and editor text |
@@ -580,7 +579,6 @@ Listed alphabetically.
 | RmlUi | Retained HTML/CSS-style UI for game interfaces |
 | Slang | Modern shader language and compiler with SPIR-V / HLSL output |
 | stb_image | Single-header image loading library |
-| TinyObjLoader | Lightweight OBJ parser with MTL material support |
 | Tracy | Real-time frame profiler with sampling, GPU zones, and lock contention tracking |
 | ufbx | FBX loader for geometry, skeletons, and animation |
 | Vulkan | Low-level graphics API providing explicit GPU control |

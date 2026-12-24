@@ -4,7 +4,7 @@
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Tools/Image/ImageWrite.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 
 using namespace Lumina;
 

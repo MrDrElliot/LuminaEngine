@@ -1,9 +1,8 @@
 #pragma once
 
+#include "Tools/Import/Formats/GltfFile.h"
 #include "Tools/Import/MeshImporter.h"
 #include "GLTFImporter.generated.h"
-
-struct cgltf_data;
 
 namespace Lumina
 {
@@ -36,37 +35,15 @@ namespace Lumina
             OutExtensions.Append({ ".gltf", ".glb" });
         }
 
-        // Embedded image payloads are views into the parsed buffers, so the parse outlives ParseMeshSource until commit or cancel.
+        // Embedded images are views into the file's buffers, so it stays loaded until the import commits or cancels.
         void ReleaseSourceData() override;
 
     protected:
 
-        bool ParseMeshSource(const FImportRequest& Request,
-                             const Import::Mesh::FMeshImportOptions& Options,
-                             Import::Mesh::FMeshImportData& OutData,
-                             FString& OutError,
-                             FScopedSlowTask* Progress) override;
+        bool ParseMeshSource(const FImportRequest& Request, Import::Mesh::FMeshImportData& OutData, FString& OutError, FScopedSlowTask* Progress) override;
 
     private:
 
-        /**
-         * Rejects a source whose extensionsRequired names anything the importer cannot honor.
-         *
-         * cgltf parses such a file "successfully" -- it validates the metadata of compression extensions
-         * but never decodes them -- so without this the accessors read compressed bytes as floats and the
-         * import produces garbage geometry with no error anywhere.
-         */
-        bool ValidateRequiredExtensions(cgltf_data& Data, FString& OutError) const;
-
-        /**
-         * Decodes every EXT_meshopt_compression buffer view into DecodedBufferViews and points the view's
-         * data override at it. Must run after cgltf_load_buffers and before any accessor is read.
-         */
-        bool DecompressMeshopt(cgltf_data& Data, FString& OutError);
-
-        cgltf_data* ParsedData = nullptr;
-
-        // Backing store for the meshopt-decoded views; cgltf_free does not own these.
-        TVector<TVector<uint8>> DecodedBufferViews;
+        TUniquePtr<Import::FGltfFile> SourceFile;
     };
 }

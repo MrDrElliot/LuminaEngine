@@ -2,6 +2,7 @@
 
 #include "Tools/Import/Importer.h"
 #include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/SourceScene.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Renderer/MeshDistanceField.h"
 #include "MeshImporter.generated.h"
@@ -11,12 +12,8 @@ namespace Lumina
     class CMesh;
     class CTexture;
     class CSkeleton;
-    class CMaterialInstance;
     class CMaterialInterface;
     class CPrefab;
-    class CAnimation;
-    struct FAnimationResource;
-    struct FMeshResource;
 
     /** How a source file's light intensities are interpreted when they become light components. */
     REFLECT()
@@ -224,47 +221,31 @@ namespace Lumina
         void BuildAssets(const FImportRequest& Request, FImportResult& OutResult, FScopedSlowTask* Progress) override;
         bool ReimportAsset(CObject* Asset, const FImportRequest& Request, FScopedSlowTask* Progress) override;
 
+        // The one stage a format importer supplies, reading the source file into OutData as authored. OutError completes "because".
+        virtual bool ParseMeshSource(const FImportRequest& Request, Import::Mesh::FMeshImportData& OutData, FString& OutError, FScopedSlowTask* Progress) { return false; }
+
+        Import::Mesh::FMeshImportOptions BuildOptions() const;
+
+        // The stages of BuildAssets, which share what they make through FBuild.
+        struct FBuild;
+        void FindReplacedMeshes(FBuild& Build);
+        void BindToExistingSkeleton(FBuild& Build);
+        void CreateSkeletons(FBuild& Build);
+        void CreateMeshes(FBuild& Build);
+        TStrongObjectPtr<CMesh> CreateMesh(FBuild& Build, const FFixedString& Path, bool bSkinned);
+        void CreateAnimations(FBuild& Build);
+        void AssignMaterials(FBuild& Build, const TVector<CTexture*>& Textures);
+
         // The material each source material lands as, an override where one matches and the generated instance otherwise.
-        NODISCARD TVector<CMaterialInterface*> ResolveSourceMaterials(const TVector<CMaterialInstance*>& Generated) const;
-
-        /**
-         * The one stage a format importer supplies: read SourcePath into OutData, already deduplicated.
-         * Options.bSkipFinalization is set for the settings-preview parse, where the heavy passes are
-         * deliberately deferred to commit time.
-         */
-        virtual bool ParseMeshSource(const FImportRequest& Request,
-                                     const Import::Mesh::FMeshImportOptions& Options,
-                                     Import::Mesh::FMeshImportData& OutData,
-                                     FString& OutError,
-                                     FScopedSlowTask* Progress) { return false; }
-
-        Import::Mesh::FMeshImportOptions BuildOptions(bool bSkipFinalization) const;
-
-        /** True when the meshes should bind to TargetSkeleton rather than one minted from this file. */
-        bool BindSkinningToTargetSkeleton();
-
-        /** Rewrites the parsed skinning into the index space of the skeleton the asset already answers to. */
-        void RebindReimportSkinning(CMesh* Mesh);
-
-        // Swaps a freshly imported clip into an existing animation asset, keeping its GUID and authored notifies.
-        static void ReplaceAnimationInPlace(CAnimation* Existing, TUniquePtr<FAnimationResource>&& NewClip,
-                                            CSkeleton* NewSkeleton);
+        TVector<CMaterialInterface*> GenerateSourceMaterials(const TVector<CTexture*>& Textures, const FFixedString& MaterialsDir,
+                                                             const FFixedString& BaseName, TVector<TStrongObjectPtr<CObject>>& OutCreated) const;
 
         // Swaps the parsed clips into the animations beside the mesh, and creates the ones the source gained when animations are imported.
         void RefreshImportedClips(const FFixedString& MeshPackagePath, CSkeleton* Skeleton, const FImportRequest& Request);
 
-        // Saves Clip as a new animation at Path on the main thread, the way a first import would have made it.
-        static void CreateAnimationAt(const FFixedString& Path, TUniquePtr<FAnimationResource>&& Clip, CSkeleton* Skeleton);
-
         // Regenerates the materials beside the mesh and points every slot still holding an imported material at its new one.
-        void RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const FMeshResource& NewResource,
-                                      const TVector<int16>& SlotToSource, TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials);
-
-        // Cooks the parsed images, recooking in place any existing texture whose source bytes changed.
-        TVector<CTexture*> ImportSourceImages(const FFixedString& TexturesDir, TVector<TStrongObjectPtr<CObject>>& OutCreated,
-                                              TVector<TStrongObjectPtr<CObject>>& OutRecooked);
-
-        static bool SourceBytesChanged(CTexture* Texture, const Import::Mesh::FSourceImage& Image);
+        void RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const TVector<int16>& SlotToSource,
+                                      TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials);
 
         /**
          * Builds the scene prefab from SourceData.SceneNodes and the meshes just created. ResourceToMesh is

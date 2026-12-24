@@ -73,7 +73,6 @@
 #include "Config/Config.h"
 #include "Core/Object/ObjectCore.h"
 #include "Settings/EditorSettings.h"
-#include "Tools/Import/ImportHelpers.h"
 #include "Containers/StringFormat.h"
 #include "UI/CodeEditor/Languages/CSharpScriptLanguage.h"
 

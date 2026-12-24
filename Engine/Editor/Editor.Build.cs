@@ -35,9 +35,7 @@ public class Editor : LuminaModuleRules
             "ImGui",
             "FreeType",
 
-            "TinyOBJLoader",
             "UFBX",
-            "CGLTF",
             "MeshOptimizer",
         });
 

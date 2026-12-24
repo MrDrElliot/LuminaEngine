@@ -1,6 +1,6 @@
 #include "RuntimePCH.h"
 #include "TerrainHeightImage.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 
 namespace Lumina
 {

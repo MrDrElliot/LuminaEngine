@@ -1,256 +1,128 @@
-#include <string>
-#include <vector>
 #include "EditorPCH.h"
 #include "OBJImporter.h"
 
-#include <tinyobjloader/tiny_obj_loader.h>
-
-#include "Core/Math/Math.h"
+#include "Containers/StringFormat.h"
 #include "Core/Progress/SlowTask.h"
-#include "FileSystem/FileSystem.h"
-#include "Paths/Paths.h"
+#include "Formats/ObjFile.h"
 #include "Renderer/MeshData.h"
 #include "Renderer/Vertex.h"
-#include "Log/Log.h"
-#include "Containers/StringFormat.h"
+#include "SourceSceneBuilder.h"
 
 namespace Lumina
 {
+    using namespace Import;
     using namespace Import::Mesh;
 
-    bool COBJImporter::ParseMeshSource(const FImportRequest& Request,
-                                       const FMeshImportOptions& Options,
-                                       FMeshImportData& OutData,
-                                       FString& OutError,
-                                       FScopedSlowTask* Progress)
+    namespace
     {
-        tinyobj::ObjReaderConfig ReaderConfig;
-        tinyobj::ObjReader Reader;
-
-        if (!Reader.ParseFromFile(*Request.SourcePath, ReaderConfig))
+        FMeshImportMaterial ReadMaterial(const FObjFile::FMaterial& Source, FSourceSceneBuilder& Builder)
         {
-            OutError = FString(Reader.Error().c_str());
+            auto AddImage = [&Builder](const FString& File, ETextureColorSpace Role) -> int32
+            {
+                if (File.IsEmpty())
+                {
+                    return Constants::kIndexNone;
+                }
+                FSourceImage Image;
+                Image.Key                = File;
+                Image.ResolvedPath       = Builder.PathBesideSource(File.View());
+                Image.IntendedColorSpace = Role;
+                return Builder.AddImage(Move(Image));
+            };
+
+            FMeshImportMaterial Material;
+            Material.Name            = Source.Name.IsEmpty() ? FString("Material") : Source.Name;
+            Material.BaseColorFactor = FVector4(Source.Diffuse, Source.Dissolve);
+            Material.EmissiveColor   = Source.Emission;
+            Material.MetallicFactor  = Source.Metallic;
+            Material.AlphaMode       = Source.Dissolve < 0.999f ? EImportAlphaMode::Blend : EImportAlphaMode::Opaque;
+
+            // Classic OBJ has no roughness, so derive it from shininess and let authored PBR roughness win.
+            Material.RoughnessFactor = Source.Roughness > 0.0f ? Source.Roughness : Math::Sqrt(2.0f / (Math::Max(Source.Shininess, 0.0f) + 2.0f));
+
+            Material.BaseColorImage = AddImage(Source.DiffuseMap, ETextureColorSpace::SRGB);
+            // A bump slot usually holds a height map, so only the dedicated normal slot is cooked as one.
+            Material.NormalImage    = Source.NormalMap.IsEmpty() ? AddImage(Source.BumpMap, ETextureColorSpace::Linear)
+                                                                 : AddImage(Source.NormalMap, ETextureColorSpace::NormalMap);
+            Material.EmissiveImage  = AddImage(Source.EmissionMap, ETextureColorSpace::SRGB);
+            Material.OcclusionImage = AddImage(Source.AmbientMap, ETextureColorSpace::Linear);
+
+            // The material has no channel for these, and they still come in as textures.
+            for (const FString* Unused : { &Source.SpecularMap, &Source.ShininessMap, &Source.MetallicMap, &Source.RoughnessMap })
+            {
+                AddImage(*Unused, ETextureColorSpace::Linear);
+            }
+            return Material;
+        }
+
+        void ReadCorners(const FObjFile& File, const FObjFile::FSurface& Surface, FMeshResource& Resource)
+        {
+            const int32 Base = Resource.GetNumVertices();
+            Resource.ResizeVertices(Base + Surface.Corners.Num());
+            for (int32 i = 0; i < Surface.Corners.Num(); ++i)
+            {
+                const FObjFile::FCorner& Corner = Surface.Corners[i];
+                const int32 Vertex = Base + i;
+                Resource.Positions[Vertex] = File.Positions[Corner.Position];
+                Resource.Normals[Vertex]   = Corner.Normal != Constants::kIndexNone ? PackNormal(Math::Normalize(File.Normals[Corner.Normal])) : 0;
+                Resource.UVs[Vertex]       = Corner.UV != Constants::kIndexNone ? Math::PackHalf2x16(File.UVs[Corner.UV]) : 0;
+                // OBJ carries a single UV channel, mirrored so a material sampling set 1 behaves.
+                Resource.UVs1[Vertex]      = Resource.UVs[Vertex];
+                Resource.Colors[Vertex]    = 0xFFFFFFFFu;
+                Resource.Tangents[Vertex]  = 0;
+                Resource.Indices.Add(static_cast<uint32>(Vertex));
+            }
+        }
+    }
+
+    bool COBJImporter::ParseMeshSource(const FImportRequest& Request, FMeshImportData& OutData, FString& OutError, FScopedSlowTask* Progress)
+    {
+        FObjFile File;
+        if (!File.Load(Request.SourcePath.View(), OutError))
+        {
             return false;
         }
 
-        if (!Reader.Warning().empty())
+        FSourceSceneBuilder Builder(OutData, Request.SourcePath.View(), Progress);
+        Builder.Step(0.45f, "Reading materials...");
+        OutData.Materials.Reserve(File.Materials.Num());
+        for (const FObjFile::FMaterial& Material : File.Materials)
         {
-            LOG_WARN("TinyObjReader Warning: {}", Reader.Warning());
+            OutData.Materials.Add(ReadMaterial(Material, Builder));
         }
 
-        if (Progress)
+        Builder.Step(0.55f, "Reading geometry...");
+        int32 Corners = 0;
+        TVector<int32> SurfacesOfShape(File.ShapeNames.Num(), 0);
+        for (const FObjFile::FSurface& Surface : File.Surfaces)
         {
-            Progress->EnterProgressFrame(0.45f, "Reading materials...");
+            Corners += Surface.Corners.Num();
+            ++SurfacesOfShape[Surface.Shape];
         }
 
-        const tinyobj::attrib_t& Attribute                = Reader.GetAttrib();
-        const std::vector<tinyobj::shape_t>& Shapes       = Reader.GetShapes();
-        const std::vector<tinyobj::material_t>& Materials = Reader.GetMaterials();
-
-        const FStringView SourceDir = VFS::Parent(Request.SourcePath);
-
-        THashMap<FFixedString, int32> ImageKeyToIndex;
-        auto EmitImage = [&](const std::string& TexName, ETextureColorSpace Role) -> int32
+        TUniquePtr<FMeshResource> Resource = MakeUnique<FMeshResource>();
+        Resource->Name = Builder.SourceName();
+        Resource->ReserveVertices(Corners);
+        Resource->Indices.Reserve(Corners);
+        Resource->GeometrySurfaces.Reserve(File.Surfaces.Num());
+        for (const FObjFile::FSurface& Surface : File.Surfaces)
         {
-            if (TexName.empty() || !Options.bImportTextures)
+            FFixedString Name(File.ShapeNames[Surface.Shape]);
+            if (SurfacesOfShape[Surface.Shape] > 1)
             {
-                return Constants::kIndexNone;
+                Name.Append("_Mat").Append(Format("{}", Surface.Material));
             }
 
-            FFixedString Key(TexName.c_str());
-            auto Existing = ImageKeyToIndex.Find(Key);
-            if (Existing != nullptr)
-            {
-                return (*Existing);
-            }
-
-            FSourceImage Image;
-            Image.Key                = Key;
-            Image.ResolvedPath       = Lumina::Paths::Combine(SourceDir, Key);
-            Image.IntendedColorSpace = Role;
-
-            const int32 Index = OutData.Images.Num();
-            ImageKeyToIndex.TryAdd(Move(Key), Index);
-            OutData.Images.Add(Move(Image));
-            return Index;
-        };
-
-        if (Options.bImportMaterials || Options.bImportTextures)
-        {
-            OutData.Materials.Reserve(IntCastChecked<int32>(Materials.size()));
-            for (const tinyobj::material_t& Material : Materials)
-            {
-                // Emitted for every usable channel so a textures-only import still brings the referenced files in.
-                const int32 BaseColor = EmitImage(Material.diffuse_texname, ETextureColorSpace::SRGB);
-                // A bump slot usually holds a height map, so only the dedicated normal slot is cooked as one.
-                const int32 Normal    = !Material.normal_texname.empty()
-                    ? EmitImage(Material.normal_texname, ETextureColorSpace::NormalMap)
-                    : EmitImage(Material.bump_texname,   ETextureColorSpace::Linear);
-                const int32 Emissive  = EmitImage(Material.emissive_texname, ETextureColorSpace::SRGB);
-                const int32 Occlusion = EmitImage(Material.ambient_texname,  ETextureColorSpace::Linear);
-                EmitImage(Material.specular_texname,           ETextureColorSpace::Linear);
-                EmitImage(Material.specular_highlight_texname, ETextureColorSpace::Linear);
-                EmitImage(Material.metallic_texname,           ETextureColorSpace::Linear);
-                EmitImage(Material.roughness_texname,          ETextureColorSpace::Linear);
-
-                if (!Options.bImportMaterials)
-                {
-                    continue;
-                }
-
-                FMeshImportMaterial Out;
-                Out.Name = Material.name.empty() ? FString("Material") : FString(Material.name.c_str());
-
-                Out.BaseColorFactor = FVector4(Material.diffuse[0], Material.diffuse[1], Material.diffuse[2], Material.dissolve);
-                Out.MetallicFactor  = Material.metallic;
-
-                // Classic OBJ has no roughness, so derive it from shininess and let authored PBR roughness win.
-                Out.RoughnessFactor = (Material.roughness > 0.0f)
-                    ? Material.roughness
-                    : Math::Sqrt(2.0f / (Math::Max(Material.shininess, 0.0f) + 2.0f));
-
-                Out.EmissiveColor = FVector3(Material.emission[0], Material.emission[1], Material.emission[2]);
-                Out.AlphaMode     = (Material.dissolve < 0.999f) ? EImportAlphaMode::Blend : EImportAlphaMode::Opaque;
-
-                Out.BaseColorImage = BaseColor;
-                Out.NormalImage    = Normal;
-                Out.EmissiveImage  = Emissive;
-                Out.OcclusionImage = Occlusion;
-
-                OutData.Materials.Add(Move(Out));
-            }
+            FGeometrySurface& Out = Resource->GeometrySurfaces.EmplaceGetRef();
+            Out.ID            = Name;
+            Out.MaterialIndex = static_cast<int16>(Surface.Material);
+            Out.StartIndex    = static_cast<uint32>(Resource->Indices.Num());
+            Out.IndexCount    = static_cast<uint32>(Surface.Corners.Num());
+            ReadCorners(File, Surface, *Resource);
         }
 
-        TUniquePtr<FMeshResource> MeshResource = MakeUnique<FMeshResource>();
-        MeshResource->Name = VFS::FileName(Request.SourcePath, true);
-        MeshResource->bSkinnedMesh = !Attribute.skin_weights.empty();
-
-        const bool bIsSkinned = MeshResource->bSkinnedMesh;
-
-        // A face-vertex is emitted per corner, so both streams are known exactly up front.
-        {
-            size_t TotalCorners = 0;
-            for (const tinyobj::shape_t& Shape : Shapes)
-            {
-                TotalCorners += Shape.mesh.indices.size();
-            }
-            const int32 Corners = IntCastChecked<int32>(TotalCorners);
-            MeshResource->ReserveVertices(Corners);
-            MeshResource->Indices.Reserve(Corners);
-        }
-
-        const float ShapeStep = 0.55f / (float)Math::Max<size_t>(1, Shapes.size());
-        uint32 ShapesDone = 0;
-
-        for (const tinyobj::shape_t& Shape : Shapes)
-        {
-            const int32 NumFaces = IntCastChecked<int32>(Shape.mesh.num_face_vertices.size());
-
-            TVector<size_t> FaceIndexOffsets(NumFaces);
-            {
-                size_t Running = 0;
-                for (int32 Face = 0; Face < NumFaces; ++Face)
-                {
-                    FaceIndexOffsets[Face] = Running;
-                    Running += Shape.mesh.num_face_vertices[Face];
-                }
-            }
-
-            THashMap<int, TVector<int32>> FacesByMaterial;
-            for (int32 Face = 0; Face < NumFaces; ++Face)
-            {
-                const int MaterialID = Shape.mesh.material_ids.empty() ? -1 : Shape.mesh.material_ids[Face];
-                FacesByMaterial[MaterialID].Add(Face);
-            }
-
-            for (auto& [MaterialID, FaceList] : FacesByMaterial)
-            {
-                FGeometrySurface& Surface = MeshResource->GeometrySurfaces.EmplaceGetRef();
-                if (FacesByMaterial.Num() > 1)
-                {
-                    FFixedString SurfaceID;
-                    SurfaceID.Append(FStringView(Shape.name.data(), IntCastChecked<int32>(Shape.name.size()))).Append("_Mat").Append(Format("{}", MaterialID));
-                    Surface.ID = SurfaceID;
-                }
-                else
-                {
-                    Surface.ID = Shape.name.c_str();
-                }
-                Surface.MaterialIndex = (int16)MaterialID;
-                Surface.IndexCount    = 0;
-                Surface.StartIndex    = (uint32)MeshResource->Indices.Num();
-
-                for (int32 Face : FaceList)
-                {
-                    const size_t NumFaceVerts = Shape.mesh.num_face_vertices[Face];
-                    const size_t IndexOffset  = FaceIndexOffsets[Face];
-
-                    for (size_t V = 0; V < NumFaceVerts; ++V)
-                    {
-                        const tinyobj::index_t Index = Shape.mesh.indices[IndexOffset + V];
-
-                        MeshResource->Indices.Add((uint32)MeshResource->GetNumVertices());
-                        Surface.IndexCount++;
-
-                        FSourceSkinnedVertex Vertex;
-                        Vertex.Normal       = 0;
-                        Vertex.Tangent      = 0;   // Filled by MikkTSpace in GenerateMeshlets.
-                        Vertex.UV           = 0;
-                        Vertex.Color        = 0xFFFFFFFF;
-                        Vertex.JointIndices = FU16Vector4(0);
-                        Vertex.JointWeights = FU8Vector4(0);
-                        Vertex.Position.x   = Attribute.vertices[3 * Index.vertex_index + 0];
-                        Vertex.Position.y   = Attribute.vertices[3 * Index.vertex_index + 1];
-                        Vertex.Position.z   = Attribute.vertices[3 * Index.vertex_index + 2];
-
-                        if (Index.normal_index >= 0)
-                        {
-                            const FVector3 Normal(Attribute.normals[3 * Index.normal_index + 0],
-                                                  Attribute.normals[3 * Index.normal_index + 1],
-                                                  Attribute.normals[3 * Index.normal_index + 2]);
-                            Vertex.Normal = PackNormal(Math::Normalize(Normal));
-                        }
-
-                        if (Index.texcoord_index >= 0)
-                        {
-                            Vertex.UV = Math::PackHalf2x16(FVector2(Attribute.texcoords[2 * Index.texcoord_index + 0],
-                                                                    Attribute.texcoords[2 * Index.texcoord_index + 1]));
-                        }
-
-                        // OBJ carries a single UV channel; mirror it so a material sampling set 1 behaves.
-                        Vertex.UV1 = Vertex.UV;
-
-                        if (bIsSkinned)
-                        {
-                            MeshResource->AppendVertex(Vertex);
-                        }
-                        else
-                        {
-                            MeshResource->AppendVertex(static_cast<const FSourceVertex&>(Vertex));
-                        }
-                    }
-                }
-            }
-
-            if (Progress)
-            {
-                ++ShapesDone;
-                const FFixedString Message = FormatAs<FFixedString>("Reading geometry ({}/{} shapes)...", ShapesDone, (uint32)Shapes.size());
-                Progress->EnterProgressFrame(ShapeStep, Message);
-            }
-        }
-
-        if (!Options.bSkipFinalization)
-        {
-            if (Options.bOptimize)
-            {
-                OptimizeNewlyImportedMesh(*MeshResource);
-            }
-            GenerateMeshlets(*MeshResource);
-        }
-
-        OutData.SourceNodeCount = (uint32)Shapes.size();
-        OutData.Resources.Add(Move(MeshResource));
+        OutData.SourceNodeCount = static_cast<uint32>(File.ShapeNames.Num());
+        OutData.Resources.Add(Move(Resource));
         return true;
     }
 }

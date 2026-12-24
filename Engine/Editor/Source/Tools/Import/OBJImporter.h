@@ -20,10 +20,6 @@ namespace Lumina
 
     protected:
 
-        bool ParseMeshSource(const FImportRequest& Request,
-                             const Import::Mesh::FMeshImportOptions& Options,
-                             Import::Mesh::FMeshImportData& OutData,
-                             FString& OutError,
-                             FScopedSlowTask* Progress) override;
+        bool ParseMeshSource(const FImportRequest& Request, Import::Mesh::FMeshImportData& OutData, FString& OutError, FScopedSlowTask* Progress) override;
     };
 }

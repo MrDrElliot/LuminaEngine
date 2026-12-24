@@ -3,6 +3,63 @@
 #include "Containers/String.h"
 #include "Platform/GenericPlatform.h"
 
+namespace Lumina::Import
+{
+    // Keeps [A-Za-z0-9], collapses other runs into one underscore, and falls back to Fallback when empty.
+    inline FString SanitizeAssetName(FStringView In, FStringView Fallback = "Asset")
+    {
+        FString Out;
+        Out.Reserve(In.Len());
+        bool bSep = false;
+        for (char C : In)
+        {
+            const bool bKeep = (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9');
+            if (bKeep)
+            {
+                if (bSep && !Out.IsEmpty())
+                {
+                    Out.AppendChar('_');
+                }
+                Out.AppendChar(C);
+                bSep = false;
+            }
+            else
+            {
+                bSep = true;
+            }
+        }
+        if (Out.IsEmpty())
+        {
+            Out = FStringView(Fallback.GetData(), Fallback.Len());
+        }
+        return Out;
+    }
+
+    // Skips the prefix when the name already begins with it (case-insensitive) so a re-import never becomes "T_T_Foo".
+    inline FString MakeAssetName(FStringView Prefix, FStringView Raw, FStringView Fallback = "Asset")
+    {
+        FString Name = SanitizeAssetName(Raw, Fallback);
+
+        bool bHasPrefix = Name.Len() >= Prefix.Len();
+        for (int32 i = 0; bHasPrefix && i < Prefix.Len(); ++i)
+        {
+            char A = Name[i];
+            char B = Prefix[i];
+            if (A >= 'a' && A <= 'z') { A -= 32; }
+            if (B >= 'a' && B <= 'z') { B -= 32; }
+            if (A != B) { bHasPrefix = false; }
+        }
+        if (bHasPrefix)
+        {
+            return Name;
+        }
+
+        FString Out(Prefix.GetData(), Prefix.Len());
+        Out.Append(Name);
+        return Out;
+    }
+}
+
 namespace Lumina::Import::PathReservations
 {
     // The one owner of import destination names, so two importers cannot hand out the same path.

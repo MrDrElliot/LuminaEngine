@@ -5,6 +5,7 @@
 #include "Renderer/SMAA/AreaTex.h"
 #include "Renderer/SMAA/SearchTex.h"
 #include "Renderer/LTC/LTCTables.h"
+#include "Tools/Import/TextureImport.h"
 #include <bit>
 
 namespace Lumina

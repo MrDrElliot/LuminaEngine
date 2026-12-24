@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include <cfloat>
 #include "ImportHelpers.h"
+#include "SourceScene.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Core/Progress/SlowTask.h"
 #include "Core/Templates/AsBytes.h"
@@ -1499,23 +1500,6 @@ namespace Lumina::Import::Mesh
         }
     }
 
-    void AnalyzeMeshStatistics(FMeshResource& MeshResource, FMeshStatistics& OutMeshStats)
-    {
-        OutMeshStats.VertexFetchStatics.Emplace(meshopt_analyzeVertexFetch(MeshResource.Indices.GetData(), MeshResource.Indices.Num(), MeshResource.GetNumVertices(), MeshResource.GetVertexTypeSize()));
-        OutMeshStats.OverdrawStatics.Emplace(meshopt_analyzeOverdraw(MeshResource.Indices.GetData(), MeshResource.Indices.Num(), reinterpret_cast<const float*>(MeshResource.Positions.GetData()), MeshResource.GetNumVertices(), sizeof(FVector3)));
-    }
-
-    int16 FindOrAddMergedMaterialSlot(TVector<int16>& SlotToSource, int16 SourceMaterial)
-    {
-        int32 Slot = SlotToSource.Find(SourceMaterial);
-        if (Slot == Constants::kIndexNone)
-        {
-            Slot = SlotToSource.Num();
-            SlotToSource.Add(SourceMaterial);
-        }
-        return (int16)Slot;
-    }
-
     namespace
     {
         // Coalesce surfaces by MaterialIndex; rebuilds the index buffer to make per-material slices contiguous.
@@ -1599,63 +1583,6 @@ namespace Lumina::Import::Mesh
 
             MeshResource.Indices          = Move(NewIndices);
             MeshResource.GeometrySurfaces = Move(NewSurfaces);
-        }
-
-        // Concatenate Src into Dst with index/material rebase; bakes Src.ImportTransform into positions/normals.
-        void MergeResourceInto(FMeshResource& Src, FMeshResource& Dst, TVector<int16>& SlotToSource)
-        {
-            const uint32 BaseVert = (uint32)Dst.GetNumVertices();
-            const uint32 BaseIdx  = (uint32)Dst.Indices.Num();
-
-            const FMatrix4 PosMatrix    = Src.ImportTransform;
-            const FMatrix3 NormalMatrix = Math::Transpose(Math::Inverse(FMatrix3(PosMatrix)));
-            const bool bIdentity         = PosMatrix == FMatrix4(1.0f);
-
-            // Append every active stream; joint streams only when both sides are skinned.
-            const int32 Start    = Dst.GetNumVertices();
-            const int32 SrcCount = Src.GetNumVertices();
-
-            Dst.Positions.Append(Src.Positions);
-            Dst.Normals.Append(Src.Normals);
-            Dst.Tangents.Append(Src.Tangents);
-            Dst.UVs.Append(Src.UVs);
-            Dst.UVs1.Append(Src.UVs1);
-            Dst.Colors.Append(Src.Colors);
-            if (Dst.bSkinnedMesh && Src.bSkinnedMesh)
-            {
-                Dst.JointIndices.Append(Src.JointIndices);
-                Dst.JointWeights.Append(Src.JointWeights);
-            }
-
-            // Bake the source scene-graph transform into the appended positions/normals.
-            if (!bIdentity)
-            {
-                TVector<FVector3> BakedNormals(SrcCount);
-                VertexOps::UnpackNormals(Dst.Normals.GetData() + Start, BakedNormals.GetData(), SrcCount);
-                for (int32 i = 0; i < SrcCount; ++i)
-                {
-                    Dst.Positions[Start + i] = FVector3(PosMatrix * FVector4(Dst.Positions[Start + i], 1.0f));
-                    BakedNormals[i]          = Math::Normalize(NormalMatrix * BakedNormals[i]);
-                }
-                VertexOps::PackNormals(BakedNormals.GetData(), Dst.Normals.GetData() + Start, SrcCount);
-            }
-
-            Dst.Indices.Reserve(Dst.Indices.Num() + Src.Indices.Num());
-            for (uint32 Idx : Src.Indices)
-            {
-                Dst.Indices.Add(Idx + BaseVert);
-            }
-
-            Dst.GeometrySurfaces.Reserve(Dst.GeometrySurfaces.Num() + Src.GeometrySurfaces.Num());
-            for (FGeometrySurface S : Src.GeometrySurfaces)
-            {
-                S.StartIndex += BaseIdx;
-                if (S.MaterialIndex >= 0)
-                {
-                    S.MaterialIndex = FindOrAddMergedMaterialSlot(SlotToSource, S.MaterialIndex);
-                }
-                Dst.GeometrySurfaces.Add(S);
-            }
         }
     }
 
@@ -1750,66 +1677,6 @@ namespace Lumina::Import::Mesh
             }
         }
 
-        // Merged before optimize and meshlets, so the heavy passes run on the merged geometry.
-        if (Options.bMergeMeshes && Data.Resources.Num() > 1)
-        {
-            TUniquePtr<FMeshResource> MergedStatic = MakeUnique<FMeshResource>();
-
-            TUniquePtr<FMeshResource> MergedSkinned = MakeUnique<FMeshResource>();
-            MergedSkinned->bSkinnedMesh = true;
-
-            // Inherit name from first matching source.
-            for (const TUniquePtr<FMeshResource>& Res : Data.Resources)
-            {
-                if (!Res) continue;
-                if (!Res->bSkinnedMesh && MergedStatic->Name.IsNone())
-                {
-                    MergedStatic->Name = Res->Name;
-                }
-                if (Res->bSkinnedMesh && MergedSkinned->Name.IsNone())
-                {
-                    MergedSkinned->Name = Res->Name;
-                }
-            }
-
-            // Shared by both halves, since two lists would give slot 0 a different meaning in each.
-            TVector<int16> SlotToSource;
-
-            for (TUniquePtr<FMeshResource>& Res : Data.Resources)
-            {
-                if (!Res)
-                {
-                    continue;
-                }
-                if (Res->bSkinnedMesh)
-                {
-                    MergeResourceInto(*Res, *MergedSkinned, SlotToSource);
-                }
-                else
-                {
-                    MergeResourceInto(*Res, *MergedStatic, SlotToSource);
-                }
-            }
-
-            // Without it the importer falls back to treating the slot as the source index.
-            Data.MergedMaterialSlotToSource = Move(SlotToSource);
-
-            TVector<TUniquePtr<FMeshResource>> NewResources;
-            if (MergedStatic->GetNumVertices() > 0)
-            {
-                NewResources.Add(Move(MergedStatic));
-            }
-            if (MergedSkinned->GetNumVertices() > 0)
-            {
-                NewResources.Add(Move(MergedSkinned));
-            }
-            Data.Resources = Move(NewResources);
-        }
-
-        // Stats run serially afterwards, so the parallel pass writes only resource-local data.
-        Data.MeshStatistics.OverdrawStatics.Reset();
-        Data.MeshStatistics.VertexFetchStatics.Reset();
-
         if (Progress)
         {
             Progress->UpdateMessage("Merging surfaces...");
@@ -1855,15 +1722,6 @@ namespace Lumina::Import::Mesh
             // It runs tangent generation internally and advances progress per surface it meshletizes.
             GenerateMeshlets(M, Progress, StepPerSurface);
         });
-
-        for (TUniquePtr<FMeshResource>& MeshPtr : Data.Resources)
-        {
-            if (!MeshPtr)
-            {
-                continue;
-            }
-            AnalyzeMeshStatistics(*MeshPtr, Data.MeshStatistics);
-        }
 
         // The builder parallelizes over its own slices, so nesting it here would nest two levels.
         if (Options.DistanceField.bEnabled)

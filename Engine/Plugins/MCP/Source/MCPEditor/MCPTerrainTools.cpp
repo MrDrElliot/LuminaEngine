@@ -6,7 +6,7 @@
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Core/Object/Cast.h"
 #include "Session/SessionOps.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "UI/Tools/TerrainEditMode.h"
 #include "World/ECS/Registry.h"

@@ -484,9 +484,6 @@ namespace Lumina
 
         //~ Build inputs, never serialized since only the baked result persists.
 
-        // Source scene-graph world transform; baked into vertices at merge time.
-        FMatrix4                  ImportTransform = FMatrix4(1.0f);
-
         bool                      bGenerateTangents = true;
 
         bool                      bMeshletConeCulling = true;

@@ -1,7 +1,7 @@
 ﻿#pragma once
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 #include "Core/Object/ObjectHandleTyped.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/TextureImport.h"
 
 namespace Lumina
 {

@@ -3,7 +3,7 @@
 #include "Containers/Vector.h"
 #include "Containers/String.h"
 #include "Core/Object/ObjectHandleTyped.h"
-#include "Tools/Import/ImportHelpers.h"
+#include "Tools/Import/SourceScene.h"
 
 namespace Lumina
 {

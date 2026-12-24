@@ -10,11 +10,6 @@
 
 namespace Lumina
 {
-    namespace Import
-    {
-        struct FImportSettings;
-    }
-
     REFLECT(Abstract)
     class EDITOR_API CFactory : public CObject
     {
