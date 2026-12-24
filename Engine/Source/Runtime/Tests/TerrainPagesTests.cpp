@@ -132,6 +132,50 @@ TEST(TerrainPages, BuildClampsTheBorderAtTheMapEdge)
     EXPECT_EQ(Weights[(GTerrainPageGutter + 3) * GTerrainPageTexels + GTerrainPageGutter + 5], 0u);
 }
 
+TEST(TerrainPages, BuildMatchesTheScalarFormulas)
+{
+    TVector<uint8> LayerWeights(8 * 129 * 129);
+    for (int32 Index = 0; Index < LayerWeights.Num(); ++Index)
+    {
+        LayerWeights[Index] = uint8(Index * 31 % 32);
+    }
+    STerrainComponent Terrain = MakeTerrain(129, LayerWeights, 8);
+    const FTerrainPageLayout Layout = MakeLayout(Terrain);
+    const FTerrainStore& Store = *Terrain.GetStore();
+
+    TVector<uint16> Heights(GTerrainPageTexelCount);
+    TVector<uint16> Normals(GTerrainPageTexelCount);
+    TVector<uint32> Weights(GTerrainPageTexelCount);
+    TVector<uint32> HighWeights(GTerrainPageTexelCount);
+    TerrainPages::Build(Store, Layout, 1u, Heights.GetData(), Normals.GetData(), Weights.GetData(), HighWeights.GetData());
+
+    const FIntVector2 First(-GTerrainPageGutter);
+    const FIntVector2 Size(GTerrainPageTexels);
+    TVector<float> Raw(GTerrainPageTexelCount);
+    TVector<uint64> RawWeights(GTerrainPageTexelCount);
+    Store.ReadHeights(0, First, Size, Raw.GetData());
+    Store.ReadWeights(0, First, Size, RawWeights.GetData());
+
+    const float Scale = Layout.MaxHeight / (2.0f * Layout.SampleSpacing);
+    const auto At = [&Raw](int32 X, int32 Y)
+    {
+        return Raw[Math::Clamp(Y, 0, GTerrainPageTexels - 1) * GTerrainPageTexels + Math::Clamp(X, 0, GTerrainPageTexels - 1)];
+    };
+    const auto Pack = [](float Slope, float InvLength) { return (uint32)Math::Clamp((-Slope * InvLength * 0.5f + 0.5f) * 255.0f + 0.5f, 0.0f, 255.0f); };
+    for (int32 Texel = 0; Texel < GTerrainPageTexelCount; ++Texel)
+    {
+        const int32 X = Texel % GTerrainPageTexels;
+        const int32 Y = Texel / GTerrainPageTexels;
+        const float DHDX = (At(X + 1, Y) - At(X - 1, Y)) * Scale;
+        const float DHDZ = (At(X, Y + 1) - At(X, Y - 1)) * Scale;
+        const float InvLength = 1.0f / Math::Sqrt(DHDX * DHDX + 1.0f + DHDZ * DHDZ);
+        ASSERT_EQ(Normals[Texel], (uint16)(Pack(DHDX, InvLength) | (Pack(DHDZ, InvLength) << 8))) << X << ", " << Y;
+        ASSERT_EQ(Heights[Texel], (uint16)(Math::Clamp(Raw[Texel], 0.0f, 1.0f) * 65535.0f + 0.5f)) << X << ", " << Y;
+        ASSERT_EQ(uint64(Weights[Texel]) | (uint64(HighWeights[Texel]) << 32), RawWeights[Texel]) << X << ", " << Y;
+    }
+    EXPECT_NE(RawWeights[0] >> 32, 0u);
+}
+
 TEST(TerrainPages, StreamerUploadsRootFirstAndFillsThePageTable)
 {
     STerrainComponent Terrain = MakeTerrain(1025);

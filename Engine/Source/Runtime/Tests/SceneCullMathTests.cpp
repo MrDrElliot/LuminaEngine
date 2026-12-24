@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include "Containers/Algorithm.h"
 #include "Core/Math/Transform.h"
 #include "Renderer/ViewVolume.h"
 #include "World/Scene/RenderScene/SceneCullMath.h"
@@ -245,4 +246,34 @@ TEST(SceneCullMath, PackImpostorRotation8IsBitIdentical)
             EXPECT_EQ((uint32)Packed[i], PackImpostorRotation(Quats[i])) << "batch " << Batch << " lane " << i;
         }
     }
+}
+
+TEST(SceneCullMath, HullTestMatchesTheScalarPlaneLoop)
+{
+    const FMatrix4 View = Math::LookAt(FVector3(3.0f, 2.0f, -5.0f), FVector3(0.0f, 1.0f, 4.0f), FVector3(0.0f, 1.0f, 0.0f));
+    const FFrustum Frustum = FFrustum::FromViewProjection(Math::Perspective(Math::Radians(60.0f), 1.6f, 0.1f, 60.0f) * View);
+
+    std::mt19937 Random(7);
+    std::uniform_real_distribution<float> Place(-60.0f, 60.0f);
+    std::uniform_real_distribution<float> Spread(-15.0f, 15.0f);
+    int32 NumPassed = 0;
+    constexpr int32 NumHulls = 20000;
+    for (int32 Case = 0; Case < NumHulls; ++Case)
+    {
+        const FVector3 Center(Place(Random), Place(Random), Place(Random));
+        FVector3 Hull[5];
+        for (FVector3& Point : Hull)
+        {
+            Point = Center + FVector3(Spread(Random), Spread(Random), Spread(Random));
+        }
+
+        const bool bSeparated = Algo::AnyOf(Frustum.Planes, [&Hull](const FVector4& Plane)
+        {
+            return Algo::AllOf(Hull, [&Plane](const FVector3& Point) { return Math::Dot(FVector3(Plane), Point) + Plane.w < 0.0f; });
+        });
+        ASSERT_EQ(Frustum.IntersectsHull(Hull), !bSeparated) << Case;
+        NumPassed += bSeparated ? 0 : 1;
+    }
+    EXPECT_GT(NumPassed, NumHulls / 50);
+    EXPECT_LT(NumPassed, NumHulls);
 }

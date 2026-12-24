@@ -13,12 +13,40 @@ namespace Lumina::SIMD
     };
 
     [[nodiscard]] FORCEINLINE VVector8 operator+(const VVector8& A, const VVector8& B) { return { A.X + B.X, A.Y + B.Y, A.Z + B.Z }; }
+    [[nodiscard]] FORCEINLINE VVector8 operator-(const VVector8& A, const VVector8& B) { return { A.X - B.X, A.Y - B.Y, A.Z - B.Z }; }
+    [[nodiscard]] FORCEINLINE VVector8 operator*(const VVector8& A, const VVector8& B) { return { A.X * B.X, A.Y * B.Y, A.Z * B.Z }; }
     [[nodiscard]] FORCEINLINE VVector8 operator*(const VVector8& A, VFloat8 S)         { return { A.X * S, A.Y * S, A.Z * S }; }
+
+    [[nodiscard]] FORCEINLINE VVector8 Min(const VVector8& A, const VVector8& B) { return { Min(A.X, B.X), Min(A.Y, B.Y), Min(A.Z, B.Z) }; }
+    [[nodiscard]] FORCEINLINE VVector8 Max(const VVector8& A, const VVector8& B) { return { Max(A.X, B.X), Max(A.Y, B.Y), Max(A.Z, B.Z) }; }
+
+    [[nodiscard]] FORCEINLINE VFloat8 Dot(const VVector8& A, const VVector8& B) { return A.X * B.X + A.Y * B.Y + A.Z * B.Z; }
+    [[nodiscard]] FORCEINLINE VVector8 Cross(const VVector8& A, const VVector8& B)
+    {
+        return { A.Y * B.Z - B.Y * A.Z, A.Z * B.X - B.Z * A.X, A.X * B.Y - B.X * A.Y };
+    }
+
+    // One vector in every lane.
+    [[nodiscard]] FORCEINLINE VVector8 BroadcastVector8(const FVector3& V) { return { VFloat8::Broadcast(V.x), VFloat8::Broadcast(V.y), VFloat8::Broadcast(V.z) }; }
 
     [[nodiscard]] FORCEINLINE VVector8 Lerp(const VVector8& A, const VVector8& B, VFloat8 Alpha)
     {
         const VFloat8 OneMinus = VFloat8::Broadcast(1.0f) - Alpha;
         return { MulAdd(A.X, OneMinus, B.X * Alpha), MulAdd(A.Y, OneMinus, B.Y * Alpha), MulAdd(A.Z, OneMinus, B.Z * Alpha) };
+    }
+
+    // One quaternion in every lane.
+    [[nodiscard]] FORCEINLINE VQuat8 BroadcastQuat8(const FQuat& Q)
+    {
+        return { VFloat8::Broadcast(Q.x), VFloat8::Broadcast(Q.y), VFloat8::Broadcast(Q.z), VFloat8::Broadcast(Q.w) };
+    }
+
+    // FQuat's own operator* on eight lanes, for unit quaternions.
+    [[nodiscard]] FORCEINLINE VVector8 Rotate(const VQuat8& Q, const VVector8& V)
+    {
+        const VVector8 Imaginary = { Q.X, Q.Y, Q.Z };
+        const VVector8 Twice = Cross(Imaginary, V) * VFloat8::Broadcast(2.0f);
+        return V + Twice * Q.W + Cross(Imaginary, Twice);
     }
 
     [[nodiscard]] FORCEINLINE VFloat8 CmpEq(const VVector8& A, const VVector8& B) { return And(CmpEq(A.X, B.X), And(CmpEq(A.Y, B.Y), CmpEq(A.Z, B.Z))); }

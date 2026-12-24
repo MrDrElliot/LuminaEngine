@@ -93,6 +93,102 @@ namespace
         AddMeshlet(Resource, P, T);
     }
 
+    // A closed ring around Y, outward-facing like the box.
+    void BuildTorus(FMeshResource& Resource, float Major, float Minor)
+    {
+        constexpr uint32 Around = 12;
+        constexpr uint32 Tube   = 10;
+        TVector<FVector3>     Positions;
+        // Halves, since a meshlet's count has room for only 127 triangles.
+        TVector<FUIntVector3> Triangles[2];
+        for (uint32 i = 0; i < Around; ++i)
+        {
+            const float A = Math::Radians(360.0f * (float)i / (float)Around);
+            for (uint32 j = 0; j < Tube; ++j)
+            {
+                const float B = Math::Radians(360.0f * (float)j / (float)Tube);
+                const float R = Major + Minor * Math::Cos(B);
+                Positions.Add(FVector3(R * Math::Cos(A), Minor * Math::Sin(B), R * Math::Sin(A)));
+
+                const uint32 NextRing = (i + 1) % Around * Tube;
+                const uint32 NextTube = (j + 1) % Tube;
+                Triangles[i % 2].Add(FUIntVector3(i * Tube + j, i * Tube + NextTube, NextRing + j));
+                Triangles[i % 2].Add(FUIntVector3(i * Tube + NextTube, NextRing + NextTube, NextRing + j));
+            }
+        }
+        AddMeshlet(Resource, Positions, Triangles[0]);
+        AddMeshlet(Resource, Positions, Triangles[1]);
+    }
+
+    // The nearer of the plane, where P projects inside, and the three edges, which is not how the builder finds it.
+    float ExactTriangleDistance(const FVector3& P, const FVector3& A, const FVector3& B, const FVector3& C)
+    {
+        const auto EdgeDistance = [&P](const FVector3& From, const FVector3& To)
+        {
+            const FVector3 Edge = To - From;
+            const float LengthSq = Math::Dot(Edge, Edge);
+            const float Along = LengthSq > 0.0f ? Math::Clamp(Math::Dot(P - From, Edge) / LengthSq, 0.0f, 1.0f) : 0.0f;
+            return Math::Length(P - (From + Edge * Along));
+        };
+        const float Edges = Math::Min(EdgeDistance(A, B), Math::Min(EdgeDistance(B, C), EdgeDistance(C, A)));
+
+        const FVector3 Normal = Math::Cross(B - A, C - A);
+        const float Length = Math::Length(Normal);
+        const bool bInside = Length > 0.0f && Math::Dot(Math::Cross(B - A, P - A), Normal) >= 0.0f
+            && Math::Dot(Math::Cross(C - B, P - B), Normal) >= 0.0f && Math::Dot(Math::Cross(A - C, P - C), Normal) >= 0.0f;
+        return bInside ? Math::Abs(Math::Dot(P - A, Normal)) / Length : Edges;
+    }
+
+    // Three corners per triangle, as the builder decodes them.
+    TVector<FVector3> GatherCorners(const FMeshResource& Resource)
+    {
+        TVector<FVector3> Corners;
+        const FMeshletData& Data = Resource.MeshletData;
+        for (const FMeshlet& Meshlet : Data.Meshlets)
+        {
+            for (uint32 Triangle = 0; Triangle < Meshlet.TriangleCount; ++Triangle)
+            {
+                const uint32 Packed = Data.MeshletTriangles[Meshlet.TriangleOffset + Triangle];
+                for (uint32 Shift = 0; Shift < 24; Shift += 8)
+                {
+                    Corners.Add(GetMeshletVertexPosition(Data, Meshlet, (Packed >> Shift) & 0xFFu, false));
+                }
+            }
+        }
+        return Corners;
+    }
+
+    FVector3 VoxelCenter(const FDistanceFieldVolume& Volume, int32 Index)
+    {
+        const uint32 X = Index % Volume.Dimensions.x;
+        const uint32 Y = Index / Volume.Dimensions.x % Volume.Dimensions.y;
+        const uint32 Z = Index / (Volume.Dimensions.x * Volume.Dimensions.y);
+        return Volume.VolumeMin + FVector3((float)X + 0.5f, (float)Y + 0.5f, (float)Z + 0.5f) * (Volume.VolumeSize / FVector3(Volume.Dimensions));
+    }
+
+    float StoredDistance(const FDistanceFieldVolume& Volume, int32 Index)
+    {
+        const float Encoded = (float)Volume.Distances[Index] / 255.0f;
+        return (Volume.bTwoSided ? Encoded : Encoded * 2.0f - 1.0f) * Volume.MaxDistance;
+    }
+
+    // Voxels farther than one stored step from what a search of every triangle finds.
+    int32 CountWrongDistances(const FDistanceFieldVolume& Volume, const TVector<FVector3>& Corners)
+    {
+        int32 Wrong = 0;
+        for (int32 Index = 0; Index < Volume.Distances.Num(); ++Index)
+        {
+            const FVector3 P = VoxelCenter(Volume, Index);
+            float Nearest = Volume.MaxDistance;
+            for (int32 Corner = 0; Corner < Corners.Num(); Corner += 3)
+            {
+                Nearest = Math::Min(Nearest, ExactTriangleDistance(P, Corners[Corner], Corners[Corner + 1], Corners[Corner + 2]));
+            }
+            Wrong += Math::Abs(Math::Abs(StoredDistance(Volume, Index)) - Nearest) > Volume.MaxDistance / 250.0f ? 1 : 0;
+        }
+        return Wrong;
+    }
+
     // Mirrors SampleDistanceFieldLocal, texel-center convention included.
     float SampleVolume(const FDistanceFieldVolume& Volume, FVector3 LocalPosition)
     {
@@ -253,6 +349,64 @@ TEST(DistanceField, MatchesAnalyticBoxDistanceInsideTheBand)
         const float Expected = ExactBoxDistance(P, HalfExtent);
         const float Actual   = SampleVolume(Volume, P);
         EXPECT_NEAR(Actual, Expected, VoxelSize) << "at (" << P.x << ", " << P.y << ", " << P.z << ")";
+    }
+}
+
+TEST(DistanceField, LoneTrianglesMatchInEveryRegion)
+{
+    // Alone, so no neighbor sharing a corner or an edge covers for a region that is picked wrongly.
+    const FVector3 Shapes[][3] =
+    {
+        { FVector3(-1.0f, 0.0f, -0.5f), FVector3(1.0f, 0.25f, -0.5f), FVector3(0.0f, 0.5f, 1.0f) },
+        { FVector3(-1.0f, -0.5f, 0.0f), FVector3(1.0f, -0.5f, 0.25f), FVector3(0.75f, 0.5f, 0.0f) },
+        { FVector3(0.0f, -1.0f, 0.0f), FVector3(0.125f, 1.0f, 0.0f), FVector3(0.0f, 0.0f, 0.25f) },
+    };
+    for (const auto& Shape : Shapes)
+    {
+        for (uint32 First = 0; First < 3; ++First)
+        {
+            FMeshResource Resource;
+            AddMeshlet(Resource, { Shape[0], Shape[1], Shape[2] }, { FUIntVector3(First, (First + 1) % 3, (First + 2) % 3) });
+            SDistanceFieldBuildSettings Settings = MakeSettings(24);
+            Settings.NarrowBandScale = 0.5f;
+            Settings.bTwoSided = true;
+
+            FDistanceFieldVolume Volume;
+            ASSERT_TRUE(DistanceField::Build(Resource, Settings, Volume));
+            EXPECT_EQ(CountWrongDistances(Volume, GatherCorners(Resource)), 0) << "from corner " << First;
+        }
+    }
+}
+
+TEST(DistanceField, MatchesASearchOfEveryTriangle)
+{
+    constexpr float Major = 1.0f;
+    constexpr float Minor = 0.35f;
+    FMeshResource Resource;
+    BuildTorus(Resource, Major, Minor);
+    // Loose and collapsed triangles, which also leave the last leaf short.
+    AddMeshlet(Resource, { FVector3(0.1f, 0.5f, 0.2f), FVector3(0.4f, 0.6f, -0.1f), FVector3(-0.2f, 0.7f, 0.1f) }, { { 0, 1, 2 }, { 0, 0, 1 }, { 2, 2, 2 } });
+    const TVector<FVector3> Corners = GatherCorners(Resource);
+    ASSERT_EQ(Corners.Num(), 243 * 3);
+
+    SDistanceFieldBuildSettings Settings = MakeSettings(24);
+    Settings.bTwoSided = true;
+    FDistanceFieldVolume Volume;
+    ASSERT_TRUE(DistanceField::Build(Resource, Settings, Volume));
+    EXPECT_EQ(CountWrongDistances(Volume, Corners), 0);
+
+    Settings.bTwoSided = false;
+    ASSERT_TRUE(DistanceField::Build(Resource, Settings, Volume));
+    EXPECT_EQ(CountWrongDistances(Volume, Corners), 0);
+    for (int32 Index = 0; Index < Volume.Distances.Num(); ++Index)
+    {
+        // The facets cut inside the true torus, so only points clear of its surface have a certain side.
+        const FVector3 P = VoxelCenter(Volume, Index);
+        const float RingDistance = Math::Length(FVector2(Math::Length(FVector2(P.x, P.z)) - Major, P.y)) - Minor;
+        if (Math::Abs(RingDistance) > 0.1f)
+        {
+            ASSERT_EQ(StoredDistance(Volume, Index) < 0.0f, RingDistance < 0.0f) << P.x << ", " << P.y << ", " << P.z;
+        }
     }
 }
 

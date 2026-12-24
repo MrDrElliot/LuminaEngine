@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "TerrainPages.h"
 #include "Containers/Algorithm.h"
+#include "Core/Math/SIMD/SIMD.h"
 #include "TaskSystem/TaskSystem.h"
 #include "World/Terrain/TerrainStore.h"
 
@@ -126,35 +127,58 @@ namespace Lumina
     {
         const FPageNode Page = DecodeNode(Node);
         const int32 Mip      = Store.GetPageDepth() - Page.Depth;
-        const FIntVector2 Min = Page.Coord * GTerrainPageQuads - FIntVector2(GTerrainPageGutter);
+        const FIntVector2 First = Page.Coord * GTerrainPageQuads - FIntVector2(GTerrainPageGutter);
         const FIntVector2 Size(GTerrainPageTexels);
 
         float Heights[GTerrainPageTexelCount];
-        Store.ReadHeights(Mip, Min, Size, Heights);
-        TVector<uint64> Weights(GTerrainPageTexelCount);
-        Store.ReadWeights(Mip, Min, Size, Weights.GetData());
-        for (int32 Texel = 0; Texel < GTerrainPageTexelCount; ++Texel)
+        Store.ReadHeights(Mip, First, Size, Heights);
+        TVector<uint64> Weights;
+        Weights.SetNumUninitialized(GTerrainPageTexelCount);
+        Store.ReadWeights(Mip, First, Size, Weights.GetData());
+
+        using namespace SIMD;
+        static_assert(GTerrainPageTexels % VFloat8::Width == 0, "Whole rows are built eight texels at a time.");
+        const VFloat8 Zero = VFloat8::Zero();
+        const VFloat8 Half = VFloat8::Broadcast(0.5f);
+        const VFloat8 One  = VFloat8::Broadcast(1.0f);
+
+        for (int32 Texel = 0; Texel < GTerrainPageTexelCount; Texel += VFloat8::Width)
         {
-            OutWeights[Texel]     = uint32(Weights[Texel]);
-            OutHighWeights[Texel] = uint32(Weights[Texel] >> 32);
-            OutHeights[Texel] = (uint16)(Math::Clamp(Heights[Texel], 0.0f, 1.0f) * 65535.0f + 0.5f);
+            const VFloat8 Height = Min(Max(VFloat8::Load(Heights + Texel), Zero), One);
+            ToInt(Height * VFloat8::Broadcast(65535.0f) + Half).StoreU16(OutHeights + Texel);
+
+            // Even lanes hold the low halves and odd lanes the high ones, so sorting each load by parity leaves two halves to join.
+            const VInt8 ByParity(0, 2, 4, 6, 1, 3, 5, 7);
+            const VInt8 A = Permute(VInt8::Load(reinterpret_cast<const int32*>(&Weights[Texel])), ByParity);
+            const VInt8 B = Permute(VInt8::Load(reinterpret_cast<const int32*>(&Weights[Texel + 4])), ByParity);
+            VInt8(_mm256_permute2x128_si256(A, B, 0x20)).Store(reinterpret_cast<int32*>(OutWeights + Texel));
+            VInt8(_mm256_permute2x128_si256(A, B, 0x31)).Store(reinterpret_cast<int32*>(OutHighWeights + Texel));
         }
 
         // Central differences one texel apart, packed as XZ the way shaders rebuild Y from unit length.
-        const float Scale = Layout.MaxHeight / (2.0f * float(1 << Mip) * Layout.SampleSpacing);
+        const VFloat8 Scale = VFloat8::Broadcast(Layout.MaxHeight / (2.0f * float(1 << Mip) * Layout.SampleSpacing));
+        const VFloat8 Full  = VFloat8::Broadcast(255.0f);
+        const auto PackAxis = [&](VFloat8 Slope, VFloat8 InvLength)
+        {
+            return ToInt(Min(Max((-Slope * InvLength * Half + Half) * Full + Half, Zero), Full));
+        };
         for (int32 TexelY = 0; TexelY < GTerrainPageTexels; ++TexelY)
         {
-            const int32 Row  = TexelY * GTerrainPageTexels;
-            const int32 Up   = Math::Min(TexelY + 1, GTerrainPageTexels - 1) * GTerrainPageTexels;
-            const int32 Down = Math::Max(TexelY - 1, 0) * GTerrainPageTexels;
-            for (int32 TexelX = 0; TexelX < GTerrainPageTexels; ++TexelX)
+            const float* Up   = Heights + Math::Min(TexelY + 1, GTerrainPageTexels - 1) * GTerrainPageTexels;
+            const float* Down = Heights + Math::Max(TexelY - 1, 0) * GTerrainPageTexels;
+
+            // The row between copies of its end texels, which makes the differences there one sided.
+            float Row[GTerrainPageTexels + 2];
+            Memory::Memcpy(Row + 1, Heights + TexelY * GTerrainPageTexels, GTerrainPageTexels * sizeof(float));
+            Row[0] = Row[1];
+            Row[GTerrainPageTexels + 1] = Row[GTerrainPageTexels];
+
+            for (int32 TexelX = 0; TexelX < GTerrainPageTexels; TexelX += VFloat8::Width)
             {
-                const float DHDX = (Heights[Row + Math::Min(TexelX + 1, GTerrainPageTexels - 1)] - Heights[Row + Math::Max(TexelX - 1, 0)]) * Scale;
-                const float DHDZ = (Heights[Up + TexelX] - Heights[Down + TexelX]) * Scale;
-                const float InvLength = 1.0f / Math::Sqrt(DHDX * DHDX + 1.0f + DHDZ * DHDZ);
-                const uint32 X = (uint32)Math::Clamp((-DHDX * InvLength * 0.5f + 0.5f) * 255.0f + 0.5f, 0.0f, 255.0f);
-                const uint32 Z = (uint32)Math::Clamp((-DHDZ * InvLength * 0.5f + 0.5f) * 255.0f + 0.5f, 0.0f, 255.0f);
-                OutNormals[Row + TexelX] = (uint16)(X | (Z << 8));
+                const VFloat8 DHDX = (VFloat8::Load(Row + TexelX + 2) - VFloat8::Load(Row + TexelX)) * Scale;
+                const VFloat8 DHDZ = (VFloat8::Load(Up + TexelX) - VFloat8::Load(Down + TexelX)) * Scale;
+                const VFloat8 InvLength = InvSqrt(DHDX * DHDX + One + DHDZ * DHDZ);
+                Or(PackAxis(DHDX, InvLength), ShiftLeft<8>(PackAxis(DHDZ, InvLength))).StoreU16(OutNormals + TexelY * GTerrainPageTexels + TexelX);
             }
         }
     }

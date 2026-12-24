@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Core/Math/SIMD/SIMD.h"
+#include "Core/Math/SIMD/VTransform8.h"
 #include "Core/Math/Quat/Quat.h"
 #include "Containers/Vector.h"
 
@@ -76,6 +77,17 @@ TEST(SIMDInt8, ArithmeticComparesAndConverts)
     EXPECT_EQ(RoundToInt(VFloat8::Broadcast(-2.7f))[0], -3);
     EXPECT_EQ(ToFloat(A)[5], -6.0f);
     EXPECT_EQ(Select(CmpLt(A, VInt8::Zero()), VInt8::Zero(), A)[2], 3);
+}
+
+TEST(SIMDInt8, StoreU16ClampsToItsRange)
+{
+    uint16 Out[8] = {};
+    VInt8(0, 1, 65535, 65536, -1, 300, -70000, 1 << 30).StoreU16(Out);
+    const uint16 Expected[8] = { 0, 1, 65535, 65535, 0, 300, 0, 65535 };
+    for (int32 Lane = 0; Lane < 8; ++Lane)
+    {
+        EXPECT_EQ(Out[Lane], Expected[Lane]) << Lane;
+    }
 }
 
 TEST(SIMDInt8, PermuteReordersLanes)
@@ -272,5 +284,30 @@ TEST(SIMDQuat8, NlerpTakesTheShortArcAndStaysUnit)
         EXPECT_NEAR(std::abs(Math::Dot(Out[i], Want)), 1.0f, 1e-5f) << i;
         EXPECT_NEAR(Math::Dot(Out[i], Out[i]), 1.0f, 1e-5f) << i;
         EXPECT_GT(Math::Dot(Out[i], A[i]), 0.99f) << i;
+    }
+}
+
+TEST(SIMDQuat8, RotatingEightVectorsMatchesTheScalarQuaternion)
+{
+    const FQuat Turn = Math::Normalize(FQuat(0.4f, -0.2f, 0.7f, 0.5f));
+    const VVector8 Vectors{ VFloat8(1, 0, 0, -3, 4, 0.5f, -7, 100), VFloat8(0, 1, 0, 2, -5, 0.25f, 8, -200), VFloat8(0, 0, 1, 9, 6, -0.75f, 0, 300) };
+
+    alignas(32) float In[3][8], Out[3][8];
+    Vectors.X.StoreAligned(In[0]);
+    Vectors.Y.StoreAligned(In[1]);
+    Vectors.Z.StoreAligned(In[2]);
+    const VVector8 Turned = Rotate(BroadcastQuat8(Turn), Vectors);
+    Turned.X.StoreAligned(Out[0]);
+    Turned.Y.StoreAligned(Out[1]);
+    Turned.Z.StoreAligned(Out[2]);
+
+    for (int32 Lane = 0; Lane < 8; ++Lane)
+    {
+        const FVector3 Vector(In[0][Lane], In[1][Lane], In[2][Lane]);
+        const FVector3 Expected = Turn * Vector;
+        const float Tolerance = 1e-6f * (1.0f + Math::Length(Vector));
+        EXPECT_NEAR(Out[0][Lane], Expected.x, Tolerance) << "lane " << Lane;
+        EXPECT_NEAR(Out[1][Lane], Expected.y, Tolerance) << "lane " << Lane;
+        EXPECT_NEAR(Out[2][Lane], Expected.z, Tolerance) << "lane " << Lane;
     }
 }

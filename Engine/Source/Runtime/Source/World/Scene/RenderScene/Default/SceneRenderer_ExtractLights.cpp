@@ -313,32 +313,9 @@ namespace Lumina
             const FVector3 V   = SideV[Face] * Radius;
             const FVector3 Hull[5] = { Position, Far + U + V, Far + U - V, Far - U + V, Far - U - V };
 
-            for (const FFrustum& Volume : Volumes)
+            if (Algo::AnyOf(Volumes, [&Hull](const FFrustum& Volume) { return Volume.IntersectsHull(Hull); }))
             {
-                bool bSeparated = false;
-                for (const FVector4& Plane : Volume.Planes)
-                {
-                    bool bAllOutside = true;
-                    for (const FVector3& Point : Hull)
-                    {
-                        if (Math::Dot(FVector3(Plane.x, Plane.y, Plane.z), Point) + Plane.w >= 0.0f)
-                        {
-                            bAllOutside = false;
-                            break;
-                        }
-                    }
-                    if (bAllOutside)
-                    {
-                        bSeparated = true;
-                        break;
-                    }
-                }
-
-                if (!bSeparated)
-                {
-                    Mask |= 1u << Face;
-                    break;
-                }
+                Mask |= 1u << Face;
             }
         }
         return Mask;

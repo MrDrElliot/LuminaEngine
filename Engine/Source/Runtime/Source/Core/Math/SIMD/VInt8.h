@@ -29,6 +29,12 @@ namespace Lumina::SIMD
         FORCEINLINE void Store(int32* P) const        { _mm256_storeu_si256(reinterpret_cast<__m256i*>(P), V); }
         FORCEINLINE void StoreAligned(int32* P) const { _mm256_store_si256(reinterpret_cast<__m256i*>(P), V); }
 
+        // Each lane as 16 bits, clamped to what they hold.
+        FORCEINLINE void StoreU16(uint16* P) const
+        {
+            _mm_storeu_si128(reinterpret_cast<__m128i*>(P), _mm_packus_epi32(_mm256_castsi256_si128(V), _mm256_extracti128_si256(V, 1)));
+        }
+
         FORCEINLINE int32 operator[](int Lane) const
         {
             LUMINA_SIMD_ALIGN32 int32 Tmp[8];
@@ -50,6 +56,9 @@ namespace Lumina::SIMD
     [[nodiscard]] FORCEINLINE VInt8 Min(VInt8 A, VInt8 B) { return _mm256_min_epi32(A.V, B.V); }
     [[nodiscard]] FORCEINLINE VInt8 Max(VInt8 A, VInt8 B) { return _mm256_max_epi32(A.V, B.V); }
     [[nodiscard]] FORCEINLINE VInt8 Abs(VInt8 A)          { return _mm256_abs_epi32(A.V); }
+    // As unsigned numbers, where anything negative is larger than any index.
+    [[nodiscard]] FORCEINLINE VInt8 MinUnsigned(VInt8 A, VInt8 B) { return _mm256_min_epu32(A.V, B.V); }
+    [[nodiscard]] FORCEINLINE VInt8 MaxUnsigned(VInt8 A, VInt8 B) { return _mm256_max_epu32(A.V, B.V); }
 
     [[nodiscard]] FORCEINLINE VInt8 And(VInt8 A, VInt8 B)    { return _mm256_and_si256(A.V, B.V); }
     [[nodiscard]] FORCEINLINE VInt8 Or(VInt8 A, VInt8 B)     { return _mm256_or_si256(A.V, B.V); }

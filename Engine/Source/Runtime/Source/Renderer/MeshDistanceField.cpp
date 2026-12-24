@@ -2,8 +2,10 @@
 #include "MeshDistanceField.h"
 
 #include <cfloat>
+#include <limits>
 #include "MeshData.h"
 #include "Core/Math/Math.h"
+#include "Core/Math/SIMD/VTransform8.h"
 #include "Core/Progress/SlowTask.h"
 #include "Log/Log.h"
 #include "Memory/MemoryTracking.h"
@@ -14,9 +16,17 @@ namespace Lumina::DistanceField
 {
     namespace
     {
-        constexpr uint32 kLeafTriangles = 8;
+        using namespace SIMD;
 
         constexpr uint32 kSignRayCount = 16;
+
+        constexpr uint32 kWidth = VFloat8::Width;
+
+        // Set on a child that is a leaf rather than a node.
+        constexpr uint32 kLeafBit = 1u << 31;
+
+        // Ten levels hold any triangle count a child index can name, and each leaves at most seven siblings waiting.
+        constexpr uint32 kMaxStack = 80;
 
         struct FTriangle
         {
@@ -25,20 +35,43 @@ namespace Lumina::DistanceField
             FVector3 V2;
         };
 
-        struct FBVHNode
+        // The boxes of up to eight children, with infinity in the unused lanes so nothing ever reaches them.
+        struct FNode8
         {
-            FVector3 Min;
-            FVector3 Max;
-            // An interior node points at its first child, and a leaf at its first triangle.
-            uint32   First = 0;
-            // 0 marks an interior node.
-            uint32   Count = 0;
+            VVector8 Min;
+            VVector8 Max;
+            uint32   Children[kWidth] = {};
+        };
+
+        // Each triangle as a corner and the two edges leaving it.
+        struct FTriangle8
+        {
+            VVector8 V0;
+            VVector8 E1;
+            VVector8 E2;
+        };
+
+        // What the build sorts in place of the triangles, which are twice the size.
+        struct FTriangleKey
+        {
+            // The three corners added up, which orders triangles as their centers would.
+            FVector3 CornerSum;
+            uint32   Index;
         };
 
         struct FBVH
         {
-            TVector<FBVHNode>  Nodes;
-            TVector<FTriangle> Triangles;
+            TVector<FNode8>       Nodes;
+            TVector<FTriangle8>   Leaves;
+            TVector<FTriangle>    Triangles;
+            TVector<FTriangleKey> Keys;
+            uint32                Root = 0;
+        };
+
+        struct FSignRay
+        {
+            VVector8 Dir;
+            VVector8 InvDir;
         };
 
         FORCEINLINE void GrowBounds(FVector3& Min, FVector3& Max, const FVector3& P)
@@ -47,298 +80,307 @@ namespace Lumina::DistanceField
             Max = Math::Max(Max, P);
         }
 
-        void BuildNode(FBVH& BVH, uint32 NodeIndex, uint32 Begin, uint32 End)
+        // Reorders the range about its longest axis and returns the middle, rounded so that leaves fill up.
+        uint32 SplitRange(FBVH& BVH, uint32 Begin, uint32 End)
         {
-            FBVHNode& Node = BVH.Nodes[NodeIndex];
-
-            Node.Min = FVector3(FLT_MAX);
-            Node.Max = FVector3(-FLT_MAX);
+            FVector3 Min(FLT_MAX);
+            FVector3 Max(-FLT_MAX);
             for (uint32 i = Begin; i < End; ++i)
             {
-                const FTriangle& T = BVH.Triangles[i];
-                GrowBounds(Node.Min, Node.Max, T.V0);
-                GrowBounds(Node.Min, Node.Max, T.V1);
-                GrowBounds(Node.Min, Node.Max, T.V2);
+                GrowBounds(Min, Max, BVH.Keys[i].CornerSum);
             }
 
-            const uint32 Count = End - Begin;
-            if (Count <= kLeafTriangles)
-            {
-                Node.First = Begin;
-                Node.Count = Count;
-                return;
-            }
-
-            FVector3 CentroidMin(FLT_MAX);
-            FVector3 CentroidMax(-FLT_MAX);
-            for (uint32 i = Begin; i < End; ++i)
-            {
-                const FTriangle& T = BVH.Triangles[i];
-                GrowBounds(CentroidMin, CentroidMax, (T.V0 + T.V1 + T.V2) * (1.0f / 3.0f));
-            }
-
-            const FVector3 Spread = CentroidMax - CentroidMin;
+            const FVector3 Spread = Max - Min;
             int32 Axis = 0;
             if (Spread.y > Spread[Axis]) { Axis = 1; }
             if (Spread.z > Spread[Axis]) { Axis = 2; }
 
-            if (Spread[Axis] <= 0.0f)
+            const uint32 Mid = Begin + Math::AlignUp((End - Begin) / 2u, kWidth);
+            Algo::NthElement(BVH.Keys.begin() + Begin, BVH.Keys.begin() + Mid, BVH.Keys.begin() + End,
+                [Axis](const FTriangleKey& A, const FTriangleKey& B) { return A.CornerSum[Axis] < B.CornerSum[Axis]; });
+            return Mid;
+        }
+
+        template<typename TVectorAt>
+        FORCEINLINE VVector8 LoadVectors8(TVectorAt&& VectorAt)
+        {
+            alignas(32) float X[kWidth], Y[kWidth], Z[kWidth];
+            for (uint32 Lane = 0; Lane < kWidth; ++Lane)
             {
-                Node.First = Begin;
-                Node.Count = Count;
-                return;
+                const FVector3 V = VectorAt(Lane);
+                X[Lane] = V.x;
+                Y[Lane] = V.y;
+                Z[Lane] = V.z;
+            }
+            return { VFloat8::LoadAligned(X), VFloat8::LoadAligned(Y), VFloat8::LoadAligned(Z) };
+        }
+
+        uint32 BuildLeaf(FBVH& BVH, uint32 Begin, uint32 End, FVector3& OutMin, FVector3& OutMax)
+        {
+            // A short leaf repeats its last triangle, which changes no answer.
+            const auto At = [&BVH, Begin, End](uint32 Lane) -> const FTriangle& { return BVH.Triangles[BVH.Keys[Math::Min(Begin + Lane, End - 1u)].Index]; };
+            for (uint32 Lane = 0; Lane < kWidth; ++Lane)
+            {
+                GrowBounds(OutMin, OutMax, At(Lane).V0);
+                GrowBounds(OutMin, OutMax, At(Lane).V1);
+                GrowBounds(OutMin, OutMax, At(Lane).V2);
+            }
+            BVH.Leaves.Add(FTriangle8{
+                LoadVectors8([&At](uint32 Lane) { return At(Lane).V0; }),
+                LoadVectors8([&At](uint32 Lane) { return At(Lane).V1 - At(Lane).V0; }),
+                LoadVectors8([&At](uint32 Lane) { return At(Lane).V2 - At(Lane).V0; }) });
+            return ((uint32)BVH.Leaves.Num() - 1u) | kLeafBit;
+        }
+
+        // Returns the child index of what it built and grows the bounds to hold it.
+        uint32 BuildNode(FBVH& BVH, uint32 Begin, uint32 End, FVector3& OutMin, FVector3& OutMax)
+        {
+            if (End - Begin <= kWidth)
+            {
+                return BuildLeaf(BVH, Begin, End, OutMin, OutMax);
             }
 
-            const uint32 Mid = Begin + Count / 2u;
-            Algo::NthElement(
-                BVH.Triangles.begin() + Begin,
-                BVH.Triangles.begin() + Mid,
-                BVH.Triangles.begin() + End,
-                [Axis](const FTriangle& A, const FTriangle& B)
+            // Halves the longest range until there are eight, or until every one fits a leaf.
+            FUIntVector2 Ranges[kWidth] = { FUIntVector2(Begin, End) };
+            uint32 NumRanges = 1;
+            while (NumRanges < kWidth)
+            {
+                FUIntVector2& Longest = *Algo::MaxElement(Ranges, Ranges + NumRanges,
+                    [](const FUIntVector2& A, const FUIntVector2& B) { return A.y - A.x < B.y - B.x; });
+                if (Longest.y - Longest.x <= kWidth)
                 {
-                    return (A.V0[Axis] + A.V1[Axis] + A.V2[Axis]) < (B.V0[Axis] + B.V1[Axis] + B.V2[Axis]);
-                });
+                    break;
+                }
+                const uint32 Mid = SplitRange(BVH, Longest.x, Longest.y);
+                Ranges[NumRanges++] = FUIntVector2(Mid, Longest.y);
+                Longest.y = Mid;
+            }
 
-            const uint32 LeftIndex = (uint32)BVH.Nodes.Num();
-            BVH.Nodes.AddDefaulted();
-            BVH.Nodes.AddDefaulted();
+            FVector3 Min[kWidth];
+            FVector3 Max[kWidth];
+            Algo::Fill(Min, FVector3(std::numeric_limits<float>::infinity()));
+            Algo::Fill(Max, FVector3(std::numeric_limits<float>::infinity()));
 
-            // Re-fetched by index, since the two pushes above can reallocate and invalidate the node.
-            BVH.Nodes[NodeIndex].First = LeftIndex;
-            BVH.Nodes[NodeIndex].Count = 0;
-
-            BuildNode(BVH, LeftIndex,      Begin, Mid);
-            BuildNode(BVH, LeftIndex + 1u, Mid,   End);
+            FNode8 Node;
+            for (uint32 Child = 0; Child < NumRanges; ++Child)
+            {
+                Max[Child] = FVector3(-FLT_MAX);
+                Node.Children[Child] = BuildNode(BVH, Ranges[Child].x, Ranges[Child].y, Min[Child], Max[Child]);
+                GrowBounds(OutMin, OutMax, Min[Child]);
+                GrowBounds(OutMin, OutMax, Max[Child]);
+            }
+            Node.Min = LoadVectors8([&Min](uint32 Lane) { return Min[Lane]; });
+            Node.Max = LoadVectors8([&Max](uint32 Lane) { return Max[Lane]; });
+            BVH.Nodes.Add(Node);
+            return (uint32)BVH.Nodes.Num() - 1u;
         }
 
         void BuildBVH(FBVH& BVH)
         {
             LUMINA_PROFILE_SCOPE();
 
-            // Worst case for a median-split binary tree over N leaves of kLeafTriangles.
-            BVH.Nodes.Reserve((BVH.Triangles.Num() / kLeafTriangles + 1u) * 4u);
-            BVH.Nodes.AddDefaulted();
-            BuildNode(BVH, 0u, 0u, (uint32)BVH.Triangles.Num());
+            const uint32 NumTriangles = (uint32)BVH.Triangles.Num();
+            BVH.Leaves.Reserve(NumTriangles / kWidth + 1u);
+            BVH.Keys.SetNumUninitialized(NumTriangles);
+            for (uint32 i = 0; i < NumTriangles; ++i)
+            {
+                const FTriangle& T = BVH.Triangles[i];
+                BVH.Keys[i] = { T.V0 + T.V1 + T.V2, i };
+            }
+
+            FVector3 Min(FLT_MAX);
+            FVector3 Max(-FLT_MAX);
+            BVH.Root = BuildNode(BVH, 0u, NumTriangles, Min, Max);
         }
 
-        // Squared distance from P to an AABB; 0 when inside. The traversal prune.
-        FORCEINLINE float DistanceSquaredToBox(const FVector3& P, const FVector3& Min, const FVector3& Max)
+        // Visits leaves nearest first, skipping any whose key is not below Best, which TestLeaf lowers as it finds something closer.
+        template<typename TBoxKeys, typename TTestLeaf>
+        FORCEINLINE void Traverse(const FBVH& BVH, const float& Best, TBoxKeys&& BoxKeys, TTestLeaf&& TestLeaf)
         {
-            const FVector3 D = Math::Max(Math::Max(Min - P, P - Max), FVector3(0.0f));
-            return Math::Dot(D, D);
-        }
-
-        FVector3 ClosestPointOnTriangle(const FVector3& P, const FTriangle& T)
-        {
-            const FVector3 AB = T.V1 - T.V0;
-            const FVector3 AC = T.V2 - T.V0;
-            const FVector3 AP = P - T.V0;
-
-            const float D1 = Math::Dot(AB, AP);
-            const float D2 = Math::Dot(AC, AP);
-            if (D1 <= 0.0f && D2 <= 0.0f)
+            struct FEntry
             {
-                return T.V0;
-            }
-
-            const FVector3 BP = P - T.V1;
-            const float D3 = Math::Dot(AB, BP);
-            const float D4 = Math::Dot(AC, BP);
-            if (D3 >= 0.0f && D4 <= D3)
-            {
-                return T.V1;
-            }
-
-            const float VC = D1 * D4 - D3 * D2;
-            if (VC <= 0.0f && D1 >= 0.0f && D3 <= 0.0f)
-            {
-                const float V = D1 / (D1 - D3);
-                return T.V0 + AB * V;
-            }
-
-            const FVector3 CP = P - T.V2;
-            const float D5 = Math::Dot(AB, CP);
-            const float D6 = Math::Dot(AC, CP);
-            if (D6 >= 0.0f && D5 <= D6)
-            {
-                return T.V2;
-            }
-
-            const float VB = D5 * D2 - D1 * D6;
-            if (VB <= 0.0f && D2 >= 0.0f && D6 <= 0.0f)
-            {
-                const float W = D2 / (D2 - D6);
-                return T.V0 + AC * W;
-            }
-
-            const float VA = D3 * D6 - D5 * D4;
-            if (VA <= 0.0f && (D4 - D3) >= 0.0f && (D5 - D6) >= 0.0f)
-            {
-                const float W = (D4 - D3) / ((D4 - D3) + (D5 - D6));
-                return T.V1 + (T.V2 - T.V1) * W;
-            }
-
-            const float Denom = 1.0f / (VA + VB + VC);
-            return T.V0 + AB * (VB * Denom) + AC * (VC * Denom);
-        }
-
-        float ClosestDistanceSquared(const FBVH& BVH, const FVector3& P)
-        {
-            float Best = FLT_MAX;
-
-            uint32 Stack[64];
-            uint32 StackSize = 0;
-            Stack[StackSize++] = 0u;
+                float  Key;
+                uint32 Child;
+            };
+            FEntry Stack[kMaxStack];
+            Stack[0] = { 0.0f, BVH.Root };
+            uint32 StackSize = 1;
 
             while (StackSize > 0)
             {
-                const FBVHNode& Node = BVH.Nodes[Stack[--StackSize]];
-
-                if (DistanceSquaredToBox(P, Node.Min, Node.Max) >= Best)
+                const FEntry Entry = Stack[--StackSize];
+                if (Entry.Key >= Best)
                 {
                     continue;
                 }
-
-                if (Node.Count > 0)
+                if ((Entry.Child & kLeafBit) != 0u)
                 {
-                    for (uint32 i = 0; i < Node.Count; ++i)
+                    TestLeaf(BVH.Leaves[Entry.Child & ~kLeafBit]);
+                    continue;
+                }
+
+                const FNode8& Node = BVH.Nodes[Entry.Child];
+                const VFloat8 Keys = BoxKeys(Node);
+                alignas(32) float KeyLanes[kWidth];
+                Keys.StoreAligned(KeyLanes);
+
+                const uint32 First = StackSize;
+                for (uint32 Hits = (uint32)MoveMask(CmpLt(Keys, VFloat8::Broadcast(Best))); Hits != 0u; Hits &= Hits - 1u)
+                {
+                    const uint32 Lane = (uint32)Math::CountTrailingZeros64(Hits);
+                    uint32 At = StackSize++;
+                    for (; At > First && Stack[At - 1u].Key < KeyLanes[Lane]; --At)
                     {
-                        const FTriangle& T = BVH.Triangles[Node.First + i];
-                        const FVector3 Q = ClosestPointOnTriangle(P, T);
-                        Best = Math::Min(Best, Math::DistanceSquared(P, Q));
+                        Stack[At] = Stack[At - 1u];
                     }
-                    continue;
-                }
-
-                const uint32 L = Node.First;
-                const uint32 R = Node.First + 1u;
-                const float DL = DistanceSquaredToBox(P, BVH.Nodes[L].Min, BVH.Nodes[L].Max);
-                const float DR = DistanceSquaredToBox(P, BVH.Nodes[R].Min, BVH.Nodes[R].Max);
-
-                // Farther child pushed first so the nearer one pops next.
-                if (DL < DR)
-                {
-                    if (DR < Best && StackSize < 64u) { Stack[StackSize++] = R; }
-                    if (DL < Best && StackSize < 64u) { Stack[StackSize++] = L; }
-                }
-                else
-                {
-                    if (DL < Best && StackSize < 64u) { Stack[StackSize++] = L; }
-                    if (DR < Best && StackSize < 64u) { Stack[StackSize++] = R; }
+                    Stack[At] = { KeyLanes[Lane], Node.Children[Lane] };
                 }
             }
+        }
 
+        // Ericson's closest point on a triangle, with every region worked out and the right one selected.
+        FORCEINLINE VFloat8 DistanceSquared8(const FTriangle8& T, const VVector8& P)
+        {
+            const VFloat8 Zero = VFloat8::Zero();
+            const VFloat8 One  = VFloat8::Broadcast(1.0f);
+
+            const VVector8 AP = P - T.V0;
+            const VVector8 BP = AP - T.E1;
+            const VVector8 CP = AP - T.E2;
+            const VFloat8 D1 = Dot(T.E1, AP);
+            const VFloat8 D2 = Dot(T.E2, AP);
+            const VFloat8 D3 = Dot(T.E1, BP);
+            const VFloat8 D4 = Dot(T.E2, BP);
+            const VFloat8 D5 = Dot(T.E1, CP);
+            const VFloat8 D6 = Dot(T.E2, CP);
+            const VFloat8 VA = D3 * D6 - D5 * D4;
+            const VFloat8 VB = D5 * D2 - D1 * D6;
+            const VFloat8 VC = D1 * D4 - D3 * D2;
+
+            const VFloat8 InvArea = Reciprocal(VA + VB + VC);
+            VFloat8 V = VB * InvArea;
+            VFloat8 W = VC * InvArea;
+
+            // The regions share borders, so the ones that take precedence are selected last.
+            const auto SelectRegion = [&V, &W](VFloat8 Inside, VFloat8 RegionV, VFloat8 RegionW)
+            {
+                V = Select(Inside, RegionV, V);
+                W = Select(Inside, RegionW, W);
+            };
+            const VFloat8 FromB = D4 - D3;
+            const VFloat8 FromC = D5 - D6;
+            const VFloat8 AlongBC = FromB / (FromB + FromC);
+            SelectRegion(And(CmpLe(VA, Zero), And(CmpGe(FromB, Zero), CmpGe(FromC, Zero))), One - AlongBC, AlongBC);
+            SelectRegion(And(CmpLe(VB, Zero), And(CmpGe(D2, Zero), CmpLe(D6, Zero))), Zero, D2 / (D2 - D6));
+            SelectRegion(And(CmpGe(D6, Zero), CmpLe(D5, D6)), Zero, One);
+            SelectRegion(And(CmpLe(VC, Zero), And(CmpGe(D1, Zero), CmpLe(D3, Zero))), D1 / (D1 - D3), Zero);
+            SelectRegion(And(CmpGe(D3, Zero), CmpLe(D4, D3)), One, Zero);
+            SelectRegion(And(CmpLe(D1, Zero), CmpLe(D2, Zero)), Zero, Zero);
+
+            const VVector8 ToClosest = T.E1 * V + T.E2 * W - AP;
+            return Dot(ToClosest, ToClosest);
+        }
+
+        // The squared distance to the nearest triangle, or Limit when none is nearer.
+        float ClosestDistanceSquared(const FBVH& BVH, const FVector3& Point, float Limit)
+        {
+            const VVector8 P = BroadcastVector8(Point);
+            float Best = Limit;
+            Traverse(BVH, Best,
+                [&P](const FNode8& Node)
+                {
+                    const VVector8 Zero = BroadcastVector8(FVector3(0.0f));
+                    const VVector8 Outside = Max(Max(Node.Min - P, P - Node.Max), Zero);
+                    return Dot(Outside, Outside);
+                },
+                [&P, &Best](const FTriangle8& Leaf)
+                {
+                    // A degenerate edge divides to NaN, and Min answers that with its second argument.
+                    Best = HorizontalMin(Min(DistanceSquared8(Leaf, P), VFloat8::Broadcast(Best)));
+                });
             return Best;
         }
 
-        FORCEINLINE bool RayTriangle(const FVector3& Origin, const FVector3& Dir, const FTriangle& T,
-                                     float& OutT, float& OutFacing)
-        {
-            const FVector3 E1 = T.V1 - T.V0;
-            const FVector3 E2 = T.V2 - T.V0;
-            const FVector3 Pv = Math::Cross(Dir, E2);
-            const float Det = Math::Dot(E1, Pv);
-
-            if (Math::Abs(Det) < 1e-12f)
-            {
-                return false;
-            }
-
-            const float InvDet = 1.0f / Det;
-            const FVector3 Tv = Origin - T.V0;
-            const float U = Math::Dot(Tv, Pv) * InvDet;
-            if (U < 0.0f || U > 1.0f)
-            {
-                return false;
-            }
-
-            const FVector3 Qv = Math::Cross(Tv, E1);
-            const float V = Math::Dot(Dir, Qv) * InvDet;
-            if (V < 0.0f || U + V > 1.0f)
-            {
-                return false;
-            }
-
-            const float Hit = Math::Dot(E2, Qv) * InvDet;
-            if (Hit <= 1e-6f)
-            {
-                return false;
-            }
-
-            OutT = Hit;
-            OutFacing = Math::Dot(Dir, Math::Cross(E1, E2));
-            return true;
-        }
-
-        FORCEINLINE bool RayBox(const FVector3& Origin, const FVector3& InvDir, const FVector3& Min,
-                                const FVector3& Max, float Limit)
-        {
-            const FVector3 T0 = (Min - Origin) * InvDir;
-            const FVector3 T1 = (Max - Origin) * InvDir;
-            const FVector3 Lo = Math::Min(T0, T1);
-            const FVector3 Hi = Math::Max(T0, T1);
-
-            const float Near = Math::Max(Math::Max(Lo.x, Lo.y), Math::Max(Lo.z, 0.0f));
-            const float Far  = Math::Min(Math::Min(Hi.x, Hi.y), Math::Min(Hi.z, Limit));
-            return Near <= Far;
-        }
-
         // True when the first surface the ray meets is a backface, i.e. this ray votes "inside".
-        bool RayHitsBackface(const FBVH& BVH, const FVector3& Origin, const FVector3& Dir)
+        bool RayHitsBackface(const FBVH& BVH, const FVector3& Point, const FSignRay& Ray)
         {
-            const FVector3 InvDir(1.0f / Dir.x, 1.0f / Dir.y, 1.0f / Dir.z);
+            const VVector8 Origin   = BroadcastVector8(Point);
+            const VFloat8  Zero     = VFloat8::Zero();
+            const VFloat8  One      = VFloat8::Broadcast(1.0f);
+            const VFloat8  Infinity = VFloat8::Broadcast(std::numeric_limits<float>::infinity());
 
-            float BestT = FLT_MAX;
-            float BestFacing = 0.0f;
-
-            uint32 Stack[64];
-            uint32 StackSize = 0;
-            Stack[StackSize++] = 0u;
-
-            while (StackSize > 0)
-            {
-                const FBVHNode& Node = BVH.Nodes[Stack[--StackSize]];
-
-                if (!RayBox(Origin, InvDir, Node.Min, Node.Max, BestT))
+            float Best = FLT_MAX;
+            bool  bBackface = false;
+            Traverse(BVH, Best,
+                [&](const FNode8& Node)
                 {
-                    continue;
-                }
-
-                if (Node.Count > 0)
+                    const VVector8 T0 = (Node.Min - Origin) * Ray.InvDir;
+                    const VVector8 T1 = (Node.Max - Origin) * Ray.InvDir;
+                    const VVector8 Lo = Min(T0, T1);
+                    const VVector8 Hi = Max(T0, T1);
+                    const VFloat8 Near = Max(Max(Lo.X, Lo.Y), Max(Lo.Z, Zero));
+                    const VFloat8 Far  = Min(Min(Hi.X, Hi.Y), Hi.Z);
+                    return Select(CmpLe(Near, Far), Near, Infinity);
+                },
+                [&](const FTriangle8& Leaf)
                 {
-                    for (uint32 i = 0; i < Node.Count; ++i)
+                    const VVector8 Pv     = Cross(Ray.Dir, Leaf.E2);
+                    const VFloat8  Det    = Dot(Leaf.E1, Pv);
+                    const VFloat8  InvDet = Reciprocal(Det);
+                    const VVector8 Tv     = Origin - Leaf.V0;
+                    const VVector8 Qv     = Cross(Tv, Leaf.E1);
+                    const VFloat8  U      = Dot(Tv, Pv) * InvDet;
+                    const VFloat8  V      = Dot(Ray.Dir, Qv) * InvDet;
+                    const VFloat8  T      = Dot(Leaf.E2, Qv) * InvDet;
+
+                    const VFloat8 InTriangle = And(CmpGe(U, Zero), And(CmpGe(V, Zero), CmpLe(U + V, One)));
+                    const VFloat8 InReach    = And(CmpGt(T, VFloat8::Broadcast(1e-6f)), CmpLt(T, VFloat8::Broadcast(Best)));
+                    const VFloat8 Hit        = And(CmpGe(Abs(Det), VFloat8::Broadcast(1e-12f)), And(InTriangle, InReach));
+                    if (None(Hit))
                     {
-                        float T, Facing;
-                        if (RayTriangle(Origin, Dir, BVH.Triangles[Node.First + i], T, Facing) && T < BestT)
-                        {
-                            BestT = T;
-                            BestFacing = Facing;
-                        }
+                        return;
                     }
-                    continue;
-                }
 
-                if (StackSize + 2u <= 64u)
-                {
-                    Stack[StackSize++] = Node.First;
-                    Stack[StackSize++] = Node.First + 1u;
-                }
-            }
-
-            return BestT < FLT_MAX && BestFacing > 0.0f;
+                    const VFloat8 Reached = Select(Hit, T, Infinity);
+                    Best = HorizontalMin(Reached);
+                    // The determinant is negative where the ray leaves through the back.
+                    const uint32 Nearest = (uint32)MoveMask(CmpEq(Reached, VFloat8::Broadcast(Best)));
+                    bBackface = ((uint32)MoveMask(Det) & Nearest & (0u - Nearest)) != 0u;
+                });
+            return bBackface;
         }
 
-        void BuildSignRays(FVector3 (&OutRays)[kSignRayCount])
+        void BuildSignRays(FSignRay (&OutRays)[kSignRayCount])
         {
             constexpr float GoldenAngle = 2.39996322972865332f;   // pi * (3 - sqrt(5))
+            // Finite, so a ray running along a box face multiplies out to zero there instead of NaN.
+            constexpr float MaxInverse = 1e30f;
 
             for (uint32 i = 0; i < kSignRayCount; ++i)
             {
                 const float Z     = 1.0f - (2.0f * (float)i + 1.0f) / (float)kSignRayCount;
                 const float Rad   = Math::Sqrt(Math::Max(0.0f, 1.0f - Z * Z));
                 const float Theta = GoldenAngle * (float)i;
-                OutRays[i] = FVector3(Math::Cos(Theta) * Rad, Math::Sin(Theta) * Rad, Z);
+                const FVector3 Dir(Math::Cos(Theta) * Rad, Math::Sin(Theta) * Rad, Z);
+                OutRays[i].Dir    = BroadcastVector8(Dir);
+                OutRays[i].InvDir = BroadcastVector8(Math::Clamp(FVector3(1.0f) / Dir, FVector3(-MaxInverse), FVector3(MaxInverse)));
             }
+        }
+
+        // Whether most of the rays leave through a backface, stopping once the rest cannot change that.
+        bool IsInside(const FBVH& BVH, const FVector3& Point, const FSignRay (&Rays)[kSignRayCount])
+        {
+            uint32 Inside = 0;
+            for (uint32 Ray = 0; Ray < kSignRayCount; ++Ray)
+            {
+                Inside += RayHitsBackface(BVH, Point, Rays[Ray]) ? 1u : 0u;
+                const uint32 Outside = Ray + 1u - Inside;
+                if (Inside * 2u > kSignRayCount || Outside * 2u >= kSignRayCount)
+                {
+                    break;
+                }
+            }
+            return Inside * 2u > kSignRayCount;
         }
 
         void GatherTriangles(const FMeshResource& Resource, TVector<FTriangle>& Out)
@@ -464,7 +506,7 @@ namespace Lumina::DistanceField
 
         BuildBVH(BVH);
 
-        FVector3 SignRays[kSignRayCount];
+        FSignRay SignRays[kSignRayCount];
         BuildSignRays(SignRays);
 
         const size_t VoxelCount = (size_t)Dimensions.x * Dimensions.y * Dimensions.z;
@@ -486,6 +528,7 @@ namespace Lumina::DistanceField
 
             for (uint32 Y = 0; Y < Dimensions.y; ++Y)
             {
+                float Distance = MaxDistance;
                 for (uint32 X = 0; X < Dimensions.x; ++X)
                 {
                     const FVector3 P = VolumeMin + FVector3(
@@ -493,7 +536,9 @@ namespace Lumina::DistanceField
                         ((float)Y + 0.5f) * VoxelSize,
                         ((float)Z + 0.5f) * VoxelSize);
 
-                    float Distance = Math::Sqrt(ClosestDistanceSquared(BVH, P));
+                    // No surface is farther than the last voxel's plus the step between them, and past the band every distance encodes alike.
+                    const float Limit = Math::Min(Math::Abs(Distance) + VoxelSize * 1.001f, MaxDistance);
+                    Distance = Math::Sqrt(ClosestDistanceSquared(BVH, P, Limit * Limit));
 
                     if (!bTwoSided)
                     {
@@ -502,18 +547,9 @@ namespace Lumina::DistanceField
                             && P.y >= BoundsMin.y && P.y <= BoundsMax.y
                             && P.z >= BoundsMin.z && P.z <= BoundsMax.z;
 
-                        if (bMayBeInside)
+                        if (bMayBeInside && IsInside(BVH, P, SignRays))
                         {
-                            uint32 InsideVotes = 0;
-                            for (uint32 R = 0; R < kSignRayCount; ++R)
-                            {
-                                InsideVotes += RayHitsBackface(BVH, P, SignRays[R]) ? 1u : 0u;
-                            }
-
-                            if (InsideVotes * 2u > kSignRayCount)
-                            {
-                                Distance = -Distance;
-                            }
+                            Distance = -Distance;
                         }
                     }
 

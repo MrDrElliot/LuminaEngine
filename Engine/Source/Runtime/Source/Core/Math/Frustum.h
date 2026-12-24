@@ -96,6 +96,19 @@ namespace Lumina
             return (MoveMask(CmpLt(Dist, VFloat8::Zero())) & PlaneMask) == 0;
         }
 
+        // False only when one plane has every point behind it, so a hull past a corner can still pass.
+        template<int32 N>
+        NODISCARD bool IntersectsHull(const FVector3 (&Points)[N]) const
+        {
+            using namespace SIMD;
+            VFloat8 Behind = CmpLt(SignedDistances(Points[0]), VFloat8::Zero());
+            for (int32 i = 1; i < N; ++i)
+            {
+                Behind = And(Behind, CmpLt(SignedDistances(Points[i]), VFloat8::Zero()));
+            }
+            return (MoveMask(Behind) & PlaneMask) == 0;
+        }
+
         /** Sweeps the frustum along SweepDir for shadow culling; SweepDir points toward the light. */
         NODISCARD FFrustum Extruded(const FVector3& SweepDir, float SweepDistance) const
         {
