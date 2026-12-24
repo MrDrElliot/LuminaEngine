@@ -251,3 +251,26 @@ TEST(SIMDArrayOps, CompactKept32MatchesScalarCompaction)
         }
     }
 }
+
+TEST(SIMDQuat8, NlerpTakesTheShortArcAndStaysUnit)
+{
+    FQuat A[8];
+    FQuat B[8];
+    for (int32 i = 0; i < 8; ++i)
+    {
+        A[i] = Math::FromAxisAngle(Math::Normalize(FVector3(1.0f, 0.2f * (float)i, 0.4f)), 0.3f * (float)i);
+        B[i] = Math::FromAxisAngle(Math::Normalize(FVector3(1.0f, 0.2f * (float)i, 0.4f)), 0.3f * (float)i + 0.1f);
+        // The same rotation with its sign flipped, which a blend that ignores the hemisphere sends the long way round.
+        B[i] = i % 2 == 0 ? B[i] : B[i] * -1.0f;
+    }
+
+    FQuat Out[8];
+    StoreQuat8(Out, NlerpShortest(LoadQuat8(A), LoadQuat8(B), VFloat8(0.25f)));
+    for (int32 i = 0; i < 8; ++i)
+    {
+        const FQuat Want = Math::Slerp(A[i], B[i], 0.25f);
+        EXPECT_NEAR(std::abs(Math::Dot(Out[i], Want)), 1.0f, 1e-5f) << i;
+        EXPECT_NEAR(Math::Dot(Out[i], Out[i]), 1.0f, 1e-5f) << i;
+        EXPECT_GT(Math::Dot(Out[i], A[i]), 0.99f) << i;
+    }
+}

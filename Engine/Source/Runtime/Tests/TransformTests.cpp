@@ -3,6 +3,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/TransformInterpolationComponent.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/TransformBatch.h"
 #include "World/Entity/TransformUtils.h"
 #include <gtest/gtest.h>
 
@@ -205,4 +206,125 @@ TEST(TransformInterpolation, AWriteBetweenFramesIsATeleport)
     ECS::Utils::RecordInterpolatedTransforms(Registry);
     ECS::Utils::EaseInterpolatedTransforms(Registry, 0.5f);
     EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().x, -9.0f) << "the easing must restart from the teleport, not blend across it";
+}
+
+namespace
+{
+    using namespace Lumina;
+
+    void MakeSpreadTransforms(ECS::FRegistry& Registry, TVector<ECS::FEntity>& Out, uint32 Count)
+    {
+        for (uint32 i = 0; i < Count; ++i)
+        {
+            FTransform T(FVector3((float)i, (float)i * 0.5f, -(float)i));
+            T.SetRotation(Math::AngleAxis(0.01f * (float)i, FVector3(0.0f, 1.0f, 0.0f)));
+            T.SetScale(FVector3(1.0f + (float)(i % 3)));
+            Out.Add(Registry.Create());
+            Registry.Emplace<STransformComponent>(Out.Last(), T);
+        }
+        ECS::Utils::PropagateTransforms(Registry);
+    }
+}
+
+// Every size around the batch width, and one that spans payload pages and worker chunks, from an unaligned start.
+TEST(TransformBatch, UpdatesExactlyTheRangeItIsGiven)
+{
+    for (const uint32 Count : { 1u, 7u, 8u, 9u, 23u, 1025u, 20'000u })
+    {
+        for (const uint32 Begin : { 0u, 3u })
+        {
+            ECS::FRegistry Registry{};
+            TVector<ECS::FEntity> Entities;
+            MakeSpreadTransforms(Registry, Entities, Count);
+            const auto Storage = Registry.GetStorage<STransformComponent>();
+            const uint32 End = Count > 8 ? Count - 2 : Count;
+            const uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+
+            TVector<FTransform> Expected;
+            TVector<float> Lift;
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                FTransform T = Storage.Read(Entities[i]).Transform;
+                Lift.Add(1.0f + (float)i);
+                if (i >= Begin && i < End)
+                {
+                    T.Translate(FVector3(0.0f, Lift[i], 0.0f));
+                    T.SetScale(T.GetScale() * 2.0f);
+                }
+                Expected.Add(T);
+            }
+
+            ECS::Utils::UpdateTransforms(Registry, Begin, End, [&](SIMD::VTransform8& T, const ECS::Utils::FTransformLanes& Lanes)
+            {
+                T.Location.Y += Lanes.Load(Lift.GetData());
+                T.Scale = T.Scale * SIMD::VFloat8(2.0f);
+            });
+
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                EXPECT_TRUE(Storage.Read(Entities[i]).Transform == Expected[i]) << "row " << i << " of " << Count << " from " << Begin;
+                EXPECT_EQ(Storage.GetSet()->HasChangedSince(Entities[i], Since), i >= Begin && i < End) << "row " << i << " of " << Count;
+            }
+        }
+    }
+}
+
+TEST(TransformBatch, StampsOnlyRowsWhoseValueChanged)
+{
+    ECS::FRegistry Registry{};
+    TVector<ECS::FEntity> Entities;
+    MakeSpreadTransforms(Registry, Entities, 100);
+    const auto Storage = Registry.GetStorage<STransformComponent>();
+    const uint32 Since = ECS::FSparseSet::AdvanceChangeTick();
+
+    ECS::Utils::UpdateTransforms(Registry, 0, 100, [](SIMD::VPose8&, const ECS::Utils::FTransformLanes&) {});
+    EXPECT_FALSE(Storage.GetSet()->HasAnyChangeSince(Since));
+    EXPECT_FALSE(ECS::Utils::HasUnpropagatedTransforms(Registry));
+
+    TVector<float> Lift;
+    for (uint32 i = 0; i < 100; ++i)
+    {
+        Lift.Add(i % 3 == 0 ? 5.0f : 0.0f);
+    }
+    ECS::Utils::UpdateTransforms(Registry, 0, 100, [&](SIMD::VPose8& Pose, const ECS::Utils::FTransformLanes& Lanes) { Pose.Location.Y += Lanes.Load(Lift.GetData()); });
+    for (uint32 i = 0; i < 100; ++i)
+    {
+        EXPECT_EQ(Storage.GetSet()->HasChangedSince(Entities[i], Since), i % 3 == 0) << i;
+    }
+}
+
+// Items in an order of their own, some skipped, the way a physics step hands over its moved bodies.
+TEST(TransformBatch, ScatteredItemsReachTheirRowsAndTheirChildren)
+{
+    ECS::FRegistry Registry{};
+    TVector<ECS::FEntity> Entities;
+    MakeSpreadTransforms(Registry, Entities, 300);
+    const auto Storage = Registry.GetStorage<STransformComponent>();
+    const ECS::FEntity Child = Registry.Create();
+    Registry.Emplace<STransformComponent>(Child).SetLocation(FVector3(0.0f, 1.0f, 0.0f));
+    Registry.AttachChild(Child, Entities[299]);
+    ECS::Utils::PropagateTransforms(Registry);
+
+    TVector<ECS::FEntity> Items;
+    TVector<float> Height;
+    for (int32 i = 299; i >= 0; --i)
+    {
+        Items.Add(Entities[i]);
+        Height.Add(1000.0f + (float)i);
+    }
+    const auto RowOf = [&](uint32 Item) { return Item % 5 == 1 ? ECS::FSparseSet::InvalidDenseIndex : Storage.GetSet()->FindLiveDense(Items[Item]); };
+    ECS::Utils::UpdateTransforms(Registry, 0, 300, RowOf, [&](SIMD::VPose8& Pose, const ECS::Utils::FTransformLanes& Lanes) { Pose.Location.Y = Lanes.Load(Height.GetData()); });
+
+    for (uint32 Item = 0; Item < 300; ++Item)
+    {
+        const uint32 i = 299 - Item;
+        const FTransform& T = Storage.Read(Items[Item]).Transform;
+        EXPECT_EQ(T.GetLocation().y, Item % 5 == 1 ? (float)i * 0.5f : 1000.0f + (float)i) << Item;
+        EXPECT_EQ(T.GetLocation().x, (float)i) << Item;
+        EXPECT_EQ(T.GetScale().x, 1.0f + (float)(i % 3)) << Item;
+    }
+
+    ECS::Utils::PropagateTransforms(Registry);
+    const FVector3 Expected = Storage.Read(Entities[299]).Transform.TransformPosition(FVector3(0.0f, 1.0f, 0.0f));
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<SGlobalTransformComponent>>(Child).GetLocation().y, Expected.y);
 }

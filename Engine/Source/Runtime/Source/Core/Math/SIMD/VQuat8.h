@@ -158,6 +158,19 @@ namespace Lumina::SIMD
         }
     }
 
+    // Shortest-arc nlerp, close to slerp over a small arc and free of its trig. Result is normalized.
+    [[nodiscard]] FORCEINLINE VQuat8 NlerpShortest(const VQuat8& A, const VQuat8& B, VFloat8 Alpha)
+    {
+        const VFloat8 ScaleA = VFloat8::Broadcast(1.0f) - Alpha;
+        const VFloat8 ScaleB = Select(CmpLt(Dot(A, B), VFloat8::Zero()), -Alpha, Alpha);
+        return Normalize({
+            MulAdd(A.X, ScaleA, B.X * ScaleB),
+            MulAdd(A.Y, ScaleA, B.Y * ScaleB),
+            MulAdd(A.Z, ScaleA, B.Z * ScaleB),
+            MulAdd(A.W, ScaleA, B.W * ScaleB),
+        });
+    }
+
     // Shortest-arc slerp with per-lane alpha; near-parallel lanes fall back to lerp. Result is normalized.
     [[nodiscard]] FORCEINLINE VQuat8 SlerpShortest(const VQuat8& A, const VQuat8& B, VFloat8 Alpha)
     {

@@ -35,6 +35,7 @@ namespace LuminaInteropBench
     namespace PlatformTime = Lumina::PlatformTime;
     namespace DotNet = Lumina::DotNet;
     namespace Scripting = Lumina::Scripting;
+    namespace InteropTest = Lumina::InteropTest;
     using Lumina::int32;
     using Lumina::uint64;
     using Lumina::FVector3;

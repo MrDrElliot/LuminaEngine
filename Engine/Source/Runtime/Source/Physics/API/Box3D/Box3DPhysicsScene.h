@@ -12,6 +12,7 @@
 #include "Containers/Queue.h"
 #include "Containers/Span.h"
 #include "Containers/Vector.h"
+#include "Core/Math/SIMD/VFloat4.h"
 #include "Core/Threading/Atomic.h"
 #include "Core/Threading/Thread.h"
 #include "Memory/SmartPtr.h"
@@ -315,7 +316,7 @@ namespace Lumina::Physics
         void DeliverCharacterEvents(const FCharacterPushBucket& Bucket);
         void FollowTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, SCharacterPhysicsComponent& Physics,
             SCharacterMovementComponent& Movement);
-        void BuildInterpolatedTransforms(float Alpha);
+        void StageInterpolation(float Alpha);
         // Writes the interpolated poses inside a window that QueueMovedBodies never reads back.
         void ApplyInterpolatedTransforms(bool bCarriersOnly);
         void WriteInterpolatedTransforms(ECS::FRegistry& Registry, bool bCarriersOnly);
@@ -818,65 +819,49 @@ namespace Lumina::Physics
 
         enum class EInterpFlag : uint8 { Interpolate = 0, Skip = 1, BelowKill = 2 };
 
-        // Rotations are deinterleaved to x/y/z/w so the nlerp vectorizes.
+        // One cache line per slot, so a drained move writes one line and the blend reads one.
+        struct CACHE_ALIGN FInterpPose
+        {
+            SIMD::VFloat4           PrevLocation;
+            SIMD::VFloat4           PrevRotation;
+            SIMD::VFloat4           CurrLocation;
+            SIMD::VFloat4           CurrRotation;
+        };
+
         struct FInterpStaging
         {
             TVector<ECS::FEntity>   Entities;
             TVector<EInterpFlag>    Flags;
+            TVector<FInterpPose>    Poses;
 
-            TVector<FVector3>       PrevPos;
-            TVector<FVector3>       CurrPos;
-            TVector<FVector3>       LerpPos;
-
-            TVector<float>          PrevQx, PrevQy, PrevQz, PrevQw;
-            TVector<float>          CurrQx, CurrQy, CurrQz, CurrQw;
-            TVector<float>          LerpQx, LerpQy, LerpQz, LerpQw;
-
-            void PushBack()
-            {
-                Entities.Emplace();
-                Flags.Emplace();
-                PrevPos.Emplace();
-                CurrPos.Emplace();
-                PrevQx.Emplace(); PrevQy.Emplace(); PrevQz.Emplace(); PrevQw.Emplace();
-                CurrQx.Emplace(); CurrQy.Emplace(); CurrQz.Emplace(); CurrQw.Emplace();
-            }
-
-            // Every slot past the old count is written by the caller, so the pose arrays grow without zeroing.
+            // Every slot past the old count is written by the caller, so the poses grow without zeroing.
             void GrowForOverwrite(size_t Count)
             {
                 const int32 N = IntCastChecked<int32>(Count);
-                Entities.SetNum(N); Flags.SetNumUninitialized(N);
-                PrevPos.SetNumUninitialized(N); CurrPos.SetNumUninitialized(N);
-                PrevQx.SetNumUninitialized(N); PrevQy.SetNumUninitialized(N); PrevQz.SetNumUninitialized(N); PrevQw.SetNumUninitialized(N);
-                CurrQx.SetNumUninitialized(N); CurrQy.SetNumUninitialized(N); CurrQz.SetNumUninitialized(N); CurrQw.SetNumUninitialized(N);
-            }
-
-            void EnsureLerpCapacity()
-            {
-                const int32 N = Entities.Num();
-                LerpPos.SetNum(N);
-                LerpQx.SetNum(N); LerpQy.SetNum(N); LerpQz.SetNum(N); LerpQw.SetNum(N);
+                Entities.SetNum(N);
+                Flags.SetNumUninitialized(N);
+                Poses.SetNumUninitialized(N);
             }
 
             void Truncate(size_t Count)
             {
-                Entities.SetNum(IntCastChecked<int32>(Count)); Flags.SetNum(IntCastChecked<int32>(Count));
-                PrevPos.SetNum(IntCastChecked<int32>(Count));  CurrPos.SetNum(IntCastChecked<int32>(Count));
-                PrevQx.SetNum(IntCastChecked<int32>(Count)); PrevQy.SetNum(IntCastChecked<int32>(Count)); PrevQz.SetNum(IntCastChecked<int32>(Count)); PrevQw.SetNum(IntCastChecked<int32>(Count));
-                CurrQx.SetNum(IntCastChecked<int32>(Count)); CurrQy.SetNum(IntCastChecked<int32>(Count)); CurrQz.SetNum(IntCastChecked<int32>(Count)); CurrQw.SetNum(IntCastChecked<int32>(Count));
+                const int32 N = IntCastChecked<int32>(Count);
+                Entities.SetNum(N);
+                Flags.SetNum(N);
+                Poses.SetNum(N);
             }
 
             void Clear()
             {
-                Entities.Reset(); Flags.Reset();
-                PrevPos.Reset();  CurrPos.Reset();  LerpPos.Reset();
-                PrevQx.Reset(); PrevQy.Reset(); PrevQz.Reset(); PrevQw.Reset();
-                CurrQx.Reset(); CurrQy.Reset(); CurrQz.Reset(); CurrQw.Reset();
-                LerpQx.Reset(); LerpQy.Reset(); LerpQz.Reset(); LerpQw.Reset();
+                Entities.Reset();
+                Flags.Reset();
+                Poses.Reset();
             }
         };
         FInterpStaging                          InterpStaging;
+
+        // How far from the previous pose to the current one the staged slots are drawn.
+        float                                   InterpAlpha = 1.0f;
 
         // Characters are restaged on every blend, so their slots trail the bodies and are dropped before the next one.
         uint32                                  InterpBodySlots = 0;

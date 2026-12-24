@@ -10,7 +10,6 @@
 #include "Box3DUtils.h"
 
 #include "Core/Console/ConsoleVariable.h"
-#include "Core/Math/SIMD/SIMD.h"
 #include "Log/Log.h"
 #include "Platform/Time/PlatformTime.h"
 #include "TaskSystem/TaskSystem.h"
@@ -22,6 +21,7 @@
 #include "World/Subsystems/WorldSettings.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/World.h"
+#include "World/Entity/TransformBatch.h"
 #include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
@@ -287,6 +287,11 @@ namespace Lumina::Physics
         }
     }
 
+    static FORCEINLINE SIMD::VFloat4 PackLocation(const FVector3& Location)
+    {
+        return SIMD::VFloat4(Location.x, Location.y, Location.z, 0.0f);
+    }
+
     uint32 FBox3DPhysicsScene::StageInterpSlot(uint32 BodyHandle, const FVector3& Position, const FQuat& Rotation)
     {
         if (BodyHandle >= static_cast<uint32>(BodyStagingSlot.Num()))
@@ -304,14 +309,11 @@ namespace Lumina::Physics
         BodyStagingSlot[BodyHandle] = Slot;
         StagedBodyHandles.Add(BodyHandle);
 
-        InterpStaging.PushBack();
-        InterpStaging.Flags[Slot] = EInterpFlag::Interpolate;
-        InterpStaging.PrevPos[Slot] = Position;
-        InterpStaging.CurrPos[Slot] = Position;
-        InterpStaging.PrevQx[Slot] = InterpStaging.CurrQx[Slot] = Rotation.x;
-        InterpStaging.PrevQy[Slot] = InterpStaging.CurrQy[Slot] = Rotation.y;
-        InterpStaging.PrevQz[Slot] = InterpStaging.CurrQz[Slot] = Rotation.z;
-        InterpStaging.PrevQw[Slot] = InterpStaging.CurrQw[Slot] = Rotation.w;
+        InterpStaging.Entities.Emplace();
+        InterpStaging.Flags.Add(EInterpFlag::Interpolate);
+        const SIMD::VFloat4 Location = PackLocation(Position);
+        const SIMD::VFloat4 Orientation = SIMD::LoadQuat(Rotation);
+        InterpStaging.Poses.Add(FInterpPose{ Location, Orientation, Location, Orientation });
         return Slot;
     }
 
@@ -431,21 +433,16 @@ namespace Lumina::Physics
             if (DrainSlots[i] != kDrainAuthoredKinematic)
             {
                 const uint32 Slot = DrainSlots[i] & ~kDrainNewSlot;
+                FInterpPose& Pose = InterpStaging.Poses[Slot];
                 if (bStageForInterp || (DrainSlots[i] & kDrainNewSlot) != 0)
                 {
-                    InterpStaging.PrevPos[Slot] = Record->LastBodyPosition;
-                    InterpStaging.PrevQx[Slot] = Record->LastBodyRotation.x;
-                    InterpStaging.PrevQy[Slot] = Record->LastBodyRotation.y;
-                    InterpStaging.PrevQz[Slot] = Record->LastBodyRotation.z;
-                    InterpStaging.PrevQw[Slot] = Record->LastBodyRotation.w;
+                    Pose.PrevLocation = PackLocation(Record->LastBodyPosition);
+                    Pose.PrevRotation = SIMD::LoadQuat(Record->LastBodyRotation);
                 }
 
                 InterpStaging.Entities[Slot] = UnpackEntity(Event.userData);
-                InterpStaging.CurrPos[Slot] = NewPosition;
-                InterpStaging.CurrQx[Slot] = NewRotation.x;
-                InterpStaging.CurrQy[Slot] = NewRotation.y;
-                InterpStaging.CurrQz[Slot] = NewRotation.z;
-                InterpStaging.CurrQw[Slot] = NewRotation.w;
+                Pose.CurrLocation = PackLocation(NewPosition);
+                Pose.CurrRotation = SIMD::LoadQuat(NewRotation);
                 InterpStaging.Flags[Slot] = NewPosition.y < KillHeight ? EInterpFlag::BelowKill : EInterpFlag::Interpolate;
             }
 
@@ -461,9 +458,9 @@ namespace Lumina::Physics
         SettleCandidates.Reset();
         for (int32 Slot = 0; Slot < StagedBodyHandles.Num(); ++Slot)
         {
-            if (InterpStaging.Flags[Slot] == EInterpFlag::Interpolate && (InterpStaging.PrevPos[Slot] != InterpStaging.CurrPos[Slot]
-                || InterpStaging.PrevQx[Slot] != InterpStaging.CurrQx[Slot] || InterpStaging.PrevQy[Slot] != InterpStaging.CurrQy[Slot]
-                || InterpStaging.PrevQz[Slot] != InterpStaging.CurrQz[Slot] || InterpStaging.PrevQw[Slot] != InterpStaging.CurrQw[Slot]))
+            const FInterpPose& Pose = InterpStaging.Poses[Slot];
+            if (InterpStaging.Flags[Slot] == EInterpFlag::Interpolate
+                && SIMD::Any(SIMD::Or(SIMD::CmpNe(Pose.PrevLocation, Pose.CurrLocation), SIMD::CmpNe(Pose.PrevRotation, Pose.CurrRotation))))
             {
                 SettleCandidates.Add(StagedBodyHandles[Slot]);
             }
@@ -522,54 +519,25 @@ namespace Lumina::Physics
         }
     }
 
-    // nlerp not slerp, since the per-frame alpha is tiny and it drops the per-body trig.
-    static void NlerpQuatsSoA(float* Qx, float* Qy, float* Qz, float* Qw,
-                              const float* Px, const float* Py, const float* Pz, const float* Pw,
-                              uint32 Count, float Alpha)
+    // Nlerp rather than slerp, since a step's arc is small. A slot at rest keeps its simulated pose exactly instead of a renormalized copy.
+    template<typename TSlotAt>
+    static FORCEINLINE SIMD::VPose8 BlendPoses8(const TSlotAt& SlotAt, float Alpha)
     {
         using namespace SIMD;
-        const VFloat8 A         = VFloat8::Broadcast(Alpha);
-        const VFloat8 OneMinusA = VFloat8::Broadcast(1.0f - Alpha);
-        const VFloat8 VZero     = VFloat8::Zero();
+        const VVector8 PrevLocation = XYZ(LoadRows8([&](int Lane) -> const VFloat4& { return SlotAt(Lane).PrevLocation; }));
+        const VVector8 CurrLocation = XYZ(LoadRows8([&](int Lane) -> const VFloat4& { return SlotAt(Lane).CurrLocation; }));
+        const VQuat8 PrevRotation = LoadRows8([&](int Lane) -> const VFloat4& { return SlotAt(Lane).PrevRotation; });
+        const VQuat8 CurrRotation = LoadRows8([&](int Lane) -> const VFloat4& { return SlotAt(Lane).CurrRotation; });
 
-        uint32 i = 0;
-        for (; i + 8 <= Count; i += 8)
-        {
-            const VFloat8 px = VFloat8::Load(Px + i), py = VFloat8::Load(Py + i),
-                          pz = VFloat8::Load(Pz + i), pw = VFloat8::Load(Pw + i);
-            VFloat8 cx = VFloat8::Load(Qx + i), cy = VFloat8::Load(Qy + i),
-                    cz = VFloat8::Load(Qz + i), cw = VFloat8::Load(Qw + i);
-
-            const VFloat8 Dot  = MulAdd(px, cx, MulAdd(py, cy, MulAdd(pz, cz, pw * cw)));
-            const VFloat8 Flip = CmpLt(Dot, VZero);
-            cx = Select(Flip, -cx, cx); cy = Select(Flip, -cy, cy);
-            cz = Select(Flip, -cz, cz); cw = Select(Flip, -cw, cw);
-
-            VFloat8 ox = MulAdd(px, OneMinusA, cx * A);
-            VFloat8 oy = MulAdd(py, OneMinusA, cy * A);
-            VFloat8 oz = MulAdd(pz, OneMinusA, cz * A);
-            VFloat8 ow = MulAdd(pw, OneMinusA, cw * A);
-
-            const VFloat8 Inv = InvSqrt(MulAdd(ox, ox, MulAdd(oy, oy, MulAdd(oz, oz, ow * ow))));
-            (ox * Inv).Store(Qx + i); (oy * Inv).Store(Qy + i);
-            (oz * Inv).Store(Qz + i); (ow * Inv).Store(Qw + i);
-        }
-
-        const float OneMinus = 1.0f - Alpha;
-        for (; i < Count; ++i)
-        {
-            const float px = Px[i], py = Py[i], pz = Pz[i], pw = Pw[i];
-            float cx = Qx[i], cy = Qy[i], cz = Qz[i], cw = Qw[i];
-            if (px * cx + py * cy + pz * cz + pw * cw < 0.0f) { cx = -cx; cy = -cy; cz = -cz; cw = -cw; }
-
-            const float ox = px * OneMinus + cx * Alpha, oy = py * OneMinus + cy * Alpha,
-                        oz = pz * OneMinus + cz * Alpha, ow = pw * OneMinus + cw * Alpha;
-            const float Inv = 1.0f / std::sqrt(ox * ox + oy * oy + oz * oz + ow * ow);
-            Qx[i] = ox * Inv; Qy[i] = oy * Inv; Qz[i] = oz * Inv; Qw[i] = ow * Inv;
-        }
+        const VFloat8 Blend = VFloat8::Broadcast(Alpha);
+        const VFloat8 Resting = And(CmpEq(PrevLocation, CurrLocation), CmpEq(PrevRotation, CurrRotation));
+        return {
+            Select(Resting, CurrLocation, Lerp(PrevLocation, CurrLocation, Blend)),
+            Select(Resting, CurrRotation, NlerpShortest(PrevRotation, CurrRotation, Blend)),
+        };
     }
 
-    void FBox3DPhysicsScene::BuildInterpolatedTransforms(float Alpha)
+    void FBox3DPhysicsScene::StageInterpolation(float Alpha)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -578,6 +546,7 @@ namespace Lumina::Physics
 
         DropCharacterInterpSlots();
         InterpCarrierSlots.Reset();
+        InterpAlpha = Alpha;
         InterpBodySlots = (uint32)InterpStaging.Entities.Num();
         bInterpCharacterTail = true;
 
@@ -598,10 +567,6 @@ namespace Lumina::Physics
             {
                 InterpStaging.Entities[Slot] = Entity;
                 InterpStaging.Flags[Slot] = EInterpFlag::Skip;
-                InterpStaging.PrevPos[Slot] = InterpStaging.CurrPos[Slot] = FVector3(0.0f);
-                InterpStaging.PrevQx[Slot] = InterpStaging.PrevQy[Slot] = InterpStaging.PrevQz[Slot] = 0.0f;
-                InterpStaging.CurrQx[Slot] = InterpStaging.CurrQy[Slot] = InterpStaging.CurrQz[Slot] = 0.0f;
-                InterpStaging.PrevQw[Slot] = InterpStaging.CurrQw[Slot] = 1.0f;
                 return;
             }
             SCharacterPhysicsComponent& Component = *Found;
@@ -611,10 +576,6 @@ namespace Lumina::Physics
             {
                 InterpStaging.Entities[Slot] = Entity;
                 InterpStaging.Flags[Slot] = EInterpFlag::Skip;
-                InterpStaging.PrevPos[Slot] = InterpStaging.CurrPos[Slot] = FVector3(0.0f);
-                InterpStaging.PrevQx[Slot] = InterpStaging.PrevQy[Slot] = InterpStaging.PrevQz[Slot] = 0.0f;
-                InterpStaging.CurrQx[Slot] = InterpStaging.CurrQy[Slot] = InterpStaging.CurrQz[Slot] = 0.0f;
-                InterpStaging.PrevQw[Slot] = InterpStaging.CurrQw[Slot] = 1.0f;
                 return;
             }
 
@@ -649,16 +610,8 @@ namespace Lumina::Physics
 
             InterpStaging.Entities[Slot] = Entity;
             InterpStaging.Flags[Slot] = CurrentPosition.y < KillHeight ? EInterpFlag::BelowKill : EInterpFlag::Interpolate;
-            InterpStaging.PrevPos[Slot] = PreviousPosition;
-            InterpStaging.CurrPos[Slot] = CurrentPosition;
-            InterpStaging.PrevQx[Slot] = PreviousRotation.x;
-            InterpStaging.PrevQy[Slot] = PreviousRotation.y;
-            InterpStaging.PrevQz[Slot] = PreviousRotation.z;
-            InterpStaging.PrevQw[Slot] = PreviousRotation.w;
-            InterpStaging.CurrQx[Slot] = CurrentRotation.x;
-            InterpStaging.CurrQy[Slot] = CurrentRotation.y;
-            InterpStaging.CurrQz[Slot] = CurrentRotation.z;
-            InterpStaging.CurrQw[Slot] = CurrentRotation.w;
+            InterpStaging.Poses[Slot] = FInterpPose{ PackLocation(PreviousPosition), SIMD::LoadQuat(PreviousRotation),
+                PackLocation(CurrentPosition), SIMD::LoadQuat(CurrentRotation) };
         };
         if (NumCharacters > InterpParallelThreshold)
         {
@@ -671,30 +624,6 @@ namespace Lumina::Physics
                 StageCharacter(DenseIndex);
             }
         }
-
-        const uint32 Total = (uint32)InterpStaging.Entities.Num();
-        if (Total == 0)
-        {
-            return;
-        }
-
-        InterpStaging.EnsureLerpCapacity();
-
-        SIMD::LerpArray(reinterpret_cast<float*>(InterpStaging.LerpPos.GetData()),
-                        reinterpret_cast<const float*>(InterpStaging.PrevPos.GetData()),
-                        reinterpret_cast<const float*>(InterpStaging.CurrPos.GetData()),
-                        int(Total) * 3, Alpha);
-
-        Algo::Copy(InterpStaging.CurrQx, InterpStaging.LerpQx.begin());
-        Algo::Copy(InterpStaging.CurrQy, InterpStaging.LerpQy.begin());
-        Algo::Copy(InterpStaging.CurrQz, InterpStaging.LerpQz.begin());
-        Algo::Copy(InterpStaging.CurrQw, InterpStaging.LerpQw.begin());
-
-        NlerpQuatsSoA(InterpStaging.LerpQx.GetData(), InterpStaging.LerpQy.GetData(),
-                      InterpStaging.LerpQz.GetData(), InterpStaging.LerpQw.GetData(),
-                      InterpStaging.PrevQx.GetData(), InterpStaging.PrevQy.GetData(),
-                      InterpStaging.PrevQz.GetData(), InterpStaging.PrevQw.GetData(),
-                      Total, Alpha);
     }
 
     // Writes the blend into the transform itself, so cameras, attachments and scripts see one pose and the body keeps the simulated one.
@@ -765,26 +694,28 @@ namespace Lumina::Physics
         const auto PendingTeleport = Registry.GetStorage<FNeedsPhysicsBodyUpdate>();
         const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
 
-        // An authored move outranks the body pose until the teleport reaches the body.
-        const auto IsWritable = [&](ECS::FEntity Entity)
+        // The transform row physics may write, none for a dead entity or one whose authored move has yet to reach its body.
+        const auto WritableRow = [&](ECS::FEntity Entity) -> uint32
         {
-            return Registry.IsValid(Entity) && TransformStorage.Contains(Entity) && !PendingTeleport.Contains(Entity);
+            return PendingTeleport.Contains(Entity) ? ECS::FSparseSet::InvalidDenseIndex : TransformStorage.GetSet()->FindLiveDense(Entity);
         };
 
         // The body pose is world space, so a parented entity takes it relative to where its parent now is.
+        const FInterpPose* Poses = InterpStaging.Poses.GetData();
         auto WritePose = [&](uint32 i)
         {
             const ECS::FEntity Entity = InterpStaging.Entities[i];
             const STransformComponent& Transform = TransformStorage.Read(Entity);
 
-            const FQuat Previous(InterpStaging.PrevQw[i], InterpStaging.PrevQx[i], InterpStaging.PrevQy[i], InterpStaging.PrevQz[i]);
-            const FQuat Current(InterpStaging.CurrQw[i], InterpStaging.CurrQx[i], InterpStaging.CurrQy[i], InterpStaging.CurrQz[i]);
-            const bool bResting = InterpStaging.PrevPos[i] == InterpStaging.CurrPos[i] && Previous == Current;
-            const bool bSimulated = bResting || bCarriersOnly;
-
-            FVector3 Location = bSimulated ? InterpStaging.CurrPos[i] : InterpStaging.LerpPos[i];
-            FQuat    Rotation = bSimulated ? Current
-                                           : FQuat(InterpStaging.LerpQw[i], InterpStaging.LerpQx[i], InterpStaging.LerpQy[i], InterpStaging.LerpQz[i]);
+            FTransform Pose;
+            Pose.Location = Poses[i].CurrLocation;
+            Pose.Rotation = Poses[i].CurrRotation;
+            if (!bCarriersOnly)
+            {
+                BlendPoses8([&](int) -> const FInterpPose& { return Poses[i]; }, InterpAlpha).StoreLane(Pose, 0);
+            }
+            FVector3 Location = Pose.GetLocation();
+            FQuat    Rotation = Pose.GetRotation();
 
             const ECS::FEntity Parent = Hierarchy.GetParent(Entity);
             if (!Parent.IsNull() && Registry.IsValid(Parent))
@@ -841,7 +772,7 @@ namespace Lumina::Physics
         {
             for (uint32 i : InterpCarrierSlots)
             {
-                if (IsWritable(InterpStaging.Entities[i]))
+                if (WritableRow(InterpStaging.Entities[i]) != ECS::FSparseSet::InvalidDenseIndex)
                 {
                     WriteWithRiders(i);
                 }
@@ -865,63 +796,70 @@ namespace Lumina::Physics
             return true;
         };
         InterpCategory.SetNum(Count);
-        std::atomic<uint32> KillCount{0};
+        std::atomic<bool> bAnyDeferred{ false };
+        InterpAppliedParented.Reset();
+        InterpCarrierSlots.Reset();
 
-        // A flat entity is nobody's parent, so its pose is written as it is sorted, while a kill is structural and waits for the serial pass.
-        const auto WriteFlat = [&](uint32 i)
+        // Read before written, so workers deferring many slots do not pass the flag's cache line between them.
+        const auto Defer = [&](uint32 i, uint8 Category)
+        {
+            InterpCategory[i] = Category;
+            if (!bAnyDeferred.load(std::memory_order_relaxed))
+            {
+                bAnyDeferred.store(true, std::memory_order_relaxed);
+            }
+        };
+
+        // A flat entity is nobody's parent, so it goes to the batch below, while a kill is structural and waits for the serial pass.
+        const auto FlatRowOf = [&](uint32 i) -> uint32
         {
             const EInterpFlag Flag = InterpStaging.Flags[i];
             const ECS::FEntity Entity = InterpStaging.Entities[i];
-            uint8 Category = kInterpSkip;
+            InterpCategory[i] = kInterpSkip;
             if (Flag == EInterpFlag::BelowKill && Registry.IsValid(Entity))
             {
-                Category = kInterpKill;
-                KillCount.fetch_add(1, std::memory_order_relaxed);
+                Defer(i, kInterpKill);
+                return ECS::FSparseSet::InvalidDenseIndex;
             }
-            else if (Flag != EInterpFlag::Skip && IsWritable(Entity))
+
+            const uint32 Row = Flag != EInterpFlag::Skip ? WritableRow(Entity) : ECS::FSparseSet::InvalidDenseIndex;
+            if (Row == ECS::FSparseSet::InvalidDenseIndex || !Hierarchy.IsLinked(Entity))
             {
-                if (!Hierarchy.IsLinked(Entity))
+                return Row;
+            }
+
+            if (HasStillAncestors(Entity))
+            {
+                // Its pose needs no other written entity's, so only marking a rider below it, which is structural, waits for the serial pass.
+                WritePose(i);
+                if (CarriesRider(Entity))
                 {
-                    WritePose(i);
-                }
-                else if (HasStillAncestors(Entity))
-                {
-                    // Its pose needs no other written entity's, so only marking a rider below it, which is structural, waits for the serial pass.
-                    WritePose(i);
-                    Category = CarriesRider(Entity) ? kInterpCarrier : kInterpSkip;
-                }
-                else
-                {
-                    Category = kInterpParented;
+                    Defer(i, kInterpCarrier);
                 }
             }
-            InterpCategory[i] = Category;
+            else
+            {
+                Defer(i, kInterpParented);
+            }
+            return ECS::FSparseSet::InvalidDenseIndex;
         };
-        if (Count > InterpParallelThreshold)
+        ECS::Utils::UpdateTransforms(Registry, 0, Count, FlatRowOf, [&](SIMD::VPose8& Pose, const ECS::Utils::FTransformLanes& Lanes)
         {
-            Jobs::ParallelFor(Count, WriteFlat);
-        }
-        else
+            Pose = BlendPoses8([&](int Lane) -> const FInterpPose& { return Poses[Lanes.Items[Lane]]; }, InterpAlpha);
+        });
+
+        if (!bAnyDeferred.load(std::memory_order_relaxed))
         {
-            for (uint32 i = 0; i < Count; ++i)
-            {
-                WriteFlat(i);
-            }
+            return;
         }
 
-        if (KillCount.load(std::memory_order_relaxed) != 0)
+        for (uint32 i = 0; i < Count; ++i)
         {
-            for (uint32 i = 0; i < Count; ++i)
+            if (InterpCategory[i] == kInterpKill && Registry.IsValid(InterpStaging.Entities[i]))
             {
-                if (InterpCategory[i] == kInterpKill && Registry.IsValid(InterpStaging.Entities[i]))
-                {
-                    Registry.Destroy(InterpStaging.Entities[i]);
-                }
+                Registry.Destroy(InterpStaging.Entities[i]);
             }
         }
-
-        InterpAppliedParented.Reset();
-        InterpCarrierSlots.Reset();
         for (uint32 i = 0; i < Count; ++i)
         {
             if (InterpCategory[i] == kInterpParented)
@@ -1006,7 +944,7 @@ namespace Lumina::Physics
             Phase.Restart();
             if ((PreStepCallback && PreStepReadsTransforms()) || !OwnedRagdolls.IsEmpty())
             {
-                BuildInterpolatedTransforms(1.0f);
+                StageInterpolation(1.0f);
                 ApplyInterpolatedTransforms(false);
             }
             else
@@ -1022,7 +960,7 @@ namespace Lumina::Physics
                 // Later steps read the pose the previous one produced, and after the reset only a full pass knows the carriers.
                 if (Step > 0)
                 {
-                    BuildInterpolatedTransforms(1.0f);
+                    StageInterpolation(1.0f);
                     ApplyInterpolatedTransforms(false);
                 }
                 Timings.InterpMs += Phase.ElapsedMilliseconds();
@@ -1084,7 +1022,7 @@ namespace Lumina::Physics
             : 1.0f;
 
         Phase.Restart();
-        BuildInterpolatedTransforms(InterpolationAlpha);
+        StageInterpolation(InterpolationAlpha);
         Timings.InterpMs += Phase.ElapsedMilliseconds();
     }
 

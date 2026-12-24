@@ -5,6 +5,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include <cstdio>
+#include "World/Entity/TransformBatch.h"
 #include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
@@ -418,16 +419,16 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
         ECS::FRegistry Registry{};
         TVector<ECS::FEntity> Entities;
         MakeFlat(Registry, Entities, Count);
-        auto View = Registry.View<STransformComponent>();
         auto Storage = Registry.GetStorage<STransformComponent>();
 
+        // A view stamps with the tick it was made at, so each frame makes its own or the propagation sees no move.
         const FMoveTiming Serial = TimeMoves(Registry, Frames, [&](float X)
         {
-            View.ForEach([X](STransformComponent& T) { T.SetLocation(FVector3(X, 0.0f, 0.0f)); });
+            Registry.View<STransformComponent>().ForEach([X](STransformComponent& T) { T.SetLocation(FVector3(X, 0.0f, 0.0f)); });
         });
         const FMoveTiming Parallel = TimeMoves(Registry, Frames, [&](float X)
         {
-            Jobs::ParallelFor((uint32)Storage.GetDenseSize(), [&](uint32 Dense) { Storage.GetAtDense(Dense).SetLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
+            Jobs::ParallelFor((uint32)Storage.GetDenseSize(), [&](uint32 Dense) { Storage.Get(Storage.GetDenseData()[Dense]).SetLocation(FVector3(X, 0.0f, 0.0f)); }, 4096);
         });
         std::printf("  %u flat entities, serial view        move %.3f ms  propagate %.3f ms\n", Count, Serial.MoveMs, Serial.ResolveMs);
         std::printf("  %u flat entities, parallel pool      move %.3f ms  propagate %.3f ms\n", Count, Parallel.MoveMs, Parallel.ResolveMs);
@@ -463,6 +464,90 @@ TEST(TransformBench, DISABLED_MoveHalfMillion)
             Count / 2, Count, Parallel.MoveMs, Parallel.ResolveMs);
         std::printf("  %u roots with a child each (%u total), serial    move %.3f ms  propagate %.3f ms\n",
             Count / 2, Count, Serial.MoveMs, Serial.ResolveMs);
+    }
+    std::fflush(stdout);
+    SUCCEED();
+}
+
+// A rigid body integration step on every transform, one row at a time through the component and eight at a time through UpdateTransforms.
+TEST(TransformBench, DISABLED_BatchIntegrate)
+{
+    constexpr int32 Frames = 40;
+    constexpr float Dt = 1.0f / 60.0f;
+
+    for (const uint32 Count : { 10'000u, 100'000u, 500'000u })
+    {
+        ECS::FRegistry Registry{};
+        TVector<ECS::FEntity> Entities;
+        MakeFlat(Registry, Entities, Count);
+        ECS::Utils::PropagateTransforms(Registry);
+        auto Storage = Registry.GetStorage<STransformComponent>();
+
+        TVector<float> Velocity[3];
+        for (int32 Axis = 0; Axis < 3; ++Axis)
+        {
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                Velocity[Axis].Add((float)((i * 7u + (uint32)Axis * 13u) % 32u) * 0.25f - 4.0f);
+            }
+        }
+        const FQuat Spin = Math::AngleAxis(0.01f, Math::Normalize(FVector3(0.3f, 1.0f, 0.2f)));
+
+        TVector<ECS::FEntity> Scattered = Entities;
+        uint64 Seed = 0x9E3779B97F4A7C15ull;
+        for (int32 Index = Scattered.Num(); Index > 1; --Index)
+        {
+            Seed ^= Seed << 13; Seed ^= Seed >> 7; Seed ^= Seed << 17;
+            Scattered.Swap(Index - 1, static_cast<int32>(Seed % Index));
+        }
+
+        const auto OneRow = [&](STransformComponent& Component, uint32 i)
+        {
+            Component.AddLocation(FVector3(Velocity[0][i], Velocity[1][i], Velocity[2][i]) * Dt);
+            Component.SetRotation(Math::Normalize(Spin * Component.GetRotation()));
+        };
+        const auto EightRows = [&](SIMD::VPose8& Pose, const ECS::Utils::FTransformLanes& Lanes)
+        {
+            const SIMD::VVector8 Speed{ Lanes.Load(Velocity[0].GetData()), Lanes.Load(Velocity[1].GetData()), Lanes.Load(Velocity[2].GetData()) };
+            const SIMD::VQuat8 Turn{ SIMD::VFloat8(Spin.x), SIMD::VFloat8(Spin.y), SIMD::VFloat8(Spin.z), SIMD::VFloat8(Spin.w) };
+            Pose.Location = Pose.Location + Speed * SIMD::VFloat8(Dt);
+            Pose.Rotation = SIMD::Normalize(SIMD::Mul(Turn, Pose.Rotation));
+        };
+
+        const auto Report = [&](const char* Name, auto&& Move)
+        {
+            const FMoveTiming T = TimeMoves(Registry, Frames, [&](float) { Move(); });
+            std::printf("  %7u %-34s update %7.3f ms  %6.2f ns/entity   propagate %.3f ms\n", Count, Name, T.MoveMs, T.MoveMs * 1e6 / Count, T.ResolveMs);
+        };
+
+        std::printf("\n");
+        Report("dense, per row, one thread", [&]
+        {
+            for (uint32 i = 0; i < Count; ++i)
+            {
+                OneRow(Storage.Get(Entities[i]), i);
+            }
+        });
+        Report("dense, batched, one thread", [&]
+        {
+            for (uint32 Begin = 0; Begin < Count; Begin += ECS::Utils::kTransformBatchGrain)
+            {
+                ECS::Utils::UpdateTransforms(Registry, Begin, Begin + ECS::Utils::kTransformBatchGrain, EightRows);
+            }
+        });
+        Report("dense, per row, all threads", [&]
+        {
+            Jobs::ParallelFor(Count, [&](uint32 i) { OneRow(Storage.Get(Entities[i]), i); }, ECS::Utils::kTransformBatchGrain);
+        });
+        Report("dense, batched, all threads", [&] { ECS::Utils::UpdateTransforms(Registry, 0, Count, EightRows); });
+        Report("scattered, per row, all threads", [&]
+        {
+            Jobs::ParallelFor(Count, [&](uint32 i) { OneRow(Storage.Get(Scattered[i]), i); }, ECS::Utils::kTransformBatchGrain);
+        });
+        Report("scattered, batched, all threads", [&]
+        {
+            ECS::Utils::UpdateTransforms(Registry, 0, Count, [&](uint32 i) { return Storage.GetSet()->FindLiveDense(Scattered[i]); }, EightRows);
+        });
     }
     std::fflush(stdout);
     SUCCEED();
