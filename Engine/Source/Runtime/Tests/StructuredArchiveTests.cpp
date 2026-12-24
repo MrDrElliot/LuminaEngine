@@ -5,6 +5,7 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Serialization/Structured/JsonStructuredArchive.h"
 #include "Input/InputAction.h"
+#include "World/Scene/RenderScene/SceneViewSettings.h"
 
 using namespace Lumina;
 using Json = Lumina::FJsonValue;
@@ -150,4 +151,22 @@ TEST(StructuredArchive, ArrayOfStructsWithNestedArraysStaysNested)
     ASSERT_EQ(Loaded[0].Bindings.Num(), 3);
     ASSERT_EQ(Loaded[1].Bindings.Num(), 3);
     EXPECT_EQ(Loaded[1].Bindings[2].Channel, Lumina::EInputAxisChannel::Y);
+}
+
+TEST(StructuredArchive, ABitmaskWithNothingSetDoesNotLoadAsItsDefault)
+{
+    SSceneViewSettings Saved;
+    Saved.Overlays = ESceneOverlay::None;
+    ASSERT_NE(SSceneViewSettings().Overlays, ESceneOverlay::None);
+
+    FJsonValue Node = FJsonValue::MakeObject();
+    FJsonStructuredArchive::SaveStruct(Node, SSceneViewSettings::StaticStruct(), &Saved);
+    SSceneViewSettings Loaded;
+    FJsonStructuredArchive::LoadStruct(Node, SSceneViewSettings::StaticStruct(), &Loaded);
+    EXPECT_EQ(Loaded.Overlays, ESceneOverlay::None);
+
+    FJsonValue Missing = FJsonValue::MakeObject();
+    SSceneViewSettings Untouched;
+    FJsonStructuredArchive::LoadStruct(Missing, SSceneViewSettings::StaticStruct(), &Untouched);
+    EXPECT_EQ(Untouched.Overlays, SSceneViewSettings().Overlays);
 }

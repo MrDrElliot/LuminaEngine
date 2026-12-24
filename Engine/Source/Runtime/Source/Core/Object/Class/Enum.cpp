@@ -35,6 +35,12 @@ namespace Lumina
 
     FFixedString CEnum::GetValueOrBitFieldAsString(int64 Value)
     {
+        // Blank text would load as a missing key, which keeps the default rather than clearing every flag.
+        if (Value == 0)
+        {
+            return "None";
+        }
+
         FFixedString BitfieldString;
         bool bWroteFirstFlag = false;
         while (Value != 0)
