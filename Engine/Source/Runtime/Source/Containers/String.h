@@ -24,6 +24,7 @@ namespace Lumina
     template<size_t S> using TFixedString           = Containers::TBasicString<char, S>;
 
     using Containers::CompareIgnoreCase;
+    using Containers::CompareNatural;
     using Containers::EqualsIgnoreCase;
     using Containers::EndsWithIgnoreCase;
     using Containers::MatchesWildcard;

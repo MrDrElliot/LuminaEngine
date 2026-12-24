@@ -515,6 +515,61 @@ namespace Lumina::Containers
         return A.Len() < B.Len() ? -1 : 1;
     }
 
+    // Case-insensitive, with runs of digits compared by value, so "Crate 2" sorts ahead of "Crate 10".
+    template <typename TChar>
+    NODISCARD constexpr int CompareNatural(TStringView<TChar> A, TStringView<TChar> B) noexcept
+    {
+        using FUnsigned = std::make_unsigned_t<TChar>;
+        const auto IsDigitAt = [](TStringView<TChar> Text, int32 Index)
+        {
+            return Index < Text.Len() && Text[Index] >= TChar('0') && Text[Index] <= TChar('9');
+        };
+        const auto SkipZeros = [](TStringView<TChar> Text, int32& Index)
+        {
+            while (Index < Text.Len() && Text[Index] == TChar('0'))
+            {
+                ++Index;
+            }
+        };
+
+        int32 Left = 0;
+        int32 Right = 0;
+        while (Left < A.Len() && Right < B.Len())
+        {
+            if (!IsDigitAt(A, Left) || !IsDigitAt(B, Right))
+            {
+                const FUnsigned FoldedLeft = static_cast<FUnsigned>(FoldAscii(A[Left++]));
+                const FUnsigned FoldedRight = static_cast<FUnsigned>(FoldAscii(B[Right++]));
+                if (FoldedLeft != FoldedRight)
+                {
+                    return FoldedLeft < FoldedRight ? -1 : 1;
+                }
+                continue;
+            }
+
+            // Without leading zeros the longer number is the larger one, and equal lengths are decided by the first digit that differs.
+            SkipZeros(A, Left);
+            SkipZeros(B, Right);
+            int FirstDifference = 0;
+            for (; IsDigitAt(A, Left) && IsDigitAt(B, Right); ++Left, ++Right)
+            {
+                if (FirstDifference == 0 && A[Left] != B[Right])
+                {
+                    FirstDifference = A[Left] < B[Right] ? -1 : 1;
+                }
+            }
+            if (IsDigitAt(A, Left) != IsDigitAt(B, Right))
+            {
+                return IsDigitAt(B, Right) ? -1 : 1;
+            }
+            if (FirstDifference != 0)
+            {
+                return FirstDifference;
+            }
+        }
+        return Left < A.Len() ? 1 : Right < B.Len() ? -1 : 0;
+    }
+
     template <typename TChar>
     NODISCARD constexpr bool EqualsIgnoreCase(TStringView<TChar> A, TStringView<TChar> B) noexcept
     {

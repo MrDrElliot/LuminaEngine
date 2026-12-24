@@ -235,4 +235,17 @@ namespace LuminaStringViewTests
         EXPECT_FALSE(MatchesWildcard(FView("abc"), FView("")));
         EXPECT_TRUE(MatchesWildcard(FView("aaab"), FView("*a*ab")));
     }
+
+    TEST(StringViewCompare, NaturalOrderReadsNumbersAndIgnoresCase)
+    {
+        EXPECT_LT(Lumina::CompareNatural(FView("Crate_2"), FView("Crate_10")), 0);
+        EXPECT_GT(Lumina::CompareNatural(FView("Crate_10"), FView("crate_9")), 0);
+        EXPECT_LT(Lumina::CompareNatural(FView("apple"), FView("Banana")), 0);
+        EXPECT_EQ(Lumina::CompareNatural(FView("Lamp"), FView("lamp")), 0);
+        EXPECT_LT(Lumina::CompareNatural(FView("Lamp"), FView("Lamp_1")), 0);
+        EXPECT_LT(Lumina::CompareNatural(FView(""), FView("a")), 0);
+
+        // Longer than any integer type, where parsing the digits would overflow.
+        EXPECT_LT(Lumina::CompareNatural(FView("a99999999999999999999998"), FView("a99999999999999999999999")), 0);
+    }
 }
