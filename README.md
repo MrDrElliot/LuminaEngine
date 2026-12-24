@@ -580,7 +580,6 @@ Listed alphabetically.
 | Slang | Modern shader language and compiler with SPIR-V / HLSL output |
 | stb_image | Single-header image loading library |
 | Tracy | Real-time frame profiler with sampling, GPU zones, and lock contention tracking |
-| ufbx | FBX loader for geometry, skeletons, and animation |
 | Vulkan | Low-level graphics API providing explicit GPU control |
 | zstd | Compression for packages and terrain tiles |
 

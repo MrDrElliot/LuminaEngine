@@ -34,8 +34,6 @@ public class Editor : LuminaModuleRules
         {
             "ImGui",
             "FreeType",
-
-            "UFBX",
             "MeshOptimizer",
         });
 

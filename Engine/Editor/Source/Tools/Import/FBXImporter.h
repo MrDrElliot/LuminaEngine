@@ -1,9 +1,8 @@
 #pragma once
 
+#include "Tools/Import/Formats/FbxFile.h"
 #include "Tools/Import/MeshImporter.h"
 #include "FBXImporter.generated.h"
-
-struct ufbx_scene;
 
 namespace Lumina
 {
@@ -31,22 +30,15 @@ namespace Lumina
             OutExtensions.Add({ ".fbx" });
         }
 
-        // Embedded image payloads are views into the ufbx scene, so the parse outlives ParseMeshSource until commit or cancel.
+        // Embedded image payloads are views into the parsed file, so it outlives ParseMeshSource until commit or cancel.
         void ReleaseSourceData() override;
 
     protected:
 
-        bool ParseMeshSource(const FImportRequest& Request,
-                             const Import::Mesh::FMeshImportOptions& Options,
-                             Import::Mesh::FMeshImportData& OutData,
-                             FString& OutError,
-                             FScopedSlowTask* Progress) override;
+        bool ParseMeshSource(const FImportRequest& Request, Import::Mesh::FMeshImportData& OutData, FString& OutError, FScopedSlowTask* Progress) override;
 
     private:
 
-        ufbx_scene* Scene = nullptr;
-
-        /** The file bytes ufbx parsed. ufbx_string/ufbx_blob members point into this, so it outlives the scene. */
-        TVector<uint8> SourceBlob;
+        TUniquePtr<Import::FFbxFile> SourceFile;
     };
 }
