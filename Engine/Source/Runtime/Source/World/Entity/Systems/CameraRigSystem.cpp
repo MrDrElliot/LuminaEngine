@@ -35,24 +35,6 @@ namespace Lumina
             return 1.0f - Math::Exp(-LagSpeed * Dt);
         }
 
-        // Matches the camera convention where forward is rotation * (0,0,1).
-        static FQuat MakeLookRotation(const FVector3& Forward, const FVector3& WorldUp)
-        {
-            const FVector3 F = Math::Normalize(Forward);
-            FVector3 Up = WorldUp;
-            if (Math::Abs(Math::Dot(F, Up)) > 0.999f)
-            {
-                Up = FVector3(0.0f, 0.0f, 1.0f);
-                if (Math::Abs(Math::Dot(F, Up)) > 0.999f)
-                {
-                    Up = FVector3(1.0f, 0.0f, 0.0f);
-                }
-            }
-            const FVector3 R = Math::Normalize(Math::Cross(Up, F));
-            const FVector3 U = Math::Cross(F, R);
-            return Math::ToQuat(FMatrix3(R, U, F));
-        }
-
         // A settled rig leaves the transform unstamped so Changed<STransformComponent> readers skip it.
         template<typename TTransforms>
         void ApplyWorldPose(const TTransforms& Transforms, ECS::FEntity Entity, ECS::TMut<STransformComponent> XformMut, const FTransform& Current, const FVector3& Location, const FQuat& Rotation)
@@ -99,10 +81,9 @@ namespace Lumina
             if (Follow.bLookAtTarget)
             {
                 const FVector3 LookPoint = TargetPos + Follow.LookAtOffset;
-                const FVector3 Dir = LookPoint - DesiredPos;
-                if (Math::Dot(Dir, Dir) > 1e-6f)
+                if (Math::LengthSquared(LookPoint - DesiredPos) > 1e-6f)
                 {
-                    DesiredRot = MakeLookRotation(Dir, FVector3(0.0f, 1.0f, 0.0f));
+                    DesiredRot = Math::FindLookAtRotation(LookPoint, DesiredPos);
                 }
             }
 
