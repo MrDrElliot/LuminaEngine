@@ -104,7 +104,7 @@ namespace Lumina::MCP
         bool IsEngineAllocatorFrame(const FString& Frame)
         {
             return Frame.Find("MemoryTracking") != Constants::kIndexNone || Frame.Find("Memory::Malloc") != Constants::kIndexNone
-                || Frame.Find("Memory::Realloc") != Constants::kIndexNone || Frame.Find("rpmalloc") != Constants::kIndexNone
+                || Frame.Find("Memory::Realloc") != Constants::kIndexNone || Frame.Find("FPagedHeap") != Constants::kIndexNone
                 || Frame.Find("operator new") != Constants::kIndexNone || Frame.Find("Memory::New") != Constants::kIndexNone;
         }
 
@@ -119,10 +119,9 @@ namespace Lumina::MCP
             Out.ProcessMB = (int32)Platform::GetProcessMemoryUsageMegaBytes();
             Out.TrackedNativeMB = EngineBytesToMB(Memory::GetTrackedLiveBytes());
             Out.TrackedAllocations = (int32)Memory::GetTrackedLiveCount();
-            Out.TrackingOverflows = (int32)Memory::GetTrackingOverflowCount();
             if (!In.StatsFile.IsEmpty())
             {
-                Memory::DumpAllocatorStatistics(*In.StatsFile);
+                Memory::DumpHeapStats(*In.StatsFile);
             }
 
             DotNet::FScriptDiagnostics Managed;
@@ -135,17 +134,16 @@ namespace Lumina::MCP
 
             Platform::FAddressSpaceStats Space;
             Platform::GetAddressSpaceStats(Space, In.bIncludeHeaps);
-            const uint64 Rpmalloc = Memory::GetCommittedMemory();
+            const Memory::FHeapStats EngineHeap = Memory::GetHeapStats();
             const uint64 Heap = Space.bHeapWalkValid ? Space.HeapCommitted : 0;
             const uint64 ManagedCommit = (uint64)Math::Max<int64>(Managed.CommittedBytes, 0);
             Out.PrivateCommittedMB = EngineBytesToMB(Space.PrivateCommitted);
-            Out.RpmallocMappedMB = EngineBytesToMB(Memory::GetCurrentMappedMemory());
-            Out.RpmallocCommittedMB = EngineBytesToMB(Rpmalloc);
-            Out.bHugePages = Memory::UsesHugePages();
-            Out.RpmallocCachedMB = EngineBytesToMB(Memory::GetCachedMemory());
+            Out.EngineHeapReservedMB = EngineBytesToMB(EngineHeap.ReservedBytes);
+            Out.EngineHeapCommittedMB = EngineBytesToMB(EngineHeap.CommittedBytes);
+            Out.EngineHeapFreeMB = EngineBytesToMB(EngineHeap.RetainedBytes + EngineHeap.ThreadCachedBytes);
             Out.HeapCommittedMB = EngineBytesToMB(Heap);
             Out.ReservedMB = EngineBytesToMB(Space.Reserved);
-            const uint64 Explained = Rpmalloc + Heap + ManagedCommit;
+            const uint64 Explained = EngineHeap.CommittedBytes + Heap + ManagedCommit;
             Out.UnattributedMB = EngineBytesToMB(Space.PrivateCommitted > Explained ? Space.PrivateCommitted - Explained : 0);
 
             const int32 Top = Math::Clamp(In.Top, 1, 64);

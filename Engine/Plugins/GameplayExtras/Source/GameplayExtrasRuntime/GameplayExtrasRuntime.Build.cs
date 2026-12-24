@@ -15,7 +15,6 @@ public class GameplayExtrasRuntime : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
         });
     }
 }

@@ -85,8 +85,6 @@ namespace
 
 int main(int ArgC, char** ArgV)
 {
-    Memory::Initialize();
-
     FApplicationGlobalState GlobalState("MinimalHost Main");
     Jobs::Initialize();
 

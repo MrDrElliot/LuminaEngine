@@ -9,6 +9,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <utility>
 #include "Core/Assertions/Assert.h"
 #include "Core/Console/ConsoleVariable.h"
 #include "Core/Threading/Sync.h"
@@ -88,6 +89,7 @@ namespace Lumina::Memory::DebugAllocatorInternal
         uint64          Serial;
         uint64          Flags;
         FStackRecord*   Stacks;
+        uint64          Tag;
         EState          State;
     };
 
@@ -529,6 +531,8 @@ namespace Lumina::Memory::DebugAllocatorInternal
         void* Reallocate(void* Memory, size_t NewSize, size_t Alignment);
         void Free(void* Memory);
         size_t GetAllocationSize(const void* Memory);
+        uint64 ExchangeTag(const void* Memory, uint64 Tag);
+        void VisitTags(TFunctionRef<uint64(uint64)> Visit);
 
         FErrorHandler SetErrorHandler(FErrorHandler NewHandler);
         uint64 ValidateHeap();
@@ -922,6 +926,7 @@ namespace Lumina::Memory::DebugAllocatorInternal
                 Slot->Serial = Serial;
                 Slot->Flags = Header->Flags;
                 Slot->Stacks = Header->Stacks;
+                Slot->Tag = 0;
                 bTracked = true;
             }
         }
@@ -1071,6 +1076,31 @@ namespace Lumina::Memory::DebugAllocatorInternal
 
         ReportMisuse(Snapshot.bFound ? EError::FreedPointerUsed : EError::InvalidPointer, "GetAllocationSize", Memory, Snapshot);
         return 0;
+    }
+
+    uint64 FDebugHeap::ExchangeTag(const void* Memory, uint64 Tag)
+    {
+        const uintptr_t Key = reinterpret_cast<uintptr_t>(Memory);
+        FShard& Shard = ShardFor(Key);
+        FScopeLock Lock(Shard.Mutex);
+        FSlot* Slot = FindSlot(Shard, Key);
+        return Slot != nullptr && Slot->State == EState::Live ? std::exchange(Slot->Tag, Tag) : 0;
+    }
+
+    void FDebugHeap::VisitTags(TFunctionRef<uint64(uint64)> Visit)
+    {
+        for (FShard& Shard : Shards)
+        {
+            FScopeLock Lock(Shard.Mutex);
+            for (uint64 Index = 0; Index < Shard.Capacity; ++Index)
+            {
+                FSlot& Slot = Shard.Slots[Index];
+                if (Slot.State == EState::Live && Slot.Tag != 0)
+                {
+                    Slot.Tag = Visit(Slot.Tag);
+                }
+            }
+        }
     }
 
     void FDebugHeap::Quarantine(const FQuarantined& Entry)
@@ -1329,6 +1359,16 @@ namespace Lumina::Memory::DebugAllocator
     void Free(void* Memory)
     {
         DebugAllocatorInternal::GHeap.Free(Memory);
+    }
+
+    uint64 ExchangeTag(const void* Memory, uint64 Tag)
+    {
+        return DebugAllocatorInternal::GHeap.ExchangeTag(Memory, Tag);
+    }
+
+    void VisitTags(TFunctionRef<uint64(uint64)> Visit)
+    {
+        DebugAllocatorInternal::GHeap.VisitTags(Visit);
     }
 
     size_t GetAllocationSize(const void* Memory)

@@ -11,8 +11,6 @@ class EngineTestEnvironment : public ::testing::Environment
 public:
     void SetUp() override
     {
-        Lumina::Memory::Initialize();
-
         GlobalState.Emplace();
         Lumina::Jobs::Initialize();
 

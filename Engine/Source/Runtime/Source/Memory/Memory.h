@@ -1,9 +1,5 @@
 #pragma once
 
-#if defined(LE_DEBUG)
-#define ENABLE_VALIDATE_ARGS
-#endif
-#include <rpmalloc.h>
 #include "Construct.h"
 #include <utility>
 #include <new>
@@ -23,19 +19,6 @@ constexpr size_t DEFAULT_ALIGNMENT = 16;
 
 namespace Lumina::Memory
 {
-    struct FMalloc
-    {
-        FMalloc() noexcept;
-        ~FMalloc() = default;
-        LE_NO_COPYMOVE(FMalloc);
-
-        void* Malloc(size_t Size, size_t Alignment);
-        void* Realloc(void* Memory, size_t NewSize, size_t Alignment);
-        void Free(void* Memory);
-    };
-    
-    
-    
     inline void Memzero(void* Ptr, size_t Size)
     {
         std::memset(Ptr, 0, Size);
@@ -85,54 +68,39 @@ namespace Lumina::Memory
         }
     }
 
-    RUNTIME_API void Initialize();
-    
-    RUNTIME_API void InitializeThreadHeap();
-
-    NODISCARD inline bool IsThreadHeapInitialized()
+    struct FHeapStats
     {
-        return rpmalloc_is_thread_initialized();
-    }
+        size_t ReservedBytes     = 0;   // address space handed out so far, whether or not anything backs it
+        size_t CommittedBytes    = 0;   // what the OS has backed, bookkeeping included
+        size_t RetainedBytes     = 0;   // backed and free, kept for the next page or large block
+        size_t ThreadCachedBytes = 0;   // free blocks and pages held by threads
+        size_t LargeBytes        = 0;   // blocks too large for a page
+    };
 
-    inline void ShutdownThreadHeap()
-    {
-        rpmalloc_thread_finalize(1);
-    }
-
-    // Exported because each module links its own rpmalloc, so an inline body would query the caller's empty instance.
-    NODISCARD RUNTIME_API size_t GetCurrentMappedMemory();
-    NODISCARD RUNTIME_API size_t GetPeakMappedMemory();
-    NODISCARD RUNTIME_API size_t GetCachedMemory();
-    NODISCARD RUNTIME_API size_t GetCurrentHugeAllocMemory();
-    NODISCARD RUNTIME_API size_t GetPeakHugeAllocMemory();
-    NODISCARD RUNTIME_API size_t GetTotalMappedMemory();
-    NODISCARD RUNTIME_API size_t GetTotalUnmappedMemory();
-
-    // Exact bytes the OS has committed to the allocator, unlike the mapped figure which keeps decommitted holes.
-    NODISCARD RUNTIME_API size_t GetCommittedMemory();
-    NODISCARD RUNTIME_API bool UsesHugePages();
+    NODISCARD RUNTIME_API FHeapStats GetHeapStats();
 
     // Address space with nothing behind it until VirtualCommit backs a page-aligned range, which then reads as zeros.
     NODISCARD RUNTIME_API void* VirtualReserve(size_t Bytes);
     NODISCARD RUNTIME_API bool VirtualCommit(void* Address, size_t Bytes);
+    RUNTIME_API void VirtualDecommit(void* Address, size_t Bytes);
     RUNTIME_API void VirtualRelease(void* Address, size_t Bytes);
     NODISCARD RUNTIME_API size_t GetVirtualPageSize();
 
-    // Writes the allocator's per-thread, per-size-class statistics as text, for diffing two points in a session.
-    RUNTIME_API bool DumpAllocatorStatistics(const char* Path);
+    // Writes the heap's totals and its blocks per size as text, for diffing two points in a session.
+    RUNTIME_API bool DumpHeapStats(const char* Path);
 
-    // Asks every job worker to hand its cached spans back to the OS at its next idle, which is worth doing after a level unload.
-    RUNTIME_API void RequestCacheTrim();
+    // Lets the other threads have what the calling thread caches, which is worth doing before it sleeps for long.
+    RUNTIME_API void FlushThreadCache();
 
-    // A worker about to sleep releases its own cache and the shared span cache here when asked to or when bForce is set.
-    RUNTIME_API void TrimThreadCacheIfRequested(bool bForce);
+    // For a thread that is ending. The OS already does this for most, and this catches what a thread allocates after that.
+    RUNTIME_API void ReleaseThreadCache();
 
-    // Spans this thread's span caches hold, counting a large span by its size in spans.
-    NODISCARD RUNTIME_API size_t GetThreadCachedSpans();
+    // How much memory stayed free the whole time since the last call, and so could be trimmed without anyone missing it.
+    NODISCARD RUNTIME_API size_t TakeUnusedHeapBytes();
 
-    // Unmaps up to MaxSpans of this thread's cached spans and returns how many it unmapped.
-    RUNTIME_API size_t TrimThreadCache(size_t MaxSpans);
-    
+    // Returns up to this much free memory to the OS, and says how much that was.
+    RUNTIME_API size_t TrimHeap(size_t MaxBytes);
+
     NODISCARD RUNTIME_API LUMINA_ALLOCATION LUMINA_RESTRICT_RETURN void* Malloc(size_t Size, size_t Alignment = DEFAULT_ALIGNMENT) LUMINA_ALLOC_SIZE(1);
 
     inline void* MallocOrThrow(size_t Size, size_t Alignment = DEFAULT_ALIGNMENT)
@@ -151,7 +119,7 @@ namespace Lumina::Memory
     // Bytes the allocator actually reserved, which is the requested size rounded up to a size class.
     NODISCARD RUNTIME_API size_t GetAllocationSize(void* Memory);
 
-    // Claims the slack GetAllocationSize reports, so a growing buffer can skip the copy when it fits.
+    // Claims the slack GetAllocationSize reports, or the free memory after a large block, so a growing buffer can skip the copy.
     NODISCARD RUNTIME_API bool TryExpandInPlace(void* Memory, size_t NewSize);
 
     RUNTIME_API void Free(void*& Memory);

@@ -19,7 +19,6 @@ public class Runtime : LuminaModuleRules
             "GLFW_INCLUDE_NONE",
             "GLFW_STATIC",
             "LUMINA_RENDERER_VULKAN",
-            "LUMINA_RPMALLOC",
             "LUMINA_HAS_RECAST",
         });
 
@@ -27,7 +26,6 @@ public class Runtime : LuminaModuleRules
         PublicDependencyModuleNames.AddRange(new[]
         {
             "StbImage",
-            "RPMalloc",
             "Miniz",
             "Zstd",
 
@@ -101,7 +99,6 @@ public class Runtime : LuminaModuleRules
         {
             "Box3D",
             "ImGui",
-            "RPMalloc",
         });
     }
 }

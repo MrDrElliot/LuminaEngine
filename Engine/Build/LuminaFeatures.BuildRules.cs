@@ -86,7 +86,7 @@ public static class LuminaFeatures
             // Editor only, never Game: a game built on Lumina must not report to the engine's database.
             BugSplat => Target.Type == TargetType.Editor && Target.Platform == BuildPlatform.Windows64,
 
-            // Replaces rpmalloc with a slow checking allocator, so only an explicit -DebugAllocator=on builds it.
+            // Replaces the engine heap with a slow checking allocator, so only an explicit -DebugAllocator=on builds it.
             DebugAllocator => false,
 
             HotPatch => bNonShipping,

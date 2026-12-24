@@ -4,7 +4,7 @@
 #include "Platform/Platform.h"
 #include "Core/LuminaMacros.h"
 
-// Allocation tracking: gone in Shipping; ON by default elsewhere, ~3x a malloc+free pair.
+// Gone in Shipping, and on by default elsewhere.
 #if defined(LE_SHIPPING)
     #define LUMINA_MEMORY_TRACKING 0
 #else
@@ -76,9 +76,6 @@ namespace Lumina::Memory
     // Adds Reader's numbers to the category at report time, for an owner whose allocations skip the per-allocation ledger.
     RUNTIME_API void RegisterCountedCategory(const char* Name, FCountedCategoryReader Reader);
 
-    // Non-zero means reported live bytes under-count because a table hit its ceiling.
-    RUNTIME_API uint64 GetTrackingOverflowCount();
-
     // Walks the stack on every allocation, so it is a separate opt-in.
     RUNTIME_API void SetCaptureCallstacks(bool bEnabled);
     RUNTIME_API bool IsCapturingCallstacks();
@@ -120,7 +117,11 @@ namespace Lumina::Memory
         // Called by Memory::Malloc/Realloc/Free. Cheap no-ops while disabled.
         RUNTIME_API void OnAlloc(void* Ptr, size_t Size);
         RUNTIME_API void OnFree(void* Ptr);
-        RUNTIME_API void OnRealloc(void* OldPtr, void* NewPtr, size_t NewSize);
+
+        // Around a reallocation, since another thread may own the old block by the time the new one is known.
+        NODISCARD RUNTIME_API uint64 BeginRealloc(void* OldPtr);
+        RUNTIME_API void EndRealloc(uint64 OldTag, void* OldPtr, void* NewPtr, size_t NewSize);
+
 
         RUNTIME_API void PushCategory(uint32 CategoryId);
         RUNTIME_API void PopCategory();

@@ -18,7 +18,6 @@ public class RenderDocEditor : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "Editor",
-            "RPMalloc",
         });
 
         // Force-included because this module has no engine PCH to prime the ECS headers.

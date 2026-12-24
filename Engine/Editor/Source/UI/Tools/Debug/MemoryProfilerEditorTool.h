@@ -88,8 +88,8 @@ namespace Lumina
         // Rolling timelines in MB, advanced once per refresh tick.
         TRingBuffer<float>      HistRSS;
         TRingBuffer<float>      HistCPUTracked;
-        TRingBuffer<float>      HistMapped;     // rpmalloc's OS footprint (mapped bytes)
-        TRingBuffer<float>      HistExternal;   // RSS - mapped (driver / CRT)
+        TRingBuffer<float>      HistCommitted;
+        TRingBuffer<float>      HistExternal;   // RSS - heap committed (driver / CRT)
         TRingBuffer<float>      HistVRAM;
 
         float                   RefreshTimer = 0.0f;

@@ -68,7 +68,7 @@ namespace Lumina
 
     static TConsoleVar CVarPaceToDisplay("Core.PaceToDisplay", true, "Under FIFO present, advance each frame by whole display refresh intervals so motion stays even on screen");
 
-    static TConsoleVar CVarTrimAllocatorCaches("Core.TrimAllocatorCaches", true, "Hand the allocator's cached memory back to the OS once a level that replaced another has settled");
+    static TConsoleVar CVarTrimAllocatorCaches("Core.TrimAllocatorCaches", true, "Hand memory the heap has not needed for a few seconds back to the OS, such as what an unloaded level leaves");
 
     FEngine::FEngine() = default;
     FEngine::~FEngine() = default;
@@ -554,6 +554,24 @@ namespace Lumina
         PacedClock += UpdateContext.DeltaTime;
     }
 
+    void FEngine::TrimUnusedHeap()
+    {
+        constexpr double SecondsBetweenTrims = 5.0;
+        constexpr size_t MaxBytesPerFrame    = Constants::kMiB / 2;
+
+        const double Now = PlatformTime::Seconds();
+        if (Now >= NextHeapTrimTime)
+        {
+            NextHeapTrimTime  = Now + SecondsBetweenTrims;
+            HeapTrimBytesLeft = Memory::TakeUnusedHeapBytes();
+        }
+        if (HeapTrimBytesLeft != 0 && CVarTrimAllocatorCaches.GetValue())
+        {
+            const size_t NumTrimmed = Memory::TrimHeap(Math::Min(HeapTrimBytesLeft, MaxBytesPerFrame));
+            HeapTrimBytesLeft = NumTrimmed != 0 ? HeapTrimBytesLeft - NumTrimmed : 0;
+        }
+    }
+
     bool FEngine::Update(bool bApplicationWantsExit)
     {
         // Named outright, since GCC would call it Update and the MCP profiler finds frames by this name.
@@ -619,16 +637,7 @@ namespace Lumina
                 
                 ProcessPendingTravel();
 
-                if (CacheTrimCountdown > 0 && --CacheTrimCountdown == 0 && CVarTrimAllocatorCaches.GetValue())
-                {
-                    Memory::RequestCacheTrim();
-                    GameThreadTrimSpansLeft = Memory::GetThreadCachedSpans();
-                }
-                if (GameThreadTrimSpansLeft > 0)
-                {
-                    const size_t Budget = Math::Min(GameThreadTrimSpansLeft, kGameThreadTrimSpansPerFrame);
-                    GameThreadTrimSpansLeft = Memory::TrimThreadCache(Budget) < Budget ? 0 : GameThreadTrimSpansLeft - Budget;
-                }
+                TrimUnusedHeap();
 
                 // Unloads assemblies and destroys objects.
                 DotNet::ProcessPendingScriptReload();

@@ -20,7 +20,6 @@ public class Breakout : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "Runtime",
-            "RPMalloc",
         });
     }
 }

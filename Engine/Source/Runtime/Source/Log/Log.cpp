@@ -343,8 +343,6 @@ namespace Lumina::Logging
 
 		void BackendMain(const FThreadStop& Stop)
 		{
-			Threading::InitializeThreadHeap();
-
 			FTimestampCache Timestamps;
 
 			for (;;)
@@ -375,8 +373,6 @@ namespace Lumina::Logging
 
 				GBackendSleeping.store(false, std::memory_order_release);
 			}
-
-			Threading::ShutdownThreadHeap();
 		}
 
 

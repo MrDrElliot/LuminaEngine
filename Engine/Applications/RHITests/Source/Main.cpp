@@ -84,8 +84,6 @@ int main(int ArgC, char** ArgV)
         }
     }
 
-    Memory::Initialize();
-
     FApplicationGlobalState GlobalState("RHITests Main");
     Jobs::Initialize();
 

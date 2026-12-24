@@ -83,12 +83,7 @@
     }                                                                                       \
     extern "C" DLL_EXPORT Lumina::IModuleInterface* InitializeModule()                      \
     {                                                                                       \
-        Lumina::Memory::InitializeThreadHeap();                                             \
         return Lumina::Memory::New<ModuleClass>();                                          \
-    }                                                                                       \
-    extern "C" DLL_EXPORT void ShutdownModule()                                             \
-    {                                                                                       \
-        Lumina::Memory::ShutdownThreadHeap();                                               \
     }                                                                                       \
     static_assert(true, "IMPLEMENT_MODULE consumes the semicolon at the call site")
 
@@ -106,7 +101,6 @@ namespace Lumina
     };
 
     using ModuleInitFunc = IModuleInterface* (*)();
-    using ModuleShutdownFunc = void (*)();
     // ABI guard export (see LUMINA_MODULE_ABI_SIGNATURE); returns a static string, ABI-safe to call.
     using ModuleABIFunc = const char* (*)();
 

@@ -2,18 +2,18 @@
 .SYNOPSIS
     Captures an ETW trace that attributes EVERY byte of process memory to a call stack,
     including allocations the in-engine Memory Profiler cannot see (slang.dll, the GPU
-    driver, basisu, the CRT heap, rpmalloc's own OS mappings).
+    driver, the CRT heap, the engine heap's own OS mappings).
 
 .DESCRIPTION
     Two capture modes, because Windows has two independent memory paths:
 
       VirtualAlloc  Kernel VIRT_ALLOC provider + stacks. Sees every VirtualAlloc/VirtualFree
-                    in the process. This is what rpmalloc, the GPU driver, and any large
+                    in the process. This is what the engine heap, the GPU driver, and any large
                     allocator use directly. Low overhead, safe to leave running for minutes.
 
       Heap          NT-heap provider + stacks. Sees every HeapAlloc/HeapFree, which is what
                     anything in a separate DLL using the CRT does -- slang.dll, the Vulkan
-                    driver's internals, basisu. Must LAUNCH the process (heap tracing
+                    driver's internals. Must LAUNCH the process (heap tracing
                     is enabled at process creation), high overhead, ETL grows fast.
 
     Analyze with WPA:

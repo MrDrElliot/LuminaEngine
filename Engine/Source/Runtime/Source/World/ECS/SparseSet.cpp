@@ -446,7 +446,7 @@ namespace Lumina::ECS
 
         const uint8* PreviousBlock = PackedData;
 
-        // Realloc first, because rpmalloc can often widen the block in place and skip the copy entirely.
+        // Realloc first, because the heap can often widen the block in place and skip the copy entirely.
         if (TypeInfo.bTriviallyRelocatable || TypeInfo.Relocate == nullptr)
         {
             PackedData = static_cast<uint8*>(

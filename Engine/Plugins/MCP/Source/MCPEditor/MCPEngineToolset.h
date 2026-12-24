@@ -264,10 +264,6 @@ namespace Lumina
         PROPERTY()
         int32 TrackedAllocations = 0;
 
-        // Allocations the ledger could not record because a table was full, so nonzero means tracked undercounts.
-        PROPERTY()
-        int32 TrackingOverflows = 0;
-
         PROPERTY()
         float ManagedHeapMB = 0.0f;
 
@@ -279,16 +275,13 @@ namespace Lumina
         float PrivateCommittedMB = 0.0f;
 
         PROPERTY()
-        float RpmallocMappedMB = 0.0f;
+        float EngineHeapReservedMB = 0.0f;
 
         PROPERTY()
-        float RpmallocCachedMB = 0.0f;
+        float EngineHeapFreeMB = 0.0f;
 
         PROPERTY()
-        float RpmallocCommittedMB = 0.0f;
-
-        PROPERTY()
-        bool bHugePages = false;
+        float EngineHeapCommittedMB = 0.0f;
 
         PROPERTY()
         float HeapCommittedMB = 0.0f;

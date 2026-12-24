@@ -13,7 +13,6 @@ public class SplashScreenEditor : LuminaModuleRules
         PublicIncludePaths.Add(".");
 
         PublicDependencyModuleNames.Add("Runtime");
-        PrivateDependencyModuleNames.Add("RPMalloc");
 
         PublicSystemLibraries.Add("dwmapi");
     }

@@ -18,7 +18,6 @@ public class SteamNetworkingRuntime : LuminaModuleRules
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
-            "RPMalloc",
             "Steamworks",
         });
 

@@ -3,6 +3,7 @@
 #include "Containers/String.h"
 #include "Containers/Variant.h"
 #include "Core/Templates/Align.h"
+#include "Memory/DebugAllocator.h"
 #include "Memory/Memory.h"
 #include <thread>
 
@@ -91,9 +92,11 @@ namespace LuminaLowLevelContractTests
 
     TEST(LowLevelContracts, ThrowingAllocationRejectsAllocatorFailure)
     {
-        constexpr auto UnsupportedAlignment = std::align_val_t(size_t(1) << 30);
+    #if !LUMINA_DEBUG_ALLOCATOR // which stops the program over a request like this
+        constexpr auto UnsupportedAlignment = std::align_val_t(size_t(1) << 62);
         EXPECT_THROW((void)::operator new(16, UnsupportedAlignment), std::bad_alloc);
         EXPECT_THROW((void)::operator new[](16, UnsupportedAlignment), std::bad_alloc);
+    #endif
         void* Allocation = ::operator new(0);
         EXPECT_NE(Allocation, nullptr);
         ::operator delete(Allocation);
@@ -175,7 +178,7 @@ namespace LuminaLowLevelContractTests
         Lumina::Memory::Delete<FTrackedElement>(nullptr);
     }
 
-    TEST(LowLevelContracts, ConcurrentHeapInitializationAndAllocation)
+    TEST(LowLevelContracts, ThreadsAllocateWithoutAnySetup)
     {
         Lumina::TVector<std::thread> Workers;
         for (int Index = 0; Index < 8; ++Index)
@@ -184,11 +187,9 @@ namespace LuminaLowLevelContractTests
             {
                 for (int Iteration = 0; Iteration < 100; ++Iteration)
                 {
-                    Lumina::Memory::InitializeThreadHeap();
                     void* Allocation = Lumina::Memory::MallocOrThrow(64);
                     Lumina::Memory::Free(Allocation);
                 }
-                Lumina::Memory::ShutdownThreadHeap();
             });
         }
         for (auto& Worker : Workers)

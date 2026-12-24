@@ -230,7 +230,7 @@ public abstract class LuminaModuleRules : ModuleRules
             PrivateLinkerOptions.Add("/NODEFAULTLIB:LIBCMT");
         }
 
-        // An image without its own new/delete binds to the CRT, and one out of step hands rpmalloc a CRT block.
+        // An image without its own new/delete binds to the CRT, and one out of step hands the engine heap a CRT block.
         PerImageSourceFiles.Add(
             Path.Combine(Target.EngineSourceDirectory, "Runtime", "Source", "Memory", "GlobalAllocatorOverrides.cpp"));
     }

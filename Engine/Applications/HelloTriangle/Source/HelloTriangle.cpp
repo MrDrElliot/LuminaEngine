@@ -150,8 +150,6 @@ namespace
 
 int main(int ArgC, char** ArgV)
 {
-    Memory::Initialize();
-
     FApplicationGlobalState GlobalState("HelloTriangle Main");
     Jobs::Initialize();
 

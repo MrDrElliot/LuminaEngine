@@ -26,7 +26,6 @@ public abstract class LuminaGameModuleRules : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "Tracy",
         });
     }

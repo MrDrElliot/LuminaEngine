@@ -22,7 +22,6 @@ public class NetworkingRuntime : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "Tracy",
         });
     }

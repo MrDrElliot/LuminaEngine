@@ -1,13 +1,16 @@
 ﻿#include "RuntimePCH.h"
 #include "MemoryTracking.h"
-#include "Memory/Construct.h"
+#include "Memory/DebugAllocator.h"
+#include "Memory/Memory.h"
+#include "Memory/PagedHeap.h"
 
 #if LUMINA_MEMORY_TRACKING
 
-#include <rpmalloc.h>
+#include <bit>
 #include <cstring>
 #include <cstdio>
 #include <new>
+#include "Containers/Algorithm.h"
 #include "Core/Threading/Atomic.h"
 #include "Core/Threading/Thread.h"
 
@@ -26,46 +29,55 @@ namespace Lumina::Memory
         {
             char            Name[64];
             uint64          NameHash;
-            TAtomic<uint64> LiveBytes;
-            TAtomic<uint64> LiveCount;
+
+            // What threads have passed on. Each still holds up to kMaxPendingBytes either way, which a reader adds in.
+            TAtomic<int64>  LiveBytes;
             TAtomic<uint64> PeakBytes;
-            TAtomic<uint64> TotalAllocs;
-            TAtomic<uint64> TotalFrees;
+            TAtomic<uint64> AllocsAtReset;
+            TAtomic<uint64> FreesAtReset;
             TAtomic<FCountedCategoryReader> CountedReader;
         };
 
-        constexpr uint32 kMaxCategories = 256;
+        constexpr uint32 kMaxCategories   = FPagedHeap::kMaxCategories;
+        constexpr int64  kMaxPendingBytes = 64 * 1024;
         constexpr uint32 kMaxCatDepth   = 32;
 
         FCategory       gCategories[kMaxCategories];
         FMutex          gCategoryMutex;
         TAtomic<uint32> gCategoryCount;     // number of registered categories
 
-        // One outstanding allocation. Key == nullptr marks an empty slot.
-        struct FEntry
+        // Kept by the heap beside each block in use, so finding a block's owner is one load.
+        struct FBlockTag
         {
-            void*  Key     = nullptr;
-            size_t Size    = 0;
-            uint32 CatId   = 0;
-            uint32 StackId = 0;             // 1-based call-site slot, 0 == none
-        };
-        
-        struct CACHE_ALIGN FShard
-        {
-            FMutex  Mutex;
-            FEntry* Entries  = nullptr;
-            uint32  Capacity = 0;           // power of two; 0 == not yet allocated
-            uint32  Count    = 0;
+            uint64 Size     : 38 = 0;
+            uint64 Category : 8  = 0;
+            uint64 CallSite : 17 = 0;       // index into gCallSites, 0 == none
+            uint64 bLive    : 1  = 0;       // keeps the tag of an empty block from being zero
         };
 
-        constexpr uint32 kNumShards  = 256; // low 8 bits of the hash select the shard
-        constexpr uint32 kInitialCap = 256;
+        static_assert(kMaxCategories <= 1u << 8);
 
-        FShard          gShards[kNumShards];
-        TAtomic<uint64> gGlobalLiveBytes;
-        TAtomic<uint64> gGlobalLiveCount;
-        TAtomic<uint64> gOverflowCount;
-        
+        FBlockTag SetTag(const void* Block, FBlockTag Tag)
+        {
+        #if LUMINA_DEBUG_ALLOCATOR
+            return std::bit_cast<FBlockTag>(DebugAllocator::ExchangeTag(Block, std::bit_cast<uint64>(Tag)));
+        #else
+            return std::bit_cast<FBlockTag>(GetHeap().ExchangeTag(Block, std::bit_cast<uint64>(Tag)));
+        #endif
+        }
+
+        // Visit returns the tag to leave in place of the one it is given.
+        template <typename TVisit>
+        void VisitTags(TVisit&& Visit)
+        {
+            const auto VisitBits = [&](uint64 Tag) { return std::bit_cast<uint64>(Visit(std::bit_cast<FBlockTag>(Tag))); };
+        #if LUMINA_DEBUG_ALLOCATOR
+            DebugAllocator::VisitTags(VisitBits);
+        #else
+            GetHeap().VisitTags(VisitBits);
+        #endif
+        }
+
         TAtomic<bool>   gEnabled{ true };
 
         struct FCallSite
@@ -79,17 +91,18 @@ namespace Lumina::Memory
             void*  Frames[kMaxStackFrames];
         };
 
-        constexpr uint32 kMaxCallSites = 131072;    // power of two; open-addressed by Hash
+        constexpr uint32 kMaxCallSites = 131072;    // power of two; open-addressed by Hash, slot 0 is never used
+
+        static_assert(kMaxCallSites <= 1u << 17);
 
         TAtomic<bool>   gCaptureStacks;
         TAtomic<uint64> gCallSiteOverflow;          // allocations that found the table full
         FMutex          gCallSiteMutex;
         FCallSite*      gCallSites   = nullptr;     // lazily allocated [kMaxCallSites]
 
-        // Per-thread attribution scope stack and a re-entrancy guard.
+        // Per-thread attribution scope stack.
         thread_local uint32 tlCategoryStack[kMaxCatDepth];
         thread_local int    tlCategoryDepth = 0;
-        thread_local bool   tlInTracker     = false;
 
         FORCEINLINE uint64 HashString(const char* S)
         {
@@ -118,16 +131,6 @@ namespace Lumina::Memory
             }
         }
 
-        // Spreads pointer bits so the low byte and the high bits are both well mixed.
-        FORCEINLINE uint64 MixPtr(const void* P)
-        {
-            uint64 X = (uint64)reinterpret_cast<uintptr_t>(P);
-            X ^= X >> 33; X *= 0xff51afd7ed558ccdULL;
-            X ^= X >> 33; X *= 0xc4ceb9fe1a85ec53ULL;
-            X ^= X >> 33;
-            return X;
-        }
-
         FORCEINLINE void UpdatePeak(TAtomic<uint64>& Peak, uint64 Candidate)
         {
             uint64 Prev = Peak.load(Atomic::MemoryOrderRelaxed);
@@ -136,133 +139,57 @@ namespace Lumina::Memory
             }
         }
 
-        // Insert into a raw table (no growth). Returns false only when full.
-        bool TableInsert(FEntry* Entries, uint32 Cap, void* Key, uint64 Hash, size_t Size, uint32 CatId, uint32 StackId, uint32& InOutCount)
+        template <typename T>
+        FORCEINLINE void AddUnshared(std::atomic<T>& Count, T Amount)
         {
-            const uint32 Mask = Cap - 1;
-            const uint32 Slot = (uint32)(Hash >> 8) & Mask;
-            for (uint32 Probe = 0; Probe < Cap; ++Probe)
-            {
-                FEntry& E = Entries[(Slot + Probe) & Mask];
-                if (E.Key == nullptr)
-                {
-                    E.Key = Key; E.Size = Size; E.CatId = CatId; E.StackId = StackId;
-                    ++InOutCount;
-                    return true;
-                }
-                if (E.Key == Key)
-                {
-                    E.Size = Size; E.CatId = CatId; E.StackId = StackId;   // realloc-in-place
-                    return true;
-                }
-            }
-            return false;
+            Count.store(Count.load(std::memory_order_relaxed) + Amount, std::memory_order_relaxed);
         }
 
-        // Grow/allocate a shard's table so one more insert stays under ~0.75 load.
-        bool ShardEnsureCapacity(FShard& Shard)
+        FORCEINLINE void AddLiveBytes(FPagedHeap::FCategoryCounts& Counts, uint32 Category, int64 Bytes)
         {
-            if (Shard.Entries != nullptr && (uint64)(Shard.Count + 1) * 4 < (uint64)Shard.Capacity * 3)
+            const int64 Pending = Counts.PendingBytes.load(std::memory_order_relaxed) + Bytes;
+            if (Pending <= kMaxPendingBytes && Pending >= -kMaxPendingBytes) [[likely]]
             {
-                return true;
+                Counts.PendingBytes.store(Pending, std::memory_order_relaxed);
+                return;
             }
-
-            const uint32 NewCap = (Shard.Capacity == 0) ? kInitialCap : Shard.Capacity * 2;
-            FEntry* NewEntries = (FEntry*)rpmalloc(sizeof(FEntry) * NewCap);
-            if (NewEntries == nullptr)
-            {
-                return false;
-            }
-            // Value-init rather than memset, since FEntry has member initializers and is not trivially default.
-            for (uint32 i = 0; i < NewCap; ++i)
-            {
-                Memory::ConstructAt(NewEntries + i);
-            }
-
-            uint32 NewCount = 0;
-            if (Shard.Entries != nullptr)
-            {
-                for (uint32 i = 0; i < Shard.Capacity; ++i)
-                {
-                    FEntry& E = Shard.Entries[i];
-                    if (E.Key != nullptr)
-                    {
-                        TableInsert(NewEntries, NewCap, E.Key, MixPtr(E.Key), E.Size, E.CatId, E.StackId, NewCount);
-                    }
-                }
-                rpfree(Shard.Entries);
-            }
-
-            Shard.Entries  = NewEntries;
-            Shard.Capacity = NewCap;
-            Shard.Count    = NewCount;
-            return true;
+            Counts.PendingBytes.store(0, std::memory_order_relaxed);
+            const int64 Live = gCategories[Category].LiveBytes.fetch_add(Pending, Atomic::MemoryOrderRelaxed) + Pending;
+            UpdatePeak(gCategories[Category].PeakBytes, (uint64)Math::Max<int64>(Live, 0));
         }
 
-        // Linear-probe lookup + backward-shift deletion (no tombstones).
-        bool ShardRemove(FShard& Shard, void* Key, uint64 Hash, size_t& OutSize, uint32& OutCatId, uint32& OutStackId)
+        struct FCategoryTotals
         {
-            if (Shard.Entries == nullptr || Shard.Count == 0)
-            {
-                return false;
-            }
+            int64  LiveBytes = 0;
+            uint64 NumAllocs = 0;
+            uint64 NumFrees  = 0;
+        };
 
-            const uint32 Mask  = Shard.Capacity - 1;
-            const uint32 Start = (uint32)(Hash >> 8) & Mask;
-
-            uint32 Found = Constants::kIndexNoneU32;
-            for (uint32 Probe = 0; Probe < Shard.Capacity; ++Probe)
+        // Sums over every thread that ever allocated, whose counts outlive it.
+        void SumCategories(FCategoryTotals (&Totals)[kMaxCategories], uint32 Count)
+        {
+            for (uint32 i = 0; i < Count; ++i)
             {
-                const uint32 Idx = (Start + Probe) & Mask;
-                FEntry& E = Shard.Entries[Idx];
-                if (E.Key == nullptr)
-                {
-                    return false;          // empty slot ends the probe chain
-                }
-                if (E.Key == Key)
-                {
-                    Found = Idx; OutSize = E.Size; OutCatId = E.CatId; OutStackId = E.StackId;
-                    break;
-                }
+                Totals[i].LiveBytes = gCategories[i].LiveBytes.load(Atomic::MemoryOrderRelaxed);
             }
-            if (Found == Constants::kIndexNoneU32)
+            GetHeap().VisitThreadCounts([&](const FPagedHeap::FCategoryCounts* Counts)
             {
-                return false;
-            }
-
-            uint32 Hole = Found;
-            for (;;)
-            {
-                uint32 j = Hole;
-                for (;;)
+                for (uint32 i = 0; i < Count; ++i)
                 {
-                    j = (j + 1) & Mask;
-                    if (Shard.Entries[j].Key == nullptr)
-                    {
-                        Shard.Entries[Hole].Key = nullptr;
-                        --Shard.Count;
-                        return true;
-                    }
-                    const uint32 Home = (uint32)(MixPtr(Shard.Entries[j].Key) >> 8) & Mask;
-                    const bool bInRange = (Hole <= j) ? (Hole < Home && Home <= j)
-                                                      : (Hole < Home || Home <= j);
-                    if (!bInRange)
-                    {
-                        break;
-                    }
+                    Totals[i].LiveBytes += Counts[i].PendingBytes.load(std::memory_order_relaxed);
+                    Totals[i].NumAllocs += Counts[i].NumAllocs.load(std::memory_order_relaxed);
+                    Totals[i].NumFrees  += Counts[i].NumFrees.load(std::memory_order_relaxed);
                 }
-                Shard.Entries[Hole] = Shard.Entries[j];
-                Hole = j;
-            }
+            });
         }
 
-        // Returns a 1-based slot id or 0, and the caller must NOT hold a shard lock.
-        uint32 CaptureCallSite(size_t Size, uint32 CatId)
+        // Returns the slot in gCallSites, or 0.
+        FORCENOINLINE uint32 CaptureCallSite(size_t Size, uint32 CatId)
         {
 #if defined(LE_PLATFORM_WINDOWS)
             void* Frames[kMaxStackFrames];
             ULONG BackHash = 0;
-            // Skip CaptureCallSite + Hooks::OnAlloc + Memory::Malloc so the top frame is the caller.
+            // Skip CaptureCallSite, the hook and the Memory:: function so the top frame is the caller.
             const USHORT N = RtlCaptureStackBackTrace(3, (ULONG)kMaxStackFrames, Frames, &BackHash);
             if (N == 0)
             {
@@ -273,7 +200,7 @@ namespace Lumina::Memory
             FScopeLock Lock(gCallSiteMutex);
             if (gCallSites == nullptr)
             {
-                gCallSites = (FCallSite*)rpmalloc(sizeof(FCallSite) * kMaxCallSites);
+                gCallSites = (FCallSite*)MallocUntracked(sizeof(FCallSite) * kMaxCallSites);
                 if (gCallSites == nullptr)
                 {
                     return 0;
@@ -285,18 +212,23 @@ namespace Lumina::Memory
             const uint32 Slot = (uint32)(H ^ (H >> 17)) & Mask;
             for (uint32 Probe = 0; Probe < kMaxCallSites; ++Probe)
             {
-                FCallSite& C = gCallSites[(Slot + Probe) & Mask];
+                const uint32 Index = (Slot + Probe) & Mask;
+                if (Index == 0)
+                {
+                    continue;
+                }
+                FCallSite& C = gCallSites[Index];
                 if (C.Hash == 0)
                 {
                     C.Hash = H; C.CatId = CatId; C.FrameCount = N;
                     std::memcpy(C.Frames, Frames, sizeof(void*) * N);
                     C.LiveBytes = Size; C.LiveCount = 1; C.TotalAllocs = 1;
-                    return ((Slot + Probe) & Mask) + 1;
+                    return Index;
                 }
                 if (C.Hash == H)
                 {
                     C.LiveBytes += Size; C.LiveCount += 1; C.TotalAllocs += 1;
-                    return ((Slot + Probe) & Mask) + 1;
+                    return Index;
                 }
             }
             gCallSiteOverflow.fetch_add(1, Atomic::MemoryOrderRelaxed);
@@ -307,9 +239,9 @@ namespace Lumina::Memory
 #endif
         }
 
-        void ReleaseCallSite(uint32 StackId, size_t Size)
+        void ReleaseCallSite(uint32 CallSite, size_t Size)
         {
-            if (StackId == 0)
+            if (CallSite == 0)
             {
                 return;
             }
@@ -318,9 +250,38 @@ namespace Lumina::Memory
             {
                 return;
             }
-            FCallSite& C = gCallSites[StackId - 1];
+            FCallSite& C = gCallSites[CallSite];
             C.LiveBytes = (C.LiveBytes >= Size) ? (C.LiveBytes - Size) : 0;
             if (C.LiveCount > 0) { --C.LiveCount; }
+        }
+
+        FORCEINLINE void CountFree(FBlockTag Tag)
+        {
+            if (FPagedHeap::FCategoryCounts* Counts = GetHeap().GetThreadCounts()) [[likely]]
+            {
+                AddUnshared<uint64>(Counts[Tag.Category].NumFrees, 1);
+                AddLiveBytes(Counts[Tag.Category], uint32(Tag.Category), -int64(Tag.Size));
+            }
+            ReleaseCallSite(uint32(Tag.CallSite), Tag.Size);
+        }
+
+        // Inlined into the hooks, which CaptureCallSite counts on when it skips frames.
+        FORCEINLINE void CountAlloc(void* Block, size_t Size, uint32 Category)
+        {
+            constexpr size_t kMaxSize = (size_t(1) << 38) - 1;
+            Size = Math::Min(Size, kMaxSize);
+            const uint32 CallSite = gCaptureStacks.load(Atomic::MemoryOrderRelaxed) ? CaptureCallSite(Size, Category) : 0;
+            const FBlockTag Stale = SetTag(Block, FBlockTag{ .Size = Size, .Category = Category, .CallSite = CallSite, .bLive = 1 });
+            if (Stale.bLive) [[unlikely]]
+            {
+                // The block was freed while tracking was off.
+                CountFree(Stale);
+            }
+            if (FPagedHeap::FCategoryCounts* Counts = GetHeap().GetThreadCounts()) [[likely]]
+            {
+                AddUnshared<uint64>(Counts[Category].NumAllocs, 1);
+                AddLiveBytes(Counts[Category], Category, int64(Size));
+            }
         }
     }
 
@@ -360,38 +321,26 @@ namespace Lumina::Memory
 
     void ResetTracking()
     {
-        for (FShard& Shard : gShards)
-        {
-            FScopeLock Lock(Shard.Mutex);
-            if (Shard.Entries != nullptr)
-            {
-                rpfree(Shard.Entries);
-                Shard.Entries = nullptr;
-            }
-            Shard.Capacity = 0;
-            Shard.Count    = 0;
-        }
+        // Without its tag a block is no longer counted when it is freed.
+        VisitTags([](FBlockTag) { return FBlockTag{}; });
 
-        // Keep category registrations (their ids are cached at call sites); zero counters only.
+        // Keep category registrations (their ids are cached at call sites), and count from here on.
         const uint32 Count = gCategoryCount.load(Atomic::MemoryOrderAcquire);
+        FCategoryTotals Totals[kMaxCategories];
+        SumCategories(Totals, Count);
         for (uint32 i = 0; i < Count; ++i)
         {
-            gCategories[i].LiveBytes.store(0, Atomic::MemoryOrderRelaxed);
-            gCategories[i].LiveCount.store(0, Atomic::MemoryOrderRelaxed);
+            gCategories[i].LiveBytes.fetch_sub(Totals[i].LiveBytes, Atomic::MemoryOrderRelaxed);
             gCategories[i].PeakBytes.store(0, Atomic::MemoryOrderRelaxed);
-            gCategories[i].TotalAllocs.store(0, Atomic::MemoryOrderRelaxed);
-            gCategories[i].TotalFrees.store(0, Atomic::MemoryOrderRelaxed);
+            gCategories[i].AllocsAtReset.store(Totals[i].NumAllocs, Atomic::MemoryOrderRelaxed);
+            gCategories[i].FreesAtReset.store(Totals[i].NumFrees, Atomic::MemoryOrderRelaxed);
         }
-
-        gGlobalLiveBytes.store(0, Atomic::MemoryOrderRelaxed);
-        gGlobalLiveCount.store(0, Atomic::MemoryOrderRelaxed);
-        gOverflowCount.store(0, Atomic::MemoryOrderRelaxed);
 
         {
             FScopeLock Lock(gCallSiteMutex);
             if (gCallSites != nullptr)
             {
-                rpfree(gCallSites);
+                FreeUntracked(gCallSites);
                 gCallSites = nullptr;
             }
         }
@@ -434,14 +383,19 @@ namespace Lumina::Memory
         }
         const uint32 Registered = gCategoryCount.load(Atomic::MemoryOrderAcquire);
         const uint32 Count = (Registered < MaxOut) ? Registered : MaxOut;
+        FCategoryTotals Totals[kMaxCategories];
+        SumCategories(Totals, Count);
         for (uint32 i = 0; i < Count; ++i)
         {
             Out[i].Name        = gCategories[i].Name;
-            Out[i].LiveBytes   = gCategories[i].LiveBytes.load(Atomic::MemoryOrderRelaxed);
-            Out[i].LiveCount   = gCategories[i].LiveCount.load(Atomic::MemoryOrderRelaxed);
+            Out[i].TotalAllocs = Totals[i].NumAllocs - gCategories[i].AllocsAtReset.load(Atomic::MemoryOrderRelaxed);
+            Out[i].TotalFrees  = Totals[i].NumFrees - gCategories[i].FreesAtReset.load(Atomic::MemoryOrderRelaxed);
+
+            // Threads go on counting while this adds them up, so a free can be seen without its allocation.
+            Out[i].LiveBytes   = (uint64)Math::Max<int64>(Totals[i].LiveBytes, 0);
+            Out[i].LiveCount   = (uint64)Math::Max<int64>((int64)(Out[i].TotalAllocs - Out[i].TotalFrees), 0);
+            UpdatePeak(gCategories[i].PeakBytes, Out[i].LiveBytes);
             Out[i].PeakBytes   = gCategories[i].PeakBytes.load(Atomic::MemoryOrderRelaxed);
-            Out[i].TotalAllocs = gCategories[i].TotalAllocs.load(Atomic::MemoryOrderRelaxed);
-            Out[i].TotalFrees  = gCategories[i].TotalFrees.load(Atomic::MemoryOrderRelaxed);
 
             if (const FCountedCategoryReader Reader = gCategories[i].CountedReader.load(Atomic::MemoryOrderAcquire))
             {
@@ -459,9 +413,17 @@ namespace Lumina::Memory
         return Count;
     }
 
-    uint64 GetTrackedLiveBytes()      { return gGlobalLiveBytes.load(Atomic::MemoryOrderRelaxed) + SumCountedCategories().LiveBytes; }
-    uint64 GetTrackedLiveCount()      { return gGlobalLiveCount.load(Atomic::MemoryOrderRelaxed) + SumCountedCategories().LiveCount; }
-    uint64 GetTrackingOverflowCount() { return gOverflowCount.load(Atomic::MemoryOrderRelaxed); }
+    uint64 GetTrackedLiveBytes()
+    {
+        FMemoryCategoryStats Stats[kMaxCategories];
+        return Algo::Accumulate(Stats, Stats + GetCategoryStats(Stats, kMaxCategories), uint64(0), &FMemoryCategoryStats::LiveBytes);
+    }
+
+    uint64 GetTrackedLiveCount()
+    {
+        FMemoryCategoryStats Stats[kMaxCategories];
+        return Algo::Accumulate(Stats, Stats + GetCategoryStats(Stats, kMaxCategories), uint64(0), &FMemoryCategoryStats::LiveCount);
+    }
 
     void Hooks::PushCategory(uint32 CategoryId)
     {
@@ -486,144 +448,51 @@ namespace Lumina::Memory
 
     void Hooks::OnAlloc(void* Ptr, size_t Size)
     {
-        if (!gEnabled.load(Atomic::MemoryOrderRelaxed) || Ptr == nullptr || tlInTracker)
+        if (gEnabled.load(Atomic::MemoryOrderRelaxed) && Ptr != nullptr)
         {
-            return;
+            CountAlloc(Ptr, Size, CurrentCategory());
         }
-        tlInTracker = true;
-
-        const uint32 Cat  = CurrentCategory();
-        const uint64 Hash = MixPtr(Ptr);
-        FShard& Shard = gShards[Hash & (kNumShards - 1)];
-
-        const uint32 StackId = gCaptureStacks.load(Atomic::MemoryOrderRelaxed) ? CaptureCallSite(Size, Cat) : 0;
-
-        bool bInserted;
-        {
-            FScopeLock Lock(Shard.Mutex);
-            bInserted = ShardEnsureCapacity(Shard) && TableInsert(Shard.Entries, Shard.Capacity, Ptr, Hash, Size, Cat, StackId, Shard.Count);
-        }
-
-        if (!bInserted)
-        {
-            gOverflowCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-            ReleaseCallSite(StackId, Size);
-            tlInTracker = false;
-            return;
-        }
-
-        FCategory& C = gCategories[Cat];
-        const uint64 NewLive = C.LiveBytes.fetch_add(Size, Atomic::MemoryOrderRelaxed) + Size;
-        C.LiveCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-        C.TotalAllocs.fetch_add(1, Atomic::MemoryOrderRelaxed);
-        UpdatePeak(C.PeakBytes, NewLive);
-
-        gGlobalLiveBytes.fetch_add(Size, Atomic::MemoryOrderRelaxed);
-        gGlobalLiveCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-
-        tlInTracker = false;
     }
 
     void Hooks::OnFree(void* Ptr)
     {
-        if (!gEnabled.load(Atomic::MemoryOrderRelaxed) || Ptr == nullptr || tlInTracker)
+        if (gEnabled.load(Atomic::MemoryOrderRelaxed) && Ptr != nullptr)
         {
-            return;
+            if (const FBlockTag Tag = SetTag(Ptr, {}); Tag.bLive)
+            {
+                CountFree(Tag);
+            }
         }
-        tlInTracker = true;
-
-        const uint64 Hash = MixPtr(Ptr);
-        FShard& Shard = gShards[Hash & (kNumShards - 1)];
-
-        size_t Size    = 0;
-        uint32 Cat     = 0;
-        uint32 StackId = 0;
-        bool   bFound;
-        {
-            FScopeLock Lock(Shard.Mutex);
-            bFound = ShardRemove(Shard, Ptr, Hash, Size, Cat, StackId);
-        }
-
-        if (bFound)
-        {
-            FCategory& C = gCategories[Cat];
-            C.LiveBytes.fetch_sub(Size, Atomic::MemoryOrderRelaxed);
-            C.LiveCount.fetch_sub(1, Atomic::MemoryOrderRelaxed);
-            C.TotalFrees.fetch_add(1, Atomic::MemoryOrderRelaxed);
-            gGlobalLiveBytes.fetch_sub(Size, Atomic::MemoryOrderRelaxed);
-            gGlobalLiveCount.fetch_sub(1, Atomic::MemoryOrderRelaxed);
-            ReleaseCallSite(StackId, Size);
-        }
-
-        tlInTracker = false;
     }
 
-    void Hooks::OnRealloc(void* OldPtr, void* NewPtr, size_t NewSize)
+    uint64 Hooks::BeginRealloc(void* OldPtr)
     {
-        if (!gEnabled.load(Atomic::MemoryOrderRelaxed) || tlInTracker)
+        const bool bTracked = gEnabled.load(Atomic::MemoryOrderRelaxed) && OldPtr != nullptr;
+        return std::bit_cast<uint64>(bTracked ? SetTag(OldPtr, {}) : FBlockTag{});
+    }
+
+    void Hooks::EndRealloc(uint64 OldTag, void* OldPtr, void* NewPtr, size_t NewSize)
+    {
+        const FBlockTag Old = std::bit_cast<FBlockTag>(OldTag);
+        if (NewPtr == nullptr)
         {
+            // A reallocation that fails leaves the old block as it was.
+            if (Old.bLive)
+            {
+                SetTag(OldPtr, Old);
+            }
             return;
         }
-        tlInTracker = true;
 
         // Preserves the original category so memory stays attributed to whoever first requested it.
-        uint32 Cat = CurrentCategory();
-
-        if (OldPtr != nullptr)
+        if (Old.bLive)
         {
-            const uint64 Hash = MixPtr(OldPtr);
-            FShard& Shard = gShards[Hash & (kNumShards - 1)];
-            size_t OldSize    = 0;
-            uint32 OldCat     = 0;
-            uint32 OldStackId = 0;
-            bool   bFound;
-            {
-                FScopeLock Lock(Shard.Mutex);
-                bFound = ShardRemove(Shard, OldPtr, Hash, OldSize, OldCat, OldStackId);
-            }
-            if (bFound)
-            {
-                Cat = OldCat;
-                FCategory& C = gCategories[OldCat];
-                C.LiveBytes.fetch_sub(OldSize, Atomic::MemoryOrderRelaxed);
-                C.LiveCount.fetch_sub(1, Atomic::MemoryOrderRelaxed);
-                C.TotalFrees.fetch_add(1, Atomic::MemoryOrderRelaxed);
-                gGlobalLiveBytes.fetch_sub(OldSize, Atomic::MemoryOrderRelaxed);
-                gGlobalLiveCount.fetch_sub(1, Atomic::MemoryOrderRelaxed);
-                ReleaseCallSite(OldStackId, OldSize);
-            }
+            CountFree(Old);
         }
-
-        if (NewPtr != nullptr)
+        if (gEnabled.load(Atomic::MemoryOrderRelaxed))
         {
-            const uint64 Hash = MixPtr(NewPtr);
-            FShard& Shard = gShards[Hash & (kNumShards - 1)];
-            const uint32 StackId = gCaptureStacks.load(Atomic::MemoryOrderRelaxed)
-                ? CaptureCallSite(NewSize, Cat) : 0;
-            bool bInserted;
-            {
-                FScopeLock Lock(Shard.Mutex);
-                bInserted = ShardEnsureCapacity(Shard)
-                         && TableInsert(Shard.Entries, Shard.Capacity, NewPtr, Hash, NewSize, Cat, StackId, Shard.Count);
-            }
-            if (bInserted)
-            {
-                FCategory& C = gCategories[Cat];
-                const uint64 NewLive = C.LiveBytes.fetch_add(NewSize, Atomic::MemoryOrderRelaxed) + NewSize;
-                C.LiveCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-                C.TotalAllocs.fetch_add(1, Atomic::MemoryOrderRelaxed);
-                UpdatePeak(C.PeakBytes, NewLive);
-                gGlobalLiveBytes.fetch_add(NewSize, Atomic::MemoryOrderRelaxed);
-                gGlobalLiveCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-            }
-            else
-            {
-                gOverflowCount.fetch_add(1, Atomic::MemoryOrderRelaxed);
-                ReleaseCallSite(StackId, NewSize);
-            }
+            CountAlloc(NewPtr, NewSize, Old.bLive ? uint32(Old.Category) : CurrentCategory());
         }
-
-        tlInTracker = false;
     }
 
     uint64 GetCallSiteOverflowCount() { return gCallSiteOverflow.load(Atomic::MemoryOrderRelaxed); }
@@ -661,7 +530,7 @@ namespace Lumina::Memory
         struct FTopEntry
         {
             uint64 Size    = 0;
-            uint32 StackId = 0;
+            uint32 CallSite = 0;
         };
 
         FTopEntry    Top[kMaxLedgerTop];
@@ -669,57 +538,41 @@ namespace Lumina::Memory
                           : ((MaxLargest < kMaxLedgerTop) ? MaxLargest : kMaxLedgerTop);
         uint32       TopCount = 0;
 
-        // The ledger has no tombstones (ShardRemove back-shifts), so a non-null Key is a live entry.
-        for (FShard& Shard : gShards)
+        VisitTags([&](FBlockTag Tag)
         {
-            FScopeLock Lock(Shard.Mutex);
-            if (Shard.Entries == nullptr)
+            if (bFilter && Tag.Category != FilterCat)
             {
-                continue;
+                return Tag;
             }
-            for (uint32 i = 0; i < Shard.Capacity; ++i)
+
+            const uint64 Size = Tag.Size;
+            OutSummary.LiveBytes += Size;
+            ++OutSummary.LiveCount;
+            if (Tag.CallSite == 0)
             {
-                const FEntry& E = Shard.Entries[i];
-                if (E.Key == nullptr || (bFilter && E.CatId != FilterCat))
-                {
-                    continue;
-                }
-
-                const uint64 Size = (uint64)E.Size;
-                OutSummary.LiveBytes += Size;
-                ++OutSummary.LiveCount;
-                if (E.StackId == 0)
-                {
-                    OutSummary.UnattributedBytes += Size;
-                    ++OutSummary.UnattributedCount;
-                }
-
-                uint32 Bucket = 0;
-                while (Bucket < 63 && (Size >> (Bucket + 1)) != 0)
-                {
-                    ++Bucket;
-                }
-                OutSummary.BucketBytes[Bucket] += Size;
-                OutSummary.BucketCount[Bucket] += 1;
-
-                if (Want > 0 && (TopCount < Want || Size > Top[Want - 1].Size))
-                {
-                    uint32 Pos = (TopCount < Want) ? TopCount : (Want - 1);
-                    while (Pos > 0 && Top[Pos - 1].Size < Size)
-                    {
-                        Top[Pos] = Top[Pos - 1];
-                        --Pos;
-                    }
-                    Top[Pos] = FTopEntry{ Size, E.StackId };
-                    if (TopCount < Want)
-                    {
-                        ++TopCount;
-                    }
-                }
+                OutSummary.UnattributedBytes += Size;
+                ++OutSummary.UnattributedCount;
             }
-        }
 
-        // Frames are copied after the shard locks are dropped; the two mutexes are never nested.
+            const uint32 Bucket = uint32(std::bit_width(Size | 1)) - 1;
+            OutSummary.BucketBytes[Bucket] += Size;
+            OutSummary.BucketCount[Bucket] += 1;
+
+            if (Want > 0 && (TopCount < Want || Size > Top[Want - 1].Size))
+            {
+                uint32 Pos = (TopCount < Want) ? TopCount : (Want - 1);
+                while (Pos > 0 && Top[Pos - 1].Size < Size)
+                {
+                    Top[Pos] = Top[Pos - 1];
+                    --Pos;
+                }
+                Top[Pos] = FTopEntry{ Size, uint32(Tag.CallSite) };
+                TopCount = Math::Min(TopCount + 1, Want);
+            }
+            return Tag;
+        });
+
+        // Frames are copied afterwards, so the call site lock is never taken inside the heap's.
         for (uint32 i = 0; i < TopCount; ++i)
         {
             OutLargest[i]      = FLedgerAlloc{};
@@ -732,11 +585,11 @@ namespace Lumina::Memory
             {
                 for (uint32 i = 0; i < TopCount; ++i)
                 {
-                    if (Top[i].StackId == 0)
+                    if (Top[i].CallSite == 0)
                     {
                         continue;
                     }
-                    const FCallSite& C = gCallSites[Top[i].StackId - 1];
+                    const FCallSite& C = gCallSites[Top[i].CallSite];
                     OutLargest[i].FrameCount = C.FrameCount;
                     std::memcpy(OutLargest[i].Frames, C.Frames, sizeof(void*) * C.FrameCount);
                 }

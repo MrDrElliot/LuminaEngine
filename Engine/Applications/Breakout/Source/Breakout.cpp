@@ -284,8 +284,6 @@ namespace
 
 int main(int ArgC, char** ArgV)
 {
-    Memory::Initialize();
-
     FApplicationGlobalState GlobalState("Breakout Main");
     Jobs::Initialize();
 

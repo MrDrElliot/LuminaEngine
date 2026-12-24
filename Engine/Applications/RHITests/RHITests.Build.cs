@@ -21,7 +21,6 @@ public class RHITests : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "Runtime",
-            "RPMalloc",
         });
     }
 }

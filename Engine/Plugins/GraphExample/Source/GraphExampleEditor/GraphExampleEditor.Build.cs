@@ -18,7 +18,6 @@ public class GraphExampleEditor : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
         });
     }
 }

@@ -154,8 +154,6 @@ namespace Lumina
         RUNTIME_API void Initialize(const char* MainThreadName);
         RUNTIME_API void Shutdown();
 
-        RUNTIME_API void InitializeThreadHeap();
-        RUNTIME_API void ShutdownThreadHeap();
         RUNTIME_API bool SetThreadName(const char* Name);
 
         // Names the current thread and assigns its Tracy timeline group (see EThreadGroup).

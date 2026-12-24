@@ -1,7 +1,6 @@
 ﻿#include "RuntimePCH.h"
 #include "Thread.h"
 #include "Platform/Time/PlatformTime.h"
-#include "rpmalloc.h"
 #include "Core/Assertions/Assert.h"
 
 
@@ -59,16 +58,6 @@ namespace Lumina
         void Shutdown()
         {
             GMainThreadID = 0;
-        }
-
-        void InitializeThreadHeap()
-        {
-            rpmalloc_thread_initialize();
-        }
-
-        void ShutdownThreadHeap()
-        {
-            rpmalloc_thread_finalize(1);
         }
 
     }

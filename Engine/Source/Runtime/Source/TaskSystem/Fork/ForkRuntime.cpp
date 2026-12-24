@@ -25,7 +25,7 @@ namespace Lumina::Jobs
         constexpr uint32 kWaitTimeoutMs   = 1;
 
         // About a second asleep with no task run, so a worker busy every frame keeps its warm allocator cache.
-        constexpr uint32 kIdleWaitsBeforeCacheTrim = 20;
+        constexpr uint32 kIdleWaitsBeforeCacheFlush = 20;
 
         // Pushes wake a sleeper themselves, so past a second of nothing the timeout is only a safety net and each check scans every queue.
         constexpr uint32 kLongIdleTimeoutMs = 250;
@@ -525,12 +525,15 @@ namespace Lumina::Jobs
                 }
                 if (!AnyWorkVisible() && !GRuntime->bStopping.load(std::memory_order_acquire))
                 {
-                    Memory::TrimThreadCacheIfRequested(IdleWaits++ == kIdleWaitsBeforeCacheTrim);
+                    if (IdleWaits++ == kIdleWaitsBeforeCacheFlush)
+                    {
+                        Memory::FlushThreadCache();
+                    }
                     if (GRuntime->Hooks.IdleBegin != nullptr)
                     {
                         GRuntime->Hooks.IdleBegin(Index);
                     }
-                    WaitOnWord(GRuntime->WorkSignal, Seen, IdleWaits > kIdleWaitsBeforeCacheTrim ? kLongIdleTimeoutMs : kIdleTimeoutMs);
+                    WaitOnWord(GRuntime->WorkSignal, Seen, IdleWaits > kIdleWaitsBeforeCacheFlush ? kLongIdleTimeoutMs : kIdleTimeoutMs);
                     if (GRuntime->Hooks.IdleEnd != nullptr)
                     {
                         GRuntime->Hooks.IdleEnd(Index);

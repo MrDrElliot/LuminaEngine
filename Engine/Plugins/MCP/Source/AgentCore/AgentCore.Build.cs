@@ -18,7 +18,6 @@ public class AgentCore : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "Editor",
-            "RPMalloc",
         });
 
         // The registry tests declare toolsets of their own, which only a reflected test suite can.

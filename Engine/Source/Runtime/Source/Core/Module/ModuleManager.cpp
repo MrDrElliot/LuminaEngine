@@ -326,11 +326,6 @@ namespace Lumina
         // A statically-linked module has no DLL handle, and its ShutdownModule already ran.
         if (ModulePtr != nullptr)
         {
-            auto ShutdownFunctionPtr = Platform::LumGetProcAddress<ModuleShutdownFunc>(ModulePtr, "ShutdownModule");
-            if (ShutdownFunctionPtr)
-            {
-                ShutdownFunctionPtr();
-            }
             Platform::FreeDLLHandle(ModulePtr);
         }
 

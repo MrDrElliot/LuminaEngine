@@ -3,7 +3,7 @@
 #include <string.h>
 
 // Named explicitly, not left to Memory.cpp's malloc/free macros: those carry no realloc, so under a
-// unity build this buffer was grown by the CRT and freed by rpmalloc.
+// unity build this buffer was grown by the CRT and freed by the engine heap.
 extern "C" void* LmThirdPartyRealloc(void* Ptr, size_t Size, const char* Category);
 extern "C" void  LmThirdPartyFree(void* Ptr);
 

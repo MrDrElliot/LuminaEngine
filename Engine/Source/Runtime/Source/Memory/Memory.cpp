@@ -2,6 +2,7 @@
 #include "RuntimePCH.h"
 #include "Memory.h"
 #include "DebugAllocator.h"
+#include "PagedHeap.h"
 #include "Core/Threading/Atomic.h"
 #include "MemoryTracking.h"
 #include "Allocators/Allocator.h"
@@ -23,17 +24,6 @@
 
 namespace Lumina
 {
-    static void RPMallocAssert(const char* pMessage)
-    {
-        if (pMessage && strstr(pMessage, "Memory leak detected"))
-        {
-            return;
-        }
-        
-        PANIC("{}", pMessage);
-    }
-    
-
     namespace
     {
         // Constant initialized so allocations made before the console variable registers read a valid depth.
@@ -44,99 +34,60 @@ namespace Lumina
             [](const CVarValueType& Value) { GAllocCallstackDepth.store(Containers::Get<int32>(Value), Atomic::MemoryOrderRelaxed); });
     }
 
-    Memory::FMalloc::FMalloc() noexcept
+    Memory::FPagedHeap& Memory::GetHeap()
     {
-        rpmalloc_config_t Config = {};
-        Config.error_callback = RPMallocAssert;
-        rpmalloc_initialize_config(&Config);
+        static constinit FPagedHeap Heap;
+        return Heap;
     }
 
     namespace
     {
-        Memory::FMalloc& EnsureAllocator()
-        {
-            static Memory::FMalloc Instance;
-            return Instance;
-        }
-    }
-    
-    // Idempotent, so paying it on every malloc primitive is cheap even in monolithic Shipping.
-    FORCEINLINE static void EnsureThisThreadInitialized()
-    {
-        rpmalloc_thread_initialize();
-    }
-
-    void* Memory::FMalloc::Malloc(size_t Size, size_t Alignment)
-    {
-        DEBUG_ASSERT(Alignment >= sizeof(void*));
-        DEBUG_ASSERT((Alignment & (Alignment - 1)) == 0);
-        DEBUG_ASSERT(Alignment % sizeof(void*) == 0);
-        
-        EnsureThisThreadInitialized();
+        // Every primitive below goes through these, so the debug allocator replaces the heap in one place.
     #if LUMINA_DEBUG_ALLOCATOR
-        return DebugAllocator::Allocate(Size, Alignment);
+        void* AllocateBlock(size_t Size, size_t Alignment)                    { return Memory::DebugAllocator::Allocate(Size, Alignment); }
+        void* ReallocateBlock(void* Block, size_t NewSize, size_t Alignment)  { return Memory::DebugAllocator::Reallocate(Block, NewSize, Alignment); }
+        bool  TryExpandBlock(void* Block, size_t NewSize)                     { return Memory::DebugAllocator::GetAllocationSize(Block) >= NewSize; }
+        void  FreeBlock(void* Block)                                          { Memory::DebugAllocator::Free(Block); }
     #else
-        return rpaligned_alloc(Alignment, Size);
-    #endif
-    }
-
-    void* Memory::FMalloc::Realloc(void* Memory, size_t NewSize, size_t Alignment)
-    {
-        DEBUG_ASSERT(Alignment >= sizeof(void*));
-        DEBUG_ASSERT((Alignment & (Alignment - 1)) == 0);
-        DEBUG_ASSERT(Alignment % sizeof(void*) == 0);
-        EnsureThisThreadInitialized();
-    #if LUMINA_DEBUG_ALLOCATOR
-        return DebugAllocator::Reallocate(Memory, NewSize, Alignment);
-    #else
-        return rpaligned_realloc(Memory, Alignment, NewSize, 0, 0);
-    #endif
-    }
-
-    void Memory::FMalloc::Free(void* Memory)
-    {
-        EnsureThisThreadInitialized();
-    #if LUMINA_DEBUG_ALLOCATOR
-        DebugAllocator::Free(Memory);
-    #else
-        rpfree(Memory);
+        FORCEINLINE void* AllocateBlock(size_t Size, size_t Alignment)        { return Memory::GetHeap().Allocate(Size, Alignment); }
+        void* ReallocateBlock(void* Block, size_t NewSize, size_t Alignment)  { return Memory::GetHeap().Reallocate(Block, NewSize, Alignment); }
+        bool  TryExpandBlock(void* Block, size_t NewSize)                     { return Memory::GetHeap().TryExpand(Block, NewSize); }
+        FORCEINLINE void FreeBlock(void* Block)                               { Memory::GetHeap().Free(Block); }
     #endif
     }
 
 #if LUMINA_DEBUG_ALLOCATOR
-    size_t Memory::GetCurrentMappedMemory()    { return DebugAllocator::GetStats().LiveBytes; }
-    size_t Memory::GetPeakMappedMemory()       { return DebugAllocator::GetStats().PeakLiveBytes; }
-    size_t Memory::GetCachedMemory()           { return DebugAllocator::GetStats().QuarantineBytes; }
-    size_t Memory::GetCurrentHugeAllocMemory() { return 0; }
-    size_t Memory::GetPeakHugeAllocMemory()    { return 0; }
-    size_t Memory::GetTotalMappedMemory()      { return 0; }
-    size_t Memory::GetTotalUnmappedMemory()    { return 0; }
-    size_t Memory::GetCommittedMemory()        { const DebugAllocator::FStats Stats = DebugAllocator::GetStats(); return Stats.LiveBytes + Stats.QuarantineBytes; }
-    bool   Memory::UsesHugePages()             { return false; }
-
-    bool Memory::DumpAllocatorStatistics(const char* Path)
+    Memory::FHeapStats Memory::GetHeapStats()
     {
-        return DebugAllocator::DumpLiveAllocations(Path);
+        const DebugAllocator::FStats Stats = DebugAllocator::GetStats();
+        return { .ReservedBytes = Stats.LiveBytes, .CommittedBytes = Stats.LiveBytes + Stats.QuarantineBytes, .RetainedBytes = Stats.QuarantineBytes };
     }
-#else
-    size_t Memory::GetCurrentMappedMemory()    { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.mapped; }
-    size_t Memory::GetPeakMappedMemory()       { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.mapped_peak; }
-    size_t Memory::GetCachedMemory()           { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.cached; }
-    size_t Memory::GetCurrentHugeAllocMemory() { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.huge_alloc; }
-    size_t Memory::GetPeakHugeAllocMemory()    { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.huge_alloc_peak; }
-    size_t Memory::GetTotalMappedMemory()      { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.mapped_total; }
-    size_t Memory::GetTotalUnmappedMemory()    { rpmalloc_global_statistics_t s; rpmalloc_global_statistics(&s); return s.unmapped_total; }
-    size_t Memory::GetCommittedMemory()        { return rpmalloc_committed_bytes(); }
-    bool   Memory::UsesHugePages()             { return rpmalloc_uses_huge_pages() != 0; }
 
-    bool Memory::DumpAllocatorStatistics(const char* Path)
+    bool   Memory::DumpHeapStats(const char* Path) { return DebugAllocator::DumpLiveAllocations(Path); }
+    void   Memory::FlushThreadCache()              { }
+    void   Memory::ReleaseThreadCache()            { }
+    size_t Memory::TakeUnusedHeapBytes()           { return 0; }
+    size_t Memory::TrimHeap(size_t)                { return 0; }
+#else
+    Memory::FHeapStats Memory::GetHeapStats()      { return GetHeap().GetStats(); }
+    void   Memory::FlushThreadCache()              { GetHeap().FlushThreadCache(); }
+    void   Memory::ReleaseThreadCache()            { GetHeap().ReleaseThreadCache(); }
+    size_t Memory::TakeUnusedHeapBytes()           { return GetHeap().TakeUnusedBytes(); }
+
+    size_t Memory::TrimHeap(size_t MaxBytes)
+    {
+        LUMINA_PROFILE_SCOPE();
+        return GetHeap().Trim(MaxBytes);
+    }
+
+    bool Memory::DumpHeapStats(const char* Path)
     {
         FILE* File = std::fopen(Path, "w");
         if (File == nullptr)
         {
             return false;
         }
-        rpmalloc_dump_statistics(File);
+        GetHeap().DumpStats(File);
         fclose(File);
         return true;
     }
@@ -144,124 +95,25 @@ namespace Lumina
 
     namespace
     {
-        struct FThreadCacheTotals
-        {
-            size_t Sum = 0;
-            size_t Max = 0;
-        };
-
-        // The statistics dump is the only view rpmalloc gives of every thread's span cache, one Cached column per heap.
-        FThreadCacheTotals SumThreadSpanCaches(const char* DumpPath)
-        {
-            FThreadCacheTotals Totals;
-            FILE* File = std::fopen(DumpPath, "r");
-            if (File == nullptr)
-            {
-                return Totals;
-            }
-
-            const size_t SpanSize = rpmalloc_config()->span_size;
-            size_t HeapBytes = 0;
-            bool bInSpanTable = false;
-            char Line[512];
-            while (std::fgets(Line, sizeof(Line), File) != nullptr)
-            {
-                uint32 SpanCount, Peak, Deferred, Cached;
-                int32 Current;
-                size_t PeakMiB;
-                if (std::strncmp(Line, "Spans ", 6) == 0)
-                {
-                    bInSpanTable = true;
-                }
-                else if (bInSpanTable && std::sscanf(Line, "%u: %d %u %u %zu %u", &SpanCount, &Current, &Peak, &Deferred, &PeakMiB, &Cached) == 6)
-                {
-                    HeapBytes += size_t(Cached) * SpanCount * SpanSize;
-                }
-                else if (bInSpanTable)
-                {
-                    Totals.Sum += HeapBytes;
-                    Totals.Max = Math::Max(Totals.Max, HeapBytes);
-                    HeapBytes = 0;
-                    bInSpanTable = false;
-                }
-            }
-            fclose(File);
-            return Totals;
-        }
-
         FAutoConsoleCommand GAllocatorStatsCommand("Memory.AllocatorStats",
-            "Logs allocator mapped, committed, live and cached bytes in one line and writes the full dump to Saved/AllocatorStats.txt.", []
+            "Logs what the heap has reserved, committed, retained and cached in one line and writes the full dump to Saved/AllocatorStats.txt.", []
             {
                 const FString Directory = Paths::GetEngineDirectory() + "/Saved";
                 Paths::CreateDirectories(FStringView(*Directory, Directory.Len()));
                 const FString DumpPath = Directory + "/AllocatorStats.txt";
-                const bool bDumped = Memory::DumpAllocatorStatistics(*DumpPath);
-                const FThreadCacheTotals ThreadCaches = SumThreadSpanCaches(*DumpPath);
+                const bool bDumped = Memory::DumpHeapStats(*DumpPath);
 
-                const size_t Committed   = Memory::GetCommittedMemory();
-                const size_t GlobalCache = Memory::GetCachedMemory();
-                const size_t Cached      = GlobalCache + ThreadCaches.Sum;
-                LOG_INFO("Allocator: mapped {} MB, committed {} MB, OS commit {} MB, live {} MB, global cache {} MB, thread span cache {} MB (largest {} MB), huge {} MB, huge pages {}. Dump {}.",
-                    Memory::GetCurrentMappedMemory() >> 20, Committed >> 20, Platform::GetProcessMemoryUsageBytes() >> 20,
-                    (Committed > Cached ? Committed - Cached : 0) >> 20, GlobalCache >> 20, ThreadCaches.Sum >> 20, ThreadCaches.Max >> 20,
-                    Memory::GetCurrentHugeAllocMemory() >> 20, Memory::UsesHugePages() ? "on" : "off", bDumped ? DumpPath : FString("failed"));
+                const Memory::FHeapStats Stats = Memory::GetHeapStats();
+                LOG_INFO("Heap: reserved {} MB, committed {} MB, retained {} MB, thread caches {} MB, large blocks {} MB, OS commit {} MB. Dump {}.",
+                    Stats.ReservedBytes >> 20, Stats.CommittedBytes >> 20, Stats.RetainedBytes >> 20, Stats.ThreadCachedBytes >> 20, Stats.LargeBytes >> 20,
+                    Platform::GetProcessMemoryUsageBytes() >> 20, bDumped ? DumpPath : FString("failed"));
             });
     }
 
-    namespace
-    {
-        std::atomic<uint32> GCacheTrimEpoch{0};
-        thread_local uint32 GThreadTrimEpoch = 0;
-    }
-
-    void Memory::RequestCacheTrim()
-    {
-        GCacheTrimEpoch.fetch_add(1, std::memory_order_relaxed);
-        LOG_INFO("Allocator cache trim requested; job workers release their caches and the shared span cache when they next go idle.");
-    }
-
-    void Memory::TrimThreadCacheIfRequested(bool bForce)
-    {
-        const uint32 Epoch = GCacheTrimEpoch.load(std::memory_order_relaxed);
-        if (Epoch == GThreadTrimEpoch && !bForce)
-        {
-            return;
-        }
-        LUMINA_PROFILE_SCOPE();
-        GThreadTrimEpoch = Epoch;
-        rpmalloc_thread_trim_caches(SIZE_MAX);
-        rpmalloc_global_trim_caches(SIZE_MAX);
-    }
-
-    size_t Memory::GetThreadCachedSpans()
-    {
-        rpmalloc_thread_statistics_t Stats{};
-        rpmalloc_thread_statistics(&Stats);
-        return Stats.spancache / rpmalloc_config()->span_size;
-    }
-
-    size_t Memory::TrimThreadCache(size_t MaxSpans)
-    {
-        LUMINA_PROFILE_SCOPE();
-        return rpmalloc_thread_trim_caches(MaxSpans);
-    }
-
-    void Memory::Initialize()
-    {
-        (void)EnsureAllocator();
-    }
-
-    void Memory::InitializeThreadHeap()
-    {
-        (void)EnsureAllocator();
-        rpmalloc_thread_initialize();
-    }
-
-    // Per-thread rpmalloc init happens inside FMalloc's primitives; the public wrappers needn't repeat it.
     void* Memory::Malloc(size_t Size, size_t Alignment)
     {
-        FMalloc& Allocator = EnsureAllocator();
-        void* pMemory = Allocator.Malloc(Size, Align<size_t>(Alignment, 16));
+        DEBUG_ASSERT(std::has_single_bit(Alignment));
+        void* pMemory = AllocateBlock(Size, Alignment);
         TracyCAllocS(pMemory, Size, GAllocCallstackDepth.load(Atomic::MemoryOrderRelaxed));
     #if LUMINA_MEMORY_TRACKING
         ::Lumina::Memory::Hooks::OnAlloc(pMemory, Size);
@@ -271,8 +123,8 @@ namespace Lumina
 
     void* Memory::MallocUntracked(size_t Size, size_t Alignment)
     {
-        FMalloc& Allocator = EnsureAllocator();
-        void* pMemory = Allocator.Malloc(Size, Align<size_t>(Alignment, 16));
+        DEBUG_ASSERT(std::has_single_bit(Alignment));
+        void* pMemory = AllocateBlock(Size, Alignment);
         TracyCAllocS(pMemory, Size, GAllocCallstackDepth.load(Atomic::MemoryOrderRelaxed));
         return pMemory;
     }
@@ -280,8 +132,7 @@ namespace Lumina
     void Memory::FreeUntracked(void* Memory)
     {
         TracyCFreeS(Memory, GAllocCallstackDepth.load(Atomic::MemoryOrderRelaxed));
-        FMalloc& Allocator = EnsureAllocator();
-        Allocator.Free(Memory);
+        FreeBlock(Memory);
     }
 
     void* Memory::Realloc(void* Memory, size_t NewSize, size_t Alignment)
@@ -291,14 +142,16 @@ namespace Lumina
         {
             TracyCFreeS(Memory, CallstackDepth);
         }
-        FMalloc& Allocator = EnsureAllocator();
-        void* pMemory = Allocator.Realloc(Memory, NewSize, Align<size_t>(Alignment, 16));
+    #if LUMINA_MEMORY_TRACKING
+        const uint64 Tag = ::Lumina::Memory::Hooks::BeginRealloc(Memory);
+    #endif
+        void* pMemory = ReallocateBlock(Memory, NewSize, Alignment);
         if (pMemory != nullptr)
         {
             TracyCAllocS(pMemory, NewSize, CallstackDepth);
         }
     #if LUMINA_MEMORY_TRACKING
-        ::Lumina::Memory::Hooks::OnRealloc(Memory, pMemory, NewSize);
+        ::Lumina::Memory::Hooks::EndRealloc(Tag, Memory, pMemory, NewSize);
     #endif
         return pMemory;
     }
@@ -308,13 +161,13 @@ namespace Lumina
     #if LUMINA_DEBUG_ALLOCATOR
         return DebugAllocator::GetAllocationSize(Memory);
     #else
-        return (Memory != nullptr) ? rpmalloc_usable_size(Memory) : 0;
+        return GetHeap().GetAllocationSize(Memory);
     #endif
     }
 
     bool Memory::TryExpandInPlace(void* Memory, size_t NewSize)
     {
-        if (Memory == nullptr || GetAllocationSize(Memory) < NewSize)
+        if (Memory == nullptr || !TryExpandBlock(Memory, NewSize))
         {
             return false;
         }
@@ -323,7 +176,7 @@ namespace Lumina
         TracyCFreeS(Memory, CallstackDepth);
         TracyCAllocS(Memory, NewSize, CallstackDepth);
     #if LUMINA_MEMORY_TRACKING
-        ::Lumina::Memory::Hooks::OnRealloc(Memory, Memory, NewSize);
+        ::Lumina::Memory::Hooks::EndRealloc(::Lumina::Memory::Hooks::BeginRealloc(Memory), Memory, Memory, NewSize);
     #endif
         return true;
     }
@@ -334,8 +187,7 @@ namespace Lumina
     #if LUMINA_MEMORY_TRACKING
         ::Lumina::Memory::Hooks::OnFree(Memory);
     #endif
-        FMalloc& Allocator = EnsureAllocator();
-        Allocator.Free(Memory);
+        FreeBlock(Memory);
         Memory = nullptr;
     }
 
@@ -375,6 +227,16 @@ namespace Lumina
             return VirtualAlloc(Address, Bytes, MEM_COMMIT, PAGE_READWRITE) != nullptr;
         #else
             return mprotect(Address, Bytes, PROT_READ | PROT_WRITE) == 0;
+        #endif
+        }
+
+        void VirtualDecommit(void* Address, size_t Bytes)
+        {
+        #if defined(LE_PLATFORM_WINDOWS)
+            VirtualFree(Address, Bytes, MEM_DECOMMIT);
+        #else
+            // Left writable, since a protection change per range would run into the limit on mappings.
+            madvise(Address, Bytes, MADV_DONTNEED);
         #endif
         }
 

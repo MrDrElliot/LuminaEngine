@@ -67,7 +67,7 @@ TEST_F(MCPDataTableToolsTest, AddCopiesFromAnEarlyRowAfterTheRowArrayGrows)
 {
     RowAction(R"("Name":"Origin","Value":{"BaseValue":11,"DerivedValue":22})");
 
-    // Past rpmalloc's large-class limit a relocation frees memory the allocator unmaps outright.
+    // Large enough that the rows get a block of their own, which moves when it can no longer grow in place.
     Table->Rows.Reserve(65536);
     while (Table->Rows.Num() < Table->Rows.Max())
     {

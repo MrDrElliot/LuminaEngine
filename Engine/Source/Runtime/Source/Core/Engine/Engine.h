@@ -127,9 +127,6 @@ namespace Lumina
         // The cap this frame paces to, where 0 means uncapped.
         RUNTIME_API int32 GetMaxFrameRate() const;
 
-        // A torn-down world leaves the allocator caching its memory, so it is handed back once the next level has settled.
-        RUNTIME_API void ScheduleCacheTrim() { CacheTrimCountdown = kCacheTrimDelayFrames; }
-
         /** Queues world travel; swap runs at next FrameStart. Prefers PIE Game world; preserves editor proxy on PIE exit. */
         RUNTIME_API void Travel(FStringView WorldPath, CWorld* FromWorld = nullptr);
 
@@ -191,6 +188,9 @@ namespace Lumina
         // Runs every queued travel, open and connect, at FrameStart.
         RUNTIME_API void ProcessPendingTravel();
 
+        // Gives the OS back memory that nothing has needed for a while, a little per frame.
+        void TrimUnusedHeap();
+
     protected:
 
         FUpdateContext          UpdateContext;
@@ -233,11 +233,8 @@ namespace Lumina
         FConditionVariable      FrameWakeCondition;
         bool                    bFrameWakeRequested = false;
 
-        static constexpr uint32 kCacheTrimDelayFrames = 120;
-        static constexpr size_t kGameThreadTrimSpansPerFrame = 8;
-        uint32                  CacheTrimCountdown = 0;
-        // Caps a trim request at the game thread's cache size when it arrived, so refills during play cannot keep it trimming.
-        size_t                  GameThreadTrimSpansLeft = 0;
+        double                  NextHeapTrimTime = 0.0;
+        size_t                  HeapTrimBytesLeft = 0;
 
 
         #if USING(WITH_DEV_UI)

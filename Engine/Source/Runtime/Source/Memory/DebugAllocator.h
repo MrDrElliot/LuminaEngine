@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/FunctionRef.h"
 #include "Platform/GenericPlatform.h"
 #include "Platform/Platform.h"
 
@@ -9,7 +10,7 @@
 
 #if LUMINA_DEBUG_ALLOCATOR
 
-// A slow, checking replacement for rpmalloc behind every Memory:: allocation, built only with -DebugAllocator=on.
+// A slow, checking replacement for the heap behind every Memory:: allocation, built only with -DebugAllocator=on.
 namespace Lumina::Memory::DebugAllocator
 {
     enum class EError : uint8
@@ -62,6 +63,10 @@ namespace Lumina::Memory::DebugAllocator
 
     RUNTIME_API void* Allocate(size_t Size, size_t Alignment);
     RUNTIME_API void* Reallocate(void* Memory, size_t NewSize, size_t Alignment);
+    // The same eight bytes per block that FPagedHeap keeps for its owner.
+    RUNTIME_API uint64 ExchangeTag(const void* Memory, uint64 Tag);
+    RUNTIME_API void VisitTags(TFunctionRef<uint64(uint64)> Visit);
+
     RUNTIME_API void Free(void* Memory);
 
     // Exactly what was asked for, so a caller using the slack another allocator would have given is an overrun here.

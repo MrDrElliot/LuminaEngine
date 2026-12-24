@@ -18,7 +18,6 @@ public class $EDITORMODULE : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "Tracy",
         });
     }

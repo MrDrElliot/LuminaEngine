@@ -20,7 +20,6 @@ public class MinimalHost : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "Runtime",
-            "RPMalloc",
         });
     }
 }

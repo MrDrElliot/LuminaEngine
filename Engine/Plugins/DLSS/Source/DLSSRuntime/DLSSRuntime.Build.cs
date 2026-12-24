@@ -17,7 +17,6 @@ public class DLSSRuntime : LuminaModuleRules
 
         PrivateDependencyModuleNames.AddRange(new[]
         {
-            "RPMalloc",
             "DLSS",
             "Vulkan",
         });

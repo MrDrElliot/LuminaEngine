@@ -19,7 +19,6 @@ public class NsightPerfEditor : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "NsightPerf",
             "Vulkan",
         });

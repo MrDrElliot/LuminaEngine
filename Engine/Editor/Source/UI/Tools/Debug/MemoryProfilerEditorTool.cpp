@@ -31,7 +31,7 @@ namespace Lumina
         constexpr ImVec4 kTrackedSeries(0.40f, 1.0f, 0.60f, 1.0f);
         constexpr ImVec4 kRetainedSeries(0.85f, 0.72f, 0.45f, 1.0f);
         constexpr ImVec4 kCachedSeries(0.70f, 0.62f, 0.42f, 1.0f);
-        constexpr ImVec4 kMappedSeries(0.66f, 0.78f, 0.95f, 1.0f);
+        constexpr ImVec4 kHeapSeries(0.66f, 0.78f, 0.95f, 1.0f);
         constexpr ImVec4 kExternalSeries(0.90f, 0.55f, 0.55f, 1.0f);
         constexpr ImVec4 kCRTHeapSeries(0.95f, 0.65f, 0.35f, 1.0f);
 
@@ -47,13 +47,12 @@ namespace Lumina
         {
             size_t Process;
             size_t Tracked;
-            size_t Mapped;
-            size_t Committed;
+            Memory::FHeapStats Heap;
             size_t Retained;
             size_t External;
         };
 
-        // Retained and External use committed bytes because mapped also counts address space rpmalloc has decommitted.
+        // Retained and External use committed bytes because the reserved figure also counts address space with nothing behind it.
         FCPUMemorySample SampleCPUMemory()
         {
             FCPUMemorySample S;
@@ -63,10 +62,9 @@ namespace Lumina
 #else
             S.Tracked   = 0;
 #endif
-            S.Mapped    = Memory::GetCurrentMappedMemory();
-            S.Committed = Memory::GetCommittedMemory();
-            S.Retained  = (S.Committed > S.Tracked) ? (S.Committed - S.Tracked) : 0;
-            S.External  = (S.Process > S.Committed) ? (S.Process - S.Committed) : 0;
+            S.Heap      = Memory::GetHeapStats();
+            S.Retained  = (S.Heap.CommittedBytes > S.Tracked) ? (S.Heap.CommittedBytes - S.Tracked) : 0;
+            S.External  = (S.Process > S.Heap.CommittedBytes) ? (S.Process - S.Heap.CommittedBytes) : 0;
             return S;
         }
 
@@ -303,9 +301,9 @@ namespace Lumina
             "and read Top Call Sites for the exact line.");
         DrawHelpTextRow("Memory the tracker can't see",
             "The category tracker only sees Memory::Malloc, so anything a foreign DLL allocates from "
-            "the CRT heap (Slang, the GPU driver, basisu) or the driver takes straight from "
+            "the CRT heap (Slang, the GPU driver) or the driver takes straight from "
             "VirtualAlloc is invisible to it. Hit Scan under Address Space to split that bucket into "
-            "rpmalloc / NT-CRT heap / unattributed, then run BuildScripts/MemoryTrace.ps1 in the mode "
+            "engine heap / NT-CRT heap / unattributed, then run BuildScripts/MemoryTrace.ps1 in the mode "
             "matching whichever is largest to get call stacks.");
         DrawHelpTextRow("Cost",
             "CPU category tracking is always on in Debug/Development and compiled out in Shipping. "
@@ -331,7 +329,7 @@ namespace Lumina
         const float ToMB = 1.0f / float(Constants::kMiB);
         const FCPUMemorySample CPU = SampleCPUMemory();
         PushHistorySample(HistRSS, (float)CPU.Process * ToMB, kHistorySamples);
-        PushHistorySample(HistMapped, (float)CPU.Mapped * ToMB, kHistorySamples);
+        PushHistorySample(HistCommitted, (float)CPU.Heap.CommittedBytes * ToMB, kHistorySamples);
         PushHistorySample(HistExternal, (float)CPU.External * ToMB, kHistorySamples);
         PushHistorySample(HistVRAM, (float)GPUStats.TotalUsage * ToMB, kHistorySamples);
 #if LUMINA_MEMORY_TRACKING
@@ -410,8 +408,8 @@ namespace Lumina
             ImGui::SameLine();
             ImGui::TextColored(kExternalSeries, "  %s external", *ImGuiX::FormatSize(CPU.External));
             ImGuiX::TextTooltip("tracked = ledger live bytes\n"
-                                "retained = rpmalloc committed - tracked (caches + fragmentation; freed, not returned to OS)\n"
-                                "external = RSS - rpmalloc committed (GPU driver host memory, CRT malloc, code/stacks)");
+                                "retained = heap committed - tracked (caches + fragmentation; freed, not returned to OS)\n"
+                                "external = RSS - heap committed (GPU driver host memory, CRT malloc, code/stacks)");
         }
         ImGui::EndChild();
 
@@ -822,13 +820,12 @@ namespace Lumina
     void FMemoryProfilerEditorTool::DrawCPUComposition()
     {
         const FCPUMemorySample CPU = SampleCPUMemory();
-        const size_t Cached = Memory::GetCachedMemory();
 
         ImGui::Spacing();
         ImGui::TextColored(EditorColors::SectionHeader(), "Composition  " LE_ICON_INFORMATION);
-        ImGuiX::TextTooltip("Where Process RSS lives. If 'retained' climbs, it's allocation churn -- rpmalloc "
-                            "holding freed/fragmented spans (rank Top Call Sites by Total Allocs to find it). "
-                            "If 'external' climbs, it's outside rpmalloc: GPU driver host memory or the CRT allocator.");
+        ImGuiX::TextTooltip("Where Process RSS lives. If 'retained' climbs, it's allocation churn, the heap "
+                            "holding freed or fragmented pages (rank Top Call Sites by Total Allocs to find it). "
+                            "If 'external' climbs, it's outside the engine heap: GPU driver host memory or the CRT allocator.");
         ImGui::Spacing();
 
         auto Row = [](const char* Label, size_t Bytes, const ImVec4& Color, const char* Note)
@@ -844,26 +841,21 @@ namespace Lumina
         };
 
         Row("Process RSS", CPU.Process, EditorColors::TextPrimary(), "total resident");
-        Row("rpmalloc mapped", CPU.Mapped, kMappedSeries, "allocator's address space, decommitted spans included");
-        Row("rpmalloc committed", CPU.Committed, kMappedSeries, "allocator's RAM footprint");
+        Row("heap reserved", CPU.Heap.ReservedBytes, kHeapSeries, "address space the heap has handed out, backed or not");
+        Row("heap committed", CPU.Heap.CommittedBytes, kHeapSeries, "the heap's RAM footprint");
         Row("tracked live", CPU.Tracked, kTrackedSeries, "category ledger");
         Row("retained", CPU.Retained, kRetainedSeries, "committed - tracked, caches + fragmentation");
-        Row("of which cached", Cached, kCachedSeries, "rpmalloc global span cache");
+        Row("of which free", CPU.Heap.RetainedBytes, kCachedSeries, "whole pages kept for reuse, trimmed when nothing needs them for a while");
+        Row("of which cached", CPU.Heap.ThreadCachedBytes, kCachedSeries, "free blocks and pages held by threads");
         Row("external", CPU.External, kExternalSeries, "RSS - committed, driver / CRT / code+stacks");
-
-        if (CPU.Mapped == 0)
-        {
-            ImGui::TextColored(EditorColors::Warning(),
-                LE_ICON_ALERT " rpmalloc statistics are zero -- build with ENABLE_STATISTICS (Debug/Development).");
-        }
 
         ImGui::Spacing();
         const float Spacing = ImGui::GetStyle().ItemSpacing.x;
         const float HalfW = (ImGui::GetContentRegionAvail().x - Spacing) * 0.5f;
 
-        ImGui::BeginChild("##MappedTL", ImVec2(HalfW, 150), false);
-        ImGui::TextColored(kMappedSeries, "rpmalloc mapped (address space)");
-        DrawTimeline("##MappedPlot", HistMapped, kMappedSeries, 110.0f);
+        ImGui::BeginChild("##CommittedTL", ImVec2(HalfW, 150), false);
+        ImGui::TextColored(kHeapSeries, "heap committed");
+        DrawTimeline("##CommittedPlot", HistCommitted, kHeapSeries, 110.0f);
         ImGui::EndChild();
 
         ImGui::SameLine();
@@ -940,19 +932,19 @@ namespace Lumina
         Row("reserved", AddressSpace.Reserved, EditorColors::TextMuted(), "address space only, costs no RAM");
 
         // Whichever is largest tells you which trace to run, see BuildScripts/MemoryTrace.ps1.
-        const uint64 Rpmalloc = Memory::GetCommittedMemory();
-        const uint64 Heap     = AddressSpace.bHeapWalkValid ? AddressSpace.HeapCommitted : 0;
-        const uint64 Accounted = Rpmalloc + Heap;
+        const uint64 EngineHeap = Memory::GetHeapStats().CommittedBytes;
+        const uint64 Heap       = AddressSpace.bHeapWalkValid ? AddressSpace.HeapCommitted : 0;
+        const uint64 Accounted  = EngineHeap + Heap;
         const uint64 Unattributed = AddressSpace.PrivateCommitted > Accounted
                                   ? AddressSpace.PrivateCommitted - Accounted : 0;
 
         ImGui::Spacing();
         ImGui::TextDisabled("Private commit, by owner");
-        Row("rpmalloc", Rpmalloc, kMappedSeries, "engine allocator (the category table below)");
+        Row("engine heap", EngineHeap, kHeapSeries, "every Memory:: allocation (the category table below)");
 
         if (AddressSpace.bHeapWalkValid)
         {
-            Row("NT / CRT heap", Heap, kCRTHeapSeries, "foreign DLLs: Slang, GPU driver, basisu, ucrtbase");
+            Row("NT / CRT heap", Heap, kCRTHeapSeries, "foreign DLLs: Slang, GPU driver, ucrtbase");
             ImGui::TextDisabled("%14s of that live, %s block overhead",
                 *ImGuiX::FormatSize((size_t)AddressSpace.HeapAllocated),
                 *ImGuiX::FormatSize((size_t)AddressSpace.HeapOverhead));
@@ -1543,7 +1535,6 @@ namespace Lumina
 
         const FCPUMemorySample CPU = SampleCPUMemory();
         const size_t Untracked = (CPU.Process > CPU.Tracked) ? (CPU.Process - CPU.Tracked) : 0;
-        const size_t Cached    = Memory::GetCachedMemory();
 
         R += "# Lumina Engine - Memory Report\n\n";
         R += "Captured from the in-editor Memory tool. Sizes show human-readable form with exact\n";
@@ -1567,11 +1558,12 @@ namespace Lumina
         // CPU
         R += "## CPU memory\n";
         AppendFormat(R, "- Process RSS:     {}\n", *SizeBoth(CPU.Process));
-        AppendFormat(R, "- rpmalloc mapped: {} (allocator's address space, decommitted spans included)\n", *SizeBoth(CPU.Mapped));
-        AppendFormat(R, "- rpmalloc committed: {} (allocator's RAM footprint)\n", *SizeBoth(CPU.Committed));
+        AppendFormat(R, "- Heap reserved:   {} (address space the heap has handed out, backed or not)\n", *SizeBoth(CPU.Heap.ReservedBytes));
+        AppendFormat(R, "- Heap committed:  {} (the heap's RAM footprint)\n", *SizeBoth(CPU.Heap.CommittedBytes));
         AppendFormat(R, "- Tracked:         {} (category ledger, live)\n", *SizeBoth(CPU.Tracked));
-        AppendFormat(R, "- Retained:        {} (committed - tracked: rpmalloc caches + fragmentation, freed but not returned to OS)\n", *SizeBoth(CPU.Retained));
-        AppendFormat(R, "- ...cached:       {} (rpmalloc global span cache)\n", *SizeBoth(Cached));
+        AppendFormat(R, "- Retained:        {} (committed - tracked: caches + fragmentation, freed but not returned to OS)\n", *SizeBoth(CPU.Retained));
+        AppendFormat(R, "- ...free:         {} (whole pages kept for reuse)\n", *SizeBoth(CPU.Heap.RetainedBytes));
+        AppendFormat(R, "- ...cached:       {} (free blocks and pages held by threads)\n", *SizeBoth(CPU.Heap.ThreadCachedBytes));
         AppendFormat(R, "- External:        {} (RSS - committed: GPU driver host memory, CRT malloc, code + stacks)\n", *SizeBoth(CPU.External));
         AppendFormat(R, "- Untracked:       {} (RSS - tracked; = retained + external)\n\n", *SizeBoth(Untracked));
 
@@ -1579,12 +1571,12 @@ namespace Lumina
         R += "## Address space (OS scan)\n";
         if (!bAddressSpaceValid)
         {
-            R += "- Not scanned. Run 'Scan' on the CPU tab to attribute memory outside rpmalloc.\n\n";
+            R += "- Not scanned. Run 'Scan' on the CPU tab to attribute memory outside the engine heap.\n\n";
         }
         else
         {
             const uint64 Heap = AddressSpace.bHeapWalkValid ? AddressSpace.HeapCommitted : 0;
-            const uint64 Accounted = CPU.Committed + Heap;
+            const uint64 Accounted = CPU.Heap.CommittedBytes + Heap;
             const uint64 Unattributed = AddressSpace.PrivateCommitted > Accounted
                                       ? AddressSpace.PrivateCommitted - Accounted : 0;
 
@@ -1593,10 +1585,10 @@ namespace Lumina
             AppendFormat(R, "- Mapped commit:   {} (file mappings, shared sections)\n", *SizeBoth(AddressSpace.MappedCommitted));
             AppendFormat(R, "- Reserved:        {} (address space only, no RAM)\n", *SizeBoth(AddressSpace.Reserved));
             R += "\n  Private commit by owner:\n";
-            AppendFormat(R, "  - rpmalloc:      {} (engine allocator; see category table)\n", *SizeBoth(CPU.Committed));
+            AppendFormat(R, "  - Engine heap:   {} (every Memory:: allocation; see category table)\n", *SizeBoth(CPU.Heap.CommittedBytes));
             if (AddressSpace.bHeapWalkValid)
             {
-                AppendFormat(R, "  - NT/CRT heap:   {} committed, {} live in {} heaps (foreign DLLs: Slang, GPU driver, basisu, ucrtbase)\n",
+                AppendFormat(R, "  - NT/CRT heap:   {} committed, {} live in {} heaps (foreign DLLs: Slang, GPU driver, ucrtbase)\n",
                     *SizeBoth(AddressSpace.HeapCommitted), *SizeBoth(AddressSpace.HeapAllocated), AddressSpace.HeapCount);
             }
             else

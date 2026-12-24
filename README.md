@@ -181,7 +181,7 @@ offline rendering or paint-over.
 ### Performance
 
 - Work-stealing fork-join job system built on C++20 coroutines
-- Custom memory allocators built on RPMalloc
+- A thread-caching general purpose heap of its own, plus frame, scratch and pool allocators
 - Built-in profiling through Tracy integration
 
 ### C# Scripting
@@ -434,7 +434,7 @@ build without regenerating anything.
 | `DevUI` | The in-game ImGui overlay and console | Editor, and Game outside Shipping |
 | `HotPatch` | Patchable images for runtime code reloading | Debug + Development; **off** in Shipping |
 | `ForceInlineHint` | Whether `LUMINA_FORCEINLINE_HINT` forces inlining | Forced except in Debug; `"off"` leaves it to the optimizer |
-| `DebugAllocator` | A slow checking allocator in place of rpmalloc, for heap corruption | **off** |
+| `DebugAllocator` | A slow checking allocator in place of the engine heap, for heap corruption | **off** |
 
 `"off"` is a true strip: e.g. `Tracy = "off"` drops the Tracy library from the
 build entirely and turns every profiling macro into a no-op, and
@@ -579,7 +579,6 @@ Listed alphabetically.
 | Recast & Detour | Navigation mesh generation and pathfinding |
 | RenderDoc | Graphics debugger integration for frame capture and analysis |
 | RmlUi | Retained HTML/CSS-style UI for game interfaces |
-| RPMalloc | Lock-free, thread-caching memory allocator |
 | Slang | Modern shader language and compiler with SPIR-V / HLSL output |
 | stb_image | Single-header image loading library |
 | TinyObjLoader | Lightweight OBJ parser with MTL material support |

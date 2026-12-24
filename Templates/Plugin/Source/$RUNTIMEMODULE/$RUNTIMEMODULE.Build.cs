@@ -17,7 +17,6 @@ public class $RUNTIMEMODULE : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "Tracy",
         });
     }

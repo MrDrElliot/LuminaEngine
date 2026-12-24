@@ -15,7 +15,7 @@ namespace Lumina
         { T::bIsStateless } -> std::convertible_to<bool>;
     };
 
-    /** rpmalloc through Memory::Malloc, so allocations stay pool-coherent across DLL boundaries. */
+    /** The engine heap through Memory::Malloc, so a block may be freed by a module other than the one that made it. */
     struct FHeapAllocator
     {
         using SizeType = int32;

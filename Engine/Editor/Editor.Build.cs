@@ -33,7 +33,6 @@ public class Editor : LuminaModuleRules
         PrivateDependencyModuleNames.AddRange(new[]
         {
             "ImGui",
-            "RPMalloc",
             "FreeType",
 
             // Model format parsers for the glTF importer and the texture cooker.

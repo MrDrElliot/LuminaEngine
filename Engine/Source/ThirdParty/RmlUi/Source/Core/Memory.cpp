@@ -76,6 +76,6 @@ namespace Detail {
 } // namespace Rml
 
 // Unity builds put later files in this same translation unit, where the macros above would rebind
-// their free() to rpmalloc while leaving realloc() on the CRT.
+// their free() to the engine heap while leaving realloc() on the CRT.
 #undef malloc
 #undef free
