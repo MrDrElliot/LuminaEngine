@@ -4,8 +4,10 @@
 #include <filesystem>
 
 #include "ImGuiTestHarness.h"
+#include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Core/Object/ObjectCore.h"
 #include "Platform/Time/PlatformTime.h"
+#include "Scripting/EntityScript.h"
 #include "Settings/EditorSettings.h"
 #include "UI/Tools/FSceneEditorTool.h"
 #include "UI/Tools/OutlinerState.h"
@@ -77,10 +79,10 @@ namespace
             Refresh();
         }
 
-        void LayOutRows()
+        int32 LayOutRows()
         {
             Refresh();
-            OutlinerListView.GetDisplayedRows(OutlinerContext);
+            return OutlinerListView.GetDisplayedRows(OutlinerContext).Num();
         }
 
         bool HasAllMatchRows() const { return EntityFilterState.NumWithRows == EntityFilterState.Found.Num(); }
@@ -280,6 +282,109 @@ TEST_F(SceneOutliner, SearchTermsNarrowByComponentTagAndState)
     Tool.FilterComponent("SPointLightComponent");
     EXPECT_EQ(Tool.Rows(), FString("Lamp Torch"));
     EXPECT_TRUE(Registry.IsValid(Axe));
+}
+
+TEST_F(SceneOutliner, SearchLeavesOutWhatAMinusMatches)
+{
+    const ECS::FEntity Lamp = Spawn("Lamp");
+    const ECS::FEntity Torch = Spawn("Torch");
+    const ECS::FEntity Orc = Spawn("Orc");
+    Spawn("Half-Orc");
+    Registry.Emplace<SPointLightComponent>(Lamp);
+    Registry.Emplace<SPointLightComponent>(Torch);
+    Registry.Emplace<SDisabledTag>(Torch);
+    ECS::Utils::SetEntityTag(Registry, Orc, "Enemy");
+
+    Tool.Search("-c:light");
+    EXPECT_EQ(Tool.Rows(), FString("Half-Orc Orc"));
+    Tool.Search("c:light -is:disabled");
+    EXPECT_EQ(Tool.Rows(), FString("Lamp"));
+    Tool.Search("orc -tag:enemy -is:disabled");
+    EXPECT_EQ(Tool.Rows(), FString("Half-Orc"));
+    Tool.Search("-orc -torch");
+    EXPECT_EQ(Tool.Rows(), FString("Lamp"));
+
+    // Inside a word it is part of the name.
+    Tool.Search("half-orc");
+    EXPECT_EQ(Tool.Rows(), FString("Half-Orc"));
+
+    // Matching nothing leaves nothing out, and half a term does nothing yet.
+    for (const char* Text : { "-tag:nobody", "-", "-c:" })
+    {
+        Tool.Search(Text);
+        EXPECT_EQ(Tool.Rows(), FString("Half-Orc Lamp Orc Torch")) << Text;
+    }
+}
+
+TEST_F(SceneOutliner, SearchTakesEitherSideOfAnOr)
+{
+    const ECS::FEntity Lamp = Spawn("Lamp");
+    const ECS::FEntity Torch = Spawn("Torch");
+    const ECS::FEntity Orc = Spawn("Orc");
+    Spawn("Door");
+    Registry.Emplace<SPointLightComponent>(Lamp);
+    Registry.Emplace<SPointLightComponent>(Torch);
+    ECS::Utils::SetEntityTag(Registry, Orc, "Enemy");
+
+    for (const char* Text : { "lamp | tag:enemy", "lamp|tag:enemy", "lamp OR tag:enemy" })
+    {
+        Tool.Search(Text);
+        EXPECT_EQ(Tool.Rows(), FString("Lamp Orc")) << Text;
+    }
+
+    // A space binds tighter than an or.
+    Tool.Search("torch c:light | orc -tag:enemy | door");
+    EXPECT_EQ(Tool.Rows(), FString("Door Torch"));
+
+    // One side still being typed must not bring in everything.
+    for (const char* Text : { "lamp |", "| lamp", "lamp | c:", "lamp OR", "lamp || -" })
+    {
+        Tool.Search(Text);
+        EXPECT_EQ(Tool.Rows(), FString("Lamp")) << Text;
+    }
+
+    // Lowercase, it is only text to look for.
+    Tool.Search("or");
+    EXPECT_EQ(Tool.Rows(), FString("Door Orc Torch"));
+
+    // The filter popup narrows every side.
+    Tool.FilterComponent("SPointLightComponent");
+    Tool.Search("lamp | door");
+    EXPECT_EQ(Tool.Rows(), FString("Lamp"));
+}
+
+TEST_F(SceneOutliner, SearchFindsPrefabsScriptsAndTheSelection)
+{
+    const ECS::FEntity Placed = Spawn("Placed");
+    const ECS::FEntity Scripted = Spawn("Scripted");
+    const ECS::FEntity Picked = Spawn("Picked");
+    Registry.Emplace<SPrefabInstanceComponent>(Placed);
+    Registry.Emplace<SEntityScriptComponent>(Scripted);
+    Tool.AddSelectedEntity(Picked);
+
+    Tool.Search("is:prefab");
+    EXPECT_EQ(Tool.Rows(), FString("Placed"));
+    Tool.Search("is:script");
+    EXPECT_EQ(Tool.Rows(), FString("Scripted"));
+    Tool.Search("is:selected | is:script");
+    EXPECT_EQ(Tool.Rows(), FString("Picked Scripted"));
+    Tool.Search("-is:selected -is:script");
+    EXPECT_EQ(Tool.Rows(), FString("Placed"));
+}
+
+TEST_F(SceneOutliner, FoldersMatchOnlyByWhatIsAskedFor)
+{
+    const ECS::FEntity Crate = Spawn("Crate");
+    Spawn("Lamp");
+    Tool.MoveEntitiesToFolder({ Crate }, Tool.CreateSceneFolder("Props", 0));
+    Tool.CreateSceneFolder("Lights", 0);
+
+    Tool.Search("props | lamp");
+    EXPECT_EQ(Tool.Rows(), FString("Props Lamp"));
+    Tool.Search("-lamp");
+    EXPECT_EQ(Tool.Rows(), FString("Props >Crate")) << "a folder is not a match for lacking a word";
+    Tool.Search("-crate");
+    EXPECT_EQ(Tool.Rows(), FString("Lamp"));
 }
 
 TEST_F(SceneOutliner, OpenRowsAreRememberedPerEntity)
@@ -571,6 +676,19 @@ TEST_F(SceneOutlinerPanel, F2RenamesTheSelectedRowAndNotTheHoveredOne)
     Frames(2);
     Press(ImGuiKey_Escape);
     EXPECT_EQ(Registry.Get<SNameComponent>(A).Name, FName("Zed"));
+}
+
+TEST_F(SceneOutlinerPanel, TypingInTheBoxSearches)
+{
+    const ECS::FEntity House = Spawn("House");
+    Registry.Emplace<SPointLightComponent>(Spawn("Lamp", House));
+    Spawn("Chair", House);
+    Spawn("Tree");
+    Frames(2);
+    Click(ImVec2(300.0f, ImGui::GetFrameHeight() * 0.5f));
+    ImGui::GetIO().AddInputCharactersUTF8("c:light | tree -house");
+    Frames(FramesPastADoubleClick);
+    EXPECT_EQ(Tool.Rows(), FString("House >Lamp Tree"));
 }
 
 TEST_F(SceneOutlinerPanel, ArrowKeysWalkOpenAndCloseTheTree)

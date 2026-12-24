@@ -8,7 +8,7 @@
 
 namespace Lumina
 {
-    // What the outliner is asked to show, where every term has to hold.
+    // What the outliner is asked to show, as alternatives in each of which every term has to hold.
     class EDITOR_API FOutlinerQuery
     {
     public:
@@ -18,9 +18,9 @@ namespace Lumina
         // RequiredComponents are struct names, as the filter popup lists them.
         explicit FOutlinerQuery(FStringView Text, const TVector<FName>& RequiredComponents = {});
 
-        NODISCARD bool IsEmpty() const { return Words.IsEmpty() && Terms.IsEmpty(); }
+        NODISCARD bool IsEmpty() const { return Alternatives.IsEmpty(); }
 
-        // A folder has nothing but a name, so any other term rules it out.
+        // A folder has nothing but a name, and matches only by something the text asks for.
         NODISCARD bool MatchesFolder(FStringView Name) const;
 
         // The named entities that pass, out of those IsListed accepts. It runs on worker threads.
@@ -30,6 +30,7 @@ namespace Lumina
 
         enum class ETermKind : uint8
         {
+            Name,
             Component,
             ExactComponent,
             Tag,
@@ -38,14 +39,14 @@ namespace Lumina
 
         struct FTerm
         {
-            ETermKind   Kind = ETermKind::Component;
+            ETermKind   Kind = ETermKind::Name;
+            bool        bExcluded = false;
             FString     Value;
         };
 
         // Holding any one of these storages satisfies Term.
         static TVector<const ECS::FSparseSet*> FindStorages(const ECS::FRegistry& Registry, const FTerm& Term);
 
-        FString         Words;
-        TVector<FTerm>  Terms;
+        TVector<TVector<FTerm>> Alternatives;
     };
 }

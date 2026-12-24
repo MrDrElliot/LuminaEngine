@@ -48,48 +48,79 @@ namespace Lumina
             { "is:",        ETermKind::State },
         };
 
+        TVector<FTerm> Terms;
+        const auto EndAlternative = [this, &Terms]
+        {
+            // Nothing on one side of an "or" is one still being typed, which must not match everything.
+            if (!Terms.IsEmpty())
+            {
+                Alternatives.Add(Move(Terms));
+                Terms.Reset();
+            }
+        };
+
         while (!Text.IsEmpty())
         {
-            const int32 Space = Text.Find(' ');
-            const FStringView Word = Space == Constants::kIndexNone ? Text : Text.Mid(0, Space);
-            Text = Space == Constants::kIndexNone ? FStringView() : Text.Mid(Space + 1);
+            const int32 End = Text.FindFirstOf(FStringView(" |"));
+            const bool bLast = End == Constants::kIndexNone;
+            FStringView Word = bLast ? Text : Text.Mid(0, End);
+            const bool bIsOr = Word == FStringView("OR");
+            const bool bEndsAlternative = bIsOr || (!bLast && Text[End] == '|');
+            Text = bLast ? FStringView() : Text.Mid(End + 1);
 
-            const FPrefix* Prefix = nullptr;
-            for (const FPrefix& Candidate : Prefixes)
+            if (!bIsOr)
             {
-                if (OutlinerQueryInternal::StartsWithIgnoreCase(Word, Candidate.Text))
+                FTerm Term;
+                Term.bExcluded = !Word.IsEmpty() && Word[0] == '-';
+                Word = Word.Mid(Term.bExcluded ? 1 : 0);
+                for (const FPrefix& Prefix : Prefixes)
                 {
-                    Prefix = &Candidate;
-                    break;
+                    if (OutlinerQueryInternal::StartsWithIgnoreCase(Word, Prefix.Text))
+                    {
+                        Term.Kind = Prefix.Kind;
+                        Word = Word.Mid(Prefix.Text.Len());
+                        break;
+                    }
                 }
-            }
 
-            if (Prefix == nullptr)
-            {
+                // A prefix or a minus still being typed after filters nothing yet.
                 if (!Word.IsEmpty())
                 {
-                    Words += Words.IsEmpty() ? "" : " ";
-                    Words.Append(Word.GetData(), Word.Len());
+                    Term.Value = FString(Word);
+                    Terms.Add(Move(Term));
                 }
-                continue;
             }
 
-            // A prefix still being typed after filters nothing yet.
-            if (const FStringView Value = Word.Mid(Prefix->Text.Len()); !Value.IsEmpty())
+            if (bEndsAlternative)
             {
-                Terms.Add(FTerm{ Prefix->Kind, FString(Value) });
+                EndAlternative();
             }
         }
+        EndAlternative();
 
-        for (const FName& Component : RequiredComponents)
+        if (Alternatives.IsEmpty() && !RequiredComponents.IsEmpty())
         {
-            Terms.Add(FTerm{ ETermKind::ExactComponent, FString(*Component) });
+            Alternatives.Emplace();
+        }
+        for (TVector<FTerm>& Alternative : Alternatives)
+        {
+            for (const FName& Component : RequiredComponents)
+            {
+                Alternative.Add(FTerm{ ETermKind::ExactComponent, false, FString(*Component) });
+            }
         }
     }
 
     bool FOutlinerQuery::MatchesFolder(FStringView Name) const
     {
-        return Terms.IsEmpty() && ImGuiX::PassSearchFilter(Words.View(), Name);
+        return Algo::AnyOf(Alternatives, [Name](const TVector<FTerm>& Terms)
+        {
+            const auto Holds = [Name](const FTerm& Term)
+            {
+                return (Term.Kind == ETermKind::Name && ImGuiX::PassSearchFilter(Term.Value.View(), Name)) != Term.bExcluded;
+            };
+            return Algo::AllOf(Terms, Holds) && Algo::AnyOf(Terms, [](const FTerm& Term) { return !Term.bExcluded; });
+        });
     }
 
     TVector<const ECS::FSparseSet*> FOutlinerQuery::FindStorages(const ECS::FRegistry& Registry, const FTerm& Term)
@@ -169,10 +200,19 @@ namespace Lumina
             return Matches;
         }
 
-        TVector<TVector<const ECS::FSparseSet*>> StoragesPerTerm;
-        for (const FTerm& Term : Terms)
+        struct FTest
         {
-            StoragesPerTerm.Add(FindStorages(Registry, Term));
+            const FTerm*                    Term = nullptr;
+            TVector<const ECS::FSparseSet*> Storages;
+        };
+        TVector<TVector<FTest>> TestsPerAlternative;
+        for (const TVector<FTerm>& Terms : Alternatives)
+        {
+            TVector<FTest>& Tests = TestsPerAlternative[TestsPerAlternative.Emplace()];
+            for (const FTerm& Term : Terms)
+            {
+                Tests.Add(FTest{ &Term, Term.Kind == ETermKind::Name ? TVector<const ECS::FSparseSet*>() : FindStorages(Registry, Term) });
+            }
         }
 
         TVector<ECS::FEntity> Candidates;
@@ -188,14 +228,15 @@ namespace Lumina
             {
                 return false;
             }
-            for (const TVector<const ECS::FSparseSet*>& Storages : StoragesPerTerm)
+
+            const auto Holds = [&](const FTest& Test)
             {
-                if (!Algo::AnyOf(Storages, [Entity](const ECS::FSparseSet* Storage) { return Storage->Contains(Entity); }))
-                {
-                    return false;
-                }
-            }
-            return Words.IsEmpty() || ImGuiX::PassSearchFilter(Words.View(), *static_cast<const SNameComponent*>(Named->GetRaw(Entity))->Name);
+                const bool bFound = Test.Term->Kind == ETermKind::Name
+                    ? ImGuiX::PassSearchFilter(Test.Term->Value.View(), *static_cast<const SNameComponent*>(Named->GetRaw(Entity))->Name)
+                    : Algo::AnyOf(Test.Storages, [Entity](const ECS::FSparseSet* Storage) { return Storage->Contains(Entity); });
+                return bFound != Test.Term->bExcluded;
+            };
+            return Algo::AnyOf(TestsPerAlternative, [&Holds](const TVector<FTest>& Tests) { return Algo::AllOf(Tests, Holds); });
         };
 
         constexpr uint32 MinPerWorker = 1024;

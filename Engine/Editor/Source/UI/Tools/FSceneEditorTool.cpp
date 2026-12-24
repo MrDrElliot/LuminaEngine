@@ -4551,7 +4551,8 @@ namespace Lumina
                 DrawList->AddText(TextPos, EditorColors::U32(EditorColors::TextMuted()), LE_ICON_FILE_SEARCH " Search entities...");
             }
             ImGui::SetItemTooltip("Finds names holding every word, in the whole scene.\n"
-                "c:Light  has a component\ntag:Enemy  has a tag\nis:disabled  also hidden, prefab, script or selected");
+                "c:Light  has a component\ntag:Enemy  has a tag\nis:disabled  also hidden, prefab, script or selected\n"
+                "-c:Light  leaves out what matches\ncrate | c:Light  finds either, as OR does");
 
             ImGui::SameLine();
 
