@@ -18,6 +18,7 @@
 #include "WorldTestAccess.h"
 
 #include <thread>
+#include "Platform/Time/PlatformTime.h"
 #include "World/Entity/TransformUtils.h"
 
 using namespace Lumina;
@@ -69,12 +70,14 @@ namespace
         // Collision patches cook on workers, so the terrain is solid before anything stands on it.
         void SettleCollision()
         {
+            PlatformTime::FStopwatch Waited;
             // A few frames first, since an edit waits for one unchanged frame before its patches start cooking.
-            for (int32 Attempt = 0; Attempt < 4000 && (Attempt < 3 || Collision->HasPendingBuilds()); ++Attempt)
+            for (int32 Attempt = 0; Attempt < 3 || (Collision->HasPendingBuilds() && Waited.ElapsedSeconds() < 10.0); ++Attempt)
             {
                 Frame(1.0 / 60.0);
                 std::this_thread::yield();
             }
+            EXPECT_FALSE(Collision->HasPendingBuilds()) << "terrain collision never finished cooking";
             Frame(1.0 / 60.0);
         }
 
@@ -449,7 +452,7 @@ TEST(CharacterTerrain, MovedTerrainKeepsItsCollisionUnderTheDrawnSurface)
     // The editor moving the terrain entity, which used to put the body at the entity origin and lose the half-tile shift.
     W.Origin = FVector3(20.0f, 3.0f, -10.0f);
     W.Registry().Get<STransformComponent>(TerrainEntity).SetLocation(W.Origin);
-    for (int32 i = 0; i < 10; ++i) { W.Frame(kDt); }
+    W.SettleCollision();
 
     const ECS::FEntity Character = W.SpawnCharacter(FVector3(30.0f, W.RenderedHeight(30.0f, 0.0f) + 3.0f, 0.0f));
     for (int32 i = 0; i < 60; ++i) { W.Frame(kDt); }
