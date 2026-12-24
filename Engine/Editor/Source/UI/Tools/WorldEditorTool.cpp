@@ -681,7 +681,7 @@ namespace Lumina
 
         DrawWorldGrid();
 
-        if (World != nullptr && !bGameViewMode)
+        if (World != nullptr && World->GetDebugDraw(ESceneOverlay::Editor) != nullptr)
         {
             EntityScripts::DebugDraw(World->GetEntityRegistry());
         }
@@ -756,7 +756,7 @@ namespace Lumina
 
         constexpr size_t kMaxIndividualSelectionBoxes = 256;
 
-        if (!bGameViewMode && static_cast<size_t>(SelectedEntities.Num()) <= kMaxIndividualSelectionBoxes)
+        if (World->GetDebugDraw(ESceneOverlay::Editor) != nullptr && static_cast<size_t>(SelectedEntities.Num()) <= kMaxIndividualSelectionBoxes)
         {
             for (ECS::FEntity Entity : SelectedEntities)
             {
@@ -823,17 +823,21 @@ namespace Lumina
 
     void FWorldEditorTool::ToggleGameViewMode()
     {
-        SetGameViewMode(!bGameViewMode);
+        EditHoveredView([](SSceneViewSettings& View) { View.Overlays ^= ESceneOverlay::Editor; });
     }
 
     void FWorldEditorTool::SetGameViewMode(bool bEnabled)
     {
-        // The renderer leaves the grid, icons, outline and editor debug marks out of the main view alone, so editor views beside it keep them.
-        bGameViewMode = bEnabled;
-        if (World != nullptr && World->GetRenderer() != nullptr)
+        if (World != nullptr)
         {
-            World->GetRenderSettings().bHideEditorOverlays = bGameViewMode;
+            World->GetRenderSettings().MainView.SetOverlay(ESceneOverlay::Editor, !bEnabled);
         }
+    }
+
+    bool FWorldEditorTool::IsGameView() const
+    {
+        const SWorldRenderSettings* Settings = World.IsValid() ? World->FindRenderSettings() : nullptr;
+        return Settings != nullptr && !Settings->MainView.Shows(ESceneOverlay::Editor);
     }
 
     void FWorldEditorTool::RegisterEditorActions()
@@ -843,11 +847,11 @@ namespace Lumina
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
         auto Hovered = [this]() { return ViewportPanel.bHovered && !EditorCamera.HasMouse(); };
 
-        RegisterAction({"Toggle Game View", "View", "Hide editor overlays so the viewport shows what a runtime camera would",
+        RegisterAction({"Toggle Game View", "View", "Hide the editor marks in the view under the cursor, so it shows what a runtime camera would",
             FInputChord{ImGuiKey_G}, [this]
             {
                 ToggleGameViewMode();
-            }, Hovered});
+            }, [this] { return ViewportPanel.IsAnyViewHovered() && !EditorCamera.HasMouse() && !ViewportPanel.bPaneLooking; }});
 
         RegisterAction({"Frame All", "View", "Frame the camera on every entity in the world",
             FInputChord{ImGuiKey_Home}, [this]
@@ -996,7 +1000,7 @@ namespace Lumina
         const FVector3 DesiredVelocity = ClampLength((Pull.Target - Pull.AttachPoint) * ApproachGain, MaxGrabSpeed);
         const FVector3 Acceleration    = ClampLength((DesiredVelocity - Pull.GetAttachVelocity()) * VelocityGain, MaxGrabAcceleration);
         Scene->AddForceAtTarget(SimulationGrab.GetTarget(), Acceleration * Pull.Body.Mass, Pull.AttachPoint);
-        Pull.Draw(World->GetEditorDebugInterface());
+        Pull.Draw(World->GetDebugInterface(ESceneOverlay::Editor));
     }
 
     const TVector<FEditorAction>* FWorldEditorTool::GetModeActions() const
@@ -1524,7 +1528,7 @@ namespace Lumina
         DrawGameFocusIndicator(ViewportSize);
 
         // It needs only the world's net state, so it draws before the editor-only gizmo gate below.
-        if (!HasEditorCameraControl() || bGameViewMode)
+        if (!HasEditorCameraControl() || IsGameView())
         {
             // Only this view's own, since a pane may be dragging while the main view plays.
             if (Gizmo.IsDragging())
@@ -1908,12 +1912,6 @@ namespace Lumina
     void FWorldEditorTool::DrawViewModeExtraItems()
     {
         ImGui::MenuItem("Draw Entity Debug Info", nullptr, &bDrawEntityDebugInfo);
-
-        // The bool overload would flip the flag without saving and restoring grid and billboard state.
-        if (ImGui::MenuItem("Game View", "G", bGameViewMode))
-        {
-            ToggleGameViewMode();
-        }
     }
 
     void FWorldEditorTool::DrawAddComponentMenu(ECS::FEntity Entity)
@@ -2879,11 +2877,8 @@ namespace Lumina
             }
 
             // Game view hides the overlays that make selecting a live entity usable.
-            Play.Ejected.bRestoreGameView = bGameViewMode;
-            if (bGameViewMode)
-            {
-                ToggleGameViewMode();
-            }
+            Play.Ejected.bRestoreGameView = IsGameView();
+            SetGameViewMode(false);
 
             if (InputViewport)
             {
@@ -2912,9 +2907,9 @@ namespace Lumina
             }
             EditorEntity = ECS::NullEntity;
 
-            if (Play.Ejected.bRestoreGameView && !bGameViewMode)
+            if (Play.Ejected.bRestoreGameView)
             {
-                ToggleGameViewMode();
+                SetGameViewMode(true);
             }
 
             // Before focus returns, so the game gets back the cursor it had rather than whatever the flycam left.
@@ -3506,7 +3501,6 @@ namespace Lumina
             }
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
-            SetGameViewMode(false);
 
             Play.SourceWorld = nullptr;
 

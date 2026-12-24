@@ -992,8 +992,7 @@ namespace Lumina
     // Its own pass, because SceneDebugView only owns the deferred lane's pixels and velocity covers the sky as well.
     void FDefaultSceneRenderer::VelocityDebugPass(RHI::FCmdListH CL)
     {
-        if (RenderFrame == nullptr ||
-            RenderFrame->SceneGlobalData.CullData.DebugMode != (uint32)ERenderSceneDebugFlags::Velocity)
+        if (CurrentView->Settings.Mode != ESceneViewMode::Velocity)
         {
             return;
         }
@@ -1397,21 +1396,11 @@ namespace Lumina
             && GetNamedImage(ENamedImage::TemporalHistoryB).IsValid();
     }
 
-    bool FDefaultSceneRenderer::IsVelocityDebugActive() const
-    {
-        #if !defined(LE_SHIPPING)
-        return RenderFrame != nullptr
-            && RenderFrame->SceneGlobalData.CullData.DebugMode == (uint32)ERenderSceneDebugFlags::Velocity;
-        #else
-        return false;
-        #endif
-    }
-
     // The debug view is the only way to see whether motion vectors are sane, so it must not need T2x on.
     bool FDefaultSceneRenderer::IsVelocityWanted() const
     {
         return IsSMAAT2xEnabled() || (CurrentView != nullptr && IsTemporalUpscalerFor(*CurrentView))
-            || (CurrentView != nullptr && CurrentView->bIsPrimary && IsVelocityDebugActive());
+            || (CurrentView != nullptr && CurrentView->Settings.Mode == ESceneViewMode::Velocity);
     }
 
     FVector4 FDefaultSceneRenderer::GetSMAASubsampleIndices() const

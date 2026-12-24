@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "SceneRendererInternal.h"
 #include "World/Entity/Components/VisibilityComponent.h"
+#include "World/Entity/Systems/DebugDrawSystem.h"
 #include "World/Entity/TransformUtils.h"
 
 namespace Lumina
@@ -65,14 +66,15 @@ namespace Lumina
             Data.FarPlane                     = View.GetFar();
             Data.NearPlane                    = View.GetNear();
             Data.CullData.Frustum             = AsGPU(View.GetFrustum());
+            Data.CullData.DebugMode           = (uint32)ESceneViewMode::Lit;
             // No resolve runs here, so a varying phase would just boil the view's screen-space noise.
             Data.TemporalPhase                = 0u;
         }
 
         #if !defined(LE_SHIPPING)
-        // Scripts and agents have no viewport menu, so this forces a debug view mode by its ERenderSceneDebugFlags value.
+        // Scripts and agents have no viewport menu, so this forces a view mode by its ESceneViewMode value.
         TConsoleVar<int32> CVarDebugViewOverride("r.DebugViewOverride", -1,
-            "Forces the scene debug view to this ERenderSceneDebugFlags value in every view; -1 leaves each viewport's own.");
+            "Forces this ESceneViewMode value in every viewport; -1 leaves each viewport's own.");
         #endif
     }
 
@@ -87,6 +89,7 @@ namespace Lumina
         FFrameData& Frame = *ExtractFrame;
 
         RefreshFrameSettings();
+        RefreshViewSettings();
 
         // Before anything reads the primary size, and only on a frame that will also render.
         ApplyPendingPrimarySize();
@@ -151,6 +154,7 @@ namespace Lumina
             FSceneView& View = SceneViews[Capture.SceneViewIndex];
             const FViewVolume RenderView = Frame.Origin.ToRender(Capture.ViewVolume);
             AimGlobalsAtView(Capture.SceneGlobalData, Frame.SceneGlobalData, RenderView, View.Size);
+            Capture.SceneGlobalData.CullData.DebugMode = (uint32)View.Settings.Mode;
 
             // Reprojects through this view's own last camera, while a pooled view served other captures in between.
             const FMatrix4 ViewProjection = RenderView.GetProjectionMatrix() * RenderView.GetViewMatrix();
@@ -172,8 +176,13 @@ namespace Lumina
 
         Frame.Lighting.AtlasTiles = ShadowAtlas.GetAllocatedTiles();
 
-        DebugDraw.Snapshot(Frame.SceneGlobalData.DeltaTime, Frame.Primitives.DebugDraw);
-        EditorDebugDraw.Snapshot(Frame.SceneGlobalData.DeltaTime, Frame.Primitives.EditorDebugDraw);
+        for (int32 Index = 0; Index < kNumSceneOverlays; ++Index)
+        {
+            if (DebugSinks[Index] != nullptr)
+            {
+                DebugSinks[Index]->Snapshot(Frame.SceneGlobalData.DeltaTime, Frame.Primitives.DebugDraw[Index]);
+            }
+        }
         ExtractDebugText(Frame);
 
         // After every task, since it also expires escaped pointers; sound because no world simulates while extract runs, so no write lands between the epoch reads and here.
@@ -362,13 +371,44 @@ namespace Lumina
         Frame.Views.CameraLODView.LODErrorScale        /= DrawPressureLODDivisor.load(std::memory_order_relaxed);
         SceneGlobalData.CullData.CameraLODOriginAndFlags = FVector4(RenderView.GetViewPosition(), Frame.Views.CameraLODView.ViewOriginAndFlags.w);
         SceneGlobalData.CullData.CameraLODErrorScale     = FrameSettings.bUseLODs ? Frame.Views.CameraLODView.LODErrorScale : 0.0f;
-        SceneGlobalData.CullData.DebugMode              = (uint32)FrameSettings.Flags;
-        #if !defined(LE_SHIPPING)
-        if (const int32 Override = CVarDebugViewOverride.GetValue(); Override >= 0)
+        SceneGlobalData.CullData.DebugMode              = (uint32)SceneViews[0].Settings.Mode;
+    }
+
+    void FDefaultSceneRenderer::RefreshViewSettings()
+    {
+        ShownOverlays = ESceneOverlay::None;
+        for (FSceneView& View : SceneViews)
         {
-            SceneGlobalData.CullData.DebugMode = (uint32)Override;
+            const SSceneViewSettings* Own = View.bIsPrimary ? &FrameSettings.MainView
+                                          : View.bEnabled && View.PendingSettings.IsSet() ? &*View.PendingSettings : nullptr;
+            if (Own == nullptr)
+            {
+                View.Settings = SSceneViewSettings::Plain();
+                continue;
+            }
+
+            View.Settings = *Own;
+            View.Settings.Overlays |= DebugDraw::GetForcedOverlays();
+            #if !defined(LE_SHIPPING)
+            if (const int32 Override = SceneRendererExtractInternal::CVarDebugViewOverride.GetValue(); Override >= 0)
+            {
+                View.Settings.Mode = (ESceneViewMode)Override;
+            }
+            #endif
+            if (!View.bIsPrimary && IsMainViewOnly(View.Settings.Mode))
+            {
+                View.Settings.Mode = ESceneViewMode::Lit;
+            }
+            ShownOverlays |= View.Settings.Overlays;
         }
-        #endif
+
+        for (int32 Index = 0; Index < kNumSceneOverlays; ++Index)
+        {
+            if (DebugSinks[Index] == nullptr && EnumHasAnyFlags(ShownOverlays, (ESceneOverlay)(1u << Index)))
+            {
+                DebugSinks[Index] = MakeUnique<FDebugDrawRenderer>();
+            }
+        }
     }
 
     // A frame or two at startup is normal; a default material that never compiled never recovers.
@@ -708,10 +748,16 @@ namespace Lumina
             {0,4},{1,5},{2,6},{3,7},
         };
 
+        FDebugDrawRenderer* Lines = GetDebugDraw(ESceneOverlay::Editor);
+        if (Lines == nullptr)
+        {
+            return;
+        }
+
         const FVector4 Color(1.0f, 0.55f, 0.1f, 1.0f);
         for (const auto& E : kEdges)
         {
-            DebugDraw.Line(Corner[E[0]], Corner[E[1]], Color, FDebugDrawRenderer::XRay);
+            Lines->Line(Corner[E[0]], Corner[E[1]], Color, FDebugDrawRenderer::XRay);
         }
     }
 
@@ -974,8 +1020,10 @@ namespace Lumina
     {
         FFrameData& Frame = *ExtractFrame;
 
-        Frame.Primitives.DebugDraw.Reset();
-        Frame.Primitives.EditorDebugDraw.Reset();
+        for (FDebugDrawRenderer::FFrame& Drawn : Frame.Primitives.DebugDraw)
+        {
+            Drawn.Reset();
+        }
         Frame.Views.CullViews.Reset();
         Frame.Views.CaptureViews.Reset();
         Frame.Views.CaptureLODViews.Reset();

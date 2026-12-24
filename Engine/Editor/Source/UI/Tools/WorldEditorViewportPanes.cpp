@@ -11,6 +11,7 @@
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "ViewModeMenu.h"
 #include "World/World.h"
 #include "World/ExternalEntities/ExternalEntities.h"
 #include "World/Entity/Components/CameraComponent.h"
@@ -149,6 +150,25 @@ namespace Lumina
             return bPressed;
         }
 
+        // Opens the view's own menu, and names the mode it is in when that is not the lit scene.
+        bool DrawPaneViewButton(SViewportPaneSettings& Pane, CWorld* World)
+        {
+            const bool bLit = Pane.View.Mode == ESceneViewMode::Lit;
+            const FFixedString Label = FormatAs<FFixedString>("{}{}{}###PaneView", LE_ICON_EYE, bLit ? "" : " ", bLit ? "" : ViewModeMenu::GetModeLabel(Pane.View.Mode));
+            if (TooltipButton(*Label, "What this view shows"))
+            {
+                ImGui::OpenPopup("##PaneViewPopup");
+            }
+
+            bool bChanged = false;
+            if (ImGui::BeginPopup("##PaneViewPopup"))
+            {
+                bChanged = ViewModeMenu::Draw(Pane.View, World, { .bMainView = false, .bOffersGameView = Pane.Kind != EViewportPaneKind::Game });
+                ImGui::EndPopup();
+            }
+            return bChanged;
+        }
+
         bool IsOrthoPane(EViewportPaneKind Kind)
         {
             return Kind == EViewportPaneKind::Top || Kind == EViewportPaneKind::Front || Kind == EViewportPaneKind::Side;
@@ -198,6 +218,24 @@ namespace Lumina
     void FWorldEditorTool::OnViewportLayoutEdited()
     {
         Global::GConfig->SaveSettings(CWorldEditorSettings::StaticClass());
+    }
+
+    void FWorldEditorTool::EditHoveredView(TFunctionRef<void(SSceneViewSettings&)> Edit)
+    {
+        SViewportPaneSettings* Pane = FindPaneSettings(GetViewportLayout(), ViewportPanel.HoveredPane);
+        if (Pane == nullptr)
+        {
+            FSceneEditorTool::EditHoveredView(Edit);
+            return;
+        }
+
+        Edit(Pane->View);
+        // A game camera's view has no editor marks to hide, so a later change of kind finds them on.
+        if (Pane->Kind == EViewportPaneKind::Game)
+        {
+            Pane->View.SetOverlay(ESceneOverlay::Editor, true);
+        }
+        OnViewportLayoutEdited();
     }
 
     void FWorldEditorTool::SyncViewportPanes(SViewportLayoutSettings& Layout)
@@ -481,58 +519,6 @@ namespace Lumina
         return WorldEditorToolInternal::ResolveSelectionRootForViewportPick(World->GetEntityRegistry(), Hit);
     }
 
-    void FWorldEditorTool::DrawViewportPaneSelection(const FViewVolume& View, const ImVec2& Origin, const ImVec2& Size) const
-    {
-        ImDrawList* DrawList = ImGui::GetWindowDrawList();
-        const ImU32 Color = EditorColors::U32(EditorColors::Accent());
-        const FVector2 ViewSize(Size.x, Size.y);
-
-        auto Project = [&](const FVector3& Point, ImVec2& Out)
-        {
-            FVector2 Screen;
-            float Depth = 0.0f;
-            if (!View.WorldToScreen(Point, ViewSize, Screen, Depth))
-            {
-                return false;
-            }
-            Out = ImVec2(Origin.x + Screen.x, Origin.y + Screen.y);
-            return true;
-        };
-
-        World->GetEntityRegistry().View<FSelectedInEditorComponent>().ForEach([&](ECS::FEntity Entity)
-        {
-            SAABB Bounds;
-            if (!PaneEntityBounds(*World, Entity, Bounds))
-            {
-                ImVec2 Center;
-                if (Project(World->GetEntityTransform(Entity).GetLocation(), Center))
-                {
-                    DrawList->AddCircle(Center, 6.0f, Color, 0, 2.0f);
-                }
-                return;
-            }
-
-            ImVec2 Corners[8];
-            bool bVisible[8];
-            for (int32 Corner = 0; Corner < 8; ++Corner)
-            {
-                const FVector3 Point((Corner & 1) ? Bounds.Max.x : Bounds.Min.x, (Corner & 2) ? Bounds.Max.y : Bounds.Min.y, (Corner & 4) ? Bounds.Max.z : Bounds.Min.z);
-                bVisible[Corner] = Project(Point, Corners[Corner]);
-            }
-            for (int32 A = 0; A < 8; ++A)
-            {
-                for (int32 Bit = 1; Bit < 8; Bit <<= 1)
-                {
-                    const int32 B = A | Bit;
-                    if (B != A && bVisible[A] && bVisible[B])
-                    {
-                        DrawList->AddLine(Corners[A], Corners[B], Color, 1.5f);
-                    }
-                }
-            }
-        });
-    }
-
     ImVec2 FWorldEditorTool::DrawViewportPaneHeader(SViewportLayoutSettings& Layout, int32 Slot, const ImVec2& Origin)
     {
         const float Scale = ImGuiX::GetUIScale();
@@ -546,6 +532,9 @@ namespace Lumina
         const bool bPoppedOut = Settings.bPoppedOut;
         ImGui::SetNextItemWidth(ImGui::CalcTextSize("Game Camera").x + ImGui::GetFrameHeight() * 2.0f);
         bool bEdited = DrawPaneKindCombo("##PaneKind", Settings.Kind);
+
+        ImGui::SameLine();
+        bEdited |= DrawPaneViewButton(Settings, World.Get());
 
         ImGui::SameLine();
         bEdited |= DrawPopOutButton(Layout, Settings);
@@ -596,7 +585,7 @@ namespace Lumina
 
     void FWorldEditorTool::DrawViewportPanel(const FUpdateContext& UpdateContext)
     {
-        ViewportPanel.bPaneHovered = false;
+        ViewportPanel.HoveredPane  = 0;
         ViewportPanel.bPaneLooking = false;
 
         SViewportLayoutSettings& Layout = GetViewportLayout();
@@ -801,12 +790,15 @@ namespace Lumina
         Pane.DrawnFrame = ImGui::GetFrameCount();
         const EViewportPaneKind Kind = Settings->Kind;
 
+        SSceneViewSettings Shown = Settings->View;
+        Shown.SetOverlay(ESceneOverlay::Editor, Kind != EViewportPaneKind::Game && Shown.Shows(ESceneOverlay::Editor));
+
         const ImVec2 Origin = ImGui::GetCursorScreenPos();
         const ImVec2 Avail  = ImGui::GetContentRegionAvail();
         const ImVec2 Size(Math::Max(Avail.x, 16.0f), Math::Max(Avail.y, 16.0f));
         // A window of its own also counts as hovered over its title bar, which is for moving it.
         const bool bHovered = ImGui::IsWindowHovered() && ImGui::IsMouseHoveringRect(Origin, ImVec2(Origin.x + Size.x, Origin.y + Size.y));
-        ViewportPanel.bPaneHovered = ViewportPanel.bPaneHovered || bHovered;
+        ViewportPanel.HoveredPane = bHovered ? Slot : ViewportPanel.HoveredPane;
 
         if (!Pane.bPlaced)
         {
@@ -847,7 +839,7 @@ namespace Lumina
                 Pane.CaptureWorld    = World.Get();
                 Pane.CaptureSize     = CaptureSize;
             }
-            if (Pane.CaptureHandle > 0 && !Renderer->SetCaptureView(Pane.CaptureHandle, View, true, Kind != EViewportPaneKind::Game))
+            if (Pane.CaptureHandle > 0 && !Renderer->SetCaptureView(Pane.CaptureHandle, View, true, &Shown, Kind != EViewportPaneKind::Game))
             {
                 Pane.CaptureHandle = -1;
             }
@@ -867,13 +859,10 @@ namespace Lumina
                 EditorColors::U32(EditorColors::TextMuted()), Message);
         }
 
-        // The main view's game view toggle is about that view, and play turns it on, so editor views ignore it.
-        const bool bEditable = bHasView && Kind != EViewportPaneKind::Game;
+        const bool bEditable = bHasView && Shown.Shows(ESceneOverlay::Editor);
         bool bGizmoOwnsMouse = false;
         if (bEditable)
         {
-            DrawViewportPaneSelection(View, Origin, Size);
-
             const ECS::FEntity Pivot = GetLastSelectedEntity();
             FVisualizerView GizmoView;
             GizmoView.SetFromVolume(View, Origin, Size);
@@ -967,12 +956,30 @@ namespace Lumina
             }
         }
 
+        else if (Pane.Gizmo.IsDragging())
+        {
+            EndGizmoDrag();
+        }
+
+        if (bHasView)
+        {
+            FVisualizerView LabelView;
+            LabelView.SetFromVolume(View, Origin, Size);
+            DrawSkeletonNameLabels(LabelView, Shown);
+        }
+
         if (Pane.bLooking)
         {
             ImGui::SetMouseCursor(ImGuiMouseCursor_None);
         }
 
         Pane.HeaderMax = DrawViewportPaneHeader(Layout, Slot, Origin);
+
+        // The renderer measures its corner text in the image's pixels rather than the pane's.
+        if (IRenderScene* PaneRenderer = GetViewportPaneRenderer(Pane))
+        {
+            PaneRenderer->SetDebugTextTopInset(Math::Max(Pane.HeaderMax.y - Origin.y, 0.0f) * float(Pane.CaptureSize.y) / Size.y, Pane.CaptureHandle);
+        }
     }
 
     void FWorldEditorTool::DrawViewportLayoutButton(float ButtonSize)

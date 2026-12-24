@@ -37,6 +37,7 @@
 #include "UI/InfoTable.h"
 #include "UI/RmlUiBridge.h"
 #include "UI/Tools/EditorAssetDropHandlers.h"
+#include "UI/Tools/ViewModeMenu.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
 #include "World/Entity/Components/CameraComponent.h"
@@ -54,8 +55,7 @@
 
 namespace Lumina::EditorToolInternal
 {
-    TConsoleVar<bool>  CVarDrawSkeletons    ("Editor.Debug.Skeletons",        false, "Draw the bone hierarchy for every skeletal mesh in the editor viewport.");
-    TConsoleVar<bool>  CVarSkeletonNames    ("Editor.Debug.SkeletonNames",    false, "Label bones with their names (requires Editor.Debug.Skeletons).");
+    TConsoleVar<bool>  CVarSkeletonNames    ("Editor.Debug.SkeletonNames",    false, "Label bones with their names in views that show skeletons.");
     TConsoleVar<bool>  CVarSkeletonAxes     ("Editor.Debug.SkeletonAxes",     false, "Draw a per-bone local X/Y/Z axis triad.");
     TConsoleVar<bool>  CVarSkeletonXRay     ("Editor.Debug.SkeletonXRay",     true,  "Draw bones without depth testing so they show through the mesh.");
     TConsoleVar<float> CVarSkeletonNameDist ("Editor.Debug.SkeletonNameDist", 10.0f, "Max camera distance (meters) at which bone names are drawn.");
@@ -220,11 +220,10 @@ namespace Lumina
             InputViewport->GetContext().SetInputMode(EInputMode::Game);
             FInputViewportRegistry::Get().Register(InputViewport.get());
 
-            RegisterAction({"Draw NavMesh", "View", "Toggle the navmesh debug overlay (View Mode > Navigation)",
-                FInputChord{ImGuiKey_P}, []
+            RegisterAction({"Draw NavMesh", "View", "Toggle the navmesh in the view under the cursor",
+                FInputChord{ImGuiKey_P}, [this]
                 {
-                    FConsoleRegistry& Console = FConsoleRegistry::Get();
-                    Console.SetAs("Nav.DrawDebug", !Console.GetAs<bool>("Nav.DrawDebug"));
+                    EditHoveredView([](SSceneViewSettings& View) { ViewModeMenu::ToggleOverlay(View, ESceneOverlay::Navigation); });
                 }});
         }
 
@@ -299,7 +298,7 @@ namespace Lumina
 
     void FEditorTool::DrawSkeletonDebug()
     {
-        if (World == nullptr || !EditorToolInternal::CVarDrawSkeletons.GetValue())
+        if (World == nullptr || World->GetDebugDraw(ESceneOverlay::Skeletons) == nullptr)
         {
             return;
         }
@@ -310,40 +309,21 @@ namespace Lumina
         Options.JointDistance  = EditorToolInternal::CVarSkeletonJointDist.GetValue();
         Options.ShapeDistance  = EditorToolInternal::CVarSkeletonShapeDist.GetValue();
 
-        SkeletonDebugDraw::DrawWorldSkeletons(World.Get(), World->GetEditorDebugInterface(), Options);
+        SkeletonDebugDraw::DrawWorldSkeletons(World.Get(), Options);
     }
 
-    void FEditorTool::DrawSkeletonNameLabels(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
+    void FEditorTool::DrawSkeletonNameLabels(const FVisualizerView& View, const SSceneViewSettings& Shown) const
     {
-        if (World == nullptr || !EditorToolInternal::CVarDrawSkeletons.GetValue() || !EditorToolInternal::CVarSkeletonNames.GetValue())
+        if (World == nullptr || !Shown.Shows(ESceneOverlay::Skeletons) || !EditorToolInternal::CVarSkeletonNames.GetValue())
         {
             return;
         }
-
-        SCameraComponent* Camera = World->GetCamera()->GetActiveCamera();
-        if (Camera == nullptr)
-        {
-            return;
-        }
-
-        // The same convention the world editor uses, flipping projection Y then mapping to panel pixels.
-        FMatrix4 Proj = Camera->GetProjectionMatrix();
-        Proj[1][1] *= -1.0f;
-        const FMatrix4 ViewProj = Proj * Camera->GetViewMatrix();
-        const FVector3 CameraPos = FVector3(Math::Inverse(Camera->GetViewMatrix())[3]);
-
-        const float MaxDist = EditorToolInternal::CVarSkeletonNameDist.GetValue();
 
         TVector<SkeletonDebugDraw::FBoneLabel> Labels;
-        SkeletonDebugDraw::GatherWorldBoneLabels(World.Get(), CameraPos, MaxDist, Labels);
-        if (Labels.IsEmpty())
-        {
-            return;
-        }
-
+        SkeletonDebugDraw::GatherWorldBoneLabels(World.Get(), View.CameraLocation, EditorToolInternal::CVarSkeletonNameDist.GetValue(), Labels);
         for (const SkeletonDebugDraw::FBoneLabel& Label : Labels)
         {
-            DrawViewportLabel(ViewProj, ViewportOrigin, ViewportSize, Label.WorldPosition, *Label.Name, IM_COL32(255, 168, 56, 255));
+            DrawViewportLabel(View.ViewProjection, View.Origin, View.Size, Label.WorldPosition, *Label.Name, IM_COL32(255, 168, 56, 255));
         }
     }
 
@@ -378,6 +358,18 @@ namespace Lumina
 
     void FEditorTool::DrawSkeletonDebugMenuItems()
     {
+        SSceneViewSettings& MainView = World->GetRenderSettings().MainView;
+        if (ImGui::MenuItem(LE_ICON_BONE " Show Skeleton", nullptr, MainView.Shows(ESceneOverlay::Skeletons)))
+        {
+            ViewModeMenu::ToggleOverlay(MainView, ESceneOverlay::Skeletons);
+        }
+        ImGui::SetItemTooltip("Draw the bone hierarchy for skeletal meshes.");
+        ImGui::Separator();
+        DrawSkeletonOptionItems();
+    }
+
+    void FEditorTool::DrawSkeletonOptionItems()
+    {
         FConsoleRegistry& Console = FConsoleRegistry::Get();
 
         auto ToggleBool = [&](const char* Name, const char* Label, const char* Tooltip)
@@ -396,11 +388,7 @@ namespace Lumina
             }
         };
 
-        ToggleBool("Editor.Debug.Skeletons",     LE_ICON_BONE " Show Skeleton", "Draw the bone hierarchy for skeletal meshes.");
-        ImGui::Separator();
-
-        const bool bMaster = Console.TryGetAs<bool>("Editor.Debug.Skeletons") && Console.GetAs<bool>("Editor.Debug.Skeletons");
-        ImGui::BeginDisabled(!bMaster);
+        ImGui::BeginDisabled(World->GetDebugDraw(ESceneOverlay::Skeletons) == nullptr);
         ToggleBool("Editor.Debug.SkeletonNames", "Bone Names", "Label each bone with its name.");
         ToggleBool("Editor.Debug.SkeletonAxes",  "Bone Axes",  "Draw a per-bone local axis triad.");
         ToggleBool("Editor.Debug.SkeletonXRay",  "X-Ray",      "Draw bones through the mesh (no depth test).");
@@ -590,6 +578,12 @@ namespace Lumina
 
     void FEditorTool::RebindToWorld(CWorld* InWorld)
     {
+        // The main view keeps what it was showing, whichever world is behind it.
+        if (const SWorldRenderSettings* Shown = World.IsValid() && InWorld != nullptr ? World->FindRenderSettings() : nullptr)
+        {
+            InWorld->GetRenderSettings().MainView = Shown->MainView;
+        }
+
         World = InWorld;
         if (InputViewport)
         {
@@ -986,7 +980,12 @@ namespace Lumina
         DrawViewportOverlayElements(UpdateContext, ViewportTexture, ViewportSize);
 
         // Drawn after the overlay so labels sit on top, anchored at the viewport image's top-left.
-        DrawSkeletonNameLabels(WindowPosition, ViewportSize);
+        if (const SCameraComponent* Camera = HasWorld() ? World->GetCamera()->GetActiveCamera() : nullptr)
+        {
+            FVisualizerView View;
+            View.SetFromCamera(*Camera, WindowPosition, ViewportSize);
+            DrawSkeletonNameLabels(View, World->GetRenderSettings().MainView);
+        }
 
         Origin = ImGui::GetCursorStartPos();
 
@@ -1081,7 +1080,15 @@ namespace Lumina
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
         {
-            ImGui::SetTooltip("View Mode Options");
+            ImGui::SetTooltip("What this view shows");
+        }
+
+        // Named beside the button, so a view left in a debug mode explains itself.
+        if (const ESceneViewMode Mode = World->GetRenderSettings().MainView.Mode; Mode != ESceneViewMode::Lit)
+        {
+            ImGui::SameLine();
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(EditorColors::Accent(), "%s", ViewModeMenu::GetModeLabel(Mode));
         }
 
         if (ImGui::BeginPopup("ViewModePopup", ImGuiWindowFlags_NoMove))
@@ -1093,11 +1100,12 @@ namespace Lumina
 
     void FEditorTool::DrawViewModePopupContents()
     {
-        IRenderScene* RenderScene = HasWorld() ? World->GetRenderer() : nullptr;
+        SWorldRenderSettings& Settings = World->GetRenderSettings();
 
-        ImGui::Text("Visualizations");
-        ImGui::Separator();
+        ImGui::SeparatorText("This View");
+        ViewModeMenu::Draw(Settings.MainView, World.Get(), { .bMainView = true, .bOffersGameView = OffersGameView() });
 
+        ImGui::SeparatorText("Every View");
         if (ImGui::BeginMenu("Components"))
         {
             ImGui::Checkbox("Show All", &Visualizers.bVisible);
@@ -1131,251 +1139,103 @@ namespace Lumina
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Physics"))
+        if (ImGui::BeginMenu("Skeleton Options"))
         {
-            // This viewport's world only, so a prefab preview's toggle never shows up in the level or in Play.
-            Physics::IPhysicsScene* PhysicsScene = HasWorld() ? World->GetPhysicsScene() : nullptr;
-            bool bDrawCollision = PhysicsScene != nullptr && PhysicsScene->IsDebugDrawEnabled();
-            ImGui::BeginDisabled(PhysicsScene == nullptr);
-            if (ImGui::MenuItem("Toggle Collision", nullptr, &bDrawCollision))
-            {
-                PhysicsScene->SetDebugDrawEnabled(bDrawCollision);
-            }
-            ImGui::EndDisabled();
+            DrawSkeletonOptionItems();
             ImGui::EndMenu();
         }
 
-        if (ImGui::BeginMenu("Navigation"))
+        // These save with the world, so a change dirties its package.
+        bool bSavedSettingChanged = false;
+
+        // Each entry says what it costs to disable, so nobody leaves one off and reports a frame-rate bug.
+        if (ImGui::BeginMenu("Culling"))
         {
-            if (const bool* bValue = FConsoleRegistry::Get().TryGetAs<bool>("Nav.DrawDebug"))
+            static const char* const kNames[] =
             {
-                bool bProxy = *bValue;
-                if (ImGui::MenuItem("Draw NavMesh", "P", &bProxy))
-                {
-                    FConsoleRegistry::Get().SetAs("Nav.DrawDebug", bProxy);
-                }
-            }
-            ImGui::EndMenu();
-        }
-
-        if (FDebugDrawState* DrawState = World->GetEntityRegistry().Ctx().Find<FDebugDrawState>(); DrawState != nullptr && ImGui::BeginMenu("Networking"))
-        {
-            for (const FDebugDrawNetworkingView& View : kDebugDrawNetworkingViews)
+                "Frustum Cull",
+                "Cone Cull",
+                "Occlusion Cull (Instances)",
+                "Occlusion Cull (Meshlets, 2-phase)",
+                "CPU Instance Cull",
+                "Level of Detail",
+            };
+            static const char* const kTooltips[] =
             {
-                bool bOn = EnumHasAnyFlags(DrawState->Networking, View.View);
-                if (ImGui::MenuItem(View.Label, nullptr, &bOn))
-                {
-                    DrawState->Networking ^= View.View;
-                }
-            }
-            ImGui::EndMenu();
-        }
+                "Rejects instances and meshlets outside a view's frustum.\nOff: everything is submitted from every angle.",
+                "Rejects meshlets whose normal cone faces away from the view.\nOff: backfacing clusters are submitted. The only cull besides occlusion that removes PARTS of a mesh.",
+                "Whole instances hidden by last frame's depth pyramid are rejected outright. Single-phase and\nexact enough at this granularity: an object is hidden or it is not.\nOff: no instance-level occlusion culling.",
+                "Per-meshlet Hi-Z, resolved across two VisBuffer phases: the early pass defers what last frame's\npyramid hid, the pyramid is rebuilt from this frame's own depth, and the late pass re-tests exactly\nthose. There is no frame latency, so disoccluded meshlets still draw the same frame.\nOff: the frame collapses to a single geometry phase and meshlets are frustum-culled only.",
+                "Pre-upload reject of instances outside every contributing view, on the CPU.\nOff: the whole retained set is uploaded each frame.",
+                "Distance-based LOD selection.\nOff: always LOD 0, full detail.",
+            };
 
-        if (ImGui::BeginMenu(LE_ICON_BONE " Skeleton"))
-        {
-            DrawSkeletonDebugMenuItems();
-            ImGui::EndMenu();
-        }
-
-        // A tool whose world has no renderer keeps the debug-draw menus, which are CVar-backed.
-        if (RenderScene == nullptr)
-        {
-            DrawViewModeExtraItems();
-            return;
-        }
-
-        if (ImGui::BeginMenu("Rendering"))
-        {
-            SWorldRenderSettings& Settings = World->GetRenderSettings();
-
-            // The toggles save with the world, so a change dirties its package. The debug views do not.
-            bool bSavedSettingChanged = false;
-
-            if (ImGui::BeginMenu("View Mode"))
+            bool* const Toggles[] =
             {
-                struct FViewModeEntry { ERenderSceneDebugFlags Mode; const char* Label; };
+                &Settings.bFrustumCull,
+                &Settings.bConeCull,
+                &Settings.bOcclusionCull,
+                &Settings.bMeshletOcclusionCull,
+                &Settings.bCPUInstanceCull,
+                &Settings.bUseLODs,
+            };
+            static_assert(std::size(kNames) == std::size(kTooltips) && std::size(kNames) == std::size(Toggles), "Cull toggle names, tooltips and fields must pair up.");
 
-                static const FViewModeEntry Shading[] =
-                {
-                    { ERenderSceneDebugFlags::None,  "Lit"   },
-                    { ERenderSceneDebugFlags::Unlit, "Unlit" },
-                };
-                static const FViewModeEntry Buffers[] =
-                {
-                    { ERenderSceneDebugFlags::BaseColor,         "Base Color"        },
-                    { ERenderSceneDebugFlags::WorldNormal,       "World Normal"      },
-                    { ERenderSceneDebugFlags::ShadingNormal,     "Shading Normal"    },
-                    { ERenderSceneDebugFlags::Roughness,         "Roughness"         },
-                    { ERenderSceneDebugFlags::Metallic,          "Metallic"          },
-                    { ERenderSceneDebugFlags::AmbientOcclusion,  "Ambient Occlusion" },
-                    { ERenderSceneDebugFlags::Emissive,          "Emissive"          },
-                    { ERenderSceneDebugFlags::Specular,          "Specular"          },
-                    { ERenderSceneDebugFlags::SelfShadow,        "Self Shadow"       },
-                    { ERenderSceneDebugFlags::UV,                "UV"                },
-                    { ERenderSceneDebugFlags::Velocity,          "Velocity"          },
-                };
-                // Clearcoat borrows SelfShadow and Specular, so each view marks pixels with no stored value.
-                static const FViewModeEntry ShadingModels[] =
-                {
-                    { ERenderSceneDebugFlags::ShadingModel,       "Shading Model"       },
-                    { ERenderSceneDebugFlags::Clearcoat,          "Clearcoat"           },
-                    { ERenderSceneDebugFlags::ClearcoatRoughness, "Clearcoat Roughness" },
-                };
-                static const FViewModeEntry Geometry[] =
-                {
-                    { ERenderSceneDebugFlags::Meshlets,         "Meshlets"          },
-                    { ERenderSceneDebugFlags::MaterialID,       "Material ID"       },
-                    { ERenderSceneDebugFlags::TriangleID,       "Triangle ID"       },
-                    // Deferred opaque only, since the wire comes from the VisBuffer triangle terrain never enters.
-                    { ERenderSceneDebugFlags::WireframeOverlay, "Wireframe Overlay" },
-                    // Green is one triangle per 2x2 quad, red is one live lane in four.
-                    { ERenderSceneDebugFlags::QuadEfficiency,   "Quad Efficiency"   },
-                };
-                static const FViewModeEntry Lighting[] =
-                {
-                    { ERenderSceneDebugFlags::LightComplexity, "Light Complexity" },
-                    { ERenderSceneDebugFlags::ClusterGrid,     "Light Clusters"   },
-                    { ERenderSceneDebugFlags::ShadowLevels,    "Shadow Levels"    },
-                    { ERenderSceneDebugFlags::SunFarShadow,    "Sun Far Shadow"   },
-                    // Redraws every cached page while open, so each caster shows how it rasterizes rather than only the ones that moved.
-                    { ERenderSceneDebugFlags::ShadowRaster,    "Shadow Raster"    },
-                    { ERenderSceneDebugFlags::GTAO,            "GTAO"             },
-                    { ERenderSceneDebugFlags::BentNormal,      "Bent Normal"      },
-                    { ERenderSceneDebugFlags::DistanceFieldAO, "Distance Field AO" },
-                    { ERenderSceneDebugFlags::WorldDistanceField, "World Distance Field" },
-                    { ERenderSceneDebugFlags::ScreenSpaceGI,   "Screen Space GI"  },
-                    // The two failure modes look identical in a lit view, hence two separate inspectors.
-                    { ERenderSceneDebugFlags::ProbeInfluence,  "Probe Influence"  },
-                    { ERenderSceneDebugFlags::ProbeRadiance,   "Probe Radiance"   },
-                };
-                // Raw OIT target inspectors, for chasing translucency artifacts.
-                static const FViewModeEntry Translucency[] =
-                {
-                    { ERenderSceneDebugFlags::OITAccumColor,   "OIT Accum Color"   },
-                    { ERenderSceneDebugFlags::OITTransmittance,"OIT Transmittance" },
-                    { ERenderSceneDebugFlags::OITLayerCount,   "OIT Layer Count"   },
-                };
-
-                auto DrawGroup = [&](const char* Header, const FViewModeEntry* Entries, size_t Count)
-                {
-                    ImGui::TextDisabled("%s", Header);
-                    ImGui::Separator();
-                    for (size_t i = 0; i < Count; ++i)
-                    {
-                        bool bSelected = Settings.Flags == Entries[i].Mode;
-                        if (ImGui::MenuItem(Entries[i].Label, nullptr, bSelected))
-                        {
-                            Settings.Flags = Entries[i].Mode;
-                        }
-                    }
-                };
-
-                DrawGroup("Shading", Shading, std::size(Shading));
-                ImGui::Spacing();
-                DrawGroup("Buffers", Buffers, std::size(Buffers));
-                ImGui::Spacing();
-                DrawGroup("Shading Models", ShadingModels, std::size(ShadingModels));
-                ImGui::Spacing();
-                DrawGroup("Geometry", Geometry, std::size(Geometry));
-                ImGui::Spacing();
-                DrawGroup("Lighting", Lighting, std::size(Lighting));
-                ImGui::Spacing();
-                DrawGroup("Translucency", Translucency, std::size(Translucency));
-
-                ImGui::EndMenu();
-            }
-
-            // Each entry says what it costs to disable, so nobody leaves one off and reports a frame-rate bug.
-            if (ImGui::BeginMenu("Culling"))
+            for (size_t i = 0; i < std::size(kNames); ++i)
             {
-                static const char* const kNames[] =
-                {
-                    "Frustum Cull",
-                    "Cone Cull",
-                    "Occlusion Cull (Instances)",
-                    "Occlusion Cull (Meshlets, 2-phase)",
-                    "CPU Instance Cull",
-                    "Level of Detail",
-                };
-                static const char* const kTooltips[] =
-                {
-                    "Rejects instances and meshlets outside a view's frustum.\nOff: everything is submitted from every angle.",
-                    "Rejects meshlets whose normal cone faces away from the view.\nOff: backfacing clusters are submitted. The only cull besides occlusion that removes PARTS of a mesh.",
-                    "Whole instances hidden by last frame's depth pyramid are rejected outright. Single-phase and\nexact enough at this granularity: an object is hidden or it is not.\nOff: no instance-level occlusion culling.",
-                    "Per-meshlet Hi-Z, resolved across two VisBuffer phases: the early pass defers what last frame's\npyramid hid, the pyramid is rebuilt from this frame's own depth, and the late pass re-tests exactly\nthose. No frame latency -- disoccluded meshlets still draw the same frame.\nOff: the frame collapses to a single geometry phase and meshlets are frustum-culled only.",
-                    "Pre-upload reject of instances outside every contributing view, on the CPU.\nOff: the whole retained set is uploaded each frame.",
-                    "Distance-based LOD selection.\nOff: always LOD 0, full detail.",
-                };
-
-                bool* const Toggles[] =
-                {
-                    &Settings.bFrustumCull,
-                    &Settings.bConeCull,
-                    &Settings.bOcclusionCull,
-                    &Settings.bMeshletOcclusionCull,
-                    &Settings.bCPUInstanceCull,
-                    &Settings.bUseLODs,
-                };
-                static_assert(std::size(kNames) == std::size(kTooltips) && std::size(kNames) == std::size(Toggles), "Cull toggle names, tooltips and fields must pair up.");
-
-                for (size_t i = 0; i < std::size(kNames); ++i)
-                {
-                    bSavedSettingChanged |= ImGui::MenuItem(kNames[i], nullptr, Toggles[i]);
-                    if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                    {
-                        ImGui::SetTooltip("%s", kTooltips[i]);
-                    }
-                }
-
-                ImGui::Separator();
-
-                // Whatever is still missing with all of these off was not culled, which beats any single toggle.
-                const bool bAllOff = Algo::NoneOf(Toggles, [](const bool* Toggle) { return *Toggle; });
-                if (ImGui::MenuItem("Disable All Culling", nullptr, bAllOff))
-                {
-                    for (bool* Toggle : Toggles)
-                    {
-                        *Toggle = bAllOff;
-                    }
-                    bSavedSettingChanged = true;
-                }
+                bSavedSettingChanged |= ImGui::MenuItem(kNames[i], nullptr, Toggles[i]);
                 if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
                 {
-                    ImGui::SetTooltip("Turns every stage above off (and back on). Expensive -- for isolating "
-                                      "missing geometry, not for working in.");
+                    ImGui::SetTooltip("%s", kTooltips[i]);
                 }
-
-                ImGui::Separator();
-
-                // This pins every stage's inputs rather than turning one off, so you can fly out and look.
-                ImGui::MenuItem("Freeze Culling", nullptr, &Settings.bFreezeCulling);
-                if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-                {
-                    ImGui::SetTooltip("Pins the cull to the camera, frustums and depth pyramid as they are now, "
-                                      "then lets you fly out and see what it selected.\n"
-                                      "The frozen volume is drawn in orange. Rendering keeps following the real "
-                                      "camera; only culling is frozen.");
-                }
-
-                ImGui::EndMenu();
             }
 
             ImGui::Separator();
 
-            ImGui::MenuItem("Wireframe", nullptr, &Settings.bWireframe);
-
-            bSavedSettingChanged |= ImGui::MenuItem("Draw Billboards", nullptr, &Settings.bDrawBillboards);
-
-            if (bSavedSettingChanged && World->GetPackage() != nullptr)
+            // Whatever is still missing with all of these off was not culled, which beats any single toggle.
+            const bool bAllOff = Algo::NoneOf(Toggles, [](const bool* Toggle) { return *Toggle; });
+            if (ImGui::MenuItem("Disable All Culling", nullptr, bAllOff))
             {
-                World->GetPackage()->MarkDirty();
+                for (bool* Toggle : Toggles)
+                {
+                    *Toggle = bAllOff;
+                }
+                bSavedSettingChanged = true;
+            }
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            {
+                ImGui::SetTooltip("Turns every stage above off (and back on). Expensive, so it is for isolating "
+                                  "missing geometry rather than for working in.");
             }
 
-            // Tool-specific view-mode items, such as the world's Entity Debug Info and Game View.
-            DrawViewModeExtraItems();
+            ImGui::Separator();
+
+            // This pins every stage's inputs rather than turning one off, so you can fly out and look.
+            ImGui::MenuItem("Freeze Culling", nullptr, &Settings.bFreezeCulling);
+            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
+            {
+                ImGui::SetTooltip("Pins the cull to the camera, frustums and depth pyramid as they are now, "
+                                  "then lets you fly out and see what it selected.\n"
+                                  "The frozen volume is drawn in orange. Rendering keeps following the real "
+                                  "camera; only culling is frozen.");
+            }
 
             ImGui::EndMenu();
         }
+
+        bSavedSettingChanged |= ImGui::MenuItem("Draw Billboards", nullptr, &Settings.bDrawBillboards);
+
+        if (bSavedSettingChanged && World->GetPackage() != nullptr)
+        {
+            World->GetPackage()->MarkDirty();
+        }
+
+        DrawViewModeExtraItems();
+    }
+
+    void FEditorTool::EditHoveredView(TFunctionRef<void(SSceneViewSettings&)> Edit)
+    {
+        Edit(World->GetRenderSettings().MainView);
     }
 
     void FEditorTool::DrawViewportToolbar(const FUpdateContext& UpdateContext)
@@ -1497,7 +1357,7 @@ namespace Lumina
 
         if (Settings->bShowVerticalAxis && Grid.bInMainView)
         {
-            GridWorld->GetEditorDebugInterface()->DrawLine(FVector3(0.0f, 0.0f, 0.0f), FVector3(0.0f, Grid.FadeDistance, 0.0f),
+            GridWorld->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(FVector3(0.0f, 0.0f, 0.0f), FVector3(0.0f, Grid.FadeDistance, 0.0f),
                                                      FVector4(0.0f, 1.0f, 0.0f, 1.0f), Settings->VerticalAxisThickness);
         }
     }
@@ -1867,7 +1727,7 @@ namespace Lumina
         }
 
         const FVector4 Color(0.35f, 0.85f, 1.0f, 1.0f);
-        FWorldDebugInterface* Draw = World->GetEditorDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Editor);
         Draw->DrawCircle(Hit.Location, Hit.Normal, 0.25f, Color, 2.0f, false);
         Draw->DrawArrow(Hit.Location, Hit.Normal, 0.4f, Color, 2.0f, false, 0.0f, 0.08f);
     }

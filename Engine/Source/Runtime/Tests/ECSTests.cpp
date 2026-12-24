@@ -313,7 +313,7 @@ TEST(ECSTests, AnExactReadSeesAParentMovedSinceThePropagation)
     EXPECT_FLOAT_EQ(ECS::Utils::ComputeWorldTransform(Registry, Child).GetLocation().x, 25.f);
 }
 
-// The toggles save with the world's entities, and the debug views and game view override do not.
+// The toggles save with the world's entities, and what the main view shows does not.
 TEST(ECSTests, RenderSettings_SaveTogglesButNotDebugViews)
 {
     SWorldRenderSettings::StaticStruct();
@@ -322,9 +322,10 @@ TEST(ECSTests, RenderSettings_SaveTogglesButNotDebugViews)
     SWorldRenderSettings& Written = Source.Emplace<SWorldRenderSettings>(Source.Create());
     Written.bDrawBillboards     = false;
     Written.bUseLODs            = false;
-    Written.Flags               = ERenderSceneDebugFlags::Meshlets;
     Written.bFreezeCulling      = true;
-    Written.bHideEditorOverlays = true;
+    Written.MainView.Mode       = ESceneViewMode::Meshlets;
+    Written.MainView.bWireframe = true;
+    Written.MainView.Overlays   = ESceneOverlay::Collision;
 
     TVector<uint8> Bytes;
     {
@@ -344,9 +345,10 @@ TEST(ECSTests, RenderSettings_SaveTogglesButNotDebugViews)
     EXPECT_FALSE(Read.bDrawBillboards);
     EXPECT_FALSE(Read.bUseLODs);
     EXPECT_TRUE(Read.bFrustumCull);
-    EXPECT_EQ(Read.Flags, ERenderSceneDebugFlags::None);
     EXPECT_FALSE(Read.bFreezeCulling);
-    EXPECT_FALSE(Read.bHideEditorOverlays);
+    EXPECT_EQ(Read.MainView.Mode, ESceneViewMode::Lit);
+    EXPECT_FALSE(Read.MainView.bWireframe);
+    EXPECT_EQ(Read.MainView.Overlays, SSceneViewSettings().Overlays);
 }
 
 namespace

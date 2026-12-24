@@ -24,7 +24,6 @@ namespace Lumina::Physics
 {
     static TUniquePtr<FBox3DData> Box3DData;
 
-    static TConsoleVar CVarPhysicsDebug("Physics.Debug.Draw", false, "Draws Box3D collision in every world, on top of each scene's own toggle. Severe performance impact.");
     static TConsoleVar CVarPhysicsDebugShapes("Physics.Debug.Shapes", true, "Draw collision shape wireframes.");
     static TConsoleVar CVarPhysicsDebugJoints("Physics.Debug.Joints", true, "Draw joints.");
     static TConsoleVar CVarPhysicsDebugJointExtras("Physics.Debug.JointExtras", false, "Draw joint limits and reference frames.");
@@ -315,53 +314,20 @@ namespace Lumina::Physics
 
     void FBox3DDebugRenderer::Line(const FVector3& From, const FVector3& To, uint32 PackedColor)
     {
-        if (Lines != nullptr)
-        {
-            Lines->Line(From, To, PackedColor);
-            return;
-        }
-
-        const float DrawDuration = (float)Math::Max(World->GetWorldDeltaTime(), Duration);
-        const FVector4 Color(((PackedColor) & 0xFF) / 255.0f, ((PackedColor >> 8) & 0xFF) / 255.0f,
-                             ((PackedColor >> 16) & 0xFF) / 255.0f, ((PackedColor >> 24) & 0xFF) / 255.0f);
-        World->GetDebugInterface()->DrawLine(From, To, Color, 1.0f, true, DrawDuration);
+        Lines->Line(From, To, PackedColor);
     }
 
     void FBox3DDebugRenderer::Segments(const FVector3* Points, int32 PointCount, uint32 PackedColor)
     {
-        const int32 VertexCount = (PointCount / 2) * 2;
-        if (VertexCount == 0)
-        {
-            return;
-        }
-
-        if (Lines != nullptr)
-        {
-            FSimpleElementVertex* Vertices = Lines->AllocLines((uint32)(VertexCount / 2));
-            if (Vertices == nullptr)
-            {
-                return;
-            }
-
-            for (int32 i = 0; i < VertexCount; ++i)
-            {
-                Vertices[i].Position = Points[i];
-                Vertices[i].Color    = PackedColor;
-            }
-            return;
-        }
-
-        for (int32 i = 0; i < VertexCount; i += 2)
-        {
-            Line(Points[i], Points[i + 1], PackedColor);
-        }
+        Segments(Points, PointCount, FVector3(0.0f), FQuat::Identity(), PackedColor);
     }
 
     void FBox3DDebugRenderer::Segments(const FVector3* Points, int32 PointCount, const FVector3& Translation,
                                        const FQuat& Rotation, uint32 PackedColor)
     {
         const int32 VertexCount = (PointCount / 2) * 2;
-        if (VertexCount == 0)
+        FSimpleElementVertex* Vertices = VertexCount > 0 ? Lines->AllocLines((uint32)(VertexCount / 2)) : nullptr;
+        if (Vertices == nullptr)
         {
             return;
         }
@@ -371,35 +337,17 @@ namespace Lumina::Physics
         const FVector3 AxisY = Math::Rotate(Rotation, FVector3(0.0f, 1.0f, 0.0f));
         const FVector3 AxisZ = Math::Rotate(Rotation, FVector3(0.0f, 0.0f, 1.0f));
 
-        if (Lines != nullptr)
+        for (int32 i = 0; i < VertexCount; ++i)
         {
-            FSimpleElementVertex* Vertices = Lines->AllocLines((uint32)(VertexCount / 2));
-            if (Vertices == nullptr)
-            {
-                return;
-            }
-
-            for (int32 i = 0; i < VertexCount; ++i)
-            {
-                const FVector3& Local = Points[i];
-                Vertices[i].Position = Translation + AxisX * Local.x + AxisY * Local.y + AxisZ * Local.z;
-                Vertices[i].Color    = PackedColor;
-            }
-            return;
-        }
-
-        for (int32 i = 0; i < VertexCount; i += 2)
-        {
-            const FVector3& A = Points[i];
-            const FVector3& B = Points[i + 1];
-            Line(Translation + AxisX * A.x + AxisY * A.y + AxisZ * A.z,
-                 Translation + AxisX * B.x + AxisY * B.y + AxisZ * B.z, PackedColor);
+            const FVector3& Local = Points[i];
+            Vertices[i].Position = Translation + AxisX * Local.x + AxisY * Local.y + AxisZ * Local.z;
+            Vertices[i].Color    = PackedColor;
         }
     }
 
     bool FBox3DDebugRenderer::ShouldDrawShape(const FVector3& Center, float Radius) const
     {
-        return DrawState == nullptr || DebugDraw::ShouldDraw(*DrawState, Center, Radius);
+        return DebugDraw::ShouldDraw(*DrawState, ESceneOverlay::Collision, Center, Radius);
     }
 
     TVector<FVector3>& FBox3DDebugRenderer::TakeScratch()
@@ -561,44 +509,44 @@ namespace Lumina::Physics
         return Draw;
     }
 
-    bool FBox3DPhysicsContext::IsDebugDrawForced()
+    void FBox3DDebugRenderer::DrawWorld(b3WorldId WorldId, CWorld* World)
     {
-        return CVarPhysicsDebug.GetValue();
-    }
-
-    void FBox3DDebugRenderer::DrawWorld(b3WorldId WorldId, CWorld* InWorld)
-    {
-        LUMINA_PROFILE_SCOPE();
-
-        World = InWorld;
-
-        const FDebugDrawState* State = DebugDraw::GetState(World);
-        if (State == nullptr || !State->bEnabled || !State->bHasView)
+        Lines = DebugDraw::GetRenderer(World, ESceneOverlay::Collision);
+        if (Lines == nullptr)
         {
             return;
         }
 
-        DrawState = State;
-        SetImmediateSink(DebugDraw::GetRenderer(World));
+        LUMINA_PROFILE_SCOPE();
+
+        DrawState = DebugDraw::GetState(World);
 
         b3DebugDraw Draw = FBox3DPhysicsContext::MakeDebugDraw();
         Draw.context = this;
 
         float Reach = Math::Max(CVarPhysicsDebugDrawDistance.GetValue(), 0.0f);
-        if (State->MaxDistanceSq > 0.0f)
+        if (DrawState->MaxDistanceSq > 0.0f)
         {
-            const float ViewReach = Math::Sqrt(State->MaxDistanceSq);
+            const float ViewReach = Math::Sqrt(DrawState->MaxDistanceSq);
             Reach = Reach > 0.0f ? Math::Min(Reach, ViewReach) : ViewReach;
         }
 
         // Box3D defaults this box to 100 units about the world origin, which silently drops a distant scene.
         const FVector3 Extent(Reach > 0.0f ? Reach : B3_HUGE);
-        Draw.drawingBounds = b3AABB{ Box3DUtils::ToB3Vec3(State->ViewOrigin - Extent),
-                                     Box3DUtils::ToB3Vec3(State->ViewOrigin + Extent) };
+        SAABB Drawn(FVector3(B3_HUGE), FVector3(-B3_HUGE));
+        for (const FDebugDrawView& View : DrawState->Views)
+        {
+            if (EnumHasAnyFlags(View.Overlays, ESceneOverlay::Collision))
+            {
+                Drawn.Min = Math::Min(Drawn.Min, View.Origin - Extent);
+                Drawn.Max = Math::Max(Drawn.Max, View.Origin + Extent);
+            }
+        }
+        Draw.drawingBounds = b3AABB{ Box3DUtils::ToB3Vec3(Drawn.Min), Box3DUtils::ToB3Vec3(Drawn.Max) };
 
         b3World_Draw(WorldId, &Draw, UINT64_MAX);
 
-        SetImmediateSink(nullptr);
+        Lines = nullptr;
         DrawState = nullptr;
     }
 

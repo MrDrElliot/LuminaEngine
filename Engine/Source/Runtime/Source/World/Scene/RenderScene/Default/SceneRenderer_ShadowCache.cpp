@@ -38,7 +38,7 @@ namespace Lumina
             // Impostor points are not retained slots, so their streamed tiles clear their own pages.
             ScenePrimitives.GetImpostorPoints().TakeTouches(Virtual.InvalidSpheres);
             // The Shadow Raster view shows how every caster rasterizes, so it redraws each cached page rather than only what moved.
-            bAll = bAll || Frame.SceneGlobalData.CullData.DebugMode == (uint32)ERenderSceneDebugFlags::ShadowRaster;
+            bAll = bAll || AnyViewIn(ESceneViewMode::ShadowRaster);
             Virtual.bInvalidateAll = bAll;
             LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidSpheres", (int64)Virtual.InvalidSpheres.Num());
             LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidAll", bAll ? 1 : 0);

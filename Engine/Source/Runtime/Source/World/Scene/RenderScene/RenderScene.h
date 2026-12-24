@@ -4,6 +4,7 @@
 #include "SceneRenderTypes.h"
 #include "WorldRenderSettings.h"
 #include "RenderCallbacks.h"
+#include "Containers/FunctionRef.h"
 #include "Platform/GenericPlatform.h"
 #include "Renderer/RHIFwd.h"
 #include "Lumina.h"
@@ -79,8 +80,8 @@ namespace Lumina
         //~ Scene-capture views
 
         virtual int32 RegisterCaptureView(const FUIntVector2& Size) { return -1; }
-        // An editor view also draws the grid, icons, debug lines and selection outline the main view does.
-        virtual bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, bool bEditorView = false) { return false; }
+        // A view without settings is a plain picture that nothing is drawn over, and an interactive one can be picked in.
+        virtual bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, const SSceneViewSettings* Settings = nullptr, bool bInteractive = false) { return false; }
         virtual int32 GetCaptureDisplayResourceID(int32 Handle) const { return -1; }
 
         // Frees the view's images at the next extract, unless a register of the same size takes it back first.
@@ -97,18 +98,24 @@ namespace Lumina
         // ResourceID is the global-heap slot of the billboard texture, as CTexture::GetResourceID returns it.
         virtual void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) {}
 
-        // The editor-only one is drawn just by views that show editor overlays.
-        virtual FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly = false) { return nullptr; }
+        // The sink of one overlay, or null while no view shows it.
+        virtual FDebugDrawRenderer* GetDebugDraw(ESceneOverlay Overlay = ESceneOverlay::World) { return nullptr; }
 
         virtual void BeginDebugDraw() {}
+
+        // For a world that skips this frame, so nothing piles up for a snapshot that will not come.
+        virtual void CloseDebugDraw() {}
+
+        // Every enabled view beside the main one that brought settings.
+        virtual void ForEachExtraView(TFunctionRef<void(const FViewVolume&, const SSceneViewSettings&)> Visit) const {}
+
+        // In display pixels from the top, so the corner debug text starts below whatever the host draws over the view.
+        virtual void SetDebugTextTopInset(float Pixels, int32 ViewHandle = 0) {}
 
         //~ Stats and settings
 
 #if !defined(LE_SHIPPING)
         const FSceneRenderStats&  GetRenderStats() const        { return RenderStats; }
-
-        // In display pixels from the top, so the corner debug text starts below whatever the host draws over the view.
-        void SetDebugTextTopInset(float Pixels)                 { DebugTextTopInset = Pixels; }
 #endif
 
         // The scene's shadow atlas, or null if the scene has none.
@@ -124,7 +131,6 @@ namespace Lumina
         CWorld*                 World = nullptr;
 #if !defined(LE_SHIPPING)
         FSceneRenderStats       RenderStats;
-        float                   DebugTextTopInset = 0.0f;
 #endif
         SWorldRenderSettings    FrameSettings;
         FSceneFrameFlags        FrameFlags;

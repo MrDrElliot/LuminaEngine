@@ -315,7 +315,7 @@ namespace Lumina
 
         if (Emitter->VisibilityRadius > 0.0f)
         {
-            World->GetDebugInterface()->DrawSphere(Origin, Emitter->VisibilityRadius, BoundsColor);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Origin, Emitter->VisibilityRadius, BoundsColor);
         }
 
         const CParticleEmitterStack* Stack = GetStackFor(SelectedEmitter);
@@ -337,13 +337,13 @@ namespace Lumina
             {
             case EParticleEmitterShape::Sphere:
             case EParticleEmitterShape::Hemisphere:
-                World->GetDebugInterface()->DrawSphere(Origin, Size.x, ShapeColor);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Origin, Size.x, ShapeColor);
                 break;
             case EParticleEmitterShape::Box:
-                World->GetDebugInterface()->DrawBox(Origin, Size, FQuat::Identity(), ShapeColor, {}, {}, {});
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(Origin, Size, FQuat::Identity(), ShapeColor, {}, {}, {});
                 break;
             case EParticleEmitterShape::Cone:
-                World->GetDebugInterface()->DrawCone(Origin, FVector3(0.0f, 1.0f, 0.0f), Math::Atan2(Size.x, Math::Max(Size.y, 1e-4f)), Size.y, ShapeColor);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawCone(Origin, FVector3(0.0f, 1.0f, 0.0f), Math::Atan2(Size.x, Math::Max(Size.y, 1e-4f)), Size.y, ShapeColor);
                 break;
             case EParticleEmitterShape::Ring:
             case EParticleEmitterShape::Disk:
@@ -355,7 +355,7 @@ namespace Lumina
                     {
                         const float A = Math::TwoPi<float>() * (float)Index / (float)Segments;
                         const float B = Math::TwoPi<float>() * (float)(Index + 1) / (float)Segments;
-                        World->GetDebugInterface()->DrawLine(Origin + FVector3(Math::Cos(A), 0.0f, Math::Sin(A)) * Radius,
+                        World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(Origin + FVector3(Math::Cos(A), 0.0f, Math::Sin(A)) * Radius,
                                         Origin + FVector3(Math::Cos(B), 0.0f, Math::Sin(B)) * Radius, ShapeColor, {}, {}, {});
                     }
                 }

@@ -219,9 +219,11 @@ namespace Lumina
         , EventQueues(EntityRegistry)
         , SystemContext(this)
     {
-        DebugInterface.World = this;
-        EditorDebugInterface.World       = this;
-        EditorDebugInterface.bEditorOnly = true;
+        for (int32 Index = 0; Index < kNumSceneOverlays; ++Index)
+        {
+            DebugInterfaces[Index].World   = this;
+            DebugInterfaces[Index].Overlay = (ESceneOverlay)(1u << Index);
+        }
         ECS::FComponentTypeRegistry::Get().RegisterDisablingComponent(ECS::GetComponentTypeID<SInheritedDisabledTag>(), ECS::GetComponentTypeID<SDisabledTag>());
 
         // Made up front, so a query's cached probes of its pools are complete before anything is disabled.
@@ -813,7 +815,7 @@ namespace Lumina
         // Queued ahead of the render scene's extract, which drains this frame's debug text.
         if (RHI::IsCollectingStats())
         {
-            DrawRenderStats(DebugInterface, RenderScene->GetRenderStats());
+            DrawRenderStats(*GetDebugInterface(), RenderScene->GetRenderStats());
         }
 #endif
 
@@ -2442,14 +2444,14 @@ namespace Lumina
         RenderScene->DrawBillboard(ResourceID, Location, Scale);
     }
 
-    FDebugDrawRenderer* CWorld::GetDebugDraw(bool bEditorOnly) const
+    FDebugDrawRenderer* CWorld::GetDebugDraw(ESceneOverlay Overlay) const
     {
         if (IsSuspended() || RenderScene == nullptr)
         {
             return nullptr;
         }
 
-        return RenderScene->GetDebugDraw(bEditorOnly);
+        return RenderScene->GetDebugDraw(Overlay);
     }
 
     EUpdateStage CWorld::GetUpdateStage() const

@@ -542,7 +542,7 @@ namespace Lumina
     {
         // A debug view has replaced the lit color in HDR, so the last lit frame stays the history.
         const FSceneImage& History = GetNamedImage(ENamedImage::ScreenSpaceGIHistory);
-        if (!History.IsValid() || RenderFrame->SceneGlobalData.CullData.DebugMode != (uint32)ERenderSceneDebugFlags::None)
+        if (!History.IsValid() || CurrentView->Settings.Mode != ESceneViewMode::Lit)
         {
             return;
         }

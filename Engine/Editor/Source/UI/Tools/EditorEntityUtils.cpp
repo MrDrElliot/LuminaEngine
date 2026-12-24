@@ -267,7 +267,7 @@ namespace Lumina::EditorEntityUtils
         FQuat Rotation;
         if (World && GetEntityDrawBox(World->GetEntityRegistry(), Entity, Center, HalfExtents, Rotation))
         {
-            World->GetDebugInterface()->DrawBoxCorners(Center, HalfExtents, Rotation, Color, CornerFraction, Thickness, bDepthTest);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawBoxCorners(Center, HalfExtents, Rotation, Color, CornerFraction, Thickness, bDepthTest);
         }
     }
 }

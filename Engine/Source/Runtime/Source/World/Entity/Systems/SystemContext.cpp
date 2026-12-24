@@ -106,9 +106,9 @@ namespace Lumina
         return World ? World->GetPhysicsScene() : nullptr;
     }
 
-    FWorldDebugInterface& SSystemContext::Debug() const
+    FWorldDebugInterface& SSystemContext::Debug(ESceneOverlay Overlay) const
     {
-        return *World->GetDebugInterface();
+        return *World->GetDebugInterface(Overlay);
     }
 
     ECS::FEntity SSystemContext::Create(const FTransform& Transform, FName EntityName) const

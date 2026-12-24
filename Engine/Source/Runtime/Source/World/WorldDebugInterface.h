@@ -7,6 +7,7 @@
 #include "Core/Math/Vector/VectorTypes.h"
 #include "DebugDrawTypes.h"
 #include "World/ECS/Entity.h"
+#include "World/Scene/RenderScene/SceneViewSettings.h"
 
 namespace Lumina
 {
@@ -31,8 +32,8 @@ namespace Lumina
     // The debug drawing a world hands out as World.Debug, safe from any thread. Thickness is in pixels, and a Duration of 0 draws one frame.
     struct RUNTIME_API FWorldDebugInterface
     {
-        CWorld* World = nullptr;
-        bool    bEditorOnly = false;
+        CWorld*       World = nullptr;
+        ESceneOverlay Overlay = ESceneOverlay::World;
 
         // Where draws land this frame, or null when nothing would draw, for producers that write many instances at once.
         NODISCARD FDebugDrawRenderer* GetRenderer() const;

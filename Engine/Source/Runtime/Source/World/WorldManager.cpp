@@ -7,7 +7,6 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Profiler/Profile.h"
 #include "Input/InputViewport.h"
-#include "Renderer/DebugDrawRenderer.h"
 #include "Renderer/RenderManager.h"
 #include "TaskSystem/TaskSystem.h"
 
@@ -115,10 +114,7 @@ namespace Lumina
 
             if (!World->IsTickingThisFrame())
             {
-                if (FDebugDrawRenderer* Lines = World->GetRenderer()->GetDebugDraw())
-                {
-                    Lines->CloseFrame();
-                }
+                World->GetRenderer()->CloseDebugDraw();
                 continue;
             }
 

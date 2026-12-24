@@ -51,6 +51,8 @@ namespace Lumina
 
         // Primary view (index 0) tracks the swapchain size.
         AddSceneView(Windowing::GetPrimaryWindowHandle()->GetExtent(), /*bPrimary*/ true);
+        // So what the world draws while it starts up has somewhere to go before the first extract.
+        RefreshViewSettings();
 
         SwapchainResizedHandle = FRenderManager::OnSwapchainResized.AddMember(this, &FDefaultSceneRenderer::SwapchainResized);
 
@@ -120,7 +122,7 @@ namespace Lumina
         return Handle;
     }
 
-    bool FDefaultSceneRenderer::SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, bool bEditorView)
+    bool FDefaultSceneRenderer::SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, const SSceneViewSettings* Settings, bool bInteractive)
     {
         if (Handle <= 0 || Handle >= SceneViews.Num())
         {
@@ -128,8 +130,55 @@ namespace Lumina
         }
         SceneViews[Handle].PendingViewVolume = View;
         SceneViews[Handle].bEnabled          = bEnabled;
-        SceneViews[Handle].bEditorView       = bEditorView;
+        SceneViews[Handle].bInteractive      = bInteractive;
+        SceneViews[Handle].PendingSettings   = Settings != nullptr ? TOptional<SSceneViewSettings>(*Settings) : TOptional<SSceneViewSettings>();
         return true;
+    }
+
+    void FDefaultSceneRenderer::ForEachExtraView(TFunctionRef<void(const FViewVolume&, const SSceneViewSettings&)> Visit) const
+    {
+        for (const FSceneView& View : SceneViews)
+        {
+            if (!View.bIsPrimary && View.bEnabled && View.PendingSettings.IsSet())
+            {
+                Visit(View.PendingViewVolume, *View.PendingSettings);
+            }
+        }
+    }
+
+    void FDefaultSceneRenderer::SetDebugTextTopInset(float Pixels, int32 ViewHandle)
+    {
+        if (ViewHandle >= 0 && ViewHandle < SceneViews.Num())
+        {
+            SceneViews[ViewHandle].DebugTextTopInset = Pixels;
+        }
+    }
+
+    FDebugDrawRenderer* FDefaultSceneRenderer::GetDebugDraw(ESceneOverlay Overlay)
+    {
+        return EnumHasAnyFlags(ShownOverlays, Overlay) ? DebugSinks[SceneOverlayIndex(Overlay)].get() : nullptr;
+    }
+
+    void FDefaultSceneRenderer::BeginDebugDraw()
+    {
+        for (const TUniquePtr<FDebugDrawRenderer>& Sink : DebugSinks)
+        {
+            if (Sink != nullptr)
+            {
+                Sink->BeginFrame();
+            }
+        }
+    }
+
+    void FDefaultSceneRenderer::CloseDebugDraw()
+    {
+        for (const TUniquePtr<FDebugDrawRenderer>& Sink : DebugSinks)
+        {
+            if (Sink != nullptr)
+            {
+                Sink->CloseFrame();
+            }
+        }
     }
 
     void FDefaultSceneRenderer::ReleaseCaptureView(int32 Handle)
@@ -966,10 +1015,14 @@ namespace Lumina
         MaterialGBufferPass(CL);
         DeferredLightingPass(CL);
         #if USING(WITH_EDITOR)
-        if (CurrentView->bEditorView)
+        // The selection outline reads the picker as well.
+        if (CurrentView->bInteractive || ShowsEditorOverlays())
         {
             PickerResolvePass(CL);
         }
+        #endif
+        #if !defined(LE_SHIPPING)
+        SceneDebugViewPass(CL);
         #endif
         if (CaptureHas(ECaptureFeature::Reflections))
         {
@@ -1004,24 +1057,16 @@ namespace Lumina
         // A view the editor asked for shows what the scene holds, its particles and world text among it, which a capture component leaves out.
         if (CurrentCapture == nullptr)
         {
-            #if USING(WITH_EDITOR)
-            if (CurrentView->bEditorView)
-            {
-                DebugDrawPass(CL);
-            }
-            #endif
+            DebugDrawPass(CL);
             ParticleRenderPass(CL);
-            #if USING(WITH_EDITOR)
-            if (CurrentView->bEditorView)
             {
                 SCENE_GPU_SCOPE(CL, "Billboards");
                 BillboardPass(CL);
             }
-            #endif
             SpritePass(CL);
             TextPass(CL);
             #if USING(WITH_EDITOR)
-            if (CurrentView->bEditorView)
+            if (CurrentView->bInteractive)
             {
                 IssuePickerReadback(CL);
             }
@@ -1052,11 +1097,11 @@ namespace Lumina
         }
 
         #if USING(WITH_EDITOR)
-        if (CurrentView->bEditorView)
-        {
-            EditorGridPass(CL);
-            SelectionOutlinePass(CL);
-        }
+        EditorGridPass(CL);
+        SelectionOutlinePass(CL);
+        #endif
+        #if !defined(LE_SHIPPING)
+        DebugTextPass(CL);
         #endif
     }
 
@@ -1794,7 +1839,7 @@ namespace Lumina
         const bool bHadTemporalTargets = View.Images[(int)ENamedImage::TemporalHistoryA].IsValid()
                                       && View.Images[(int)ENamedImage::TemporalHistoryB].IsValid();
         // Storage slots too, since the material pass writes each moving surface's own motion over the camera-only base.
-        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || (View.bIsPrimary && IsVelocityDebugActive()), /*bMipUAVs*/ true);
+        Want(ENamedImage::Velocity,         bTemporal || IsTemporalUpscalerFor(View) || View.Settings.Mode == ESceneViewMode::Velocity, /*bMipUAVs*/ true);
         Want(ENamedImage::TemporalHistoryA, bTemporal);
         Want(ENamedImage::TemporalHistoryB, bTemporal);
 

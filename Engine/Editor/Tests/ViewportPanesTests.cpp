@@ -2,9 +2,12 @@
 
 #include "ImGuiTestHarness.h"
 #include "Containers/StringFormat.h"
+#include "Core/Console/ConsoleVariable.h"
 #include "Core/Object/ObjectCore.h"
+#include "Core/Serialization/Structured/JsonStructuredArchive.h"
 #include "Core/UpdateContext.h"
 #include "Settings/EditorSettings.h"
+#include "UI/Tools/ViewModeMenu.h"
 #include "UI/Tools/WorldEditorTool.h"
 #include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
@@ -37,6 +40,12 @@ namespace
 
         using FWorldEditorTool::DrawViewportPanel;
         using FWorldEditorTool::FindViewportPane;
+        using FWorldEditorTool::EditHoveredView;
+        using FWorldEditorTool::IsGameView;
+        using FWorldEditorTool::RebindToWorld;
+        using FWorldEditorTool::ToggleGameViewMode;
+
+        SSceneViewSettings& MainView() { return GetWorld()->GetRenderSettings().MainView; }
 
         bool IsDrawn(int32 Slot)
         {
@@ -59,6 +68,7 @@ namespace
         FWorldTestAccess::SetWorldType(*World, EWorldType::Editor);
         FWorldTestAccess::CreateSubsystem(*World, CCameraSubsystem::StaticClass());
         World->GetEntityRegistry().Ctx().Emplace<SCameraGlobalState>();
+        FWorldTestAccess::CreateSingletonEntity(*World);
         return World;
     }
 
@@ -142,6 +152,27 @@ namespace
                 if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == Wanted)
                 {
                     Click();
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Runs the cursor down an open menu until it is over the row.
+        bool HoverRow(const char* MenuWindow, const char* Row)
+        {
+            ImGuiWindow* Window = FindWindow(MenuWindow);
+            if (Window == nullptr)
+            {
+                return false;
+            }
+            const ImGuiID Wanted = ImHashStr("", 0, ImHashStr(Row, 0, Window->ID));
+            const ImRect Rows = Window->InnerRect;
+            for (float Y = 4.0f; Y < Rows.GetHeight(); Y += 6.0f)
+            {
+                MoveTo(Rows.Min.x + 20.0f, Rows.Min.y + Y);
+                if (ImGui::GetCurrentContext()->HoveredIdPreviousFrame == Wanted)
+                {
                     return true;
                 }
             }
@@ -305,4 +336,160 @@ TEST(ViewportPanes, AHandEditedLayoutStillGivesEachViewItsOwnPlace)
     EXPECT_EQ(Rig.Tool.Layout.Panes[0].Slot, 2);
     EXPECT_EQ(Rig.Tool.Layout.Panes[1].Slot, 1);
     EXPECT_EQ(Rig.Tool.Layout.Panes[2].Slot, 3);
+}
+
+TEST(ViewportPanes, PickingAModeInOneViewLeavesTheOthersAsTheyWere)
+{
+    FPanesRig Rig(2);
+    ASSERT_TRUE(Rig.PressHeaderButton("##ViewPane", "###PaneView"));
+    ASSERT_TRUE(Rig.HoverRow("##Popup_", "###ViewMode"));
+    Rig.Click();
+    Rig.Wait(0.3);
+    ASSERT_TRUE(Rig.HoverRow("##Menu_", "Base Color"));
+    Rig.Click();
+
+    const SSceneViewSettings& First  = Rig.Tool.Layout.Panes[0].View;
+    const SSceneViewSettings& Second = Rig.Tool.Layout.Panes[1].View;
+    const bool bFirst = First.Mode == ESceneViewMode::BaseColor;
+    EXPECT_EQ((bFirst ? First : Second).Mode, ESceneViewMode::BaseColor);
+    EXPECT_EQ((bFirst ? Second : First).Mode, ESceneViewMode::Lit);
+    EXPECT_EQ(Rig.Tool.MainView().Mode, ESceneViewMode::Lit);
+    EXPECT_EQ(Rig.Tool.Edits, 1);
+}
+
+TEST(ViewportPanes, AnExtraViewCannotPickAModeOnlyTheMainViewHas)
+{
+    FPanesRig Rig(1);
+    ASSERT_TRUE(Rig.PressHeaderButton("##ViewPane", "###PaneView"));
+    ASSERT_TRUE(Rig.HoverRow("##Popup_", "###ViewMode"));
+    Rig.Click();
+    Rig.Wait(0.3);
+    Rig.HoverRow("##Menu_", "Velocity");
+    Rig.Click();
+    EXPECT_EQ(Rig.Tool.Layout.Panes[0].View.Mode, ESceneViewMode::Lit);
+    EXPECT_EQ(Rig.Tool.Edits, 0);
+}
+
+TEST(ViewportPanes, OverlaysGoOnOneAfterAnotherWithoutClosingTheMenu)
+{
+    FPanesRig Rig(1);
+    ASSERT_TRUE(Rig.PressHeaderButton("##ViewPane", "###PaneView"));
+    ASSERT_TRUE(Rig.HoverRow("##Popup_", "Overlays"));
+    Rig.Click();
+    Rig.Wait(0.3);
+    ASSERT_TRUE(Rig.HoverRow("##Menu_", "Navigation"));
+    Rig.Click();
+    ASSERT_TRUE(Rig.HoverRow("##Menu_", "Skeletons"));
+    Rig.Click();
+
+    const SSceneViewSettings& View = Rig.Tool.Layout.Panes[0].View;
+    EXPECT_TRUE(View.Shows(ESceneOverlay::Navigation));
+    EXPECT_TRUE(View.Shows(ESceneOverlay::Skeletons));
+    EXPECT_FALSE(View.Shows(ESceneOverlay::Collision));
+    EXPECT_EQ(Rig.Tool.MainView().Overlays, SSceneViewSettings().Overlays);
+}
+
+TEST(ViewportPanes, GameViewTogglesOnlyTheViewUnderTheCursor)
+{
+    FPanesRig Rig(1);
+    SViewportPaneSettings& Pane = Rig.Tool.Layout.Panes[0];
+    const auto OverPane = [&Rig] { Rig.MoveTo(Rig.SplitterX() + 200.0f, 400.0f); };
+
+    OverPane();
+    Rig.Tool.ToggleGameViewMode();
+    EXPECT_FALSE(Pane.View.Shows(ESceneOverlay::Editor));
+    EXPECT_FALSE(Rig.Tool.IsGameView());
+    EXPECT_EQ(Rig.Tool.Edits, 1);
+
+    Rig.MoveTo(200.0f, 400.0f);
+    Rig.Tool.ToggleGameViewMode();
+    EXPECT_TRUE(Rig.Tool.IsGameView());
+    EXPECT_EQ(Rig.Tool.Edits, 1);
+
+    // A game camera's view never draws the marks, so its setting stays for when it becomes something else.
+    Pane.Kind = EViewportPaneKind::Game;
+    Pane.View.SetOverlay(ESceneOverlay::Editor, true);
+    OverPane();
+    Rig.Tool.ToggleGameViewMode();
+    EXPECT_TRUE(Pane.View.Shows(ESceneOverlay::Editor));
+}
+
+TEST(ViewportPanes, TheMainViewKeepsItsSettingsWhenItsWorldIsSwapped)
+{
+    FPanesRig Rig(0);
+    Rig.Tool.MainView().Mode = ESceneViewMode::Roughness;
+    Rig.Tool.MainView().SetOverlay(ESceneOverlay::Collision, true);
+
+    CWorld* Play = MakeWorld();
+    CWorld* Edited = Rig.Tool.GetWorld();
+    Rig.Tool.RebindToWorld(Play);
+    EXPECT_EQ(Rig.Tool.MainView().Mode, ESceneViewMode::Roughness);
+    EXPECT_TRUE(Rig.Tool.MainView().Shows(ESceneOverlay::Collision));
+
+    Rig.Tool.MainView().Mode = ESceneViewMode::Unlit;
+    EXPECT_EQ(Edited->GetRenderSettings().MainView.Mode, ESceneViewMode::Roughness);
+    Rig.Tool.RebindToWorld(Edited);
+    FWorldTestAccess::DestroySubsystems(*Play);
+}
+
+TEST(ViewportPanes, EachViewsSettingsAreSavedWithItsLayout)
+{
+    const FPanesRig Rig(0);
+    CWorldEditorSettings* Saved  = NewObjectUnowned<CWorldEditorSettings>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    CWorldEditorSettings* Loaded = NewObjectUnowned<CWorldEditorSettings>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    SViewportLayoutSettings& Written = Saved->EditLayout;
+    Written.Panes.Emplace();
+    Written.Panes.Emplace();
+    Written.Panes.Emplace();
+    Written.Panes[0].View.Mode       = ESceneViewMode::LightComplexity;
+    Written.Panes[1].View.bWireframe = true;
+    Written.Panes[1].View.Overlays   = ESceneOverlay::Collision | ESceneOverlay::Simulation;
+    Written.Panes[2].View.Overlays   = ESceneOverlay::None;
+
+    FJsonValue Json = FJsonValue::MakeObject();
+    FJsonStructuredArchive::SaveStruct(Json, CWorldEditorSettings::StaticClass(), Saved);
+    FJsonStructuredArchive::LoadStruct(Json, CWorldEditorSettings::StaticClass(), Loaded);
+    const SViewportLayoutSettings& Read = Loaded->EditLayout;
+
+    ASSERT_EQ(Read.Panes.Num(), 3);
+    EXPECT_EQ(Read.Panes[0].View.Mode, ESceneViewMode::LightComplexity);
+    EXPECT_EQ(Read.Panes[0].View.Overlays, SSceneViewSettings().Overlays);
+    EXPECT_EQ(Read.Panes[1].View.Mode, ESceneViewMode::Lit);
+    EXPECT_TRUE(Read.Panes[1].View.bWireframe);
+    EXPECT_EQ(Read.Panes[1].View.Overlays, ESceneOverlay::Collision | ESceneOverlay::Simulation);
+    EXPECT_EQ(Read.Panes[2].View.Overlays, ESceneOverlay::None);
+}
+
+TEST(ViewModeMenu, EveryModeAndOverlayIsOffered)
+{
+    constexpr int32 kUnusedMode = 19;
+    for (int32 Mode = 0; Mode <= (int32)ESceneViewMode::WorldDistanceField; ++Mode)
+    {
+        if (Mode != kUnusedMode)
+        {
+            EXPECT_STRNE(ViewModeMenu::GetModeLabel((ESceneViewMode)Mode), "Unknown") << Mode;
+        }
+    }
+
+    ESceneOverlay Offered = ESceneOverlay::Editor;
+    for (const ViewModeMenu::FOverlayEntry& Entry : ViewModeMenu::GetOverlays())
+    {
+        Offered |= Entry.Overlay;
+    }
+    EXPECT_EQ((uint32)Offered, (1u << kNumSceneOverlays) - 1u);
+}
+
+TEST(ViewModeMenu, TurningOffAForcedOverlayStopsForcingIt)
+{
+    FConsoleRegistry& Console = FConsoleRegistry::Get();
+    Console.SetAs("Nav.DrawDebug", true);
+
+    SSceneViewSettings View;
+    ViewModeMenu::ToggleOverlay(View, ESceneOverlay::Navigation);
+    EXPECT_FALSE(Console.GetAs<bool>("Nav.DrawDebug"));
+    EXPECT_FALSE(View.Shows(ESceneOverlay::Navigation));
+
+    ViewModeMenu::ToggleOverlay(View, ESceneOverlay::Navigation);
+    EXPECT_FALSE(Console.GetAs<bool>("Nav.DrawDebug"));
+    EXPECT_TRUE(View.Shows(ESceneOverlay::Navigation));
 }

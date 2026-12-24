@@ -767,14 +767,13 @@ namespace Lumina
 
         //~ Debug drawing, where the drawing calls themselves live on GetDebug.
 
-        NODISCARD FWorldDebugInterface* GetDebugInterface() { return &DebugInterface; }
-        // For editor marks such as selection visualizers, which a game view leaves out.
-        NODISCARD FWorldDebugInterface* GetEditorDebugInterface() { return &EditorDebugInterface; }
+        // Each overlay draws only in the views that show it, such as editor marks that a game view leaves out.
+        NODISCARD FWorldDebugInterface* GetDebugInterface(ESceneOverlay Overlay = ESceneOverlay::World) { return &DebugInterfaces[SceneOverlayIndex(Overlay)]; }
 
         void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale);
 
-        // Where this frame's debug drawing goes, or null when the world has no renderer or is suspended.
-        FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly = false) const;
+        // Where this frame's debug drawing goes, or null when no view shows the overlay or the world is suspended.
+        FDebugDrawRenderer* GetDebugDraw(ESceneOverlay Overlay = ESceneOverlay::World) const;
 
         //~ Settings and scene folders.
 
@@ -936,9 +935,8 @@ namespace Lumina
         TBoundedMPSCQueue<FTexturePaintOp>  RenderTargetPaintQueue;
         TBoundedMPSCQueue<FVirtualTextureStamp> VirtualTextureStampQueue;
 
-        // Bound under World.Debug, with its World pointing back here.
-        FWorldDebugInterface                DebugInterface;
-        FWorldDebugInterface                EditorDebugInterface;
+        // One per overlay, the first bound under World.Debug, with their World pointing back here.
+        TArray<FWorldDebugInterface, kNumSceneOverlays> DebugInterfaces;
 
         //~ Context, time and throttling.
 

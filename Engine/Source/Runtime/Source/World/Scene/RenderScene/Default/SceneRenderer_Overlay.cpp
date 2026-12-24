@@ -7,10 +7,10 @@ namespace Lumina
     // Kept out of the lighting shader so the production path carries no debug branch.
     void FDefaultSceneRenderer::SceneDebugViewPass(RHI::FCmdListH CL)
     {
-        const uint32 DebugMode = RenderFrame->SceneGlobalData.CullData.DebugMode;
+        const ESceneViewMode Mode = CurrentView->Settings.Mode;
         // Marches the field through every pixel, sky included, so it runs even with no deferred surface on screen.
-        const bool bWorldField = DebugMode == (uint32)ERenderSceneDebugFlags::WorldDistanceField;
-        if (DebugMode == 0u || (MaterialClassifyLayout.NumSlots == 0u && !bWorldField))
+        const bool bWorldField = Mode == ESceneViewMode::WorldDistanceField;
+        if (Mode == ESceneViewMode::Lit || (MaterialClassifyLayout.NumSlots == 0u && !bWorldField))
         {
             return;
         }
@@ -512,11 +512,8 @@ namespace Lumina
 
     void FDefaultSceneRenderer::DebugTextPass(RHI::FCmdListH CL)
     {
-        const FFrameData& Frame  = *RenderFrame;
-        const auto&       Glyphs = Frame.Primitives.DebugTextGlyphs;
-        const auto&       Batch  = Frame.Primitives.DebugTextBatch;
-
-        if (Glyphs.IsEmpty() || Batch.Count == 0 || !CurrentView->Output.IsValid())
+        const FFrameData::FTextBatch& Batch = CurrentView->DebugText;
+        if (Batch.Count == 0 || !CurrentView->Output.IsValid())
         {
             return;
         }
@@ -568,7 +565,7 @@ namespace Lumina
         const uint32   ScreenH   = Output.GetSizeY();
 
         FTextPushConstants PC = {};
-        PC.Glyphs        = RHI::CopyTransientArray(Glyphs.GetData(), Glyphs.Num());
+        PC.Glyphs        = RHI::CopyTransientArray(RenderFrame->Primitives.DebugTextGlyphs.GetData() + Batch.FirstInstance, Batch.Count);
         PC.AtlasIndex    = Batch.AtlasIndex;
         PC.AtlasWidth    = Batch.AtlasWidth;
         PC.AtlasHeight   = Batch.AtlasHeight;
@@ -608,10 +605,12 @@ namespace Lumina
 
     void FDefaultSceneRenderer::DebugDrawPass(RHI::FCmdListH CL)
     {
-        DrawDebugFrame(CL, RenderFrame->Primitives.DebugDraw);
-        if (ShowsEditorOverlays())
+        for (int32 Index = 0; Index < kNumSceneOverlays; ++Index)
         {
-            DrawDebugFrame(CL, RenderFrame->Primitives.EditorDebugDraw);
+            if (CurrentView->Settings.Shows((ESceneOverlay)(1u << Index)))
+            {
+                DrawDebugFrame(CL, RenderFrame->Primitives.DebugDraw[Index]);
+            }
         }
     }
 

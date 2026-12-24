@@ -103,6 +103,10 @@ namespace Lumina
         // Hides the grid, billboards, AABBs and gizmos so the viewport shows what a runtime camera would.
         void ToggleGameViewMode();
         void SetGameViewMode(bool bEnabled);
+        // True while the main view leaves out the editor marks.
+        NODISCARD bool IsGameView() const;
+        NODISCARD bool OffersGameView() const override { return true; }
+        void EditHoveredView(TFunctionRef<void(SSceneViewSettings&)> Edit) override;
 
         // Swaps in a transient world holding the shadow range demo, discarding whatever world was open.
         void OpenShadowRangeDemo();
@@ -309,7 +313,6 @@ namespace Lumina
         void TickViewportPaneCamera(FViewportPaneState& Pane, EViewportPaneKind Kind, bool bHovered, const ImVec2& Size);
         bool BuildViewportPaneView(const FViewportPaneState& Pane, EViewportPaneKind Kind, float Aspect, FViewVolume& OutView) const;
         ECS::FEntity PickInViewportPane(const FViewportPaneState& Pane, const ImVec2& Local, const ImVec2& Size) const;
-        void DrawViewportPaneSelection(const FViewVolume& View, const ImVec2& Origin, const ImVec2& Size) const;
         // Returns the header's lower right corner, inside which a click belongs to its widgets.
         ImVec2 DrawViewportPaneHeader(SViewportLayoutSettings& Layout, int32 Slot, const ImVec2& Origin);
 
@@ -434,7 +437,7 @@ namespace Lumina
 
         bool CanDuplicateEntity(ECS::FEntity Entity) const override;
         bool CanDeleteEntity(ECS::FEntity Entity) const override;
-        bool AllowCameraPreview() const override { return !bGameViewMode; }
+        bool AllowCameraPreview() const override { return !IsGameView(); }
         void PersistCameraPreviewScale() override;
 
         static constexpr int32                  NumCameraBookmarks = 9;
@@ -475,7 +478,6 @@ namespace Lumina
         TOptional<FTransform>                   CameraBookmarks[NumCameraBookmarks];
 
         bool                                    bDrawEntityDebugInfo = false;
-        bool                                    bGameViewMode = false;
 
         FVertexSnap                             VertexSnap;
     };

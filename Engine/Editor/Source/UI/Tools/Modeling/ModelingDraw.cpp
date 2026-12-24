@@ -54,7 +54,7 @@ namespace Lumina
         FVector3 LocalMin, LocalMax;
         ModelPrimitives::GetLocalBounds(Preview, LocalMin, LocalMax);
 
-        FWorldDebugInterface* Debug = World->GetDebugInterface();
+        FWorldDebugInterface* Debug = World->GetDebugInterface(ESceneOverlay::Editor);
         Debug->DrawBox(Center + (LocalMin + LocalMax) * 0.5f, (LocalMax - LocalMin) * 0.5f, FQuat::Identity(), bDragging ? kDragColor : kPreviewColor, 2.0f, false, kOneFrame);
 
         // A flat marker on the surface, so the footprint still reads when the shape is tall.
@@ -114,7 +114,7 @@ namespace Lumina
     void FModelingEditMode::DrawModelOverlay(const FVisualizerView& View, const FTarget& Target) const
     {
         const SPolyMesh& Mesh = Target.Model->Mesh;
-        FWorldDebugInterface* Debug = World->GetDebugInterface();
+        FWorldDebugInterface* Debug = World->GetDebugInterface(ESceneOverlay::Editor);
         const bool bDepthTest = !bXRay;
 
         TVector<FVector3> Positions;

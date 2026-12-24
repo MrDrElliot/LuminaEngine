@@ -1012,10 +1012,7 @@ namespace Lumina::Physics
         LUMINA_PROFILE_VALUE("Physics/AwakeBodies", b3World_GetAwakeBodyCount(WorldId));
         LUMINA_PROFILE_VALUE("Physics/AwakeContacts", b3World_GetCounters(WorldId).awakeContactCount);
 
-        if (IsDebugDrawEnabled() || FBox3DPhysicsContext::IsDebugDrawForced())
-        {
-            FBox3DPhysicsContext::GetDebugRenderer()->DrawWorld(WorldId, World);
-        }
+        FBox3DPhysicsContext::GetDebugRenderer()->DrawWorld(WorldId, World);
 
         const float InterpolationAlpha = WorldSettings.bEnablePhysicsInterpolation
             ? Math::Clamp(Accumulator / FixedTimestep, 0.0f, 1.0f)

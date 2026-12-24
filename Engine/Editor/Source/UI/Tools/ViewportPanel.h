@@ -21,13 +21,14 @@ namespace Lumina
         bool            bHovered = false;
         bool            bFullscreen = false;
 
-        // An extra pane is under the cursor, or one is flying its camera.
-        bool            bPaneHovered = false;
+        // The slot of the extra pane under the cursor, or zero, and whether one is flying its camera.
+        int32           HoveredPane = 0;
         bool            bPaneLooking = false;
 
         // Last asked of the renderer, and held while a drag moves the panel.
         FUIntVector2    RenderSize = FUIntVector2(0u);
 
+        NODISCARD bool IsAnyViewHovered() const { return bHovered || HoveredPane != 0; }
         NODISCARD bool HasToolbar() const { return ToolbarMax.y > ToolbarMin.y; }
     };
 }

@@ -387,7 +387,7 @@ namespace Lumina
         if (bShowAABB && IsValid(StaticMeshComponent.StaticMesh.Get()))
         {
             SAABB AABB = StaticMeshComponent.StaticMesh->GetAABB().ToWorld(World->GetEntityTransform(MeshEntity).GetMatrix());
-            World->GetDebugInterface()->DrawBox(AABB.GetCenter(), AABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Green);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(AABB.GetCenter(), AABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Green);
         }
 
         // The overlay bounds the surface's source meshlets, which every coarser level stays within.
@@ -420,7 +420,7 @@ namespace Lumina
                     SurfaceAABB.Min = Lo;
                     SurfaceAABB.Max = Hi;
                     SurfaceAABB     = SurfaceAABB.ToWorld(World->GetEntityTransform(MeshEntity).GetMatrix());
-                    World->GetDebugInterface()->DrawBox(SurfaceAABB.GetCenter(), SurfaceAABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Yellow, 2.0f);
+                    World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(SurfaceAABB.GetCenter(), SurfaceAABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Yellow, 2.0f);
                 }
             }
         }

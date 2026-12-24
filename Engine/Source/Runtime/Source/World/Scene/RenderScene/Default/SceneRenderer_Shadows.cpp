@@ -323,7 +323,7 @@ namespace Lumina
         const CRendererSettings* Settings = GetDefault<CRendererSettings>();
         const bool bWanted = (Settings != nullptr && Settings->bDistanceFieldAO)
                           || (Frame.Lighting.LightData.bHasSun && Frame.Lighting.SunFarShadow.bDistanceField)
-                          || Frame.SceneGlobalData.CullData.DebugMode == (uint32)ERenderSceneDebugFlags::WorldDistanceField;
+                          || AnyViewIn(ESceneViewMode::WorldDistanceField);
         Out.bActive  = false;
         Out.bRelease = false;
         ScenePrimitives.SetStreamDistanceFieldSpheres(bWanted);

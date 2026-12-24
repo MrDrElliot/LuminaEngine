@@ -669,7 +669,7 @@ namespace Lumina
     {
         const FMatrix4 Matrix = GetPrimitiveMatrix(Primitive);
         const FVector3 Center = Primitive.Center;
-        FWorldDebugInterface& Debug = *World->GetDebugInterface();
+        FWorldDebugInterface& Debug = *World->GetDebugInterface(ESceneOverlay::Editor);
 
         switch (Primitive.Type)
         {
@@ -740,13 +740,13 @@ namespace Lumina
                 const FVector3& B = Collision->TriangleVertices[Collision->TriangleIndices[i + 1]];
                 const FVector3& C = Collision->TriangleVertices[Collision->TriangleIndices[i + 2]];
 
-                World->GetDebugInterface()->DrawLine(A, B, TriMeshColor, 1.0f, false);
-                World->GetDebugInterface()->DrawLine(B, C, TriMeshColor, 1.0f, false);
-                World->GetDebugInterface()->DrawLine(C, A, TriMeshColor, 1.0f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(A, B, TriMeshColor, 1.0f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(B, C, TriMeshColor, 1.0f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(C, A, TriMeshColor, 1.0f, false);
             }
             if (bDrawSolid)
             {
-                DrawSolidMesh(*World->GetDebugInterface(), Collision->TriangleVertices, Collision->TriangleIndices,
+                DrawSolidMesh(*World->GetDebugInterface(ESceneOverlay::Editor), Collision->TriangleVertices, Collision->TriangleIndices,
                               FMatrix4(1.0f), FillColor(TriMeshColor));
             }
             return;

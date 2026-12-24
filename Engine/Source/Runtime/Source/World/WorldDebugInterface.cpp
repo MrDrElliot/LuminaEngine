@@ -103,7 +103,7 @@ namespace Lumina
     FDebugDrawRenderer* FWorldDebugInterface::GetRenderer() const
     {
         #if !defined(LE_SHIPPING)
-        return World != nullptr ? World->GetDebugDraw(bEditorOnly) : nullptr;
+        return World != nullptr ? World->GetDebugDraw(Overlay) : nullptr;
         #else
         return nullptr;
         #endif

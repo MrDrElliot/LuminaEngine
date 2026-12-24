@@ -158,10 +158,10 @@ namespace Lumina
                 Key.MS               = bMaskedClip ? Batch.VisBufferMeshShaderMasked : Batch.VisBufferMeshShader;
                 Key.PS               = bMaskedClip ? Batch.MaskedVisBufferPixelShader : VisPixel;
                 Key.bVisBufferMasked = bMaskedClip;   // interpolants only when actually masked-clipping
-                Key.bWireframe       = FrameSettings.bWireframe;
+                Key.bWireframe       = CurrentView->Settings.bWireframe;
                 // The backface bit must agree with the CmdSetCullMode below or two-sided geometry vanishes.
                 Key.TriCullMode      = (uint8)((Batch.bTwoSided ? 0u : (uint32)TriCull_Backface)
-                                             | ((FrameSettings.bWireframe || Key.SampleCount > 1) ? 0u : (uint32)TriCull_SmallPrim));
+                                             | ((CurrentView->Settings.bWireframe || Key.SampleCount > 1) ? 0u : (uint32)TriCull_SmallPrim));
                 Key.DepthFormat      = EFormat::D32;
                 Key.ColorTargets.Add({ VisFormat, {} });
                 return true;
@@ -179,7 +179,7 @@ namespace Lumina
                     RHI::CmdBeginDebugLabel(CL, bMaskedDrawScope ? "Masked" : "Opaque");
                 }
 
-                if (FrameSettings.bWireframe)
+                if (CurrentView->Settings.bWireframe)
                 {
                     RHI::CmdSetLineWidth(CL, 1.5f);
                 }

@@ -833,7 +833,7 @@ namespace Lumina
                 Key.VS = TerrainItem.VisBufferShader;
             }
             Key.PS          = PixelShader;
-            Key.bWireframe  = FrameSettings.bWireframe;
+            Key.bWireframe  = CurrentView->Settings.bWireframe;
             Key.DepthFormat = EFormat::D32;
             Key.ColorTargets.Add({ VisFormat, {} });
             const RHI::FPipelineH Pipeline = GetOrCreatePipeline(Key);

@@ -29,11 +29,8 @@ namespace Lumina::Physics
     {
     public:
 
-        void DrawWorld(b3WorldId WorldId, CWorld* InWorld);
-
-        FORCEINLINE void SetDrawDuration(float InDuration) { Duration = InDuration; }
-        FORCEINLINE void SetImmediateSink(FDebugDrawRenderer* InLines) { Lines = InLines; }
-        FORCEINLINE void SetWorld(CWorld* InWorld) { World = InWorld; }
+        // Draws nothing while no view shows collision.
+        void DrawWorld(b3WorldId WorldId, CWorld* World);
 
         void Line(const FVector3& From, const FVector3& To, uint32 PackedColor);
 
@@ -52,11 +49,8 @@ namespace Lumina::Physics
 
     private:
 
-        double Duration = 0.0;
-        CWorld* World = nullptr;
+        // Both valid only for the DrawWorld call that published them.
         FDebugDrawRenderer* Lines = nullptr;
-
-        // Valid only for the DrawWorld call that published it.
         const FDebugDrawState* DrawState = nullptr;
 
         TVector<FVector3> Scratch;
@@ -79,6 +73,5 @@ namespace Lumina::Physics
 
         static FBox3DDebugRenderer* GetDebugRenderer();
         static b3DebugDraw MakeDebugDraw();
-        static bool IsDebugDrawForced();
     };
 }

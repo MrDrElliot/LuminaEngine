@@ -387,15 +387,14 @@ namespace Lumina::SkeletonDebugDraw
                 if (State != nullptr && LocalBounds.IsValid())
                 {
                     const SAABB WorldBounds = LocalBounds.ToWorld(Job.MeshWorld);
-                    if (!DebugDraw::ShouldDraw(*State, WorldBounds))
+                    if (!DebugDraw::ShouldDraw(*State, ESceneOverlay::Skeletons, WorldBounds))
                     {
                         continue;
                     }
 
-                    const FVector3 Extent = (WorldBounds.Max - WorldBounds.Min) * 0.5f;
-                    const float    Radius = Math::Sqrt(Math::Dot(Extent, Extent));
-                    const FVector3 Delta  = WorldBounds.GetCenter() - State->ViewOrigin;
-                    const float    Reach  = Math::Max(0.0f, Math::Sqrt(Math::Dot(Delta, Delta)) - Radius);
+                    const float Radius   = Math::Length(WorldBounds.Max - WorldBounds.Min) * 0.5f;
+                    const float Distance = DebugDraw::GetViewDistance(*State, ESceneOverlay::Skeletons, WorldBounds.GetCenter());
+                    const float Reach    = Math::Max(0.0f, Distance - Radius);
 
                     Job.Detail = (Reach <= Options.JointDistance) ? EDetail::Full
                                : (Reach <= Options.ShapeDistance) ? EDetail::Shapes
@@ -407,7 +406,7 @@ namespace Lumina::SkeletonDebugDraw
         }
     }
 
-    void DrawWorldSkeletons(CWorld* World, FWorldDebugInterface* DrawInterface, const FOptions& Options)
+    void DrawWorldSkeletons(CWorld* World, const FOptions& Options)
     {
         LUMINA_PROFILE_SCOPE();
 
@@ -416,17 +415,18 @@ namespace Lumina::SkeletonDebugDraw
             return;
         }
 
-        const FDebugDrawState*  State = DebugDraw::GetState(World);
-        FDebugDrawRenderer* Lines = (State != nullptr) ? DebugDraw::GetRenderer(World) : nullptr;
+        const FDebugDrawState* State = DebugDraw::GetState(World);
+        FDebugDrawRenderer*    Lines = DebugDraw::GetRenderer(World, ESceneOverlay::Skeletons);
 
         if (Lines == nullptr)
         {
             // A world that has a state but no sink is one the master switch or a missing view turned off.
-            if (State != nullptr || DrawInterface == nullptr)
+            if (State != nullptr)
             {
                 return;
             }
 
+            FWorldDebugInterface*          DrawInterface = World->GetDebugInterface(ESceneOverlay::Skeletons);
             static const TVector<FMatrix4> NoPose;
             TVector<FMatrix4>              Globals;
             ForEachVisibleSkeleton(World, nullptr, Options, [&](const FSkeletonJob& Job)

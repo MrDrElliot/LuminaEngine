@@ -149,7 +149,7 @@ namespace Lumina
         void Defer(TFunc&& Func) const;
 
         // The world's debug drawing, safe from any system thread.
-        RUNTIME_API FWorldDebugInterface& Debug() const;
+        RUNTIME_API FWorldDebugInterface& Debug(ESceneOverlay Overlay = ESceneOverlay::World) const;
 
         //~ C# entry points, which name a component by its FComponentOps token and defer exactly as the templates do.
 

@@ -54,10 +54,7 @@ namespace Lumina
 
     // NOLINTBEGIN(bugprone-throwing-static-initialization)
 
-    // Master toggle. When false, no nav debug draws at all (sub-CVars are ignored).
-    static TConsoleVar<bool>  CVarNavDrawDebug      ("Nav.DrawDebug",          false, "Master toggle for navmesh debug visualization.");
-
-    // Per-layer toggles. Defaults aim for a useful "first look" when the master is flipped on.
+    // Per-layer toggles. Defaults aim for a useful "first look" when a view turns its navigation overlay on.
     static TConsoleVar<bool>  CVarNavDebugSurface   ("Nav.Debug.Surface",      true,  "Translucent filled walkable surface.");
     static TConsoleVar<float> CVarNavDebugSurfAlpha ("Nav.Debug.SurfaceAlpha", 0.35f, "Opacity of the filled navmesh surface.");
     static TConsoleVar<bool>  CVarNavDebugEdges     ("Nav.Debug.Edges",        true,  "Draw poly boundary edges (thick).");
@@ -104,6 +101,7 @@ namespace Lumina
 
         void DrawNavDebug(const SSystemContext& Context, CNavMeshSystem::FSourceQueries& Queries, SNavMeshComponent& Comp)
         {
+            FWorldDebugInterface& Debug = Context.Debug(ESceneOverlay::Navigation);
             const FNavMesh& Mesh = *Comp.Runtime.Mesh;
             const FVector3 Lift(0.0f, CVarNavDebugLift.GetValue(), 0.0f);
             const bool bColorByArea = CVarNavDebugColorArea.GetValue();
@@ -139,13 +137,13 @@ namespace Lumina
 
                 if (!RT.DebugSurface.IsEmpty())
                 {
-                    Context.Debug().DrawSolidTriangles(RT.DebugSurface, EDebugFillMode::Translucent);
+                    Debug.DrawSolidTriangles(RT.DebugSurface, EDebugFillMode::Translucent);
                 }
             }
 
             if (CVarNavDebugBounds.GetValue())
             {
-                Context.Debug().DrawBox(Comp.Center, Comp.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f),
+                Debug.DrawBox(Comp.Center, Comp.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f),
                     FVector4(1.0f, 0.85f, 0.10f, 1.0f), 4.0f, true, -1.0f);
             }
 
@@ -160,42 +158,42 @@ namespace Lumina
                     const FVector3 Scale = WT.GetScale();
                     const FVector3 Center = WT.TransformPosition(Modifier.Offset);
                     const FVector3 Half(Modifier.Extents.x * std::fabs(Scale.x), Modifier.Extents.y * std::fabs(Scale.y), Modifier.Extents.z * std::fabs(Scale.z));
-                    Context.Debug().DrawBox(Center, Half, WT.GetRotation(), NavAreaColor((uint8)Modifier.Area), 3.0f, true, -1.0f);
+                    Debug.DrawBox(Center, Half, WT.GetRotation(), NavAreaColor((uint8)Modifier.Area), 3.0f, true, -1.0f);
                 });
             }
 
             if (CVarNavDebugTiles.GetValue())
             {
                 const FVector4 TileColor(0.20f, 0.65f, 1.0f, 1.0f);
-                Mesh.ForEachLoadedTile([&Context, TileColor](const FNavTileBounds& T)
+                Mesh.ForEachLoadedTile([&Debug, TileColor](const FNavTileBounds& T)
                 {
                     const FVector3 Center = (T.Min + T.Max) * 0.5f;
                     const FVector3 Half   = (T.Max - T.Min) * 0.5f;
-                    Context.Debug().DrawBox(Center, Half, FQuat(1.0f, 0.0f, 0.0f, 0.0f), TileColor, 4.0f, true, -1.0f);
+                    Debug.DrawBox(Center, Half, FQuat(1.0f, 0.0f, 0.0f, 0.0f), TileColor, 4.0f, true, -1.0f);
                 });
             }
 
             // Faint interior triangle edges (off by default; the fill already conveys the surface).
             if (CVarNavDebugTriEdges.GetValue())
             {
-                Mesh.ParallelForEachTriangle([&Context, &Lift, bColorByArea](const FVector3& A, const FVector3& B, const FVector3& C, uint8 Area)
+                Mesh.ParallelForEachTriangle([&Debug, &Lift, bColorByArea](const FVector3& A, const FVector3& B, const FVector3& C, uint8 Area)
                 {
                     FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(0.05f, 1.0f, 0.15f, 1.0f);
                     Color *= FVector4(0.6f, 0.6f, 0.6f, 1.0f);
                     constexpr float Thickness = 1.0f;
-                    Context.Debug().DrawLine(A + Lift, B + Lift, Color, Thickness, true, -1.0f);
-                    Context.Debug().DrawLine(B + Lift, C + Lift, Color, Thickness, true, -1.0f);
-                    Context.Debug().DrawLine(C + Lift, A + Lift, Color, Thickness, true, -1.0f);
+                    Debug.DrawLine(A + Lift, B + Lift, Color, Thickness, true, -1.0f);
+                    Debug.DrawLine(B + Lift, C + Lift, Color, Thickness, true, -1.0f);
+                    Debug.DrawLine(C + Lift, A + Lift, Color, Thickness, true, -1.0f);
                 });
             }
 
             // Poly perimeter drawn thick and bright so the shape stands out over the fill.
             if (CVarNavDebugEdges.GetValue())
             {
-                Mesh.ForEachBoundaryEdge([&Context, &Lift, bColorByArea](const FVector3& A, const FVector3& B, uint8 Area)
+                Mesh.ForEachBoundaryEdge([&Debug, &Lift, bColorByArea](const FVector3& A, const FVector3& B, uint8 Area)
                 {
                     const FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(0.0f, 0.95f, 1.0f, 1.0f);
-                    Context.Debug().DrawLine(A + Lift, B + Lift, Color, 3.0f, true, -1.0f);
+                    Debug.DrawLine(A + Lift, B + Lift, Color, 3.0f, true, -1.0f);
                 });
             }
 
@@ -204,37 +202,37 @@ namespace Lumina
                 const float R = CVarNavDebugVertSize.GetValue();
                 const FVector4 VColor(1.0f, 0.85f, 0.0f, 1.0f);
                 // Boundary endpoints == poly vertices == the "intersections" users want to see.
-                Mesh.ForEachBoundaryEdge([&Context, R, VColor, &Lift](const FVector3& A, const FVector3& B, uint8)
+                Mesh.ForEachBoundaryEdge([&Debug, R, VColor, &Lift](const FVector3& A, const FVector3& B, uint8)
                 {
-                    Context.Debug().DrawSphere(A + Lift, R, VColor, 4.0f, true, -1.0f);
-                    Context.Debug().DrawSphere(B + Lift, R, VColor, 4.0f, true, -1.0f);
+                    Debug.DrawSphere(A + Lift, R, VColor, 4.0f, true, -1.0f);
+                    Debug.DrawSphere(B + Lift, R, VColor, 4.0f, true, -1.0f);
                 });
             }
 
             if (CVarNavDebugCenters.GetValue())
             {
                 const float R = Math::Max(0.02f, CVarNavDebugVertSize.GetValue() * 0.5f);
-                Mesh.ParallelForEachTriangle([&Context, R, &Lift, bColorByArea](const FVector3& A, const FVector3& B, const FVector3& C, uint8 Area)
+                Mesh.ParallelForEachTriangle([&Debug, R, &Lift, bColorByArea](const FVector3& A, const FVector3& B, const FVector3& C, uint8 Area)
                 {
                     const FVector3 C0 = (A + B + C) * (1.0f / 3.0f) + Lift;
                     const FVector4 Color = bColorByArea ? NavAreaColor(Area) : FVector4(1.0f, 1.0f, 1.0f, 1.0f);
-                    Context.Debug().DrawSphere(C0, R, Color, 4.0f, true, -1.0f);
+                    Debug.DrawSphere(C0, R, Color, 4.0f, true, -1.0f);
                 });
             }
 
             if (CVarNavDebugLinks.GetValue())
             {
                 const FVector4 LinkColor(1.0f, 0.30f, 0.95f, 1.0f);
-                Mesh.ForEachOffMeshLink([&Context, LinkColor, &Lift](const FVector3& A, const FVector3& B)
+                Mesh.ForEachOffMeshLink([&Debug, LinkColor, &Lift](const FVector3& A, const FVector3& B)
                 {
                     const FVector3 Dir = B - A;
                     const float Len = Math::Length(Dir);
                     if (Len > 1e-4f)
                     {
-                        Context.Debug().DrawArrow(A + Lift, Dir / Len, Len, LinkColor, 2.5f, true, -1.0f, 0.25f);
+                        Debug.DrawArrow(A + Lift, Dir / Len, Len, LinkColor, 2.5f, true, -1.0f, 0.25f);
                     }
-                    Context.Debug().DrawSphere(A + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
-                    Context.Debug().DrawSphere(B + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
+                    Debug.DrawSphere(A + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
+                    Debug.DrawSphere(B + Lift, 0.15f, LinkColor, 4.0f, true, -1.0f);
                 });
             }
         }
@@ -2006,7 +2004,7 @@ namespace Lumina
             Comp.Runtime.State = ENavBakeState::Building;
         }
 
-        void TickComponent(const SSystemContext& Context, CNavMeshSystem::FSourceQueries& Queries, const FSignificanceState& SignificanceState,
+        void TickComponent(const SSystemContext& Context, CNavMeshSystem::FSourceQueries& Queries, const FSignificanceState& SignificanceState, const FDebugDrawState& DrawState,
                            SNavMeshComponent& Comp, const SGlobalTransformComponent* Transform, FNavSourceTracker& Sources)
         {
             // Held until the mesh can take them, so a change made while it baked or hydrated still rebakes its tiles.
@@ -2273,7 +2271,7 @@ namespace Lumina
             }
 
             // Debug draw runs first so it emits even when later steps early-return.
-            if (CVarNavDrawDebug.GetValue())
+            if (DrawState.Shows(ESceneOverlay::Navigation))
             {
                 DrawNavDebug(Context, Queries, Comp);
             }
@@ -2634,7 +2632,7 @@ namespace Lumina
         Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const SGlobalTransformComponent* Transform)
         {
             SNavMeshComponent& Comp = CompMut.GetMut();
-            NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, Comp, Transform, *Tracker);
+            NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, *DrawState, Comp, Transform, *Tracker);
         });
     }
 
@@ -2658,7 +2656,7 @@ namespace Lumina
         Volumes.ForEach([&](ECS::TMut<SNavMeshComponent> CompMut, const SGlobalTransformComponent* Transform)
         {
             SNavMeshComponent& Comp = CompMut.GetMut();
-            NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, Comp, Transform, Sources);
+            NavMeshSystemInternal::TickComponent(Context, SourceQueries, *SignificanceState, *DrawState, Comp, Transform, Sources);
         });
     }
 

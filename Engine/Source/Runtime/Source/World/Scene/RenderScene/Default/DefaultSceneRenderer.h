@@ -615,8 +615,7 @@ namespace Lumina
 
             struct FPrimitives
             {
-                FDebugDrawRenderer::FFrame       DebugDraw;
-                FDebugDrawRenderer::FFrame       EditorDebugDraw;
+                TArray<FDebugDrawRenderer::FFrame, kNumSceneOverlays> DebugDraw;
                 TVector<FBillboardInstance>      BillboardInstances;
                 float                            DecalWorldTime = 0.0f;
                 TVector<FDecalBatch>             DecalBatches;
@@ -625,8 +624,8 @@ namespace Lumina
 
                 TVector<FSpriteBatch>            SpriteBatches;
 
+                // Every view's debug text, each drawing the run its FSceneView::DebugText names.
                 TVector<FGPUGlyph>               DebugTextGlyphs;
-                FTextBatch                       DebugTextBatch;
             } Primitives;
 
             struct FVolumetrics
@@ -955,7 +954,13 @@ namespace Lumina
             // Shared by every view capture of its size, which render one after another and resolve before the next starts.
             bool                                            bCapturePool = false;
             bool                                            bReleasePending = false;
-            bool                                            bEditorView = false;
+            // Resolves and reads back its own picker.
+            bool                                            bInteractive = false;
+            // What the frame being drawn shows, refreshed each extract and plain for a view nobody gave settings.
+            SSceneViewSettings                              Settings = SSceneViewSettings::Plain();
+            TOptional<SSceneViewSettings>                   PendingSettings;
+            float                                           DebugTextTopInset = 0.0f;
+            FFrameData::FTextBatch                          DebugText;
             uint64                                          CapturePoolLastUsed = 0;
             FViewVolume                                     PendingViewVolume;
             bool                                            bEnabled = false;
@@ -1013,14 +1018,17 @@ namespace Lumina
         void SetPrimaryViewSize(const FUIntVector2& SizePixels) override;
 
         int32 RegisterCaptureView(const FUIntVector2& Size) override;
-        bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, bool bEditorView) override;
+        bool  SetCaptureView(int32 Handle, const FViewVolume& View, bool bEnabled, const SSceneViewSettings* Settings, bool bInteractive) override;
         int32 GetCaptureDisplayResourceID(int32 Handle) const override;
         void  ReleaseCaptureView(int32 Handle) override;
 
         void DrawBillboard(int32 ResourceID, const FVector3& Location, float Scale) override;
 
-        FDebugDrawRenderer* GetDebugDraw(bool bEditorOnly) override { return bEditorOnly ? &EditorDebugDraw : &DebugDraw; }
-        void BeginDebugDraw() override { DebugDraw.BeginFrame(); EditorDebugDraw.BeginFrame(); }
+        FDebugDrawRenderer* GetDebugDraw(ESceneOverlay Overlay) override;
+        void BeginDebugDraw() override;
+        void CloseDebugDraw() override;
+        void ForEachExtraView(TFunctionRef<void(const FViewVolume&, const SSceneViewSettings&)> Visit) const override;
+        void SetDebugTextTopInset(float Pixels, int32 ViewHandle) override;
 
         RHI::FGPUAllocation GetPreSkinnedVerticesBuffer() const { return PreSkinnedVerticesBuffer; }
         const FSceneImage& GetNamedImage(ENamedImage Image) const { return CurrentView ? CurrentView->Images[(int)Image] : NamedImages[(int)Image]; }
@@ -1469,7 +1477,6 @@ namespace Lumina
         const FSceneImage& GetPostInputImage() const;
         bool IsSMAAT2xEnabled() const;
         bool IsTemporalResolveReady() const;
-        bool IsVelocityDebugActive() const;
         bool IsVelocityWanted() const;
         // Slot the neighborhood blend writes this frame; the resolve reads the other one as history.
         ENamedImage GetTemporalCurrentImage() const;
@@ -1517,6 +1524,7 @@ namespace Lumina
         void ExtractWater(FFrameData& Frame);
         void ExtractFog(FFrameData& Frame, const auto& CloudView, const auto& FogView, const auto& Transforms);
         void ExtractDebugText(FFrameData& Frame);
+        void AppendDebugText(FFrameData& Frame, FSceneView& View, const FViewVolume& Volume);
 
         // Serial after the light tasks; the skylight reads the sun the directional pass resolved.
         const SEnvironmentComponent* ExtractEnvironment(ECS::FRegistry& Registry, FFrameData& Frame);
@@ -2445,8 +2453,10 @@ namespace Lumina
         void  RenderViewCaptures(RHI::FCmdListH CL);
         bool  ResolveViewCapture(RHI::FCmdListH CL, const FFrameData::FCaptureViewData& Capture);
         bool  CaptureHas(FFrameData::ECaptureFeature Feature) const { return CurrentCapture == nullptr || CurrentCapture->Has(Feature); }
-        // The main view follows the game view toggle, while an editor view beside the game always shows the editor's marks.
-        bool  ShowsEditorOverlays() const { return CurrentView->bIsPrimary ? !FrameSettings.bHideEditorOverlays : CurrentView->bEditorView; }
+        // Settles what every view shows this frame, and which overlays anything is worth drawing into.
+        void  RefreshViewSettings();
+        bool  ShowsEditorOverlays() const { return CurrentView->Settings.Shows(ESceneOverlay::Editor); }
+        bool  AnyViewIn(ESceneViewMode Mode) const { return Algo::AnyOf(SceneViews, [Mode](const FSceneView& View) { return View.Settings.Mode == Mode; }); }
         // A capture without volumetrics never integrates its froxels, so its fog falls back to the analytic height fog.
         bool  UsesVolumetricFog() const { return RenderFrame->Volumetrics.bVolumetricFog && CaptureHas(FFrameData::ECaptureFeature::Volumetrics); }
         bool  IsLightOnDrawnLayer(const SRenderLayerMask& Layers) const
@@ -2962,9 +2972,9 @@ namespace Lumina
         
         TVector<FThreadLocalDrawData>           ThreadLocalStorage;
 
-        FDebugDrawRenderer                      DebugDraw;
-        // Drawn only by views that show editor overlays, so a selection's marks stay out of the game view.
-        FDebugDrawRenderer                      EditorDebugDraw;
+        // One sink per overlay, made the first time a view shows it.
+        TArray<TUniquePtr<FDebugDrawRenderer>, kNumSceneOverlays> DebugSinks;
+        ESceneOverlay                           ShownOverlays = ESceneOverlay::None;
 
         Jobs::FLatch                            ExtractLatch{0};
         Jobs::FTaskEvent                        LightsReady;

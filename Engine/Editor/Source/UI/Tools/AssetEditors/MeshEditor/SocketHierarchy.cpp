@@ -550,7 +550,7 @@ namespace Lumina
             return;
         }
 
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Editor);
         if (bAllBones)
         {
             SkeletonDebugDraw::FOptions Options;
@@ -587,7 +587,7 @@ namespace Lumina
         TVector<FSocketRef> Sockets;
         CollectVisibleSockets(Sockets);
 
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Editor);
         for (const FSocketRef& Ref : Sockets)
         {
             const SMeshSocket& Socket = *Find(Ref);

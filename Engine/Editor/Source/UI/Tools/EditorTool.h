@@ -35,7 +35,9 @@ namespace Lumina
     class FSceneEditorTool;
     class FUpdateContext;
     class IEditorToolContext;
+    struct FVisualizerView;
     struct SCameraComponent;
+    struct SSceneViewSettings;
     struct STransformComponent;
 }
 
@@ -249,13 +251,21 @@ namespace Lumina
         NODISCARD virtual bool DrawsViewModeInViewportToolbar() const { return false; }
         virtual void DrawViewModeExtraItems() {}
 
+        // True for a tool whose views can hide their editor marks.
+        NODISCARD virtual bool OffersGameView() const { return false; }
+
+        // Changes what the view under the cursor shows, or the main view when no other one is.
+        virtual void EditHoveredView(TFunctionRef<void(SSceneViewSettings&)> Edit);
+
         void DrawSkeletonDebug();
-        void DrawSkeletonNameLabels(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
+        void DrawSkeletonNameLabels(const FVisualizerView& View, const SSceneViewSettings& Shown) const;
 
         // A name pill beside a marker dot at a world position, for the current window's draw list.
         static void DrawViewportLabel(const FMatrix4& ViewProjection, const ImVec2& ViewportOrigin, const ImVec2& ViewportSize,
                                       const FVector3& WorldPosition, const char* Text, ImU32 AccentColor);
+        // Shows the skeleton in the main view, with the options every view shares.
         void DrawSkeletonDebugMenuItems();
+        void DrawSkeletonOptionItems();
 
         void DrawMainToolbar(const FUpdateContext& UpdateContext);
         virtual void DrawToolMenu(const FUpdateContext& UpdateContext) {}

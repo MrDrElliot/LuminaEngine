@@ -21,6 +21,7 @@
 #include "Core/Engine/GameLibrary.h"
 #include "World/ECS/CommandBus.h"
 #include "World/World.h"
+#include "World/Subsystems/DebugSubsystem.h"
 #include "World/WorldManager.h"
 #include "ScriptableObject.h"
 #include "Core/Object/ScriptClass.h"
@@ -1330,6 +1331,11 @@ namespace Lumina
             TVector<ECS::FEntity> Entities;
             FScriptSnapshot Scripts;
             SnapshotScriptedEntities(Registry, Entities);
+
+            // Editor marks, so a view that hides those hides these with them.
+            ESceneOverlay NoSubsystem = ESceneOverlay::None;
+            CDebugSubsystem* Debug = World->GetDebug();
+            TGuardValue OverlayGuard(Debug != nullptr ? Debug->Overlay : NoSubsystem, ESceneOverlay::Editor);
 
             for (ECS::FEntity Entity : Entities)
             {

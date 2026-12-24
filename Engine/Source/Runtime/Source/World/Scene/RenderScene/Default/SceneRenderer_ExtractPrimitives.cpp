@@ -509,108 +509,137 @@ namespace Lumina
     void FDefaultSceneRenderer::ExtractDebugText(FFrameData& Frame)
     {
         Frame.Primitives.DebugTextGlyphs.Reset();
-        Frame.Primitives.DebugTextBatch = {};
-#if !defined(LE_SHIPPING)
+        for (FSceneView& View : SceneViews)
         {
-            const TVector<FDebugTextLine>& DebugLines = Frame.Primitives.DebugDraw.Text;
-
-            CFont* DebugFont = Fonts::GetDefaultFont();
-            const int32 DebugAtlasID = DebugFont ? DebugFont->GetAtlasResourceID() : -1;
-            if (!DebugLines.IsEmpty() && DebugFont && DebugFont->HasAtlas() && DebugAtlasID >= 0)
-            {
-                // Pixels per em.
-                const float PxSize = 32.0f;
-                // Located text is 28 px at 50 m and shrinks with the square root of distance, softer than perspective.
-                const float LocatedPxSizeAtReference = 28.0f;
-                const float LocatedReferenceDistance = 50.0f;
-                const float MinReadablePxSize       = 8.0f;
-                const float MaxLocatedPxSize        = 64.0f;
-                const float Margin                  = 12.0f;
-                // In ems around the text, so the panel grows with the label.
-                const float PanelPadding            = 0.25f;
-                const uint32 PanelColor             = PackColor(FVector4(0.0f, 0.0f, 0.0f, 0.6f));
-                float       PenY                    = Margin + DebugTextTopInset;
-                const FVector2 DisplaySize((float)SceneViews[0].DisplaySize.x, (float)SceneViews[0].DisplaySize.y);
-
-                TVector<FShapedGlyph> DebugShaped;
-                for (const FDebugTextLine& Line : DebugLines)
-                {
-                    int32 NumLines = 1;
-                    for (const char C : Line.Text)
-                    {
-                        if (C == '\n') ++NumLines;
-                    }
-
-                    FVector2 Origin(Margin, PenY);
-                    float    LinePxSize = PxSize;
-                    float    Align      = 0.0f;
-                    if (Line.Location.IsSet())
-                    {
-                        float ViewDepth;
-                        if (!Frame.ViewVolume.WorldToScreen(*Line.Location, DisplaySize, Origin, ViewDepth))
-                            continue;
-                        LinePxSize = Math::Min(
-                            Line.Scale * LocatedPxSizeAtReference * Math::Sqrt(LocatedReferenceDistance / ViewDepth),
-                            MaxLocatedPxSize);
-                        if (LinePxSize < MinReadablePxSize)
-                            continue;
-                        // No glyph is wider than an em, so this bounds how far the label reaches from its center.
-                        const float ReachX = (float)Line.Text.Len() * LinePxSize;
-                        const float ReachY = (float)NumLines * LinePxSize;
-                        if (Origin.x < -ReachX || Origin.x > DisplaySize.x + ReachX ||
-                            Origin.y < -ReachY || Origin.y > DisplaySize.y + ReachY)
-                            continue;
-                        Align = 0.5f;
-                    }
-
-                    const uint32 Color = PackColor(Line.Color);
-                    if (DebugFont->ShapeText(Line.Text, Align, Align, 1.0f, DebugShaped) && !DebugShaped.IsEmpty())
-                    {
-                        if (Line.bBackground)
-                        {
-                            FVector2 Min(TNumericLimits<float>::Max());
-                            FVector2 Max(-TNumericLimits<float>::Max());
-                            for (const FShapedGlyph& S : DebugShaped)
-                            {
-                                Min = Math::Min(Min, FVector2(S.Min.x, -S.Max.y));
-                                Max = Math::Max(Max, FVector2(S.Max.x, -S.Min.y));
-                            }
-
-                            FGPUGlyph& Panel = Frame.Primitives.DebugTextGlyphs.EmplaceGetRef();
-                            Panel.PlaneMin  = Origin + (Min - FVector2(PanelPadding)) * LinePxSize;
-                            Panel.PlaneMax  = Origin + (Max + FVector2(PanelPadding)) * LinePxSize;
-                            Panel.ColorPack = PanelColor;
-                            Panel.Flags     = GLYPH_FLAG_SOLID;
-                        }
-
-                        for (const FShapedGlyph& S : DebugShaped)
-                        {
-                            FGPUGlyph& G = Frame.Primitives.DebugTextGlyphs.EmplaceGetRef();
-                            G.PlaneMin  = FVector2(Origin.x + S.Min.x * LinePxSize, Origin.y - S.Max.y * LinePxSize);
-                            G.PlaneMax  = FVector2(Origin.x + S.Max.x * LinePxSize, Origin.y - S.Min.y * LinePxSize);
-                            G.UVRect    = S.UV;
-                            G.ColorPack = Color;
-                        }
-                    }
-
-                    if (!Line.Location.IsSet())
-                        PenY += (float)NumLines * DebugFont->GetLineHeight() * PxSize;
-                }
-
-                if (!Frame.Primitives.DebugTextGlyphs.IsEmpty())
-                {
-                    FFrameData::FTextBatch& Batch = Frame.Primitives.DebugTextBatch;
-                    Batch.AtlasIndex    = (uint32)DebugAtlasID;
-                    Batch.AtlasWidth    = DebugFont->GetAtlasWidth();
-                    Batch.AtlasHeight   = DebugFont->GetAtlasHeight();
-                    Batch.DistanceRange = DebugFont->GetDistanceRange();
-                    Batch.FirstInstance = 0;
-                    Batch.Count         = (uint32)Frame.Primitives.DebugTextGlyphs.Num();
-                }
-            }
+            View.DebugText = {};
+        }
+#if !defined(LE_SHIPPING)
+        AppendDebugText(Frame, SceneViews[0], Frame.ViewVolume);
+        for (const FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
+        {
+            AppendDebugText(Frame, SceneViews[Capture.SceneViewIndex], Capture.ViewVolume);
         }
 #endif
     }
+
+#if !defined(LE_SHIPPING)
+    void FDefaultSceneRenderer::AppendDebugText(FFrameData& Frame, FSceneView& View, const FViewVolume& Volume)
+    {
+        CFont* DebugFont = Fonts::GetDefaultFont();
+        const int32 DebugAtlasID = DebugFont ? DebugFont->GetAtlasResourceID() : -1;
+        if (DebugFont == nullptr || !DebugFont->HasAtlas() || DebugAtlasID < 0)
+        {
+            return;
+        }
+
+        const FVector2 DisplaySize((float)View.DisplaySize.x, (float)View.DisplaySize.y);
+
+        // Pixels per em, smaller in a view too narrow to fit a line at full size.
+        constexpr float FullPxSize               = 32.0f;
+        constexpr float FullPxSizeWidth          = 1280.0f;
+        const float     PxSize                   = View.bIsPrimary ? FullPxSize : Math::Clamp(FullPxSize * DisplaySize.x / FullPxSizeWidth, 16.0f, FullPxSize);
+        // Located text is 28 px at 50 m and shrinks with the square root of distance, softer than perspective.
+        constexpr float LocatedPxSizeAtReference = 28.0f;
+        constexpr float LocatedReferenceDistance = 50.0f;
+        constexpr float MinReadablePxSize        = 8.0f;
+        constexpr float MaxLocatedPxSize         = 64.0f;
+        constexpr float Margin                   = 12.0f;
+        // In ems around the text, so the panel grows with the label.
+        constexpr float PanelPadding             = 0.25f;
+        const uint32    PanelColor               = PackColor(FVector4(0.0f, 0.0f, 0.0f, 0.6f));
+        float           PenY                     = Margin + View.DebugTextTopInset;
+
+        TVector<FGPUGlyph>& Glyphs = Frame.Primitives.DebugTextGlyphs;
+        const int32 FirstGlyph = Glyphs.Num();
+
+        TVector<FShapedGlyph> DebugShaped;
+        for (int32 Index = 0; Index < kNumSceneOverlays; ++Index)
+        {
+            const ESceneOverlay Overlay = (ESceneOverlay)(1u << Index);
+            if (!View.Settings.Shows(Overlay))
+            {
+                continue;
+            }
+
+            for (const FDebugTextLine& Line : Frame.Primitives.DebugDraw[Index].Text)
+            {
+                // The game's on-screen messages belong to its own view, while a debug overlay's go wherever it is shown.
+                if (!Line.Location.IsSet() && Overlay == ESceneOverlay::World && !View.bIsPrimary)
+                {
+                    continue;
+                }
+
+                int32 NumLines = 1;
+                for (const char C : Line.Text)
+                {
+                    if (C == '\n') ++NumLines;
+                }
+
+                FVector2 Origin(Margin, PenY);
+                float    LinePxSize = PxSize;
+                float    Align      = 0.0f;
+                if (Line.Location.IsSet())
+                {
+                    float ViewDepth;
+                    if (!Volume.WorldToScreen(*Line.Location, DisplaySize, Origin, ViewDepth))
+                        continue;
+                    LinePxSize = Math::Min(
+                        Line.Scale * LocatedPxSizeAtReference * Math::Sqrt(LocatedReferenceDistance / ViewDepth),
+                        MaxLocatedPxSize);
+                    if (LinePxSize < MinReadablePxSize)
+                        continue;
+                    // No glyph is wider than an em, so this bounds how far the label reaches from its center.
+                    const float ReachX = (float)Line.Text.Len() * LinePxSize;
+                    const float ReachY = (float)NumLines * LinePxSize;
+                    if (Origin.x < -ReachX || Origin.x > DisplaySize.x + ReachX ||
+                        Origin.y < -ReachY || Origin.y > DisplaySize.y + ReachY)
+                        continue;
+                    Align = 0.5f;
+                }
+
+                const uint32 Color = PackColor(Line.Color);
+                if (DebugFont->ShapeText(Line.Text, Align, Align, 1.0f, DebugShaped) && !DebugShaped.IsEmpty())
+                {
+                    if (Line.bBackground)
+                    {
+                        FVector2 Min(TNumericLimits<float>::Max());
+                        FVector2 Max(-TNumericLimits<float>::Max());
+                        for (const FShapedGlyph& S : DebugShaped)
+                        {
+                            Min = Math::Min(Min, FVector2(S.Min.x, -S.Max.y));
+                            Max = Math::Max(Max, FVector2(S.Max.x, -S.Min.y));
+                        }
+
+                        FGPUGlyph& Panel = Glyphs.EmplaceGetRef();
+                        Panel.PlaneMin  = Origin + (Min - FVector2(PanelPadding)) * LinePxSize;
+                        Panel.PlaneMax  = Origin + (Max + FVector2(PanelPadding)) * LinePxSize;
+                        Panel.ColorPack = PanelColor;
+                        Panel.Flags     = GLYPH_FLAG_SOLID;
+                    }
+
+                    for (const FShapedGlyph& S : DebugShaped)
+                    {
+                        FGPUGlyph& G = Glyphs.EmplaceGetRef();
+                        G.PlaneMin  = FVector2(Origin.x + S.Min.x * LinePxSize, Origin.y - S.Max.y * LinePxSize);
+                        G.PlaneMax  = FVector2(Origin.x + S.Max.x * LinePxSize, Origin.y - S.Min.y * LinePxSize);
+                        G.UVRect    = S.UV;
+                        G.ColorPack = Color;
+                    }
+                }
+
+                if (!Line.Location.IsSet())
+                    PenY += (float)NumLines * DebugFont->GetLineHeight() * PxSize;
+            }
+        }
+
+        View.DebugText.AtlasIndex    = (uint32)DebugAtlasID;
+        View.DebugText.AtlasWidth    = DebugFont->GetAtlasWidth();
+        View.DebugText.AtlasHeight   = DebugFont->GetAtlasHeight();
+        View.DebugText.DistanceRange = DebugFont->GetDistanceRange();
+        View.DebugText.FirstInstance = (uint32)FirstGlyph;
+        View.DebugText.Count         = (uint32)(Glyphs.Num() - FirstGlyph);
+    }
+#endif
 
     void FDefaultSceneRenderer::ExtractDecals(FFrameData& Frame)
     {

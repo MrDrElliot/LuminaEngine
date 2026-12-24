@@ -8,6 +8,7 @@
 #include "Core/Math/Vector/VectorTypes.h"
 #include "World/DebugDrawTypes.h"
 #include "World/ECS/Entity.h"
+#include "World/Scene/RenderScene/SceneViewSettings.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "DebugSubsystem.generated.h"
 
@@ -131,6 +132,9 @@ namespace Lumina
         // Recovers ImGui's stacks after each handler, so one that throws or forgets End leaves the rest intact.
         void BroadcastDebugGui();
         #endif
+
+        // Where draws land, which the editor moves to its own marks while it runs scripts' OnDebugDraw.
+        ESceneOverlay Overlay = ESceneOverlay::World;
 
     private:
 

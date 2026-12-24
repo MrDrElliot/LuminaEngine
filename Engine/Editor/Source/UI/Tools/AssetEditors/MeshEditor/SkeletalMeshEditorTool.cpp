@@ -980,7 +980,7 @@ namespace Lumina
         if (bShowAABB)
         {
             SAABB AABB = MeshComponent.GetAABB().ToWorld(EntityMatrix);
-            World->GetDebugInterface()->DrawBox(AABB.GetCenter(), AABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Green);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(AABB.GetCenter(), AABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Green);
         }
 
         CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Asset.Get());
@@ -1015,7 +1015,7 @@ namespace Lumina
                     SurfaceAABB.Min = Lo;
                     SurfaceAABB.Max = Hi;
                     SurfaceAABB     = SurfaceAABB.ToWorld(EntityMatrix);
-                    World->GetDebugInterface()->DrawBox(SurfaceAABB.GetCenter(), SurfaceAABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Yellow, 2.0f);
+                    World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(SurfaceAABB.GetCenter(), SurfaceAABB.GetSize() * 0.5f, FQuat(1, 0, 0, 0), FColor::Yellow, 2.0f);
                 }
             }
         }
@@ -1039,7 +1039,7 @@ namespace Lumina
         {
             RebuildSelectedBonePoints();
 
-            if (FDebugDrawRenderer* Lines = World->GetDebugDraw())
+            if (FDebugDrawRenderer* Lines = World->GetDebugDraw(ESceneOverlay::Editor))
             {
                 const uint32 Color = PackColor(FVector4(1.0f, 0.85f, 0.2f, 1.0f));
                 const float  Tick  = BoneRadius * 0.5f;

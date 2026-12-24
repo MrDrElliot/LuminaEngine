@@ -31,7 +31,7 @@ namespace Lumina
     {
         #if !defined(LE_SHIPPING)
         const FDebugDrawState& State = *DrawState;
-        if (!State.bEnabled || !State.bHasView)
+        if (!State.Shows(ESceneOverlay::World))
         {
             return;
         }
@@ -66,7 +66,7 @@ namespace Lumina
             const SAABB Bounds = LocalBounds.IsValid() ? LocalBounds.ToWorld(Matrix) : SAABB(Location, Location);
             const float Reach  = LocalBounds.IsValid() ? Math::Max(Math::Length(Bounds.GetSize()) * 0.5f, 0.25f) : 0.5f;
 
-            if (State.bCullSources && !DebugDraw::ShouldDraw(State, Bounds.GetCenter(), Reach + 1.0f))
+            if (State.bCullSources && !DebugDraw::ShouldDraw(State, ESceneOverlay::World, Bounds.GetCenter(), Reach + 1.0f))
             {
                 return;
             }

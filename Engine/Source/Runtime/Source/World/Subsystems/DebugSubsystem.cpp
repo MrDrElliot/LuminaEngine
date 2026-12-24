@@ -15,7 +15,7 @@ namespace Lumina
     {
         #if !defined(LE_SHIPPING)
         CWorld* World = GetWorld();
-        return World != nullptr ? World->GetDebugInterface() : nullptr;
+        return World != nullptr ? World->GetDebugInterface(Overlay) : nullptr;
         #else
         return nullptr;
         #endif

@@ -494,7 +494,7 @@ namespace Lumina
                 const int32 ParentIndex = Resource->GetBone(i).ParentIndex;
                 if (ParentIndex != Constants::kIndexNone)
                 {
-                    World->GetDebugInterface()->DrawLine(FVector3(BoneWorldTransforms[ParentIndex][3]), FVector3(BoneWorldTransforms[i][3]), BoneLineColor, 1.0f, false);
+                    World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(FVector3(BoneWorldTransforms[ParentIndex][3]), FVector3(BoneWorldTransforms[i][3]), BoneLineColor, 1.0f, false);
                 }
             }
         }
@@ -616,16 +616,16 @@ namespace Lumina
             case ERagdollBodyShape::Capsule:
                 {
                     const FVector3 Axis = Math::Normalize(FVector3(BodyMatrix[1]));
-                    World->GetDebugInterface()->DrawCapsule(Center - Axis * Body.HalfHeight, Center + Axis * Body.HalfHeight, Body.Radius, Color, Thickness, false);
+                    World->GetDebugInterface(ESceneOverlay::Editor)->DrawCapsule(Center - Axis * Body.HalfHeight, Center + Axis * Body.HalfHeight, Body.Radius, Color, Thickness, false);
                 }
                 break;
 
             case ERagdollBodyShape::Sphere:
-                World->GetDebugInterface()->DrawSphere(Center, Body.Radius, Color, Thickness, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Center, Body.Radius, Color, Thickness, false);
                 break;
 
             case ERagdollBodyShape::Box:
-                World->GetDebugInterface()->DrawBox(Center, Body.HalfExtent, Math::ToQuat(BodyMatrix), Color, Thickness, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(Center, Body.HalfExtent, Math::ToQuat(BodyMatrix), Color, Thickness, false);
                 break;
             }
 
@@ -633,9 +633,9 @@ namespace Lumina
             if (bSelected)
             {
                 constexpr float AxisLength = 0.12f;
-                World->GetDebugInterface()->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[0])) * AxisLength, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 2.5f, false);
-                World->GetDebugInterface()->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[1])) * AxisLength, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 2.5f, false);
-                World->GetDebugInterface()->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[2])) * AxisLength, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 2.5f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[0])) * AxisLength, FVector4(1.0f, 0.2f, 0.2f, 1.0f), 2.5f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[1])) * AxisLength, FVector4(0.2f, 1.0f, 0.2f, 1.0f), 2.5f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(Center, Center + Math::Normalize(FVector3(BodyMatrix[2])) * AxisLength, FVector4(0.2f, 0.4f, 1.0f, 1.0f), 2.5f, false);
             }
         }
     }
@@ -687,7 +687,7 @@ namespace Lumina
         }
 
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
-        FWorldDebugInterface& Draw = *World->GetDebugInterface();
+        FWorldDebugInterface& Draw = *World->GetDebugInterface(ESceneOverlay::Editor);
         const CEditorColorSettings& Palette = EditorColors::Palette();
         const float Scale = GetPreviewScale();
 
@@ -993,7 +993,7 @@ namespace Lumina
             // The damping term is what stops the body oscillating once the cursor stops.
             const FVector3 Force = (Pull.Target - Pull.AttachPoint) * GrabStiffness - Pull.GetAttachVelocity() * GrabDamping;
             Scene->AddForceAtTarget(SimulationGrab.GetTarget(), Force, Pull.AttachPoint);
-            Pull.Draw(World->GetDebugInterface());
+            Pull.Draw(World->GetDebugInterface(ESceneOverlay::Editor));
         }
     }
 
@@ -1342,7 +1342,7 @@ namespace Lumina
             const STransformComponent& FloorTransform = World->GetComponent<ECS::Read<STransformComponent>>(FloorBodyEntity);
             if (const SBoxColliderComponent* FloorBox = World->TryGetComponent<SBoxColliderComponent>(FloorBodyEntity))
             {
-                World->GetDebugInterface()->DrawBox(FloorTransform.GetLocation(), FloorBox->HalfExtent, FloorTransform.GetRotation(),
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(FloorTransform.GetLocation(), FloorBox->HalfExtent, FloorTransform.GetRotation(),
                     FVector4(0.25f, 1.0f, 0.45f, 1.0f), 2.0f, false);
             }
 
@@ -1379,14 +1379,14 @@ namespace Lumina
             const FVector3 Position = FVector3(BoneWorld[3]);
 
             const bool bHasBody = GetAsset<CPhysicsAsset>()->FindBodyIndex(Resource->GetBone(i).Name) != Constants::kIndexNone;
-            World->GetDebugInterface()->DrawSphere(Position, bHasBody ? 0.03f : 0.015f,
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Position, bHasBody ? 0.03f : 0.015f,
                 bHasBody ? BodyColor : FVector4(0.5f, 0.5f, 0.55f, 1.0f), 2.0f, false);
 
             const int32 ParentIndex = Resource->GetBone(i).ParentIndex;
             if (ParentIndex != Constants::kIndexNone)
             {
                 const FMatrix4 ParentWorld = EntityMatrix * (MeshComponent->BoneTransforms[ParentIndex] * Math::Inverse(Resource->GetBone(ParentIndex).InvBindMatrix));
-                World->GetDebugInterface()->DrawLine(FVector3(ParentWorld[3]), Position, BoneLineColor, 1.5f, false);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawLine(FVector3(ParentWorld[3]), Position, BoneLineColor, 1.5f, false);
             }
         }
     }

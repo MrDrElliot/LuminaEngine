@@ -6,6 +6,7 @@
 #include "Containers/String.h"
 #include "Core/Math/Math.h"
 #include "Input/Key.h"
+#include "World/Scene/RenderScene/SceneViewSettings.h"
 #include <imgui.h>
 #include "EditorSettings.generated.h"
 
@@ -43,6 +44,10 @@ namespace Lumina
         /** Shown in a window of its own instead of beside the main view. */
         PROPERTY(Editable)
         bool bPoppedOut = false;
+
+        /** What this view shows, apart from the main view and every other one. */
+        PROPERTY(Editable)
+        SSceneViewSettings View;
 
         // Tells the view apart as others come and go, so it keeps its own window and camera.
         PROPERTY(Hidden)

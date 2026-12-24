@@ -397,7 +397,7 @@ namespace Lumina
 
     void FSceneEditorTool::DrawPlacementAdjustment(const FViewportHit& Hit) const
     {
-        FWorldDebugInterface* Draw = World->GetEditorDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Editor);
 
         // Sized from the mesh's footprint so the ring sits just outside it, with a floor for things too small to see.
         const CMesh*   Mesh     = Cast<CMesh>(Placement.Asset);
@@ -3613,8 +3613,8 @@ namespace Lumina
     void FSceneEditorTool::RegisterSceneEditorActions()
     {
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered = [this] { return (ViewportPanel.bHovered || ViewportPanel.bPaneHovered) && !EditorCamera.HasMouse() && !ViewportPanel.bPaneLooking; };
-        auto SelectionEditable = [this] { return ViewportPanel.bHovered || ViewportPanel.bPaneHovered || Outliner.bActive; };
+        auto Hovered = [this] { return ViewportPanel.IsAnyViewHovered() && !EditorCamera.HasMouse() && !ViewportPanel.bPaneLooking; };
+        auto SelectionEditable = [this] { return ViewportPanel.IsAnyViewHovered() || Outliner.bActive; };
 
         RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
             FInputChord{ImGuiKey_W}, [this] { GizmoSettings.Operation = EGizmoOperation::Translate; }, Hovered});
@@ -3967,7 +3967,7 @@ namespace Lumina
         FComponentVisualizerContext Context(VisualizerInteraction, this);
         Context.World = GetObservedWorld();
         Context.Registry = &Registry;
-        Context.PDI = GetObservedWorld() != nullptr ? GetObservedWorld()->GetEditorDebugInterface() : nullptr;
+        Context.PDI = GetObservedWorld() != nullptr ? GetObservedWorld()->GetDebugInterface(ESceneOverlay::Editor) : nullptr;
         Context.DrawList = ImGui::GetWindowDrawList();
         Context.View.SetFromCamera(Camera, ViewportOrigin, ViewportSize);
         Context.bViewportHovered = ViewportPanel.bHovered;
@@ -4065,7 +4065,7 @@ namespace Lumina
             {
                 if (Binding.Storage->Contains(Entity))
                 {
-                    Binding.Visualizer->Draw(World->GetEditorDebugInterface(), Registry, Entity);
+                    Binding.Visualizer->Draw(World->GetDebugInterface(ESceneOverlay::Editor), Registry, Entity);
                 }
             }
         }, 32);

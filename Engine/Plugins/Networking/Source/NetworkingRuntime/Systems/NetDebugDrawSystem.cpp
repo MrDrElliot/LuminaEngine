@@ -10,7 +10,6 @@
 #include "Platform/Time/PlatformTime.h"
 #include "Systems/NetMovementInterpSystem.h"
 #include "World/Entity/Components/TransformComponent.h"
-#include "World/Entity/Systems/DebugDrawSystem.h"
 #include "World/WorldDebugInterface.h"
 #include "World/Subsystems/WorldSettings.h"
 #include "World/World.h"
@@ -19,9 +18,6 @@ namespace Lumina
 {
     namespace
     {
-        constexpr EDebugDrawNetworking kNetworkViews = EDebugDrawNetworking::LagCompensation | EDebugDrawNetworking::Proxies | EDebugDrawNetworking::Stats
-            | EDebugDrawNetworking::Interest;
-
         constexpr double kRateSampleSeconds = 0.5;
 
         const FVector4 kNowColor(0.2f, 1.0f, 0.3f, 1.0f);
@@ -64,26 +60,27 @@ namespace Lumina
 
     bool CNetDebugDrawSystem::HasWork(const SSystemContext& Context)
     {
-        const FDebugDrawState* State = DebugDraw::GetState(GetOwningWorld());
-        return State != nullptr && State->Draws(kNetworkViews);
+        const CWorld* World = GetOwningWorld();
+        return World->GetDebugDraw(ESceneOverlay::NetStats) != nullptr || World->GetDebugDraw(ESceneOverlay::LagCompensation) != nullptr
+            || World->GetDebugDraw(ESceneOverlay::Proxies) != nullptr || World->GetDebugDraw(ESceneOverlay::Interest) != nullptr;
     }
 
     void CNetDebugDrawSystem::OnExclusiveUpdate(const SExclusiveContext& Context)
     {
-        const FDebugDrawState& State = *DebugDraw::GetState(Context.GetWorld());
-        if (State.Draws(EDebugDrawNetworking::Stats))
+        const CWorld* World = Context.GetWorld();
+        if (World->GetDebugDraw(ESceneOverlay::NetStats) != nullptr)
         {
             DrawStats(Context);
         }
-        if (State.Draws(EDebugDrawNetworking::LagCompensation))
+        if (World->GetDebugDraw(ESceneOverlay::LagCompensation) != nullptr)
         {
             DrawLagCompensation(Context);
         }
-        if (State.Draws(EDebugDrawNetworking::Proxies))
+        if (World->GetDebugDraw(ESceneOverlay::Proxies) != nullptr)
         {
             DrawProxies(Context);
         }
-        if (State.Draws(EDebugDrawNetworking::Interest))
+        if (World->GetDebugDraw(ESceneOverlay::Interest) != nullptr)
         {
             DrawInterest(Context);
         }
@@ -92,7 +89,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawInterest(const SExclusiveContext& Context)
     {
         CWorld* World = Context.GetWorld();
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Interest);
         ECS::FRegistry& Registry = Context.GetRegistry();
         const FNetWorldState* Net = Registry.Ctx().Find<FNetWorldState>();
         if (Net == nullptr || !World->IsNetServer())
@@ -152,7 +149,7 @@ namespace Lumina
 
     void CNetDebugDrawSystem::DrawLagCompensation(const SExclusiveContext& Context)
     {
-        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface();
+        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface(ESceneOverlay::LagCompensation);
         const FLagCompensationHistory* History = Context.GetRegistry().Ctx().Find<FLagCompensationHistory>();
         if (History == nullptr || History->Count == 0)
         {
@@ -180,7 +177,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawProxies(const SExclusiveContext& Context)
     {
         ECS::FRegistry& Registry = Context.GetRegistry();
-        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface();
+        FWorldDebugInterface* Draw = Context.GetWorld()->GetDebugInterface(ESceneOverlay::Proxies);
         const FNetInterpClock* Clock = Registry.Ctx().Find<FNetInterpClock>();
         if (Clock == nullptr || !Clock->bInitialized)
         {
@@ -227,7 +224,7 @@ namespace Lumina
     void CNetDebugDrawSystem::DrawStats(const SExclusiveContext& Context)
     {
         CWorld* World = Context.GetWorld();
-        FWorldDebugInterface* Draw = World->GetDebugInterface();
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::NetStats);
         const FNetWorldState* Net = Context.GetRegistry().Ctx().Find<FNetWorldState>();
         if (Net == nullptr || Net->Transport == nullptr)
         {

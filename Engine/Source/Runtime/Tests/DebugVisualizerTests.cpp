@@ -34,7 +34,7 @@ namespace
             // No camera in a test, so the view the debug draw system would publish is set by hand.
             FDebugDrawState* Existing = Registry.Ctx().Find<FDebugDrawState>();
             FDebugDrawState& State = Existing != nullptr ? *Existing : Registry.Ctx().Emplace<FDebugDrawState>();
-            State.bHasView     = true;
+            State.Views.Add({ .Overlays = ESceneOverlay::World });
             State.bCullSources = false;
         }
 
@@ -91,4 +91,36 @@ TEST(DebugVisualizer, ATeleportRestartsTheTrailAndVelocity)
 
     EXPECT_EQ(Test.Visualizer().Velocity, FVector3(0.0f));
     EXPECT_LE(Test.Visualizer().Trail.Num(), 1);
+}
+
+TEST(DebugDrawViews, ASourceDrawsOnlyForAViewThatShowsItsOverlayAndCanSeeIt)
+{
+    const FVector3 Up(0.0f, 1.0f, 0.0f);
+    const auto LookingAlong = [&Up](const FVector3& Direction) { return FViewVolume(60.0f, 1.0f).SetView(FVector3(0.0f), Direction, Up).GetFrustum(); };
+
+    FDebugDrawState State;
+    State.Views.Add({ LookingAlong(FVector3(0.0f, 0.0f, 1.0f)), FVector3(0.0f), ESceneOverlay::World });
+    State.Views.Add({ LookingAlong(FVector3(0.0f, 0.0f, -1.0f)), FVector3(0.0f), ESceneOverlay::World | ESceneOverlay::Collision });
+
+    const FVector3 Ahead(0.0f, 0.0f, 20.0f);
+    const FVector3 Behind(0.0f, 0.0f, -20.0f);
+    EXPECT_TRUE(DebugDraw::ShouldDraw(State, ESceneOverlay::World, Ahead, 1.0f));
+    EXPECT_TRUE(DebugDraw::ShouldDraw(State, ESceneOverlay::World, Behind, 1.0f));
+    EXPECT_FALSE(DebugDraw::ShouldDraw(State, ESceneOverlay::Collision, Ahead, 1.0f));
+    EXPECT_TRUE(DebugDraw::ShouldDraw(State, ESceneOverlay::Collision, Behind, 1.0f));
+    EXPECT_FALSE(DebugDraw::ShouldDraw(State, ESceneOverlay::Navigation, Behind, 1.0f));
+
+    EXPECT_TRUE(State.Shows(ESceneOverlay::Collision));
+    EXPECT_FALSE(State.Shows(ESceneOverlay::Navigation));
+    State.bEnabled = false;
+    EXPECT_FALSE(State.Shows(ESceneOverlay::World));
+}
+
+TEST(DebugDrawViews, DetailFollowsTheNearestViewThatShowsTheOverlay)
+{
+    FDebugDrawState State;
+    State.Views.Add({ .Origin = FVector3(1.0f, 0.0f, 0.0f), .Overlays = ESceneOverlay::World });
+    State.Views.Add({ .Origin = FVector3(30.0f, 0.0f, 0.0f), .Overlays = ESceneOverlay::Skeletons });
+    State.Views.Add({ .Origin = FVector3(50.0f, 0.0f, 0.0f), .Overlays = ESceneOverlay::Skeletons });
+    EXPECT_FLOAT_EQ(DebugDraw::GetViewDistance(State, ESceneOverlay::Skeletons, FVector3(0.0f)), 30.0f);
 }

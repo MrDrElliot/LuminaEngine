@@ -85,7 +85,7 @@ namespace Lumina::Physics
         LUMINA_PROFILE_SCOPE();
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const bool bDrawWheels = IsDebugDrawEnabled() || FBox3DPhysicsContext::IsDebugDrawForced();
+        const bool bDrawWheels = World->GetDebugDraw(ESceneOverlay::Collision) != nullptr;
         const bool bPermissive = Box3DUtils::UsesPermissiveCollisionFilter();
 
         Registry.View<SVehicleComponent, SRigidBodyComponent>().ForEach([&](ECS::FEntity Entity, SVehicleComponent& Vehicle, const SRigidBodyComponent& RigidBody)
@@ -186,7 +186,7 @@ namespace Lumina::Physics
                 {
                     const FVector3 From = FromB3(Mount);
                     const FVector3 To = Ray.bHit ? FromB3(Ray.Point) : From - Up * Reach;
-                    World->GetDebugInterface()->DrawLine(From, To, Ray.bHit ? FVector4(0.2f, 1.0f, 0.3f, 1.0f) : FVector4(1.0f, 0.3f, 0.2f, 1.0f), 1.0f, false, 0.0f);
+                    World->GetDebugInterface(ESceneOverlay::Collision)->DrawLine(From, To, Ray.bHit ? FVector4(0.2f, 1.0f, 0.3f, 1.0f) : FVector4(1.0f, 0.3f, 0.2f, 1.0f), 1.0f, false, 0.0f);
                 }
             }
 

@@ -55,8 +55,8 @@ namespace Lumina
                                       const FMatrix4& MeshWorldMatrix,
                                       const FOptions& Options);
 
-        // Draw every skeletal mesh in the world (bone lines/joints/axes only; no names). Game thread.
-        RUNTIME_API void DrawWorldSkeletons(CWorld* World, FWorldDebugInterface* DrawInterface, const FOptions& Options);
+        // Draw every skeletal mesh in the views that show skeletons (bone lines/joints/axes only; no names). Game thread.
+        RUNTIME_API void DrawWorldSkeletons(CWorld* World, const FOptions& Options);
 
         // World-space bone label positions, culled to MaxDistance around ViewOrigin and capped at MaxLabels.
         RUNTIME_API void GatherWorldBoneLabels(CWorld* World, const FVector3& ViewOrigin, float MaxDistance,

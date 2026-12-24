@@ -2,12 +2,13 @@
 #include "World/ECS/Registry.h"
 
 #include "AI/Navigation/NavMesh.h"
-#include "Core/Console/ConsoleVariable.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "ViewModeMenu.h"
 #include "World/Entity/Components/NavLinkComponent.h"
 #include "World/Entity/Components/NavMeshComponent.h"
 #include "World/Entity/Components/NavModifierComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Systems/DebugDrawSystem.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -48,7 +49,7 @@ namespace Lumina
             const bool bBaking = Nav.Runtime.State == ENavBakeState::Building || Nav.Runtime.State == ENavBakeState::Initializing;
             const FVector4 Color = bBaking ? kBakingColor : (Nav.HasBakedData() ? kBakedColor : kVolumeColor);
             // Duration -1 = single frame; the overlay re-emits each tick so the wireframe is always present.
-            World->GetDebugInterface()->DrawBox(Nav.Center, Nav.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f), Color, 1.5f, true, -1.0f);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(Nav.Center, Nav.GetWorldExtents(), FQuat(1.0f, 0.0f, 0.0f, 0.0f), Color, 1.5f, true, -1.0f);
         }
 
         // Authoring aids, so a volume or link is visible while it is being placed rather than only after a bake.
@@ -65,7 +66,7 @@ namespace Lumina
             const FVector3 Scale = WT.GetScale();
             const FVector3 Center = WT.TransformPosition(Modifier.Offset);
             const FVector3 Half(Modifier.Extents.x * Math::Abs(Scale.x), Modifier.Extents.y * Math::Abs(Scale.y), Modifier.Extents.z * Math::Abs(Scale.z));
-            World->GetDebugInterface()->DrawBox(Center, Half, WT.GetRotation(), ModifierColor(Modifier.Area), 1.5f, true, -1.0f);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawBox(Center, Half, WT.GetRotation(), ModifierColor(Modifier.Area), 1.5f, true, -1.0f);
         }
 
         auto LinkView = World->View<SNavLinkComponent, ECS::Read<STransformComponent>>();
@@ -80,19 +81,19 @@ namespace Lumina
             const FTransform LinkWorld = World->GetEntityTransform(Entity);
             const FVector3 Start = LinkWorld.TransformPosition(Link.Start);
             const FVector3 End   = LinkWorld.TransformPosition(Link.End);
-            World->GetDebugInterface()->DrawSphere(Start, Link.Radius, kLinkColor, 1.5f, true, -1.0f);
-            World->GetDebugInterface()->DrawSphere(End,   Link.Radius, kLinkColor, 1.5f, true, -1.0f);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(Start, Link.Radius, kLinkColor, 1.5f, true, -1.0f);
+            World->GetDebugInterface(ESceneOverlay::Editor)->DrawSphere(End,   Link.Radius, kLinkColor, 1.5f, true, -1.0f);
 
             const FVector3 Delta = End - Start;
             const float Length = Math::Length(Delta);
             if (Length > Math::kSmallNumber)
             {
-                World->GetDebugInterface()->DrawArrow(Start, Delta / Length, Length, kLinkColor, 2.0f, true, -1.0f, 0.25f);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawArrow(Start, Delta / Length, Length, kLinkColor, 2.0f, true, -1.0f, 0.25f);
                 if (!Link.bBidirectional)
                 {
                     continue;
                 }
-                World->GetDebugInterface()->DrawArrow(End, -Delta / Length, Length, kLinkColor, 2.0f, true, -1.0f, 0.25f);
+                World->GetDebugInterface(ESceneOverlay::Editor)->DrawArrow(End, -Delta / Length, Length, kLinkColor, 2.0f, true, -1.0f, 0.25f);
             }
         }
     }
@@ -108,18 +109,15 @@ namespace Lumina
         ImGui::SeparatorEx(ImGuiSeparatorFlags_Vertical);
         ImGui::SameLine();
 
-        // Toggle the navmesh overlay (same CVar the view-mode menu uses).
-        if (const bool* bDraw = FConsoleRegistry::Get().TryGetAs<bool>("Nav.DrawDebug"))
+        SSceneViewSettings& MainView = World->GetRenderSettings().MainView;
+        const bool bShow = EnumHasAnyFlags(MainView.Overlays | DebugDraw::GetForcedOverlays(), ESceneOverlay::Navigation);
+        if (ImGui::Button(bShow ? LE_ICON_EYE : LE_ICON_EYE_OFF, ImVec2(ButtonSize, ButtonSize)))
         {
-            const bool bShow = *bDraw;
-            if (ImGui::Button(bShow ? LE_ICON_EYE : LE_ICON_EYE_OFF, ImVec2(ButtonSize, ButtonSize)))
-            {
-                FConsoleRegistry::Get().SetAs("Nav.DrawDebug", !bShow);
-            }
-            if (ImGui::IsItemHovered())
-            {
-                ImGui::SetTooltip(bShow ? "Hide nav-mesh overlay" : "Show nav-mesh overlay");
-            }
+            ViewModeMenu::ToggleOverlay(MainView, ESceneOverlay::Navigation);
+        }
+        if (ImGui::IsItemHovered())
+        {
+            ImGui::SetTooltip(bShow ? "Hide the navmesh in the main view" : "Show the navmesh in the main view");
         }
 
         // Routine placement re-bakes automatically, so this is for when world geometry changed.

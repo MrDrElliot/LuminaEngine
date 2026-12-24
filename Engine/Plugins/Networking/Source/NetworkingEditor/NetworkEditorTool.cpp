@@ -17,11 +17,11 @@
 #include "Core/Object/ObjectCore.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/InfoTable.h"
+#include "UI/Tools/ViewModeMenu.h"
 #include "Containers/StringFormat.h"
 #include "Net/LagCompensation.h"
 #include "Simulation/Simulation.h"
 #include "World/Entity/Components/EntityTags.h"
-#include "World/Entity/Systems/DebugDrawSystem.h"
 
 namespace Lumina
 {
@@ -299,14 +299,15 @@ namespace Lumina
         }
 
         // Per world, so a client preview window with no viewport menu of its own can still be inspected.
-        if (FDebugDrawState* DrawState = Registry.Ctx().Find<FDebugDrawState>(); DrawState != nullptr && ImGui::CollapsingHeader("Debug Draw"))
+        if (SelectedWorld->GetRenderer() != nullptr && ImGui::CollapsingHeader("Debug Draw"))
         {
-            for (const FDebugDrawNetworkingView& View : kDebugDrawNetworkingViews)
+            SSceneViewSettings& MainView = SelectedWorld->GetRenderSettings().MainView;
+            for (const ViewModeMenu::FOverlayEntry& Entry : ViewModeMenu::GetOverlays())
             {
-                bool bOn = EnumHasAnyFlags(DrawState->Networking, View.View);
-                if (ImGui::Checkbox(View.Label, &bOn))
+                bool bOn = MainView.Shows(Entry.Overlay);
+                if (Entry.bNetworking && ImGui::Checkbox(Entry.Label, &bOn))
                 {
-                    DrawState->Networking ^= View.View;
+                    MainView.SetOverlay(Entry.Overlay, bOn);
                 }
             }
         }

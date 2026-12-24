@@ -184,7 +184,7 @@ namespace Lumina
         Res.ComputeRasterDebugWords = 0u;
 
         // Recorded whether or not the compute raster runs, so the view shows hardware casters too.
-        if (RenderFrame->SceneGlobalData.CullData.DebugMode == (uint32)ERenderSceneDebugFlags::ShadowRaster && Res.bInitialized)
+        if (AnyViewIn(ESceneViewMode::ShadowRaster) && Res.bInitialized)
         {
             const uint32 Words = 2u * FrameVisibleInstanceCapacity;
             ReserveBuffer(CL, Res.ComputeRasterDebug, (SIZE_T)Math::Max(Words, 2u) * sizeof(uint32));
@@ -250,7 +250,7 @@ namespace Lumina
         // Wireframe draws edges the compute raster never produces, and a device without 64-bit buffer atomics cannot keep depth and ID together.
         const CRendererSettings* Settings = GetDefault<CRendererSettings>();
         const FSceneImage& VisRT = GetNamedImage(ENamedImage::VisBuffer);
-        if (Settings == nullptr || !Settings->bVisBufferComputeRaster || !RHI::GetDeviceCaps().bBufferInt64Atomics || FrameSettings.bWireframe
+        if (Settings == nullptr || !Settings->bVisBufferComputeRaster || !RHI::GetDeviceCaps().bBufferInt64Atomics || SceneViews[0].Settings.bWireframe
             || !VisRT.IsValid() || Frame.Views.CullViews.IsEmpty())
         {
             return;
@@ -387,11 +387,11 @@ namespace Lumina
             const FCameraData& Camera = Frame.SceneGlobalData.CameraData;
             Mark(GetNamedImage(ENamedImage::DepthAttachment), Camera.InverseView * Camera.InverseProjection, Camera.Location);
 
-            // An editor view beside the main one samples the same pages, so its last frame's depth asks for them too.
+            // An interactive view beside the main one samples the same pages, so its last frame's depth asks for them too.
             for (const FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
             {
                 const FSceneView& View = SceneViews[Capture.SceneViewIndex];
-                if (View.bEditorView && View.bEnabled && Capture.bHasLastDepth)
+                if (View.bInteractive && View.bEnabled && Capture.bHasLastDepth)
                 {
                     const FCameraData& Last = Capture.SceneGlobalData.CameraData;
                     Mark(View.Images[(int)ENamedImage::DepthAttachment], Math::Inverse(Last.PrevViewProjection), Last.Location);

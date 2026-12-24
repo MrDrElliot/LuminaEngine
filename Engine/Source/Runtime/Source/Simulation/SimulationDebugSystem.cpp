@@ -4,8 +4,6 @@
 #include "Simulation/Simulation.h"
 #include "Simulation/SimulationComponents.h"
 #include "World/Entity/Components/TransformComponent.h"
-#include "World/Entity/Systems/DebugDrawSystem.h"
-#include "World/Subsystems/DebugSubsystem.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -20,16 +18,15 @@ namespace Lumina
     bool CSimulationDebugSystem::HasWork(const SSystemContext& Context)
     {
         CWorld* World = GetOwningWorld();
-        const FDebugDrawState* State = DebugDraw::GetState(World);
-        return State != nullptr && State->Draws(EDebugDrawNetworking::Simulation) && World->GetSimulation() != nullptr;
+        return World->GetDebugDraw(ESceneOverlay::Simulation) != nullptr && World->GetSimulation() != nullptr;
     }
 
     void CSimulationDebugSystem::OnExclusiveUpdate(const SExclusiveContext& Context)
     {
         CWorld* World = Context.GetWorld();
         FSimulation* Sim = World->GetSimulation();
-        CDebugSubsystem* Draw = World->GetDebug();
-        if (Sim == nullptr || Draw == nullptr)
+        FWorldDebugInterface* Draw = World->GetDebugInterface(ESceneOverlay::Simulation);
+        if (Sim == nullptr)
         {
             return;
         }
@@ -64,7 +61,7 @@ namespace Lumina
                               : bRolledBack ? FVector4(1.0f, 0.55f, 0.1f, 1.0f) : FVector4(0.3f, 0.9f, 1.0f, 1.0f);
         Context.GetRegistry().View<SSimEntity, ECS::Read<SGlobalTransformComponent>>().ForEach([&](ECS::FEntity, const SSimEntity&, const SGlobalTransformComponent& Transform)
         {
-            Draw->DrawPoint(Transform.GetLocation(), 0.25f, Marker, 2.0f, -1.0f, false);
+            Draw->DrawPoint(Transform.GetLocation(), 0.25f, Marker, 2.0f, false, -1.0f);
         });
     }
 }

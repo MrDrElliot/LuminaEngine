@@ -72,48 +72,6 @@ namespace Lumina
 
     constexpr uint32 MAX_MESHLETS_PER_SURFACE_LOD = (1u << MESHLET_DRAW_INDEX_BITS);
 
-    // Mutually-exclusive debug viz; values must match DEBUG_MODE_* in Common.slang.
-    enum class ERenderSceneDebugFlags : uint8
-    {
-        None                = 0,
-        Unlit               = 1,
-        Meshlets            = 2,
-        WorldNormal         = 3,
-        ShadingNormal       = 4,
-        BaseColor           = 5,
-        Roughness           = 6,
-        Metallic            = 7,
-        AmbientOcclusion    = 8,
-        Emissive            = 9,
-        UV                  = 10,
-        LightComplexity     = 11,
-        ClusterGrid         = 12,
-        ShadowLevels        = 13,
-        SunFarShadow        = 14,
-        GTAO                = 15,
-        MaterialID          = 16,
-        TriangleID          = 17,
-        OITAccumColor       = 18,
-        OITTransmittance    = 20,
-        OITLayerCount       = 21,
-        ProbeInfluence      = 22,
-        ProbeRadiance       = 23,
-        Specular            = 24,
-        ShadingModel        = 25,
-        Clearcoat           = 26,
-        ClearcoatRoughness  = 27,
-        SelfShadow          = 28,
-        WireframeOverlay    = 29,
-        Velocity            = 30,
-        QuadEfficiency      = 31,
-        ScreenSpaceGI       = 32,
-        ShadowRaster        = 33,
-        BentNormal          = 34,
-        DistanceFieldAO     = 35,
-        WorldDistanceField  = 36,
-        Num                 = 37,
-    };
-
     enum class ELightType : uint8
     {
         Directional,

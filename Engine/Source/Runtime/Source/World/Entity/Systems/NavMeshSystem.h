@@ -3,6 +3,7 @@
 #include "World/Entity/Components/EntityTags.h"
 
 #include "EntitySystem.h"
+#include "DebugDrawSystem.h"
 #include "SignificanceSystem.h"
 #include "AI/Navigation/NavTypes.h"
 #include "Core/Object/ObjectMacros.h"
@@ -80,6 +81,7 @@ namespace Lumina
         ECS::TQuery<ECS::Write<SNavMeshComponent>, ECS::Optional<ECS::Read<SGlobalTransformComponent>>, ECS::Allow<SInheritedDisabledTag>> Volumes;
         FSourceQueries                             SourceQueries;
         TRes<FSignificanceState>                   SignificanceState;
+        TRes<FDebugDrawState>                      DrawState;
         TUniquePtr<FNavSourceTracker>              Tracker;
     };
 

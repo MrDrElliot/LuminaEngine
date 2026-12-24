@@ -257,7 +257,7 @@ namespace Lumina
         {
             return;
         }
-        FWorldDebugInterface* Debug = World->GetDebugInterface();
+        FWorldDebugInterface* Debug = World->GetDebugInterface(ESceneOverlay::Editor);
 
         if (bShowCollision)
         {
