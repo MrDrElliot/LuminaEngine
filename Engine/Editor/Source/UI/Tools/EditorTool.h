@@ -18,6 +18,9 @@
 #include "World/ECS/Entity.h"
 #include "imgui.h"
 #include "imgui_internal.h"
+#include "Tools/Camera/EditorCamera.h"
+#include "Tools/Camera/SpeedScaleOverlay.h"
+#include "ViewportPanel.h"
 
 namespace Lumina
 {
@@ -39,64 +42,39 @@ namespace Lumina
 
 namespace Lumina
 {
-    enum class EEditorCameraMode : uint8
-    {
-        Free,
-        Orbit,
-    };
-
-    struct FEditorCameraState
-    {
-        EEditorCameraMode   Mode = EEditorCameraMode::Free;
-        float               Speed = 50.0f;
-        float               SpeedScale = 1.0f;
-        FVector3            Velocity = FVector3(0.0f);
-
-        // A pan moves the target, and ResetOrbitPan returns it to OrbitAnchor.
-        FOrbitView          Orbit = { .Distance = 5.0f, .Pitch = -15.0f };
-        FVector3            OrbitAnchor = FVector3(0.0f);
-
-        bool                bWasLooking = false;
-
-        // A right press is the context-menu tap until the pointer travels, since capturing on press hides the release.
-        bool                bRightLookArmed = false;
-        float               RightLookTravel = 0.0f;
-
-        // The Alt+LMB tumble view is latched for the whole drag, since recomputing it each frame crawls toward the camera.
-        bool                bFreeOrbitActive = false;
-        bool                bFreeOrbitValid = false;
-        FOrbitView          FreeOrbit;
-
-        // A press with no camera modifier belongs to selection and the gizmo until it is released.
-        bool                bLeftMouseDownPrev = false;
-        bool                bLeftGestureBlocked = false;
-        bool                bGizmoHovered = false;
-        bool                bLeftDragGesture = false;
-
-        bool                bHasLastFocusPoint = false;
-        FVector3            LastFocusPoint = FVector3(0.0f);
-
-        // What the view gizmo steers in free mode, held from when it takes over until it lets go.
-        FOrbitView          ViewGizmoOrbit;
-
-        // Ortho width is rebuilt from the view distance each frame, so toggling keeps the framing at the pivot.
-        bool                bOrthographic = false;
-        float               OrthoFreeDistance = 10.0f;
-
-        bool                bFocusInterp = false;
-        float               FocusInterpRate = 12.0f;
-        FVector3            FocusFreePosition = FVector3(0.0f);
-        FQuat               FocusFreeRotation = FQuat(1.0f, 0.0f, 0.0f, 0.0f);
-        FVector3            FocusOrbitTarget = FVector3(0.0f);
-        float               FocusOrbitDistance = 5.0f;
-    };
-
     // How a tool window is set up beyond its name and contents.
     struct FToolWindowOptions
     {
         bool                bDisableScrolling = false;
         // Unset keeps the style's padding.
         TOptional<ImVec2>   Padding;
+    };
+
+    // Which component visualizers the viewport draws.
+    struct FVisualizerOptions
+    {
+        THashSet<const CStruct*>    HiddenTypes;
+        bool                        bVisible = true;
+        bool                        bHandles = true;
+        bool                        bWholeHierarchy = false;
+    };
+
+    // Where a tool's own window sits, and the dockspace inside it that holds the tool's panels.
+    struct FToolDocking
+    {
+        ImGuiID             DockID = 0;
+        // Taken by the next frame's window, then cleared.
+        ImGuiID             RequestedDockID = 0;
+        // The dock node it sits in, or the tool's ID while it floats.
+        ImGuiID             LocationID = 0;
+        ImGuiID             PrevLocationID = 0;
+        ImGuiID             DockspaceID = 0;
+        ImGuiID             PrevDockspaceID = 0;
+        // Shared by the panels, so those of one document cannot dock into another.
+        ImGuiWindowClass    PanelClass;
+        bool                bPlacedOnce = false;
+
+        NODISCARD bool HasMoved() const { return PrevLocationID != 0 && PrevLocationID != LocationID; }
     };
 
     // The only writer of ImGui's NoMouse, NoKeyboard and NoMouseCursorChange flags, derived from who owns input this frame.
@@ -156,11 +134,9 @@ namespace Lumina
         NODISCARD uint64 GetID() const { return GetToolName().GetStableHash(); }
 
         NODISCARD ImGuiID CalculateDockspaceID() const;
-        NODISCARD ImGuiID GetCurrentDockspaceID() const { return CurrDockspaceID; }
-        NODISCARD ImGuiID GetPrevDockspaceID() const { return PrevDockspaceID; }
-        NODISCARD ImGuiID GetDesiredDockID() const { return DesiredDockID; }
-        NODISCARD ImGuiWindowClass* GetWindowClass() { return &ToolWindowsClass; }
-        NODISCARD FFixedString GetToolWindowName(const FString& Name) const { return GetToolWindowName(*Name, CurrDockspaceID); }
+        NODISCARD ImGuiID GetCurrentDockspaceID() const { return Docking.DockspaceID; }
+        void RequestDock(ImGuiID DockID) { Docking.RequestedDockID = DockID; }
+        NODISCARD FFixedString GetToolWindowName(const FString& Name) const { return GetToolWindowName(*Name, Docking.DockspaceID); }
         NODISCARD static FFixedString GetToolWindowName(char const* ToolWindowName, ImGuiID InDockspaceID);
         virtual void InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const;
 
@@ -224,16 +200,7 @@ namespace Lumina
         void BeginOutsideChange() { BeginTransaction(); }
         void EndOutsideChange(FName Label) { EndTransaction(Label); }
 
-        void TickEditorCamera(double DeltaTime);
-        auto& GetCameraState(this auto& Self) { return Self.CameraState; }
-        void SetCameraMode(EEditorCameraMode Mode);
-        NODISCARD bool IsEditorCameraOrthographic() const { return CameraState.bOrthographic; }
-        void SetEditorCameraOrthographic(bool bOrthographic);
-        NODISCARD float GetEditorViewDistance() const;
-        void SetOrbitTarget(const FVector3& Target, float Distance = -1.0f);
-        void ResetOrbitPan();
-        void MoveEditorCameraBy(const FVector3& Delta);
-        NODISCARD bool IsEditorCameraGestureActive() const { return CameraState.bLeftDragGesture; }
+        NODISCARD FEditorCamera& GetCamera() { return EditorCamera; }
 
         // Viewport clicks yield to the camera while a gesture runs and while Alt is held over the viewport.
         NODISCARD bool ShouldSuppressViewportClickInput() const;
@@ -244,6 +211,9 @@ namespace Lumina
         virtual void FocusViewportToEntity(ECS::FEntity Entity);
 
         void UpdateViewportInput(const FUpdateContext& UpdateContext);
+
+        // Fills the current window with the main view, and with any extra panes beside it.
+        void DrawViewportPanel(const FUpdateContext& UpdateContext);
         virtual void DrawViewport(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture);
         virtual void DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize);
         virtual void DrawViewportToolbar(const FUpdateContext& UpdateContext);
@@ -261,17 +231,8 @@ namespace Lumina
         // Drawn before the overlay, so ShouldSuppressViewportClickInput sees this frame's hover.
         void DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
 
-        // A label-free bar showing the free camera's speed scale, Width wide with its top-right corner at TopRight.
-        void DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width, float Alpha = 1.0f);
-
-        // One text line for the icons beside the bar.
-        static float SpeedScaleIndicatorHeight() { return ImGui::GetTextLineHeight(); }
-
-        // Centers the speed scale bar at the top of the viewport, level with the middle of the viewport toolbar.
-        void DrawSpeedScaleOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
         NODISCARD virtual bool ShouldDrawViewGizmo() const { return true; }
 
-        void DrawCameraModeSelector(float ItemWidth = 95.0f);
         void DrawGameFocusIndicator(ImVec2 ViewportSize);
         virtual void DrawWorldGrid();
 
@@ -279,9 +240,9 @@ namespace Lumina
         bool BeginViewportToolbarWindow(float& OutButtonSize);
         void EndViewportToolbarWindow();
 
-        NODISCARD bool IsViewportFullscreen() const { return bViewportFullscreen; }
-        void SetViewportFullscreen(bool bInFullscreen) { bViewportFullscreen = bInFullscreen; }
-        void ToggleViewportFullscreen() { bViewportFullscreen = !bViewportFullscreen; }
+        NODISCARD bool IsViewportFullscreen() const { return ViewportPanel.bFullscreen; }
+        void SetViewportFullscreen(bool bInFullscreen) { ViewportPanel.bFullscreen = bInFullscreen; }
+        void ToggleViewportFullscreen() { ViewportPanel.bFullscreen = !ViewportPanel.bFullscreen; }
 
         // Where the cursor meets the world from rendered depth, read through foliage and Ignored; false outside the viewport.
         bool TraceViewportPlacement(ImVec2 ScreenPos, FViewportHit& OutHit, TSpan<const ECS::FEntity> Ignored = {}) const;
@@ -328,14 +289,7 @@ namespace Lumina
         // DropTarget is the entity under the drop, and bAttachToTarget whether the gesture meant to parent under it.
         ECS::FEntity HandleContentBrowserAssetDrop(FStringView VirtualPath, ECS::FEntity DropTarget, bool bAttachToTarget = false, const FTransform* SpawnTransform = nullptr);
 
-        // Screen-space rect of the viewport image, refreshed each frame by UpdateViewportInput.
-        ImVec2                      ViewportScreenMin = ImVec2(0.0f, 0.0f);
-        ImVec2                      ViewportScreenSize = ImVec2(0.0f, 0.0f);
-
-        THashSet<const CStruct*>    HiddenVisualizerTypes;
-        bool                        bShowComponentVisualizers = true;
-        bool                        bVisualizerHandlesEnabled = true;
-        bool                        bShowHierarchyVisualizers = false;
+        FVisualizerOptions          Visualizers;
 
     protected:
 
@@ -362,9 +316,6 @@ namespace Lumina
         virtual void OnPlayEditBegin(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) {}
         virtual void OnPlayEditEnd(bool bKeep) {}
 
-        // Hides and locks the cursor to Viewport while it drags a camera, or gives it back.
-        void SetViewportLookCapture(FInputViewport* Viewport, bool bCaptured);
-
         virtual bool AllowsUndoRedo() const { return true; }
         virtual void OnPreUndoRedo() {}
         virtual void OnPostUndoRedo() {}
@@ -386,29 +337,14 @@ namespace Lumina
         TVector<TUniquePtr<FToolWindow>>    ToolWindows;
         TStrongObjectPtr<CWorld>            World;
         ECS::FEntity                        EditorEntity;
-        FEditorCameraState                  CameraState;
+        FEditorCamera                       EditorCamera{ World, EditorEntity };
         TUniquePtr<FInputViewport>          InputViewport;
 
-        // The location is the dock node the tool sits in, or its window ID while it floats.
-        ImGuiID                             CurrDockID = 0;
-        ImGuiID                             DesiredDockID = 0;
-        ImGuiID                             CurrLocationID = 0;
-        ImGuiID                             PrevLocationID = 0;
-        ImGuiID                             CurrDockspaceID = 0;
-        ImGuiID                             PrevDockspaceID = 0;
-        ImGuiWindowClass                    ToolWindowsClass;
-        bool                                bInitialDockApplied = false;
+        FToolDocking                        Docking;
+        FViewportPanel                      ViewportPanel;
 
         // True while an undo or redo destroys and recreates entities, so destroy observers keep their caches.
         bool                                bRestoringTransaction = false;
-        bool                                bViewportFocused = false;
-        bool                                bViewportHovered = false;
-        // The size the main view last asked the renderer for, held while a drag moves the panel.
-        FUIntVector2                        RequestedViewportSize = FUIntVector2(0u);
-
-        // An extra viewport pane is under the cursor, or one is flying its camera.
-        bool                                bPaneHovered = false;
-        bool                                bPaneLooking = false;
         bool                                bWorldGridEnabled = true;
 
         // True for the frame on the tool that owns keyboard focus, through Update and its windows, so only its shortcuts fire.
@@ -417,46 +353,19 @@ namespace Lumina
     private:
 
         void Internal_CreateViewportTool();
+        void DrawMainView(const FUpdateContext& UpdateContext);
 
-        // What the mouse and keys ask of the editor camera this frame, resolved once and read by each mode.
-        struct FCameraGestures
-        {
-            bool    bLook = false;
-            bool    bPan = false;
-            bool    bOrbit = false;
-            double  WheelDelta = 0.0;
+        // The editor's camera is what the viewport shows, so its gizmo and speed bar belong there.
+        NODISCARD bool ShowsCameraControls() const;
 
-            NODISCARD bool IsCaptured() const { return bLook || bPan || bOrbit; }
-        };
-
-        FCameraGestures ResolveCameraGestures(const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput);
-        void TickCameraFocusInterp(STransformComponent& Transform, const FCameraGestures& Gestures, double DeltaTime);
-        void TickFreeCamera(STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, double DeltaTime);
-        void TickFreeCameraOrbit(STransformComponent& Transform, const FInputContext& Raw, const CViewportCameraSettings& Settings);
-        void TickOrbitCamera(const STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput);
-
-        void ApplyOrbitTransform();
-        void SetEditorCameraView(const FOrbitView& View);
-        NODISCARD float GetFreePivotDistance() const;
-        void BeginEditorLookCapture();
-        void EndEditorLookCapture();
         void DrawKeybindsMenu();
         bool CanApplyHistory() const;
         const SCameraComponent* FindViewCamera() const;
 
         TVector<FEditorAction>              EditorActions;
         FViewGizmo                          ViewGizmo;
+        FSpeedScaleOverlay                  SpeedScaleOverlay;
         bool                                bAssetReadOnlyOnDisk = false;
-        bool                                bViewportFullscreen = false;
-        // Screen Y where this frame's viewport toolbar ends, which the scene's corner debug text starts below.
-        float                               ViewportToolbarBottom = 0.0f;
-        // The same toolbar's top and right edges, so the speed scale bar can line up with its row and stay clear of it.
-        float                               ViewportToolbarTop = 0.0f;
-        float                               ViewportToolbarRight = 0.0f;
-        // The speed scale bar shows while the scale changes and fades out once it settles.
-        float                               SpeedScaleOverlayAlpha = 0.0f;
-        float                               LastSeenSpeedScale = -1.0f;
-        double                              LastSpeedScaleChangeTime = -1.0e9;
     };
 }
 

@@ -5,6 +5,7 @@
 #include "EditorTool.h"
 #include "FSceneEditorTool.h"
 #include "NavMeshEditMode.h"
+#include "SimulationGrab.h"
 #include "WorldEditorMode.h"
 #include "Core/Delegates/Delegate.h"
 #include "Core/Object/Class.h"
@@ -76,7 +77,7 @@ namespace Lumina
         void DrawViewportPane(const FUpdateContext& UpdateContext, int32 Index) override;
 
         // The ejected flycam is the editor's camera, so it gets the grid, view gizmo and F-to-focus back.
-        NODISCARD bool HasEditorCameraControl() const override { return FEditorTool::HasEditorCameraControl() || (bEjectedFromPlay && HasWorld()); }
+        NODISCARD bool HasEditorCameraControl() const override { return FEditorTool::HasEditorCameraControl() || (Play.Ejected.bActive && HasWorld()); }
 
         void BeginModeTransaction() override { BeginTransaction(); }
         void EndModeTransaction(const char* Name) override { EndTransaction(FName(Name)); }
@@ -87,7 +88,7 @@ namespace Lumina
         void BeginModeComponentTransaction(const TVector<ECS::FEntity>& Entities, CStruct* ComponentType) override { BeginComponentTransaction(Entities, ComponentType); }
         void AbortModeTransaction() override { AbortTransaction(); }
         FGizmoSettings GetModeGizmoSettings() const override { return GizmoSettings; }
-        void SetModeGizmoHovered(bool bHovered) override { GetCameraState().bGizmoHovered = bHovered; }
+        void SetModeGizmoHovered(bool bHovered) override { EditorCamera.SetGizmoHovered(bHovered); }
         const TVector<FEditorAction>* GetModeActions() const override;
         ECS::FEntity GetModeSelectionFocus() const override { return GetLastSelectedEntity(); }
         void SetModeSelection(ECS::FEntity Entity) override { SetSingleSelectedEntity(Entity); }
@@ -134,18 +135,18 @@ namespace Lumina
         static constexpr int32 MaxPlayers = 4;
 
         // Another client can join only a networked play session, since a standalone one has no server to join.
-        NODISCARD bool CanAddPlayer() const { return bGamePreviewRunning && PlaySettings.NetMode != ENetMode::Standalone; }
+        NODISCARD bool CanAddPlayer() const { return Play.bRunning && Play.Settings.NetMode != ENetMode::Standalone; }
 
         // Starts one more client on the next update, in its own window.
-        void RequestAddPlayer() { bAddPlayerRequested = CanAddPlayer(); }
+        void RequestAddPlayer() { Play.bAddPlayerRequested = CanAddPlayer(); }
 
-        NODISCARD int32 GetPIEPlayerCount() const { return PlaySettings.NumPlayers; }
-        NODISCARD CWorld* GetPIESourceWorld() const { return ProxyWorld.Get(); }
+        NODISCARD int32 GetPIEPlayerCount() const { return Play.Settings.NumPlayers; }
+        NODISCARD CWorld* GetPIESourceWorld() const { return Play.SourceWorld.Get(); }
 
         // A play world for PlayerIndex, where player zero hosts a listen server and clients target the chosen server.
         CWorld* StartPlayerWorld(CWorld* Source, int32 PlayerIndex) const;
 
-        bool HasSimulatingWorld() const { return bSimulatingWorld || bGamePreviewRunning; }
+        bool HasSimulatingWorld() const { return Play.bSimulating || Play.bRunning; }
         void StopAllSimulations();
 
         // Play in editor for a caller outside the tool; false when a session is already running.
@@ -156,7 +157,7 @@ namespace Lumina
 
         bool IsPlaySessionPaused() const;
         void SetPlaySessionPaused(bool bPause);
-        NODISCARD bool IsEjectedFromPlay() const { return bEjectedFromPlay; }
+        NODISCARD bool IsEjectedFromPlay() const { return Play.Ejected.bActive; }
         void SetEjectedFromPlay(bool bEject);
         void TickEjectState();
 
@@ -166,8 +167,8 @@ namespace Lumina
         void DrawEjectButton(const ImVec2& ButtonSize);
 
         // Shift and a left drag while simulating springs the grabbed body toward the cursor, as the physics asset editor does.
-        void UpdateSimulationGrab(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, bool bInViewportHovered);
-        bool IsSimulationGrabActive() const { return GrabbedTarget.IsSet(); }
+        void UpdateSimulationGrab(bool bInViewportHovered);
+        bool IsSimulationGrabActive() const { return SimulationGrab.IsActive(); }
 
         void GroupSelectedEntities();
         void DropSelectionToFloor();
@@ -194,7 +195,7 @@ namespace Lumina
         // Undo is blocked during play, since its transactions target the editor's source world.
         bool AllowsUndoRedo() const override;
 
-        void OnSelectionChanged() override { bDetailsDirty = true; }
+        void OnSelectionChanged() override { Details.bDirty = true; }
         CPackage* GetScenePackage() const override;
         NODISCARD bool SupportsSceneFolders() const override { return true; }
         void DrawOutlinerWorldSelector() override;
@@ -216,11 +217,11 @@ namespace Lumina
         // Points the outliner, details and selection at NewWorld without touching the viewport or play; null follows World.
         void SetObservedWorld(CWorld* NewWorld);
 
-        // Drops everything tied to OldWorld and rebinds to NewWorld, keeping ProxyWorld so play can still restore the source map.
+        // Drops everything tied to OldWorld and rebinds to NewWorld, keeping the source world so play can still restore the source map.
         void OnWorldTraveled(CWorld* OldWorld, CWorld* NewWorld);
 
         // Raised mid world tick, so it only flags and Update ends play at FrameStart.
-        void OnGameQuitRequested() { bGameQuitRequested = true; }
+        void OnGameQuitRequested() { Play.bQuitRequested = true; }
 
         // A drop onto a folder row files entities, reparents a folder, or spawns a dropped asset into it.
         void HandleOutlinerFolderDrop(uint32 FolderID) override;
@@ -323,6 +324,77 @@ namespace Lumina
             bool        bStandaloneBuild = true;
         };
 
+        // A running game or simulation in the viewport, and what stopping it goes back to.
+        struct FPlaySession
+        {
+            // An eject spawns a free-fly editor camera into the running play world, which possess reverses.
+            struct FEjected
+            {
+                struct FInputModes
+                {
+                    EInputMode          Input = EInputMode::Game;
+                    EMouseMode          Mouse = EMouseMode::Normal;
+                };
+
+                bool                    bActive = false;
+                bool                    bRestoreGameView = false;
+                ECS::FEntity            Camera = ECS::NullEntity;
+
+                // The game's own, since the flycam's look capture rewrites the shared context while ejected.
+                TOptional<FInputModes>  InputModes;
+            };
+
+            FPlayInEditorSettings       Settings;
+
+            // The edited world, swapped back into the viewport when play stops.
+            TStrongObjectPtr<CWorld>    SourceWorld;
+
+            // Tracked apart from EditorEntity, so play can restore the editor world even if travel swaps it mid-session.
+            ECS::FEntity                SourceEditorEntity = ECS::NullEntity;
+
+            // The hidden server world FWorldManager owns for a dedicated-server play session, null otherwise.
+            CWorld*                     DedicatedServer = nullptr;
+
+            FEjected                    Ejected;
+
+            // What the open play-time edit touched, copied into the editor's level when it ends if that is enabled.
+            TVector<ECS::FEntity>       EditedEntities;
+            CStruct*                    EditedType = nullptr;
+
+            bool                        bRunning = false;
+            bool                        bSimulating = false;
+            bool                        bQuitRequested = false;
+            bool                        bAddPlayerRequested = false;
+
+            // Set by Shift+Escape or the Escape action and consumed at the end of Update, since stopping tears the play world down mid-dispatch otherwise.
+            bool                        bStopRequested = false;
+        };
+
+        // Holding Ctrl while moving the gizmo pulls a vertex of the selection onto the closest one of another mesh.
+        struct FVertexSnap
+        {
+            static constexpr float      kPixelRadius = 16.0f;
+
+            bool                        bAnchored = false;
+            bool                        bApplied = false;
+            FVector3                    AnchorLocal = FVector3(0.0f);
+            FVector3                    TargetWorld = FVector3(0.0f);
+
+            // Latched until Ctrl is released once it served a command chord such as Ctrl+D, so it cannot also mean vertex snap.
+            bool                        bCtrlConsumedByChord = false;
+        };
+
+        struct FSystemsPanel
+        {
+            ImGuiTextFilter             Filter;
+            FName                       Selected;
+
+            // Refreshed on a timer, since gathering the list configures every system class.
+            TVector<CWorld::FSystemInfo> Infos;
+            const CWorld*               GatheredFrom = nullptr;
+            double                      GatheredAt = 0.0;
+        };
+
         void RegisterEditorActions();
 
         // Selection mode is always first; a new mode is added by appending to EditorModes here.
@@ -344,57 +416,22 @@ namespace Lumina
 
         static constexpr int32                  NumCameraBookmarks = 9;
 
-        TStrongObjectPtr<CWorld>                ProxyWorld;
-
-        // Tracked apart from EditorEntity, so play can restore the editor world even if travel swaps it mid-session.
-        ECS::FEntity                            ProxyEditorEntity = ECS::NullEntity;
-
-        // The hidden server world FWorldManager owns for a dedicated-server play session, null otherwise.
-        CWorld*                                 PIEDedicatedServerWorld = nullptr;
-
         // RebindToWorld swaps World without touching observers, so the connected registry is tracked to unbind that one.
         ECS::FRegistry*                         ObservedRegistry = nullptr;
 
-        FPlayInEditorSettings                   PlaySettings;
+        FPlaySession                            Play;
         FOnGamePreview                          OnGamePreviewStartRequested;
         FOnGamePreview                          OnGamePreviewStopRequested;
         FOnGamePreview                          OnAddPlayerRequested;
         FDelegateHandle                         WorldTraveledHandle;
         FDelegateHandle                         GameQuitHandle;
-        bool                                    bGameQuitRequested = false;
-        bool                                    bGamePreviewRunning = false;
-        bool                                    bSimulatingWorld = false;
-
-        // Set by Shift+Escape or the Escape action and consumed at the end of Update, since stopping tears the play world down mid-dispatch otherwise.
-        bool                                    bStopPlayRequested = false;
-        bool                                    bAddPlayerRequested = false;
-
-        // An eject spawns a free-fly editor camera into the running play world, which possess reverses.
-        bool                                    bEjectedFromPlay = false;
-        ECS::FEntity                            PossessedCameraEntity = ECS::NullEntity;
-        bool                                    bRestoreGameViewOnPossess = false;
-
-        // The game's own input and cursor modes, since the flycam's look capture rewrites the shared context while ejected.
-        EInputMode                              PossessedInputMode = EInputMode::Game;
-        EMouseMode                              PossessedMouseMode = EMouseMode::Normal;
-        bool                                    bHasPossessedInputModes = false;
-
-        // Held across frames, since the spring needs the attach point picked on the click rather than what the ray hits later.
-        SPhysicsBodyTarget                      GrabbedTarget;
-        float                                   GrabDistance = 0.0f;
-        FVector3                                GrabLocalOffset = FVector3(0.0f);
+        FSimulationGrab                         SimulationGrab;
 
         TVector<TUniquePtr<IWorldEditorMode>>   EditorModes;
         int32                                   ActiveModeIndex = 0;
 
         TUniquePtr<FPropertyTable>              WorldSettingsPropertyTable;
-        ImGuiTextFilter                         SystemsFilter;
-
-        // Refreshed on a timer, since gathering the list configures every system class.
-        TVector<CWorld::FSystemInfo>            CachedSystemInfos;
-        const CWorld*                           CachedSystemsWorld = nullptr;
-        double                                  CachedSystemsTime = 0.0;
-        FName                                   SelectedSystem;
+        FSystemsPanel                           Systems;
 
         FCategorizedPicker                      ScriptAttachPicker;
         FCategorizedPicker                      ComponentAttachPicker;
@@ -410,25 +447,12 @@ namespace Lumina
 
         TVector<FViewportPaneState>             ViewportPanes;
 
-        // What the open play-time edit touched, copied into the editor's level when it ends if that is enabled.
-        TVector<ECS::FEntity>                   PlayEditEntities;
-        CStruct*                                PlayEditType = nullptr;
-
-        FTransform                              CopiedTransform;
-        bool                                    bHasCopiedTransform = false;
-        FTransform                              CameraBookmarks[NumCameraBookmarks];
-        bool                                    bCameraBookmarkSet[NumCameraBookmarks] = {};
+        TOptional<FTransform>                   CopiedTransform;
+        TOptional<FTransform>                   CameraBookmarks[NumCameraBookmarks];
 
         bool                                    bDrawEntityDebugInfo = false;
         bool                                    bGameViewMode = false;
 
-        bool                                    bVertexSnapAnchorValid = false;
-        bool                                    bVertexSnapApplied = false;
-        FVector3                                VertexSnapAnchorLocal = FVector3(0.0f);
-        FVector3                                VertexSnapTargetWorld = FVector3(0.0f);
-        float                                   VertexSnapPixelRadius = 16.0f;
-
-        // Latched until Ctrl is released once it served a command chord such as Ctrl+D, so it cannot also mean vertex snap.
-        bool                                    bCtrlConsumedByChord = false;
+        FVertexSnap                             VertexSnap;
     };
 }

@@ -25,7 +25,7 @@ namespace Lumina
         void Tick(const FUpdateContext& UpdateContext);
 
         // Called once the project is mounted, since the startup map lives in its content.
-        void OnProjectLoaded();
+        void OnProjectLoaded() { OpenEditorStartupMap(); }
 
         void PushModal(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction) override;
         void OpenAssetEditor(const FGuid& AssetGUID) override;
@@ -40,9 +40,5 @@ namespace Lumina
         void OpenPropertyMatrix(TVector<FGuid> Assets) override {}
         void OpenSettings(CClass* Page, FStringView Search = {}) override {}
         bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) override;
-
-    private:
-
-        FDelegateHandle PendingStartupMapHandle;
     };
 }

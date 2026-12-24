@@ -95,9 +95,9 @@ namespace Lumina
         World->EmplaceComponent<SEnvironmentComponent>(LightEntity);
         World->EmplaceComponent<SSkyLightComponent>(LightEntity);
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
-        SetCameraMode(EEditorCameraMode::Orbit);
+        EditorCamera.SetMode(EEditorCameraMode::Orbit);
         FrameCollection();
         RebuildPreview();
     }
@@ -108,7 +108,7 @@ namespace Lumina
         const bool bHasPieces = Collection != nullptr && Collection->GetNumPieces() > 0;
         const SAABB Bounds = bHasPieces ? Collection->GetFractureData().SourceBounds : SAABB(FVector3(-1.0f), FVector3(1.0f));
         const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        SetOrbitTarget(Bounds.GetCenter(), Radius * 3.0f);
+        EditorCamera.SetOrbitTarget(Bounds.GetCenter(), Radius * 3.0f);
         bNeedsFraming = !bHasPieces;
     }
 
@@ -498,7 +498,7 @@ namespace Lumina
 
     void FGeometryCollectionEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
-        DrawCameraModeSelector();
+        EditorCamera.DrawModeSelector();
     }
 
     void FGeometryCollectionEditorTool::InitializeDockingLayout(ImGuiID InDockspaceID, const ImVec2& InDockspaceSize) const

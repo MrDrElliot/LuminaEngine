@@ -331,6 +331,30 @@ namespace Lumina
         }
     }
 
+    void FEditorToolHost::OpenEditorStartupMap()
+    {
+        StopWaitingForStartupMap();
+        if (!TryOpenEditorStartupMap())
+        {
+            StartupMapHandle = FAssetRegistry::Get().GetOnAssetRegistryUpdated().AddLambda([this]
+            {
+                if (TryOpenEditorStartupMap())
+                {
+                    StopWaitingForStartupMap();
+                }
+            });
+        }
+    }
+
+    void FEditorToolHost::StopWaitingForStartupMap()
+    {
+        if (StartupMapHandle.IsValid())
+        {
+            FAssetRegistry::Get().GetOnAssetRegistryUpdated().Remove(StartupMapHandle);
+            StartupMapHandle = {};
+        }
+    }
+
     bool FEditorToolHost::TryOpenEditorStartupMap()
     {
         const FString RawEditorStartupMap = GetDefault<CProjectSettings>()->EditorStartupMap.GetPath();

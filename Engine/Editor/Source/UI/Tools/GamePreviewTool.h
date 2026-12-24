@@ -11,8 +11,9 @@ namespace Lumina
         LUMINA_EDITOR_TOOL(FGamePreviewTool)
 
         // A positive ClientIndex names the tool uniquely since the tool name is the window and dock identity.
-        FGamePreviewTool(IEditorToolContext* Context, CWorld* InWorld, int32 ClientIndex = 0);
+        FGamePreviewTool(IEditorToolContext* Context, CWorld* InWorld, int32 InClientIndex = 0);
 
+        NODISCARD int32 GetClientIndex() const { return ClientIndex; }
 
         void OnInitialize() override;
         void OnDeinitialize(const FUpdateContext& UpdateContext) override;
@@ -37,6 +38,6 @@ namespace Lumina
         void OnWorldTraveled(CWorld* OldWorld, CWorld* NewWorld);
 
         FDelegateHandle WorldTraveledHandle;
-
+        int32           ClientIndex = 0;
     };
 }

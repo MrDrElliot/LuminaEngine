@@ -108,7 +108,7 @@ namespace Lumina
         
         CSkeleton* Skeleton = GetAsset<CSkeleton>();
         
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         RefreshPreviewMesh();
         if (MeshEntity == ECS::NullEntity)
@@ -183,9 +183,9 @@ namespace Lumina
 
     void FSkeletonEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
-        const ImVec2 ViewportOrigin = ViewportScreenMin;
+        const ImVec2 ViewportOrigin = ViewportPanel.Min;
         FAssetEditorTool::DrawViewportOverlayElements(UpdateContext, ViewportTexture, ViewportSize);
-        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, bViewportHovered, ShouldSuppressViewportClickInput(), kSocketMarkerRadius);
+        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, ViewportPanel.bHovered, ShouldSuppressViewportClickInput(), kSocketMarkerRadius);
     }
 
     void FSkeletonEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)

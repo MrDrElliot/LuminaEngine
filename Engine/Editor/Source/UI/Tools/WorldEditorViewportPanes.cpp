@@ -175,9 +175,9 @@ namespace Lumina
         }
         if (Pane.bLooking)
         {
-            SetViewportLookCapture(Pane.Input.get(), false);
+            FEditorCamera::CaptureMouse(Pane.Input.get(), false);
             Pane.bLooking = false;
-            bPaneLooking = false;
+            ViewportPanel.bPaneLooking = false;
         }
 
         ReleaseViewportPaneCapture(Pane);
@@ -196,16 +196,16 @@ namespace Lumina
         {
             Camera = World->GetEntityTransform(EditorEntity);
         }
-        else if (ProxyWorld != nullptr && ProxyWorld->IsValidEntity(ProxyEditorEntity))
+        else if (Play.SourceWorld != nullptr && Play.SourceWorld->IsValidEntity(Play.SourceEditorEntity))
         {
-            Camera = ProxyWorld->GetEntityTransform(ProxyEditorEntity);
+            Camera = Play.SourceWorld->GetEntityTransform(Play.SourceEditorEntity);
         }
 
         const FVector3 Forward = Camera.GetForward();
         Pane.Position = Camera.GetLocation();
         Pane.Yaw      = std::atan2(Forward.x, Forward.z);
         Pane.Pitch    = std::asin(Math::Clamp(Forward.y, -1.0f, 1.0f));
-        Pane.Speed    = Math::Max(CameraState.Speed, 1.0f);
+        Pane.Speed    = Math::Max(EditorCamera.Speed, 1.0f);
         Pane.bPlaced  = true;
     }
 
@@ -273,7 +273,7 @@ namespace Lumina
         {
             ImGui::SetWindowFocus();
             FInputViewportRegistry::Get().UpdateViewportFocus(Pane.Input.get(), true, true);
-            SetViewportLookCapture(Pane.Input.get(), true);
+            FEditorCamera::CaptureMouse(Pane.Input.get(), true);
             Pane.bLooking           = true;
             Pane.LookTravel         = 0.0f;
             Pane.RightPressPosition = Mouse;
@@ -284,14 +284,14 @@ namespace Lumina
         }
         if (Pane.bLooking && !Raw.IsMouseButtonDown(EMouseKey::ButtonRight))
         {
-            SetViewportLookCapture(Pane.Input.get(), false);
+            FEditorCamera::CaptureMouse(Pane.Input.get(), false);
             Pane.bLooking = false;
             // A right click that never turned the view asks for the entity menu, as it does in the main view.
             Pane.bContextMenuPending = Pane.LookTravel <= kPaneClickSlop;
         }
 
         Pane.bPanning = bHovered ? ImGui::IsMouseDown(ImGuiMouseButton_Middle) : Pane.bPanning && ImGui::IsMouseDown(ImGuiMouseButton_Middle);
-        bPaneLooking = bPaneLooking || Pane.bLooking;
+        ViewportPanel.bPaneLooking = ViewportPanel.bPaneLooking || Pane.bLooking;
 
         const float DeltaX = static_cast<float>(Raw.GetMouseDeltaX());
         const float DeltaY = static_cast<float>(Raw.GetMouseDeltaY());
@@ -501,7 +501,7 @@ namespace Lumina
         const ImVec2 Avail  = ImGui::GetContentRegionAvail();
         const ImVec2 Size(Math::Max(Avail.x, 16.0f), Math::Max(Avail.y, 16.0f));
         const bool bHovered = ImGui::IsWindowHovered();
-        bPaneHovered = bPaneHovered || bHovered;
+        ViewportPanel.bPaneHovered = ViewportPanel.bPaneHovered || bHovered;
 
         if (!Pane.bPlaced)
         {
@@ -770,17 +770,17 @@ namespace Lumina
             return;
         }
 
-        PlayEditEntities = Entities;
-        PlayEditType     = ComponentType;
+        Play.EditedEntities = Entities;
+        Play.EditedType     = ComponentType;
     }
 
     void FWorldEditorTool::OnPlayEditEnd(bool bKeep)
     {
-        CStruct* Type = PlayEditType;
-        TVector<ECS::FEntity> Entities = Move(PlayEditEntities);
-        PlayEditType = nullptr;
+        CStruct* Type = Play.EditedType;
+        TVector<ECS::FEntity> Entities = Move(Play.EditedEntities);
+        Play.EditedType = nullptr;
 
-        CWorld* Source = ProxyWorld.Get();
+        CWorld* Source = Play.SourceWorld.Get();
         if (!bKeep || Type == nullptr || Entities.IsEmpty() || Source == nullptr || World == nullptr || World.Get() == Source
             || !GetDefault<CWorldEditorSettings>()->bKeepPlayEdits)
         {

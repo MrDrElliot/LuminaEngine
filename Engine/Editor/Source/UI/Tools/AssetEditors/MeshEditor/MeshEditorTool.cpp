@@ -357,7 +357,7 @@ namespace Lumina
         
         CStaticMesh* StaticMesh = Cast<CStaticMesh>(Asset.Get());
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         MeshEntity = World->ConstructEntity("MeshEntity");
         World->EmplaceComponent<SStaticMeshComponent>(MeshEntity).SetStaticMesh(StaticMesh);
@@ -369,8 +369,8 @@ namespace Lumina
         const SAABB Bounds = StaticMesh->GetAABB();
         const FVector3 Center = MeshTransform.GetLocation() + Bounds.GetCenter();
         const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        SetOrbitTarget(Center, Radius * 3.0f);
-        SetCameraMode(EEditorCameraMode::Orbit);
+        EditorCamera.SetOrbitTarget(Center, Radius * 3.0f);
+        EditorCamera.SetMode(EEditorCameraMode::Orbit);
     }
 
     void FStaticMeshEditorTool::Update(const FUpdateContext& UpdateContext)
@@ -442,19 +442,19 @@ namespace Lumina
 
     void FStaticMeshEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
-        DrawCameraModeSelector();
+        EditorCamera.DrawModeSelector();
 
         // One gizmo at a time, and a socket picked in the Sockets tab holds it until a click on empty space lets go.
         const CStaticMesh* Mesh = Cast<CStaticMesh>(Asset.Get());
         const bool bSocketOwnsViewport = SocketHierarchy.HasSelectedSocket();
         if (Mesh != nullptr)
         {
-            SocketHierarchy.TickViewport(World.Get(), ViewportScreenMin, ViewportSize, SocketGizmoOperation, bViewportHovered,
+            SocketHierarchy.TickViewport(World.Get(), ViewportPanel.Min, ViewportSize, SocketGizmoOperation, ViewportPanel.bHovered,
                                          !bSocketOwnsViewport || ShouldSuppressViewportClickInput(), FSocketHierarchy::MarkerRadiusFor(*Mesh));
         }
         if (!bSocketOwnsViewport)
         {
-            CollisionEditing->TickViewport(World.Get(), ViewportScreenMin, ViewportSize, bViewportHovered, ShouldSuppressViewportClickInput());
+            CollisionEditing->TickViewport(World.Get(), ViewportPanel.Min, ViewportSize, ViewportPanel.bHovered, ShouldSuppressViewportClickInput());
         }
     }
 

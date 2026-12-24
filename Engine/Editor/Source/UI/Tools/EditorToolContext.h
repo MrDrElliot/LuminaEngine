@@ -14,11 +14,19 @@ namespace Lumina
     class CObject;
     class CClass;
     class CPackage;
+    class CStruct;
     class FAssetRegistry;
 }
 
 namespace Lumina
 {
+    // Whole-component values, copied in one tool's details panel and pasted in any other's.
+    struct FComponentClipboard
+    {
+        const CStruct* Type = nullptr;
+        TVector<uint8> Bytes;
+    };
+
     class IEditorToolContext
     {
     public:
@@ -68,6 +76,11 @@ namespace Lumina
 
         // The console that drops down over a play viewport, or null in a host with no screen.
         virtual FDevConsole* GetPlayConsole() { return nullptr; }
-        
+
+        NODISCARD FComponentClipboard& GetComponentClipboard() { return ComponentClipboard; }
+
+    private:
+
+        FComponentClipboard ComponentClipboard;
     };
 }

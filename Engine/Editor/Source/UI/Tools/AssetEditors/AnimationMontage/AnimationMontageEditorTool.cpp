@@ -86,7 +86,7 @@ namespace Lumina
             return;
         }
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         CreatePreviewEntity();
         if (MeshEntity == ECS::NullEntity)

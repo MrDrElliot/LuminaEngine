@@ -105,7 +105,7 @@ namespace Lumina
     void FSceneEditorTool::OnScriptsReloaded(const Scripting::FScriptReload& Reload)
     {
         Super::OnScriptsReloaded(Reload);
-        bDetailsScriptsReloaded = true;
+        Details.bScriptsReloaded = true;
     }
 
     void FSceneEditorTool::OnSave()
@@ -207,7 +207,7 @@ namespace Lumina
     bool FSceneEditorTool::DrawViewportDropTarget()
     {
         const DragDrop::FPayload* Peek = DragDrop::PeekPayload();
-        const ImRect ViewportRect(ViewportScreenMin, ImVec2(ViewportScreenMin.x + ViewportScreenSize.x, ViewportScreenMin.y + ViewportScreenSize.y));
+        const ImRect ViewportRect(ViewportPanel.Min, ImVec2(ViewportPanel.Min.x + ViewportPanel.Size.x, ViewportPanel.Min.y + ViewportPanel.Size.y));
         if (Peek == nullptr || World == nullptr || !ImGui::BeginDragDropTargetCustom(ViewportRect, ImGui::GetCurrentWindow()->ID))
         {
             // The drag left the viewport or ended elsewhere, so whatever it was showing goes with it.
@@ -236,30 +236,30 @@ namespace Lumina
         }
 
         // Each drag starts upright at its authored size, keeping only which of the two the wheel was adjusting.
-        if (!bPlacementSnapshotRequested)
+        if (!Placement.bSnapshotRequested)
         {
-            bPlacementSnapshotRequested = true;
-            PlacementYawDegrees = 0.0f;
-            PlacementScale      = 1.0f;
-            PlacementWheelCarry = 0.0f;
+            Placement.bSnapshotRequested = true;
+            Placement.YawDegrees = 0.0f;
+            Placement.Scale      = 1.0f;
+            Placement.WheelCarry = 0.0f;
             World->GetRenderer()->RequestSurfaceSnapshot();
         }
 
         // The preview waits for the snapshot, which has to be taken before there is anything of its own to cover the scene.
-        if (!bPlacementPreviewAttempted && World->GetRenderer()->IsSurfaceSnapshotReady())
+        if (!Placement.bAttempted && World->GetRenderer()->IsSurfaceSnapshotReady())
         {
-            bPlacementPreviewAttempted = true;
+            Placement.bAttempted = true;
             SpawnPlacementPreview(*Peek);
         }
 
         HandlePlacementInput();
-        FTransform Placement = GetCameraSpawnTransform();
-        if (TraceViewportPlacement(ImGui::GetMousePos(), Hit, PlacementPreviewEntities))
+        FTransform DropTransform = GetCameraSpawnTransform();
+        if (TraceViewportPlacement(ImGui::GetMousePos(), Hit, Placement.Entities))
         {
-            Placement = PlaceOnHit(Hit, PlacementPreviewAsset, GetPlacementRotation(), PlacementScale);
-            if (World->GetEntityRegistry().IsValid(PlacementPreview))
+            DropTransform = PlaceOnHit(Hit, Placement.Asset, GetPlacementRotation(), Placement.Scale);
+            if (World->GetEntityRegistry().IsValid(Placement.Root))
             {
-                World->SetEntityTransform(PlacementPreview, Placement);
+                World->SetEntityTransform(Placement.Root, DropTransform);
             }
             DrawDropPlacementMarker(Hit);
             DrawPlacementAdjustment(Hit);
@@ -272,11 +272,11 @@ namespace Lumina
             DestroyPlacementPreview();
             if (Payload.Kind == DragDrop::EPayloadKind::NewEntity)
             {
-                HandleNewEntityDrop(Payload, ECS::NullEntity, /*bAttachToTarget*/ false, &Placement);
+                HandleNewEntityDrop(Payload, ECS::NullEntity, /*bAttachToTarget*/ false, &DropTransform);
             }
             else
             {
-                HandlePrefabContentDrop(FStringView(*Payload.AssetPath, Payload.AssetPath.Len()), ECS::NullEntity, /*bAttachToTarget*/ false, &Placement);
+                HandlePrefabContentDrop(FStringView(*Payload.AssetPath, Payload.AssetPath.Len()), ECS::NullEntity, /*bAttachToTarget*/ false, &DropTransform);
             }
         }
 
@@ -300,7 +300,7 @@ namespace Lumina
             OnDropSpawnedEntity(Created);
         }, &At);
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     void FSceneEditorTool::DecorateNewEntity(const DragDrop::FPayload& Payload, ECS::FEntity Entity)
@@ -321,43 +321,43 @@ namespace Lumina
         ECS::FRegistry& Registry = World->GetEntityRegistry();
         if (Payload.Kind == DragDrop::EPayloadKind::NewEntity)
         {
-            PlacementPreview      = World->ConstructEntity(Payload.EntityName, FTransform());
-            PlacementPreviewAsset = Payload.AssetObject;
-            DecorateNewEntity(Payload, PlacementPreview);
+            Placement.Root      = World->ConstructEntity(Payload.EntityName, FTransform());
+            Placement.Asset = Payload.AssetObject;
+            DecorateNewEntity(Payload, Placement.Root);
         }
         else if (Payload.Kind == DragDrop::EPayloadKind::Asset && FEditorAssetDropRegistry::Get().PlacesEntity(Payload.AssetClassName))
         {
-            PlacementPreviewAsset = LoadDroppedAsset(FStringView(*Payload.AssetPath, Payload.AssetPath.Len()));
-            if (PlacementPreviewAsset != nullptr)
+            Placement.Asset = LoadDroppedAsset(FStringView(*Payload.AssetPath, Payload.AssetPath.Len()));
+            if (Placement.Asset != nullptr)
             {
-                PlacementPreview = FEditorAssetDropRegistry::Get().Drop(World.Get(), PlacementPreviewAsset, FTransform(), ECS::NullEntity, /*bAttachToTarget*/ false);
+                Placement.Root = FEditorAssetDropRegistry::Get().Drop(World.Get(), Placement.Asset, FTransform(), ECS::NullEntity, /*bAttachToTarget*/ false);
             }
         }
 
-        if (!Registry.IsValid(PlacementPreview))
+        if (!Registry.IsValid(Placement.Root))
         {
-            PlacementPreview      = ECS::NullEntity;
-            PlacementPreviewAsset = nullptr;
+            Placement.Root      = ECS::NullEntity;
+            Placement.Asset = nullptr;
             return;
         }
 
         // Kept out of the outliner, and read through by the placement trace so it never lands on itself.
-        PlacementPreviewEntities.Reset();
-        PlacementPreviewEntities.Add(PlacementPreview);
-        Registry.GetHierarchy().ForEachDescendant(PlacementPreview, [this](ECS::FEntity Descendant)
+        Placement.Entities.Reset();
+        Placement.Entities.Add(Placement.Root);
+        Registry.GetHierarchy().ForEachDescendant(Placement.Root, [this](ECS::FEntity Descendant)
         {
-            PlacementPreviewEntities.Add(Descendant);
+            Placement.Entities.Add(Descendant);
         });
-        for (ECS::FEntity Entity : PlacementPreviewEntities)
+        for (ECS::FEntity Entity : Placement.Entities)
         {
             Registry.EmplaceOrReplace<FHideInSceneOutliner>(Entity);
         }
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     FQuat FSceneEditorTool::GetPlacementRotation() const
     {
-        return FQuat(Math::Radians(FVector3(0.0f, PlacementYawDegrees, 0.0f)));
+        return FQuat(Math::Radians(FVector3(0.0f, Placement.YawDegrees, 0.0f)));
     }
 
     void FSceneEditorTool::HandlePlacementInput()
@@ -365,32 +365,32 @@ namespace Lumina
         const ImGuiIO& IO = ImGui::GetIO();
         if (ImGui::IsKeyPressed(ImGuiKey_Tab, false))
         {
-            bPlacementScaling   = !bPlacementScaling;
-            PlacementWheelCarry = 0.0f;
+            Placement.bScaling   = !Placement.bScaling;
+            Placement.WheelCarry = 0.0f;
         }
 
-        PlacementWheelCarry += IO.MouseWheel;
-        while (Math::Abs(PlacementWheelCarry) >= 1.0f)
+        Placement.WheelCarry += IO.MouseWheel;
+        while (Math::Abs(Placement.WheelCarry) >= 1.0f)
         {
-            const float Notch = PlacementWheelCarry > 0.0f ? 1.0f : -1.0f;
-            PlacementWheelCarry -= Notch;
+            const float Notch = Placement.WheelCarry > 0.0f ? 1.0f : -1.0f;
+            Placement.WheelCarry -= Notch;
 
-            if (bPlacementScaling)
+            if (Placement.bScaling)
             {
                 // Scale steps multiply, so a notch reads the same at a tenth of the size as at ten times it.
                 const float Step = IO.KeyCtrl ? 1.25f : 1.05f;
-                PlacementScale = Math::Clamp(Notch > 0.0f ? PlacementScale * Step : PlacementScale / Step, 0.01f, 100.0f);
+                Placement.Scale = Math::Clamp(Notch > 0.0f ? Placement.Scale * Step : Placement.Scale / Step, 0.01f, 100.0f);
                 continue;
             }
 
-            PlacementYawDegrees += Notch * (IO.KeyCtrl ? 15.0f : 1.0f);
-            if (PlacementYawDegrees >= 360.0f)
+            Placement.YawDegrees += Notch * (IO.KeyCtrl ? 15.0f : 1.0f);
+            if (Placement.YawDegrees >= 360.0f)
             {
-                PlacementYawDegrees -= 360.0f;
+                Placement.YawDegrees -= 360.0f;
             }
-            else if (PlacementYawDegrees < 0.0f)
+            else if (Placement.YawDegrees < 0.0f)
             {
-                PlacementYawDegrees += 360.0f;
+                Placement.YawDegrees += 360.0f;
             }
         }
     }
@@ -400,13 +400,13 @@ namespace Lumina
         FWorldDebugInterface* Draw = World->GetEditorDebugInterface();
 
         // Sized from the mesh's footprint so the ring sits just outside it, with a floor for things too small to see.
-        const CMesh*   Mesh     = Cast<CMesh>(PlacementPreviewAsset);
+        const CMesh*   Mesh     = Cast<CMesh>(Placement.Asset);
         const FVector3 Half     = Mesh != nullptr ? (Mesh->GetAABB().Max - Mesh->GetAABB().Min) * 0.5f : FVector3(0.25f);
         const float    Footprint = Math::Max(Math::Sqrt(Half.x * Half.x + Half.z * Half.z) * 1.2f, 0.3f);
         const FVector3 Up(0.0f, 1.0f, 0.0f);
         const FVector3 Center = Hit.Location + Hit.Normal * 0.01f;
 
-        const FVector4 Active = bPlacementScaling ? FVector4(0.45f, 1.0f, 0.55f, 1.0f) : FVector4(1.0f, 0.7f, 0.25f, 1.0f);
+        const FVector4 Active = Placement.bScaling ? FVector4(0.45f, 1.0f, 0.55f, 1.0f) : FVector4(1.0f, 0.7f, 0.25f, 1.0f);
         const FVector4 Faint(Active.x, Active.y, Active.z, 0.35f);
 
         // The same turn the preview takes, so the drawing can never disagree with the mesh.
@@ -415,15 +415,15 @@ namespace Lumina
             return Center + FQuat(Math::Radians(FVector3(0.0f, Degrees, 0.0f))) * FVector3(Distance, 0.0f, 0.0f);
         };
 
-        if (bPlacementScaling)
+        if (Placement.bScaling)
         {
             // The faint ring is the authored size, so the gap to the bright one is the scale.
-            const float Scaled = Footprint * PlacementScale;
+            const float Scaled = Footprint * Placement.Scale;
             Draw->DrawCircle(Center, Up, Footprint, Faint, 1.0f, false);
             Draw->DrawCircle(Center, Up, Scaled, Active, 2.0f, false);
             for (float Degrees = 0.0f; Degrees < 360.0f; Degrees += 90.0f)
             {
-                const FVector3 Outward = Math::Normalize(PointAt(PlacementYawDegrees + Degrees, 1.0f) - Center);
+                const FVector3 Outward = Math::Normalize(PointAt(Placement.YawDegrees + Degrees, 1.0f) - Center);
                 Draw->DrawLine(Center + Outward * Footprint, Center + Outward * Scaled, Active, 2.0f, false);
             }
         }
@@ -432,21 +432,21 @@ namespace Lumina
             Draw->DrawCircle(Center, Up, Footprint, Faint, 1.0f, false);
             Draw->DrawLine(Center, PointAt(0.0f, Footprint), Faint, 1.0f, false);
 
-            const int32 Segments = Math::Max((int32)(PlacementYawDegrees / 5.0f), 1);
+            const int32 Segments = Math::Max((int32)(Placement.YawDegrees / 5.0f), 1);
             for (int32 Segment = 0; Segment < Segments; ++Segment)
             {
-                const float From = PlacementYawDegrees * (float)Segment / (float)Segments;
-                const float To   = PlacementYawDegrees * (float)(Segment + 1) / (float)Segments;
+                const float From = Placement.YawDegrees * (float)Segment / (float)Segments;
+                const float To   = Placement.YawDegrees * (float)(Segment + 1) / (float)Segments;
                 Draw->DrawLine(PointAt(From, Footprint), PointAt(To, Footprint), Active, 3.0f, false);
             }
-            Draw->DrawLine(Center, PointAt(PlacementYawDegrees, Footprint * 1.15f), Active, 2.0f, false);
+            Draw->DrawLine(Center, PointAt(Placement.YawDegrees, Footprint * 1.15f), Active, 2.0f, false);
         }
 
         // Read beside the cursor, above the drag's own label, so the number is where the eye already is.
-        const FString Value = bPlacementScaling
-            ? Format("{}  {:.2f}x", LE_ICON_ARROW_TOP_RIGHT_BOTTOM_LEFT, PlacementScale)
-            : Format("{}  {:.0f}\xc2\xb0", LE_ICON_ROTATE_360, PlacementYawDegrees);
-        const char* Hint = bPlacementScaling
+        const FString Value = Placement.bScaling
+            ? Format("{}  {:.2f}x", LE_ICON_ARROW_TOP_RIGHT_BOTTOM_LEFT, Placement.Scale)
+            : Format("{}  {:.0f}\xc2\xb0", LE_ICON_ROTATE_360, Placement.YawDegrees);
+        const char* Hint = Placement.bScaling
             ? "Wheel scales, Ctrl for 25%, Tab to rotate"
             : "Wheel rotates, Ctrl for 15\xc2\xb0, Tab to scale";
 
@@ -467,26 +467,26 @@ namespace Lumina
 
     void FSceneEditorTool::DestroyPlacementPreview()
     {
-        if (bPlacementSnapshotRequested && World != nullptr)
+        if (Placement.bSnapshotRequested && World != nullptr)
         {
             World->GetRenderer()->ReleaseSurfaceSnapshot();
         }
-        bPlacementSnapshotRequested = false;
-        bPlacementPreviewAttempted = false;
-        PlacementPreviewAsset      = nullptr;
-        PlacementPreviewEntities.Reset();
-        if (PlacementPreview == ECS::NullEntity)
+        Placement.bSnapshotRequested = false;
+        Placement.bAttempted = false;
+        Placement.Asset      = nullptr;
+        Placement.Entities.Reset();
+        if (Placement.Root == ECS::NullEntity)
         {
             return;
         }
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        if (Registry.IsValid(PlacementPreview))
+        if (Registry.IsValid(Placement.Root))
         {
-            ECS::Utils::DestroyEntityHierarchy(Registry, PlacementPreview);
+            ECS::Utils::DestroyEntityHierarchy(Registry, Placement.Root);
         }
-        PlacementPreview = ECS::NullEntity;
-        OutlinerListView.MarkTreeDirty();
+        Placement.Root = ECS::NullEntity;
+        Outliner.List.MarkTreeDirty();
     }
 
     void FSceneEditorTool::HandleScriptSourceDrop(FStringView VirtualPath, ECS::FEntity DropTarget)
@@ -507,7 +507,7 @@ namespace Lumina
                 EntityScripts::Attach(Registry, Created, ScriptClass);
                 OnDropSpawnedEntity(Created);
             });
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
             return;
         }
 
@@ -526,8 +526,8 @@ namespace Lumina
         }
 
         SetSingleSelectedEntity(DropTarget);
-        bDetailsDirty = true;
-        OutlinerListView.MarkTreeDirty();
+        Details.bDirty = true;
+        Outliner.List.MarkTreeDirty();
     }
 
     void FSceneEditorTool::SetSingleSelectedEntity(ECS::FEntity Entity)
@@ -757,7 +757,7 @@ namespace Lumina
     void FSceneEditorTool::DrawComponentSearchBar()
     {
         // Each table restores its own collapse state when its filter goes inactive.
-        ImGuiX::SearchBar("##DetailsSearch", DetailsFilter, LE_ICON_MAGNIFY " Search components and properties...");
+        ImGuiX::SearchBar("##DetailsSearch", Details.Filter, LE_ICON_MAGNIFY " Search components and properties...");
 
         ImGui::Spacing();
     }
@@ -784,15 +784,15 @@ namespace Lumina
 
     void FSceneEditorTool::DrawComponentList(ECS::FEntity Entity)
     {
-        const bool bFiltering = DetailsFilter.IsActive();
+        const bool bFiltering = Details.Filter.IsActive();
         uint32 VisibleCount = 0;
 
-        for (FComponentTableEntry& Entry : PropertyTables)
+        for (FComponentTableEntry& Entry : Details.Tables)
         {
             if (bFiltering)
             {
                 // Drawing an empty header leaves sections to scroll past, which is what a search removes.
-                const FStringView Text(DetailsFilter.InputBuf);
+                const FStringView Text(Details.Filter.InputBuf);
                 const bool bVisible = Entry.Table
                     ? Entry.Table->MatchesSearch(Text, *Entry.Title)
                     : ImGuiX::PassSearchFilter(Text, *Entry.Title);
@@ -838,19 +838,6 @@ namespace Lumina
 
         // The object picker's button size, so a component header uses the same controls as the rest of the panel.
         constexpr ImVec2 GHeaderButtonSize(42, 0);
-
-        // Whole-component values for Copy and Paste in the header's options menu.
-        struct FComponentClipboard
-        {
-            const CStruct* Type = nullptr;
-            TVector<uint8> Bytes;
-        };
-
-        FComponentClipboard& GetComponentClipboard()
-        {
-            static FComponentClipboard Clipboard;
-            return Clipboard;
-        }
 
         // "SkyLightComponent" reads as "Sky Light".
         FString FriendlyComponentName(const FString& Title)
@@ -909,8 +896,8 @@ namespace Lumina
         EndTransaction("Add Collision");
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     void FSceneEditorTool::DrawAddCollisionMenuItem(ECS::FEntity Entity)
@@ -1036,7 +1023,7 @@ namespace Lumina
 
         if (ImGui::BeginPopup("ComponentOptions"))
         {
-            SceneEditorToolInternal::FComponentClipboard& Clipboard = SceneEditorToolInternal::GetComponentClipboard();
+            FComponentClipboard& Clipboard = ToolContext->GetComponentClipboard();
 
             // One undo step through the same per-component record a property edit makes.
             auto ApplyTransacted = [&](FName StepLabel, const TVector<uint8>& Values)
@@ -1048,7 +1035,7 @@ namespace Lumina
                 }
                 EndTransaction(StepLabel);
                 MarkSceneEntitiesDirty();
-                bDetailsDirty = true;
+                Details.bDirty = true;
             };
 
             if (ImGui::MenuItem(LE_ICON_CONTENT_COPY " Copy Values", nullptr, false, Data != nullptr))
@@ -1213,7 +1200,7 @@ namespace Lumina
         }
         EndTransaction(Label);
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
         return Duplicates;
     }
 
@@ -1297,13 +1284,13 @@ namespace Lumina
 
     bool FSceneEditorTool::HandleAltDragCopy(bool bInputTaken)
     {
-        const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && GetCameraState().bGizmoHovered && !GizmoDrag.IsOpen() && !bInputTaken;
-        if (bAltGrabsGizmo && bViewportHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        const bool bAltGrabsGizmo = ImGui::GetIO().KeyAlt && EditorCamera.IsGizmoHovered() && !GizmoDrag.IsOpen() && !bInputTaken;
+        if (bAltGrabsGizmo && ViewportPanel.bHovered && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
             const TVector<ECS::FEntity> ToCopy(SelectedEntities.begin(), SelectedEntities.end());
             DuplicateAndSelect(TSpan<const ECS::FEntity>(ToCopy.GetData(), ToCopy.Num()));
         }
-        GetCameraState().bGizmoHovered = false;
+        EditorCamera.SetGizmoHovered(false);
         return bAltGrabsGizmo;
     }
 
@@ -1334,10 +1321,10 @@ namespace Lumina
             // The prefab asset is untouched, so the inherited versus added test stays valid.
             CPrefab::NoteComponentRemoved(GetSceneRegistry(), Entity, const_cast<CStruct*>(ComponentType));
 
-            // Mark dirty; next DrawEntityEditor pass rebuilds PropertyTables. Avoids tearing down handles mid-draw.
-            if (Entity == DetailsEntity)
+            // Mark dirty; next DrawEntityEditor pass rebuilds Details.Tables. Avoids tearing down handles mid-draw.
+            if (Entity == Details.Entity)
             {
-                bDetailsDirty = true;
+                Details.bDirty = true;
             }
             MarkSceneEntitiesDirty();
         }
@@ -1418,14 +1405,14 @@ namespace Lumina
 
         // Exactly the set OnPostPropertyChangeEvent writes, the focus plus the selection it replicates to.
         TVector<ECS::FEntity> Targets;
-        if (Registry.IsValid(DetailsEntity))
+        if (Registry.IsValid(Details.Entity))
         {
-            Targets.Add(DetailsEntity);
+            Targets.Add(Details.Entity);
         }
 
         Registry.View<FSelectedInEditorComponent>().ForEach([&](ECS::FEntity Entity)
         {
-            if (Entity != DetailsEntity)
+            if (Entity != Details.Entity)
             {
                 Targets.Add(Entity);
             }
@@ -1456,13 +1443,13 @@ namespace Lumina
 
         // The focus entity is what the bound table edited, so locate its instance to replicate from.
         void* FocusInstance = nullptr;
-        if (Event.Property != nullptr && Registry.IsValid(DetailsEntity))
+        if (Event.Property != nullptr && Registry.IsValid(Details.Entity))
         {
-            FocusInstance = WantOps->Get(Registry, DetailsEntity);
+            FocusInstance = WantOps->Get(Registry, Details.Entity);
         }
 
         // The table stored into the focus instance directly, on every op and not only the commit, so the renderer sees a live scrub.
-        Registry.MarkChangedRaw(WantOps->GetTypeID(), DetailsEntity);
+        Registry.MarkChangedRaw(WantOps->GetTypeID(), Details.Entity);
 
         auto View = Registry.View<FSelectedInEditorComponent>();
         View.ForEach([&](ECS::FEntity Entity)
@@ -1473,7 +1460,7 @@ namespace Lumina
             }
 
             // Copy the edited property from the focus instance onto this one.
-            if (FocusInstance != nullptr && Entity != DetailsEntity)
+            if (FocusInstance != nullptr && Entity != Details.Entity)
             {
                 void* DestInstance = WantOps->Get(Registry, Entity);
 
@@ -1507,20 +1494,20 @@ namespace Lumina
     bool FSceneEditorTool::AreDetailsTablesCurrent() const
     {
         ECS::FRegistry& Registry = GetSceneRegistry();
-        for (const FComponentTableEntry& Entry : PropertyTables)
+        for (const FComponentTableEntry& Entry : Details.Tables)
         {
             const FComponentOps* Ops = Entry.ReflectedType != nullptr ? Entry.ReflectedType->GetComponentOps() : nullptr;
             if (Ops == nullptr)
             {
                 continue;
             }
-            if (Ops->GetUnmarked(Registry, DetailsEntity) != Entry.Instance)
+            if (Ops->GetUnmarked(Registry, Details.Entity) != Entry.Instance)
             {
                 return false;
             }
-            for (int32 Index = 0; Index < Entry.OtherInstances.Num() && Index < DetailsOtherEntities.Num(); ++Index)
+            for (int32 Index = 0; Index < Entry.OtherInstances.Num() && Index < Details.OtherEntities.Num(); ++Index)
             {
-                if (Ops->GetUnmarked(Registry, DetailsOtherEntities[Index]) != Entry.OtherInstances[Index])
+                if (Ops->GetUnmarked(Registry, Details.OtherEntities[Index]) != Entry.OtherInstances[Index])
                 {
                     return false;
                 }
@@ -1532,12 +1519,12 @@ namespace Lumina
     void FSceneEditorTool::RebuildPropertyTables(ECS::FEntity Entity)
     {
 
-        PropertyTables.Reset();
-        DetailsOtherEntities.Reset();
+        Details.Tables.Reset();
+        Details.OtherEntities.Reset();
 
         // Track owning entity so the details panel can detect staleness; null on invalid input forces a rebuild next time.
-        DetailsEntity = (Entity != ECS::NullEntity && GetSceneRegistry().IsValid(Entity)) ? Entity : ECS::NullEntity;
-        bDetailsDirty = false;
+        Details.Entity = (Entity != ECS::NullEntity && GetSceneRegistry().IsValid(Entity)) ? Entity : ECS::NullEntity;
+        Details.bDirty = false;
 
         if (GetSceneRegistry().IsValid(Entity))
         {
@@ -1567,7 +1554,7 @@ namespace Lumina
                         continue;
                     }
                     OtherTargets.Add(Selected);
-                    DetailsOtherEntities.Add(Selected);
+                    Details.OtherEntities.Add(Selected);
 
                     THashMap<const CStruct*, void*> ReflectedMap;
                     ECS::Utils::ForEachComponent(Registry, Selected, [&](void* Component, ECS::FSparseSet&, CStruct* Struct)
@@ -1676,7 +1663,7 @@ namespace Lumina
                 }
                 Entry.Table->MarkDirty();
 
-                PropertyTables.Emplace(Move(Entry));
+                Details.Tables.Emplace(Move(Entry));
             }
         }
     }
@@ -1691,20 +1678,20 @@ namespace Lumina
 
     void FSceneEditorTool::SyncOutlinerRowSelection(ECS::FEntity Entity, bool bSelected)
     {
-        auto It = EntityToTreeNode.Find(Entity);
-        if (It != nullptr && OutlinerListView.IsValid(*It))
+        auto It = Outliner.EntityRows.Find(Entity);
+        if (It != nullptr && Outliner.List.IsValid(*It))
         {
-            OutlinerListView.Get<FTreeNodeState>(*It).bSelected = bSelected;
+            Outliner.List.Get<FTreeNodeState>(*It).bSelected = bSelected;
         }
     }
 
     void FSceneEditorTool::RebuildSceneOutliner(FTreeListView& Tree)
     {
         // A rebuild resets the map and re-adds roots, and children fill lazily on expand.
-        EntityToTreeNode.Reset();
-        PendingOutlinerAdds.Reset();
-        PendingExpanderRefresh.Reset();
-        EntityFilterState.NumWithRows = 0;
+        Outliner.EntityRows.Reset();
+        Outliner.PendingAdds.Reset();
+        Outliner.PendingExpanders.Reset();
+        Outliner.Filter.NumWithRows = 0;
 
         BuildFolderNodes(Tree);
 
@@ -1772,7 +1759,7 @@ namespace Lumina
             return InvalidTreeNode;
         }
 
-        auto Existing = EntityToTreeNode.Find(Entity);
+        auto Existing = Outliner.EntityRows.Find(Entity);
         if (Existing != nullptr)
         {
             return (*Existing);
@@ -1784,7 +1771,7 @@ namespace Lumina
         const bool bHasEntityParent = ParentEntity != ECS::NullEntity;
         if (bHasEntityParent)
         {
-            auto ParentIt = EntityToTreeNode.Find(ParentEntity);
+            auto ParentIt = Outliner.EntityRows.Find(ParentEntity);
             if (ParentIt == nullptr)
             {
                 return InvalidTreeNode;
@@ -1800,7 +1787,7 @@ namespace Lumina
 
             if (FolderID != SSceneFolderComponent::NoFolder && !ParentNode.IsValid())
             {
-                OutlinerListView.MarkTreeDirty();
+                Outliner.List.MarkTreeDirty();
             }
         }
 
@@ -1817,10 +1804,10 @@ namespace Lumina
         FFixedString Name;
         Name.Append(Icon.Glyph).Append(" ").Append(*NameComponent.Name);
 
-        FTreeNodeID ItemEntity = OutlinerListView.CreateNode(ParentNode, FStringView(Name.GetData(), Name.Len()), GetOutlinerRowHash(Entity));
-        EntityToTreeNode[Entity] = ItemEntity;
+        FTreeNodeID ItemEntity = Outliner.List.CreateNode(ParentNode, FStringView(Name.GetData(), Name.Len()), GetOutlinerRowHash(Entity));
+        Outliner.EntityRows[Entity] = ItemEntity;
 
-        FTreeNodeDisplay& Display = OutlinerListView.Get<FTreeNodeDisplay>(ItemEntity);
+        FTreeNodeDisplay& Display = Outliner.List.Get<FTreeNodeDisplay>(ItemEntity);
         Display.IconText  = Icon.Glyph;
         Display.IconColor = Icon.Color;
 
@@ -1828,16 +1815,16 @@ namespace Lumina
 
         Display.bAllowRenaming = !bIsLockedPrefabChild && !IsInspectingForeignWorld();
 
-        OutlinerListView.EmplaceUserData<FEntityListViewItemData>(ItemEntity).Entity = Entity;
+        Outliner.List.EmplaceUserData<FEntityListViewItemData>(ItemEntity).Entity = Entity;
 
         if (Registry.HasAny<FSelectedInEditorComponent>(Entity))
         {
-            OutlinerListView.Get<FTreeNodeState>(ItemEntity).bSelected = true;
+            Outliner.List.Get<FTreeNodeState>(ItemEntity).bSelected = true;
         }
 
         // Only show an expander if the entity actually has child entities; lazy expansion populates them.
         const bool bHasChildren = Registry.GetHierarchy().GetChildCount(Entity) > 0;
-        OutlinerListView.MarkHasLazyChildren(ItemEntity, bHasChildren);
+        Outliner.List.MarkHasLazyChildren(ItemEntity, bHasChildren);
 
         return ItemEntity;
     }
@@ -1897,13 +1884,13 @@ namespace Lumina
 
     void FSceneEditorTool::RemoveEntityFromOutliner(ECS::FEntity Entity)
     {
-        auto It = EntityToTreeNode.Find(Entity);
+        auto It = Outliner.EntityRows.Find(Entity);
         if (It == nullptr)
         {
             return;
         }
 
-        // RemoveNode tears down the subtree; walk hierarchy first to clear EntityToTreeNode for descendants.
+        // RemoveNode tears down the subtree; walk hierarchy first to clear Outliner.EntityRows for descendants.
         ECS::FRegistry& Registry = GetSceneRegistry();
         if (Registry.IsValid(Entity))
         {
@@ -1913,20 +1900,20 @@ namespace Lumina
             });
         }
 
-        OutlinerListView.RemoveNode(*It);
-        EntityToTreeNode.Remove(Entity);
+        Outliner.List.RemoveNode(*It);
+        Outliner.EntityRows.Remove(Entity);
     }
 
     void FSceneEditorTool::ReparentEntityInOutliner(ECS::FEntity Entity)
     {
         // Remember the old tree parent before the move; it may lose its last child here.
         ECS::FEntity OldParent = ECS::NullEntity;
-        if (auto It = EntityToTreeNode.Find(Entity); It != nullptr)
+        if (auto It = Outliner.EntityRows.Find(Entity); It != nullptr)
         {
-            FTreeNodeID ParentNode = OutlinerListView.GetParentNode(*It);
+            FTreeNodeID ParentNode = Outliner.List.GetParentNode(*It);
             if (ParentNode.IsValid())
             {
-                OldParent = OutlinerListView.Get<FEntityListViewItemData>(ParentNode).Entity;
+                OldParent = Outliner.List.Get<FEntityListViewItemData>(ParentNode).Entity;
             }
         }
 
@@ -1944,7 +1931,7 @@ namespace Lumina
         {
             return;
         }
-        auto It = EntityToTreeNode.Find(Entity);
+        auto It = Outliner.EntityRows.Find(Entity);
         if (It == nullptr)
         {
             return;
@@ -1952,7 +1939,7 @@ namespace Lumina
 
         ECS::FRegistry& Registry = GetSceneRegistry();
         const bool bHasChildren = Registry.GetHierarchy().GetChildCount(Entity) > 0;
-        OutlinerListView.MarkHasLazyChildren((*It), bHasChildren);
+        Outliner.List.MarkHasLazyChildren((*It), bHasChildren);
     }
 
     void FSceneEditorTool::RevealEntityInOutliner(ECS::FEntity Entity)
@@ -1969,7 +1956,7 @@ namespace Lumina
         }
 
         // Newly-spawned rows are queued; without this a select-on-spawn would find no node.
-        OutlinerListView.RebuildIfDirty(OutlinerContext);
+        Outliner.List.RebuildIfDirty(Outliner.Context);
         FlushOutlinerPending();
 
         // Children are lazy, so each level has to be opened top-down before the next has a node.
@@ -1984,17 +1971,17 @@ namespace Lumina
         // Root-down, skipping the entity itself (index 0).
         for (int32 i = Chain.Num() - 1; i >= 1; --i)
         {
-            auto It = EntityToTreeNode.Find(Chain[i]);
+            auto It = Outliner.EntityRows.Find(Chain[i]);
             if (It != nullptr)
             {
-                OutlinerListView.ExpandNode((*It), OutlinerContext);
+                Outliner.List.ExpandNode((*It), Outliner.Context);
             }
         }
 
-        auto It = EntityToTreeNode.Find(Entity);
+        auto It = Outliner.EntityRows.Find(Entity);
         if (It != nullptr)
         {
-            OutlinerListView.RequestScrollToNode(*It);
+            Outliner.List.RequestScrollToNode(*It);
         }
     }
 
@@ -2011,7 +1998,7 @@ namespace Lumina
         TVector<FTreeNodeID> Added;
         Registry.GetHierarchy().ForEachChild(Data.Entity, [&](ECS::FEntity Child)
         {
-            if (IsOutlinerEntityVisible(Child) && !EntityToTreeNode.Contains(Child))
+            if (IsOutlinerEntityVisible(Child) && !Outliner.EntityRows.Contains(Child))
             {
                 Added.Add(AddEntityToOutliner(Child));
             }
@@ -2026,7 +2013,7 @@ namespace Lumina
             return;
         }
         // Defer to next flush, since the parent link may not be set yet.
-        PendingOutlinerAdds.Add(Entity);
+        Outliner.PendingAdds.Add(Entity);
     }
 
     void FSceneEditorTool::OnOutlinerEntityDestroyed(ECS::FRegistry& Registry, ECS::FEntity Entity)
@@ -2035,12 +2022,12 @@ namespace Lumina
 
         // Deleting the last child must drop the parent's twisty, and the parent link is still intact here.
         ECS::FEntity ParentEntity = ECS::NullEntity;
-        if (auto It = EntityToTreeNode.Find(Entity); It != nullptr)
+        if (auto It = Outliner.EntityRows.Find(Entity); It != nullptr)
         {
-            FTreeNodeID ParentNode = OutlinerListView.GetParentNode(*It);
+            FTreeNodeID ParentNode = Outliner.List.GetParentNode(*It);
             if (ParentNode.IsValid())
             {
-                ParentEntity = OutlinerListView.Get<FEntityListViewItemData>(ParentNode).Entity;
+                ParentEntity = Outliner.List.Get<FEntityListViewItemData>(ParentNode).Entity;
             }
         }
         else
@@ -2048,52 +2035,52 @@ namespace Lumina
             ParentEntity = GetSceneRegistry().GetHierarchy().GetParent(Entity);
         }
 
-        PendingOutlinerRemovals.Add(Entity);
+        Outliner.PendingRemovals.Add(Entity);
 
         // Skipped during a restore, which recreates every entity and reloads the table from the snapshot.
         if (!bRestoringTransaction)
         {
-            PendingFolderRemovals.Add(Entity);
+            Outliner.PendingFolderRemovals.Add(Entity);
         }
 
         if (ParentEntity != ECS::NullEntity)
         {
-            PendingExpanderRefresh.Add(ParentEntity);
+            Outliner.PendingExpanders.Add(ParentEntity);
         }
     }
 
     void FSceneEditorTool::FlushOutlinerRemovals()
     {
-        if (PendingOutlinerRemovals.IsEmpty())
+        if (Outliner.PendingRemovals.IsEmpty())
         {
             return;
         }
 
         THashSet<ECS::FEntity> Removed;
-        Removed.Reserve(PendingOutlinerRemovals.Num());
+        Removed.Reserve(Outliner.PendingRemovals.Num());
         TVector<FTreeNodeID> Nodes;
-        Nodes.Reserve(PendingOutlinerRemovals.Num());
-        for (ECS::FEntity Entity : PendingOutlinerRemovals)
+        Nodes.Reserve(Outliner.PendingRemovals.Num());
+        for (ECS::FEntity Entity : Outliner.PendingRemovals)
         {
             Removed.Add(Entity);
-            if (auto It = EntityToTreeNode.Find(Entity); It != nullptr)
+            if (auto It = Outliner.EntityRows.Find(Entity); It != nullptr)
             {
                 Nodes.Add(*It);
-                EntityToTreeNode.Remove(Entity);
+                Outliner.EntityRows.Remove(Entity);
             }
         }
-        OutlinerListView.RemoveNodes(Nodes);
+        Outliner.List.RemoveNodes(Nodes);
 
         const auto IsRemoved = [&Removed](ECS::FEntity Entity) { return Removed.Contains(Entity); };
-        PendingOutlinerAdds.RemoveAll(IsRemoved);
+        Outliner.PendingAdds.RemoveAll(IsRemoved);
 
         PrunePendingFolderRemovals();
-        PendingOutlinerRemovals.Reset();
+        Outliner.PendingRemovals.Reset();
     }
 
     void FSceneEditorTool::PrunePendingFolderRemovals()
     {
-        if (PendingFolderRemovals.IsEmpty())
+        if (Outliner.PendingFolderRemovals.IsEmpty())
         {
             return;
         }
@@ -2101,18 +2088,18 @@ namespace Lumina
         if (SSceneFolderComponent* Folders = GetEditableSceneFolders())
         {
             THashSet<ECS::FEntity> Removed;
-            Removed.Reserve(PendingFolderRemovals.Num());
-            for (ECS::FEntity Entity : PendingFolderRemovals)
+            Removed.Reserve(Outliner.PendingFolderRemovals.Num());
+            for (ECS::FEntity Entity : Outliner.PendingFolderRemovals)
             {
                 Removed.Add(Entity);
             }
             Folders->RemoveEntitiesIf([&Removed](ECS::FEntity Entity) { return Removed.Contains(Entity); });
         }
-        for (ECS::FEntity Entity : PendingFolderRemovals)
+        for (ECS::FEntity Entity : Outliner.PendingFolderRemovals)
         {
-            EntityFolderCache.Remove(Entity);
+            Outliner.EntityFolders.Remove(Entity);
         }
-        PendingFolderRemovals.Reset();
+        Outliner.PendingFolderRemovals.Reset();
     }
 
     void FSceneEditorTool::BeginDestroyTransaction(const TVector<ECS::FEntity>& Doomed)
@@ -2140,19 +2127,19 @@ namespace Lumina
 
         // Iterate by index; AddEntityToOutliner could grow the queue.
         TVector<FTreeNodeID> Added;
-        for (int32 i = 0; i < PendingOutlinerAdds.Num(); ++i)
+        for (int32 i = 0; i < Outliner.PendingAdds.Num(); ++i)
         {
-            Added.Add(AddEntityToOutliner(PendingOutlinerAdds[i]));
+            Added.Add(AddEntityToOutliner(Outliner.PendingAdds[i]));
         }
-        PendingOutlinerAdds.Reset();
+        Outliner.PendingAdds.Reset();
         PlaceOutlinerRows(Added);
 
         // The destroy has settled by now, and the refresh no-ops for parents that were removed too.
-        for (ECS::FEntity Parent : PendingExpanderRefresh)
+        for (ECS::FEntity Parent : Outliner.PendingExpanders)
         {
             RefreshOutlinerExpander(Parent);
         }
-        PendingExpanderRefresh.Reset();
+        Outliner.PendingExpanders.Reset();
     }
 
     namespace SceneEditorToolInternal
@@ -2210,7 +2197,7 @@ namespace Lumina
 
     uint32 FSceneEditorTool::GetEntityFolderID(ECS::FEntity Entity) const
     {
-        auto It = EntityFolderCache.Find(Entity);
+        auto It = Outliner.EntityFolders.Find(Entity);
         if (It != nullptr)
         {
             return (*It);
@@ -2222,7 +2209,7 @@ namespace Lumina
 
     FTreeNodeID FSceneEditorTool::FindFolderNode(uint32 FolderID) const
     {
-        auto It = FolderToTreeNode.Find(FolderID);
+        auto It = Outliner.FolderRows.Find(FolderID);
         return It != nullptr ? (*It) : InvalidTreeNode;
     }
 
@@ -2243,8 +2230,8 @@ namespace Lumina
 
     void FSceneEditorTool::BuildFolderNodes(FTreeListView& Tree)
     {
-        FolderToTreeNode.Reset();
-        EntityFolderCache.Reset();
+        Outliner.FolderRows.Reset();
+        Outliner.EntityFolders.Reset();
 
         const SSceneFolderComponent* Folders = GetSceneFolders();
         if (Folders == nullptr || Folders->IsEmpty())
@@ -2292,7 +2279,7 @@ namespace Lumina
 
             const FTreeNodeID ParentNode = FindFolderNode(Folder->ParentID);
             const FTreeNodeID Node = Tree.CreateNode(ParentNode, FStringView(Label.GetData(), Label.Len()), GetFolderRowHash(Folder->ID));
-            FolderToTreeNode[Folder->ID] = Node;
+            Outliner.FolderRows[Folder->ID] = Node;
             Added.Add(Node);
 
             Tree.EmplaceUserData<FEntityListViewItemData>(Node).FolderID = Folder->ID;
@@ -2309,7 +2296,7 @@ namespace Lumina
             {
                 if (Registry.IsValid(Member))
                 {
-                    EntityFolderCache[Member] = Folder->ID;
+                    Outliner.EntityFolders[Member] = Folder->ID;
                 }
             }
         }
@@ -2425,7 +2412,7 @@ namespace Lumina
         const uint32 NewFolder = World->GetSceneFolders().CreateFolder(Name, ParentID);
         EndTransaction("Create Folder");
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
         MarkSceneDirty();
         return NewFolder;
     }
@@ -2442,9 +2429,9 @@ namespace Lumina
         Folders->RenameFolder(FolderID, FName(*FString(NewName.GetData(), NewName.Len())));
         EndTransaction("Rename Folder");
 
-        if (const FTreeNodeID Node = FindFolderNode(FolderID); OutlinerListView.IsValid(Node))
+        if (const FTreeNodeID Node = FindFolderNode(FolderID); Outliner.List.IsValid(Node))
         {
-            FTreeNodeDisplay& Display = OutlinerListView.Get<FTreeNodeDisplay>(Node);
+            FTreeNodeDisplay& Display = Outliner.List.Get<FTreeNodeDisplay>(Node);
             Display.DisplayName = FString(LE_ICON_FOLDER " ") + FString(NewName);
             Display.TooltipTitle = Display.DisplayName;
             PlaceOutlinerRows({ Node });
@@ -2498,7 +2485,7 @@ namespace Lumina
         }
         EndTransaction("Delete Folder");
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
         MarkSceneDirty();
     }
 
@@ -2518,7 +2505,7 @@ namespace Lumina
         }
         EndTransaction("Move Folder");
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
         MarkSceneDirty();
     }
 
@@ -2571,11 +2558,11 @@ namespace Lumina
 
             if (FolderID == SSceneFolderComponent::NoFolder)
             {
-                EntityFolderCache.Remove(Entity);
+                Outliner.EntityFolders.Remove(Entity);
             }
             else
             {
-                EntityFolderCache[Entity] = FolderID;
+                Outliner.EntityFolders[Entity] = FolderID;
             }
 
             Moved.Add(Entity);
@@ -2637,12 +2624,12 @@ namespace Lumina
         const bool bEditable = !IsInspectingForeignWorld();
         if (ImGui::MenuItem(LE_ICON_FOLDER_PLUS " New Subfolder", nullptr, false, bEditable))
         {
-            PendingFolderRename = CreateSceneFolder(MakeUniqueFolderName(FolderID), FolderID);
+            Outliner.PendingFolderRename = CreateSceneFolder(MakeUniqueFolderName(FolderID), FolderID);
         }
 
         if (ImGui::MenuItem(LE_ICON_PENCIL " Rename", "F2", false, bEditable))
         {
-            PendingFolderRename = FolderID;
+            Outliner.PendingFolderRename = FolderID;
         }
 
         ImGui::Separator();
@@ -2758,7 +2745,7 @@ namespace Lumina
         {
             const uint32 NewFolder = CreateSceneFolder(MakeUniqueFolderName(SSceneFolderComponent::NoFolder), SSceneFolderComponent::NoFolder);
             MoveEntitiesToFolder(Entities, NewFolder);
-            PendingFolderRename = NewFolder;
+            Outliner.PendingFolderRename = NewFolder;
         }
 
         ImGui::EndMenu();
@@ -2775,7 +2762,7 @@ namespace Lumina
         ImGui::BeginDisabled(IsInspectingForeignWorld());
         if (ImGuiX::IconButton(LE_ICON_FOLDER_PLUS, "##NewSceneFolder", EditorColors::U32(EditorColors::AccentAlt()), ImVec2(ButtonSize, ButtonSize)))
         {
-            PendingFolderRename = CreateSceneFolder(MakeUniqueFolderName(SSceneFolderComponent::NoFolder), SSceneFolderComponent::NoFolder);
+            Outliner.PendingFolderRename = CreateSceneFolder(MakeUniqueFolderName(SSceneFolderComponent::NoFolder), SSceneFolderComponent::NoFolder);
         }
         if (ImGui::IsItemHovered(ImGuiHoveredFlags_AllowWhenDisabled))
         {
@@ -2801,8 +2788,8 @@ namespace Lumina
         EndTransaction(Label);
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     void FSceneEditorTool::RunCreationTransacted(FName Label, const TFunction<void()>& Mutate)
@@ -2817,8 +2804,8 @@ namespace Lumina
         EndTransaction(Label);
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     void FSceneEditorTool::RunDestroyTransacted(FName Label, const TVector<ECS::FEntity>& Doomed,
@@ -2834,8 +2821,8 @@ namespace Lumina
         EndTransaction(Label);
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     FString FSceneEditorTool::GetReparentRefusal(ECS::FEntity Entity, ECS::FEntity NewParent)
@@ -2892,8 +2879,8 @@ namespace Lumina
         EndTransaction(Label);
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     void FSceneEditorTool::RemoveComponentTransacted(FName Label, ECS::FEntity Entity, CStruct* ComponentType)
@@ -2902,8 +2889,8 @@ namespace Lumina
         RemoveComponent(Entity, ComponentType);
         EndTransaction(Label);
 
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     ECS::FEntity FSceneEditorTool::SpawnEntityTransacted(FName Name, FName TransactionLabel,
@@ -3040,8 +3027,8 @@ namespace Lumina
         }
 
         MarkSceneEntitiesDirty();
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
     }
 
     namespace SceneEditorToolInternal
@@ -3333,7 +3320,7 @@ namespace Lumina
     void FSceneEditorTool::DrawCameraControls(float ButtonSize)
     {
         const ImVec2 BtnSize = ImVec2(ButtonSize, ButtonSize);
-        float Speed = CameraState.Speed;
+        float Speed = EditorCamera.Speed;
 
         if (ImGuiX::IconButton(LE_ICON_CAMERA, "##Camera", 0xFFFFFFFF, BtnSize))
         {
@@ -3381,13 +3368,13 @@ namespace Lumina
             ImGui::TextUnformatted("Movement Speed");
             if (ImGui::SliderFloat("##Speed", &Speed, 0.1f, 100.0f, "%.1fx"))
             {
-                CameraState.Speed = Speed;
+                EditorCamera.Speed = Speed;
             }
             ImGui::SameLine();
             if (ImGui::SmallButton("Reset##Speed"))
             {
                 Speed = 1.0f;
-                CameraState.Speed = 1.0f;
+                EditorCamera.Speed = 1.0f;
             }
 
             ImGui::Separator();
@@ -3626,8 +3613,8 @@ namespace Lumina
     void FSceneEditorTool::RegisterSceneEditorActions()
     {
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered = [this] { return (bViewportHovered || bPaneHovered) && !CameraState.bWasLooking && !bPaneLooking; };
-        auto SelectionEditable = [this] { return bViewportHovered || bPaneHovered || bOutlinerActive; };
+        auto Hovered = [this] { return (ViewportPanel.bHovered || ViewportPanel.bPaneHovered) && !EditorCamera.HasMouse() && !ViewportPanel.bPaneLooking; };
+        auto SelectionEditable = [this] { return ViewportPanel.bHovered || ViewportPanel.bPaneHovered || Outliner.bActive; };
 
         RegisterAction({"Translate Mode", "Gizmo", "Switch the gizmo to translate (move) mode",
             FInputChord{ImGuiKey_W}, [this] { GizmoSettings.Operation = EGizmoOperation::Translate; }, Hovered});
@@ -3702,7 +3689,7 @@ namespace Lumina
 
     void FSceneEditorTool::UpdateCameraPreview()
     {
-        bCameraPreviewActive = false;
+        CameraPreview.bActive = false;
 
         IRenderScene* RenderScene = World ? World->GetRenderer() : nullptr;
         if (RenderScene == nullptr)
@@ -3711,10 +3698,10 @@ namespace Lumina
         }
 
         // A new scene can land at the freed one's address, so SetCaptureView's return is authoritative.
-        if (RenderScene != CameraPreviewScene)
+        if (RenderScene != CameraPreview.Scene)
         {
-            CameraPreviewScene  = RenderScene;
-            CameraPreviewHandle = -1;
+            CameraPreview.Scene  = RenderScene;
+            CameraPreview.Handle = -1;
         }
 
         // A foreign observed world's selection has nothing to render, and a running game never previews.
@@ -3728,9 +3715,9 @@ namespace Lumina
 
         if (!bWantPreview)
         {
-            if (CameraPreviewHandle >= 0 && !RenderScene->SetCaptureView(CameraPreviewHandle, FViewVolume{}, false))
+            if (CameraPreview.Handle >= 0 && !RenderScene->SetCaptureView(CameraPreview.Handle, FViewVolume{}, false))
             {
-                CameraPreviewHandle = -1;   // stale handle from a rebuilt scene
+                CameraPreview.Handle = -1;   // stale handle from a rebuilt scene
             }
             return;
         }
@@ -3743,40 +3730,40 @@ namespace Lumina
         const FVector3 Up       = CameraWorld.TransformDirection(FVector3(0.0f, 1.0f, 0.0f));
 
         // ViewVolume only tracks the property for the active camera, so a selected one would be stale.
-        FViewVolume View(Camera.FOV, (float)CameraPreviewWidth / (float)CameraPreviewHeight);
+        FViewVolume View(Camera.FOV, (float)FCameraPreview::kWidth / (float)FCameraPreview::kHeight);
         View.SetView(Position, Forward, Up);
 
         // If the first call rejects the handle, register against the live scene and retry once.
         for (int32 Attempt = 0; Attempt < 2; ++Attempt)
         {
-            if (CameraPreviewHandle < 0)
+            if (CameraPreview.Handle < 0)
             {
-                CameraPreviewHandle = RenderScene->RegisterCaptureView(FUIntVector2(CameraPreviewWidth, CameraPreviewHeight));
-                if (CameraPreviewHandle < 0)
+                CameraPreview.Handle = RenderScene->RegisterCaptureView(FUIntVector2(FCameraPreview::kWidth, FCameraPreview::kHeight));
+                if (CameraPreview.Handle < 0)
                 {
                     return;
                 }
             }
 
-            if (RenderScene->SetCaptureView(CameraPreviewHandle, View, true))
+            if (RenderScene->SetCaptureView(CameraPreview.Handle, View, true))
             {
-                bCameraPreviewActive = true;
+                CameraPreview.bActive = true;
                 return;
             }
 
-            CameraPreviewHandle = -1;
+            CameraPreview.Handle = -1;
         }
     }
 
     void FSceneEditorTool::DrawCameraPreviewOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
     {
         // Drag the top-left corner grip to resize, and the scale persists per tool.
-        bCameraPreviewMouseOver = false;
-        const int32 PreviewID = (bCameraPreviewActive && CameraPreviewHandle >= 0 && World->GetRenderer() != nullptr)
-            ? World->GetRenderer()->GetCaptureDisplayResourceID(CameraPreviewHandle) : -1;
+        CameraPreview.bMouseOver = false;
+        const int32 PreviewID = (CameraPreview.bActive && CameraPreview.Handle >= 0 && World->GetRenderer() != nullptr)
+            ? World->GetRenderer()->GetCaptureDisplayResourceID(CameraPreview.Handle) : -1;
         if (PreviewID < 0)
         {
-            bCameraPreviewResizing = false;
+            CameraPreview.bResizing = false;
             return;
         }
 
@@ -3785,40 +3772,40 @@ namespace Lumina
                          ViewportOrigin.y + ViewportSize.y - Margin);
 
         const ImVec2 Mouse = ImGui::GetMousePos();
-        if (bCameraPreviewResizing)
+        if (CameraPreview.bResizing)
         {
             if (ImGui::IsMouseDown(ImGuiMouseButton_Left))
             {
                 // Bottom-right corner is the anchor; scale follows the dragged top-left corner.
-                const float ScaleX = (Max.x - Mouse.x) / (float)CameraPreviewWidth;
-                const float ScaleY = (Max.y - Mouse.y) / (float)CameraPreviewHeight;
-                CameraPreviewScale = Math::Clamp(Math::Max(ScaleX, ScaleY), 0.25f, 1.5f);
+                const float ScaleX = (Max.x - Mouse.x) / (float)FCameraPreview::kWidth;
+                const float ScaleY = (Max.y - Mouse.y) / (float)FCameraPreview::kHeight;
+                CameraPreview.Scale = Math::Clamp(Math::Max(ScaleX, ScaleY), 0.25f, 1.5f);
             }
             else
             {
-                bCameraPreviewResizing = false;
+                CameraPreview.bResizing = false;
                 PersistCameraPreviewScale();
             }
         }
 
         // Fit-clamp keeps the preview inside small viewports regardless of the saved scale.
-        const float FitScale = Math::Min((ViewportSize.x * 0.85f) / (float)CameraPreviewWidth,
-                                         (ViewportSize.y * 0.85f) / (float)CameraPreviewHeight);
-        const float Scale = Math::Min(CameraPreviewScale, Math::Max(FitScale, 0.1f));
-        const ImVec2 Size((float)CameraPreviewWidth * Scale, (float)CameraPreviewHeight * Scale);
+        const float FitScale = Math::Min((ViewportSize.x * 0.85f) / (float)FCameraPreview::kWidth,
+                                         (ViewportSize.y * 0.85f) / (float)FCameraPreview::kHeight);
+        const float Scale = Math::Min(CameraPreview.Scale, Math::Max(FitScale, 0.1f));
+        const ImVec2 Size((float)FCameraPreview::kWidth * Scale, (float)FCameraPreview::kHeight * Scale);
         const ImVec2 Min(Max.x - Size.x, Max.y - Size.y);
 
         const float GripExtent = 14.0f;
         const bool bOverGrip = Mouse.x >= Min.x - 6.0f && Mouse.x <= Min.x + GripExtent &&
                                Mouse.y >= Min.y - 6.0f && Mouse.y <= Min.y + GripExtent;
-        if (!bCameraPreviewResizing && bOverGrip &&
+        if (!CameraPreview.bResizing && bOverGrip &&
             ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) &&
             ImGui::IsMouseClicked(ImGuiMouseButton_Left))
         {
-            bCameraPreviewResizing = true;
+            CameraPreview.bResizing = true;
         }
-        bCameraPreviewMouseOver = bOverGrip || bCameraPreviewResizing;
-        if (bCameraPreviewMouseOver)
+        CameraPreview.bMouseOver = bOverGrip || CameraPreview.bResizing;
+        if (CameraPreview.bMouseOver)
         {
             ImGui::SetMouseCursor(ImGuiMouseCursor_ResizeNWSE);
         }
@@ -3831,7 +3818,7 @@ namespace Lumina
         DL->AddRect(Min, Max, IM_COL32(255, 255, 255, 110), 2.0f);
 
         // Diagonal corner ticks, brightened while hovered or dragging.
-        const ImU32 GripCol = bCameraPreviewMouseOver ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 140);
+        const ImU32 GripCol = CameraPreview.bMouseOver ? IM_COL32(255, 255, 255, 255) : IM_COL32(255, 255, 255, 140);
         DL->AddLine(ImVec2(Min.x + 2.0f, Min.y + 9.0f),  ImVec2(Min.x + 9.0f,  Min.y + 2.0f), GripCol, 2.0f);
         DL->AddLine(ImVec2(Min.x + 2.0f, Min.y + 14.0f), ImVec2(Min.x + 14.0f, Min.y + 2.0f), GripCol, 2.0f);
     }
@@ -3883,7 +3870,7 @@ namespace Lumina
             }
 
             CStruct* SupportedType = Visualizer->GetSupportedComponentType();
-            if (HiddenVisualizerTypes.Contains(SupportedType))
+            if (Visualizers.HiddenTypes.Contains(SupportedType))
             {
                 continue;
             }
@@ -3911,7 +3898,7 @@ namespace Lumina
         const ECS::FHierarchy& Hierarchy = GetSceneRegistry().GetHierarchy();
         const int32 NumSelected = InOutEntities.Num();
 
-        if (!bShowHierarchyVisualizers)
+        if (!Visualizers.bWholeHierarchy)
         {
             for (int32 i = 0; i < NumSelected; ++i)
             {
@@ -3983,10 +3970,10 @@ namespace Lumina
         Context.PDI = GetObservedWorld() != nullptr ? GetObservedWorld()->GetEditorDebugInterface() : nullptr;
         Context.DrawList = ImGui::GetWindowDrawList();
         Context.View.SetFromCamera(Camera, ViewportOrigin, ViewportSize);
-        Context.bViewportHovered = bViewportHovered;
-        Context.bInputEnabled = bAllowInput && bViewportHovered;
+        Context.bViewportHovered = ViewportPanel.bHovered;
+        Context.bInputEnabled = bAllowInput && ViewportPanel.bHovered;
 
-        const bool bEnabled = bShowComponentVisualizers && bVisualizerHandlesEnabled && !IsInspectingForeignWorld();
+        const bool bEnabled = Visualizers.bVisible && Visualizers.bHandles && !IsInspectingForeignWorld();
         if (bEnabled)
         {
             GatherVisualizerBindings(VisualizerBindingScratch, true);
@@ -4047,7 +4034,7 @@ namespace Lumina
 
     void FSceneEditorTool::EndFrame()
     {
-        if (!bShowComponentVisualizers)
+        if (!Visualizers.bVisible)
         {
             return;
         }
@@ -4088,7 +4075,7 @@ namespace Lumina
     {
         const ECS::FEntity Entity = GetLastSelectedEntity();
 
-        // PropertyTables hold raw component pointers; rebuild before drawing on focus change, invalidation, or dirty mark.
+        // Details.Tables hold raw component pointers; rebuild before drawing on focus change, invalidation, or dirty mark.
         const bool bEntityValid = (Entity != ECS::NullEntity) && GetSceneRegistry().IsValid(Entity);
         if (bEntityValid)
         {
@@ -4102,31 +4089,31 @@ namespace Lumina
 
         // A C# reload or a prefab refresh frees what a built table points at.
         const uint32 PrefabGeneration = CPrefab::GetDataGeneration();
-        if (bDetailsScriptsReloaded || PrefabGeneration != DetailsPrefabGeneration)
+        if (Details.bScriptsReloaded || PrefabGeneration != Details.PrefabGeneration)
         {
-            bDetailsScriptsReloaded = false;
-            DetailsPrefabGeneration = PrefabGeneration;
+            Details.bScriptsReloaded = false;
+            Details.PrefabGeneration = PrefabGeneration;
 
             // Dropped rather than rebuilt, since the old tables must not be touched again.
-            PropertyTables.Reset();
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
+            Details.Tables.Reset();
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
         }
 
         if (!bEntityValid)
         {
-            if (DetailsEntity != ECS::NullEntity || !PropertyTables.IsEmpty())
+            if (Details.Entity != ECS::NullEntity || !Details.Tables.IsEmpty())
             {
-                PropertyTables.Reset();
-                DetailsEntity = ECS::NullEntity;
+                Details.Tables.Reset();
+                Details.Entity = ECS::NullEntity;
             }
-            bDetailsDirty = false;
+            Details.bDirty = false;
         }
-        else if (DetailsEntity != Entity || bDetailsDirty || !AreDetailsTablesCurrent())
+        else if (Details.Entity != Entity || Details.bDirty || !AreDetailsTablesCurrent())
         {
             RebuildPropertyTables(Entity);
-            DetailsEntity = Entity;
-            bDetailsDirty = false;
+            Details.Entity = Entity;
+            Details.bDirty = false;
         }
 
         if (bEntityValid)
@@ -4216,9 +4203,9 @@ namespace Lumina
         MarkSceneEntitiesDirty();
 
         // Update just this entity's row label rather than rebuilding the whole tree.
-        if (auto* Node = EntityToTreeNode.Find(Entity))
+        if (auto* Node = Outliner.EntityRows.Find(Entity))
         {
-            EditorEntityUtils::RenameOutlinerRow(OutlinerListView.Get<FTreeNodeDisplay>(*Node), NewName);
+            EditorEntityUtils::RenameOutlinerRow(Outliner.List.Get<FTreeNodeDisplay>(*Node), NewName);
             PlaceOutlinerRows({ *Node });
         }
     }
@@ -4507,7 +4494,7 @@ namespace Lumina
 
         if (ImGui::Button("Reset Filters", ImVec2(ImGui::GetContentRegionAvail().x, 0.0f)))
         {
-            EntityFilterState.ComponentFilters.Reset();
+            Outliner.Filter.ComponentFilters.Reset();
         }
 
         if (ImGui::BeginTable("ComponentFilters", 1,
@@ -4533,18 +4520,18 @@ namespace Lumina
                         ImGui::TableNextRow();
                         ImGui::TableNextColumn();
 
-                        const int32 FilterIndex = EntityFilterState.ComponentFilters.Find(StructType->GetName());
+                        const int32 FilterIndex = Outliner.Filter.ComponentFilters.Find(StructType->GetName());
 
                         bool bIsFiltered = (FilterIndex != Constants::kIndexNone);
                         if (ImGui::Checkbox(*StructType->MakeDisplayName(), &bIsFiltered))
                         {
                             if (bIsFiltered)
                             {
-                                EntityFilterState.ComponentFilters.Emplace(StructType->GetName());
+                                Outliner.Filter.ComponentFilters.Emplace(StructType->GetName());
                             }
                             else
                             {
-                                EntityFilterState.ComponentFilters.RemoveAt(FilterIndex);
+                                Outliner.Filter.ComponentFilters.RemoveAt(FilterIndex);
                             }
                         }
                     }
@@ -4558,7 +4545,7 @@ namespace Lumina
     void FSceneEditorTool::DrawOutliner(bool bFocused)
     {
         // Track focus/hover so Delete (and other selection shortcuts) work from here too.
-        bOutlinerActive = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
+        Outliner.bActive = ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows)
                        || ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows);
 
         {
@@ -4586,11 +4573,11 @@ namespace Lumina
 
             ImGui::SameLine();
             ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x - ButtonWidth - Style.FramePadding.x);
-            EntityFilterState.FilterName.Draw("##Search");
+            Outliner.Filter.FilterName.Draw("##Search");
 
             ImGui::PopStyleVar();
 
-            if (!EntityFilterState.FilterName.IsActive())
+            if (!Outliner.Filter.FilterName.IsActive())
             {
                 ImDrawList* DrawList = ImGui::GetWindowDrawList();
                 ImVec2 TextPos = ImGui::GetItemRectMin();
@@ -4604,7 +4591,7 @@ namespace Lumina
 
             ImGui::SameLine();
 
-            const bool bFilterActive = EntityFilterState.FilterName.IsActive() || !EntityFilterState.ComponentFilters.IsEmpty();
+            const bool bFilterActive = Outliner.Filter.FilterName.IsActive() || !Outliner.Filter.ComponentFilters.IsEmpty();
             ImGui::PushStyleColor(ImGuiCol_Button,
                 bFilterActive ? EditorColors::Accent() : EditorColors::Button());
             ImGui::PushStyleColor(ImGuiCol_ButtonHovered,
@@ -4647,21 +4634,21 @@ namespace Lumina
             if (ImGui::BeginChild("EntityList", ImVec2(0, 0), true, ImGuiWindowFlags_NoScrollbar))
             {
                 LUMINA_PROFILE_SECTION("Draw Entity List");
-                OutlinerListView.RebuildIfDirty(OutlinerContext);
+                Outliner.List.RebuildIfDirty(Outliner.Context);
                 FlushOutlinerPending();
                 UpdateOutlinerSearch();
-                OutlinerListView.Draw(OutlinerContext);
+                Outliner.List.Draw(Outliner.Context);
 
                 // A folder created this frame only gets its row on the rebuild the Draw above schedules.
-                if (PendingFolderRename != SSceneFolderComponent::NoFolder && !OutlinerListView.IsDirty())
+                if (Outliner.PendingFolderRename != SSceneFolderComponent::NoFolder && !Outliner.List.IsDirty())
                 {
-                    const FTreeNodeID Node = FindFolderNode(PendingFolderRename);
+                    const FTreeNodeID Node = FindFolderNode(Outliner.PendingFolderRename);
                     if (Node.IsValid())
                     {
-                        OutlinerListView.RequestScrollToNode(Node);
-                        OutlinerListView.BeginRename(Node);
+                        Outliner.List.RequestScrollToNode(Node);
+                        Outliner.List.BeginRename(Node);
                     }
-                    PendingFolderRename = SSceneFolderComponent::NoFolder;
+                    Outliner.PendingFolderRename = SSceneFolderComponent::NoFolder;
                 }
 
                 if (!IsInspectingForeignWorld() && ImGui::BeginDragDropTargetCustom(ImGui::GetCurrentWindow()->Rect(), ImGui::GetCurrentWindow()->ID))
@@ -4853,10 +4840,10 @@ namespace Lumina
                                             MeshComp.SetStaticMesh(PrimitiveMesh);
                                             EndTransaction("Set Primitive Mesh");
 
-                                            OutlinerListView.MarkTreeDirty();
-                                            if (Entity == DetailsEntity)
+                                            Outliner.List.MarkTreeDirty();
+                                            if (Entity == Details.Entity)
                                             {
-                                                bDetailsDirty = true;
+                                                Details.bDirty = true;
                                             }
                                         }
                                     }

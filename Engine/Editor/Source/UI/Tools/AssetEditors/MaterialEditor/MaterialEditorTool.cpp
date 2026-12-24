@@ -188,8 +188,8 @@ namespace Lumina
         STransformComponent& SpotTransform = World->GetComponent<STransformComponent>(LightFunctionSpotEntity);
         SpotTransform.SetLocation(SpotPosition);
         SpotTransform.SetRotation(Math::FindLookAtRotation(MeshTransform.GetLocation(), SpotPosition));
-        SetOrbitTarget(MeshTransform.GetLocation(), 2.0f);
-        SetCameraMode(EEditorCameraMode::Orbit);
+        EditorCamera.SetOrbitTarget(MeshTransform.GetLocation(), 2.0f);
+        EditorCamera.SetMode(EEditorCameraMode::Orbit);
 
         ApplyMaterialToPreview();
     }
@@ -434,7 +434,7 @@ namespace Lumina
         ImGui::PopItemWidth();
 
         ImGui::SameLine();
-        DrawCameraModeSelector();
+        EditorCamera.DrawModeSelector();
 
         const FEdNodeGraphPin* PreviewPin = NodeGraph->PreviewPinID != 0 ? NodeGraph->FindPinByGUID(NodeGraph->PreviewPinID) : nullptr;
         if (PreviewPin != nullptr)
@@ -546,7 +546,7 @@ namespace Lumina
     {
         const ImVec2 Mouse = ImGui::GetMousePos();
         const ImVec2 UV((Mouse.x - ImageMin.x) / ImageSize.x, (Mouse.y - ImageMin.y) / ImageSize.y);
-        const bool   bWanted = bShowingPinPreview && bViewportHovered && UV.x >= 0.0f && UV.y >= 0.0f && UV.x < 1.0f && UV.y < 1.0f;
+        const bool   bWanted = bShowingPinPreview && ViewportPanel.bHovered && UV.x >= 0.0f && UV.y >= 0.0f && UV.x < 1.0f && UV.y < 1.0f;
         PixelProbe.Tick(World != nullptr ? World->GetRenderer() : nullptr, bWanted, UV);
 
         ImVec4 Value;

@@ -71,7 +71,7 @@ namespace Lumina
         GizmoSettings.TranslateStep = Settings->GizmoSnapTranslate;
         GizmoSettings.RotateStepDegrees = Settings->GizmoSnapRotate;
         GizmoSettings.ScaleStep = Settings->GizmoSnapScale;
-        CameraPreviewScale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
+        CameraPreview.Scale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
 
         RegisterEditorActions();
     }
@@ -102,7 +102,7 @@ namespace Lumina
                 BeginRelationshipTransaction({ Entity });
                 ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity);
                 EndTransaction("Unparent");
-                OutlinerListView.MarkTreeDirty();
+                Outliner.List.MarkTreeDirty();
             }
         }
 
@@ -113,7 +113,7 @@ namespace Lumina
                 BeginRelationshipTransaction({ Entity });
                 ECS::Utils::DetachImmediateChildren(Registry, Entity);
                 EndTransaction("Detach Children");
-                OutlinerListView.MarkTreeDirty();
+                Outliner.List.MarkTreeDirty();
             }
         }
 
@@ -140,7 +140,7 @@ namespace Lumina
         RegisterSceneEditorActions();
 
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered = [this]() { return bViewportHovered && !CameraState.bWasLooking; };
+        auto Hovered = [this]() { return ViewportPanel.bHovered && !EditorCamera.HasMouse(); };
 
         RegisterAction({"Frame All", "View", "Frame the camera on every prefab entity",
             FInputChord{ImGuiKey_Home}, [this]{ FrameAllEntities(); }, Hovered});
@@ -202,7 +202,7 @@ namespace Lumina
 
         LoadPrefabIntoPreviewWorld();
         LoadOpenOutlinerRows(GetScenePackage());
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
 
         // Loading repopulates the registry, so nothing before this point is meaningful to undo into.
         ClearTransactionHistory();
@@ -222,10 +222,10 @@ namespace Lumina
         ReapplySelectionTags();
         ResyncSelectionFromRegistry();
 
-        // Component pointers in PropertyTables are stale after the registry serialize.
-        OutlinerListView.MarkTreeDirty();
-        bDetailsDirty = true;
-        DetailsEntity = ECS::NullEntity;
+        // Component pointers in Details.Tables are stale after the registry serialize.
+        Outliner.List.MarkTreeDirty();
+        Details.bDirty = true;
+        Details.Entity = ECS::NullEntity;
 
         // Undoing past a light changes whether the prefab lights itself, but the rig choice stays theirs.
         SyncPreviewLighting(false);
@@ -418,7 +418,7 @@ namespace Lumina
                 LastVariantResolveCount = ResolveCount;
                 bParentChangeDeferred = false;
                 LoadPrefabIntoPreviewWorld();
-                OutlinerListView.MarkTreeDirty();
+                Outliner.List.MarkTreeDirty();
                 ClearTransactionHistory();
             }
         }
@@ -434,17 +434,17 @@ namespace Lumina
         const ECS::FEntity LastSelected = GetLastSelectedEntity();
         if (Registry.IsValid(LastSelected))
         {
-            // RebuildPropertyTables sets DetailsEntity + clears bDetailsDirty internally.
-            if (LastSelected != DetailsEntity || bDetailsDirty)
+            // RebuildPropertyTables sets Details.Entity + clears Details.bDirty internally.
+            if (LastSelected != Details.Entity || Details.bDirty)
             {
                 RebuildPropertyTables(LastSelected);
             }
         }
-        else if (!PropertyTables.IsEmpty() || DetailsEntity != ECS::NullEntity)
+        else if (!Details.Tables.IsEmpty() || Details.Entity != ECS::NullEntity)
         {
-            PropertyTables.Reset();
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = false;
+            Details.Tables.Reset();
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = false;
         }
 
         // Drain queued reflected-component removals (the shared DrawComponentHeader pushes here).
@@ -502,7 +502,7 @@ namespace Lumina
 
             ECS::Utils::DestroyEntityHierarchy(World->GetEntityRegistry(), Entity);
             bDestroyed = true;
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
             Asset->GetPackage()->MarkDirty();
         }
 
@@ -519,7 +519,7 @@ namespace Lumina
     void FPrefabEditorTool::OnDeinitialize(const FUpdateContext& UpdateContext)
     {
         SaveOpenOutlinerRows(GetScenePackage());
-        PropertyTables.Reset();
+        Details.Tables.Reset();
         SelectedEntities.Reset();
     }
 
@@ -561,7 +561,7 @@ namespace Lumina
             ECS::Utils::ReparentEntity(Registry, Entity, Root);
         }
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     FTransform FPrefabEditorTool::GetNewEntitySpawnTransform() const
@@ -690,7 +690,7 @@ namespace Lumina
         {
             AdoptIntoPrefab(Descendant);
         });
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     void FPrefabEditorTool::AdoptIntoPrefab(ECS::FEntity Entity)
@@ -736,7 +736,7 @@ namespace Lumina
             // Existing entity was modified in-place (e.g. material override applied to mesh slot).
             EndTransaction("Drop Asset");
             Asset->GetPackage()->MarkDirty();
-            bDetailsDirty = true;
+            Details.bDirty = true;
         }
         else
         {
@@ -810,7 +810,7 @@ namespace Lumina
             return;
         }
 
-        const ImVec2 ViewportOrigin = ViewportScreenMin;
+        const ImVec2 ViewportOrigin = ViewportPanel.Min;
 
         DrawViewportDropTarget();
 
@@ -822,7 +822,7 @@ namespace Lumina
         FVisualizerView View;
         View.SetFromCamera(*CameraComponent, ViewportOrigin, ViewportSize);
         const EGizmoPhase Phase = TickSelectionGizmo(Gizmo, View, bAltGrabsGizmo || !ShouldSuppressViewportClickInput());
-        GetCameraState().bGizmoHovered = Gizmo.OwnsMouse();
+        EditorCamera.SetGizmoHovered(Gizmo.OwnsMouse());
         if (Phase == EGizmoPhase::Dragged && GizmoDrag.HasMoved())
         {
             Asset->GetPackage()->MarkDirty();
@@ -830,10 +830,10 @@ namespace Lumina
 
         // After the gizmo, which owns the mouse first whenever it is hovered or being dragged.
         DrawComponentVisualizerOverlay(ViewportOrigin, ViewportSize, *CameraComponent,
-            !ShouldSuppressViewportClickInput() && !bCameraPreviewMouseOver && !Gizmo.OwnsMouse());
+            !ShouldSuppressViewportClickInput() && !CameraPreview.bMouseOver && !Gizmo.OwnsMouse());
 
         // Selects the clicked entity itself, children included, with no instance-root resolution.
-        if (bViewportHovered)
+        if (ViewportPanel.bHovered)
         {
             IRenderScene* Renderer = World->GetRenderer();
             if (Renderer != nullptr)
@@ -851,7 +851,7 @@ namespace Lumina
                 // Publish the cursor so the renderer reads back the pixel under it.
                 Renderer->SetPickerCursor(TexX, TexY, true);
 
-                if (!Gizmo.OwnsMouse() && !bCameraPreviewMouseOver && !ShouldSuppressViewportClickInput()
+                if (!Gizmo.OwnsMouse() && !CameraPreview.bMouseOver && !ShouldSuppressViewportClickInput()
                     && !AreVisualizersCapturingInput()
                     && ImGui::IsMouseClicked(ImGuiMouseButton_Left))
                 {
@@ -894,7 +894,7 @@ namespace Lumina
     void FPrefabEditorTool::PersistCameraPreviewScale()
     {
         CPrefabEditorSettings* Settings = GetMutableDefault<CPrefabEditorSettings>();
-        Settings->CameraPreviewScale = CameraPreviewScale;
+        Settings->CameraPreviewScale = CameraPreview.Scale;
         Global::GConfig->SaveSettings(CPrefabEditorSettings::StaticClass());
     }
 
@@ -943,9 +943,9 @@ namespace Lumina
         if (ImGui::BeginMenu(LE_ICON_EYE " View"))
         {
             ImGui::Checkbox("World Grid", &bWorldGridEnabled);
-            ImGui::Checkbox("Component Visualizers", &bShowComponentVisualizers);
-            ImGui::BeginDisabled(!bShowComponentVisualizers);
-            ImGui::Checkbox("Visualizers in Whole Hierarchy", &bShowHierarchyVisualizers);
+            ImGui::Checkbox("Component Visualizers", &Visualizers.bVisible);
+            ImGui::BeginDisabled(!Visualizers.bVisible);
+            ImGui::Checkbox("Visualizers in Whole Hierarchy", &Visualizers.bWholeHierarchy);
             ImGui::SetItemTooltip("Draws every visualizer in the selected entity's tree, from its root down, not only the selection.");
             ImGui::EndDisabled();
 

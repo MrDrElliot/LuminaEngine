@@ -10,10 +10,10 @@ namespace Lumina
         return ClientIndex > 0 ? FString(*Format("Client: {}", ClientIndex)) : FString("Game Preview");
     }
 
-    FGamePreviewTool::FGamePreviewTool(IEditorToolContext* Context, CWorld* InWorld, int32 ClientIndex)
-        :FEditorTool(Context, MakeGamePreviewName(ClientIndex), InWorld)
+    FGamePreviewTool::FGamePreviewTool(IEditorToolContext* Context, CWorld* InWorld, int32 InClientIndex)
+        : FEditorTool(Context, MakeGamePreviewName(InClientIndex), InWorld)
+        , ClientIndex(InClientIndex)
     {
-
     }
 
     void FGamePreviewTool::OnInitialize()

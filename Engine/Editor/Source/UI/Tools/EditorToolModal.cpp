@@ -1,6 +1,5 @@
 ﻿#include "EditorToolModal.h"
 
-#include "Core/Templates/LuminaTemplate.h"
 #include "UI/SlowTaskModal.h"
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 
@@ -46,78 +45,94 @@ namespace Lumina
         }
     }
 
-    bool FEditorModalManager::IsModalFocused() const
-    {
-        return ActiveModal != nullptr && (ActiveModal->bBlocking || ActiveModal->bFocused);
-    }
-
     void FEditorModalManager::CreateDialogue(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction, bool bBlocking, bool bCloseable)
     {
-        if (ActiveModal != nullptr)
+        if (Active.IsSet())
         {
             return;
         }
 
-        ActiveModal = MakeUnique<FEditorToolModal>(Title, Size, bCloseable);
-        ActiveModal->DrawFunction = Move(DrawFunction);
-        ActiveModal->bBlocking = bBlocking;
-        ActiveModal->OpenPos = ImGui::GetMousePos();
+        Active.Emplace(FModal
+        {
+            .Title = Title, .Size = Size, .OpenPos = ImGui::GetMousePos(), .Draw = Move(DrawFunction), .bBlocking = bBlocking, .bCloseable = bCloseable,
+        });
     }
 
+    void FEditorModalManager::Dismiss()
+    {
+        PendingAction = nullptr;
+        Active.Reset();
+    }
 
     void FEditorModalManager::DrawDialogue()
     {
-        // ImGui allows only one modal chain, so sibling modals would close each other every frame.
-        if (ActiveModal && ActiveModal->bBlocking)
+        if (Active.IsSet() && Active->bBlocking)
         {
-            ImGui::OpenPopup(*ActiveModal->Title);
-
-            ImGui::SetNextWindowPos(ModalAnchorCenter(ActiveModal->OpenPos), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-            SetNextModalSize(ActiveModal->Size);
-
-            bool* bOpen = ActiveModal->bCloseable ? &ActiveModal->bOpen : nullptr;
-
-            if (ImGui::BeginPopupModal(*ActiveModal->Title, bOpen, ImGuiWindowFlags_NoCollapse))
+            DrawBlocking();
+        }
+        else
+        {
+            if (Active.IsSet())
             {
-                const bool bEscape = WantsEscapeClose(ActiveModal->bCloseable);
-                const bool bClose = ActiveModal->DrawModal() || !ActiveModal->bOpen || bEscape;
-
-                SlowTaskModal::Render();
-
-                if (bClose)
-                {
-                    ImGui::CloseCurrentPopup();
-                    ActiveModal.reset();
-                }
-                ImGui::EndPopup();
+                DrawWindow();
             }
-            else if (!ActiveModal->bOpen)
-            {
-                // Without this teardown OpenPopup re-opens the modal every frame, blocking input invisibly.
-                ActiveModal.reset();
-            }
-            return;
+
+            // With no blocking modal in the way, the slow-task popup owns the root modal scope.
+            SlowTaskModal::Render();
         }
 
-        if (ActiveModal)
+        if (PendingAction && !Active.IsSet())
         {
-            // A non-blocking modal is a plain window, so there is no modal chain to conflict with.
-            ImGui::SetNextWindowPos(ModalAnchorCenter(ActiveModal->OpenPos), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
-            SetNextModalSize(ActiveModal->Size);
-
-            bool* bOpen = ActiveModal->bCloseable ? &ActiveModal->bOpen : nullptr;
-
-            const bool bVisible = ImGui::Begin(*ActiveModal->Title, bOpen, ImGuiWindowFlags_NoCollapse);
-            ActiveModal->bFocused = bVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
-            const bool bEscape = bVisible && WantsEscapeClose(ActiveModal->bCloseable);
-            if (bVisible && (ActiveModal->DrawModal() || !ActiveModal->bOpen || bEscape))
-            {
-                ActiveModal.reset();
-            }
-            ImGui::End();
+            TMoveOnlyFunction<void()> Action = Move(PendingAction);
+            PendingAction = nullptr;
+            Action();
         }
+    }
 
-        // With no blocking modal in the way, the slow-task popup owns the root modal scope.
-        SlowTaskModal::Render();
+    bool FEditorModalManager::DrawContents()
+    {
+        const bool bEscape = WantsEscapeClose(Active->bCloseable);
+        return Active->Draw() || !Active->bOpen || bEscape;
+    }
+
+    void FEditorModalManager::DrawBlocking()
+    {
+        ImGui::OpenPopup(*Active->Title);
+        ImGui::SetNextWindowPos(ModalAnchorCenter(Active->OpenPos), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        SetNextModalSize(Active->Size);
+
+        if (ImGui::BeginPopupModal(*Active->Title, Active->bCloseable ? &Active->bOpen : nullptr, ImGuiWindowFlags_NoCollapse))
+        {
+            const bool bDone = DrawContents();
+
+            // ImGui allows only one modal chain, so sibling modals would close each other every frame.
+            SlowTaskModal::Render();
+
+            if (bDone)
+            {
+                ImGui::CloseCurrentPopup();
+                Active.Reset();
+            }
+            ImGui::EndPopup();
+        }
+        else if (!Active->bOpen)
+        {
+            // Without this teardown OpenPopup re-opens the modal every frame, blocking input invisibly.
+            Active.Reset();
+        }
+    }
+
+    void FEditorModalManager::DrawWindow()
+    {
+        ImGui::SetNextWindowPos(ModalAnchorCenter(Active->OpenPos), ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+        SetNextModalSize(Active->Size);
+
+        const bool bVisible = ImGui::Begin(*Active->Title, Active->bCloseable ? &Active->bOpen : nullptr, ImGuiWindowFlags_NoCollapse);
+        Active->bFocused = bVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
+        if (bVisible && DrawContents())
+        {
+            Active.Reset();
+        }
+        ImGui::End();
     }
 }

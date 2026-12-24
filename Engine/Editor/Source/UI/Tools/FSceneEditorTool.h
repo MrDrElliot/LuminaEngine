@@ -165,6 +165,81 @@ namespace Lumina
             float                       LastDrawnHeight = 0.0f;
         };
 
+        struct FOutliner
+        {
+            FTreeListView                       List;
+            FTreeListViewContext                Context;
+            FEntityListFilterState              Filter;
+
+            THashMap<ECS::FEntity, FTreeNodeID> EntityRows;
+            THashMap<uint32, FTreeNodeID>       FolderRows;
+            THashMap<ECS::FEntity, uint32>      EntityFolders;
+
+            TVector<ECS::FEntity>               PendingAdds;
+            TVector<ECS::FEntity>               PendingExpanders;
+
+            // Removed in one batch at the next flush, since a streaming burst destroys thousands.
+            TVector<ECS::FEntity>               PendingRemovals;
+            TVector<ECS::FEntity>               PendingFolderRemovals;
+
+            // Hidden through an undo, which recreates entities without the tags that are not saved.
+            TVector<ECS::FEntity>               HiddenThroughRestore;
+
+            // A freshly created folder, whose row enters inline rename on the next draw.
+            uint32                              PendingFolderRename = 0;
+            bool                                bActive = false;
+        };
+
+        // The live preview of what a drag over the viewport would place.
+        struct FPlacement
+        {
+            ECS::FEntity                        Root = ECS::NullEntity;
+            CObject*                            Asset = nullptr;
+            TVector<ECS::FEntity>               Entities;
+            float                               YawDegrees = 0.0f;
+            float                               Scale = 1.0f;
+
+            // Smooth trackpads report fractions of a notch, kept here until they add up to one.
+            float                               WheelCarry = 0.0f;
+            bool                                bScaling = false;
+            bool                                bAttempted = false;
+
+            // The renderer's copy of the scene from before the preview existed, which the placement reads under it.
+            bool                                bSnapshotRequested = false;
+        };
+
+        // The property tables of the selection's components.
+        struct FDetails
+        {
+            TVector<FComponentTableEntry>       Tables;
+            ECS::FEntity                        Entity = ECS::NullEntity;
+            TVector<ECS::FEntity>               OtherEntities;
+            ImGuiTextFilter                     Filter;
+            bool                                bDirty = false;
+
+            // A table points into a value buffer and a layout that a script reload frees, so the next draw drops them all.
+            bool                                bScriptsReloaded = false;
+
+            // A prefab refresh rewrites an instance's components and replaces the baselines its reset-to-prefab points into.
+            uint32                              PrefabGeneration = 0;
+        };
+
+        // The picture in the viewport's corner of what the selected camera sees.
+        struct FCameraPreview
+        {
+            static constexpr uint32             kWidth = 720;
+            static constexpr uint32             kHeight = 405;
+
+            IRenderScene*                       Scene = nullptr;
+            int32                               Handle = -1;
+            float                               Scale = 0.6f;
+            bool                                bActive = false;
+            bool                                bResizing = false;
+
+            // Last frame's grip hover or drag, which keeps a resize from falling through to viewport picking.
+            bool                                bMouseOver = false;
+        };
+
         virtual void OnSceneLoaded() {}
 
         // Writes the editing surface back into the asset; the world editor edits in place, the prefab editor commits its preview world.
@@ -241,7 +316,7 @@ namespace Lumina
         void GatherVisualizerBindings(TVector<FVisualizerBinding>& OutBindings, bool bInteractiveOnly);
         void GatherVisualizerEntities(TVector<ECS::FEntity>& OutEntities);
 
-        // Grows the selection into what the wireframe pass draws, its children or with bShowHierarchyVisualizers every tree it is in.
+        // Grows the selection into what the wireframe pass draws, its children or with Visualizers.bWholeHierarchy every tree it is in.
         void ExpandVisualizerEntities(TVector<ECS::FEntity>& InOutEntities);
 
         // A world other than the tool's own is only looked at, so nothing done to it is recorded.
@@ -434,9 +509,6 @@ namespace Lumina
         void UpdateCameraPreview();
         void DrawCameraPreviewOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);
 
-        static constexpr uint32                 CameraPreviewWidth = 720;
-        static constexpr uint32                 CameraPreviewHeight = 405;
-
         CWorld*                                 ObservedWorld = nullptr;
         THashSet<ECS::FEntity>                  SelectedEntities;
         ECS::FEntity                            LastSelectedEntity = ECS::NullEntity;
@@ -447,54 +519,12 @@ namespace Lumina
         TVector<FVisualizerBinding>             VisualizerBindingScratch;
         FVisualizerInteractionState             VisualizerInteraction;
 
-        FTreeListView                           OutlinerListView;
-        FTreeListViewContext                    OutlinerContext;
-        FEntityListFilterState                  EntityFilterState;
+        FOutliner                               Outliner;
         ImGuiTextFilter                         AddEntityComponentFilter;
-        THashMap<ECS::FEntity, FTreeNodeID>     EntityToTreeNode;
-        THashMap<uint32, FTreeNodeID>           FolderToTreeNode;
-        THashMap<ECS::FEntity, uint32>          EntityFolderCache;
-        TVector<ECS::FEntity>                   PendingOutlinerAdds;
-        TVector<ECS::FEntity>                   PendingExpanderRefresh;
-
-        // Removed in one batch at the next flush, since a streaming burst destroys thousands.
-        TVector<ECS::FEntity>                   PendingOutlinerRemovals;
-        TVector<ECS::FEntity>                   PendingFolderRemovals;
-
-        // Hidden through an undo, which recreates entities without the tags that are not saved.
-        TVector<ECS::FEntity>                   HiddenThroughRestore;
-
-        // A freshly created folder, whose row enters inline rename on the next draw.
-        uint32                                  PendingFolderRename = 0;
-        bool                                    bOutlinerActive = false;
-
-        ECS::FEntity                            PlacementPreview = ECS::NullEntity;
-        CObject*                                PlacementPreviewAsset = nullptr;
-        TVector<ECS::FEntity>                   PlacementPreviewEntities;
-        float                                   PlacementYawDegrees = 0.0f;
-        float                                   PlacementScale = 1.0f;
-
-        // Smooth trackpads report fractions of a notch, kept here until they add up to one.
-        float                                   PlacementWheelCarry = 0.0f;
-        bool                                    bPlacementScaling = false;
-        bool                                    bPlacementPreviewAttempted = false;
-
-        // The renderer's copy of the scene from before the preview existed, which the placement reads under it.
-        bool                                    bPlacementSnapshotRequested = false;
-
-        TVector<FComponentTableEntry>           PropertyTables;
-        TVector<ECS::FEntity>                   DetailsOtherEntities;
-        ImGuiTextFilter                         DetailsFilter;
-        ECS::FEntity                            DetailsEntity = ECS::NullEntity;
+        FPlacement                              Placement;
+        FDetails                                Details;
         TQueue<FComponentDestroyRequest>        ComponentDestroyRequests;
         TQueue<ECS::FEntity>                    EntityDestroyRequests;
-        bool                                    bDetailsDirty = false;
-
-        // A table points into a value buffer and a layout that a script reload frees, so the next draw drops them all.
-        bool                                    bDetailsScriptsReloaded = false;
-
-        // A prefab refresh rewrites an instance's components and replaces the baselines its reset-to-prefab points into.
-        uint32                                  DetailsPrefabGeneration = 0;
 
         FPropertyEditContext                    PropertyContext;
         FAnimGraphEditContext                   AnimGraphCtx;
@@ -511,14 +541,7 @@ namespace Lumina
         // Shared by every view's gizmo, since they all move the same selection.
         FEntityGizmoDrag                        GizmoDrag;
 
-        IRenderScene*                           CameraPreviewScene = nullptr;
-        int32                                   CameraPreviewHandle = -1;
-        float                                   CameraPreviewScale = 0.6f;
-        bool                                    bCameraPreviewActive = false;
-        bool                                    bCameraPreviewResizing = false;
-
-        // Last frame's grip hover or drag, which keeps a resize from falling through to viewport picking.
-        bool                                    bCameraPreviewMouseOver = false;
+        FCameraPreview                          CameraPreview;
 
         // Authored rather than derived each frame, since re-deriving a rotation snaps 179 to a gimbal-equivalent triple.
         FVector3                                CameraEulerDegrees = FVector3(0.0f);

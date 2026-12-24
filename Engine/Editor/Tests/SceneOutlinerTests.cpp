@@ -60,46 +60,46 @@ namespace
 
         void Refresh()
         {
-            OutlinerListView.RebuildIfDirty(OutlinerContext);
+            Outliner.List.RebuildIfDirty(Outliner.Context);
             FlushOutlinerPending();
             UpdateOutlinerSearch();
         }
 
         void Search(const char* Text)
         {
-            ImStrncpy(EntityFilterState.FilterName.InputBuf, Text, IM_ARRAYSIZE(EntityFilterState.FilterName.InputBuf));
+            ImStrncpy(Outliner.Filter.FilterName.InputBuf, Text, IM_ARRAYSIZE(Outliner.Filter.FilterName.InputBuf));
             Refresh();
         }
 
-        void FilterComponent(const char* Component) { EntityFilterState.ComponentFilters.Add(FName(Component)); }
+        void FilterComponent(const char* Component) { Outliner.Filter.ComponentFilters.Add(FName(Component)); }
 
         void Rebuild()
         {
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
             Refresh();
         }
 
         int32 LayOutRows()
         {
             Refresh();
-            return OutlinerListView.GetDisplayedRows(OutlinerContext).Num();
+            return Outliner.List.GetDisplayedRows(Outliner.Context).Num();
         }
 
-        bool HasAllMatchRows() const { return EntityFilterState.NumWithRows == EntityFilterState.Found.Num(); }
+        bool HasAllMatchRows() const { return Outliner.Filter.NumWithRows == Outliner.Filter.Found.Num(); }
 
         // The rows on display as "Parent >Child Other", a > per level.
         FString Rows()
         {
             Refresh();
             FString Out;
-            for (FTreeNodeID Row : OutlinerListView.GetDisplayedRows(OutlinerContext))
+            for (FTreeNodeID Row : Outliner.List.GetDisplayedRows(Outliner.Context))
             {
                 Out += Out.IsEmpty() ? "" : " ";
-                for (FTreeNodeID Above = OutlinerListView.GetParentNode(Row); Above.IsValid(); Above = OutlinerListView.GetParentNode(Above))
+                for (FTreeNodeID Above = Outliner.List.GetParentNode(Row); Above.IsValid(); Above = Outliner.List.GetParentNode(Above))
                 {
                     Out += ">";
                 }
-                const FString& Label = OutlinerListView.Get<FTreeNodeDisplay>(Row).DisplayName;
+                const FString& Label = Outliner.List.Get<FTreeNodeDisplay>(Row).DisplayName;
                 Out += Label.Mid(Label.Find(' ') + 1);
             }
             return Out;
@@ -108,22 +108,22 @@ namespace
         void Open(ECS::FEntity Entity)
         {
             Refresh();
-            OutlinerListView.ExpandNode(*EntityToTreeNode.Find(Entity), OutlinerContext);
+            Outliner.List.ExpandNode(*Outliner.EntityRows.Find(Entity), Outliner.Context);
         }
 
         FTreeNodeState RowState(ECS::FEntity Entity)
         {
             Refresh();
             BuildOutlinerPath(Entity);
-            const FTreeNodeID Row = *EntityToTreeNode.Find(Entity);
-            PrepareOutlinerRow(OutlinerListView, Row);
-            return OutlinerListView.Get<FTreeNodeState>(Row);
+            const FTreeNodeID Row = *Outliner.EntityRows.Find(Entity);
+            PrepareOutlinerRow(Outliner.List, Row);
+            return Outliner.List.Get<FTreeNodeState>(Row);
         }
 
         int32 RowChildCount(ECS::FEntity Entity)
         {
             RowState(Entity);
-            return OutlinerListView.Get<FTreeNodeDisplay>(*EntityToTreeNode.Find(Entity)).ChildCount;
+            return Outliner.List.Get<FTreeNodeDisplay>(*Outliner.EntityRows.Find(Entity)).ChildCount;
         }
 
         int32 TakeDeleteRequests()

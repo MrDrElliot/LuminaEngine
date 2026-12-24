@@ -14,6 +14,7 @@
 #include "Tools/UI/ImGui/Widgets/TreeListView.h"
 #include "UI/Tools/AssetEditors/AssetEditorTool.h"
 #include "UI/Tools/AssetEditors/ShapeHandles.h"
+#include "UI/Tools/SimulationGrab.h"
 #include "Renderer/SkeletonResource.h"
 
 namespace Lumina
@@ -181,9 +182,7 @@ namespace Lumina
         EGizmoOperation             BodyGizmoOperation = EGizmoOperation::Translate;
 
         // Distance keeps the body at its grab depth, and the local offset anchors the pull where it was hit.
-        SPhysicsBodyTarget                      GrabbedTarget;
-        float                       GrabDistance = 0.0f;
-        FVector3                    GrabLocalOffset = FVector3(0.0f);
+        FSimulationGrab             SimulationGrab;
         uint8                       bFloorBodyReported:1 = false;
 
         // Tracked separately so a gizmo drag can never close a handle drag's transaction or the reverse.

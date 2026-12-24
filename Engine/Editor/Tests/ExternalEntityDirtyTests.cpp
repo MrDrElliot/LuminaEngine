@@ -545,7 +545,7 @@ TEST_F(ExternalEntityDirty, SavePromptListsDirtyEntitiesOfACleanWorldPackage)
     Tool->RenameEntityTransacted(Second, "SecondRenamed");
     ASSERT_FALSE(World->GetPackage()->IsDirty());
 
-    const TVector<FString> Lines = FEditorUI::DescribeUnsavedItems(Tool->GetUnsavedItemLabels());
+    const TVector<FString> Lines = FUnsavedChanges::DescribeItems(Tool->GetUnsavedItemLabels());
     ASSERT_EQ(Lines.Num(), 3);
     EXPECT_EQ(Lines[0], "2 entities changed");
     EXPECT_TRUE(Algo::Contains(Lines, FString("FirstRenamed")));
@@ -554,16 +554,16 @@ TEST_F(ExternalEntityDirty, SavePromptListsDirtyEntitiesOfACleanWorldPackage)
 
 TEST(UnsavedItemsDescription, CapsTheListAndCountsTheRest)
 {
-    EXPECT_TRUE(FEditorUI::DescribeUnsavedItems({}).IsEmpty());
-    EXPECT_EQ(FEditorUI::DescribeUnsavedItems({ "Only" }), (TVector<FString>{ "1 entity changed", "Only" }));
+    EXPECT_TRUE(FUnsavedChanges::DescribeItems({}).IsEmpty());
+    EXPECT_EQ(FUnsavedChanges::DescribeItems({ "Only" }), (TVector<FString>{ "1 entity changed", "Only" }));
 
     TVector<FString> Labels;
-    for (int32 Index = 0; Index < FEditorUI::MaxListedUnsavedItems + 3; ++Index)
+    for (int32 Index = 0; Index < FUnsavedChanges::MaxListedItems + 3; ++Index)
     {
         Labels.Add(Format("Entity{}", Index));
     }
-    const TVector<FString> Lines = FEditorUI::DescribeUnsavedItems(Labels);
-    ASSERT_EQ(Lines.Num(), FEditorUI::MaxListedUnsavedItems + 2);
+    const TVector<FString> Lines = FUnsavedChanges::DescribeItems(Labels);
+    ASSERT_EQ(Lines.Num(), FUnsavedChanges::MaxListedItems + 2);
     EXPECT_EQ(Lines[0], Format("{} entities changed", Labels.Num()));
     EXPECT_EQ(Lines[1], "Entity0");
     EXPECT_EQ(Lines.Last(), "+3 more");

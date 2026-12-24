@@ -72,8 +72,8 @@ namespace Lumina
         StaticMeshComponent.SetStaticMesh(Meshes::GetPrimitiveMesh(EPrimitiveShape::Sphere));
 
         const STransformComponent& MeshTransform = World->GetComponent<ECS::Read<STransformComponent>>(MeshEntity);
-        SetOrbitTarget(MeshTransform.GetLocation(), 2.0f);
-        SetCameraMode(EEditorCameraMode::Orbit);
+        EditorCamera.SetOrbitTarget(MeshTransform.GetLocation(), 2.0f);
+        EditorCamera.SetMode(EEditorCameraMode::Orbit);
 
         CMaterialInterface* Material = CastAsserted<CMaterialInterface>(Asset.Get());
         if (Material->GetMaterialType() == EMaterialType::PBR)
@@ -168,7 +168,7 @@ namespace Lumina
         ImGui::PopItemWidth();
 
         ImGui::SameLine();
-        DrawCameraModeSelector();
+        EditorCamera.DrawModeSelector();
     }
 
     void FMaterialInstanceEditorTool::DrawHelpMenu()

@@ -2,7 +2,6 @@
 
 #include "Session/HeadlessToolHost.h"
 
-#include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Core/Object/Package/Package.h"
 #include "FileSystem/FileSystem.h"
 #include "LuminaEditor.h"
@@ -23,11 +22,7 @@ namespace Lumina
 
     void FHeadlessToolHost::Deinitialize(const FUpdateContext& UpdateContext)
     {
-        if (PendingStartupMapHandle.IsValid())
-        {
-            FAssetRegistry::Get().GetOnAssetRegistryUpdated().Remove(PendingStartupMapHandle);
-            PendingStartupMapHandle = {};
-        }
+        StopWaitingForStartupMap();
 
         AddPendingTools();
         ToolsPendingDestroy.Reset();
@@ -60,23 +55,6 @@ namespace Lumina
                 ToolWorld->SetActive(true);
             }
         }
-    }
-
-    void FHeadlessToolHost::OnProjectLoaded()
-    {
-        if (TryOpenEditorStartupMap())
-        {
-            return;
-        }
-
-        PendingStartupMapHandle = FAssetRegistry::Get().GetOnAssetRegistryUpdated().AddLambda([this]
-        {
-            if (TryOpenEditorStartupMap() && PendingStartupMapHandle.IsValid())
-            {
-                FAssetRegistry::Get().GetOnAssetRegistryUpdated().Remove(PendingStartupMapHandle);
-                PendingStartupMapHandle = {};
-            }
-        });
     }
 
     void FHeadlessToolHost::PushModal(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction)

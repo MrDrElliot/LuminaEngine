@@ -364,7 +364,7 @@ namespace Lumina
         GizmoSettings.TranslateStep = Settings->GizmoSnapTranslate;
         GizmoSettings.RotateStepDegrees = Settings->GizmoSnapRotate;
         GizmoSettings.ScaleStep = Settings->GizmoSnapScale;
-        CameraPreviewScale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
+        CameraPreview.Scale  = Math::Clamp(Settings->CameraPreviewScale, 0.25f, 1.5f);
 
         RegisterEditorActions();
         RegisterEditorModes();
@@ -474,9 +474,9 @@ namespace Lumina
                         BeginRelationshipTransaction({ Entity }, Parent);
                         World->GetAnimation()->AttachEntityToSocket(Entity, Parent, Socket);
                         EndTransaction("Attach to Socket");
-                        if (Entity == DetailsEntity)
+                        if (Entity == Details.Entity)
                         {
-                            bDetailsDirty = true;
+                            Details.bDirty = true;
                         }
                     }
                 }
@@ -488,9 +488,9 @@ namespace Lumina
                 BeginComponentTransaction({ Entity }, SSocketAttachmentComponent::StaticStruct());
                 Registry.Remove<SSocketAttachmentComponent>(Entity);
                 EndTransaction("Clear Socket Attachment");
-                if (Entity == DetailsEntity)
+                if (Entity == Details.Entity)
                 {
-                    bDetailsDirty = true;
+                    Details.bDirty = true;
                 }
             }
         }
@@ -521,7 +521,7 @@ namespace Lumina
             {
                 const uint32 NewFolder = CreateSceneFolder(MakeUniqueFolderName(0), 0);
                 MoveEntitiesToFolder(Targets, NewFolder);
-                PendingFolderRename = NewFolder;
+                Outliner.PendingFolderRename = NewFolder;
             }
             ImGuiX::TextTooltip("{}", "Groups the selection in the outliner. Folders never affect transforms.");
 
@@ -603,12 +603,12 @@ namespace Lumina
         FCoreDelegates::Get().OnGameQuitRequested.Remove(GameQuitHandle);
         GameQuitHandle = FDelegateHandle{};
 
-        if (bSimulatingWorld)
+        if (Play.bSimulating)
         {
             SetWorldNewSimulate(false);
         }
 
-        if (bGamePreviewRunning)
+        if (Play.bRunning)
         {
             // Closing the tool mid-play ends PIE too, so subscribers must not be left holding the world.
             FCoreEditorDelegates::OnPIEEnd.Broadcast(World.Get());
@@ -626,10 +626,10 @@ namespace Lumina
 
     void FWorldEditorTool::Update(const FUpdateContext& UpdateContext)
     {
-        if (bGameQuitRequested && UpdateContext.GetUpdateStage() == EUpdateStage::FrameStart)
+        if (Play.bQuitRequested && UpdateContext.GetUpdateStage() == EUpdateStage::FrameStart)
         {
-            bGameQuitRequested = false;
-            if (bGamePreviewRunning)
+            Play.bQuitRequested = false;
+            if (Play.bRunning)
             {
                 SetWorldPlayInEditor(false);
             }
@@ -639,11 +639,11 @@ namespace Lumina
         {
             ObservedRegistry = nullptr; // its registry is gone; make UnbindRegistryObservers a no-op
             ObservedWorld = nullptr;
-            PropertyTables.Reset();
+            Details.Tables.Reset();
             SelectedEntities.Reset();
             LastSelectedEntity = ECS::NullEntity;
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
             ResetOutliner();
             RebindRegistryObservers();      // now binds to World
             ResyncSelectionFromRegistry();
@@ -654,23 +654,23 @@ namespace Lumina
         TickEjectState();
         TickViewportPanes();
 
-        if (bAddPlayerRequested)
+        if (Play.bAddPlayerRequested)
         {
-            bAddPlayerRequested = false;
+            Play.bAddPlayerRequested = false;
             if (CanAddPlayer())
             {
                 OnAddPlayerRequested.Broadcast();
             }
         }
 
-        if (bStopPlayRequested)
+        if (Play.bStopRequested)
         {
-            bStopPlayRequested = false;
-            if (bGamePreviewRunning)
+            Play.bStopRequested = false;
+            if (Play.bRunning)
             {
                 SetWorldPlayInEditor(false);
             }
-            else if (bSimulatingWorld)
+            else if (Play.bSimulating)
             {
                 SetWorldNewSimulate(false);
             }
@@ -731,9 +731,9 @@ namespace Lumina
         // Once Ctrl has served as a chord it must not also mean snap, or a duplicate yanks onto a vertex.
         if (!ImGui::GetIO().KeyCtrl)
         {
-            bCtrlConsumedByChord = false;
+            VertexSnap.bCtrlConsumedByChord = false;
         }
-        else if (!bCtrlConsumedByChord)
+        else if (!VertexSnap.bCtrlConsumedByChord)
         {
             for (int32 Key = ImGuiKey_NamedKey_BEGIN; Key < ImGuiKey_NamedKey_END; ++Key)
             {
@@ -748,7 +748,7 @@ namespace Lumina
 
                 if (!bIgnored && ImGui::IsKeyPressed(Typed, false))
                 {
-                    bCtrlConsumedByChord = true;
+                    VertexSnap.bCtrlConsumedByChord = true;
                     break;
                 }
             }
@@ -771,7 +771,7 @@ namespace Lumina
         }
 
         // Loop-driven, so the bookmark chords are handled inline rather than as nine actions.
-        if (bViewportHovered && !ImGui::GetIO().WantTextInput)
+        if (ViewportPanel.bHovered && !ImGui::GetIO().WantTextInput)
         {
             const ImGuiIO& IO = ImGui::GetIO();
             const bool bPlain = !IO.KeyCtrl && !IO.KeyShift && !IO.KeyAlt;
@@ -841,7 +841,7 @@ namespace Lumina
         RegisterSceneEditorActions();
 
         // Hotkeys are suppressed while right-mouse flying so W/E/R/Q act as fly keys, not mode switches.
-        auto Hovered = [this]() { return bViewportHovered && !CameraState.bWasLooking; };
+        auto Hovered = [this]() { return ViewportPanel.bHovered && !EditorCamera.HasMouse(); };
 
         RegisterAction({"Toggle Game View", "View", "Hide editor overlays so the viewport shows what a runtime camera would",
             FInputChord{ImGuiKey_G}, [this]
@@ -930,7 +930,7 @@ namespace Lumina
 
         // Game focus hands Escape to the game, which Shift+Escape stops from OnEvent instead.
         RegisterAction({"Stop Play / Simulate", "Play", "End Play or Simulate",
-            FInputChord{ImGuiKey_Escape}, [this] { bStopPlayRequested = true; },
+            FInputChord{ImGuiKey_Escape}, [this] { Play.bStopRequested = true; },
             [this] { return HasSimulatingWorld() && !FInputViewportRegistry::Get().IsGameInputFocused() && !GizmoDrag.IsOpen(); }});
     }
 
@@ -958,121 +958,45 @@ namespace Lumina
         }
     }
 
-    void FWorldEditorTool::UpdateSimulationGrab(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize, bool bInViewportHovered)
+    void FWorldEditorTool::UpdateSimulationGrab(bool bInViewportHovered)
     {
-        (void)ViewportOrigin;
-        (void)ViewportSize;
-
-        constexpr float  GrabReach = 500.0f;
+        constexpr float GrabReach = 500.0f;
 
         // A spring is second order and rings, while asking for a velocity is first order and cannot overshoot.
-        constexpr float  ApproachGain = 5.0f;
-        constexpr float  MaxGrabSpeed = 6.0f;
+        constexpr float ApproachGain = 5.0f;
+        constexpr float MaxGrabSpeed = 6.0f;
 
         // How hard the body is pushed to reach the velocity it was asked for. Also 1/s.
-        constexpr float  VelocityGain = 8.0f;
-        constexpr float  MaxGrabAcceleration = 120.0f;
+        constexpr float VelocityGain = 8.0f;
+        constexpr float MaxGrabAcceleration = 120.0f;
 
         // On a paused editor world a force does nothing, so the gesture would look broken rather than inert.
         Physics::IPhysicsScene* Scene = HasSimulatingWorld() && World != nullptr ? World->GetPhysicsScene() : nullptr;
-        if (Scene == nullptr)
+        const auto IsDynamic = [this](const SRayResult& Hit)
         {
-            GrabbedTarget = {};
-            return;
-        }
+            const ECS::FEntity Entity = static_cast<ECS::FEntity>(Hit.Entity);
+            const SRigidBodyComponent* RigidBody = World->IsValidEntity(Entity) ? World->TryGetComponent<SRigidBodyComponent>(Entity) : nullptr;
+            return RigidBody != nullptr && RigidBody->BodyType == EBodyType::Dynamic;
+        };
 
-        const bool bGrabHeld = ImGui::GetIO().KeyShift && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        if (GrabbedTarget.IsSet() && !bGrabHeld)
-        {
-            GrabbedTarget = {};
-        }
-
-        FVector3 RayOrigin, RayDirection;
-        if (!BuildViewportRay(ImGui::GetMousePos(), RayOrigin, RayDirection))
+        FSimulationGrab::FPull Pull;
+        if (!SimulationGrab.Update(Scene, bInViewportHovered, GrabReach,
+            [this](FVector3& Origin, FVector3& Direction) { return BuildViewportRay(ImGui::GetMousePos(), Origin, Direction); }, IsDynamic, Pull))
         {
             return;
         }
 
-        if (!GrabbedTarget.IsSet())
+        const auto ClampLength = [](const FVector3& Vector, float MaxLength)
         {
-            if (!bInViewportHovered || !ImGui::GetIO().KeyShift || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
-            {
-                return;
-            }
-
-            SRayCastSettings Settings;
-            Settings.Start = RayOrigin;
-            Settings.End = RayOrigin + RayDirection * GrabReach;
-
-            const TOptional<SRayResult> Hit = Scene->CastRay(Settings);
-            if (!Hit.IsSet())
-            {
-                return;
-            }
-
-            // A static or kinematic body cannot answer a force, so latching on would pull on something immovable.
-            const ECS::FEntity HitEntity = (ECS::FEntity)Hit->Entity;
-            const SRigidBodyComponent* RigidBody = World->IsValidEntity(HitEntity)
-                ? World->TryGetComponent<SRigidBodyComponent>(HitEntity) : nullptr;
-
-            if (RigidBody == nullptr || RigidBody->BodyType != EBodyType::Dynamic)
-            {
-                return;
-            }
-
-            Physics::FPhysicsBodyState BodyState;
-            if (!Scene->TryGetTargetState(Hit->Target, BodyState) || BodyState.Mass <= 0.0f)
-            {
-                return;
-            }
-            GrabbedTarget = Hit->Target;
-            GrabDistance = Math::Length(Hit->Location - RayOrigin);
-            GrabLocalOffset = Math::Inverse(BodyState.Rotation)
-                            * (Hit->Location - BodyState.Position);
-            return;
-        }
-
-        Physics::FPhysicsBodyState BodyState;
-        if (!Scene->TryGetTargetState(GrabbedTarget, BodyState) || BodyState.Mass <= 0.0f)
-        {
-            GrabbedTarget = {};
-            return;
-        }
-        const FVector3 Target = RayOrigin + RayDirection * GrabDistance;
-        const FVector3 AttachPoint = BodyState.Position
-                                   + BodyState.Rotation * GrabLocalOffset;
+            const float Length = Math::Length(Vector);
+            return Length > MaxLength ? Vector * (MaxLength / Length) : Vector;
+        };
 
         // Capped so a fast cursor asks for a drag rather than a launch, which stops the body arriving instantly.
-        FVector3 DesiredVelocity = (Target - AttachPoint) * ApproachGain;
-
-        const float DesiredSpeed = Math::Length(DesiredVelocity);
-        if (DesiredSpeed > MaxGrabSpeed)
-        {
-            DesiredVelocity *= MaxGrabSpeed / DesiredSpeed;
-        }
-
-        // GetVelocityAtPoint includes spin, so a body rotating under the grab is corrected by the same term.
-        FVector3 Acceleration = (DesiredVelocity - (BodyState.LinearVelocity + Math::Cross(BodyState.AngularVelocity, AttachPoint - BodyState.CenterOfMass)))
-                              * VelocityGain;
-
-        const float AccelerationMagnitude = Math::Length(Acceleration);
-        if (AccelerationMagnitude > MaxGrabAcceleration)
-        {
-            Acceleration *= MaxGrabAcceleration / AccelerationMagnitude;
-        }
-
-        // A body reporting zero mass is static or kinematic, so the grab lets go rather than pulling on nothing.
-        const float BodyMass = BodyState.Mass;
-        if (BodyMass <= 0.0f)
-        {
-            GrabbedTarget = {};
-            return;
-        }
-
-        Scene->AddForceAtTarget(GrabbedTarget, Acceleration * BodyMass, AttachPoint);
-
-        World->GetEditorDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
-        World->GetEditorDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
+        const FVector3 DesiredVelocity = ClampLength((Pull.Target - Pull.AttachPoint) * ApproachGain, MaxGrabSpeed);
+        const FVector3 Acceleration    = ClampLength((DesiredVelocity - Pull.GetAttachVelocity()) * VelocityGain, MaxGrabAcceleration);
+        Scene->AddForceAtTarget(SimulationGrab.GetTarget(), Acceleration * Pull.Body.Mass, Pull.AttachPoint);
+        Pull.Draw(World->GetEditorDebugInterface());
     }
 
     const TVector<FEditorAction>* FWorldEditorTool::GetModeActions() const
@@ -1166,7 +1090,7 @@ namespace Lumina
 
     void FWorldEditorTool::OnEntityScriptChanged(ECS::FRegistry& Registry, ECS::FEntity Entity)
     {
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     FName FWorldEditorTool::GetToolName() const
@@ -1492,32 +1416,32 @@ namespace Lumina
     {
         // The anchor is shared, so only the dragging view may touch it, or the hovered one while nothing is dragged.
         const bool bOwnsAnchor = ViewGizmo.IsDragging() || (!GizmoDrag.IsOpen() && ImGui::IsWindowHovered());
-        const bool bSnapping = bOwnsAnchor && ImGui::GetIO().KeyCtrl && !bCtrlConsumedByChord && !World->IsGameWorld()
+        const bool bSnapping = bOwnsAnchor && ImGui::GetIO().KeyCtrl && !VertexSnap.bCtrlConsumedByChord && !World->IsGameWorld()
                             && GizmoSettings.Operation == EGizmoOperation::Translate && GizmoSettings.Space == EGizmoSpace::World;
         if (bOwnsAnchor)
         {
-            bVertexSnapApplied = false;
-            bVertexSnapAnchorValid = bVertexSnapAnchorValid && bSnapping && ViewGizmo.IsDragging();
+            VertexSnap.bApplied = false;
+            VertexSnap.bAnchored = VertexSnap.bAnchored && bSnapping && ViewGizmo.IsDragging();
         }
 
         // Follows the cursor until a drag starts, which then keeps the vertex it was over.
         const ECS::FEntity Pivot = GetLastSelectedEntity();
-        if (bSnapping && !bVertexSnapAnchorValid && World->IsValidEntity(Pivot))
+        if (bSnapping && !VertexSnap.bAnchored && World->IsValidEntity(Pivot))
         {
             const SStaticMeshComponent* Mesh = World->GetEntityRegistry().TryGet<ECS::Read<SStaticMeshComponent>>(Pivot);
             if (Mesh != nullptr && Mesh->StaticMesh)
             {
                 const ImVec2 Mouse = ImGui::GetMousePos();
                 FVector3 AnchorWorld;
-                bVertexSnapAnchorValid = WorldEditorToolInternal::FindClosestVertexToScreenPoint(
+                VertexSnap.bAnchored = WorldEditorToolInternal::FindClosestVertexToScreenPoint(
                     *Mesh->StaticMesh.Get(), World->GetEntityTransform(Pivot).GetMatrix(), View.ViewProjection, View.Size,
-                    ImVec2(Mouse.x - View.Origin.x, Mouse.y - View.Origin.y), FLT_MAX, VertexSnapAnchorLocal, AnchorWorld);
+                    ImVec2(Mouse.x - View.Origin.x, Mouse.y - View.Origin.y), FLT_MAX, VertexSnap.AnchorLocal, AnchorWorld);
             }
         }
 
         const EGizmoPhase Phase = TickSelectionGizmo(ViewGizmo, View, bEnabled, CameraRide, [&](FGizmoDelta& Delta)
         {
-            if (bSnapping && bVertexSnapAnchorValid)
+            if (bSnapping && VertexSnap.bAnchored)
             {
                 SnapGizmoToVertex(View, Delta);
             }
@@ -1532,7 +1456,7 @@ namespace Lumina
 
     void FWorldEditorTool::SnapGizmoToVertex(const FVisualizerView& View, FGizmoDelta& Delta)
     {
-        const FVector3 AnchorStart = FVector3(Delta.Start.GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f));
+        const FVector3 AnchorStart = FVector3(Delta.Start.GetMatrix() * FVector4(VertexSnap.AnchorLocal, 1.0f));
         ImVec2 AnchorScreen;
         if (!WorldEditorToolInternal::ProjectPointToScreen(AnchorStart + Delta.Translation, View.ViewProjection, View.Size, AnchorScreen))
         {
@@ -1540,7 +1464,7 @@ namespace Lumina
         }
 
         const ECS::FRegistry& Registry = World->GetEntityRegistry();
-        float BestDistance = VertexSnapPixelRadius;
+        float BestDistance = FVertexSnap::kPixelRadius;
         World->GetEntityRegistry().View<ECS::Read<SStaticMeshComponent>, ECS::Read<SGlobalTransformComponent>>().ForEach(
             [&](ECS::FEntity Entity, const SStaticMeshComponent& Mesh, const SGlobalTransformComponent& Global)
         {
@@ -1556,38 +1480,38 @@ namespace Lumina
                 && WorldEditorToolInternal::ProjectPointToScreen(Vertex, View.ViewProjection, View.Size, Screen))
             {
                 BestDistance = Math::Length(FVector2(Screen.x - AnchorScreen.x, Screen.y - AnchorScreen.y));
-                VertexSnapTargetWorld = Vertex;
-                bVertexSnapApplied = true;
+                VertexSnap.TargetWorld = Vertex;
+                VertexSnap.bApplied = true;
             }
         });
 
-        if (bVertexSnapApplied)
+        if (VertexSnap.bApplied)
         {
-            Delta.Translation = VertexSnapTargetWorld - AnchorStart;
+            Delta.Translation = VertexSnap.TargetWorld - AnchorStart;
         }
     }
 
     void FWorldEditorTool::DrawVertexSnapGuides(const FVisualizerView& View)
     {
         ImDrawList* DrawList = ImGui::GetWindowDrawList();
-        const ImU32 Color = bVertexSnapApplied ? IM_COL32(255, 220, 0, 255) : IM_COL32(120, 200, 255, 255);
+        const ImU32 Color = VertexSnap.bApplied ? IM_COL32(255, 220, 0, 255) : IM_COL32(120, 200, 255, 255);
 
-        const char* Label = bVertexSnapApplied ? "VERTEX SNAP" : "VERTEX SNAP (armed)";
+        const char* Label = VertexSnap.bApplied ? "VERTEX SNAP" : "VERTEX SNAP (armed)";
         const ImVec2 TextSize = ImGui::CalcTextSize(Label);
         const ImVec2 Banner(View.Origin.x + 8.0f, View.Origin.y + 8.0f);
         DrawList->AddRectFilled(Banner, ImVec2(Banner.x + TextSize.x + 12.0f, Banner.y + TextSize.y + 6.0f), IM_COL32(0, 0, 0, 160), 3.0f);
         DrawList->AddText(ImVec2(Banner.x + 6.0f, Banner.y + 3.0f), Color, Label);
 
         ImVec2 Anchor;
-        if (bVertexSnapAnchorValid
-            && View.WorldToScreen(FVector3(World->GetEntityTransform(GetLastSelectedEntity()).GetMatrix() * FVector4(VertexSnapAnchorLocal, 1.0f)), Anchor))
+        if (VertexSnap.bAnchored
+            && View.WorldToScreen(FVector3(World->GetEntityTransform(GetLastSelectedEntity()).GetMatrix() * FVector4(VertexSnap.AnchorLocal, 1.0f)), Anchor))
         {
             DrawList->AddRectFilled(ImVec2(Anchor.x - 3, Anchor.y - 3), ImVec2(Anchor.x + 3, Anchor.y + 3), Color);
             DrawList->AddRect(ImVec2(Anchor.x - 7, Anchor.y - 7), ImVec2(Anchor.x + 7, Anchor.y + 7), Color, 0.0f, 2.0f, 0);
         }
 
         ImVec2 Target;
-        if (bVertexSnapApplied && View.WorldToScreen(VertexSnapTargetWorld, Target))
+        if (VertexSnap.bApplied && View.WorldToScreen(VertexSnap.TargetWorld, Target))
         {
             DrawList->AddCircleFilled(Target, 5.0f, Color);
             DrawList->AddCircle(Target, 10.0f, Color, 0, 2.0f);
@@ -1612,23 +1536,23 @@ namespace Lumina
         
         SCameraComponent& CameraComponent = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
 
-        const ImVec2 ViewportOrigin = ViewportScreenMin;
+        const ImVec2 ViewportOrigin = ViewportPanel.Min;
 
         const bool bDropHovering = DrawViewportDropTarget();
 
         if (IWorldEditorMode* ActiveMode = GetActiveMode())
         {
-            ActiveMode->Tick(World.Get(), CameraComponent, bViewportHovered, ViewportOrigin, ViewportSize);
+            ActiveMode->Tick(World.Get(), CameraComponent, ViewportPanel.bHovered, ViewportOrigin, ViewportSize);
             ActiveMode->DrawOverlay(World.Get(), ViewportOrigin, ViewportSize, CameraComponent);
         }
 
-        UpdateSimulationGrab(ViewportOrigin, ViewportSize, bViewportHovered);
+        UpdateSimulationGrab(ViewportPanel.bHovered);
 
         // Shift and click is also the marquee chord, so a poke at a ragdoll would select everything crossed.
         const bool bModeOwnsInput = (GetActiveMode() && GetActiveMode()->ConsumesViewportInput())
                                  || IsSimulationGrabActive();
 
-        // TickEditorCamera runs in Update before this draw, so the flag is current-frame.
+        // The camera ticks in Update before this draw, so the flag is current-frame.
         const bool bCameraOwnsInput = ShouldSuppressViewportClickInput();
 
         const bool bAltGrabsGizmo = HandleAltDragCopy(bModeOwnsInput);
@@ -1641,7 +1565,7 @@ namespace Lumina
             const bool bHasPivot = World->IsValidEntity(Pivot);
             const FVector3 PivotBefore = bHasPivot ? World->GetEntityLocation(Pivot) : FVector3(0.0f);
             const EGizmoPhase Phase = TickViewGizmo(Gizmo, View, bAltGrabsGizmo || !bCameraOwnsInput, GizmoCameraRide);
-            GetCameraState().bGizmoHovered = Gizmo.OwnsMouse();
+            EditorCamera.SetGizmoHovered(Gizmo.OwnsMouse());
 
             // Shift keeps the camera with the moved selection, so a long drag never leaves the view.
             if (Phase == EGizmoPhase::Began)
@@ -1651,14 +1575,14 @@ namespace Lumina
             else if (Phase == EGizmoPhase::Dragged && Gizmo.GetDelta().Operation == EGizmoOperation::Translate && ImGui::GetIO().KeyShift)
             {
                 const FVector3 Carried = World->GetEntityLocation(Pivot) - PivotBefore;
-                MoveEditorCameraBy(Carried);
+                EditorCamera.MoveBy(Carried);
                 GizmoCameraRide += Carried;
             }
         }
 
         // After the gizmo, which owns the mouse first whenever it is hovered or being dragged.
         DrawComponentVisualizerOverlay(ViewportOrigin, ViewportSize, CameraComponent,
-            !bModeOwnsInput && !bCameraOwnsInput && !bCameraPreviewMouseOver && !Gizmo.OwnsMouse());
+            !bModeOwnsInput && !bCameraOwnsInput && !CameraPreview.bMouseOver && !Gizmo.OwnsMouse());
 
         // Drops any armed marquee, so releasing cannot commit a box selection nobody asked for.
         if (bCameraOwnsInput || AreVisualizersCapturingInput())
@@ -1667,7 +1591,7 @@ namespace Lumina
         }
 
         // The camera-preview grip flag is set by the overlay below, so it lags one frame.
-        if (!bModeOwnsInput && !bCameraOwnsInput && !bCameraPreviewMouseOver && !AreVisualizersCapturingInput() && ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !RmlUi::WorldUIWantsMouse(World.Get()))
+        if (!bModeOwnsInput && !bCameraOwnsInput && !CameraPreview.bMouseOver && !AreVisualizersCapturingInput() && ImGui::IsWindowHovered(ImGuiHoveredFlags_RootAndChildWindows) && !RmlUi::WorldUIWantsMouse(World.Get()))
         {
             uint32 PickerWidth = World->GetRenderer()->GetRenderExtent().x;
             uint32 PickerHeight = World->GetRenderer()->GetRenderExtent().y;
@@ -1891,7 +1815,7 @@ namespace Lumina
     // The viewport overlay toolbar lives in FSceneEditorTool; the world editor supplies these hooks.
     bool FWorldEditorTool::IsViewportPlaying() const
     {
-        return bGamePreviewRunning;
+        return Play.bRunning;
     }
 
     void FWorldEditorTool::PersistGizmoSettings()
@@ -1907,7 +1831,7 @@ namespace Lumina
     void FWorldEditorTool::PersistCameraPreviewScale()
     {
         CWorldEditorSettings* Settings = GetMutableDefault<CWorldEditorSettings>();
-        Settings->CameraPreviewScale = CameraPreviewScale;
+        Settings->CameraPreviewScale = CameraPreview.Scale;
         Global::GConfig->SaveSettings(CWorldEditorSettings::StaticClass());
     }
 
@@ -2023,9 +1947,9 @@ namespace Lumina
             if (CStruct* Component = ComponentPicker::FindComponent(Picked->Key))
             {
                 ApplyAddComponentToTargets(Targets, Component);
-                if (Entity == DetailsEntity)
+                if (Entity == Details.Entity)
                 {
-                    bDetailsDirty = true;
+                    Details.bDirty = true;
                 }
             }
             ImGui::CloseCurrentPopup();
@@ -2085,9 +2009,9 @@ namespace Lumina
         // Attaches by class, the same call for a C++ script and a C# one, with OnReady on the next tick.
         EntityScripts::Attach(Registry, Entity, FindObject<CClass>(FName(ScriptClass)));
         EndTransaction(bHad ? "Add Script" : "Attach Script");
-        bDetailsDirty = true;
+        Details.bDirty = true;
         // on_construct<SEntityScriptComponent> refreshes the outliner on a first attach; harmless to mark again.
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     void FWorldEditorTool::RemoveScriptFromEntity(ECS::FEntity Entity)
@@ -2101,7 +2025,7 @@ namespace Lumina
         BeginComponentTransaction({ Entity }, SEntityScriptComponent::StaticStruct());
         Registry.Remove<SEntityScriptComponent>(Entity); // on_destroy refreshes the outliner
         EndTransaction("Remove Script");
-        bDetailsDirty = true;
+        Details.bDirty = true;
     }
 
     CPackage* FWorldEditorTool::GetScenePackage() const
@@ -2591,8 +2515,8 @@ namespace Lumina
 
         // A pruned node may have been selected, and every details-panel component pointer is stale.
         ResyncSelectionFromRegistry();
-        bDetailsDirty = true;
-        OutlinerListView.MarkTreeDirty();
+        Details.bDirty = true;
+        Outliner.List.MarkTreeDirty();
 
         ImGuiX::Notifications::NotifySuccess("Resynced to prefab: \"{0}\"", *PrefabName);
     }
@@ -2633,7 +2557,7 @@ namespace Lumina
         if (CPrefab::DetachInstance(World.Get(), InstanceRoot))
         {
             EndTransaction("Detach from Prefab");
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
         }
         else
         {
@@ -2669,11 +2593,11 @@ namespace Lumina
         }
 
         // Property tables hold raw component pointers and the selection cache holds old handles.
-        PropertyTables.Reset();
+        Details.Tables.Reset();
         SelectedEntities.Reset();
         LastSelectedEntity = ECS::NullEntity;
-        DetailsEntity = ECS::NullEntity;
-        bDetailsDirty = true;
+        Details.Entity = ECS::NullEntity;
+        Details.bDirty = true;
 
         FEditorTool::SetWorld(InWorld);
 
@@ -2712,14 +2636,14 @@ namespace Lumina
                 }
             }
             LastSelectedEntity = NewLast;
-            bDetailsDirty = true;
+            Details.bDirty = true;
         }
 
-        if (DetailsEntity == Entity)
+        if (Details.Entity == Entity)
         {
-            PropertyTables.Reset();
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
+            Details.Tables.Reset();
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
         }
     }
 
@@ -2727,9 +2651,9 @@ namespace Lumina
     {
         const ImVec2 BtnSize = ImVec2(ButtonSize, ButtonSize);
         
-        if (!bGamePreviewRunning)
+        if (!Play.bRunning)
         {
-            if (!bSimulatingWorld)
+            if (!Play.bSimulating)
             {
                 // An unsaved transient world has no package, so disable both rather than let StartPIE return null.
                 const bool bCanSimulate = World != nullptr && World->GetPackage() != nullptr;
@@ -2764,7 +2688,7 @@ namespace Lumina
                 ImGui::EndDisabled();
 
                 ImGui::SameLine(0.0f, 8.0f);
-                if (ImGui::ArrowButton("##PlaySettings", ImGuiDir_Down))
+                if (ImGui::ArrowButton("##Play.Settings", ImGuiDir_Down))
                 {
                     ImGui::OpenPopup("PlaySettingsPopup");
                 }
@@ -2775,10 +2699,10 @@ namespace Lumina
                 DrawPlaySettingsPopup();
 
                 // Compact reminder of the current multiplayer config.
-                if (PlaySettings.NumPlayers > 1)
+                if (Play.Settings.NumPlayers > 1)
                 {
                     ImGui::SameLine(0.0f, 6.0f);
-                    ImGui::TextDisabled("%dP", PlaySettings.NumPlayers);
+                    ImGui::TextDisabled("%dP", Play.Settings.NumPlayers);
                 }
             }
             else
@@ -2789,7 +2713,7 @@ namespace Lumina
                 ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(1.0f, 0.6f, 0.2f, 1.0f));
                 if (ImGuiX::IconButton(LE_ICON_COG_BOX, "##SimulateActiveBtn", 0xFFFFFFFF, BtnSize))
                 {
-                    bStopPlayRequested = true;
+                    Play.bStopRequested = true;
                 }
                 ImGui::PopStyleColor(2);
                 
@@ -2811,7 +2735,7 @@ namespace Lumina
             // Stopping frees the play world's renderer, which the viewport draw calling this still holds.
             if (ImGuiX::IconButton(LE_ICON_STOP, "##StopBtn", 0xFFFFFFFF, BtnSize, true))
             {
-                bStopPlayRequested = true;
+                Play.bStopRequested = true;
             }
             ImGui::PopStyleColor(2);
             
@@ -2849,7 +2773,7 @@ namespace Lumina
     bool FWorldEditorTool::IsPlaySessionPaused() const
     {
         // Editor worlds are permanently paused, hence the play-state gate on this session's own pause.
-        return (bGamePreviewRunning || bSimulatingWorld) && World != nullptr && World->IsPaused();
+        return (Play.bRunning || Play.bSimulating) && World != nullptr && World->IsPaused();
     }
 
     void FWorldEditorTool::SetPlaySessionPaused(bool bPause)
@@ -2919,7 +2843,7 @@ namespace Lumina
 
     void FWorldEditorTool::SetEjectedFromPlay(bool bEject)
     {
-        if (World == nullptr || !bGamePreviewRunning || bEject == bEjectedFromPlay)
+        if (World == nullptr || !Play.bRunning || bEject == Play.Ejected.bActive)
         {
             return;
         }
@@ -2934,18 +2858,18 @@ namespace Lumina
             }
 
             // Captured BEFORE SetupWorldForTool, whose last step makes the editor entity active.
-            PossessedCameraEntity = World->GetCamera()->GetActiveCameraEntity();
+            Play.Ejected.Camera = World->GetCamera()->GetActiveCameraEntity();
 
             FTransform CameraPose;
             bool bHasPose = false;
-            if (PossessedCameraEntity != ECS::NullEntity && World->IsValidEntity(PossessedCameraEntity)
-                && World->HasComponent<STransformComponent>(PossessedCameraEntity))
+            if (Play.Ejected.Camera != ECS::NullEntity && World->IsValidEntity(Play.Ejected.Camera)
+                && World->HasComponent<STransformComponent>(Play.Ejected.Camera))
             {
-                CameraPose = World->GetEntityTransform(PossessedCameraEntity);
+                CameraPose = World->GetEntityTransform(Play.Ejected.Camera);
                 bHasPose = true;
             }
 
-            // TickEditorCamera has no game-world gate, so it drives the flycam with no further plumbing.
+            // The camera has no game-world gate, so it drives the flycam with no further plumbing.
             SetupWorldForTool();
 
             // Start from the game camera's pose; the default pose would drop you at the world origin.
@@ -2955,7 +2879,7 @@ namespace Lumina
             }
 
             // Game view hides the overlays that make selecting a live entity usable.
-            bRestoreGameViewOnPossess = bGameViewMode;
+            Play.Ejected.bRestoreGameView = bGameViewMode;
             if (bGameViewMode)
             {
                 ToggleGameViewMode();
@@ -2963,27 +2887,24 @@ namespace Lumina
 
             if (InputViewport)
             {
-                PossessedInputMode = InputViewport->GetContext().GetInputMode();
-                PossessedMouseMode = InputViewport->GetContext().GetMouseMode();
-                bHasPossessedInputModes = true;
+                Play.Ejected.InputModes = { InputViewport->GetContext().GetInputMode(), InputViewport->GetContext().GetMouseMode() };
             }
 
             // Set last, since HasEditorCameraControl flips with it and the refocus handler reads it next draw.
-            bEjectedFromPlay = true;
+            Play.Ejected.bActive = true;
             FInputViewportRegistry::Get().SetGameInputFocused(false);
         }
         else
         {
             // Re-activated first, so the world is never left with a resolved view on a dead entity.
-            if (PossessedCameraEntity != ECS::NullEntity && World->IsValidEntity(PossessedCameraEntity))
+            if (Play.Ejected.Camera != ECS::NullEntity && World->IsValidEntity(Play.Ejected.Camera))
             {
-                World->GetCamera()->SetActiveCamera(PossessedCameraEntity);
+                World->GetCamera()->SetActiveCamera(Play.Ejected.Camera);
             }
             else
             {
                 ImGuiX::Notifications::NotifyWarning("The camera that was possessed is gone; the game will pick its own.");
             }
-            PossessedCameraEntity = ECS::NullEntity;
 
             if (EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity))
             {
@@ -2991,40 +2912,35 @@ namespace Lumina
             }
             EditorEntity = ECS::NullEntity;
 
-            if (bRestoreGameViewOnPossess && !bGameViewMode)
+            if (Play.Ejected.bRestoreGameView && !bGameViewMode)
             {
                 ToggleGameViewMode();
             }
-            bRestoreGameViewOnPossess = false;
 
             // Before focus returns, so the game gets back the cursor it had rather than whatever the flycam left.
-            if (bHasPossessedInputModes && InputViewport)
+            if (Play.Ejected.InputModes.IsSet() && InputViewport)
             {
-                InputViewport->GetContext().SetInputMode(PossessedInputMode);
-                FInputViewportRegistry::Get().SetMouseMode(PossessedMouseMode, World.Get());
+                InputViewport->GetContext().SetInputMode(Play.Ejected.InputModes->Input);
+                FInputViewportRegistry::Get().SetMouseMode(Play.Ejected.InputModes->Mouse, World.Get());
             }
-            bHasPossessedInputModes = false;
 
-            bEjectedFromPlay = false;
+            Play.Ejected = {};
             FInputViewportRegistry::Get().SetGameInputFocused(true);
         }
     }
 
     void FWorldEditorTool::TickEjectState()
     {
-        if (!bEjectedFromPlay)
+        if (!Play.Ejected.bActive)
         {
             return;
         }
 
         // Deliberately NOT SetEjectedFromPlay(false), since its possess path would touch the dead world.
-        if (!bGamePreviewRunning || World == nullptr
+        if (!Play.bRunning || World == nullptr
             || EditorEntity == ECS::NullEntity || !World->IsValidEntity(EditorEntity))
         {
-            bEjectedFromPlay = false;
-            PossessedCameraEntity = ECS::NullEntity;
-            bRestoreGameViewOnPossess = false;
-            bHasPossessedInputModes = false;
+            Play.Ejected = {};
         }
     }
 
@@ -3042,7 +2958,7 @@ namespace Lumina
         }
 
         SetWorldPlayInEditor(true);
-        return bGamePreviewRunning;
+        return Play.bRunning;
     }
 
     void FWorldEditorTool::DrawPlaySettingsPopup()
@@ -3055,38 +2971,38 @@ namespace Lumina
         ImGui::TextUnformatted("Play In Editor");
         ImGui::Separator();
 
-        int32 Num = PlaySettings.NumPlayers;
+        int32 Num = Play.Settings.NumPlayers;
         ImGui::SetNextItemWidth(170.0f);
         if (ImGui::SliderInt("Players", &Num, 1, MaxPlayers))
         {
-            PlaySettings.NumPlayers = (Num < 1) ? 1 : (Num > MaxPlayers ? MaxPlayers : Num);
+            Play.Settings.NumPlayers = (Num < 1) ? 1 : (Num > MaxPlayers ? MaxPlayers : Num);
         }
 
         // Named for what the players play as, so the hidden dedicated server sits behind Client.
         constexpr ENetMode PlayModes[] = { ENetMode::Standalone, ENetMode::ListenServer, ENetMode::Client };
         constexpr const char* PlayModeNames[] = { "Standalone", "Listen Server", "Client" };
-        int32 ModeIdx = Algo::IndexOf(PlayModes, PlaySettings.NetMode);
+        int32 ModeIdx = Algo::IndexOf(PlayModes, Play.Settings.NetMode);
         ImGui::SetNextItemWidth(170.0f);
         if (ImGui::Combo("Net Mode", &ModeIdx, PlayModeNames, IM_ARRAYSIZE(PlayModeNames)))
         {
-            PlaySettings.NetMode = PlayModes[ModeIdx];
+            Play.Settings.NetMode = PlayModes[ModeIdx];
         }
 
-        if (PlaySettings.NetMode == ENetMode::Client)
+        if (Play.Settings.NetMode == ENetMode::Client)
         {
-            ImGui::Checkbox("Connect to external server", &PlaySettings.bExternalServer);
+            ImGui::Checkbox("Connect to external server", &Play.Settings.bExternalServer);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             {
                 ImGui::SetTooltip("Off runs a hidden dedicated server in the editor. On connects every player to the address below.");
             }
 
-            ImGui::BeginDisabled(!PlaySettings.bExternalServer);
+            ImGui::BeginDisabled(!Play.Settings.bExternalServer);
             ImGui::SetNextItemWidth(170.0f);
-            ImGui::InputText("Host", PlaySettings.ExternalHost, sizeof(PlaySettings.ExternalHost), ImGuiInputTextFlags_CharsNoBlank);
+            ImGui::InputText("Host", Play.Settings.ExternalHost, sizeof(Play.Settings.ExternalHost), ImGuiInputTextFlags_CharsNoBlank);
             ImGui::SetNextItemWidth(170.0f);
-            if (ImGui::InputInt("Port", &PlaySettings.ExternalPort, 0, 0))
+            if (ImGui::InputInt("Port", &Play.Settings.ExternalPort, 0, 0))
             {
-                PlaySettings.ExternalPort = Math::Clamp(PlaySettings.ExternalPort, 1, 65535);
+                Play.Settings.ExternalPort = Math::Clamp(Play.Settings.ExternalPort, 1, 65535);
             }
             ImGui::EndDisabled();
         }
@@ -3096,14 +3012,14 @@ namespace Lumina
         {
             const bool bBuilding = static_cast<FEditorUI*>(ToolContext)->GetStandaloneLauncher().IsBuilding();
 
-            ImGui::Checkbox("Current map", &PlaySettings.bStandaloneCurrentMap);
+            ImGui::Checkbox("Current map", &Play.Settings.bStandaloneCurrentMap);
             if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
             {
                 ImGui::SetTooltip("Off launches the project's configured startup map instead.");
             }
 
-            ImGui::Checkbox("Save modified assets", &PlaySettings.bStandaloneSaveFirst);
-            ImGui::Checkbox("Build game binaries if missing", &PlaySettings.bStandaloneBuild);
+            ImGui::Checkbox("Save modified assets", &Play.Settings.bStandaloneSaveFirst);
+            ImGui::Checkbox("Build game binaries if missing", &Play.Settings.bStandaloneBuild);
 
             ImGui::BeginDisabled(bBuilding);
             if (ImGui::Button(bBuilding ? "Building..." : "Launch Standalone", ImVec2(170.0f, 0.0f)))
@@ -3128,7 +3044,7 @@ namespace Lumina
             constexpr float kMaxSimPacketLoss = 50.0f;
 
             FConsoleRegistry& Console = FConsoleRegistry::Get();
-            ImGui::BeginDisabled(PlaySettings.NetMode == ENetMode::Standalone);
+            ImGui::BeginDisabled(Play.Settings.NetMode == ENetMode::Standalone);
 
             int32 LatencyMs = Console.GetAs<int32>("Net.Sim.LatencyMs");
             ImGui::SetNextItemWidth(170.0f);
@@ -3156,15 +3072,15 @@ namespace Lumina
     void FWorldEditorTool::LaunchStandalone()
     {
         // The game process reads packages off disk, so anything unsaved here is invisible to it.
-        if (PlaySettings.bStandaloneSaveFirst && ToolContext != nullptr)
+        if (Play.Settings.bStandaloneSaveFirst && ToolContext != nullptr)
         {
             ToolContext->SaveAllDirtyPackages();
         }
 
         FStandaloneLaunchOptions Options;
-        Options.bBuildIfMissing = PlaySettings.bStandaloneBuild;
+        Options.bBuildIfMissing = Play.Settings.bStandaloneBuild;
 
-        if (PlaySettings.bStandaloneCurrentMap && World != nullptr && World->GetPackage() != nullptr)
+        if (Play.Settings.bStandaloneCurrentMap && World != nullptr && World->GetPackage() != nullptr)
         {
             const FFixedString MapPath = World->GetPackage()->GetPackagePath();
             Options.MapPath = FStringView(*MapPath, MapPath.Len());
@@ -3175,14 +3091,14 @@ namespace Lumina
 
     CWorld* FWorldEditorTool::StartPlayerWorld(CWorld* Source, int32 PlayerIndex) const
     {
-        const ENetMode Mode = PlaySettings.NetMode == ENetMode::ListenServer && PlayerIndex > 0 ? ENetMode::Client : PlaySettings.NetMode;
+        const ENetMode Mode = Play.Settings.NetMode == ENetMode::ListenServer && PlayerIndex > 0 ? ENetMode::Client : Play.Settings.NetMode;
 
         CWorld* PlayerWorld = Global::GWorldManager->StartPIE(Source, EWorldType::Game, Mode);
         FWorldContext* Context = PlayerWorld != nullptr ? Global::GWorldManager->FindContext(PlayerWorld) : nullptr;
-        if (Context != nullptr && Mode == ENetMode::Client && PlaySettings.bExternalServer)
+        if (Context != nullptr && Mode == ENetMode::Client && Play.Settings.bExternalServer)
         {
-            Context->NetHost = PlaySettings.ExternalHost;
-            Context->NetPort = static_cast<uint16>(PlaySettings.ExternalPort);
+            Context->NetHost = Play.Settings.ExternalHost;
+            Context->NetPort = static_cast<uint16>(Play.Settings.ExternalPort);
         }
         return PlayerWorld;
     }
@@ -3199,10 +3115,10 @@ namespace Lumina
         ResyncSelectionFromRegistry();
 
         // The restore reallocated component storage, so the details panel's cached pointers are stale.
-        bDetailsDirty = true;
+        Details.bDirty = true;
 
         // Outliner topology may have changed; force a rebuild.
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
 
         // Terrain GPU mirrors are transient, so a restore needs a full re-upload and chunk rebuild.
         if (World)
@@ -3283,7 +3199,7 @@ namespace Lumina
         Registry.GetSignals<SEntityScriptComponent>().OnDestroy.Connect<&FWorldEditorTool::OnEntityScriptChanged>(this);
         ObservedRegistry = &Registry;
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
     }
 
     void FWorldEditorTool::SetObservedWorld(CWorld* NewWorld)
@@ -3299,11 +3215,11 @@ namespace Lumina
         UnbindRegistryObservers();
 
         // Old entity handles and component pointers mean nothing against the new registry.
-        PropertyTables.Reset();
+        Details.Tables.Reset();
         SelectedEntities.Reset();
         LastSelectedEntity = ECS::NullEntity;
-        DetailsEntity = ECS::NullEntity;
-        bDetailsDirty = true;
+        Details.Entity = ECS::NullEntity;
+        Details.bDirty = true;
 
         ObservedWorld = Target;
 
@@ -3419,18 +3335,18 @@ namespace Lumina
         }
 
         // Drop pointers into the torn-down world before rebinding.
-        PropertyTables.Reset();
+        Details.Tables.Reset();
         WorldSettingsPropertyTable.reset();
 
         // Old entity handles are meaningless against the new registry.
         SelectedEntities.Reset();
         LastSelectedEntity = ECS::NullEntity;
-        DetailsEntity = ECS::NullEntity;
-        bDetailsDirty = true;
+        Details.Entity = ECS::NullEntity;
+        Details.bDirty = true;
 
         EditorEntity = ECS::NullEntity;
 
-        // ProxyWorld is untouched, so stopping play can still restore the editor's source map.
+        // Play.SourceWorld is untouched, so stopping play can still restore the editor's source map.
         ExitActiveMode();
         RebindToWorld(NewWorld);
         EnterActiveMode();
@@ -3442,7 +3358,7 @@ namespace Lumina
         RebindRegistryObservers();
 
         // Simulate owns the editor entity, so rebuild it or simulate-exit dereferences a null handle.
-        if (bSimulatingWorld)
+        if (Play.bSimulating)
         {
             SetupWorldForTool();
         }
@@ -3450,7 +3366,7 @@ namespace Lumina
 
     void FWorldEditorTool::SetWorldPlayInEditor(bool bShouldPlay)
     {
-        if (bShouldPlay == bGamePreviewRunning)
+        if (bShouldPlay == Play.bRunning)
         {
             return;
         }
@@ -3469,14 +3385,14 @@ namespace Lumina
                 Logging::ClearLogQueue();
             }
 
-            bGamePreviewRunning = true;
-            PropertyTables.Reset();
+            Play.bRunning = true;
+            Details.Tables.Reset();
             SelectedEntities.Reset();
             LastSelectedEntity = ECS::NullEntity;
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
 
-            // Leftover tags on ProxyWorld confuse the outliner rebuild on PIE-exit.
+            // Leftover tags on Play.SourceWorld confuse the outliner rebuild on PIE-exit.
             World->GetEntityRegistry().ClearComponent<FSelectedInEditorComponent>();
             World->GetEntityRegistry().ClearComponent<FLastSelectedTag>();
 
@@ -3484,34 +3400,34 @@ namespace Lumina
             ExitActiveMode();
 
             World->SetActive(false);
-            ProxyWorld = World;
-            ProxyEditorEntity = EditorEntity;
+            Play.SourceWorld = World;
+            Play.SourceEditorEntity = EditorEntity;
 
             // Its net mode makes CreateRenderer a no-op, so it stays invisible and listens on loopback.
-            if (PlaySettings.NetMode == ENetMode::Client && !PlaySettings.bExternalServer)
+            if (Play.Settings.NetMode == ENetMode::Client && !Play.Settings.bExternalServer)
             {
-                PIEDedicatedServerWorld = Global::GWorldManager->StartPIE(ProxyWorld.Get(), EWorldType::Game, ENetMode::DedicatedServer);
-                if (PIEDedicatedServerWorld == nullptr)
+                Play.DedicatedServer = Global::GWorldManager->StartPIE(Play.SourceWorld.Get(), EWorldType::Game, ENetMode::DedicatedServer);
+                if (Play.DedicatedServer == nullptr)
                 {
                     LOG_WARN("Failed to start the dedicated-server world for PIE.");
                 }
             }
 
             // StartPIE returns null when the world cannot be duplicated, so bail before rebinding to null.
-            CWorld* PIEWorld = StartPlayerWorld(ProxyWorld.Get(), 0);
+            CWorld* PIEWorld = StartPlayerWorld(Play.SourceWorld.Get(), 0);
             if (PIEWorld == nullptr)
             {
                 LOG_WARN("Cannot Play '{0}': world has no package (save the world before playing).", *World->GetName());
                 ImGuiX::Notifications::NotifyError("Cannot Play: save the world first.");
-                if (PIEDedicatedServerWorld != nullptr)
+                if (Play.DedicatedServer != nullptr)
                 {
-                    Global::GWorldManager->StopPIE(PIEDedicatedServerWorld);
-                    PIEDedicatedServerWorld = nullptr;
+                    Global::GWorldManager->StopPIE(Play.DedicatedServer);
+                    Play.DedicatedServer = nullptr;
                 }
                 World->SetActive(true);
-                ProxyWorld = nullptr;
-                ProxyEditorEntity = ECS::NullEntity;
-                bGamePreviewRunning = false;
+                Play.SourceWorld = nullptr;
+                Play.SourceEditorEntity = ECS::NullEntity;
+                Play.bRunning = false;
                 EnterActiveMode();
                 return;
             }
@@ -3542,24 +3458,21 @@ namespace Lumina
             OnGamePreviewStopRequested.Broadcast();
 
             // Tear down the hidden dedicated-server world, if one was spawned.
-            if (PIEDedicatedServerWorld != nullptr)
+            if (Play.DedicatedServer != nullptr)
             {
-                Global::GWorldManager->StopPIE(PIEDedicatedServerWorld);
-                PIEDedicatedServerWorld = nullptr;
+                Global::GWorldManager->StopPIE(Play.DedicatedServer);
+                Play.DedicatedServer = nullptr;
             }
 
             // Not via SetEjectedFromPlay, whose possess path would rebuild a camera in a dying world.
-            bEjectedFromPlay = false;
-            PossessedCameraEntity = ECS::NullEntity;
-            bRestoreGameViewOnPossess = false;
-            bHasPossessedInputModes = false;
+            Play.Ejected = {};
 
-            PropertyTables.Reset();
+            Details.Tables.Reset();
             ResetSelectionState();
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
             World->SetPaused(true);
-            bGamePreviewRunning = false;
+            Play.bRunning = false;
 
             // Hand input back to the editor on stop.
             FInputViewportRegistry::Get().SetGameInputFocused(false);
@@ -3568,20 +3481,20 @@ namespace Lumina
             bool bHasSavedCamera = false;
             FTransform SavedCameraTransform;
             SCameraComponent SavedCamera;
-            // Use ProxyEditorEntity (captured at PIE entry); EditorEntity may be null if Travel swapped worlds mid-PIE.
-            if (ProxyEditorEntity != ECS::NullEntity && ProxyWorld->GetEntityRegistry().IsValid(ProxyEditorEntity))
+            // Use Play.SourceEditorEntity (captured at PIE entry); EditorEntity may be null if Travel swapped worlds mid-PIE.
+            if (Play.SourceEditorEntity != ECS::NullEntity && Play.SourceWorld->GetEntityRegistry().IsValid(Play.SourceEditorEntity))
             {
-                SavedCameraTransform = ProxyWorld->GetEntityTransform(ProxyEditorEntity);
-                SavedCamera = ProxyWorld->GetEntityRegistry().Get<SCameraComponent>(ProxyEditorEntity);
+                SavedCameraTransform = Play.SourceWorld->GetEntityTransform(Play.SourceEditorEntity);
+                SavedCamera = Play.SourceWorld->GetEntityRegistry().Get<SCameraComponent>(Play.SourceEditorEntity);
                 bHasSavedCamera = true;
 
-                ProxyWorld->DestroyEntity(ProxyEditorEntity);
+                Play.SourceWorld->DestroyEntity(Play.SourceEditorEntity);
             }
-            ProxyEditorEntity = ECS::NullEntity;
+            Play.SourceEditorEntity = ECS::NullEntity;
             EditorEntity = ECS::NullEntity;
 
-            SetWorld(ProxyWorld.Get());
-            ProxyWorld->SetActive(true);
+            SetWorld(Play.SourceWorld.Get());
+            Play.SourceWorld->SetActive(true);
 
             if (bHasSavedCamera && World->GetEntityRegistry().IsValid(EditorEntity))
             {
@@ -3595,7 +3508,7 @@ namespace Lumina
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
             SetGameViewMode(false);
 
-            ProxyWorld = nullptr;
+            Play.SourceWorld = nullptr;
 
             ResetOutliner();
 
@@ -3622,21 +3535,21 @@ namespace Lumina
             SetObservedWorld(nullptr);
         }
 
-        if (bShouldSimulate == bSimulatingWorld)
+        if (bShouldSimulate == Play.bSimulating)
         {
             return;
         }
 
         if (bShouldSimulate)
         {
-            PropertyTables.Reset();
+            Details.Tables.Reset();
             SelectedEntities.Reset();
             LastSelectedEntity = ECS::NullEntity;
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
-            bSimulatingWorld = true;
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
+            Play.bSimulating = true;
 
-            // Leftover tags on ProxyWorld confuse the outliner rebuild on Simulate-exit.
+            // Leftover tags on Play.SourceWorld confuse the outliner rebuild on Simulate-exit.
             World->GetEntityRegistry().ClearComponent<FSelectedInEditorComponent>();
             World->GetEntityRegistry().ClearComponent<FLastSelectedTag>();
 
@@ -3646,29 +3559,29 @@ namespace Lumina
             SCameraComponent CameraCopy = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
 
             World->SetActive(false);
-            ProxyWorld = World;
-            ProxyEditorEntity = EditorEntity;
+            Play.SourceWorld = World;
+            Play.SourceEditorEntity = EditorEntity;
 
             // StartPIE returns null when the world cannot be duplicated, so bail before dereferencing it.
-            CWorld* SimWorld = Global::GWorldManager->StartPIE(ProxyWorld.Get(), EWorldType::Simulation, ENetMode::Standalone);
+            CWorld* SimWorld = Global::GWorldManager->StartPIE(Play.SourceWorld.Get(), EWorldType::Simulation, ENetMode::Standalone);
             if (SimWorld == nullptr)
             {
                 LOG_WARN("Cannot Simulate '{0}': world has no package (save the world before simulating).", *World->GetName());
                 ImGuiX::Notifications::NotifyError("Cannot Simulate: save the world first.");
                 World->SetActive(true);
-                ProxyWorld = nullptr;
-                ProxyEditorEntity = ECS::NullEntity;
-                bSimulatingWorld = false;
+                Play.SourceWorld = nullptr;
+                Play.SourceEditorEntity = ECS::NullEntity;
+                Play.bSimulating = false;
                 EnterActiveMode();
                 return;
             }
             RebindToWorld(SimWorld);
 
-            if (ProxyEditorEntity != ECS::NullEntity && ProxyWorld->GetEntityRegistry().IsValid(ProxyEditorEntity))
+            if (Play.SourceEditorEntity != ECS::NullEntity && Play.SourceWorld->GetEntityRegistry().IsValid(Play.SourceEditorEntity))
             {
-                ProxyWorld->DestroyEntity(ProxyEditorEntity);
+                Play.SourceWorld->DestroyEntity(Play.SourceEditorEntity);
             }
-            ProxyEditorEntity = ECS::NullEntity;
+            Play.SourceEditorEntity = ECS::NullEntity;
             EditorEntity = ECS::NullEntity;
 
             SetupWorldForTool();
@@ -3690,11 +3603,11 @@ namespace Lumina
         }
         else
         {
-            PropertyTables.Reset();
+            Details.Tables.Reset();
             ResetSelectionState();
-            DetailsEntity = ECS::NullEntity;
-            bDetailsDirty = true;
-            bSimulatingWorld = false;
+            Details.Entity = ECS::NullEntity;
+            Details.bDirty = true;
+            Play.bSimulating = false;
 
             FTransform TransformCopy = World->GetEntityTransform(EditorEntity);
             SCameraComponent CameraCopy = World->GetEntityRegistry().Get<SCameraComponent>(EditorEntity);
@@ -3704,10 +3617,10 @@ namespace Lumina
                 World->DestroyEntity(EditorEntity);
             }
             EditorEntity = ECS::NullEntity;
-            ProxyEditorEntity = ECS::NullEntity;
+            Play.SourceEditorEntity = ECS::NullEntity;
 
-            SetWorld(ProxyWorld.Get());
-            ProxyWorld->SetActive(true);
+            SetWorld(Play.SourceWorld.Get());
+            Play.SourceWorld->SetActive(true);
             ASSERT(World->GetEntityRegistry().IsValid(EditorEntity));
 
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
@@ -3719,7 +3632,7 @@ namespace Lumina
                 Patch = CameraCopy;
             });
 
-            ProxyWorld = nullptr;
+            Play.SourceWorld = nullptr;
 
             ResetOutliner();
 
@@ -3735,12 +3648,12 @@ namespace Lumina
     bool FWorldEditorTool::OnEvent(FEvent& Event)
     {
         // Game focus hides the key from ImGui, and stopping tears down the world, so it defers to Update.
-        if (bGamePreviewRunning && Event.IsA<FKeyPressedEvent>())
+        if (Play.bRunning && Event.IsA<FKeyPressedEvent>())
         {
             FKeyPressedEvent& Key = Event.As<FKeyPressedEvent>();
             if (Key.GetKeyCode() == EKey::Escape && Key.IsModifierDown(EKey::LeftShift) && !Key.IsRepeat())
             {
-                bStopPlayRequested = true;
+                Play.bStopRequested = true;
                 return true;
             }
         }
@@ -3797,7 +3710,7 @@ namespace Lumina
 
             EndTransaction("Drop Asset");
             SetSingleSelectedEntity(Spawned);
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
         }
         else
         {
@@ -3816,7 +3729,7 @@ namespace Lumina
         if (SSceneFolderComponent* Folders = GetEditableSceneFolders())
         {
             Folders->AssignEntity(Entity, PendingAssetDropFolder);
-            EntityFolderCache[Entity] = PendingAssetDropFolder;
+            Outliner.EntityFolders[Entity] = PendingAssetDropFolder;
         }
     }
 
@@ -3953,11 +3866,11 @@ namespace Lumina
         }
 
         const double Now = ImGui::GetTime();
-        if (CachedSystemsWorld != World.Get() || CachedSystemInfos.IsEmpty() || Now - CachedSystemsTime > WorldEditorToolInternal::kSystemListRefreshSeconds)
+        if (Systems.GatheredFrom != World.Get() || Systems.Infos.IsEmpty() || Now - Systems.GatheredAt > WorldEditorToolInternal::kSystemListRefreshSeconds)
         {
-            World->GetAllSystems(CachedSystemInfos);
-            CachedSystemsWorld = World.Get();
-            CachedSystemsTime  = Now;
+            World->GetAllSystems(Systems.Infos);
+            Systems.GatheredFrom = World.Get();
+            Systems.GatheredAt  = Now;
         }
 
         TVector<FSystemScheduleEntry> Schedule;
@@ -3965,7 +3878,7 @@ namespace Lumina
 
         auto FindInfo = [this](FName Name) -> const CWorld::FSystemInfo*
         {
-            for (const CWorld::FSystemInfo& Info : CachedSystemInfos)
+            for (const CWorld::FSystemInfo& Info : Systems.Infos)
             {
                 if (Info.Name == Name)
                 {
@@ -3976,29 +3889,29 @@ namespace Lumina
         };
 
         int32 EnabledCount = 0;
-        for (const CWorld::FSystemInfo& Info : CachedSystemInfos)
+        for (const CWorld::FSystemInfo& Info : Systems.Infos)
         {
             EnabledCount += Info.bEnabled ? 1 : 0;
         }
 
-        ImGuiX::SearchBar("##SystemSearch", SystemsFilter, LE_ICON_MAGNIFY " Search systems...");
+        ImGuiX::SearchBar("##SystemSearch", Systems.Filter, LE_ICON_MAGNIFY " Search systems...");
 
         ImGui::PushStyleColor(ImGuiCol_Text, EditorColors::TextMuted());
-        const int32 DisabledCount = CachedSystemInfos.Num() - EnabledCount;
+        const int32 DisabledCount = Systems.Infos.Num() - EnabledCount;
         if (DisabledCount > 0)
         {
-            ImGui::Text("%d systems, %d turned off in this world", CachedSystemInfos.Num(), DisabledCount);
+            ImGui::Text("%d systems, %d turned off in this world", Systems.Infos.Num(), DisabledCount);
         }
         else
         {
-            ImGui::Text("%d systems, none turned off", CachedSystemInfos.Num());
+            ImGui::Text("%d systems, none turned off", Systems.Infos.Num());
         }
         ImGui::PopStyleColor();
         ImGui::SameLine();
         ImGuiX::HelpMarker("Systems tick in the stages below, top to bottom, in the order listed. Untick one to stop it in this "
             "world. The change takes effect next frame and saves with the world. Select a system to see what it touches.");
 
-        const CWorld::FSystemInfo* Selected = SelectedSystem.IsNone() ? nullptr : FindInfo(SelectedSystem);
+        const CWorld::FSystemInfo* Selected = Systems.Selected.IsNone() ? nullptr : FindInfo(Systems.Selected);
         const float DetailHeight = Selected != nullptr ? ImGui::GetContentRegionAvail().y * 0.4f : 0.0f;
 
         bool bToggled = false;
@@ -4017,7 +3930,7 @@ namespace Lumina
                 for (const FSystemScheduleEntry& Entry : Schedule)
                 {
                     const CWorld::FSystemInfo* Info = Entry.Stage == Stage ? FindInfo(Entry.Name) : nullptr;
-                    if (Info != nullptr && ImGuiX::PassSearchFilter(SystemsFilter, *WorldEditorToolInternal::FriendlySystemName(Info->Name.ToString())))
+                    if (Info != nullptr && ImGuiX::PassSearchFilter(Systems.Filter, *WorldEditorToolInternal::FriendlySystemName(Info->Name.ToString())))
                     {
                         Rows.Emplace(Info, &Entry);
                     }
@@ -4027,11 +3940,11 @@ namespace Lumina
 
                 // An editor world only schedules the paused stage, so the gameplay stages list what will run once play starts.
                 const int32 FirstUnscheduled = Rows.Num();
-                for (const CWorld::FSystemInfo& Info : CachedSystemInfos)
+                for (const CWorld::FSystemInfo& Info : Systems.Infos)
                 {
                     const bool bInStage = Stage == WorldEditorToolInternal::kNoUpdateStage ? Info.Stages.IsEmpty() : Algo::Contains(Info.Stages, (EUpdateStage)Stage);
                     const bool bScheduled = Algo::AnyOf(Rows, [&Info](const FStageRow& Row) { return Row.Info == &Info; });
-                    if (bInStage && !bScheduled && ImGuiX::PassSearchFilter(SystemsFilter, *WorldEditorToolInternal::FriendlySystemName(Info.Name.ToString())))
+                    if (bInStage && !bScheduled && ImGuiX::PassSearchFilter(Systems.Filter, *WorldEditorToolInternal::FriendlySystemName(Info.Name.ToString())))
                     {
                         Rows.Emplace(&Info, nullptr);
                     }
@@ -4123,10 +4036,10 @@ namespace Lumina
                         const float NameWidth = Math::Max(ImGui::GetContentRegionAvail().x - BadgeWidth, 1.0f);
                         const bool bIdle = Row.Entry != nullptr && !Row.Entry->bHasWork;
                         ImGui::PushStyleColor(ImGuiCol_Text, !Info.bEnabled ? EditorColors::TextMuted() : bIdle ? EditorColors::TextDim() : EditorColors::TextPrimary());
-                        if (ImGui::Selectable(*Friendly, SelectedSystem == Info.Name, ImGuiSelectableFlags_AllowOverlap,
+                        if (ImGui::Selectable(*Friendly, Systems.Selected == Info.Name, ImGuiSelectableFlags_AllowOverlap,
                             ImVec2(NameWidth, ImGui::GetFrameHeight())))
                         {
-                            SelectedSystem = SelectedSystem == Info.Name ? FName() : Info.Name;
+                            Systems.Selected = Systems.Selected == Info.Name ? FName() : Info.Name;
                         }
                         ImGui::PopStyleColor();
                         ImGuiX::TextTooltip("{}", Info.Name.ToString());
@@ -4148,15 +4061,15 @@ namespace Lumina
             if (!bAnyRow)
             {
                 ImGui::Spacing();
-                ImGui::TextColored(EditorColors::TextMuted(), "%s", CachedSystemInfos.IsEmpty() ? "This world has no systems." : "No systems match the search.");
+                ImGui::TextColored(EditorColors::TextMuted(), "%s", Systems.Infos.IsEmpty() ? "This world has no systems." : "No systems match the search.");
             }
         }
         ImGui::EndChild();
 
         if (bToggled)
         {
-            World->GetAllSystems(CachedSystemInfos);
-            CachedSystemsTime = Now;
+            World->GetAllSystems(Systems.Infos);
+            Systems.GatheredAt = Now;
         }
 
         if (Selected != nullptr)
@@ -4614,13 +4527,7 @@ namespace Lumina
 
         const FTransform Target = World->GetEntityTransform(Entity);
 
-        // Orbit derives the camera from yaw/pitch/distance, so it would overwrite an aligned placement.
-        SetCameraMode(EEditorCameraMode::Free);
-
-        FEditorCameraState& State = GetCameraState();
-        State.FocusFreePosition = Target.GetLocation();
-        State.FocusFreeRotation = Target.GetRotation();
-        State.bFocusInterp      = true;
+        EditorCamera.FlyTo(Target.GetLocation(), Target.GetRotation());
     }
 
     void FWorldEditorTool::DropSelectionToFloor()
@@ -4782,12 +4689,11 @@ namespace Lumina
         }
 
         CopiedTransform = World->GetEntityTransform(Entity);
-        bHasCopiedTransform = true;
     }
 
     void FWorldEditorTool::PasteTransformToSelection()
     {
-        if (World == nullptr || World->IsSimulating() || !bHasCopiedTransform)
+        if (World == nullptr || World->IsSimulating() || !CopiedTransform.IsSet())
         {
             return;
         }
@@ -4814,7 +4720,7 @@ namespace Lumina
 
         for (ECS::FEntity Entity : Targets)
         {
-            World->SetEntityTransform(Entity, CopiedTransform);
+            World->SetEntityTransform(Entity, *CopiedTransform);
         }
 
         EndTransaction("Paste Transform");
@@ -4834,32 +4740,14 @@ namespace Lumina
         }
 
         CameraBookmarks[Slot] = World->GetEntityTransform(EditorEntity);
-        bCameraBookmarkSet[Slot] = true;
     }
 
     void FWorldEditorTool::RecallCameraBookmark(int32 Slot)
     {
-        if (Slot < 0 || Slot >= NumCameraBookmarks || !bCameraBookmarkSet[Slot] || World == nullptr)
+        if (Slot >= 0 && Slot < NumCameraBookmarks && CameraBookmarks[Slot].IsSet())
         {
-            return;
+            EditorCamera.JumpTo(CameraBookmarks[Slot]->GetLocation(), CameraBookmarks[Slot]->GetRotation());
         }
-
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-        if (!Registry.IsValid(EditorEntity))
-        {
-            return;
-        }
-
-        // Restore to free-cam; orbit re-derives from the saved pose on next input.
-        if (CameraState.Mode != EEditorCameraMode::Free)
-        {
-            SetCameraMode(EEditorCameraMode::Free);
-        }
-
-        STransformComponent& Transform = Registry.Get<STransformComponent>(EditorEntity);
-        Transform.SetLocation(CameraBookmarks[Slot].GetLocation());
-        Transform.SetRotation(CameraBookmarks[Slot].GetRotation());
-        Transform.SetScale(CameraBookmarks[Slot].GetScale());
     }
 
     void FWorldEditorTool::DrawCursorWorldPositionOverlay(ImVec2 ViewportOrigin, ImVec2 ViewportSize, const SCameraComponent& Camera)
@@ -5156,7 +5044,7 @@ namespace Lumina
 
     void FWorldEditorTool::SetPlayNetwork(int32 NumPlayers, ENetMode NetMode)
     {
-        PlaySettings.NumPlayers = Math::Clamp(NumPlayers, 1, MaxPlayers);
-        PlaySettings.NetMode    = NetMode;
+        Play.Settings.NumPlayers = Math::Clamp(NumPlayers, 1, MaxPlayers);
+        Play.Settings.NetMode    = NetMode;
     }
 }

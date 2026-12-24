@@ -62,40 +62,6 @@ namespace Lumina::EditorToolInternal
     TConsoleVar<float> CVarSkeletonJointDist("Editor.Debug.SkeletonJointDist", 20.0f, "Max camera distance (meters) at which joint spheres and axes are drawn.");
     TConsoleVar<float> CVarSkeletonShapeDist("Editor.Debug.SkeletonShapeDist", 75.0f, "Max camera distance (meters) at which bones keep their octahedral shape instead of collapsing to a line.");
 
-    // Range the mouse wheel moves the free camera's speed scale through while RMB is held, shared with its viewport indicator.
-    constexpr float MinSpeedScale = 0.2f;
-    constexpr float MaxSpeedScale = 100.0f;
-
-    constexpr float ViewGizmoMargin = 12.0f;
-
-    // Each inversion setting as the sign its mouse axis is scaled by.
-    struct FCameraAxisSigns
-    {
-        float PanX;
-        float PanY;
-    };
-
-    FCameraAxisSigns CameraAxisSigns(const CViewportCameraSettings& Settings)
-    {
-        return {
-            .PanX       = Settings.bInvertPanX ? -1.0f : 1.0f,
-            .PanY       = Settings.bInvertPanY ? 1.0f : -1.0f,
-        };
-    }
-
-    // Shared by every way of orbiting, so they all turn the view alike.
-    FVector2 OrbitDegreesPerPixel(const CViewportCameraSettings& Settings)
-    {
-        return FVector2(Settings.bInvertOrbitX ? -1.0f : 1.0f, Settings.bInvertOrbitY ? -1.0f : 1.0f) * Settings.OrbitSensitivity;
-    }
-
-    // A fly key held with the right button is camera intent, so the look arms without waiting for the pointer to travel.
-    bool IsAnyFlyKeyDown()
-    {
-        constexpr ImGuiKey FlyKeys[] = { ImGuiKey_W, ImGuiKey_A, ImGuiKey_S, ImGuiKey_D, ImGuiKey_Q, ImGuiKey_E };
-        return Algo::AnyOf(FlyKeys, [](ImGuiKey Key) { return ImGui::IsKeyDown(Key); });
-    }
-
     // How far along Normal a mesh's origin sits when its bounds just touch a surface facing Normal.
     float RestingOffset(const SAABB& Bounds, const FVector3& Normal)
     {
@@ -278,11 +244,7 @@ namespace Lumina
         ToolWindows.Reset();
 
         // A tool closed mid look would otherwise leave the cursor captured with nothing left to release it.
-        if (CameraState.bWasLooking)
-        {
-            EndEditorLookCapture();
-            CameraState.bWasLooking = false;
-        }
+        EditorCamera.ReleaseMouse(InputViewport.get());
 
         if (InputViewport)
         {
@@ -309,7 +271,13 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
         LUMINA_PROFILE_TAG(*GetToolName());
         
-        TickEditorCamera(UpdateContext.GetDeltaTime());
+        EditorCamera.Tick(UpdateContext.GetDeltaTime(),
+        {
+            .Viewport            = InputViewport.get(),
+            .bFocused            = ViewportPanel.bFocused,
+            .bHovered            = ViewportPanel.bHovered,
+            .bViewGizmoOwnsMouse = ViewGizmo.OwnsMouse(),
+        });
         TickEditorActions();
 
         // Mirrors DrawWorldGrid timing, so every tool calling the base Update gets skeletons free.
@@ -542,7 +510,7 @@ namespace Lumina
         };
 
         // Fired first, and a fired key is locked for the frame, so the tool's own binding on it stays quiet.
-        if (bViewportHovered && !CameraState.bWasLooking)
+        if (ViewportPanel.bHovered && !EditorCamera.HasMouse())
         {
             if (const TVector<FEditorAction>* ModeActions = GetModeActions())
             {
@@ -581,7 +549,7 @@ namespace Lumina
 
     ImGuiID FEditorTool::CalculateDockspaceID() const
     {
-        uint32 DockspaceID = CurrLocationID;
+        uint32 DockspaceID = Docking.LocationID;
         char const* const EditorToolTypeName = GetUniqueTypeName();
         DockspaceID = ImHashData(EditorToolTypeName, strlen(EditorToolTypeName), DockspaceID);
         return DockspaceID;
@@ -784,129 +752,17 @@ namespace Lumina
         ImGui::Dummy(ImVec2(0, 0));
     }
 
-    void FEditorTool::DrawSpeedScaleIndicator(const ImVec2& TopRight, float Width, float Alpha)
+    bool FEditorTool::ShowsCameraControls() const
     {
-        const float UIScale = ImGuiX::GetUIScale();
-
-        // One text line tall: a speedometer icon, then the bar filling the Width.
-        const float RowHeight = SpeedScaleIndicatorHeight();
-        const float IconGap   = 4.0f * UIScale;
-
-        // Styled like the mesh editor's "Of source" LOD bars: half a text line tall, a faint track and a blue fill sharing its rect.
-        const float BarHeight = ImGui::GetTextLineHeight() * 0.5f;
-        const float Rounding  = 3.0f;
-        const ImU32 TrackColor = EditorColors::ScaleAlpha(IM_COL32(255, 255, 255, 18), Alpha);
-        const ImU32 FillColor  = EditorColors::ScaleAlpha(IM_COL32(110, 170, 240, 200), Alpha);
-        const ImU32 IconColor  = EditorColors::ScaleAlpha(FViewGizmo::kIconColor, Alpha);
-
-        const ImVec2 RowMin(TopRight.x - Width, TopRight.y);
-        const ImVec2 RowMax(TopRight.x, TopRight.y + RowHeight);
-
-        // Log scaled, since each wheel notch grows the scale faster the higher it is; linear, the default 1.0 would read as empty.
-        const float MinScale = EditorToolInternal::MinSpeedScale;
-        const float MaxScale = EditorToolInternal::MaxSpeedScale;
-        const float Clamped  = Math::Clamp(CameraState.SpeedScale, MinScale, MaxScale);
-        const float Fraction = std::log(Clamped / MinScale) / std::log(MaxScale / MinScale);
-
-        ImDrawList* DrawList = ImGui::GetWindowDrawList();
-
-        // A white speedometer icon.
-        const ImVec2 CellMin(RowMin.x, RowMin.y);
-        const ImVec2 CellMax(RowMin.x + RowHeight, RowMax.y);
-        DrawList->AddText(ImGuiX::CenteredIconPos(LE_ICON_SPLEDOMETER, CellMin, CellMax), IconColor, LE_ICON_SPLEDOMETER);
-
-        const float X = CellMax.x + IconGap;
-
-        const float BarWidth = Math::Max(RowMax.x - X, RowHeight);
-        const ImVec2 BarMin(X, RowMin.y + (RowHeight - BarHeight) * 0.5f);
-        const ImVec2 BarMax(X + BarWidth, BarMin.y + BarHeight);
-
-        DrawList->AddRectFilled(BarMin, BarMax, TrackColor, Rounding);
-        if (Fraction > 0.0f)
-        {
-            DrawList->AddRectFilled(BarMin, ImVec2(BarMin.x + BarWidth * Fraction, BarMax.y), FillColor, Rounding);
-        }
-
-        if (Alpha > 0.5f && bViewportHovered && ImGui::IsMouseHoveringRect(RowMin, RowMax, false))
-        {
-            ImGui::SetTooltip("Speed scale (controlled by mousewheel during RMB)");
-        }
-    }
-
-    void FEditorTool::DrawSpeedScaleOverlay(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
-    {
-        // Only free mode flies, so only it has a speed scale; shown wherever the view gizmo would be.
-        const bool bHasEditorCamera = ShouldDrawViewGizmo() && HasEditorCameraControl()
-            && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity);
-        if (!bHasEditorCamera || CameraState.Mode != EEditorCameraMode::Free)
-        {
-            return;
-        }
-
-        // Watching the value rather than the wheel code catches every way the scale can change.
-        constexpr double HoldSeconds    = 1.5;
-        constexpr float  FadeInSeconds  = 0.1f;
-        constexpr float  FadeOutSeconds = 1.0f;
-
-        const double Now = ImGui::GetTime();
-        if (LastSeenSpeedScale >= 0.0f && CameraState.SpeedScale != LastSeenSpeedScale)
-        {
-            LastSpeedScaleChangeTime = Now;
-        }
-        LastSeenSpeedScale = CameraState.SpeedScale;
-
-        // Stepped from the current alpha, so a change mid-fade climbs back from there instead of popping.
-        const float DeltaTime = ImGui::GetIO().DeltaTime;
-        if (Now - LastSpeedScaleChangeTime < HoldSeconds)
-        {
-            SpeedScaleOverlayAlpha = Math::Min(SpeedScaleOverlayAlpha + DeltaTime / FadeInSeconds, 1.0f);
-        }
-        else
-        {
-            SpeedScaleOverlayAlpha = Math::Max(SpeedScaleOverlayAlpha - DeltaTime / FadeOutSeconds, 0.0f);
-        }
-
-        if (SpeedScaleOverlayAlpha <= 0.0f)
-        {
-            return;
-        }
-
-        const float UIScale = ImGuiX::GetUIScale();
-        const float Width   = 88.0f * UIScale;
-        const float Gap     = 8.0f * UIScale;
-        const float RowHeight = SpeedScaleIndicatorHeight();
-
-        // Level with the toolbar's middle; with no toolbar in the viewport (asset tools), where its row would be.
-        const bool  bHasToolbar = ViewportToolbarBottom > ViewportToolbarTop;
-        const float CenterY = bHasToolbar
-            ? (ViewportToolbarTop + ViewportToolbarBottom) * 0.5f
-            : ViewportOrigin.y + 28.0f * UIScale;
-
-        // Centered, but nudged right of a toolbar wide enough to reach the middle.
-        float Left = ViewportOrigin.x + (ViewportSize.x - Width) * 0.5f;
-        if (bHasToolbar)
-        {
-            Left = Math::Max(Left, ViewportToolbarRight + Gap);
-        }
-
-        // Too narrow to fit beside the toolbar and clear of the view gizmo in the top-right.
-        const float GizmoLeft = ViewportOrigin.x + ViewportSize.x - FViewGizmo::GetSize().x - 2.0f * EditorToolInternal::ViewGizmoMargin * UIScale;
-        if (Left + Width > GizmoLeft - Gap || CenterY + RowHeight * 0.5f > ViewportOrigin.y + ViewportSize.y)
-        {
-            return;
-        }
-
-        DrawSpeedScaleIndicator(ImVec2(Left + Width, CenterY - RowHeight * 0.5f), Width, SpeedScaleOverlayAlpha);
+        return ShouldDrawViewGizmo() && HasEditorCameraControl() && World->IsValidEntity(EditorEntity)
+            && World->HasComponent<STransformComponent>(EditorEntity);
     }
 
     void FEditorTool::DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize)
     {
-        const bool bHasEditorCamera = ShouldDrawViewGizmo() && HasEditorCameraControl()
-            && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity)
-            && World->HasComponent<STransformComponent>(EditorEntity);
-        const SCameraComponent* Lens = bHasEditorCamera ? FindViewCamera() : nullptr;
+        const SCameraComponent* Lens = ShowsCameraControls() ? FindViewCamera() : nullptr;
 
-        const float Margin = EditorToolInternal::ViewGizmoMargin * ImGuiX::GetUIScale();
+        const float Margin = FViewGizmo::kMargin * ImGuiX::GetUIScale();
         const ImVec2 Needed = FViewGizmo::GetSize() + ImVec2(Margin, Margin) * 2.0f;
         if (Lens == nullptr || ViewportSize.x < Needed.x || ViewportSize.y < Needed.y)
         {
@@ -914,51 +770,9 @@ namespace Lumina
             return;
         }
 
-        // Any other camera gesture takes over from a turn to an axis still under way.
-        if (CameraState.bWasLooking || CameraState.bFocusInterp)
-        {
-            ViewGizmo.StopSnap();
-        }
-
-        const bool bOrbitMode = CameraState.Mode == EEditorCameraMode::Orbit;
-        if (!bOrbitMode && !ViewGizmo.IsSteering())
-        {
-            const STransformComponent& Transform = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity);
-            CameraState.ViewGizmoOrbit = FOrbitView::FromCamera(Transform.GetLocation(), Transform.GetRotation(), GetFreePivotDistance());
-        }
-        FOrbitView& Camera = bOrbitMode ? CameraState.Orbit : CameraState.ViewGizmoOrbit;
-        const float DistanceBefore = Camera.Distance;
-
         FVisualizerView View;
         View.SetFromCamera(*Lens, ViewportOrigin, ViewportSize);
-        const FViewGizmo::FMouseScale PerPixel =
-        {
-            .OrbitDegrees = EditorToolInternal::OrbitDegreesPerPixel(*GetDefault<CViewportCameraSettings>()),
-            .PanDistance  = View.WorldPerPixelAt(View.CameraLocation + View.CameraForward * Camera.Distance),
-        };
-
-        bool bOrthographic = CameraState.bOrthographic;
-        const ImVec2 TopRight(ViewportOrigin.x + ViewportSize.x - Margin, ViewportOrigin.y + Margin);
-        const bool bSteering = ViewGizmo.Update(TopRight, PerPixel, Camera, bOrthographic);
-        if (bOrthographic != CameraState.bOrthographic)
-        {
-            SetEditorCameraOrthographic(bOrthographic);
-        }
-        if (!bSteering)
-        {
-            return;
-        }
-
-        CameraState.bFocusInterp = false;
-        CameraState.Velocity = FVector3(0.0f);
-
-        // Moving closer changes nothing under a parallel projection, so in free mode zooming narrows the view instead.
-        if (!bOrbitMode && CameraState.bOrthographic)
-        {
-            CameraState.OrthoFreeDistance = Math::Max(CameraState.OrthoFreeDistance * Camera.Distance / DistanceBefore, FOrbitView::kMinDistance);
-            Camera.Distance = DistanceBefore;
-        }
-        SetEditorCameraView(Camera);
+        EditorCamera.UpdateViewGizmo(ViewGizmo, ImVec2(ViewportOrigin.x + ViewportSize.x - Margin, ViewportOrigin.y + Margin), View);
     }
 
     void FEditorTool::GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize)
@@ -982,7 +796,7 @@ namespace Lumina
 
     void FEditorTool::UpdateViewportInput(const FUpdateContext& UpdateContext)
     {
-        if ((bViewportFocused || bViewportHovered) && ImGui::IsKeyPressed(ImGuiKey_F11, false))
+        if ((ViewportPanel.bFocused || ViewportPanel.bHovered) && ImGui::IsKeyPressed(ImGuiKey_F11, false))
         {
             ToggleViewportFullscreen();
         }
@@ -990,6 +804,8 @@ namespace Lumina
         ImVec2 CursorScreenPos;
         ImVec2 ViewportSize;
         GetViewportImageRect(CursorScreenPos, ViewportSize);
+        ViewportPanel.Min  = CursorScreenPos;
+        ViewportPanel.Size = ViewportSize;
 
         const float AspectRatio = (ViewportSize.x / ViewportSize.y);
         float t = (ViewportSize.x - 500) / (1200 - 500);
@@ -1006,10 +822,10 @@ namespace Lumina
                 CameraComponent->SetFOV(NewFOV);
             }
 
-            if (CameraState.bOrthographic && HasEditorCameraControl())
+            if (EditorCamera.IsOrthographic() && HasEditorCameraControl())
             {
                 // Match the world-space span perspective covered at the pivot, so toggling holds framing.
-                const float Span = 2.0f * GetEditorViewDistance() * std::tan(Math::Radians(NewFOV) * 0.5f);
+                const float Span = 2.0f * EditorCamera.GetViewDistance() * std::tan(Math::Radians(NewFOV) * 0.5f);
                 CameraComponent->SetOrthographic(Span * AspectRatio);
             }
             else if (HasEditorCameraControl() && CameraComponent->IsOrthographic())
@@ -1019,18 +835,18 @@ namespace Lumina
         }
 
         // A captured cursor hovers nothing, so a left click mid-gesture would drop focus unless a popup or modal took it.
-        if (CameraState.bWasLooking && !bViewportFocused && !ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow))
+        if (EditorCamera.HasMouse() && !ViewportPanel.bFocused && !ImGui::IsWindowFocused(ImGuiFocusedFlags_AnyWindow))
         {
             ImGui::SetWindowFocus();
-            bViewportFocused = true;
+            ViewportPanel.bFocused = true;
         }
 
-        if (bViewportHovered)
+        if (ViewportPanel.bHovered)
         {
             if (ImGui::IsMouseClicked(ImGuiMouseButton_Left) || ImGui::IsMouseClicked(ImGuiMouseButton_Right) || ImGui::IsMouseClicked(ImGuiMouseButton_Middle))
             {
                 ImGui::SetWindowFocus();
-                bViewportFocused = true;
+                ViewportPanel.bFocused = true;
             }
         }
 
@@ -1046,10 +862,6 @@ namespace Lumina
         const ImVec2 PanelMin(CursorScreenPos.x - WindowOrigin.x, CursorScreenPos.y - WindowOrigin.y);
         const ImVec2 PanelMax(PanelMin.x + ViewportSize.x, PanelMin.y + ViewportSize.y);
         InputViewport->SetWindowRect(int(PanelMin.x), int(PanelMin.y), int(PanelMax.x), int(PanelMax.y));
-
-        // Kept in SCREEN space, so a drop handler can convert a mouse position without knowing the window.
-        ViewportScreenMin  = CursorScreenPos;
-        ViewportScreenSize = ViewportSize;
 
         uint32 RTW = uint32(Math::Max(ViewportSize.x, 1.0f));
         uint32 RTH = uint32(Math::Max(ViewportSize.y, 1.0f));
@@ -1077,7 +889,118 @@ namespace Lumina
                 : FUIntVector2(uint32(Math::Max(ViewportSize.x, 1.0f)), uint32(Math::Max(ViewportSize.y, 1.0f))));
         }
 
-        FInputViewportRegistry::Get().UpdateViewportFocus(InputViewport.get(), bViewportHovered, bViewportFocused);
+        FInputViewportRegistry::Get().UpdateViewportFocus(InputViewport.get(), ViewportPanel.bHovered, ViewportPanel.bFocused);
+    }
+
+    void FEditorTool::DrawMainView(const FUpdateContext& UpdateContext)
+    {
+        // Null once ReclaimIdleRenderer has freed it out from under a still-drawn tool.
+        IRenderScene* SceneRenderer = GetWorld()->GetRenderer();
+
+        ImTextureRef ViewportTexture = ImGuiX::ToImTextureRef(RHI::kInvalidHeapSlot);
+        if (SceneRenderer != nullptr)
+        {
+            // ImGui works in physical pixels here, so the content region is already the right unit.
+            ImVec2 ViewportMin;
+            ImVec2 ViewportAvail;
+            GetViewportImageRect(ViewportMin, ViewportAvail);
+            uint32 RecordingWidth = 0;
+            uint32 RecordingHeight = 0;
+            const bool bRecording = MovieCapture::GetRecordingSize(SceneRenderer, RecordingWidth, RecordingHeight);
+            const FUIntVector2 Wanted = bRecording ? FUIntVector2(RecordingWidth, RecordingHeight) : FUIntVector2((uint32)ViewportAvail.x, (uint32)ViewportAvail.y);
+
+            // Each new size is a full set of images, so a drag keeps the old ones stretched and asks once the button comes up.
+            if (bRecording || ViewportPanel.RenderSize == FUIntVector2(0u) || !ImGui::IsMouseDown(ImGuiMouseButton_Left))
+            {
+                ViewportPanel.RenderSize = Wanted;
+            }
+            SceneRenderer->SetPrimaryViewSize(ViewportPanel.RenderSize);
+
+            ViewportTexture = ImGuiX::ToImTextureRef(SceneRenderer->GetDisplayResourceID());
+        }
+
+        ViewportPanel.bFocused = ImGui::IsWindowFocused();
+        ViewportPanel.bHovered = ImGui::IsWindowHovered();
+        UpdateViewportInput(UpdateContext);
+        DrawViewport(UpdateContext, ViewportTexture);
+    }
+
+    void FEditorTool::DrawViewportPanel(const FUpdateContext& UpdateContext)
+    {
+        ViewportPanel.bPaneHovered = false;
+        ViewportPanel.bPaneLooking = false;
+
+        SViewportLayoutSettings* Layout = GetViewportLayout();
+        const int32 NumPanes = Layout != nullptr ? Math::Min(Layout->Panes.Num(), SViewportLayoutSettings::MaxPanes) : 0;
+        if (NumPanes == 0)
+        {
+            DrawMainView(UpdateContext);
+            return;
+        }
+
+        // The panes are child windows, which carry no dock node of their own to hide the tab bar on.
+        if (ImGuiDockNode* DockNode = ImGui::GetWindowDockNode())
+        {
+            DockNode->LocalFlags = ImGuiDockNodeFlags_NoDockingOverMe | ImGuiDockNodeFlags_NoTabBar;
+        }
+
+        constexpr ImGuiWindowFlags PaneFlags = ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoNavInputs;
+
+        const ImVec2 Origin = ImGui::GetCursorScreenPos();
+        const ImVec2 Avail  = ImGui::GetContentRegionAvail();
+        const bool   bRight = Layout->Dock == EViewportPaneDock::Right;
+        const float  Gap    = std::round(4.0f * ImGuiX::GetUIScale());
+        const float  Span   = Math::Max((bRight ? Avail.x : Avail.y) - Gap, 64.0f);
+        const float  Main   = std::floor(Math::Clamp(Layout->MainShare, 0.2f, 0.85f) * Span);
+
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+
+        ImGui::SetCursorScreenPos(Origin);
+        if (ImGui::BeginChild("##MainView", bRight ? ImVec2(Main, Avail.y) : ImVec2(Avail.x, Main), ImGuiChildFlags_None, PaneFlags))
+        {
+            DrawMainView(UpdateContext);
+        }
+        ImGui::EndChild();
+
+        const ImVec2 SplitMin = bRight ? ImVec2(Origin.x + Main, Origin.y) : ImVec2(Origin.x, Origin.y + Main);
+        const ImVec2 SplitSize = bRight ? ImVec2(Gap, Avail.y) : ImVec2(Avail.x, Gap);
+        ImGui::SetCursorScreenPos(SplitMin);
+        ImGui::InvisibleButton("##ViewSplit", SplitSize);
+        const bool bSplitHot = ImGui::IsItemHovered() || ImGui::IsItemActive();
+        if (bSplitHot)
+        {
+            ImGui::SetMouseCursor(bRight ? ImGuiMouseCursor_ResizeEW : ImGuiMouseCursor_ResizeNS);
+        }
+        if (ImGui::IsItemActive())
+        {
+            const float Along = bRight ? ImGui::GetMousePos().x - Origin.x : ImGui::GetMousePos().y - Origin.y;
+            Layout->MainShare = Math::Clamp(Along / Span, 0.2f, 0.85f);
+        }
+        if (ImGui::IsItemDeactivated())
+        {
+            OnViewportLayoutEdited();
+        }
+        ImGui::GetWindowDrawList()->AddRectFilled(SplitMin, ImVec2(SplitMin.x + SplitSize.x, SplitMin.y + SplitSize.y),
+            EditorColors::U32(bSplitHot ? EditorColors::Accent() : EditorColors::PanelBg()));
+
+        const ImVec2 PanesMin = bRight ? ImVec2(SplitMin.x + Gap, Origin.y) : ImVec2(Origin.x, SplitMin.y + Gap);
+        const ImVec2 PanesSize = bRight ? ImVec2(Avail.x - Main - Gap, Avail.y) : ImVec2(Avail.x, Avail.y - Main - Gap);
+        const float  Each = std::floor(((bRight ? PanesSize.y : PanesSize.x) - Gap * (float)(NumPanes - 1)) / (float)NumPanes);
+
+        for (int32 Index = 0; Index < NumPanes; ++Index)
+        {
+            const float Offset = (Each + Gap) * Index;
+            ImGui::SetCursorScreenPos(bRight ? ImVec2(PanesMin.x, PanesMin.y + Offset) : ImVec2(PanesMin.x + Offset, PanesMin.y));
+            ImGui::PushID(Index);
+            if (ImGui::BeginChild("##ViewPane", bRight ? ImVec2(PanesSize.x, Each) : ImVec2(Each, PanesSize.y), ImGuiChildFlags_None, PaneFlags))
+            {
+                DrawViewportPane(UpdateContext, Index);
+            }
+            ImGui::EndChild();
+            ImGui::PopID();
+        }
+
+        ImGui::PopStyleVar();
     }
 
     void FEditorTool::DrawViewport(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture)
@@ -1147,18 +1070,20 @@ namespace Lumina
 
         ImGui::Dummy(ImStyle.ItemSpacing);
         ImGui::SetCursorPos(Origin + ImStyle.ItemSpacing);
-        ViewportToolbarBottom = WindowPosition.y;
-        ViewportToolbarTop    = WindowPosition.y;
-        ViewportToolbarRight  = WindowPosition.x;
+        ViewportPanel.ToolbarMin = WindowPosition;
+        ViewportPanel.ToolbarMax = WindowPosition;
         DrawViewportToolbar(UpdateContext);
 
         // After the toolbar, so it can line up with the row the toolbar just measured.
-        DrawSpeedScaleOverlay(WindowPosition, ViewportSize);
+        if (ShowsCameraControls() && !EditorCamera.IsOrbiting())
+        {
+            SpeedScaleOverlay.Draw(EditorCamera, ViewportPanel);
+        }
 
         // The scene measures its corner text in its own pixels rather than the panel's.
         if (Scene != nullptr && ViewportSize.y > 0.0f)
         {
-            const float ToolbarBottom = Math::Max(ViewportToolbarBottom - WindowPosition.y, 0.0f);
+            const float ToolbarBottom = Math::Max(ViewportPanel.ToolbarMax.y - WindowPosition.y, 0.0f);
             Scene->SetDebugTextTopInset(ToolbarBottom * (float)Scene->GetRenderExtent().y / ViewportSize.y);
         }
 
@@ -1171,7 +1096,7 @@ namespace Lumina
         }
 
         // Not while ejected, since the editor owns the camera and a click is a selection.
-        if (World != nullptr && World->IsGameWorld() && !HasEditorCameraControl() && bViewportHovered
+        if (World != nullptr && World->IsGameWorld() && !HasEditorCameraControl() && ViewportPanel.bHovered
             && ImGui::IsMouseClicked(ImGuiMouseButton_Left)
             && !ImGui::IsAnyItemHovered())
         {
@@ -1214,15 +1139,14 @@ namespace Lumina
         ImGui::PushStyleVar(ImGuiStyleVar_FrameRounding, 6.0f);
 
         // ImGui keys windows globally by name, so a shared literal made every tool share one bar.
-        const FFixedString WindowName = GetToolWindowName("##ViewportToolbar", CurrDockspaceID);
+        const FFixedString WindowName = GetToolWindowName("##ViewportToolbar", Docking.DockspaceID);
         return ImGui::Begin(*WindowName, nullptr, WindowFlags);
     }
 
     void FEditorTool::EndViewportToolbarWindow()
     {
-        ViewportToolbarTop    = ImGui::GetWindowPos().y;
-        ViewportToolbarBottom = ImGui::GetWindowPos().y + ImGui::GetWindowSize().y;
-        ViewportToolbarRight  = ImGui::GetWindowPos().x + ImGui::GetWindowSize().x;
+        ViewportPanel.ToolbarMin = ImGui::GetWindowPos();
+        ViewportPanel.ToolbarMax = ImGui::GetWindowPos() + ImGui::GetWindowSize();
         ImGui::End();
         ImGui::PopStyleVar(4);
     }
@@ -1254,29 +1178,29 @@ namespace Lumina
 
         if (ImGui::BeginMenu("Components"))
         {
-            ImGui::Checkbox("Show All", &bShowComponentVisualizers);
-            ImGui::BeginDisabled(!bShowComponentVisualizers);
+            ImGui::Checkbox("Show All", &Visualizers.bVisible);
+            ImGui::BeginDisabled(!Visualizers.bVisible);
 
-            ImGui::Checkbox("Interactive Handles", &bVisualizerHandlesEnabled);
+            ImGui::Checkbox("Interactive Handles", &Visualizers.bHandles);
             ImGui::SetItemTooltip("Face, radius and cone handles you can drag in the viewport.");
 
-            ImGui::Checkbox("Show All in Hierarchy", &bShowHierarchyVisualizers);
+            ImGui::Checkbox("Show All in Hierarchy", &Visualizers.bWholeHierarchy);
             ImGui::SetItemTooltip("Draws every visualizer in the selected entity's tree, from its root down, not only the selection.");
             ImGui::Separator();
 
             for (CComponentVisualizer* Visualizer : CComponentVisualizer::GetVisualizers())
             {
                 CStruct* Struct = Visualizer->GetSupportedComponentType();
-                bool bVisible = !HiddenVisualizerTypes.Contains(Struct);
+                bool bVisible = !Visualizers.HiddenTypes.Contains(Struct);
                 if (ImGui::Checkbox(*Struct->MakeDisplayName(), &bVisible))
                 {
                     if (bVisible)
                     {
-                        HiddenVisualizerTypes.Remove(Struct);
+                        Visualizers.HiddenTypes.Remove(Struct);
                     }
                     else
                     {
-                        HiddenVisualizerTypes.Add(Struct);
+                        Visualizers.HiddenTypes.Add(Struct);
                     }
                 }
             }
@@ -1576,504 +1500,11 @@ namespace Lumina
 
     void FEditorTool::FocusViewportToEntity(ECS::FEntity Entity)
     {
-        if (!HasEditorCameraControl())
+        if (HasEditorCameraControl() && World->IsValidEntity(Entity) && World->HasComponent<STransformComponent>(Entity))
         {
-            return;
+            // Resolved to world space, since a local one would mis-frame any entity parented under another.
+            EditorCamera.FocusOn(World->GetEntityTransform(Entity).GetLocation());
         }
-
-        if (!World->IsValidEntity(Entity) || !World->HasComponent<STransformComponent>(Entity)
-            || !World->IsValidEntity(EditorEntity) || !World->HasComponent<STransformComponent>(EditorEntity))
-        {
-            return;
-        }
-
-        const STransformComponent& EditorTransform = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity);
-
-        // Resolve to world space, local would mis-frame any entity parented under another.
-        const FVector3 EntityWorldLocation = World->GetEntityTransform(Entity).GetLocation();
-        const float FocusDistance = (CameraState.Mode == EEditorCameraMode::Orbit) ? CameraState.Orbit.Distance : 10.0f;
-
-        // So a later Alt and left tumble picks a pivot at the distance the user last framed something at.
-        CameraState.LastFocusPoint     = EntityWorldLocation;
-        CameraState.bHasLastFocusPoint = true;
-
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            // TickEditorCamera lerps the orbit target here, and the anchor snaps for a later ResetOrbitPan.
-            CameraState.OrbitAnchor      = EntityWorldLocation;
-            CameraState.FocusOrbitTarget = EntityWorldLocation;
-            CameraState.FocusOrbitDistance = FocusDistance;
-            CameraState.bFocusInterp     = true;
-            return;
-        }
-
-        FOrbitView Focused = FOrbitView::FromCamera(EditorTransform.GetLocation(), EditorTransform.GetRotation(), FocusDistance);
-        Focused.Target = EntityWorldLocation;
-        CameraState.FocusFreePosition = Focused.GetLocation();
-        CameraState.FocusFreeRotation = Focused.GetRotation();
-        CameraState.bFocusInterp      = true;
-    }
-
-    void FEditorTool::SetCameraMode(EEditorCameraMode Mode)
-    {
-        if (CameraState.Mode == Mode)
-        {
-            return;
-        }
-
-        // Taken from where the camera is, so the first frame doesn't snap.
-        if (Mode == EEditorCameraMode::Orbit && HasWorld() && EditorEntity != ECS::NullEntity
-            && World->IsValidEntity(EditorEntity))
-        {
-            const STransformComponent& Transform = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity);
-            CameraState.Orbit = FOrbitView::Around(CameraState.Orbit.Target, Transform.GetLocation(), Transform.GetRotation());
-        }
-
-        CameraState.Mode = Mode;
-        CameraState.Velocity = FVector3(0.0f);
-
-        // Apply immediately so the first render after SetupWorldForTool isn't at the default origin.
-        if (Mode == EEditorCameraMode::Orbit)
-        {
-            ApplyOrbitTransform();
-        }
-    }
-
-    void FEditorTool::SetEditorCameraOrthographic(bool bOrthographic)
-    {
-        // Seeded before the flag flips, so ortho framing picks up where perspective left off.
-        if (bOrthographic && !CameraState.bOrthographic && CameraState.Mode == EEditorCameraMode::Free)
-        {
-            CameraState.OrthoFreeDistance = GetEditorViewDistance();
-        }
-
-        CameraState.bOrthographic = bOrthographic;
-
-        // UpdateViewportInput rebuilds the projection per frame, so a non-drawing tool keeps a stale one.
-        if (!bOrthographic && HasEditorCameraControl())
-        {
-            if (SCameraComponent* Camera = World->GetCamera()->GetActiveCamera())
-            {
-                Camera->SetPerspectiveProjection();
-            }
-        }
-    }
-
-    float FEditorTool::GetEditorViewDistance() const
-    {
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            return Math::Max(CameraState.Orbit.Distance, 0.05f);
-        }
-
-        if (CameraState.bOrthographic)
-        {
-            return Math::Max(CameraState.OrthoFreeDistance, 0.05f);
-        }
-
-        return GetFreePivotDistance();
-    }
-
-    float FEditorTool::GetFreePivotDistance() const
-    {
-        // Free mode has no focal point, so borrow the last focus distance or fall back to ten.
-        if (CameraState.bHasLastFocusPoint && World != nullptr
-            && EditorEntity != ECS::NullEntity && World->IsValidEntity(EditorEntity)
-            && World->HasComponent<STransformComponent>(EditorEntity))
-        {
-            const FVector3 Location = World->GetComponent<ECS::Read<STransformComponent>>(EditorEntity).GetLocation();
-            const float Distance = Math::Distance(Location, CameraState.LastFocusPoint);
-            if (Distance > 0.1f)
-            {
-                return Distance;
-            }
-        }
-
-        return 10.0f;
-    }
-
-    void FEditorTool::SetOrbitTarget(const FVector3& Target, float Distance)
-    {
-        CameraState.Orbit.Target = Target;
-        CameraState.OrbitAnchor = Target;
-        if (Distance > 0.0f)
-        {
-            CameraState.Orbit.Distance = Distance;
-        }
-
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            ApplyOrbitTransform();
-        }
-    }
-
-    void FEditorTool::ResetOrbitPan()
-    {
-        CameraState.Orbit.Target = CameraState.OrbitAnchor;
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            ApplyOrbitTransform();
-        }
-    }
-
-    void FEditorTool::MoveEditorCameraBy(const FVector3& Delta)
-    {
-        if (!HasWorld() || EditorEntity == ECS::NullEntity || !World->IsValidEntity(EditorEntity))
-        {
-            return;
-        }
-
-        CameraState.bFocusInterp = false;
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            // The anchor rides along too, so Reset Pan returns to the dragged object rather than where the drag began.
-            CameraState.Orbit.Target += Delta;
-            CameraState.OrbitAnchor += Delta;
-            ApplyOrbitTransform();
-            return;
-        }
-
-        STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-        Transform.SetLocation(Transform.GetLocation() + Delta);
-    }
-
-    void FEditorTool::ApplyOrbitTransform()
-    {
-        if (!HasWorld() || EditorEntity == ECS::NullEntity)
-        {
-            return;
-        }
-        if (!World->IsValidEntity(EditorEntity))
-        {
-            return;
-        }
-
-        SetEditorCameraView(CameraState.Orbit);
-    }
-
-    void FEditorTool::SetEditorCameraView(const FOrbitView& View)
-    {
-        STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-        Transform.SetLocation(View.GetLocation());
-        Transform.SetRotation(View.GetRotation());
-    }
-
-    void FEditorTool::DrawCameraModeSelector(float ItemWidth)
-    {
-        const char* Label = (CameraState.Mode == EEditorCameraMode::Orbit) ? "Orbit" : "Free";
-        ImGui::PushItemWidth(ItemWidth);
-        if (ImGui::BeginCombo("##CameraMode", Label, ImGuiComboFlags_HeightLarge))
-        {
-            if (ImGui::Selectable("Free", CameraState.Mode == EEditorCameraMode::Free))
-            {
-                SetCameraMode(EEditorCameraMode::Free);
-            }
-            if (ImGui::Selectable("Orbit", CameraState.Mode == EEditorCameraMode::Orbit))
-            {
-                SetCameraMode(EEditorCameraMode::Orbit);
-            }
-            ImGui::EndCombo();
-        }
-        ImGui::PopItemWidth();
-
-        // Only meaningful in orbit mode once a middle drag has moved the target off its anchor.
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            const bool bPanned = Math::Distance(CameraState.Orbit.Target, CameraState.OrbitAnchor) > 1e-4f;
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!bPanned);
-            if (ImGui::Button(LE_ICON_HOME "##ResetPan"))
-            {
-                ResetOrbitPan();
-            }
-            ImGui::EndDisabled();
-            if (ImGui::IsItemHovered(ImGuiHoveredFlags_DelayShort))
-            {
-                ImGui::SetTooltip("Reset Pan (return to anchor)");
-            }
-        }
-    }
-
-    void FEditorTool::TickEditorCamera(double DeltaTime)
-    {
-        // Cleared first, so a tool that early-outs never leaves the gesture flag latched for later readers.
-        CameraState.bLeftDragGesture = false;
-
-        if (!HasWorld() || EditorEntity == ECS::NullEntity || !World->IsValidEntity(EditorEntity) || InputViewport == nullptr)
-        {
-            return;
-        }
-
-        const bool bAllowInput = bViewportFocused && !ImGui::GetIO().WantTextInput;
-        const FInputContext& Raw = FInputViewportRegistry::Get().GetRawInput();
-        const CViewportCameraSettings& Settings = *GetDefault<CViewportCameraSettings>();
-
-        const FCameraGestures Gestures = ResolveCameraGestures(Raw, Settings, bAllowInput);
-
-        STransformComponent& Transform = World->GetComponent<STransformComponent>(EditorEntity);
-        TickCameraFocusInterp(Transform, Gestures, DeltaTime);
-
-        // Fly look turns by plain yaw and pitch, the one motion the renderer can run ahead with.
-        const bool bFlyLook = CameraState.Mode == EEditorCameraMode::Free && Gestures.bLook && !CameraState.bFocusInterp;
-        World->GetComponent<SCameraComponent>(EditorEntity).MouseLookDegreesPerCount = bFlyLook ? Settings.LookSensitivity : 0.0f;
-
-        if (CameraState.Mode == EEditorCameraMode::Orbit)
-        {
-            TickOrbitCamera(Transform, Gestures, Raw, Settings, bAllowInput);
-        }
-        else if (bAllowInput && !CameraState.bFocusInterp)
-        {
-            TickFreeCamera(Transform, Gestures, Raw, Settings, DeltaTime);
-        }
-    }
-
-    FEditorTool::FCameraGestures FEditorTool::ResolveCameraGestures(const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput)
-    {
-        FCameraGestures Gestures;
-
-        // The wheel needs a stricter gate than the buttons, counting once a capture is underway or on its first held frame.
-        const bool bWheelOverViewport = bViewportHovered || CameraState.bWasLooking || Raw.IsMouseButtonDown(EMouseKey::ButtonRight);
-        Gestures.WheelDelta = (bAllowInput && bWheelOverViewport) ? Raw.GetMouseZ() : 0.0;
-
-        // Alt is read from ImGui like the other keyboard state, while the mouse comes from the raw context.
-        const bool bAltDown    = ImGui::GetIO().KeyAlt;
-        const bool bLeftDown   = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonLeft);
-        const bool bRightDown  = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonRight);
-        const bool bMiddleDown = bAllowInput && Raw.IsMouseButtonDown(EMouseKey::ButtonMiddle);
-
-        // Latched out until release, so adding Alt mid-gizmo-drag cannot also start a camera gesture.
-        if (bLeftDown && !CameraState.bLeftMouseDownPrev)
-        {
-            CameraState.bLeftGestureBlocked = (!bAltDown && !bRightDown) || (bAltDown && (CameraState.bGizmoHovered || ViewGizmo.OwnsMouse()));
-        }
-        else if (!bLeftDown)
-        {
-            CameraState.bLeftGestureBlocked = false;
-        }
-        CameraState.bLeftMouseDownPrev = bLeftDown;
-
-        // Pixels accumulate rather than measuring from the press point, so a slow drift still arms.
-        if (!bRightDown)
-        {
-            CameraState.bRightLookArmed = false;
-            CameraState.RightLookTravel = 0.0f;
-        }
-        else if (!CameraState.bRightLookArmed)
-        {
-            CameraState.RightLookTravel += static_cast<float>(Math::Abs(Raw.GetMouseDeltaX()) + Math::Abs(Raw.GetMouseDeltaY()));
-
-            // Clamped under ImGui's 15px tap threshold, so a gesture can never both arm the camera and read as a tap.
-            CameraState.bRightLookArmed = CameraState.RightLookTravel >= Settings.LookArmThreshold
-                                       || EditorToolInternal::IsAnyFlyKeyDown()
-                                       || Gestures.WheelDelta != 0.0;
-        }
-
-        // Each pan chord is enabled per camera mode in the settings. Both buttons held must pan only, never pan and look at once.
-        const bool bOrbitMode    = CameraState.Mode == EEditorCameraMode::Orbit;
-        const bool bLeftGesture  = bLeftDown && !CameraState.bLeftGestureBlocked;
-        const bool bMiddlePan    = bMiddleDown && CViewportCameraSettings::PansIn(Settings.MiddleMousePans, bOrbitMode);
-        const bool bRightLeftPan = bLeftGesture && bRightDown && CViewportCameraSettings::PansIn(Settings.RightLeftMousePans, bOrbitMode);
-
-        Gestures.bPan = bRightLeftPan || bMiddlePan;
-        // Not under a held RMB, so with RMB + LMB panning off, Alt+LMB during a look is ignored rather than tumbling on top of it.
-        Gestures.bOrbit = bLeftGesture && bAltDown && !bRightDown && !Gestures.bPan;
-        // A pan is never a tap, so it engages immediately; RMB alone waits to arm.
-        Gestures.bLook = bRightDown && CameraState.bRightLookArmed && !Gestures.bPan;
-
-        CameraState.bLeftDragGesture = Gestures.bPan || Gestures.bOrbit;
-        if (!Gestures.bOrbit)
-        {
-            CameraState.bFreeOrbitActive = false;
-        }
-
-        const bool bCaptured = Gestures.IsCaptured();
-        if (bCaptured)
-        {
-            FInputViewportRegistry::Get().SetActiveViewport(InputViewport.get());
-        }
-        if (bCaptured && !CameraState.bWasLooking)
-        {
-            BeginEditorLookCapture();
-        }
-        else if (!bCaptured && CameraState.bWasLooking)
-        {
-            EndEditorLookCapture();
-        }
-        CameraState.bWasLooking = bCaptured;
-
-        return Gestures;
-    }
-
-    void FEditorTool::TickCameraFocusInterp(STransformComponent& Transform, const FCameraGestures& Gestures, double DeltaTime)
-    {
-        if (!CameraState.bFocusInterp)
-        {
-            return;
-        }
-
-        // Any captured gesture or wheel notch lets the user take over mid-flight, and fly keys only count under a held gesture.
-        if (Gestures.IsCaptured() || Gestures.WheelDelta != 0.0)
-        {
-            CameraState.bFocusInterp = false;
-            return;
-        }
-
-        const float Alpha = 1.0f - std::exp(-CameraState.FocusInterpRate * static_cast<float>(DeltaTime));
-        if (CameraState.Mode == EEditorCameraMode::Free)
-        {
-            const FVector3 NewLoc = Math::Mix(Transform.GetLocation(), CameraState.FocusFreePosition, Alpha);
-            const FQuat NewRot = Math::Slerp(Transform.GetRotation(), CameraState.FocusFreeRotation, Alpha);
-            Transform.SetLocation(NewLoc);
-            Transform.SetRotation(NewRot);
-
-            if (Math::Distance(NewLoc, CameraState.FocusFreePosition) < 1e-3f)
-            {
-                Transform.SetLocation(CameraState.FocusFreePosition);
-                Transform.SetRotation(CameraState.FocusFreeRotation);
-                CameraState.bFocusInterp = false;
-            }
-            return;
-        }
-
-        CameraState.Orbit.Target   = Math::Mix(CameraState.Orbit.Target, CameraState.FocusOrbitTarget, Alpha);
-        CameraState.Orbit.Distance = Math::Mix(CameraState.Orbit.Distance, CameraState.FocusOrbitDistance, Alpha);
-
-        if (Math::Distance(CameraState.Orbit.Target, CameraState.FocusOrbitTarget) < 1e-3f)
-        {
-            CameraState.Orbit.Target   = CameraState.FocusOrbitTarget;
-            CameraState.Orbit.Distance = CameraState.FocusOrbitDistance;
-            CameraState.bFocusInterp = false;
-        }
-    }
-
-    void FEditorTool::TickFreeCamera(STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, double DeltaTime)
-    {
-        // Nothing to fly into under a parallel projection, so the wheel drives zoom distance instead.
-        if (CameraState.bOrthographic && Gestures.WheelDelta != 0.0)
-        {
-            const float Zoom = Settings.ZoomStep * CameraState.OrthoFreeDistance;
-            CameraState.OrthoFreeDistance = Math::Max(CameraState.OrthoFreeDistance - static_cast<float>(Gestures.WheelDelta) * Zoom, 0.05f);
-        }
-
-        if (Gestures.bOrbit)
-        {
-            TickFreeCameraOrbit(Transform, Raw, Settings);
-            return;
-        }
-
-        const FVector3 Forward = Transform.GetForward();
-        const FVector3 Right   = Transform.GetRight();
-        const FVector3 Up      = Transform.GetUp();
-
-        float Speed = CameraState.Speed * Settings.FlySpeedMultiplier;
-        if (ImGui::GetIO().KeyShift)
-        {
-            Speed *= Settings.FastMoveMultiplier;
-        }
-
-        FVector3 Acceleration(0.0f);
-        if (Gestures.bLook || Gestures.bPan)
-        {
-            // Q and E rise along world vertical, since the camera's up makes a pitched view slide forward.
-            const FVector3 WorldUp(0.0f, 1.0f, 0.0f);
-            const struct { ImGuiKey Key; FVector3 Direction; } FlyDirections[] =
-            {
-                { ImGuiKey_W, Forward }, { ImGuiKey_S, -Forward },
-                { ImGuiKey_D, Right },   { ImGuiKey_A, -Right },
-                { ImGuiKey_E, WorldUp }, { ImGuiKey_Q, -WorldUp },
-            };
-            for (const auto& [Key, Direction] : FlyDirections)
-            {
-                if (ImGui::IsKeyDown(Key))
-                {
-                    Acceleration += Direction;
-                }
-            }
-        }
-
-        if (Math::Length(Acceleration) > 0.0f)
-        {
-            Acceleration = Math::Normalize(Acceleration) * Speed;
-        }
-
-        CameraState.Velocity += Acceleration * static_cast<float>(DeltaTime);
-        constexpr float Drag = 10.0f;
-        // Analytic decay; explicit Euler (v -= v*Drag*dt) flips sign below 10 FPS and stutters.
-        CameraState.Velocity *= std::exp(-Drag * static_cast<float>(DeltaTime));
-
-        Transform.AddLocation(CameraState.Velocity * static_cast<float>(DeltaTime) * CameraState.SpeedScale);
-
-        // Signs match the orbit pan so both modes feel the same, scaled to stay sane at any working scale.
-        if (Gestures.bPan)
-        {
-            const EditorToolInternal::FCameraAxisSigns Signs = EditorToolInternal::CameraAxisSigns(Settings);
-            const float PanReference = CameraState.bFreeOrbitValid ? CameraState.FreeOrbit.Distance : 10.0f * CameraState.SpeedScale;
-            const float PanScale = PanReference * Settings.PanSensitivity;
-            const FVector3 PanDelta = (Up * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * Signs.PanY)
-                                    + (Right * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * Signs.PanX);
-            Transform.AddLocation(PanDelta);
-        }
-
-        if (Gestures.bLook)
-        {
-            const FVector2 MouseDelta((float)Raw.GetMouseDeltaX(), (float)Raw.GetMouseDeltaY());
-            Transform.SetRotation(AddMouseLook(Transform.GetRotation(), MouseDelta * Settings.LookSensitivity));
-
-            // In ortho the wheel is already spoken for as zoom, above.
-            if (!CameraState.bOrthographic)
-            {
-                // A ratio per notch, so a notch back always undoes a notch forward and the scale can never cross zero.
-                const float Step = Math::Max(Settings.SpeedScaleStep, 1.01f);
-                CameraState.SpeedScale *= Math::Pow(Step, static_cast<float>(Gestures.WheelDelta));
-                CameraState.SpeedScale = Math::Clamp(CameraState.SpeedScale, EditorToolInternal::MinSpeedScale, EditorToolInternal::MaxSpeedScale);
-            }
-        }
-    }
-
-    void FEditorTool::TickFreeCameraOrbit(STransformComponent& Transform, const FInputContext& Raw, const CViewportCameraSettings& Settings)
-    {
-        if (!CameraState.bFreeOrbitActive)
-        {
-            CameraState.FreeOrbit        = FOrbitView::FromCamera(Transform.GetLocation(), Transform.GetRotation(), GetFreePivotDistance());
-            CameraState.bFreeOrbitValid  = true;
-            CameraState.bFreeOrbitActive = true;
-            CameraState.Velocity         = FVector3(0.0f);
-        }
-
-        const FVector2 MouseDelta(static_cast<float>(Raw.GetMouseDeltaX()), static_cast<float>(Raw.GetMouseDeltaY()));
-        CameraState.FreeOrbit.Turn(EditorToolInternal::OrbitDegreesPerPixel(Settings) * MouseDelta);
-        SetEditorCameraView(CameraState.FreeOrbit);
-    }
-
-    void FEditorTool::TickOrbitCamera(const STransformComponent& Transform, const FCameraGestures& Gestures, const FInputContext& Raw, const CViewportCameraSettings& Settings, bool bAllowInput)
-    {
-        if (bAllowInput)
-        {
-            const EditorToolInternal::FCameraAxisSigns Signs = EditorToolInternal::CameraAxisSigns(Settings);
-
-            // Alt+LMB drives the same yaw/pitch as RMB, so the tumble is identical in both modes.
-            if (Gestures.bLook || Gestures.bOrbit)
-            {
-                const FVector2 MouseDelta(static_cast<float>(Raw.GetMouseDeltaX()), static_cast<float>(Raw.GetMouseDeltaY()));
-                CameraState.Orbit.Turn(EditorToolInternal::OrbitDegreesPerPixel(Settings) * MouseDelta);
-            }
-
-            // LMB+RMB pans the orbit target exactly like MMB does.
-            if (Gestures.bPan)
-            {
-                const float PanScale = CameraState.Orbit.Distance * Settings.PanSensitivity;
-                CameraState.Orbit.Target += Transform.GetRight() * static_cast<float>(Raw.GetMouseDeltaX()) * PanScale * Signs.PanX;
-                CameraState.Orbit.Target += Transform.GetUp()    * static_cast<float>(Raw.GetMouseDeltaY()) * PanScale * Signs.PanY;
-            }
-
-            if (Gestures.WheelDelta != 0.0)
-            {
-                const float Zoom = Settings.ZoomStep * CameraState.Orbit.Distance;
-                CameraState.Orbit.Distance = Math::Max(CameraState.Orbit.Distance - static_cast<float>(Gestures.WheelDelta) * Zoom, 0.05f);
-            }
-        }
-
-        ApplyOrbitTransform();
     }
 
     bool FEditorTool::HasEditorCameraControl() const
@@ -2088,19 +1519,14 @@ namespace Lumina
 
     bool FEditorTool::ShouldSuppressViewportClickInput() const
     {
-        if (CameraState.bLeftDragGesture)
-        {
-            return true;
-        }
-
         // The view gizmo draws before the overlay, so this is current-frame hover state.
-        if (ViewGizmo.OwnsMouse())
+        if (EditorCamera.IsLeftDragging() || ViewGizmo.OwnsMouse())
         {
             return true;
         }
 
         // Suppressing on the modifier alone covers the press frame, which ImGui has already latched.
-        return (bViewportFocused || bViewportHovered) && ImGui::GetIO().KeyAlt;
+        return (ViewportPanel.bFocused || ViewportPanel.bHovered) && ImGui::GetIO().KeyAlt;
     }
 
     void SyncImGuiInputFlags()
@@ -2121,27 +1547,6 @@ namespace Lumina
         {
             IO.ConfigFlags |= ImGuiConfigFlags_NoKeyboard;
         }
-    }
-
-    void FEditorTool::BeginEditorLookCapture()
-    {
-        SetViewportLookCapture(InputViewport.get(), true);
-    }
-
-    void FEditorTool::EndEditorLookCapture()
-    {
-        SetViewportLookCapture(InputViewport.get(), false);
-    }
-
-    void FEditorTool::SetViewportLookCapture(FInputViewport* Viewport, bool bCaptured)
-    {
-        if (Viewport == nullptr)
-        {
-            return;
-        }
-        Viewport->GetContext().SetMouseMode(bCaptured ? EMouseMode::Captured : EMouseMode::Normal);
-        FInputViewportRegistry::Get().ApplyActiveCursorMode();
-        SyncImGuiInputFlags();
     }
 
     void FEditorTool::DrawWorldGrid()
@@ -2559,7 +1964,7 @@ namespace Lumina
         }
 
         FVisualizerView View;
-        View.SetFromCamera(*Camera, ViewportScreenMin, ViewportScreenSize);
+        View.SetFromCamera(*Camera, ViewportPanel.Min, ViewportPanel.Size);
         View.ScreenToRay(ScreenPos, OutOrigin, OutDirection);
         return true;
     }
@@ -2567,22 +1972,22 @@ namespace Lumina
     bool FEditorTool::ScreenToPickerPixel(ImVec2 ScreenPos, uint32& OutX, uint32& OutY) const
     {
         IRenderScene* Renderer = World != nullptr ? World->GetRenderer() : nullptr;
-        if (Renderer == nullptr || ViewportScreenSize.x < 1.0f || ViewportScreenSize.y < 1.0f)
+        if (Renderer == nullptr || ViewportPanel.Size.x < 1.0f || ViewportPanel.Size.y < 1.0f)
         {
             return false;
         }
 
-        const float LocalX = ScreenPos.x - ViewportScreenMin.x;
-        const float LocalY = ScreenPos.y - ViewportScreenMin.y;
-        if (LocalX < 0.0f || LocalY < 0.0f || LocalX >= ViewportScreenSize.x || LocalY >= ViewportScreenSize.y)
+        const float LocalX = ScreenPos.x - ViewportPanel.Min.x;
+        const float LocalY = ScreenPos.y - ViewportPanel.Min.y;
+        if (LocalX < 0.0f || LocalY < 0.0f || LocalX >= ViewportPanel.Size.x || LocalY >= ViewportPanel.Size.y)
         {
             return false;
         }
 
         // The same scale the viewport click uses, so a drop reads the window its cursor published.
         const FUIntVector2 Extent = Renderer->GetRenderExtent();
-        OutX = (uint32)(LocalX * (float)Extent.x / ViewportScreenSize.x);
-        OutY = (uint32)(LocalY * (float)Extent.y / ViewportScreenSize.y);
+        OutX = (uint32)(LocalX * (float)Extent.x / ViewportPanel.Size.x);
+        OutY = (uint32)(LocalY * (float)Extent.y / ViewportPanel.Size.y);
         return true;
     }
 

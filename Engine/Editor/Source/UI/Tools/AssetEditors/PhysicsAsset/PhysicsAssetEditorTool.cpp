@@ -374,7 +374,7 @@ namespace Lumina
         World->EmplaceComponent<SEnvironmentComponent>(LightEntity);
         World->EmplaceComponent<SSkyLightComponent>(LightEntity);
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         RefreshForSkeletonChange();
     }
@@ -980,72 +980,21 @@ namespace Lumina
         constexpr float GrabDamping = 30.0f;
 
         Physics::IPhysicsScene* Scene = World->GetPhysicsScene();
-        if (Scene == nullptr)
-        {
-            GrabbedTarget = {};
-            return;
-        }
-
-        const bool bGrabHeld = ImGui::GetIO().KeyShift && ImGui::IsMouseDown(ImGuiMouseButton_Left);
-        if (GrabbedTarget.IsSet() && !bGrabHeld)
-        {
-            GrabbedTarget = {};
-        }
-
-        const ImVec2 MousePos = ImGui::GetMousePos();
-        FVector3 RayOrigin, RayDirection;
-        if (!ShapeHandles::BuildViewportRay(World.Get(), ViewportOrigin, ViewportSize, MousePos, RayOrigin, RayDirection))
-        {
-            return;
-        }
-
-        if (!GrabbedTarget.IsSet())
-        {
-            if (!bViewportHovered || !ImGui::GetIO().KeyShift || !ImGui::IsMouseClicked(ImGuiMouseButton_Left))
+        FSimulationGrab::FPull Pull;
+        const bool bHeld = SimulationGrab.Update(Scene, ViewportPanel.bHovered, GrabReach,
+            [&](FVector3& Origin, FVector3& Direction)
             {
-                return;
-            }
+                return ShapeHandles::BuildViewportRay(World.Get(), ViewportOrigin, ViewportSize, ImGui::GetMousePos(), Origin, Direction);
+            },
+            [this](const SRayResult& Hit) { return static_cast<ECS::FEntity>(Hit.Entity) != FloorBodyEntity; }, Pull);
 
-            SRayCastSettings Settings;
-            Settings.Start = RayOrigin;
-            Settings.End = RayOrigin + RayDirection * GrabReach;
-
-            const TOptional<SRayResult> Hit = Scene->CastRay(Settings);
-
-            // The floor is static, so grabbing it would latch the drag onto something that can never move.
-            if (!Hit.IsSet() || (ECS::FEntity)Hit->Entity == FloorBodyEntity)
-            {
-                return;
-            }
-
-            Physics::FPhysicsBodyState BodyState;
-            if (!Scene->TryGetTargetState(Hit->Target, BodyState) || BodyState.Mass <= 0.0f)
-            {
-                return;
-            }
-            GrabbedTarget = Hit->Target;
-            GrabDistance = Math::Length(Hit->Location - RayOrigin);
-            GrabLocalOffset = Math::Inverse(BodyState.Rotation) * (Hit->Location - BodyState.Position);
-            return;
-        }
-
-        Physics::FPhysicsBodyState BodyState;
-        if (!Scene->TryGetTargetState(GrabbedTarget, BodyState) || BodyState.Mass <= 0.0f)
+        if (bHeld)
         {
-            GrabbedTarget = {};
-            return;
+            // The damping term is what stops the body oscillating once the cursor stops.
+            const FVector3 Force = (Pull.Target - Pull.AttachPoint) * GrabStiffness - Pull.GetAttachVelocity() * GrabDamping;
+            Scene->AddForceAtTarget(SimulationGrab.GetTarget(), Force, Pull.AttachPoint);
+            Pull.Draw(World->GetDebugInterface());
         }
-        const FVector3 Target = RayOrigin + RayDirection * GrabDistance;
-        const FVector3 AttachPoint = BodyState.Position + BodyState.Rotation * GrabLocalOffset;
-
-        // The damping term is what stops the body oscillating once the cursor stops.
-        const FVector3 Force = (Target - AttachPoint) * GrabStiffness
-                             - (BodyState.LinearVelocity + Math::Cross(BodyState.AngularVelocity, AttachPoint - BodyState.CenterOfMass)) * GrabDamping;
-
-        Scene->AddForceAtTarget(GrabbedTarget, Force, AttachPoint);
-
-        World->GetDebugInterface()->DrawLine(AttachPoint, Target, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.5f, false);
-        World->GetDebugInterface()->DrawSphere(Target, 0.035f, FVector4(1.0f, 0.85f, 0.2f, 1.0f), 2.0f, false);
     }
 
     FTransform FPhysicsAssetEditorTool::GetGizmoPose()
@@ -1066,7 +1015,7 @@ namespace Lumina
 
     void FPhysicsAssetEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
-        const ImVec2 ViewportOrigin = ViewportScreenMin;
+        const ImVec2 ViewportOrigin = ViewportPanel.Min;
 
         FAssetEditorTool::DrawViewportOverlayElements(UpdateContext, ViewportTexture, ViewportSize);
 
@@ -1080,7 +1029,7 @@ namespace Lumina
         if (bSimulating)
         {
             // Gated on viewport focus, so Esc typed into another panel does not kill the run.
-            if ((bViewportFocused || bViewportHovered) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+            if ((ViewportPanel.bFocused || ViewportPanel.bHovered) && ImGui::IsKeyPressed(ImGuiKey_Escape, false))
             {
                 StopSimulation();
                 return;
@@ -1097,14 +1046,14 @@ namespace Lumina
             return;
         }
 
-        ShapeHandles::HandleGizmoHotkey(BodyGizmoOperation, bViewportHovered);
+        ShapeHandles::HandleGizmoHotkey(BodyGizmoOperation, ViewportPanel.bHovered);
 
         CPhysicsAsset* PhysicsAsset = GetAsset<CPhysicsAsset>();
 
         FShapeHandleFrame Frame;
         Frame.View.SetFromCamera(*Camera, ViewportOrigin, ViewportSize);
         Frame.GizmoOperation   = BodyGizmoOperation;
-        Frame.bViewportHovered = bViewportHovered;
+        Frame.bViewportHovered = ViewportPanel.bHovered;
         Frame.bSuppressClicks  = ShouldSuppressViewportClickInput();
         Frame.bHasGizmoTarget  = SelectionMode == EPhysicsAssetSelection::Body
                               && SelectedBodyIndex >= 0 && SelectedBodyIndex < PhysicsAsset->Bodies.Num();
@@ -1495,7 +1444,7 @@ namespace Lumina
         }
 
         World->SetPaused(true);
-        GrabbedTarget = {};
+        SimulationGrab.Release();
 
         if (MeshEntity != ECS::NullEntity)
         {

@@ -95,10 +95,10 @@ namespace Lumina
     {
         Super::OnPreUndoRedo();
 
-        HiddenThroughRestore.Reset();
+        Outliner.HiddenThroughRestore.Reset();
         for (ECS::FEntity Entity : World->GetEntityRegistry().View<FHiddenInEditorTag>())
         {
-            HiddenThroughRestore.Add(Entity);
+            Outliner.HiddenThroughRestore.Add(Entity);
         }
     }
 
@@ -107,14 +107,14 @@ namespace Lumina
         Super::OnPostUndoRedo();
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        for (ECS::FEntity Entity : HiddenThroughRestore)
+        for (ECS::FEntity Entity : Outliner.HiddenThroughRestore)
         {
             if (Registry.IsValid(Entity) && !Registry.HasAny<FHiddenInEditorTag>(Entity))
             {
                 Registry.Emplace<FHiddenInEditorTag>(Entity);
             }
         }
-        HiddenThroughRestore.Reset();
+        Outliner.HiddenThroughRestore.Reset();
     }
 
     FName FSceneEditorTool::GetOutlinerRowKey(ECS::FEntity Entity) const
@@ -138,14 +138,14 @@ namespace Lumina
 
     void FSceneEditorTool::ResetOutliner()
     {
-        OutlinerListView.ClearTree();
-        OutlinerListView.MarkTreeDirty();
-        EntityToTreeNode.Reset();
-        FolderToTreeNode.Reset();
-        PendingOutlinerAdds.Reset();
-        PendingExpanderRefresh.Reset();
-        PendingOutlinerRemovals.Reset();
-        PendingFolderRemovals.Reset();
+        Outliner.List.ClearTree();
+        Outliner.List.MarkTreeDirty();
+        Outliner.EntityRows.Reset();
+        Outliner.FolderRows.Reset();
+        Outliner.PendingAdds.Reset();
+        Outliner.PendingExpanders.Reset();
+        Outliner.PendingRemovals.Reset();
+        Outliner.PendingFolderRemovals.Reset();
     }
 
     void FSceneEditorTool::SaveOpenOutlinerRows(const CPackage* Scene)
@@ -156,7 +156,7 @@ namespace Lumina
             return;
         }
 
-        const THashSet<uint64>& Open = OutlinerListView.GatherExpandedHashes();
+        const THashSet<uint64>& Open = Outliner.List.GatherExpandedHashes();
         FOutlinerOpenRows Rows;
         for (ECS::FEntity Entity : GetSceneRegistry().View<SNameComponent>())
         {
@@ -197,31 +197,31 @@ namespace Lumina
         {
             Open.Add(GetFolderRowHash(Folder));
         }
-        OutlinerListView.SetExpandedHashes(Move(Open));
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.SetExpandedHashes(Move(Open));
+        Outliner.List.MarkTreeDirty();
     }
 
     void FSceneEditorTool::SetupOutliner()
     {
-        OutlinerContext.bAllowRangeSelect = true;
+        Outliner.Context.bAllowRangeSelect = true;
 
-        OutlinerContext.RebuildTreeFunction = [this](FTreeListView& Tree) { RebuildSceneOutliner(Tree); };
-        OutlinerContext.BuildChildrenFunction = [this](FTreeListView& Tree, FTreeNodeID Item) { BuildEntityChildren(Tree, Item); };
-        OutlinerContext.PrepareRowFunction = [this](FTreeListView& Tree, FTreeNodeID Item) { PrepareOutlinerRow(Tree, Item); };
+        Outliner.Context.RebuildTreeFunction = [this](FTreeListView& Tree) { RebuildSceneOutliner(Tree); };
+        Outliner.Context.BuildChildrenFunction = [this](FTreeListView& Tree, FTreeNodeID Item) { BuildEntityChildren(Tree, Item); };
+        Outliner.Context.PrepareRowFunction = [this](FTreeListView& Tree, FTreeNodeID Item) { PrepareOutlinerRow(Tree, Item); };
 
-        OutlinerContext.FilterFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.FilterFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             const FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
             if (Data.FolderID == 0)
             {
-                return EntityFilterState.FoundSet.Contains(Data.Entity);
+                return Outliner.Filter.FoundSet.Contains(Data.Entity);
             }
             const SSceneFolderComponent* Folders = GetSceneFolders();
             const SSceneFolder* Folder = Folders != nullptr ? Folders->Find(Data.FolderID) : nullptr;
-            return Folder != nullptr && EntityFilterState.Query.MatchesFolder(*Folder->Name);
+            return Folder != nullptr && Outliner.Filter.Query.MatchesFolder(*Folder->Name);
         };
 
-        OutlinerContext.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool bShouldClear)
+        Outliner.Context.ItemSelectedFunction = [this](FTreeListView& Tree, FTreeNodeID Item, bool bShouldClear)
         {
             // A folder is not an entity, so clicking one drops the entity selection rather than keeping it.
             const ECS::FEntity Entity = Item.IsValid() ? Tree.Get<FEntityListViewItemData>(Item).Entity : ECS::NullEntity;
@@ -245,7 +245,7 @@ namespace Lumina
             }
         };
 
-        OutlinerContext.ItemDoubleClickedFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.ItemDoubleClickedFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             if (const ECS::FEntity Entity = Tree.Get<FEntityListViewItemData>(Item).Entity; Entity != ECS::NullEntity)
             {
@@ -253,7 +253,7 @@ namespace Lumina
             }
         };
 
-        OutlinerContext.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.HoveredFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             const ECS::FEntity Entity = Tree.Get<FEntityListViewItemData>(Item).Entity;
             if (!GetSceneRegistry().IsValid(Entity))
@@ -266,7 +266,7 @@ namespace Lumina
             EditorEntityUtils::DrawEntityBounds(GetObservedWorld(), Entity, FColor::White, 3.0f);
         };
 
-        OutlinerContext.RenameFunction = [this](FTreeListView& Tree, FTreeNodeID Item, FStringView NewName)
+        Outliner.Context.RenameFunction = [this](FTreeListView& Tree, FTreeNodeID Item, FStringView NewName)
         {
             const FEntityListViewItemData Data = Tree.Get<FEntityListViewItemData>(Item);
             if (Data.FolderID != 0)
@@ -277,7 +277,7 @@ namespace Lumina
             RenameEntityTransacted(Data.Entity, NewName);
         };
 
-        OutlinerContext.ItemContextMenuFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.ItemContextMenuFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             const FEntityListViewItemData Data = Tree.Get<FEntityListViewItemData>(Item);
             if (Data.FolderID != 0)
@@ -294,7 +294,7 @@ namespace Lumina
             }
         };
 
-        OutlinerContext.SetDragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.SetDragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             const FEntityListViewItemData& Data = Tree.Get<FEntityListViewItemData>(Item);
             if (Data.FolderID != 0)
@@ -305,10 +305,10 @@ namespace Lumina
             DragDrop::SetEntityPayload(GetObservedWorld(), Data.Entity);
         };
 
-        OutlinerContext.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone Zone) { HandleOutlinerDrop(Tree, Item, Zone); };
+        Outliner.Context.DragDropFunction = [this](FTreeListView& Tree, FTreeNodeID Item, ETreeDropZone Zone) { HandleOutlinerDrop(Tree, Item, Zone); };
 
         // Only children have an order of their own in the scene. Unparented entities and folders go by name.
-        OutlinerContext.CanDropBesideFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
+        Outliner.Context.CanDropBesideFunction = [this](FTreeListView& Tree, FTreeNodeID Item)
         {
             const DragDrop::FPayload* Dragged = DragDrop::PeekPayload();
             const ECS::FEntity Entity = Tree.Get<FEntityListViewItemData>(Item).Entity;
@@ -334,20 +334,20 @@ namespace Lumina
             };
         };
 
-        OutlinerContext.Toggles.Reset();
-        OutlinerContext.Toggles.Add(FTreeRowToggle{ LE_ICON_POWER, LE_ICON_POWER,
+        Outliner.Context.Toggles.Reset();
+        Outliner.Context.Toggles.Add(FTreeRowToggle{ LE_ICON_POWER, LE_ICON_POWER,
             "Turns the entity and its children off in the game. Saved with the scene.", true,
             ToggleSelection([this](ECS::FEntity Entity)
             {
                 SetEntitiesDisabled(GetComponentEditTargets(Entity), !GetSceneRegistry().HasAny<SDisabledTag>(Entity));
             }) });
-        OutlinerContext.Toggles.Add(FTreeRowToggle{ LE_ICON_SCRIPT_TEXT, LE_ICON_SCRIPT_TEXT_OUTLINE,
+        Outliner.Context.Toggles.Add(FTreeRowToggle{ LE_ICON_SCRIPT_TEXT, LE_ICON_SCRIPT_TEXT_OUTLINE,
             "Toggle this entity's script on/off (the entity stays active).", false,
             ToggleSelection([this](ECS::FEntity Entity)
             {
                 SetEntityScriptsDisabled(GetComponentEditTargets(Entity), !GetSceneRegistry().HasAny<SScriptDisabledTag>(Entity));
             }) });
-        OutlinerContext.Toggles.Add(FTreeRowToggle{ LE_ICON_EYE, LE_ICON_EYE_OFF,
+        Outliner.Context.Toggles.Add(FTreeRowToggle{ LE_ICON_EYE, LE_ICON_EYE_OFF,
             "Hides it in the editor only. The game still shows it.", false,
             ToggleSelection([this](ECS::FEntity Entity)
             {
@@ -648,8 +648,8 @@ namespace Lumina
 
     bool FSceneEditorTool::IsOutlinerRowBefore(FTreeNodeID A, FTreeNodeID B)
     {
-        const FEntityListViewItemData& RowA = OutlinerListView.Get<FEntityListViewItemData>(A);
-        const FEntityListViewItemData& RowB = OutlinerListView.Get<FEntityListViewItemData>(B);
+        const FEntityListViewItemData& RowA = Outliner.List.Get<FEntityListViewItemData>(A);
+        const FEntityListViewItemData& RowB = Outliner.List.Get<FEntityListViewItemData>(B);
         if (RowA.FolderID == 0 && RowB.FolderID == 0)
         {
             return IsEntityListedBefore(RowA.Entity, RowB.Entity);
@@ -671,14 +671,14 @@ namespace Lumina
         THashMap<int32, TVector<FTreeNodeID>> RowsPerParent;
         for (FTreeNodeID Row : Rows)
         {
-            if (!OutlinerListView.IsValid(Row))
+            if (!Outliner.List.IsValid(Row))
             {
                 continue;
             }
 
             // A row joins its siblings last, which is where the scene puts a new child too.
-            const FTreeNodeID Parent = OutlinerListView.GetParentNode(Row);
-            const bool bBelowEntity = Parent.IsValid() && OutlinerListView.Get<FEntityListViewItemData>(Parent).FolderID == 0;
+            const FTreeNodeID Parent = Outliner.List.GetParentNode(Row);
+            const bool bBelowEntity = Parent.IsValid() && Outliner.List.Get<FEntityListViewItemData>(Parent).FolderID == 0;
             if (!bBelowEntity || !SceneOutlinerInternal::IsManuallyOrdered())
             {
                 RowsPerParent[Parent.Index].Add(Row);
@@ -686,7 +686,7 @@ namespace Lumina
         }
         for (const auto& [Parent, Added] : RowsPerParent)
         {
-            OutlinerListView.SortInChildren(FTreeNodeID{ Parent }, Added, [this](FTreeNodeID A, FTreeNodeID B) { return IsOutlinerRowBefore(A, B); });
+            Outliner.List.SortInChildren(FTreeNodeID{ Parent }, Added, [this](FTreeNodeID A, FTreeNodeID B) { return IsOutlinerRowBefore(A, B); });
         }
     }
 
@@ -708,7 +708,7 @@ namespace Lumina
 
         if (Movable.Num() > SceneOutlinerInternal::MaxRowsMovedSingly)
         {
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
         }
         else
         {
@@ -718,7 +718,7 @@ namespace Lumina
             }
         }
         MarkSceneEntitiesDirty();
-        bDetailsDirty = true;
+        Details.bDirty = true;
         return true;
     }
 
@@ -763,9 +763,9 @@ namespace Lumina
         }
         EndTransaction("Reorder");
 
-        OutlinerListView.MarkTreeDirty();
+        Outliner.List.MarkTreeDirty();
         MarkSceneEntitiesDirty();
-        bDetailsDirty = true;
+        Details.bDirty = true;
         return true;
     }
 
@@ -831,7 +831,7 @@ namespace Lumina
             {
                 Folders->RemoveEntity(Entity);
             }
-            EntityFolderCache.Remove(Entity);
+            Outliner.EntityFolders.Remove(Entity);
         }
     }
 
@@ -839,7 +839,7 @@ namespace Lumina
     {
         const ECS::FHierarchy& Hierarchy = GetSceneRegistry().GetHierarchy();
         TVector<ECS::FEntity> Unbuilt;
-        for (ECS::FEntity Cursor = Entity; !Cursor.IsNull() && !EntityToTreeNode.Contains(Cursor); )
+        for (ECS::FEntity Cursor = Entity; !Cursor.IsNull() && !Outliner.EntityRows.Contains(Cursor); )
         {
             Cursor = Hierarchy.GetParent(Cursor);
             Unbuilt.Add(Cursor);
@@ -847,18 +847,18 @@ namespace Lumina
 
         for (int32 Index = Unbuilt.Num() - 1; Index >= 0; --Index)
         {
-            const FTreeNodeID* Row = EntityToTreeNode.Find(Unbuilt[Index]);
+            const FTreeNodeID* Row = Outliner.EntityRows.Find(Unbuilt[Index]);
             if (Row == nullptr)
             {
                 return;
             }
-            OutlinerListView.BuildChildren(FTreeNodeID(*Row), OutlinerContext);
+            Outliner.List.BuildChildren(FTreeNodeID(*Row), Outliner.Context);
         }
     }
 
     void FSceneEditorTool::UpdateOutlinerSearch()
     {
-        FEntityListFilterState& Search = EntityFilterState;
+        FEntityListFilterState& Search = Outliner.Filter;
         const FStringView Text(Search.FilterName.InputBuf);
         const bool bSameComponents = Search.QueriedComponents.Num() == Search.ComponentFilters.Num()
             && Algo::AllOf(Search.ComponentFilters, [&Search](const FName& Component) { return Search.QueriedComponents.Contains(Component); });
@@ -870,12 +870,12 @@ namespace Lumina
             Search.NextScanTime = 0.0;
 
             // Folder names answer to the query alone, so they are filtered again even when no entity match changed.
-            ++OutlinerContext.FilterVersion;
+            ++Outliner.Context.FilterVersion;
         }
 
-        const bool bWasActive = OutlinerContext.bFilterActive;
-        OutlinerContext.bFilterActive = !Search.Query.IsEmpty();
-        if (!OutlinerContext.bFilterActive)
+        const bool bWasActive = Outliner.Context.bFilterActive;
+        Outliner.Context.bFilterActive = !Search.Query.IsEmpty();
+        if (!Outliner.Context.bFilterActive)
         {
             if (bWasActive)
             {
@@ -901,7 +901,7 @@ namespace Lumina
                     Search.FoundSet.Add(Entity);
                 }
                 Search.NumWithRows = 0;
-                ++OutlinerContext.FilterVersion;
+                ++Outliner.Context.FilterVersion;
             }
 
             const double Now = PlatformTime::Seconds();
@@ -928,9 +928,9 @@ namespace Lumina
 
         const int32 ListedCount = CountOutlinerEntities();
         ImGui::AlignTextToFramePadding();
-        if (OutlinerContext.bFilterActive)
+        if (Outliner.Context.bFilterActive)
         {
-            ImGui::TextDisabled("%d of %d entities", EntityFilterState.Found.Num(), ListedCount);
+            ImGui::TextDisabled("%d of %d entities", Outliner.Filter.Found.Num(), ListedCount);
         }
         else
         {
@@ -957,7 +957,7 @@ namespace Lumina
         {
             GetMutableDefault<CSceneOutlinerSettings>()->bManualOrder = !bManual;
             Global::GConfig->SaveSettings(CSceneOutlinerSettings::StaticClass());
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
         }
         ImGui::SetItemTooltip(bManual
             ? "Children are in the order the scene keeps them. Drag between two rows to move one there. Click to sort by name."
@@ -966,7 +966,7 @@ namespace Lumina
         ImGui::SameLine();
         if (ImGuiX::IconButton(LE_ICON_REFRESH, "##Refresh", ImGui::GetColorU32(ImGuiCol_Text), ImVec2(ButtonSize, ButtonSize)))
         {
-            OutlinerListView.MarkTreeDirty();
+            Outliner.List.MarkTreeDirty();
         }
     }
 }

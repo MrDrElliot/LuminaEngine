@@ -535,7 +535,7 @@ namespace Lumina
         World->EmplaceComponent<SEnvironmentComponent>(DirectionalLightEntity);
         World->EmplaceComponent<SSkyLightComponent>(DirectionalLightEntity);
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         // SyncPreviewMesh handles both a configured asset and a fresh graph, and re-runs every frame.
         SyncPreviewMesh();
@@ -651,13 +651,13 @@ namespace Lumina
         }
 
         FShapeHandleFrame Frame;
-        Frame.View.SetFromCamera(*Camera, ViewportScreenMin, ViewportSize);
+        Frame.View.SetFromCamera(*Camera, ViewportPanel.Min, ViewportSize);
         Frame.GizmoOperation   = EGizmoOperation::Translate;
-        Frame.bViewportHovered = bViewportHovered;
+        Frame.bViewportHovered = ViewportPanel.bHovered;
         Frame.bSuppressClicks  = ShouldSuppressViewportClickInput();
         Frame.bHasGizmoTarget  = bEditable;
 
-        DrawViewportLabel(Frame.View.ViewProjection, ViewportScreenMin, ViewportSize, Target,
+        DrawViewportLabel(Frame.View.ViewProjection, ViewportPanel.Min, ViewportSize, Target,
                           bEditable ? "IK Target" : "IK Target (driven)", IM_COL32(76, 235, 178, 255));
         TickShapeHandles(*this, TargetHandleState, Frame);
     }

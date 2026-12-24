@@ -1,33 +1,33 @@
 #pragma once
 
 #include "Containers/FunctionRef.h"
-#include "Containers/Queue.h"
-#include "Core/Object/ObjectReferenceProvider.h"
+#include "Containers/Optional.h"
 #include <imgui/imgui.h>
 #include "Events/EventProcessor.h"
+#include "Play/StandaloneLauncher.h"
+#include "Shell/EditorSessionTabs.h"
+#include "Shell/ExternalCodeEditor.h"
+#include "Shell/FooterDrawers.h"
+#include "Shell/ProjectDialogs.h"
+#include "Shell/TitleBarStats.h"
+#include "Shell/ToolWindowRequests.h"
+#include "Shell/UnsavedChanges.h"
+#include "Tools/EditorTool.h"
 #include "Tools/EditorToolHost.h"
 #include "Tools/EditorToolModal.h"
+#include "Tools/Impostor/ImpostorBaker.h"
 #include "Tools/UI/DevelopmentToolUI.h"
 #include "Tools/UI/DevUI/DevConsole.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
-#include "Tools/Impostor/ImpostorBaker.h"
-#include "Play/StandaloneLauncher.h"
-
-struct ImGuiSettingsHandler;
-
-
 
 namespace Lumina
 {
-    class FGamePreviewTool;
-    class FCodeWorkspaceTool;
-    class FEditorToolModal;
-    class FContentBrowserEditorTool;
-    class FPrimitiveDrawManager;
-    class FConsoleLogEditorTool;
-    class FWorldEditorTool;
-    class FEditorTool;
     class CWorld;
+    class FCodeWorkspaceTool;
+    class FConsoleLogEditorTool;
+    class FContentBrowserEditorTool;
+    class FGamePreviewTool;
+    struct FEditorToolPanel;
 }
 
 
@@ -65,8 +65,7 @@ namespace Lumina
         void PushModal(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction) override;
 
         void OpenScriptEditor(FStringView ScriptPath) override;
-
-        void OpenScriptInExternalEditor(FStringView ScriptPath, int32 Line) override;
+        void OpenScriptInExternalEditor(FStringView ScriptPath, int32 Line) override { CodeEditor.Open(ScriptPath, Line); }
 
         void OpenAssetEditor(const FGuid& AssetGUID) override;
         void OpenFileEditor(FStringView VirtualPath) override;
@@ -80,7 +79,6 @@ namespace Lumina
 
         // The one file selected in the Content Browser, asset or not, for slots that take loose files.
         NODISCARD FFixedString GetContentBrowserSelectedFilePath() const;
-        void OnAssetDeleted(FStringView AssetPath);
 
         // A tool that lives in the footer bar and docks like the console, which is also how a plugin adds one.
         template<typename T, typename... Args>
@@ -103,26 +101,6 @@ namespace Lumina
         requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, Args...>
         void ToggleTool(Args&&... args);
 
-        // A singleton tool window the menus toggle, and OpenToolPanel opens by the label after its icon.
-        struct FToolPanel
-        {
-            const char*  Label  = nullptr;
-            uint32       TypeID = 0;
-            FEditorTool* (*Create)(FEditorUI&) = nullptr;
-        };
-
-        template<typename T>
-        requires std::is_base_of_v<FEditorTool, T> && std::is_constructible_v<T, FEditorUI*>
-        static constexpr FToolPanel MakeToolPanel(const char* Label)
-        {
-            return { Label, T::s_toolTypeID, [](FEditorUI& UI) -> FEditorTool* { return UI.CreateTool<T>(&UI); } };
-        }
-
-        // A MenuItem whose check state mirrors the panel's existence and whose click toggles it.
-        void DrawToolMenuItem(const FToolPanel& Panel);
-
-        bool IsToolPanelOpen(const FToolPanel& Panel) const;
-
         // Every window the Tools and File menus toggle, named by its label after the icon.
         void ForEachToolPanel(TFunctionRef<void(FStringView, bool)> Visit) const;
 
@@ -132,32 +110,14 @@ namespace Lumina
         // Closing a window that is not open succeeds and does nothing.
         bool CloseToolPanel(FStringView Name, FString& OutError);
 
-        void VerifyDirtyPackages();
-
-        // Lists the packages and unsaved file editors with a checkbox each, and saves, discards or cancels the pending exit.
-        void OpenUnsavedChangesDialog(TVector<CPackage*> Packages, TVector<FEditorTool*> FileTools);
-
-        static constexpr int32 MaxListedUnsavedItems = 8;
-
-        // A count line, then up to MaxListedUnsavedItems labels, then "+N more" for the rest.
-        NODISCARD static TVector<FString> DescribeUnsavedItems(const TVector<FString>& Labels);
-
-        bool SaveToolBeforeClose(FEditorTool* Tool);
-
-        void PromptCloseTools(TVector<FEditorTool*> Tools);
-
-        // Ctrl+P quick-open: a filterable list of every registered asset, Enter to open.
-        void OpenAssetSearchModal();
-
         // Queues an impostor bake for every mesh the open world's forests and painted foliage scatter.
         void BakeFoliageImpostors();
         void BakeSceneImpostors();
+
+        // Saves each package an older engine wrote, since loading migrates it only in memory.
         void ResaveAllAssets();
 
         FImpostorBaker& GetImpostorBaker() { return ImpostorBaker; }
-
-        // File > Save: saves the focused tool, which is what Ctrl+S already does.
-        void SaveActiveTool();
 
         // File > Save All, routed through each open editor tool so type-specific save work still runs.
         void SaveAllDirtyPackages() override;
@@ -167,131 +127,91 @@ namespace Lumina
         bool ConfirmWritable(TVector<FString> VirtualPaths, TMoveOnlyFunction<void()> Then, bool bThenSaves = true) override;
         FDevConsole* GetPlayConsole() override { return &PlayConsole; }
 
+        // Closes a tool exactly as its tab's X does, so batch and manual closes cannot drift.
+        void RequestCloseTool(FEditorTool* Tool) override;
+
         // Exits a few frames from now past the unsaved-changes prompt and any other modal, so an agent's reply goes out first.
-        void QuitWithoutPrompt();
+        void QuitWithoutPrompt() { UnsavedChanges.QuitWithoutAsking(); }
 
         FStandaloneLauncher& GetStandaloneLauncher() { return StandaloneLauncher; }
 
-        // Re-entry guard for the dirty-packages prompt, a member so Cancel can re-arm it.
-        bool bVerifyingDirtyPackages = false;
-
-        int32 PendingQuitFrames = 0;
-        bool  bQuitWithoutPrompt = false;
-
     private:
 
-        // Registers the built-in asset and file editors with FEditorToolRegistry, which plugins also use.
-        void RegisterBuiltinEditorTools();
+        struct FShortcutLayer final : IEventHandler
+        {
+            FEditorUI* Owner = nullptr;
+            bool OnEvent(FEvent& Event) override { return Owner->OnShortcutEvent(Event); }
+        };
 
-        // Adds Tool's tab to the persisted list, skipping a key already present so replay does not rewrite the file it reads.
-        void RecordSessionTab(FEditorTool* Tool, FString Key);
+        // The windows of ImGui's own that the Tools menu can open.
+        struct FImGuiWindows
+        {
+            bool bDemo = false;
+            bool bStyleEditor = false;
+            bool bPlotDemo = false;
+        };
 
-        // Drops Tool's tab from the persisted list and writes it out. No-op for unrecorded tools.
-        void ForgetSessionTab(FEditorTool* Tool);
-
-        // Reopens the persisted tabs and prunes dead entries, running on the first update so the asset registry is populated.
-        void RestoreSessionTabs();
-
-        void EditorToolLayoutCopy(FEditorTool* SourceTool);
-
-        /** Returns false if the tool wants to close */
-        bool SubmitToolMainWindow(const FUpdateContext& UpdateContext, FEditorTool* EditorTool, ImGuiID TopLevelDockspaceID);
-        void DrawToolContents(const FUpdateContext& UpdateContext, FEditorTool* Tool);
-
-        // The main view alone, or split with the tool's extra panes beside it.
-        void DrawToolViewportContent(const FUpdateContext& UpdateContext, FEditorTool* Tool);
-        void DrawToolMainViewport(const FUpdateContext& UpdateContext, FEditorTool* Tool);
-
-        // Right-click menu on a tool's dock tab, called between the tool's Begin() and End() where the last item is its tab.
-        void DrawToolTabContextMenu(FEditorTool* EditorTool);
-
-        // Closes a tool exactly as its tab's X does, so batch and manual closes cannot drift.
-        void RequestCloseTool(FEditorTool* Tool) override;
         NODISCARD bool IsToolFocused(const FEditorTool* Tool) const override { return Tool == LastActiveTool; }
         void OnToolDestroyed(FEditorTool* Tool) override;
+        void OnAssetDeleted(FStringView AssetPath);
 
-        FEditorTool* FindToolByWindowName(const char* WindowName) const;
+        // Registers the built-in asset and file editors with FEditorToolRegistry, which plugins also use.
+        static void RegisterBuiltinEditorTools();
+        static void RegisterConsoleCommands();
+        void RegisterPropertyCustomizations();
 
+        void LoadProject(FStringView ProjectFile);
+        void LoadStartupProject();
+        void OnProjectLoaded();
+
+        void WarnAboutDebugBuild();
+        void HandleConsoleKey();
+        void HandleGlobalShortcuts();
+        void DrawMainDockspace();
+        void DrawImGuiWindows();
+        void DrawTools(const FUpdateContext& UpdateContext);
+        void DestroyClosedTools(const FUpdateContext& UpdateContext);
+
+        // Slides its drawer open or selects its tab, on the next frame when none is under way.
+        void FocusTool(const FEditorTool& Tool);
+
+        // Returns false if the tool wants to close.
+        bool SubmitToolMainWindow(FEditorTool& Tool);
+        void DrawToolContents(const FUpdateContext& UpdateContext, FEditorTool& Tool);
+        void UpdateToolWorld(FEditorTool& Tool, bool bVisible) const;
+
+        void DrawToolPanels(const FUpdateContext& UpdateContext, FEditorTool& Tool, bool bToolFocused);
+        static void DrawToolPanel(const FEditorTool& Tool, FEditorTool::FToolWindow& Panel, const FFixedString& WindowName);
+        static void DrawToolViewportPanel(const FUpdateContext& UpdateContext, FEditorTool& Tool, const FFixedString& WindowName);
+        static void DockNewPanel(const FEditorTool& Tool, const FFixedString& WindowName);
+
+        // Carries the panel layout over to the place the tool's tab was dragged to.
+        void MoveToolLayout(FEditorTool& Tool);
+
+        // Builds the tool's default layout when it has none. False while its window is too small or hidden to split sensibly.
+        static bool EnsurePanelLayout(FEditorTool& Tool, const ImVec2& DockspaceSize);
+        NODISCARD static bool HasPanelLayout(const FEditorTool& Tool);
+
+        // Right-click menu on a tool's dock tab, called between the tool's Begin() and End() where the last item is its tab.
+        void DrawToolTabContextMenu(FEditorTool& Tool);
+
+        // What the X of each tab does, asking once about everything unsaved among them.
+        void CloseToolTabs(TVector<FEditorTool*> Tools);
 
         // Multiplayer PIE spawns and destroys the extra-player Game Preview tools (players 2..N).
-        void CreateGameViewportTool();
+        void StartGamePreviews();
         void AddGamePreviewPlayer();
         bool StartGamePreviewPlayer(CWorld* Source, int32 PlayerIndex);
-        void DestroyGameViewportTool();
+        void StopGamePreviews();
 
-        void DrawTitleBarMenu(const FUpdateContext& UpdateContext);
-
-        // Packages with unsaved changes, which walks every package so per-frame callers must throttle it.
-        uint32 CountDirtyPackages() const;
-
-        // Titlebar stats, composed a few times a second so the right-hand region is sized from their measured width.
-        struct FTitleBarStat
-        {
-            const char*      Label   = nullptr;
-            const char*      Tooltip = nullptr;
-            TFixedString<48> Value;
-        };
-
-        struct FTitleBarStats
-        {
-            FTitleBarStat Entries[5];
-            float         LabelGap = 0.0f;
-            float         EntryGap = 0.0f;
-            float         Width    = 0.0f;
-        };
-
-        void UpdateTitleBarStats(const FUpdateContext& UpdateContext);
-        void DrawTitleBarInfoStats(const FTitleBarStats& Stats);
-
-        // Footer drawer that slides up as a transient overlay when undocked.
-        struct FFooterDrawer
-        {
-            FEditorTool*  Tool       = nullptr;
-            const char*   Icon       = nullptr;
-            const char*   Label      = nullptr;
-            ImGuiKeyChord Shortcut   = 0;       // 0 = no shortcut
-            bool          bDocked    = false;   // true = drawn in the dock layout, not as a drawer
-            float         HeightFrac = 0.4f;    // open height as a fraction of the work area (session-only)
-        };
-
-        // Bottom status bar: drawer toggle buttons (left) + status text (right).
-        void DrawStatusBar(const FUpdateContext& UpdateContext);
-
-        // Renders the currently-open drawer as a slide-up overlay above the status bar.
-        void DrawFooterDrawer(const FUpdateContext& UpdateContext);
-
-        // Stands in for a drag source whose drawer has closed, so ImGui does not fall back to its "..." tooltip.
-        void DrawOrphanedDragPreview();
-
-        // Footer-button / shortcut action: focus when docked, else toggle the drawer.
-        void ActivateDrawer(FFooterDrawer& Drawer);
-
-        // Makes a drawer visible without ever closing it: focus when docked, else open.
-        void ShowDrawer(FFooterDrawer& Drawer);
-
-        FFooterDrawer* FindDrawerForTool(const FEditorTool* Tool);
-
-        void RegisterFooterDrawer(FEditorTool* Tool, const char* Icon, const char* Label, ImGuiKeyChord Shortcut);
-        void SetDrawerDocked(FFooterDrawer& Drawer, bool bDocked);
-
-        // Docked drawers are saved in the layout file beside the dock nodes they sit in, so a layout reset clears both.
-        static constexpr const char* DockedDrawersSettingsName = "LuminaDockedDrawers";
-        void RegisterDockedDrawerSettings();
-        static void* ReadDockedDrawersOpen(ImGuiContext* Context, ImGuiSettingsHandler* Handler, const char* Name);
-        static void ReadDockedDrawersLine(ImGuiContext* Context, ImGuiSettingsHandler* Handler, void* Entry, const char* Line);
-        static void WriteDockedDrawers(ImGuiContext* Context, ImGuiSettingsHandler* Handler, ImGuiTextBuffer* Buffer);
+        void DrawTitleBarMenu();
         void DrawFileMenu();
         void DrawProjectMenu();
         void DrawToolsMenu();
         void DrawHelpMenu();
-        void OpenProjectDialog();
-        void NewProjectDialog();
-        void ProjectCreatedDialog(FStringView ProjectFile);
 
-        // Queues a modal for next frame, since FEditorModalManager allows only one active modal at a time.
-        void DeferShowDialog(TFunction<void()> Action) { PendingDialogAction = std::move(Action); }
-
-        void OnProjectLoaded();
+        // A MenuItem whose check state mirrors the panel's existence and whose click toggles it.
+        void DrawToolMenuItem(const FEditorToolPanel& Panel);
 
         // Confirms opening another world during PIE, taking a GUID since nothing roots the asset across frames.
         void PromptOpenWorldDuringPlay(const FGuid& AssetGUID, const FString& WorldName);
@@ -302,143 +222,40 @@ namespace Lumina
         // Swaps the world editor to the world on the next frame, since tearing tools down inside the modal that asked frees live windows.
         void OpenWorldDeferred(const FGuid& AssetGUID);
 
-        // Live only until the startup map opens, retrying on each registry update instead of blocking on discovery.
-        FDelegateHandle PendingStartupMapHandle;
+        FEditorModalManager                 ModalManager;
+        FToolWindowRequests                 Windows;
+        FFooterDrawers                      Drawers{ Windows };
+        FEditorSessionTabs                  SessionTabs{ *this };
+        FProjectDialogs                     ProjectDialogs{ ModalManager, [this](FStringView ProjectFile) { LoadProject(ProjectFile); } };
+        FUnsavedChanges                     UnsavedChanges{ *this, ModalManager };
+        FExternalCodeEditor                 CodeEditor;
+        FImpostorBaker                      ImpostorBaker;
+        FStandaloneLauncher                 StandaloneLauncher;
 
-        // Lives here rather than in the material editor because a material with a closed editor still renders stale.
-        FDelegateHandle AssetDataChangedHandle;
+        ImGuiX::FApplicationTitleBar        TitleBar;
+        FTitleBarStats                      TitleStats;
+        TOptional<ImTextureRef>             LuminaIcon;
+        ImGuiWindowClass                    EditorWindowClass;
+        ImGuiID                             MainDockspaceID = 0;
+        FImGuiWindows                       ImGuiWindows;
+        bool                                bWarnedAboutDebugBuild = false;
 
-        // Launches the bundled Tracy profiler, reporting the path it looked at when missing.
-        void LaunchTracyProfiler();
-
-    private:
-
-        FEditorModalManager                             ModalManager;
-        TFunction<void()>                               PendingDialogAction;
-
-        char                                            NewProjectName[256] = "MyProject";
-        char                                            NewProjectPath[512] = "";
-        FString                                         NewProjectError;
-
-        FString                                         VisualStudio2022Exe;
-        FString                                         VisualStudio2026Exe;
-        FString                                         VSCodeExe;
-        FString                                         RiderExe;
-
-        ImGuiX::FApplicationTitleBar                    TitleBar;
-        ImGuiWindowClass                                EditorWindowClass;
-
-        // The stand-down flags clear once on exit, since clearing per frame would clobber the editor camera's NoMouse capture.
-
-        struct FShortcutLayer final : IEventHandler
-        {
-            FEditorUI* Owner = nullptr;
-            bool OnEvent(FEvent& Event) override { return Owner->OnShortcutEvent(Event); }
-        };
-        FShortcutLayer                                  ShortcutLayer;
-        FDevConsole                                     PlayConsole;
-
-        // Extra-player Game Preview tools, non-owning since each tool owns its own PIE world.
-        struct FExtraGamePreview
-        {
-            CWorld*           World = nullptr;
-            FGamePreviewTool* Tool  = nullptr;
-            int32             PlayerIndex = 0;
-        };
-        TVector<FExtraGamePreview>                      ExtraGamePreviews;
-
-        FConsoleLogEditorTool*                          ConsoleLogTool = nullptr;
-        FContentBrowserEditorTool*                      ContentBrowser = nullptr;
-        FImpostorBaker                                  ImpostorBaker;
-        FStandaloneLauncher                             StandaloneLauncher;
-
-        TVector<FFooterDrawer>                          FooterDrawers;
-
-        // Drawers the layout file lists as docked, kept for a plugin drawer that registers later or is absent this run.
-        TVector<FString>                                SavedDockedDrawers;
-        FEditorTool*                                    OpenDrawer = nullptr;   // tool whose drawer is open (nullptr = none)
-        float                                           DrawerOpenAmount = 0.0f; // 0..1 slide animation
-        bool                                            bDrawerActivatedThisFrame = false; // guards focus-loss auto-close
-
-        // A drag begun inside the drawer closes it once it leaves, uncovering the drop target underneath.
-        bool                                            bDrawerDragSeen = false;
-        bool                                            bDrawerDragStartedInDrawer = false;
-        ImGuiID                                         MainDockspaceID = 0;    // root editor dockspace, for "Dock in Layout"
-
-        /**
-         * The bottom strip a drawer docks into, split off the dockspace on first use.
-         */
-        ImGuiID                                         BottomDockID = 0;
-
-        /**
-         * Drawer awaiting a bottom dock, applied at the top of the next frame.
-         */
-        FEditorTool*                                    PendingBottomDockTool = nullptr;
-        float                                           PendingBottomDockHeightFrac = 0.0f;
-
-        // Splits the bottom strip off the dockspace, seeding the ratio so a docked drawer keeps its overlay height.
-        ImGuiID GetOrCreateBottomDockID(float HeightFrac);
-
-        FEditorTool*                                    LastActiveTool = nullptr;
-        // The last focused tool that has a world, which keeps full rate while a worldless tool such as the Profiler has focus.
-        FEditorTool*                                    LastActiveWorldTool = nullptr;
+        FShortcutLayer                      ShortcutLayer;
+        FDevConsole                         PlayConsole;
         // ImGui spends an Escape on a popup or drag-and-drop in NewFrame without locking it, so this frame locks it on ImGui's behalf.
-        bool                                            bImGuiTakesNextEscape = false;
-        FString                                         FocusTargetWindowName; // If this is set we need to switch focus to this window
+        bool                                bImGuiTakesNextEscape = false;
 
-        struct FFloatRequest
-        {
-            FString  WindowName;
-            FVector2 Position;
-            FVector2 Size;
-            bool     bUndockQueued = false;
-        };
-        FFloatRequest                                   PendingFloat;
+        FContentBrowserEditorTool*          ContentBrowser = nullptr;
+        FConsoleLogEditorTool*              ConsoleLogTool = nullptr;
+        TVector<FGamePreviewTool*>          GamePreviews;
+        THashMap<FString, FEditorTool*>     ActiveFileTools;
+        FEditorTool*                        LastActiveTool = nullptr;
+        // The last focused tool that has a world, which keeps full rate while a worldless tool such as the Profiler has focus.
+        FEditorTool*                        LastActiveWorldTool = nullptr;
 
-        THashMap<FString, FEditorTool*>                 ActiveFileTools;
-
-        // Live tool -> its persisted session key, so closing a tab can find the entry to remove.
-        THashMap<FEditorTool*, FString>                 ToolSessionKeys;
-
-        // Armed by OnProjectLoaded rather than construction, since the tab list lives in the project config.
-        bool                                            bSessionRestorePending = false;
-
-        // Set during teardown so closing every tool does not forget each tab and leave an empty list on disk.
-        bool                                            bTearingDownTools = false;
-
-        // Retry hook for tabs whose asset had not been scanned into the registry yet at restore time.
-        FDelegateHandle                                 SessionRestoreRetryHandle;
-        FDelegateHandle                                 AssetDeletedHandle;
-
-        // Session keys already opened, since re-opening an open tool during the retry pass yanks focus away.
-        THashSet<FString>                               RestoredSessionTabs;
-
-        bool                                            bShowDearImGuiDemoWindow = false;
-        bool                                            bShowImGuiStyleEditor = false;
-        bool                                            bShowImPlotDemoWindow = false;
-
-        float                                           SmoothedFPS = 0.0f;
-        float                                           SmoothedFrameTime = 0.0f;   // <= 0 seeds from the first sample
-        float                                           SmoothedMemoryMiB = 0.0f;   // <= 0 seeds from the first sample
-        float                                           SmoothedGPUMemoryMiB = 0.0f; // <= 0 seeds from the first sample
-        float                                           GPUMemoryBudgetMiB = 0.0f;  // device-local budget; not smoothed, it does not move
-
-        // Time constants in seconds to reach 63% of a step, so settling is frame rate independent.
-        static constexpr float                          FrameTimeSmoothingSeconds = 0.2f;
-        static constexpr float                          MemorySmoothingSeconds = 1.0f;
-
-        // The readouts query the OS and the GPU driver and their text is measured, so they refresh a few times a second rather than every frame.
-        static constexpr double                         StatsSampleSeconds = 0.25;
-        double                                          LastStatsSampleSeconds = -1.0;
-        FTitleBarStats                                  TitleStats;
-
-        ImTextureRef                                    LuminaIconTexture;
-        bool                                            bLuminaIconResolved = false;
-
-        // Recounted on a timer since counting walks every package and a hint need not be frame-accurate.
-        uint32                                          DirtyPackageCount = 0;
-        float                                           DirtyPackageScanCountdown = 0.0f;
-        static constexpr float                          DirtyPackageScanInterval = 0.5f;
+        FDelegateHandle                     AssetDeletedHandle;
+        // Lives here rather than in the material editor because a material with a closed editor still renders stale.
+        FDelegateHandle                     AssetDataChangedHandle;
     };
 
     template <typename T, typename ... Args>
@@ -446,7 +263,7 @@ namespace Lumina
     T* FEditorUI::CreateDrawerTool(const char* Icon, const char* Label, ImGuiKeyChord Shortcut, Args&&... args)
     {
         T* Tool = CreateTool<T>(std::forward<Args>(args)...);
-        RegisterFooterDrawer(Tool, Icon, Label, Shortcut);
+        Drawers.Add(Tool, Icon, Label, Shortcut);
         return Tool;
     }
 

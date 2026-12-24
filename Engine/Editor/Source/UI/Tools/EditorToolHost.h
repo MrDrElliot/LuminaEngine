@@ -2,8 +2,10 @@
 
 #include "Containers/Function.h"
 #include "Containers/Queue.h"
+#include "Containers/Span.h"
 #include "Containers/String.h"
 #include "Containers/Vector.h"
+#include "Core/Delegates/Delegate.h"
 #include "Core/Object/ObjectReferenceProvider.h"
 #include "EditorToolContext.h"
 
@@ -68,10 +70,13 @@ namespace Lumina
         const FString& GetSceneTargetTab() const { return SceneTargetTab; }
         void SetSceneTargetTab(FString InTab) { SceneTargetTab = Move(InTab); }
 
-        // Opens Project.EditorStartupMap in the world editor, and false while discovery has not reached it yet.
-        bool TryOpenEditorStartupMap();
+        NODISCARD TSpan<FEditorTool* const> GetTools() const { return EditorTools; }
+        NODISCARD FEditorTool* FindToolByTypeID(uint32 TypeID) const;
 
         NODISCARD virtual bool CanCloseTool(const FEditorTool* Tool) const;
+
+        // Queues the close, which a host that draws can answer differently, such as by putting a drawer back in the footer.
+        virtual void RequestCloseTool(FEditorTool* Tool);
 
         void OnDestroyAsset(CObject* InAsset) override;
 
@@ -97,10 +102,9 @@ namespace Lumina
         // Shared tail of tool creation, passing nullptr through so registry-driven creation chains without null checks.
         FEditorTool* FinalizeNewTool(FEditorTool* Tool);
 
-        NODISCARD FEditorTool* FindToolByTypeID(uint32 TypeID) const;
-
-        // Queues the close, which a host that draws can answer differently, such as by docking a drawer back.
-        virtual void RequestCloseTool(FEditorTool* Tool);
+        // Opens Project.EditorStartupMap in the world editor, trying again after each asset scan until it has been found.
+        void OpenEditorStartupMap();
+        void StopWaitingForStartupMap();
 
         NODISCARD virtual bool IsToolFocused(const FEditorTool* Tool) const { return false; }
 
@@ -113,6 +117,13 @@ namespace Lumina
         TQueue<FEditorTool*>                ToolsPendingAdd;
         TQueue<FEditorTool*>                ToolsPendingDestroy;
         FString                             SceneTargetTab;
+
+    private:
+
+        // False while discovery has not reached the map yet.
+        bool TryOpenEditorStartupMap();
+
+        FDelegateHandle                     StartupMapHandle;
     };
 
     template <typename T, typename ... Args>

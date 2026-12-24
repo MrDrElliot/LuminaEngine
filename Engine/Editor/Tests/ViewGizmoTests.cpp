@@ -42,7 +42,7 @@ namespace
 
         void OnInitialize() override {}
 
-        using FSceneEditorTool::bViewportHovered;
+        using FSceneEditorTool::ViewportPanel;
         using FSceneEditorTool::EditorEntity;
         using FSceneEditorTool::FocusViewportToEntity;
         using FSceneEditorTool::SetupWorldForTool;
@@ -101,20 +101,19 @@ namespace
         // A free camera has no target of its own, so the last thing focused sets how far off its pivot is.
         void LookFreely(const FVector3& From, const FVector3& At)
         {
-            Tool.SetCameraMode(EEditorCameraMode::Free);
+            Tool.GetCamera().SetMode(EEditorCameraMode::Free);
             STransformComponent& Transform = World->GetComponent<STransformComponent>(Tool.EditorEntity);
             Transform.SetLocation(From);
             Transform.SetRotation(Math::FindLookAtRotation(At, From));
-            Tool.GetCameraState().LastFocusPoint = At;
-            Tool.GetCameraState().bHasLastFocusPoint = true;
+            Tool.GetCamera().SetFreePivot(At);
         }
 
         // Switching modes takes the orbit from where the camera already is.
         void Orbit(const FVector3& From, const FVector3& At)
         {
             LookFreely(From, At);
-            Tool.SetOrbitTarget(At);
-            Tool.SetCameraMode(EEditorCameraMode::Orbit);
+            Tool.GetCamera().SetOrbitTarget(At);
+            Tool.GetCamera().SetMode(EEditorCameraMode::Orbit);
         }
 
         void Look(EEditorCameraMode Mode, const FVector3& From, const FVector3& At = FVector3(0.0f))
@@ -126,7 +125,7 @@ namespace
         {
             const FQuat Before = Camera().GetRotation();
             FImGuiTestHarness::BeginFrame();
-            Tool.bViewportHovered = ImGui::IsWindowHovered();
+            Tool.ViewportPanel.bHovered = ImGui::IsWindowHovered();
             Tool.DrawViewGizmo(ImVec2(0.0f, 0.0f), FImGuiTestHarness::kDisplaySize);
             bSuppressesClicks = Tool.ShouldSuppressViewportClickInput();
             FImGuiTestHarness::EndFrame();
@@ -296,7 +295,7 @@ TEST_P(ViewGizmoModes, PanningKeepsTheSceneUnderTheCursor)
         if (bOrthographic)
         {
             Rig.World->GetComponent<SCameraComponent>(Rig.Tool.EditorEntity).SetOrthographic(3.0f);
-            Rig.Tool.GetCameraState().bOrthographic = true;
+            Rig.Tool.GetCamera().SetOrthographic(true);
         }
 
         const FVector2 Before = Rig.ScreenOf(FVector3(0.0f));
@@ -407,7 +406,7 @@ TEST_P(ViewGizmoModes, TheProjectionButtonIsPressedByTheMouseAlone)
     FViewGizmoRig Rig;
     Rig.Look(GetParam(), FVector3(5.0f, 4.0f, -7.0f));
     Rig.ClickAt(FViewGizmoRig::ButtonAt(Projection));
-    EXPECT_TRUE(Rig.Tool.IsEditorCameraOrthographic());
+    EXPECT_TRUE(Rig.Tool.GetCamera().IsOrthographic());
 
     // Space changes the gizmo tool in a viewport, and must not press the last button clicked as well.
     Rig.MoveTo(FVector2(400.0f, 400.0f));
@@ -417,7 +416,7 @@ TEST_P(ViewGizmoModes, TheProjectionButtonIsPressedByTheMouseAlone)
         ImGui::GetIO().AddKeyEvent(ImGuiKey_Space, bDown);
         Rig.Frames(2);
     }
-    EXPECT_TRUE(Rig.Tool.IsEditorCameraOrthographic());
+    EXPECT_TRUE(Rig.Tool.GetCamera().IsOrthographic());
 }
 
 TEST_P(ViewGizmoModes, FocusingTakesOverFromASnap)
@@ -426,9 +425,9 @@ TEST_P(ViewGizmoModes, FocusingTakesOverFromASnap)
     Rig.Look(GetParam(), FVector3(5.0f, 4.0f, -7.0f));
     Rig.ClickAt(Rig.HandleAt(FVector3(0.0f, 0.0f, -1.0f)));
     Rig.Frames(3);
-    Rig.Tool.GetCameraState().bFocusInterp = true;
+    Rig.Tool.GetCamera().FocusOn(FVector3(0.0f));
     Rig.Frame();
-    EXPECT_TRUE(Rig.Tool.GetCameraState().bFocusInterp);
+    EXPECT_TRUE(Rig.Tool.GetCamera().IsGliding());
 }
 
 TEST(ViewGizmo, FocusingFromTheTopViewKeepsLookingDown)
@@ -440,7 +439,10 @@ TEST(ViewGizmo, FocusingFromTheTopViewKeepsLookingDown)
 
     const ECS::FEntity Entity = Rig.World->ConstructEntity("Focused", FTransform(FVector3(20.0f, 0.0f, 0.0f)));
     Rig.Tool.FocusViewportToEntity(Entity);
-    EXPECT_GT(Math::Abs(Math::Dot(Before, Rig.Tool.GetCameraState().FocusFreeRotation)), 0.9999f);
+    ASSERT_TRUE(Rig.Tool.GetCamera().IsGliding());
+    Rig.Tool.GetCamera().Tick(10.0, {});
+    EXPECT_FALSE(Rig.Tool.GetCamera().IsGliding());
+    EXPECT_GT(Math::Abs(Math::Dot(Before, Rig.Camera().GetRotation())), 0.9999f);
 }
 
 // Nothing to fly into under a parallel projection, so the view narrows and the camera stays where it is.
@@ -448,14 +450,14 @@ TEST(ViewGizmo, ZoomingAnOrthographicFreeViewNarrowsIt)
 {
     FViewGizmoRig Rig;
     Rig.LookFreely(FVector3(5.0f, 4.0f, -7.0f), FVector3(0.0f));
-    Rig.Tool.SetEditorCameraOrthographic(true);
+    Rig.Tool.GetCamera().SetOrthographic(true);
     const FVector3 Before = Rig.Camera().GetLocation();
-    const float Width = Rig.Tool.GetEditorViewDistance();
+    const float Width = Rig.Tool.GetCamera().GetViewDistance();
 
     Rig.MoveTo(FViewGizmoRig::ButtonAt(Zoom));
     Rig.Button(true);
     Rig.DragSlowly(FVector2(0.0f, -4.0f), 20);
-    EXPECT_LT(Rig.Tool.GetEditorViewDistance(), Width * 0.8f);
+    EXPECT_LT(Rig.Tool.GetCamera().GetViewDistance(), Width * 0.8f);
     EXPECT_LT(Math::Length(Rig.Camera().GetLocation() - Before), 1e-3f);
 }
 

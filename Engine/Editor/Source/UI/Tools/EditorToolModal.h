@@ -1,72 +1,54 @@
 ﻿#pragma once
+
 #include "imgui.h"
-#include "Containers/String.h"
-#include "Core/UpdateContext.h"
 #include "Containers/Function.h"
-#include <Memory/SmartPtr.h>
+#include "Containers/String.h"
+#include "Core/Templates/Optional.h"
 
 namespace Lumina
 {
-    class FEditorToolModal;
-    class FUpdateContext;
-}
-
-namespace Lumina
-{
-
-    class FEditorModalManager
+    // The editor's one open dialog, since ImGui allows only one modal chain at a time.
+    class EDITOR_API FEditorModalManager
     {
     public:
-        
+
+        // DrawFunction returns true to close it. Does nothing while another dialog is open.
         void CreateDialogue(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction, bool bBlocking = true, bool bCloseable = true);
 
-        FORCEINLINE bool HasModal() const { return ActiveModal.get() != nullptr; }
+        // Runs Action on the first frame with no dialog open, which is how one dialog leads to the next.
+        void RunWhenFree(TMoveOnlyFunction<void()> Action) { PendingAction = Move(Action); }
+
+        NODISCARD bool HasModal() const { return Active.IsSet(); }
 
         // A non-blocking modal is a plain window, so the tool behind it still looks focused unless this is asked.
-        bool IsModalFocused() const;
+        NODISCARD bool IsModalFocused() const { return Active.IsSet() && (Active->bBlocking || Active->bFocused); }
 
         // Runs the open modal's teardown while the tools it draws for still exist.
-        void Dismiss() { ActiveModal.reset(); }
+        void Dismiss();
 
         void DrawDialogue();
 
     private:
-        
-        TUniquePtr<FEditorToolModal>       ActiveModal;
-        
-    };
-    
-    class FEditorToolModal
-    {
-    public:
 
-        friend class FEditorModalManager;
-        
-        virtual ~FEditorToolModal() = default;
-
-        FEditorToolModal(const FString& InTitle, ImVec2 InSize, bool bInClosable)
-            : Title(InTitle)
-            , Size(InSize)
-            , bBlocking(false)
-            , bCloseable(bInClosable)
+        struct FModal
         {
-        }
+            FString                     Title;
+            ImVec2                      Size;
+            ImVec2                      OpenPos;
+            TMoveOnlyFunction<bool()>   Draw;
+            bool                        bBlocking = true;
+            bool                        bCloseable = true;
+            bool                        bOpen = true;
+            bool                        bFocused = false;
+        };
 
-        /** Return true to indicate the modal is ready to close */
-        bool DrawModal()
-        {
-            return DrawFunction();
-        }
-        
-    protected:
+        void DrawBlocking();
+        void DrawWindow();
 
-        TMoveOnlyFunction<bool()>   DrawFunction;
-        FString                     Title;
-        ImVec2                      Size;
-        ImVec2                      OpenPos = ImVec2(-FLT_MAX, -FLT_MAX);
-        bool                        bBlocking;
-        bool                        bCloseable = true;
-        bool                        bOpen = true;
-        bool                        bFocused = false;
+        // Draws the dialog in the window just begun, and returns true when it is done.
+        NODISCARD bool DrawContents();
+
+        TOptional<FModal>           Active;
+        TMoveOnlyFunction<void()>   PendingAction;
     };
 }

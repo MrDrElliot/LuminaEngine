@@ -790,7 +790,7 @@ namespace Lumina
 
         CSkeletalMesh* SkeletalMesh = Cast<CSkeletalMesh>(Asset.Get());
 
-        CameraState.Speed = 5.0f;
+        EditorCamera.Speed = 5.0f;
 
         CreatePreviewMeshEntity();
 
@@ -802,8 +802,8 @@ namespace Lumina
 
         const FVector3 Center = MeshTransform.GetLocation() + Bounds.GetCenter();
         const float Radius = Math::Max(Math::Length(Bounds.GetSize() * 0.5f), 0.5f);
-        SetOrbitTarget(Center, Radius * 3.0f);
-        SetCameraMode(EEditorCameraMode::Orbit);
+        EditorCamera.SetOrbitTarget(Center, Radius * 3.0f);
+        EditorCamera.SetMode(EEditorCameraMode::Orbit);
     }
 
     void FSkeletalMeshEditorTool::CreatePreviewMeshEntity()
@@ -1067,9 +1067,9 @@ namespace Lumina
 
     void FSkeletalMeshEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
     {
-        const ImVec2 ViewportOrigin = ViewportScreenMin;
-        DrawCameraModeSelector();
-        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, bViewportHovered, ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
+        const ImVec2 ViewportOrigin = ViewportPanel.Min;
+        EditorCamera.DrawModeSelector();
+        SocketHierarchy.TickViewport(World.Get(), ViewportOrigin, ViewportSize, GizmoOperation, ViewportPanel.bHovered, ShouldSuppressViewportClickInput(), GetBoneDrawRadius() * 0.9f);
     }
 
     void FSkeletalMeshEditorTool::OnPostUndoRedo()
