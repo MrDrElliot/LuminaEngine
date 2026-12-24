@@ -38,6 +38,7 @@ namespace Lumina
         DEFINE_CLASS_FACTORY(CScriptClass)
 
         CScriptClass() = default;
+        RUNTIME_API ~CScriptClass() override;
 
         CScriptClass(CPackage* Package, const FName& InName, uint32 InSize, uint32 InAlignment, EObjectFlags InFlags, FactoryFunctionType InFactory)
             : CClass(Package, InName, InSize, InAlignment, InFlags, InFactory)

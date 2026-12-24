@@ -2,11 +2,18 @@
 #include "ScriptClass.h"
 
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Scripting/ManagedTypeRegistry.h"
 
 IMPLEMENT_INTRINSIC_CLASS(CScriptClass, CClass, RUNTIME_API)
 
 namespace Lumina
 {
+    CScriptClass::~CScriptClass()
+    {
+        // The registry clears every invoker on its list when a generation unloads, by which time this class's functions are gone.
+        Scripting::FManagedTypeRegistry::Get().GetPublishedInvokers().RemoveAll([this](const FFunction* Function) { return Function->GetOwnerStruct() == this; });
+    }
+
     CClass* CScriptClass::GetMetaClass() const
     {
         return StaticClass();

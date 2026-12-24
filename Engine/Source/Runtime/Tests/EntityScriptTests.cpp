@@ -4,6 +4,7 @@
 #include "Assets/AssetTypes/Prefabs/PrefabOverride.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Class.h"
+#include "Core/Object/ObjectArray.h"
 #include "Core/Object/ObjectBase.h"
 #include "Core/Object/ObjectCore.h"
 #include "Scripting/EntityScript.h"
@@ -22,6 +23,7 @@
 #include "WorldTestAccess.h"
 #include "Networking/INetworkRuntime.h"
 #include "World/WorldContext.h"
+#include "Scripting/ScriptFunctionMint.h"
 #include "Scripting/ScriptStruct.h"
 #include "Core/Threading/Thread.h"
 #include "Containers/HashTable.h"
@@ -1917,6 +1919,32 @@ TEST(ScriptClassInheritance, ARemovedParentOutlivesTheSubclassStillOnIt)
     FScriptableRegistry::RefreshMintedClasses(Second);
     EXPECT_EQ(FindObject<CClass>(FName("Retire_GTestParent")), nullptr);
     EXPECT_EQ(FindObject<CClass>(FName("Retire_GTestChild")), NewChild);
+}
+
+// Unloading a generation writes to every published function, and wrote into freed memory for a class that was gone.
+TEST(ScriptClassInheritance, ARetiredClassTakesItsPublishedInvokersWithIt)
+{
+    TVector<Scripting::FManagedTypeDefinition> First;
+    First.Add(ScriptClassDefinition("Published_GTestScript", "CEntityScript", "Value"));
+    FScriptableRegistry::RefreshMintedClasses(First);
+
+    CScriptClass* Class = Cast<CScriptClass>(FindObject<CClass>(FName("Published_GTestScript")));
+    ASSERT_NE(Class, nullptr);
+    CScriptStruct* Record = Cast<CScriptStruct>(Class->LayoutRecord.Get());
+    ASSERT_NE(Record, nullptr);
+    const FFunction* Function = Scripting::MintScriptFunction(*Class, *Record, FName("Published"), {}, -1, &Scripting::ScriptFunctionThunk);
+    ASSERT_NE(Function, nullptr);
+
+    const TVector<const FFunction*>& Published = Scripting::FManagedTypeRegistry::Get().GetPublishedInvokers();
+    const int32 NumBefore = Published.Num();
+    int32 Invoker = 0;
+    Scripting::PublishManagedInvoker(*Function, &Invoker, nullptr);
+    ASSERT_EQ(Published.Num(), NumBefore + 1);
+
+    FScriptableRegistry::RefreshMintedClasses({});
+    Object::Internal::FlushPendingDestroys();
+    ASSERT_EQ(FindObject<CClass>(FName("Published_GTestScript")), nullptr);
+    EXPECT_EQ(Published.Num(), NumBefore);
 }
 
 // A class with no [Property] never builds a default object, so only the mint links it, and an RPC on it found nothing.
