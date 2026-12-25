@@ -430,7 +430,7 @@ float4 RenderToClip(float3 RenderPosition)
 // Lit from the eye so a solid reads as a volume with no scene light involved.
 float3 HeadlightShade(float3 Color, float3 WorldNormal, float3 RenderPosition)
 {
-    const float3 ToEye = normalize(GetCameraPosition() - RenderPosition);
+    const float3 ToEye = GetDirectionToCamera(RenderPosition);
     return Color * (0.45 + 0.55 * abs(dot(WorldNormal, ToEye)));
 }
 

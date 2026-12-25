@@ -402,7 +402,7 @@ namespace Lumina
     {
         static constexpr FMaterialFormulaPin Inputs[] = { kUV, { "Height", 1, 0.5f }, { "Scale", 1, 0.05f }, { "Reference", 1, 0.5f } };
         static constexpr FMaterialFormula Formula = { "Bump Offset", "UV", "Cheap parallax that shifts the UV by Height toward the viewer.", Inputs, 2,
-            "float3 $_V = normalize(GetCameraPosition() - WorldPosition);\n"
+            "float3 $_V = GetDirectionToCamera(WorldPosition);\n"
             "float3 $_B = cross(WorldNormal.xyz, WorldTangent.xyz) * WorldTangent.w;\n"
             "float2 $ = {UV} + float2(dot($_V, WorldTangent.xyz), dot($_V, $_B)) * (({Height} - {Reference}) * {Scale});",
             {}, EMaterialFormulaLimit::NoUI };

@@ -62,7 +62,7 @@ namespace Lumina
             // Snapshot of the displayed view when the blend began.
             FVector3                FromPosition = FVector3(0.0f);
             FQuat                   FromRotation = FQuat(1.0f, 0.0f, 0.0f, 0.0f);
-            float                   FromFOV = 90.0f;
+            FViewLens               FromLens;
             SPostProcessSettings    FromPostProcess;
         };
 
@@ -81,8 +81,7 @@ namespace Lumina
 
         FQuat                   LastViewRotation = FQuat(1.0f, 0.0f, 0.0f, 0.0f);
 
-        PROPERTY(Hidden)
-        float                   LastViewFOV = 90.0f;
+        FViewLens               LastViewLens;
 
         SPostProcessSettings    LastPostProcess;
 

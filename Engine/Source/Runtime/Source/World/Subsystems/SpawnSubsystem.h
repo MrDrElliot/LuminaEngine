@@ -71,6 +71,11 @@ namespace Lumina
         ECS::FEntity SpawnProjectile(FVector3 Position, FVector3 Velocity, float Damage = 0.0f,
             float Lifetime = 5.0f, ECS::FEntity Instigator = ECS::NullEntity);
 
+        // An entity drawing Mesh at a world transform. Material covers every slot, and without one the mesh keeps its own.
+        FUNCTION()
+        ECS::FEntity SpawnStaticMesh(CStaticMesh* Mesh, const FTransform& SpawnTransform,
+            CMaterialInterface* Material = nullptr, ECS::FEntity Parent = ECS::NullEntity);
+
         // Shatters a mesh at a transform with no entity to set up, for something that turns to rubble the moment it falls.
         FUNCTION()
         bool ShatterMesh(CStaticMesh* Mesh, FTransform Transform, FVector3 Origin, float Strength = 6.0f,

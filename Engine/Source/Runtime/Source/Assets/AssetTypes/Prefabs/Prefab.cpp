@@ -1336,7 +1336,10 @@ namespace Lumina
         EntitiesToCapture.Add(RootEntity);
         ECS::Utils::ForEachOwnedDescendant(WorldRegistry, RootEntity, [&](ECS::FEntity E)
         {
-            EntitiesToCapture.Add(E);
+            if (!ECS::Utils::IsMarkedTransient(WorldRegistry, E))
+            {
+                EntitiesToCapture.Add(E);
+            }
         });
 
         // Placed instances key their root by this, so an untagged source must not mint a new one for it.

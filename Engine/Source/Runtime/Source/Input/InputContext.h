@@ -117,6 +117,12 @@ namespace Lumina
         };
         TVector<FActionTriggerState>& GetMutableTriggerStates() { return TriggerStates; }
 
+        // The action each state row belongs to, which can differ from the map's order until the next update after one is defined or removed.
+        const TVector<FName>& GetActionNames() const { return ActionNames; }
+
+        // Sizes the rows to Actions, where bKeepStates carries over every action already here so a held key does not press again.
+        void ResizeActionStates(const TVector<SInputAction>& Actions, uint32 Serial, bool bKeepStates);
+
         // Clears a buffered press so it acts once, returning whether there was one.
         RUNTIME_API bool ConsumeBufferedPress(int32 ActionIndex);
 
@@ -134,7 +140,6 @@ namespace Lumina
 
         // The action-table serial these states were sized against; a mismatch means the settings changed.
         uint32 GetActionsSerial() const { return ActionsSerial; }
-        void   SetActionsSerial(uint32 InSerial) { ActionsSerial = InSerial; }
 
         // This frame's discrete events in order, broadcast through SInputComponent.OnInput and cleared in EndFrame.
         const TVector<SInputEvent>& GetFrameEvents() const { return FrameEvents; }
@@ -175,6 +180,7 @@ namespace Lumina
         EInputDevice  LastUsedDevice = EInputDevice::KeyboardMouse;
 
         TVector<FName>                 InputLayers;
+        TVector<FName>                 ActionNames;
         TVector<SInputActionState>     ActionStates;
         TVector<FActionTriggerState>   TriggerStates;
         uint32                         ActionsSerial = 0;

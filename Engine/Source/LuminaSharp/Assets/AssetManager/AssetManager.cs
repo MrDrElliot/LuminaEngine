@@ -70,5 +70,5 @@ public static class FAssetManager
     public static FAssetHandle LoadGroup(string Group, string Bundle = "") => new(Assets.LoadGroup(Group, Bundle));
 
     // The asset names in a group, answered from the registry so nothing loads.
-    public static string[] GetGroup(string Group) => Assets.GetGroupNames(Group).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+    public static string[] GetGroup(string Group) => Assets.GetGroupNames(Group);
 }

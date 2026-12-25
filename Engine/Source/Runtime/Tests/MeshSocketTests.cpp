@@ -1,9 +1,18 @@
 #include <gtest/gtest.h>
 
+#include "Assets/AssetTypes/Animation/Montage/AnimationMontage.h"
 #include "Assets/AssetTypes/Mesh/MeshSocket.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
+#include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "Core/Object/ObjectCore.h"
+#include "World/Entity/Components/AnimationGraphComponent.h"
+#include "World/Entity/Components/SimpleAnimationComponent.h"
+#include "World/Entity/Components/SkeletalMeshComponent.h"
+#include "World/Entity/Components/StaticMeshComponent.h"
+#include "World/Entity/Components/TransformComponent.h"
+#include "World/Subsystems/AnimationSubsystem.h"
+#include "World/World.h"
 
 using namespace Lumina;
 
@@ -86,4 +95,101 @@ TEST(MeshSocket, MeshWithoutSkeletonResolvesOnlyItsOwnSockets)
     TVector<const SMeshSocket*> Active;
     Mesh->CollectActiveSockets(Active);
     EXPECT_EQ(Active.Num(), 1);
+}
+
+namespace
+{
+    CWorld* MakeSocketWorld()
+    {
+        RegisterPendingTypes();
+        return NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    }
+
+    TUniquePtr<FSkeletonResource> MakeArmBones()
+    {
+        TUniquePtr<FSkeletonResource> Bones = MakeUnique<FSkeletonResource>();
+        for (const char* Name : { "Spine", "Hand" })
+        {
+            FSkeletonResource::FBoneInfo Bone;
+            Bone.Name           = FName(Name);
+            Bone.ParentIndex    = Bones->Bones.Num() - 1;
+            Bone.InvBindMatrix  = FMatrix4::Identity();
+            Bone.LocalTransform = FMatrix4::Identity();
+            Bones->BoneNameToIndex[Bone.Name] = Bones->Bones.Num();
+            Bones->Bones.Add(Bone);
+        }
+        Bones->BuildBindPoseCache();
+        return Bones;
+    }
+}
+
+TEST(MeshSocket, TheSubsystemListsAnEntitysSocketsAndBones)
+{
+    CWorld* World = MakeSocketWorld();
+    CAnimationSubsystem& Animation = *World->GetAnimation();
+    const FSocketRig Rig = MakeSocketRig();
+    Rig.Skeleton->SetSkeletonResource(MakeArmBones());
+
+    const ECS::FEntity Entity = World->GetEntityRegistry().Create();
+    World->GetEntityRegistry().Emplace<SSkeletalMeshComponent>(Entity).SkeletalMesh = Rig.Mesh;
+
+    TVector<FName> Sockets;
+    Animation.GetSocketNames(Entity, Sockets);
+    ASSERT_EQ(Sockets.Num(), 3);
+    EXPECT_EQ(Sockets[2], FName("Grip"));
+
+    TVector<FName> Bones;
+    Animation.GetBoneNames(Entity, Bones);
+    ASSERT_EQ(Bones.Num(), 2);
+    EXPECT_EQ(Animation.GetBoneIndex(Entity, Bones[1]), 1);
+    EXPECT_EQ(Animation.GetBoneName(Entity, 1), FName("Hand"));
+    EXPECT_EQ(Animation.GetBoneName(Entity, 2), FName());
+    EXPECT_EQ(Animation.GetParentBone(Entity, "Hand"), FName("Spine"));
+    EXPECT_EQ(Animation.GetParentBone(Entity, "Spine"), FName()) << "the root has no parent";
+    EXPECT_EQ(Animation.GetParentBone(Entity, "Missing"), FName());
+
+    Animation.GetSocketNames(ECS::NullEntity, Sockets);
+    Animation.GetBoneNames(ECS::NullEntity, Bones);
+    EXPECT_TRUE(Sockets.IsEmpty());
+    EXPECT_TRUE(Bones.IsEmpty());
+}
+
+TEST(MeshSocket, TheSubsystemPlacesAStaticMeshSocketInTheWorld)
+{
+    CWorld* World = MakeSocketWorld();
+    CAnimationSubsystem& Animation = *World->GetAnimation();
+    CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>();
+    Mesh->Sockets.Add(MakeSocket("Tip", "", 1.0f));
+
+    const ECS::FEntity Entity = World->GetEntityRegistry().Create();
+    World->GetEntityRegistry().Emplace<STransformComponent>(Entity).SetLocation(FVector3(5.0f, 0.0f, 0.0f));
+    World->GetEntityRegistry().Emplace<SStaticMeshComponent>(Entity).StaticMesh = Mesh;
+
+    TVector<FName> Sockets;
+    Animation.GetSocketNames(Entity, Sockets);
+    ASSERT_EQ(Sockets.Num(), 1);
+    EXPECT_EQ(Sockets[0], FName("Tip"));
+    EXPECT_NEAR(Animation.GetSocketTransform(Entity, "Tip").GetLocation().x, 6.0f, 1e-4f);
+    EXPECT_EQ(Animation.GetSocketTransform(Entity, "Missing").GetLocation(), FVector3(0.0f));
+}
+
+// A destroyed entity's slot goes to the next spawn, which must not find an animation waiting there.
+TEST(MeshSocket, PlayingOnADestroyedEntityAddsNothing)
+{
+    CWorld* World = MakeSocketWorld();
+    CAnimationSubsystem& Animation = *World->GetAnimation();
+    CAnimationMontage* Montage = NewObjectUnowned<CAnimationMontage>();
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Gone = Registry.Create();
+    Registry.Destroy(Gone);
+
+    for (const ECS::FEntity Entity : { Gone, ECS::NullEntity })
+    {
+        Animation.Play(Entity, nullptr);
+        EXPECT_EQ(Animation.PlayMontage(Entity, Montage), 0u);
+    }
+
+    const ECS::FEntity Next = Registry.Create();
+    EXPECT_FALSE(Registry.HasAll<SSimpleAnimationComponent>(Next));
+    EXPECT_FALSE(Registry.HasAll<SAnimationGraphComponent>(Next));
 }

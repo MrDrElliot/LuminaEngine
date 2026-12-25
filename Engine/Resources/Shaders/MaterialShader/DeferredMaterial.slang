@@ -86,7 +86,7 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
             // A pixel-sized splat faces the camera more than its averaged normal does, so the normal leans toward the eye.
             float3 GroundWiden;
             float3 WorldPosition = ProxyWidenedCenter(P.Model, P.Proxy, GroundWiden);
-            const float3 ToEye = IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+            const float3 ToEye = GetDirectionToCamera(WorldPosition);
             NormalWS = normalize(lerp(NormalWS, ToEye, 0.5));
 
             // An impostor's own views carry the surface this texel sees, which replace the splat's averages once the material has run.
@@ -102,8 +102,8 @@ void ComputeMain(uint3 GroupID : SV_GroupID, uint Lane : SV_GroupThreadID)
                 const float3   Center  = mul(Model, float4(Header.ImpostorCenter, 1.0)).xyz;
                 const float3   Forward = GetCameraForward();
                 // A perspective ray is rotated out of view space, since the near point minus the camera keeps too few bits to aim at a far quad.
-                const float3 RayStart  = IsCameraOrthographic() ? ReconstructWorldPos(PixelUV, 1.0) : GetCameraPosition();
-                const float3 PixelRay  = IsCameraOrthographic() ? Forward : GetCameraWorldRayDir(PixelUV);
+                const float3 RayStart  = GetCameraRayOrigin(PixelUV);
+                const float3 PixelRay  = GetCameraWorldRayDir(PixelUV);
                 // Moved along the pixel's ray to the plane the raster's quad lies in, so the mesh-local origin stays small at any distance.
                 const float3 QuadPoint = RayStart + PixelRay * (dot(Center - RayStart, Forward) / max(dot(PixelRay, Forward), 1.0e-4));
                 const FImpostorRay   Ray   = MakeImpostorRay(Header, Model, QuadPoint);

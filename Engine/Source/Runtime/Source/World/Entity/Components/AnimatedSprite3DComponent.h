@@ -15,6 +15,22 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        // Starts the clip from its first frame, also when it is the one already playing or finished.
+        FUNCTION()
+        void Play(const FName& Clip)
+        {
+            Animation       = Clip;
+            ActiveAnimation = Clip;
+            Frame           = 0;
+            FrameProgress   = 0.0f;
+            bFinished       = false;
+            bPlaying        = true;
+        }
+
+        // Only a clip that does not loop ever finishes.
+        FUNCTION()
+        bool IsFinished() const { return bFinished && ActiveAnimation == Animation; }
+
         PROPERTY(Editable, Category = "Animation")
         TStrongObjectPtr<CSpriteSheet> SpriteSheet;
 

@@ -65,6 +65,24 @@ namespace Lumina::Input
     // Such as "E" or "Cross", from the action's first binding on the last used device, and empty when it has none there.
     RUNTIME_API FString GetActionPrompt(const CWorld* World, const SInputActionHandle& Action);
 
+    //~ Defining actions from code, for a game that ships its own controls instead of authoring them on the Input settings page.
+
+    // Adds the action, or replaces the project's or an earlier one of that name. It outlives a settings reload, a saved rebind of that name applies to it, and one without a name is refused.
+    FUNCTION()
+    RUNTIME_API bool DefineAction(const SInputActionDefinition& Action);
+
+    // Drops an action the game defined, bringing back the project's own of that name. One held at the time never reports its release.
+    FUNCTION()
+    RUNTIME_API bool RemoveAction(const FName& Action);
+
+    // Adds a layer worlds can push by name, or replaces the project's or an earlier one of that name.
+    FUNCTION()
+    RUNTIME_API bool DefineMappingContext(const SInputMappingContext& MappingContext);
+
+    // Drops a layer the game defined, bringing back the project's own of that name.
+    FUNCTION()
+    RUNTIME_API bool RemoveMappingContext(const FName& MappingContext);
+
     //~ Rebinding, for a controls menu. A rebind applies at once and is kept by saving the user settings.
 
     // Row of the action in the per-frame state table, or Constants::kIndexNone. Resolve once per settings serial.

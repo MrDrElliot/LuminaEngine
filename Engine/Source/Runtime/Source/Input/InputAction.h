@@ -59,8 +59,10 @@ namespace Lumina
         GENERATED_BODY()
 
         SInputActionBinding() = default;
-        explicit SInputActionBinding(const SKey& InKey, float InScale = 1.0f)
-            : Key(InKey), Scale(InScale) {}
+        explicit SInputActionBinding(const SKey& InKey, float InScale = 1.0f, EInputAxisChannel InChannel = EInputAxisChannel::X)
+            : Key(InKey), Scale(InScale), Channel(InChannel) {}
+        explicit SInputActionBinding(EInputAxisSource InSource, EInputAxisChannel InChannel = EInputAxisChannel::X, float InScale = 1.0f)
+            : Scale(InScale), Source(InSource), Channel(InChannel) {}
 
         PROPERTY(Editable)
         SKey Key;
@@ -88,9 +90,9 @@ namespace Lumina
         FString GetDisplayName(EGamepadFamily Family = EGamepadFamily::Xbox) const;
     };
 
-    // NoCSharp because this is the authored definition, and LuminaSharp.SInputAction already names the script-side binding.
-    REFLECT(NoCSharp)
-    struct RUNTIME_API SInputAction
+    // Everything that makes up an action, which a game fills in to define one at run time through Input::DefineAction.
+    REFLECT()
+    struct RUNTIME_API SInputActionDefinition
     {
         GENERATED_BODY()
 
@@ -145,6 +147,13 @@ namespace Lumina
 
         PROPERTY(Editable)
         TVector<SInputActionBinding> Bindings;
+    };
+
+    // An action as the Input settings save it. NoCSharp because LuminaSharp.SInputAction already names the script-side binding.
+    REFLECT(NoCSharp)
+    struct RUNTIME_API SInputAction : public SInputActionDefinition
+    {
+        GENERATED_BODY()
 
         // Actions saved before EInputActionType existed carry this instead, until FoldLegacyAxisFlag turns it into Type.
         PROPERTY(Hidden)
@@ -176,6 +185,13 @@ namespace Lumina
         // Stops every action this layer does not list from reaching layers and gameplay below it.
         PROPERTY(Editable)
         bool bBlockLower = true;
+    };
+
+    // The actions and mapping contexts a game defined from code, over whatever the settings author.
+    struct FInputDefinitions
+    {
+        TVector<SInputActionDefinition> Actions;
+        TVector<SInputMappingContext>   MappingContexts;
     };
 
     // A reference to an authored action, resolved once per settings change instead of hashed per query.

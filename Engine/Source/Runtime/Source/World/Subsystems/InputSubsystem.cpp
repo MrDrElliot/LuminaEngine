@@ -179,6 +179,11 @@ namespace Lumina
         return Input::GetMouseWheel(GetWorld());
     }
 
+    TSpan<const SInputEvent> CInputSubsystem::GetFrameEvents() const
+    {
+        return Input::GetFrameEvents(GetWorld());
+    }
+
     bool CInputSubsystem::IsGamepadConnected()
     {
         return Input::IsGamepadConnected(GetWorld());

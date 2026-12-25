@@ -3,6 +3,7 @@
 
 #include "Core/Delegates/ScriptDelegate.h"
 #include "UI/RmlUiBridge.h"
+#include "World/Subsystems/CameraSubsystem.h"
 #include "World/World.h"
 
 namespace Lumina
@@ -14,6 +15,21 @@ namespace Lumina
     {
         const FUIntVector2 Size = RmlUi::GetWorldLayoutSize(GetWorld());
         return FVector2((float)Size.x, (float)Size.y);
+    }
+
+    FVector2 CUISubsystem::ScreenToLayout(FVector2 ScreenPosition)
+    {
+        const FVector2 Viewport = GetWorld()->GetCamera()->GetViewportSize();
+        const FVector2 Layout = GetLayoutSize();
+        const bool bSized = Viewport.x > 0.0f && Viewport.y > 0.0f && Layout.x > 0.0f && Layout.y > 0.0f;
+        return bSized ? ScreenPosition * Layout / Viewport : ScreenPosition;
+    }
+
+    SScreenProjection CUISubsystem::WorldToLayout(FVector3 WorldLocation)
+    {
+        SScreenProjection Projection = GetWorld()->GetCamera()->WorldToScreen(WorldLocation);
+        Projection.Position = ScreenToLayout(Projection.Position);
+        return Projection;
     }
 
     bool CUISubsystem::IsCursorOverUI()

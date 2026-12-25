@@ -6,6 +6,12 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        // Past the sweep's own tolerance, so a relaunched projectile is not still touching what it hit.
+        constexpr float kLiftOffClearance = 0.01f;
+    }
+
     void CProjectileSystem::Configure()
     {
         RequireUpdate(EUpdateStage::PrePhysics);
@@ -25,7 +31,7 @@ namespace Lumina
 
         auto Step = [&](ECS::FEntity Entity, ECS::TMut<SProjectileComponent> ProjectileMut, ECS::TMut<STransformComponent> TransformMut, bool bDecides)
         {
-            if (ProjectileMut.Get().bHasHit)
+            if (ProjectileMut.Get().HasHit())
             {
                 return;
             }
@@ -38,7 +44,13 @@ namespace Lumina
             }
 
             // Projectiles are world-space (unparented), so local position is world position.
-            const FVector3 Start = Transform.GetLocation();
+            FVector3 Start = Transform.GetLocation();
+            if (Projectile.Rest.IsSet())
+            {
+                // A pooled projectile was moved elsewhere before its launch, so it has nothing to clear.
+                Start += Start == Projectile.Rest->Location ? Projectile.Rest->LiftOff : FVector3(0.0f);
+                Projectile.Rest.Reset();
+            }
             const FVector3 End = Start + Projectile.Velocity * Dt;
 
             // Sweep this frame's movement and take the nearest hit, ignoring own body and shooter.
@@ -79,7 +91,7 @@ namespace Lumina
             if (Hit.IsSet())
             {
                 Transform.SetLocation(Hit->Location);
-                Projectile.bHasHit = true;
+                Projectile.Rest = SProjectileComponent::FRest{ Hit->Location, Math::Mix(Start, End, Hit->Fraction) + Hit->Normal * kLiftOffClearance - Hit->Location, Projectile.Launches };
                 Projectile.Velocity = FVector3(0.0f);
 
                 // A mirror rests where it struck and waits for the host's despawn, since the host decides what it hit.

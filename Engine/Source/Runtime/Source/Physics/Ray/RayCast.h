@@ -5,6 +5,7 @@
 
 
 #include "Platform/GenericPlatform.h"
+#include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Physics/PhysicsTypes.h"
@@ -131,6 +132,10 @@ namespace Lumina
         // Index of the hit static instance (foliage) within its owner Entity; Constants::kIndexNone otherwise.
         PROPERTY(Hidden)
         int32 InstanceIndex = Constants::kIndexNone;
+
+        // The CPhysicsMaterial::Surface of the hit collider, None when it has no material or the material names none.
+        PROPERTY(Hidden)
+        FName Surface;
 
         // A miss keeps the requested Start and End but has no hit data.
         PROPERTY(Hidden)

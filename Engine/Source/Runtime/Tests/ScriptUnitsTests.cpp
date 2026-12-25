@@ -120,6 +120,13 @@ TEST_F(FScriptToolingTest, AnEditorUnitUsesTheCompilerTheEngineLoaded)
     EXPECT_EQ(Probe(), 0);
 }
 
+TEST_F(FScriptToolingTest, TextPassedAsANameIsSharedWithoutChangingWhatItMeans)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_ScriptNameLiterals");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}
+
 // What a tool is handed is the code editor's own compilation, so it reads text nobody has saved yet.
 TEST_F(FScriptToolingTest, AUnitsCompilationCarriesUnsavedTextAndOnlyAnEditorUnitSeesTheCompiler)
 {

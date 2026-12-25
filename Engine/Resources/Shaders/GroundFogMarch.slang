@@ -179,9 +179,9 @@ float4 MarchLayer(FGroundFogLayer Layer, float3 CamPos, float3 RayDir, float TSu
 
 float4 MarchGroundFog(float2 UV, float2 TexelPos, float Depth)
 {
-    const float3 CamPos   = GetCameraPosition();
+    const float3 CamPos   = GetCameraRayOrigin(UV);
     const float3 RayDir   = GetCameraWorldRayDir(UV);
-    const float  TSurface = Depth > 0.0 ? length(ReconstructViewPos(UV, Depth, GetInverseCameraProjection())) : 3.0e38;
+    const float  TSurface = Depth > 0.0 ? GetCameraRayDistance(UV, Depth) : 3.0e38;
     const float  Jitter   = InterleavedGradientNoise(TexelPos);
 
     float3 InScatter = float3(0.0, 0.0, 0.0);

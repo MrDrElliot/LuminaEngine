@@ -2,6 +2,7 @@
 
 #include "World/ECS/Hierarchy.h"
 #include "Containers/Name.h"
+#include "Containers/Vector.h"
 #include "Core/Math/Math.h"
 #include "Platform/GenericPlatform.h"
 
@@ -37,6 +38,9 @@ namespace Lumina::SkeletalUtils
     RUNTIME_API bool GetEntitySocketTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& SocketOrBone, FMatrix4& OutTransform);
 
     RUNTIME_API bool EntityHasSocket(ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& SocketOrBone);
+
+    // The sockets the mesh and its skeleton author, without the bones that also resolve as sockets.
+    RUNTIME_API void GetEntitySocketNames(ECS::FRegistry& Registry, ECS::FEntity Entity, TVector<FName>& Out);
 
     // The entity whose pose Follower copies, at the end of its leader chain, or null when it follows nothing or the chain loops.
     RUNTIME_API ECS::FEntity ResolvePoseLeader(const ECS::FRegistry& Registry, ECS::FEntity Follower);

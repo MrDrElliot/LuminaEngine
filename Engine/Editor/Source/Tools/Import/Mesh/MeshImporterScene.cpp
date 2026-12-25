@@ -486,10 +486,6 @@ namespace Lumina
                     {
                         Camera.SetOrthographic(Node.Camera.OrthoWidth);
                     }
-                    else
-                    {
-                        Camera.SetPerspectiveProjection();
-                    }
                     Camera.ApplyCameraProperties();
                     break;
                 }

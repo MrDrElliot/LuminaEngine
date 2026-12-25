@@ -105,6 +105,7 @@ namespace Lumina
 
         // The leaf of the active path, None when nothing is active.
         NODISCARD FName GetActiveStateName() const { return PathDepth > 0 ? Runtime->States[ActivePath[PathDepth - 1].State].Name : FName(); }
+        NODISCARD RUNTIME_API bool IsInState(const FName& Name) const;
 
         // The root tree's parameters as bindings read them, null unless they are a Type and the instance runs.
         NODISCARD RUNTIME_API void* GetParameters(const CStruct* Type) const;

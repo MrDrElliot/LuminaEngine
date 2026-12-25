@@ -111,6 +111,9 @@ struct FParticleViewBasis
     float3 Eye;
 };
 
+// Parallel rays have no eye, so one this far back along them stands in for it.
+static const float kParallelEyeDistance = 1000.0;
+
 FParticleViewBasis ParticleViewBasis(float3 Around)
 {
     FParticleViewBasis Basis;
@@ -121,7 +124,7 @@ FParticleViewBasis ParticleViewBasis(float3 Around)
         Basis.Forward = -ToSun;
         Basis.Right   = normalize(cross(Helper, Basis.Forward));
         Basis.Up      = cross(Basis.Forward, Basis.Right);
-        Basis.Eye     = Around + ToSun * 1000.0;
+        Basis.Eye     = Around + ToSun * kParallelEyeDistance;
         return Basis;
     }
 
@@ -129,7 +132,7 @@ FParticleViewBasis ParticleViewBasis(float3 Around)
     Basis.Right   =  float3(ViewMatrix[0][0], ViewMatrix[0][1], ViewMatrix[0][2]);
     Basis.Up      = -float3(ViewMatrix[1][0], ViewMatrix[1][1], ViewMatrix[1][2]);
     Basis.Forward =  float3(ViewMatrix[2][0], ViewMatrix[2][1], ViewMatrix[2][2]);
-    Basis.Eye     = GetCameraPosition();
+    Basis.Eye     = IsCameraOrthographic() ? Around - Basis.Forward * kParallelEyeDistance : GetCameraPosition();
     return Basis;
 }
 

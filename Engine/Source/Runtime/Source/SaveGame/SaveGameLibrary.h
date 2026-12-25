@@ -33,9 +33,14 @@ namespace Lumina
         RUNTIME_API FString GetSlotFilePath(const FString& SlotName, int32 UserIndex);
 
         // Slot names in the user's save directory, newest first.
-        RUNTIME_API void GetSlotNames(int32 UserIndex, TVector<FString>& OutSlots);
+        FUNCTION()
+        RUNTIME_API TVector<FString> GetSlotNames(int32 UserIndex);
 
-        RUNTIME_API bool SaveGameToBytes(CSaveGame* SaveGame, TVector<uint8>& OutBytes);
+        // What a slot's file would hold, for a game that keeps its saves elsewhere, and empty when it could not be written.
+        FUNCTION()
+        RUNTIME_API TVector<uint8> SaveGameToBytes(CSaveGame* SaveGame);
+
+        FUNCTION()
         RUNTIME_API TStrongObjectPtr<CSaveGame> LoadGameFromBytes(const TVector<uint8>& Bytes);
     }
 }

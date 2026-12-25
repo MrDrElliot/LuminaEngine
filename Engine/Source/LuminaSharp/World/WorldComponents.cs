@@ -150,6 +150,20 @@ public unsafe partial class CWorld
         return bCross ? Native.HasComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token) != 0 : Pool != null && Pool.View->Contains(Entity.Id);
     }
 
+    // The first entity at any depth below Entity holding a T, or null.
+    public FEntity FindChildWith<T>(FEntity Entity) where T : struct, IComponent<T>
+    {
+        FEntity[] Subtree = GetSubtree(Entity);
+        for (int Index = 1; Index < Subtree.Length; ++Index)
+        {
+            if (HasComponent<T>(Subtree[Index]))
+            {
+                return Subtree[Index];
+            }
+        }
+        return FEntity.Null;
+    }
+
     public bool RemoveComponent<T>(FEntity Entity) where T : struct, IComponent<T>
     {
         return Native.RemoveComponent(WorldHandle, Entity.Id, ComponentOps<T>.Token) != 0;

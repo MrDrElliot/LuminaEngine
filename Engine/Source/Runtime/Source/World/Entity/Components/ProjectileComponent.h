@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Optional.h"
 #include "World/ECS/Registry.h"
 #include "World/ECS/EventMeta.h"
 #include "Core/Delegates/ScriptDelegate.h"
@@ -38,6 +39,17 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        // Sends the projectile off again after a hit, for a ricochet or a pooled projectile.
+        FUNCTION()
+        void Launch(const FVector3& NewVelocity)
+        {
+            Velocity = NewVelocity;
+            ++Launches;
+        }
+
+        FUNCTION()
+        bool HasHit() const { return Rest.IsSet() && Rest->Launch == Launches; }
+
         /** World-space velocity in meters per second. */
         PROPERTY(Editable, Sync, Category = "Projectile")
         FVector3 Velocity;
@@ -70,8 +82,21 @@ namespace Lumina
         PROPERTY(Hidden)
         TScriptDelegate<SProjectileHitEvent> OnHit;
 
-        // Transient: set once a hit registers, so the system stops sweeping a resting projectile.
-        bool bHasHit = false;
+        // Counted rather than flagged, so a client resting on its own hit sees the host send the projectile off again.
+        PROPERTY(Hidden, Sync)
+        uint32 Launches = 0;
+
+        // Where the last hit left the projectile, which the system stops sweeping until the next launch.
+        struct FRest
+        {
+            FVector3 Location;
+
+            // From there to the closest spot the sweep fits clear of the surface.
+            FVector3 LiftOff;
+
+            uint32   Launch = 0;
+        };
+        TOptional<FRest> Rest;
     };
 
     template<>

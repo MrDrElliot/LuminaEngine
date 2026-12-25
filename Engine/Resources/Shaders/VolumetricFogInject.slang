@@ -42,7 +42,7 @@ float3 FroxelToWorld(uint3 Coord, float3 Jitter, float Reach = kUnbounded)
     float3 ViewRay = GetCameraViewRay(UV);
     float  Dist    = min(Froxel_SliceDistance(float(Coord.z) + Jitter.z, float(Pass().GridSize.z), Pass().NearPlane, Pass().FogRange), Reach);
     float3 ViewPos = ViewRay * (Dist / max(ViewRay.z, 1e-4));
-    return mul(GetInverseCameraView(), float4(ViewPos, 1.0)).xyz;
+    return GetCameraRayOrigin(UV) + mul((float3x3)GetInverseCameraView(), ViewPos);
 }
 
 // Farthest this frame's samples may sit, which keeps a froxel a surface cuts lit from the camera's side so a wall's dark face takes no light from behind it.
@@ -104,8 +104,9 @@ float4 BlendHistory(uint3 Coord, float4 Current)
 
     // The froxel's center rather than its jittered sample, or the reprojection would wander with the jitter.
     const float3 Center   = FroxelToWorld(Coord, float3(0.5, 0.5, 0.5));
-    const float4 PrevClip = mul(GetPrevViewProjection(), float4(Center, 1.0));
-    if (PrevClip.w <= Pass().NearPlane || PrevClip.w >= Pass().FogRange)
+    const float4 PrevClip  = mul(GetPrevViewProjection(), float4(Center, 1.0));
+    const float  PrevDepth = ClipToViewDepth(PrevClip);
+    if (PrevDepth <= Pass().NearPlane || PrevDepth >= Pass().FogRange)
     {
         return Current;
     }
@@ -116,7 +117,7 @@ float4 BlendHistory(uint3 Coord, float4 Current)
         return Current;
     }
 
-    const float  PrevW = Froxel_DistanceToW(PrevClip.w, Pass().NearPlane, Pass().FogRange);
+    const float  PrevW = Froxel_DistanceToW(PrevDepth, Pass().NearPlane, Pass().FogRange);
     const float4 Past  = Pass().History.SampleLevel(Samplers::LinearClamp, float3(PrevUV, PrevW), 0.0);
 
     // A froxel that was behind geometry last frame was written empty, which reads as far less medium than is here now.
@@ -135,7 +136,6 @@ static const float2 kLocalSampleOffsets[kMaxLocalSamples] = { float2(-0.25, -0.2
 // Every sample shares one walk of the cluster list, so a supersampled froxel fetches each light once.
 float3 LocalLightsInScatter(FExponentialHeightFogParams Fog, FLightCell Cell, float3 Center, float3 AxisX, float3 AxisY, uint NumSamples)
 {
-    const float3 CamPos = GetCameraPosition();
     float  G         = Fog.VolumetricParams.y;
     float3 InScatter = float3(0.0);
 
@@ -206,7 +206,7 @@ float3 LocalLightsInScatter(FExponentialHeightFogParams Fog, FLightCell Cell, fl
                 float Shadow = SampleLocalShadowPoint(L, WorldPos);
 
                 // Negated because Ldir points at the light while the photon travels away from it, as the sun's phase expects.
-                float PhaseShadow = Fog_MultiScatterPhaseShadow(Fog, dot(-Ldir, normalize(CamPos - WorldPos)), G, Shadow);
+                float PhaseShadow = Fog_MultiScatterPhaseShadow(Fog, dot(-Ldir, GetDirectionToCamera(WorldPos)), G, Shadow);
                 InScatter += LC * Atten * Cone * PhaseShadow * LightFunctionMask(L, Ldir, WorldPos);
             }
         }
@@ -256,9 +256,8 @@ void ComputeMain(uint3 DispatchID : SV_DispatchThreadID)
 
     const float Reach = VisibleReach(DispatchID, MaxTileDist);
     float3 WorldPos = FroxelToWorld(DispatchID, Pass().Jitter, Reach);
-    float3 ToCamVec = GetCameraPosition() - WorldPos;
-    float  CamDist  = length(ToCamVec);
-    float3 ToCam    = ToCamVec / max(CamDist, 1e-4);
+    float3 ToCam    = GetDirectionToCamera(WorldPos);
+    float  CamDist  = dot(GetCameraPosition() - WorldPos, ToCam);
 
     // The tint applies whenever a directional light exists, matching the analytic far fog's albedo.
     bool bHasSun = HasSunLight();

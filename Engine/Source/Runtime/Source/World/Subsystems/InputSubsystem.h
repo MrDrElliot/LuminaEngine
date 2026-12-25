@@ -7,6 +7,7 @@
 #include "Events/KeyCodes.h"
 #include "Events/MouseCodes.h"
 #include "Input/InputAction.h"
+#include "Input/InputEvent.h"
 #include "Input/InputMode.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "InputSubsystem.generated.h"
@@ -22,38 +23,38 @@ namespace Lumina
     public:
 
         /** False when the world has no viewport, is not the active one, or the editor holds input focus. */
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsReceivingInput();
 
         //~ Authored actions, the rebindable surface.
 
         /** This frame's evaluated state, zeroed when the name is not an authored action. */
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         SInputActionState GetActionState(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsActionDown(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasActionPressed(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasActionReleased(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsActionHeld(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasActionTapped(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasActionDoubleTapped(const FName& Action);
 
         /** True on the press and again each time a repeat comes due while held. */
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsActionRepeated(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsActionBuffered(const FName& Action);
 
         /** Takes the buffered press so it acts once, returning whether there was one. */
@@ -64,17 +65,17 @@ namespace Lumina
         FUNCTION()
         bool ConsumeAction(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         float GetActionAxis(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector2 GetActionAxis2D(const FName& Action);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         float GetActionHeldTime(const FName& Action);
 
         /** Plus one while Positive is down and minus one while Negative is, so holding both cancels. */
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         float GetAxisPair(const FName& Positive, const FName& Negative);
 
         //~ Mapping layers, per world. A blocking layer stops any action it does not list.
@@ -86,7 +87,7 @@ namespace Lumina
         FUNCTION()
         bool PopLayer(const FName& Layer);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool HasLayer(const FName& Layer);
 
         FUNCTION()
@@ -94,59 +95,63 @@ namespace Lumina
 
         //~ Raw device state, shared by every entity in the world and not rebindable.
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsKeyDown(EKey Key);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasKeyPressed(EKey Key);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasKeyReleased(EKey Key);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsMouseButtonDown(EMouseKey Button);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasMouseButtonPressed(EMouseKey Button);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasMouseButtonReleased(EMouseKey Button);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector2 GetMousePosition();
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector2 GetMouseDelta();
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         float GetMouseWheel();
 
-        /** False when no pad is connected, or the world is not receiving input. */
+        // This frame's key, mouse and pad events in order, for text entry or a press of anything at all.
         FUNCTION()
+        TSpan<const SInputEvent> GetFrameEvents() const;
+
+        /** False when no pad is connected, or the world is not receiving input. */
+        FUNCTION(SuppressGCTransition)
         bool IsGamepadConnected();
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool IsGamepadButtonDown(EGamepadButton Button);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasGamepadButtonPressed(EGamepadButton Button);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         bool WasGamepadButtonReleased(EGamepadButton Button);
 
         /** Dead-zoned, with stick Y positive up and triggers from 0 to 1. */
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         float GetGamepadAxis(EGamepadAxis Axis);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector2 GetGamepadLeftStick();
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector2 GetGamepadRightStick();
 
         //~ Prompts, which follow whichever device the player touched last.
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         EInputDevice GetLastUsedDevice();
 
         /** Such as "E" or "Cross", and empty when the action has no binding on the last used device. */

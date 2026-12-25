@@ -5,8 +5,13 @@
 #include "Core/Object/ObjectCore.h"
 
 #include "Scripting/ScriptableTest.h"
+#include "Assets/AssetTypes/Material/Material.h"
+#include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
 #include "World/World.h"
+#include "World/Entity/Components/StaticMeshComponent.h"
+#include "World/Entity/Components/TransformComponent.h"
 #include "World/Subsystems/NetSubsystem.h"
+#include "World/Subsystems/SpawnSubsystem.h"
 #include "World/Subsystems/WorldSubsystem.h"
 
 using namespace Lumina;
@@ -56,6 +61,31 @@ TEST(WorldSubsystem, CreateMissingHonorsShouldCreate)
         << "a class whose ShouldCreate returns false must be skipped";
 
     WorldSubsystems::DestroyAll(Subsystems);
+}
+
+TEST(SpawnSubsystem, AStaticMeshSpawnsPlacedParentedAndInOneMaterial)
+{
+    RegisterPendingTypes();
+    const TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    const TStrongObjectPtr<CStaticMesh> Mesh = NewObject<CStaticMesh>();
+    Mesh->Materials.SetNum(2);
+    const TStrongObjectPtr<CMaterial> Material = NewObject<CMaterial>();
+    CSpawnSubsystem* Spawner = World->EnsureSubsystem<CSpawnSubsystem>();
+
+    const ECS::FEntity Holder = World->ConstructEntity("Holder", FTransform(FVector3(1.0f, 0.0f, 0.0f)));
+    const ECS::FEntity Entity = Spawner->SpawnStaticMesh(Mesh.Get(), FTransform(FVector3(3.0f, 4.0f, 5.0f)), Material.Get(), Holder);
+    ASSERT_TRUE(World->IsValidEntity(Entity));
+    EXPECT_EQ(World->GetParent(Entity), Holder);
+    EXPECT_FLOAT_EQ(World->GetEntityLocation(Entity).x, 3.0f) << "the transform is a world one, whatever the parent";
+
+    const SStaticMeshComponent& Component = World->GetEntityRegistry().Get<ECS::Read<SStaticMeshComponent>>(Entity);
+    EXPECT_EQ(Component.GetStaticMesh(), Mesh.Get());
+    ASSERT_EQ(Component.MaterialOverrides.Num(), 2);
+    EXPECT_EQ(Component.MaterialOverrides[1].Get(), Material.Get());
+
+    const ECS::FEntity Plain = Spawner->SpawnStaticMesh(Mesh.Get(), FTransform());
+    EXPECT_TRUE(World->GetEntityRegistry().Get<ECS::Read<SStaticMeshComponent>>(Plain).MaterialOverrides.IsEmpty());
+    EXPECT_EQ(Spawner->SpawnStaticMesh(nullptr, FTransform()), ECS::NullEntity);
 }
 
 TEST(WorldSubsystem, InitializeRunsBeforeWorldReady)

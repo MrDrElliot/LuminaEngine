@@ -447,7 +447,7 @@ float3 OrientVisNormal(FMeshletRef Ref, float3 NormalWS, float3 WorldPosition, f
         Face = -Face;
     }
 
-    const float3 ViewDir = IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+    const float3 ViewDir = GetDirectionToCamera(WorldPosition);
     return (dot(Face, ViewDir) < 0.0) ? -NormalWS : NormalWS;
 }
 

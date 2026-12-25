@@ -121,7 +121,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
 
     // Halfway through the first crossing of the shell stands in for where the cloud mass sits along the ray.
     const float  Distance  = Ray.Start + min(Ray.End - Ray.Start, Ray.OuterR - Ray.InnerR) * 0.5;
-    const float3 World     = GetCameraPosition() + Ray.Dir * Distance;
+    const float3 World     = GetCameraRayOrigin((float2(P) + 0.5) / float2(Size)) + Ray.Dir * Distance;
     const float3 PrevWorld = World + float3(Pass().WindDelta.x, 0.0, Pass().WindDelta.y);
     const float4 PrevClip  = mul(GetPrevViewProjection(), float4(PrevWorld, 1.0));
     const float2 PrevUV    = PrevClip.xy / PrevClip.w * 0.5 + 0.5;

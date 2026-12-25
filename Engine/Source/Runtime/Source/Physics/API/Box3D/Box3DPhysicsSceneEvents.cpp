@@ -401,7 +401,6 @@ namespace Lumina::Physics
         b3DestroyBody(Body);
         BodyGeometry.Remove(Handle);
         UnregisterBody(Handle);
-        ClearBodyMaterial(Handle);
         if (Handle < static_cast<uint32>(BodyAwake.Num()))
         {
             BodyAwake[Handle] = 0;
@@ -508,9 +507,11 @@ namespace Lumina::Physics
             {
                 RebuiltBodies.Add(Entity);
                 const b3BodyId Old = ResolveBody(Record.Handle);
-                if (b3Body_IsValid(Old) && b3Body_GetType(Old) == b3_dynamicBody)
+                if (b3Body_IsValid(Old) && b3Body_GetType(Old) != b3_staticBody)
                 {
-                    CarriedMotion.Emplace(Entity, b3Body_GetLinearVelocity(Old), b3Body_GetAngularVelocity(Old), b3Body_IsAwake(Old));
+                    // A kinematic body at rest sleeps too, and one that turns dynamic has to wake up to fall.
+                    const bool bAwake = b3Body_IsAwake(Old) || b3Body_GetType(Old) == b3_kinematicBody;
+                    CarriedMotion.Emplace(Entity, b3Body_GetLinearVelocity(Old), b3Body_GetAngularVelocity(Old), bAwake);
                 }
 
                 DestroyBodyHandle(Record.Handle);

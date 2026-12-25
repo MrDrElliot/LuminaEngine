@@ -114,7 +114,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     Splash.Position      = Center;
     Splash.SpawnTime     = W.Surface2.z - WeatherRandom(Seed) * Pass().SpawnWindow;
     Splash.PackedNormal  = PackNormal(Normal);
-    const float3 ToEye   = normalize(GetCameraPosition() - Center);
+    const float3 ToEye   = GetDirectionToCamera(Center);
     const float3 Light   = RainLightAt(Center + Normal * 0.05, ToEye, W.RainOptics.y);
     Splash.PackedLightRG = PackHalf2(Light.rg);
     Splash.PackedLightB  = (PackHalf(Light.b) & 0xFFFFu) | (PackHalf(Puddle) << 16u);

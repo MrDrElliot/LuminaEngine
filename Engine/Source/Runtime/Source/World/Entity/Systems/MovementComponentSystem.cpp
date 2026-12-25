@@ -101,8 +101,9 @@ namespace Lumina
             const bool bSettled = Wave.bDampingEnabled && Math::Max(Wave.Amplitude, Wave.SecondaryAmplitude) * Envelope < kSettledAmplitude;
             if (bSettled)
             {
-                Offset         = FVector3(0.0f);
-                Wave.bIsActive = false;
+                Offset           = FVector3(0.0f);
+                Wave.bIsActive   = false;
+                Wave.CurrentTime = 0.0f;
             }
 
             const FVector3 Base = Wave.bUseRelativeMovement ? Wave.InitialPosition : FVector3(0.0f);

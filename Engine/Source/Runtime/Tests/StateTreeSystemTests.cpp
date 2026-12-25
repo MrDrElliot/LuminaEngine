@@ -136,6 +136,36 @@ namespace LuminaStateTreeSystemTests
         EXPECT_TRUE(AllTicked(Busy, 7));
     }
 
+    TEST_F(FStateTreeSystemTest, AScriptCanAskForAParentStateAndWhetherTheTreeFinished)
+    {
+        CStateTree* Nested = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        AddState(*Nested, "Patrol");
+        AddState(*Nested, "Walk", "Patrol");
+        AddState(*Nested, "Alert");
+        AddNode<SStateTreeTestTask>(Nested->States[1].Tasks, "Task").bNeedsTick = true;
+        ASSERT_TRUE(Nested->Compile());
+        const ECS::FEntity Walker = Spawn(Nested, 1)[0];
+        const ECS::FEntity Timed = Spawn(MakeTree(false, 1.0f), 1)[0];
+        EXPECT_FALSE(Component(Walker).IsInState("Patrol")) << "nothing runs before the first tick";
+        EXPECT_FALSE(Component(Walker).HasSucceeded());
+
+        Tick(0.0);
+        EXPECT_EQ(Component(Walker).GetActiveState(), FName("Walk"));
+        EXPECT_TRUE(Component(Walker).IsInState("Walk"));
+        EXPECT_TRUE(Component(Walker).IsInState("Patrol")) << "the parent is active while its child runs";
+        EXPECT_FALSE(Component(Walker).IsInState("Alert"));
+        EXPECT_FALSE(Component(Timed).HasSucceeded());
+
+        Tick(1.0);
+        EXPECT_TRUE(Component(Timed).HasSucceeded());
+        EXPECT_FALSE(Component(Timed).IsInState("Root")) << "a finished tree is in no state";
+
+        Component(Timed).Start();
+        EXPECT_FALSE(Component(Timed).HasSucceeded()) << "it is about to run again";
+        Component(Timed).Stop();
+        EXPECT_FALSE(Component(Timed).HasSucceeded());
+    }
+
     TEST_F(FStateTreeSystemTest, TasksDestroyingTheirOwnerFromWorkerChunksApplyAtTheSyncPoint)
     {
         CStateTree* DestroyTree = NewObjectUnowned<CStateTree>(nullptr, NAME_None, FGuid::New(), OF_Transient);

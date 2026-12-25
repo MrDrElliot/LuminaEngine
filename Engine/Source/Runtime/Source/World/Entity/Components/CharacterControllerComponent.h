@@ -43,6 +43,13 @@ namespace Lumina
             LookInput.x += Degrees;
         }
         
+        // Faces an absolute direction in degrees instead of turning from the current one, such as a respawn facing its spawn point.
+        FUNCTION()
+        void SetLook(float Yaw, float Pitch)
+        {
+            LookInput = FVector2(Yaw, Math::Clamp(Pitch, PitchClamp.x, PitchClamp.y));
+        }
+
         FUNCTION()
         FVector3 GetLookForward() const
         {

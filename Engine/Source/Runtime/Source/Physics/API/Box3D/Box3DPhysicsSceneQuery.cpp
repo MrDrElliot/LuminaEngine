@@ -82,6 +82,7 @@ namespace Lumina::Physics
             Result.Distance = Fraction * Length;
             Result.BoneIndex = Scene.ResolveHitBoneIndex(Entity, BodyId);
             Result.InstanceIndex = Box3DUtils::UnpackInstanceIndex(b3Shape_GetUserData(ShapeId));
+            Result.Surface = UnpackSurface(b3Shape_GetSurfaceMaterial(ShapeId).userMaterialId);
             Result.bHit = true;
         }
 

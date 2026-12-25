@@ -1,5 +1,7 @@
 #include <gtest/gtest.h>
 
+#include "Audio/AudioGlobals.h"
+#include "Audio/AudioLibrary.h"
 #include "Audio/AudioTypes.h"
 #include "Audio/Graph/AudioGraphInstance.h"
 #include "Audio/Graph/AudioGraphProgram.h"
@@ -441,4 +443,96 @@ TEST(LuminaAudioContext, DroppedGraphPlayForgetsItsGraphInstance)
     EXPECT_FALSE(Handle.IsValid()) << "the pending play queue was not actually full";
 
     EXPECT_EQ(Context.GetGraphInstanceCount(), 0) << "the dropped graph instance leaked";
+}
+
+TEST(LuminaAudioContext, BusPitchAndPriorityReachPlayingVoices)
+{
+    if (!Jobs::IsRuntimeRunning())
+    {
+        GTEST_SKIP() << "the job system is required for the audio pump";
+    }
+
+    FLuminaAudioContext Context;
+    if (Context.GetDeviceInfo().PeriodFrames == 0)
+    {
+        GTEST_SKIP() << "no audio endpoint available, so the mixer never runs";
+    }
+    IAudioContext* const Previous = Audio::Internal::SetContext(&Context);
+    Context.SetBusVolume(EAudioBus::Master, 0.0f);
+    const TSharedPtr<FAudioData> Clip = MakeSineClip(48000);
+
+    Audio::SetBusPitch(EAudioBus::Music, 4.0f);
+    SAudioPlayParams Fast;
+    Fast.Bus = EAudioBus::Music;
+    const SAudioHandle Hurried = Context.PlayAudio(Clip, Fast);
+    const SAudioHandle Normal = Context.PlayAudio(Clip, SAudioPlayParams());
+    EXPECT_TRUE(PumpUntil(Context, [&] { return Context.GetVoiceState(Hurried) == EAudioVoiceState::Free; }));
+    EXPECT_NE(Context.GetVoiceState(Normal), EAudioVoiceState::Free) << "four times the pitch plays through in a quarter of the time";
+    Context.StopAllSounds(EAudioStopMode::Immediate, 0.0f);
+    EXPECT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == 0u; }));
+
+    constexpr uint32 Cap = 4;
+    Context.SetMaxVoiceCount(Cap);
+    SAudioPlayParams Background;
+    Background.bLooping = true;
+    Background.Priority = 10;
+    const SAudioHandle Kept = Context.PlayAudio(Clip, Background);
+    for (uint32 Index = 1; Index < Cap; ++Index)
+    {
+        EXPECT_TRUE(Context.PlayAudio(Clip, Background).IsValid());
+    }
+    EXPECT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == Cap; }));
+    Audio::SetPriority(Kept, 255);
+    Context.Update();
+    Threading::Sleep(20);
+    Context.Update();
+
+    SAudioPlayParams Urgent = Background;
+    Urgent.Priority = 200;
+    for (uint32 Index = 0; Index < Cap + 2; ++Index)
+    {
+        Context.PlayAudio(Clip, Urgent);
+        Context.Update();
+    }
+    EXPECT_NE(Context.GetVoiceState(Kept), EAudioVoiceState::Free) << "a raised voice is not the one stolen";
+
+    Context.StopAllSounds(EAudioStopMode::Immediate, 0.0f);
+    EXPECT_TRUE(PumpUntil(Context, [&] { return Context.GetActiveVoiceCount() == 0u; }));
+    Audio::Internal::SetContext(Previous);
+}
+
+TEST(LuminaAudioContext, TheScriptLibraryReadsBackWhatItSets)
+{
+    if (!Jobs::IsRuntimeRunning())
+    {
+        GTEST_SKIP() << "the job system is required for the audio pump";
+    }
+
+    FLuminaAudioContext Context;
+    IAudioContext* const Previous = Audio::Internal::SetContext(&Context);
+
+    FVector3 Position(9.0f);
+    FQuat Rotation;
+    EXPECT_FALSE(Audio::GetListenerPose(Position, Rotation)) << "no world has placed a listener";
+    EXPECT_EQ(Position, FVector3(0.0f));
+    Context.UpdateListener(0, FVector3(1.0f, 2.0f, 3.0f), FQuat::Identity(), FVector3(0.0f));
+    EXPECT_TRUE(Audio::GetListenerPose(Position, Rotation));
+    EXPECT_EQ(Position, FVector3(1.0f, 2.0f, 3.0f));
+
+    Audio::SetDopplerScale(0.5f);
+    EXPECT_FLOAT_EQ(Audio::GetDopplerScale(), 0.5f);
+    Audio::SetBusReverbSend(EAudioBus::Music, 0.25f);
+    EXPECT_FLOAT_EQ(Audio::GetBusReverbSend(EAudioBus::Music), 0.25f);
+
+    Audio::SetSuspended(true);
+    EXPECT_TRUE(Audio::IsSuspended());
+    Audio::SetSuspended(false);
+    EXPECT_FALSE(Audio::IsSuspended());
+
+    // A script can cast any number to the enum, and a stale handle outlives its voice.
+    Audio::SetBusPitch(static_cast<EAudioBus>(200), 0.5f);
+    Audio::SetPriority(SAudioHandle(), 255);
+    Context.Update();
+
+    Audio::Internal::SetContext(Previous);
 }

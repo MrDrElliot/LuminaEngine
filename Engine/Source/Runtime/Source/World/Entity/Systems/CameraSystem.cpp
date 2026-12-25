@@ -138,13 +138,25 @@ namespace Lumina
             }
         }
 
+        // Two projections of one kind ease into each other, while a change of kind has nothing between and cuts to the new one.
+        static FViewLens BlendLens(const FViewLens& From, const FViewLens& To, float Alpha)
+        {
+            FViewLens Lens = To;
+            if (From.Projection == To.Projection)
+            {
+                Lens.FOV = Math::Mix(From.FOV, To.FOV, Alpha);
+                Lens.OrthoWidth = Math::Mix(From.OrthoWidth, To.OrthoWidth, Alpha);
+            }
+            return Lens;
+        }
+
         // Advances no clock, so calling it a second time inside one frame is free of side effects.
         static void StampResolvedView(const SCameraGlobalState& CameraState, SCameraComponent& Camera, const FTransform& CameraWorld,
-                                      FVector3& OutPosition, FQuat& OutRotation, float& OutFOV)
+                                      FVector3& OutPosition, FQuat& OutRotation, FViewLens& OutLens)
         {
             OutPosition = CameraWorld.GetLocation();
             OutRotation = CameraWorld.GetRotation();
-            OutFOV      = Camera.FOV;
+            OutLens     = Camera.GetLens();
 
             const SCameraGlobalState::FBlendState& Blend = CameraState.Blend;
             if (Blend.bActive)
@@ -159,7 +171,7 @@ namespace Lumina
 
                 OutPosition = Math::Mix(Blend.FromPosition, OutPosition, Alpha);
                 OutRotation = Math::Slerp(Blend.FromRotation, To, Alpha);
-                OutFOV      = Math::Mix(Blend.FromFOV, OutFOV, Alpha);
+                OutLens     = BlendLens(Blend.FromLens, OutLens, Alpha);
             }
 
             FVector3 ShakeLocation(0.0f);
@@ -172,12 +184,12 @@ namespace Lumina
                 Math::Radians(ShakeRotationDeg.y),
                 Math::Radians(ShakeRotationDeg.z)));
 
-            // Baked so direct matrix consumers match the rendered view; the authored FOV stays intact.
+            // Baked so direct matrix consumers match the rendered view; the authored lens stays intact.
             Camera.SetResolvedView(
                 ShakenPosition,
                 ShakenRotation * FVector3(0.0f, 0.0f, 1.0f),
                 ShakenRotation * FVector3(0.0f, 1.0f, 0.0f),
-                OutFOV);
+                OutLens);
         }
     }
 
@@ -207,11 +219,7 @@ namespace Lumina
 
         // Live pose of the active camera; the blend (if any) eases toward this.
         const FTransform CameraWorld = ECS::Utils::ComputeWorldTransform(Cameras, CameraEntity);
-        const FVector3 TargetPosition = CameraWorld.GetLocation();
-        const FQuat TargetRotation = CameraWorld.GetRotation();
-        const float TargetFOV           = Camera.FOV;
-
-        const FVector3 CameraWorldPos = TargetPosition;
+        const FVector3 CameraWorldPos = CameraWorld.GetLocation();
         SPostProcessSettings ResolvedPostProcess = Camera.PostProcess;
 
         struct FVolumeContribution { float Weight; const SPostProcessSettings* Settings; int32 Priority; };
@@ -344,10 +352,10 @@ namespace Lumina
             BlendPostProcessSettings(FinalPostProcess, ResolvedPostProcess, Alpha);
         }
 
-        FVector3 FinalPosition = TargetPosition;
-        FQuat    FinalRotation = TargetRotation;
-        float    FinalFOV      = TargetFOV;
-        StampResolvedView(CameraState, Camera, CameraWorld, FinalPosition, FinalRotation, FinalFOV);
+        FVector3  FinalPosition;
+        FQuat     FinalRotation;
+        FViewLens FinalLens;
+        StampResolvedView(CameraState, Camera, CameraWorld, FinalPosition, FinalRotation, FinalLens);
 
         if (CameraState.OverlayFade > FinalPostProcess.FadeAmount)
         {
@@ -369,7 +377,7 @@ namespace Lumina
         // Record the displayed view so a later switch can blend from it.
         CameraState.LastViewPosition = FinalPosition;
         CameraState.LastViewRotation = FinalRotation;
-        CameraState.LastViewFOV      = FinalFOV;
+        CameraState.LastViewLens     = FinalLens;
         CameraState.LastPostProcess  = FinalPostProcess;
         CameraState.bHasResolvedView = true;
     }
@@ -386,10 +394,10 @@ namespace Lumina
         }
 
         SCameraComponent& Camera = Registry.Get<ECS::Write<SCameraComponent>>(CameraEntity);
-        FVector3 Position(0.0f);
-        FQuat    Rotation;
-        float    FOV = 0.0f;
-        CameraSystemInternal::StampResolvedView(CameraState, Camera, ECS::Utils::ComputeWorldTransform(Registry, CameraEntity), Position, Rotation, FOV);
+        FVector3  Position;
+        FQuat     Rotation;
+        FViewLens Lens;
+        CameraSystemInternal::StampResolvedView(CameraState, Camera, ECS::Utils::ComputeWorldTransform(Registry, CameraEntity), Position, Rotation, Lens);
 
         // Only refreshed once Update has published a view, so this never invents one before the first tick.
         FResolvedSceneView& Resolved = Registry.Ctx().Get<FResolvedSceneView>();
@@ -418,7 +426,7 @@ namespace Lumina
             State.Blend.Function       = Function;
             State.Blend.FromPosition   = State.LastViewPosition;
             State.Blend.FromRotation   = State.LastViewRotation;
-            State.Blend.FromFOV        = State.LastViewFOV;
+            State.Blend.FromLens       = State.LastViewLens;
             State.Blend.FromPostProcess = State.LastPostProcess;
         }
         else

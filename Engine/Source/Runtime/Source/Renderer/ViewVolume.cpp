@@ -105,6 +105,20 @@ namespace Lumina
         return *this;
     }
 
+    FViewVolume& FViewVolume::SetLens(const FViewLens& Lens, float InNear, float InFar)
+    {
+        ProjectionMode = Lens.Projection;
+        FOV = Lens.FOV;
+        OrthoWidth = Math::Max(Lens.OrthoWidth, 0.001f);
+        Near = InNear;
+        Far = InFar;
+
+        RebuildProjection();
+        UpdateMatrices();
+
+        return *this;
+    }
+
     FViewVolume& FViewVolume::SetAspectRatio(float InAspect)
     {
         AspectRatio = InAspect;

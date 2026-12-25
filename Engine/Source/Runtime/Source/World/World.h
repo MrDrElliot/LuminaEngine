@@ -321,6 +321,10 @@ namespace Lumina
         FUNCTION()
         void SetEntityLifetime(ECS::FEntity Entity, float Seconds);
 
+        // Keeps Entity and everything under it now out of saves, undo and copies of its parent, for what a game rebuilds by itself.
+        FUNCTION()
+        void SetEntityTransient(ECS::FEntity Entity, bool bTransient = true);
+
         FUNCTION(SuppressGCTransition)
         NODISCARD bool IsValidEntity(ECS::FEntity Entity) const { return EntityRegistry.IsValid(Entity); }
 
@@ -430,9 +434,20 @@ namespace Lumina
         FUNCTION()
         void GetAncestorChain(ECS::FEntity Entity, TVector<ECS::FEntity>& Out) const;
 
-        // Entity and every descendant, in no particular order.
+        // Entity, then every descendant with parents ahead of their children.
         FUNCTION()
         void GetSubtree(ECS::FEntity Entity, TVector<ECS::FEntity>& Out) const;
+
+        // The first entity called Name at any depth below Entity, or null.
+        FUNCTION()
+        ECS::FEntity FindChild(ECS::FEntity Entity, const FName& Name) const;
+
+        // The first entity at any depth below Entity holding a T, or null.
+        template<typename T>
+        NODISCARD ECS::FEntity FindChildWith(ECS::FEntity Entity) const
+        {
+            return GetHierarchy().FindDescendant(Entity, [this](ECS::FEntity Child) { return HasComponent<T>(Child); });
+        }
 
         NODISCARD const ECS::FHierarchy& GetHierarchy() const { return EntityRegistry.GetHierarchy(); }
 
@@ -446,7 +461,7 @@ namespace Lumina
         T* AddEntityScript(ECS::FEntity Entity);
 
         // The first script on Entity whose class derives ScriptClass, or null.
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         CEntityScript* FindEntityScript(ECS::FEntity Entity, TSubclassOf<CEntityScript> ScriptClass);
 
         FUNCTION()

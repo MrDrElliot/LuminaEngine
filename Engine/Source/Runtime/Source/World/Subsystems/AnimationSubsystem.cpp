@@ -90,7 +90,7 @@ namespace Lumina
     void CAnimationSubsystem::Play(ECS::FEntity Entity, CAnimation* Clip, bool bLoop, float Speed)
     {
         CWorld* World = GetWorld();
-        if (World == nullptr)
+        if (World == nullptr || !World->IsValidEntity(Entity))
         {
             return;
         }
@@ -171,13 +171,11 @@ namespace Lumina
 
     void CAnimationSubsystem::SetBool(ECS::FEntity Entity, const FName& Name, bool bValue)
     {
-        CWorld* World = GetWorld();
         SetFloat(Entity, Name, bValue ? 1.0f : 0.0f);
     }
 
     bool CAnimationSubsystem::GetBool(ECS::FEntity Entity, const FName& Name, bool bDefault)
     {
-        CWorld* World = GetWorld();
         return GetFloat(Entity, Name, bDefault ? 1.0f : 0.0f) != 0.0f;
     }
 
@@ -191,7 +189,7 @@ namespace Lumina
         float PlayRate, const FName& Section)
     {
         CWorld* World = GetWorld();
-        if (World == nullptr || Montage == nullptr)
+        if (World == nullptr || Montage == nullptr || !World->IsValidEntity(Entity))
         {
             return 0;
         }

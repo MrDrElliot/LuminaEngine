@@ -810,21 +810,20 @@ namespace Lumina
         {
             CameraComponent->SetAspectRatio(AspectRatio);
 
-            // Only the editor's own camera takes the width-derived FOV, since a game or cinematic camera authors its own lens.
+            // Only the editor's own camera takes the editor's lens, since a game or cinematic camera authors and saves its own.
             if (World->GetCamera()->GetActiveCameraEntity() == EditorEntity)
             {
                 CameraComponent->SetFOV(NewFOV);
-            }
-
-            if (EditorCamera.IsOrthographic() && HasEditorCameraControl())
-            {
-                // Match the world-space span perspective covered at the pivot, so toggling holds framing.
-                const float Span = 2.0f * EditorCamera.GetViewDistance() * std::tan(Math::Radians(NewFOV) * 0.5f);
-                CameraComponent->SetOrthographic(Span * AspectRatio);
-            }
-            else if (HasEditorCameraControl() && CameraComponent->IsOrthographic())
-            {
-                CameraComponent->SetPerspectiveProjection();
+                if (EditorCamera.IsOrthographic())
+                {
+                    // Match the world-space span perspective covered at the pivot, so toggling holds framing.
+                    const float Span = 2.0f * EditorCamera.GetViewDistance() * std::tan(Math::Radians(NewFOV) * 0.5f);
+                    CameraComponent->SetOrthographic(Span * AspectRatio);
+                }
+                else if (CameraComponent->IsOrthographic())
+                {
+                    CameraComponent->SetPerspectiveProjection();
+                }
             }
         }
 

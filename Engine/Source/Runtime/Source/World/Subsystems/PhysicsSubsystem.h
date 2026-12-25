@@ -154,6 +154,18 @@ namespace Lumina
         FUNCTION()
         void SetCapsuleSize(ECS::FEntity Entity, float Radius, float HalfHeight);
 
+        // The size SetCapsuleSize writes, or a character's smaller one while it crouches, and false without a capsule.
+        FUNCTION()
+        bool GetCapsuleSize(ECS::FEntity Entity, float& OutRadius, float& OutHalfHeight);
+
+        // Rebuilds the body as the new type on the next physics step, and one made dynamic starts from rest.
+        FUNCTION()
+        void SetBodyType(ECS::FEntity Entity, EBodyType Type);
+
+        // Whether the solver holds a body for the entity yet, which a fresh spawn only gets on the next physics step.
+        FUNCTION()
+        bool HasBody(ECS::FEntity Entity);
+
         FUNCTION()
         void SetBoxHalfExtent(ECS::FEntity Entity, FVector3 HalfExtent);
 
@@ -194,25 +206,25 @@ namespace Lumina
         FUNCTION()
         void SetLinearVelocity(ECS::FEntity Entity, FVector3 Velocity);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector3 GetLinearVelocity(ECS::FEntity Entity);
 
         FUNCTION()
         void SetAngularVelocity(ECS::FEntity Entity, FVector3 Velocity);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector3 GetAngularVelocity(ECS::FEntity Entity);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector3 GetVelocityAtPoint(ECS::FEntity Entity, FVector3 Point);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector3 GetBodyPosition(ECS::FEntity Entity);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FQuat GetBodyRotation(ECS::FEntity Entity);
 
-        FUNCTION()
+        FUNCTION(SuppressGCTransition)
         FVector3 GetCenterOfMass(ECS::FEntity Entity);
 
         // Zero for a body that cannot move, since and kinematic bodies have no finite mass.
@@ -229,6 +241,9 @@ namespace Lumina
         void AddImpulseToBody(SPhysicsBodyTarget Body, FVector3 Impulse, FVector3 Position);
 
         FUNCTION()
+        void AddForceToBody(SPhysicsBodyTarget Body, FVector3 Force, FVector3 Position);
+
+        FUNCTION()
         void SetBodyLinearVelocity(SPhysicsBodyTarget Body, FVector3 Velocity);
 
         FUNCTION()
@@ -236,6 +251,16 @@ namespace Lumina
 
         FUNCTION()
         FVector3 GetBodyLinearVelocity(SPhysicsBodyTarget Body);
+
+        FUNCTION()
+        FVector3 GetBodyAngularVelocity(SPhysicsBodyTarget Body);
+
+        FUNCTION()
+        float GetBodyMass(SPhysicsBodyTarget Body);
+
+        // Where one ragdoll limb or hit body is in the world, false once that body is gone.
+        FUNCTION()
+        bool GetBodyTransform(SPhysicsBodyTarget Body, FVector3& OutPosition, FQuat& OutRotation);
 
         FUNCTION()
         void SetGravityFactor(ECS::FEntity Entity, float Factor);

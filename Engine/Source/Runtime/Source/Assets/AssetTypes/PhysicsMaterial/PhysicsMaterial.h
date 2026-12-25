@@ -38,6 +38,10 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.001f, Category = "Physics Material")
         float Density = 1000.0f;
 
+        /** What gameplay calls this surface, such as Wood, which every ray hit on it reports for footsteps and impacts. */
+        PROPERTY(Editable, Category = "Physics Material")
+        FName Surface;
+
         /** Rule for combining this surface's friction with another at contact. */
         PROPERTY(Editable, Category = "Physics Material|Combine")
         EPhysicsMaterialCombineMode FrictionCombine = EPhysicsMaterialCombineMode::Average;

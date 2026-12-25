@@ -25,7 +25,7 @@ FCloudRay Cloud_SetupRay(FTexture2D Depth, int2 P, uint2 Size, float LayerBottom
     Ray.Dir = GetCameraWorldRayDir(UV);
 
     // Planet-relative, so the layer curves away to the horizon instead of running to infinity.
-    float3 CamPos = GetCameraPosition();
+    float3 CamPos = GetCameraRayOrigin(UV);
     Ray.Origin = float3(0.0, kPlanetR + CamPos.y, 0.0);
     Ray.InnerR = kPlanetR + LayerBottom;
     Ray.OuterR = kPlanetR + max(LayerTop, LayerBottom + 1.0);
@@ -57,9 +57,7 @@ FCloudRay Cloud_SetupRay(FTexture2D Depth, int2 P, uint2 Size, float LayerBottom
 
     if (Ray.RawDepth > 0.0)
     {
-        float3 SceneView  = ReconstructViewPos(UV, Ray.RawDepth, GetInverseCameraProjection());
-        float3 SceneWorld = mul(GetInverseCameraView(), float4(SceneView, 1.0)).xyz;
-        Ray.End = min(Ray.End, length(SceneWorld - CamPos));
+        Ray.End = min(Ray.End, GetCameraRayDistance(UV, Ray.RawDepth));
     }
 
     Ray.End = min(Ray.End, MaxDistance);

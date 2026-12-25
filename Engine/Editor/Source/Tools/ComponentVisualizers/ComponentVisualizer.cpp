@@ -892,8 +892,8 @@ namespace Lumina
         const FVector3 Forward  = Rotation * FViewVolume::ForwardAxis;
         const FVector3 Up       = Rotation * FViewVolume::UpAxis;
 
-        FViewVolume Volume(Camera.GetFOV(), Camera.GetAspectRatio(), Camera.GetViewVolume().GetNear(), GizmoFar);
-        Volume.SetView(Location, Forward, Up);
+        FViewVolume Volume;
+        Volume.SetAspectRatio(Camera.GetAspectRatio()).SetLens(Camera.GetLens(), Camera.GetNearPlane(), GizmoFar).SetView(Location, Forward, Up);
 
         // Reverse-Z Vulkan NDC puts the near plane at z=1 and the far plane at z=0.
         PDI->DrawFrustum(Volume.GetViewProjectionMatrix(), 1.0f, 0.0f, FColor::White, 4.0f);

@@ -98,18 +98,25 @@ namespace Lumina::ECS
             }
         }
 
+        // The entity visited after Current in a walk of everything below Root, which skips Current's children unless bDescend.
+        NODISCARD FORCEINLINE FEntity NextBelow(FEntity Root, FEntity Current, bool bDescend) const
+        {
+            FEntity Next = bDescend ? GetFirstChild(Current) : NullEntity;
+            for (FEntity Up = Current; Next.IsNull() && !Up.IsNull() && Up != Root; Up = GetParent(Up))
+            {
+                Next = GetNextSibling(Up);
+            }
+            return Next;
+        }
+
         // As ForEachDescendant, with Func returning false to leave that entity's children out.
         template<std::predicate<FEntity> TFunc>
         void ForEachDescendantPruned(FEntity Root, TFunc&& Func) const
         {
             for (FEntity Current = GetFirstChild(Root); !Current.IsNull();)
             {
-                FEntity Next = Func(Current) ? GetFirstChild(Current) : NullEntity;
-                for (FEntity Up = Current; Next.IsNull() && !Up.IsNull() && Up != Root; Up = GetParent(Up))
-                {
-                    Next = GetNextSibling(Up);
-                }
-                Current = Next;
+                const bool bDescend = Func(Current);
+                Current = NextBelow(Root, Current, bDescend);
             }
         }
 
@@ -120,13 +127,20 @@ namespace Lumina::ECS
             for (FEntity Current = GetFirstChild(Root); !Current.IsNull();)
             {
                 Func(Current);
-                FEntity Next = GetFirstChild(Current);
-                for (FEntity Up = Current; Next.IsNull() && !Up.IsNull() && Up != Root; Up = GetParent(Up))
-                {
-                    Next = GetNextSibling(Up);
-                }
-                Current = Next;
+                Current = NextBelow(Root, Current, true);
             }
+        }
+
+        // The first entity below Root that Matches accepts, in the order ForEachDescendant visits them, or null.
+        template<std::predicate<FEntity> TFunc>
+        NODISCARD FEntity FindDescendant(FEntity Root, TFunc&& Matches) const
+        {
+            FEntity Current = GetFirstChild(Root);
+            while (!Current.IsNull() && !Matches(Current))
+            {
+                Current = NextBelow(Root, Current, true);
+            }
+            return Current;
         }
 
         NODISCARD RUNTIME_API bool IsDescendantOf(FEntity Entity, FEntity Ancestor) const;

@@ -21,6 +21,17 @@ namespace Lumina
             return World != nullptr ? World->GetPhysicsScene() : nullptr;
         }
 
+        // All zeros for a body that no longer exists.
+        Physics::FPhysicsBodyState StateOf(CWorld* World, const SPhysicsBodyTarget& Body)
+        {
+            Physics::FPhysicsBodyState State;
+            if (Physics::IPhysicsScene* Scene = SceneOf(World))
+            {
+                (void)Scene->TryGetTargetState(Body, State);
+            }
+            return State;
+        }
+
         void StageIgnore(ECS::FEntity Entity, TInlineVector<ECS::FEntity, MaxInlineIgnoreEntities>& Out)
         {
             if (Entity != ECS::NullEntity)
@@ -366,6 +377,56 @@ namespace Lumina
         RebuildPhysics(Entity);
     }
 
+    bool CPhysicsSubsystem::GetCapsuleSize(ECS::FEntity Entity, float& OutRadius, float& OutHalfHeight)
+    {
+        OutRadius     = 0.0f;
+        OutHalfHeight = 0.0f;
+
+        CWorld* World = GetWorld();
+        if (World == nullptr || !World->IsValidEntity(Entity))
+        {
+            return false;
+        }
+
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        if (const SCharacterPhysicsComponent* Character = Registry.TryGet<ECS::Read<SCharacterPhysicsComponent>>(Entity))
+        {
+            float CenterDrop = 0.0f;
+            Character->GetActiveCapsule(Registry.TryGet<ECS::Read<SCharacterMovementComponent>>(Entity), OutHalfHeight, CenterDrop);
+            OutRadius = Character->Radius;
+            return true;
+        }
+        if (const SCapsuleColliderComponent* Capsule = Registry.TryGet<ECS::Read<SCapsuleColliderComponent>>(Entity))
+        {
+            OutRadius     = Capsule->Radius;
+            OutHalfHeight = Capsule->HalfHeight;
+            return true;
+        }
+        return false;
+    }
+
+    void CPhysicsSubsystem::SetBodyType(ECS::FEntity Entity, EBodyType Type)
+    {
+        CWorld* World = GetWorld();
+        if (World == nullptr || !World->IsValidEntity(Entity) || Type > EBodyType::Dynamic)
+        {
+            return;
+        }
+
+        SRigidBodyComponent* Body = World->GetEntityRegistry().TryGet<ECS::Write<SRigidBodyComponent>>(Entity);
+        if (Body != nullptr && Body->BodyType != Type)
+        {
+            Body->BodyType = Type;
+            RebuildPhysics(Entity);
+        }
+    }
+
+    bool CPhysicsSubsystem::HasBody(ECS::FEntity Entity)
+    {
+        Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
+        return Scene != nullptr && Scene->GetBodyStatus(Entity) == Physics::EPhysicsBodyStatus::Ready;
+    }
+
     void CPhysicsSubsystem::SetBoxHalfExtent(ECS::FEntity Entity, FVector3 HalfExtent)
     {
         CWorld* World = GetWorld();
@@ -488,6 +549,11 @@ namespace Lumina
         if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->AddImpulseAtTarget(Body, Impulse, Position); }
     }
 
+    void CPhysicsSubsystem::AddForceToBody(SPhysicsBodyTarget Body, FVector3 Force, FVector3 Position)
+    {
+        if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->AddForceAtTarget(Body, Force, Position); }
+    }
+
     void CPhysicsSubsystem::SetBodyLinearVelocity(SPhysicsBodyTarget Body, FVector3 Velocity)
     {
         if (Physics::IPhysicsScene* Scene = SceneOf(GetWorld())) { Scene->SetTargetLinearVelocity(Body, Velocity); }
@@ -500,9 +566,27 @@ namespace Lumina
 
     FVector3 CPhysicsSubsystem::GetBodyLinearVelocity(SPhysicsBodyTarget Body)
     {
+        return StateOf(GetWorld(), Body).LinearVelocity;
+    }
+
+    FVector3 CPhysicsSubsystem::GetBodyAngularVelocity(SPhysicsBodyTarget Body)
+    {
+        return StateOf(GetWorld(), Body).AngularVelocity;
+    }
+
+    float CPhysicsSubsystem::GetBodyMass(SPhysicsBodyTarget Body)
+    {
+        return StateOf(GetWorld(), Body).Mass;
+    }
+
+    bool CPhysicsSubsystem::GetBodyTransform(SPhysicsBodyTarget Body, FVector3& OutPosition, FQuat& OutRotation)
+    {
         Physics::FPhysicsBodyState State;
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
-        return Scene && Scene->TryGetTargetState(Body, State) ? State.LinearVelocity : FVector3(0.0f);
+        const bool bFound = Scene != nullptr && Scene->TryGetTargetState(Body, State);
+        OutPosition = State.Position;
+        OutRotation = State.Rotation;
+        return bFound;
     }
 
     FVector3 CPhysicsSubsystem::GetVelocityAtPoint(ECS::FEntity Entity, FVector3 Point)

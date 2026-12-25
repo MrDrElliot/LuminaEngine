@@ -136,7 +136,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     const float3 WorldPosition = mul(GetInverseCameraView(), float4(ViewPos, 1.0)).xyz;
 
     const float3 N     = G.WorldNormal;
-    const float3 V     = IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+    const float3 V     = GetDirectionToCamera(WorldPosition);
     const float  NdotV = saturate(dot(N, V));
     const float3 R     = reflect(-V, N);
 

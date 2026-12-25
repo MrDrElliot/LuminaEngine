@@ -90,19 +90,15 @@ namespace Lumina
     {
         GENERATED_BODY()
 
-        SCameraComponent(float fov = 90.0f, float aspect = 16.0f / 9.0f)
-            :ViewVolume(fov, aspect)
-        {}
-
         void SetView(const FVector3& Position, const FVector3& ViewDirection, const FVector3& UpDirection)
         {
             ViewVolume.SetView(Position, ViewDirection, UpDirection);
         }
 
-        // Bakes the resolved view into the view volume without writing authored FOV, so matrix consumers match the render.
-        void SetResolvedView(const FVector3& Position, const FVector3& ViewDirection, const FVector3& UpDirection, float InFOV)
+        // Bakes the resolved view into the view volume without writing the authored lens, so matrix consumers match the render.
+        void SetResolvedView(const FVector3& Position, const FVector3& ViewDirection, const FVector3& UpDirection, const FViewLens& Lens)
         {
-            ApplyLens(InFOV);
+            ApplyLens(Lens);
             ViewVolume.SetView(Position, ViewDirection, UpDirection);
         }
 
@@ -122,20 +118,23 @@ namespace Lumina
         FUNCTION()
         void SetOrthographic(float Width)
         {
+            Projection = EViewProjectionMode::Orthographic;
+            OrthoWidth = Width;
             ViewVolume.SetOrthographic(Width, ViewVolume.GetAspectRatio());
         }
 
         FUNCTION()
         void SetPerspectiveProjection()
         {
+            Projection = EViewProjectionMode::Perspective;
             ViewVolume.SetPerspective(FOV, ViewVolume.GetAspectRatio());
         }
 
         FUNCTION()
-        bool IsOrthographic() const { return ViewVolume.IsOrthographic(); }
+        bool IsOrthographic() const { return Projection == EViewProjectionMode::Orthographic; }
 
         FUNCTION()
-        float GetOrthoWidth() const { return ViewVolume.GetOrthoWidth(); }
+        float GetOrthoWidth() const { return OrthoWidth; }
 
         void SetPosition(const FVector3& NewPosition)
         {
@@ -167,9 +166,16 @@ namespace Lumina
         FUNCTION()
         FVector3 GetRightVector() const { return ViewVolume.GetRightVector(); }
 
+        PROPERTY(Editable, Category = "Camera")
+        EViewProjectionMode Projection = EViewProjectionMode::Perspective;
+
         /** Vertical field of view in degrees. */
-        PROPERTY(Editable, Category = "Camera", Units = "deg")
+        PROPERTY(Editable, Category = "Camera", Units = "deg", EditCondition = "Projection == Perspective", EditConditionHides)
         float FOV = 90.0f;
+
+        /** World-space span across the viewport. Lower FarPlane with it, as the default range leaves too little depth precision. */
+        PROPERTY(Editable, Category = "Camera", ClampMin = 0.01f, Units = "m", EditCondition = "Projection == Orthographic", EditConditionHides)
+        float OrthoWidth = 10.0f;
 
         /** Nearest distance drawn. Raising it buys depth precision everywhere further out. */
         PROPERTY(Editable, Category = "Camera", ClampMin = 0.001f)
@@ -187,7 +193,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Camera|Render Layers", Units = "deg", ClampMin = 0.0f, ClampMax = 170.0f)
         float ForegroundFOV = 0.0f;
 
-        // How far toward the camera Foreground geometry is pulled so walls never cut into it, small enough to clear the world yet leave it past NearPlane.
+        // How far toward the camera Foreground geometry is pulled so walls never cut into it. The near plane comes in with it, so NearPlane still cuts it where authored.
         PROPERTY(Editable, Category = "Camera|Render Layers", ClampMin = 0.01f, ClampMax = 1.0f)
         float ForegroundDepthScale = 0.1f;
 
@@ -196,9 +202,18 @@ namespace Lumina
             return FViewLayerSettings{ CullMask.Bits, ForegroundFOV, ForegroundDepthScale };
         }
 
+        // The lens as authored, which a camera blend can differ from while it runs.
+        FViewLens GetLens() const
+        {
+            return FViewLens{ Projection, FOV, OrthoWidth };
+        }
+
+        // Kept above zero, where a perspective projection has no depth.
+        float GetNearPlane() const { return Math::Max(NearPlane, kMinNearPlane); }
+
         void ApplyCameraProperties()
         {
-            ApplyLens(FOV);
+            ApplyLens(GetLens());
         }
 
         #if USING(WITH_EDITOR)
@@ -223,11 +238,14 @@ namespace Lumina
 
     private:
 
+        static constexpr float kMinNearPlane = 0.001f;
+
         // A script can set any planes, so a pair that would invert the projection is pulled apart here.
-        void ApplyLens(float InFOV)
+        void ApplyLens(const FViewLens& Lens)
         {
-            const float Near = Math::Max(NearPlane, 0.001f);
-            ViewVolume.SetFOV(InFOV).SetNear(Near).SetFar(Math::Max(FarPlane, Near + 0.01f));
+            const bool bPullsForeground = Lens.Projection == EViewProjectionMode::Perspective && GetViewLayers().IsForegroundActive();
+            const float Near = Math::Max(NearPlane * (bPullsForeground ? ForegroundDepthScale : 1.0f), kMinNearPlane);
+            ViewVolume.SetLens(Lens, Near, Math::Max(FarPlane, Near + 0.01f));
         }
 
         FViewVolume ViewVolume;

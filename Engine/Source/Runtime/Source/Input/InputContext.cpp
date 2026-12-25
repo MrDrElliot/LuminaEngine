@@ -254,6 +254,30 @@ namespace Lumina
         return EMouseKey::Num;
     }
 
+    void FInputContext::ResizeActionStates(const TVector<SInputAction>& Actions, uint32 Serial, bool bKeepStates)
+    {
+        TVector<FName>               NewNames;
+        TVector<SInputActionState>   NewStates;
+        TVector<FActionTriggerState> NewTriggers;
+        NewNames.Reserve(Actions.Num());
+        NewStates.Reserve(Actions.Num());
+        NewTriggers.Reserve(Actions.Num());
+
+        for (const SInputAction& Action : Actions)
+        {
+            const int32 Row = bKeepStates ? Algo::IndexOf(ActionNames, Action.Name) : Constants::kIndexNone;
+            const bool bKnown = Row != Constants::kIndexNone;
+            NewNames.Add(Action.Name);
+            NewStates.Add(bKnown ? ActionStates[Row] : SInputActionState());
+            NewTriggers.Add(bKnown ? TriggerStates[Row] : FActionTriggerState());
+        }
+
+        ActionNames = std::move(NewNames);
+        ActionStates = std::move(NewStates);
+        TriggerStates = std::move(NewTriggers);
+        ActionsSerial = Serial;
+    }
+
     bool FInputContext::ConsumeBufferedPress(int32 ActionIndex)
     {
         if (ActionIndex < 0 || ActionIndex >= ActionStates.Num() || ActionIndex >= TriggerStates.Num())

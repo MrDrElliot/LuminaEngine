@@ -396,13 +396,7 @@ namespace Lumina::Physics
 
         if (ResolvedMaterial != nullptr)
         {
-            Out.ShapeDef.baseMaterial.friction = ResolvedMaterial->Friction;
-            Out.ShapeDef.baseMaterial.restitution = ResolvedMaterial->Restitution;
-            Out.bHasMaterial = true;
-            Out.MaterialFriction = ResolvedMaterial->Friction;
-            Out.MaterialRestitution = ResolvedMaterial->Restitution;
-            Out.MaterialFrictionCombine = (uint8)ResolvedMaterial->FrictionCombine;
-            Out.MaterialRestitutionCombine = (uint8)ResolvedMaterial->RestitutionCombine;
+            ApplyMaterial(Out.ShapeDef.baseMaterial, *ResolvedMaterial);
         }
         else
         {
@@ -417,17 +411,7 @@ namespace Lumina::Physics
             Out.ShapeDef.baseMaterial.tangentVelocity = Box3DUtils::ToB3Vec3(Conveyor->SurfaceVelocity);
         }
 
-        Out.ShapeDef.baseMaterial.userMaterialId = Out.bHasMaterial
-            ? PackMaterialId(Out.MaterialFrictionCombine, Out.MaterialRestitutionCombine)
-            : 0;
-
-        Out.bOverrideMass = RigidBody->bOverrideMass || RigidBody->bOverrideInertia;
-        Out.bOverrideInertia = RigidBody->bOverrideInertia;
-
-        // Body local space is unscaled, since the entity scale is baked into the shapes themselves.
-        Out.CenterOfMassOffset = RigidBody->CenterOfMassOffset * Scale;
-        Out.InertiaTensor = RigidBody->InertiaTensor;
-        Out.ComputedMass = RigidBody->Mass;
+        ReadAuthoredMass(*RigidBody, Scale, Out);
         Out.LastBodyPosition = Position;
         Out.LastBodyRotation = Rotation;
 
@@ -503,34 +487,9 @@ namespace Lumina::Physics
 
         b3Body_ApplyMassFromShapes(BodyId);
 
-        const bool bShiftCenterOfMass = Math::LengthSquared(Build.CenterOfMassOffset) > Math::kSmallNumber;
-
-        if (Build.BodyDef.type == b3_dynamicBody && (Build.bOverrideMass || bShiftCenterOfMass))
+        if (Build.BodyDef.type == b3_dynamicBody)
         {
-            b3MassData MassData = b3Body_GetMassData(BodyId);
-            MassData.center = b3Add(MassData.center, Box3DUtils::ToB3Vec3(Build.CenterOfMassOffset));
-
-            if (Build.bOverrideInertia)
-            {
-                MassData.inertia = b3Matrix3{
-                    b3Vec3{ Build.InertiaTensor.x, 0.0f, 0.0f },
-                    b3Vec3{ 0.0f, Build.InertiaTensor.y, 0.0f },
-                    b3Vec3{ 0.0f, 0.0f, Build.InertiaTensor.z } };
-            }
-            else
-            {
-                // Keeps the shape-derived inertia distribution and rescales it onto the authored mass.
-                const float Ratio = MassData.mass > 0.0f ? Build.ComputedMass / MassData.mass : 1.0f;
-                MassData.inertia.cx = b3MulSV(Ratio, MassData.inertia.cx);
-                MassData.inertia.cy = b3MulSV(Ratio, MassData.inertia.cy);
-                MassData.inertia.cz = b3MulSV(Ratio, MassData.inertia.cz);
-            }
-
-            if (Build.bOverrideMass)
-            {
-                MassData.mass = Build.ComputedMass;
-            }
-            b3Body_SetMassData(BodyId, MassData);
+            ApplyAuthoredMass(BodyId, Build);
         }
 
         const bool bLocksMotion = Build.bLockLinear[0] || Build.bLockLinear[1] || Build.bLockLinear[2] || Build.FreeRotationAxis != Constants::kIndexNone;
@@ -539,7 +498,6 @@ namespace Lumina::Physics
             LockBodyMotion(BodyId, Build);
         }
 
-        StoreBodyMaterial(Handle, Build);
         AdoptBodyGeometry(Handle, Build);
 
         if (World->GetEntityRegistry().IsDisabled(Entity))
@@ -547,6 +505,49 @@ namespace Lumina::Physics
             b3Body_Disable(BodyId);
         }
         return Handle;
+    }
+
+    void FBox3DPhysicsScene::ReadAuthoredMass(const SRigidBodyComponent& RigidBody, const FVector3& Scale, FRigidBodyBuildResult& Out)
+    {
+        Out.bOverrideMass      = RigidBody.bOverrideMass || RigidBody.bOverrideInertia;
+        Out.bOverrideInertia   = RigidBody.bOverrideInertia;
+        Out.CenterOfMassOffset = RigidBody.CenterOfMassOffset * Scale;
+        Out.InertiaTensor      = RigidBody.InertiaTensor;
+        Out.ComputedMass       = RigidBody.Mass;
+    }
+
+    void FBox3DPhysicsScene::ApplyAuthoredMass(b3BodyId BodyId, const FRigidBodyBuildResult& Build)
+    {
+        const bool bShiftCenterOfMass = Math::LengthSquared(Build.CenterOfMassOffset) > Math::kSmallNumber;
+        if (!Build.bOverrideMass && !bShiftCenterOfMass)
+        {
+            return;
+        }
+
+        b3MassData MassData = b3Body_GetMassData(BodyId);
+        MassData.center = b3Add(MassData.center, Box3DUtils::ToB3Vec3(Build.CenterOfMassOffset));
+
+        if (Build.bOverrideInertia)
+        {
+            MassData.inertia = b3Matrix3{
+                b3Vec3{ Build.InertiaTensor.x, 0.0f, 0.0f },
+                b3Vec3{ 0.0f, Build.InertiaTensor.y, 0.0f },
+                b3Vec3{ 0.0f, 0.0f, Build.InertiaTensor.z } };
+        }
+        else if (Build.bOverrideMass)
+        {
+            // Keeps the shape-derived inertia distribution and rescales it onto the authored mass.
+            const float Ratio = MassData.mass > 0.0f ? Build.ComputedMass / MassData.mass : 1.0f;
+            MassData.inertia.cx = b3MulSV(Ratio, MassData.inertia.cx);
+            MassData.inertia.cy = b3MulSV(Ratio, MassData.inertia.cy);
+            MassData.inertia.cz = b3MulSV(Ratio, MassData.inertia.cz);
+        }
+
+        if (Build.bOverrideMass)
+        {
+            MassData.mass = Build.ComputedMass;
+        }
+        b3Body_SetMassData(BodyId, MassData);
     }
 
     void FBox3DPhysicsScene::AdoptBodyGeometry(uint32 Handle, FRigidBodyBuildResult& Build)

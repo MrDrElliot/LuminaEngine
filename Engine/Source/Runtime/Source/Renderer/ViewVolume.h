@@ -6,13 +6,25 @@
 PRAGMA_DISABLE_ALL_WARNINGS
 #include "Core/Math/Math.h"
 PRAGMA_ENABLE_ALL_WARNINGS
+#include "ViewVolume.generated.h"
 
 namespace Lumina
 {
+    REFLECT()
     enum class EViewProjectionMode : uint8
     {
         Perspective,
+
+        // Nothing shrinks with distance, for strategy, isometric and side-on games.
         Orthographic,
+    };
+
+    // How a camera projects what it sees, apart from where it stands.
+    struct FViewLens
+    {
+        EViewProjectionMode Projection = EViewProjectionMode::Perspective;
+        float               FOV = 90.0f;
+        float               OrthoWidth = 10.0f;
     };
 
     class RUNTIME_API FViewVolume
@@ -32,6 +44,9 @@ namespace Lumina
 
         // InWidth is the world-space width the viewport spans; height follows from the aspect.
         FViewVolume& SetOrthographic(float InWidth, float InAspect);
+
+        // Everything but the aspect at once, which rebuilds the matrices a single time.
+        FViewVolume& SetLens(const FViewLens& Lens, float InNear, float InFar);
 
         FViewVolume& SetAspectRatio(float InAspect);
         FViewVolume& SetFOV(float InFOV);

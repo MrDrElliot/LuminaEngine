@@ -4,7 +4,6 @@
 #include "World/Entity/Components/InputComponent.h"
 #include "Input/InputContext.h"
 #include "Input/InputQuery.h"
-#include "Input/InputActionMap.h"
 #include "World/World.h"
 #include "CoroutineSystem.h"
 
@@ -43,7 +42,8 @@ namespace Lumina
             }
         }
 
-        const TVector<SInputAction>& Actions = FInputActionMap::Get().GetAllActions();
+        // The context's own names, since a listener or script may define or remove an action before these states are sized again.
+        const TVector<FName>& ActionNames = Ctx->GetActionNames();
 
         // Snapshot first, since a listener spawning an entity mutates the storage a live view walks.
         for (ECS::FEntity Entity : Listeners.Collect())
@@ -70,7 +70,7 @@ namespace Lumina
                 {
                     break;
                 }
-                if (Index < Actions.Num() && !Input->OnAction.Broadcast(Actions[Index].Name, States[Index]))
+                if (Index < ActionNames.Num() && !Input->OnAction.Broadcast(ActionNames[Index], States[Index]))
                 {
                     Input = Receiving();
                 }

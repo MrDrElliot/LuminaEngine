@@ -681,8 +681,7 @@ namespace Lumina::Physics
         Build.ShapeDef.invokeContactCreation = false;
         if (Material)
         {
-            Build.ShapeDef.baseMaterial.friction = Material->Friction;
-            Build.ShapeDef.baseMaterial.restitution = Material->Restitution;
+            ApplyMaterial(Build.ShapeDef.baseMaterial, *Material);
         }
         return Build;
     }

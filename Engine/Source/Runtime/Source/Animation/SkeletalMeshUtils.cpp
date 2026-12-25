@@ -165,6 +165,38 @@ namespace Lumina::SkeletalUtils
         return false;
     }
 
+    void GetEntitySocketNames(ECS::FRegistry& Registry, ECS::FEntity Entity, TVector<FName>& Out)
+    {
+        Out.Reset();
+        if (!Registry.IsValid(Entity))
+        {
+            return;
+        }
+
+        if (const SSkeletalMeshComponent* SkeletalMesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity))
+        {
+            if (SkeletalMesh->SkeletalMesh.IsValid())
+            {
+                TVector<const SMeshSocket*> Active;
+                SkeletalMesh->SkeletalMesh->CollectActiveSockets(Active);
+                for (const SMeshSocket* Socket : Active)
+                {
+                    Out.Add(Socket->SocketName);
+                }
+            }
+            return;
+        }
+
+        const SStaticMeshComponent* StaticMesh = Registry.TryGet<ECS::Read<SStaticMeshComponent>>(Entity);
+        if (StaticMesh != nullptr && StaticMesh->StaticMesh.IsValid())
+        {
+            for (const SMeshSocket& Socket : StaticMesh->StaticMesh->Sockets)
+            {
+                Out.Add(Socket.SocketName);
+            }
+        }
+    }
+
     bool GetSocketWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& SocketOrBone, FMatrix4& OutTransform)
     {
         FMatrix4 ComponentTransform;

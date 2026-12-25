@@ -1,5 +1,7 @@
 ﻿#include <gtest/gtest.h>
 #include "Core/Math/Math.h"
+#include "Containers/Algorithm.h"
+#include "Containers/Vector.h"
 
 using namespace Lumina::Math;
 
@@ -157,6 +159,19 @@ TEST(MathTests, RandomStream_NextFloatIsUnitInterval)
         EXPECT_GE(v, 0.0f);
         EXPECT_LT(v, 1.0f);
     }
+}
+
+TEST(MathTests, RandomStream_PickReachesEveryElement)
+{
+    Lumina::FRandomStream Stream(77u);
+    const Lumina::TVector<Lumina::int32> Items = { 3, 5, 9 };
+    Lumina::int32 Seen = 0;
+    for (int Draw = 0; Draw < 200; ++Draw)
+    {
+        Seen |= Stream.Pick(Items);
+    }
+    EXPECT_EQ(Seen, 3 | 5 | 9);
+    EXPECT_NE(Lumina::Algo::IndexOf(Items, Lumina::Math::Pick(Items)), Lumina::Constants::kIndexNone);
 }
 
 TEST(MathTests, RandomStream_SignedRangeSpanningZero)

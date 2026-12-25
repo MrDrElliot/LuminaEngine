@@ -8,6 +8,7 @@
 #include "World/Entity/Components/PerceptionComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/PerceptionSystem.h"
+#include "World/Subsystems/PerceptionSubsystem.h"
 #include "WorldTestAccess.h"
 
 using namespace Lumina;
@@ -134,3 +135,41 @@ TEST(Perception, ALoseSightRadiusSmallerThanTheSightRadiusDoesNotFlicker)
     }
 }
 
+TEST(Perception, TheSubsystemReportsHowLongAgoAndHowStronglyATargetWasSensed)
+{
+    FSightWorld W;
+    CPerceptionSubsystem& Perception = *W.World->GetPerception();
+    W.Registry().Get<SPerceptionComponent>(W.Guard).ForgetTime = 5.0f;
+    EXPECT_LT(Perception.GetTimeSinceSensed(W.Guard, W.Target), 0.0f) << "never sensed";
+
+    W.PlaceTarget(W.Forward() * 10.0f);
+    ASSERT_TRUE(W.Sees());
+    EXPECT_FLOAT_EQ(Perception.GetTimeSinceSensed(W.Guard, W.Target), 0.0f);
+    EXPECT_GT(Perception.GetPerceivedStrength(W.Guard, W.Target), 0.0f);
+
+    W.PlaceTarget(W.Forward() * -10.0f);
+    EXPECT_FALSE(W.Sees());
+    EXPECT_FALSE(W.Sees());
+    EXPECT_GT(Perception.GetTimeSinceSensed(W.Guard, W.Target), 0.0f) << "remembered after it left the cone";
+    EXPECT_EQ(Perception.GetPerceivedStrength(W.Target, W.Guard), 0.0f) << "the target perceives nobody";
+}
+
+// A destroyed entity's slot goes to the next spawn, which must not find a component waiting there.
+TEST(Perception, RegisteringADestroyedEntityAddsNothing)
+{
+    FSightWorld W;
+    CPerceptionSubsystem& Perception = *W.World->GetPerception();
+    ECS::FRegistry& Registry = W.Registry();
+    const ECS::FEntity Gone = Registry.Create();
+    Registry.Destroy(Gone);
+
+    for (const ECS::FEntity Entity : { Gone, ECS::NullEntity })
+    {
+        Perception.RegisterSource(Entity, FName("Enemy"), EAISenseChannel::Sight);
+        Perception.AddDetectableTag(Entity, FName("Enemy"));
+    }
+
+    const ECS::FEntity Next = Registry.Create();
+    EXPECT_FALSE(Registry.HasAll<SAIStimuliSourceComponent>(Next));
+    EXPECT_FALSE(Registry.HasAll<SPerceptionComponent>(Next));
+}

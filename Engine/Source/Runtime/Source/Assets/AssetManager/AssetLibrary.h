@@ -2,6 +2,7 @@
 
 #include "AssetManager.h"
 #include "Containers/String.h"
+#include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/SubclassOf.h"
 #include "Scripting/ScriptCallback.h"
@@ -42,9 +43,8 @@ namespace Lumina
         FUNCTION(ScriptInternal)
         RUNTIME_API void OnReady(uint64 Handle, SScriptCallback Callback);
 
-        // One name per line, since a list of names cannot cross to script in one call.
         FUNCTION(ScriptInternal)
-        RUNTIME_API FString GetGroupNames(const FName& Group);
+        RUNTIME_API TVector<FString> GetGroupNames(const FName& Group);
 
         FUNCTION(ScriptInternal)
         RUNTIME_API uint64 LoadSynchronous(const FString& Path, TSubclassOf<CObject> Class);

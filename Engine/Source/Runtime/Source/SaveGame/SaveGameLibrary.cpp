@@ -81,19 +81,19 @@ namespace Lumina
         return GetSaveGameDirectory(UserIndex) + "/" + Clean + FString(SlotExtension.GetData(), SlotExtension.Len());
     }
 
-    bool SaveGame::SaveGameToBytes(CSaveGame* SaveGame, TVector<uint8>& OutBytes)
+    TVector<uint8> SaveGame::SaveGameToBytes(CSaveGame* SaveGame)
     {
-        OutBytes.Reset();
+        TVector<uint8> Bytes;
         if (SaveGame == nullptr || SaveGame->GetClass() == nullptr)
         {
             LOG_WARN("Asked to save a null save game.");
-            return false;
+            return Bytes;
         }
 
         SaveGame->OnBeforeSave();
         SaveGame->SavedUnixTime = (int64)std::time(nullptr);
 
-        FMemoryWriter Writer(OutBytes);
+        FMemoryWriter Writer(Bytes);
         uint32 Magic       = SlotMagic;
         uint32 Version     = SlotFormatVersion;
         int32  FileVersion = Global::GPackageFileLuminaVersion.FileVersion;
@@ -102,7 +102,11 @@ namespace Lumina
 
         FSaveGameArchive Ar(Writer);
         SaveGame::SerializeObjectState(Ar, SaveGame);
-        return !Writer.HasError();
+        if (Writer.HasError())
+        {
+            Bytes.Reset();
+        }
+        return Bytes;
     }
 
     TStrongObjectPtr<CSaveGame> SaveGame::LoadGameFromBytes(const TVector<uint8>& Bytes)
@@ -152,8 +156,12 @@ namespace Lumina
     bool SaveGame::SaveGameToSlot(CSaveGame* SaveGame, const FString& SlotName, int32 UserIndex)
     {
         const FString Path = GetSlotFilePath(SlotName, UserIndex);
-        TVector<uint8> Bytes;
-        if (Path.IsEmpty() || !SaveGameToBytes(SaveGame, Bytes))
+        if (Path.IsEmpty())
+        {
+            return false;
+        }
+        const TVector<uint8> Bytes = SaveGameToBytes(SaveGame);
+        if (Bytes.IsEmpty())
         {
             return false;
         }
@@ -197,13 +205,13 @@ namespace Lumina
         return !Path.IsEmpty() && Filesystem::IsFile(View(Path)) && Filesystem::RemoveFile(View(Path));
     }
 
-    void SaveGame::GetSlotNames(int32 UserIndex, TVector<FString>& OutSlots)
+    TVector<FString> SaveGame::GetSlotNames(int32 UserIndex)
     {
-        OutSlots.Reset();
+        TVector<FString> Slots;
         const FString Directory = GetSaveGameDirectory(UserIndex);
         if (!Filesystem::IsDirectory(View(Directory)))
         {
-            return;
+            return Slots;
         }
 
         TVector<TPair<int64, FString>> Found;
@@ -220,7 +228,8 @@ namespace Lumina
         Algo::Sort(Found, [](const auto& A, const auto& B) { return A.Key > B.Key; });
         for (auto& [ModifyTime, Slot] : Found)
         {
-            OutSlots.Add(Move(Slot));
+            Slots.Add(Move(Slot));
         }
+        return Slots;
     }
 }

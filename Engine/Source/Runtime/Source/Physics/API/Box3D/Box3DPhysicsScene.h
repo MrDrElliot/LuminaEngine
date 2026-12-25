@@ -32,6 +32,7 @@ namespace Lumina
     struct SDefaultWorldSettings;
     struct SRagdollComponent;
     struct SRagdollLocomotionComponent;
+    struct SRigidBodyComponent;
     struct SMeshCollision;
     struct SMeshColliderComponent;
     class CMesh;
@@ -117,12 +118,6 @@ namespace Lumina::Physics
         FVector3                InertiaTensor = FVector3(0.0f);
         bool                    bOverrideInertia = false;
         FVector3                CenterOfMassOffset = FVector3(0.0f);
-
-        bool                    bHasMaterial = false;
-        float                   MaterialFriction = 0.0f;
-        float                   MaterialRestitution = 0.0f;
-        uint8                   MaterialFrictionCombine = 0;
-        uint8                   MaterialRestitutionCombine = 0;
 
         FVector3                SurfaceLinearVelocity = FVector3(0.0f);
         FVector3                SurfaceAngularVelocity = FVector3(0.0f);
@@ -446,18 +441,6 @@ namespace Lumina::Physics
         // Geometry held by live bodies, built for each body alone rather than drawn from a shared cache.
         int32 GetBodyGeometryCount() const { return BodyGeometry.Num(); }
 
-        struct FBodyMaterialEntry
-        {
-            float   Friction = 0.0f;
-            float   Restitution = 0.0f;
-            uint8   FrictionCombine = 0;
-            uint8   RestitutionCombine = 0;
-            bool    bHasMaterial = false;
-        };
-
-        void StoreBodyMaterial(uint32 BodyID, const FRigidBodyBuildResult& Build);
-        void ClearBodyMaterial(uint32 BodyID);
-
         // Box3D has no world body, so whatever is anchored to the world hangs off one shared static body at the origin.
         b3BodyId EnsureWorldAnchorBody();
 
@@ -478,6 +461,12 @@ namespace Lumina::Physics
         void SynchronizeBodyGroups();
         void CommitStaticBodyGroup(uint32 GroupID, ECS::FEntity Owner, TSpan<FRigidBodyBuildResult> Builds);
         void AdoptBodyGeometry(uint32 Handle, FRigidBodyBuildResult& Build);
+
+        // The offset is scaled like the shapes, since body local space is unscaled.
+        static void ReadAuthoredMass(const SRigidBodyComponent& RigidBody, const FVector3& Scale, FRigidBodyBuildResult& Out);
+
+        // Expects the mass Box3D derived from the shapes, which it does again on every type change.
+        static void ApplyAuthoredMass(b3BodyId BodyId, const FRigidBodyBuildResult& Build);
 
         struct FPendingStaticGroup
         {
@@ -770,7 +759,6 @@ namespace Lumina::Physics
         };
         TVector<FActivationRecord>              ActivationDrainScratch;
 
-        TVector<FBodyMaterialEntry>             BodyMaterials;
 
         float                                   Accumulator = 0.0f;
         uint32                                  CollisionSteps = 0;

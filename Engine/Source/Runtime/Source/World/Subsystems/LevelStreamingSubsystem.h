@@ -78,12 +78,9 @@ namespace Lumina
         FUNCTION()
         void GetLoadedLevels(TVector<ECS::FEntity>& Out) const;
 
-        // What the instance brought in, in level order, so an entry's position is its SStreamedEntityComponent::LevelIndex.
-        TSpan<const ECS::FEntity> GetLevelEntities(ECS::FEntity Instance) const;
-
-        /** Everything the instance brought in, empty until it has loaded. */
+        // What the instance brought in, in level order, so an entry's position is its SStreamedEntityComponent::LevelIndex, and empty until it has loaded.
         FUNCTION()
-        void GetLevelEntities(ECS::FEntity Instance, TVector<ECS::FEntity>& Out) const;
+        TSpan<const ECS::FEntity> GetLevelEntities(ECS::FEntity Instance) const;
 
         // Takes nodes a prefab refresh spawned under a streamed placement into that placement's level.
         void AdoptPrefabNodes(ECS::FEntity PrefabRoot, TSpan<const ECS::FEntity> Nodes);

@@ -1515,3 +1515,57 @@ TEST_F(PhysicsSceneLifecycle, AStretchedCylinderKeepsTheRadiusOfItsMesh)
     EXPECT_NEAR(Through->Location.z, -0.45f, 0.05f);
     EXPECT_FALSE(Scene->CastRay(Ray(0.6f)).IsSet()) << "a ray beside the column passes, rather than hitting a radius taken from its height";
 }
+
+// Box3D works the mass out from the shapes again on every type change, which dropped the authored one.
+TEST_F(PhysicsSceneLifecycle, ABodyMadeDynamicAgainKeepsItsAuthoredMass)
+{
+    const ECS::FEntity Entity = Spawn();
+    SRigidBodyComponent& Body = Registry->Get<SRigidBodyComponent>(Entity);
+    Body.Mass = 7.0f;
+    Body.CenterOfMassOffset = FVector3(0.0f, 0.2f, 0.0f);
+    Scene->Update(Dt);
+
+    Physics::FPhysicsBodyState Before;
+    ASSERT_TRUE(Scene->TryGetBodyState(Entity, Before));
+    ASSERT_NEAR(Before.Mass, 7.0f, 1e-3f);
+
+    Scene->ChangeBodyMotionType(Entity, EBodyType::Kinematic);
+    Scene->Update(Dt);
+    Scene->ChangeBodyMotionType(Entity, EBodyType::Dynamic);
+    Scene->Update(Dt);
+
+    Physics::FPhysicsBodyState After;
+    ASSERT_TRUE(Scene->TryGetBodyState(Entity, After));
+    EXPECT_NEAR(After.Mass, 7.0f, 1e-3f);
+    EXPECT_NEAR(After.CenterOfMass.y, Before.CenterOfMass.y, 1e-3f);
+
+    Scene->ChangeBodyMotionType(Entity, EBodyType::Dynamic);
+    Scene->Update(Dt);
+    ASSERT_TRUE(Scene->TryGetBodyState(Entity, After));
+    EXPECT_NEAR(After.CenterOfMass.y, Before.CenterOfMass.y, 1e-3f) << "asking for the type it already has shifts nothing twice";
+}
+
+// The offset used to scale the inertia onto Mass even while bOverrideMass was off, so an offset body spun up almost for free.
+TEST_F(PhysicsSceneLifecycle, ACenterOfMassOffsetAloneLeavesTheInertiaAlone)
+{
+    const ECS::FEntity Plain = Spawn(-5.0f);
+    const ECS::FEntity Shifted = Spawn(5.0f);
+    Registry->Get<SRigidBodyComponent>(Plain).bOverrideMass = false;
+    SRigidBodyComponent& Offset = Registry->Get<SRigidBodyComponent>(Shifted);
+    Offset.bOverrideMass = false;
+    Offset.CenterOfMassOffset = FVector3(0.0f, 0.05f, 0.0f);
+    Scene->Update(Dt);
+
+    for (const ECS::FEntity Entity : { Plain, Shifted })
+    {
+        Scene->AddAngularImpulse(Entity, FVector3(0.0f, 1.0f, 0.0f));
+    }
+    Scene->Update(Dt);
+
+    Physics::FPhysicsBodyState PlainState;
+    Physics::FPhysicsBodyState ShiftedState;
+    ASSERT_TRUE(Scene->TryGetBodyState(Plain, PlainState));
+    ASSERT_TRUE(Scene->TryGetBodyState(Shifted, ShiftedState));
+    ASSERT_GT(PlainState.AngularVelocity.y, 0.0f);
+    EXPECT_NEAR(ShiftedState.AngularVelocity.y / PlainState.AngularVelocity.y, 1.0f, 1e-2f);
+}

@@ -8,6 +8,7 @@
 
 #include "Box3DPhysicsScene.h"
 #include "Box3DUtils.h"
+#include "Assets/AssetTypes/PhysicsMaterial/PhysicsMaterial.h"
 #include "Core/Math/Math.h"
 #include "Renderer/MeshData.h"
 #include "World/Entity/Components/PhysicsComponent.h"
@@ -100,12 +101,42 @@ namespace Lumina::Physics
         return Shape;
     }
 
-    // Combine modes ride in the surface material id, the only per-shape data mixing callbacks receive, and bit 16 marks a real material.
-    inline constexpr uint64 MaterialIdPresentBit = 1ull << 16;
+    // A material rides in the shape's 64 bit surface id, the only per-shape data mixing callbacks receive, and the present bit marks a real one.
+    inline constexpr uint32 MaterialIdFrictionShift     = 0;
+    inline constexpr uint32 MaterialIdRestitutionShift  = 4;
+    inline constexpr uint64 MaterialIdCombineMask       = 0xF;
+    inline constexpr uint64 MaterialIdPresentBit        = 1ull << 8;
+    inline constexpr uint32 MaterialIdNameNumberShift   = 9;
+    inline constexpr uint32 MaterialIdNameNumberMask    = (1u << 23) - 1;
+    inline constexpr uint32 MaterialIdNameShift         = 32;
 
-    FORCEINLINE uint64 PackMaterialId(uint8 FrictionCombine, uint8 RestitutionCombine)
+    FORCEINLINE uint64 PackMaterialId(const CPhysicsMaterial& Material)
     {
-        return MaterialIdPresentBit | (uint64)FrictionCombine | ((uint64)RestitutionCombine << 8);
+        // A suffix too large to fit is dropped, which leaves the plain surface name.
+        const uint32 Number = Material.Surface.HasNumber() ? Material.Surface.GetNumber() + 1 : 0;
+        return MaterialIdPresentBit
+            | ((uint64)Material.FrictionCombine << MaterialIdFrictionShift)
+            | ((uint64)Material.RestitutionCombine << MaterialIdRestitutionShift)
+            | ((uint64)(Number <= MaterialIdNameNumberMask ? Number : 0) << MaterialIdNameNumberShift)
+            | ((uint64)Material.Surface.GetID() << MaterialIdNameShift);
+    }
+
+    FORCEINLINE FName UnpackSurface(uint64 MaterialId)
+    {
+        if ((MaterialId & MaterialIdPresentBit) == 0)
+        {
+            return FName();
+        }
+        const uint32 Index  = (uint32)(MaterialId >> MaterialIdNameShift);
+        const uint32 Number = (uint32)(MaterialId >> MaterialIdNameNumberShift) & MaterialIdNameNumberMask;
+        return Number != 0 ? FName::FromIndexAndNumber(Index, Number - 1) : FName(Index);
+    }
+
+    FORCEINLINE void ApplyMaterial(b3SurfaceMaterial& Out, const CPhysicsMaterial& Material)
+    {
+        Out.friction       = Material.Friction;
+        Out.restitution    = Material.Restitution;
+        Out.userMaterialId = PackMaterialId(Material);
     }
 
     // Box3D's mover cannot climb out of geometry, so a buried spawn must be lifted onto the surface before the first step.

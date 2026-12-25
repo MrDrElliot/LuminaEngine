@@ -2631,7 +2631,7 @@ namespace Lumina
 		const FString TexStr = "GetMaterialTexture(MaterialIndex, " + Format("{}", HeightTextureIndex) + ")";
 
 		AddRaw("FParallaxResult " + Prefix + "_R = ParallaxOcclusion(" + TexStr + ", SAMPLER_LINEAR_WRAP, "
-			+ UVStr + ", normalize(GetCameraPosition() - WorldPosition), WorldNormal, WorldTangent, "
+			+ UVStr + ", GetDirectionToCamera(WorldPosition), WorldNormal, WorldTangent, "
 			+ "(" + ScaleValue.Value + "), (" + MinValue.Value + "), (" + MaxValue.Value + "), (" + LODValue.Value + "), "
 			+ "UV0_DDX, UV0_DDY);\n");
 		AddRaw(UVVar + " = " + Prefix + "_R.UV;\n");
@@ -3419,7 +3419,7 @@ namespace Lumina
 			GetActiveChunk().Append("float3 " + ID + " = float3(0.0, 0.0, 1.0);\n");
 			return;
 		}
-		GetActiveChunk().Append("float3 " + ID + " = normalize(GetCameraPosition() - WorldPosition);\n");
+		GetActiveChunk().Append("float3 " + ID + " = GetDirectionToCamera(WorldPosition);\n");
 	}
 
 	void FMaterialCompiler::ReflectionVector(const FString& ID, CMaterialGraphNode* Node)
@@ -3429,7 +3429,7 @@ namespace Lumina
 			GetActiveChunk().Append("float3 " + ID + " = float3(0.0, 0.0, 1.0);\n");
 			return;
 		}
-		GetActiveChunk().Append("float3 " + ID + " = reflect(-normalize(GetCameraPosition() - WorldPosition), normalize(WorldNormal.xyz));\n");
+		GetActiveChunk().Append("float3 " + ID + " = reflect(-GetDirectionToCamera(WorldPosition), normalize(WorldNormal.xyz));\n");
 	}
 
 	void FMaterialCompiler::FragmentDepth(const FString& ID, bool bLinear, CMaterialGraphNode* Node)
@@ -4232,7 +4232,7 @@ namespace Lumina
 		FInputValue BaseV = GetTypedInputValue(BaseReflect, 0.04f);
 		FInputValue NV = GetTypedInputValue(Normal, "WorldNormal.xyz");
 
-		GetActiveChunk().Append("float3 " + N + "_V = normalize(GetCameraPosition() - WorldPosition);\n");
+		GetActiveChunk().Append("float3 " + N + "_V = GetDirectionToCamera(WorldPosition);\n");
 		GetActiveChunk().Append("float  " + N + "_NoV = saturate(dot(normalize(" + NV.Value + ".xyz), " + N + "_V));\n");
 		GetActiveChunk().Append("float " + N + " = saturate((" + BaseV.Value + ") + (1.0 - (" + BaseV.Value + ")) * pow(1.0 - " + N + "_NoV, " + ExpV.Value + "));\n");
 		SetOwningOutputType(Exponent, EMaterialInputType::Float);

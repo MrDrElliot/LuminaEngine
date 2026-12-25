@@ -2,6 +2,7 @@
 
 #include "Audio/AudioTypes.h"
 #include "Core/Object/ObjectMacros.h"
+#include "Core/Math/Quat/Quat.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "AudioLibrary.generated.h"
 
@@ -57,6 +58,10 @@ namespace Lumina
 
         FUNCTION()
         RUNTIME_API void SetBus(SAudioHandle Handle, EAudioBus Bus);
+
+        /** Lower priorities give up their voice first when every voice is taken. */
+        FUNCTION()
+        RUNTIME_API void SetPriority(SAudioHandle Handle, uint8 Priority);
 
         FUNCTION()
         RUNTIME_API void FadeTo(SAudioHandle Handle, float Volume, float Seconds);
@@ -131,8 +136,15 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API bool IsBusMuted(EAudioBus Bus);
 
+        /** Speeds up or slows down everything on the bus at once, such as the world's sounds in slow motion. */
+        FUNCTION()
+        RUNTIME_API void SetBusPitch(EAudioBus Bus, float Pitch);
+
         FUNCTION()
         RUNTIME_API void SetBusReverbSend(EAudioBus Bus, float SendLevel);
+
+        FUNCTION()
+        RUNTIME_API float GetBusReverbSend(EAudioBus Bus);
 
         FUNCTION()
         RUNTIME_API void SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel);
@@ -153,7 +165,17 @@ namespace Lumina
         RUNTIME_API void SetDopplerScale(float Scale);
 
         FUNCTION()
+        RUNTIME_API float GetDopplerScale();
+
+        FUNCTION()
         RUNTIME_API void SetSuspended(bool bSuspended);
+
+        FUNCTION()
+        RUNTIME_API bool IsSuspended();
+
+        /** Where the first listener hears from, false before a world has placed one. */
+        FUNCTION()
+        RUNTIME_API bool GetListenerPose(FVector3& OutPosition, FQuat& OutRotation);
 
         /** Writes the live bus volumes back into CAudioSettings and persists them, the options-menu save. */
         FUNCTION()

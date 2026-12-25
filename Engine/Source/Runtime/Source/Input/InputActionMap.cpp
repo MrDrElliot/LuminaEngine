@@ -2,6 +2,7 @@
 #include "InputActionMap.h"
 
 #include "Config/InputSettings.h"
+#include "Containers/Algorithm.h"
 #include "Core/Object/ObjectCore.h"
 #include "Input/InputContext.h"
 #include "Log/Log.h"
@@ -51,6 +52,21 @@ namespace Lumina
             const float Cut = Input::ApplyDeadZone(Value, Binding.DeadZone);
             return Binding.ResponseExponent == 1.0f ? Cut : Math::Sign(Cut) * Math::Pow(Math::Abs(Cut), Binding.ResponseExponent);
         }
+
+        // Replaces the entry of the same name where it stands, so nothing after it changes index.
+        template<typename TEntry, typename TDefinition>
+        void AddOrReplace(TVector<TEntry>& Entries, const TDefinition& Definition)
+        {
+            const int32 Index = Algo::IndexOf(Entries, Definition.Name, &TEntry::Name);
+            TDefinition& Target = Index != Constants::kIndexNone ? Entries[Index] : Entries.AddDefaultedGetRef();
+            Target = Definition;
+        }
+
+        template<typename TDefinition>
+        bool RemoveNamed(TVector<TDefinition>& Definitions, FName Name)
+        {
+            return Definitions.RemoveAll([Name](const TDefinition& Definition) { return Definition.Name == Name; }) > 0;
+        }
     }
 
     FString SInputActionBinding::GetDisplayName(EGamepadFamily Family) const
@@ -76,13 +92,63 @@ namespace Lumina
         Rebuild();
 
         // An edited action can keep its name and still change shape, so a reload always restarts every context's state.
-        ++Serial;
+        ReloadSerial = ++Serial;
         LOG_INFO("[InputActions] Loaded {} actions, {} mapping contexts.", Actions.Num(), MappingContexts.Num());
     }
 
     void FInputActionMap::SetPlayerSettings(const SPlayerInputSettings& Settings)
     {
         PlayerSettings = Settings;
+        Rebuild();
+    }
+
+    bool FInputActionMap::DefineAction(const SInputActionDefinition& Action)
+    {
+        if (Action.Name.IsNone())
+        {
+            LOG_WARN("[InputActions] An input action needs a name to be defined.");
+            return false;
+        }
+        AddOrReplace(Defined.Actions, Action);
+        Rebuild();
+        return true;
+    }
+
+    bool FInputActionMap::DefineMappingContext(const SInputMappingContext& MappingContext)
+    {
+        if (MappingContext.Name.IsNone())
+        {
+            LOG_WARN("[InputActions] A mapping context needs a name to be defined.");
+            return false;
+        }
+        AddOrReplace(Defined.MappingContexts, MappingContext);
+        Rebuild();
+        return true;
+    }
+
+    bool FInputActionMap::RemoveAction(FName Name)
+    {
+        const bool bRemoved = RemoveNamed(Defined.Actions, Name);
+        if (bRemoved)
+        {
+            Rebuild();
+        }
+        return bRemoved;
+    }
+
+    bool FInputActionMap::RemoveMappingContext(FName Name)
+    {
+        const bool bRemoved = RemoveNamed(Defined.MappingContexts, Name);
+        if (bRemoved)
+        {
+            Rebuild();
+        }
+        return bRemoved;
+    }
+
+    void FInputActionMap::SetDefinitions(FInputDefinitions Definitions)
+    {
+        Defined = Move(Definitions);
         Rebuild();
     }
 
@@ -97,11 +163,24 @@ namespace Lumina
 
         Actions = GetDefault<CInputSettings>()->Actions;
         MappingContexts = GetDefault<CInputSettings>()->MappingContexts;
+
+        // Folded here rather than at every read, so nothing downstream has to know about the old flag.
+        for (SInputAction& Action : Actions)
+        {
+            Action.FoldLegacyAxisFlag();
+        }
+        for (const SInputActionDefinition& Definition : Defined.Actions)
+        {
+            AddOrReplace(Actions, Definition);
+        }
+        for (const SInputMappingContext& Definition : Defined.MappingContexts)
+        {
+            AddOrReplace(MappingContexts, Definition);
+        }
+
         Lookup.Reset();
         for (int32 i = 0; i < Actions.Num(); ++i)
         {
-            // Folded here rather than at every read, so nothing downstream has to know about the old flag.
-            Actions[i].FoldLegacyAxisFlag();
             Lookup[Actions[i].Name] = i;
         }
 
@@ -338,9 +417,7 @@ namespace Lumina
         // Carrying a stale HeldTime onto a different action would fire a phantom release next frame.
         if (Context.GetActionsSerial() != Serial || States.Num() != Actions.Num())
         {
-            States.Init(SInputActionState(), Actions.Num());
-            Triggers.Init(FInputContext::FActionTriggerState(), Actions.Num());
-            Context.SetActionsSerial(Serial);
+            Context.ResizeActionStates(Actions, Serial, Context.GetActionsSerial() >= ReloadSerial);
         }
 
         for (int32 Index = 0; Index < Actions.Num(); ++Index)
@@ -440,16 +517,24 @@ namespace Lumina
         }
     }
 
+    int32 FInputActionMap::FindStateIndex(const SInputActionHandle& Handle, const FInputContext& Context) const
+    {
+        const int32 Index = ResolveIndex(Handle);
+        if (Index == Constants::kIndexNone || Context.GetActionsSerial() == Serial)
+        {
+            return Index;
+        }
+
+        // Defining or removing an action moves the map's rows at once, while the context keeps this frame's until its next update.
+        return Context.GetActionsSerial() >= ReloadSerial ? Algo::IndexOf(Context.GetActionNames(), Handle.Name) : Constants::kIndexNone;
+    }
+
     const SInputActionState& FInputActionMap::GetActionState(const SInputActionHandle& Handle, const FInputContext& Context) const
     {
         static const SInputActionState Empty;
 
-        const int32 Index = ResolveIndex(Handle);
+        const int32 Index = FindStateIndex(Handle, Context);
         const TVector<SInputActionState>& States = Context.GetActionStates();
-        if (Index == Constants::kIndexNone || Context.GetActionsSerial() != Serial || Index >= States.Num())
-        {
-            return Empty;
-        }
-        return States[Index];
+        return Index != Constants::kIndexNone && Index < States.Num() ? States[Index] : Empty;
     }
 }

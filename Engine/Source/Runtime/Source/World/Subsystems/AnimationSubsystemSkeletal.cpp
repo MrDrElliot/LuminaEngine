@@ -21,6 +21,14 @@ namespace Lumina
         {
             return World != nullptr ? &World->GetEntityRegistry() : nullptr;
         }
+
+        const FSkeletonResource* SkeletonOf(CWorld* World, ECS::FEntity Entity)
+        {
+            ECS::FRegistry* Registry = RegistryOf(World);
+            const SSkeletalMeshComponent* Mesh = Registry != nullptr && Registry->IsValid(Entity)
+                ? Registry->TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity) : nullptr;
+            return Mesh != nullptr ? SkeletalUtils::GetSkeleton(*Mesh) : nullptr;
+        }
     }
 
     void CAnimationSubsystem::AttachEntityToSocket(ECS::FEntity Child, ECS::FEntity Parent,
@@ -78,6 +86,24 @@ namespace Lumina
         return Registry != nullptr && SkeletalUtils::EntityHasSocket(*Registry, Entity, SocketOrBone);
     }
 
+    void CAnimationSubsystem::GetSocketNames(ECS::FEntity Entity, TVector<FName>& Out)
+    {
+        Out.Reset();
+        if (ECS::FRegistry* Registry = RegistryOf(GetWorld()))
+        {
+            SkeletalUtils::GetEntitySocketNames(*Registry, Entity, Out);
+        }
+    }
+
+    FTransform CAnimationSubsystem::GetSocketTransform(ECS::FEntity Entity, const FName& SocketOrBone)
+    {
+        ECS::FRegistry* Registry = RegistryOf(GetWorld());
+        FMatrix4 SocketTransform;
+        const bool bFound = Registry != nullptr
+            && SkeletalUtils::GetSocketWorldTransform(*Registry, Entity, SocketOrBone, SocketTransform);
+        return bFound ? FTransform(SocketTransform) : FTransform();
+    }
+
     FVector3 CAnimationSubsystem::GetSocketLocation(ECS::FEntity Entity, const FName& SocketOrBone)
     {
         ECS::FRegistry* Registry = RegistryOf(GetWorld());
@@ -107,42 +133,33 @@ namespace Lumina
 
     FName CAnimationSubsystem::GetBoneName(ECS::FEntity Entity, int32 BoneIndex)
     {
-        ECS::FRegistry* Registry = RegistryOf(GetWorld());
-        if (Registry == nullptr || !Registry->IsValid(Entity))
-        {
-            return FName();
-        }
-
-        const SSkeletalMeshComponent* Mesh = Registry->TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
-        if (Mesh == nullptr)
-        {
-            return FName();
-        }
-
-        const FSkeletonResource* Skeleton = SkeletalUtils::GetSkeleton(*Mesh);
-        if (Skeleton == nullptr || !Skeleton->IsBoneIndexValid(BoneIndex))
-        {
-            return FName();
-        }
-        return Skeleton->GetBone(BoneIndex).Name;
+        const FSkeletonResource* Skeleton = SkeletonOf(GetWorld(), Entity);
+        return Skeleton != nullptr && Skeleton->IsBoneIndexValid(BoneIndex) ? Skeleton->GetBone(BoneIndex).Name : FName();
     }
 
     int32 CAnimationSubsystem::GetBoneIndex(ECS::FEntity Entity, const FName& BoneName)
     {
-        ECS::FRegistry* Registry = RegistryOf(GetWorld());
-        if (Registry == nullptr || !Registry->IsValid(Entity))
-        {
-            return Constants::kIndexNone;
-        }
+        const FSkeletonResource* Skeleton = SkeletonOf(GetWorld(), Entity);
+        return Skeleton != nullptr ? Skeleton->FindBoneIndex(BoneName) : Constants::kIndexNone;
+    }
 
-        const SSkeletalMeshComponent* Mesh = Registry->TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
-        if (Mesh == nullptr)
+    void CAnimationSubsystem::GetBoneNames(ECS::FEntity Entity, TVector<FName>& Out)
+    {
+        Out.Reset();
+        if (const FSkeletonResource* Skeleton = SkeletonOf(GetWorld(), Entity))
         {
-            return Constants::kIndexNone;
+            for (const FSkeletonResource::FBoneInfo& Bone : Skeleton->Bones)
+            {
+                Out.Add(Bone.Name);
+            }
         }
+    }
 
-        const FSkeletonResource* Skeleton = SkeletalUtils::GetSkeleton(*Mesh);
-        return Skeleton ? Skeleton->FindBoneIndex(BoneName) : Constants::kIndexNone;
+    FName CAnimationSubsystem::GetParentBone(ECS::FEntity Entity, const FName& BoneName)
+    {
+        const FSkeletonResource* Skeleton = SkeletonOf(GetWorld(), Entity);
+        const FSkeletonResource::FBoneInfo* Parent = Skeleton != nullptr ? Skeleton->GetParentBone(Skeleton->FindBoneIndex(BoneName)) : nullptr;
+        return Parent != nullptr ? Parent->Name : FName();
     }
 
     FName CAnimationSubsystem::FindClosestBone(ECS::FEntity Entity, FVector3 WorldLocation)

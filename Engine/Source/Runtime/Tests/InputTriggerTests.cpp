@@ -93,14 +93,158 @@ namespace
         return State;
     }
 
-    // The map is a singleton, so every test starts and ends with the player's defaults.
+    SInputMappingContext MakeLayer(const char* Name, const TVector<FName>& Actions)
+    {
+        SInputMappingContext Layer;
+        Layer.Name = FName(Name);
+        Layer.Actions = Actions;
+        return Layer;
+    }
+
+    // The map is a singleton, so every test starts and ends with the player's defaults and nothing defined.
     class InputTriggerTests : public ::testing::Test
     {
     protected:
 
         void SetUp() override    { FInputActionMap::Get().SetPlayerSettings(SPlayerInputSettings()); }
-        void TearDown() override { FInputActionMap::Get().SetPlayerSettings(SPlayerInputSettings()); }
+        void TearDown() override
+        {
+            FInputActionMap::Get().SetPlayerSettings(SPlayerInputSettings());
+            FInputActionMap::Get().SetDefinitions({});
+        }
     };
+}
+
+TEST_F(InputTriggerTests, ADefinedActionWorksWithoutTheSettingsPage)
+{
+    Author({});
+    FInputActionMap& Map = FInputActionMap::Get();
+
+    SInputActionDefinition Look;
+    Look.Name = FName("Look");
+    Look.Type = Lumina::EInputActionType::Axis1D;
+    Look.Sensitivity = 0.5f;
+    Look.Bindings.Emplace(Lumina::EInputAxisSource::MouseX);
+    ASSERT_TRUE(Map.DefineAction(Look));
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Dash", Lumina::EKey::F)));
+    EXPECT_FALSE(Map.DefineAction(SInputActionDefinition())) << "nothing could ever look up a nameless action";
+
+    FInputContext Context;
+    PressKey(Context, Lumina::EKey::F);
+    MoveMouse(Context, 10.0f, 0.0f);
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Dash", Context).IsPressed());
+    EXPECT_FLOAT_EQ(ActionState("Look", Context).X, 5.0f);
+
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Dash", Lumina::EKey::G)));
+    EXPECT_EQ(Map.GetAllActions().Num(), 2) << "the same name replaces instead of adding a second";
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Dash", Context).IsReleased());
+
+    EXPECT_TRUE(Map.RemoveAction(FName("Dash")));
+    EXPECT_FALSE(Map.RemoveAction(FName("Dash")));
+    EXPECT_EQ(Map.FindAction(FName("Dash")), nullptr);
+    EXPECT_FALSE(ActionState("Dash", Context).IsReleased());
+}
+
+TEST_F(InputTriggerTests, ASavedRebindAppliesToAnActionDefinedLater)
+{
+    Author({});
+    FInputActionMap& Map = FInputActionMap::Get();
+    SPlayerInputSettings Settings;
+    Settings.BindingOverrides.Emplace(FName("Dash"), 0, SKey(Lumina::EKey::J));
+    Settings.ToggleActions.Add(FName("Dash"));
+    Map.SetPlayerSettings(Settings);
+
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Dash", Lumina::EKey::F)));
+    EXPECT_TRUE(Map.FindAction(FName("Dash"))->Bindings[0].Key == SKey(Lumina::EKey::J));
+
+    FInputContext Context;
+    Tap(Context, Lumina::EKey::J);
+    EXPECT_TRUE(ActionState("Dash", Context).IsDown()) << "the player's toggle applies as well";
+
+    Map.SetPlayerSettings(SPlayerInputSettings());
+    EXPECT_TRUE(Map.FindAction(FName("Dash"))->Bindings[0].Key == SKey(Lumina::EKey::F)) << "resetting goes back to the defined key";
+}
+
+TEST_F(InputTriggerTests, ADefinitionOutlivesASettingsReloadAndGivesTheProjectsActionBack)
+{
+    const TVector<SInputAction> Authored = { MakeDigital("Jump", Lumina::EKey::Space), MakeDigital("Use", Lumina::EKey::E) };
+    Author(Authored);
+    FInputActionMap& Map = FInputActionMap::Get();
+    const int32 Jump = Map.FindActionIndex(FName("Jump"));
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Jump", Lumina::EKey::J)));
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Dash", Lumina::EKey::F)));
+    EXPECT_EQ(Map.FindActionIndex(FName("Jump")), Jump);
+
+    Author(Authored);
+    EXPECT_TRUE(Map.FindAction(FName("Jump"))->Bindings[0].Key == SKey(Lumina::EKey::J));
+    EXPECT_NE(Map.FindAction(FName("Dash")), nullptr);
+
+    EXPECT_TRUE(Map.RemoveAction(FName("Jump")));
+    ASSERT_NE(Map.FindAction(FName("Jump")), nullptr);
+    EXPECT_TRUE(Map.FindAction(FName("Jump"))->Bindings[0].Key == SKey(Lumina::EKey::Space));
+    EXPECT_FALSE(Map.RemoveAction(FName("Use"))) << "the project's own actions are not the game's to remove";
+
+    Map.SetDefinitions({});
+    EXPECT_EQ(Map.GetAllActions().Num(), 2);
+}
+
+TEST_F(InputTriggerTests, DefiningMidPlayLeavesHeldActionsAlone)
+{
+    Author({ MakeDigital("Fire", Lumina::EKey::F) });
+    FInputActionMap& Map = FInputActionMap::Get();
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Horn", Lumina::EKey::H)));
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Brake", Lumina::EKey::B)));
+
+    FInputContext Context;
+    PressKey(Context, Lumina::EKey::F);
+    PressKey(Context, Lumina::EKey::B);
+    Tick(Context);
+    ASSERT_TRUE(ActionState("Fire", Context).IsPressed());
+
+    ASSERT_TRUE(Map.DefineAction(MakeDigital("Dash", Lumina::EKey::Q)));
+    EXPECT_TRUE(ActionState("Fire", Context).IsPressed()) << "the rest of the frame still reads its own snapshot";
+    EXPECT_FALSE(ActionState("Dash", Context).IsDown());
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Fire", Context).IsDown());
+    EXPECT_FALSE(ActionState("Fire", Context).IsPressed());
+
+    ASSERT_TRUE(Map.RemoveAction(FName("Horn")));
+    EXPECT_TRUE(ActionState("Brake", Context).IsDown()) << "its row moved in the map and not yet in the context";
+    EXPECT_EQ(Map.FindStateIndex(SInputActionHandle(FName("Brake")), Context), 2);
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Brake", Context).IsDown());
+    EXPECT_FALSE(ActionState("Brake", Context).IsPressed());
+    EXPECT_FLOAT_EQ(ActionState("Brake", Context).HeldTime, 2.0f * kStep);
+}
+
+TEST_F(InputTriggerTests, ADefinedMappingContextBlocksUntilItIsRemoved)
+{
+    const TVector<SInputAction> Authored = { MakeDigital("Fire", Lumina::EKey::F), MakeDigital("Pause", Lumina::EKey::P) };
+    Author(Authored);
+    FInputActionMap& Map = FInputActionMap::Get();
+    ASSERT_TRUE(Map.DefineMappingContext(MakeLayer("Menu", { FName("Pause") })));
+    EXPECT_FALSE(Map.DefineMappingContext(SInputMappingContext()));
+    Author(Authored);
+
+    FInputContext Context;
+    Context.PushInputLayer(FName("Menu"));
+    PressKey(Context, Lumina::EKey::F);
+    PressKey(Context, Lumina::EKey::P);
+    Tick(Context);
+    EXPECT_FALSE(ActionState("Fire", Context).IsDown());
+    EXPECT_TRUE(ActionState("Pause", Context).IsDown());
+
+    ASSERT_TRUE(Map.DefineMappingContext(MakeLayer("Menu", { FName("Fire") })));
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Fire", Context).IsDown());
+    EXPECT_FALSE(ActionState("Pause", Context).IsDown());
+
+    EXPECT_TRUE(Map.RemoveMappingContext(FName("Menu")));
+    EXPECT_FALSE(Map.RemoveMappingContext(FName("Menu")));
+    Tick(Context);
+    EXPECT_TRUE(ActionState("Pause", Context).IsDown()) << "a pushed layer nobody defines blocks nothing";
 }
 
 TEST_F(InputTriggerTests, DoubleTapFiresOnASecondPressInsideTheWindow)

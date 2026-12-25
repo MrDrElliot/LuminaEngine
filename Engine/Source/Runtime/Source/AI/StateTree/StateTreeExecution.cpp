@@ -251,6 +251,12 @@ namespace Lumina
         ReleaseBlock();
     }
 
+    bool FStateTreeInstance::IsInState(const FName& Name) const
+    {
+        const TSpan<const FStateTreeActiveState> Path = GetActivePath();
+        return Algo::AnyOf(Path, [&](const FStateTreeActiveState& Active) { return Runtime->States[Active.State].Name == Name; });
+    }
+
     bool FStateTreeInstance::SendEvent(uint32 EventTag)
     {
         if (Status != EStateTreeRunStatus::Running || NumEvents >= kStateTreeMaxEvents)

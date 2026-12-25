@@ -126,14 +126,14 @@ namespace LuminaStateTreeCompileTests
         AddState(*Tree, "Twice");
         AddState(*Tree, "Twice");
         AddState(*Tree, "Linked", nullptr, EStateTreeStateKind::LinkedSubtree);
-        AddState(*Tree, "Orphan", "Missing");
+        AddState(*Tree, "Orphan", "NoSuchParentState");
 
         FStateTreeCompiler Compiler;
         FStateTreeRuntime Runtime;
         EXPECT_FALSE(Compiler.Compile(*Tree, Runtime));
         EXPECT_TRUE(HasError(Compiler, "'Twice' is used twice"));
         EXPECT_TRUE(HasError(Compiler, "'Linked' is a linked subtree with no tree to link"));
-        EXPECT_TRUE(HasError(Compiler, "missing parent 'Missing'"));
+        EXPECT_TRUE(HasError(Compiler, "missing parent 'NoSuchParentState'"));
     }
 
     TEST(StateTreeCompile, ALoopingParentChainIsACompileError)

@@ -9,7 +9,7 @@ namespace Lumina
 {
     class FInputContext;
 
-    // The project's authored actions with the player's overrides applied, evaluated once a frame into every input context.
+    // The project's authored actions, the game's own definitions over them and the player's overrides over both, evaluated once a frame into every input context.
     class FInputActionMap
     {
     public:
@@ -22,6 +22,18 @@ namespace Lumina
         // Applies a player's sensitivity, invert, toggles and rebinds, which CGameUserSettings pushes whenever they change.
         RUNTIME_API void SetPlayerSettings(const SPlayerInputSettings& Settings);
         RUNTIME_API const SPlayerInputSettings& GetPlayerSettings() const { return PlayerSettings; }
+
+        // Adds an action or mapping context, or replaces the project's or an earlier one of that name. Kept across settings reloads, and refused without a name.
+        RUNTIME_API bool DefineAction(const SInputActionDefinition& Action);
+        RUNTIME_API bool DefineMappingContext(const SInputMappingContext& MappingContext);
+
+        // Drops a definition, which brings back the project's own of that name. False when the game defined none.
+        RUNTIME_API bool RemoveAction(FName Name);
+        RUNTIME_API bool RemoveMappingContext(FName Name);
+
+        // Everything defined so far, which the editor puts back when a play session ends.
+        RUNTIME_API const FInputDefinitions& GetDefinitions() const { return Defined; }
+        RUNTIME_API void SetDefinitions(FInputDefinitions Definitions);
 
         // Bumped whenever the action list may have changed, so a cached action index stays valid exactly while it is unchanged.
         RUNTIME_API uint32 GetSerial() const { return Serial; }
@@ -43,7 +55,10 @@ namespace Lumina
         // Runs before the world update, so every query in the frame reads one consistent snapshot.
         RUNTIME_API void UpdateContext(FInputContext& Context, float DeltaSeconds) const;
 
-        // Zeroed when the handle names no action or the context has not been updated since the last rebuild.
+        // The context's row for the handle, or Constants::kIndexNone when it names no action or the settings reloaded since the context's update.
+        RUNTIME_API int32 FindStateIndex(const SInputActionHandle& Handle, const FInputContext& Context) const;
+
+        // Zeroed when FindStateIndex finds no row.
         RUNTIME_API const SInputActionState& GetActionState(const SInputActionHandle& Handle, const FInputContext& Context) const;
 
         // The effective actions, with the player's rebinds already in their Bindings.
@@ -72,10 +87,16 @@ namespace Lumina
         TVector<SInputMappingContext> MappingContexts;
         THashMap<FName, int32> Lookup;
 
+        // What the game defined, laid over the settings by every rebuild.
+        FInputDefinitions      Defined;
+
         SPlayerInputSettings   PlayerSettings;
 
         // Parallel to Actions, true where the player chose toggle over hold.
         TVector<bool>          ToggleActions;
         uint32                 Serial = 0;
+
+        // The serial of the last settings reload, before which no context state is worth keeping.
+        uint32                 ReloadSerial = 0;
     };
 }

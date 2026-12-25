@@ -1,9 +1,11 @@
 #pragma once
 
 #include "Containers/Name.h"
+#include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
 #include "World/ECS/Entity.h"
 #include "Core/Math/Quat/Quat.h"
+#include "Core/Math/Transform.h"
 #include "Core/Math/Vector/VectorTypes.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "AnimationSubsystem.generated.h"
@@ -118,6 +120,14 @@ namespace Lumina
         FUNCTION()
         bool HasSocket(ECS::FEntity Entity, const FName& SocketOrBone);
 
+        /** Every socket authored on the entity's mesh or skeleton, which leaves out the bones that also work as sockets. */
+        FUNCTION()
+        void GetSocketNames(ECS::FEntity Entity, TVector<FName>& Out);
+
+        /** World-space socket transform, identity when it does not resolve. */
+        FUNCTION()
+        FTransform GetSocketTransform(ECS::FEntity Entity, const FName& SocketOrBone);
+
         /** World-space socket location, zero when it does not resolve. */
         FUNCTION()
         FVector3 GetSocketLocation(ECS::FEntity Entity, const FName& SocketOrBone);
@@ -132,6 +142,14 @@ namespace Lumina
 
         FUNCTION()
         int32 GetBoneIndex(ECS::FEntity Entity, const FName& BoneName);
+
+        /** Every bone in skeleton order, so a name's position is its bone index. */
+        FUNCTION()
+        void GetBoneNames(ECS::FEntity Entity, TVector<FName>& Out);
+
+        /** NAME_None for the root or a bone the skeleton does not have. */
+        FUNCTION()
+        FName GetParentBone(ECS::FEntity Entity, const FName& BoneName);
 
         /** Bone origin nearest WorldLocation, which approximates the hit bone on a single-body mesh. */
         FUNCTION()

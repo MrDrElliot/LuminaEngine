@@ -799,6 +799,12 @@ float2   GetTemporalJitterUV()      { return float2(Scene().TemporalJitterU, Sce
 // [3][3] is 0 for perspective and 1 for orthographic, and being diagonal it reads the same in either convention.
 bool IsCameraOrthographic() { return Scene().CameraView.CameraProjection[3][3] != 0.0; }
 
+// The unit direction from a surface back to whoever is looking at it.
+float3 GetDirectionToCamera(float3 WorldPosition)
+{
+    return IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+}
+
 float3 WorldToView(float3 WorldPos)
 {
     return mul(GetCameraView(), float4(WorldPos, 1.0)).xyz;
@@ -925,10 +931,27 @@ float3 GeometricViewNormal(FTexture2D Depth, int2 Texel, float DepthC, float3 Vi
     return N;
 }
 
-// Unprojects at depth 1, so the result is a ray scaled to an arbitrary length, not a surface position.
+// A direction scaled to an arbitrary length, not a surface position, and the same one everywhere under an orthographic camera.
 float3 GetCameraViewRay(float2 UV)
 {
-    return ReconstructViewPos(UV, 1.0, GetInverseCameraProjection());
+    return IsCameraOrthographic() ? float3(0.0, 0.0, 1.0) : ReconstructViewPos(UV, 1.0, GetInverseCameraProjection());
+}
+
+// Where the pixel's ray leaves from, the eye in perspective and the pixel's own point beside it under an orthographic camera.
+float3 GetCameraRayOrigin(float2 UV)
+{
+    if (IsCameraOrthographic())
+    {
+        const float2 Beside = ReconstructViewPos(UV, 1.0, GetInverseCameraProjection()).xy;
+        return mul(GetInverseCameraView(), float4(Beside, 0.0, 1.0)).xyz;
+    }
+    return GetCameraPosition();
+}
+
+// How far along the pixel's ray a depth lies.
+float GetCameraRayDistance(float2 UV, float Depth)
+{
+    return dot(ReconstructViewPos(UV, Depth, GetInverseCameraProjection()), normalize(GetCameraViewRay(UV)));
 }
 
 float3 GetCameraWorldRayDir(float2 UV)

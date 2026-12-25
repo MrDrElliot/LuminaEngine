@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 
 #include "Assets/AssetTypes/SpriteSheet/SpriteSheet.h"
+#include "World/Entity/Components/AnimatedSprite3DComponent.h"
 
 using namespace Lumina;
 
@@ -118,4 +119,24 @@ TEST(SpriteSheet, FindAnimationFallsBackToTheFirst)
     EXPECT_EQ(Sheet->FindAnimation("Walk")->Name, FName("Walk"));
     EXPECT_EQ(Sheet->FindAnimation(FName())->Name, FName("Idle"));
     EXPECT_EQ(Sheet->FindAnimation("Missing"), nullptr);
+}
+
+TEST(SpriteAnimation, PlayRestartsAClipThatAlreadyFinished)
+{
+    SAnimatedSprite3DComponent Sprite;
+    Sprite.Play("Attack");
+    EXPECT_FALSE(Sprite.IsFinished());
+
+    Sprite.Frame     = 5;
+    Sprite.bFinished = true;
+    EXPECT_TRUE(Sprite.IsFinished());
+
+    Sprite.Play("Attack");
+    EXPECT_EQ(Sprite.Frame, 0);
+    EXPECT_TRUE(Sprite.bPlaying);
+    EXPECT_FALSE(Sprite.IsFinished());
+
+    Sprite.bFinished = true;
+    Sprite.Animation = "Idle";
+    EXPECT_FALSE(Sprite.IsFinished()) << "the newly named clip has not run yet";
 }

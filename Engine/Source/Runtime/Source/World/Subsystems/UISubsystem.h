@@ -8,6 +8,7 @@
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Scripting/ScriptCallback.h"
 #include "UI/UITypes.h"
+#include "World/Entity/Components/CameraComponent.h"
 #include "World/Subsystems/WorldSubsystem.h"
 #include "UISubsystem.generated.h"
 
@@ -42,6 +43,14 @@ namespace Lumina
         /** UI pixel size of the world's screen context, which in the editor is the panel, not the target. */
         FUNCTION()
         FVector2 GetLayoutSize();
+
+        // A viewport pixel, such as the mouse position, in the pixels UI is laid out in.
+        FUNCTION()
+        FVector2 ScreenToLayout(FVector2 ScreenPosition);
+
+        // Where to put an element so it sits over a world point.
+        FUNCTION()
+        SScreenProjection WorldToLayout(FVector3 WorldLocation);
 
         /** True while the cursor is on an interface element, so a click to move can ignore that click. */
         FUNCTION()

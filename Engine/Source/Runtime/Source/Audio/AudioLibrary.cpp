@@ -97,6 +97,11 @@ namespace Lumina
         Audio::Context().SetBus(Handle, SafeBus(Bus));
     }
 
+    void Audio::SetPriority(SAudioHandle Handle, uint8 Priority)
+    {
+        Audio::Context().SetPriority(Handle, Priority);
+    }
+
     void Audio::FadeTo(SAudioHandle Handle, float Volume, float Seconds)
     {
         Audio::Context().FadeTo(Handle, Volume, Seconds);
@@ -207,9 +212,19 @@ namespace Lumina
         return Audio::Context().IsBusMuted(SafeBus(Bus));
     }
 
+    void Audio::SetBusPitch(EAudioBus Bus, float Pitch)
+    {
+        Audio::Context().SetBusPitch(SafeBus(Bus), Pitch);
+    }
+
     void Audio::SetBusReverbSend(EAudioBus Bus, float SendLevel)
     {
         Audio::Context().SetBusReverbSend(SafeBus(Bus), SendLevel);
+    }
+
+    float Audio::GetBusReverbSend(EAudioBus Bus)
+    {
+        return Audio::Context().GetBusReverbSend(SafeBus(Bus));
     }
 
     void Audio::SetReverbParams(float DecayTime, float HFDecayRatio, float PreDelay, float WetLevel)
@@ -247,9 +262,26 @@ namespace Lumina
         Audio::Context().SetDopplerScale(Scale);
     }
 
+    float Audio::GetDopplerScale()
+    {
+        return Audio::Context().GetDopplerScale();
+    }
+
     void Audio::SetSuspended(bool bSuspended)
     {
         Audio::Context().SetSuspended(bSuspended);
+    }
+
+    bool Audio::IsSuspended()
+    {
+        return Audio::Context().IsSuspended();
+    }
+
+    bool Audio::GetListenerPose(FVector3& OutPosition, FQuat& OutRotation)
+    {
+        OutPosition = FVector3(0.0f);
+        OutRotation = FQuat::Identity();
+        return Audio::Context().GetListenerPose(0, OutPosition, OutRotation);
     }
 
     void Audio::SaveMixSettings()

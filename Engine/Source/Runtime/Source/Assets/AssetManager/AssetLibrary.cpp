@@ -88,15 +88,16 @@ namespace Lumina
         Borrow(Handle)->OnReady([Callback](const FAssetHandle&) { Scripting::InvokeScriptCallback(Callback, 0); });
     }
 
-    FString Assets::GetGroupNames(const FName& Group)
+    TVector<FString> Assets::GetGroupNames(const FName& Group)
     {
         TVector<SAssetId> Members;
         FAssetManager::Get().GetGroup(Group, Members);
 
-        FString Names;
+        TVector<FString> Names;
+        Names.Reserve(Members.Num());
         for (const SAssetId& Member : Members)
         {
-            Names.Append(*Member.Name).Append("\n");
+            Names.Emplace(*Member.Name);
         }
         return Names;
     }

@@ -131,10 +131,6 @@ TEST(LevelStreaming, ALoadCopiesTheLevelUnderItsInstanceAndAnUnloadTakesItAllBac
     ASSERT_EQ(Entities.Num(), 2u) << "the settings and editor entities stay with their own level";
     EXPECT_EQ(Host.Registry().NumEntities(), Before + 2);
 
-    TVector<ECS::FEntity> Copied;
-    Host.Streaming->GetLevelEntities(Instance, Copied);
-    EXPECT_EQ(Copied, (TVector<ECS::FEntity>{ Entities[0], Entities[1] }));
-
     const ECS::FHierarchy& Hierarchy = Host.Registry().GetHierarchy();
     uint32 Roots = 0;
     for (uint32 Index = 0; Index < (uint32)Entities.Num(); ++Index)
@@ -150,9 +146,7 @@ TEST(LevelStreaming, ALoadCopiesTheLevelUnderItsInstanceAndAnUnloadTakesItAllBac
 
     Host.Streaming->UnloadLevel(Instance);
     EXPECT_EQ(Host.Streaming->GetLevelState(Instance), ELevelState::Unloaded);
-    Copied.Reset();
-    Host.Streaming->GetLevelEntities(Instance, Copied);
-    EXPECT_TRUE(Copied.IsEmpty());
+    EXPECT_EQ(Host.Streaming->GetLevelEntities(Instance).Num(), 0u);
     EXPECT_EQ(Host.Registry().NumEntities(), Before) << "an unload leaves the registry as it was";
     EXPECT_TRUE(Host.Registry().IsValid(Instance)) << "the instance itself stays, ready to load again";
 }

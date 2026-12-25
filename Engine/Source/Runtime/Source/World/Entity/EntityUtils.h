@@ -48,6 +48,9 @@ namespace Lumina::ECS::Utils
 	// Editor state, derived data, level membership and the entity's own id, which belong to one entity and never travel with a copy of it.
 	NODISCARD RUNTIME_API bool IsEntityLocalComponent(uint32 ID);
 
+	// Marked by CWorld::SetEntityTransient, while a streamed entity carries the same tag only because its level brings it back.
+	NODISCARD RUNTIME_API bool IsMarkedTransient(const ECS::FRegistry& Registry, ECS::FEntity Entity);
+
 	// The subtree below Root without what a level instance in it streamed in, which that instance brings back on its own.
 	RUNTIME_API void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func);
 

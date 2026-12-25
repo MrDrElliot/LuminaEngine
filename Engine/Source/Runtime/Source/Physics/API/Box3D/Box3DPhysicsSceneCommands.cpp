@@ -6,6 +6,7 @@
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "TaskSystem/Fork/ForkRuntime.h"
 #include "World/World.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina::Physics
 {
@@ -212,6 +213,7 @@ namespace Lumina::Physics
             case EBodyCommand::MotionType:
             {
                 const EBodyType Type = static_cast<EBodyType>(static_cast<uint8>(Command.Parameters.x));
+                const bool bBecomesDynamic = Type == EBodyType::Dynamic && b3Body_GetType(Body) != b3_dynamicBody;
                 b3Body_SetType(Body, Box3DUtils::ToBox3DBodyType(Type));
 
                 FBodyShapes Shapes;
@@ -221,9 +223,19 @@ namespace Lumina::Physics
                     b3Shape_EnableSensorEvents(Shape, b3Shape_IsSensor(Shape) || Type != EBodyType::Static);
                 }
 
-                if (auto* Component = World->GetEntityRegistry().TryGet<SRigidBodyComponent>(Command.Entity))
+                ECS::FRegistry& Registry = World->GetEntityRegistry();
+                if (auto* Component = Registry.TryGet<SRigidBodyComponent>(Command.Entity))
                 {
                     Component->BodyType = Type;
+
+                    // A ragdoll limb keeps its own mass, since the component describes the entity's body alone.
+                    const b3BodyId EntityBody = ResolveBody(FindEntityBody(Command.Entity));
+                    if (bBecomesDynamic && B3_ID_EQUALS(Body, EntityBody))
+                    {
+                        FRigidBodyBuildResult Authored;
+                        ReadAuthoredMass(*Component, ECS::Utils::ComputeWorldTransform(Registry, Command.Entity).GetScale(), Authored);
+                        ApplyAuthoredMass(Body, Authored);
+                    }
                 }
                 break;
             }

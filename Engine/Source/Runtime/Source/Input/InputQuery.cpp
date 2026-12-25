@@ -178,13 +178,13 @@ namespace Lumina::Input
     bool ConsumeBufferedPress(const CWorld* World, const SInputActionHandle& Action)
     {
         FInputContext* Context = GetReceivingContext(World) != nullptr ? FindOwnContext(World) : nullptr;
-        return Context != nullptr && Context->ConsumeBufferedPress(FInputActionMap::Get().ResolveIndex(Action));
+        return Context != nullptr && Context->ConsumeBufferedPress(FInputActionMap::Get().FindStateIndex(Action, *Context));
     }
 
     bool ConsumeAction(const CWorld* World, const SInputActionHandle& Action)
     {
         FInputContext* Context = GetReceivingContext(World) != nullptr ? FindOwnContext(World) : nullptr;
-        return Context != nullptr && Context->ConsumeAction(FInputActionMap::Get().ResolveIndex(Action));
+        return Context != nullptr && Context->ConsumeAction(FInputActionMap::Get().FindStateIndex(Action, *Context));
     }
 
     EInputDevice GetLastUsedDevice(const CWorld* World)
@@ -227,6 +227,26 @@ namespace Lumina::Input
             }
         }
         return FString();
+    }
+
+    bool DefineAction(const SInputActionDefinition& Action)
+    {
+        return FInputActionMap::Get().DefineAction(Action);
+    }
+
+    bool RemoveAction(const FName& Action)
+    {
+        return FInputActionMap::Get().RemoveAction(Action);
+    }
+
+    bool DefineMappingContext(const SInputMappingContext& MappingContext)
+    {
+        return FInputActionMap::Get().DefineMappingContext(MappingContext);
+    }
+
+    bool RemoveMappingContext(const FName& MappingContext)
+    {
+        return FInputActionMap::Get().RemoveMappingContext(MappingContext);
     }
 
     static const SInputActionBinding* FindBinding(FName Action, int32 BindingIndex)

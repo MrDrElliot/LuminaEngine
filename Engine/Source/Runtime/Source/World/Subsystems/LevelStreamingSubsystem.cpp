@@ -222,12 +222,6 @@ namespace Lumina
         return Record != nullptr ? TSpan<const ECS::FEntity>(Record->Entities) : TSpan<const ECS::FEntity>();
     }
 
-    void CLevelStreamingSubsystem::GetLevelEntities(ECS::FEntity Instance, TVector<ECS::FEntity>& Out) const
-    {
-        const TSpan<const ECS::FEntity> Entities = GetLevelEntities(Instance);
-        Out.Append(Entities.GetData(), static_cast<int32>(Entities.Num()));
-    }
-
     void CLevelStreamingSubsystem::OnInitialize()
     {
         ECS::FRegistry& Host = GetWorld()->GetEntityRegistry();

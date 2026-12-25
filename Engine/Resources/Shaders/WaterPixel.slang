@@ -196,8 +196,7 @@ float4 FragmentMain(PSInput Input) : SV_Target0
     float  SpecAlpha  = saturate(sqrt(BaseAlpha * BaseAlpha + 2.0 * Surface.FilteredVariance) + RainRoughness);
     float  EffRough   = sqrt(SpecAlpha);
 
-    float3 CameraPos = GetCameraPosition();
-    float3 V     = normalize(CameraPos - Input.WorldPos);
+    float3 V     = GetDirectionToCamera(Input.WorldPos);
     float  NdotV = saturate(dot(N, V));
 
     bool   HasScene      = (SceneRawDepth > 0.0);

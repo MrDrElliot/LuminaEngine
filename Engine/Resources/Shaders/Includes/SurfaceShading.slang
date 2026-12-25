@@ -818,7 +818,7 @@ FShadedSurface ShadeGBuffer(FGBufferData G, float3 WorldPosition, float3 ViewPos
     bool   bContactShadows = G.bContactShadows;
 
     // Under ortho every ray is parallel, so the eye vector is constant.
-    float3 V  = IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+    float3 V  = GetDirectionToCamera(WorldPosition);
 
     // The coat and screen AO keep the smooth normal, while the base beneath a coat lights with its own.
     const float3 SmoothN = N;
@@ -1202,7 +1202,7 @@ float3 ApplyDebugView(uint DebugMode, float3 Color, FGBufferData G, FDebugSurfac
                       float3 WorldPosition, float3 ViewPosition, float2 ScreenPos)
 {
     float3 N = G.WorldNormal;
-    float3 V = IsCameraOrthographic() ? -GetCameraForward() : normalize(GetCameraPosition() - WorldPosition);
+    float3 V = GetDirectionToCamera(WorldPosition);
 
     switch (DebugMode)
     {

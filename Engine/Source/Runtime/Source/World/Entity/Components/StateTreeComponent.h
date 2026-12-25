@@ -71,6 +71,17 @@ namespace Lumina
         FUNCTION()
         FName GetActiveState() const { return IsRunning() ? Running.Instance->GetActiveStateName() : FName(); }
 
+        // Whether State is anywhere on the active path, so a parent state answers while one of its children runs.
+        FUNCTION()
+        bool IsInState(const FName& State) const { return IsRunning() && Running.Instance->IsInState(State); }
+
+        // True after the tree ran to the end by itself, and false while it runs, after it failed and from the next Stop or Start.
+        FUNCTION()
+        bool HasSucceeded() const
+        {
+            return Running.Instance != nullptr && !Running.bStopped && !Running.bRestart && Running.Instance->GetStatus() == EStateTreeRunStatus::Succeeded;
+        }
+
         // The running instance's parameters when they are a Type, which bindings read again on the next tick, so a write takes effect live.
         void* GetParameters(const CStruct* Type) const { return Running.Instance != nullptr && Type != nullptr ? Running.Instance->GetParameters(Type) : nullptr; }
 

@@ -15,6 +15,7 @@
 #include "SaveGame/SaveGameTestTypes.h"
 #include "SaveGame/WorldSaveState.h"
 #include "Scripting/EntityScript.h"
+#include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/EntityUtils.h"
@@ -238,6 +239,54 @@ TEST(SaveGame, RestoringInPlaceReplacesRuntimeSpawnsInsteadOfDoublingThem)
     EXPECT_EQ(Gems, 1u);
 }
 
+TEST(SaveGame, TransientEntitiesStayOutOfSavesAndCopies)
+{
+    FLevel Session = LoadLevel();
+    const ECS::FEntity Pickup = Play(Session);
+    ECS::FRegistry& R = Session.Registry();
+    const auto CountNamed = [](ECS::FRegistry& In, const char* Name)
+    {
+        int32 Count = 0;
+        In.View<SNameComponent>().ForEach([&](ECS::FEntity, const SNameComponent& Named) { Count += Named.Name == FName(Name) ? 1 : 0; });
+        return Count;
+    };
+
+    const ECS::FEntity Glow = Spawn(R, "Glow", Pickup);
+    const ECS::FEntity Spark = Spawn(R, "Spark", Glow);
+    R.Emplace<SSaveGameTestComponent>(Spark).Coins = 3;
+    const ECS::FEntity Swarm = Spawn(R, "Swarm");
+    R.Emplace<SSaveGameComponent>(Swarm);
+    Session.World->SetEntityTransient(Glow);
+    Session.World->SetEntityTransient(Swarm);
+    Session.World->SetEntityTransient(Session.Machine);
+
+    FLevel Loaded = LoadLevel();
+    ASSERT_TRUE(Restore(Loaded.Registry(), Capture(R)));
+    EXPECT_EQ(CountNamed(Loaded.Registry(), "Gem"), 1);
+    EXPECT_EQ(CountNamed(Loaded.Registry(), "Glow"), 0);
+    EXPECT_EQ(CountNamed(Loaded.Registry(), "Spark"), 0) << "what is under a transient entity is transient too";
+    EXPECT_EQ(CountNamed(Loaded.Registry(), "Swarm"), 0);
+    EXPECT_NE(Loaded.Registry().Get<SSaveGameTestComponent>(Loaded.Machine).Coins, 5);
+
+    const ECS::FEntity Copy = Session.World->DuplicateEntity(Pickup);
+    EXPECT_EQ(Session.World->FindChild(Copy, FName("Glow")), ECS::NullEntity);
+    EXPECT_NE(Session.World->FindChild(Copy, FName("Gem")), ECS::NullEntity);
+    const ECS::FEntity GlowCopy = Session.World->DuplicateEntity(Glow);
+    EXPECT_NE(Session.World->FindChild(GlowCopy, FName("Spark")), ECS::NullEntity) << "copying it by name copies all of it";
+
+    TVector<uint8> Level;
+    FMemoryWriter Writer(Level);
+    ASSERT_TRUE(ECS::Utils::SerializeRegistry(Writer, R));
+    ECS::FRegistry Reopened;
+    FMemoryReader Reader(Level);
+    ASSERT_TRUE(ECS::Utils::SerializeRegistry(Reader, Reopened));
+    EXPECT_EQ(CountNamed(Reopened, "Gem"), 2);
+    EXPECT_EQ(CountNamed(Reopened, "Spark"), 0) << "a child written without its parent would load as a stray root";
+
+    Session.World->SetEntityTransient(Glow, false);
+    EXPECT_FALSE(Session.World->HasComponent<FTransientEntityTag>(Spark));
+}
+
 TEST(SaveGame, SameNamedRuntimeRootsKeepTheirDataWhenALaterOneReusesAnEarlierSlot)
 {
     FLevel Session = LoadLevel();
@@ -382,8 +431,8 @@ TEST(SaveGame, SaveGameObjectRoundTripsWithItsWorlds)
     Game->Item->Label = "Lamp";
     ASSERT_TRUE(Game->CaptureRegistry("Level", Session.Registry()));
 
-    TVector<uint8> Bytes;
-    ASSERT_TRUE(SaveGame::SaveGameToBytes(Game, Bytes));
+    TVector<uint8> Bytes = SaveGame::SaveGameToBytes(Game);
+    ASSERT_FALSE(Bytes.IsEmpty());
     EXPECT_EQ(Game->BeforeSaveCount, 1);
     EXPECT_GT(Game->SavedUnixTime, 0);
 
@@ -414,8 +463,8 @@ TEST(SaveGame, BytesThatAreNotASaveAreRefused)
     EXPECT_EQ(SaveGame::LoadGameFromBytes(TVector<uint8>()), nullptr);
 
     CSaveGameTest* Game = NewObjectUnowned<CSaveGameTest>(nullptr, NAME_None, FGuid::New(), OF_Transient);
-    TVector<uint8> Bytes;
-    ASSERT_TRUE(SaveGame::SaveGameToBytes(Game, Bytes));
+    TVector<uint8> Bytes = SaveGame::SaveGameToBytes(Game);
+    ASSERT_FALSE(Bytes.IsEmpty());
     Bytes.SetNum(Bytes.Num() / 2);
     EXPECT_EQ(SaveGame::LoadGameFromBytes(Bytes), nullptr);
 }

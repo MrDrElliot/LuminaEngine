@@ -26,7 +26,7 @@ VertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint InstanceIndex
     else if ((Sprite.Flags & SPRITE_FLAG_Y_BILLBOARD) != 0u)
     {
         Up = float3(0.0, 1.0, 0.0);
-        float3 ToCamera = GetCameraPosition() - Sprite.Origin;
+        float3 ToCamera = GetDirectionToCamera(Sprite.Origin);
         ToCamera.y = 0.0;
         // Directly overhead leaves no yaw to resolve, so any stable axis will do.
         Right = dot(ToCamera, ToCamera) > 1e-8 ? normalize(cross(Up, ToCamera)) : GetCameraRight();

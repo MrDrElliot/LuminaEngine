@@ -3,12 +3,15 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Physics/Physics.h"
+#include "Assets/AssetTypes/PhysicsMaterial/PhysicsMaterial.h"
 #include "Physics/PhysicsScene.h"
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"
+#include "World/Entity/Components/CharacterComponent.h"
 #include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/TransformUtils.h"
+#include "World/Subsystems/PhysicsSubsystem.h"
 
 using namespace Lumina;
 
@@ -127,4 +130,129 @@ TEST(PhysicsHierarchy, ASimulatedChildWritesBackItsLocalPose)
 
     EXPECT_TRUE(W.Scene().CastRayAgainst(Child, FVector3(3.0f, World.y + 2.0f, 0.0f), FVector3(3.0f, World.y - 2.0f, 0.0f)).IsSet())
         << "the entity and its body agree";
+}
+
+TEST(PhysicsSubsystem, ABodyIsPushedAndReadThroughItsTarget)
+{
+    FPhysicsHierarchyWorld W;
+    CPhysicsSubsystem& Physics = *W.World->GetPhysics();
+    const ECS::FEntity Entity = W.Spawn(FVector3(0.0f, 5.0f, 0.0f));
+    W.AddBox(Entity, EBodyType::Dynamic);
+    SRigidBodyComponent& Body = W.Registry().Get<SRigidBodyComponent>(Entity);
+    Body.bUseGravity = false;
+    Body.bOverrideMass = true;
+    Body.Mass = 4.0f;
+
+    EXPECT_FALSE(Physics.HasBody(Entity)) << "a fresh spawn has no body before the next step";
+    W.Step(2);
+    ASSERT_TRUE(Physics.HasBody(Entity));
+
+    const TOptional<SRayResult> Hit = W.Scene().CastRayAgainst(Entity, FVector3(0.0f, 10.0f, 0.0f), FVector3(0.0f, 0.0f, 0.0f));
+    ASSERT_TRUE(Hit.IsSet());
+    const SPhysicsBodyTarget Target = Hit->Target;
+
+    FVector3 Position;
+    FQuat Rotation;
+    ASSERT_TRUE(Physics.GetBodyTransform(Target, Position, Rotation));
+    EXPECT_NEAR(Position.y, 5.0f, 1e-3f);
+    EXPECT_NEAR(Physics.GetBodyMass(Target), 4.0f, 1e-3f);
+
+    Physics.AddForceToBody(Target, FVector3(4000.0f, 0.0f, 0.0f), Position);
+    Physics.SetBodyAngularVelocity(Target, FVector3(0.0f, 2.0f, 0.0f));
+    W.Step(3);
+    EXPECT_GT(Physics.GetBodyLinearVelocity(Target).x, 0.0f);
+    EXPECT_GT(Physics.GetBodyAngularVelocity(Target).y, 1.0f);
+
+    EXPECT_FALSE(Physics.GetBodyTransform(SPhysicsBodyTarget(), Position, Rotation));
+    EXPECT_EQ(Position, FVector3(0.0f)) << "a missing body leaves defined values behind";
+    EXPECT_EQ(Physics.GetBodyMass(SPhysicsBodyTarget()), 0.0f);
+}
+
+TEST(PhysicsSubsystem, SetBodyTypeHoldsABodyAndLetsItFallAgain)
+{
+    FPhysicsHierarchyWorld W;
+    CPhysicsSubsystem& Physics = *W.World->GetPhysics();
+    const ECS::FEntity Entity = W.Spawn(FVector3(0.0f, 5.0f, 0.0f));
+    W.AddBox(Entity, EBodyType::Dynamic);
+    W.Step(2);
+
+    const auto Height = [&] { return ECS::Utils::ComputeWorldTransform(W.Registry(), Entity).GetLocation().y; };
+    Physics.SetBodyType(Entity, EBodyType::Kinematic);
+    W.Step(2);
+    const float Held = Height();
+    W.Step(30);
+    EXPECT_NEAR(Height(), Held, 1e-3f) << "a kinematic body ignores gravity";
+
+    Physics.SetBodyType(Entity, static_cast<EBodyType>(7));
+    EXPECT_EQ(W.Registry().Get<SRigidBodyComponent>(Entity).BodyType, EBodyType::Kinematic) << "a value outside the enum is ignored";
+
+    Physics.SetBodyType(Entity, EBodyType::Dynamic);
+    W.Step(30);
+    EXPECT_LT(Height(), Held - 0.1f);
+
+    Physics.SetBodyType(ECS::NullEntity, EBodyType::Static);
+    EXPECT_FALSE(Physics.HasBody(ECS::NullEntity));
+}
+
+TEST(PhysicsSubsystem, GetCapsuleSizeFollowsACrouchingCharacter)
+{
+    FPhysicsHierarchyWorld W;
+    CPhysicsSubsystem& Physics = *W.World->GetPhysics();
+    const ECS::FEntity Entity = W.Spawn(FVector3(0.0f));
+    float Radius = 9.0f;
+    float HalfHeight = 9.0f;
+    EXPECT_FALSE(Physics.GetCapsuleSize(Entity, Radius, HalfHeight));
+    EXPECT_EQ(Radius, 0.0f);
+    EXPECT_EQ(HalfHeight, 0.0f);
+
+    SCharacterPhysicsComponent& Character = W.Registry().Emplace<SCharacterPhysicsComponent>(Entity);
+    Character.Radius = 0.4f;
+    Character.HalfHeight = 0.9f;
+    ASSERT_TRUE(Physics.GetCapsuleSize(Entity, Radius, HalfHeight));
+    EXPECT_FLOAT_EQ(Radius, 0.4f);
+    EXPECT_FLOAT_EQ(HalfHeight, 0.9f);
+
+    SCharacterMovementComponent& Movement = W.Registry().Emplace<SCharacterMovementComponent>(Entity);
+    Movement.CrouchHalfHeight = 0.3f;
+    Movement.bIsCrouched = true;
+    ASSERT_TRUE(Physics.GetCapsuleSize(Entity, Radius, HalfHeight));
+    EXPECT_FLOAT_EQ(HalfHeight, 0.3f);
+}
+
+TEST(PhysicsSubsystem, ARayHitNamesTheSurfaceItLandedOn)
+{
+    FPhysicsHierarchyWorld W;
+    const TStrongObjectPtr<CPhysicsMaterial> Planks = NewObject<CPhysicsMaterial>();
+    Planks->Surface = FName("Wood_12");
+    Planks->FrictionCombine = EPhysicsMaterialCombineMode::Max;
+
+    const ECS::FEntity Floor = W.Spawn(FVector3(0.0f));
+    W.AddBox(Floor, EBodyType::Static);
+    W.Registry().Get<SBoxColliderComponent>(Floor).PhysicsMaterial = Planks.Get();
+    const ECS::FEntity Plain = W.Spawn(FVector3(5.0f, 0.0f, 0.0f));
+    W.AddBox(Plain, EBodyType::Static);
+    W.Step(2);
+
+    const auto SurfaceAt = [&](float X)
+    {
+        return W.World->GetPhysics()->Raycast(FVector3(X, 5.0f, 0.0f), FVector3(X, -5.0f, 0.0f), ECS::NullEntity);
+    };
+    ASSERT_TRUE(SurfaceAt(0.0f).bHit);
+    EXPECT_EQ(SurfaceAt(0.0f).Surface, FName("Wood_12"));
+    ASSERT_TRUE(SurfaceAt(5.0f).bHit);
+    EXPECT_TRUE(SurfaceAt(5.0f).Surface.IsNone()) << "a collider without a material has no surface";
+    EXPECT_TRUE(SurfaceAt(20.0f).Surface.IsNone());
+
+    // Foliage and terrain build their bodies through this path, which has no collider component.
+    const FVector3 Corners[] = { FVector3(9.0f, 0.0f, -1.0f), FVector3(9.0f, 0.0f, 1.0f), FVector3(11.0f, 0.0f, 0.0f) };
+    const uint32 Indices[] = { 0, 1, 2 };
+    Physics::FPhysicsBodyDesc Desc;
+    Desc.Type = EBodyType::Static;
+    Desc.TriangleVertices = Corners;
+    Desc.TriangleIndices = Indices;
+    Desc.Material = Planks.Get();
+    ASSERT_TRUE(W.Scene().CreateBody(Desc).IsSet());
+    W.Step();
+    ASSERT_TRUE(SurfaceAt(9.7f).bHit);
+    EXPECT_EQ(SurfaceAt(9.7f).Surface, FName("Wood_12"));
 }

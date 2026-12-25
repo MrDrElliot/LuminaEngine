@@ -1,6 +1,4 @@
 using System;
-using System.IO;
-using System.Linq;
 using Lumina;
 
 namespace LuminaSharp;
@@ -65,14 +63,18 @@ public static class SaveSystem
     // Most recently saved first.
     public static string[] ListSlots(int UserIndex = 0)
     {
-        string Folder = GetDirectory(UserIndex);
-        if (!System.IO.Directory.Exists(Folder))
-        {
-            return Array.Empty<string>();
-        }
-        return new DirectoryInfo(Folder).GetFiles("*.sav")
-            .OrderByDescending(File => File.LastWriteTimeUtc)
-            .Select(File => Path.GetFileNameWithoutExtension(File.Name))
-            .ToArray();
+        return SaveGame.GetSlotNames(UserIndex);
+    }
+
+    // What a slot's file would hold, for a cloud save or a share code, and empty when it could not be written.
+    public static byte[] ToBytes(CSaveGame Game)
+    {
+        return SaveGame.SaveGameToBytes(Game);
+    }
+
+    // Null when the bytes are damaged or hold a different type.
+    public static T? FromBytes<T>(ReadOnlySpan<byte> Bytes) where T : CSaveGame
+    {
+        return SaveGame.LoadGameFromBytes(Bytes) as T;
     }
 }

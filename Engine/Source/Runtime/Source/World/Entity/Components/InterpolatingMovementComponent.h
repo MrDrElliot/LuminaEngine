@@ -34,7 +34,17 @@ namespace Lumina
     struct RUNTIME_API SSineWaveMovementComponent
     {
         GENERATED_BODY()
-    
+
+        // Carries on from where Stop held it, or from the beginning after damping settled it.
+        FUNCTION()
+        void Start() { bAutoStart = bIsActive = true; }
+
+        FUNCTION()
+        void Stop() { bAutoStart = bIsActive = false; }
+
+        FUNCTION()
+        bool IsActive() const { return bInitialized ? bIsActive : bAutoStart; }
+
         /** World-space axis the entity oscillates along. */
         PROPERTY(Editable, Category = "Wave")
         FVector3 Axis = FVector3(0.0f, 1.0f, 0.0f);

@@ -4,6 +4,7 @@
 
 
 #include "AI/Navigation/NavTypes.h"
+#include "Core/Math/Math.h"
 #include "Core/Object/ObjectMacros.h"
 #include "PathFollowComponent.generated.h"
 
@@ -72,11 +73,47 @@ namespace Lumina
             ResetStuck();
         }
 
+        // Asks for a fresh path to the same goal on the next tick and forgets earlier stuck attempts, for when a door opened or a way closed.
+        FUNCTION()
+        void Repath()
+        {
+            if (bHasTarget)
+            {
+                bPathDirty = true;
+                ResetStuck();
+            }
+        }
+
         void ResetStuck()
         {
             StuckTime = 0.0f;
             SidestepTime = 0.0f;
             StuckAttempts = 0;
+        }
+
+        FUNCTION()
+        bool HasTarget() const { return bHasTarget; }
+
+        // The goal in the world, which for a tracked entity is where it stood on the last tick.
+        FUNCTION()
+        FVector3 GetTargetLocation() const { return TargetLocation; }
+
+        // The null entity when the goal is a fixed location.
+        FUNCTION()
+        ECS::FEntity GetTargetEntity() const { return TargetEntity; }
+
+        // Walking distance from From along the corners still ahead, zero without a path and short of the goal when IsPathPartial.
+        FUNCTION()
+        float GetRemainingDistance(const FVector3& From) const
+        {
+            float Total = 0.0f;
+            FVector3 Previous = From;
+            for (int32 Index = CurrentCorner; Index < CornerCount; ++Index)
+            {
+                Total   += Math::Distance(Previous, PathCorners[Index]);
+                Previous = PathCorners[Index];
+            }
+            return Total;
         }
 
         FUNCTION()

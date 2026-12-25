@@ -68,7 +68,7 @@ float4 FragmentMain(FragmentInput Input) : SV_Target0
 {
     // Camera-relative, since a camera translation folded into the ray leaves too few float bits for the hit at height or far out.
     const float3 Camera  = GetCameraPosition();
-    const float3 NearRel = mul((float3x3)GetInverseCameraView(), GetCameraViewRay(Input.UV + GetTemporalJitterUV()));
+    const float3 NearRel = mul((float3x3)GetInverseCameraView(), ReconstructViewPos(Input.UV + GetTemporalJitterUV(), 1.0, GetInverseCameraProjection()));
     const float3 Dir     = IsCameraOrthographic() ? GetCameraForward() : NearRel;
 
     // A ray that never reaches the plane still lands somewhere, so the derivatives below stay defined across the horizon.

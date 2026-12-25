@@ -1175,6 +1175,7 @@ namespace Lumina
         // A level instance in the copy streams its own level, so the contents the original streamed in stay behind.
         const SStreamedEntityComponent* FromStreamed = EntityRegistry.TryGet<SStreamedEntityComponent>(From);
         const ECS::FEntity FromLevel = FromStreamed != nullptr ? FromStreamed->Instance : ECS::NullEntity;
+        const bool bCopyTransient = ECS::Utils::IsMarkedTransient(EntityRegistry, From);
 
         auto DuplicateRecursive = [&](this auto const& Self, ECS::FEntity Source, ECS::FEntity NewParent) -> ECS::FEntity
         {
@@ -1245,7 +1246,8 @@ namespace Lumina
             EntityRegistry.GetHierarchy().ForEachChild(Source, [&](ECS::FEntity Child)
             {
                 const SStreamedEntityComponent* Streamed = EntityRegistry.TryGet<SStreamedEntityComponent>(Child);
-                if (Streamed == nullptr || Streamed->Instance == FromLevel)
+                const bool bLeftOut = !bCopyTransient && ECS::Utils::IsMarkedTransient(EntityRegistry, Child);
+                if (!bLeftOut && (Streamed == nullptr || Streamed->Instance == FromLevel))
                 {
                     Self(Child, NewEntity);
                 }
@@ -1318,6 +1320,39 @@ namespace Lumina
     {
         Out.Add(Entity);
         EntityRegistry.GetHierarchy().ForEachDescendant(Entity, [&Out](ECS::FEntity Descendant) { Out.Add(Descendant); });
+    }
+
+    ECS::FEntity CWorld::FindChild(ECS::FEntity Entity, const FName& Name) const
+    {
+        return GetHierarchy().FindDescendant(Entity, [&](ECS::FEntity Child)
+        {
+            const SNameComponent* ChildName = EntityRegistry.TryGet<SNameComponent>(Child);
+            return ChildName != nullptr && ChildName->Name == Name;
+        });
+    }
+
+    void CWorld::SetEntityTransient(ECS::FEntity Entity, bool bTransient)
+    {
+        EditStructure([Entity, bTransient](ECS::FRegistry& Registry)
+        {
+            if (!Registry.IsValid(Entity))
+            {
+                return;
+            }
+            const auto Mark = [&](ECS::FEntity Each)
+            {
+                if (bTransient)
+                {
+                    Registry.EmplaceOrReplace<FTransientEntityTag>(Each);
+                }
+                else if (!Registry.HasAll<SStreamedEntityComponent>(Each))
+                {
+                    Registry.Remove<FTransientEntityTag>(Each);
+                }
+            };
+            Mark(Entity);
+            ECS::Utils::ForEachOwnedDescendant(Registry, Entity, Mark);
+        });
     }
 
     void CWorld::DestroyEntity(ECS::FEntity Entity)

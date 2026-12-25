@@ -45,6 +45,7 @@
 #include "World/Entity/Components/TransformComponent.h"
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
+#include "World/Entity/Components/EditorComponent.h"
 #include "World/World.h"
 #include "World/Subsystems/SpawnSubsystem.h"
 #include "World/Subsystems/TweenManager.h"
@@ -1157,6 +1158,26 @@ TEST_F(FFrameMarshalTest, CurvesGradientsSplinesCamerasAndTagsAnswerScripts)
     EXPECT_TRUE(Registry.Get<ECS::Read<SCameraComponent>>(Entity).IsOrthographic());
     ASSERT_EQ(Tags.Tags.Num(), 2);
     EXPECT_EQ(Tags.Tags[1].TagName, FName("InteropTest.Cold"));
+}
+
+TEST_F(FFrameMarshalTest, ScriptsFindChildrenAndDrawRandomNumbers)
+{
+    using FWorldHelpersFn = int (*)(void*);
+    auto* WorldHelpers = (FWorldHelpersFn)DotNet::ResolveManagedExport("Test_WorldHelpersAnswerScripts");
+    ASSERT_NE(WorldHelpers, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ScriptHelperWorld"), FGuid::New(), OF_Transient));
+    const int32 Failures = WorldHelpers(World.Get());
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+
+    const ECS::FEntity Root = World->GetEntityByName(FName("Root"));
+    const ECS::FEntity Hand = World->FindChild(Root, FName("Hand"));
+    ASSERT_NE(Hand, ECS::NullEntity);
+    EXPECT_TRUE(World->FindChildWith<SCameraComponent>(Root) == Hand);
+    EXPECT_TRUE(World->HasComponent<FTransientEntityTag>(Hand));
+    World->SetEntityTransient(Hand, false);
+    EXPECT_FALSE(World->HasComponent<FTransientEntityTag>(Hand));
 }
 
 // A class handle is a CClass pointer at offset zero, so a TSubclassOf argument crosses without a name.

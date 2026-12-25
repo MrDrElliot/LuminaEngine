@@ -170,7 +170,7 @@ float4 IntegrateFog(float2 UV, float Depth, float3 SurfaceViewPos)
     FExponentialHeightFogParams uFog = Scene().FogParams;
 
     // Reverse-Z puts the far plane at 0, and view space is +Z forward so visible rays have ViewRay.z > 0.
-    float3 CamPos  = GetCameraPosition();
+    float3 CamPos  = GetCameraRayOrigin(UV);
     float3 ViewRay = GetCameraViewRay(UV);
     float3 RayDir  = GetCameraWorldRayDir(UV);
     // View-Z per unit of ray length, converting the froxel slicing distances into ray parameters.

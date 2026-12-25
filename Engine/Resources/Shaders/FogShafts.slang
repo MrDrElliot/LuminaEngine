@@ -37,7 +37,7 @@ float4 MarchShafts(float2 UV, float2 TexelPos, float Depth)
 {
     FExponentialHeightFogParams uFog = Scene().FogParams;
 
-    float3 CamPos  = GetCameraPosition();
+    float3 CamPos  = GetCameraRayOrigin(UV);
     float3 ViewRay = GetCameraViewRay(UV);
     float3 RayDir  = GetCameraWorldRayDir(UV);
     float  ZPerT   = max(ViewRay.z, 1e-4) / length(ViewRay);

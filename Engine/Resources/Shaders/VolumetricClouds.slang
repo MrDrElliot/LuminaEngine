@@ -135,7 +135,7 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     }
 
     float3 RayDir = Ray.Dir;
-    float3 CamPos = GetCameraPosition();
+    float3 CamPos = GetCameraRayOrigin((float2(P) + 0.5) / float2(Size));
     float3 Origin = Ray.Origin;
     float  InnerR = Ray.InnerR;
     float  OuterR = Ray.OuterR;

@@ -84,7 +84,7 @@ PSOutput FragmentMain(PSInput Input)
     float3 WorldPosition_DDY = SurfaceStep(WorldPosition, Pixel, float2(0.0, 1.0), ScreenSize);
 
     float3 Ngeo = normalize(cross(WorldPosition_DDX, WorldPosition_DDY));
-    float3 ViewDir = GetCameraPosition() - WorldPosition;
+    float3 ViewDir = GetDirectionToCamera(WorldPosition);
     if (dot(Ngeo, ViewDir) < 0.0)
     {
         Ngeo = -Ngeo;

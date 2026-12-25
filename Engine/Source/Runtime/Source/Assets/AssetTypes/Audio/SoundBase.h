@@ -15,9 +15,11 @@ namespace Lumina
     public:
 
         /** False for a sound that cannot produce audio yet, e.g. a graph that has never compiled. */
+        FUNCTION()
         virtual bool IsPlayable() const { return false; }
 
         /** Seconds, or 0 for a sound with no fixed length. */
+        FUNCTION()
         virtual float GetDuration() const { return 0.0f; }
     };
 }

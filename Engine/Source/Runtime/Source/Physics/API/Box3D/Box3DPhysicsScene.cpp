@@ -61,8 +61,8 @@ namespace Lumina::Physics
                 return false;
             }
 
-            const uint8 ModeA = bHasA ? (uint8)((IdA >> Shift) & 0xFF) : 0;
-            const uint8 ModeB = bHasB ? (uint8)((IdB >> Shift) & 0xFF) : 0;
+            const uint8 ModeA = bHasA ? (uint8)((IdA >> Shift) & MaterialIdCombineMask) : 0;
+            const uint8 ModeB = bHasB ? (uint8)((IdB >> Shift) & MaterialIdCombineMask) : 0;
             OutMode = (EPhysicsMaterialCombineMode)Math::Max(ModeA, ModeB);
             return true;
         }
@@ -70,7 +70,7 @@ namespace Lumina::Physics
         float CombineFriction(float FrictionA, uint64_t IdA, float FrictionB, uint64_t IdB)
         {
             EPhysicsMaterialCombineMode Mode;
-            if (!ResolveCombineMode(IdA, IdB, 0, Mode))
+            if (!ResolveCombineMode(IdA, IdB, MaterialIdFrictionShift, Mode))
             {
                 // No authored material on either side, so Box3D's own geometric mean applies.
                 return Math::Sqrt(FrictionA * FrictionB);
@@ -81,7 +81,7 @@ namespace Lumina::Physics
         float CombineRestitution(float RestitutionA, uint64_t IdA, float RestitutionB, uint64_t IdB)
         {
             EPhysicsMaterialCombineMode Mode;
-            if (!ResolveCombineMode(IdA, IdB, 8, Mode))
+            if (!ResolveCombineMode(IdA, IdB, MaterialIdRestitutionShift, Mode))
             {
                 return Math::Max(RestitutionA, RestitutionB);
             }
@@ -121,7 +121,6 @@ namespace Lumina::Physics
         static TAtomic<uint64> NextSceneIdentity{ 1 };
         SceneIdentity = NextSceneIdentity.fetch_add(1, std::memory_order_relaxed);
 
-        BodyMaterials.SetNum(MaxBodies);
         BodyHandles.Reserve(MaxBodies);
 
         ApplyWorldSettings(InitSettings);
@@ -441,29 +440,6 @@ namespace Lumina::Physics
         FBodyCommand Command{ EBodyCommand::Gravity, Entity };
         Command.Parameters.x = Factor;
         QueueBodyCommand(Command);
-    }
-
-    void FBox3DPhysicsScene::StoreBodyMaterial(uint32 BodyID, const FRigidBodyBuildResult& Build)
-    {
-        if (BodyID >= static_cast<uint32>(BodyMaterials.Num()))
-        {
-            BodyMaterials.SetNum(BodyID + 1);
-        }
-
-        FBodyMaterialEntry& Entry = BodyMaterials[BodyID];
-        Entry.bHasMaterial = Build.bHasMaterial;
-        Entry.Friction = Build.MaterialFriction;
-        Entry.Restitution = Build.MaterialRestitution;
-        Entry.FrictionCombine = Build.MaterialFrictionCombine;
-        Entry.RestitutionCombine = Build.MaterialRestitutionCombine;
-    }
-
-    void FBox3DPhysicsScene::ClearBodyMaterial(uint32 BodyID)
-    {
-        if (BodyID < static_cast<uint32>(BodyMaterials.Num()))
-        {
-            BodyMaterials[BodyID] = FBodyMaterialEntry{};
-        }
     }
 
     void FBox3DPhysicsScene::ApplySurfaceVelocity(b3BodyId Body, const FVector3& Linear, const FVector3& Angular)

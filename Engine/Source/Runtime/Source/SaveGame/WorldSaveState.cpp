@@ -9,6 +9,7 @@
 #include "World/ECS/CommandBus.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "World/Entity/Components/Component.h"
+#include "World/Entity/Components/EditorComponent.h"
 #include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TagComponent.h"
@@ -148,16 +149,16 @@ namespace Lumina::SaveGame
             return Entries;
         }
 
-        // A streamed entity comes back with its level, so its state rides in that level's own block.
-        bool IsStreamed(const ECS::FRegistry& Registry, ECS::FEntity Entity)
+        // The game rebuilds it, or its level streams it in again and keeps its state in that level's own block.
+        bool IsTransient(const ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
-            return Registry.HasAll<SStreamedEntityComponent>(Entity);
+            return Registry.HasAll<FTransientEntityTag>(Entity);
         }
 
         bool IsRespawnable(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
             const SSaveGameComponent* Marker = Registry.TryGet<SSaveGameComponent>(Entity);
-            return Marker != nullptr && Marker->bRespawn && Marker->SaveKey.IsNone() && !IsLevelEntity(Registry, Entity) && !IsStreamed(Registry, Entity);
+            return Marker != nullptr && Marker->bRespawn && Marker->SaveKey.IsNone() && !IsLevelEntity(Registry, Entity) && !IsTransient(Registry, Entity);
         }
 
         bool HasSaveData(ECS::FRegistry& Registry, ECS::FEntity Entity, const TVector<FComponentEntry>& SaveGameComponents)
@@ -493,18 +494,23 @@ namespace Lumina::SaveGame
             {
                 auto AddRespawn = [&](ECS::FEntity Entity)
                 {
+                    if (IsTransient(Registry, Entity))
+                    {
+                        return false;
+                    }
                     Records.Emplace(Entity, EMatch::Respawn, FString(), Hierarchy.GetParent(Entity));
                     Covered.Add(Entity);
+                    return true;
                 };
                 AddRespawn(Root);
-                Hierarchy.ForEachDescendant(Root, AddRespawn);
+                Hierarchy.ForEachDescendantPruned(Root, AddRespawn);
             }
 
             FEntityNamePaths NamePaths(Registry);
             uint32 Unmatchable = 0;
             Registry.ForEachEntity([&](ECS::FEntity Entity)
             {
-                if (Covered.Contains(Entity) || IsStreamed(Registry, Entity) || !HasSaveData(Registry, Entity, SaveGameComponents))
+                if (Covered.Contains(Entity) || IsTransient(Registry, Entity) || !HasSaveData(Registry, Entity, SaveGameComponents))
                 {
                     return;
                 }

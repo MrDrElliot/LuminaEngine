@@ -13,6 +13,17 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        // Null when the perceiver has no perception component or does not remember the target.
+        const FPerceivedTarget* PerceivedOf(CWorld* World, ECS::FEntity Perceiver, ECS::FEntity Target)
+        {
+            const SPerceptionComponent* Perception = World != nullptr ? World->TryGetComponent<ECS::Read<SPerceptionComponent>>(Perceiver) : nullptr;
+            const int32 Index = Perception != nullptr ? Perception->Find(Target) : Constants::kIndexNone;
+            return Index >= 0 ? &Perception->PerceivedTargets[Index] : nullptr;
+        }
+    }
+
     void CPerceptionSubsystem::GetPerceivedTargets(ECS::FEntity Perceiver,
         TVector<ECS::FEntity>& Out)
     {
@@ -37,41 +48,32 @@ namespace Lumina
     bool CPerceptionSubsystem::CanSense(ECS::FEntity Perceiver, ECS::FEntity Target,
         EAISenseChannel Senses)
     {
-        CWorld* World = GetWorld();
-        if (World == nullptr)
-        {
-            return false;
-        }
-        const SPerceptionComponent* Comp = World->TryGetComponent<ECS::Read<SPerceptionComponent>>(Perceiver);
-        if (Comp == nullptr)
-        {
-            return false;
-        }
-        const int32 Index = Comp->Find(Target);
-        return Index >= 0 && (Comp->PerceivedTargets[Index].ActiveSenses & (uint8)Senses) != 0;
+        const FPerceivedTarget* Perceived = PerceivedOf(GetWorld(), Perceiver, Target);
+        return Perceived != nullptr && (Perceived->ActiveSenses & (uint8)Senses) != 0;
     }
 
     SNavPoint CPerceptionSubsystem::GetLastKnownLocation(ECS::FEntity Perceiver,
         ECS::FEntity Target)
     {
-        CWorld* World = GetWorld();
         SNavPoint Result;
-        if (World == nullptr)
-        {
-            return Result;
-        }
-        const SPerceptionComponent* Comp = World->TryGetComponent<ECS::Read<SPerceptionComponent>>(Perceiver);
-        if (Comp == nullptr)
-        {
-            return Result;
-        }
-        const int32 Index = Comp->Find(Target);
-        if (Index >= 0)
+        if (const FPerceivedTarget* Perceived = PerceivedOf(GetWorld(), Perceiver, Target))
         {
             Result.bFound = true;
-            Result.Point = Comp->PerceivedTargets[Index].LastKnownLocation;
+            Result.Point = Perceived->LastKnownLocation;
         }
         return Result;
+    }
+
+    float CPerceptionSubsystem::GetTimeSinceSensed(ECS::FEntity Perceiver, ECS::FEntity Target)
+    {
+        const FPerceivedTarget* Perceived = PerceivedOf(GetWorld(), Perceiver, Target);
+        return Perceived != nullptr ? Perceived->TimeSinceLastSensed : -1.0f;
+    }
+
+    float CPerceptionSubsystem::GetPerceivedStrength(ECS::FEntity Perceiver, ECS::FEntity Target)
+    {
+        const FPerceivedTarget* Perceived = PerceivedOf(GetWorld(), Perceiver, Target);
+        return Perceived != nullptr ? Perceived->LastStrength : 0.0f;
     }
 
     ECS::FEntity CPerceptionSubsystem::GetClosestPerceivedTarget(ECS::FEntity Perceiver)
@@ -163,7 +165,7 @@ namespace Lumina
         const FName& AffiliationTag, EAISenseChannel Senses)
     {
         CWorld* World = GetWorld();
-        if (World == nullptr)
+        if (World == nullptr || !World->IsValidEntity(Entity))
         {
             return;
         }
@@ -183,7 +185,7 @@ namespace Lumina
     void CPerceptionSubsystem::AddDetectableTag(ECS::FEntity Perceiver, const FName& Tag)
     {
         CWorld* World = GetWorld();
-        if (World == nullptr || Tag.IsNone())
+        if (World == nullptr || Tag.IsNone() || !World->IsValidEntity(Perceiver))
         {
             return;
         }

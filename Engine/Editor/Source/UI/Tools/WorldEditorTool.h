@@ -11,6 +11,7 @@
 #include "Core/Delegates/Delegate.h"
 #include "Core/Object/Class.h"
 #include "Events/MouseCodes.h"
+#include "Input/InputAction.h"
 #include "Input/InputMode.h"
 #include "Input/InputViewport.h"
 #include "Memory/Memory.h"
@@ -374,6 +375,9 @@ namespace Lumina
 
             // The edited world, swapped back into the viewport when play stops.
             TStrongObjectPtr<CWorld>    SourceWorld;
+
+            // What was defined before play, put back when it stops so input a game defines while running goes with the session.
+            FInputDefinitions           InputBefore;
 
             // Tracked apart from EditorEntity, so play can restore the editor world even if travel swaps it mid-session.
             ECS::FEntity                SourceEditorEntity = ECS::NullEntity;

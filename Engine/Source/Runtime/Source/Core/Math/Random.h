@@ -129,6 +129,13 @@ namespace Lumina
             return (NextUInt32() >> 31u) != 0u;
         }
 
+        // One element of a non-empty container, each as likely as the next.
+        template<typename TContainer>
+        constexpr auto& Pick(TContainer& Items)
+        {
+            return Items[NextUInt32Below(static_cast<uint32>(Items.Num()))];
+        }
+
         constexpr uint64 GetState() const     { return State; }
         constexpr uint64 GetIncrement() const { return Increment; }
 
@@ -171,6 +178,12 @@ namespace Lumina
         [[nodiscard]] inline bool RandBool()
         {
             return ThreadRandomStream().RandBool();
+        }
+
+        template<typename TContainer>
+        [[nodiscard]] auto& Pick(TContainer& Items)
+        {
+            return ThreadRandomStream().Pick(Items);
         }
     }
 }

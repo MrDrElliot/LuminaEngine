@@ -31,6 +31,7 @@
 #include "FileSystem/FileSystem.h"
 #include "Paths/Paths.h"
 #include "Core/Serialization/ObjectArchiver.h"
+#include "Input/InputActionMap.h"
 #include "Input/InputContext.h"
 #include "Input/InputViewport.h"
 #include "UI/RmlUiBridge.h"
@@ -3385,6 +3386,7 @@ namespace Lumina
 
             World->SetActive(false);
             Play.SourceWorld = World;
+            Play.InputBefore = FInputActionMap::Get().GetDefinitions();
             Play.SourceEditorEntity = EditorEntity;
 
             // Its net mode makes CreateRenderer a no-op, so it stays invisible and listens on loopback.
@@ -3492,6 +3494,7 @@ namespace Lumina
             WorldSettingsPropertyTable = MakeUnique<FPropertyTable>(&World->GetDefaultWorldSettings(), SDefaultWorldSettings::StaticStruct());
 
             Play.SourceWorld = nullptr;
+            FInputActionMap::Get().SetDefinitions(Move(Play.InputBefore));
 
             ResetOutliner();
 
@@ -3543,6 +3546,7 @@ namespace Lumina
 
             World->SetActive(false);
             Play.SourceWorld = World;
+            Play.InputBefore = FInputActionMap::Get().GetDefinitions();
             Play.SourceEditorEntity = EditorEntity;
 
             // StartPIE returns null when the world cannot be duplicated, so bail before dereferencing it.
@@ -3616,6 +3620,7 @@ namespace Lumina
             });
 
             Play.SourceWorld = nullptr;
+            FInputActionMap::Get().SetDefinitions(Move(Play.InputBefore));
 
             ResetOutliner();
 

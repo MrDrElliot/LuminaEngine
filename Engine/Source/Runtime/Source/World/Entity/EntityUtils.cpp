@@ -992,6 +992,11 @@ namespace Lumina::ECS::Utils
             || ID == ECS::GetComponentTypeID<SEntityGuidComponent>();
     }
 
+    bool IsMarkedTransient(const ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        return Registry.HasAll<FTransientEntityTag>(Entity) && !Registry.HasAll<SStreamedEntityComponent>(Entity);
+    }
+
     void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func)
     {
         const SStreamedEntityComponent* RootStreamed = Registry.TryGet<SStreamedEntityComponent>(Root);

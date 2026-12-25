@@ -32,6 +32,14 @@ namespace Lumina
         FUNCTION()
         SNavPoint GetLastKnownLocation(ECS::FEntity Perceiver, ECS::FEntity Target);
 
+        /** Seconds since any sense last detected the target, zero while one does and negative once it is out of memory. */
+        FUNCTION()
+        float GetTimeSinceSensed(ECS::FEntity Perceiver, ECS::FEntity Target);
+
+        /** The last damage amount, noise loudness, or for sight how near the target stood with 1 at the eye, zero when it is not perceived. */
+        FUNCTION()
+        float GetPerceivedStrength(ECS::FEntity Perceiver, ECS::FEntity Target);
+
         /** Nearest perceived target to the perceiver's eye, or the null entity. */
         FUNCTION()
         ECS::FEntity GetClosestPerceivedTarget(ECS::FEntity Perceiver);

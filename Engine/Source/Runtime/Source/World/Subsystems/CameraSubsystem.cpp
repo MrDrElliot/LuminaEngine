@@ -178,7 +178,11 @@ namespace Lumina
             return false;
         }
 
-        const FVector3 Eye = GetViewPosition();
+        // An orthographic view has no single eye, so its sightline starts on the camera plane straight in front of the point.
+        const FResolvedSceneView* View = ViewOf(World);
+        const bool bParallel = View != nullptr && View->ViewVolume.IsOrthographic();
+        const FVector3 Forward = GetViewForward();
+        const FVector3 Eye = bParallel ? Point - Forward * Math::Dot(Point - GetViewPosition(), Forward) : GetViewPosition();
         const float Distance = Math::Length(Point - Eye);
         if (Distance > MaxDistance)
         {
