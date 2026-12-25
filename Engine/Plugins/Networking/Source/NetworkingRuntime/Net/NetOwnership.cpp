@@ -159,6 +159,11 @@ namespace Lumina
                 const Physics::EPhysicsBodyStatus Status = PhysScene->GetBodyStatus(Entity);
                 if (Status == Physics::EPhysicsBodyStatus::Ready)
                 {
+                    // Recorded first, because the scene writes the new type into the component too.
+                    if (const SRigidBodyComponent* Body = Registry.TryGet<ECS::Read<SRigidBodyComponent>>(Entity))
+                    {
+                        Net.AuthoredBodyType = Body->BodyType;
+                    }
                     PhysScene->ChangeBodyMotionType(Entity, EBodyType::Kinematic);
                     Net.bProxyPhysicsConfigured = true;
                 }

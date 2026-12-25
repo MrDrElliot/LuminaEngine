@@ -1,6 +1,7 @@
 #pragma once
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Math/Math.h"
+#include "Physics/PhysicsTypes.h"
 #include "World/Net/NetGUID.h"
 #include "World/Net/NetRole.h"
 #include "NetworkComponent.generated.h"
@@ -69,5 +70,8 @@ namespace Lumina
 
         // Client-only latch set once a proxy's body is Kinematic, so the local sim stops fighting replicated transforms.
         bool bProxyPhysicsConfigured = false;
+
+        // What the body was before the proxy froze it, which tearing the entity off gives back. Unset when nothing was frozen.
+        TOptional<EBodyType> AuthoredBodyType;
     };
 }

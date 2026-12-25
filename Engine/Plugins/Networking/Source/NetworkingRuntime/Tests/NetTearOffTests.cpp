@@ -1,11 +1,18 @@
 #include <gtest/gtest.h>
 
 #include "Components/NetworkComponent.h"
+#include "Core/Object/ObjectCore.h"
+#include "Core/Object/ObjectHandleTyped.h"
 #include "Net/NetReplication.h"
 #include "Net/NetWorldState.h"
+#include "Net/NetworkSystemInternal.h"
+#include "Physics/Physics.h"
+#include "Physics/PhysicsScene.h"
 #include "Systems/NetworkSystem.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/PhysicsComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/World.h"
 
 using namespace Lumina;
 
@@ -80,6 +87,94 @@ TEST(NetTearOff, ATornOffHierarchyLivesOnLocallyOnEveryPeer)
     }
     EXPECT_EQ(ClientState.GuidTable.Find(SNetGUID{ BodyGuid }), ECS::NullEntity);
     EXPECT_EQ(Client.GetHierarchy().GetParent(ClientWeapon), ClientBody) << "the hierarchy survives the tear-off";
+}
+
+// A proxy's body is frozen while the host drives it, and a torn-off one has to fall on its own again.
+TEST(NetTearOff, ATornOffProxyBodySimulatesAgain)
+{
+    RegisterPendingTypes();
+    if (Physics::GetPhysicsContext() == nullptr)
+    {
+        Physics::Initialize();
+    }
+    const TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, FName("TearOffTestWorld"), FGuid::New(), OF_Transient);
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    Registry.Ctx().Emplace<CWorld*>(World.Get());
+    World->EnsurePhysicsScene();
+
+    FNetWorldState State;
+    const ECS::FEntity Crate = Registry.Create();
+    Registry.Emplace<STransformComponent>(Crate);
+    SRigidBodyComponent& Authored = Registry.Emplace<SRigidBodyComponent>(Crate);
+    Authored.BodyType = EBodyType::Dynamic;
+    Authored.Mass = 7.0f;
+    Authored.bOverrideMass = true;
+    Authored.bLockTranslationX = true;
+    Registry.Emplace<SBoxColliderComponent>(Crate);
+    Registry.Emplace<SNetworkComponent>(Crate);
+    NetworkSystemInternal::MaintainDynamicLifetime(Registry, State);
+    Registry.Get<SNetworkComponent>(Crate).LocalRole = ENetRole::SimulatedProxy;
+
+    const auto Step = [&] { World->GetPhysicsScene()->Update(1.0 / 60.0); };
+    Step();
+    NetworkSystemInternal::ConfigureProxyPhysics(Registry, World.Get());
+    Step();
+    ASSERT_TRUE(Registry.Get<SNetworkComponent>(Crate).bProxyPhysicsConfigured);
+    ASSERT_EQ(Registry.Get<SRigidBodyComponent>(Crate).BodyType, EBodyType::Kinematic);
+
+    // A change while frozen rebuilds the body as a kinematic one, which has no use for the axis lock.
+    Registry.Patch<SRigidBodyComponent>(Crate);
+    Step();
+
+    State.PendingTearOffs.Add(Crate);
+    NetworkSystemInternal::ProcessTearOffs(World.Get(), Registry, State);
+    Step();
+    EXPECT_FALSE(Registry.HasAll<SNetworkComponent>(Crate));
+    EXPECT_EQ(Registry.Get<SRigidBodyComponent>(Crate).BodyType, EBodyType::Dynamic);
+
+    Physics::IPhysicsScene& Scene = *World->GetPhysicsScene();
+    EXPECT_NEAR(Scene.GetBodyMass(Crate), 7.0f, 1e-3f);
+    Scene.SetLinearVelocity(Crate, FVector3(5.0f, 0.0f, 0.0f));
+    for (int32 Frame = 0; Frame < 30; ++Frame)
+    {
+        Step();
+    }
+    EXPECT_LT(Scene.GetBodyPosition(Crate).y, -0.5f) << "it falls on its own again";
+    EXPECT_NEAR(Scene.GetBodyPosition(Crate).x, 0.0f, 0.05f) << "still held to the axis it was authored with";
+}
+
+// Frames outrun physics steps, so a tear-off can land while the freeze is still waiting for one.
+TEST(NetTearOff, TearingOffBeforeTheFreezeAppliesStillLeavesTheBodyFree)
+{
+    RegisterPendingTypes();
+    if (Physics::GetPhysicsContext() == nullptr)
+    {
+        Physics::Initialize();
+    }
+    const TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, FName("TearOffQueuedWorld"), FGuid::New(), OF_Transient);
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    Registry.Ctx().Emplace<CWorld*>(World.Get());
+    World->EnsurePhysicsScene();
+
+    FNetWorldState State;
+    const ECS::FEntity Crate = Registry.Create();
+    Registry.Emplace<STransformComponent>(Crate);
+    Registry.Emplace<SRigidBodyComponent>(Crate).BodyType = EBodyType::Dynamic;
+    Registry.Emplace<SBoxColliderComponent>(Crate);
+    Registry.Emplace<SNetworkComponent>(Crate);
+    NetworkSystemInternal::MaintainDynamicLifetime(Registry, State);
+    Registry.Get<SNetworkComponent>(Crate).LocalRole = ENetRole::SimulatedProxy;
+    World->GetPhysicsScene()->Update(1.0 / 60.0);
+
+    NetworkSystemInternal::ConfigureProxyPhysics(Registry, World.Get());
+    State.PendingTearOffs.Add(Crate);
+    NetworkSystemInternal::ProcessTearOffs(World.Get(), Registry, State);
+    for (int32 Frame = 0; Frame < 30; ++Frame)
+    {
+        World->GetPhysicsScene()->Update(1.0 / 60.0);
+    }
+    EXPECT_EQ(Registry.Get<SRigidBodyComponent>(Crate).BodyType, EBodyType::Dynamic);
+    EXPECT_LT(World->GetPhysicsScene()->GetBodyPosition(Crate).y, -0.5f);
 }
 
 // The step runs every host tick, so without a request it must leave every networked entity as it was.

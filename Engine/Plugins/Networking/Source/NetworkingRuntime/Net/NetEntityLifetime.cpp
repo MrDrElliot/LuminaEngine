@@ -53,6 +53,7 @@ namespace Lumina
                     Inherited.PredictionKey = 0;
                     Inherited.bInherited    = true;
                     Inherited.bProxyPhysicsConfigured = false;
+                    Inherited.AuthoredBodyType.Reset();
                     Registry.Emplace<SNetworkComponent>(Child, Inherited);
                     if (OutAdded != nullptr)
                     {
@@ -413,13 +414,20 @@ namespace Lumina
         // Leaves Entity a plain local entity, its solver body back to the motion it was authored with if a proxy had frozen it.
         void StripNetworking(ECS::FRegistry& Registry, CWorld* World, FNetWorldState& State, ECS::FEntity Entity)
         {
-            const SNetworkComponent& Net = Registry.Get<ECS::Read<SNetworkComponent>>(Entity);
+            const TOptional<EBodyType> Authored = Registry.Get<ECS::Read<SNetworkComponent>>(Entity).AuthoredBodyType;
             Physics::IPhysicsScene* PhysScene = World != nullptr ? World->GetPhysicsScene() : nullptr;
             const SRigidBodyComponent* Body = Registry.TryGet<ECS::Read<SRigidBodyComponent>>(Entity);
-            if (Net.bProxyPhysicsConfigured && PhysScene != nullptr && Body != nullptr
-                && PhysScene->GetBodyStatus(Entity) == Physics::EPhysicsBodyStatus::Ready)
+            if (Authored.IsSet() && PhysScene != nullptr && Body != nullptr)
             {
-                PhysScene->ChangeBodyMotionType(Entity, Body->BodyType);
+                if (Body->BodyType == *Authored)
+                {
+                    // The freeze is still queued behind the next physics step, so this has to queue after it.
+                    PhysScene->ChangeBodyMotionType(Entity, *Authored);
+                }
+                else
+                {
+                    Registry.Patch<SRigidBodyComponent>(Entity, [&](SRigidBodyComponent& Frozen) { Frozen.BodyType = *Authored; });
+                }
             }
 
             Registry.Remove<SNetworkComponent, FRepTransform, FComponentRepState, FNetDirty, FScriptSyncState, FNetPredictionClient,

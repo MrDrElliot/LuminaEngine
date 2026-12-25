@@ -168,6 +168,24 @@ TEST(NetPropertyDelivery, AResendRemovesComponentsTheEntityLost)
     EXPECT_FALSE(Scene.Client.HasAll<SProjectileComponent>(Scene.Mirror()));
 }
 
+// A client stops its copy on its own hit, so the host's ricochet has to reach it as a new launch.
+TEST(NetPropertyDelivery, ALaunchOnTheHostSendsTheClientsCopyOffAgain)
+{
+    FPropertyScene Scene;
+    const auto Copy = [&]() -> SProjectileComponent& { return Scene.Client.Get<SProjectileComponent>(Scene.Mirror()); };
+    Copy().Rest = SProjectileComponent::FRest();
+    ASSERT_TRUE(Copy().HasHit());
+
+    Scene.Server.Get<SProjectileComponent>(Scene.Source).Damage = 3.0f;
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_TRUE(Copy().HasHit()) << "any other change leaves it resting";
+
+    Scene.Server.Get<SProjectileComponent>(Scene.Source).Launch(FVector3(0.0f, 0.0f, 8.0f));
+    Scene.Deliver(Scene.NextPacket());
+    EXPECT_FALSE(Copy().HasHit());
+    EXPECT_EQ(Copy().Velocity, FVector3(0.0f, 0.0f, 8.0f));
+}
+
 TEST(NetPropertyDelivery, AFieldlessTagAddedAfterTheSpawnReachesTheClient)
 {
     FPropertyScene Scene;

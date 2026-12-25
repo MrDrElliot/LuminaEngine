@@ -42,7 +42,7 @@ namespace Lumina
         void ApplyOwnershipUpdate(ECS::FRegistry& Registry, FNetWorldState& State, const uint8* Data, SIZE_T Size);
 
         // Keeps proxy physics from fighting replication, configuring each proxy once.
-        void ConfigureProxyPhysics(ECS::FRegistry& Registry, CWorld* World);
+        NETWORKINGRUNTIME_API void ConfigureProxyPhysics(ECS::FRegistry& Registry, CWorld* World);
 
         //~ NetPropertySync.cpp
 
