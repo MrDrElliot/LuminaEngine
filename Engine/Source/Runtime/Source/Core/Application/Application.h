@@ -30,6 +30,9 @@ namespace Lumina
 
 		static void RequestExit();
 
+		// A packager starting the finished game once, hidden, to see that it opens its startup map.
+		static bool IsPackageCheck();
+
 		// Aborts a pending exit, including one triggered by the window X button.
 		static void CancelExit();
 

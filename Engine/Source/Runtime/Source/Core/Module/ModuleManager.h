@@ -127,10 +127,11 @@ namespace Lumina
         RUNTIME_API IModuleInterface* LoadModule(FStringView ModulePath);
         RUNTIME_API bool UnloadModule(FStringView ModuleName);
 
-        void UnloadAllModules();
+        // Newest first, so a module is gone before anything it was loaded on top of.
+        RUNTIME_API void UnloadAllModules();
 
         // Safe at file-scope init because the Meyer's singleton resolves on first use.
-        void AddStaticModuleFactory(const FName& Name, ModuleInitFunc Factory);
+        RUNTIME_API void AddStaticModuleFactory(const FName& Name, ModuleInitFunc Factory);
 
         // True if a module with this bare name is statically linked (monolithic builds).
         bool HasStaticFactory(const FName& Name) const { return FindStaticFactory(Name) != nullptr; }
@@ -160,6 +161,9 @@ namespace Lumina
     private:
 
         THashMap<FName, FModuleInfo> ModuleHashMap;
+
+        // Appended once StartupModule returns, so a module it loaded itself counts as older.
+        TVector<FName> LoadOrder;
 
         // Static module factories from IMPLEMENT_MODULE in monolithic builds (linear list).
         TVector<TPair<FName, ModuleInitFunc>> StaticModuleFactories;

@@ -1111,12 +1111,12 @@ namespace Lumina
             return Lumina::Format("'{}' is not a content folder. Pass one such as /Game/Content/Materials.", In.Folder);
         }
 
-        TVector<SessionOps::FAssetIssue> Issues = SessionOps::ValidateAssets(FStringView(In.Folder), In.bLoad, Out.Checked);
-        Algo::StableSort(Issues, [](const SessionOps::FAssetIssue& A, const SessionOps::FAssetIssue& B) { return A.Severity > B.Severity; });
+        TVector<FAssetIssue> Issues = SessionOps::ValidateAssets(FStringView(In.Folder), In.bLoad, Out.Checked);
+        Algo::StableSort(Issues, [](const FAssetIssue& A, const FAssetIssue& B) { return A.Severity > B.Severity; });
 
-        for (const SessionOps::FAssetIssue& Issue : Issues)
+        for (const FAssetIssue& Issue : Issues)
         {
-            const bool bError = Issue.Severity == SessionOps::EAssetIssueSeverity::Error;
+            const bool bError = Issue.Severity == EAssetIssueSeverity::Error;
             ++(bError ? Out.Errors : Out.Warnings);
             if (Out.Issues.Num() < Math::Max(In.MaxIssues, 0))
             {

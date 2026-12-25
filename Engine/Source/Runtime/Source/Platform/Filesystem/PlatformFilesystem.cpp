@@ -516,4 +516,16 @@ namespace Lumina::Filesystem
 
         return true;
     }
+
+    FMappedFile FMappedFile::Section(TSharedPtr<const FMappedFile> Whole, int64 Offset, int64 Size)
+    {
+        FMappedFile Result;
+        if (Whole != nullptr && Whole->IsValid() && Offset >= 0 && Size > 0 && Offset <= Whole->Size() - Size)
+        {
+            Result.Base      = Whole->Data() + Offset;
+            Result.Length    = Size;
+            Result.SectionOf = Move(Whole);
+        }
+        return Result;
+    }
 }

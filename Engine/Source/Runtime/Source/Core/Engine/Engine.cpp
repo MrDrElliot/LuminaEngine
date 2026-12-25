@@ -216,11 +216,13 @@ namespace Lumina
             VFS::Mount<VFS::FNativeFileSystem>("/Engine", EngineDir);
         }
         const FString& InstallDir = Paths::GetEngineInstallDirectory();
-        if (!InstallDir.IsEmpty() && Filesystem::Exists(InstallDir))
+        // A packaged game ships its shaders in the pak, so it has nothing to keep.
+        if (!Paths::IsPackagedGame() && !InstallDir.IsEmpty() && Filesystem::Exists(InstallDir))
         {
             const FString IntermediatesDir = InstallDir + "/Intermediates";
             Filesystem::MakeDirectoryTree(IntermediatesDir);
             VFS::Mount<VFS::FNativeFileSystem>("/Intermediates", IntermediatesDir);
+            DerivedData.SetDirectory(IntermediatesDir + "/DerivedData");
         }
 
         // Before any module or subsystem starts, so the project's plugins load in their own phases and boot sees /Game and /Config.
@@ -240,7 +242,7 @@ namespace Lumina
         Boot.Mark("OnPreEngineInit");
 
         // An engine-lifetime subscription, so the handle is intentionally not retained.
-        (void)FCoreDelegates::OnSettingsSaved.AddLambda([](CClass* Class)
+        (void)FCoreDelegates::OnSettingsSaved.AddLambda([this](CClass* Class)
         {
             if (Class == CInputSettings::StaticClass())
             {
@@ -253,6 +255,10 @@ namespace Lumina
             else if (Class == CRendererSettings::StaticClass())
             {
                 GetDefault<CRendererSettings>()->ApplyPresentMode();
+            }
+            else if (Class == CProjectSettings::StaticClass())
+            {
+                ApplySharedDerivedDataPath();
             }
         });
 
@@ -474,8 +480,8 @@ namespace Lumina
         }
         Jobs::Shutdown();
 
-        FPluginManager::Get().ShutdownAllPlugins();
         FModuleManager::Get().UnloadAllModules();
+        FPluginManager::Get().ForgetLoadedModules();
 
         PlatformTime::DisableHighResolutionTiming();
     }

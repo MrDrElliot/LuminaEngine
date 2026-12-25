@@ -7,6 +7,8 @@
 #include <Memory/Memory.h>
 #include <Tools/UI/DevelopmentToolUI.h>
 #include "Config/Config.h"
+#include "Config/EngineSettings.h"
+#include "Cooker/PackageJob.h"
 #include "Core/CommandLine/CommandLine.h"
 #include "FileSystem/FileSystem.h"
 #include "GUID/GUID.h"
@@ -26,6 +28,9 @@ namespace Lumina
 {
     EDITOR_API FEditorEngine* Global::GEditorEngine = nullptr;
 
+    FEditorEngine::FEditorEngine() = default;
+    FEditorEngine::~FEditorEngine() = default;
+
     bool FEditorEngine::Init()
     {
         VFS::Mount<VFS::FNativeFileSystem>("/Editor", Paths::Combine(Paths::GetEngineDirectory(), "Editor"));
@@ -34,9 +39,30 @@ namespace Lumina
 
         MaterialCompiles = MakeUnique<FMaterialCompileScheduler>();
         ParticleCompiles = MakeUnique<FParticleCompileScheduler>();
+        PackageJob = MakeUnique<FPackageJob>();
         Service.Initialize();
 
-        return FEngine::Init();
+        if (!FEngine::Init())
+        {
+            return false;
+        }
+        PruneDerivedData();
+        return true;
+    }
+
+    void FEditorEngine::PruneDerivedData()
+    {
+        Jobs::Spawn(Jobs::EJobPriority::Background, [](const FDerivedDataStore* Store, uint64 MaxBytes) -> Jobs::TTask<void>
+        {
+            constexpr int32 kMaxIdleDays = 30;
+            const FDerivedDataPruneResult Result = Store->Prune(MaxBytes, kMaxIdleDays);
+            if (Result.FilesRemoved > 0)
+            {
+                LOG_DISPLAY("Derived data: removed {} old files ({} MB), leaving {} ({} MB).",
+                    Result.FilesRemoved, Result.BytesRemoved >> 20, Result.FilesKept, Result.BytesKept >> 20);
+            }
+            co_return;
+        }, &GetDerivedData(), static_cast<uint64>(GetDefault<CEditorSettings>()->DerivedDataMaxGigabytes) << 30);
     }
 
     void FEditorEngine::Shutdown()
@@ -49,7 +75,8 @@ namespace Lumina
             HeadlessTools.Reset();
         }
 
-        // Queued compiles hold their assets, which have to go before the object system does.
+        // A cook in progress and queued compiles hold assets, which have to go before the object system does.
+        PackageJob.Reset();
         MaterialCompiles.Reset();
         ParticleCompiles.Reset();
 
@@ -86,6 +113,7 @@ namespace Lumina
 
         MaterialCompiles->Tick();
         ParticleCompiles->Tick();
+        PackageJob->Tick();
         Service.Tick(PlatformTime::Seconds());
 
         if (HeadlessTools)

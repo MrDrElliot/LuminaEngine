@@ -2,6 +2,7 @@
 #include "Paths.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Core/Assertions/Assert.h"
+#include "Core/CommandLine/CommandLine.h"
 #include "Platform/Process/PlatformProcess.h"
 #include "Log/Log.h"
 
@@ -141,6 +142,11 @@ namespace Lumina::Paths
 
     FString GetUserDataDirectory()
     {
+        if (const TOptional<FFixedString> Override = Global::GCommandLine != nullptr ? Global::GCommandLine->Get("userdir") : NullOpt)
+        {
+            return FString(*Normalize(FStringView(*Override)));
+        }
+
         #if defined(_WIN32)
         FString Directory = Platform::GetEnvVariable("LOCALAPPDATA");
         #else

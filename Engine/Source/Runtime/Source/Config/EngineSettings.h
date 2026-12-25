@@ -59,7 +59,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Physics", ClampMin = 0.01f, ClampMax = 100.0f)
         float PhysicsLengthUnitsPerMeter = 1.0f;
 
-        PROPERTY(Editable, Category = "Artifact Cache", ToolTip = "A folder the whole team can reach, such as a network share or a folder in the repository, so one person's shader compile serves everyone. Relative paths start at the project. Empty keeps the cache local.")
+        PROPERTY(Editable, Category = "Derived Data", ToolTip = "A folder the whole team can reach, such as a network share or a folder in the repository, so one person's shader compile serves everyone. Relative paths start at the project. Empty keeps the cache local.")
         FString SharedArtifactCachePath;
     };
 
@@ -117,6 +117,10 @@ namespace Lumina
         /** Rate for anything the editor is not actively working in. */
         PROPERTY(Editable, Category = "Performance", ClampMin = 0, ClampMax = 240)
         int32 MaxBackgroundFPS = 5;
+
+        // Compiled shaders and cooked packages past this size are deleted at startup, the longest unused first.
+        PROPERTY(Editable, Category = "Performance", ClampMin = 1, ClampMax = 1000)
+        int32 DerivedDataMaxGigabytes = 10;
 
         /** Chord that recompiles + hot-reloads all C# scripts. */
         PROPERTY(Editable, Category = "Hotkeys")

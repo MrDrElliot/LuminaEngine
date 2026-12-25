@@ -113,7 +113,13 @@ namespace Lumina
 
         // A present finishes on a worker the next frame joins, and the editor's layout settles over its first few frames.
         constexpr int32 FramesBeforeWindowShows = 6;
-        int32 FramesUntilWindowShows = Global::GIsHeadless ? 0 : FramesBeforeWindowShows;
+        const bool bPackageCheck = IsPackageCheck();
+        int32 FramesUntilWindowShows = Global::GIsHeadless || bPackageCheck ? 0 : FramesBeforeWindowShows;
+
+        // Long enough for the map to have ticked and drawn, and for a server to have finished opening it.
+        constexpr int32 FramesInPackageCheck = 30;
+        int32 PackageCheckFrames = 0;
+        int32 ExitCode = 0;
 
         bool bEngineWantsExit = false;
         while(!bEngineWantsExit)
@@ -165,6 +171,12 @@ namespace Lumina
                 bEngineWantsExit = true;
             }
 
+            if (bPackageCheck && ++PackageCheckFrames == FramesInPackageCheck)
+            {
+                ExitCode = Global::GEngine->HasOpenMap() ? 0 : 1;
+                bEngineWantsExit = true;
+            }
+
             if (!Global::GIsHeadless)
             {
                 FInputViewportRegistry::Get().EndFrame();
@@ -175,7 +187,7 @@ namespace Lumina
 
         ShutdownApplication();
 
-        return 0;
+        return ExitCode;
     }
 
     void FApplication::WindowResized(FWindow* Window, const FUIntVector2& Extent)
@@ -190,6 +202,11 @@ namespace Lumina
                 PrimaryViewport->SetRenderTargetSize(Extent.x, Extent.y);
             }
         }
+    }
+
+    bool FApplication::IsPackageCheck()
+    {
+        return Global::GCommandLine != nullptr && Global::GCommandLine->Has("packagecheck");
     }
 
     void FApplication::RequestExit()

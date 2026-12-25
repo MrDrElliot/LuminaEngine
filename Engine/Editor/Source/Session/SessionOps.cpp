@@ -11,6 +11,7 @@
 #include "Core/Engine/Engine.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectIterator.h"
+#include "Core/CoreEditorDelegates.h"
 #include "Core/Object/Package/Package.h"
 #include "World/World.h"
 #include "LuminaEditor.h"
@@ -901,6 +902,7 @@ namespace Lumina::SessionOps
         }
 
         FAssetRegistry::Get().AssetSaved(Asset);
+        FCoreEditorDelegates::OnAssetSaved.Broadcast(Asset);
         return true;
     }
 
@@ -1059,6 +1061,11 @@ namespace Lumina::SessionOps
         OutChecked = PackagePaths.Num();
 
         THashSet<FName> LoadedPackages;
+        TOptional<FAssetValidatorSet> Validators;
+        if (bLoad)
+        {
+            Validators.Emplace();
+        }
         FScopedSlowTask Task((float)PackagePaths.Num(), "Validate Assets", "Checking packages...");
         for (const FFixedString& Path : PackagePaths)
         {
@@ -1084,7 +1091,8 @@ namespace Lumina::SessionOps
                     Lumina::Format("Saved in package version {} of {}. assets.resave updates it.", Header.Version, CurrentVersion));
             }
 
-            if (const FAssetDataPtr Data = Registry.GetAssetByPath(PathView))
+            const FAssetDataPtr Data = Registry.GetAssetByPath(PathView);
+            if (Data != nullptr)
             {
                 for (const FAssetDependency& Dependency : Data->Dependencies)
                 {
@@ -1110,6 +1118,11 @@ namespace Lumina::SessionOps
                     continue;
                 }
                 LoadedPackages.TryAdd(FName(PathView));
+
+                if (CObject* Asset = Data != nullptr ? FindObject<CObject>(Data->AssetGUID) : nullptr)
+                {
+                    Issues.Append(Validators->Check(*Asset));
+                }
             }
         }
 

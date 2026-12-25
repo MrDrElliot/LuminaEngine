@@ -4,6 +4,7 @@
 #include "Containers/Span.h"
 #include "Containers/Vector.h"
 #include "Containers/String.h"
+#include "Memory/SmartPtr.h"
 
 namespace Lumina::Filesystem
 {
@@ -71,6 +72,8 @@ namespace Lumina::Filesystem
         FMappedFile& operator=(FMappedFile&& Other) noexcept;
 
         static FMappedFile OpenRead(FStringView Path);
+        // Part of a larger mapped file, which stays mapped for as long as this does.
+        static FMappedFile Section(TSharedPtr<const FMappedFile> Whole, int64 Offset, int64 Size);
 
         void Close();
 
@@ -86,6 +89,7 @@ namespace Lumina::Filesystem
         int64           Length  = 0;
         uintptr_t       Mapping = kInvalidHandle;
         uintptr_t       File    = kInvalidHandle;
+        TSharedPtr<const FMappedFile> SectionOf;
     };
 
     RUNTIME_API FFileHandle Open(FStringView Path, EAccess Access, ECreateMode Mode = ECreateMode::OpenExisting,
@@ -116,6 +120,9 @@ namespace Lumina::Filesystem
     RUNTIME_API bool CopyTree(FStringView From, FStringView To, uint32* OutFilesCopied = nullptr);
 
     RUNTIME_API bool SetReadOnly(FStringView Path, bool bReadOnly);
+
+    // Sets a file's last write time to now without changing what it holds.
+    RUNTIME_API bool Touch(FStringView Path);
 
     // Carries the source mode across, which on POSIX is what keeps a generated .sh executable.
     RUNTIME_API bool CopyPermissions(FStringView From, FStringView To);

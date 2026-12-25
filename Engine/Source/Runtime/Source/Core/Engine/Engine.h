@@ -2,7 +2,7 @@
 
 #include "Core/UpdateContext.h"
 #include "Core/Delegates/Delegate.h"
-#include "Core/ArtifactCache/ArtifactCache.h"
+#include "Core/DerivedData/DerivedDataStore.h"
 #include "World/Terrain/TerrainStoreRegistry.h"
 #include "Core/Engine/EngineURL.h"
 #include "Memory/SmartPtr.h"
@@ -92,7 +92,7 @@ namespace Lumina
         NODISCARD RUNTIME_API FStringView GetProjectName() const { return ProjectName; }
         NODISCARD RUNTIME_API FStringView GetProjectPath() const { return ProjectPath; }
         NODISCARD RUNTIME_API FStringView GetProjectFile() const { return ProjectFile; }
-        NODISCARD RUNTIME_API FArtifactCache& GetArtifactCache() { return ArtifactCache; }
+        NODISCARD RUNTIME_API FDerivedDataStore& GetDerivedData() { return DerivedData; }
 
         // The built-in primitive meshes, null before reflection is up.
         NODISCARD const FPrimitiveManager* GetPrimitiveManager() const { return PrimitiveManager.Get(); }
@@ -109,6 +109,9 @@ namespace Lumina
 
         // Union of project and enabled-plugin cook roots, where a legacy GameStartupMap becomes one root when none exist.
         RUNTIME_API TVector<FCookRoot> GetCookRoots() const;
+
+        // Whether any world runs a map that came from a file, as a started game does.
+        NODISCARD RUNTIME_API bool HasOpenMap() const;
 
         // A tool's temporary frame rate cap, which wins over the saved setting until set back to a negative value.
         RUNTIME_API void SetFrameRateCapOverride(int32 Cap) { FrameRateCapOverride = Cap; }
@@ -166,6 +169,7 @@ namespace Lumina
 
         // The game's name, followed by engine and frame details in any build but Shipping.
         void RefreshWindowTitle(double AverageFrameSeconds = 0.0);
+        void ApplySharedDerivedDataPath();
         void ApplyProjectIcon();
 
         // The player's saved window, vsync, frame limit and quality, applied before the first level renders.
@@ -247,7 +251,7 @@ namespace Lumina
         FString                     ProjectName;
         FFixedString                ProjectPath;
         FFixedString                ProjectFile;
-        FArtifactCache              ArtifactCache;
+        FDerivedDataStore           DerivedData;
         FTerrainStoreRegistry       TerrainStores;
 
         // Read by MountProject, applied by StartProject once project settings are writable.

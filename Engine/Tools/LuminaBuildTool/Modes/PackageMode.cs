@@ -341,47 +341,16 @@ public static class PackageMode
     // The editor links the dynamic MSVC runtime, which a designer's machine may not have installed.
     private static void StageRuntimeLibraries(PackageStager Stager, string BinariesDirectory)
     {
-        string? CrtDirectory = FindRedistributableCrt();
-        if (CrtDirectory is null)
+        IReadOnlyList<string> Libraries = StageRuntimeMode.FindRuntimeLibraries();
+        if (Libraries.Count == 0)
         {
             Log.Warning("No MSVC redistributable runtime was found. The package will need the Visual C++ runtime installed.");
-            return;
         }
 
-        foreach (string Library in Directory.EnumerateFiles(CrtDirectory, "*.dll"))
+        foreach (string Library in Libraries)
         {
             Stager.CopyFileTo(Library, Path.Combine(BinariesDirectory, Path.GetFileName(Library)));
         }
-    }
-
-    private static string? FindRedistributableCrt()
-    {
-        string RedistRoot = Path.Combine(VisualStudioLocator.Locate().InstallationPath, "VC", "Redist", "MSVC");
-        if (!Directory.Exists(RedistRoot))
-        {
-            return null;
-        }
-
-        IEnumerable<string> Versions = Directory.EnumerateDirectories(RedistRoot)
-            .Where(Candidate => Version.TryParse(Path.GetFileName(Candidate), out _))
-            .OrderByDescending(Candidate => Version.Parse(Path.GetFileName(Candidate)));
-
-        foreach (string VersionDirectory in Versions)
-        {
-            string Architecture = Path.Combine(VersionDirectory, "x64");
-            if (!Directory.Exists(Architecture))
-            {
-                continue;
-            }
-
-            string? Crt = Directory.EnumerateDirectories(Architecture, "Microsoft.VC*.CRT").FirstOrDefault();
-            if (Crt is not null)
-            {
-                return Crt;
-            }
-        }
-
-        return null;
     }
 
     // A designer has no toolchain, so the project template ships without its C++ module and generators.

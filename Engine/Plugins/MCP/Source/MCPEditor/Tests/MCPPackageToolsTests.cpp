@@ -12,28 +12,6 @@ using namespace Lumina::MCP;
 
 namespace
 {
-    TEST(MCPPackageToolsTests, AppendSplitsErrorsFromWarnings)
-    {
-        FPackageSession Session;
-        Session.Append("1>main.cpp(10): error C2039: not a member");
-        Session.Append("1>main.cpp(20): warning C4100: unreferenced parameter");
-        Session.Append("Retry 1/3 failed, retrying");
-        Session.Append("note: nothing wrong here");
-
-        EXPECT_EQ(Session.Errors, 2);
-        EXPECT_EQ(Session.Warnings, 1);
-        EXPECT_EQ(Session.Lines.Num(), 4);
-    }
-
-    TEST(MCPPackageToolsTests, AppendWarnTaggedFailedLineCountsAsWarningOnly)
-    {
-        FPackageSession Session;
-        Session.Append("  [warn] failed to copy X");
-
-        EXPECT_EQ(Session.Errors, 0);
-        EXPECT_EQ(Session.Warnings, 1);
-    }
-
     class MCPPackageToolsLogTest : public ::testing::Test
     {
     protected:

@@ -14,6 +14,7 @@ namespace Lumina
 {
     class CPackage;
     class FEditorEngine;
+    class FPackageJob;
 
     namespace Global
     {
@@ -23,6 +24,9 @@ namespace Lumina
     class EDITOR_API FEditorEngine : public FEngine
     {
     public:
+        FEditorEngine();
+        ~FEditorEngine() override;
+
         bool Init() override;
         void Shutdown() override;
         void OnUpdateStage(const FUpdateContext& Context) override;
@@ -33,6 +37,8 @@ namespace Lumina
         // Built on first use, since the editor UI asks for it partway through engine init.
         FThumbnailManager& GetThumbnails();
         FParticleCompileScheduler& GetParticleCompiles() { return *ParticleCompiles; }
+
+        FPackageJob& GetPackageJob() { return *PackageJob; }
 
         FEditorService& GetService() { return Service; }
 
@@ -85,6 +91,7 @@ namespace Lumina
     private:
 
         void StopGeneratingProjectFiles();
+        void PruneDerivedData();
 
         FThread                 ProjectFilesWorker;
         Platform::FInstanceLock ProjectLock;
@@ -92,6 +99,7 @@ namespace Lumina
 
         TUniquePtr<FMaterialCompileScheduler> MaterialCompiles;
         TUniquePtr<FParticleCompileScheduler> ParticleCompiles;
+        TUniquePtr<FPackageJob>               PackageJob;
         FEditorService                        Service;
         TUniquePtr<FHeadlessToolHost>         HeadlessTools;
         FOnceFlag                             ThumbnailsOnce;

@@ -54,6 +54,7 @@ namespace Lumina
         static TSharedPtr<FTerrainStore> CreateFlat(int32 Resolution, float Height01);
         static TSharedPtr<FTerrainStore> CreateFromArrays(int32 Resolution, TSpan<const float> Heights, TSpan<const uint8> LayerWeights, int32 LayerCount);
         static TSharedPtr<FTerrainStore> Open(FStringView DiskPath);
+        static TSharedPtr<FTerrainStore> Open(Filesystem::FMappedFile Mapped, FStringView Path);
         // Streams rows into a file in one pass, so memory stays a few tile rows however large the map.
         static TSharedPtr<FTerrainStore> Import(FStringView DiskPath, int32 Resolution, const FRowSource& Rows);
         // Bilinear heights onto a new resolution, streamed to DiskPath, or kept in memory with nearest-sampled paint when it is empty.
@@ -149,6 +150,7 @@ namespace Lumina
         bool   WriteFile(FStringView Path);
         bool   AppendDirty();
         bool   MapFile(FStringView Path);
+        bool   AdoptFile(Filesystem::FMappedFile Mapped, FStringView Path);
         const FTileEntry* Directory() const;
         void   EncodeTile(const FTile& Tile, TVector<uint8>& OutHeights, TVector<uint8>& OutWeights) const;
 

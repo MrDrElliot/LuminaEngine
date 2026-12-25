@@ -26,6 +26,11 @@ namespace Lumina::VFS
         return Archive && Archive->ReadEntryRange(Path, Offset, Size, Result);
     }
 
+    Filesystem::FMappedFile FPakFileSystem::MapFile(FStringView Path) const
+    {
+        return Archive ? Archive->MapEntry(Path) : Filesystem::FMappedFile();
+    }
+
     bool FPakFileSystem::ReadFile(FString& OutString, FStringView Path)
     {
         TVector<uint8> Bytes;

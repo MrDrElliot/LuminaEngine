@@ -7,6 +7,7 @@
 #include "Platform/Filesystem/FileHelper.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include <chrono>
+#include <filesystem>
 #include <thread>
 
 using namespace Lumina;
@@ -51,6 +52,18 @@ namespace
 
         FString Root;
     };
+}
+
+TEST_F(FilesystemTest, TouchMakesAFileLookJustWritten)
+{
+    const FString Path = Under("Old.txt");
+    ASSERT_TRUE(WriteFile(Path, Bytes("old")));
+    const std::filesystem::path Native(*Path);
+    std::filesystem::last_write_time(Native, std::filesystem::file_time_type::clock::now() - std::chrono::hours(48));
+
+    EXPECT_TRUE(Touch(Path));
+    EXPECT_GT(std::filesystem::last_write_time(Native), std::filesystem::file_time_type::clock::now() - std::chrono::hours(1));
+    EXPECT_FALSE(Touch(Under("Missing.txt")));
 }
 
 TEST_F(FilesystemTest, WriteThenReadRoundTrips)

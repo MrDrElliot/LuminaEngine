@@ -4,7 +4,7 @@
 
 #include "AssetCooker.h"
 #include "ExecutableIconStamp.h"
-#include "Core/Engine/Engine.h"
+#include "PackageLog.h"
 #include "Core/Plugin/Plugin.h"
 #include "Core/Plugin/PluginManager.h"
 #include "Core/Windows/Window.h"
@@ -21,15 +21,6 @@ namespace Lumina
 {
     namespace
     {
-        void LogPackager(const TFunction<void(FStringView)>& LogFunc, FStringView Msg)
-        {
-            if (LogFunc)
-            {
-                LogFunc(Msg);
-            }
-            LOG_INFO("[Packager] {}", *FString(Msg.GetData(), Msg.Len()));
-        }
-
         FString FileNameOf(FStringView Path)
         {
             const int32 Slash = Path.FindLastOf("/\\");
@@ -41,61 +32,6 @@ namespace Lumina
         {
             Filesystem::MakeParentDirectoryTree(Dst);
             return Filesystem::Copy(Src, Dst, true);
-        }
-
-        // Mirror every non-.lasset /Game/ file under <OutDir>/Game/ for loose-files mode.
-        size_t CopyLooseScripts(const FString& OutDir, const TFunction<void(FStringView)>& LogFunc)
-        {
-            size_t Count = 0;
-
-            // Preserves the top-level dir name so loose files re-resolve under the same alias at runtime.
-            struct FLooseRoot { const char* Alias; const char* Top; };
-            const FLooseRoot Roots[] = { { "/Game", "Game" } };
-
-            for (const FLooseRoot& Root : Roots)
-            {
-                const FFixedString DstRoot = Paths::Combine(OutDir, Root.Top);
-                Filesystem::MakeDirectoryTree(DstRoot);
-
-                const FString Alias(Root.Alias);
-                const FString Prefix = Alias + "/";
-
-                VFS::RecursiveDirectoryIterator(FStringView(*Alias, Alias.Len()), [&](const VFS::FFileInfo& Info)
-                {
-                    if (Info.IsDirectory())
-                    {
-                        return;
-                    }
-
-                    FStringView Vp(*Info.VirtualPath, Info.VirtualPath.Len());
-                    if (EndsWithIgnoreCase(Vp, ".lasset") || IsDevelopmentOnlyGameFile(Vp, true))
-                    {
-                        return;
-                    }
-
-                    if (Vp.Len() <= Prefix.Len())
-                    {
-                        return;
-                    }
-                    FStringView Relative = Vp.Mid(Prefix.Len());
-
-                    TVector<uint8> Bytes;
-                    if (!VFS::ReadFile(Bytes, Info.VirtualPath))
-                    {
-                        return;
-                    }
-
-                    const FFixedString Dst = Paths::Combine(DstRoot, Relative);
-                    if (!Filesystem::WriteFile(Dst, TSpan<const uint8>(Bytes.GetData(), Bytes.Num())))
-                    {
-                        return;
-                    }
-
-                    ++Count;
-                    LogPackager(LogFunc, *Format("  + {}/{}", Root.Top, Relative));
-                });
-            }
-            return Count;
         }
 
         FStringView WithoutLibraryPrefix(const FPackagePlatformRules& Rules, FStringView FileName)
@@ -212,11 +148,12 @@ namespace Lumina
             return {};
         }
 
-        // Removes binaries an earlier package wrote, plus editor-only SDKs that never load in a game.
+        // Removes binaries an earlier package wrote, plus what only the editor and the Reflector load.
         bool IsUnusedByGameDll(const FPackagePlatformRules& Rules, FStringView FileName, FStringView ConfigSuffix)
         {
             const FStringView Unprefixed = WithoutLibraryPrefix(Rules, FileName);
-            if (Rules.IsLibrary(FileName) && (VFS::RemoveExtension(FileName) == FStringView("libclang") || VFS::RemoveExtension(Unprefixed) == FStringView("nvperf_grfx_host")))
+            if (Rules.IsLibrary(FileName) && (VFS::RemoveExtension(FileName) == FStringView("libclang")
+                || VFS::RemoveExtension(Unprefixed) == FStringView("ReflectorTestGenerator") || VFS::RemoveExtension(Unprefixed) == FStringView("nvperf_grfx_host")))
             {
                 return true;
             }
@@ -228,7 +165,7 @@ namespace Lumina
         }
 
         void RemoveStaleBinaries(const FPackagePlatformRules& Rules, FStringView DestDir, const THashSet<FString>& WrittenStems, FStringView ConfigSuffix,
-                                 const TFunction<void(FStringView)>& LogFunc)
+                                 FPackageLog& Log)
         {
             TVector<FString> Stale;
             Filesystem::IterateDirectory(DestDir, [&](const Filesystem::FDirectoryEntry& Entry)
@@ -249,7 +186,7 @@ namespace Lumina
             {
                 if (Filesystem::RemoveFile(FStringView(*Path, Path.Len())))
                 {
-                    LogPackager(LogFunc, *Format("  - removed stale {}", *FileNameOf(Path)));
+                    Log.Info(Format("  - removed stale {}", FileNameOf(Path)));
                 }
             }
         }
@@ -273,7 +210,7 @@ namespace Lumina
                                   FStringView ExecutableName,
                                   const THashSet<FString>* AllowedModules,
                                   THashSet<FString>& WrittenStems,
-                                  const TFunction<void(FStringView)>& LogFunc,
+                                  FPackageLog& Log,
                                   const FMonolithicCopy& Monolithic = {})
         {
             size_t Copied = 0;
@@ -340,7 +277,7 @@ namespace Lumina
                     && !AllowedModules->Contains(FString(Module.GetData(), Module.Len())))
                 {
                     ++Skipped;
-                    LogPackager(LogFunc, *Format("  (skipped {}, not an engine module)", FileName));
+                    Log.Info(Format("  (skipped {}, not an engine module)", FileName));
                     return;
                 }
 
@@ -352,7 +289,8 @@ namespace Lumina
                 }
 
                 // Only a monolithic exe is free of startup imports, so only there do third-party DLLs leave the exe's folder.
-                const bool bToPlugins = bDll && Monolithic.bEnabled && !Monolithic.PluginsDirectory.IsEmpty() && ModuleOfSuffixedBinary(Stem).IsEmpty();
+                const bool bToPlugins = bDll && Monolithic.bEnabled && !Monolithic.PluginsDirectory.IsEmpty() && ModuleOfSuffixedBinary(Stem).IsEmpty()
+                    && !Rules.IsCompilerRuntime(FileName);
                 const FString DstDir = bToPlugins ? Monolithic.PluginsDirectory : FString(DestDir.GetData(), DestDir.Len());
 
                 if (CopyFileTo(Entry.FullPath, Paths::Combine(DstDir, DstName)))
@@ -360,25 +298,24 @@ namespace Lumina
                     ++Copied;
                     const FStringView DstStem = VFS::RemoveExtension(FStringView(*DstName, DstName.Len()));
                     WrittenStems.Emplace(DstStem.GetData(), DstStem.Len());
-                    LogPackager(LogFunc, *Format("  + {} -> {}{}",
-                        FileName, bToPlugins ? "Plugins/" : "", *DstName));
+                    Log.Info(Format("  + {} -> {}{}",
+                        FileName, bToPlugins ? "Plugins/" : "", DstName));
                 }
                 else
                 {
-                    LogPackager(LogFunc, *Format("  [warn] failed to copy {}",
-                        FileName));
+                    Log.Error(Format("failed to copy {}, so the package is missing it", FileName));
                 }
             });
 
             if (Skipped > 0)
             {
-                LogPackager(LogFunc, *Format("  (skipped {} wrong-config / editor-only / stale files)", Skipped));
+                Log.Info(Format("  (skipped {} wrong-config / editor-only / stale files)", Skipped));
             }
             return Copied;
         }
 
         // The cook leaves no record when the project sets no icon or one it already warned about.
-        void StampProjectIcon(FStringView ExePath, FStringView IconRecordPath, const TFunction<void(FStringView)>& LogFunc)
+        void StampProjectIcon(FStringView ExePath, FStringView IconRecordPath, FPackageLog& Log)
         {
             if (!Filesystem::Exists(IconRecordPath))
             {
@@ -389,34 +326,14 @@ namespace Lumina
             FString Error;
             if (Windowing::LoadWindowIcon(IconRecordPath, Icon) && ExecutableIconStamp::Stamp(ExePath, Icon, Error))
             {
-                LogPackager(LogFunc, *Format("Stamped the project icon into {}", *FileNameOf(ExePath)));
+                Log.Info(Format("Stamped the project icon into {}", FileNameOf(ExePath)));
                 return;
             }
-            LogPackager(LogFunc, *Format("[warn] {} keeps the Lumina icon, since {}", *FileNameOf(ExePath), Error.IsEmpty() ? FString("the cooked icon is unreadable") : Error));
-        }
-
-        // Paks used to sit beside the exe, where the game would still mount them over the data folder's.
-        void RemoveOldPaks(FStringView OutDir, const TFunction<void(FStringView)>& LogFunc)
-        {
-            TVector<FString> Old;
-            Filesystem::IterateDirectory(OutDir, [&Old](const Filesystem::FDirectoryEntry& Entry)
-            {
-                if (!Entry.IsDirectory() && (Entry.GetExtension() == FStringView(".pak") || Entry.Name.EndsWith(".contents.txt")))
-                {
-                    Old.Emplace(Entry.FullPath.GetData(), Entry.FullPath.Len());
-                }
-            });
-            for (const FString& Path : Old)
-            {
-                if (Filesystem::RemoveFile(FStringView(*Path, Path.Len())))
-                {
-                    LogPackager(LogFunc, *Format("  - removed {} from the old layout", *FileNameOf(Path)));
-                }
-            }
+            Log.Warn(Format("{} keeps the Lumina icon, since {}", FileNameOf(ExePath), Error.IsEmpty() ? FString("the cooked icon is unreadable") : Error));
         }
 
         // The runtime, managed code and third-party DLLs are restaged into the data folder, so earlier copies would only shadow them.
-        void RemoveOldPayload(const FPackagePlatformRules& Rules, FStringView OutDir, FStringView DataDir, const TFunction<void(FStringView)>& LogFunc)
+        void RemoveOldPayload(const FPackagePlatformRules& Rules, FStringView OutDir, FStringView DataDir, FPackageLog& Log)
         {
             const FStringView OldDirectories[] = { "DotNet", "External" };
             for (const FStringView Directory : OldDirectories)
@@ -424,11 +341,11 @@ namespace Lumina
                 const FFixedString Path = Paths::Combine(OutDir, Directory);
                 if (Filesystem::Exists(Path) && Filesystem::RemoveTree(Path))
                 {
-                    LogPackager(LogFunc, *Format("  - removed {}/ from the old layout", *FString(Directory.GetData(), Directory.Len())));
+                    Log.Info(Format("  - removed {}/ from the old layout", FString(Directory.GetData(), Directory.Len())));
                 }
             }
 
-            const FStringView StagedDirectories[] = { "Managed", "Runtime", "Plugins", "Engine/Plugins" };
+            const FStringView StagedDirectories[] = { "Managed", "Runtime", "Plugins", "Engine/Plugins", "Game" };
             for (const FStringView Directory : StagedDirectories)
             {
                 const FFixedString Path = Paths::Combine(DataDir, Directory);
@@ -454,17 +371,17 @@ namespace Lumina
 
         // Descriptors go where the packaged game looks for engine plugins, and module binaries beside them unless the exe links them in.
         void StagePlugins(const FPackagePlatformRules& Rules, const TVector<FPackagedPlugin>& Plugins, FStringView DataDir, const FString& BinaryTail,
-                          bool bMonolithic, const TFunction<void(FStringView)>& LogFunc)
+                          bool bMonolithic, FPackageLog& Log)
         {
             for (const FPackagedPlugin& Plugin : Plugins)
             {
                 const FFixedString StagedDir = Paths::Combine(DataDir, "Engine/Plugins", Plugin.Name);
                 if (!CopyFileTo(Plugin.DescriptorPath, Paths::Combine(StagedDir, Plugin.Name + ".lplugin")))
                 {
-                    LogPackager(LogFunc, *Format("  [warn] failed to stage plugin {}, so the game runs without it", Plugin.Name));
+                    Log.Error(Format("failed to copy the descriptor of plugin {}, so the game would run without it", Plugin.Name));
                     continue;
                 }
-                LogPackager(LogFunc, *Format("  + plugin {}", Plugin.Name));
+                Log.Info(Format("  + plugin {}", Plugin.Name));
 
                 for (const FString& Module : Plugin.Modules)
                 {
@@ -477,11 +394,11 @@ namespace Lumina
                     const FFixedString Source = Paths::Combine(Rules.BinariesDirectory(Plugin.Directory), FileName);
                     if (Filesystem::Exists(Source) && CopyFileTo(Source, Paths::Combine(Rules.BinariesDirectory(StagedDir), FileName)))
                     {
-                        LogPackager(LogFunc, *Format("  + {} -> Engine/Plugins/{}", FileName, Plugin.Name));
+                        Log.Info(Format("  + {} -> Engine/Plugins/{}", FileName, Plugin.Name));
                     }
                     else
                     {
-                        LogPackager(LogFunc, *Format("  (plugin {} has no {}, so the game loads without that module)", Plugin.Name, FileName));
+                        Log.Error(Format("plugin {} has no {}, so the game would run without that module", Plugin.Name, FileName));
                     }
                 }
             }
@@ -502,10 +419,11 @@ namespace Lumina
                                FStringView DataDir,
                                bool bStageSymbols,
                                const TVector<DotNet::FPackagedScriptUnit>& Units,
-                               const TFunction<void(FStringView)>& LogFunc)
+                               FPackageLog& Log)
         {
             if (Units.IsEmpty())
             {
+                Log.Info("DotNet: left out, since the project has no C# scripts of its own.");
                 return;
             }
 
@@ -524,11 +442,11 @@ namespace Lumina
             }
             if (BootstrapCopied == std::size(BootstrapFiles))
             {
-                LogPackager(LogFunc, "DotNet: staged the managed bootstrap.");
+                Log.Info("DotNet: staged the managed bootstrap.");
             }
             else
             {
-                LogPackager(LogFunc, *Format("DotNet: [warn] managed bootstrap not found at {}; C# disabled in package.", *ManagedSrc));
+                Log.Error(Format("LuminaSharp is missing from {}, so the game's C# would not run", ManagedSrc));
             }
 
             // 2. The bundled .NET runtime for the target platform, which the host resolves as Runtime/<rid>.
@@ -540,13 +458,13 @@ namespace Lumina
             }
             if (Filesystem::Exists(RuntimeSrc))
             {
-                LogPackager(LogFunc, "DotNet: copying bundled .NET runtime (this can take a moment)...");
+                Log.Info("DotNet: copying bundled .NET runtime (this can take a moment)...");
                 const size_t N = CopyDirectoryRecursive(RuntimeSrc, Paths::Combine(DataDir, "Runtime", Rules.DotNetRuntimeRid));
-                LogPackager(LogFunc, *Format("DotNet: staged .NET runtime ({} file(s)).", N));
+                Log.Info(Format("DotNet: staged .NET runtime ({} file(s)).", N));
             }
             else
             {
-                LogPackager(LogFunc, *Format("DotNet: [warn] bundled runtime not found at {}; C# disabled in package.", *RuntimeSrc));
+                Log.Error(Format("the .NET runtime is missing from {}, so the game's C# would not run", RuntimeSrc));
             }
 
             // 3. Prebuilt script assemblies + the manifest the cooked loader reads, beside the bootstrap that loads them.
@@ -556,25 +474,17 @@ namespace Lumina
             size_t Staged = 0;
             for (const DotNet::FPackagedScriptUnit& Unit : Units)
             {
-                if (Unit.DllSourcePath.IsEmpty() || !Filesystem::Exists(Unit.DllSourcePath))
-                {
-                    continue; // unit had no .cs / failed to emit -> nothing to ship
-                }
                 const FString DllName = Unit.Name + ".dll";
-                if (!CopyFileTo(Unit.DllSourcePath, Paths::Combine(ScriptsDst, DllName)))
+                if (Unit.Assembly.IsEmpty() || !Filesystem::WriteFile(Paths::Combine(ScriptsDst, DllName), TSpan<const uint8>(Unit.Assembly.GetData(), Unit.Assembly.Num())))
                 {
-                    LogPackager(LogFunc, *Format("DotNet: [warn] failed to stage script DLL {}", *DllName));
+                    Log.Error(Format("the script assembly {} could not be written", DllName));
                     continue;
                 }
 
                 // Without these a script exception in a dev package reports no file or line.
-                if (bStageSymbols && Unit.DllSourcePath.EndsWith(".dll"))
+                if (bStageSymbols && !Unit.Symbols.IsEmpty())
                 {
-                    const FString PdbSrc = Unit.DllSourcePath.Mid(0, Unit.DllSourcePath.Len() - 4) + ".pdb";
-                    if (Filesystem::Exists(PdbSrc))
-                    {
-                        CopyFileTo(PdbSrc, Paths::Combine(ScriptsDst, Unit.Name + ".pdb"));
-                    }
+                    Filesystem::WriteFile(Paths::Combine(ScriptsDst, Unit.Name + ".pdb"), TSpan<const uint8>(Unit.Symbols.GetData(), Unit.Symbols.Num()));
                 }
 
                 // Flattened beside the unit DLLs so the cooked game resolves them without the NuGet cache.
@@ -582,13 +492,9 @@ namespace Lumina
                 for (const FString& Reference : Unit.References)
                 {
                     const FString FileName = FileNameOf(Reference);
-                    if (FileName.IsEmpty() || !Filesystem::Exists(Reference))
-                    {
-                        continue;
-                    }
                     if (!CopyFileTo(Reference, Paths::Combine(ScriptsDst, FileName)))
                     {
-                        LogPackager(LogFunc, *Format("DotNet: [warn] failed to stage script reference {}", *FileName));
+                        Log.Error(Format("{}, which {} references, could not be copied", Reference, Unit.Name));
                         continue;
                     }
                     StagedReferences.Add(FileName);
@@ -618,132 +524,197 @@ namespace Lumina
             {
                 const TSpan<const uint8> ManifestBytes(reinterpret_cast<const uint8*>(Manifest.GetData()), Manifest.Len());
                 Filesystem::WriteFile(Paths::Combine(ScriptsDst, "scripts.manifest.json"), ManifestBytes);
-                LogPackager(LogFunc, *Format("DotNet: staged {} prebuilt script assembly(ies) + manifest.", Staged));
-            }
-            else
-            {
-                LogPackager(LogFunc, "DotNet: no C# script assemblies to stage (project ships no scripts).");
+                Log.Info(Format("DotNet: staged {} prebuilt script assembly(ies) + manifest.", Staged));
             }
         }
     }
 
-    FPackageBuildResult FProjectPackager::BuildAndCopyOnly(
-        const FPackageBuildOptions& Options,
-        FStringView ProjectName,
-        FStringView PakPath,
-        const TFunction<void(FStringView)>& LogFunc,
-        const FThreadStop* Stop)
+    namespace
     {
-        FPackageBuildResult Result;
-        Result.OutputDirectory = Options.OutputDirectory;
-        Result.PakPath = FStringView(PakPath.GetData(), PakPath.Len());
+        bool RunBuildTool(const FString& Arguments, FPackageLog& Log, const FThreadStop& Stop)
+        {
+            const FString Script = Paths::GetBuildToolScript();
+            if (Script.IsEmpty())
+            {
+                Log.Error("this engine was installed without its build tool, so it cannot build a game");
+                return false;
+            }
 
-        const FString Config = Options.BuildConfiguration.IsEmpty() ? FString("Shipping") : Options.BuildConfiguration;
-        const FString EngineDir = FString(*Paths::GetEngineInstallDirectory());
+            Log.Info(Format("LuminaBuild {}", Arguments));
+            const int32 ExitCode = Platform::RunProcessAndWaitCapture(UTF8_TO_TCHAR(*Script), UTF8_TO_TCHAR(*Arguments), UTF8_TO_TCHAR(*Paths::GetEngineInstallDirectory()),
+                [&Log](FStringView Line)
+                {
+                    if (!Line.IsEmpty())
+                    {
+                        Log.Output(Line);
+                    }
+                }, 0, &Stop);
+            if (ExitCode != 0)
+            {
+                Log.Error(Format("LuminaBuild {} left with exit code {}", FStringView(Arguments).Left(FStringView(Arguments).Find(' ')), ExitCode));
+            }
+            return ExitCode == 0;
+        }
 
-        // Naming the project is what puts the game module in the build, with the engine as a dependency.
-        const FString ProjectDir = Options.ProjectDirectory;
-        const FString BuildTool  = EngineDir + "/LuminaBuild.bat";
+        // The game's errors and last words, which say more about a failed start than its exit code.
+        void ReportFailedStart(FStringView Path, FPackageLog& Log)
+        {
+            constexpr int32 kLastLines = 25;
+            FString Text;
+            if (!Filesystem::ReadFile(Text, Path))
+            {
+                Log.Info(Format("The game wrote no log at {}.", Path));
+                return;
+            }
 
+            TVector<FStringView> Lines;
+            for (FStringView Rest = Text; !Rest.IsEmpty();)
+            {
+                const int32 End = Rest.Find('\n');
+                Lines.Add(End == Constants::kIndexNone ? Rest : Rest.Left(End));
+                Rest = End == Constants::kIndexNone ? FStringView() : Rest.Mid(End + 1);
+            }
+            for (int32 i = 0; i < Lines.Num(); ++i)
+            {
+                if (i >= Lines.Num() - kLastLines || FPackageLog::Classify(Lines[i]) == EPackageLineKind::Error)
+                {
+                    Log.Output(Lines[i].EndsWith("\r") ? Lines[i].LeftChop(1) : Lines[i]);
+                }
+            }
+        }
+    }
+
+    bool FProjectPackager::Build(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop)
+    {
+        // A project without C++ of its own has no target, so it runs on the engine's, built into the project's folder either way.
+        const bool bHasTarget = Paths::Exists(Paths::Combine(Options.ProjectDirectory, "Source", Format("{}.Target.cs", ProjectName)));
+        return RunBuildTool(Format("Build {} -TargetType={} -Configuration={} -Platform={} -Project=\"{}\"", bHasTarget ? ProjectName : "Lumina", Options.bServer ? "Server" : "Game",
+            Options.BuildConfiguration, FPackagePlatformRules::For(Options.Platform).Name, Options.ProjectDirectory), Log, Stop);
+    }
+
+    bool FProjectPackager::Stage(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop)
+    {
+        const FString& Config = Options.BuildConfiguration;
+        const FString& ProjectDir = Options.ProjectDirectory;
         const FString Tail = BinaryTail(Config, Options.bServer);
         const FString PackageName = GetPackageName(ProjectName, Options.bServer);
         const FPackagePlatformRules Rules = FPackagePlatformRules::For(Options.Platform);
 
-        FString Args = FString(ProjectName.GetData(), ProjectName.Len());
-        Args += Options.bServer ? " -TargetType=Server" : " -TargetType=Game";
-        Args += " -Configuration=" + Config;
-        Args += " -Platform=";
-        Args.Append(Rules.Name.GetData(), Rules.Name.Len());
-
-        if (!ProjectDir.IsEmpty())
-        {
-            Args += " -Project=\"" + ProjectDir + "\"";
-        }
-
-        LogPackager(LogFunc, *Format("Building with LuminaBuildTool: Build {}", *Args));
-
-        Args = FString("Build ") + Args;
-
-        const int ExitCode = Platform::RunProcessAndWaitCapture(
-            UTF8_TO_TCHAR(*BuildTool), UTF8_TO_TCHAR(*Args), UTF8_TO_TCHAR(*EngineDir),
-            [&LogFunc](FStringView Line)
-            {
-                if (!Line.IsEmpty())
-                {
-                    FString Prefixed = FString("  | ");
-                    Prefixed.Append(Line.GetData(), Line.Len());
-                    LogPackager(LogFunc, Prefixed);
-                }
-            },
-            0, Stop);
-
-        if (ExitCode != 0)
-        {
-            Result.ErrorMessage = Format("Build failed (exit code {}). See log above for the build error. Cooked PAK is still at {}.",
-                ExitCode, PakPath);
-            return Result;
-        }
-
         const FFixedString BinariesDir = Rules.BinariesDirectory(Paths::GetEngineInstallDirectory());
         const FString& DestDir    = Options.OutputDirectory;
 
-        LogPackager(LogFunc, *Format("Copying {} binaries from {}",
-            *Config, *BinariesDir));
+        Log.Info(Format("Copying {} binaries from {}",
+            Config, BinariesDir));
 
         const THashSet<FString> EngineModules = CollectEngineModuleNames(Paths::GetEngineInstallDirectory());
-        const FFixedString ProjectBinaries = ProjectDir.IsEmpty() ? FFixedString() : Rules.BinariesDirectory(FStringView(*ProjectDir, ProjectDir.Len()));
+        const FFixedString ProjectBinaries = Rules.BinariesDirectory(ProjectDir);
 
         // Shipping links the game into the engine application, which the build leaves in the project's Binaries.
         FMonolithicCopy Monolithic;
-        Monolithic.bEnabled = Config == "Shipping" && !ProjectDir.IsEmpty();
+        Monolithic.bEnabled = Config == "Shipping";
         Monolithic.LinkedModules = &EngineModules;
 
         FMonolithicCopy EngineCopy = Monolithic;
         EngineCopy.bCopyExecutable = !Monolithic.bEnabled;
 
-        const FString DataDir = GetDataDirectory(FStringView(*DestDir, DestDir.Len()), FStringView(*PackageName, PackageName.Len()));
+        const FString DataDir = GetDataDirectory(DestDir, PackageName);
         if (Rules.bThirdPartyToDataPlugins)
         {
             Monolithic.PluginsDirectory = FString(*Paths::Combine(DataDir, "Plugins"));
             EngineCopy.PluginsDirectory = Monolithic.PluginsDirectory;
         }
 
-        // Staged fresh each build, and an older package kept its DLLs, runtime and managed code beside the exe.
-        RemoveOldPayload(Rules, DestDir, DataDir, LogFunc);
+        // Staged fresh each build, and an older package kept its paks, DLLs, runtime and managed code beside the exe.
+        RemoveStalePaks(DestDir, PackageName, {}, Log);
+        RemoveOldPayload(Rules, DestDir, DataDir, Log);
 
         THashSet<FString> WrittenStems;
         const FStringView ExecutableName(*PackageName, PackageName.Len());
-        size_t Copied = CopyRuntimePayload(Rules, BinariesDir, DestDir, Tail, ProjectName, ExecutableName, &EngineModules, WrittenStems, LogFunc, EngineCopy);
+        size_t Copied = CopyRuntimePayload(Rules, BinariesDir, DestDir, Tail, ProjectName, ExecutableName, &EngineModules, WrittenStems, Log, EngineCopy);
 
         // Project modules link into the project tree, while engine binaries stay shared where they are.
-        if (!ProjectBinaries.IsEmpty() && Filesystem::Exists(ProjectBinaries))
+        if (Filesystem::Exists(ProjectBinaries))
         {
-            LogPackager(LogFunc, *Format("Copying project binaries from {}",
-                *ProjectBinaries));
+            Log.Info(Format("Copying project binaries from {}",
+                ProjectBinaries));
 
-            Copied += CopyRuntimePayload(Rules, ProjectBinaries, DestDir, Tail, ProjectName, ExecutableName, nullptr, WrittenStems, LogFunc, Monolithic);
+            Copied += CopyRuntimePayload(Rules, ProjectBinaries, DestDir, Tail, ProjectName, ExecutableName, nullptr, WrittenStems, Log, Monolithic);
         }
 
         if (Copied == 0)
         {
-            Result.ErrorMessage = "The build succeeded but no matching binaries were found to copy. Check the build output.";
-            return Result;
+            Log.Error("the build left no binaries to copy");
+            return false;
         }
-        LogPackager(LogFunc, *Format("Copied {} runtime files.", Copied));
-        RemoveStaleBinaries(Rules, DestDir, WrittenStems, FStringView(*Tail, Tail.Len()), LogFunc);
-        StagePlugins(Rules, Options.Plugins, DataDir, Tail, Monolithic.bEnabled, LogFunc);
+        Log.Info(Format("Copied {} runtime files.", Copied));
+        RemoveStaleBinaries(Rules, DestDir, WrittenStems, FStringView(*Tail, Tail.Len()), Log);
+        StagePlugins(Rules, Options.Plugins, DataDir, Tail, Monolithic.bEnabled, Log);
 
-        if (Options.Platform == EPackagePlatform::Windows64 && !ProjectDir.IsEmpty())
+        const FString Executable = GetExecutablePath(Options, PackageName);
+        if (!Filesystem::Exists(Executable))
         {
-            const FString IconRecord = GetCookRecordPath(FStringView(*ProjectDir, ProjectDir.Len()), PakPath, ProjectIconRecordSuffix);
-            StampProjectIcon(Paths::Combine(DestDir, Rules.ExecutableFileName(ExecutableName)), FStringView(*IconRecord, IconRecord.Len()), LogFunc);
+            Log.Error(Format("the build left no executable to copy to {}", Executable));
+        }
+        if (Options.Platform == EPackagePlatform::Windows64)
+        {
+            StampProjectIcon(Executable, GetCookRecordPath(ProjectDir, GetPakPath(DestDir, PackageName), ProjectIconRecordSuffix), Log);
+
+            // Windows does not come with it, and the game cannot start on a computer without it.
+            RunBuildTool(Format("StageRuntime -Output=\"{}\"", DestDir), Log, Stop);
         }
 
         // Lets the cooked game boot CoreCLR and load its scripts without the editor or dev tree.
-        CopyDotNetPayload(Rules, Paths::GetEngineInstallDirectory(), BinariesDir, DataDir, !(Config == "Shipping"), Options.ScriptUnits, LogFunc);
+        CopyDotNetPayload(Rules, Paths::GetEngineInstallDirectory(), BinariesDir, DataDir, Config != "Shipping", Options.ScriptUnits, Log);
+        return !Log.HasErrors();
+    }
 
-        Result.bSuccess = true;
-        return Result;
+    bool FProjectPackager::CheckStart(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop)
+    {
+        #if defined(LE_PLATFORM_WINDOWS)
+        constexpr EPackagePlatform Host = EPackagePlatform::Windows64;
+        #else
+        constexpr EPackagePlatform Host = EPackagePlatform::Linux64;
+        #endif
+        if (Options.Platform != Host)
+        {
+            Log.Info(Format("Skipped the start check, since this computer cannot run a {} game.", FPackagePlatformRules::For(Options.Platform).Name));
+            return true;
+        }
+
+        constexpr uint32 kTimeoutMinutes = 5;
+        const FString PackageName = GetPackageName(ProjectName, Options.bServer);
+        const FString LogDirectory = GetDataDirectory(Options.OutputDirectory, PackageName) + "/Logs";
+        const FString LogPath = LogDirectory + "/StartCheck.log";
+
+        // Its own folder, so the check neither reads nor writes the settings and saves of whoever is packaging.
+        const FString UserDirectory = Options.ProjectDirectory + "/Saved/Cook/StartCheck";
+        Filesystem::RemoveTree(UserDirectory);
+        Filesystem::MakeDirectoryTree(UserDirectory);
+
+        Log.Info("Starting the packaged game to check that it loads its startup map...");
+        const FString Arguments = Format("-packagecheck -unattended -logfile=StartCheck.log -userdir=\"{}\"", UserDirectory);
+        const int32 ExitCode = Platform::RunProcessAndWaitCapture(UTF8_TO_TCHAR(*GetExecutablePath(Options, PackageName)), UTF8_TO_TCHAR(*Arguments),
+            UTF8_TO_TCHAR(*Options.OutputDirectory), [](FStringView) {}, kTimeoutMinutes * 60 * 1000, &Stop);
+
+        if (ExitCode == 0)
+        {
+            Log.Info("The packaged game started and loaded its startup map.");
+        }
+        else
+        {
+            ReportFailedStart(LogPath, Log);
+            Log.Error(ExitCode == Platform::ProcessTimedOutExitCode
+                ? Format("the packaged game had not loaded its startup map after {} minutes", kTimeoutMinutes)
+                : Format("the packaged game did not load its startup map and left with exit code {}", ExitCode));
+        }
+
+        Filesystem::RemoveTree(UserDirectory);
+        Filesystem::RemoveFile(LogPath);
+        if (Filesystem::IsDirectoryEmpty(LogDirectory))
+        {
+            Filesystem::DeleteDirectory(LogDirectory);
+        }
+        return ExitCode == 0;
     }
 
     FPackagePlatformRules FPackagePlatformRules::For(EPackagePlatform Platform)
@@ -798,6 +769,11 @@ namespace Lumina
         return VFS::RemoveExtension(WithoutLibraryPrefix(*this, FileName));
     }
 
+    bool FPackagePlatformRules::IsCompilerRuntime(FStringView FileName) const
+    {
+        return IsLibrary(FileName) && Algo::AnyOf(std::initializer_list<FStringView>{ "msvcp140", "vcruntime140", "concrt140" }, [FileName](FStringView Name) { return EqualsIgnoreCase(FileName.Left(Name.Len()), Name); });
+    }
+
     bool FPackagePlatformRules::IsSkippedBinary(FStringView FileName, FStringView BinaryTail) const
     {
         const FStringView Stem = ModuleStem(FileName);
@@ -817,27 +793,28 @@ namespace Lumina
         return Name;
     }
 
-    FString FProjectPackager::GetDataDirectory(FStringView OutputDirectory, FStringView ProjectName)
+    FString FProjectPackager::GetDataDirectory(FStringView OutputDirectory, FStringView PackageName)
     {
-        FString Directory(OutputDirectory.GetData(), OutputDirectory.Len());
-        Directory += "/";
-        Directory.Append(ProjectName.GetData(), ProjectName.Len());
-        Directory += "_Data";
-        return Directory;
+        return Format("{}/{}_Data", OutputDirectory, PackageName);
     }
 
-    FString FProjectPackager::GetPakPath(FStringView OutputDirectory, FStringView ProjectName)
+    FString FProjectPackager::GetPakPath(FStringView OutputDirectory, FStringView PackageName)
     {
-        FString Path = GetDataDirectory(OutputDirectory, ProjectName);
-        Path += "/";
-        Path.Append(ProjectName.GetData(), ProjectName.Len());
-        Path += ".pak";
-        return Path;
+        return Format("{}/{}.pak", GetDataDirectory(OutputDirectory, PackageName), PackageName);
     }
 
-    void FProjectPackager::GatherMainThreadInputs(FPackageBuildOptions& Options)
+    FString FProjectPackager::GetExecutablePath(const FPackageBuildOptions& Options, FStringView PackageName)
     {
-        DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits);
+        return FString(*Paths::Combine(Options.OutputDirectory, FPackagePlatformRules::For(Options.Platform).ExecutableFileName(PackageName)));
+    }
+
+    bool FProjectPackager::GatherMainThreadInputs(FPackageBuildOptions& Options, FPackageLog& Log)
+    {
+        if (!DotNet::GatherScriptUnitsForPackaging(Options.ScriptUnits))
+        {
+            Log.Error("the project's C# scripts do not compile, so fix the errors in the editor's log first");
+            return false;
+        }
 
         const FStringView SystemName = FPackagePlatformRules::For(Options.Platform).SystemName;
         const auto Supports = [SystemName](const TVector<FString>& Platforms)
@@ -868,93 +845,6 @@ namespace Lumina
                 }
             }
         }
-    }
-
-    size_t FProjectPackager::ExtractLooseScripts(const FString& OutDir, const TFunction<void(FStringView)>& LogFunc)
-    {
-        return CopyLooseScripts(OutDir, LogFunc);
-    }
-
-    FPackageBuildResult FProjectPackager::Package(const FPackageBuildOptions& Options, const TFunction<void(FStringView)>& LogFunc)
-    {
-        FPackageBuildResult Result;
-
-        if (Global::GEngine == nullptr || Global::GEngine->GetProjectName().IsEmpty())
-        {
-            Result.ErrorMessage = "No project loaded.";
-            return Result;
-        }
-
-        const FString ProjectName(Global::GEngine->GetProjectName().GetData(), Global::GEngine->GetProjectName().Len());
-        const FString PackageName = GetPackageName(FStringView(*ProjectName, ProjectName.Len()), Options.bServer);
-
-        FString OutDir = Options.OutputDirectory;
-        if (OutDir.IsEmpty())
-        {
-            OutDir = FString(Global::GEngine->GetProjectPath().GetData(), Global::GEngine->GetProjectPath().Len()) + "/Build/" + PackageName;
-        }
-
-        if (!Filesystem::MakeDirectoryTree(OutDir))
-        {
-            Result.ErrorMessage = FString("Failed to create output directory: ") + OutDir;
-            return Result;
-        }
-        Result.OutputDirectory = OutDir;
-
-        LogPackager(LogFunc, *Format("Output directory: {}", *OutDir));
-
-        const FString PakPath = GetPakPath(FStringView(*OutDir, OutDir.Len()), FStringView(*PackageName, PackageName.Len()));
-        RemoveOldPaks(OutDir, LogFunc);
-        LogPackager(LogFunc, *Format("Cooking PAK: {}", *PakPath));
-
-        FCookOptions CookOpts;
-        CookOpts.bExtractScriptsAsLooseFiles = Options.bExtractScriptsAsLooseFiles;
-        CookOpts.ExtraFiles                  = Options.ExtraFiles;
-        CookOpts.ExtraDirectories            = Options.ExtraDirectories;
-
-        const FCookResult Cook = FAssetCooker::Cook(PakPath, CookOpts, LogFunc);
-        if (!Cook.bSuccess)
-        {
-            Result.ErrorMessage = FString("Cook failed: ") + Cook.ErrorMessage;
-            return Result;
-        }
-        
-        Result.PakPath = PakPath;
-        LogPackager(LogFunc, *Format("Cook OK: {} assets, {} extras, {} bytes", Cook.NumAssetsCooked, Cook.NumExtraFiles, Cook.TotalBytes));
-
-        if (Options.bExtractScriptsAsLooseFiles)
-        {
-            LogPackager(LogFunc, "Extracting loose /Game files...");
-            const size_t Extracted = CopyLooseScripts(GetDataDirectory(FStringView(*OutDir, OutDir.Len()), FStringView(*PackageName, PackageName.Len())), LogFunc);
-            LogPackager(LogFunc, *Format("Extracted {} loose script files.", Extracted));
-        }
-
-        if (Options.bBuildExecutable)
-        {
-            FPackageBuildOptions LocalOpts = Options;
-            LocalOpts.OutputDirectory = OutDir;
-
-            // Resolved here, on the main thread, so the build stage never has to reach for GEngine.
-            if (LocalOpts.ProjectDirectory.IsEmpty())
-            {
-                LocalOpts.ProjectDirectory =
-                    FString(Global::GEngine->GetProjectPath().GetData(), Global::GEngine->GetProjectPath().Len());
-            }
-            GatherMainThreadInputs(LocalOpts);
-            const FPackageBuildResult Sub = BuildAndCopyOnly(LocalOpts, ProjectName, PakPath, LogFunc);
-            if (!Sub.bSuccess)
-            {
-                Result.ErrorMessage = Sub.ErrorMessage;
-                return Result;
-            }
-        }
-        else
-        {
-            LogPackager(LogFunc, "Skipped executable build (cook only).");
-        }
-
-        Result.bSuccess = true;
-        LogPackager(LogFunc, "Package complete.");
-        return Result;
+        return true;
     }
 }

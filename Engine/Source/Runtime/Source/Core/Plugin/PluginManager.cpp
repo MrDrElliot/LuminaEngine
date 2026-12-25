@@ -1,6 +1,7 @@
 ﻿#include "RuntimePCH.h"
 #include "PluginManager.h"
 #include "Plugin.h"
+#include "Containers/StringFormat.h"
 #include "PluginDescriptor.h"
 #include "MountRoots.h"
 
@@ -106,7 +107,7 @@ namespace Lumina
             FString Error;
             if (!FPluginDescriptor::LoadFromFile(DescriptorPath, Parsed, Error))
             {
-                LOG_WARN("[PluginManager] Skipping plugin at {}: {}", DescriptorPath, Error);
+                ReportLoadFailure(Entry.Name, Format("{} is not valid ({})", DescriptorPath, Error));
                 return;
             }
             Parsed.bIsEnginePlugin = bIsEngine;
@@ -148,7 +149,10 @@ namespace Lumina
             FPlugin* Plugin = FindPlugin(Override.Name);
             if (!Plugin)
             {
-                LOG_WARN("[PluginManager] .lproject lists plugin '{}' but no descriptor was found", Override.Name);
+                if (Override.bEnabled)
+                {
+                    ReportLoadFailure(Override.Name, "the project turns it on, but no plugin of that name was found");
+                }
                 continue;
             }
             if (Plugin->IsEnabled() != Override.bEnabled)
@@ -230,26 +234,43 @@ namespace Lumina
 
     TVector<FPlugin*> FPluginManager::BuildLoadOrder()
     {
-        // Iterates OwnedPlugins in insertion order rather than the lookup, so the order is reproducible.
-        TVector<FPlugin*> Enabled;
-        Enabled.Reserve(OwnedPlugins.Num());
-        THashSet<FPlugin*> Loadable;
-        for (auto& Owned : OwnedPlugins)
+        // From the owning vector rather than the lookup, so the order is reproducible.
+        TVector<FPlugin*> Wanted;
+        for (const TUniquePtr<FPlugin>& Owned : OwnedPlugins)
         {
-            FPlugin* P = Owned.get();
-            if (P->IsEnabled() && IsPluginApplicable(P->GetDescriptor()))
+            if (Owned->IsEnabled() && IsPluginApplicable(Owned->GetDescriptor()))
             {
-                Enabled.Add(P);
-                Loadable.Add(P);
+                Wanted.Add(Owned.get());
             }
         }
 
-        // The dependency that is loading, at the version asked for, or null; so a skipped plugin also fails its dependents.
-        const auto Resolve = [this, &Loadable](const FPluginDependency& Dep) -> FPlugin*
+        TVector<FPluginLoadFailure> Failures;
+        TVector<FPlugin*> Order = OrderPluginsForLoad(Wanted, Failures);
+        for (FPluginLoadFailure& Failure : Failures)
         {
-            FPlugin* DepPlugin = FindPlugin(Dep.Name);
-            return DepPlugin != nullptr && Loadable.Contains(DepPlugin) && DepPlugin->GetDescriptor().Version >= Dep.Version
-                ? DepPlugin : nullptr;
+            ReportLoadFailure(Failure.Plugin, Move(Failure.Reason));
+        }
+        return Order;
+    }
+
+    TVector<FPlugin*> OrderPluginsForLoad(const TVector<FPlugin*>& Plugins, TVector<FPluginLoadFailure>& OutFailures)
+    {
+        TVector<FPlugin*> Enabled = Plugins;
+        THashMap<FName, FPlugin*> Loading;
+        for (FPlugin* P : Enabled)
+        {
+            Loading.Add(FName(P->GetName()), P);
+        }
+
+        const auto Find = [&Loading](const FPluginDependency& Dep) -> FPlugin*
+        {
+            FPlugin* const* Found = Loading.Find(FName(Dep.Name));
+            return Found != nullptr ? *Found : nullptr;
+        };
+        const auto Resolve = [&Find](const FPluginDependency& Dep) -> FPlugin*
+        {
+            FPlugin* Found = Find(Dep);
+            return Found != nullptr && Found->GetDescriptor().Version >= Dep.Version ? Found : nullptr;
         };
 
         // Repeated until stable, so skipping one plugin also skips whatever required it; LuminaBuildTool prunes the same way.
@@ -258,28 +279,19 @@ namespace Lumina
             bChanged = false;
             Enabled.RemoveAll([&](FPlugin* P)
             {
-                for (const FPluginDependency& Dep : P->GetDescriptor().Dependencies)
+                const FPluginDependency* Unmet = P->GetDescriptor().Dependencies.FindByPredicate(
+                    [&](const FPluginDependency& Dep) { return !Dep.bOptional && Resolve(Dep) == nullptr; });
+                if (Unmet == nullptr)
                 {
-                    if (Dep.bOptional || Resolve(Dep) != nullptr)
-                    {
-                        continue;
-                    }
-                    FPlugin* Found = FindPlugin(Dep.Name);
-                    if (Found != nullptr && Loadable.Contains(Found))
-                    {
-                        LOG_WARN("[PluginManager] Plugin '{}' requires '{}' version {} but found version {}; skipping",
-                            P->GetName(), Dep.Name, Dep.Version, Found->GetDescriptor().Version);
-                    }
-                    else
-                    {
-                        LOG_WARN("[PluginManager] Plugin '{}' requires '{}' which is missing, disabled or not loading; skipping",
-                            P->GetName(), Dep.Name);
-                    }
-                    Loadable.Remove(P);
-                    bChanged = true;
-                    return true;
+                    return false;
                 }
-                return false;
+                const FPlugin* TooOld = Find(*Unmet);
+                OutFailures.Add(FPluginLoadFailure{ FString(P->GetName()), TooOld != nullptr
+                    ? Format("it needs version {} of {} and found version {}", Unmet->Version, Unmet->Name, TooOld->GetDescriptor().Version)
+                    : Format("it needs {}, which is missing, disabled or not loading", Unmet->Name) });
+                Loading.Remove(FName(P->GetName()));
+                bChanged = true;
+                return true;
             });
         }
 
@@ -334,7 +346,7 @@ namespace Lumina
 
         if (Result.Num() != Enabled.Num())
         {
-            // On a cycle, leftovers are emitted in OwnedPlugins order and each is logged.
+            // On a cycle, the leftovers keep the order they came in.
             THashSet<FPlugin*> Emitted;
             Emitted.Reserve(Result.Num());
             for (FPlugin* Q : Result) Emitted.Add(Q);
@@ -409,8 +421,7 @@ namespace Lumina
             IModuleInterface* StaticIface = FModuleManager::Get().LoadModule(Module.Name);
             if (!StaticIface)
             {
-                LOG_WARN("[PluginManager] Plugin '{}' static module '{}' factory returned null",
-                    Plugin.GetName(), Module.Name);
+                ReportLoadFailure(Plugin.GetName(), Format("its module {} did not start", Module.Name));
                 return false;
             }
 
@@ -429,16 +440,14 @@ namespace Lumina
         FString DLLPath = Plugin.ResolveModuleBinaryPath(Module.Name);
         if (!Paths::Exists(DLLPath))
         {
-            LOG_WARN("[PluginManager] Plugin '{}' module '{}' DLL missing at {}; skipping",
-                Plugin.GetName(), Module.Name, DLLPath);
+            ReportLoadFailure(Plugin.GetName(), Format("its module {} has not been built, since {} does not exist", Module.Name, DLLPath));
             return false;
         }
 
         IModuleInterface* Interface = FModuleManager::Get().LoadModule(DLLPath);
         if (!Interface)
         {
-            LOG_WARN("[PluginManager] Failed to load plugin '{}' module '{}' at {}",
-                Plugin.GetName(), Module.Name, DLLPath);
+            ReportLoadFailure(Plugin.GetName(), Format("its module {} could not be loaded, since {}", Module.Name, FModuleManager::Get().GetLastLoadError()));
             return false;
         }
 
@@ -495,25 +504,32 @@ namespace Lumina
         }
     }
 
-    void FPluginManager::ShutdownAllPlugins()
+    void FPluginManager::ForgetLoadedModules()
     {
-        // Walks back to front so dependents shut down before the plugins they depend on.
-        for (auto It = CachedLoadOrder.rbegin(); It != CachedLoadOrder.rend(); ++It)
+        for (const TUniquePtr<FPlugin>& Plugin : OwnedPlugins)
         {
-            FPlugin* Plugin = *It;
-            auto& Loaded = Plugin->GetLoadedModules();
-            for (auto MIt = Loaded.rbegin(); MIt != Loaded.rend(); ++MIt)
-            {
-                if (MIt->bStartupCalled)
-                {
-                    FModuleManager::Get().UnloadModule(FStringView(*MIt->Descriptor.Name, MIt->Descriptor.Name.Len()));
-                }
-                MIt->ModuleInterface = nullptr;
-            }
-            Loaded.Reset();
+            Plugin->GetLoadedModules().Reset();
         }
         CachedLoadOrder.Reset();
         bLoadOrderDirty = true;
+    }
+
+    void FPluginManager::ReportLoadFailure(FStringView Plugin, FString Reason)
+    {
+        // The order is worked out again once the project's plugins are known, which finds the same failures.
+        if (Algo::AnyOf(LoadFailures, [&](const FPluginLoadFailure& Known) { return Known.Plugin == Plugin && Known.Reason == Reason; }))
+        {
+            return;
+        }
+        LOG_ERROR("[PluginManager] Plugin '{}' is not fully loaded: {}.", Plugin, Reason);
+        LoadFailures.Add(FPluginLoadFailure{ FString(Plugin), Move(Reason) });
+    }
+
+    TVector<FPluginLoadFailure> FPluginManager::TakeLoadFailures()
+    {
+        TVector<FPluginLoadFailure> Taken = Move(LoadFailures);
+        LoadFailures.Reset();
+        return Taken;
     }
 
     FPlugin* FPluginManager::FindPlugin(FStringView Name)

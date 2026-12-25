@@ -1,12 +1,12 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Containers/Function.h"
 #include "Containers/String.h"
 
 namespace Lumina
 {
     class FAssetRegistry;
+    class FPackageLog;
 
     // Finds asset paths and content folders named in string literals of C# scripts and the JSON they read, since scripts load by path and nothing imports those assets.
     class EDITOR_API FCSharpAssetScan
@@ -25,7 +25,7 @@ namespace Lumina
         };
 
         static FResult ScanRoots(const TVector<FString>& VirtualRoots, const FAssetRegistry& Registry,
-                                 const TFunction<void(FStringView)>& LogFunc = {});
+                                 FPackageLog& Log);
 
         // Every string literal starting with a slash, with comments skipped and an interpolated literal cut back to the folder holding its first hole.
         static TVector<FString> ExtractCandidates(FStringView Contents);

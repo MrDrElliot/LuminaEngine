@@ -405,6 +405,7 @@ namespace Lumina::Filesystem
         , Length(Other.Length)
         , Mapping(Other.Mapping)
         , File(Other.File)
+        , SectionOf(Move(Other.SectionOf))
     {
         Other.Base    = nullptr;
         Other.Length  = 0;
@@ -421,6 +422,7 @@ namespace Lumina::Filesystem
             Length  = Other.Length;
             Mapping = Other.Mapping;
             File    = Other.File;
+            SectionOf = Move(Other.SectionOf);
 
             Other.Base    = nullptr;
             Other.Length  = 0;
@@ -432,11 +434,12 @@ namespace Lumina::Filesystem
 
     void FMappedFile::Close()
     {
-        if (Base != nullptr)
+        if (Base != nullptr && SectionOf == nullptr)
         {
             ::munmap(const_cast<uint8*>(Base), static_cast<size_t>(Length));
-            Base = nullptr;
         }
+        Base = nullptr;
+        SectionOf.reset();
 
         Mapping = kInvalidHandle;
         File    = kInvalidHandle;
@@ -719,6 +722,25 @@ namespace Lumina::Filesystem
         const mode_t Updated   = bReadOnly ? (Info.st_mode & ~WriteBits) : (Info.st_mode | S_IWUSR);
 
         if (::chmod(Native.Get(), Updated) != 0)
+        {
+            RecordLastError();
+            return false;
+        }
+
+        RecordSuccess();
+        return true;
+    }
+
+    bool Touch(FStringView Path)
+    {
+        const FNativePath Native(Path);
+        if (!Native.IsValid())
+        {
+            GLastResult = EResult::InvalidPath;
+            return false;
+        }
+
+        if (::utimensat(AT_FDCWD, Native.Get(), nullptr, 0) != 0)
         {
             RecordLastError();
             return false;

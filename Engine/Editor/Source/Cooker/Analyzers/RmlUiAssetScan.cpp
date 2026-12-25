@@ -1,4 +1,6 @@
 #include "RmlUiAssetScan.h"
+#include "Containers/StringFormat.h"
+#include "Cooker/PackageLog.h"
 
 #include "Assets/AssetRegistry/AssetData.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
@@ -201,7 +203,7 @@ namespace Lumina
     FRmlUiAssetScan::FResult FRmlUiAssetScan::ScanRoots(
         const TVector<FString>& VirtualRoots,
         const FAssetRegistry& Registry,
-        const TFunction<void(FStringView)>& LogFunc)
+        FPackageLog& Log)
     {
         FResult Result;
         THashSet<FString> UniqueAssets;
@@ -273,15 +275,7 @@ namespace Lumina
                     }
                 }
 
-                if (LogFunc)
-                {
-                    FString Msg("  [rml-ref] ");
-                    Msg += Candidate;
-                    Msg += "  (from ";
-                    Msg.Append(Vp.GetData(), Vp.Len());
-                    Msg += ")";
-                    LogFunc(FStringView(*Msg, Msg.Len()));
-                }
+                Log.Info(Format("  [rml-ref] {}  (from {})", Candidate, Vp));
                 UniqueAssets.Add(Candidate);
                 Result.AssetPaths.Emplace(Move(Candidate));
                 ++Result.ResolvedRefs;

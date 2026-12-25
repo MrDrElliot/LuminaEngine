@@ -25,12 +25,9 @@ namespace Lumina
                 return Live;
             }
         }
+        // A packaged game's data file lies inside its pak, so it has no path on disk.
         const FString DiskPath = ResolveDiskPath(DataFile);
-        if (DiskPath.IsEmpty() || !Filesystem::IsFile(DiskPath))
-        {
-            return nullptr;
-        }
-        TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(DiskPath);
+        TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(VFS::MapFile(DataFile), Filesystem::IsFile(DiskPath) ? FStringView(DiskPath) : DataFile);
         if (Store != nullptr)
         {
             Stores.FindOrAdd(Key) = Store;
@@ -73,7 +70,7 @@ namespace Lumina
 
     FString FTerrainStoreRegistry::MakeDataFile()
     {
-        return FString("/Game/Content/Terrain/") + FGuid::New().ToString(true, false) + ".lterrain";
+        return FString("/Game/Content/Terrain/") + FGuid::New().ToString(true, false) + FString(kDataFileExtension);
     }
 
     FString FTerrainStoreRegistry::ResolveDiskPath(FStringView DataFile)

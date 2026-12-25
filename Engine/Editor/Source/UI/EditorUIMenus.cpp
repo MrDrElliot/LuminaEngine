@@ -318,6 +318,11 @@ namespace Lumina
             ResaveAllAssets();
         }
         ImGui::SetItemTooltip("Saves every asset an older engine wrote in the current format, so a future engine can still read it.");
+        if (ImGui::MenuItem(LE_ICON_CHECK_CIRCLE " Validate Assets"))
+        {
+            ValidateAllAssets();
+        }
+        ImGui::SetItemTooltip("Loads every asset and lists what is wrong with it, including what the project's own validators find.");
 
         ImGui::Separator();
 

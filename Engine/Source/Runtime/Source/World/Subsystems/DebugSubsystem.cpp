@@ -5,8 +5,7 @@
 #include "World/World.h"
 
 #if USING(WITH_DEV_UI)
-#include <imgui.h>
-#include <imgui_internal.h>
+#include "Tools/UI/ImGui/ImGuiX.h"
 #endif
 
 namespace Lumina
@@ -277,20 +276,10 @@ namespace Lumina
             return;
         }
 
-        // A handler's unbalanced Begin is recovered rather than asserted on, then the host's own setting comes back.
-        ImGuiIO& IO = ImGui::GetIO();
-        const bool bAssertOnRecovery = IO.ConfigErrorRecoveryEnableAssert;
-        IO.ConfigErrorRecoveryEnableAssert = false;
-
         OnDebugGui.BroadcastGuarded([](FScriptDelegateBase::FThunk Thunk, void* Context, const void* Payload)
         {
-            ImGuiErrorRecoveryState Recovery;
-            ImGui::ErrorRecoveryStoreState(&Recovery);
-            Thunk(Context, Payload);
-            ImGui::ErrorRecoveryTryToRecoverState(&Recovery);
+            ImGuiX::DrawGuarded([&] { Thunk(Context, Payload); });
         });
-
-        IO.ConfigErrorRecoveryEnableAssert = bAssertOnRecovery;
     }
     #endif
 }

@@ -566,7 +566,7 @@ namespace Lumina
         PROPERTY()
         FString Folder;
 
-        // Also load every package and compile its materials, which finds more and takes far longer.
+        // Also load every package, compile its materials and run the project's asset validators, which finds more and takes far longer.
         PROPERTY()
         bool bLoad = false;
 
@@ -701,7 +701,7 @@ namespace Lumina
         FUNCTION()
         static FString Resave(const SResaveAssetsParams& Params, SResaveAssetsResult& Result);
 
-        // Find unreadable or out of date packages, references to missing assets and files sharing a GUID. bLoad also loads each package and compiles its materials.
+        // Find unreadable or out of date packages, references to missing assets and files sharing a GUID. bLoad also loads each package, compiles its materials and runs every CAssetValidator.
         FUNCTION(ReadOnly)
         static FString Validate(const SValidateAssetsParams& Params, SValidateAssetsResult& Result);
     };

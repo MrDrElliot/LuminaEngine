@@ -17,7 +17,9 @@ namespace Lumina
         FTerrainStoreRegistry();
         ~FTerrainStoreRegistry();
 
-        // The registered store while something holds it, else the file opened from disk, else null.
+        static constexpr FStringView kDataFileExtension = ".lterrain";
+
+        // The registered store while something holds it, else the file opened from disk or the pak, else null.
         TSharedPtr<FTerrainStore> Acquire(FStringView DataFile);
         void Register(FStringView DataFile, const TSharedPtr<FTerrainStore>& Store);
 

@@ -523,6 +523,7 @@ namespace Lumina::Filesystem
         , Length(Other.Length)
         , Mapping(Other.Mapping)
         , File(Other.File)
+        , SectionOf(Move(Other.SectionOf))
     {
         Other.Base    = nullptr;
         Other.Length  = 0;
@@ -539,6 +540,7 @@ namespace Lumina::Filesystem
             Length  = Other.Length;
             Mapping = Other.Mapping;
             File    = Other.File;
+            SectionOf = Move(Other.SectionOf);
 
             Other.Base    = nullptr;
             Other.Length  = 0;
@@ -550,11 +552,12 @@ namespace Lumina::Filesystem
 
     void FMappedFile::Close()
     {
-        if (Base != nullptr)
+        if (Base != nullptr && SectionOf == nullptr)
         {
             ::UnmapViewOfFile(Base);
-            Base = nullptr;
         }
+        Base = nullptr;
+        SectionOf.reset();
 
         if (Mapping != kInvalidHandle)
         {
@@ -887,6 +890,38 @@ namespace Lumina::Filesystem
 
         RecordLastError();
         return false;
+    }
+
+    bool Touch(FStringView Path)
+    {
+        const FWidePath Wide(Path);
+        if (!Wide.IsValid())
+        {
+            GLastResult = EResult::InvalidPath;
+            return false;
+        }
+
+        const HANDLE File = ::CreateFileW(Wide.Get(), FILE_WRITE_ATTRIBUTES, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+                                          nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+        if (File == INVALID_HANDLE_VALUE)
+        {
+            RecordLastError();
+            return false;
+        }
+
+        FILETIME Now;
+        ::GetSystemTimeAsFileTime(&Now);
+        const bool bTouched = ::SetFileTime(File, nullptr, nullptr, &Now) != 0;
+        if (bTouched)
+        {
+            RecordSuccess();
+        }
+        else
+        {
+            RecordLastError();
+        }
+        ::CloseHandle(File);
+        return bTouched;
     }
 
     bool CopyPermissions(FStringView From, FStringView To)

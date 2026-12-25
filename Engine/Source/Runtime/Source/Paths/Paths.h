@@ -38,6 +38,9 @@ namespace Lumina::Paths
     // A packaged game's folder for everything but its exe, <exe folder>/<exe name>_Data, or the exe's own folder when there is none.
     RUNTIME_API const FString& GetGameDataDirectory();
 
+    // Holds a package's loose files, one folder for each mount they overlay.
+    inline constexpr const char* LooseContentDirectory = "Loose";
+
     // A packaged game's engine resources live in its pak, and its engine directory is the data folder.
     RUNTIME_API bool IsPackagedGame();
 

@@ -46,15 +46,15 @@ namespace Lumina
     {
         // Native IO, since a pak is opened before any mount exists.
         TSharedPtr<FPakArchive> Archive(new FPakArchive{});
-        Archive->File = Filesystem::FMappedFile::OpenRead(NativeFilePath);
-        if (!Archive->File || Archive->File.Size() < static_cast<int64>(sizeof(FPakHeader)))
+        Archive->File = MakeShared<Filesystem::FMappedFile>(Filesystem::FMappedFile::OpenRead(NativeFilePath));
+        if (!Archive->File->IsValid() || Archive->File->Size() < static_cast<int64>(sizeof(FPakHeader)))
         {
             LOG_ERROR("FPakArchive: '{}' is missing or too small to be a pak", NativeFilePath);
             return nullptr;
         }
 
-        const uint8* Data = Archive->File.Data();
-        const int64 Size = Archive->File.Size();
+        const uint8* Data = Archive->File->Data();
+        const int64 Size = Archive->File->Size();
 
         FPakHeader Header{};
         int64 Cursor = 0;
@@ -184,7 +184,7 @@ namespace Lumina
 
     bool FPakArchive::CopyRange(const FPakEntry& Entry, int64 Offset, int64 Size, uint8* Dst) const
     {
-        const uint8* EntryData = File.Data() + Entry.Offset;
+        const uint8* EntryData = File->Data() + Entry.Offset;
         TVector<uint8> Whole;
 
         for (int64 Block = Offset / PAK_BLOCK_SIZE; Size > 0; ++Block)
@@ -264,6 +264,23 @@ namespace Lumina
             return false;
         }
         return true;
+    }
+
+    Filesystem::FMappedFile FPakArchive::MapEntry(FStringView VirtualPath) const
+    {
+        const FPakEntry* Entry = FindEntry(VirtualPath);
+        if (Entry == nullptr || Entry->Size == 0)
+        {
+            return {};
+        }
+
+        // Blocks only ever shrink, so an entry whose last block ends at its full size has none compressed.
+        const uint32 StoredBytes = Blocks[Entry->FirstBlock + PakBlockCount(Entry->Size) - 1].End;
+        if (StoredBytes != static_cast<uint32>(Entry->Size))
+        {
+            return {};
+        }
+        return Filesystem::FMappedFile::Section(File, Entry->Offset, Entry->Size);
     }
 
     bool FPakArchive::HasEntry(FStringView VirtualPath) const

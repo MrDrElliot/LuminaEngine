@@ -17,6 +17,16 @@ namespace Lumina
         bool    bEnabled = true;
     };
 
+    // A plugin or one of its modules that the project asked for and did not get.
+    struct FPluginLoadFailure
+    {
+        FString Plugin;
+        FString Reason;
+    };
+
+    // Every plugin whose dependencies load too, after them, and otherwise in the order given. Reports each one left out.
+    RUNTIME_API TVector<FPlugin*> OrderPluginsForLoad(const TVector<FPlugin*>& Plugins, TVector<FPluginLoadFailure>& OutFailures);
+
     // Discovers .lplugin files, resolves deps, mounts content, and loads module DLLs per declared phase.
     class RUNTIME_API FPluginManager
     {
@@ -38,8 +48,11 @@ namespace Lumina
         // Bring up every enabled plugin module registered to this phase; already-loaded skip.
         void LoadModulesForPhase(EPluginLoadingPhase Phase);
 
-        // Reverse-order shutdown that must run before the module manager unloads anything else.
-        void ShutdownAllPlugins();
+        // For after the module manager has unloaded everything, which leaves every module pointer held here dangling.
+        void ForgetLoadedModules();
+
+        // Hands over what failed since the last call, since plugins start loading before anything can show it.
+        TVector<FPluginLoadFailure> TakeLoadFailures();
 
         FPlugin*               FindPlugin(FStringView Name);
         const FPlugin*         FindPlugin(FStringView Name) const;
@@ -53,6 +66,8 @@ namespace Lumina
         // Discover .lplugin files under Root; bIsEngine tags them as engine plugins.
         void DiscoverDirectory(FStringView Root, bool bIsEngine);
 
+        void ReportLoadFailure(FStringView Plugin, FString Reason);
+
         // Load one plugin module: resolve binary path, FModuleManager, StartupModule, record.
         bool LoadPluginModule(FPlugin& Plugin, const FPluginModuleDescriptor& Module);
 
@@ -65,7 +80,6 @@ namespace Lumina
         // Plugin-level filter that skips the whole plugin on editor-only or platform mismatch.
         bool IsPluginApplicable(const FPluginDescriptor& Desc) const;
 
-        // Topological sort, deterministic because peers and cycles fall back to insertion order.
         TVector<FPlugin*> BuildLoadOrder();
 
     private:
@@ -84,5 +98,7 @@ namespace Lumina
 
         // Modules already tried, so one that failed is not retried at every later phase.
         THashSet<FName>   AttemptedModules;
+
+        TVector<FPluginLoadFailure> LoadFailures;
     };
 }

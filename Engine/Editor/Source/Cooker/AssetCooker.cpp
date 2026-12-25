@@ -21,7 +21,8 @@
 #include "Core/Serialization/Package/PackageSaver.h"
 #include "Cooker/Analyzers/CSharpAssetScan.h"
 #include "Cooker/Analyzers/RmlUiAssetScan.h"
-#include "Cooker/CookDDC.h"
+#include "Cooker/CookCache.h"
+#include "Cooker/PackageLog.h"
 #include "Cooker/Graph/CookGraph.h"
 #include "Assets/AssetTypes/Audio/AudioStream.h"
 #include "Assets/AssetTypes/Material/Material.h"
@@ -43,6 +44,9 @@
 #include "Log/Log.h"
 #include "Pak/PakWriter.h"
 #include "Renderer/ShaderCache.h"
+#include "Renderer/ShaderCompiler.h"
+#include "Renderer/ShaderPaths.h"
+#include "World/Terrain/TerrainStoreRegistry.h"
 #include "World/World.h"
 #include "World/ExternalEntities/ExternalEntities.h"
 #include "Containers/StringFormat.h"
@@ -55,7 +59,7 @@ namespace Lumina
     static TConsoleVar CVarCookVerifyStrip("Cook.VerifyStripPerClass", 0,
         "Cooks this many file-cooked packages of each class through a load and save too, and logs whether the bytes match");
 
-    bool IsDevelopmentOnlyGameFile(FStringView VirtualPath, bool bKeepScriptSources)
+    bool IsDevelopmentOnlyGameFile(FStringView VirtualPath)
     {
         // The cooked AssetRegistry.bin already carries the sidecars' GUID table.
         if (TextAssetSidecar::IsSidecarPath(VirtualPath))
@@ -84,13 +88,8 @@ namespace Lumina
             }
         }
 
-        // A pak game loads the script assemblies the packager prebuilt, while loose mode compiles the sources.
-        if (!bKeepScriptSources && VirtualPath.EndsWith(".cs"))
-        {
-            return true;
-        }
-
-        constexpr FStringView Suffixes[] = { ".csproj", ".sln", ".slnx", ".user", ".DotSettings", "/.gitkeep", "/.gitignore", "/.hidden",
+        // A game loads the script assemblies the packager prebuilt, so ".cs" is a source like any other.
+        constexpr FStringView Suffixes[] = { ".cs", ".csproj", ".sln", ".slnx", ".user", ".DotSettings", "/.gitkeep", "/.gitignore", "/.hidden",
                                              "/Config/EditorSession.json", "/Config/EditorProjectSettings.json" };
         for (const FStringView Suffix : Suffixes)
         {
@@ -104,24 +103,15 @@ namespace Lumina
 
     namespace
     {
-        void LogCooker(const TFunction<void(FStringView)>& LogFunc, FStringView Msg)
-        {
-            if (LogFunc)
-            {
-                LogFunc(Msg);
-            }
-            LOG_INFO("[Cooker] {}", *FString(Msg.GetData(), Msg.Len()));
-        }
-
         FStringView LeafName(FStringView Path)
         {
             const int32 Slash = Path.FindLastOf("/\\");
             return Slash == Constants::kIndexNone ? Path : Path.Mid(Slash + 1);
         }
 
-        bool BundleVfsFile(FPakWriter& Writer, FStringView VirtualPath, const TFunction<void(FStringView)>& LogFunc)
+        bool BundleVfsFile(FPakWriter& Writer, FStringView VirtualPath, FPackageLog& Log)
         {
-            if (IsDevelopmentOnlyGameFile(VirtualPath, false))
+            if (IsDevelopmentOnlyGameFile(VirtualPath))
             {
                 return false;
             }
@@ -129,16 +119,16 @@ namespace Lumina
             TVector<uint8> Bytes;
             if (!VFS::ReadFile(Bytes, VirtualPath))
             {
-                LogCooker(LogFunc, *Format("  [skip] missing: {}", VirtualPath));
+                Log.Error(Format("{} could not be read, so it was left out", VirtualPath));
                 return false;
             }
 
-            const TSpan<const uint8> Span(Bytes.GetData(), Bytes.Num());
-            Writer.AddEntry(VirtualPath, Span);
+            const int32 NumBytes = Bytes.Num();
+            // Terrain is compressed tile by tile already, and the game maps it out of the pak instead of reading it whole.
+            const bool bPrecompressed = VirtualPath.EndsWith(FTerrainStoreRegistry::kDataFileExtension);
+            Writer.AddEntry(VirtualPath, Move(Bytes), bPrecompressed);
 
-            LogCooker(LogFunc, *Format("  + {} ({} bytes)",
-                VirtualPath,
-                Bytes.Num()));
+            Log.Info(Format("  + {} ({} bytes)", VirtualPath, NumBytes));
             return true;
         }
 
@@ -158,7 +148,7 @@ namespace Lumina
         }
 
         // One bad asset falls back to a verbatim copy with a WARN rather than killing the whole cook.
-        bool BundleAssetCooked(FPakWriter& Writer, FStringView VirtualPath, const TFunction<void(FStringView)>& LogFunc)
+        bool BundleAssetCooked(FPakWriter& Writer, FStringView VirtualPath, FCookCache& Cache, FPackageLog& Log)
         {
             FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(VirtualPath);
             const bool bMaterial = Data != nullptr && Data->AssetClass == CMaterial::StaticClass()->GetName();
@@ -195,12 +185,12 @@ namespace Lumina
             {
                 SourceHash = Hash::GetHash64(&Input->ContentHash, sizeof(Input->ContentHash), SourceHash);
             }
-            const FCookInputHash Key = FCookDDC::ComputeKey(SourceHash);
+            const uint64 Key = FCookCache::MakeKey(SourceHash);
 
             TVector<uint8> CookedBytes;
-            if (FCookDDC::TryGet(Key, CookedBytes))
+            if (Cache.Load(Key, CookedBytes))
             {
-                LogCooker(LogFunc, *Format("  + {} (ddc, {} bytes)",
+                Log.Info(Format("  + {} (unchanged, {} bytes)",
                     VirtualPath,
                     CookedBytes.Num()));
                 Writer.AddEntry(VirtualPath, Move(CookedBytes), true);
@@ -215,12 +205,12 @@ namespace Lumina
                 FPackageHeader Header;
                 if (!CPackage::ReadPackageContainer(VirtualPath, Binary, Header))
                 {
-                    LogCooker(LogFunc, *Format("  [error] not a readable package, left out of the pak: {}", VirtualPath));
+                    Log.Error(Format("{} is not a readable package, so it was left out", VirtualPath));
                     return false;
                 }
-                LogCooker(LogFunc, *Format("  [warn] failed to load for cook, falling back to verbatim: {}",
+                Log.Warn(Format("failed to load for cook, falling back to verbatim: {}",
                     VirtualPath));
-                return BundleVfsFile(Writer, VirtualPath, LogFunc);
+                return BundleVfsFile(Writer, VirtualPath, Log);
             }
 
             if (bMaterial)
@@ -230,12 +220,12 @@ namespace Lumina
                 FString Error;
                 if (!RecompileMaterialIfStale(Material, Error))
                 {
-                    LogCooker(LogFunc, *Format("  [warn] {} predates the current shader templates and could not be recompiled, since {}",
+                    Log.Error(Format("{} predates the current shader templates and could not be recompiled, since {}",
                         VirtualPath, Error));
                 }
                 else if (bStale)
                 {
-                    LogCooker(LogFunc, *Format("  recompiled {} against the current shader templates", VirtualPath));
+                    Log.Info(Format("  recompiled {} against the current shader templates", VirtualPath));
                 }
 
                 // Editor assets carry no permutations, so each one an instance selects is pulled from the cache or compiled now.
@@ -255,7 +245,7 @@ namespace Lumina
 
                     if (const uint32 Failed = EnsureMaterialPermutations(Material, Keys); Failed != 0)
                     {
-                        LogCooker(LogFunc, *Format("  [warn] {} of {}'s static switch permutations could not be built; those instances draw with default switches",
+                        Log.Error(Format("{} of {}'s static switch permutations could not be built; those instances draw with default switches",
                             Failed, VirtualPath));
                     }
                 }
@@ -279,7 +269,7 @@ namespace Lumina
                     FParticleEmitterCompileOutput Output;
                     if (ParticleOps::FindStack(System.Get(), Index) == nullptr || !ParticleOps::CompileEmitter(System.Get(), Index, Output))
                     {
-                        LogCooker(LogFunc, *Format("  [warn] {} emitter {} has no simulation shader and could not be recompiled, so it will not simulate",
+                        Log.Error(Format("{} emitter {} has no simulation shader and could not be recompiled, so it will not simulate",
                             VirtualPath, Index));
                     }
                 }
@@ -295,15 +285,14 @@ namespace Lumina
 
             if (!CPackage::SavePackageForCook(Package, CookedBytes, ExcludeEditorObjects))
             {
-                LogCooker(LogFunc, *Format("  [warn] cook-save failed, falling back to verbatim: {}",
+                Log.Warn(Format("cook-save failed, falling back to verbatim: {}",
                     VirtualPath));
-                return BundleVfsFile(Writer, VirtualPath, LogFunc);
+                return BundleVfsFile(Writer, VirtualPath, Log);
             }
 
-            // Silent failure is fine, since the freshly-cooked bytes still ship and only the cache misses.
-            FCookDDC::Put(Key, CookedBytes);
+            Cache.Store(Key, CookedBytes);
 
-            LogCooker(LogFunc, *Format("  + {} (cooked, {} bytes, {} editor object(s) left out)",
+            Log.Info(Format("  + {} (cooked, {} bytes, {} editor object(s) left out)",
                 VirtualPath,
                 CookedBytes.Num(),
                 EditorObjects));
@@ -381,13 +370,13 @@ namespace Lumina
             return bEligible;
         }
 
-        void VerifyStrippedPackage(FStringView Path, const TVector<uint8>& Stripped, const TFunction<void(FStringView)>& LogFunc)
+        void VerifyStrippedPackage(FStringView Path, const TVector<uint8>& Stripped, FPackageLog& Log)
         {
             TVector<uint8> Saved;
             CPackage* Package = CPackage::LoadPackage(Path);
             const bool bSaved = Package != nullptr && CPackage::SavePackageForCook(Package, Saved, [](const CObject* Object) { return IsEditorOnlyObject(Object); });
             const bool bMatch = bSaved && Saved == Stripped;
-            LogCooker(LogFunc, *Format("  [verify] {} {} ({} bytes from the file, {} from a load and save)",
+            Log.Info(Format("  [verify] {} {} ({} bytes from the file, {} from a load and save)",
                 bMatch ? "matches" : "differs", Path, Stripped.Num(), Saved.Num()));
 
             // Both versions are kept so a difference can be decoded and compared outside the editor.
@@ -402,64 +391,103 @@ namespace Lumina
         }
     }
 
-    void BundleChunkAssets(FPakWriter& Writer, const TVector<const FCookNode*>& Nodes, FCookResult& Result,
-                           const TFunction<void(FStringView)>& LogFunc)
+    TGenerator<int32> BundleChunkAssets(FPakWriter& Writer, TVector<const FCookNode*> Nodes, FCookCache& Cache, FCookResult& Result, FPackageLog& Log)
     {
-        const double Start = PlatformTime::Seconds();
+        struct FStrippedAsset
+        {
+            TVector<uint8> Bytes;
+            bool           bEligible = false;
+            bool           bStripped = false;
+        };
 
+        // Enough to keep every core busy, and few enough that the editor still draws between batches.
+        constexpr int32 kBatchSize = 256;
+
+        const double Start = PlatformTime::Seconds();
         THashMap<FName, bool> ClassMemo;
         THashMap<const CStruct*, bool> StructMemo;
-        TVector<uint8> bTryStrip(Nodes.Num(), 0);
-        for (int32 i = 0; i < Nodes.Num(); ++i)
-        {
-            const FStringView Path(*Nodes[i]->Path, Nodes[i]->Path.Len());
-            bTryStrip[i] = CooksWithoutLoading(FAssetRegistry::Get().GetAssetByPath(Path).Get(), ClassMemo, StructMemo) ? 1 : 0;
-        }
-
-        TVector<TVector<uint8>> Stripped(Nodes.Num());
-        TVector<uint8> bStripped(Nodes.Num(), 0);
-        Jobs::ParallelFor((uint32)Nodes.Num(), [&](uint32 i)
-        {
-            if (bTryStrip[i] != 0)
-            {
-                const FStringView Path(*Nodes[i]->Path, Nodes[i]->Path.Len());
-                bStripped[i] = CPackage::StripPackageForCook(Path, Stripped[i]) ? 1 : 0;
-            }
-        }, 16);
-
-        // Added in graph order whichever path cooked them, so the pak stays deterministic.
+        THashMap<FName, int32> Verified;
         int32 NumStripped = 0;
         int32 NumLoaded = 0;
-        THashMap<FName, int32> Verified;
-        for (int32 i = 0; i < Nodes.Num(); ++i)
+
+        for (int32 First = 0; First < Nodes.Num(); First += kBatchSize)
         {
-            const FStringView Path(*Nodes[i]->Path, Nodes[i]->Path.Len());
-            if (bStripped[i] != 0 && Verified[Nodes[i]->AssetClass]++ < CVarCookVerifyStrip.GetValue())
+            TVector<FStrippedAsset> Batch;
+            Batch.SetNum(Math::Min(kBatchSize, Nodes.Num() - First));
+            for (int32 i = 0; i < Batch.Num(); ++i)
             {
-                VerifyStrippedPackage(Path, Stripped[i], LogFunc);
+                Batch[i].bEligible = CooksWithoutLoading(FAssetRegistry::Get().GetAssetByPath(Nodes[First + i]->Path).Get(), ClassMemo, StructMemo);
             }
-            if (bStripped[i] != 0)
+            Jobs::ParallelFor((uint32)Batch.Num(), [&](uint32 i)
             {
-                Writer.AddEntry(Path, Move(Stripped[i]), true);
-                ++Result.NumAssetsCooked;
-                ++NumStripped;
-            }
-            else if (BundleAssetCooked(Writer, Path, LogFunc))
+                Batch[i].bStripped = Batch[i].bEligible && CPackage::StripPackageForCook(Nodes[First + i]->Path, Batch[i].Bytes);
+            }, 16);
+
+            // Added in graph order whichever path cooked them, so the pak stays deterministic.
+            for (int32 i = 0; i < Batch.Num(); ++i)
             {
-                ++Result.NumAssetsCooked;
-                ++NumLoaded;
+                const FCookNode& Node = *Nodes[First + i];
+                if (Batch[i].bStripped)
+                {
+                    if (Verified[Node.AssetClass]++ < CVarCookVerifyStrip.GetValue())
+                    {
+                        VerifyStrippedPackage(Node.Path, Batch[i].Bytes, Log);
+                    }
+                    Writer.AddEntry(Node.Path, Move(Batch[i].Bytes), true);
+                    ++NumStripped;
+                    ++Result.NumAssetsCooked;
+                    continue;
+                }
+                if (BundleAssetCooked(Writer, Node.Path, Cache, Log))
+                {
+                    ++NumLoaded;
+                    ++Result.NumAssetsCooked;
+                }
+                co_yield First + i + 1;
             }
+            co_yield First + Batch.Num();
         }
 
-        LogCooker(LogFunc, *Format("  {} asset(s) cooked from their files, {} loaded and saved, in {:.1f} s",
+        Log.Info(Format("  {} asset(s) cooked from their files, {} loaded and saved, in {:.1f} s",
             NumStripped, NumLoaded, PlatformTime::Seconds() - Start));
+    }
+
+    void RemoveStalePaks(FStringView Directory, FStringView PakStem, const TVector<FString>& Keep, FPackageLog& Log)
+    {
+        const FString MainPak = FString(PakStem) + ".pak";
+        const FString ChunkPrefix = FString(PakStem) + "-";
+        const auto IsOurs = [&](FStringView Pak)
+        {
+            return Pak == FStringView(MainPak) || (Pak.StartsWith(ChunkPrefix) && Pak.EndsWith(".pak"));
+        };
+
+        constexpr FStringView kContentsSuffix = ".contents.txt";
+        TVector<FString> Stale;
+        Filesystem::IterateDirectory(Directory, [&](const Filesystem::FDirectoryEntry& Entry)
+        {
+            const FStringView Pak = Entry.Name.EndsWith(kContentsSuffix) ? Entry.Name.LeftChop(kContentsSuffix.Len()) : Entry.Name;
+            if (!Entry.IsDirectory() && IsOurs(Pak) && !Keep.Contains(FString(Pak)))
+            {
+                Stale.Emplace(Entry.FullPath);
+            }
+        });
+        for (const FString& Path : Stale)
+        {
+            if (Filesystem::RemoveFile(Path))
+            {
+                Log.Info(Format("  - removed {}, which this package no longer writes", LeafName(Path)));
+            }
+            else
+            {
+                Log.Error(Format("{} is left over from an earlier package and could not be deleted, so the game would still read it", Path));
+            }
+        }
     }
 
     namespace
     {
-
         // Every entry of a pak, one per line, so what shipped can be checked without opening the pak.
-        void WritePakContents(const FPakWriter& Writer, const FString& PakPath, const TFunction<void(FStringView)>& LogFunc)
+        void WritePakContents(const FPakWriter& Writer, const FString& PakPath, FPackageLog& Log)
         {
             TVector<FFixedString> Paths;
             Writer.GetEntryPaths(Paths);
@@ -476,7 +504,7 @@ namespace Lumina
             Filesystem::MakeParentDirectoryTree(FStringView(*ContentsPath, ContentsPath.Len()));
             if (Filesystem::AtomicWriteFile(ContentsPath, TSpan<const uint8>(reinterpret_cast<const uint8*>(Text.GetData()), Text.Len())))
             {
-                LogCooker(LogFunc, *Format("  listed {} entries in {}", Paths.Num(), *ContentsPath));
+                Log.Info(Format("  listed {} entries in {}", Paths.Num(), *ContentsPath));
             }
         }
 
@@ -502,42 +530,79 @@ namespace Lumina
             return Roots;
         }
 
-        // Picks up loose files loaded by name at runtime, which carry no asset-reflected references.
-        int32 BundleLooseContent(FPakWriter& Writer, const TFunction<void(FStringView)>& LogFunc)
+        // Files loaded by name at runtime, which carry no asset-reflected references. Listed first, since the cook cannot pause inside a walk.
+        TVector<FString> GatherLooseFiles()
         {
-            int32 Count = 0;
+            TVector<FString> Files;
             for (const FString& Root : GatherLooseRoots())
             {
-                VFS::RecursiveDirectoryIterator(Root, [&](const VFS::FFileInfo& Info)
+                VFS::RecursiveDirectoryIterator(Root, [&Files](const VFS::FFileInfo& Info)
                 {
-                    if (Info.IsDirectory()) return;
-                    FStringView Vp(*Info.VirtualPath, Info.VirtualPath.Len());
-                    if (EndsWithIgnoreCase(Vp, ".lasset")) return;
-                    if (BundleVfsFile(Writer, Vp, LogFunc))
+                    if (!Info.IsDirectory() && !EndsWithIgnoreCase(FStringView(Info.VirtualPath), ".lasset") && !IsDevelopmentOnlyGameFile(Info.VirtualPath))
                     {
-                        ++Count;
+                        Files.Emplace(FStringView(Info.VirtualPath));
                     }
                 });
             }
-            return Count;
+            return Files;
         }
 
-        bool BundleDiskFile(FPakWriter& Writer, FStringView DiskPath, FStringView VirtualPath, const TFunction<void(FStringView)>& LogFunc)
+        bool WriteLooseFile(FStringView LooseDirectory, FStringView VirtualPath, FPackageLog& Log)
+        {
+            TVector<uint8> Bytes;
+            const FString Path = FString(LooseDirectory) + FString(VirtualPath);
+            Filesystem::MakeParentDirectoryTree(Path);
+            if (!VFS::ReadFile(Bytes, VirtualPath) || !Filesystem::WriteFile(Path, TSpan<const uint8>(Bytes.GetData(), Bytes.Num())))
+            {
+                Log.Error(Format("{} could not be copied to {}", VirtualPath, Path));
+                return false;
+            }
+            Log.Info(Format("  + {} ({} bytes, loose)", VirtualPath, Bytes.Num()));
+            return true;
+        }
+
+        // Writes a pak on a worker. A cook canceled meanwhile waits here for the write, which reads the cook's own writer.
+        class FPakWriteTask
+        {
+        public:
+            FPakWriteTask(FPakWriter& InWriter, FString InPath) : Writer(InWriter), Path(Move(InPath))
+            {
+                Jobs::Spawn(Jobs::EJobPriority::Normal, Done, [](FPakWriteTask* Task) -> Jobs::TTask<void>
+                {
+                    Task->bWritten = Task->Writer.Finalize(Task->Path);
+                    co_return;
+                }, this);
+            }
+            ~FPakWriteTask() { Done.Wait(); }
+
+            FPakWriteTask(const FPakWriteTask&) = delete;
+            FPakWriteTask& operator=(const FPakWriteTask&) = delete;
+
+            bool IsDone() const { return Done.IsSignaled(); }
+            bool Succeeded() const { return bWritten; }
+
+        private:
+            FPakWriter&      Writer;
+            FString          Path;
+            Jobs::FTaskEvent Done;
+            bool             bWritten = false;
+        };
+
+        bool BundleDiskFile(FPakWriter& Writer, FStringView DiskPath, FStringView VirtualPath, FPackageLog& Log)
         {
             TVector<uint8> Bytes;
             if (!Filesystem::ReadFile(Bytes, DiskPath))
             {
-                LogCooker(LogFunc, *Format("  [skip] unreadable extra: {}",
-                    DiskPath));
+                Log.Error(Format("the extra file {} could not be read", DiskPath));
                 return false;
             }
             Writer.AddEntry(VirtualPath, TSpan<const uint8>(Bytes.GetData(), Bytes.Num()));
-            LogCooker(LogFunc, *Format("  + {} ({} bytes, extra)",
+            Log.Info(Format("  + {} ({} bytes, extra)",
                 VirtualPath, Bytes.Num()));
             return true;
         }
 
-        int32 BundleExtras(FPakWriter& Writer, const FCookOptions& Options, const TFunction<void(FStringView)>& LogFunc)
+        int32 BundleExtras(FPakWriter& Writer, const FCookOptions& Options, FPackageLog& Log)
         {
             int32 Count = 0;
 
@@ -545,7 +610,7 @@ namespace Lumina
             {
                 if (!Filesystem::IsFile(File))
                 {
-                    LogCooker(LogFunc, *Format("  [skip] extra file not found: {}", *File));
+                    Log.Error(Format("the extra file {} does not exist", File));
                     continue;
                 }
 
@@ -554,7 +619,7 @@ namespace Lumina
                 FString Vp = "/Extras/";
                 Vp.Append(Leaf.GetData(), Leaf.Len());
 
-                if (BundleDiskFile(Writer, File, FStringView(*Vp, Vp.Len()), LogFunc))
+                if (BundleDiskFile(Writer, File, FStringView(*Vp, Vp.Len()), Log))
                 {
                     ++Count;
                 }
@@ -564,7 +629,7 @@ namespace Lumina
             {
                 if (!Filesystem::IsDirectory(Dir))
                 {
-                    LogCooker(LogFunc, *Format("  [skip] extra dir not found: {}", *Dir));
+                    Log.Error(Format("the extra folder {} does not exist", Dir));
                     continue;
                 }
 
@@ -584,7 +649,7 @@ namespace Lumina
                     Vp.Append(RootName.GetData(), RootName.Len());
                     Vp.Append(Relative.GetData(), Relative.Len());
 
-                    if (BundleDiskFile(Writer, Entry.FullPath, FStringView(*Vp, Vp.Len()), LogFunc))
+                    if (BundleDiskFile(Writer, Entry.FullPath, FStringView(*Vp, Vp.Len()), Log))
                     {
                         ++Count;
                     }
@@ -593,14 +658,14 @@ namespace Lumina
             return Count;
         }
 
-        bool BundleProjectIcon(FPakWriter& Writer, FStringView PakPath, const TFunction<void(FStringView)>& LogFunc)
+        bool BundleProjectIcon(FPakWriter& Writer, FStringView PakPath, FPackageLog& Log)
         {
             const FString RecordPath = GetCookRecordPath(Global::GEngine->GetProjectPath(), PakPath, ProjectIconRecordSuffix);
             Filesystem::RemoveFile(FStringView(*RecordPath, RecordPath.Len()));
 
             const FFixedString IconPath = Global::GEngine->GetProjectIconPath();
             TVector<uint8> Png;
-            if (!EncodeProjectIcon(IconPath, Png, LogFunc))
+            if (!EncodeProjectIcon(IconPath, Png, Log))
             {
                 return false;
             }
@@ -609,12 +674,12 @@ namespace Lumina
             Writer.AddEntry(CookedProjectIconPath, Bytes);
             Filesystem::MakeParentDirectoryTree(FStringView(*RecordPath, RecordPath.Len()));
             Filesystem::WriteFile(FStringView(*RecordPath, RecordPath.Len()), Bytes);
-            LogCooker(LogFunc, *Format("  + {} ({} bytes, from {})", CookedProjectIconPath, Png.Num(), IconPath));
+            Log.Info(Format("  + {} ({} bytes, from {})", CookedProjectIconPath, Png.Num(), IconPath));
             return true;
         }
 
         // Inject Project.Name into /Config/GameSettings.json so the cooked runtime can resolve the project DLL.
-        bool BundleConfigWithProjectName(FPakWriter& Writer, bool bShipsProjectIcon, const TFunction<void(FStringView)>& LogFunc)
+        bool BundleConfigWithProjectName(FPakWriter& Writer, bool bShipsProjectIcon, FPackageLog& Log)
         {
             FString JsonText;
             if (!VFS::ReadFile(JsonText, "/Config/GameSettings.json"))
@@ -640,12 +705,12 @@ namespace Lumina
 
             const FString Out = Doc.ToString(4);
             Writer.AddEntry("/Config/GameSettings.json", Out.View());
-            LogCooker(LogFunc, *Format("  + /Config/GameSettings.json (cooked, {} bytes)", Out.Len()));
+            Log.Info(Format("  + /Config/GameSettings.json (cooked, {} bytes)", Out.Len()));
             return true;
         }
 
         // Bundles the engine content a runtime needs, under /Engine/Resources.
-        int32 BundleEngineResources(FPakWriter& Writer, const TFunction<void(FStringView)>& LogFunc)
+        int32 BundleEngineResources(FPakWriter& Writer, FPackageLog& Log)
         {
             int32 Count = 0;
             VFS::RecursiveDirectoryIterator("/Engine/Resources", [&](const VFS::FFileInfo& Info)
@@ -657,7 +722,7 @@ namespace Lumina
                 
                 FStringView Vp(*Info.VirtualPath, Info.VirtualPath.Len());
 
-                if (BundleVfsFile(Writer, Vp, LogFunc))
+                if (BundleVfsFile(Writer, Vp, Log))
                 {
                     ++Count;
                 }
@@ -665,39 +730,60 @@ namespace Lumina
             return Count;
         }
 
-        // Bundle every cached SPIR-V (.lsc) under /Intermediates/ShaderCache.
-        int32 BundleShaderCache(FPakWriter& Writer, const TFunction<void(FStringView)>& LogFunc)
+        // Only what a game asks for by name, which is each root's standalone shaders and the ones behind the built-in materials.
+        TGenerator<bool> BundleShaders(FPakWriter& Writer, int32& OutCount, FPackageLog& Log)
         {
-            int32 Count = 0;
-            VFS::RecursiveDirectoryIterator("/Intermediates/ShaderCache", [&](const VFS::FFileInfo& Info)
+            TVector<FString> Roots;
+            Shaders::GetSearchRoots(Roots);
+
+            TVector<FString> Paths;
+            TVector<FShaderCompileOptions> Options;
+            for (const FString& Root : Roots)
             {
-                if (Info.IsDirectory() || Info.GetExt() != ".lsc")
+                Shaders::GatherShaders(Root, Paths, Options);
+            }
+
+            // A lookup for each shader still cached, and a compile for any edited or pruned since startup.
+            FShaderCompileWaiter Waiter;
+            Global::GShaderCompiler->CompileShaderPaths(Paths, Options, [](const FShaderHeader&) {}, Waiter.Track());
+            while (!Waiter.IsSettled())
+            {
+                co_yield true;
+            }
+
+            THashSet<uint64> Shipped;
+            auto Bundle = [&](uint64 Key, FStringView Name)
+            {
+                if (!Shipped.TryAdd(Key))
                 {
                     return;
                 }
-
-                const FStringView VirtualPath(*Info.VirtualPath, Info.VirtualPath.Len());
                 TVector<uint8> Bytes;
-                if (!VFS::ReadFile(Bytes, VirtualPath))
+                if (!FShaderCache::EncodeForCook(Key, Bytes))
                 {
+                    Log.Error(Format("the shader {} did not compile", Name));
                     return;
                 }
+                Log.Info(Format("  + {} ({} bytes)", Name, Bytes.Num()));
+                Writer.AddEntry(FShaderCache::GetCookedPath(Key), Move(Bytes));
+                ++OutCount;
+            };
 
-                // The editor compiles with full debug info for Nsight, which nothing in a shipped game reads.
-                TVector<uint8> Stripped;
-                const bool bStripped = FShaderCache::StripCacheFileForCook(Bytes, Stripped);
-                const TVector<uint8>& Shipped = bStripped ? Stripped : Bytes;
-
-                Writer.AddEntry(VirtualPath, TSpan<const uint8>(Shipped.GetData(), Shipped.Num()));
-                LogCooker(LogFunc, *Format("  + {} ({} bytes{})", VirtualPath, Shipped.Num(),
-                    bStripped ? Format(", {} before stripping", Bytes.Num()) : FString()));
-                ++Count;
-            });
-            return Count;
+            for (int32 i = 0; i < Paths.Num(); ++i)
+            {
+                const FString Variant = Options[i].MacroDefinitions.IsEmpty() ? FString() : Format(" ({})", Options[i].MacroDefinitions[0]);
+                Bundle(FShaderCache::MakeFileKey(Paths[i], Options[i].MacroDefinitions, Roots, Options[i].EntryPoint), Paths[i] + Variant);
+                co_yield false;
+            }
+            for (const uint64 Key : CMaterial::GetBuiltinShaderKeys())
+            {
+                Bundle(Key, "built-in material shader");
+                co_yield false;
+            }
         }
 
         // Bundle other /Config/*.json files; GameSettings.json is handled by BundleConfigWithProjectName.
-        int32 BundleAuxConfigFiles(FPakWriter& Writer, const TFunction<void(FStringView)>& LogFunc)
+        int32 BundleAuxConfigFiles(FPakWriter& Writer, FPackageLog& Log)
         {
             int32 Count = 0;
             VFS::DirectoryIterator("/Config", [&](const VFS::FFileInfo& Info)
@@ -711,7 +797,7 @@ namespace Lumina
                 {
                     return;
                 }
-                if (BundleVfsFile(Writer, Vp, LogFunc))
+                if (BundleVfsFile(Writer, Vp, Log))
                 {
                     ++Count;
                 }
@@ -727,7 +813,7 @@ namespace Lumina
         return Path;
     }
 
-    bool EncodeProjectIcon(FStringView IconPath, TVector<uint8>& OutPng, const TFunction<void(FStringView)>& LogFunc)
+    bool EncodeProjectIcon(FStringView IconPath, TVector<uint8>& OutPng, FPackageLog& Log)
     {
         if (IconPath.IsEmpty())
         {
@@ -739,32 +825,28 @@ namespace Lumina
         {
             return true;
         }
-        LogCooker(LogFunc, *Format("  [warn] project icon {} is missing or not an image, so the package keeps the Lumina icon", IconPath));
+        Log.Warn(Format("project icon {} is missing or not an image, so the package keeps the Lumina icon", IconPath));
         return false;
     }
 
-    FCookResult FAssetCooker::Cook(FStringView OutputPakPath, const FCookOptions& Options, const TFunction<void(FStringView)>& LogFunc)
+    TGenerator<FCookStep> FAssetCooker::Cook(FString OutputPakPath, FCookOptions Options, FPackageLog& Log, FCookResult& Result)
     {
-        FCookResult Result;
-        FCookDDC::Reset();
-
+        Result = {};
         if (Global::GEngine == nullptr || Global::GEngine->GetProjectName().IsEmpty())
         {
-            Result.ErrorMessage = "No project loaded.";
-            return Result;
+            Log.Error("No project loaded.");
+            co_return;
         }
 
         const TVector<FCookRoot> Roots = Global::GEngine->GetCookRoots();
         if (Roots.IsEmpty())
         {
-            Result.ErrorMessage =
-                "No cook roots defined.\n"
-                "  Open Project Settings -> Maps -> Cook Roots and add at least one asset path,\n"
-                "  declare CookRoots in a plugin's .lplugin, or put assets in a REFLECT(Group = ...) class.";
-            return Result;
+            Log.Error("No cook roots defined. Add an asset path under Project Settings, Maps, Cook Roots, "
+                "declare CookRoots in a plugin's .lplugin, or put assets in a REFLECT(Group = ...) class.");
+            co_return;
         }
 
-        LogCooker(LogFunc, *Format("Building cook graph from {} root(s), shader templates {:016x}...", Roots.Num(),
+        Log.Info(Format("Building cook graph from {} root(s), shader templates {:016x}...", Roots.Num(),
             CMaterial::GetShaderTemplateHash()));
 
         FCookGraph Graph(FAssetRegistry::Get());
@@ -778,7 +860,7 @@ namespace Lumina
                 [](const FAssetDataPtr& A, const FAssetDataPtr& B) { return A->AssetGUID < B->AssetGUID; });
             if (!Grouped.IsEmpty())
             {
-                LogCooker(LogFunc, *Format("  Grouped assets: {} -> implicit cook roots", Grouped.Num()));
+                Log.Info(Format("  Grouped assets: {} -> implicit cook roots", Grouped.Num()));
             }
             for (const FAssetDataPtr& Data : Grouped)
             {
@@ -794,11 +876,11 @@ namespace Lumina
         // VFS walk order is OS-dependent, so sort resolved paths before adding to keep the cook reproducible.
         {
             FRmlUiAssetScan::FResult UiScan = FRmlUiAssetScan::ScanRoots(
-                ContentRoots, FAssetRegistry::Get(), LogFunc);
+                ContentRoots, FAssetRegistry::Get(), Log);
             Algo::Sort(UiScan.AssetPaths);
             if (UiScan.FilesScanned > 0)
             {
-                LogCooker(LogFunc, *Format("  UI scan: {} file(s), {} candidate ref(s), {} resolved -> implicit cook roots",
+                Log.Info(Format("  UI scan: {} file(s), {} candidate ref(s), {} resolved -> implicit cook roots",
                     UiScan.FilesScanned, UiScan.RawCandidates, UiScan.ResolvedRefs));
             }
             for (const FString& Path : UiScan.AssetPaths)
@@ -811,12 +893,12 @@ namespace Lumina
         }
 
         {
-            FCSharpAssetScan::FResult ScriptScan = FCSharpAssetScan::ScanRoots(ContentRoots, FAssetRegistry::Get(), LogFunc);
+            FCSharpAssetScan::FResult ScriptScan = FCSharpAssetScan::ScanRoots(ContentRoots, FAssetRegistry::Get(), Log);
             Algo::Sort(ScriptScan.AssetPaths);
             Algo::Sort(ScriptScan.FolderPaths);
             if (ScriptScan.FilesScanned > 0)
             {
-                LogCooker(LogFunc, *Format("  Script scan: {} file(s), {} asset ref(s), {} folder ref(s) -> implicit cook roots",
+                Log.Info(Format("  Script scan: {} file(s), {} asset ref(s), {} folder ref(s) -> implicit cook roots",
                     ScriptScan.FilesScanned, ScriptScan.AssetPaths.Num(), ScriptScan.FolderPaths.Num()));
             }
             for (const FString& Path : ScriptScan.AssetPaths)
@@ -833,12 +915,12 @@ namespace Lumina
 
         for (const FCookGraphIssue& Issue : Graph.GetIssues())
         {
-            LogCooker(LogFunc, *Format("  [warn] {}: {}",
+            Log.Warn(Format("{}: {}",
                 *Issue.Source, *Issue.Detail));
         }
 
         const auto Reachable = Graph.GetReachableNodesSorted();
-        LogCooker(LogFunc, *Format("Reachable assets: {}", Reachable.Num()));
+        Log.Info(Format("Reachable assets: {}", Reachable.Num()));
 
         // Sorted-by-GUID input order is preserved per chunk so PAK entry order stays deterministic.
         THashMap<FName, TVector<const FCookNode*>> ByChunk;
@@ -863,64 +945,69 @@ namespace Lumina
                 return A.ToString() < B.ToString();
             });
 
-        // Main keeps the caller's name verbatim, while others become stem, chunk and extension.
+        const FString DataDirectory(VFS::Parent(OutputPakPath));
+        const FString PakStem(VFS::RemoveExtension(LeafName(OutputPakPath)));
+        const FString LooseDirectory = DataDirectory + "/" + Paths::LooseContentDirectory;
+        Filesystem::RemoveTree(LooseDirectory);
+
         auto ChunkPakPath = [&](FName Chunk) -> FString
         {
-            const FString FullPath(OutputPakPath.GetData(), OutputPakPath.Len());
-            if (Chunk == kMainChunkName) return FullPath;
-
-            const int32 DotPos = FullPath.FindLastOf('.');
-            const int32 SlashPos = FullPath.FindLastOf("/\\");
-            const bool bExtAfterSlash = DotPos != Constants::kIndexNone
-                && (SlashPos == Constants::kIndexNone || DotPos > SlashPos);
-
-            const FString Stem = bExtAfterSlash ? FullPath.Mid(0, DotPos) : FullPath;
-            const FString Ext  = bExtAfterSlash ? FullPath.Mid(DotPos)    : FString(".pak");
-            FString Out = Stem;
-            Out += "-";
-            Out += *Chunk.ToString();
-            Out += Ext;
-            return Out;
+            return Chunk == kMainChunkName ? OutputPakPath : Format("{}/{}-{}.pak", DataDirectory, PakStem, Chunk);
         };
 
+        FCookStep Step{ .AssetsTotal = Reachable.Num() };
+        co_yield Step;
+
+        FCookCache Cache(Global::GEngine->GetDerivedData().GetDirectory());
         for (const FName& Chunk : ChunkOrder)
         {
             FPakWriter Writer;
             const bool bIsMain = (Chunk == kMainChunkName);
 
-            BundleChunkAssets(Writer, ByChunk[Chunk], Result, LogFunc);
+            const int32 DoneBefore = Step.AssetsDone;
+            for (const int32 Done : BundleChunkAssets(Writer, ByChunk[Chunk], Cache, Result, Log))
+            {
+                Step.AssetsDone = DoneBefore + Done;
+                co_yield Step;
+            }
 
             int32 ChunkExtras = 0;
             if (bIsMain)
             {
-                const bool bShipsProjectIcon = BundleProjectIcon(Writer, OutputPakPath, LogFunc);
+                const bool bShipsProjectIcon = BundleProjectIcon(Writer, OutputPakPath, Log);
                 ChunkExtras += bShipsProjectIcon ? 1 : 0;
-                if (BundleConfigWithProjectName(Writer, bShipsProjectIcon, LogFunc)) { ++ChunkExtras; }
-                ChunkExtras += BundleAuxConfigFiles(Writer, LogFunc);
+                if (BundleConfigWithProjectName(Writer, bShipsProjectIcon, Log)) { ++ChunkExtras; }
+                ChunkExtras += BundleAuxConfigFiles(Writer, Log);
 
-                LogCooker(LogFunc, "Bundling engine resources...");
-                const int32 NumEngine = BundleEngineResources(Writer, LogFunc);
+                Log.Info("Bundling engine resources...");
+                const int32 NumEngine = BundleEngineResources(Writer, Log);
                 ChunkExtras += NumEngine;
-                LogCooker(LogFunc, *Format("  bundled {} engine files", NumEngine));
+                Log.Info(Format("  bundled {} engine files", NumEngine));
 
-                LogCooker(LogFunc, "Bundling shader cache...");
-                const int32 NumShaders = BundleShaderCache(Writer, LogFunc);
-                ChunkExtras += NumShaders;
-                LogCooker(LogFunc, *Format("  bundled {} cached shaders", NumShaders));
-
-                if (!Options.bExtractScriptsAsLooseFiles)
+                Log.Info("Bundling shaders...");
+                int32 NumShaders = 0;
+                for (const bool bWaiting : BundleShaders(Writer, NumShaders, Log))
                 {
-                    ChunkExtras += BundleLooseContent(Writer, LogFunc);
+                    Step.bWaiting = bWaiting;
+                    co_yield Step;
                 }
-                else
+                Step.bWaiting = false;
+                ChunkExtras += NumShaders;
+                Log.Info(Format("  bundled {} shaders", NumShaders));
+
+                const TVector<FString> LooseFiles = GatherLooseFiles();
+                Log.Info(Format("{} {} loose files...", Options.bExtractScriptsAsLooseFiles ? "Copying" : "Bundling", LooseFiles.Num()));
+                for (const FString& File : LooseFiles)
                 {
-                    LogCooker(LogFunc, "Skipping loose content in PAK (loose mode).");
+                    const bool bShipped = Options.bExtractScriptsAsLooseFiles ? WriteLooseFile(LooseDirectory, File, Log) : BundleVfsFile(Writer, File, Log);
+                    ChunkExtras += bShipped ? 1 : 0;
+                    co_yield Step;
                 }
 
                 if (!Options.ExtraFiles.IsEmpty() || !Options.ExtraDirectories.IsEmpty())
                 {
-                    LogCooker(LogFunc, "Bundling extras...");
-                    ChunkExtras += BundleExtras(Writer, Options, LogFunc);
+                    Log.Info("Bundling extras...");
+                    ChunkExtras += BundleExtras(Writer, Options, Log);
                 }
 
                 {
@@ -929,43 +1016,50 @@ namespace Lumina
                         TSpan<const uint8>(reinterpret_cast<const uint8*>(Stamp.GetData()), Stamp.Len())))
                     {
                         ++ChunkExtras;
-                        LogCooker(LogFunc, *Format("  + {} ({})", CMaterial::CookedShaderTemplateHashPath, Stamp));
+                        Log.Info(Format("  + {} ({})", CMaterial::CookedShaderTemplateHashPath, Stamp));
                     }
                 }
 
-                // A near-empty registry usually means stale editor discovery, so warn loudly in the cook log.
                 {
-                    const int32 LiveCount = FAssetRegistry::Get().FindByPredicate([](const FAssetData&) { return true; }).Num();
+                    THashSet<FGuid> Shipped;
+                    for (const FCookNode* Node : Reachable)
+                    {
+                        Shipped.Add(Node->AssetGUID);
+                    }
                     TVector<uint8> Bytes;
                     FMemoryWriter Ar(Bytes);
-                    FAssetRegistry::Get().WriteToArchive(Ar);
+                    FAssetRegistry::Get().WriteToArchive(Ar, Shipped);
                     if (Writer.AddEntry("/Engine/AssetRegistry.bin",
                         TSpan<const uint8>(Bytes.GetData(), Bytes.Num())))
                     {
                         ++ChunkExtras;
-                        LogCooker(LogFunc, *Format("  + /Engine/AssetRegistry.bin (cooked, {} bytes, {} live entries)",
-                            Bytes.Num(), LiveCount));
+                        Log.Info(Format("  + /Engine/AssetRegistry.bin (cooked, {} bytes, {} assets)", Bytes.Num(), Shipped.Num()));
                     }
-                    // Only warn at zero (fresh projects have few assets); zero means discovery never ran or wiped the registry, fix by deleting the .json cache + restart.
-                    if (LiveCount == 0)
+                    if (Shipped.IsEmpty())
                     {
-                        LogCooker(LogFunc, *Format("  [warn] live registry has 0 entries, Shipping runtime will not find anything. "
-                            "Delete <EngineInstall>/Intermediates/AssetRegistry.json and restart the editor "
-                            "to force a fresh discovery, then re-cook."));
+                        Log.Error("no cook root names an asset the editor knows, so the game would have nothing to load");
                     }
                 }
             }
 
             const FString OutPath = ChunkPakPath(Chunk);
-            const int64 ChunkBytes = Writer.TotalEntryBytes();
             Filesystem::MakeParentDirectoryTree(FStringView(*OutPath, OutPath.Len()));
-            if (!Writer.Finalize(OutPath))
             {
-                Result.ErrorMessage = FString("Failed to write PAK at ") + OutPath;
-                return Result;
+                FPakWriteTask Write(Writer, OutPath);
+                for (Step.bWaiting = true; !Write.IsDone();)
+                {
+                    co_yield Step;
+                }
+                Step.bWaiting = false;
+                if (!Write.Succeeded())
+                {
+                    Log.Error(Format("{} could not be written", OutPath));
+                    co_return;
+                }
             }
-            WritePakContents(Writer, OutPath, LogFunc);
+            WritePakContents(Writer, OutPath, Log);
 
+            const int64 ChunkBytes = Filesystem::FileSize(OutPath);
             FCookChunkResult ChunkResult;
             ChunkResult.Chunk     = Chunk;
             ChunkResult.PakPath   = OutPath;
@@ -975,17 +1069,21 @@ namespace Lumina
             Result.Chunks.Add(Move(ChunkResult));
 
             Result.NumExtraFiles += ChunkExtras;
-            Result.TotalBytes    += ChunkBytes;
 
-            LogCooker(LogFunc, *Format("Wrote chunk '{}' -> {} ({} entries, {} bytes)",
+            Log.Info(Format("Wrote chunk '{}' -> {} ({} entries, {} bytes)",
                 *Chunk.ToString(), *OutPath,
                 Writer.NumEntries(), ChunkBytes));
         }
 
-        LogCooker(LogFunc, *Format("DDC: {} hits, {} misses ({} bytes written this cook)",
-            FCookDDC::Hits(), FCookDDC::Misses(), FCookDDC::WrittenBytes()));
+        Log.Info(Format("{} loaded asset(s) were unchanged since an earlier cook, {} were cooked", Cache.GetHits(), Cache.GetMisses()));
 
-        Result.bSuccess = true;
-        return Result;
+        TVector<FString> Written;
+        for (const FCookChunkResult& Chunk : Result.Chunks)
+        {
+            Written.Emplace(LeafName(Chunk.PakPath));
+        }
+        RemoveStalePaks(DataDirectory, PakStem, Written, Log);
+
+        Result.bSuccess = !Log.HasErrors();
     }
 }

@@ -141,8 +141,8 @@ namespace Lumina
 		// Files the latest discovery kept out of the registry because they share a GUID, until the next discovery.
 		TVector<FAssetGuidClash> GetGuidClashes() const;
 
-		// The cooker bundles this pre-baked registry into the PAK so runtime skips the rescan; the editor cache is JSON.
-		void WriteToArchive(FArchive& Ar) const;
+		// The cooker bundles this pre-baked registry into the PAK so runtime skips the rescan, listing only the assets that ship.
+		void WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped) const;
 		bool LoadFromArchive(FArchive& Ar);
 
 		FAssetRegistryUpdatedDelegate& GetOnAssetRegistryUpdated() { return OnAssetRegistryUpdated; }

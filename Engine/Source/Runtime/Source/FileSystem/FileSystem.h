@@ -60,6 +60,8 @@ namespace Lumina::VFS
     /** Read [Offset, Offset + Size) of Path; clamped at EOF, so Result can be shorter than Size.
      *  False only when no mount could supply the file at all. */
     RUNTIME_API bool ReadFileRange(TVector<uint8>& Result, FStringView Path, int64 Offset, int64 Size);
+    // The file's bytes without a copy, from disk or straight out of a pak. Not valid when it is missing or compressed in its pak.
+    RUNTIME_API Filesystem::FMappedFile MapFile(FStringView Path);
     RUNTIME_API bool WriteFile(FStringView Path, FStringView Data);
     RUNTIME_API bool WriteFile(FStringView Path, TSpan<const uint8> Data);
     RUNTIME_API bool AtomicWriteFile(FStringView Path, TSpan<const uint8> Data);

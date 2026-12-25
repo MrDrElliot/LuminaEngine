@@ -6,6 +6,7 @@
 #include "Assets/AssetTypes/DataTable/DataTable.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
+#include "Core/Serialization/MemoryArchiver.h"
 #include "TaskSystem/ThreadedCallback.h"
 #include <thread>
 
@@ -111,4 +112,28 @@ TEST(AssetRegistryReap, AReapRacingAReferencerQueryDoesNotDeadlock)
     Reaper.join();
 
     EXPECT_TRUE(Registry.GetReferencersOf(Target).IsEmpty());
+}
+
+// A package lists only what it holds, so the names of a project's other assets stay private.
+TEST(AssetRegistryShipped, OnlyShippedAssetsAreWritten)
+{
+    FAssetRegistry& Registry = FAssetRegistry::Get();
+    const FAssetDataPtr Shipped = CreateAssetAt(Registry, "/ShipTest/InTheGame");
+    const FAssetDataPtr Private = CreateAssetAt(Registry, "/ShipTest/SecretSequel");
+    ASSERT_NE(Shipped, nullptr);
+    ASSERT_NE(Private, nullptr);
+
+    THashSet<FGuid> InPackage;
+    InPackage.Add(Shipped->AssetGUID);
+
+    TVector<uint8> Bytes;
+    FMemoryWriter Writer(Bytes);
+    Registry.WriteToArchive(Writer, InPackage);
+
+    const FStringView Written(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());
+    EXPECT_NE(Written.Find("InTheGame"), Constants::kIndexNone);
+    EXPECT_EQ(Written.Find("SecretSequel"), Constants::kIndexNone);
+
+    Registry.AssetDeleted(Shipped->AssetGUID);
+    Registry.AssetDeleted(Private->AssetGUID);
 }

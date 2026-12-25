@@ -2,12 +2,12 @@
 
 #include "Assets/AssetRegistry/CookRoot.h"
 #include "Containers/Vector.h"
-#include "Containers/Function.h"
 #include "Containers/String.h"
 
 namespace Lumina
 {
     class FAssetRegistry;
+    class FPackageLog;
 
     // Scans .rml and .rcss for asset references, folded into the cook graph as implicit Soft roots so UI-only assets still reach the PAK.
     class FRmlUiAssetScan
@@ -24,11 +24,11 @@ namespace Lumina
             size_t ResolvedRefs    = 0;
         };
 
-        // Scans every .rml and .rcss under the given VFS roots, with LogFunc getting one line per ref.
+        // Scans every .rml and .rcss under the given VFS roots, logging one line per ref.
         static FResult ScanRoots(
             const TVector<FString>& VirtualRoots,
             const FAssetRegistry& Registry,
-            const TFunction<void(FStringView)>& LogFunc = {});
+            FPackageLog& Log);
 
         // Scans one in-memory buffer for raw candidate paths without a registry filter, exposed for testing.
         static TVector<FString> ExtractCandidates(FStringView Contents);

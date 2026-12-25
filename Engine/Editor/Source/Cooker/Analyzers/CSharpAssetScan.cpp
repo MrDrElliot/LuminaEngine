@@ -1,4 +1,5 @@
 #include "CSharpAssetScan.h"
+#include "Cooker/PackageLog.h"
 
 #include "Assets/AssetRegistry/AssetData.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
@@ -152,7 +153,7 @@ namespace Lumina
     }
 
     FCSharpAssetScan::FResult FCSharpAssetScan::ScanRoots(const TVector<FString>& VirtualRoots, const FAssetRegistry& Registry,
-                                                           const TFunction<void(FStringView)>& LogFunc)
+                                                           FPackageLog& Log)
     {
         FResult Result;
         THashSet<FString> Seen;
@@ -215,19 +216,19 @@ namespace Lumina
                     Kind = "folder";
                 }
 
-                if (Kind != nullptr && LogFunc && bLogEachRef)
+                if (Kind != nullptr && bLogEachRef)
                 {
                     FString Msg = FString("  [cs-ref] ") + Kind + " " + Candidate + "  (from " + Source + ")";
-                    LogFunc(FStringView(*Msg, Msg.Len()));
+                    Log.Info(Msg);
                 }
             }
 
             const int32 NewAssets = Result.AssetPaths.Num() - AssetsBefore;
             const int32 NewFolders = Result.FolderPaths.Num() - FoldersBefore;
-            if (!bLogEachRef && LogFunc && (NewAssets > 0 || NewFolders > 0))
+            if (!bLogEachRef && (NewAssets > 0 || NewFolders > 0))
             {
                 const FString Msg = Format("  [data-ref] {} names {} asset(s) and {} folder(s)", *Source, NewAssets, NewFolders);
-                LogFunc(FStringView(*Msg, Msg.Len()));
+                Log.Info(Msg);
             }
         }
         return Result;

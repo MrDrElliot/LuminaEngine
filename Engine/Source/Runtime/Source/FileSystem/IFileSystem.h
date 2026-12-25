@@ -5,6 +5,7 @@
 #include "Containers/Function.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
+#include "Platform/Filesystem/PlatformFilesystem.h"
 
 namespace Lumina::VFS
 {
@@ -35,6 +36,9 @@ namespace Lumina::VFS
          *  back shorter than Size; only a missing/unreadable file returns false. The default pulls the whole
          *  file and slices it -- correct, but it defeats the point, so backends that can seek override it. */
         virtual bool ReadFileRange(TVector<uint8>& Result, FStringView Path, int64 Offset, int64 Size);
+
+        // The file's bytes in place, or nothing from a backend that would have to decompress them first.
+        virtual Filesystem::FMappedFile MapFile(FStringView Path) const { return {}; }
 
         virtual bool WriteFile(FStringView Path, FStringView Data) = 0;
         virtual bool WriteFile(FStringView Path, TSpan<const uint8> Data) = 0;

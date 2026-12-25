@@ -84,8 +84,20 @@ TEST(ProjectPackagerPlatform, SkipRules)
     EXPECT_TRUE(Windows.IsSkippedBinary("libclang.dll", "Development"));
     EXPECT_TRUE(Windows.IsSkippedBinary("nvperf_grfx_host.dll", "Development"));
     EXPECT_TRUE(Windows.IsSkippedBinary("BugSplat64.dll", "Development"));
+    EXPECT_TRUE(Windows.IsSkippedBinary("ReflectorTestGenerator.dll", "Development"));
     EXPECT_FALSE(Windows.IsSkippedBinary("libclang.pdb", "Development"));
     EXPECT_TRUE(Linux.IsSkippedBinary("libclang.so", "Development"));
     EXPECT_TRUE(Linux.IsSkippedBinary("libnvperf_grfx_host.so", "Development"));
     EXPECT_FALSE(Linux.IsSkippedBinary("libslang.so", "Development"));
+}
+
+// Windows looks for these beside the executable before anything of the game's runs, so they can never move into a subfolder.
+TEST(ProjectPackagerPlatform, CompilerRuntimeIsRecognized)
+{
+    const FPackagePlatformRules Windows = FPackagePlatformRules::For(EPackagePlatform::Windows64);
+    EXPECT_TRUE(Windows.IsCompilerRuntime("msvcp140.dll"));
+    EXPECT_TRUE(Windows.IsCompilerRuntime("vcruntime140_1.dll"));
+    EXPECT_TRUE(Windows.IsCompilerRuntime("concrt140.dll"));
+    EXPECT_FALSE(Windows.IsCompilerRuntime("slang.dll"));
+    EXPECT_FALSE(Windows.IsCompilerRuntime("steam_api64.dll"));
 }

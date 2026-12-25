@@ -146,6 +146,8 @@ namespace Lumina
             "Turns on and builds the distance field of every static mesh in /Game that lacks one, leaving their packages dirty.", &BuildMeshDistanceFieldsCommand });
         Console.RegisterCommand({ "Asset.ResaveAll",
             "Saves every package an older engine wrote back in the current format, skipping those already current.", &RunOnEditorUI<&FEditorUI::ResaveAllAssets> });
+        Console.RegisterCommand({ "Asset.Validate",
+            "Loads every asset and lists what is wrong with it, including what the project's own validators find.", &RunOnEditorUI<&FEditorUI::ValidateAllAssets> });
     }
 
     void FEditorUI::RegisterPropertyCustomizations()

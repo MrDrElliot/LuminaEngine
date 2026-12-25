@@ -4,6 +4,7 @@
 #include "Containers/StringFormat.h"
 #include "Cooker/AssetCooker.h"
 #include "Cooker/ExecutableIconStamp.h"
+#include "Cooker/PackageLog.h"
 #include "Core/Windows/Window.h"
 #include "FileSystem/PakFileSystem.h"
 #include "Pak/PakWriter.h"
@@ -46,30 +47,15 @@ namespace
         }
         return Icon;
     }
-
-    int32 CountWarnings(const TVector<FString>& Lines)
-    {
-        int32 Count = 0;
-        for (const FString& Line : Lines)
-        {
-            Count += Line.Find("[warn]") != Constants::kIndexNone ? 1 : 0;
-        }
-        return Count;
-    }
-
-    bool EncodeLogged(FStringView Path, TVector<uint8>& Png, TVector<FString>& Lines)
-    {
-        return EncodeProjectIcon(Path, Png, [&Lines](FStringView Line) { Lines.Emplace(Line.GetData(), Line.Len()); });
-    }
 }
 
 TEST(ExecutableIconStamp, UnsetIconIsSilentAndBadIconsWarnOnce)
 {
     FIconTestFolder Folder;
     TVector<uint8> Png;
-    TVector<FString> Lines;
-    EXPECT_FALSE(EncodeLogged("", Png, Lines));
-    EXPECT_EQ(CountWarnings(Lines), 0);
+    FPackageLog Log;
+    EXPECT_FALSE(EncodeProjectIcon("", Png, Log));
+    EXPECT_EQ(Log.GetNumWarnings(), 0);
 
     const FString Empty = Folder.File("Empty.png");
     const FString Garbage = Folder.File("Garbage.png");
@@ -79,9 +65,9 @@ TEST(ExecutableIconStamp, UnsetIconIsSilentAndBadIconsWarnOnce)
 
     for (const FString& Path : { Folder.File("Missing.png"), Empty, Garbage })
     {
-        Lines.Reset();
-        EXPECT_FALSE(EncodeLogged(Path, Png, Lines)) << *Path;
-        EXPECT_EQ(CountWarnings(Lines), 1) << *Path;
+        Log.Clear();
+        EXPECT_FALSE(EncodeProjectIcon(Path, Png, Log)) << *Path;
+        EXPECT_EQ(Log.GetNumWarnings(), 1) << *Path;
     }
 }
 
@@ -93,9 +79,9 @@ TEST(ExecutableIconStamp, CookedProjectIconResolvesThroughThePak)
     ASSERT_TRUE(ImageWrite::WritePngFile(*Path, 20, 20, 4, Source.Pixels.GetData(), 20 * 4));
 
     TVector<uint8> Png;
-    TVector<FString> Lines;
-    ASSERT_TRUE(EncodeLogged(Path, Png, Lines));
-    EXPECT_EQ(CountWarnings(Lines), 0);
+    FPackageLog Log;
+    ASSERT_TRUE(EncodeProjectIcon(Path, Png, Log));
+    EXPECT_EQ(Log.GetNumWarnings(), 0);
 
     // The cooked game mounts each top-level alias of its pak, and the cooked settings name this path.
     const FString PakPath = Folder.File("Game.pak");

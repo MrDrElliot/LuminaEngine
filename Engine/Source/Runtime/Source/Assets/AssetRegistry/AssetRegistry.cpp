@@ -1261,19 +1261,30 @@ namespace Lumina
         DispatchRegistryChanged();
     }
 
-    void FAssetRegistry::WriteToArchive(FArchive& Ar) const
+    void FAssetRegistry::WriteToArchive(FArchive& Ar, const THashSet<FGuid>& Shipped) const
     {
         uint32 Tag = kAssetRegistryCacheTag;
         Ar << Tag;
 
         FReadScopeLock Lock(AssetsMutex);
-        uint32 Count = (uint32)Assets.Num();
+        TVector<FAssetDataPtr> Listed;
+        for (const FAssetDataPtr& Data : Assets)
+        {
+            if (Shipped.Contains(Data->AssetGUID))
+            {
+                Listed.Add(Data);
+            }
+        }
+        // Registry order is hash order, so sort to keep the cook reproducible.
+        Algo::Sort(Listed, [](const FAssetDataPtr& A, const FAssetDataPtr& B) { return A->AssetGUID < B->AssetGUID; });
+
+        uint32 Count = (uint32)Listed.Num();
         Ar << Count;
 
-        for (const FAssetDataPtr& Listed : Assets)
+        for (const FAssetDataPtr& Asset : Listed)
         {
             // A writing archive only reads, though it takes the fields by mutable reference.
-            FAssetData* Data = const_cast<FAssetData*>(Listed.Get());
+            FAssetData* Data = const_cast<FAssetData*>(Asset.Get());
             Ar << Data->AssetGUID;
             Ar << Data->Path;
             Ar << Data->AssetName;

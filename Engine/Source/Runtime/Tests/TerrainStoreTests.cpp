@@ -2,6 +2,9 @@
 
 #include "Core/Math/Math.h"
 #include "Core/Templates/NumericLimits.h"
+#include "FileSystem/PakFileSystem.h"
+#include "Pak/PakArchive.h"
+#include "Pak/PakWriter.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "World/Terrain/TerrainStore.h"
 #include "World/Terrain/TerrainStoreRegistry.h"
@@ -194,6 +197,38 @@ TEST(TerrainStore, SaveOpenAndAppendRoundTrip)
     ExpectBoundsMatchArrays(*Reopened, Heights, kQuantum);
     Reopened = nullptr;
     Filesystem::RemoveFile(Path);
+}
+
+// A packaged game has no terrain file on disk, only an entry in its pak.
+TEST(TerrainStore, OpensFromInsideAPak)
+{
+    constexpr int32 Res = 200;
+    const TVector<float> Heights = MakeHeights(Res);
+    const FString StorePath = TempStorePath("ToPak");
+    const FString PakPath   = StorePath + ".pak";
+    ASSERT_TRUE(FTerrainStore::CreateFromArrays(Res, Heights, {}, 0)->Save(StorePath));
+
+    TVector<uint8> Bytes;
+    ASSERT_TRUE(Filesystem::ReadFile(Bytes, StorePath));
+    Filesystem::RemoveFile(StorePath);
+
+    const FString DataFile = FTerrainStoreRegistry::MakeDataFile();
+    FPakWriter Writer;
+    ASSERT_TRUE(Writer.AddEntry(DataFile, Move(Bytes), true));
+    ASSERT_TRUE(Writer.Finalize(PakPath));
+
+    {
+        const VFS::FPakFileSystem Pak("/Game", FPakArchive::Open(PakPath));
+        const TSharedPtr<FTerrainStore> Store = FTerrainStore::Open(Pak.MapFile(DataFile), DataFile);
+        ASSERT_NE(Store, nullptr);
+        EXPECT_FALSE(Store->IsDirty());
+        ExpectMatchesArrays(*Store, Heights, 1.0f / 65535.0f);
+
+        // Decoded tiles are dropped and read back out of the pak.
+        Store->ReleaseCleanTiles();
+        ExpectMatchesArrays(*Store, Heights, 1.0f / 65535.0f);
+    }
+    Filesystem::RemoveFile(PakPath);
 }
 
 TEST(TerrainStore, StreamedImportMatchesArrays)

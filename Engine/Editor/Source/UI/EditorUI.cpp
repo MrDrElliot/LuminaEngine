@@ -13,6 +13,7 @@
 #include "Core/CoreEditorDelegates.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Module/ModuleManager.h"
+#include "Core/Plugin/PluginManager.h"
 #include "Core/Profiler/Profile.h"
 #include "Core/Reflection/PropertyCustomization/PropertyCustomization.h"
 #include "Events/Event.h"
@@ -122,6 +123,7 @@ namespace Lumina
         // Before any tool exists, so a reinstance during startup still finds this holder.
         FObjectReferenceProviders::Register(this);
         AssetDeletedHandle = FCoreEditorDelegates::OnAssetDeleted.AddMember(this, &FEditorUI::OnAssetDeleted);
+        AssetSavedHandle = FCoreEditorDelegates::OnAssetSaved.AddMember(this, &FEditorUI::OnAssetSaved);
 
         // A prefab save rewrites placed instances, and recording that keeps later undos from replaying stale entities.
         CPrefab::SetLoadedWorldRefreshHook([this](CWorld* World, bool bBegin)
@@ -248,6 +250,11 @@ namespace Lumina
     {
         FCoreEditorDelegates::OnProjectLoaded.Broadcast();
 
+        for (const FPluginLoadFailure& Failure : FPluginManager::Get().TakeLoadFailures())
+        {
+            ImGuiX::Notifications::NotifyError("Plugin {} did not load fully: {}.", Failure.Plugin, Failure.Reason);
+        }
+
         SessionTabs.RequestRestore();
         ContentBrowser->RefreshContentBrowser();
         OpenEditorStartupMap();
@@ -280,6 +287,7 @@ namespace Lumina
 
         StandaloneLauncher.Shutdown();
         FCoreEditorDelegates::OnAssetDeleted.Remove(AssetDeletedHandle);
+        FCoreEditorDelegates::OnAssetSaved.Remove(AssetSavedHandle);
         FObjectReferenceProviders::Unregister(this);
         CPrefab::SetLoadedWorldRefreshHook({});
         Global::GApp->GetEventProcessor().UnregisterEventHandler(&ShortcutLayer);

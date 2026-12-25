@@ -868,8 +868,13 @@ namespace Lumina
 
     bool FTerrainStore::MapFile(FStringView Path)
     {
+        return AdoptFile(Filesystem::FMappedFile::OpenRead(Path), Path);
+    }
+
+    bool FTerrainStore::AdoptFile(Filesystem::FMappedFile Mapped, FStringView Path)
+    {
         TScopeLock Guard(FileLock);
-        File = Filesystem::FMappedFile::OpenRead(Path);
+        File = Move(Mapped);
         if (!File.IsValid() || File.Size() < (int64)sizeof(FStoreHeader))
         {
             File.Close();
@@ -893,8 +898,13 @@ namespace Lumina
 
     TSharedPtr<FTerrainStore> FTerrainStore::Open(FStringView Path)
     {
+        return Open(Filesystem::FMappedFile::OpenRead(Path), Path);
+    }
+
+    TSharedPtr<FTerrainStore> FTerrainStore::Open(Filesystem::FMappedFile Mapped, FStringView Path)
+    {
         TSharedPtr<FTerrainStore> Store(new FTerrainStore());
-        if (!Store->MapFile(Path))
+        if (!Store->AdoptFile(Move(Mapped), Path))
         {
             return nullptr;
         }

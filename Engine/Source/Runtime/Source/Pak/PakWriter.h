@@ -25,7 +25,6 @@ namespace Lumina
         bool Finalize(FStringView NativeFilePath);
 
         int32 NumEntries() const { return Entries.Num(); }
-        int64 TotalEntryBytes() const { return TotalDataSize; }
 
         // Every entry path in the order Finalize writes them.
         void GetEntryPaths(TVector<FFixedString>& OutPaths) const;

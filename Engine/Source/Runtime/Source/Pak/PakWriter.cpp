@@ -134,7 +134,12 @@ namespace Lumina
             {
                 const TVector<uint8>& Bytes = Batch[i].Bytes.IsEmpty() ? Entries[First + i].Data : Batch[i].Bytes;
 
-                Offsets.Add((uint64)File.tellp());
+                constexpr char Padding[PAK_ENTRY_ALIGNMENT] = {};
+                const uint64 Unaligned = (uint64)File.tellp();
+                const uint64 Offset = Math::AlignUp(Unaligned, PAK_ENTRY_ALIGNMENT);
+                File.write(Padding, (std::streamsize)(Offset - Unaligned));
+
+                Offsets.Add(Offset);
                 if (!Bytes.IsEmpty())
                 {
                     File.write(reinterpret_cast<const char*>(Bytes.GetData()), Bytes.Num());

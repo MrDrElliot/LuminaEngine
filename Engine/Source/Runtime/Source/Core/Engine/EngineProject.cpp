@@ -334,11 +334,19 @@ namespace Lumina
             bHasConfig |= Archive->HasEntry("/Config/GameSettings.json");
         }
 
-        const FString LooseGameDir = DataDir + "/Game";
-        if (Filesystem::Exists(LooseGameDir))
+        // Mounted after the paks, so a loose file wins over a cooked one of the same path.
+        const FString LooseDir = DataDir + "/" + Paths::LooseContentDirectory;
+        if (Filesystem::Exists(LooseDir))
         {
-            VFS::Mount<VFS::FNativeFileSystem>("/Game", LooseGameDir);
-            LOG_INFO("Mounted the loose overlay '{}' at '/Game'.", *LooseGameDir);
+            Filesystem::IterateDirectory(LooseDir, [](const Filesystem::FDirectoryEntry& Entry)
+            {
+                if (Entry.IsDirectory())
+                {
+                    const FFixedString Alias = Paths::Combine("/", Entry.Name);
+                    VFS::Mount<VFS::FNativeFileSystem>(Alias, Entry.FullPath);
+                    LOG_DISPLAY("Mounted the loose files '{}' at '{}'.", Entry.FullPath, *Alias);
+                }
+            });
         }
 
         if (!bHasConfig)
@@ -409,10 +417,18 @@ namespace Lumina
         return true;
     }
 
+    void FEngine::ApplySharedDerivedDataPath()
+    {
+        const FString& Setting = GetDefault<CProjectSettings>()->SharedArtifactCachePath;
+        const bool bRelative = !Setting.IsEmpty() && Setting[0] != '/' && Setting[0] != '\\' && Setting.Find(':') == Constants::kIndexNone;
+        DerivedData.SetSharedDirectory(bRelative && !ProjectPath.IsEmpty() ? FString(*Paths::Combine(ProjectPath, Setting)) : Setting);
+    }
+
     void FEngine::StartProject()
     {
         // A project opened after boot mounts its /Config late, so settings that waited on those files load here.
         Global::GConfig->DiscoverAndLoadSettings();
+        ApplySharedDerivedDataPath();
 
         CProjectSettings* ProjectSettings = GetMutableDefault<CProjectSettings>();
         if (ProjectSettings->CookRoots.IsEmpty() && !LegacyCookRoots.IsEmpty())
@@ -567,6 +583,14 @@ namespace Lumina
             Context->bBot         = true;
         }
         LOG_DISPLAY("[Net] Started {} bot client(s) for {}:{}.", Count, *Host, Port);
+    }
+
+    bool FEngine::HasOpenMap() const
+    {
+        return Global::GWorldManager != nullptr && Algo::AnyOf(Global::GWorldManager->GetContexts(), [](const auto& Context)
+        {
+            return Context->World.IsValid() && !Context->MapPath.IsEmpty();
+        });
     }
 
     void FEngine::LoadStartupMap()

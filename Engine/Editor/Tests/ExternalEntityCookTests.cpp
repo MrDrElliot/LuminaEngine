@@ -4,6 +4,8 @@
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Containers/Algorithm.h"
 #include "Cooker/AssetCooker.h"
+#include "Cooker/CookCache.h"
+#include "Cooker/PackageLog.h"
 #include "Cooker/Graph/CookGraph.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/ObjectCore.h"
@@ -106,7 +108,13 @@ namespace
             Node.AssetClass = CWorld::StaticClass()->GetName();
             FPakWriter Writer;
             FCookResult Result;
-            BundleChunkAssets(Writer, { &Node }, Result, {});
+            FCookCache Cache{ FString() };
+            FPackageLog Log;
+            for (int32 Done : BundleChunkAssets(Writer, { &Node }, Cache, Result, Log))
+            {
+                EXPECT_EQ(Done, 1);
+            }
+            EXPECT_FALSE(Log.HasErrors()) << *Log.SummarizeErrors();
             Unload(kWorldPath);
 
             const FString PakPath = Mount.Dir + "/Cooked.pak";
@@ -198,7 +206,7 @@ TEST_F(ExternalEntityCook, EntityFilesAreNeverPackaged)
     ASSERT_FALSE(Files.IsEmpty());
     for (const FAssetDataPtr& File : Files)
     {
-        EXPECT_TRUE(IsDevelopmentOnlyGameFile(File->Path, false)) << *File->Path;
+        EXPECT_TRUE(IsDevelopmentOnlyGameFile(File->Path)) << *File->Path;
     }
-    EXPECT_FALSE(IsDevelopmentOnlyGameFile(kWorldPath, false));
+    EXPECT_FALSE(IsDevelopmentOnlyGameFile(kWorldPath));
 }

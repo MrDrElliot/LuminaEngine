@@ -117,6 +117,9 @@ namespace Lumina
         // Saves each package an older engine wrote, since loading migrates it only in memory.
         void ResaveAllAssets();
 
+        // Loads every asset and reports what is wrong with it, including what the project's own validators find.
+        void ValidateAllAssets();
+
         FImpostorBaker& GetImpostorBaker() { return ImpostorBaker; }
 
         // File > Save All, routed through each open editor tool so type-specific save work still runs.
@@ -154,6 +157,7 @@ namespace Lumina
         NODISCARD bool IsToolFocused(const FEditorTool* Tool) const override { return Tool == LastActiveTool; }
         void OnToolDestroyed(FEditorTool* Tool) override;
         void OnAssetDeleted(FStringView AssetPath);
+        void OnAssetSaved(CObject* Asset);
 
         // Registers the built-in asset and file editors with FEditorToolRegistry, which plugins also use.
         static void RegisterBuiltinEditorTools();
@@ -254,6 +258,7 @@ namespace Lumina
         FEditorTool*                        LastActiveWorldTool = nullptr;
 
         FDelegateHandle                     AssetDeletedHandle;
+        FDelegateHandle                     AssetSavedHandle;
         // Lives here rather than in the material editor because a material with a closed editor still renders stale.
         FDelegateHandle                     AssetDataChangedHandle;
     };

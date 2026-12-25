@@ -329,6 +329,17 @@ namespace Lumina::VFS
         });
     }
 
+    Filesystem::FMappedFile MapFile(FStringView Path)
+    {
+        Filesystem::FMappedFile File;
+        Detail::VisitFileSystems(Path, [&](IFileSystem& FS)
+        {
+            File = FS.Exists(Path) ? FS.MapFile(Path) : Filesystem::FMappedFile();
+            return File.IsValid();
+        });
+        return File;
+    }
+
     bool WriteFile(FStringView Path, FStringView Data)
     {
         return Detail::VisitFileSystems(Path, [&](IFileSystem& FS)

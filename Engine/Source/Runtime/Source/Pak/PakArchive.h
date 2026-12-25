@@ -26,6 +26,9 @@ namespace Lumina
         // Clamped to the entry, so a range past its end succeeds with nothing in Out.
         bool ReadEntryRange(FStringView VirtualPath, int64 Offset, int64 Size, TVector<uint8>& Out) const;
 
+        // The entry's bytes where they lie in the pak, unless any of it is compressed. The hashes are not checked, since that would read it all.
+        Filesystem::FMappedFile MapEntry(FStringView VirtualPath) const;
+
         bool  HasEntry(FStringView VirtualPath) const;
         int64 EntrySize(FStringView VirtualPath) const;
         int32 NumEntries() const { return Entries.Num(); }
@@ -45,7 +48,7 @@ namespace Lumina
         const FPakEntry* FindEntry(FStringView VirtualPath) const;
         bool CopyRange(const FPakEntry& Entry, int64 Offset, int64 Size, uint8* Dst) const;
 
-        Filesystem::FMappedFile                 File;
+        TSharedPtr<const Filesystem::FMappedFile> File;
         TVector<FPakBlock>                      Blocks;
         THashMap<FFixedString, FPakEntry>       Entries;
     };

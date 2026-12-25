@@ -105,9 +105,14 @@ public static class EditorMode
             }
             return bSucceeded ? 0 : 1;
         }
+        catch (OperationCanceledException) when (Cancellation.IsCancellationRequested)
+        {
+            await Session.CallAsync("package.cancel", new JsonObject(), CancellationToken.None).ConfigureAwait(false);
+            throw;
+        }
         finally
         {
-            await Session.FinishAsync(Arguments, Cancellation).ConfigureAwait(false);
+            await Session.FinishAsync(Arguments, CancellationToken.None).ConfigureAwait(false);
         }
     }
 

@@ -78,6 +78,7 @@ public static class Program
                 "headers" => await HeadersMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "setup" => await SetupMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "package" => await PackageMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
+                "stageruntime" => StageRuntimeMode.Run(Arguments, Directories),
                 "editor" => await EditorMode.RunAsync(Arguments, Directories, Cancellation.Token).ConfigureAwait(false),
                 "cook" => await EditorMode.RunPackageAsync(Arguments, Directories, bBuildExecutable: false, Cancellation.Token).ConfigureAwait(false),
                 "packagegame" => await EditorMode.RunPackageAsync(Arguments, Directories, bBuildExecutable: true, Cancellation.Token).ConfigureAwait(false),
@@ -143,7 +144,8 @@ public static class Program
               Editor <Command|tool.name> Call a tool in the editor holding -Project, starting a headless one
                                         when none does (Status, Start, Stop, Tools [toolset], or a tool name)
               Cook <File.lproject>      Cook a project to pak files through its editor
-              PackageGame <File.lproject>  Cook a project and build its standalone game
+              PackageGame <File.lproject>  Build a project's standalone game, cook it, and check that it starts
+              StageRuntime              Copy the Visual C++ runtime a packaged game needs to -Output=<dir>
 
             Editor, Cook and PackageGame options:
               Key=Value                 A tool argument, read as JSON when it parses (Path=/Game/M.lasset Limit=5)
@@ -170,7 +172,7 @@ public static class Program
               -Benchmark=<map>          Drive a deterministic run, capturing only measured frames
               -Warmup=<n>               Frames to settle before capturing, default 900
               -Frames=<n>               Measured frames, must outlive every capture, default 4000
-              -ClearShaderCache         Delete the shader cache first, so compiles are paid in warmup
+              -ClearDerivedData         Delete compiled shaders and cooked assets first, so compiles are paid in warmup
             Traces and CSVs land in Intermediates/Profiling. Only instrumented zones are visible, so a
             path with no LUMINA_PROFILE_SCOPE will not appear however hot it is.
 

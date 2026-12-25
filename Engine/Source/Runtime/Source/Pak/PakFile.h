@@ -15,6 +15,9 @@ namespace Lumina
     // Every entry is cut into blocks of this many bytes, so a ranged read inflates only the blocks it touches.
     static constexpr int64 PAK_BLOCK_SIZE = 128 * 1024;
 
+    // Entries start on a multiple of this, so one mapped in place can be read through the structs it holds.
+    static constexpr uint64 PAK_ENTRY_ALIGNMENT = 16;
+
     struct FPakHeader
     {
         uint32 Magic;

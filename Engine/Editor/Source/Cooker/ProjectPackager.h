@@ -1,21 +1,13 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Containers/Function.h"
 #include "Containers/String.h"
 #include "Scripting/DotNet/DotNetHost.h"
 
 namespace Lumina
 {
+    class FPackageLog;
     class FThreadStop;
-
-    struct FPackageBuildResult
-    {
-        bool    bSuccess        = false;
-        FString OutputDirectory;
-        FString PakPath;
-        FString ErrorMessage;
-    };
 
     enum class EPackagePlatform : uint8
     {
@@ -51,6 +43,9 @@ namespace Lumina
         // The file name without the library prefix or the extension, "Runtime-Development" for libRuntime-Development.so.
         FStringView  ModuleStem(FStringView FileName) const;
 
+        // The Visual C++ runtime, which the executable imports, so it can never move out of the executable's folder.
+        bool         IsCompilerRuntime(FStringView FileName) const;
+
         // A binary the build leaves beside the game's that belongs to another configuration, target or the editor alone.
         bool         IsSkippedBinary(FStringView FileName, FStringView BinaryTail) const;
     };
@@ -74,8 +69,11 @@ namespace Lumina
         // True builds the project's Game target before copying, false stops after cook.
         bool    bBuildExecutable = true;
 
-        // Mirror loose /Game scripts next to the exe instead of in the PAK.
+        // Ships loose files as a folder beside the pak, so they can be edited in place.
         bool    bExtractScriptsAsLooseFiles = false;
+
+        // Runs the finished game hidden until its startup map is up, which fails a package that cannot start.
+        bool    bCheckStart = true;
 
         // Build configuration ("Shipping" recommended; "Development" for debugging).
         FString BuildConfiguration = "Shipping";
@@ -85,7 +83,7 @@ namespace Lumina
 
         EPackagePlatform Platform = EPackagePlatform::Windows64;
 
-        // Project root carried in the options, since the build and copy stages run on a worker thread and must not touch engine state.
+        // Carried in the options, since the build and staging run on a worker thread and must not touch engine state.
         FString ProjectDirectory;
 
         // Embedded under /Extras/ in the PAK.
@@ -97,37 +95,29 @@ namespace Lumina
         TVector<FPackagedPlugin>             Plugins;
     };
 
-    /** Cook + (optional) build + binary copy for shipping a project.
-     *
-     *  The build runs through LuminaBuildTool, the same tool the IDE and the command line use, so a
-     *  packaged game is produced by the path everything else is produced by. It needs no Visual
-     *  Studio installation to locate and no solution file to have been generated first. */
+    // The steps of a package around its cook. FPackageJob runs them in order, and each reports what went wrong to the log.
     class EDITOR_API FProjectPackager
     {
     public:
-
-        static FPackageBuildResult Package(const FPackageBuildOptions& Options, const TFunction<void(FStringView)>& LogFunc = {});
-
         // The executable and data folder name, which a server package suffixes so it never mixes with the game's.
         static FString GetPackageName(FStringView ProjectName, bool bServer);
 
+        // Everything a package holds besides its exe, <OutputDirectory>/<PackageName>_Data, which the runtime finds from the exe's own name.
+        static FString GetDataDirectory(FStringView OutputDirectory, FStringView PackageName);
+
+        static FString GetPakPath(FStringView OutputDirectory, FStringView PackageName);
+
+        static FString GetExecutablePath(const FPackageBuildOptions& Options, FStringView PackageName);
+
         // Reads the script units and enabled plugins for Options.Platform, on the main thread since both come from live engine state.
-        static void GatherMainThreadInputs(FPackageBuildOptions& Options);
+        static bool GatherMainThreadInputs(FPackageBuildOptions& Options, FPackageLog& Log);
 
-        // Worker-safe build and copy of an already cooked pak, where raising Stop kills the build tool and fails the build.
-        static FPackageBuildResult BuildAndCopyOnly(
-            const FPackageBuildOptions& Options,
-            FStringView ProjectName,
-            FStringView PakPath,
-            const TFunction<void(FStringView)>& LogFunc = {},
-            const FThreadStop* Stop = nullptr);
+        // The rest is safe on a worker, where raising Stop kills whatever is running. Build compiles the C++ through LuminaBuildTool, as the IDE does.
+        static bool Build(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop);
 
-        // Mirrors loose non-.lasset files from /Game and /Scripts, on the main thread only since it walks the VFS.
-        static size_t ExtractLooseScripts(const FString& OutDir, const TFunction<void(FStringView)>& LogFunc = {});
+        // Puts everything the game needs beside its cooked pak.
+        static bool Stage(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop);
 
-        // Everything a package holds besides its exe, <OutputDirectory>/<ProjectName>_Data, which the runtime finds from the exe's own name.
-        static FString GetDataDirectory(FStringView OutputDirectory, FStringView ProjectName);
-
-        static FString GetPakPath(FStringView OutputDirectory, FStringView ProjectName);
+        static bool CheckStart(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop);
     };
 }

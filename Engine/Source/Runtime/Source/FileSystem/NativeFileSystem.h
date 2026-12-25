@@ -17,6 +17,8 @@ namespace Lumina::VFS
         bool ReadFile(TVector64<uint8>& Result, FStringView Path) override;
         bool ReadFileRange(TVector<uint8>& Result, FStringView Path, int64 Offset, int64 Size) override;
 
+        Filesystem::FMappedFile MapFile(FStringView Path) const override;
+
         bool WriteFile(FStringView Path, FStringView Data) override;
         bool WriteFile(FStringView Path, TSpan<const uint8> Data) override;
         bool AtomicWriteFile(FStringView Path, TSpan<const uint8> Data) override;

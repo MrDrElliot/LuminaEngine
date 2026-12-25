@@ -1,15 +1,15 @@
 #pragma once
 
 #include "Containers/Vector.h"
-#include "Containers/Function.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
+#include "TaskSystem/Generator.h"
 
 namespace Lumina
 {
     struct FCookOptions
     {
-        // Ship loose /Game files next to the exe instead of in the PAK (mountable as overlay for tweakability).
+        // Ships loose files as a folder beside the pak, which the game reads over it, so they can be edited in place.
         bool bExtractScriptsAsLooseFiles = false;
 
         // Absolute paths embedded at /Extras/<filename> in the cooked VFS.
@@ -33,26 +33,37 @@ namespace Lumina
         bool                      bSuccess        = false;
         int32                     NumAssetsCooked = 0;
         int32                     NumExtraFiles   = 0;
-        int64                     TotalBytes      = 0;
         TVector<FCookChunkResult> Chunks;          // one entry per written .pak
-        FString                   ErrorMessage;
     };
 
+    struct FCookStep
+    {
+        int32 AssetsDone  = 0;
+        int32 AssetsTotal = 0;
+
+        // Waiting on other threads, so resuming at once gains nothing.
+        bool  bWaiting    = false;
+    };
+
+    class FCookCache;
+    class FPackageLog;
     class FPakWriter;
     struct FCookNode;
 
-    // Most packages only lose their thumbnail, which needs no load, so they cook in parallel and only the rest are loaded and saved.
-    EDITOR_API void BundleChunkAssets(FPakWriter& Writer, const TVector<const FCookNode*>& Nodes, FCookResult& Result,
-                                      const TFunction<void(FStringView)>& LogFunc);
+    // Most packages only lose their thumbnail, which needs no load, so they cook in parallel and only the rest are loaded and saved. Yields how many are done.
+    EDITOR_API TGenerator<int32> BundleChunkAssets(FPakWriter& Writer, TVector<const FCookNode*> Nodes, FCookCache& Cache, FCookResult& Result, FPackageLog& Log);
 
-    // Sidecars, IDE state, build output, project files and source-control markers, none of which a game reads.
-    EDITOR_API bool IsDevelopmentOnlyGameFile(FStringView VirtualPath, bool bKeepScriptSources);
+    // Sidecars, script sources, IDE state, build output, project files and source-control markers, none of which a game reads.
+    EDITOR_API bool IsDevelopmentOnlyGameFile(FStringView VirtualPath);
+
+    // Deletes this package's paks from a folder unless named in Keep, since the game mounts every pak it finds.
+    EDITOR_API void RemoveStalePaks(FStringView Directory, FStringView PakStem, const TVector<FString>& Keep, FPackageLog& Log);
 
     // Where the cook of PakPath keeps a record with the project, so the shipped folder holds only what the game reads.
     EDITOR_API FString GetCookRecordPath(FStringView ProjectDirectory, FStringView PakPath, FStringView Suffix);
 
-    // The project icon re-encoded as PNG, with one warning through LogFunc when it is set but missing or undecodable.
-    EDITOR_API bool EncodeProjectIcon(FStringView IconPath, TVector<uint8>& OutPng, const TFunction<void(FStringView)>& LogFunc);
+    // The project icon re-encoded as PNG, with one warning when it is set but missing or undecodable.
+    EDITOR_API bool EncodeProjectIcon(FStringView IconPath, TVector<uint8>& OutPng, FPackageLog& Log);
 
     // The cooked settings point the game here, and the packager stamps the exe from the record beside the pak's contents list.
     inline constexpr FStringView CookedProjectIconPath = "/Engine/ProjectIcon.png";
@@ -62,7 +73,7 @@ namespace Lumina
     class EDITOR_API FAssetCooker
     {
     public:
-        // LogFunc gets one line per stage/file; {} to suppress.
-        static FCookResult Cook(FStringView OutputPakPath, const FCookOptions& Options = {}, const TFunction<void(FStringView)>& LogFunc = {});
+        // Resumed on the main thread until it ends, so the editor keeps drawing. Fails when Log holds an error, having written the paks and listed everything that is wrong with them.
+        static TGenerator<FCookStep> Cook(FString OutputPakPath, FCookOptions Options, FPackageLog& Log, FCookResult& Result);
     };
 }

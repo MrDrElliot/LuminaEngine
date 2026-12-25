@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/AssetValidator.h"
 #include "Containers/Function.h"
 #include "Containers/Name.h"
 #include "Containers/String.h"
@@ -260,19 +261,6 @@ namespace Lumina::SessionOps
     // Rewrites the packages under Folder (empty for all) that an older engine version saved, or every one with bForce.
     EDITOR_API FResaveReport ResavePackages(FStringView Folder, bool bForce, bool bDryRun);
 
-    enum class EAssetIssueSeverity : uint8
-    {
-        Warning,
-        Error,
-    };
-
-    struct FAssetIssue
-    {
-        FString Path;
-        EAssetIssueSeverity Severity = EAssetIssueSeverity::Error;
-        FString Message;
-    };
-
-    // What is wrong with the assets under Folder on disk, and with bLoad also what only loading shows, such as a material that fails to compile.
+    // What is wrong with the assets under Folder on disk. With bLoad it also loads each one, which finds failed materials and runs every CAssetValidator.
     EDITOR_API TVector<FAssetIssue> ValidateAssets(FStringView Folder, bool bLoad, int32& OutChecked);
 }

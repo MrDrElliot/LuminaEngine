@@ -1,6 +1,7 @@
 #include "EditorUI.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetValidator.h"
 #include "Core/CoreEditorDelegates.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
@@ -23,6 +24,24 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        void LogAssetIssues(const TVector<FAssetIssue>& Issues)
+        {
+            for (const FAssetIssue& Issue : Issues)
+            {
+                if (Issue.Severity == EAssetIssueSeverity::Error)
+                {
+                    LOG_ERROR("{}: {}", Issue.Path, Issue.Message);
+                }
+                else
+                {
+                    LOG_WARN("{}: {}", Issue.Path, Issue.Message);
+                }
+            }
+        }
+    }
+
     void FEditorUI::PushModal(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction)
     {
         ModalManager.CreateDialogue(Title, Size, Move(DrawFunction));
@@ -323,6 +342,36 @@ namespace Lumina
         (void)SessionOps::ResavePackages(FStringView(), false, false);
     }
 
+    void FEditorUI::ValidateAllAssets()
+    {
+        int32 Checked = 0;
+        const TVector<FAssetIssue> Issues = SessionOps::ValidateAssets(FStringView(), true, Checked);
+        LogAssetIssues(Issues);
+        if (Issues.IsEmpty())
+        {
+            ImGuiX::Notifications::NotifySuccess("Checked {0} assets and found nothing wrong.", Checked);
+            return;
+        }
+        ImGuiX::Notifications::NotifyWarning("Found {0} issue(s) in {1} assets. The console lists each one.", Issues.Num(), Checked);
+    }
+
+    void FEditorUI::OnAssetSaved(CObject* Asset)
+    {
+        if (Asset == nullptr)
+        {
+            return;
+        }
+
+        // The save stands either way, since refusing it would lose work over something the author may be about to fix.
+        const TVector<FAssetIssue> Issues = FAssetValidatorSet().Check(*Asset);
+        LogAssetIssues(Issues);
+        if (!Issues.IsEmpty())
+        {
+            const FString More = Issues.Num() > 1 ? Lumina::Format(" The console lists {} more.", Issues.Num() - 1) : FString();
+            ImGuiX::Notifications::NotifyWarning("Saved {0}, but it needs a look. {1}{2}", Asset->GetName().ToString(), Issues[0].Message, More);
+        }
+    }
+
     void FEditorUI::SaveAllDirtyPackages()
     {
         Global::GEditorEngine->GetMaterialCompiles().FinishPendingRecompiles();
@@ -361,9 +410,14 @@ namespace Lumina
                 continue;
             }
 
-            if (CPackage::SavePackage(Package, Package->GetPackagePath()))
+            const FFixedString Path = Package->GetPackagePath();
+            if (CPackage::SavePackage(Package, Path))
             {
                 ++Saved;
+                if (const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(FStringView(*Path, Path.Len())))
+                {
+                    FCoreEditorDelegates::OnAssetSaved.Broadcast(FindObject<CObject>(Data->AssetGUID));
+                }
             }
             else
             {

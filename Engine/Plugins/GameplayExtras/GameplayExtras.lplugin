@@ -4,7 +4,7 @@
     "Version": 1,
     "VersionName": "0.1.0",
     "Author": "Lumina Team",
-    "Description": "Optional gameplay-flavored components that aren't core engine functionality. Lives outside Runtime so it's opt-in: off by default; a project enables it in its .lproject.",
+    "Description": "Optional gameplay-flavored components that aren't core engine functionality. On by default, and a project that does not want them turns it off in its .lproject.",
     "Category": "Gameplay",
     "EnabledByDefault": true,
     "EditorOnly": false,

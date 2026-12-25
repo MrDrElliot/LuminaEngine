@@ -109,13 +109,13 @@ public static class ProfileMode
         int Warmup = Math.Max(0, Arguments.GetInt("Warmup", 900));
         int Frames = Math.Max(1, Arguments.GetInt("Frames", 4000));
 
-        if (Arguments.HasFlag("ClearShaderCache"))
+        if (Arguments.HasFlag("ClearDerivedData"))
         {
-            string ShaderCache = Path.Combine(Directories.IntermediatesDirectory, "ShaderCache");
-            if (Directory.Exists(ShaderCache))
+            string DerivedData = Path.Combine(Directories.IntermediatesDirectory, "DerivedData");
+            if (Directory.Exists(DerivedData))
             {
-                Directory.Delete(ShaderCache, recursive: true);
-                Log.Info("Cleared the shader cache, so this run pays the full compile cost.");
+                Directory.Delete(DerivedData, recursive: true);
+                Log.Info("Cleared the derived data, so this run pays the full compile cost.");
             }
         }
 

@@ -83,6 +83,11 @@ namespace Lumina::VFS
         return Filesystem::ReadFileRange(Result, ResolveVirtualPath(Path), Offset, Size);
     }
 
+    Filesystem::FMappedFile FNativeFileSystem::MapFile(FStringView Path) const
+    {
+        return Filesystem::FMappedFile::OpenRead(ResolveVirtualPath(Path));
+    }
+
     bool FNativeFileSystem::WriteFile(FStringView Path, FStringView Data)
     {
         const TSpan<const uint8> Bytes(reinterpret_cast<const uint8*>(Data.GetData()), Data.Len());

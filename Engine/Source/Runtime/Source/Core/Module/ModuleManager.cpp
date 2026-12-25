@@ -130,6 +130,7 @@ namespace Lumina
             ModuleInfo->ModuleInterface.reset(ModuleInterface);
 
             ModuleInterface->StartupModule();
+            LoadOrder.Add(BareFName);
 
             LOG_INFO("[Module Manager] - Successfully linked static module {}", BareName);
             FCoreDelegates::OnModuleLoaded.Broadcast(ModuleInfo);
@@ -212,6 +213,7 @@ namespace Lumina
         ModuleInfo->ModuleInterface.reset(ModuleInterface);
 
         ModuleInterface->StartupModule();
+        LoadOrder.Add(BareFName);
 
         // They differ on any platform with a library prefix, and logging the filename hid a key mismatch.
         LOG_INFO("[Module Manager] - Successfully loaded module {}", BareName);
@@ -302,6 +304,7 @@ namespace Lumina
         }
 
         DEBUG_ASSERT(it->ModuleInterface.get());
+        LoadOrder.Remove(ModuleFName);
 
         if (it->ModuleInterface)
         {
@@ -336,12 +339,10 @@ namespace Lumina
 
     void FModuleManager::UnloadAllModules()
     {
-        TVector<FName> Keys;
-        ModuleHashMap.GenerateKeyArray(Keys);
-
-        for (const FName& Key : Keys)
+        while (!LoadOrder.IsEmpty())
         {
-            UnloadModule(Key.ToString());
+            const FName Newest = LoadOrder.Last();
+            UnloadModule(Newest.ToString());
         }
     }
 

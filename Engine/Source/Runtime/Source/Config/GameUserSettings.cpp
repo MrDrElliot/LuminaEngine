@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "GameUserSettings.h"
 
+#include "Core/Application/Application.h"
 #include "EngineSettings.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Object/Class.h"
@@ -174,7 +175,8 @@ namespace Lumina
         #if USING(WITH_EDITOR)
         return;
         #else
-        if (Global::GIsHeadless)
+        // A package's start check keeps its window hidden, and changing its mode would show it.
+        if (Global::GIsHeadless || FApplication::IsPackageCheck())
         {
             return;
         }

@@ -224,3 +224,39 @@ TEST_F(PakArchiveTest, TruncatedAndForeignFilesAreRefused)
 
     EXPECT_TRUE(FPakArchive::Open(Root + "/Absent.pak") == nullptr);
 }
+
+TEST_F(PakArchiveTest, StoredEntriesMapInPlaceAndCompressedOnesDoNot)
+{
+    const TVector<uint8> Stored = Incompressible(kThreeAndABitBlocks);
+    const TVector<uint8> Deflated = Compressible(kThreeAndABitBlocks);
+
+    // An odd size first, so the next entry only starts aligned if the writer pads for it.
+    FPakWriter Writer;
+    ASSERT_TRUE(Writer.AddEntry("/Game/Odd.bin", SpanOf(Incompressible(77))));
+    ASSERT_TRUE(Writer.AddEntry("/Game/Stored.bin", SpanOf(Stored)));
+    ASSERT_TRUE(Writer.AddEntry("/Game/Precompressed.bin", TVector<uint8>(Deflated), true));
+    ASSERT_TRUE(Writer.AddEntry("/Game/Deflated.bin", SpanOf(Deflated)));
+    ASSERT_TRUE(Writer.AddEntry("/Game/Empty.bin", TSpan<const uint8>()));
+    ASSERT_TRUE(Writer.Finalize(PakPath));
+
+    TSharedPtr<FPakArchive> Archive = FPakArchive::Open(PakPath);
+    ASSERT_TRUE(Archive != nullptr);
+    EXPECT_FALSE(Archive->MapEntry("/Game/Deflated.bin").IsValid());
+    EXPECT_FALSE(Archive->MapEntry("/Game/Empty.bin").IsValid());
+    EXPECT_FALSE(Archive->MapEntry("/Game/Missing.bin").IsValid());
+
+    Filesystem::FMappedFile Mapped = Archive->MapEntry("/Game/Stored.bin");
+    const Filesystem::FMappedFile Precompressed = Archive->MapEntry("/Game/Precompressed.bin");
+
+    // The pak stays mapped under a section of it, even once the archive and the first handle are gone.
+    Archive.reset();
+    const Filesystem::FMappedFile Moved = Move(Mapped);
+    EXPECT_FALSE(Mapped.IsValid());
+    ASSERT_TRUE(Moved.IsValid());
+    ASSERT_EQ(Moved.Size(), Stored.Num());
+    EXPECT_EQ(reinterpret_cast<uintptr_t>(Moved.Data()) % PAK_ENTRY_ALIGNMENT, 0u);
+    EXPECT_TRUE(TVector<uint8>(Moved.Data(), Moved.Data() + Moved.Size()) == Stored);
+
+    ASSERT_EQ(Precompressed.Size(), Deflated.Num());
+    EXPECT_TRUE(TVector<uint8>(Precompressed.Data(), Precompressed.Data() + Precompressed.Size()) == Deflated);
+}
