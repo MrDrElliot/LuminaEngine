@@ -22,46 +22,40 @@ namespace Lumina::Containers
         inline constexpr uint64 kSecret1 = 0x8bb84b93962eacc9ull;
         inline constexpr uint64 kSecret2 = 0x4b33a62ed433d4a3ull;
 
-        NODISCARD FORCEINLINE constexpr uint64 PortableMultiply(uint64 A, uint64 B, uint64& OutHigh) noexcept
+        NODISCARD FORCEINLINE constexpr uint64 PortableMultiplyHigh(uint64 A, uint64 B) noexcept
         {
             const uint64 LowA = A & 0xFFFFFFFFull;
             const uint64 HighA = A >> 32;
             const uint64 LowB = B & 0xFFFFFFFFull;
             const uint64 HighB = B >> 32;
-            const uint64 LowLow = LowA * LowB;
             const uint64 LowHigh = LowA * HighB;
             const uint64 HighLow = HighA * LowB;
-            const uint64 Middle = (LowLow >> 32) + (LowHigh & 0xFFFFFFFFull) + (HighLow & 0xFFFFFFFFull);
-            OutHigh = HighA * HighB + (LowHigh >> 32) + (HighLow >> 32) + (Middle >> 32);
-            return (Middle << 32) | (LowLow & 0xFFFFFFFFull);
+            const uint64 Middle = ((LowA * LowB) >> 32) + (LowHigh & 0xFFFFFFFFull) + (HighLow & 0xFFFFFFFFull);
+            return HighA * HighB + (LowHigh >> 32) + (HighLow >> 32) + (Middle >> 32);
         }
 
-        /** The full 128-bit product, low half returned and high half in OutHigh. */
-        NODISCARD FORCEINLINE constexpr uint64 Multiply128(uint64 A, uint64 B, uint64& OutHigh) noexcept
+        // Returned by value because MSVC reads a stale copy of _umul128's output once it is inlined into a coroutine.
+        NODISCARD FORCEINLINE constexpr uint64 MultiplyHigh(uint64 A, uint64 B) noexcept
         {
 #if defined(__SIZEOF_INT128__)
-            const unsigned __int128 Product = static_cast<unsigned __int128>(A) * B;
-            OutHigh = static_cast<uint64>(Product >> 64);
-            return static_cast<uint64>(Product);
+            return static_cast<uint64>((static_cast<unsigned __int128>(A) * B) >> 64);
 #elif defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)
             if consteval
             {
-                return PortableMultiply(A, B, OutHigh);
+                return PortableMultiplyHigh(A, B);
             }
             else
             {
-                return _umul128(A, B, &OutHigh);
+                return __umulh(A, B);
             }
 #else
-            return PortableMultiply(A, B, OutHigh);
+            return PortableMultiplyHigh(A, B);
 #endif
         }
 
         NODISCARD FORCEINLINE constexpr uint64 MultiplyFold(uint64 A, uint64 B) noexcept
         {
-            uint64 High = 0;
-            const uint64 Low = Multiply128(A, B, High);
-            return Low ^ High;
+            return (A * B) ^ MultiplyHigh(A, B);
         }
 
         NODISCARD FORCEINLINE uint64 Read64(const uint8* Bytes) noexcept
@@ -152,9 +146,7 @@ namespace Lumina::Containers
 
         A ^= kSecret1;
         B ^= Seed;
-        uint64 High = 0;
-        A = Multiply128(A, B, High);
-        return MultiplyFold(A ^ kSecret0 ^ static_cast<uint64>(Size), High ^ kSecret1);
+        return MultiplyFold((A * B) ^ kSecret0 ^ static_cast<uint64>(Size), MultiplyHigh(A, B) ^ kSecret1);
     }
 
     /** One 128-bit multiply folded to 64 bits, which keeps the high input bits in the low output bits a table indexes by. */
