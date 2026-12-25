@@ -429,7 +429,7 @@ namespace Lumina
     {
         const uint32 Width  = Thumbnail.ImageWidth;
         const uint32 Height = Thumbnail.ImageHeight;
-        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = Width,
             .Height = Height,

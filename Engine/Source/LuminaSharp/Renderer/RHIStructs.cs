@@ -330,7 +330,7 @@ public struct FGPUMemoryHeapStats
     public uint   AllocationCount;
 }
 
-// One occupied sampled slot in a texture heap (RHI::FHeapTextureInfo). Returned by RHI.GetTextureHeapTextures.
+// One occupied sampled slot in the texture heap. Returned by RHI.GetHeapTextures.
 [StructLayout(LayoutKind.Sequential)]
 [NativeLayout("RHI::FHeapTextureInfo")]
 public struct FHeapTextureInfo

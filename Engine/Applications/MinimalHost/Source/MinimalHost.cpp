@@ -10,6 +10,7 @@
 #include "Memory/Memory.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHISwapchain.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/SwapchainTarget.h"
 #include "TaskSystem/TaskSystem.h"
@@ -155,7 +156,6 @@ int main(int ArgC, char** ArgV)
         const FUIntVector2 Extent = Target.GetExtent();
 
         const RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         Target.BarrierToRender(CL);
 
         const RHI::FRenderAttachment Attachment

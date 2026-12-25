@@ -588,7 +588,7 @@ namespace Lumina
         PC.TransmittanceIndex = (uint32)GetNamedImage(ENamedImage::AtmosphereTransmittance).GetResourceID();
         PC.SkyViewIndex       = (uint32)GetNamedImage(ENamedImage::SkyView).GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }

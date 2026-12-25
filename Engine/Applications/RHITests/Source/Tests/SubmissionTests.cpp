@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIBarriers.h"
 #include "Log/Log.h"
 
 namespace Lumina::RHITests
@@ -20,7 +21,7 @@ namespace Lumina::RHITests
         RHI_REQUIRE(Buffer.Gpu != 0);
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
-        RHI::CmdMemzero(CL, { Buffer.Gpu, 256 });
+        RHI::CmdMemset(CL, { Buffer.Gpu, 256 });
 
         const RHI::FSemaphoreH Timeline = RHI::GetQueueTimeline(RHI::EQueueType::Graphics);
         const uint64 Value = RHI::Submit(RHI::EQueueType::Graphics, TSpan{ &CL, 1 });
@@ -59,7 +60,7 @@ namespace Lumina::RHITests
         RHI_REQUIRE(FirstBuffer.Gpu != 0 && SecondBuffer.Gpu != 0);
 
         const RHI::FCmdListH First = Ctx.OpenCL();
-        RHI::CmdMemzero(First, { FirstBuffer.Gpu, 256 });
+        RHI::CmdMemset(First, { FirstBuffer.Gpu, 256 });
         RHI::CmdBarrier(First,
             RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
             RHI::EStageFlags::Host,
@@ -67,7 +68,7 @@ namespace Lumina::RHITests
         const uint64 FirstValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan{ &First, 1 });
 
         const RHI::FCmdListH Second = Ctx.OpenCL();
-        RHI::CmdMemzero(Second, { SecondBuffer.Gpu, 256 });
+        RHI::CmdMemset(Second, { SecondBuffer.Gpu, 256 });
         RHI::CmdBarrier(Second,
             RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
             RHI::EStageFlags::Host,
@@ -91,7 +92,7 @@ namespace Lumina::RHITests
         RHI_REQUIRE(Buffer.Gpu != 0);
 
         const RHI::FCmdListH CL = RHI::OpenCommandList(RHI::EQueueType::Compute);
-        RHI::CmdMemzero(CL, { Buffer.Gpu, 256 });
+        RHI::CmdMemset(CL, { Buffer.Gpu, 256 });
         RHI::Barriers::TransferToCompute(CL);
 
         const uint64 Value = RHI::Submit(RHI::EQueueType::Compute, TSpan{ &CL, 1 });

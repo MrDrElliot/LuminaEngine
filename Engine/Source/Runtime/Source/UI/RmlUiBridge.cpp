@@ -778,7 +778,7 @@ namespace Lumina::RmlUi
             char TargetName[96];
             std::snprintf(TargetName, sizeof(TargetName), "RmlUi.WidgetRT.%s", NameBuf);
 
-            E.Target = RHI::Textures::Create(RHI::FTexture2DDesc
+            E.Target = RHI::Textures::Create(RHI::FManagedTextureDesc
             {
                 .Width  = Width,
                 .Height = Height,

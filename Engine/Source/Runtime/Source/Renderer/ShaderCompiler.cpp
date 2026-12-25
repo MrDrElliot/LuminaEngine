@@ -8,6 +8,7 @@
 #include "SpirvStrip.h"
 #include "RenderResource.h"
 #include "RHI.h"
+#include "RHIDiagnostics.h"
 #include "slang-com-ptr.h"
 #include "slang.h"
 #include "Core/CommandLine/CommandLine.h"

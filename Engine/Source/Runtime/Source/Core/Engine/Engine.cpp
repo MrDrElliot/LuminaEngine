@@ -35,6 +35,7 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RenderManager.h"
+#include "Renderer/RHISwapchain.h"
 #include "Renderer/TextureStreamingManager.h"
 #include "Scripting/DotNet/DotNetHost.h"
 #include "TaskSystem/TaskSystem.h"

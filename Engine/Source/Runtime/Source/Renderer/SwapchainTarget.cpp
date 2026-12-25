@@ -1,6 +1,7 @@
 #include "SwapchainTarget.h"
 
 #include "RHICore.h"
+#include "RHISwapchain.h"
 #include "RHIInternal.h"
 
 namespace Lumina::RHI

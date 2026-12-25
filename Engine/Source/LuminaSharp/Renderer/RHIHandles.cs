@@ -32,19 +32,6 @@ public readonly struct FTextureH : IEquatable<FTextureH>
 }
 
 [StructLayout(LayoutKind.Sequential)]
-[NativeLayout("RHI::FTextureHeapH")]
-public readonly struct FTextureHeapH : IEquatable<FTextureHeapH>
-{
-    public readonly ulong Handle;
-    public FTextureHeapH(ulong Handle) => this.Handle = Handle;
-    public bool IsValid => Handle != 0;
-    public static FTextureHeapH Invalid => default;
-    public bool Equals(FTextureHeapH Other) => Handle == Other.Handle;
-    public override bool Equals(object? Obj) => Obj is FTextureHeapH H && Equals(H);
-    public override int GetHashCode() => Handle.GetHashCode();
-}
-
-[StructLayout(LayoutKind.Sequential)]
 [NativeLayout("RHI::FSemaphoreH")]
 public readonly struct FSemaphoreH : IEquatable<FSemaphoreH>
 {

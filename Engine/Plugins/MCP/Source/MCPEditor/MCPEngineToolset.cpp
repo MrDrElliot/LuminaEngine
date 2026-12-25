@@ -15,6 +15,7 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Renderer/GPUProfiler.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Renderer/RenderManager.h"
 #include "Renderer/MaterialManager.h"
 #include "Assets/AssetTypes/Material/MaterialOverrideSlots.h"

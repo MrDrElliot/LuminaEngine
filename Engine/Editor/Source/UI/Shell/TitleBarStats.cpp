@@ -9,6 +9,7 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Tools/UI/ImGui/EditorColors.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 

@@ -16,6 +16,7 @@
 #include "Platform/Process/PlatformProcess.h"
 #include "Renderer/RenderManager.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHISwapchain.h"
 
 namespace Lumina
 {

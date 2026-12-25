@@ -2023,7 +2023,7 @@ namespace Lumina
                 const uint64 Entry = (uint64)Level * NumEmitters + Emitter;
                 const FParticleDrawBatch Batch{ .Draws = RHI::TGPUSpan<FParticlePushConstants>::FromAddress(
                     DrawsBase + Entry * sizeof(FParticlePushConstants), 1u) };
-                RHI::CmdDraw(CL, MakeArgs(Batch), ParticleShadowVertexCounts[Emitter], 1u, 0u, 0u);
+                RHI::CmdDraw(CL, MakeArgs(Batch), ParticleShadowVertexCounts[Emitter]);
             }
         }
     }

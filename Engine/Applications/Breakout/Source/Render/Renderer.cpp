@@ -4,6 +4,7 @@
 #include "Shaders.h"
 #include "Log/Log.h"
 #include "Renderer/RHICore.h"
+#include "Renderer/RHIBarriers.h"
 #include "Renderer/ShaderCompiler.h"
 
 namespace Breakout
@@ -340,7 +341,7 @@ namespace Breakout
         RHI::WaitDeviceIdle();
         ReleaseTargets();
 
-        SceneTarget = RHI::Textures::Create(RHI::FTexture2DDesc
+        SceneTarget = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = Extent.x,
             .Height = Extent.y,
@@ -1178,14 +1179,14 @@ namespace Breakout
         {
             Args.Instances = RHI::CopyTransientArray(AlphaQuads.GetData(), AlphaQuads.Num()).Address;
             RHI::CmdSetPipeline(CL, QuadAlphaPipeline);
-            RHI::CmdDraw(CL, RHI::CopyTransient(Args), 6, uint32(AlphaQuads.Num()), 0, 0);
+            RHI::CmdDraw(CL, RHI::CopyTransient(Args), 6, uint32(AlphaQuads.Num()));
         }
 
         if (!AdditiveQuads.IsEmpty())
         {
             Args.Instances = RHI::CopyTransientArray(AdditiveQuads.GetData(), AdditiveQuads.Num()).Address;
             RHI::CmdSetPipeline(CL, QuadAdditivePipeline);
-            RHI::CmdDraw(CL, RHI::CopyTransient(Args), 6, uint32(AdditiveQuads.Num()), 0, 0);
+            RHI::CmdDraw(CL, RHI::CopyTransient(Args), 6, uint32(AdditiveQuads.Num()));
         }
 
         RHI::CmdEndRenderPass(CL);

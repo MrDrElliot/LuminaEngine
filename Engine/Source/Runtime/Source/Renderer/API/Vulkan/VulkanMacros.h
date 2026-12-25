@@ -2,6 +2,7 @@
 
 #include <vulkan/vulkan.h>
 #include "Log/Log.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Containers/String.h"
 
 namespace Lumina::RHI

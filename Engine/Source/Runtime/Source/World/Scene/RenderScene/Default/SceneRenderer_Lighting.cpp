@@ -784,7 +784,7 @@ namespace Lumina
         PC.AccumIndex     = (uint32)Accum.GetResourceID();
         PC.RevealageIndex = (uint32)Revealage.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -1067,7 +1067,7 @@ namespace Lumina
         PC.SceneColorIndex = (uint32)SceneColor.GetResourceID();
         PC.SceneDepthIndex = (uint32)SceneDepth.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }

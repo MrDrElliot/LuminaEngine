@@ -1,5 +1,7 @@
 #include "RuntimePCH.h"
 #include "RHICore.h"
+#include "RHIDiagnostics.h"
+#include "RHISwapchain.h"
 #include "RHIInternal.h"
 #include "GPUProfiler.h"
 #include "Log/Log.h"
@@ -39,7 +41,7 @@ namespace Lumina::RHI
     {
         enum class EKind : uint8
         {
-            Buffer, Texture, Pipeline, Semaphore, TextureHeap, Swapchain, Surface, QueryPool,
+            Buffer, Texture, Pipeline, Semaphore, Swapchain, Surface, QueryPool,
             SampledSlot, StorageSlot, Callback
         };
 
@@ -72,8 +74,6 @@ namespace Lumina::RHI
 
     struct FCoreState
     {
-        FTextureHeapH       GlobalHeap;
-
         FSemaphoreH         QueueTimeline[kNumQueues];
         // Written only under SubmitMutex, and atomic so PushRetire can read it without that lock.
         TAtomic<uint64>     QueueCounter[kNumQueues] = {};
@@ -142,9 +142,6 @@ namespace Lumina::RHI
 
     static void InitializeCore()
     {
-        // Both at the device cap, since thumbnails fill the sampled half and every renderer's mip UAVs fill the storage half.
-        GCore.GlobalHeap = CreateTextureHeap(kMaxSampledTextureHeapSize, kMaxStorageTextureHeapSize, 64);
-
         for (FSemaphoreH& Timeline : GCore.QueueTimeline)
         {
             Timeline = CreateTimelineSemaphore(0);
@@ -169,7 +166,7 @@ namespace Lumina::RHI
 
         auto AddSampler = [](EStockSampler Expected, const FSamplerDesc& Desc)
         {
-            const uint32 Slot = HeapWriteSampler(GCore.GlobalHeap, Desc);
+            const uint32 Slot = HeapWriteSampler(Desc);
             ASSERT(Slot == (uint32)Expected, "Stock sampler slot mismatch");
         };
 
@@ -235,9 +232,9 @@ namespace Lumina::RHI
         }
 
         GMaxAnisotropy = Anisotropy;
-        HeapRewriteSampler(GCore.GlobalHeap, (uint32)EStockSampler::AnisoWrap, AnisotropicDesc(EAddressMode::Repeat));
-        HeapRewriteSampler(GCore.GlobalHeap, (uint32)EStockSampler::AnisoClamp, AnisotropicDesc(EAddressMode::ClampToEdge));
-        HeapRewriteSampler(GCore.GlobalHeap, (uint32)EStockSampler::AnisoMirror, AnisotropicDesc(EAddressMode::MirroredRepeat));
+        HeapRewriteSampler((uint32)EStockSampler::AnisoWrap, AnisotropicDesc(EAddressMode::Repeat));
+        HeapRewriteSampler((uint32)EStockSampler::AnisoClamp, AnisotropicDesc(EAddressMode::ClampToEdge));
+        HeapRewriteSampler((uint32)EStockSampler::AnisoMirror, AnisotropicDesc(EAddressMode::MirroredRepeat));
     }
 
     static void ShutdownCore()
@@ -256,7 +253,7 @@ namespace Lumina::RHI
         Upload::Shutdown();
         Textures::Shutdown();
 
-        // The device is idle, and this runs before the heap is freed below so slot retirements still resolve.
+        // The device is idle, and this runs while bInitialized still lets slot retirements through.
         {
             FScopeLock Lock(GCore.RetireMutex);
             for (TVector<FRetireItem>& Queue : GCore.RetireQueues)
@@ -290,7 +287,6 @@ namespace Lumina::RHI
             Internal::DestroyNow(GCore.UserQueues[Slot].Timeline);
             GCore.UserQueues[Slot] = {};
         }
-        Internal::DestroyNow(GCore.GlobalHeap);
         GCore.bInitialized = false;
     }
 
@@ -313,9 +309,6 @@ namespace Lumina::RHI
         case FRetireItem::EKind::Semaphore:
             Internal::DestroyNow(FSemaphoreH{ Item.Handle });
             break;
-        case FRetireItem::EKind::TextureHeap:
-            Internal::DestroyNow(FTextureHeapH{ Item.Handle });
-            break;
         case FRetireItem::EKind::Swapchain:
             Internal::DestroyNow(FSwapchainH{ Item.Handle });
             break;
@@ -328,11 +321,11 @@ namespace Lumina::RHI
 #endif
             break;
         case FRetireItem::EKind::SampledSlot:
-            // After Shutdown the heap itself is gone, so its slots died with it.
-            if (GCore.bInitialized) { RHI::HeapFreeTexture(GCore.GlobalHeap, Item.Slot); }
+            // After Shutdown the device takes the whole heap with it.
+            if (GCore.bInitialized) { RHI::HeapFreeTexture(Item.Slot); }
             break;
         case FRetireItem::EKind::StorageSlot:
-            if (GCore.bInitialized) { RHI::HeapFreeRWTexture(GCore.GlobalHeap, Item.Slot); }
+            if (GCore.bInitialized) { RHI::HeapFreeRWTexture(Item.Slot); }
             break;
         case FRetireItem::EKind::Callback:
             if (Item.Callback) { Item.Callback(); }
@@ -376,7 +369,7 @@ namespace Lumina::RHI
     // A pooled buffer goes back to its page without reaching the driver, so holding it back only keeps memory from being reused.
     static bool IsMeteredDestroy(const FRetireItem& Item)
     {
-        return Item.Kind != FRetireItem::EKind::Buffer || Item.Memory.Size >= kDedicatedMemoryThreshold;
+        return Item.Kind != FRetireItem::EKind::Buffer || Item.Memory.Size >= Internal::kDedicatedMemoryThreshold;
     }
 
     static void DrainRetireQueue(uint32 Slot)
@@ -502,7 +495,6 @@ namespace Lumina::RHI
     void Retire(FTextureH Texture)           { RetireHandle(FRetireItem::EKind::Texture, Texture.Handle); }
     void Retire(FPipelineH Pipeline)         { RetireHandle(FRetireItem::EKind::Pipeline, Pipeline.Handle); }
     void Retire(FSemaphoreH Semaphore)       { RetireHandle(FRetireItem::EKind::Semaphore, Semaphore.Handle); }
-    void Retire(FTextureHeapH Heap)          { RetireHandle(FRetireItem::EKind::TextureHeap, Heap.Handle); }
     void Retire(FSwapchainH Swapchain)       { RetireHandle(FRetireItem::EKind::Swapchain, Swapchain.Handle); }
     void Retire(FSurfaceH Surface)           { RetireHandle(FRetireItem::EKind::Surface, Surface.Handle); }
 #if defined(LUMINA_WITH_GPU_PROFILING)
@@ -531,7 +523,7 @@ namespace Lumina::RHI
         
         if (GCore.bInitialized)
         {
-            RHI::HeapUnbindTexture(GCore.GlobalHeap, HeapSlot);
+            RHI::HeapUnbindTexture(HeapSlot);
         }
 
         FRetireItem Item;
@@ -1066,11 +1058,6 @@ namespace Lumina::RHI
     bool TakePresentRejected()
     {
         return GCore.bPresentRejected.exchange(false, std::memory_order_acq_rel);
-    }
-
-    FTextureHeapH GetGlobalHeap()
-    {
-        return GCore.GlobalHeap;
     }
 
     FTransientAlloc AllocTransient(uint64 Size, uint64 Alignment)

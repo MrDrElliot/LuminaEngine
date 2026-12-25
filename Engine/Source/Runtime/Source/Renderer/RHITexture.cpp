@@ -122,13 +122,13 @@ namespace Lumina::RHI::Textures
     {
         GState.bInitialized = true;
 
-        GState.Default = Create(FTexture2DDesc{ .Width = 1, .Height = 1, .Format = EFormat::RGBA8_UNORM,
+        GState.Default = Create(FManagedTextureDesc{ .Width = 1, .Height = 1, .Format = EFormat::RGBA8_UNORM,
                                                 .DebugName = "RHI.FallbackTexture" });
         const uint8 Magenta[4] = { 255, 0, 255, 255 };
         Upload(GState.Default, 0, Magenta, sizeof(Magenta), 1);
         FlushUploadsAndWait();
 
-        HeapSetFallbackTexture(GetGlobalHeap(), GState.Default.Texture);
+        HeapSetFallbackTexture(GState.Default.Texture);
     }
 
     void Shutdown()
@@ -140,7 +140,7 @@ namespace Lumina::RHI::Textures
 
         WaitDeviceIdle();
 
-        HeapSetFallbackTexture(GetGlobalHeap(), FTextureH{});
+        HeapSetFallbackTexture(FTextureH{});
 
         // A staged image was never bound, but it is a real allocation and this is its only reference.
         {
@@ -158,7 +158,7 @@ namespace Lumina::RHI::Textures
 
         if (GState.Default.SampledSlot != kInvalidHeapSlot)
         {
-            HeapFreeTexture(GetGlobalHeap(), GState.Default.SampledSlot);
+            HeapFreeTexture(GState.Default.SampledSlot);
         }
         Retire(GState.Default.Texture);
         GState.Default = FManagedTexture{};
@@ -166,88 +166,37 @@ namespace Lumina::RHI::Textures
         GState.bInitialized = false;
     }
 
-    static FTextureDesc MakeTexture2DDesc(const FTexture2DDesc& Desc)
+    static FTextureDesc MakeImageDesc(const FManagedTextureDesc& Desc)
     {
-        FTextureDesc TextureDesc;
-        TextureDesc.Type      = ETextureType::Tex2D;
-        TextureDesc.Dimension = FUIntVector3(Math::Max(Desc.Width, 1u), Math::Max(Desc.Height, 1u), 1u);
-        TextureDesc.MipCount  = Math::Max(Desc.Mips, 1u);
-        TextureDesc.Format    = Desc.Format;
-        TextureDesc.Swizzle   = Desc.Swizzle;
-        TextureDesc.Usage     = EImageUsageFlags::Sampled | EImageUsageFlags::TransferDst | EImageUsageFlags::TransferSrc;
+        FTextureDesc ImageDesc;
+        ImageDesc.Type       = Desc.Type;
+        ImageDesc.Dimension  = FUIntVector3(Math::Max(Desc.Width, 1u), Math::Max(Desc.Height, 1u), Math::Max(Desc.Depth, 1u));
+        ImageDesc.MipCount   = Math::Max(Desc.Mips, 1u);
+        ImageDesc.LayerCount = Math::Max(Desc.Layers, 1u);
+        ImageDesc.Format     = Desc.Format;
+        ImageDesc.Swizzle    = Desc.Swizzle;
+        ImageDesc.Usage      = EImageUsageFlags::Sampled | EImageUsageFlags::TransferDst | EImageUsageFlags::TransferSrc;
         if (Desc.bStorage)
         {
-            TextureDesc.Usage |= EImageUsageFlags::Storage;
+            ImageDesc.Usage |= EImageUsageFlags::Storage;
         }
         if (Desc.bRenderTarget)
         {
-            TextureDesc.Usage |= EImageUsageFlags::ColorAttachment;
+            ImageDesc.Usage |= EImageUsageFlags::ColorAttachment;
         }
-        return TextureDesc;
+        return ImageDesc;
     }
 
-    static FTextureDesc MakeTexture2DArrayDesc(const FTexture2DArrayDesc& Desc)
-    {
-        FTextureDesc TextureDesc;
-        TextureDesc.Type       = ETextureType::Tex2DArray;
-        TextureDesc.Dimension  = FUIntVector3(Math::Max(Desc.Width, 1u), Math::Max(Desc.Height, 1u), 1u);
-        TextureDesc.MipCount   = Math::Max(Desc.Mips, 1u);
-        TextureDesc.LayerCount = Math::Max(Desc.Layers, 1u);
-        TextureDesc.Format     = Desc.Format;
-        TextureDesc.Swizzle   = Desc.Swizzle;
-        TextureDesc.Usage      = EImageUsageFlags::Sampled | EImageUsageFlags::TransferDst | EImageUsageFlags::TransferSrc;
-        if (Desc.bStorage)
-        {
-            TextureDesc.Usage |= EImageUsageFlags::Storage;
-        }
-        return TextureDesc;
-    }
-
-    static FTextureDesc MakeTexture3DDesc(const FTexture3DDesc& Desc)
-    {
-        FTextureDesc TextureDesc;
-        TextureDesc.Type      = ETextureType::Tex3D;
-        TextureDesc.Dimension = FUIntVector3(Math::Max(Desc.Width, 1u), Math::Max(Desc.Height, 1u), Math::Max(Desc.Depth, 1u));
-        TextureDesc.MipCount  = Math::Max(Desc.Mips, 1u);
-        TextureDesc.Format    = Desc.Format;
-        TextureDesc.Usage     = EImageUsageFlags::Sampled | EImageUsageFlags::TransferDst | EImageUsageFlags::TransferSrc;
-        if (Desc.bStorage)
-        {
-            TextureDesc.Usage |= EImageUsageFlags::Storage;
-        }
-        return TextureDesc;
-    }
-
-    FManagedTexture Create(const FTexture2DDesc& Desc)
+    FManagedTexture Create(const FManagedTextureDesc& Desc)
     {
         FManagedTexture Out;
-        Out.Texture     = CreateTexture(MakeTexture2DDesc(Desc));
+        Out.Texture     = CreateTexture(MakeImageDesc(Desc));
         SetDebugName(Out.Texture, Desc.DebugName);
-        Out.SampledSlot = HeapWriteTexture(GetGlobalHeap(), Out.Texture);
+        Out.SampledSlot = HeapWriteTexture(Out.Texture);
         return Out;
     }
 
-    FManagedTexture Create(const FTexture2DArrayDesc& Desc)
-    {
-        FManagedTexture Out;
-        Out.Texture     = CreateTexture(MakeTexture2DArrayDesc(Desc));
-        SetDebugName(Out.Texture, Desc.DebugName);
-        Out.SampledSlot = HeapWriteTexture(GetGlobalHeap(), Out.Texture);
-        return Out;
-    }
-
-    FManagedTexture Create(const FTexture3DDesc& Desc)
-    {
-        FManagedTexture Out;
-        Out.Texture     = CreateTexture(MakeTexture3DDesc(Desc));
-        SetDebugName(Out.Texture, Desc.DebugName);
-        Out.SampledSlot = HeapWriteTexture(GetGlobalHeap(), Out.Texture);
-        return Out;
-    }
-
-    // Both overloads differ only in which description makes the image. See the header.
-    template<typename TDesc>
-    static void RecreateInternal(FManagedTexture& Tex, const TDesc& Desc, const FTextureDesc& ImageDesc)
+    void Recreate(FManagedTexture& Tex, const FManagedTextureDesc& Desc)
     {
         LUMINA_PROFILE_SECTION("Textures::Recreate");
 
@@ -260,7 +209,7 @@ namespace Lumina::RHI::Textures
         }
 
         // Only the staged replacement is ever host-copied into, so only it pays for the usage bit.
-        FTextureDesc StagedDesc = ImageDesc;
+        FTextureDesc StagedDesc = MakeImageDesc(Desc);
         StagedDesc.Usage |= EImageUsageFlags::HostTransfer;
 
         const FTextureH NewTexture = CreateTexture(StagedDesc);
@@ -305,16 +254,6 @@ namespace Lumina::RHI::Textures
 
         // Outside the lock, since retiring re-enters the upload and storage-slot bookkeeping.
         RetireTextureAndSlots(Abandoned);
-    }
-
-    void Recreate(FManagedTexture& Tex, const FTexture2DDesc& Desc)
-    {
-        RecreateInternal(Tex, Desc, MakeTexture2DDesc(Desc));
-    }
-
-    void Recreate(FManagedTexture& Tex, const FTexture2DArrayDesc& Desc)
-    {
-        RecreateInternal(Tex, Desc, MakeTexture2DArrayDesc(Desc));
     }
 
     void CommitRecreate(FManagedTexture& Tex)
@@ -459,7 +398,7 @@ namespace Lumina::RHI::Textures
                 }
 
                 // Only once the copies have executed does the slot move, and only then is the old image garbage.
-                HeapRepointTexture(GetGlobalHeap(), Pending.Slot, Pending.NewTexture);
+                HeapRepointTexture(Pending.Slot, Pending.NewTexture);
                 Superseded.Add(Pending.OldTexture);
 
                 GState.PendingSwaps[i] = GState.PendingSwaps.Last();
@@ -530,7 +469,7 @@ namespace Lumina::RHI::Textures
             }
         }
 
-        const uint32 Slot = HeapWriteRWTexture(GetGlobalHeap(), Tex.Texture, Mip);
+        const uint32 Slot = HeapWriteRWTexture(Tex.Texture, Mip);
         if (Slot != kInvalidHeapSlot)
         {
             GState.StorageSlots.Emplace(Handle, Mip, Slot);

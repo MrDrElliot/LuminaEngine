@@ -140,11 +140,10 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RestoreAfterRenderCallbacks(RHI::FCmdListH CL)
     {
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
         if (SceneBindings.Root != 0)
         {
-            RHI::CmdSetSceneRoot(CL, SceneBindings);
+            RHI::CmdSetSharedRoots(CL, SceneBindings);
         }
     }
 

@@ -109,7 +109,7 @@ namespace Lumina
         }
 
         const RHI::Native::FNativeDeviceHandles Handles = RHI::Native::GetNativeDeviceHandles();
-        if (Handles.Device == nullptr || Handles.Backend != RHI::EBackend::Vulkan)
+        if (Handles.Device == nullptr)
         {
             return false;
         }

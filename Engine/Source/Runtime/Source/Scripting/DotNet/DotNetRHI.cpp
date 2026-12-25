@@ -4,6 +4,7 @@
 #include "Containers/Span.h"
 #include "Containers/Vector.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Renderer/RHICore.h"
 #include "Scripting/DotNet/DotNetExport.h"
 #include "Scripting/DotNet/ExportSignature.h"
@@ -99,7 +100,6 @@ LUMINA_DOTNET_EXPORT(void, RHI_Retire)(RHI::FGPUAllocation Allocation) { RHI::Re
 LUMINA_DOTNET_EXPORT(void, RHI_RetireSemaphore)(RHI::FSemaphoreH H)     { RHI::Retire(H); }
 LUMINA_DOTNET_EXPORT(void, RHI_RetirePipeline)(RHI::FPipelineH H)       { RHI::Retire(H); }
 LUMINA_DOTNET_EXPORT(void, RHI_RetireTexture)(RHI::FTextureH H)         { RHI::Retire(H); }
-LUMINA_DOTNET_EXPORT(void, RHI_RetireTextureHeap)(RHI::FTextureHeapH H) { RHI::Retire(H); }
 
 // Resources.
 
@@ -111,11 +111,6 @@ LUMINA_DOTNET_EXPORT(RHI::FSemaphoreH, RHI_CreateSemaphore)(uint64 Value)
 LUMINA_DOTNET_EXPORT(RHI::FTextureH, RHI_CreateTexture)(RHI::FTextureDesc Desc, RHI::GPUPtr Location)
 {
     return RHI::CreateTexture(Desc, Location);
-}
-
-LUMINA_DOTNET_EXPORT(RHI::FTextureHeapH, RHI_CreateTextureHeap)(uint32 TextureCount, uint32 RWTextureCount, uint32 SamplerCount)
-{
-    return RHI::CreateTextureHeap(TextureCount, RWTextureCount, SamplerCount);
 }
 
 LUMINA_DOTNET_EXPORT(RHI::FTextureDesc, RHI_GetTextureDesc)(RHI::FTextureH Texture)
@@ -147,49 +142,49 @@ LUMINA_DOTNET_EXPORT(RHI::FPipelineH, RHI_CreateComputePipeline)(
 
 // Texture heap.
 
-LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteTexture)(RHI::FTextureHeapH Heap, RHI::FTextureH Texture)
+LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteTexture)(RHI::FTextureH Texture)
 {
-    return RHI::HeapWriteTexture(Heap, Texture);
+    return RHI::HeapWriteTexture(Texture);
 }
 
-LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteRWTexture)(RHI::FTextureHeapH Heap, RHI::FTextureH Texture, uint32 Mip)
+LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteRWTexture)(RHI::FTextureH Texture, uint32 Mip)
 {
-    return RHI::HeapWriteRWTexture(Heap, Texture, Mip);
+    return RHI::HeapWriteRWTexture(Texture, Mip);
 }
 
-LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteSampler)(RHI::FTextureHeapH Heap, RHI::FSamplerDesc Desc)
+LUMINA_DOTNET_EXPORT(uint32, RHI_HeapWriteSampler)(RHI::FSamplerDesc Desc)
 {
-    return RHI::HeapWriteSampler(Heap, Desc);
+    return RHI::HeapWriteSampler(Desc);
 }
 
 // Unbound from the next frame on so no later frame binds a dying texture, with the index recycling deferred.
-LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeTexture)(RHI::FTextureHeapH Heap, uint32 Slot)
+LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeTexture)(uint32 Slot)
 {
-    RHI::HeapUnbindTexture(Heap, Slot);
-    RHI::RetireCallback([Heap, Slot] { RHI::HeapFreeTexture(Heap, Slot); });
+    RHI::HeapUnbindTexture(Slot);
+    RHI::RetireCallback([Slot] { RHI::HeapFreeTexture(Slot); });
 }
 
-LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeRWTexture)(RHI::FTextureHeapH Heap, uint32 Slot)
+LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeRWTexture)(uint32 Slot)
 {
-    RHI::RetireCallback([Heap, Slot] { RHI::HeapFreeRWTexture(Heap, Slot); });
+    RHI::RetireCallback([Slot] { RHI::HeapFreeRWTexture(Slot); });
 }
 
-LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeSampler)(RHI::FTextureHeapH Heap, uint32 Slot)
+LUMINA_DOTNET_EXPORT(void, RHI_HeapFreeSampler)(uint32 Slot)
 {
-    RHI::RetireCallback([Heap, Slot] { RHI::HeapFreeSampler(Heap, Slot); });
+    RHI::RetireCallback([Slot] { RHI::HeapFreeSampler(Slot); });
 }
 
-LUMINA_DOTNET_EXPORT(int32, RHI_HeapTextureCount)(RHI::FTextureHeapH Heap)
+LUMINA_DOTNET_EXPORT(int32, RHI_HeapTextureCount)()
 {
     TVector<RHI::FHeapTextureInfo> Textures;
-    RHI::GetTextureHeapTextures(Heap, Textures);
+    RHI::GetHeapTextures(Textures);
     return Textures.Num();
 }
 
-LUMINA_DOTNET_EXPORT(RHI::FHeapTextureInfo, RHI_HeapTextureAt)(RHI::FTextureHeapH Heap, int32 Index)
+LUMINA_DOTNET_EXPORT(RHI::FHeapTextureInfo, RHI_HeapTextureAt)(int32 Index)
 {
     TVector<RHI::FHeapTextureInfo> Textures;
-    RHI::GetTextureHeapTextures(Heap, Textures);
+    RHI::GetHeapTextures(Textures);
     if (Index >= 0 && Index < Textures.Num())
     {
         return Textures[Index];
@@ -274,11 +269,6 @@ LUMINA_DOTNET_EXPORT(FMemoryHeapWire, RHI_GetMemoryHeap)(int32 HeapIndex)
 
 // Core.
 
-LUMINA_DOTNET_EXPORT(RHI::FTextureHeapH, RHI_CoreGetGlobalHeap)()
-{
-    return RHI::GetGlobalHeap();
-}
-
 LUMINA_DOTNET_EXPORT(RHI::FTransientAlloc, RHI_CoreAllocTransient)(uint64 Size, uint64 Alignment)
 {
     return RHI::AllocTransient(Size, Alignment);
@@ -312,11 +302,6 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdMemcpy)(RHI::FCmdListH CL, RHI::GPUPtr Dest, R
 LUMINA_DOTNET_EXPORT(void, RHI_CmdMemset)(RHI::FCmdListH CL, RHI::GPUPtr Dest, uint64 Size, uint32 Value)
 {
     RHI::CmdMemset(CL, { Dest, Size }, Value);
-}
-
-LUMINA_DOTNET_EXPORT(void, RHI_CmdMemzero)(RHI::FCmdListH CL, RHI::GPUPtr Dest, uint64 Size)
-{
-    RHI::CmdMemzero(CL, { Dest, Size });
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdWriteMemory)(RHI::FCmdListH CL, RHI::GPUPtr Dest, const void* Data, int32 Size)
@@ -379,7 +364,6 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdBeginRenderPass)(RHI::FCmdListH CL,
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdEndRenderPass)(RHI::FCmdListH CL)                              { RHI::CmdEndRenderPass(CL); }
-LUMINA_DOTNET_EXPORT(void, RHI_CmdSetTextureHeap)(RHI::FCmdListH CL, RHI::FTextureHeapH Heap)    { RHI::CmdSetTextureHeap(CL, Heap); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetDepthStencil)(RHI::FCmdListH CL, RHI::FDepthStencilDesc D) { RHI::CmdSetDepthStencil(CL, D); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetFrontFace)(RHI::FCmdListH CL, int32 Front)                  { RHI::CmdSetFrontFace(CL, (RHI::EFrontFace)Front); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetCullMode)(RHI::FCmdListH CL, int32 Mode)                    { RHI::CmdSetCullMode(CL, (RHI::ECullMode)Mode); }
@@ -388,9 +372,9 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdSetPipeline)(RHI::FCmdListH CL, RHI::FPipeline
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetScissor)(RHI::FCmdListH CL, RHI::FRect Rect)                { RHI::CmdSetScissor(CL, Rect); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetViewport)(RHI::FCmdListH CL, RHI::FRect Rect)               { RHI::CmdSetViewport(CL, Rect); }
 
-LUMINA_DOTNET_EXPORT(void, RHI_CmdDispatch)(RHI::FCmdListH CL, RHI::GPUPtr DrawArgs, uint32 GroupX, uint32 GroupY, uint32 GroupZ)
+LUMINA_DOTNET_EXPORT(void, RHI_CmdDispatch)(RHI::FCmdListH CL, RHI::GPUPtr Args, uint32 GroupX, uint32 GroupY, uint32 GroupZ)
 {
-    RHI::CmdDispatch(CL, DrawArgs, GroupX, GroupY, GroupZ);
+    RHI::CmdDispatch(CL, Args, GroupX, GroupY, GroupZ);
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdDispatchIndirect)(RHI::FCmdListH CL, RHI::GPUPtr Args, RHI::FGPURange Arguments)
@@ -398,15 +382,15 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdDispatchIndirect)(RHI::FCmdListH CL, RHI::GPUP
     RHI::CmdDispatchIndirect(CL, Args, Arguments);
 }
 
-LUMINA_DOTNET_EXPORT(void, RHI_CmdDraw)(RHI::FCmdListH CL, RHI::GPUPtr DrawArgs, uint32 VertexCount, uint32 InstanceCount, uint32 FirstVertex, uint32 FirstInstance)
+LUMINA_DOTNET_EXPORT(void, RHI_CmdDraw)(RHI::FCmdListH CL, RHI::GPUPtr Args, uint32 VertexCount, uint32 InstanceCount, uint32 FirstVertex, uint32 FirstInstance)
 {
-    RHI::CmdDraw(CL, DrawArgs, VertexCount, InstanceCount, FirstVertex, FirstInstance);
+    RHI::CmdDraw(CL, Args, VertexCount, InstanceCount, FirstVertex, FirstInstance);
 }
 
-LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndexed)(RHI::FCmdListH CL, RHI::FGPURange Indices, RHI::GPUPtr DrawArgs,
+LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndexed)(RHI::FCmdListH CL, RHI::GPUPtr Args, RHI::FGPURange Indices,
     uint32 IndexCount, uint32 InstanceCount, uint32 FirstIndex, int32 VertexOffset, uint32 FirstInstance, int32 IndexType)
 {
-    RHI::CmdDrawIndexed(CL, Indices, DrawArgs, IndexCount, InstanceCount, FirstIndex, VertexOffset, FirstInstance, (RHI::EIndexType)IndexType);
+    RHI::CmdDrawIndexed(CL, Args, Indices, IndexCount, InstanceCount, FirstIndex, VertexOffset, FirstInstance, (RHI::EIndexType)IndexType);
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndirect)(RHI::FCmdListH CL, RHI::GPUPtr Args, RHI::FGPURange Arguments, uint32 DrawCount, uint32 Stride)
@@ -414,9 +398,9 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndirect)(RHI::FCmdListH CL, RHI::GPUPtr A
     RHI::CmdDrawIndirect(CL, Args, Arguments, DrawCount, Stride);
 }
 
-LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndexedIndirect)(RHI::FCmdListH CL, RHI::FGPURange Indices, RHI::GPUPtr Args, RHI::FGPURange Arguments, uint32 DrawCount, uint32 Stride, int32 IndexType)
+LUMINA_DOTNET_EXPORT(void, RHI_CmdDrawIndexedIndirect)(RHI::FCmdListH CL, RHI::GPUPtr Args, RHI::FGPURange Indices, RHI::FGPURange Arguments, uint32 DrawCount, uint32 Stride, int32 IndexType)
 {
-    RHI::CmdDrawIndexedIndirect(CL, Indices, Args, Arguments, DrawCount, Stride, (RHI::EIndexType)IndexType);
+    RHI::CmdDrawIndexedIndirect(CL, Args, Indices, Arguments, DrawCount, Stride, (RHI::EIndexType)IndexType);
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdBeginMarker)(RHI::FCmdListH CL, const char* Name, int32 Len)
@@ -465,7 +449,6 @@ static_assert(sizeof(FRasterWire) == 8, "FRasterDesc wire mirror");
 
 LE_REGISTER_LAYOUT("RHI::FPipelineH",                   RHI::FPipelineH);
 LE_REGISTER_LAYOUT("RHI::FTextureH",                    RHI::FTextureH);
-LE_REGISTER_LAYOUT("RHI::FTextureHeapH",                RHI::FTextureHeapH);
 LE_REGISTER_LAYOUT("RHI::FSemaphoreH",                  RHI::FSemaphoreH);
 LE_REGISTER_LAYOUT("RHI::FCmdListH",                    RHI::FCmdListH);
 LE_REGISTER_LAYOUT("RHI::GPUPtr",                       RHI::GPUPtr);
@@ -501,10 +484,8 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(RHI_RetireSemaphore),
     LUMINA_DOTNET_SIG(RHI_RetirePipeline),
     LUMINA_DOTNET_SIG(RHI_RetireTexture),
-    LUMINA_DOTNET_SIG(RHI_RetireTextureHeap),
     LUMINA_DOTNET_SIG(RHI_CreateSemaphore),
     LUMINA_DOTNET_SIG(RHI_CreateTexture),
-    LUMINA_DOTNET_SIG(RHI_CreateTextureHeap),
     LUMINA_DOTNET_SIG(RHI_GetTextureDesc),
     LUMINA_DOTNET_SIG(RHI_CreateGraphicsPipeline),
     LUMINA_DOTNET_SIG(RHI_CreateComputePipeline),
@@ -524,14 +505,12 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(RHI_GetDeviceIsDiscrete),
     LUMINA_DOTNET_SIG(RHI_GetMemoryTotals),
     LUMINA_DOTNET_SIG(RHI_GetMemoryHeap),
-    LUMINA_DOTNET_SIG(RHI_CoreGetGlobalHeap),
     LUMINA_DOTNET_SIG(RHI_CoreAllocTransient),
     LUMINA_DOTNET_SIG(RHI_CoreDeferredFree),
     LUMINA_DOTNET_SIG(RHI_CoreCreateGraphicsPipeline),
     LUMINA_DOTNET_SIG(RHI_CoreCreateComputePipeline),
     LUMINA_DOTNET_SIG(RHI_CmdMemcpy),
     LUMINA_DOTNET_SIG(RHI_CmdMemset),
-    LUMINA_DOTNET_SIG(RHI_CmdMemzero),
     LUMINA_DOTNET_SIG(RHI_CmdWriteMemory),
     LUMINA_DOTNET_SIG(RHI_CmdCopyTexture),
     LUMINA_DOTNET_SIG(RHI_CmdCopyMemoryToTexture),
@@ -543,7 +522,6 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(RHI_CmdBarrier),
     LUMINA_DOTNET_SIG(RHI_CmdBeginRenderPass),
     LUMINA_DOTNET_SIG(RHI_CmdEndRenderPass),
-    LUMINA_DOTNET_SIG(RHI_CmdSetTextureHeap),
     LUMINA_DOTNET_SIG(RHI_CmdSetDepthStencil),
     LUMINA_DOTNET_SIG(RHI_CmdSetFrontFace),
     LUMINA_DOTNET_SIG(RHI_CmdSetCullMode),

@@ -639,7 +639,7 @@ namespace Lumina
         }
         if (NumDrops > 0u && DrawWith(RainSplashShader))
         {
-            RHI::CmdDraw(CL, MakeArgs(RainPC), kSplashVertices, kWeatherRainSplashCapacity, 0u, 0u);
+            RHI::CmdDraw(CL, MakeArgs(RainPC), kSplashVertices, kWeatherRainSplashCapacity);
         }
         if (bDrips && DrawWith(DripShader))
         {
@@ -648,7 +648,7 @@ namespace Lumina
             DripPC.Exposure         = RainExposure;
             DripPC.SoftFadeDistance = 0.1f;
             DripPC.SceneColor       = SceneColorIndex;
-            RHI::CmdDraw(CL, MakeArgs(DripPC), kDripVertices, kWeatherRainDripCapacity, 0u, 0u);
+            RHI::CmdDraw(CL, MakeArgs(DripPC), kDripVertices, kWeatherRainDripCapacity);
         }
         if (NumFlakes > 0u && DrawWith(FlakeShader))
         {
@@ -659,7 +659,7 @@ namespace Lumina
             FRainDrawPC SplashPC = {};
             SplashPC.Splashes         = RHI::TGPUSpan<FRainSplashGPU>::FromAddress(WeatherSplashBuffer.Gpu, kWeatherImpactSplashCapacity);
             SplashPC.SoftFadeDistance = 0.15f;
-            RHI::CmdDraw(CL, MakeArgs(SplashPC), kInteractionSplashVertices, kWeatherImpactSplashCapacity, 0u, 0u);
+            RHI::CmdDraw(CL, MakeArgs(SplashPC), kInteractionSplashVertices, kWeatherImpactSplashCapacity);
         }
 
         RHI::CmdEndRenderPass(CL);

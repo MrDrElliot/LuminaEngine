@@ -1,6 +1,7 @@
 #pragma once
 
 #include "RHI.h"
+#include "RHIDiagnostics.h"
 #include "RenderResource.h"
 #include "Shader.h"
 #include "Containers/Name.h"

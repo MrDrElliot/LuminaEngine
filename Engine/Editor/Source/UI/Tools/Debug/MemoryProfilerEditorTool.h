@@ -4,6 +4,7 @@
 #include "Memory/MemoryTracking.h"
 #include "Platform/Process/PlatformProcess.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 
 namespace Lumina
 {

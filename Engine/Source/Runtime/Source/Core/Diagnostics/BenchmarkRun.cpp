@@ -14,6 +14,7 @@
 #include "Log/Log.h"
 #include "Paths/Paths.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "World/WorldManager.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 

@@ -4,6 +4,7 @@
 #include "Core/Threading/Thread.h"
 #include "Log/Log.h"
 #include "Renderer/ShaderLibrary.h"
+#include "Renderer/RHIBarriers.h"
 
 namespace Lumina
 {
@@ -110,7 +111,7 @@ namespace Lumina
         }
 
         RHI::CmdSetPipeline(CmdList, Pipeline);
-        RHI::CmdDraw(CmdList, DrawArgs, VertexCount, InstanceCount, 0, 0);
+        RHI::CmdDraw(CmdList, DrawArgs, VertexCount, InstanceCount);
     }
 
     void FRenderContext::DrawFullscreen(FShaderH PixelShader, RHI::GPUPtr DrawArgs, const FRenderTexture& Target, const RHI::FBlendDesc& Blend)

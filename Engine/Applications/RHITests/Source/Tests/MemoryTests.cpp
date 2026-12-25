@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIDiagnostics.h"
 
 #include "Renderer/RHIUpload.h"
 
@@ -49,7 +50,7 @@ namespace Lumina::RHITests
         RHI_CHECK(bDisjoint);
     }
 
-    // Above kDedicatedMemoryThreshold, so this takes the VMA dedicated path a large mesh lands on.
+    // Above Internal::kDedicatedMemoryThreshold, so this takes the dedicated path a large mesh lands on.
     RHI_TEST(Memory, LargeDedicatedAllocation)
     {
         const RHI::FGPUAllocation Ptr = Ctx.Malloc(96ull * 1024 * 1024, RHI::EMemoryType::GPUOnly, "RHITests.Large");

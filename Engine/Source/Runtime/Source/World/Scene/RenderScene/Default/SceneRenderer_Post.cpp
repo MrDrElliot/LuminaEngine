@@ -399,7 +399,7 @@ namespace Lumina
         RHI::CmdBarrier(CL,
             RHI::EStageFlags::Compute, RHI::EAccessFlags::None,
             RHI::EStageFlags::Transfer, RHI::EAccessFlags::None);
-        RHI::CmdMemzero(CL, Histogram);
+        RHI::CmdMemset(CL, Histogram);
         RHI::Barriers::TransferToCompute(CL);
 
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(BuildCS));
@@ -510,7 +510,7 @@ namespace Lumina
         PC.BloomIndex      = (uint32)BloomTex.GetResourceID();
         PC.AdaptedLumIndex = (uint32)AdaptedTex.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -635,7 +635,7 @@ namespace Lumina
             PC.BokehScale = Math::Sqrt(Math::Pi<float>() / Area);
         }
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -724,7 +724,7 @@ namespace Lumina
             PC.CustomDepthIndex   = bCustomDepth ? (uint32)CustomDepthTex.GetResourceID()   : RHI::kInvalidHeapSlot;
             PC.CustomStencilIndex = bCustomDepth ? (uint32)CustomStencilTex.GetResourceID() : RHI::kInvalidHeapSlot;
 
-            RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(PC), 3);
             RHI::CmdEndRenderPass(CL);
             Barriers::RasterToRead(CL);
 
@@ -880,7 +880,7 @@ namespace Lumina
         PC.TexIndex0 = (uint32)InputColor.GetResourceID();
         PC.TexIndex1 = IsSMAADepthEdgesEnabled() ? (uint32)GetNamedImage(ENamedImage::DepthAttachment).GetResourceID() : RHI::kInvalidHeapSlot;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -937,7 +937,7 @@ namespace Lumina
         PC.TexIndex2 = (uint32)SearchTex.GetResourceID();
         PC.SubsampleIndices = GetSMAASubsampleIndices();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -983,7 +983,7 @@ namespace Lumina
         PC.TexIndex0 = (uint32)InputColor.GetResourceID();
         PC.TexIndex1 = (uint32)BlendTex.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -1041,7 +1041,7 @@ namespace Lumina
 
         PC.VelocityIndex = (uint32)Velocity.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -1321,9 +1321,7 @@ namespace Lumina
         Upscaler->Evaluate(CL, Inputs);
         RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EStageFlags::AllCommands);
 
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
-        RHI::CmdSetSceneRoot(CL, SceneBindings);
 
         CurrentView->bTemporalHistoryValid = true;
     }
@@ -1377,7 +1375,7 @@ namespace Lumina
         PC.SourceHeight = Source.GetSizeY();
         PC.Sharpness    = Settings != nullptr ? Math::Clamp(Settings->SpatialUpscaleSharpness, 0.0f, 1.0f) : 0.0f;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -1469,7 +1467,7 @@ namespace Lumina
         PC.ClipToPrevClip = PC.ViewToPrevClip * Camera.InverseProjection;
         PC.DepthIndex     = (uint32)Depth.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -1544,7 +1542,7 @@ namespace Lumina
         PC.bNeighborhoodClamp = (Settings == nullptr || Settings->bSMAAT2xNeighborhoodClamp) ? 1u : 0u;
         PC._Pad0              = 0u;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
 

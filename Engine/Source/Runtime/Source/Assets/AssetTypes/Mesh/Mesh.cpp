@@ -119,7 +119,8 @@ namespace Lumina
                 return;
             }
 
-            RHI::FTexture3DDesc Desc;
+            RHI::FManagedTextureDesc Desc;
+            Desc.Type      = RHI::ETextureType::Tex3D;
             Desc.Width     = Volume.Dimensions.x;
             Desc.Height    = Volume.Dimensions.y;
             Desc.Depth     = Volume.Dimensions.z;
@@ -139,7 +140,7 @@ namespace Lumina
 
         RHI::FManagedTexture CreateImpostorAtlas(const FMeshImpostor& Impostor, const TVector<uint8>& Texels, const char* DebugName)
         {
-            RHI::FTexture2DDesc Desc;
+            RHI::FManagedTextureDesc Desc;
             Desc.Width     = Impostor.GetAtlasSize();
             Desc.Height    = Impostor.GetAtlasSize();
             Desc.Mips      = Impostor.GetMipCount();

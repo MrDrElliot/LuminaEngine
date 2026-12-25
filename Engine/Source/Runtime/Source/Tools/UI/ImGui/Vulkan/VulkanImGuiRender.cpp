@@ -14,6 +14,7 @@
 #include "Input/InputViewport.h"
 #include "Memory/Memcpy.h"
 #include "Renderer/RHICore.h"
+#include "Renderer/RHISwapchain.h"
 #include "Renderer/RHITexture.h"
 #include "Tools/Import/TextureImport.h"
 #include "Tools/UI/ImGui/ImGuiNativeFrames.h"
@@ -151,7 +152,7 @@ namespace Lumina
                 auto It = NewFontTextures.Find(Tex->UniqueID);
                 if (It == nullptr)
                 {
-                    RHI::FManagedTexture Created = RHI::Textures::Create(RHI::FTexture2DDesc
+                    RHI::FManagedTexture Created = RHI::Textures::Create(RHI::FManagedTextureDesc
                     {
                         .Width  = (uint32)Tex->Width,
                         .Height = (uint32)Tex->Height,
@@ -314,7 +315,7 @@ namespace Lumina
             }
             constexpr uint32 Stride = sizeof(RHI::FDrawIndexedIndirectArguments);
             const RHI::FGPURange Range { Indirect.Gpu + (uint64)FirstUnissued * Stride, (uint64)Count * Stride };
-            RHI::CmdDrawIndexedIndirect(CL, IB, ArgsPtr, Range, Count, Stride, RHI::EIndexType::Uint16);
+            RHI::CmdDrawIndexedIndirect(CL, ArgsPtr, IB, Range, Count, Stride, RHI::EIndexType::Uint16);
             FirstUnissued = NumDraws;
         };
 
@@ -452,7 +453,6 @@ namespace Lumina
         const FUIntVector2 ImgExtent = Data->Target.GetExtent();
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         Data->Target.BarrierToRender(CL);
 
         RHI::FRenderAttachment Color;
@@ -493,7 +493,7 @@ namespace Lumina
 
         const FString DebugName = FString("ImGui.") + FString(Path.GetData(), Path.Len());
 
-        RHI::FManagedTexture Texture = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Texture = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = Result->Dimensions.x,
             .Height = Result->Dimensions.y,

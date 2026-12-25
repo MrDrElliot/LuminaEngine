@@ -1,6 +1,9 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIBarriers.h"
+#include "Renderer/RHIDiagnostics.h"
 
 #include "Log/Log.h"
+#include "Renderer/RHINative.h"
 #include "Renderer/RHITexture.h"
 #include "Renderer/RHIUpload.h"
 
@@ -8,7 +11,7 @@ namespace Lumina::RHITests
 {
     namespace
     {
-        // Every source here is SELF-CONTAINED, since the harness never mounts a VFS for Slang to include through.
+        // Every source here is self-contained, since the harness never mounts a VFS for Slang to include through.
         constexpr const char* kRHIPrelude = R"SLANG(
             struct FRHIRoot { uint64_t Args; };
             [[vk::push_constant]] FRHIRoot gRHI;
@@ -31,27 +34,47 @@ namespace Lumina::RHITests
             return Desc;
         }
 
-        // The two draw paths below differ only in what they record between Begin and EndRenderPass.
-        template<typename TRecordFn>
-        void RenderAndCheckPixel(FTestContext& Ctx, const char* Name, TRecordFn&& Record)
+        constexpr uint32 kTargetSize = 32;
+
+        // Draws a triangle over the whole target, in the color its args point at.
+        RHI::FPipelineH CreateFullscreenPipeline(FTestContext& Ctx, RHI::FRasterDesc Raster = {})
         {
-            constexpr uint32 Size = 32;
-
-            const RHI::FTextureH Target = Ctx.CreateTexture(ColorTargetDesc(Size), Name);
-            if (!RHI::IsValid(Target))
+            const TVector<uint32> Vertex = Ctx.CompileShader(*WithPrelude(R"SLANG(
+                [shader("vertex")]
+                float4 main(uint VertexID : SV_VertexID) : SV_Position
+                {
+                    float2 UV = float2((VertexID << 1) & 2, VertexID & 2);
+                    return float4(UV * 2.0 - 1.0, 0.5, 1.0);
+                }
+            )SLANG"), "RHITests.FullscreenVS");
+            const TVector<uint32> Fragment = Ctx.CompileShader(*WithPrelude(R"SLANG(
+                [shader("fragment")]
+                float4 main() : SV_Target { return *GetArgs<float4>(); }
+            )SLANG"), "RHITests.FullscreenPS");
+            if (Vertex.IsEmpty() || Fragment.IsEmpty())
             {
-                Ctx.Failf("%s: color target creation failed", Name);
-                return;
+                return {};
             }
 
-            const uint64 Bytes = (uint64)Size * Size * 4;
+            const RHI::FColorTarget ColorTarget{ .Format = EFormat::RGBA8_UNORM };
+            Raster.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
+            return Ctx.TrackPipeline(RHI::CreateGraphicsPipeline(ShaderSource(Vertex), ShaderSource(Fragment), Raster));
+        }
+
+        RHI::GPUPtr ColorArgs(float R, float G, float B) { return RHI::CopyTransient(FVector4(R, G, B, 1.0f)); }
+
+        // Clears a target to black, records the draws into it and returns its RGBA bytes, or nothing on a failure.
+        template<typename TRecordFn>
+        TVector<uint8> RenderPixels(FTestContext& Ctx, const char* Name, TRecordFn&& Record, RHI::FTextureH DepthStencil = {})
+        {
+            const RHI::FTextureH Target = Ctx.CreateTexture(ColorTargetDesc(kTargetSize), Name);
+            const uint64 Bytes = (uint64)kTargetSize * kTargetSize * 4;
             const RHI::FGPUAllocation Readback = Ctx.Malloc(Bytes, RHI::EMemoryType::CPURead, "RHITests.PixelReadback");
-            if (Readback.Gpu == 0)
+            if (!RHI::IsValid(Target) || Readback.Cpu == nullptr)
             {
-                Ctx.Failf("%s: readback allocation failed", Name);
-                return;
+                Ctx.Failf("%s: could not create the target and its readback", Name);
+                return {};
             }
-
 
             const RHI::FCmdListH CL = Ctx.OpenCL();
 
@@ -62,51 +85,60 @@ namespace Lumina::RHITests
                 .StoreOp = RHI::EStoreOp::Store,
                 .Color   = { 0.0f, 0.0f, 0.0f, 1.0f },
             };
+            const RHI::FRenderAttachment Depth{ .Texture = DepthStencil, .LoadOp = RHI::ELoadOp::Clear };
             const RHI::FRenderPassDesc Pass
             {
-                .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-                .RenderArea       = FUIntVector2(Size, Size),
+                .ColorAttachments  = TSpan<const RHI::FRenderAttachment>(&Color, 1),
+                .DepthAttachment   = Depth,
+                .StencilAttachment = Depth,
+                .RenderArea        = FUIntVector2(kTargetSize, kTargetSize),
             };
 
             RHI::CmdBeginRenderPass(CL, Pass);
             RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
             RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
             RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
-            RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)Size, 0, (int)Size });
-            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)Size, 0, (int)Size });
+            RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)kTargetSize, 0, (int)kTargetSize });
+            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)kTargetSize, 0, (int)kTargetSize });
 
             Record(CL);
 
             RHI::CmdEndRenderPass(CL);
 
             RHI::Barriers::RasterToRead(CL);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
-
             RHI::FTextureSlice Slice;
-            Slice.Extent = FUIntVector3(Size, Size, 1);
-            RHI::CmdCopyTextureToMemory(CL, Target, Slice, Readback, Size);
+            Slice.Extent = FUIntVector3(kTargetSize, kTargetSize, 1);
+            RHI::CmdCopyTextureToMemory(CL, Target, Slice, Readback, kTargetSize);
             RHI::CmdBarrier(CL,
                 RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Host,
-                RHI::EAccessFlags::HostRead);
+                RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
 
             Ctx.SubmitAndWait(CL);
 
+            TVector<uint8> Pixels;
+            Pixels.Append(Readback.CpuAs<const uint8>(), (int32)Bytes);
+            return Pixels;
+        }
 
-            const auto* Pixels = Readback.CpuAs<const uint8>();
-            if (Pixels == nullptr)
+        // Black, red, green and blue as 0 to 3, or 4 for anything else.
+        uint32 ColorAt(const TVector<uint8>& Pixels, uint32 X, uint32 Y)
+        {
+            const uint32 At = (Y * kTargetSize + X) * 4;
+            if (Pixels.Num() < (int32)At + 4)
             {
-                Ctx.Failf("%s: readback is not host visible", Name);
-                return;
+                return 4;
             }
+            const uint32 Lit = (Pixels[At] == 255) + (Pixels[At + 1] == 255) * 2 + (Pixels[At + 2] == 255) * 4;
+            const uint32 Any = (Pixels[At] != 0) + (Pixels[At + 1] != 0) * 2 + (Pixels[At + 2] != 0) * 4;
+            return Lit != Any ? 4 : Lit == 0 ? 0 : Lit == 1 ? 1 : Lit == 2 ? 2 : Lit == 4 ? 3 : 4;
+        }
+        constexpr uint32 kBlack = 0;
+        constexpr uint32 kGreen = 2;
 
-            // The shaders below all write pure green, which the black clear cannot be confused with.
-            Ctx.CheckEq(Pixels[0], 0u,   "R", __FILE__, __LINE__);
-            Ctx.CheckEq(Pixels[1], 255u, "G", __FILE__, __LINE__);
-            Ctx.CheckEq(Pixels[2], 0u,   "B", __FILE__, __LINE__);
+        template<typename TRecordFn>
+        void RenderAndCheckPixel(FTestContext& Ctx, const char* Name, TRecordFn&& Record)
+        {
+            RHI_CHECK_EQ(ColorAt(RenderPixels(Ctx, Name, static_cast<TRecordFn&&>(Record)), 0, 0), kGreen);
         }
     }
 
@@ -254,7 +286,7 @@ namespace Lumina::RHITests
         const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(RHI::CreateComputePipeline(ShaderSource(Spirv)));
         RHI_REQUIRE(RHI::IsValid(Pipeline));
 
-        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width    = Size,
             .Height   = Size,
@@ -361,64 +393,20 @@ namespace Lumina::RHITests
 
     RHI_TEST(Pipelines, GraphicsFullscreenTriangle)
     {
-        const TVector<uint32> VSSpirv = Ctx.CompileShader(*WithPrelude(R"SLANG(
-            [shader("vertex")]
-            float4 main(uint VertexID : SV_VertexID) : SV_Position
-            {
-                float2 UV = float2((VertexID << 1) & 2, VertexID & 2);
-                return float4(UV * 2.0 - 1.0, 0.5, 1.0);
-            }
-        )SLANG"), "RHITests.FullscreenVS");
-
-        const TVector<uint32> PSSpirv = Ctx.CompileShader(*WithPrelude(R"SLANG(
-            [shader("fragment")]
-            float4 main() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
-        )SLANG"), "RHITests.FullscreenPS");
-
-        RHI_REQUIRE(!VSSpirv.IsEmpty() && !PSSpirv.IsEmpty());
-
-        const RHI::FColorTarget ColorTarget{ .Format = EFormat::RGBA8_UNORM };
-        RHI::FRasterDesc Raster;
-        Raster.Topology     = RHI::ETopology::TriangleList;
-        Raster.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
-
-        const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(
-            RHI::CreateGraphicsPipeline(ShaderSource(VSSpirv), ShaderSource(PSSpirv), Raster));
+        const RHI::FPipelineH Pipeline = CreateFullscreenPipeline(Ctx);
         RHI_REQUIRE(RHI::IsValid(Pipeline));
 
         RenderAndCheckPixel(Ctx, "RHITests.GraphicsTarget", [&](RHI::FCmdListH CL)
         {
             RHI::CmdSetPipeline(CL, Pipeline);
-            RHI::CmdDraw(CL, 0, 3, 1, 0, 0);
+            RHI::CmdDraw(CL, ColorArgs(0.0f, 1.0f, 0.0f), 3);
         });
     }
 
     // Covers the explicit-args form, where the push-constant pointer is not the indirect buffer.
     RHI_TEST(Pipelines, GraphicsDrawIndexedIndirect)
     {
-        const TVector<uint32> VSSpirv = Ctx.CompileShader(*WithPrelude(R"SLANG(
-            [shader("vertex")]
-            float4 main(uint VertexID : SV_VertexID) : SV_Position
-            {
-                float2 UV = float2((VertexID << 1) & 2, VertexID & 2);
-                return float4(UV * 2.0 - 1.0, 0.5, 1.0);
-            }
-        )SLANG"), "RHITests.IndexedIndirectVS");
-
-        const TVector<uint32> PSSpirv = Ctx.CompileShader(*WithPrelude(R"SLANG(
-            [shader("fragment")]
-            float4 main() : SV_Target { return float4(0.0, 1.0, 0.0, 1.0); }
-        )SLANG"), "RHITests.IndexedIndirectPS");
-
-        RHI_REQUIRE(!VSSpirv.IsEmpty() && !PSSpirv.IsEmpty());
-
-        const RHI::FColorTarget ColorTarget{ .Format = EFormat::RGBA8_UNORM };
-        RHI::FRasterDesc Raster;
-        Raster.Topology     = RHI::ETopology::TriangleList;
-        Raster.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
-
-        const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(
-            RHI::CreateGraphicsPipeline(ShaderSource(VSSpirv), ShaderSource(PSSpirv), Raster));
+        const RHI::FPipelineH Pipeline = CreateFullscreenPipeline(Ctx);
         RHI_REQUIRE(RHI::IsValid(Pipeline));
 
         const uint32 Indices[3] = { 0u, 1u, 2u };
@@ -433,16 +421,154 @@ namespace Lumina::RHITests
         RHI_REQUIRE(RHI::UploadBuffer(IndirectBuffer, &DrawArgs, sizeof(DrawArgs)));
         RHI::FlushUploadsAndWait();
 
-        // Separate from the indirect buffer, which is the whole point of this overload.
-        struct FPushArgs { uint32 Unused; };
-        const RHI::GPUPtr Args = RHI::CopyTransient(FPushArgs{ 7u });
-
         RenderAndCheckPixel(Ctx, "RHITests.IndexedIndirectTarget", [&](RHI::FCmdListH CL)
         {
             RHI::CmdSetPipeline(CL, Pipeline);
-            RHI::CmdDrawIndexedIndirect(CL, IndexBuffer, Args, IndirectBuffer, 1,
+            RHI::CmdDrawIndexedIndirect(CL, ColorArgs(0.0f, 1.0f, 0.0f), IndexBuffer, IndirectBuffer, 1,
                                         sizeof(RHI::FDrawIndexedIndirectArguments));
         });
+    }
+
+    RHI_TEST(Pipelines, GraphicsDrawIndirectCount)
+    {
+        const RHI::FPipelineH Pipeline = CreateFullscreenPipeline(Ctx);
+        RHI_REQUIRE(RHI::IsValid(Pipeline));
+
+        // The count sits in the same buffer as the draws and holds back the second one.
+        struct FCommands
+        {
+            RHI::FDrawIndirectArguments Draws[2];
+            uint32                      Counts[2];
+        };
+        const FCommands Commands{ .Draws = { { 3u, 1u, 0u, 0u }, { 3u, 1u, 0u, 0u } }, .Counts = { 0u, 1u } };
+        const RHI::FGPUAllocation Buffer = Ctx.Malloc(sizeof(FCommands), RHI::EMemoryType::GPUOnly, "RHITests.IndirectCount");
+        RHI_REQUIRE(Buffer.Gpu != 0 && RHI::UploadBuffer(Buffer, &Commands, sizeof(Commands)));
+        RHI::FlushUploadsAndWait();
+
+        const auto DrawWithCount = [&](uint32 CountIndex)
+        {
+            return RenderPixels(Ctx, "RHITests.IndirectCountTarget", [&](RHI::FCmdListH CL)
+            {
+                RHI::CmdSetPipeline(CL, Pipeline);
+                RHI::CmdDrawIndirectCount(CL, ColorArgs(0.0f, 1.0f, 0.0f), Buffer.Sub(0, sizeof(Commands.Draws)),
+                                          Buffer.Sub(offsetof(FCommands, Counts) + CountIndex * sizeof(uint32), sizeof(uint32)), 2, sizeof(RHI::FDrawIndirectArguments));
+            });
+        };
+        RHI_CHECK_EQ(ColorAt(DrawWithCount(0), 0, 0), kBlack);
+        RHI_CHECK_EQ(ColorAt(DrawWithCount(1), 0, 0), kGreen);
+    }
+
+    // The usual mask, one draw that always passes and writes the stencil, then one that only lands where it did.
+    RHI_TEST(Pipelines, StencilMasksTheNextDraw)
+    {
+        RHI::FTextureDesc DepthDesc = MakeSampledDesc(kTargetSize, EFormat::D32S8, RHI::EImageUsageFlags::DepthAttachment);
+        const RHI::FTextureH DepthStencil = Ctx.CreateTexture(DepthDesc, "RHITests.StencilTarget");
+        const RHI::FPipelineH Pipeline = CreateFullscreenPipeline(Ctx, RHI::FRasterDesc{ .DepthFormat = EFormat::D32S8, .StencilFormat = EFormat::D32S8 });
+        RHI_REQUIRE(RHI::IsValid(DepthStencil) && RHI::IsValid(Pipeline));
+
+        const auto StencilState = [](RHI::EOp Test, RHI::EStencilOp PassOp)
+        {
+            const RHI::FStencil Face{ .Test = Test, .PassOp = PassOp, .Reference = 1 };
+            return RHI::FDepthStencilDesc{ .StencilFront = Face, .StencilBack = Face };
+        };
+
+        constexpr uint32 Half = kTargetSize / 2;
+        const TVector<uint8> Pixels = RenderPixels(Ctx, "RHITests.StencilColor", [&](RHI::FCmdListH CL)
+        {
+            RHI::CmdSetPipeline(CL, Pipeline);
+
+            RHI::CmdSetDepthStencil(CL, StencilState(RHI::EOp::Always, RHI::EStencilOp::Replace));
+            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)Half, 0, (int)kTargetSize });
+            RHI::CmdDraw(CL, ColorArgs(0.0f, 0.0f, 1.0f), 3);
+
+            RHI::CmdSetDepthStencil(CL, StencilState(RHI::EOp::Equal, RHI::EStencilOp::Keep));
+            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)kTargetSize, 0, (int)kTargetSize });
+            RHI::CmdDraw(CL, ColorArgs(0.0f, 1.0f, 0.0f), 3);
+
+            // Off again, so the last draw lands in its own corner whatever the stencil holds.
+            RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
+            RHI::CmdSetScissor(CL, RHI::FRect{ (int)kTargetSize - 1, (int)kTargetSize, 0, 1 });
+            RHI::CmdDraw(CL, ColorArgs(0.0f, 1.0f, 0.0f), 3);
+        }, DepthStencil);
+
+        RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreen);
+        RHI_CHECK_EQ(ColorAt(Pixels, Half - 1, kTargetSize - 1), kGreen);
+        RHI_CHECK_EQ(ColorAt(Pixels, Half, kTargetSize - 1), kBlack);
+        RHI_CHECK_EQ(ColorAt(Pixels, kTargetSize - 1, 0), kGreen);
+    }
+
+    // Set before a pipeline, changed after one, and still there once an SDK has recorded its own bindings.
+    RHI_TEST(Pipelines, SharedRootsLastForTheList)
+    {
+        const TVector<uint32> Spirv = Ctx.CompileShader(R"SLANG(
+            struct FRoot { uint64_t Args; uint64_t Shared[4]; };
+            [[vk::push_constant]] FRoot gRoot;
+
+            [shader("compute")]
+            [numthreads(1, 1, 1)]
+            void main()
+            {
+                uint Sum = 0;
+                for (uint i = 0; i < 4; ++i) { Sum = Sum * 10 + *(uint*)gRoot.Shared[i]; }
+                *(uint*)gRoot.Args = Sum;
+            }
+        )SLANG", "RHITests.SharedRoots");
+        const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(RHI::CreateComputePipeline(ShaderSource(Spirv)));
+        const RHI::FGPUAllocation Output = Ctx.Malloc(3 * RHI::kRootDataAlign, RHI::EMemoryType::CPURead, "RHITests.SharedRootsOutput");
+        RHI_REQUIRE(RHI::IsValid(Pipeline) && Output.Cpu != nullptr);
+
+        const auto SetRoots = [](RHI::FCmdListH CL, uint32 First)
+        {
+            RHI::GPUPtr Roots[RHI::kNumSharedRoots];
+            for (uint32 i = 0; i < RHI::kNumSharedRoots; ++i)
+            {
+                Roots[i] = RHI::CopyTransient(First + i);
+            }
+            RHI::CmdSetSharedRoots(CL, Roots);
+        };
+
+        const RHI::FCmdListH CL = Ctx.OpenCL();
+        SetRoots(CL, 1u);
+        RHI::CmdSetPipeline(CL, Pipeline);
+        RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
+        SetRoots(CL, 5u);
+        RHI::CmdDispatch(CL, Output.Gpu + RHI::kRootDataAlign, 1, 1, 1);
+        RHI_CHECK(RHI::Native::GetNativeCommandBuffer(CL) != nullptr);
+        RHI::CmdSetPipeline(CL, Pipeline);
+        RHI::CmdDispatch(CL, Output.Gpu + 2 * RHI::kRootDataAlign, 1, 1, 1);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        Ctx.SubmitAndWait(CL);
+
+        const uint32* Sums = Output.CpuAs<const uint32>();
+        constexpr uint32 kSumStride = RHI::kRootDataAlign / sizeof(uint32);
+        RHI_CHECK_EQ(Sums[0], 1234u);
+        RHI_CHECK_EQ(Sums[kSumStride], 5678u);
+        RHI_CHECK_EQ(Sums[2 * kSumStride], 5678u);
+    }
+
+    // A pipeline that never built is a null handle, and a dispatch without one has to be skipped.
+    RHI_TEST(Pipelines, NoPipelineSkipsTheDispatch)
+    {
+        const TVector<uint32> Spirv = Ctx.CompileShader(*WithPrelude(R"SLANG(
+            [shader("compute")]
+            [numthreads(1, 1, 1)]
+            void main() { InterlockedAdd(*GetArgs<uint>(), 1); }
+        )SLANG"), "RHITests.CountDispatch");
+        const RHI::FPipelineH Pipeline = Ctx.TrackPipeline(RHI::CreateComputePipeline(ShaderSource(Spirv)));
+        const RHI::FGPUAllocation Output = Ctx.Malloc(sizeof(uint32), RHI::EMemoryType::CPURead, "RHITests.CountDispatchOutput");
+        RHI_REQUIRE(RHI::IsValid(Pipeline) && Output.Cpu != nullptr);
+        *Output.CpuAs<uint32>() = 0;
+
+        const RHI::FCmdListH CL = Ctx.OpenCL();
+        RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
+        RHI::CmdSetPipeline(CL, Pipeline);
+        RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
+        RHI::CmdSetPipeline(CL, RHI::FPipelineH{});
+        RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        Ctx.SubmitAndWait(CL);
+
+        RHI_CHECK_EQ(*Output.CpuAs<const uint32>(), 1u);
     }
 
     RHI_MESH_TEST(Pipelines, MeshShaderDraw)

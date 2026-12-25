@@ -406,7 +406,7 @@ namespace Lumina
         ResolvePC.Target        = RasterPC.Target;
         ResolvePC.TargetSize[0] = CameraRasterSize.x;
         ResolvePC.TargetSize[1] = CameraRasterSize.y;
-        RHI::CmdDraw(CL, MakeArgs(ResolvePC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(ResolvePC), 3);
 
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
@@ -600,7 +600,7 @@ namespace Lumina
         PC.VisBufferIndex = (uint32)VisRT.GetResourceID();
         PC.DrawListCount  = DrawListCapacity;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
 

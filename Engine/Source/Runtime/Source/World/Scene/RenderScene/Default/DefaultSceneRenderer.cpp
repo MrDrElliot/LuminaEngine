@@ -208,19 +208,19 @@ namespace Lumina
         {
             BakeBRDFLUT();
 
-            Shared.SMAAArea = RHI::Textures::Create(RHI::FTexture2DDesc{ .Width = AREATEX_WIDTH, .Height = AREATEX_HEIGHT, .Format = EFormat::RG8_UNORM,
+            Shared.SMAAArea = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = AREATEX_WIDTH, .Height = AREATEX_HEIGHT, .Format = EFormat::RG8_UNORM,
                                                                         .DebugName = "Shared.SMAAArea" });
             RHI::Textures::Upload(Shared.SMAAArea, 0, areaTexBytes, AREATEX_SIZE, AREATEX_WIDTH);
 
-            Shared.SMAASearch = RHI::Textures::Create(RHI::FTexture2DDesc{ .Width = SEARCHTEX_WIDTH, .Height = SEARCHTEX_HEIGHT, .Format = EFormat::R8_UNORM,
+            Shared.SMAASearch = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = SEARCHTEX_WIDTH, .Height = SEARCHTEX_HEIGHT, .Format = EFormat::R8_UNORM,
                                                                           .DebugName = "Shared.SMAASearch" });
             RHI::Textures::Upload(Shared.SMAASearch, 0, searchTexBytes, SEARCHTEX_SIZE, SEARCHTEX_WIDTH);
 
-            Shared.LTCMatrix = RHI::Textures::Create(RHI::FTexture2DDesc{ .Width = LTC::kTableSize, .Height = LTC::kTableSize, .Format = EFormat::RGBA32_FLOAT,
+            Shared.LTCMatrix = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = LTC::kTableSize, .Height = LTC::kTableSize, .Format = EFormat::RGBA32_FLOAT,
                                                                          .DebugName = "Shared.LTCMatrix" });
             RHI::Textures::Upload(Shared.LTCMatrix, 0, LTC::kMatrixTable, sizeof(LTC::kMatrixTable), LTC::kTableSize);
 
-            Shared.LTCAmplitude = RHI::Textures::Create(RHI::FTexture2DDesc{ .Width = LTC::kTableSize, .Height = LTC::kTableSize, .Format = EFormat::RG32_FLOAT,
+            Shared.LTCAmplitude = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = LTC::kTableSize, .Height = LTC::kTableSize, .Format = EFormat::RG32_FLOAT,
                                                                             .DebugName = "Shared.LTCAmplitude" });
             RHI::Textures::Upload(Shared.LTCAmplitude, 0, LTC::kAmplitudeTable, sizeof(LTC::kAmplitudeTable), LTC::kTableSize);
 
@@ -238,7 +238,7 @@ namespace Lumina
                 if (auto Imported = Import::Textures::ImportTexture(Dir + IconFiles[i], false))
                 {
                     const FString IconName = FString("Shared.EditorIcon") + IconFiles[i];
-                    Shared.EditorIcons[i] = RHI::Textures::Create(RHI::FTexture2DDesc
+                    Shared.EditorIcons[i] = RHI::Textures::Create(RHI::FManagedTextureDesc
                     {
                         .Width  = Imported->Dimensions.x,
                         .Height = Imported->Dimensions.y,
@@ -350,7 +350,6 @@ namespace Lumina
         {
             LUMINA_PROFILE_SCOPE();
             const RHI::FCmdListH CL = RHI::OpenCommandList(Queue);
-            RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
             if (Queue == RHI::EQueueType::Graphics)
             {
                 RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
@@ -497,7 +496,7 @@ namespace Lumina
         {
             LUMINA_PROFILE_SECTION("Async Compute Handoff");
             RHI::CmdEndMarker(CullCL);
-            RHI::CmdSetSceneRoot(CL, SceneBindings);
+            RHI::CmdSetSharedRoots(CL, SceneBindings);
         }
 
         PrepareSceneColorForCallbacks(CL);
@@ -596,7 +595,7 @@ namespace Lumina
         Segments.GeometryCL = Segments.CL;
 
         Segments.ComputeCL = OpenSceneCommandList(RHI::EQueueType::Compute);
-        RHI::CmdSetSceneRoot(Segments.ComputeCL, SceneBindings);
+        RHI::CmdSetSharedRoots(Segments.ComputeCL, SceneBindings);
         RHI::CmdBeginMarker(Segments.ComputeCL, "RenderView Async Compute");
         for (RHI::FTextureH Texture : Segments.ToCompute)
         {
@@ -629,7 +628,7 @@ namespace Lumina
         RHI::CmdEndMarker(Segments.ComputeCL);
 
         Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-        RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+        RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         RHI::CmdBeginMarker(Segments.CL, "RenderView Overlap");
     }
 
@@ -729,7 +728,7 @@ namespace Lumina
 
             RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1});
             Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-            RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+            RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         }
 
         RHI::CmdBeginMarker(Segments.CL, "RenderView Shading");
@@ -839,7 +838,7 @@ namespace Lumina
                                          TSpan<const RHI::FSemaphoreInfo>{&Segments.AsyncComputeWait, 1});
         Segments.bShadingWaitSubmitted = true;
         Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
-        RHI::CmdSetSceneRoot(Segments.CL, SceneBindings);
+        RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         RHI::CmdBeginMarker(Segments.CL, "RenderView Post");
     }
 
@@ -1277,7 +1276,7 @@ namespace Lumina
         const uint64 UsedBytes = kScratchGrassCursorsOffset + (uint64)GrassCursors * sizeof(uint32);
         ReserveBuffer(CL, FrameScratchRing[CurrentFrameSlot], UsedBytes);
 
-        RHI::CmdMemzero(CL, { FrameScratchRing[CurrentFrameSlot].Gpu, UsedBytes });
+        RHI::CmdMemset(CL, { FrameScratchRing[CurrentFrameSlot].Gpu, UsedBytes });
         Barriers::TransferToCompute(CL);
     }
 
@@ -2200,7 +2199,7 @@ namespace Lumina
 
         FSharedRenderResources& Shared = Render().GetSharedRenderResources();
 
-        Shared.BRDFLut = RHI::Textures::Create(RHI::FTexture2DDesc
+        Shared.BRDFLut = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width    = BRDFLutSize,
             .Height   = BRDFLutSize,
@@ -2225,7 +2224,6 @@ namespace Lumina
         RHI::FPipelineH Pipeline = RHI::CreateComputePipeline(ComputeEntry->Source());
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         RHI::CmdSetPipeline(CL, Pipeline);
 
         struct FBRDFArgs { uint32 OutUAV; uint32 Width; uint32 Height; uint32 _Pad0; };
@@ -2447,7 +2445,7 @@ namespace Lumina
 
         // Zero AFTER the copy, so the next window holds only what it sampled, not a growing union.
         RHI::Barriers::TransferToTransfer(CL);
-        RHI::CmdMemzero(CL, StreamingFeedbackBuffer);
+        RHI::CmdMemset(CL, StreamingFeedbackBuffer);
 
         // Host too, since the CPU reads the readback copy once this slot's timeline value lands.
         RHI::CmdBarrier(CL,
@@ -3216,7 +3214,7 @@ namespace Lumina
             {
                 if (Range.x < Capacity)
                 {
-                    RHI::CmdMemzero(List, { Buffer.Gpu + (uint64)Range.x * Stride, (uint64)Math::Min(Range.y, Capacity - Range.x) * Stride });
+                    RHI::CmdMemset(List, { Buffer.Gpu + (uint64)Range.x * Stride, (uint64)Math::Min(Range.y, Capacity - Range.x) * Stride });
                 }
             }
         };
@@ -3443,7 +3441,7 @@ namespace Lumina
             bool bFilled = false;
             if (FillRange.Size != 0 && Buffer.Init == EBufferInit::Zeroed)
             {
-                RHI::CmdMemzero(CL, FillRange);
+                RHI::CmdMemset(CL, FillRange);
                 bFilled = true;
             }
             #if !defined(LE_SHIPPING)

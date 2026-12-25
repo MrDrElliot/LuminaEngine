@@ -12,10 +12,7 @@ public static unsafe partial class RHI
     public static partial void CmdMemcpy(FCmdListH CL, GPUPtr Dest, GPUPtr Source, ulong Size);
 
     [NativeCall("LuminaSharp_RHI_CmdMemset", SuppressGCTransition = true)]
-    public static partial void CmdMemset(FCmdListH CL, GPUPtr Dest, ulong Size, uint Value);
-
-    [NativeCall("LuminaSharp_RHI_CmdMemzero", SuppressGCTransition = true)]
-    public static partial void CmdMemzero(FCmdListH CL, GPUPtr Dest, ulong Size);
+    public static partial void CmdMemset(FCmdListH CL, GPUPtr Dest, ulong Size, uint Value = 0);
 
     /// <summary>Inline a CPU byte range into the command stream and write it to <paramref name="Dest"/>.</summary>
     [NativeCall("LuminaSharp_RHI_CmdWriteMemory")]
@@ -88,9 +85,6 @@ public static unsafe partial class RHI
 
     // ---- Pipeline / fixed-function state ----
 
-    [NativeCall("LuminaSharp_RHI_CmdSetTextureHeap", SuppressGCTransition = true)]
-    public static partial void CmdSetTextureHeap(FCmdListH CL, FTextureHeapH Heap);
-
     [NativeCall("LuminaSharp_RHI_CmdSetDepthStencil", SuppressGCTransition = true)]
     public static partial void CmdSetDepthStencil(FCmdListH CL, FDepthStencilDesc State);
 
@@ -116,23 +110,23 @@ public static unsafe partial class RHI
     // ---- Dispatch / draw ----
 
     [NativeCall("LuminaSharp_RHI_CmdDispatch", SuppressGCTransition = true)]
-    public static partial void CmdDispatch(FCmdListH CL, GPUPtr DrawArgs, uint GroupX, uint GroupY, uint GroupZ);
+    public static partial void CmdDispatch(FCmdListH CL, GPUPtr Args, uint GroupX, uint GroupY, uint GroupZ);
 
     [NativeCall("LuminaSharp_RHI_CmdDispatchIndirect", SuppressGCTransition = true)]
     public static partial void CmdDispatchIndirect(FCmdListH CL, GPUPtr Args, FGPURange Arguments);
 
     [NativeCall("LuminaSharp_RHI_CmdDraw", SuppressGCTransition = true)]
-    public static partial void CmdDraw(FCmdListH CL, GPUPtr DrawArgs, uint VertexCount, uint InstanceCount, uint FirstVertex, uint FirstInstance);
+    public static partial void CmdDraw(FCmdListH CL, GPUPtr Args, uint VertexCount, uint InstanceCount = 1, uint FirstVertex = 0, uint FirstInstance = 0);
 
     [NativeCall("LuminaSharp_RHI_CmdDrawIndexed", SuppressGCTransition = true)]
-    public static partial void CmdDrawIndexed(FCmdListH CL, FGPURange Indices, GPUPtr DrawArgs,
-        uint IndexCount, uint InstanceCount, uint FirstIndex, int VertexOffset, uint FirstInstance, EIndexType IndexType = EIndexType.Uint32);
+    public static partial void CmdDrawIndexed(FCmdListH CL, GPUPtr Args, FGPURange Indices,
+        uint IndexCount, uint InstanceCount = 1, uint FirstIndex = 0, int VertexOffset = 0, uint FirstInstance = 0, EIndexType IndexType = EIndexType.Uint32);
 
     [NativeCall("LuminaSharp_RHI_CmdDrawIndirect", SuppressGCTransition = true)]
     public static partial void CmdDrawIndirect(FCmdListH CL, GPUPtr Args, FGPURange Arguments, uint DrawCount, uint Stride);
 
     [NativeCall("LuminaSharp_RHI_CmdDrawIndexedIndirect", SuppressGCTransition = true)]
-    public static partial void CmdDrawIndexedIndirect(FCmdListH CL, FGPURange Indices, GPUPtr Args, FGPURange Arguments,
+    public static partial void CmdDrawIndexedIndirect(FCmdListH CL, GPUPtr Args, FGPURange Indices, FGPURange Arguments,
         uint DrawCount, uint Stride, EIndexType IndexType = EIndexType.Uint32);
 
     // ---- Debug markers ----

@@ -20,6 +20,8 @@
 #include "Renderer/ShaderCompiler.h"
 #include "Renderer/ShaderLibrary.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIBarriers.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/RHITexture.h"
 #include "Renderer/RenderManager.h"

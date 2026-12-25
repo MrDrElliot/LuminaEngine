@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIBarriers.h"
 
 #include "Renderer/RHITexture.h"
 
@@ -11,7 +12,7 @@ namespace Lumina::RHITests
         RHI::SetDebugName(Buffer.Gpu, "RHITests.RetireBuffer");
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
-        RHI::CmdMemzero(CL, { Buffer.Gpu, 4096 });
+        RHI::CmdMemset(CL, { Buffer.Gpu, 4096 });
         Ctx.SubmitAndWait(CL);
 
         RHI::Retire(Buffer);
@@ -24,7 +25,7 @@ namespace Lumina::RHITests
         RHI_REQUIRE(RHI::IsValid(Texture));
         RHI::SetDebugName(Texture, "RHITests.RetireTexture");
 
-        const uint32 Slot = RHI::HeapWriteTexture(RHI::GetGlobalHeap(), Texture);
+        const uint32 Slot = RHI::HeapWriteTexture(Texture);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
@@ -53,7 +54,7 @@ namespace Lumina::RHITests
         RHI_REQUIRE(RHI::IsValid(Texture));
         RHI::SetDebugName(Texture, "RHITests.InFlightTexture");
 
-        const uint32 Slot = RHI::HeapWriteTexture(RHI::GetGlobalHeap(), Texture);
+        const uint32 Slot = RHI::HeapWriteTexture(Texture);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
         const RHI::FGPUAllocation Buffer = RHI::Malloc(4 * 1024 * 1024, RHI::kDefaultAlign, RHI::EMemoryType::GPUOnly);

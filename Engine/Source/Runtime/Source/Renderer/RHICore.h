@@ -77,8 +77,6 @@ namespace Lumina::RHI
     RUNTIME_API void GetLastFrameCommandCounts(uint32& OutDraws, uint32& OutDispatches);
 #endif
 
-    RUNTIME_API FTextureHeapH GetGlobalHeap();
-    
     NODISCARD RUNTIME_API FTransientAlloc AllocTransient(uint64 Size, uint64 Alignment = kDefaultAlign);
     // Bytes the host wrote into the transient ring for the frame whose slot was just retired.
     RUNTIME_API uint64 TransientDemandLastFrame();
@@ -119,7 +117,6 @@ namespace Lumina::RHI
     RUNTIME_API void Retire(FTextureH Texture);
     RUNTIME_API void Retire(FPipelineH Pipeline);
     RUNTIME_API void Retire(FSemaphoreH Semaphore);
-    RUNTIME_API void Retire(FTextureHeapH Heap);
     RUNTIME_API void Retire(FSwapchainH Swapchain);
     RUNTIME_API void Retire(FSurfaceH Surface);
 #if defined(LUMINA_WITH_GPU_PROFILING)

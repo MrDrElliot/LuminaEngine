@@ -5,6 +5,9 @@
 // Immediate destruction, reached only from the retire drain once the GPU is done with the object.
 namespace Lumina::RHI::Internal
 {
+    // A buffer this large gets memory of its own rather than a place in a shared page.
+    constexpr uint64 kDedicatedMemoryThreshold = 32 * Constants::kMiB;
+
     void PreloadDriver();
     void CreateDevice(const FDeviceDesc& Desc);
     void FreeDevice();
@@ -35,7 +38,7 @@ namespace Lumina::RHI::Internal
     // Once a frame slot's timelines are waited, so the slot's transient command buffers can be reused.
     void RetireSlot(uint32 Slot);
 
-    // Lands the repoints and unbinds that were waiting for this frame slot's copy of each heap to go idle.
+    // Lands the repoints and unbinds that were waiting for this frame slot's copy of the heap to go idle.
     void ApplyDeferredHeapWrites(uint32 Slot);
 
     // Anything that needs the present's images idle or the swapchain untouched waits here first.
@@ -45,7 +48,6 @@ namespace Lumina::RHI::Internal
     void DestroyNow(FTextureH Texture);
     void DestroyNow(FPipelineH Pipeline);
     void DestroyNow(FSemaphoreH Semaphore);
-    void DestroyNow(FTextureHeapH Heap);
     void DestroyNow(FSwapchainH Swapchain);
     void DestroyNow(FSurfaceH Surface);
 #if defined(LUMINA_WITH_GPU_PROFILING)

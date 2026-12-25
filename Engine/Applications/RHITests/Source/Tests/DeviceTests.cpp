@@ -25,11 +25,6 @@ namespace Lumina::RHITests
         RHI_CHECK(RHI::GetCPUWriteSliceCap(RHI::kFramesInFlight) > 0);
     }
 
-    RHI_TEST(Device, GlobalHeapExists)
-    {
-        RHI_CHECK(RHI::IsValid(RHI::GetGlobalHeap()));
-    }
-
     RHI_TEST(Device, FallbackTextureIsRegistered)
     {
         // Without this a missing texture reads whatever the slot happened to contain.

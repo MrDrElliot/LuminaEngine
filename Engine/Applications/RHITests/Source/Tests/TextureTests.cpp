@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIBarriers.h"
 
 #include "Renderer/RHITexture.h"
 #include "Renderer/RHIUpload.h"
@@ -241,7 +242,7 @@ namespace Lumina::RHITests
 
     RHI_TEST(Textures, ManagedCreateUploadRelease)
     {
-        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = 8,
             .Height = 8,
@@ -262,7 +263,7 @@ namespace Lumina::RHITests
     // A re-cook replaces the image but keeps the published index, so baked ResourceIDs stay correct.
     RHI_TEST(Textures, RecreateKeepsSampledSlot)
     {
-        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = 8,
             .Height = 8,
@@ -274,7 +275,7 @@ namespace Lumina::RHITests
         const uint32 OriginalSlot    = Managed.SampledSlot;
         const RHI::FTextureH Original = Managed.Texture;
 
-        RHI::Textures::Recreate(Managed, RHI::FTexture2DDesc
+        RHI::Textures::Recreate(Managed, RHI::FManagedTextureDesc
         {
             .Width  = 16,
             .Height = 16,
@@ -291,7 +292,7 @@ namespace Lumina::RHITests
 
     RHI_TEST(Textures, StorageSlotIsStable)
     {
-        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Managed = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width    = 8,
             .Height   = 8,

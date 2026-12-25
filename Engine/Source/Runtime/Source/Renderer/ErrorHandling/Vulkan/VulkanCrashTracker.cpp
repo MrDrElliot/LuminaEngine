@@ -15,6 +15,7 @@
 #include "Log/Log.h"
 #include "Paths/Paths.h"
 #include "Renderer/RHI.h"   // turns a fault address into the allocation that owned it
+#include "Renderer/RHIDiagnostics.h"
 #include "Platform/CrashHandler.h"
 #include "Platform/CrashReporter.h"
 #include "Platform/Filesystem/FileHelper.h"

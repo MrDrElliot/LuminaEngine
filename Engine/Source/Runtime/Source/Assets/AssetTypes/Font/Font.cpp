@@ -70,7 +70,7 @@ namespace Lumina
         }
 
         // Linear RGBA8 distance data, never sRGB, sampled bilinearly by the text pixel shader.
-        AtlasTexture = RHI::Textures::Create(RHI::FTexture2DDesc
+        AtlasTexture = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = AtlasWidth,
             .Height = AtlasHeight,

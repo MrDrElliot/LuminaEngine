@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIDiagnostics.h"
 
 #include "Animation/AnimCompression.h"
 #include "Animation/Pose.h"

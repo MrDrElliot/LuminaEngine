@@ -245,7 +245,7 @@ namespace Lumina
             Args.Forward       = FVector4(Request.Forward, 0.0f);
             Args.Right         = FVector4(Request.Right, Request.ProjectionScale);
             Args.Up            = FVector4(Request.Up, 0.0f);
-            RHI::CmdDraw(CL, MakeArgs(Args), 3, 1, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(Args), 3);
         }
 
         RHI::CmdEndRenderPass(CL);

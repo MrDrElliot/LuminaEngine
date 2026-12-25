@@ -614,8 +614,8 @@ namespace Lumina
             LOG_WARN_ONCE("Renderer: the {} distance-field grid needed {} casters but could only grow to {}, so it loses casters.", Grid.Objects.DebugName, ObjectsWanted, NumObjects);
         }
 
-        RHI::CmdMemzero(CL, RHI::FGPURange{ Grid.CellCounts.Gpu, (uint64)NumCellSlots * sizeof(uint32) });
-        RHI::CmdMemzero(CL, RHI::FGPURange{ Grid.Counters.Gpu, 4u * sizeof(uint32) });
+        RHI::CmdMemset(CL, RHI::FGPURange{ Grid.CellCounts.Gpu, (uint64)NumCellSlots * sizeof(uint32) });
+        RHI::CmdMemset(CL, RHI::FGPURange{ Grid.Counters.Gpu, 4u * sizeof(uint32) });
         RHI::CmdBarrier(CL,
             RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
             RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);

@@ -133,7 +133,7 @@ namespace Lumina
         PC.VisBufferIndex = (uint32)VisRT.GetResourceID();
         PC.DrawListCount  = DrawListCapacity;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -221,7 +221,7 @@ namespace Lumina
         Key.ColorTargets.Emplace(Output.Desc.Format, PremultipliedBlend);
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -318,7 +318,7 @@ namespace Lumina
             // The previous frame's draw read the list and its arguments, and this frame rewrites both.
             RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::IndirectRead,
                             RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite);
-            RHI::CmdMemzero(CL, DrawArgs);
+            RHI::CmdMemset(CL, DrawArgs);
             RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
                             RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
             DispatchCompute(CL, TileShader, TilePC, TilesX, TilesY, 1u);
@@ -385,7 +385,7 @@ namespace Lumina
         }
         else
         {
-            RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(PC), 3);
         }
 
         RHI::CmdEndRenderPass(CL);

@@ -52,7 +52,7 @@ namespace Lumina
         if (bWorldField)
         {
             const FWorldDistanceFieldGPU FieldArgs = MakeWorldDistanceFieldArgs();
-            RHI::CmdDraw(CL, MakeArgs(FieldArgs), 3, 1, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(FieldArgs), 3);
             RHI::CmdEndRenderPass(CL);
             Barriers::RasterToRead(CL);
             return;
@@ -80,7 +80,7 @@ namespace Lumina
         PC.DrawListCount  = DrawListCapacity;
         PC.ShadowRasterDebug = { VirtualShadowResources.ComputeRasterDebug, VirtualShadowResources.ComputeRasterDebugWords };
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 3);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -188,13 +188,13 @@ namespace Lumina
 
         if (Retained.Count != 0u)
         {
-            RHI::CmdDraw(CL, MakeArgs(Retained), 6, Retained.Count, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(Retained), 6, Retained.Count);
         }
         if (!BillboardInstances.IsEmpty())
         {
             const RHI::TGPUSpan<FBillboardInstance> Immediate = RHI::CopyTransientArray(BillboardInstances.GetData(), BillboardInstances.Num(),
                 [&](FBillboardInstance& Billboard) { Billboard.Position = Frame.Origin.ToRender(Billboard.Position); });
-            RHI::CmdDraw(CL, MakeArgs(Immediate), 6, Immediate.Count, 0, 0);
+            RHI::CmdDraw(CL, MakeArgs(Immediate), 6, Immediate.Count);
         }
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
@@ -250,7 +250,7 @@ namespace Lumina
         Key.ColorTargets.Add({ Picker.Desc.Format, {} });
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
-        RHI::CmdDraw(CL, MakeArgs(), 6, (uint32)WidgetInstances.Num(), 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(), 6, (uint32)WidgetInstances.Num());
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -310,7 +310,7 @@ namespace Lumina
         Key.ColorTargets.Emplace(Output.Desc.Format, MakeOverlayAlphaBlend());
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
-        RHI::CmdDraw(CL, MakeArgs(), 6, (uint32)WidgetInstances.Num(), 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(), 6, (uint32)WidgetInstances.Num());
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -573,7 +573,7 @@ namespace Lumina
         PC.ScreenWidth   = ScreenW;
         PC.ScreenHeight  = ScreenH;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 6, Batch.Count, 0, 0);
+        RHI::CmdDraw(CL, MakeArgs(PC), 6, Batch.Count);
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
     }
@@ -697,7 +697,7 @@ namespace Lumina
                     const uint32 VertexCount = Counts[Run] * VerticesPerElement;
                     FSimpleElementPassData Args;
                     Args.Vertices = RHI::TGPUSpan<FSimpleElementVertex>::FromAddress(Runs[Run], VertexCount);
-                    RHI::CmdDraw(CL, MakeArgs(Args), VertexCount, 1, 0, 0);
+                    RHI::CmdDraw(CL, MakeArgs(Args), VertexCount);
                     continue;
                 }
 
@@ -709,7 +709,7 @@ namespace Lumina
                 const uint32 VertexCount = Kind == EKind::Solid   ? kSolidVertices[ShapeIndex]
                                          : Kind == EKind::WireThin ? kWireSegments[ShapeIndex] * 2u
                                          :                           kWireSegments[ShapeIndex] * 6u;
-                RHI::CmdDraw(CL, MakeArgs(Args), VertexCount, Counts[Run], 0, 0);
+                RHI::CmdDraw(CL, MakeArgs(Args), VertexCount, Counts[Run]);
             }
         };
 

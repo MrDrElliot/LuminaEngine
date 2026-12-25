@@ -199,7 +199,7 @@ namespace Lumina
 
         // A re-cook must keep the published ResourceID, same as CookTexturePixels.
         const FString DebugName = "Texture." + Texture->GetName().ToString();
-        RHI::Textures::Recreate(Texture->TextureResource->NewTexture, RHI::FTexture2DDesc
+        RHI::Textures::Recreate(Texture->TextureResource->NewTexture, RHI::FManagedTextureDesc
         {
             .Width  = Width,
             .Height = Height,
@@ -963,7 +963,7 @@ namespace Lumina
         const FTextureResource::FDescription& Desc = Texture->TextureResource->ImageDescription;
         const uint32 UploadMips = (uint32)Texture->TextureResource->Mips.Num();
         const FString DebugName = "Texture." + Texture->GetName().ToString();
-        RHI::Textures::Recreate(Texture->TextureResource->NewTexture, RHI::FTexture2DDesc
+        RHI::Textures::Recreate(Texture->TextureResource->NewTexture, RHI::FManagedTextureDesc
         {
             .Width  = Desc.Extent.x,
             .Height = Desc.Extent.y,

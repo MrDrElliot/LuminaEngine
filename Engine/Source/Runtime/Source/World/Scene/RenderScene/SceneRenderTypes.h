@@ -310,14 +310,14 @@ namespace Lumina
         Out.bOwned  = true;
         if (bSampled)
         {
-            Out.SampledSlot = RHI::HeapWriteTexture(RHI::GetGlobalHeap(), Out.Texture);
+            Out.SampledSlot = RHI::HeapWriteTexture(Out.Texture);
         }
         if (bMipUAVs)
         {
             Out.MipUAVSlots.SetNum(Desc.MipCount);
             for (uint32 Mip = 0; Mip < Desc.MipCount; ++Mip)
             {
-                Out.MipUAVSlots[Mip] = RHI::HeapWriteRWTexture(RHI::GetGlobalHeap(), Out.Texture, Mip);
+                Out.MipUAVSlots[Mip] = RHI::HeapWriteRWTexture(Out.Texture, Mip);
             }
         }
         return Out;
@@ -1631,6 +1631,18 @@ namespace Lumina
         RHI::TGPUSpan<uint32>             ViewDrawBases;
     };
     static_assert(sizeof(FSceneRoot) == 656, "FSceneRoot must match SceneGlobals.slang");
+
+    // What the scene renderer puts in the shared root pointers. Set again whenever the view changes.
+    struct FSceneBindings
+    {
+        RHI::GPUPtr Root      = 0;
+        RHI::GPUPtr SceneData = 0;
+        RHI::GPUPtr Instances = 0;
+        RHI::GPUPtr Lights    = 0;
+
+        operator TSpan<const RHI::GPUPtr>() const { return { &Root, (int32)RHI::kNumSharedRoots }; }
+    };
+    static_assert(sizeof(FSceneBindings) == RHI::kNumSharedRoots * sizeof(RHI::GPUPtr), "FSceneBindings must fill the shared roots.");
 
     struct FParallaxSettings
     {

@@ -14,6 +14,7 @@
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Assets/AssetTypes/Textures/TextureRenderTarget.h"
 #include "Renderer/RHITexture.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/GPUProfiler.h"
 #include "Containers/Algorithm.h"

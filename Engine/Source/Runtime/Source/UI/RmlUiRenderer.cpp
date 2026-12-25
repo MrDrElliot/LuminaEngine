@@ -117,7 +117,7 @@ namespace Lumina
 
 
         // 1x1 white fallback for untextured geometry.
-        DefaultWhite = RHI::Textures::Create(RHI::FTexture2DDesc{ .Width = 1, .Height = 1, .Format = EFormat::RGBA8_UNORM,
+        DefaultWhite = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = 1, .Height = 1, .Format = EFormat::RGBA8_UNORM,
                                                                   .DebugName = "RmlUi.DefaultWhite" });
         constexpr uint8 WhitePixel[4] = {255, 255, 255, 255};
         RHI::Textures::Upload(DefaultWhite, 0, WhitePixel, sizeof(WhitePixel), 1);
@@ -313,7 +313,7 @@ namespace Lumina
         }
 
         FLayer Layer;
-        Layer.Color = RHI::Textures::Create(RHI::FTexture2DDesc
+        Layer.Color = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = CurrentSize.x,
             .Height = CurrentSize.y,
@@ -1150,7 +1150,7 @@ namespace Lumina
             RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
         OpenPassSized(CL, Dest, true, DestSize);
         RHI::CmdSetPipeline(CL, Pipeline);
-        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3);
         RHI::CmdEndRenderPass(CL);
     }
 
@@ -1318,7 +1318,7 @@ namespace Lumina
             }
 
             RHI::CmdSetPipeline(CL, bBase ? TargetPipeline : LayerPipeline);
-            RHI::CmdDrawIndexed(CL, Batch.IndexBuffer, ArgsPtr, Count, 1, First, 0, 0, RHI::EIndexType::Uint32);
+            RHI::CmdDrawIndexed(CL, ArgsPtr, Batch.IndexBuffer, Count, 1, First);
             RHI::CmdEndRenderPass(CL);
         };
 
@@ -1535,7 +1535,7 @@ namespace Lumina
 
         OpenPass(CL, LayerTexture(DestLayer), !bBlend);
         RHI::CmdSetPipeline(CL, Pipeline);
-        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3);
         RHI::CmdEndRenderPass(CL);
     }
 
@@ -1725,7 +1725,7 @@ namespace Lumina
         const FString BrushName = FString("RmlUi.Brush.") + Material->GetName().ToString();
 
         // Persistent RGBA8 brush RT, rendered each frame in RenderMaterialBrushes and sampled by the UI.
-        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = Width,
             .Height = Height,
@@ -1770,7 +1770,7 @@ namespace Lumina
             return 0;
         }
 
-        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = (uint32)Width,
             .Height = (uint32)Height,
@@ -2242,7 +2242,7 @@ namespace Lumina
         const uint32 RegionH = Math::Max(uint32(RegionSize.y + 0.5f), 1u);
 
         // Owned outright, since sharing an FManagedTexture with the layer pool retired the same handle twice.
-        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Image = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = RegionW,
             .Height = RegionH,
@@ -2611,7 +2611,7 @@ namespace Lumina
             RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)Tex.BrushSize.x, 0, (int)Tex.BrushSize.y });
             RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)Tex.BrushSize.x, 0, (int)Tex.BrushSize.y });
 
-            RHI::CmdDraw(CL, ArgsPtr, 3, 1, 0, 0);
+            RHI::CmdDraw(CL, ArgsPtr, 3);
 
             RHI::CmdEndRenderPass(CL);
             Tex.bBrushCleared  = true;

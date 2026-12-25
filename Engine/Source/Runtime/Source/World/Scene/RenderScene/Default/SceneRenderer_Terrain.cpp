@@ -854,7 +854,7 @@ namespace Lumina
             }
             else
             {
-                RHI::CmdDrawIndexedIndirect(CL, Indices, MakeArgs(Push), Args.Sub(0u, sizeof(RHI::FDrawIndexedIndirectArguments)), 1u,
+                RHI::CmdDrawIndexedIndirect(CL, MakeArgs(Push), Indices, Args.Sub(0u, sizeof(RHI::FDrawIndexedIndirectArguments)), 1u,
                                             sizeof(RHI::FDrawIndexedIndirectArguments), RHI::EIndexType::Uint16);
             }
         }

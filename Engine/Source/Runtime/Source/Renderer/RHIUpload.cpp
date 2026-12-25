@@ -1,5 +1,6 @@
 #include "RuntimePCH.h"
 #include "RHIUpload.h"
+#include "RHIBarriers.h"
 #include "RHICore.h"
 #include "RHIInternal.h"
 

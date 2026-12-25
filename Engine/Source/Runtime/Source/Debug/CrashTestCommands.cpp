@@ -3,6 +3,7 @@
 #include "Core/Console/ConsoleVariable.h"
 #include "Log/Log.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 
 namespace Lumina
 {

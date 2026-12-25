@@ -38,7 +38,7 @@ namespace Lumina::RHI::Utils
     void DrawFullscreen(FCmdListH CL, FPipelineH Pipeline, GPUPtr Args)
     {
         CmdSetPipeline(CL, Pipeline);
-        CmdDraw(CL, Args, 3, 1, 0, 0);
+        CmdDraw(CL, Args, 3);
     }
 
     void FMipChain::Initialize(const FUIntVector2& BaseExtent, uint32 LevelCount, EFormat Format,
@@ -56,7 +56,7 @@ namespace Lumina::RHI::Utils
                 Math::Max(1u, BaseExtent.y >> (Level + 1u)),
             };
 
-            Levels[Level] = Textures::Create(FTexture2DDesc
+            Levels[Level] = Textures::Create(FManagedTextureDesc
             {
                 .Width         = Extents[Level].x,
                 .Height        = Extents[Level].y,

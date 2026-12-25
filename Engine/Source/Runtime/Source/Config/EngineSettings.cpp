@@ -3,6 +3,7 @@
 
 #include "Renderer/RenderManager.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHISwapchain.h"
 #include "Platform/CrashReporter.h"
 
 namespace Lumina

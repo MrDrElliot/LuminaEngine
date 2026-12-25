@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIBarriers.h"
 
 #include "Renderer/RHIUpload.h"
 
@@ -57,7 +58,7 @@ namespace Lumina::RHITests
             const RHI::FCmdListH CL = Ctx.OpenCL();
             RHI::CmdMemset(CL, { Buffer.Gpu, Size }, 0xFFFFFFFFu);
             RHI::Barriers::TransferToTransfer(CL);
-            RHI::CmdMemzero(CL, { Buffer.Gpu, Size });
+            RHI::CmdMemset(CL, { Buffer.Gpu, Size });
             RHI::CmdBarrier(CL,
                 RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
                 RHI::EStageFlags::Host,

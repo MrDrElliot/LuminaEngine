@@ -7,6 +7,7 @@
 #include "ShaderCompiler.h"
 #include "ShaderLibrary.h"
 #include "RHI.h"
+#include "RHISwapchain.h"
 #include "RHICore.h"
 #include "MeshletHeaderSlab.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
@@ -880,7 +881,6 @@ namespace Lumina
             const RHI::FTextureH WindowImage = bHDRFrame ? AcquireHDRComposite(Extent) : SwapImage;
 
             RHI::FCmdListH CL = RHI::OpenCommandList();
-            RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
             RHI::CmdBeginMarker(CL, "Present Pass");
             SwapchainTarget.BarrierToRender(CL);
 
@@ -1017,7 +1017,7 @@ namespace Lumina
                 || RHI::GetTextureDesc(HDRCaptureScratch.Texture).Dimension.y != Extent.y)
             {
                 RHI::Textures::Release(HDRCaptureScratch);
-                HDRCaptureScratch = RHI::Textures::Create(RHI::FTexture2DDesc
+                HDRCaptureScratch = RHI::Textures::Create(RHI::FManagedTextureDesc
                 {
                     .Width     = Extent.x,
                     .Height    = Extent.y,
@@ -1137,7 +1137,7 @@ namespace Lumina
         }
 
         // Half floats, so the gain code in alpha keeps the precision 8 bits would band.
-        HDRComposite = RHI::Textures::Create(RHI::FTexture2DDesc
+        HDRComposite = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width         = Extent.x,
             .Height        = Extent.y,
@@ -1189,7 +1189,7 @@ namespace Lumina
             .PaperWhiteNits = HDROutput.PaperWhiteNits,
             .PeakNits       = HDROutput.PeakNits,
         };
-        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3, 1, 0, 0);
+        RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3);
         RHI::CmdEndRenderPass(CL);
         RHI::CmdEndMarker(CL);
     }

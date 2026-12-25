@@ -14,44 +14,21 @@ namespace Lumina::RHI
         bool   IsValid() const { return RHI::IsValid(Texture); }
     };
 
-    struct FTexture2DDesc
+    struct FManagedTextureDesc
     {
-        uint32  Width    = 1;
-        uint32  Height   = 1;
-        uint32  Mips     = 1;
-        EFormat Format   = EFormat::RGBA8_UNORM;
-        bool    bStorage = false;        // also allow per-mip UAV slots (compute writes)
-        bool    bRenderTarget = false;   // usable as a color attachment (UI widget/brush RTs)
+        ETextureType Type   = ETextureType::Tex2D;
+        uint32  Width       = 1;
+        uint32  Height      = 1;
+        uint32  Depth       = 1;
+        uint32  Layers      = 1;
+        uint32  Mips        = 1;
+        EFormat Format      = EFormat::RGBA8_UNORM;
+        bool    bStorage    = false;        // also allow per-mip UAV slots (compute writes)
+        bool    bRenderTarget = false;      // usable as a color attachment (UI widget/brush RTs)
 
         const char* DebugName = nullptr;
 
         ETextureSwizzle Swizzle = ETextureSwizzle::Identity;
-    };
-
-    struct FTexture2DArrayDesc
-    {
-        uint32  Width    = 1;
-        uint32  Height   = 1;
-        uint32  Layers   = 1;
-        uint32  Mips     = 1;
-        EFormat Format   = EFormat::RGBA8_UNORM;
-        bool    bStorage = false;        // also allow per-mip UAV slots (compute writes)
-
-        const char* DebugName = nullptr;
-
-        ETextureSwizzle Swizzle = ETextureSwizzle::Identity;
-    };
-
-    struct FTexture3DDesc
-    {
-        uint32  Width    = 1;
-        uint32  Height   = 1;
-        uint32  Depth    = 1;
-        uint32  Mips     = 1;
-        EFormat Format   = EFormat::R8_UNORM;
-        bool    bStorage = false;        // also allow per-mip UAV slots (compute writes)
-
-        const char* DebugName = nullptr;
     };
 
     namespace Textures
@@ -59,14 +36,10 @@ namespace Lumina::RHI
         void Initialize();   // creates the 1x1 placeholder
         void Shutdown();
 
-
-        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture2DDesc& Desc);
-        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture2DArrayDesc& Desc);
-        NODISCARD RUNTIME_API FManagedTexture Create(const FTexture3DDesc& Desc);
+        NODISCARD RUNTIME_API FManagedTexture Create(const FManagedTextureDesc& Desc);
 
         // Stages a new image that keeps the bindless slot. Upload every mip and CommitRecreate on one thread within one frame.
-        RUNTIME_API void Recreate(FManagedTexture& Tex, const FTexture2DDesc& Desc);
-        RUNTIME_API void Recreate(FManagedTexture& Tex, const FTexture2DArrayDesc& Desc);
+        RUNTIME_API void Recreate(FManagedTexture& Tex, const FManagedTextureDesc& Desc);
 
         // The slot is repointed and the old image retired once the batch queued just before this completes on the GPU.
         RUNTIME_API void CommitRecreate(FManagedTexture& Tex);

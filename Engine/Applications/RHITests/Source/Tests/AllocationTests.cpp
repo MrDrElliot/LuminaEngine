@@ -35,7 +35,7 @@ namespace Lumina::RHITests
                 RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
                 RHI::EStageFlags::Transfer,
                 RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
-            RHI::CmdMemzero(CL, { Buffer.Gpu, 4096 });
+            RHI::CmdMemset(CL, { Buffer.Gpu, 4096 });
 
             const float Clear[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
             RHI::CmdClearTexture(CL, Texture, Clear);
@@ -46,7 +46,8 @@ namespace Lumina::RHITests
 
             const uint32 Payload[4] = { 1, 2, 3, 4 };
             const RHI::GPUPtr Args = RHI::CopyTransientArray(Payload, 4).Address;
-            RHI::CmdSetSceneRoot(CL, RHI::FSceneBindings{ .Root = Args });
+            const RHI::GPUPtr Roots[RHI::kNumSharedRoots] = { Args };
+            RHI::CmdSetSharedRoots(CL, Roots);
 
             RHI::CmdEndMarker(CL);
             Ctx.SubmitAndWait(CL);

@@ -1876,7 +1876,7 @@ namespace Lumina
             RHI::Textures::Release(PreviewTarget);
         }
 
-        PreviewTarget = RHI::Textures::Create(RHI::FTexture2DDesc
+        PreviewTarget = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = RTWidth,
             .Height = RTHeight,

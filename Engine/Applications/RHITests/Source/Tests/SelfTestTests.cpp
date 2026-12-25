@@ -67,7 +67,7 @@ namespace Lumina::RHITests
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
         RHI::CmdBeginRenderPass(CL, Pass);
-        RHI::CmdMemzero(CL, { Buffer.Gpu, 256 });
+        RHI::CmdMemset(CL, { Buffer.Gpu, 256 });
         RHI::CmdEndRenderPass(CL);
         Ctx.SubmitAndWait(CL);
     }

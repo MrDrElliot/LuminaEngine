@@ -155,7 +155,7 @@ namespace Lumina
         CreateToolWindow("Nsight Perf", [this](bool bFocused) { DrawWindow(bFocused); });
 
         const RHI::Native::FNativeDeviceHandles H = RHI::Native::GetNativeDeviceHandles();
-        if (H.Backend != RHI::EBackend::Vulkan || H.Device == nullptr)
+        if (H.Device == nullptr)
         {
             State->StatusMessage = "RHI Vulkan device is not available.";
             return;

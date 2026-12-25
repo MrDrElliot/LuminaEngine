@@ -27,12 +27,10 @@ public static unsafe partial class RHI
     [NativeCall("LuminaSharp_RHI_RetireSemaphore")] private static partial void RetireSemaphore(FSemaphoreH H);
     [NativeCall("LuminaSharp_RHI_RetirePipeline")] private static partial void RetirePipeline(FPipelineH H);
     [NativeCall("LuminaSharp_RHI_RetireTexture")] private static partial void RetireTexture(FTextureH H);
-    [NativeCall("LuminaSharp_RHI_RetireTextureHeap")] private static partial void RetireTextureHeap(FTextureHeapH H);
 
     public static void Retire(FSemaphoreH Semaphore) => RetireSemaphore(Semaphore);
     public static void Retire(FPipelineH Pipeline) => RetirePipeline(Pipeline);
     public static void Retire(FTextureH Texture) => RetireTexture(Texture);
-    public static void Retire(FTextureHeapH Heap) => RetireTextureHeap(Heap);
 
     // Resources.
 
@@ -43,9 +41,6 @@ public static unsafe partial class RHI
     /// Create a texture; omit Location (the default) for engine-managed backing memory.
     [NativeCall("LuminaSharp_RHI_CreateTexture")]
     public static partial FTextureH CreateTexture(FTextureDesc Desc, GPUPtr Location = default);
-
-    [NativeCall("LuminaSharp_RHI_CreateTextureHeap")]
-    public static partial FTextureHeapH CreateTextureHeap(uint TextureCount, uint RWTextureCount, uint SamplerCount);
 
     [NativeCall("LuminaSharp_RHI_GetTextureDesc", SuppressGCTransition = true)]
     public static partial FTextureDesc GetTextureDesc(FTextureH Texture);
@@ -62,35 +57,35 @@ public static unsafe partial class RHI
     public static partial FPipelineH CreateComputePipeline(
         ReadOnlySpan<byte> ComputeCode, string ComputeEntry, ReadOnlySpan<FSpecializationConstant> Constants);
 
-    // Texture heap.
+    // The device's one texture heap. A shader indexes it by the slots these return.
 
     [NativeCall("LuminaSharp_RHI_HeapWriteTexture")]
-    public static partial uint HeapWriteTexture(FTextureHeapH Heap, FTextureH Texture);
+    public static partial uint HeapWriteTexture(FTextureH Texture);
 
     /// Write a storage-image slot; Mip defaults to 0.
     [NativeCall("LuminaSharp_RHI_HeapWriteRWTexture")]
-    public static partial uint HeapWriteRWTexture(FTextureHeapH Heap, FTextureH Texture, uint Mip = 0);
+    public static partial uint HeapWriteRWTexture(FTextureH Texture, uint Mip = 0);
 
     [NativeCall("LuminaSharp_RHI_HeapWriteSampler")]
-    public static partial uint HeapWriteSampler(FTextureHeapH Heap, FSamplerDesc Desc);
+    public static partial uint HeapWriteSampler(FSamplerDesc Desc);
 
     [NativeCall("LuminaSharp_RHI_HeapFreeTexture")]
-    public static partial void HeapFreeTexture(FTextureHeapH Heap, uint Slot);
+    public static partial void HeapFreeTexture(uint Slot);
     [NativeCall("LuminaSharp_RHI_HeapFreeRWTexture")]
-    public static partial void HeapFreeRWTexture(FTextureHeapH Heap, uint Slot);
+    public static partial void HeapFreeRWTexture(uint Slot);
     [NativeCall("LuminaSharp_RHI_HeapFreeSampler")]
-    public static partial void HeapFreeSampler(FTextureHeapH Heap, uint Slot);
+    public static partial void HeapFreeSampler(uint Slot);
 
     [NativeCall("LuminaSharp_RHI_HeapTextureCount")]
-    public static partial int HeapTextureCount(FTextureHeapH Heap);
+    public static partial int HeapTextureCount();
 
     [NativeCall("LuminaSharp_RHI_HeapTextureAt")]
-    public static partial FHeapTextureInfo HeapTextureAt(FTextureHeapH Heap, int Index);
+    public static partial FHeapTextureInfo HeapTextureAt(int Index);
 
     /// Debug: every occupied sampled slot in the heap.
-    public static FHeapTextureInfo[] GetTextureHeapTextures(FTextureHeapH Heap)
+    public static FHeapTextureInfo[] GetHeapTextures()
     {
-        int Count = HeapTextureCount(Heap);
+        int Count = HeapTextureCount();
         if (Count <= 0)
         {
             return Array.Empty<FHeapTextureInfo>();
@@ -98,7 +93,7 @@ public static unsafe partial class RHI
         FHeapTextureInfo[] Result = new FHeapTextureInfo[Count];
         for (int i = 0; i < Count; i++)
         {
-            Result[i] = HeapTextureAt(Heap, i);
+            Result[i] = HeapTextureAt(i);
         }
         return Result;
     }
@@ -161,13 +156,9 @@ public static unsafe partial class RHI
 
 }
 
-/// Runtime support layer for the RHI (RHI::Core): global texture/sampler heap, per-frame transient ring, deferred frees, and named-shader pipeline creation.
+/// Runtime support layer for the RHI (RHI::Core), with the per-frame transient ring, deferred frees, and named-shader pipeline creation.
 public static unsafe partial class RHICore
 {
-    /// The engine's global texture/sampler heap.
-    [NativeCall("LuminaSharp_RHI_CoreGetGlobalHeap")]
-    public static partial FTextureHeapH GetGlobalHeap();
-
     /// Per-frame transient GPU memory (CPU-write, device-addressable), valid until the slot recycles; Alignment defaults to 16 bytes.
     [NativeCall("LuminaSharp_RHI_CoreAllocTransient")]
     public static partial FTransientAlloc AllocTransient(ulong Size, ulong Alignment = 16);

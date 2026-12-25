@@ -297,7 +297,7 @@ namespace Lumina::Import::Textures
 
         const FFixedString DebugName = FFixedString("Import.") + ClipPathForLabel(RawFilePath);
 
-        RHI::FManagedTexture Texture = RHI::Textures::Create(RHI::FTexture2DDesc
+        RHI::FManagedTexture Texture = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width  = Result.Dimensions.x,
             .Height = Result.Dimensions.y,

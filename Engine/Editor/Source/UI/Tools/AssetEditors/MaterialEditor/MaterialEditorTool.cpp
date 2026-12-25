@@ -20,6 +20,7 @@
 #include "Paths/Paths.h"
 #include "Platform/Filesystem/FileHelper.h"
 #include "Renderer/MaterialTypes.h"
+#include "Renderer/RHIDiagnostics.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Renderer/ShaderLibrary.h"
 #include "Thumbnails/ThumbnailManager.h"

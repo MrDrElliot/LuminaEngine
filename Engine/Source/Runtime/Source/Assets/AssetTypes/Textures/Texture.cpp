@@ -320,8 +320,9 @@ namespace Lumina
         if (TextureResource->IsArray())
         {
             // Layer count is fixed for the asset's life, so only the mip count moves under the streamer.
-            RHI::Textures::Recreate(TextureResource->NewTexture, RHI::FTexture2DArrayDesc
+            RHI::Textures::Recreate(TextureResource->NewTexture, RHI::FManagedTextureDesc
             {
+                .Type   = RHI::ETextureType::Tex2DArray,
                 .Width  = Extent.x,
                 .Height = Extent.y,
                 .Layers = NumLayers,
@@ -334,7 +335,7 @@ namespace Lumina
         else
         {
             // Falls back to a plain Create when the handle is not yet valid, the normal first-load path.
-            RHI::Textures::Recreate(TextureResource->NewTexture, RHI::FTexture2DDesc
+            RHI::Textures::Recreate(TextureResource->NewTexture, RHI::FManagedTextureDesc
             {
                 .Width  = Extent.x,
                 .Height = Extent.y,

@@ -6,6 +6,7 @@
 #include "Log/Log.h"
 #include "Memory/Memory.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHISwapchain.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/SwapchainTarget.h"
 #include "Renderer/ShaderCompiler.h"
@@ -116,7 +117,7 @@ namespace
         RHI::CmdSetViewport(CL, Viewport);
         RHI::CmdSetScissor(CL, Viewport);
         RHI::CmdSetPipeline(CL, Pipeline);
-        RHI::CmdDraw(CL, 0, 3, 1, 0, 0);
+        RHI::CmdDraw(CL, 0, 3);
         RHI::CmdEndRenderPass(CL);
     }
 
@@ -138,7 +139,6 @@ namespace
             }
 
             const RHI::FCmdListH CL = RHI::OpenCommandList();
-            RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
             Target.BarrierToRender(CL);
 
             RecordTriangle(CL, SwapImage, Target.GetExtent(), Pipeline);

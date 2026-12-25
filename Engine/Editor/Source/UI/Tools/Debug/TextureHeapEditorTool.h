@@ -1,6 +1,7 @@
 #pragma once
 #include "UI/Tools/EditorTool.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHIDiagnostics.h"
 
 namespace Lumina
 {

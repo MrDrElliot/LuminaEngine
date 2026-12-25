@@ -4,8 +4,6 @@ namespace LuminaSharp.Rendering;
 
 // Underlying types match the native RHI enums exactly so they embed in blittable structs, and values and order must stay in lockstep.
 
-public enum EBackend : byte { Vulkan, Metal, DX12, Default = Vulkan }
-
 public enum EMemoryType : byte { CPUWrite, CPURead, GPUOnly, Default = CPUWrite }
 
 public enum EQueueType : byte { Graphics, Transfer, Compute, Default = Graphics }

@@ -1818,7 +1818,7 @@ namespace Lumina
             SceneBindings.Root      = BuildViewSceneRoot(View);
             SceneBindings.SceneData = SceneDataAddr;
             CurrentSceneRootAddr    = SceneBindings.Root;
-            RHI::CmdSetSceneRoot(CL, SceneBindings);
+            RHI::CmdSetSharedRoots(CL, SceneBindings);
         }
 
         // Engine-wide per-draw args.
@@ -2099,7 +2099,7 @@ namespace Lumina
         TVector<CMaterialInterface*>            PendingPostProcessMaterials;
         
         FSceneRoot                                                      SceneRootShared = {};
-        RHI::FSceneBindings                                             SceneBindings = {};
+        FSceneBindings                                                  SceneBindings = {};
         TVector<RHI::FBufferCopy>                                       StagedWrites;
 
         // Dest is a mapped staging pointer, or null when the bytes go through the upload ring to UploadDest.

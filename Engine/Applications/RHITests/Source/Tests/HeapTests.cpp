@@ -83,11 +83,11 @@ namespace Lumina::RHITests
         const RHI::FTextureH Second = CreateSolidTexture(Green, "RHITests.RepointGreen");
         RHI_REQUIRE(RHI::IsValid(First) && RHI::IsValid(Second));
 
-        const uint32 Slot = RHI::HeapWriteTexture(RHI::GetGlobalHeap(), First);
+        const uint32 Slot = RHI::HeapWriteTexture(First);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
         RHI_CHECK_EQ(ProbeSlot(Ctx, Probe, Slot), kRed);
 
-        RHI::HeapRepointTexture(RHI::GetGlobalHeap(), Slot, Second);
+        RHI::HeapRepointTexture(Slot, Second);
         RHI_CHECK_EQ(ProbeSlot(Ctx, Probe, Slot), kRed);
 
         for (uint32 Frame = 0; Frame < RHI::kFramesInFlight; ++Frame)
@@ -112,7 +112,7 @@ namespace Lumina::RHITests
         const RHI::FTextureH Texture = CreateSolidTexture(Red, "RHITests.RetiredRed");
         RHI_REQUIRE(RHI::IsValid(Texture));
 
-        const uint32 Slot = RHI::HeapWriteTexture(RHI::GetGlobalHeap(), Texture);
+        const uint32 Slot = RHI::HeapWriteTexture(Texture);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
         RHI::RetireSampledSlot(Slot);
@@ -149,11 +149,10 @@ namespace Lumina::RHITests
         }
         RHI::FlushUploadsAndWait();
 
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
         TVector<uint32> Slots;
         for (const RHI::FTextureH Texture : Textures)
         {
-            const uint32 Slot = RHI::HeapWriteTexture(Heap, Texture);
+            const uint32 Slot = RHI::HeapWriteTexture(Texture);
             RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
             Slots.Add(Slot);
         }
@@ -167,7 +166,7 @@ namespace Lumina::RHITests
 
         for (const uint32 Slot : Slots)
         {
-            RHI::HeapFreeTexture(Heap, Slot);
+            RHI::HeapFreeTexture(Slot);
         }
         Ctx.PumpFrames(RHI::kFramesInFlight * 2 + 1);
     }
@@ -196,12 +195,11 @@ namespace Lumina::RHITests
         RHI::UploadClearTexture(Colors[1], Green);
         RHI::FlushUploadsAndWait();
 
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
         TVector<uint32> Slots;
         Slots.Reserve(kCount);
         for (uint32 i = 0; i < kCount; ++i)
         {
-            const uint32 Slot = RHI::HeapWriteTexture(Heap, Colors[i % 2]);
+            const uint32 Slot = RHI::HeapWriteTexture(Colors[i % 2]);
             RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
             Slots.Add(Slot);
         }
@@ -222,97 +220,92 @@ namespace Lumina::RHITests
 
         for (const uint32 Slot : Slots)
         {
-            RHI::HeapFreeTexture(Heap, Slot);
+            RHI::HeapFreeTexture(Slot);
         }
         Ctx.PumpFrames(RHI::kFramesInFlight * 2 + 1);
     }
 
     RHI_TEST(Heap, WriteAndFreeTexture)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
         const RHI::FTextureH Texture = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.HeapWrite");
         RHI_REQUIRE(RHI::IsValid(Texture));
 
-        const uint32 Slot = RHI::HeapWriteTexture(Heap, Texture);
+        const uint32 Slot = RHI::HeapWriteTexture(Texture);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
-        RHI::HeapFreeTexture(Heap, Slot);
+        RHI::HeapFreeTexture(Slot);
     }
 
     RHI_TEST(Heap, SlotsAreUniqueWhileLive)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         const RHI::FTextureH A = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.HeapUniqueA");
         const RHI::FTextureH B = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.HeapUniqueB");
         RHI_REQUIRE(RHI::IsValid(A) && RHI::IsValid(B));
 
-        const uint32 SlotA = RHI::HeapWriteTexture(Heap, A);
-        const uint32 SlotB = RHI::HeapWriteTexture(Heap, B);
+        const uint32 SlotA = RHI::HeapWriteTexture(A);
+        const uint32 SlotB = RHI::HeapWriteTexture(B);
         RHI_REQUIRE(SlotA != RHI::kInvalidHeapSlot && SlotB != RHI::kInvalidHeapSlot);
         RHI_CHECK(SlotA != SlotB);
 
-        RHI::HeapFreeTexture(Heap, SlotA);
-        RHI::HeapFreeTexture(Heap, SlotB);
+        RHI::HeapFreeTexture(SlotA);
+        RHI::HeapFreeTexture(SlotB);
     }
 
     // Repointing replaces a texture without invalidating the index every material already baked.
     RHI_TEST(Heap, RepointKeepsSlot)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         const RHI::FTextureH First  = Ctx.CreateTexture(MakeSampledDesc(8),  "RHITests.RepointFirst");
         const RHI::FTextureH Second = Ctx.CreateTexture(MakeSampledDesc(16), "RHITests.RepointSecond");
         RHI_REQUIRE(RHI::IsValid(First) && RHI::IsValid(Second));
 
-        const uint32 Slot = RHI::HeapWriteTexture(Heap, First);
+        const uint32 Slot = RHI::HeapWriteTexture(First);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
-        RHI::HeapRepointTexture(Heap, Slot, Second);
+        RHI::HeapRepointTexture(Slot, Second);
 
         // The only observable effect is that the next allocation must not hand this one back.
         const RHI::FTextureH Third = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.RepointThird");
-        const uint32 OtherSlot = RHI::HeapWriteTexture(Heap, Third);
+        const uint32 OtherSlot = RHI::HeapWriteTexture(Third);
         RHI_CHECK(OtherSlot != Slot);
 
-        RHI::HeapFreeTexture(Heap, OtherSlot);
-        RHI::HeapFreeTexture(Heap, Slot);
+        RHI::HeapFreeTexture(OtherSlot);
+        RHI::HeapFreeTexture(Slot);
     }
 
     // Unbind points the descriptor at the fallback without releasing the index.
     RHI_TEST(Heap, UnbindKeepsSlotReserved)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         const RHI::FTextureH Texture = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.Unbind");
         RHI_REQUIRE(RHI::IsValid(Texture));
 
-        const uint32 Slot = RHI::HeapWriteTexture(Heap, Texture);
+        const uint32 Slot = RHI::HeapWriteTexture(Texture);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
-        RHI::HeapUnbindTexture(Heap, Slot);
+        RHI::HeapUnbindTexture(Slot);
 
         // Still reserved, so a fresh registration must not be handed the unbound index.
         const RHI::FTextureH Other = Ctx.CreateTexture(MakeSampledDesc(8), "RHITests.UnbindOther");
-        const uint32 OtherSlot = RHI::HeapWriteTexture(Heap, Other);
+        const uint32 OtherSlot = RHI::HeapWriteTexture(Other);
         RHI_CHECK(OtherSlot != Slot);
 
         // And freeing after an unbind must not double-free or fault.
-        RHI::HeapFreeTexture(Heap, Slot);
-        RHI::HeapFreeTexture(Heap, OtherSlot);
+        RHI::HeapFreeTexture(Slot);
+        RHI::HeapFreeTexture(OtherSlot);
     }
 
     RHI_TEST(Heap, WriteAndFreeRWTexture)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         const RHI::FTextureH Texture = Ctx.CreateTexture(MakeSampledDesc(8, EFormat::RGBA8_UNORM, RHI::EImageUsageFlags::Storage), "RHITests.HeapRW");
         RHI_REQUIRE(RHI::IsValid(Texture));
 
-        const uint32 Slot = RHI::HeapWriteRWTexture(Heap, Texture, 0);
+        const uint32 Slot = RHI::HeapWriteRWTexture(Texture, 0);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
-        RHI::HeapFreeRWTexture(Heap, Slot);
+        RHI::HeapFreeRWTexture(Slot);
 
         // The RW view is heap-owned and destroyed on a slot drain, so give it the frames to get there.
         Ctx.PumpFrames(RHI::kFramesInFlight + 1);
@@ -320,15 +313,14 @@ namespace Lumina::RHITests
 
     RHI_TEST(Heap, WriteAndFreeSampler)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         RHI::FSamplerDesc Desc;
         Desc.MaxAnisotropy = 4.0f;
 
-        const uint32 Slot = RHI::HeapWriteSampler(Heap, Desc);
+        const uint32 Slot = RHI::HeapWriteSampler(Desc);
         RHI_REQUIRE(Slot != RHI::kInvalidHeapSlot);
 
-        RHI::HeapFreeSampler(Heap, Slot);
+        RHI::HeapFreeSampler(Slot);
         Ctx.PumpFrames(RHI::kFramesInFlight + 1);
     }
 
@@ -353,12 +345,11 @@ namespace Lumina::RHITests
 
     RHI_TEST(Heap, FreeInvalidSlotIsIgnored)
     {
-        const RHI::FTextureHeapH Heap = RHI::GetGlobalHeap();
 
         // Out of range on every path must be a no-op, not an out-of-bounds write into the slot arrays.
-        RHI::HeapFreeTexture(Heap, 0x7FFFFFFFu);
-        RHI::HeapUnbindTexture(Heap, 0x7FFFFFFFu);
-        RHI::HeapFreeRWTexture(Heap, 0x7FFFFFFFu);
-        RHI::HeapFreeSampler(Heap, 0x7FFFFFFFu);
+        RHI::HeapFreeTexture(0x7FFFFFFFu);
+        RHI::HeapUnbindTexture(0x7FFFFFFFu);
+        RHI::HeapFreeRWTexture(0x7FFFFFFFu);
+        RHI::HeapFreeSampler(0x7FFFFFFFu);
     }
 }

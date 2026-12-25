@@ -10,6 +10,7 @@
 #include "Memory/Memory.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Renderer/RHI.h"
+#include "Renderer/RHISwapchain.h"
 #include "Renderer/RHICore.h"
 #include "Renderer/ShaderCompiler.h"
 #include "Renderer/SwapchainTarget.h"
@@ -272,7 +273,6 @@ namespace
             }
 
             const RHI::FCmdListH CL = RHI::OpenCommandList();
-            RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
             Target.BarrierToRender(CL);
 
             Renderer.Render(CL, SwapImage, Target.GetExtent(), Game, RealTime);

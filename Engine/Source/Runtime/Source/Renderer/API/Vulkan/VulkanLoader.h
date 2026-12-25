@@ -50,7 +50,9 @@
     X(CmdCopyBufferToImage) \
     X(CmdCopyImage) \
     X(CmdCopyImageToBuffer) \
+    X(CmdCopyImageToMemoryKHR) \
     X(CmdCopyMemoryKHR) \
+    X(CmdCopyMemoryToImageKHR) \
     X(CmdDispatch) \
     X(CmdDispatchIndirect) \
     X(CmdDispatchIndirect2KHR) \
@@ -78,8 +80,6 @@
     X(CmdSetCheckpointNV) \
     X(CmdSetCullMode) \
     X(CmdSetDepthBias) \
-    X(CmdSetDepthBounds) \
-    X(CmdSetDepthBoundsTestEnable) \
     X(CmdSetDepthCompareOp) \
     X(CmdSetDepthTestEnable) \
     X(CmdSetDepthWriteEnable) \
@@ -131,7 +131,6 @@
     X(DestroySwapchainKHR) \
     X(DeviceWaitIdle) \
     X(EndCommandBuffer) \
-    X(FreeDescriptorSets) \
     X(FreeMemory) \
     X(GetBufferDeviceAddress) \
     X(GetBufferMemoryRequirements) \

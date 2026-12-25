@@ -9,7 +9,6 @@ namespace Lumina::RHI::Native
 {
     struct FNativeDeviceHandles
     {
-        EBackend Backend             = EBackend::Vulkan;
         void*    Instance            = nullptr;   // VkInstance on Vulkan
         void*    PhysicalDevice      = nullptr;   // VkPhysicalDevice on Vulkan
         void*    Device              = nullptr;   // VkDevice on Vulkan

@@ -5,6 +5,7 @@
 
 #include "Core/Console/ConsoleVariable.h"
 #include "RHICore.h"
+#include "RHIDiagnostics.h"
 
 namespace Lumina
 {

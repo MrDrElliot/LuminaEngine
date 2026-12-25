@@ -1,4 +1,5 @@
 #include "RHITestHarness.h"
+#include "Renderer/RHIDiagnostics.h"
 
 #include "Renderer/RHITexture.h"
 #include "Renderer/RHIUpload.h"
@@ -162,7 +163,6 @@ namespace Lumina::RHITests
     RHI::FCmdListH FTestContext::OpenCL()
     {
         const RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdSetTextureHeap(CL, RHI::GetGlobalHeap());
         return CL;
     }
 

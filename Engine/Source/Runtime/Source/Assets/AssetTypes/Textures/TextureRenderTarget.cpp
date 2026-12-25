@@ -57,7 +57,7 @@ namespace Lumina
         Desc.NumMips = 1;
 
         RHI::Textures::Release(TextureResource->NewTexture);
-        TextureResource->NewTexture = RHI::Textures::Create(RHI::FTexture2DDesc
+        TextureResource->NewTexture = RHI::Textures::Create(RHI::FManagedTextureDesc
         {
             .Width    = W,
             .Height   = H,
