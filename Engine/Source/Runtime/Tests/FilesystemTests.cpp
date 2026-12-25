@@ -567,6 +567,37 @@ TEST_F(FilesystemTest, HandlesPathsLongerThanTheLegacyLimit)
     EXPECT_EQ(FileSize(Path), 4u);
 }
 
+TEST_F(FilesystemTest, RecursiveIterationAndRemovalGoPastTheLegacyPathLimit)
+{
+    constexpr int32 kLevels = 14;
+    const FString Tree = Under("Long");
+
+    FString Deep = Tree;
+    for (int32 Index = 0; Index < kLevels; ++Index)
+    {
+        Deep.Append("/SegmentOfMeaningfulLength");
+        ASSERT_TRUE(MakeDirectoryTree(Deep));
+
+        FString Path = Deep;
+        Path.Append("/ZFile.txt");
+        ASSERT_TRUE(WriteFile(Path, Bytes("long")));
+    }
+
+    int32 Files = 0;
+    int32 Directories = 0;
+    ASSERT_TRUE(IterateDirectoryRecursive(Tree, [&](const FDirectoryEntry& Entry)
+    {
+        ++(Entry.IsDirectory() ? Directories : Files);
+        EXPECT_TRUE(Exists(Entry.FullPath));
+    }));
+
+    EXPECT_EQ(Files, kLevels);
+    EXPECT_EQ(Directories, kLevels);
+
+    EXPECT_TRUE(RemoveTree(Tree));
+    EXPECT_FALSE(Exists(Tree));
+}
+
 TEST_F(FilesystemTest, SetReadOnlyIsReflectedInStat)
 {
     const FString Path = Under("Locked.txt");

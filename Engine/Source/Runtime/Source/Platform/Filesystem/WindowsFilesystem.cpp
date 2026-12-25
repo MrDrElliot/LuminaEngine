@@ -133,79 +133,74 @@ namespace Lumina::Filesystem
 
             void Assign(FStringView Path)
             {
-                if (Path.IsEmpty())
+                Length = 0;
+                bValid = !Path.IsEmpty();
+
+                if (bValid)
                 {
-                    Length = 0;
-                    Start  = Data + kPrefixChars;
-                    Start[0] = L'\0';
-                    bValid = false;
-                    return;
-                }
+                    const int32 SourceLength = static_cast<int32>(Path.Len());
+                    const int32 NeededChars  = Platform::GetConvertedLength_UTF8ToWide(Path.GetData(), SourceLength);
+                    Reserve(NeededChars);
 
-                const int32 SourceLength = static_cast<int32>(Path.Len());
-                const int32 NeededChars  = Platform::GetConvertedLength_UTF8ToWide(Path.GetData(), SourceLength);
+                    wchar_t* Target = Body();
+                    Length = Platform::Convert_UTF8ToWide(Target, NeededChars, Path.GetData(), SourceLength);
 
-                Start = Data + kPrefixChars;
-                Reserve(NeededChars + kPrefixChars + 1);
-
-                wchar_t* Target = Data + kPrefixChars;
-                const int32 Written = Platform::Convert_UTF8ToWide(Target, NeededChars, Path.GetData(), SourceLength);
-                Target[Written] = L'\0';
-
-                for (int32 Index = 0; Index < Written; ++Index)
-                {
-                    if (Target[Index] == L'/')
+                    for (int32 Index = 0; Index < Length; ++Index)
                     {
-                        Target[Index] = L'\\';
+                        if (Target[Index] == L'/')
+                        {
+                            Target[Index] = L'\\';
+                        }
                     }
                 }
 
-                const bool bAlreadyExtended = Written >= 4 && Target[0] == L'\\' && Target[1] == L'\\' && Target[2] == L'?';
-
-                if (Written >= kLongPathThreshold && !bAlreadyExtended && IsFullyQualified(Target, Written))
-                {
-                    Data[0] = L'\\';
-                    Data[1] = L'\\';
-                    Data[2] = L'?';
-                    Data[3] = L'\\';
-                    Start   = Data;
-                    Length  = Written + kPrefixChars;
-                }
-                else
-                {
-                    Start  = Target;
-                    Length = Written;
-                }
-
-                bValid = true;
+                Finish();
             }
 
             void Append(const wchar_t* Suffix, int32 SuffixLength)
             {
-                const int32 Offset = static_cast<int32>(Start - Data);
-                Reserve(Offset + Length + SuffixLength + 1);
-                ::memcpy(Start + Length, Suffix, static_cast<size_t>(SuffixLength) * sizeof(wchar_t));
+                Reserve(Length + SuffixLength);
+                ::memcpy(Body() + Length, Suffix, static_cast<size_t>(SuffixLength) * sizeof(wchar_t));
                 Length += SuffixLength;
-                Start[Length] = L'\0';
+                Finish();
             }
 
-            void Truncate(int32 NewLength)
+            void Truncate(int32 NewUnprefixedSize)
             {
-                Length = NewLength;
-                Start[Length] = L'\0';
+                Length = NewUnprefixedSize;
+                Finish();
             }
 
-            NODISCARD const wchar_t* Get() const    { return Start; }
-            NODISCARD int32 Size() const            { return Length; }
+            NODISCARD const wchar_t* Get() const    { return bExtended ? Data : Data + kPrefixChars; }
+            NODISCARD int32 Size() const            { return bExtended ? Length + kPrefixChars : Length; }
+            NODISCARD int32 UnprefixedSize() const  { return Length; }
             NODISCARD bool IsValid() const          { return bValid; }
 
         private:
 
             static constexpr int32 kPrefixChars  = 4;
             static constexpr int32 kInlineChars  = 512;
+            static constexpr const wchar_t* kExtendedPrefix = L"\\\\?\\";
 
-            void Reserve(int32 Chars)
+            NODISCARD wchar_t* Body()               { return Data + kPrefixChars; }
+
+            void Finish()
             {
+                wchar_t* Path = Body();
+                Path[Length] = L'\0';
+
+                const bool bAlreadyExtended = Length >= kPrefixChars && Path[0] == L'\\' && Path[1] == L'\\' && Path[2] == L'?';
+                bExtended = Length >= kLongPathThreshold && !bAlreadyExtended && IsFullyQualified(Path, Length);
+
+                if (bExtended)
+                {
+                    ::memcpy(Data, kExtendedPrefix, kPrefixChars * sizeof(wchar_t));
+                }
+            }
+
+            void Reserve(int32 PathChars)
+            {
+                const int32 Chars = kPrefixChars + PathChars + 1;
                 if (Chars <= Capacity)
                 {
                     return;
@@ -214,7 +209,6 @@ namespace Lumina::Filesystem
                 const int32 NewCapacity = Chars < Capacity * 2 ? Capacity * 2 : Chars;
                 wchar_t* NewData = static_cast<wchar_t*>(Memory::Malloc(static_cast<size_t>(NewCapacity) * sizeof(wchar_t), alignof(wchar_t)));
 
-                const int32 StartOffset = static_cast<int32>(Start - Data);
                 ::memcpy(NewData, Data, static_cast<size_t>(Capacity) * sizeof(wchar_t));
 
                 if (Data != Inline)
@@ -224,16 +218,15 @@ namespace Lumina::Filesystem
                 }
 
                 Data     = NewData;
-                Start    = NewData + StartOffset;
                 Capacity = NewCapacity;
             }
 
             wchar_t  Inline[kInlineChars] = {};
             wchar_t* Data                 = Inline;
-            wchar_t* Start                = Inline;
             int32    Capacity             = kInlineChars;
             int32    Length               = 0;
             bool     bValid               = false;
+            bool     bExtended            = false;
         };
 
         DWORD ToDesiredAccess(EAccess Access)
@@ -1057,7 +1050,7 @@ namespace Lumina::Filesystem
 
         EVisit IterateLevel(FIterationState& State, uint32 Depth)
         {
-            const int32 WideBase  = State.Wide.Size();
+            const int32 WideBase  = State.Wide.UnprefixedSize();
             const int32 Utf8Base = State.Utf8.Len();
 
             State.Wide.Append(L"\\*", 2);
