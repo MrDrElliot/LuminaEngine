@@ -1,5 +1,6 @@
 #include <clang-c/CXString.h>
 #include <clang-c/Index.h>
+#include <algorithm>
 #include <cctype>
 #include <optional>
 #include <string>
@@ -923,7 +924,8 @@ namespace Lumina::Reflection::Visitor
 
 		auto AddParameter = [&](const FFieldInfo& Info, const std::string& MemberName) -> bool
 		{
-			if (!IsSupportedParameterKind(Info.Flags))
+			// A frame owns what it stores, which a span never does.
+			if (!IsSupportedParameterKind(Info.Flags) || Info.TypeName == "Lumina::TSpan")
 			{
 				return false;
 			}
@@ -1078,6 +1080,13 @@ namespace Lumina::Reflection::Visitor
 		NewFunction->Name = ClangUtils::GetCursorSpelling(Cursor);
 		NewFunction->bIsVirtual = clang_CXXMethod_isVirtual(Cursor) != 0;
 		NewFunction->bIsPureVirtual = clang_CXXMethod_isPureVirtual(Cursor) != 0;
+
+		if (std::ranges::any_of(Struct->Functions, [&](const auto& Other) { return Other->Name == NewFunction->Name; }))
+		{
+			LRT_ERROR(Cursor, Reflection::EDiagId::FunctionNameRepeated,
+				"FUNCTION '%s::%s' is reflected twice. Functions are found by name, so give an overload its own name.",
+				Struct->DisplayName.c_str(), NewFunction->Name.c_str());
+		}
 
 		int NumArgs = clang_Cursor_getNumArguments(Cursor);
 

@@ -15,7 +15,9 @@
 #include "Core/Object/Class.h"
 #include "Core/Reflection/Type/Function.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
+#include "Scripting/EntityScript.h"
 #include "Scripting/InteropTestLibrary.h"
+#include "Scripting/ManagedTypeRegistry.h"
 #include "Core/Object/ObjectArray.h"
 #include "Scripting/ScriptCallback.h"
 #include "Scripting/ScriptFunctionMint.h"
@@ -815,6 +817,70 @@ namespace LuminaInteropBench
     FORCEINLINE float& LocationX(Lumina::STransformComponent& Transform)
     {
         return *reinterpret_cast<float*>(&Transform.Transform.Location);
+    }
+
+    // Loads Source as the whole script generation, or unloads every script when it is empty.
+    bool LoadScripts(const Lumina::FString& Source)
+    {
+        using namespace Lumina;
+        auto* Load = (int32(*)(const char*, int32))DotNet::ResolveManagedExport("Test_LoadScriptSource");
+        if (Load == nullptr)
+        {
+            return false;
+        }
+        Scripting::RegisterBuiltInManagedTypeStages();
+        Scripting::FManagedTypeRegistry::Get().PreUnloadAll();
+        if (Load(*Source, Source.Len()) != 0)
+        {
+            Scripting::FManagedTypeRegistry::Get().UnloadAbortedAll();
+            return false;
+        }
+        TVector<Scripting::FManagedTypeDefinition> Definitions;
+        TVector<Scripting::FManagedTypeAlias> Aliases;
+        DotNet::GatherManagedTypeDefinitions(Definitions, Aliases);
+        Scripting::FManagedTypeRegistry::Get().CompileAll(Definitions, Aliases);
+        return true;
+    }
+
+    // What World.Physics, GetScript and a name literal cost a script that asks for them every frame.
+    TEST_F(FInteropBench, ObjectHandout)
+    {
+        using namespace Lumina;
+        auto* Handout = (double(*)(void*, uint32, int32, int32))DotNet::ResolveManagedExport("Bench_ObjectHandout");
+        auto* Literal = (double(*)(int32, int32))DotNet::ResolveManagedExport("Bench_ScriptNameLiteral");
+        ASSERT_NE(Handout, nullptr);
+        ASSERT_NE(Literal, nullptr);
+        ASSERT_TRUE(LoadScripts("[LuminaSharp.Reflect] public partial class HandoutBenchScript : Lumina.CEntityScript { }"));
+
+        TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+        const ECS::FEntity Entity = World->GetEntityRegistry().Create();
+        ASSERT_NE(World->AddEntityScript(Entity, TSubclassOf<CEntityScript>(FScriptableRegistry::ResolveClass(FName("HandoutBenchScript")))), nullptr);
+
+        constexpr const char* Rows[] = { "World.Physics", "GetSubsystem<T>()", "GetScript<T>(Entity)", "Input.IsKeyDown", "Physics.GetBodyPosition, no scene" };
+        constexpr int32 kRows = (int32)std::size(Rows);
+        const uint32 Id = Entity.GetPacked();
+        for (int32 Which = 0; Which < kRows * 40; ++Which)
+        {
+            Handout(World.Get(), Id, Which % kRows, 1000);
+        }
+        std::this_thread::sleep_for(std::chrono::milliseconds(600));
+
+        const double Floor = BestOfManagedLoop("Bench_ManagedOnly", kIterations);
+        ReportHeader("objects and names handed to a script, per call");
+        for (int32 Which = 0; Which < kRows; ++Which)
+        {
+            double Best = 1e30;
+            for (int32 Attempt = 0; Attempt < kRepeats; ++Attempt)
+            {
+                Best = Math::Min(Best, Handout(World.Get(), Id, Which, kIterations));
+            }
+            ReportRow(Rows[Which], Best, Floor);
+        }
+        ReportRow("a string literal passed as an FName", Literal(kRepeats, kIterations), Floor);
+
+        EntityScripts::DetachAll(World->GetEntityRegistry(), Entity);
+        World = nullptr;
+        LoadScripts(FString());
     }
 
     // The same TQuery ForEach written in C++ and in C#, from a thousand entities to a million.

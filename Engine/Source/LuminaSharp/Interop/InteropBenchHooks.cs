@@ -547,6 +547,100 @@ internal static unsafe partial class InteropBenchHooks
         return PerIterationNanos(Elapsed, Ticks * Count);
     }
 
+    private interface IHandoutOp
+    {
+        static abstract bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity);
+    }
+
+    private static double RunHandout<TOp>(Lumina.CWorld World, FEntity Entity, int Iterations) where TOp : struct, IHandoutOp
+    {
+        CInputSubsystem Input = World.Input;
+        CPhysicsSubsystem Physics = World.Physics;
+        int Total = 0;
+        long Start = Stopwatch.GetTimestamp();
+        for (int i = 0; i < Iterations; ++i)
+        {
+            Total += TOp.Run(World, Input, Physics, Entity) ? 1 : 0;
+        }
+        long Elapsed = Stopwatch.GetTimestamp() - Start;
+        Sink = Total;
+        return PerIterationNanos(Elapsed, Iterations);
+    }
+
+    private struct OpPhysics : IHandoutOp { public static bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity) => World.Physics != null; }
+    private struct OpSubsystem : IHandoutOp { public static bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity) => World.GetSubsystem<CPhysicsSubsystem>() != null; }
+    private struct OpScript : IHandoutOp { public static bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity) => World.GetScript<CEntityScript>(Entity) != null; }
+    private struct OpKeyDown : IHandoutOp { public static bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity) => Input.IsKeyDown(EKey.W); }
+    private struct OpBodyPosition : IHandoutOp { public static bool Run(Lumina.CWorld World, CInputSubsystem Input, CPhysicsSubsystem Physics, FEntity Entity) => Physics.GetBodyPosition(Entity).X > 0.0f; }
+
+    // An object handed to C#, and the short reads made through one a script already holds.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static double Bench_ObjectHandout(nint World, uint Entity, int Which, int Iterations)
+    {
+        Lumina.CWorld Owner = Wrapper<Lumina.CWorld>.ForObject(World)!;
+        FEntity Target = new(Entity);
+        return Which switch
+        {
+            0 => RunHandout<OpPhysics>(Owner, Target, Iterations),
+            1 => RunHandout<OpSubsystem>(Owner, Target, Iterations),
+            2 => RunHandout<OpScript>(Owner, Target, Iterations),
+            3 => RunHandout<OpKeyDown>(Owner, Target, Iterations),
+            _ => RunHandout<OpBodyPosition>(Owner, Target, Iterations),
+        };
+    }
+
+    private const string NameLiteralSource = """
+        using System.Diagnostics;
+        using System.Runtime.CompilerServices;
+        using Lumina;
+
+        public static class NameLiteralProbe
+        {
+            private static readonly FName Action = "BenchAction";
+
+            [MethodImpl(MethodImplOptions.NoInlining)]
+            private static bool Matches(FName Name) => Name == Action;
+
+            public static double Time(int Iterations)
+            {
+                int Total = 0;
+                long Start = Stopwatch.GetTimestamp();
+                for (int Index = 0; Index < Iterations; ++Index)
+                {
+                    Total += Matches("BenchAction") ? 1 : 0;
+                }
+                long Elapsed = Stopwatch.GetTimestamp() - Start;
+                return Total == Iterations ? Elapsed * 1e9 / Stopwatch.Frequency / Iterations : -1.0;
+            }
+        }
+        """;
+
+    // Compiled as a script, since only the script compiler decides what a literal passed as an FName costs.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static double Bench_ScriptNameLiteral(int Repeats, int Iterations)
+    {
+        double Best = -1.0;
+        ScriptProbe.Run("NameLiteralProbe", NameLiteralSource, Types =>
+        {
+            var Time = Array.Find(Types, Type => Type.Name == "NameLiteralProbe")!.GetMethod("Time")!.CreateDelegate<Func<int, double>>();
+            for (int Warm = 0; Warm < 40; ++Warm)
+            {
+                Time(1000);
+            }
+            System.Threading.Thread.Sleep(600);
+
+            Best = Time(Iterations);
+            for (int Attempt = 1; Attempt < Repeats; ++Attempt)
+            {
+                Best = Math.Min(Best, Time(Iterations));
+            }
+            return 0;
+        });
+        return Best;
+    }
+
     [NativeCall(Module = "Runtime",
         EntryPoint = "LuminaSharp_Export_Lumina_InteropTest_BenchNoOp", SuppressGCTransition = true)]
     private static partial int BenchNoOpFast();

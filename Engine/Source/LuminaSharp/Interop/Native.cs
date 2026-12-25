@@ -172,6 +172,9 @@ public static unsafe partial class Native
     [NativeCall(SuppressGCTransition = true)] public static partial IntPtr ObjectGetEntry(IntPtr Object);
     [NativeCall(SuppressGCTransition = true)] public static partial int ObjectLayoutOffset(int Which);
 
+    // The instance an object already has when native alone can tell, zero sending the caller to ObjectGetManagedInstance.
+    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr ObjectFindManagedInstance(IntPtr Object);
+
     // The managed instance each object keeps, see Core/Object/ManagedInstance.h. The table locks and frees GC handles, so no suppressed transition.
     [NativeCall] public static partial IntPtr ObjectGetManagedInstance(IntPtr Object);
     [NativeCall] public static partial void ObjectSetManagedInstance(IntPtr Object, IntPtr Handle);
@@ -182,15 +185,15 @@ public static unsafe partial class Native
     [NativeCall] public static partial void ReleaseAllManagedInstances();
 
     // The element ops of an array or map property, so a view can be built over any reflected container.
-    [NativeCall] public static partial IntPtr PropVectorOps(IntPtr Prop);
-    [NativeCall] public static partial IntPtr PropMapOps(IntPtr Prop);
+    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr PropVectorOps(IntPtr Prop);
+    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr PropMapOps(IntPtr Prop);
 
     // Writes an FString at a raw address, since reads decode the native string in place with no crossing.
     [NativeCall(SuppressGCTransition = true)] public static partial void StringAssign(IntPtr String, string Value);
 
     // A TStrongObjectPtr at a raw address, the write keeping the reference count a raw pointer store would skip.
     [NativeCall] public static partial void SetObjectPtr(IntPtr Slot, IntPtr Object);
-    [NativeCall] public static partial IntPtr GetObjectPtr(IntPtr Slot);
+    [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetObjectPtr(IntPtr Slot);
 
     // FName interning by address, so one pair serves a member and a container element.
     [NativeCall] public static partial void NameFromString(string Value, IntPtr OutName);

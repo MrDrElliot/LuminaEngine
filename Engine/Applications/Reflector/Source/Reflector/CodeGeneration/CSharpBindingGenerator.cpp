@@ -1261,6 +1261,8 @@ namespace Lumina::Reflection
             std::string VectorElemCpp;
             // Set only for an object element, where the caller buffer is a raw pointer array.
             std::string VectorElemBufferCpp;
+            // The container is a TSpan<T> the callee still owns, read before the call's own expression ends.
+            bool          bSpanReturn = false;
             // TStrongObjectPtr<T> by value, which marshals as the handle but has to be re-wrapped at the call.
             bool          bObjectPtrValue = false;
             // The C# "out " or "ref " of a mutable reference to plain data, empty for every other argument.
@@ -1269,6 +1271,10 @@ namespace Lumina::Reflection
             std::string Name;
             // The C++ default rewritten as a C# constant, empty when the expression has no C# equivalent.
             std::string DefaultCSharp;
+            // The C++ default as any C# expression, kept where DefaultCSharp is dropped, for a forwarding overload to pass.
+            std::string DefaultExpression;
+            // True when DefaultExpression is one C# can compute but not declare as a parameter's default.
+            bool          bRuntimeDefault = false;
         };
 
         std::string ArgName(const FArg& Arg, size_t Index)
@@ -1357,6 +1363,17 @@ namespace Lumina::Reflection
             return std::string();
         }
 
+        // A default C# can compute but not declare, which is empty for every constant one.
+        std::string RuntimeDefaultToCSharp(const FArg& Arg, const std::string& Cpp)
+        {
+            if (Arg.bEntity && Arg.RefKeyword.empty() && Cpp.ends_with("NullEntity"))
+            {
+                return Arg.CSharp + ".Null";
+            }
+            const bool bIdentity = Arg.TargetCpp == "Lumina::FTransform" && (Cpp.ends_with("FTransform()") || Cpp.ends_with("FTransform{}"));
+            return bIdentity ? Arg.CSharp + ".Identity" : std::string();
+        }
+
         // C# only allows trailing optional parameters, so a gap drops every default to its left.
         void ResolveDefaults(std::vector<FArg>& Args)
         {
@@ -1439,6 +1456,8 @@ namespace Lumina::Reflection
             const std::string Qualified = "Lumina::" + (Scope == std::string::npos ? Name : Name.substr(Scope + 2));
             return (IsOpaqueWrapperType(Db, Qualified) || IsObjectRootType(Qualified)) ? Qualified : Name;
         }
+
+        constexpr const char* kStringElemCpp = "Lumina::FString";
 
         // OutBufferCpp is set only for an object element, whose caller buffer holds raw pointers rather than TStrongObjectPtr.
         bool VectorElementCSharp(const FReflectionModel& Db, const std::string& Elem,
@@ -1543,18 +1562,26 @@ namespace Lumina::Reflection
             // Checked ahead of the refusal below, which is about a by-value arg, not an out container or a returned one.
             const bool bReference = F.RawTypeName().find('&') != std::string::npos;
             const bool bConst = F.RawTypeName().rfind("const", 0) == 0;
-            if (F.TypeFlags() == EPropertyTypeFlags::Vector && F.TypeName() == "Lumina::TVector" && (!bIsArg || (bReference && !bConst)))
+            const bool bSpanReturn = !bIsArg && F.TypeName() == "Lumina::TSpan";
+            if (bSpanReturn || (F.TypeFlags() == EPropertyTypeFlags::Vector && F.TypeName() == "Lumina::TVector" && (!bIsArg || (bReference && !bConst))))
             {
                 const std::string Elem = FirstTemplateArgument(F.RawTypeName());
                 std::string ElemCS;
                 std::string ElemCpp;
                 std::string ElemBufferCpp;
-                if (!VectorElementCSharp(Db, Elem, ElemCS, ElemCpp, ElemBufferCpp))
+                if (Elem == "FString" || Elem == kStringElemCpp)
+                {
+                    ElemCS = "string";
+                    ElemCpp = kStringElemCpp;
+                }
+                // Handing an object over detaches it from its container, which a borrowed span does not allow.
+                else if (!VectorElementCSharp(Db, Elem, ElemCS, ElemCpp, ElemBufferCpp) || (bSpanReturn && !ElemBufferCpp.empty()))
                 {
                     return false;
                 }
                 B.Kind = EBind::Span;
                 B.bVectorOut = true;
+                B.bSpanReturn = bSpanReturn;
                 B.VectorElemCpp = ElemCpp;
                 B.VectorElemBufferCpp = ElemBufferCpp;
                 B.CSharp = ElemCS;
@@ -1824,6 +1851,8 @@ namespace Lumina::Reflection
                     A.RefKeyword = A.Name.rfind("Out", 0) == 0 || A.Name.rfind("bOut", 0) == 0 ? "out " : "ref ";
                 }
                 A.DefaultCSharp = DefaultToCSharp(A, Arg.DefaultValue());
+                A.bRuntimeDefault = A.DefaultCSharp.empty();
+                A.DefaultExpression = A.bRuntimeDefault ? RuntimeDefaultToCSharp(A, Arg.DefaultValue()) : A.DefaultCSharp;
                 Out.Args.push_back(A);
             }
             ResolveDefaults(Out.Args);
@@ -1838,25 +1867,6 @@ namespace Lumina::Reflection
             return true;
         }
 
-        // Bound only when the name is unique in the type, so no two C# methods can collide.
-        bool ClassifyFunction(const FFunctionView& Fn, const FTypeView& Type, const FReflectionModel& Db, FFnBinding& Out)
-        {
-            int NameCount = 0;
-            for (const FFunctionView Other : Type.Functions())
-            {
-                if (Other.Name() == Fn.Name())
-                {
-                    ++NameCount;
-                }
-            }
-            const bool bCarried = ClassifySignature(Fn, Db, Out);
-            if (NameCount != 1 && !FunctionHasMetadata(Fn, "ScriptHidden"))
-            {
-                Out.Refusal = "it is declared more than once and a binding is named after its function";
-            }
-            return NameCount == 1 && bCarried;
-        }
-        
         // An out container leaves the signature and comes back as the return, an array of its elements.
         std::string CSharpSignature(const FFnBinding& FB, std::string& OutParams, std::string& OutCallArgs)
         {
@@ -1944,7 +1954,7 @@ namespace Lumina::Reflection
             for (const FFunctionView Getter : Type.Functions())
             {
                 FFnBinding Get;
-                if (!IsImplicitScriptProperty(Getter, &Plan) || !ClassifyFunction(Getter, Type, Db, Get) || Get.bVoid || !Get.Args.empty())
+                if (!IsImplicitScriptProperty(Getter, &Plan) || !ClassifySignature(Getter, Db, Get) || Get.bVoid || Get.Ret.bVectorOut || !Get.Args.empty())
                 {
                     continue;
                 }
@@ -1952,7 +1962,7 @@ namespace Lumina::Reflection
                 for (const FFunctionView Setter : Type.Functions())
                 {
                     FFnBinding Set;
-                    if (Setter.Name() == SetterName && !Setter.IsStatic() && ClassifyFunction(Setter, Type, Db, Set) && Set.bVoid
+                    if (Setter.Name() == SetterName && !Setter.IsStatic() && ClassifySignature(Setter, Db, Set) && Set.bVoid
                         && Set.Args.size() == 1 && Set.Args[0].RefKeyword.empty() && StripNullable(Set.Args[0].CSharp) == StripNullable(Get.Ret.CSharp))
                     {
                         Plan.PairedSetters.insert(SetterName);
@@ -1996,6 +2006,13 @@ namespace Lumina::Reflection
             return "global::System.Action<global::" + std::string(*Arg == "FEntity" ? "LuminaSharp" : "Lumina") + "." + *Arg + ">";
         }
 
+        // A parameter named like the function would hide it from the forwarding call.
+        std::string ForwardedArgName(const FArg& Arg, size_t Index, const FFunctionView& Fn)
+        {
+            const std::string Name = ArgName(Arg, Index);
+            return Name == Fn.Name() ? Name + (Arg.CSharp == kScriptCallbackCSharp ? "Callback" : "Value") : Name;
+        }
+
         // Script code passes a method or lambda where native takes an SScriptCallback, which C# cannot convert on its own.
         void EmitCallbackOverload(FCodeWriter& Writer, const FFunctionView& Fn, const FFnBinding& FB, const std::string& RetCS, bool bStatic)
         {
@@ -2012,8 +2029,7 @@ namespace Lumina::Reflection
                 {
                     continue;
                 }
-                // A parameter named like the function would hide it from the forwarding call.
-                const std::string Name = ArgName(A, i) == Fn.Name() ? ArgName(A, i) + "Callback" : ArgName(A, i);
+                const std::string Name = ForwardedArgName(A, i, Fn);
                 const bool bCallback = A.CSharp == kScriptCallbackCSharp;
                 CallbackCount += bCallback ? 1 : 0;
                 if (!Params.empty()) { Params += ", "; CallArgs += ", "; }
@@ -2049,6 +2065,45 @@ namespace Lumina::Reflection
             }
         }
 
+        // The call without its trailing defaults from the first one C# cannot declare, which this passes on instead.
+        void EmitDefaultsOverload(FCodeWriter& Writer, const FFunctionView& Fn, const FFnBinding& FB, const std::string& RetCS, bool bStatic)
+        {
+            size_t FirstDefault = FB.Args.size();
+            while (FirstDefault > 0 && !FB.Args[FirstDefault - 1].DefaultExpression.empty())
+            {
+                --FirstDefault;
+            }
+            size_t Cut = FirstDefault;
+            while (Cut < FB.Args.size() && !FB.Args[Cut].bRuntimeDefault)
+            {
+                ++Cut;
+            }
+            if (Cut == FB.Args.size())
+            {
+                return;
+            }
+
+            std::string Params;
+            std::string CallArgs;
+            for (size_t i = 0; i < FB.Args.size(); ++i)
+            {
+                const FArg& A = FB.Args[i];
+                if (A.bVectorOut)
+                {
+                    continue;
+                }
+                const std::string Name = ForwardedArgName(A, i, Fn);
+                CallArgs += (CallArgs.empty() ? "" : ", ") + (i < Cut ? A.RefKeyword + Name : A.DefaultExpression);
+                if (i < Cut)
+                {
+                    Params += (Params.empty() ? "" : ", ") + ParameterCSharp(A, Name) + (i < FirstDefault ? "" : " = " + A.DefaultExpression);
+                }
+            }
+            EmitDocSummary(Writer, Fn.Metadata());
+            Writer.Linef("public %s%s %s(%s) => %s(%s);", bStatic ? "static " : "", RetCS.c_str(), Fn.Name().c_str(),
+                Params.c_str(), Fn.Name().c_str(), CallArgs.c_str());
+        }
+
         void EmitCSharpFunction(FCodeWriter& Writer, const FFunctionView& Fn, const FFnBinding& FB,
             const std::string& CallThunk, const std::string& Module, bool bSuppressGCTransition, bool bStatic,
             const FPropertyPlan* Plan = nullptr)
@@ -2066,6 +2121,13 @@ namespace Lumina::Reflection
                 : (!FB.bVoid && FB.Ret.Kind == EBind::Object && FB.Ret.bObjectPtrValue);
             Writer.Linef("[global::LuminaSharp.NativeCall(Module = \"%s\", EntryPoint = \"%s\"%s%s)]", Module.c_str(), CallThunk.c_str(),
                 bSuppressGCTransition ? ", SuppressGCTransition = true" : "", bHandsOverReturn ? ", HandsOverReturn = true" : "");
+            const bool bStringList = VectorOut != nullptr && VectorOut->VectorElemCpp == kStringElemCpp;
+            if (bStringList)
+            {
+                // Strings cross as one, each ended by a null, and come apart in the method scripts call.
+                Writer.Linef("private %spartial string __joined_%s(%s);", bStatic ? "static " : "", Name.c_str(), SigParams.c_str());
+                EmitDocSummary(Writer, Fn.Metadata());
+            }
             // A getter that takes nothing reads as a property, so World.Physics stands for World.GetPhysics().
             const std::string Property = ScriptPropertyName(Fn, FB, SigParams, Plan);
             const bool bProperty = !Property.empty();
@@ -2076,8 +2138,9 @@ namespace Lumina::Reflection
             {
                 Writer.Line("[global::System.ComponentModel.EditorBrowsable(global::System.ComponentModel.EditorBrowsableState.Never)]");
             }
-            Writer.Linef("%s %spartial %s %s(%s);", bInternal ? "internal" : "public",
-                bStatic ? "static " : "", RetCS.c_str(), Name.c_str(), SigParams.c_str());
+            const std::string Body = bStringList ? " => __joined_" + Name + "(" + CallArgs + ").Split('\\0')[..^1]" : std::string();
+            Writer.Linef("%s %s%s%s %s(%s)%s;", bInternal ? "internal" : "public", bStatic ? "static " : "",
+                bStringList ? "" : "partial ", RetCS.c_str(), Name.c_str(), SigParams.c_str(), Body.c_str());
 
             if (bProperty)
             {
@@ -2094,6 +2157,7 @@ namespace Lumina::Reflection
             else if (!bInternal)
             {
                 EmitCallbackOverload(Writer, Fn, FB, RetCS, bStatic);
+                EmitDefaultsOverload(Writer, Fn, FB, RetCS, bStatic);
             }
         }
 
@@ -2227,12 +2291,15 @@ namespace Lumina::Reflection
             if (const FArg* VectorOut = FB.VectorOut())
             {
                 const bool bObjectElem = !VectorOut->VectorElemBufferCpp.empty();
+                const bool bStringElem = VectorOut->VectorElemCpp == kStringElemCpp;
                 RetCpp = "int";
-                const std::string BufferElem = bObjectElem ? VectorOut->VectorElemBufferCpp : VectorOut->VectorElemCpp;
+                const std::string BufferElem = bObjectElem ? VectorOut->VectorElemBufferCpp : bStringElem ? "char" : VectorOut->VectorElemCpp;
                 // Each object crosses holding its reference, in the caller's buffer when they all fit and in the stash otherwise.
-                Body = "Lumina::TVector<" + VectorOut->VectorElemCpp + "> __vec" + (VectorOut == &FB.Ret ? " = " : "; ") + CallExpr + "; "
-                     + "const int __n = __vec.Num(); "
-                     + (bObjectElem
+                const std::string Copy = bStringElem
+                    ? "Lumina::FString __all; for (const Lumina::FString& __s : __vec) { __all += __s; __all.AppendChar('\\0'); } "
+                      "return Lumina::Scripting::ReturnStringToCaller(__all, Buffer, Capacity);"
+                    : "const int __n = static_cast<int>(__vec.Num()); "
+                     + std::string(bObjectElem
                          ? "if (Buffer && __n <= Capacity) { for (int __i = 0; __i < __n; ++__i) { Buffer[__i] = __vec[__i].Detach(); } } "
                            "else if (Buffer) { Lumina::TVector<" + BufferElem + "> __o; __o.SetNum(__n); "
                            "for (int __i = 0; __i < __n; ++__i) { __o[__i] = __vec[__i].Detach(); } "
@@ -2241,6 +2308,10 @@ namespace Lumina::Reflection
                            "Lumina::Memory::Memcpy(Buffer, __vec.GetData(), (size_t)__c * sizeof(" + BufferElem + ")); } "
                            "if (Buffer && __n > Capacity) { Lumina::Scripting::StashCallOverflow(Buffer, __vec.GetData(), (size_t)__n * sizeof(" + BufferElem + ")); } ")
                      + "return __n;";
+                // Copied inside the call's own expression, so a span may view an argument built for the call.
+                Body = VectorOut->bSpanReturn
+                    ? "return [&](const auto& __vec) { " + Copy + " }(" + CallExpr + ");"
+                    : "Lumina::TVector<" + VectorOut->VectorElemCpp + "> __vec" + (VectorOut == &FB.Ret ? " = " : "; ") + CallExpr + "; " + Copy;
                 Params += (Params.empty() ? std::string() : std::string(", "))
                      + BufferElem + "* Buffer, int Capacity";
             }
@@ -2282,7 +2353,7 @@ namespace Lumina::Reflection
                     continue;
                 }
                 FFnBinding FB;
-                if (ClassifyFunction(Fn, Type, Db, FB))
+                if (ClassifySignature(Fn, Db, FB))
                 {
                     // Opt in per-function or struct-wide (ScriptFastCalls); NoSuppressGCTransition opts back out.
                     const bool bSuppressGC =
@@ -2300,7 +2371,7 @@ namespace Lumina::Reflection
             {
                 if (IsScriptEvent(Fn, Type)) { continue; } // ScriptEvent base/dispatch thunks come from EmitScriptableNative
                 FFnBinding FB;
-                if (ClassifyFunction(Fn, Type, Db, FB))
+                if (ClassifySignature(Fn, Db, FB))
                 {
                     // Through the type info, which the class befriends, so a private or protected FUNCTION still binds. A static takes no Self.
                     const std::string Callee = Names::TypeInfoQualified(Type.Namespace(), Type.DisplayName()) + "::Call_" + Fn.Name();
@@ -2331,9 +2402,9 @@ namespace Lumina::Reflection
         }
 
         // Also has to be virtual, enforced at C++ compile time since libclang's isVirtual is unreliable here.
-        bool ClassifyScriptEvent(const FFunctionView& Fn, const FTypeView& Type, const FReflectionModel& Db, FFnBinding& Out)
+        bool ClassifyScriptEvent(const FFunctionView& Fn, const FReflectionModel& Db, FFnBinding& Out)
         {
-            if (!ClassifyFunction(Fn, Type, Db, Out)) { return false; }
+            if (!ClassifySignature(Fn, Db, Out)) { return false; }
             if (!Out.bVoid && !ScriptEventArgSupported(Out.Ret)) { return false; }
             for (const FArg& A : Out.Args) { if (!ScriptEventArgSupported(A)) { return false; } }
             return true;
@@ -2349,7 +2420,7 @@ namespace Lumina::Reflection
             {
                 if (!IsScriptEvent(Fn, Type)) { continue; }
                 FFnBinding FB;
-                if (ClassifyScriptEvent(Fn, Type, Db, FB)) { Out.push_back({ Fn, std::move(FB), Index }); }
+                if (ClassifyScriptEvent(Fn, Db, FB)) { Out.push_back({ Fn, std::move(FB), Index }); }
                 ++Index;
             }
         }
@@ -2933,7 +3004,7 @@ namespace Lumina::Reflection
                         continue;
                     }
                     FFnBinding FB;
-                    if (!ClassifyFunction(Fn, Type, Db, FB))
+                    if (!ClassifySignature(Fn, Db, FB))
                     {
                         continue;
                     }
@@ -3464,7 +3535,7 @@ namespace Lumina::Reflection
                 {
                     FFnBinding FB;
                     // A subclass still overrides an event the typed dispatcher cannot carry, through the frame marshaller.
-                    if (!IsScriptEvent(Fn, Type) && !ClassifyFunction(Fn, Type, Db, FB))
+                    if (!IsScriptEvent(Fn, Type) && !ClassifySignature(Fn, Db, FB))
                     {
                         WarnUnboundFunction(Fn, Type.DisplayName(), FB, Db);
                     }

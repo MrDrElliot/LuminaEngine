@@ -581,6 +581,40 @@ internal static unsafe class InteropTestHooks
         return Failures;
     }
 
+    // Finds children by name and component, marks one transient, calls through a dropped default and draws from a seeded stream.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_WorldHelpersAnswerScripts(IntPtr WorldHandle)
+    {
+        var World = new Lumina.CWorld(WorldHandle);
+        FEntity Root = World.ConstructEntity("Root");
+        FEntity Arm = World.CreateChild(Root, "Arm");
+        FEntity Hand = World.CreateChild(Arm, "Hand");
+        World.GetOrEmplaceComponent<SCameraComponent>(Root);
+        World.GetOrEmplaceComponent<SCameraComponent>(Hand);
+
+        int Failures = World.FindChild(Root, "Hand") == Hand && World.FindChild(Root, "Root").IsNull ? 0 : 1;
+        Failures |= World.FindChildWith<SCameraComponent>(Root) == Hand && World.FindChildWith<SPointLightComponent>(Root).IsNull ? 0 : 1 << 1;
+        Failures |= World.GetEntityScale(Root) == FVector3.One ? 0 : 1 << 2;
+        World.SetEntityTransient(Hand);
+
+        var Seeded = new Random(5);
+        var Same = new Random(5);
+        int[] Items = { 1, 2, 4 };
+        int Seen = 0;
+        bool bInRange = true;
+        for (int Draw = 0; Draw < 200; ++Draw)
+        {
+            float Value = Seeded.RandRange(3.0f, 2.0f);
+            bInRange &= Value > 2.0f && Value <= 3.0f && Value == Same.RandRange(3.0f, 2.0f);
+            int Whole = Mathf.RandRange(-1, 1);
+            bInRange &= Whole is >= -1 and <= 1;
+            Seen |= Mathf.Pick(Items) | (8 << (Whole + 1));
+        }
+        Failures |= bInRange && Seen == 63 ? 0 : 1 << 3;
+        return Failures;
+    }
+
     // A class handle resolved from the C# type has to name the same class on the native side.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

@@ -17,6 +17,7 @@ public unsafe class NativeObject : IDisposable
     private static readonly int ObjectOffset = Native.ObjectLayoutOffset(1);
     private static readonly int FlagsOffset = Native.ObjectLayoutOffset(2);
     private static readonly uint MarkedDestroy = (uint)Native.ObjectLayoutOffset(3);
+    private static readonly int StrongCountOffset = Native.ObjectLayoutOffset(4);
     private static readonly bool bFastPathUsable =
         GenerationOffset >= 0 && ObjectOffset >= 0 && FlagsOffset >= 0 && MarkedDestroy != 0;
 
@@ -66,6 +67,11 @@ public unsafe class NativeObject : IDisposable
             return;
         }
 
+        if (IsHeldByNative(Pointer, HandedReferences))
+        {
+            return;
+        }
+
         GCHandle Weak = GCHandle.Alloc(this, GCHandleType.Weak);
         if (Native.ObjectAdoptScriptTwin(Pointer, GCHandle.ToIntPtr(Weak), HandedReferences) != 0)
         {
@@ -73,6 +79,13 @@ public unsafe class NativeObject : IDisposable
             return;
         }
         Weak.Free();
+    }
+
+    // The refusal ObjectAdoptScriptTwin would give, read from the entry so a script native owns costs no handle and no crossing.
+    private bool IsHeldByNative(IntPtr Pointer, int HandedReferences)
+    {
+        return StrongCountOffset >= 0 && EntryPtr != null && *(IntPtr*)(EntryPtr + ObjectOffset) == Pointer
+            && Math.Max(System.Threading.Volatile.Read(ref *(int*)(EntryPtr + StrongCountOffset)), 0) != HandedReferences;
     }
 
     // For an object whose owner tears it down explicitly, such as a world, so held wrappers stop pinning its shell.

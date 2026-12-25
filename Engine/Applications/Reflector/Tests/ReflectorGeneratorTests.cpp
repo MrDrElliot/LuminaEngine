@@ -398,6 +398,174 @@ struct SFixtureRange
         EXPECT_NE(Bindings.find("Merge(ref global::SFixtureRange Other, float Tolerance = 1e-4f);"), std::string::npos) << Bindings;
     }
 
+    TEST_F(ReflectorGenerator, ADefaultCSharpCannotDeclareIsPassedByAShorterOverload)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+namespace Lumina
+{
+    struct FTransform {};
+    namespace ECS
+    {
+        struct FEntity { unsigned Value = 0; };
+        inline constexpr FEntity NullEntity{};
+    }
+}
+
+REFLECT()
+struct SFixtureSpawner
+{
+    GENERATED_BODY()
+
+    FUNCTION()
+    void Fire(float Speed, float Damage = 1.0f, Lumina::ECS::FEntity Owner = Lumina::ECS::NullEntity) {}
+
+    FUNCTION()
+    void Aim(float Speed, float Damage = 1.0f) {}
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        EXPECT_NE(Bindings.find("Fire(float Speed, float Damage, global::LuminaSharp.FEntity Owner);"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("Fire(float Speed, float Damage = 1.0f) => Fire(Speed, Damage, global::LuminaSharp.FEntity.Null);"), std::string::npos) << Bindings;
+        EXPECT_EQ(Bindings.find(") => Aim("), std::string::npos) << "C# declares every default of this one itself";
+    }
+
+    TEST_F(ReflectorGenerator, AListOfStringsComesBackAsAnArrayThroughOneJoinedString)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+using int32 = int;
+
+namespace Lumina
+{
+    class FString {};
+    class FName {};
+    template<typename T> class TVector {};
+}
+
+namespace Lumina::Fixture
+{
+    FUNCTION()
+    void GetSlotNames(int32 User, TVector<FString>& OutNames);
+}
+
+REFLECT(Component)
+struct SFixtureSockets
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float Scale = 1.0f;
+
+    FUNCTION()
+    Lumina::TVector<Lumina::FString> GetErrors() const { return {}; }
+
+    FUNCTION()
+    void SetErrors(const Lumina::FString& Error) {}
+
+    FUNCTION()
+    Lumina::TVector<Lumina::FName> FindSockets(int32 Kind) const { return {}; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+        EXPECT_FALSE(Result.Says("LRT1018")) << Result.Output;
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        EXPECT_NE(Bindings.find("private static partial string __joined_GetSlotNames(int User);"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("public static string[] GetSlotNames(int User) => __joined_GetSlotNames(User).Split('\\0')[..^1];"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("public string[] Errors => GetErrors();"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("public partial void SetErrors(string Error);"), std::string::npos) << "a setter of one element is no pair for a list";
+        EXPECT_NE(Bindings.find("public partial global::Lumina.FName[] FindSockets(int Kind);"), std::string::npos) << Bindings;
+        EXPECT_NE(ReadFile(GeneratedDir() / "FixtureTypes.generated.cpp").find("ReturnStringToCaller(__all, Buffer, Capacity)"), std::string::npos);
+    }
+
+    TEST_F(ReflectorGenerator, AReturnedSpanIsCopiedBeforeTheCallEndsAndHasNoFrame)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+using int32 = int;
+
+namespace Lumina
+{
+    template<typename T> class TStrongObjectPtr {};
+    template<typename T, typename TSize = int32> class TSpan {};
+}
+
+REFLECT()
+class CFixtureHeld
+{
+    GENERATED_BODY()
+};
+
+REFLECT()
+struct SFixtureWeights
+{
+    GENERATED_BODY()
+
+    FUNCTION()
+    Lumina::TSpan<const float> ReadWeights(int32 Row) const { return {}; }
+
+    FUNCTION()
+    Lumina::TSpan<const Lumina::TStrongObjectPtr<CFixtureHeld>> ReadHeld() const { return {}; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+        EXPECT_FALSE(Result.Says("::ReadWeights'")) << Result.Output;
+        EXPECT_TRUE(Result.Says("warning LRT1018: 'SFixtureWeights::ReadHeld' is missing from C#")) << Result.Output;
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        EXPECT_NE(Bindings.find("public partial float[] ReadWeights(int Row);"), std::string::npos) << Bindings;
+        const std::string Generated = ReadFile(GeneratedDir() / "FixtureTypes.generated.cpp");
+        EXPECT_NE(Generated.find("return [&](const auto& __vec) {"), std::string::npos) << Generated;
+        EXPECT_NE(Generated.find("Call_ReadWeights(Self, A0));"), std::string::npos) << Generated;
+        EXPECT_EQ(Generated.find("ReadWeights_Parms"), std::string::npos) << Generated;
+    }
+
+    TEST_F(ReflectorGenerator, AFunctionMarkedTwiceInATypeFailsTheRun)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+REFLECT()
+struct SFixtureOverloads
+{
+    GENERATED_BODY()
+
+    FUNCTION()
+    void Twice(int A) {}
+
+    FUNCTION()
+    void Twice(float A) {}
+
+    FUNCTION()
+    void Once(int A) {}
+
+    void Once(float A) {}
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("error LRT1019: FUNCTION 'SFixtureOverloads::Twice' is reflected twice")) << Result.Output;
+        EXPECT_FALSE(Result.Says("SFixtureOverloads::Once")) << Result.Output;
+    }
+
     TEST_F(ReflectorGenerator, ALoadedGeneratorClaimsItsSpecifierAndRunsOverTheModel)
     {
         const FRun Result = Run(FixtureLibrary(), "Report");

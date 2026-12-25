@@ -170,7 +170,8 @@ internal static class ScriptCompiler
         var RewriteErrors = new List<string>();
         var Probe = CSharpCompilation.Create(AssemblyName, Trees, AllReferences,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, allowUnsafe: true));
-        Trees = Trees.Select(Tree => ScriptPropertyRewriter.Rewrite(Probe, Tree, RewriteErrors)).ToArray();
+        Probe = ScriptNameLiterals.Hoist(Probe, AssemblyName);
+        Trees = Probe.SyntaxTrees.Select(Tree => ScriptPropertyRewriter.Rewrite(Probe, Tree, RewriteErrors)).ToArray();
 
         if (RewriteErrors.Count > 0)
         {

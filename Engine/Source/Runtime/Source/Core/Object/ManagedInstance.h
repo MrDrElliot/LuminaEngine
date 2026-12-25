@@ -20,12 +20,15 @@ namespace Lumina
 
         RUNTIME_API void* Find(const CObjectBase* Object);
 
+        // Find when the answer needs no question to the managed runtime, so never a weak twin, nor a plain wrapper when a twin is wanted.
+        RUNTIME_API void* FindSettled(const CObjectBase* Object, bool bWantsScriptTwin);
+
         // A weak wrapper never displaces a script's own instance, which would then never receive another dispatch.
         RUNTIME_API void Set(CObjectBase* Object, void* Handle, bool bScriptTwin = false);
 
         RUNTIME_API bool IsScriptTwin(const CObjectBase* Object);
 
-        // Find and IsScriptTwin under one lock, since every script event dispatch asks both. A collected weak twin reads as none.
+        // Find and IsScriptTwin in one read, since every script event dispatch asks both. A collected weak twin reads as none.
         RUNTIME_API void* FindScriptTwin(const CObjectBase* Object);
 
         // C# owns an object native holds only through the references being handed to it, so its twin is held weakly.

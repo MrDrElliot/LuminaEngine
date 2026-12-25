@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Concurrent;
+using System.Threading;
 
 namespace LuminaSharp;
 
@@ -33,9 +34,16 @@ internal sealed class ObjectReference
 
     public void Add()
     {
+        // Every pin and unpin crosses zero under the lock, so a count already above it can rise without one.
+        long Seen = Volatile.Read(ref Count);
+        if (Seen > 0 && Interlocked.CompareExchange(ref Count, Seen + 1, Seen) == Seen)
+        {
+            return;
+        }
+
         lock (this)
         {
-            if (!bOwnerReleased && Count++ == 0)
+            if (!bOwnerReleased && Interlocked.Increment(ref Count) == 1)
             {
                 Pin = Native.PinObject(Object);
             }
@@ -46,11 +54,7 @@ internal sealed class ObjectReference
     {
         lock (this)
         {
-            if (Count == 0)
-            {
-                return;
-            }
-            if (--Count == 0)
+            if (Volatile.Read(ref Count) > 0 && Interlocked.Decrement(ref Count) == 0)
             {
                 Unpin();
             }
@@ -63,7 +67,7 @@ internal sealed class ObjectReference
         lock (this)
         {
             bOwnerReleased = true;
-            Count = 0;
+            Interlocked.Exchange(ref Count, 0);
             Unpin();
         }
     }

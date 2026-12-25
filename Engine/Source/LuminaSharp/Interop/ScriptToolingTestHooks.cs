@@ -60,6 +60,53 @@ internal static unsafe class ScriptToolingTestHooks
         MetadataReference.CreateFromFile(typeof(CSharpCompilation).Assembly.Location),
     };
 
+    private const string NameLiterals = """
+        using System.Collections.Generic;
+        using Lumina;
+
+        public static class NameLiteralUses
+        {
+            private static readonly FName Field = "Field";
+            private static string Which(FName Name) => "name";
+            private static string Which(string Text) => "text";
+            private static string Text(FName Name) => Name.ToString();
+            private static FName Returned() => "Returned";
+
+            public static int Run()
+            {
+                int Failures = 0;
+                Failures |= Text("Argument") == "Argument" && Text("Argument") == "Argument" ? 0 : 1;
+                Failures |= Returned().ToString() == "Returned" && Field.ToString() == "Field" ? 0 : 2;
+                Failures |= Which("Plain") == "text" ? 0 : 4;
+
+                FName Assigned = "First";
+                Assigned = "Second";
+                Failures |= Assigned == "Second" && Assigned != "First" ? 0 : 8;
+
+                FName[] Listed = { "A", "B" };
+                List<FName> Collected = ["A", "B"];
+                Failures |= Listed[1] == Collected[1] && Listed[0] != Collected[1] ? 0 : 16;
+
+                var Keyed = new Dictionary<FName, int> { ["Key"] = 3 };
+                Failures |= Keyed["Key"] == 3 ? 0 : 32;
+                Failures |= Text(@"Quote ""and"" \slash") == "Quote \"and\" \\slash" ? 0 : 64;
+                return Failures;
+            }
+        }
+        """;
+
+    // Failure bits for the ways a script passes text as an FName, each of which has to mean what it did before the compiler shared them.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ScriptNameLiterals() => ScriptProbe.Run("NameLiteralUses", NameLiterals, Types =>
+    {
+        string[] Shared = Types.Where(Type => Type.Name == "__ScriptNameLiterals")
+            .SelectMany(Type => Type.GetFields()).Select(Field => Field.GetValue(null)!.ToString()!).ToArray();
+        int Failures = Shared.Count(Name => Name == "Argument") == 1 ? 0 : 1 << 8;
+        Failures |= Shared.Contains("Plain") || Shared.Contains("Field") ? 1 << 9 : 0;
+        return Failures | (int)Types.First(Type => Type.Name == "NameLiteralUses").GetMethod("Run")!.Invoke(null, null)!;
+    });
+
     // Failure bits for a unit that names the compiler, which only the editor references let it do and which must be the engine's own copy.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

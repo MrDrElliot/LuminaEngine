@@ -41,15 +41,29 @@ LUMINA_DOTNET_EXPORT(int32, ObjectLayoutOffset)(int32 Which)
         case 1:  return (int32)offsetof(Lumina::Object::Internal::FCObjectEntry, Object);
         case 2:  return (int32)Lumina::CObjectBase::GetFlagsOffsetForInterop();
         case 3:  return (int32)Lumina::OF_MarkedDestroy;
+        case 4:  return (int32)offsetof(Lumina::Object::Internal::FCObjectEntry, StrongRefCount);
         default: return -1;
     }
 }
 
-// Every C# wrap asks here first, so a C# class's own instance is made on demand at this one point.
+// A C# class's object is wrapped by its own instance, never by a plain wrapper.
+static bool WantsScriptTwin(const Lumina::CObject* Object)
+{
+    return Object != nullptr && Lumina::ToScriptClass(Object->GetClass()) != nullptr && !Object->HasAnyFlag(Lumina::OF_DefaultObject);
+}
+
+// Every C# wrap asks here first. It never enters the managed runtime, so the call skips the GC transition.
+LUMINA_DOTNET_EXPORT(void*, ObjectFindManagedInstance)(void* Object)
+{
+    const Lumina::CObject* Typed = static_cast<const Lumina::CObject*>(Object);
+    return Lumina::ManagedInstances::FindSettled(Typed, WantsScriptTwin(Typed));
+}
+
+// What the lookup above could not settle, so a C# class's own instance is made on demand at this one point.
 LUMINA_DOTNET_EXPORT(void*, ObjectGetManagedInstance)(void* Object)
 {
     Lumina::CObject* Typed = static_cast<Lumina::CObject*>(Object);
-    if (Typed != nullptr && Lumina::ToScriptClass(Typed->GetClass()) != nullptr && !Typed->HasAnyFlag(Lumina::OF_DefaultObject))
+    if (WantsScriptTwin(Typed))
     {
         return Lumina::Scriptable::GetOrCreateInstance(Typed);
     }
@@ -167,6 +181,7 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(ObjectResolve),
     LUMINA_DOTNET_SIG(ObjectGetEntry),
     LUMINA_DOTNET_SIG(ObjectLayoutOffset),
+    LUMINA_DOTNET_SIG(ObjectFindManagedInstance),
     LUMINA_DOTNET_SIG(ObjectGetManagedInstance),
     LUMINA_DOTNET_SIG(ObjectSetManagedInstance),
     LUMINA_DOTNET_SIG(ReleaseAllManagedInstances),

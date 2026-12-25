@@ -18,7 +18,11 @@ internal static class Wrapper<T> where T : class
             return null;
         }
 
-        IntPtr Existing = Native.ObjectGetManagedInstance(Pointer);
+        IntPtr Existing = Native.ObjectFindManagedInstance(Pointer);
+        if (Existing == IntPtr.Zero)
+        {
+            Existing = Native.ObjectGetManagedInstance(Pointer);
+        }
         if (Existing != IntPtr.Zero)
         {
             // Null after a collection or an unloaded context, and a mismatch when it was wrapped as another type.

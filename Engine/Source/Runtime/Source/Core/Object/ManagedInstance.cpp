@@ -2,9 +2,12 @@
 #include "ManagedInstance.h"
 
 #include "Containers/Vector.h"
+#include "Core/Assertions/Assert.h"
+#include "Core/Threading/Atomic.h"
 #include "Core/Threading/Thread.h"
 #include "Log/Log.h"
 #include "Lumina.h"
+#include "Memory/Memory.h"
 #include "ObjectBase.h"
 
 namespace Lumina
@@ -33,6 +36,27 @@ namespace Lumina
         "ManagedInstanceSlot grew CObjectBase instead of fitting the padding after ObjectFlags. Re-check the "
         "field order in Core/Object/ObjectBase.h before accepting a larger object.");
 
+    // A GC handle with what kind it is above the address bits, one word so a reader without the lock never pairs one instance's handle with another's kind.
+    struct FTaggedHandle
+    {
+        static constexpr uint64 ScriptTwinBit = 1ull << 62;  // a script's own instance, which a weak wrapper may not displace
+        static constexpr uint64 WeakTwinBit   = 1ull << 63;  // a twin C# adopted, alive only while C# references it
+        static constexpr uint64 TagMask       = ScriptTwinBit | WeakTwinBit;
+
+        uint64 Bits = 0;
+
+        static FTaggedHandle Make(void* Handle, uint64 Tags)
+        {
+            DEBUG_ASSERT((reinterpret_cast<uintptr_t>(Handle) & TagMask) == 0, "A GC handle uses the bits that hold its kind.");
+            return { static_cast<uint64>(reinterpret_cast<uintptr_t>(Handle)) | Tags };
+        }
+
+        void* Get() const { return reinterpret_cast<void*>(static_cast<uintptr_t>(Bits & ~TagMask)); }
+        bool IsScriptTwin() const { return (Bits & ScriptTwinBit) != 0; }
+        bool IsWeakTwin() const { return (Bits & WeakTwinBit) != 0; }
+    };
+
+    // Changed only under the table's lock and read without it.
     class FManagedInstanceTable
     {
     public:
@@ -55,20 +79,18 @@ namespace Lumina
 
         void* Find(const CObjectBase* Object) const
         {
-            if (Object == nullptr || Object->ManagedInstanceSlot == Constants::kIndexNone)
+            if (Object != nullptr && Object->ManagedInstanceSlot != Constants::kIndexNone && !IsValidSlot(Object->ManagedInstanceSlot))
             {
+                ReportBadSlot("Find", Object, Object->ManagedInstanceSlot);
                 return nullptr;
             }
+            return Read(Object).Get();
+        }
 
-            FScopeLock Lock(Mutex);
-
-            const int32 Slot = Object->ManagedInstanceSlot;
-            if (!IsValidSlot(Slot))
-            {
-                ReportBadSlot("Find", Object, Slot);
-                return nullptr;
-            }
-            return Slots[Slot];
+        void* FindSettled(const CObjectBase* Object, bool bWantsScriptTwin) const
+        {
+            const FTaggedHandle Found = Read(Object);
+            return Found.IsWeakTwin() || (bWantsScriptTwin && !Found.IsScriptTwin()) ? nullptr : Found.Get();
         }
 
         uint32 GetHandleGeneration() const
@@ -78,31 +100,12 @@ namespace Lumina
 
         void* FindScriptTwin(const CObjectBase* Object) const
         {
-            if (Object == nullptr || Object->ManagedInstanceSlot == Constants::kIndexNone)
+            const FTaggedHandle Found = Read(Object);
+            if (!Found.IsScriptTwin() || (Found.IsWeakTwin() && IsHandleAliveFn != nullptr && !IsHandleAliveFn(Found.Get())))
             {
                 return nullptr;
             }
-
-            void* Handle = nullptr;
-            bool bWeak = false;
-            {
-                FScopeLock Lock(Mutex);
-
-                const int32 Slot = Object->ManagedInstanceSlot;
-                if (!IsValidSlot(Slot) || Slot >= ScriptTwin.Num() || !ScriptTwin[Slot])
-                {
-                    return nullptr;
-                }
-                Handle = Slots[Slot];
-                bWeak = WeakTwin[Slot];
-            }
-
-            // Asked outside the lock, since it calls into the managed runtime.
-            if (bWeak && IsHandleAliveFn != nullptr && !IsHandleAliveFn(Handle))
-            {
-                return nullptr;
-            }
-            return Handle;
+            return Found.Get();
         }
 
         bool AdoptScriptTwin(CObjectBase* Object, void* WeakHandle, int32 HandedReferences)
@@ -118,15 +121,14 @@ namespace Lumina
             {
                 FScopeLock Lock(Mutex);
 
-                const int32 Slot = Object->ManagedInstanceSlot;
-                if (!IsValidSlot(Slot) || !ScriptTwin[Slot] || WeakTwin[Slot] || Object->GetStrongRefCount() != HandedReferences)
+                const FTaggedHandle Current = Read(Object);
+                if (!Current.IsScriptTwin() || Current.IsWeakTwin() || Object->GetStrongRefCount() != HandedReferences)
                 {
                     return false;
                 }
                 HandleGeneration.fetch_add(1u, std::memory_order_relaxed);
-                Replaced = Slots[Slot];
-                Slots[Slot] = WeakHandle;
-                WeakTwin[Slot] = true;
+                Replaced = Current.Get();
+                SlotAt(Object->ManagedInstanceSlot).Publish(Object, FTaggedHandle::Make(WeakHandle, FTaggedHandle::ScriptTwinBit | FTaggedHandle::WeakTwinBit));
             }
 
             FreeHandle(Replaced);
@@ -135,15 +137,7 @@ namespace Lumina
 
         bool IsScriptTwin(const CObjectBase* Object) const
         {
-            if (Object == nullptr || Object->ManagedInstanceSlot == Constants::kIndexNone)
-            {
-                return false;
-            }
-
-            FScopeLock Lock(Mutex);
-
-            const int32 Slot = Object->ManagedInstanceSlot;
-            return IsValidSlot(Slot) && Slot < ScriptTwin.Num() && ScriptTwin[Slot];
+            return Read(Object).IsScriptTwin();
         }
 
         void Set(CObjectBase* Object, void* Handle, bool bScriptTwin)
@@ -170,6 +164,7 @@ namespace Lumina
 
             // Freeing re-enters the managed runtime, so it happens after the lock is dropped.
             void* Replaced = nullptr;
+            const FTaggedHandle Tagged = FTaggedHandle::Make(Handle, bScriptTwin ? FTaggedHandle::ScriptTwinBit : 0);
             {
                 FScopeLock Lock(Mutex);
 
@@ -184,18 +179,15 @@ namespace Lumina
                 {
                     // Replacing an instance (the previous wrapper was collected, or was the wrong type).
                     HandleGeneration.fetch_add(1u, std::memory_order_relaxed);
-                    Replaced = Slots[Object->ManagedInstanceSlot];
-                    Slots[Object->ManagedInstanceSlot] = Handle;
-                    ScriptTwin[Object->ManagedInstanceSlot] = bScriptTwin;
-                    WeakTwin[Object->ManagedInstanceSlot] = false;
+                    FSlot& Slot = SlotAt(Object->ManagedInstanceSlot);
+                    Replaced = Slot.Load().Get();
+                    Slot.Publish(Object, Tagged);
                 }
                 else
                 {
-                    Object->ManagedInstanceSlot = AcquireSlot();
-                    Slots[Object->ManagedInstanceSlot] = Handle;
-                    ScriptTwin[Object->ManagedInstanceSlot] = bScriptTwin;
-                    WeakTwin[Object->ManagedInstanceSlot] = false;
-                    Owners[Object->ManagedInstanceSlot] = Object;
+                    const int32 Slot = AcquireSlot();
+                    SlotAt(Slot).Publish(Object, Tagged);
+                    Object->ManagedInstanceSlot = Slot;
                     ++LiveCount;
                 }
             }
@@ -227,11 +219,8 @@ namespace Lumina
                 }
 
                 HandleGeneration.fetch_add(1u, std::memory_order_relaxed);
-                Released = Slots[Slot];
-                Slots[Slot] = nullptr;
-                ScriptTwin[Slot] = false;
-                WeakTwin[Slot] = false;
-                Owners[Slot] = nullptr;
+                Released = SlotAt(Slot).Load().Get();
+                SlotAt(Slot).Publish(nullptr, {});
                 FreeSlots.Add(Slot);
                 --LiveCount;
             }
@@ -247,27 +236,23 @@ namespace Lumina
             {
                 FScopeLock Lock(Mutex);
 
-                Released.Reserve(Slots.Num());
+                const int32 Count = NumSlots.load(std::memory_order_relaxed);
+                Released.Reserve(Count);
                 HandleGeneration.fetch_add(1u, std::memory_order_relaxed);
 
                 // Cleared through the back-reference list, so a later Find sees Constants::kIndexNone, not a recycled slot.
-                for (int32 Slot = 0; Slot < Slots.Num(); ++Slot)
+                for (int32 Index = 0; Index < Count; ++Index)
                 {
-                    if (Owners[Slot] != nullptr)
+                    FSlot& Slot = SlotAt(Index);
+                    if (CObjectBase* Owner = Slot.Owner.load(std::memory_order_relaxed))
                     {
-                        Owners[Slot]->ManagedInstanceSlot = Constants::kIndexNone;
-                        Owners[Slot] = nullptr;
-                    }
-                    if (Slots[Slot] != nullptr)
-                    {
-                        Released.Add(Slots[Slot]);
+                        Owner->ManagedInstanceSlot = Constants::kIndexNone;
+                        Released.Add(Slot.Load().Get());
+                        Slot.Publish(nullptr, {});
                     }
                 }
 
-                Slots.Reset();
-                ScriptTwin.Reset();
-                WeakTwin.Reset();
-                Owners.Reset();
+                NumSlots.store(0, std::memory_order_release);
                 FreeSlots.Reset();
                 LiveCount = 0;
             }
@@ -279,13 +264,64 @@ namespace Lumina
         }
 
         int32 GetLiveCount() const { FScopeLock Lock(Mutex); return LiveCount; }
-        int32 GetSlotCapacity() const { FScopeLock Lock(Mutex); return Slots.Num(); }
+        int32 GetSlotCapacity() const { return NumSlots.load(std::memory_order_acquire); }
 
     private:
 
+        struct FSlot
+        {
+            TAtomic<uint64>       Handle{0};
+            TAtomic<CObjectBase*> Owner{nullptr};  // so ReleaseAll can clear slot indices, and a reader can tell a reissued slot
+
+            FTaggedHandle Load() const { return { Handle.load(std::memory_order_acquire) }; }
+
+            // A new owner is published before its handle, so a reader that sees the handle also sees whose it is.
+            void Publish(CObjectBase* NewOwner, FTaggedHandle NewHandle)
+            {
+                if (Owner.load(std::memory_order_relaxed) != NewOwner)
+                {
+                    Handle.store(0, std::memory_order_relaxed);
+                    Owner.store(NewOwner, std::memory_order_release);
+                }
+                Handle.store(NewHandle.Bits, std::memory_order_release);
+            }
+        };
+
+        static constexpr int32 kBlockShift = 10;
+        static constexpr int32 kBlockSize  = 1 << kBlockShift;
+        static constexpr int32 kMaxBlocks  = 1 << 12;
+
         bool IsValidSlot(int32 Slot) const
         {
-            return Slot >= 0 && (size_t)Slot < static_cast<size_t>(Slots.Num());
+            return Slot >= 0 && Slot < NumSlots.load(std::memory_order_acquire);
+        }
+
+        FSlot& SlotAt(int32 Slot) const
+        {
+            return Blocks[Slot >> kBlockShift].load(std::memory_order_acquire)[Slot & (kBlockSize - 1)];
+        }
+
+        FTaggedHandle Read(const CObjectBase* Object) const
+        {
+            const int32 Slot = Object != nullptr ? Object->ManagedInstanceSlot : Constants::kIndexNone;
+            if (!IsValidSlot(Slot))
+            {
+                return {};
+            }
+
+            // Read on both sides of the owner, since the slot can leave Object and come back to it in between.
+            const FSlot& Found = SlotAt(Slot);
+            FTaggedHandle Handle = Found.Load();
+            while (Found.Owner.load(std::memory_order_acquire) == Object)
+            {
+                const FTaggedHandle Again = Found.Load();
+                if (Again.Bits == Handle.Bits)
+                {
+                    return Handle;
+                }
+                Handle = Again;
+            }
+            return {};
         }
 
         void NoteMutation()
@@ -299,16 +335,15 @@ namespace Lumina
         // A temporary diagnostic, since a slot the table never issued means a stale object or a race.
         void ReportBadSlot(const char* Site, const CObjectBase* Object, int32 Slot) const
         {
-            if (bReportedBadSlot)
+            if (bReportedBadSlot.exchange(true, std::memory_order_relaxed))
             {
                 return;
             }
-            bReportedBadSlot = true;
 
             LOG_ERROR("ManagedInstances::{}: object {} carries slot {}, but the table has {} slots. "
                       "Object InternalIndex {}, flags {}. Caller on main thread: {}. Off-main-thread table "
                       "mutations so far: {}.",
-                Site, (const void*)Object, Slot, Slots.Num(), Object->GetInternalIndex(),
+                Site, (const void*)Object, Slot, NumSlots.load(std::memory_order_relaxed), Object->GetInternalIndex(),
                 (uint32)Object->GetFlags(), Threading::IsMainThread(),
                 OffMainThreadMutations.load(std::memory_order_relaxed));
         }
@@ -321,11 +356,17 @@ namespace Lumina
                 FreeSlots.Pop();
                 return Slot;
             }
-            Slots.Add(nullptr);
-            ScriptTwin.Add(false);
-            WeakTwin.Add(false);
-            Owners.Add(nullptr);
-            return Slots.Num() - 1;
+
+            const int32 Slot = NumSlots.load(std::memory_order_relaxed);
+            ASSERT(Slot < kMaxBlocks * kBlockSize, "The managed instance table is full.");
+
+            TAtomic<FSlot*>& Block = Blocks[Slot >> kBlockShift];
+            if (Block.load(std::memory_order_relaxed) == nullptr)
+            {
+                Block.store(Memory::NewArray<FSlot>(kBlockSize), std::memory_order_release);
+            }
+            NumSlots.store(Slot + 1, std::memory_order_release);
+            return Slot;
         }
 
         void FreeHandle(void* Handle)
@@ -338,17 +379,15 @@ namespace Lumina
 
         // The render thread reaches this through the managed RenderScene bridge, so it is not game-thread only.
         mutable FMutex                    Mutex;
-        TVector<void*>                    Slots;
-        TVector<bool>                     ScriptTwin;  // a script's own instance, which a weak wrapper may not displace
-        TVector<bool>                     WeakTwin;    // a twin C# adopted, alive only while C# references it
-        TVector<CObjectBase*>             Owners;   // back-reference, so ReleaseAll can clear slot indices
+        TAtomic<FSlot*>                   Blocks[kMaxBlocks] = {};  // never moved or freed, so a lookup needs no lock
+        TAtomic<int32>                    NumSlots{0};
         TVector<int32>                    FreeSlots;
         int32                             LiveCount = 0;
         ManagedInstances::FFreeHandleFn   FreeHandleFn = nullptr;
         ManagedInstances::FIsHandleAliveFn IsHandleAliveFn = nullptr;
         TAtomic<uint64>                   OffMainThreadMutations{0};
         TAtomic<uint32>                   HandleGeneration{1};
-        mutable bool                      bReportedBadSlot = false;
+        mutable TAtomic<bool>             bReportedBadSlot{false};
     };
 
     namespace ManagedInstances
@@ -371,6 +410,11 @@ namespace Lumina
         void* Find(const CObjectBase* Object)
         {
             return FManagedInstanceTable::Get().Find(Object);
+        }
+
+        void* FindSettled(const CObjectBase* Object, bool bWantsScriptTwin)
+        {
+            return FManagedInstanceTable::Get().FindSettled(Object, bWantsScriptTwin);
         }
 
         bool IsScriptTwin(const CObjectBase* Object)

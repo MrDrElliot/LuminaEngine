@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 
 namespace Lumina;
@@ -154,6 +155,13 @@ public static class Mathf
         }
         return MoveTowards(Current, Current + Delta, MaxDelta);
     }
+
+    // Different every run. Call the same methods on a seeded System.Random where the sequence has to repeat.
+    public static float RandRange(float Min, float Max) => Random.Shared.RandRange(Min, Max);
+    public static int RandRange(int Min, int Max) => Random.Shared.RandRange(Min, Max);
+    public static float Rand01() => Random.Shared.NextSingle();
+    public static bool RandBool() => Random.Shared.RandBool();
+    public static T Pick<T>(IReadOnlyList<T> Items) => Random.Shared.Pick(Items);
 
     // Relative-tolerance compare scaled to magnitude (Unity-style).
     public static bool Approximately(float A, float B)
