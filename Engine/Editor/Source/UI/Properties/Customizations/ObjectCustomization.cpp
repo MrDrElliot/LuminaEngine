@@ -77,7 +77,7 @@ namespace Lumina
             {
                 if (HardObject)
                 {
-                    static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI())->OpenAssetEditor(HardObject->GetGUID());
+                    FEditorUI::Get()->OpenAssetEditor(HardObject->GetGUID());
                 }
             }
 

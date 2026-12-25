@@ -21,14 +21,6 @@ namespace Lumina
 
 namespace Lumina::ImGuiX
 {
-    struct RUNTIME_API FImGuiImageInfo
-    {
-        FORCEINLINE bool IsValid() const { return ID != 0; }
-        
-        ImTextureID     ID = 0;
-        ImVec2          Size = ImVec2(0, 0);
-    };
-    
     // Editor UI scale (monitor DPI times bias). Multiply hardcoded pixel sizes by this to stay aligned.
     RUNTIME_API float GetUIScale();
 
@@ -48,6 +40,9 @@ namespace Lumina::ImGuiX
 
     RUNTIME_API void TextTooltip_Internal(FStringView String);
     RUNTIME_API void TextColoredUnformatted(const ImVec4& Color, const FFixedString& String);
+
+    // Text cut at a whole character and ended with an ellipsis when it is wider than MaxWidth in this font and size.
+    RUNTIME_API FString FitText(ImFont* Font, float FontSize, FStringView Text, float MaxWidth);
 
     // Formatting waits for the hover, since most of these sit on items nobody is pointing at.
     template<typename... TArgs>

@@ -93,11 +93,8 @@ namespace Lumina
             {
                 if (Parameters[i].Type != Type)
                 {
-                    EdNodeGraph::FError Error;
-                    Error.Name        = "Parameter Type Mismatch";
-                    Error.Description = FString("Parameter '") + Name.ToString() + FString("' is referenced with conflicting types.");
-                    Error.Node        = nullptr;
-                    Errors.Add(Error);
+                    Errors.Add({ "Parameter Type Mismatch",
+                        FString("Parameter '") + Name.ToString() + FString("' is referenced with conflicting types.") });
                 }
                 return (int32)i;
             }
@@ -438,11 +435,7 @@ namespace Lumina
             return;
         }
 
-        EdNodeGraph::FError Warning;
-        Warning.Name        = "Unreadable Parameter";
-        Warning.Description = Format("'{}' reads its default value, because {}.", Name, Reason);
-        Warning.Node        = Node;
-        AddWarning(Warning);
+        AddWarning({ "Unreadable Parameter", Format("'{}' reads its default value, because {}.", Name, Reason), Node });
     }
 
     void FAnimationGraphCompiler::ValidateObjectParameterKey(const FName& Name, EAnimObjectParamType Expected, CEdGraphNode* Node)
@@ -467,11 +460,7 @@ namespace Lumina
             Reason = Format("it holds a {}, and this node plays a {}", Declared->GetName(), Required->GetName());
         }
 
-        EdNodeGraph::FError Warning;
-        Warning.Name        = "Unreadable Parameter";
-        Warning.Description = Format("'{}' supplies no asset, so the node plays its own, because {}.", Name, Reason);
-        Warning.Node        = Node;
-        AddWarning(Warning);
+        AddWarning({ "Unreadable Parameter", Format("'{}' supplies no asset, so the node plays its own, because {}.", Name, Reason), Node });
     }
 
     int32 FAnimationGraphCompiler::ResolveBoneIndex(const FName& BoneName) const

@@ -88,9 +88,9 @@ namespace Lumina
         template <void (FEditorUI::*Method)()>
         void RunOnEditorUI()
         {
-            if (Global::GEditorEngine != nullptr)
+            if (FEditorUI* UI = FEditorUI::Get())
             {
-                (static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI())->*Method)();
+                (UI->*Method)();
             }
         }
 
@@ -119,10 +119,7 @@ namespace Lumina
                     ++Failed;
                     continue;
                 }
-                if (CPackage* Package = Mesh->GetPackage())
-                {
-                    Package->MarkDirty();
-                }
+                Mesh->MarkPackageDirty();
                 ++Built;
             }
             LOG_INFO("Built distance fields for {} of {} static meshes in /Game, {} failed. Save them to keep the fields.", Built, Meshes.Num(), Failed);

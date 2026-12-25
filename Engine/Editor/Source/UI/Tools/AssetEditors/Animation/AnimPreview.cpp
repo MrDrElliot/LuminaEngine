@@ -188,10 +188,7 @@ namespace Lumina
         if (ImGui::MenuItem(LE_ICON_CONTENT_SAVE " Set as Skeleton Default", nullptr, false, bCanPromote))
         {
             Skeleton->PreviewMesh = Override.Get();
-            if (CPackage* Package = Skeleton->GetPackage())
-            {
-                Package->MarkDirty();
-            }
+            Skeleton->MarkPackageDirty();
             Override = nullptr;
         }
         ImGuiX::TextTooltip("{}", "Store this mesh on the skeleton, so every editor using the skeleton opens with it.");

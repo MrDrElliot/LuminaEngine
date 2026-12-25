@@ -107,11 +107,6 @@ namespace Lumina
         };
         static_assert(sizeof(FGroundFogFilterPC) == 32, "FGroundFogFilterPC must match GroundFogFilter.slang.");
 
-        FVector4 MatrixRow(const FMatrix4& Matrix, int32 Row)
-        {
-            return FVector4(Matrix[0][Row], Matrix[1][Row], Matrix[2][Row], Matrix[3][Row]);
-        }
-
         // Horizontal distance from a point to a layer's area, zero inside it.
         float DistanceToArea(const FGPUGroundFogLayer& Layer, const FVector2& Extent, const FVector3& Point)
         {
@@ -203,8 +198,8 @@ namespace Lumina
             const float    ViewDistance = Math::Max(Fog.ViewDistance, 1.0f);
 
             FGPUGroundFogLayer Layer;
-            Layer.WorldToLayerX = MatrixRow(WorldToLayer, 0);
-            Layer.WorldToLayerZ = MatrixRow(WorldToLayer, 2);
+            Layer.WorldToLayerX = Math::Row(WorldToLayer, 0);
+            Layer.WorldToLayerZ = Math::Row(WorldToLayer, 2);
 
             const float Distance = DistanceToArea(Layer, Extent, Camera);
             if (Distance > ViewDistance)

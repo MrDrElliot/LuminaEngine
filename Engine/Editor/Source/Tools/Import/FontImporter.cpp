@@ -130,10 +130,7 @@ namespace Lumina
             return false;
         }
 
-        if (CPackage* Package = Font->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Font->MarkPackageDirty();
         return true;
     }
 }

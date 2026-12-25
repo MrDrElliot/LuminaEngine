@@ -211,7 +211,7 @@ namespace Lumina
 
         if (bChanged)
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
         return bChanged;
     }

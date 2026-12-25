@@ -155,9 +155,9 @@ namespace Lumina
 
     void FAnimationMontageEditorTool::MarkMontageDirty()
     {
-        if (Asset.IsValid() && Asset->GetPackage())
+        if (Asset.IsValid())
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
     }
 

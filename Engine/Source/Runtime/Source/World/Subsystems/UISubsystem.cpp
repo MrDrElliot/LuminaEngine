@@ -7,22 +7,8 @@
 
 namespace Lumina
 {
-    namespace
-    {
-        template<typename THandle>
-        void* AsPtr(THandle Handle)
-        {
-            return reinterpret_cast<void*>(Handle.Handle);
-        }
-
-        template<typename THandle>
-        THandle FromPtr(void* Ptr)
-        {
-            THandle Handle;
-            Handle.Handle = reinterpret_cast<uint64>(Ptr);
-            return Handle;
-        }
-    }
+    using RmlUi::AsPtr;
+    using RmlUi::FromPtr;
 
     FVector2 CUISubsystem::GetLayoutSize()
     {

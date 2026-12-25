@@ -9,6 +9,7 @@
 #include "UI/Tools/NodeGraph/Material/MaterialInput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "Containers/StringFormat.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -60,25 +61,6 @@ namespace Lumina
                 Padded += ", 0.0";
             }
             return Padded + ")";
-        }
-
-        bool IsIdentifierStart(char C) { return (C >= 'A' && C <= 'Z') || (C >= 'a' && C <= 'z') || C == '_'; }
-        bool IsIdentifierBody(char C)  { return IsIdentifierStart(C) || (C >= '0' && C <= '9'); }
-
-        bool IsValidIdentifier(const char* Str)
-        {
-            if (Str == nullptr || Str[0] == '\0' || !IsIdentifierStart(Str[0]))
-            {
-                return false;
-            }
-            for (const char* P = Str + 1; *P != '\0'; ++P)
-            {
-                if (!IsIdentifierBody(*P))
-                {
-                    return false;
-                }
-            }
-            return true;
         }
 
         // Not the full Slang keyword set, just the ones a material author plausibly types as a pin name.
@@ -317,20 +299,14 @@ namespace Lumina
         for (const SCustomSlangPin& Decl : Inputs)
         {
             const EMaterialInputType T = ToMaterialInputType(Decl.Type);
-            FMaterialInput* Pin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>(*Decl.Name, ENodePinDirection::Input));
-            Pin->SetPinName(*Decl.Name);
-            Pin->SetInputType(T);
-            Pin->SetComponentMask(FullMaskForType(T));
+            FMaterialInput* Pin = MakeIn(this, *Decl.Name, T, FullMaskForType(T));
             CustomInputPins.Add(Pin);
         }
 
         for (const SCustomSlangPin& Decl : Outputs)
         {
             const EMaterialInputType T = ToMaterialInputType(Decl.Type);
-            FMaterialOutput* Pin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>(*Decl.Name, ENodePinDirection::Output));
-            Pin->SetPinName(*Decl.Name);
-            Pin->SetInputType(T);
-            Pin->SetComponentMask(FullMaskForType(T));
+            FMaterialOutput* Pin = MakeOut(this, *Decl.Name, T, FullMaskForType(T));
             CustomOutputPins.Add(Pin);
         }
 
@@ -420,7 +396,7 @@ namespace Lumina
             for (const SCustomSlangPin& Pin : Pins)
             {
                 const FString Name = Pin.Name.ToString();
-                if (!IsValidIdentifier(*Name))
+                if (!StringUtils::IsIdentifier(Name))
                 {
                     OutProblems.Add(FString(Direction) + " name '" + Name + "' is not a valid Slang identifier (letters, digits, underscore; cannot start with a digit).");
                     continue;
@@ -466,11 +442,7 @@ namespace Lumina
 
         auto EmitError = [&](const FString& Description)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Custom Slang";
-            NodeError.Description = Description;
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Custom Slang", Description, this });
         };
 
         // Always emitted and initialized, so even a rejected node leaves a compilable shader.

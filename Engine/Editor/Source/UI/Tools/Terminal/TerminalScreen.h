@@ -7,8 +7,6 @@
 
 namespace Lumina
 {
-    void TerminalAppendUtf8(FString& Out, char32_t Codepoint);
-
     // A cell color is a palette index, a truecolor value behind the flag, or the theme default.
     constexpr uint32 TerminalDefaultColor  = 0xFFFFFFFFu;
     constexpr uint32 TerminalTrueColorFlag = 0x80000000u;

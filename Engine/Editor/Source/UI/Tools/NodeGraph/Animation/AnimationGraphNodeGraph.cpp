@@ -91,11 +91,7 @@ namespace Lumina
 
         if (Nodes.IsEmpty())
         {
-            EdNodeGraph::FError Error;
-            Error.Name        = "No Output";
-            Error.Description = "Animation graph has no Output Pose node to compile from.";
-            Error.Node        = nullptr;
-            Compiler.AddError(Error);
+            Compiler.AddError({ "No Output", "Animation graph has no Output Pose node to compile from." });
             return false;
         }
 
@@ -107,21 +103,13 @@ namespace Lumina
 
         if (CyclicNode != nullptr)
         {
-            EdNodeGraph::FError Error;
-            Error.Name        = "Cyclic";
-            Error.Description = "Cycle detected in animation node graph! Graph must be acyclic.";
-            Error.Node        = CyclicNode;
-            Compiler.AddError(Error);
+            Compiler.AddError({ "Cyclic", "Cycle detected in animation node graph! Graph must be acyclic.", CyclicNode });
             return false;
         }
 
         if (SortedNodes.IsEmpty())
         {
-            EdNodeGraph::FError Error;
-            Error.Name        = "No Output";
-            Error.Description = "Animation graph has no Output Pose node to compile from.";
-            Error.Node        = nullptr;
-            Compiler.AddError(Error);
+            Compiler.AddError({ "No Output", "Animation graph has no Output Pose node to compile from." });
             return false;
         }
 
@@ -195,11 +183,7 @@ namespace Lumina
 
             if (CyclicCachedPoseNode != nullptr)
             {
-                EdNodeGraph::FError Error;
-                Error.Name        = "Cyclic";
-                Error.Description = "Cycle detected feeding a Save Cached Pose node! Graph must be acyclic.";
-                Error.Node        = CyclicCachedPoseNode;
-                Compiler.AddError(Error);
+                Compiler.AddError({ "Cyclic", "Cycle detected feeding a Save Cached Pose node! Graph must be acyclic.", CyclicCachedPoseNode });
                 return false;
             }
 

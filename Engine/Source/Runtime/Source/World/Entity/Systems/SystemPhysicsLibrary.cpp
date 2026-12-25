@@ -12,14 +12,6 @@ namespace Lumina
             return TSpan<const ECS::FEntity>(&Entity, Entity.IsNull() ? 0 : 1);
         }
 
-        SRayResult MissOf(const FVector3& Start, const FVector3& End)
-        {
-            SRayResult Miss;
-            Miss.Start = Start;
-            Miss.End = End;
-            return Miss;
-        }
-
         SRayCastSettings RayOf(const FVector3& Start, const FVector3& End, ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
         {
             SRayCastSettings Settings;
@@ -38,7 +30,7 @@ namespace Lumina
     {
         Physics::IPhysicsQueries* Scene = Context.GetPhysics();
         TOptional<SRayResult> Hit = Scene != nullptr ? Scene->CastRay(SystemPhysicsLibraryInternal::RayOf(Start, End, IgnoreEntity, LayerMask)) : TOptional<SRayResult>();
-        return Hit.IsSet() ? Hit.GetValue() : SystemPhysicsLibraryInternal::MissOf(Start, End);
+        return Hit.IsSet() ? Hit.GetValue() : SRayResult::Miss(Start, End);
     }
 
     void Physics::Scene::RaycastAll(const SSystemContext& Context, FVector3 Start, FVector3 End, ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask, TVector<SRayResult>& Out)
@@ -53,14 +45,14 @@ namespace Lumina
     {
         Physics::IPhysicsQueries* Scene = Context.GetPhysics();
         TOptional<SRayResult> Hit = Scene != nullptr ? Scene->CastRayAgainst(Entity, Start, End) : TOptional<SRayResult>();
-        return Hit.IsSet() ? Hit.GetValue() : SystemPhysicsLibraryInternal::MissOf(Start, End);
+        return Hit.IsSet() ? Hit.GetValue() : SRayResult::Miss(Start, End);
     }
 
     SRayResult Physics::Scene::ShapeCast(const SSystemContext& Context, SQueryShape Shape, FVector3 Start, FVector3 End, ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
         Physics::IPhysicsQueries* Scene = Context.GetPhysics();
         TOptional<SRayResult> Hit = Scene != nullptr ? Scene->CastShapeClosest(Shape, Start, End, LayerMask, SystemPhysicsLibraryInternal::IgnoreOf(IgnoreEntity)) : TOptional<SRayResult>();
-        return Hit.IsSet() ? Hit.GetValue() : SystemPhysicsLibraryInternal::MissOf(Start, End);
+        return Hit.IsSet() ? Hit.GetValue() : SRayResult::Miss(Start, End);
     }
 
     void Physics::Scene::ShapeCastAll(const SSystemContext& Context, SQueryShape Shape, FVector3 Start, FVector3 End, ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask, TVector<SRayResult>& Out)

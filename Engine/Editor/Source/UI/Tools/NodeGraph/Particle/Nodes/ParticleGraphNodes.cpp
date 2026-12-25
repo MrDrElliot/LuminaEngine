@@ -150,7 +150,7 @@ namespace Lumina
         {
             return;
         }
-        if (!CParticleModule::IsIdentifier(Name))
+        if (!StringUtils::IsIdentifier(Name))
         {
             Compiler.AddError({ "Get Attribute", "Attribute '" + Name + "' is not a valid identifier.", this });
             return;
@@ -517,7 +517,7 @@ namespace Lumina
         {
             return;
         }
-        if (!CParticleModule::IsIdentifier(Name))
+        if (!StringUtils::IsIdentifier(Name))
         {
             Compiler.AddError({ "Set Attribute", "Attribute '" + Name + "' is not a valid identifier.", this });
             return;

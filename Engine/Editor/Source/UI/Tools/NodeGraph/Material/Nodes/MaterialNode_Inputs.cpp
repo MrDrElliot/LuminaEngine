@@ -12,20 +12,11 @@ namespace Lumina
     {
         Super::BuildNode();
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
-        UV->SetInputType(EMaterialInputType::Float2);
+        UV = MakeIn(this, "UV", EMaterialInputType::Float2);
 
-        Time = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Time", ENodePinDirection::Input));
-        Time->SetHideDuringConnection(false);
-        Time->SetPinName("Time");
-        Time->SetInputType(EMaterialInputType::Float);
+        Time = MakeIn(this, "Time");
 
-        Speed = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Speed", ENodePinDirection::Input));
-        Speed->SetHideDuringConnection(false);
-        Speed->SetPinName("Speed");
-        Speed->SetInputType(EMaterialInputType::Float2);
+        Speed = MakeIn(this, "Speed", EMaterialInputType::Float2);
 
         Output->SetInputType(EMaterialInputType::Float2);
     }
@@ -39,15 +30,9 @@ namespace Lumina
     {
         CMaterialExpression::BuildNode();
 
-        Tiling = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Tiling", ENodePinDirection::Input));
-        Tiling->SetHideDuringConnection(false);
-        Tiling->SetPinName("Tiling");
-        Tiling->SetInputType(EMaterialInputType::Float2);
+        Tiling = MakeIn(this, "Tiling", EMaterialInputType::Float2);
 
-        Rotation = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Rotation", ENodePinDirection::Input));
-        Rotation->SetHideDuringConnection(false);
-        Rotation->SetPinName("Rotation");
-        Rotation->SetInputType(EMaterialInputType::Float);
+        Rotation = MakeIn(this, "Rotation");
 
         Output->SetInputType(EMaterialInputType::Float2);
         Output->SetComponentMask(EComponentMask::RG);

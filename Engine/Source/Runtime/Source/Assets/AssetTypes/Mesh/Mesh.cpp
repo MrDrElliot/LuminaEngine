@@ -818,10 +818,7 @@ namespace Lumina
             if (TUniquePtr<FMeshResource> Rebuilt = BuildHierarchyFromFinest(*MeshResources))
             {
                 MeshResources = Move(Rebuilt);
-                if (CPackage* Package = GetPackage())
-                {
-                    Package->MarkDirty();
-                }
+                MarkPackageDirty();
                 LOG_INFO("Mesh '{}' had an outdated cluster hierarchy and was rebuilt from its finest level. Save it to keep the rebuild.", GetName().ToString());
             }
         }
@@ -1154,7 +1151,7 @@ namespace Lumina
             {
                 if (Mesh->RebuildVirtualGeometry())
                 {
-                    Mesh->GetPackage()->MarkDirty();
+                    Mesh->MarkPackageDirty();
                     ++Rebuilt;
                 }
             }

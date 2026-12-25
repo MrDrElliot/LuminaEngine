@@ -14,7 +14,6 @@ namespace Lumina
         void MakeSurfaceOutput(FMaterialOutput* Output)
         {
             Output->SetPinName("Surface");
-            Output->SetHideDuringConnection(false);
             Output->SetInputType(EMaterialInputType::Surface);
             Output->SetComponentMask(EComponentMask::None);
         }

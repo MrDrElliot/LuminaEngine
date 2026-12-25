@@ -78,22 +78,6 @@ namespace Lumina
             }
         }
 
-        bool StartsWithIgnoreCase(FStringView Text, FStringView Prefix)
-        {
-            if (Prefix.Len() > Text.Len())
-            {
-                return false;
-            }
-            for (int32 Index = 0; Index < Prefix.Len(); ++Index)
-            {
-                if (std::tolower((unsigned char)Text[Index]) != std::tolower((unsigned char)Prefix[Index]))
-                {
-                    return false;
-                }
-            }
-            return true;
-        }
-
         FStringView FirstWord(const char* Line)
         {
             const FStringView View(Line);

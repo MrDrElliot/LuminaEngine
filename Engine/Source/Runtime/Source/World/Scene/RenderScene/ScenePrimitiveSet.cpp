@@ -13,11 +13,6 @@ namespace Lumina
 {
     namespace ScenePrimitiveSetInternal
     {
-        FORCEINLINE uint64 PackDirty(ECS::FEntity Entity, EPrimitiveSource Source, EPrimitiveDirty Flags)
-        {
-            return (uint64)Entity.Value | ((uint64)Source << 32) | ((uint64)Flags << 40);
-        }
-
         // Linear scan over a list that stays tiny (one entry per material instance of one master).
         void NoteDeferredMaterial(FSceneBatchRegistry::FBatch& Batch, const FResolvedSurface& Surface)
         {

@@ -32,17 +32,6 @@ namespace Lumina::ImGuiX::Notifications
             Expired,
         };
 
-        enum class EPosition
-        {
-            TopLeft,
-            TopCenter,
-            TopRight,
-            BottomLeft,
-            BottomCenter,
-            BottomRight,
-            Center,
-        };
-
     public:
 
         FNotification(EType InType, FFixedString&& InMessage)

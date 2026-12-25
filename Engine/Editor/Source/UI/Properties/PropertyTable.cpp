@@ -429,18 +429,6 @@ namespace Lumina::PropertyTableInternal
 
     ImU32 ModifiedMarkerColor() { return EditorColors::U32(EditorColors::Warning()); }
 
-    // Byte offset of an edited value inside its outer instance; -1 when it sits in a separate heap block.
-    int64 ValueOffsetInOuter(const void* ValuePtr, const void* OuterInstance, const CStruct* OuterType)
-    {
-        if (ValuePtr == nullptr || OuterInstance == nullptr || OuterType == nullptr)
-        {
-            return -1;
-        }
-
-        const int64 Offset = static_cast<const uint8*>(ValuePtr) - static_cast<const uint8*>(OuterInstance);
-        return (Offset >= 0 && Offset < (int64)OuterType->GetSize()) ? Offset : -1;
-    }
-
     void OpenPropertyEdit(const FPropertyChangedEventCallbacks& Callbacks, const FPropertyChangedEvent& Event)
     {
         if (Callbacks.StartChangeCallback)
@@ -468,7 +456,7 @@ namespace Lumina::PropertyTableInternal
         const bool bStart = Op == EPropertyChangeOp::Started || bAtomic;
         const bool bCommit = Op == EPropertyChangeOp::Finished || bAtomic;
         const FPropertyChangedEvent Event{ Callbacks.Type, Property, Property != nullptr ? Property->Name : FName(),
-            bCommit, ValueOffsetInOuter(ValuePtr, Callbacks.Instance, Callbacks.Type) };
+            bCommit, Callbacks.Type != nullptr ? Callbacks.Type->OffsetWithin(Callbacks.Instance, ValuePtr) : -1 };
 
         if (bStart)
         {
@@ -588,19 +576,6 @@ namespace Lumina::PropertyTableInternal
             Start = Sep + 1;
         }
         return Segments;
-    }
-
-    FStringView TrimWhitespace(FStringView In)
-    {
-        while (!In.IsEmpty() && (In[0] == ' ' || In[0] == '\t'))
-        {
-            In.RemovePrefix(1);
-        }
-        while (!In.IsEmpty() && (In.Last() == ' ' || In.Last() == '\t'))
-        {
-            In.RemoveSuffix(1);
-        }
-        return In;
     }
 
     bool IsIntegerPropertyType(EPropertyTypeFlags Type)

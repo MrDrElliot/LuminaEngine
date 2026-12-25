@@ -10,12 +10,9 @@ namespace Lumina
         // Every solver here fails the same way, so the report reads the same wherever it comes from.
         void ReportUnknownBone(FAnimationGraphCompiler& Compiler, CEdGraphNode* Node, const char* NodeName, const FName& Bone)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Unknown IK Bone";
-            NodeError.Description = FString(NodeName) + " references '" + Bone.ToString() +
-                "', which is not a bone on the graph's skeleton.";
-            NodeError.Node        = Node;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Unknown IK Bone",
+                FString(NodeName) + " references '" + Bone.ToString() +
+                    "', which is not a bone on the graph's skeleton.", Node });
         }
     }
 
@@ -64,12 +61,9 @@ namespace Lumina
 
             if (!bDescends)
             {
-                EdNodeGraph::FError NodeError;
-                NodeError.Name        = "Bad FABRIK Chain";
-                NodeError.Description = FString("'") + TipBone.ToString() + "' does not descend from '" +
-                    RootBone.ToString() + "', so there is no chain between them.";
-                NodeError.Node        = this;
-                Compiler.AddError(NodeError);
+                Compiler.AddError({ "Bad FABRIK Chain",
+                    FString("'") + TipBone.ToString() + "' does not descend from '" +
+                        RootBone.ToString() + "', so there is no chain between them.", this });
                 Compiler.SetPinRegister(PoseOutPin, SrcReg);
                 return;
             }
@@ -237,11 +231,7 @@ namespace Lumina
         if (Skeleton != nullptr &&
             (Skeleton->GetBone(CalfIdx).ParentIndex != ThighIdx || Skeleton->GetBone(FootIdx).ParentIndex != CalfIdx))
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Bad Leg Chain";
-            NodeError.Description = FString("Foot IK needs the leg parented as thigh to calf to foot on the skeleton.");
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Bad Leg Chain", FString("Foot IK needs the leg parented as thigh to calf to foot on the skeleton."), this });
             Compiler.SetPinRegister(PoseOutPin, SrcReg);
             return;
         }

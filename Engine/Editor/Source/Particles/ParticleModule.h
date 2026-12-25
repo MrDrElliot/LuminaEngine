@@ -60,7 +60,6 @@ namespace Lumina
         bool bEnabled = true;
 
         // Names become Slang identifiers and macro names, so anything else would inject arbitrary code.
-        static bool IsIdentifier(const FString& Name);
 
     protected:
 

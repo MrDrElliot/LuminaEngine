@@ -17,12 +17,6 @@ namespace Lumina
         constexpr float kMinimumSize  = 0.01f;
         constexpr int32 kMaxToolSegments = 32;
 
-        FVector3 TransformVector(const FMatrix4& M, const FVector3& V)
-        {
-            const FVector4 R = M * FVector4(V, 0.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         float ScreenDistance(ImVec2 A, ImVec2 B)
         {
             return std::sqrt((A.x - B.x) * (A.x - B.x) + (A.y - B.y) * (A.y - B.y));
@@ -351,7 +345,7 @@ namespace Lumina
 
                 FVector3 AxisLocal(0.0f);
                 AxisLocal[Axis] = Sign;
-                HandleAxis = Math::Normalize(TransformVector(Target.LocalToWorld, AxisLocal));
+                HandleAxis = Math::Normalize(Math::TransformVector(Target.LocalToWorld, AxisLocal));
                 HandleAnchor = TransformModelPoint(Target.LocalToWorld, Local);
 
                 FVector3 RayOrigin, RayDir;
@@ -381,7 +375,7 @@ namespace Lumina
         {
             FVector3 AxisUnit(0.0f);
             AxisUnit[Axis] = 1.0f;
-            const FVector3 AxisWorld = TransformVector(Target.LocalToWorld, AxisUnit);
+            const FVector3 AxisWorld = Math::TransformVector(Target.LocalToWorld, AxisUnit);
             const float AxisScale = Math::Max(Math::Length(AxisWorld), 1e-4f);
 
             SModelPrimitive Start = Model.Primitive;
@@ -552,7 +546,7 @@ namespace Lumina
             const FVector3 PointLocal = TransformModelPoint(WorldToLocal, PointA);
 
             // Normals go through the inverse transpose, which keeps the plane true under uneven scale.
-            const FVector3 NormalLocal = Math::Normalize(TransformVector(Math::Transpose(Target.LocalToWorld), NormalWorld));
+            const FVector3 NormalLocal = Math::Normalize(Math::TransformVector(Math::Transpose(Target.LocalToWorld), NormalWorld));
 
             SPolyMesh& Mesh = Target.Model->Mesh;
             Mesh = ToolBackup;
@@ -593,7 +587,7 @@ namespace Lumina
         {
             const FVector3 CenterLocal = PolyOps::SelectionCenter(ToolBackup, ToolSelection, ElementKind());
             const FVector3 Center = TransformModelPoint(Target.LocalToWorld, CenterLocal);
-            const float EntityScale = Math::Max(Math::Length(TransformVector(Target.LocalToWorld, FVector3(1.0f, 0.0f, 0.0f))), 1e-4f);
+            const float EntityScale = Math::Max(Math::Length(Math::TransformVector(Target.LocalToWorld, FVector3(1.0f, 0.0f, 0.0f))), 1e-4f);
             ToolPixelScale = View.WorldPerPixelAt(Center) / EntityScale;
 
             ToolScreenAxis = ImVec2(1.0f, -1.0f);

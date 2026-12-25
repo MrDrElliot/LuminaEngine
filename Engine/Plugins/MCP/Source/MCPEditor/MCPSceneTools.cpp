@@ -162,13 +162,13 @@ namespace Lumina::MCP
                 }
 
                 const FString Full = Script->GetClass()->GetName().ToString();
-                if (EqualsTextFold(FStringView(Full), Name))
+                if (EqualsIgnoreCase(FStringView(Full), Name))
                 {
                     return Script;
                 }
 
                 const int32 Dot = FStringView(Full).FindLastOf('.');
-                if (Dot != Constants::kIndexNone && EqualsTextFold(FStringView(Full).Mid(Dot + 1), Name))
+                if (Dot != Constants::kIndexNone && EqualsIgnoreCase(FStringView(Full).Mid(Dot + 1), Name))
                 {
                     return Script;
                 }

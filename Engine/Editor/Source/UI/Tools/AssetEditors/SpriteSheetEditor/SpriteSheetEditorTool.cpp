@@ -54,9 +54,9 @@ namespace Lumina
 
     void FSpriteSheetEditorTool::MarkEdited()
     {
-        if (Asset.IsValid() && Asset->GetPackage() != nullptr)
+        if (Asset.IsValid())
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
         PropertyTable.MarkDirty();
     }

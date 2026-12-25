@@ -26,6 +26,7 @@ namespace Lumina
     using Containers::CompareIgnoreCase;
     using Containers::CompareNatural;
     using Containers::EqualsIgnoreCase;
+    using Containers::StartsWithIgnoreCase;
     using Containers::EndsWithIgnoreCase;
     using Containers::MatchesWildcard;
 
@@ -56,6 +57,41 @@ namespace Lumina
         {
             const auto Conv = StringCast<ANSICHAR>(Str);
             return FString(Conv.Get(), Conv.Length());
+        }
+
+        inline void AppendUtf8(FString& Out, uint32 Codepoint)
+        {
+            if (Codepoint < 0x80)
+            {
+                Out.AppendChar(static_cast<char>(Codepoint));
+                return;
+            }
+            const int32 NumTrailing = Codepoint < 0x800 ? 1 : Codepoint < 0x10000 ? 2 : 3;
+            const uint32 LeadMark   = NumTrailing == 1 ? 0xC0 : NumTrailing == 2 ? 0xE0 : 0xF0;
+            Out.AppendChar(static_cast<char>(LeadMark | (Codepoint >> (6 * NumTrailing))));
+            for (int32 Index = NumTrailing - 1; Index >= 0; --Index)
+            {
+                Out.AppendChar(static_cast<char>(0x80 | ((Codepoint >> (6 * Index)) & 0x3F)));
+            }
+        }
+
+        constexpr bool IsIdentifierStart(char C) { return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || C == '_'; }
+        constexpr bool IsIdentifierChar(char C)  { return IsIdentifierStart(C) || (C >= '0' && C <= '9'); }
+
+        constexpr bool IsIdentifier(FStringView Text)
+        {
+            if (Text.IsEmpty() || !IsIdentifierStart(Text[0]))
+            {
+                return false;
+            }
+            for (char C : Text)
+            {
+                if (!IsIdentifierChar(C))
+                {
+                    return false;
+                }
+            }
+            return true;
         }
 
         inline FString FormatSize(size_t Bytes)

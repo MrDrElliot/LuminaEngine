@@ -1,10 +1,10 @@
 #include "RuntimePCH.h"
 #include "TerrainStore.h"
 #include "Containers/Algorithm.h"
+#include "Core/Compression/Compression.h"
 #include "Memory/Memcpy.h"
 #include "Core/Templates/NumericLimits.h"
 #include "TaskSystem/TaskSystem.h"
-#include "zstd.h"
 
 namespace Lumina
 {
@@ -70,19 +70,6 @@ namespace Lumina
                     Heights[Y * GTerrainTileEdge + X] = float(Value) * kInvMax;
                 }
             }
-        }
-
-        bool Compress(const void* Data, size_t Bytes, TVector<uint8>& Out)
-        {
-            Out.SetNum((int32)ZSTD_compressBound(Bytes));
-            const size_t Written = ZSTD_compress(Out.GetData(), (size_t)Out.Num(), Data, Bytes, kZstdLevel);
-            if (ZSTD_isError(Written))
-            {
-                Out.Reset();
-                return false;
-            }
-            Out.SetNum((int32)Written);
-            return true;
         }
 
         FVector2 Union(const FVector2& A, const FVector2& B)
@@ -173,8 +160,7 @@ namespace Lumina
         const FTileEntry& Entry = Entries[Node];
 
         uint16 Deltas[GTerrainTileSampleCount];
-        const size_t HeightBytes = ZSTD_decompress(Deltas, sizeof(Deltas), File.Data() + Entry.Offset, Entry.HeightBytes);
-        if (ZSTD_isError(HeightBytes) || HeightBytes != sizeof(Deltas))
+        if (!Compression::DecompressZstd({ File.Data() + Entry.Offset, Entry.HeightBytes }, { reinterpret_cast<uint8*>(Deltas), sizeof(Deltas) }))
         {
             LOG_ERROR("Terrain store {}: tile {} has corrupt heights.", DiskPath, Node);
             return nullptr;
@@ -186,21 +172,23 @@ namespace Lumina
         if (Entry.WeightBytes != 0)
         {
             Tile->Weights.SetNum(GTerrainTileSampleCount);
-            const size_t WeightBytes = ZSTD_decompress(Tile->Weights.GetData(), GTerrainTileSampleCount * sizeof(uint64),
-                                                       File.Data() + Entry.Offset + Entry.HeightBytes, Entry.WeightBytes);
-            if (!ZSTD_isError(WeightBytes) && WeightBytes == GTerrainTileSampleCount * sizeof(uint32))
+            // A tile painted with only the first four layers is stored as 32-bit words.
+            const TSpan64<const uint8> Frame(File.Data() + Entry.Offset + Entry.HeightBytes, Entry.WeightBytes);
+            const bool bNarrow = Compression::GetZstdDecompressedSize(Frame) == int64(GTerrainTileSampleCount * sizeof(uint32));
+            const int64 WeightBytes = GTerrainTileSampleCount * (bNarrow ? sizeof(uint32) : sizeof(uint64));
+            if (!Compression::DecompressZstd(Frame, { reinterpret_cast<uint8*>(Tile->Weights.GetData()), WeightBytes }))
             {
-                // A tile painted with only the first four layers is stored as 32-bit words, widened here from the back so none is overwritten unread.
+                LOG_ERROR("Terrain store {}: tile {} has corrupt weights.", DiskPath, Node);
+                Tile->Weights.Reset();
+            }
+            else if (bNarrow)
+            {
+                // Widened from the back, so none is overwritten unread.
                 const uint32* Narrow = reinterpret_cast<const uint32*>(Tile->Weights.GetData());
                 for (int32 i = GTerrainTileSampleCount - 1; i >= 0; --i)
                 {
                     Tile->Weights[i] = Narrow[i];
                 }
-            }
-            else if (ZSTD_isError(WeightBytes) || WeightBytes != GTerrainTileSampleCount * sizeof(uint64))
-            {
-                LOG_ERROR("Terrain store {}: tile {} has corrupt weights.", DiskPath, Node);
-                Tile->Weights.Reset();
             }
         }
         return Tile;
@@ -846,7 +834,7 @@ namespace Lumina
     {
         uint16 Deltas[GTerrainTileSampleCount];
         DeltaEncode(Tile.Heights.GetData(), Deltas);
-        Compress(Deltas, sizeof(Deltas), OutHeights);
+        Compression::CompressZstd({ reinterpret_cast<const uint8*>(Deltas), sizeof(Deltas) }, kZstdLevel, OutHeights);
         OutWeights.Reset();
         if (!Tile.Weights.IsEmpty() && !Algo::AllOf(Tile.Weights, [](uint64 Weight) { return Weight == 0u; }))
         {
@@ -857,11 +845,11 @@ namespace Lumina
                 {
                     Narrow[i] = uint32(Tile.Weights[i]);
                 }
-                Compress(Narrow, sizeof(Narrow), OutWeights);
+                Compression::CompressZstd({ reinterpret_cast<const uint8*>(Narrow), sizeof(Narrow) }, kZstdLevel, OutWeights);
             }
             else
             {
-                Compress(Tile.Weights.GetData(), Tile.Weights.Num() * sizeof(uint64), OutWeights);
+                Compression::CompressZstd({ reinterpret_cast<const uint8*>(Tile.Weights.GetData()), Tile.Weights.Num() * int64(sizeof(uint64)) }, kZstdLevel, OutWeights);
             }
         }
     }

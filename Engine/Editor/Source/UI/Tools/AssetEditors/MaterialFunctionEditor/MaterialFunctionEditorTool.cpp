@@ -200,7 +200,7 @@ namespace Lumina
             CompilationLog += "[" + Error.Name + "]: " + Error.Description + "\n";
         }
 
-        Fn->GetPackage()->MarkDirty();
+        Fn->MarkPackageDirty();
     }
 
     void FMaterialFunctionEditorTool::OnSave()

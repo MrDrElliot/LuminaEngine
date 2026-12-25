@@ -24,8 +24,7 @@ namespace Lumina
     {
     public:
         FPackageLog() = default;
-        FPackageLog(const FPackageLog&) = delete;
-        FPackageLog& operator=(const FPackageLog&) = delete;
+        LE_NO_COPYMOVE(FPackageLog);
 
         void Info(FStringView Message);
         void Warn(FStringView Message);

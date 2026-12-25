@@ -20,11 +20,8 @@ namespace Lumina
                 Result.AppendChar('.');
             }
 
-            for (char Ch : Extension)
-            {
-                Result.AppendChar((Ch >= 'A' && Ch <= 'Z') ? char(Ch - 'A' + 'a') : Ch);
-            }
-
+            Result += Extension;
+            Result.ToLower();
             return Result;
         }
 
@@ -224,26 +221,5 @@ namespace Lumina
         }
 
         return nullptr;
-    }
-
-    bool FEditorToolRegistry::HasAssetEditor(CClass* AssetClass) const
-    {
-        return AssetClass != nullptr && AssetEditors.Contains(AssetClass);
-    }
-
-    bool FEditorToolRegistry::HasFileEditor(FStringView Extension) const
-    {
-        return FileEditors.Contains(NormalizeExtension(Extension));
-    }
-
-    FName FEditorToolRegistry::GetAssetEditorOwner(CClass* AssetClass) const
-    {
-        if (AssetClass == nullptr)
-        {
-            return FName();
-        }
-
-        auto Itr = AssetEditors.Find(AssetClass);
-        return Itr != nullptr ? Itr->Owner : FName();
     }
 }

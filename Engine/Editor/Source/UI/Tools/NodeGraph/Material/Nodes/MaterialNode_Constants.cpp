@@ -4,6 +4,7 @@
 #include "Core/Math/Math.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -25,96 +26,25 @@ namespace Lumina
         switch (ValueType)
         {
         case EMaterialInputType::Float:
-            {
-                FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("X", ENodePinDirection::Output));
-                ValuePin->SetShouldDrawEditor(true);
-                ValuePin->SetHideDuringConnection(false);
-                ValuePin->SetPinName("X");
-                ValuePin->SetInputType(EMaterialInputType::Float);
-            }
+            MakeOut(this, "X", EMaterialInputType::Float);
             break;
         case EMaterialInputType::Float2:
-            {
-                FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("XY", ENodePinDirection::Output));
-                ValuePin->SetShouldDrawEditor(true);
-                ValuePin->SetHideDuringConnection(false);
-                ValuePin->SetPinName("XY");
-                ValuePin->SetComponentMask(EComponentMask::RG);
-                ValuePin->SetInputType(EMaterialInputType::Float2);
-
-                FMaterialOutput* R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("X", ENodePinDirection::Output));
-                R->SetPinColor(IM_COL32(255, 10, 10, 255));
-                R->SetHideDuringConnection(false);
-                R->SetPinName("X");
-                R->SetComponentMask(EComponentMask::R);
-
-                FMaterialOutput* G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("Y", ENodePinDirection::Output));
-                G->SetPinColor(IM_COL32(10, 255, 10, 255));
-                G->SetHideDuringConnection(false);
-                G->SetPinName("Y");
-                G->SetComponentMask(EComponentMask::G);
-            }
+            MakeOut(this, "XY", EMaterialInputType::Float2, EComponentMask::RG);
+            MakeChannelOut(this, "X", EComponentMask::R);
+            MakeChannelOut(this, "Y", EComponentMask::G);
             break;
         case EMaterialInputType::Float3:
-            {
-                FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("RGB", ENodePinDirection::Output));
-                ValuePin->SetShouldDrawEditor(true);
-                ValuePin->SetHideDuringConnection(false);
-                ValuePin->SetPinName("RGB");
-                ValuePin->SetComponentMask(EComponentMask::RGB);
-                ValuePin->SetInputType(EMaterialInputType::Float3);
-
-                FMaterialOutput* R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-                R->SetPinColor(IM_COL32(255, 10, 10, 255));
-                R->SetHideDuringConnection(false);
-                R->SetPinName("R");
-                R->SetComponentMask(EComponentMask::R);
-
-                FMaterialOutput* G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-                G->SetPinColor(IM_COL32(10, 255, 10, 255));
-                G->SetHideDuringConnection(false);
-                G->SetPinName("G");
-                G->SetComponentMask(EComponentMask::G);
-
-                FMaterialOutput* B = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-                B->SetPinColor(IM_COL32(10, 10, 255, 255));
-                B->SetHideDuringConnection(false);
-                B->SetPinName("B");
-                B->SetComponentMask(EComponentMask::B);
-            }
+            MakeOut(this, "RGB", EMaterialInputType::Float3, EComponentMask::RGB);
+            MakeChannelOut(this, "R", EComponentMask::R);
+            MakeChannelOut(this, "G", EComponentMask::G);
+            MakeChannelOut(this, "B", EComponentMask::B);
             break;
         case EMaterialInputType::Float4:
-            {
-                FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("RGBA", ENodePinDirection::Output));
-                ValuePin->SetShouldDrawEditor(true);
-                ValuePin->SetHideDuringConnection(false);
-                ValuePin->SetPinName("RGBA");
-                ValuePin->SetComponentMask(EComponentMask::RGBA);
-                ValuePin->SetInputType(EMaterialInputType::Float4);
-
-                FMaterialOutput* R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-                R->SetPinColor(IM_COL32(255, 10, 10, 255));
-                R->SetHideDuringConnection(false);
-                R->SetPinName("R");
-                R->SetComponentMask(EComponentMask::R);
-
-                FMaterialOutput* G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-                G->SetPinColor(IM_COL32(10, 255, 10, 255));
-                G->SetHideDuringConnection(false);
-                G->SetPinName("G");
-                G->SetComponentMask(EComponentMask::G);
-
-                FMaterialOutput* B = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-                B->SetPinColor(IM_COL32(10, 10, 255, 255));
-                B->SetHideDuringConnection(false);
-                B->SetPinName("B");
-                B->SetComponentMask(EComponentMask::B);
-
-                FMaterialOutput* A = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("A", ENodePinDirection::Output));
-                A->SetHideDuringConnection(false);
-                A->SetPinName("A");
-                A->SetComponentMask(EComponentMask::A);
-            }
+            MakeOut(this, "RGBA", EMaterialInputType::Float4, EComponentMask::RGBA);
+            MakeChannelOut(this, "R", EComponentMask::R);
+            MakeChannelOut(this, "G", EComponentMask::G);
+            MakeChannelOut(this, "B", EComponentMask::B);
+            MakeChannelOut(this, "A", EComponentMask::A);
             break;
 
         // A constant node is only ever built for the numeric types; texture constants do not exist.

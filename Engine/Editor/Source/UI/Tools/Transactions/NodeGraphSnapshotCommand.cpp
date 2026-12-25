@@ -128,10 +128,7 @@ namespace Lumina
     {
         if (const CEdNodeGraph* Target = Graph.Get())
         {
-            if (CPackage* Package = Target->GetPackage())
-            {
-                Package->MarkDirty();
-            }
+            Target->MarkPackageDirty();
         }
     }
 

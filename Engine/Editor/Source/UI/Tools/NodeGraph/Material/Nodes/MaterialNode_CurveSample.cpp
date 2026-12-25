@@ -3,6 +3,7 @@
 #include "Core/Math/Math.h"
 #include "Core/Object/Cast.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -14,10 +15,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        Time = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Time", ENodePinDirection::Input));
-        Time->SetPinName("Time");
-        Time->SetInputType(EMaterialInputType::Float);
-        Time->SetHideDuringConnection(false);
+        Time = MakeIn(this, "Time");
     }
 
     void CMaterialExpression_CurveSample::SetNodeValue(void* Value)

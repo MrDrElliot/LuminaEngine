@@ -86,10 +86,7 @@ namespace Lumina
             return;
         }
 
-        if (CPackage* Package = Asset->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Asset->MarkPackageDirty();
 
         // Meshes and materials are interned into the resolve cache by pointer, so an in-place edit needs the epoch bumped to show.
         if (Asset->IsA<CMesh>() || Asset->IsA<CMaterialInterface>())
@@ -248,10 +245,7 @@ namespace Lumina
         ExtensionsTable.SetFinishEditCallback([this](const FPropertyChangedEvent&) { GetTransactionManager().CommitTransaction(); });
         ExtensionsTable.SetPostEditCallback([this](const FPropertyChangedEvent&)
         {
-            if (CPackage* Package = static_cast<CObject*>(ExtensionsTable.GetObject())->GetPackage())
-            {
-                Package->MarkDirty();
-            }
+            static_cast<CObject*>(ExtensionsTable.GetObject())->MarkPackageDirty();
         });
     }
 

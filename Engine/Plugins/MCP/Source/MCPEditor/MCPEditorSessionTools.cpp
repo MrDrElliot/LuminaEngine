@@ -90,7 +90,7 @@ namespace Lumina::MCP
             for (uint8 Index = 0; Index <= static_cast<uint8>(ELogLevel::Critical); ++Index)
             {
                 const ELogLevel Level = static_cast<ELogLevel>(Index);
-                if (EqualsTextFold(FStringView(EditorLogLevelName(Level)), FStringView(Text)))
+                if (EqualsIgnoreCase(FStringView(EditorLogLevelName(Level)), FStringView(Text)))
                 {
                     OutLevel = Level;
                     return true;

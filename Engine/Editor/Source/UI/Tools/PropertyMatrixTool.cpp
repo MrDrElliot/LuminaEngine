@@ -688,10 +688,7 @@ namespace Lumina
         for (CObject* Target : Targets)
         {
             Target->PostPropertyChange(Property);
-            if (CPackage* Package = Target->GetPackage())
-            {
-                Package->MarkDirty();
-            }
+            Target->MarkPackageDirty();
         }
 
         RecookAfterEdit(Targets, Property);

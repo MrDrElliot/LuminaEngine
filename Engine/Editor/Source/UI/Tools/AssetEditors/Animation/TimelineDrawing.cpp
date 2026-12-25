@@ -6,6 +6,7 @@
 
 #include "Containers/Algorithm.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 namespace Lumina::Timeline
 {
@@ -48,11 +49,6 @@ namespace Lumina::Timeline
     {
         constexpr int32 Count = IM_ARRAYSIZE(Palette);
         return Palette[((Index % Count) + Count) % Count];
-    }
-
-    ImU32 ToU32(const FVector4& Color)
-    {
-        return ImGui::ColorConvertFloat4ToU32(ImVec4(Color.x, Color.y, Color.z, Color.w));
     }
 
     ImU32 WithAlpha(const FVector4& Color, float Alpha)
@@ -160,13 +156,13 @@ namespace Lumina::Timeline
     {
         const float FontSize = ImGui::GetFontSize();
         DrawList->AddRectFilled(Min, Max, bSelected ? HeaderSelectedColor : (bHovered ? HeaderHoverColor : HeaderColor));
-        DrawList->AddRectFilled(ImVec2(Min.x, Min.y + 1.0f), ImVec2(Min.x + 4.0f, Max.y - 1.0f), ToU32(Color));
+        DrawList->AddRectFilled(ImVec2(Min.x, Min.y + 1.0f), ImVec2(Min.x + 4.0f, Max.y - 1.0f), EditorColors::U32(Color));
 
         const float TextY = Min.y + (Max.y - Min.y - FontSize) * 0.5f;
         float TextX = Min.x + 14.0f;
         if (Icon != nullptr)
         {
-            DrawList->AddText(ImVec2(TextX, TextY), ToU32(Color), Icon);
+            DrawList->AddText(ImVec2(TextX, TextY), EditorColors::U32(Color), Icon);
             TextX += ImGui::CalcTextSize(Icon).x + 6.0f;
         }
 
@@ -274,7 +270,7 @@ namespace Lumina::Timeline
 
         const float R = (bSelected || bHovered) ? Geometry.Radius + 1.0f : Geometry.Radius;
         const ImVec2 P0(X, CY - R), P1(X + R, CY), P2(X, CY + R), P3(X - R, CY);
-        DrawList->AddQuadFilled(P0, P1, P2, P3, ToU32(C));
+        DrawList->AddQuadFilled(P0, P1, P2, P3, EditorColors::U32(C));
         DrawList->AddQuad(P0, P1, P2, P3, bSelected ? IM_COL32(255, 255, 255, 255) : IM_COL32(0, 0, 0, 170), bSelected ? 2.0f : 1.2f);
         if (Flash > 0.0f)
         {

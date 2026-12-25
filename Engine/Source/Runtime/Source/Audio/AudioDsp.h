@@ -77,30 +77,6 @@ namespace Lumina::AudioDsp
 		}
 	};
 
-	// First order section y = B0 x + B1 x[-1] - A1 y[-1], the shape of a head shadow or a tilt shelf.
-	struct FOnePoleZero
-	{
-		float B0 = 1.0f;
-		float B1 = 0.0f;
-		float A1 = 0.0f;
-		float X1 = 0.0f;
-		float Y1 = 0.0f;
-
-		FORCEINLINE float Process(float In)
-		{
-			const float Out = B0 * In + B1 * X1 - A1 * Y1;
-			X1 = In;
-			Y1 = Out;
-			return Out;
-		}
-
-		void Reset()
-		{
-			X1 = 0.0f;
-			Y1 = 0.0f;
-		}
-	};
-
 	// Four point Hermite read between Ring[Index - 1] and Ring[Index + 2], with the ring length a power of two.
 	FORCEINLINE float HermiteRead(const float* Ring, uint32 Mask, int64 Index, float Fraction)
 	{

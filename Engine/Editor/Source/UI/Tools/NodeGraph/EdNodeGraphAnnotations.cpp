@@ -83,33 +83,6 @@ namespace Lumina
                 ParagraphStart = ParagraphEnd + 1;
             }
         }
-
-        // Cuts a line that does not fit at a whole character and ends it with an ellipsis.
-        void AddTextEllipsized(ImDrawList* DrawList, ImFont* Font, float FontSize, ImVec2 Position, ImU32 Color, const FString& Text, float MaxWidth)
-        {
-            const char* Begin = *Text;
-            const char* End   = Begin + Text.Len();
-            if (Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Begin, End).x <= MaxWidth)
-            {
-                DrawList->AddText(Font, FontSize, Position, Color, Begin, End);
-                return;
-            }
-
-            constexpr const char* Ellipsis = "...";
-            const float EllipsisWidth = Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Ellipsis).x;
-            while (End > Begin && Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Begin, End).x + EllipsisWidth > MaxWidth)
-            {
-                do
-                {
-                    --End;
-                }
-                while (End > Begin && (*End & 0xC0) == 0x80);
-            }
-
-            FString Shown(Begin, IntCastChecked<int32>(End - Begin));
-            Shown += Ellipsis;
-            DrawList->AddText(Font, FontSize, Position, Color, *Shown, *Shown + Shown.Len());
-        }
     }
 
     namespace
@@ -338,7 +311,8 @@ namespace Lumina
             const ImVec2 IconPos(Min.x + kCommentPadding, TextY);
             DrawList->AddText(ImGui::GetFont(), FontSize, IconPos, ScaleCommentAlpha(TitleColor, 0.85f), LE_ICON_COMMENT_TEXT_OUTLINE);
             const float TitleX = IconPos.x + ImGui::CalcTextSize(LE_ICON_COMMENT_TEXT_OUTLINE).x + 8.0f;
-            AddTextEllipsized(DrawList, ImGui::GetFont(), FontSize, ImVec2(TitleX, TextY), TitleColor, Comment->Title, Max.x - kCommentPadding - TitleX);
+            const FString Title = ImGuiX::FitText(ImGui::GetFont(), FontSize, Comment->Title, Max.x - kCommentPadding - TitleX);
+            DrawList->AddText(ImGui::GetFont(), FontSize, ImVec2(TitleX, TextY), TitleColor, *Title);
             PopFont();
 
             if (!DescriptionLines.IsEmpty())

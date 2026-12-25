@@ -225,7 +225,7 @@ namespace Lumina
             // The setter, never the property, since it rejects a cycle and re-registers with the new parent.
             if (Instance->SetParentMaterial(NewParent))
             {
-                Asset->GetPackage()->MarkDirty();
+                Asset->MarkPackageDirty();
             }
             else
             {
@@ -380,7 +380,7 @@ namespace Lumina
                     case EMaterialParameterType::Texture: Instance->SetTextureValue(Param.ParameterName, Edited.Texture.Get()); break;
                     }
                 }
-                Asset->GetPackage()->MarkDirty();
+                Asset->MarkPackageDirty();
             };
 
             ImGui::PushStyleVar(ImGuiStyleVar_CellPadding, ImVec2(4, 8));
@@ -437,7 +437,7 @@ namespace Lumina
                     {
                         Instance->RemoveStaticSwitchOverride(Switch.ParameterName);
                     }
-                    Asset->GetPackage()->MarkDirty();
+                    Asset->MarkPackageDirty();
                 }
 
                 ImGui::TableNextColumn();
@@ -459,7 +459,7 @@ namespace Lumina
                 if (ImGui::Checkbox("##Value", &bValue) && bOverridden)
                 {
                     Instance->SetStaticSwitchValue(Switch.ParameterName, bValue);
-                    Asset->GetPackage()->MarkDirty();
+                    Asset->MarkPackageDirty();
                 }
 
                 ImGui::EndDisabled();

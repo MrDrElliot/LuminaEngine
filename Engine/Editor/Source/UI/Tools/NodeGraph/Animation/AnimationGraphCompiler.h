@@ -80,9 +80,6 @@ namespace Lumina
         uint16 AllocDeadBlendNode()    { return NextDeadBlendNode++; }
         uint16 AllocSpringChainNode()  { return NextSpringChainNode++; }
 
-        uint16 GetInertializerNodeCount() const { return NextInertializerNode; }
-        uint16 GetDeadBlendNodeCount() const { return NextDeadBlendNode; }
-
         // Only clocks may be wound back while inactive; zeroing a nested machine's bookkeeping thrashes it.
         uint16 AllocClockSlot()
         {
@@ -136,8 +133,6 @@ namespace Lumina
         }
 
         bool TryGetCachedPose(const FName& Name, uint16& OutRegister);
-
-        const THashMap<FName, uint16>& GetCachedPoses() const { return CachedPoses; }
 
         uint16 EmitSavePoseSnapshot(uint16 SrcPoseReg, uint16 RequestReg, uint16 SnapshotIndex);
         uint16 EmitLoadPoseSnapshot(uint16 SnapshotIndex);
@@ -276,7 +271,6 @@ namespace Lumina
 
         // Tool sets the parameter struct before compiling so nodes can verify the names they reference.
         void SetDataStruct(CStruct* InStruct) { DataStruct = InStruct; }
-        CStruct* GetDataStruct() const { return DataStruct; }
 
         // The asset being compiled, whose inputs and parameter struct parameter paths resolve against.
         void SetGraph(const CAnimationGraph* InGraph) { Graph = InGraph; }

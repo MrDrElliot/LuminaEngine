@@ -76,11 +76,6 @@ namespace Lumina
                 return ImGui::GetFont()->CalcTextSizeA(SmallFontSize(), FLT_MAX, 0.0f, Text);
             }
 
-            ImU32 ToColor(const FVector4& Color, float Alpha = 1.0f)
-            {
-                return ImGui::ColorConvertFloat4ToU32(ImVec4(Color.x, Color.y, Color.z, Color.w * Alpha));
-            }
-
             // Reserves Size at the cursor as one item and returns its top-left corner.
             ImVec2 ReserveBox(ImVec2 Size)
             {
@@ -180,12 +175,12 @@ namespace Lumina
 
             for (const FAnimationNotifyState& State : Clip->GetNotifyStates())
             {
-                DrawList->AddRectFilled(ImVec2(TimeToX(State.StartTime), TrackMax.y - 3.0f), ImVec2(TimeToX(State.EndTime), TrackMax.y), ToColor(State.Color, 0.85f));
+                DrawList->AddRectFilled(ImVec2(TimeToX(State.StartTime), TrackMax.y - 3.0f), ImVec2(TimeToX(State.EndTime), TrackMax.y), EditorColors::U32(State.Color, 0.85f));
             }
             for (const FAnimationNotify& Notify : Clip->GetNotifies())
             {
                 const float X = TimeToX(Notify.Time);
-                DrawList->AddLine(ImVec2(X, TrackMin.y), ImVec2(X, TrackMax.y), ToColor(Notify.Color), 2.0f);
+                DrawList->AddLine(ImVec2(X, TrackMin.y), ImVec2(X, TrackMax.y), EditorColors::U32(Notify.Color), 2.0f);
             }
 
             const ImVec2 CurveMin(Min.x, TrackMax.y + 4.0f);
@@ -208,7 +203,7 @@ namespace Lumina
                         const float T = (Curve.Curve.Evaluate(At) - Low) / Span;
                         Points[Sample] = ImVec2(TimeToX(At), CurveMin.y + CurveHeight - 3.0f - T * (CurveHeight - 6.0f));
                     }
-                    const ImU32 Color = ToColor(Curve.Color);
+                    const ImU32 Color = EditorColors::U32(Curve.Color);
                     DrawList->AddPolyline(Points, kCurveSamples, Color, 1.5f, ImDrawFlags_None);
 
                     const char* Name = *Curve.Name;

@@ -53,6 +53,9 @@ namespace Lumina
 
         FFixedString GetNodeCategory() const override { return "Math"; }
 
+        void BuildUnaryPins();
+        void BuildBinaryPins(const char* NameA = "X", const char* NameB = "Y");
+
         FMaterialInput* A = nullptr;
         FMaterialInput* B = nullptr;
 

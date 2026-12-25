@@ -73,28 +73,13 @@ namespace Lumina::SceneOps
 
 namespace Lumina::SceneOps
 {
-    namespace
-    {
-        // -1 when the value sits in a separate heap block rather than inside the component itself.
-        int64 ValueOffsetInOuter(const void* ValuePtr, const void* OuterInstance, const CStruct* OuterType)
-        {
-            if (ValuePtr == nullptr || OuterInstance == nullptr || OuterType == nullptr)
-            {
-                return -1;
-            }
-
-            const int64 Offset = static_cast<const uint8*>(ValuePtr) - static_cast<const uint8*>(OuterInstance);
-            return (Offset >= 0 && Offset < (int64)OuterType->GetSize()) ? Offset : -1;
-        }
-    }
-
     FPropertyEditScope::FPropertyEditScope(ECS::FRegistry& InRegistry, ECS::FEntity InEntity, CStruct* OuterType,
         void* InOuterInstance, FProperty* Property, const void* ValuePtr)
         : Registry(&InRegistry)
         , Entity(InEntity)
         , OuterInstance(InOuterInstance)
         , Event{OuterType, Property, Property != nullptr ? Property->Name : FName(), true,
-            ValueOffsetInOuter(ValuePtr, InOuterInstance, OuterType)}
+            OuterType != nullptr ? OuterType->OffsetWithin(InOuterInstance, ValuePtr) : -1}
     {
         FStructOps* Ops = OuterType != nullptr ? OuterType->GetStructOps() : nullptr;
 

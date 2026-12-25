@@ -470,11 +470,7 @@ namespace Lumina
 
         if (CyclicNode != nullptr)
         {
-            EdNodeGraph::FError Error;
-            Error.Name          = "Cyclic";
-            Error.Description   = "Cycle detected in material node graph! Graph must be acyclic!";
-            Error.Node          = CyclicNode;
-            Compiler.AddError(Error);
+            Compiler.AddError({ "Cyclic", "Cycle detected in material node graph! Graph must be acyclic!", CyclicNode });
 
             ApplyDiagnosticsToNodes(Compiler);
             return;
@@ -628,10 +624,7 @@ namespace Lumina
         CEdGraphNode*    Node   = Source != nullptr ? Source->GetOwningNode() : nullptr;
         if (Node == nullptr || Node->IsA<CMaterialOutputNode>())
         {
-            EdNodeGraph::FError Error;
-            Error.Name        = "Preview";
-            Error.Description = "That pin has no value to show.";
-            Compiler.AddError(Error);
+            Compiler.AddError({ "Preview", "That pin has no value to show." });
             return;
         }
 
@@ -1166,10 +1159,7 @@ namespace Lumina
         PlaceNodeAtScreen(Node, ScreenPos);
         ValidateGraph();
 
-        if (CPackage* Package = GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        MarkPackageDirty();
 
         return Node;
     }

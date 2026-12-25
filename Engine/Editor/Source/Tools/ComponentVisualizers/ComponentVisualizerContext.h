@@ -178,7 +178,6 @@ namespace Lumina
         bool bInputEnabled = false;
 
         NODISCARD ECS::FEntity GetEntity() const { return Entity; }
-        NODISCARD CStruct* GetComponentType() const { return ComponentType; }
         NODISCARD ECS::FRegistry& GetRegistry() const { return *Registry; }
 
         template<typename T>
@@ -191,7 +190,6 @@ namespace Lumina
         NODISCARD bool Has() const { return Registry->HasAll<T>(Entity); }
 
         void Line(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness = 1.5f);
-        void DashedLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness = 1.5f, float DashPixels = 6.0f);
         void Circle(const FVector3& Center, float PixelRadius, const FVector4& Color, bool bFilled = true, float Thickness = 1.5f);
         void Polygon(const FVector3* Corners, int32 Count, const FVector4& Fill, const FVector4& Outline, float OutlineThickness = 1.5f);
         void Quad(const FVector3& A, const FVector3& B, const FVector3& C, const FVector3& D, const FVector4& Fill, const FVector4& Outline, float OutlineThickness = 1.5f);

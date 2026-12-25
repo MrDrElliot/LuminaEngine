@@ -16,11 +16,7 @@ namespace Lumina
 
         if (CurveSlot == Constants::kIndexNone)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Curve Name";
-            NodeError.Description = "Get Curve node has no curve name assigned; it will read 0.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Curve Name", "Get Curve node has no curve name assigned; it will read 0.", this });
 
             Compiler.SetPinRegister(ValuePin, Compiler.EmitLoadConst(0.0f));
             return;
@@ -46,11 +42,7 @@ namespace Lumina
 
         if (CurveSlot == Constants::kIndexNone)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Curve Name";
-            NodeError.Description = "Set Curve node has no curve name assigned; the pose passes through unchanged.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Curve Name", "Set Curve node has no curve name assigned; the pose passes through unchanged.", this });
 
             Compiler.SetPinRegister(ResultPin, PoseReg);
             return;

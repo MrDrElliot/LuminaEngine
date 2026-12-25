@@ -248,4 +248,14 @@ namespace LuminaStringViewTests
         // Longer than any integer type, where parsing the digits would overflow.
         EXPECT_LT(Lumina::CompareNatural(FView("a99999999999999999999998"), FView("a99999999999999999999999")), 0);
     }
+
+    TEST(StringUtils, AppendUtf8WritesOneToFourBytes)
+    {
+        FStr Out;
+        for (const Lumina::uint32 Codepoint : { 0x41u, 0xE9u, 0x20ACu, 0x1F600u })
+        {
+            Lumina::StringUtils::AppendUtf8(Out, Codepoint);
+        }
+        EXPECT_STREQ(*Out, "\x41\xC3\xA9\xE2\x82\xAC\xF0\x9F\x98\x80");
+    }
 }

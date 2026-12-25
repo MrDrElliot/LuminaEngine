@@ -265,11 +265,6 @@ namespace Lumina::Reflection
 
     namespace
     {
-        bool IsIdentifierChar(char C)
-        {
-            return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9') || C == '_';
-        }
-
         // Splits "Name=Value" when Name is one of the members, ignoring case so X reaches the vector's x.
 
         FProperty* FindNamedMember(TSpan<FProperty* const> Members, FStringView& InOutEntry)
@@ -283,7 +278,7 @@ namespace Lumina::Reflection
             const FStringView Name = Trim(InOutEntry.Mid(0, Equals));
             for (char C : Name)
             {
-                if (!IsIdentifierChar(C))
+                if (!StringUtils::IsIdentifierChar(C))
                 {
                     return nullptr;
                 }

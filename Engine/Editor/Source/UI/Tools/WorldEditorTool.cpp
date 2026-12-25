@@ -3150,17 +3150,6 @@ namespace Lumina
         return World != nullptr && World->GetWorldType() == EWorldType::Editor;
     }
 
-    namespace WorldEditorToolInternal
-    {
-        FORCEINLINE void SetTreeNodeSelected(FTreeListView& Tree, FTreeNodeID Node, bool bSelected)
-        {
-            if (Node.IsValid() && Tree.IsValid(Node))
-            {
-                Tree.Get<FTreeNodeState>(Node).bSelected = bSelected;
-            }
-        }
-    }
-
     void FWorldEditorTool::GetDefaultCameraPose(FVector3& OutLocation, FVector3& OutTarget) const
     {
         const DefaultScene::FCameraPose Pose = DefaultScene::GetWelcomeCameraPose();

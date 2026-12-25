@@ -3,20 +3,14 @@
 #include "Core/Object/Cast.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
-    static FMaterialInput* MakeInput(CMaterialExpression* Self, const char* Name)
-    {
-        FMaterialInput* Pin = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>(Name, ENodePinDirection::Input));
-        Pin->SetPinName(Name);
-        return Pin;
-    }
-
     void CMaterialExpression_Luminance::BuildNode()
     {
         Super::BuildNode();
-        Color = MakeInput(this, "Color");
+        Color = MakeIn(this, "Color");
         Output->SetInputType(EMaterialInputType::Float);
     }
     void CMaterialExpression_Luminance::GenerateDefinition(FMaterialCompiler& C) { C.Luminance(Color); }
@@ -24,8 +18,8 @@ namespace Lumina
     void CMaterialExpression_Desaturate::BuildNode()
     {
         Super::BuildNode();
-        Color  = MakeInput(this, "Color");
-        Amount = MakeInput(this, "Amount");
+        Color  = MakeIn(this, "Color");
+        Amount = MakeIn(this, "Amount");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_Desaturate::GenerateDefinition(FMaterialCompiler& C) { C.Desaturate(Color, Amount); }
@@ -33,7 +27,7 @@ namespace Lumina
     void CMaterialExpression_RGBToHSV::BuildNode()
     {
         Super::BuildNode();
-        RGB = MakeInput(this, "RGB");
+        RGB = MakeIn(this, "RGB");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_RGBToHSV::GenerateDefinition(FMaterialCompiler& C) { C.RGBToHSV(RGB); }
@@ -41,7 +35,7 @@ namespace Lumina
     void CMaterialExpression_HSVToRGB::BuildNode()
     {
         Super::BuildNode();
-        HSV = MakeInput(this, "HSV");
+        HSV = MakeIn(this, "HSV");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_HSVToRGB::GenerateDefinition(FMaterialCompiler& C) { C.HSVToRGB(HSV); }
@@ -49,41 +43,41 @@ namespace Lumina
     void CMaterialExpression_Posterize::BuildNode()
     {
         Super::BuildNode();
-        Color = MakeInput(this, "Color");
-        Steps = MakeInput(this, "Steps");
+        Color = MakeIn(this, "Color");
+        Steps = MakeIn(this, "Steps");
     }
     void CMaterialExpression_Posterize::GenerateDefinition(FMaterialCompiler& C) { C.Posterize(Color, Steps); }
 
     void CMaterialExpression_GammaCorrection::BuildNode()
     {
         Super::BuildNode();
-        Color = MakeInput(this, "Color");
-        Gamma = MakeInput(this, "Gamma");
+        Color = MakeIn(this, "Color");
+        Gamma = MakeIn(this, "Gamma");
     }
     void CMaterialExpression_GammaCorrection::GenerateDefinition(FMaterialCompiler& C) { C.GammaCorrection(Color, Gamma); }
 
     void CMaterialExpression_Contrast::BuildNode()
     {
         Super::BuildNode();
-        Color  = MakeInput(this, "Color");
-        Amount = MakeInput(this, "Amount");
+        Color  = MakeIn(this, "Color");
+        Amount = MakeIn(this, "Amount");
     }
     void CMaterialExpression_Contrast::GenerateDefinition(FMaterialCompiler& C) { C.Contrast(Color, Amount); }
 
     void CMaterialExpression_Brightness::BuildNode()
     {
         Super::BuildNode();
-        Color  = MakeInput(this, "Color");
-        Amount = MakeInput(this, "Amount");
+        Color  = MakeIn(this, "Color");
+        Amount = MakeIn(this, "Amount");
     }
     void CMaterialExpression_Brightness::GenerateDefinition(FMaterialCompiler& C) { C.Brightness(Color, Amount); }
 
     void CMaterialExpression_Tint::BuildNode()
     {
         Super::BuildNode();
-        Color     = MakeInput(this, "Color");
-        TintColor = MakeInput(this, "Tint");
-        Amount    = MakeInput(this, "Amount");
+        Color     = MakeIn(this, "Color");
+        TintColor = MakeIn(this, "Tint");
+        Amount    = MakeIn(this, "Amount");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_Tint::GenerateDefinition(FMaterialCompiler& C) { C.Tint(Color, TintColor, Amount); }
@@ -91,7 +85,7 @@ namespace Lumina
     void CMaterialExpression_LinearToSRGB::BuildNode()
     {
         Super::BuildNode();
-        Color = MakeInput(this, "Color");
+        Color = MakeIn(this, "Color");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_LinearToSRGB::GenerateDefinition(FMaterialCompiler& C) { C.LinearToSRGB(Color); }
@@ -99,7 +93,7 @@ namespace Lumina
     void CMaterialExpression_SRGBToLinear::BuildNode()
     {
         Super::BuildNode();
-        Color = MakeInput(this, "Color");
+        Color = MakeIn(this, "Color");
         Output->SetInputType(EMaterialInputType::Float3);
     }
     void CMaterialExpression_SRGBToLinear::GenerateDefinition(FMaterialCompiler& C) { C.SRGBToLinear(Color); }

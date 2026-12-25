@@ -21,12 +21,6 @@ namespace Lumina::Anim
             return FVector3(Column.x, Column.y, Column.z);
         }
 
-        FVector3 TransformPoint(const FMatrix4& M, const FVector3& P)
-        {
-            const FVector4 R = M * FVector4(P, 1.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         bool IsAtOrBelow(const FSkeletonResource& Skeleton, int32 Bone, int32 Ancestor)
         {
             for (int32 Walk = Bone; Walk >= 0; Walk = Skeleton.Bones[Walk].ParentIndex)
@@ -233,8 +227,8 @@ namespace Lumina::Anim
             FBoneSpringDelta& Delta = Scratch[Index];
 
             const FMatrix4& Skin = SkinningMatrices[Sim.Bone];
-            FVector3 Head = TransformPoint(Skin, Sim.BindHead);
-            FVector3 Tip  = TransformPoint(Skin, Sim.BindTip);
+            FVector3 Head = Math::TransformPoint(Skin, Sim.BindHead);
+            FVector3 Tip  = Math::TransformPoint(Skin, Sim.BindTip);
 
             // A swinging parent carries this bone along before it swings on its own.
             const FBoneSpringDelta* Parent = Sim.ParentSim >= 0 && Scratch[Sim.ParentSim].bMoves ? &Scratch[Sim.ParentSim] : nullptr;

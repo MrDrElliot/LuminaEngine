@@ -6,6 +6,7 @@
 
 #include "Containers/BitSet.h"
 #include "Containers/Deque.h"
+#include "Containers/DisjointSet.h"
 #include "Containers/List.h"
 #include "Containers/Queue.h"
 #include "Containers/StaticArray.h"
@@ -542,5 +543,17 @@ namespace LuminaSequenceTests
 
         Bits.Set(63);
         EXPECT_EQ(Bits.FindFirst(), 63u);
+    }
+
+    TEST(DisjointSet, JoinedMembersAnswerWithTheLowest)
+    {
+        Lumina::FDisjointSet Sets(6);
+        Sets.Join(5, 3);
+        Sets.Join(3, 1);
+        Sets.Join(4, 4);
+        EXPECT_EQ(Sets.Find(5), 1);
+        EXPECT_EQ(Sets.Find(3), 1);
+        EXPECT_EQ(Sets.Find(4), 4);
+        EXPECT_EQ(Sets.Find(0), 0);
     }
 }

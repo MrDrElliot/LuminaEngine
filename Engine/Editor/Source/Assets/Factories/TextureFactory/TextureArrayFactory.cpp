@@ -190,10 +190,7 @@ namespace Lumina
         // Creates the Tex2DArray and uploads every layer; the resource currently has no GPU image.
         Array->PostLoad();
 
-        if (CPackage* Package = Array->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Array->MarkPackageDirty();
 
         // This took a NEW bindless slot, so every material holding the old ResourceID now samples a stale one.
         AssetEvents::BroadcastAssetDataChanged(Array);

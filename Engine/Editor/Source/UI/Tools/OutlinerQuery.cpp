@@ -26,11 +26,6 @@ namespace Lumina
             const bool bPrefixed = Name.Len() > 1 && Name[0] == 'S' && Name[1] >= 'A' && Name[1] <= 'Z';
             return bPrefixed ? Name.Mid(1) : Name;
         }
-
-        bool StartsWithIgnoreCase(FStringView Text, FStringView Prefix)
-        {
-            return Text.Len() >= Prefix.Len() && EqualsIgnoreCase(Text.Mid(0, Prefix.Len()), Prefix);
-        }
     }
 
     FOutlinerQuery::FOutlinerQuery(FStringView Text, const TVector<FName>& RequiredComponents)
@@ -75,7 +70,7 @@ namespace Lumina
                 Word = Word.Mid(Term.bExcluded ? 1 : 0);
                 for (const FPrefix& Prefix : Prefixes)
                 {
-                    if (OutlinerQueryInternal::StartsWithIgnoreCase(Word, Prefix.Text))
+                    if (StartsWithIgnoreCase(Word, Prefix.Text))
                     {
                         Term.Kind = Prefix.Kind;
                         Word = Word.Mid(Prefix.Text.Len());
@@ -147,7 +142,7 @@ namespace Lumina
             for (const FState& State : States)
             {
                 const ECS::FSparseSet* Storage = Registry.FindStorage(State.Component);
-                if (Storage != nullptr && OutlinerQueryInternal::StartsWithIgnoreCase(State.Name, Value))
+                if (Storage != nullptr && StartsWithIgnoreCase(State.Name, Value))
                 {
                     Storages.Add(Storage);
                 }

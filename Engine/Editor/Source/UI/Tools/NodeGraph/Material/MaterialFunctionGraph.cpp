@@ -35,11 +35,7 @@ namespace Lumina
 
         if (CyclicNode != nullptr)
         {
-            EdNodeGraph::FError Error;
-            Error.Name        = "Cyclic";
-            Error.Description  = "Cycle detected in material function graph! Graph must be acyclic!";
-            Error.Node        = CyclicNode;
-            Compiler.AddError(Error);
+            Compiler.AddError({ "Cyclic", "Cycle detected in material function graph! Graph must be acyclic!", CyclicNode });
             ApplyDiagnosticsToNodes(Compiler);
             return;
         }

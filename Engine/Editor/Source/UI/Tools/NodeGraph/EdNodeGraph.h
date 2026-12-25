@@ -91,13 +91,6 @@ namespace Lumina
         
     public:
 
-        struct FNodeFactory
-        {
-            FString Name;
-            FString Tooltip;
-            TFunction<CEdGraphNode*()> CreationCallback;
-        };
-
         
         CEdNodeGraph();
         ~CEdNodeGraph() override;

@@ -134,35 +134,6 @@ namespace Lumina
                 return Entry.bManaged ? FString(LE_ICON_LANGUAGE_CSHARP " ") + Name : Name;
             }
 
-            // Measured with the font and size it will be drawn at, so boxes stay clean at any zoom.
-            FString FitText(ImFont* Font, float FontSize, const char* Text, float MaxWidth)
-            {
-                if (Text == nullptr || Text[0] == '\0')
-                {
-                    return FString();
-                }
-                if (Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Text).x <= MaxWidth)
-                {
-                    return FString(Text);
-                }
-
-                const char* Ellipsis = "...";
-                const float Budget = MaxWidth - Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Ellipsis).x;
-                if (Budget <= 0.0f)
-                {
-                    return FString(Ellipsis);
-                }
-
-                FString Result(Text);
-                while (!Result.IsEmpty() &&
-                       Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, *Result).x > Budget)
-                {
-                    Result.LeftChopInline(1);
-                }
-                Result += Ellipsis;
-                return Result;
-            }
-
             ImVec4 CostColor(double Share)
             {
                 if (Share > 0.25)
@@ -645,7 +616,7 @@ namespace Lumina
                                 EditorColors::U32(EditorColors::WithAlpha(StageTint, Alpha)));
 
             const float TitleMaxW = BodyMaxW - DotOffset - BadgeSize.x - 6.0f * Scale;
-            const FString Title = InsightsDetail::FitText(Font, FontSize, *Label, TitleMaxW);
+            const FString Title = ImGuiX::FitText(Font, FontSize, *Label, TitleMaxW);
             DL->AddText(Font, FontSize, ImVec2(TextX + DotOffset, TextY),
                         EditorColors::U32(EditorColors::WithAlpha(EditorColors::TextPrimary(), Alpha)), *Title);
 
@@ -659,7 +630,7 @@ namespace Lumina
 
             if (Entry.bExclusive)
             {
-                const FString ExclusiveLine = InsightsDetail::FitText(Font, SmallFont, "exclusive: conflicts with everything", BodyMaxW);
+                const FString ExclusiveLine = ImGuiX::FitText(Font, SmallFont, "exclusive: conflicts with everything", BodyMaxW);
                 DL->AddText(Font, SmallFont, ImVec2(TextX, TextY),
                             EditorColors::U32(EditorColors::WithAlpha(EditorColors::Warning(), Alpha)), *ExclusiveLine);
             }
@@ -668,7 +639,7 @@ namespace Lumina
                 const FString Writes = InsightsDetail::AccessList(Entry.Writes);
                 FString WriteLine = "W  ";
                 WriteLine += Writes.IsEmpty() ? "-" : *Writes;
-                const FString Fitted = InsightsDetail::FitText(Font, SmallFont, *WriteLine, BodyMaxW);
+                const FString Fitted = ImGuiX::FitText(Font, SmallFont, *WriteLine, BodyMaxW);
                 DL->AddText(Font, SmallFont, ImVec2(TextX, TextY),
                             EditorColors::U32(EditorColors::WithAlpha(
                                 Writes.IsEmpty() ? EditorColors::TextMuted() : EditorColors::Danger(), Alpha)), *Fitted);
@@ -678,7 +649,7 @@ namespace Lumina
                 const FString Reads = InsightsDetail::AccessList(Entry.Reads);
                 FString ReadLine = "R  ";
                 ReadLine += Reads.IsEmpty() ? "-" : *Reads;
-                const FString FittedReads = InsightsDetail::FitText(Font, SmallFont, *ReadLine, BodyMaxW);
+                const FString FittedReads = ImGuiX::FitText(Font, SmallFont, *ReadLine, BodyMaxW);
                 DL->AddText(Font, SmallFont, ImVec2(TextX, TextY),
                             EditorColors::U32(EditorColors::WithAlpha(
                                 Reads.IsEmpty() ? EditorColors::TextMuted() : EditorColors::Accent(), Alpha)), *FittedReads);

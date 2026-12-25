@@ -277,6 +277,13 @@ namespace Lumina::Paths
         return Path;
     }
 
+    bool IsAtOrUnder(FStringView VirtualPath, FStringView Root)
+    {
+        Root = TrimTrailingSeparators(Root);
+        return StartsWithIgnoreCase(VirtualPath, Root)
+            && (VirtualPath.Len() == Root.Len() || VirtualPath[Root.Len()] == '/' || Root.EndsWith("/"));
+    }
+
     bool PathsEqual(FStringView A, FStringView B)
     {
         A = TrimTrailingSeparators(A);

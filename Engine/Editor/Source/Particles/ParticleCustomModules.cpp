@@ -26,7 +26,7 @@ namespace Lumina
         for (const SParticleCustomInput& Input : Inputs)
         {
             const FString Name(*Input.Name.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Custom Code", "Input '" + Name + "' is not a valid identifier." });
                 continue;
@@ -43,7 +43,7 @@ namespace Lumina
         for (const FName& Attribute : Attributes)
         {
             const FString Name(*Attribute.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Custom Code", "Attribute '" + Name + "' is not a valid identifier." });
                 continue;
@@ -65,7 +65,7 @@ namespace Lumina
         {
             const FString Name(*Channel.ToString());
             const FString Slot = Compiler.GridChannel(Channel);
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 continue;
             }
@@ -76,7 +76,7 @@ namespace Lumina
         for (const SParticleCustomCurve& Input : Curves)
         {
             const FString Name(*Input.Name.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Custom Code", "Curve '" + Name + "' is not a valid identifier." });
                 continue;
@@ -88,7 +88,7 @@ namespace Lumina
         for (const SParticleCustomGradient& Input : Gradients)
         {
             const FString Name(*Input.Name.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Custom Code", "Gradient '" + Name + "' is not a valid identifier." });
                 continue;

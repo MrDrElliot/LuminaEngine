@@ -30,6 +30,7 @@
 #include <climits>
 #include <cmath>
 #include "Containers/StringFormat.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 namespace Lumina
 {
@@ -73,8 +74,6 @@ namespace Lumina
         };
         constexpr int CustomPresetIndex = (int)(sizeof(ResolutionPresets) / sizeof(ResolutionPresets[0])) - 1;
 
-
-        ImU32 RmlUiToU32(const ImVec4& C) { return ImGui::ColorConvertFloat4ToU32(C); }
 
         // SourceUrl stays the .rcss path, so relative references resolve from its own folder.
         std::string BuildStylesheetSpecimen(const std::string& Rcss)
@@ -1572,7 +1571,7 @@ namespace Lumina
         }
         else if (BgMode == EBgMode::Solid)
         {
-            DL->AddRectFilled(CanvasMin, CanvasMax, RmlUiEditorToolInternal::RmlUiToU32(BgColor));
+            DL->AddRectFilled(CanvasMin, CanvasMax, EditorColors::U32(BgColor));
         }
         // Transparent, draw nothing, the pane background shows through.
 
@@ -1624,7 +1623,7 @@ namespace Lumina
 
         if (bShowGrid && GridSize > 0.0f)
         {
-            const ImU32 GridU = RmlUiEditorToolInternal::RmlUiToU32(GridColor);
+            const ImU32 GridU = EditorColors::U32(GridColor);
             const float Step = GridSize * ScalePx;
             DL->PushClipRect(CanvasMin, CanvasMax, true);
             for (float x = CanvasMin.x + Step; x < CanvasMax.x; x += Step)
@@ -1640,7 +1639,7 @@ namespace Lumina
 
         if (bShowSafeZones)
         {
-            const ImU32 SafeU = RmlUiEditorToolInternal::RmlUiToU32(SafeZoneColor);
+            const ImU32 SafeU = EditorColors::U32(SafeZoneColor);
             auto DrawSafe = [&](float Frac)
             {
                 const ImVec2 Sz(CanvasSize.x * Frac, CanvasSize.y * Frac);

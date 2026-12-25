@@ -5,15 +5,6 @@
 
 namespace Lumina
 {
-    enum class EConsoleMessageType : uint8
-    {
-        Log,
-        Command,
-        CommandResult,
-        Warning,
-        Error
-    };
-
     struct FConsoleFilter
     {
         bool bShowTrace = true;

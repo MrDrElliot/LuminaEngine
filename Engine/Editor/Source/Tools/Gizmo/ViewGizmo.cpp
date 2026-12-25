@@ -5,6 +5,7 @@
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 #include <imgui_internal.h>
 
@@ -96,11 +97,6 @@ namespace Lumina
             return Picked;
         }
 
-        ImU32 ToU32(const FVector4& Color, float Alpha, float Shade = 1.0f)
-        {
-            return ImGui::ColorConvertFloat4ToU32(ImVec4(Color.x * Shade, Color.y * Shade, Color.z * Shade, Color.w * Alpha));
-        }
-
         void DrawHandles(ImDrawList& DrawList, const FAxisHandles& Handles, ImVec2 Center, float Scale, int32 Highlighted)
         {
             const float Radius = kHandleRadius * Scale;
@@ -118,26 +114,26 @@ namespace Lumina
                     const float Length = Math::Sqrt(ImLengthSqr(Along));
                     if (Length > Radius)
                     {
-                        DrawList.AddLine(Center, Center + Along * (1.0f - Radius / Length), ToU32(Color, Nearness), kLineWidth * Scale);
+                        DrawList.AddLine(Center, Center + Along * (1.0f - Radius / Length), EditorColors::U32(Color, Nearness), kLineWidth * Scale);
                     }
-                    DrawList.AddCircleFilled(Handle.Position, Radius, ToU32(Color, Nearness));
+                    DrawList.AddCircleFilled(Handle.Position, Radius, EditorColors::U32(Color, Nearness));
                 }
                 else
                 {
-                    DrawList.AddCircleFilled(Handle.Position, Radius, ToU32(Color, Nearness * 0.92f, 0.6f));
-                    DrawList.AddCircle(Handle.Position, Radius, ToU32(Color, Nearness * 0.95f), 0, kLineWidth * 0.5f * Scale);
+                    DrawList.AddCircleFilled(Handle.Position, Radius, EditorColors::U32(Color, Nearness * 0.92f, 0.6f));
+                    DrawList.AddCircle(Handle.Position, Radius, EditorColors::U32(Color, Nearness * 0.95f), 0, kLineWidth * 0.5f * Scale);
                 }
 
                 const bool bHighlighted = Handle.View == Highlighted;
                 if (bHighlighted)
                 {
-                    DrawList.AddCircle(Handle.Position, Radius + Scale, ToU32(HandleColors::Hover, 1.0f), 0, Scale);
+                    DrawList.AddCircle(Handle.Position, Radius + Scale, EditorColors::U32(HandleColors::Hover, 1.0f), 0, Scale);
                 }
 
                 const float LabelAlpha = bHighlighted ? 1.0f : Math::Saturate(1.0f + Handle.Facing * 2.5f);
                 if ((bPositive || bHighlighted) && LabelAlpha > 0.01f)
                 {
-                    DrawList.AddText(Handle.Position - ImGui::CalcTextSize(View.Label) * 0.5f, ToU32(kLabelColor, LabelAlpha), View.Label);
+                    DrawList.AddText(Handle.Position - ImGui::CalcTextSize(View.Label) * 0.5f, EditorColors::U32(kLabelColor, LabelAlpha), View.Label);
                 }
             }
         }
@@ -240,7 +236,7 @@ namespace Lumina
         DrawList->AddCircleFilled(Center, Radius, Hovered == Part || Press.bHeld || bLit ? kButtonHoveredColor : kButtonColor);
         if (bLit)
         {
-            DrawList->AddCircle(Center, Radius, ToU32(HandleColors::Hover, 1.0f), 0, Scale);
+            DrawList->AddCircle(Center, Radius, EditorColors::U32(HandleColors::Hover, 1.0f), 0, Scale);
         }
         DrawList->AddText(ImGuiX::CenteredIconPos(Icon, Center - Corner, Center + Corner), kIconColor, Icon);
         return Press;

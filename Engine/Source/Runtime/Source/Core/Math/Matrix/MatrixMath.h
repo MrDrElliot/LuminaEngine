@@ -22,6 +22,26 @@ namespace Lumina::Math
         return Result;
     }
 
+    template<Concept::IsAMathScalar T>
+    [[nodiscard]] constexpr TVec<T, 3> TransformPoint(const TMat<T, 4, 4>& M, const TVec<T, 3>& Point)
+    {
+        const TVec<T, 4> Result = M * TVec<T, 4>(Point, T(1));
+        return TVec<T, 3>(Result.x, Result.y, Result.z);
+    }
+
+    template<Concept::IsAMathScalar T>
+    [[nodiscard]] constexpr TVec<T, 3> TransformVector(const TMat<T, 4, 4>& M, const TVec<T, 3>& Vector)
+    {
+        const TVec<T, 4> Result = M * TVec<T, 4>(Vector, T(0));
+        return TVec<T, 3>(Result.x, Result.y, Result.z);
+    }
+
+    template<Concept::IsAMathScalar T>
+    [[nodiscard]] constexpr TVec<T, 4> Row(const TMat<T, 4, 4>& M, int Index)
+    {
+        return TVec<T, 4>(M[0][Index], M[1][Index], M[2][Index], M[3][Index]);
+    }
+
     // SIMD fast path: 4x4 float transpose via a single shuffle network.
     [[nodiscard]] constexpr TMat<float, 4, 4> Transpose(const TMat<float, 4, 4>& M)
     {

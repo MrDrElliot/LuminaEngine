@@ -220,7 +220,7 @@ namespace Lumina
         case EParticleGridSampleTarget::Attribute:
         {
             const FString Name(*AttributeName.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Sample Grid", "Attribute '" + Name + "' is not a valid identifier." });
                 return;

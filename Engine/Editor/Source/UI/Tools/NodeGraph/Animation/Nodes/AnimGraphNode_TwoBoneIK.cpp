@@ -34,21 +34,13 @@ namespace Lumina
             if (Skeleton->GetBone(MidIdx).ParentIndex != RootIdx ||
                 Skeleton->GetBone(EndIdx).ParentIndex != MidIdx)
             {
-                EdNodeGraph::FError NodeError;
-                NodeError.Name        = "Bad IK Chain";
-                NodeError.Description = FString("Two-Bone IK chain is not parented as Root -> Mid -> End on the skeleton.");
-                NodeError.Node        = this;
-                Compiler.AddError(NodeError);
+                Compiler.AddError({ "Bad IK Chain", FString("Two-Bone IK chain is not parented as Root -> Mid -> End on the skeleton."), this });
                 bChainOk = false;
             }
         }
         else
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Unknown IK Bone";
-            NodeError.Description = FString("Two-Bone IK references a bone that doesn't exist on the graph's skeleton.");
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Unknown IK Bone", FString("Two-Bone IK references a bone that doesn't exist on the graph's skeleton."), this });
         }
 
         const uint16 SrcReg = ResolvePoseInput(PoseInPin, Compiler);

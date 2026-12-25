@@ -54,7 +54,7 @@ namespace Lumina
         if (Target == EParticleValueTarget::Attribute)
         {
             const FString Name(*AttributeName.ToString());
-            if (!IsIdentifier(Name))
+            if (!StringUtils::IsIdentifier(Name))
             {
                 Compiler.AddError({ "Set Particle Value", "Attribute Name '" + Name + "' is not a valid identifier." });
                 return;

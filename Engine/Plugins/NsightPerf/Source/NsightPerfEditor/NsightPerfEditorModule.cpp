@@ -30,18 +30,6 @@ using namespace Lumina;
 IMPLEMENT_MODULE(FNsightPerfEditorModule, "NsightPerfEditor");
 LUMINA_MODULE_IMGUI();
 
-namespace
-{
-    FEditorUI* GetEditorUI()
-    {
-        if (Global::GEditorEngine == nullptr)
-        {
-            return nullptr;
-        }
-        return static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI());
-    }
-}
-
 void FNsightPerfEditorModule::StartupModule()
 {
     if (nv::perf::InitializeNvPerf())
@@ -77,12 +65,12 @@ void FNsightPerfEditorModule::StartupModule()
     Entry.Label    = LE_ICON_GAUGE " Nsight Perf HUD";
     Entry.IsActive = []() -> bool
     {
-        FEditorUI* UI = GetEditorUI();
+        FEditorUI* UI = FEditorUI::Get();
         return UI != nullptr && UI->IsToolActive<FNsightPerfTool>();
     };
     Entry.OnToggle = []()
     {
-        if (FEditorUI* UI = GetEditorUI())
+        if (FEditorUI* UI = FEditorUI::Get())
         {
             UI->ToggleTool<FNsightPerfTool>(UI);
         }
@@ -94,7 +82,7 @@ void FNsightPerfEditorModule::StartupModule()
     {
         (void)FCoreDelegates::OnPostEngineInit.AddLambda([]
         {
-            FEditorUI* UI = GetEditorUI();
+            FEditorUI* UI = FEditorUI::Get();
             if (UI != nullptr && !UI->IsToolActive<FNsightPerfTool>())
             {
                 UI->ToggleTool<FNsightPerfTool>(UI);

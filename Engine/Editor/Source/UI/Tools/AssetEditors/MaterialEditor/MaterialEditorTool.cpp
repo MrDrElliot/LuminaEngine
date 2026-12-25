@@ -848,10 +848,7 @@ namespace Lumina
                 Node->Code = Text;
                 Node->NotifyValueEdited();
 
-                if (CPackage* Package = Node->GetPackage())
-                {
-                    Package->MarkDirty();
-                }
+                Node->MarkPackageDirty();
             }
         }
 
@@ -1398,7 +1395,7 @@ namespace Lumina
         CompilationResult.CompilationLog = "Generated GLSL: \n \n \n";
         CompilationResult.bIsError = false;
 
-        Material->GetPackage()->MarkDirty();
+        Material->MarkPackageDirty();
 
         if (bNotifyResult)
         {

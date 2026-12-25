@@ -451,7 +451,7 @@ namespace Lumina
                 Encoded.AppendChar('\x1b');
             }
 
-            TerminalAppendUtf8(Encoded, static_cast<char32_t>(Character));
+            StringUtils::AppendUtf8(Encoded, Character);
             SendText(Tab, Encoded);
         }
     }
@@ -783,7 +783,7 @@ namespace Lumina
                         }
 
                         Glyph.Reset();
-                        TerminalAppendUtf8(Glyph, Codepoint);
+                        StringUtils::AppendUtf8(Glyph, Codepoint);
 
                         const float GlyphX = Origin.x + static_cast<float>(GlyphColumn) * CellWidth;
 
@@ -910,7 +910,7 @@ namespace Lumina
         }
 
         FString Glyph;
-        TerminalAppendUtf8(Glyph, Cell.Codepoint);
+        StringUtils::AppendUtf8(Glyph, Cell.Codepoint);
 
         ImFont* const Font = TerminalFont(Cell.HasFlag(ETerminalCellFlag::Bold));
 

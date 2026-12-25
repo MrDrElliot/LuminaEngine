@@ -93,12 +93,9 @@ namespace Lumina
         uint16 PoseReg = 0;
         if (Child == nullptr || !Compiler.PushSubGraph(Graph.Get(), Move(Inputs)))
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = Child == nullptr ? "No Sub Graph" : "Recursive Sub Graph";
-            NodeError.Description = Child == nullptr ? FString("Sub Graph node has no animation graph assigned.")
-                                                     : FString("'") + Graph->GetName().ToString() + "' ends up running itself.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ Child == nullptr ? "No Sub Graph" : "Recursive Sub Graph",
+                Child == nullptr ? FString("Sub Graph node has no animation graph assigned.")
+                    : FString("'") + Graph->GetName().ToString() + "' ends up running itself.", this });
             PoseReg = Compiler.EmitRefPose();
         }
         else

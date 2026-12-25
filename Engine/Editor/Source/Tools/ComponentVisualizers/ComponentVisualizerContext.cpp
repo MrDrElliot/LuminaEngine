@@ -8,6 +8,7 @@
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/Tools/AssetEditors/ShapeHandles.h"
 #include "World/Entity/Components/CameraComponent.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 #include <imgui_internal.h>
 
@@ -16,11 +17,6 @@ namespace Lumina
     namespace
     {
         constexpr float kEpsilon = 1e-6f;
-
-        ImU32 ToU32(const FVector4& Color)
-        {
-            return ImGui::ColorConvertFloat4ToU32(ImVec4(Color.x, Color.y, Color.z, Color.w));
-        }
 
         FVector4 WithAlpha(const FVector4& Color, float Alpha)
         {
@@ -202,29 +198,7 @@ namespace Lumina
             return;
         }
 
-        DrawList->AddLine(A, B, ToU32(Color), Thickness);
-    }
-
-    void FComponentVisualizerContext::DashedLine(const FVector3& Start, const FVector3& End, const FVector4& Color, float Thickness, float DashPixels)
-    {
-        ImVec2 A, B;
-        if (DrawList == nullptr || !View.WorldToScreen(Start, A) || !View.WorldToScreen(End, B))
-        {
-            return;
-        }
-
-        const float Length = Math::Sqrt((B.x - A.x) * (B.x - A.x) + (B.y - A.y) * (B.y - A.y));
-        const int32 Steps = Math::Clamp((int32)(Length / Math::Max(DashPixels, 1.0f)), 1, 512);
-        const ImU32 Packed = ToU32(Color);
-
-        for (int32 i = 0; i < Steps; i += 2)
-        {
-            const float T0 = (float)i / (float)Steps;
-            const float T1 = Math::Min((float)(i + 1) / (float)Steps, 1.0f);
-            const ImVec2 P0(A.x + (B.x - A.x) * T0, A.y + (B.y - A.y) * T0);
-            const ImVec2 P1(A.x + (B.x - A.x) * T1, A.y + (B.y - A.y) * T1);
-            DrawList->AddLine(P0, P1, Packed, Thickness);
-        }
+        DrawList->AddLine(A, B, EditorColors::U32(Color), Thickness);
     }
 
     void FComponentVisualizerContext::Circle(const FVector3& Center, float PixelRadius, const FVector4& Color, bool bFilled, float Thickness)
@@ -237,11 +211,11 @@ namespace Lumina
 
         if (bFilled)
         {
-            DrawList->AddCircleFilled(Screen, PixelRadius, ToU32(Color), 0);
+            DrawList->AddCircleFilled(Screen, PixelRadius, EditorColors::U32(Color), 0);
         }
         else
         {
-            DrawList->AddCircle(Screen, PixelRadius, ToU32(Color), 0, Thickness);
+            DrawList->AddCircle(Screen, PixelRadius, EditorColors::U32(Color), 0, Thickness);
         }
     }
 
@@ -263,12 +237,12 @@ namespace Lumina
 
         if (Fill.w > 0.0f)
         {
-            DrawList->AddConvexPolyFilled(Screen, Count, ToU32(Fill));
+            DrawList->AddConvexPolyFilled(Screen, Count, EditorColors::U32(Fill));
         }
 
         if (Outline.w > 0.0f)
         {
-            DrawList->AddPolyline(Screen, Count, ToU32(Outline), OutlineThickness, ImDrawFlags_Closed);
+            DrawList->AddPolyline(Screen, Count, EditorColors::U32(Outline), OutlineThickness, ImDrawFlags_Closed);
         }
     }
 
@@ -294,7 +268,7 @@ namespace Lumina
         va_end(Args);
 
         DrawList->AddText(ImVec2(Screen.x + 1.0f, Screen.y + 1.0f), IM_COL32(0, 0, 0, 190), Buffer);
-        DrawList->AddText(Screen, ToU32(Color), Buffer);
+        DrawList->AddText(Screen, EditorColors::U32(Color), Buffer);
     }
 
     void FComponentVisualizerContext::Label(const FVector3& WorldPos, const FVector4& Color, const char* Format, ...)
@@ -317,8 +291,8 @@ namespace Lumina
         const ImVec2 Max(Screen.x + TextSize.x + Padding.x, Screen.y + TextSize.y + Padding.y);
 
         DrawList->AddRectFilled(Min, Max, IM_COL32(12, 14, 18, 205), 3.0f);
-        DrawList->AddRect(Min, Max, ToU32(WithAlpha(Color, 0.45f)), 3.0f);
-        DrawList->AddText(Screen, ToU32(Color), Buffer);
+        DrawList->AddRect(Min, Max, EditorColors::U32(WithAlpha(Color, 0.45f)), 3.0f);
+        DrawList->AddText(Screen, EditorColors::U32(Color), Buffer);
     }
 
     void FComponentVisualizerContext::Measurement(const FVector3& Start, const FVector3& End, const FVector4& Color, const char* Format, ...)
@@ -329,7 +303,7 @@ namespace Lumina
             return;
         }
 
-        const ImU32 Packed = ToU32(Color);
+        const ImU32 Packed = EditorColors::U32(Color);
         DrawList->AddLine(A, B, Packed, 1.5f);
 
         const float DX = B.x - A.x;
@@ -528,7 +502,7 @@ namespace Lumina
         }
 
         const float Radius = Desc.Style->PixelRadius;
-        const ImU32 Fill = ToU32(Color);
+        const ImU32 Fill = EditorColors::U32(Color);
         constexpr ImU32 Outline = IM_COL32(10, 12, 16, 225);
 
         switch (Desc.Style->Shape)

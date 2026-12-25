@@ -140,6 +140,8 @@ namespace Lumina
             return PackagePrivate;
         }
 
+        RUNTIME_API void MarkPackageDirty() const;
+
         RUNTIME_API int64 GetLoaderIndex() const
         {
             return LoaderIndex;

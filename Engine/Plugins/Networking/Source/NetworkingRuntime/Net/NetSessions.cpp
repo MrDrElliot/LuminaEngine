@@ -25,8 +25,7 @@ namespace Lumina
             }
             for (const TUniquePtr<FWorldContext>& Context : Global::GWorldManager->GetContexts())
             {
-                const bool bHosts = Context->NetMode == ENetMode::ListenServer || Context->NetMode == ENetMode::DedicatedServer;
-                if (bHosts && !Context->bBot && Context->World.Get() != nullptr)
+                if (IsServerMode(Context->NetMode) && !Context->bBot && Context->World.Get() != nullptr)
                 {
                     return Context.get();
                 }

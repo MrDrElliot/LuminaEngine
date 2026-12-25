@@ -85,10 +85,10 @@ namespace Lumina
         SharedDirectory = Move(InDirectory);
     }
 
-    FString FDerivedDataStore::GetSharedDirectory()
+    FString FDerivedDataStore::GetSharedPath(uint64 Key)
     {
         FScopeLock Lock(SharedMutex);
-        return SharedDirectory;
+        return SharedDirectory.IsEmpty() ? FString() : EntryPath(SharedDirectory, Key);
     }
 
     bool FDerivedDataStore::WriteEntry(const FString& Path, uint64 Key, const TVector<uint8>& File)
@@ -121,9 +121,8 @@ namespace Lumina
             Filesystem::RemoveFile(Path);
         }
 
-        const FString Shared = GetSharedDirectory();
-        const FString SharedPath = Shared.IsEmpty() ? FString() : EntryPath(Shared, Key);
-        if (Shared.IsEmpty() || !Filesystem::IsFile(SharedPath) || !Filesystem::ReadFile(File, SharedPath) || !DecodeEntry(Key, File, OutBytes))
+        const FString SharedPath = GetSharedPath(Key);
+        if (SharedPath.IsEmpty() || !Filesystem::IsFile(SharedPath) || !Filesystem::ReadFile(File, SharedPath) || !DecodeEntry(Key, File, OutBytes))
         {
             OutBytes.Reset();
             return false;
@@ -143,9 +142,8 @@ namespace Lumina
         }
 
         const FString Path = EntryPath(Directory, Key);
-        const FString Shared = GetSharedDirectory();
-        const FString SharedPath = Shared.IsEmpty() ? FString() : EntryPath(Shared, Key);
-        if (Filesystem::IsFile(Path) && (Shared.IsEmpty() || Filesystem::IsFile(SharedPath)))
+        const FString SharedPath = GetSharedPath(Key);
+        if (Filesystem::IsFile(Path) && (SharedPath.IsEmpty() || Filesystem::IsFile(SharedPath)))
         {
             return true;
         }
@@ -156,9 +154,9 @@ namespace Lumina
             return false;
         }
 
-        if (!Shared.IsEmpty() && !WriteEntry(SharedPath, Key, File) && !bReportedReadOnlyShare.exchange(true))
+        if (!SharedPath.IsEmpty() && !WriteEntry(SharedPath, Key, File) && !bReportedReadOnlyShare.exchange(true))
         {
-            LOG_WARN("The shared derived data folder '{}' is not writable, so compiles only reach the local one.", Shared);
+            LOG_WARN("Could not write '{}' to the shared derived data folder, so what is built now only reaches the local one.", SharedPath);
         }
 
         const bool bStored = WriteEntry(Path, Key, File);

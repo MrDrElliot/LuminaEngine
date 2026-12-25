@@ -10,6 +10,8 @@ namespace Lumina
     {
         FScopeLock Lock(Mutex);
         Lines.Add(FPackageLine{ Move(Text), Kind });
+        NumErrors += Kind == EPackageLineKind::Error ? 1 : 0;
+        NumWarnings += Kind == EPackageLineKind::Warning ? 1 : 0;
     }
 
     void FPackageLog::Info(FStringView Message)
@@ -22,22 +24,19 @@ namespace Lumina
     {
         LOG_WARN("[Package] {}", Message);
         Add(Format("[warn] {}", Message), EPackageLineKind::Warning);
-        FScopeLock Lock(Mutex);
-        ++NumWarnings;
     }
 
     void FPackageLog::Error(FStringView Message)
     {
         LOG_ERROR("[Package] {}", Message);
         Add(Format("[error] {}", Message), EPackageLineKind::Error);
-        FScopeLock Lock(Mutex);
-        ++NumErrors;
     }
 
     void FPackageLog::Output(FStringView Line)
     {
         LOG_INFO("[Package] | {}", Line);
-        Add(Format("  | {}", Line), Classify(Line));
+        FScopeLock Lock(Mutex);
+        Lines.Add(FPackageLine{ Format("  | {}", Line), Classify(Line) });
     }
 
     void FPackageLog::Clear()
@@ -83,13 +82,10 @@ namespace Lumina
     EPackageLineKind FPackageLog::Classify(FStringView Line)
     {
         FString Lower(Line);
-        for (char& Character : Lower)
-        {
-            Character = Character >= 'A' && Character <= 'Z' ? static_cast<char>(Character - 'A' + 'a') : Character;
-        }
+        Lower.ToLower();
         const auto HasAny = [&Lower](std::initializer_list<const char*> Phrases)
         {
-            return Algo::AnyOf(Phrases, [&Lower](const char* Phrase) { return Lower.Find(Phrase) != Constants::kIndexNone; });
+            return Algo::AnyOf(Phrases, [&Lower](const char* Phrase) { return Lower.Contains(Phrase); });
         };
 
         // Asked first, since a warning may well mention something that failed.

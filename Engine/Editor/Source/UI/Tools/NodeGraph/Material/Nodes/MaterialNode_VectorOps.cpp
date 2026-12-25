@@ -13,9 +13,7 @@ namespace Lumina
     {
         Super::BuildNode();
 
-        InputPin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Input", ENodePinDirection::Input));
-        InputPin->SetInputType(EMaterialInputType::Float4);
-        InputPin->SetComponentMask(EComponentMask::RGBA);
+        InputPin = MakeIn(this, "Input", EMaterialInputType::Float4);
     }
 
     FString CMaterialExpression_ComponentMask::GetNodeTitleText() const
@@ -50,13 +48,9 @@ namespace Lumina
     {
         Super::BuildNode();
 
-        InputA = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
-        InputA->SetInputType(EMaterialInputType::Float4);
-        InputA->SetComponentMask(EComponentMask::RGBA);
+        InputA = MakeIn(this, "A", EMaterialInputType::Float4);
 
-        InputB = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("B", ENodePinDirection::Input));
-        InputB->SetInputType(EMaterialInputType::Float4);
-        InputB->SetComponentMask(EComponentMask::RGBA);
+        InputB = MakeIn(this, "B", EMaterialInputType::Float4);
 
         Output->SetComponentMask(EComponentMask::RGBA);
     }
@@ -68,10 +62,8 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float2);
         Output->SetComponentMask(EComponentMask::RG);
 
-        R = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("R", ENodePinDirection::Input));
-        R->SetInputType(EMaterialInputType::Float); R->SetComponentMask(EComponentMask::R);
-        G = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("G", ENodePinDirection::Input));
-        G->SetInputType(EMaterialInputType::Float); G->SetComponentMask(EComponentMask::G);
+        R = MakeIn(this, "R", EMaterialInputType::Float, EComponentMask::R);
+        G = MakeIn(this, "G", EMaterialInputType::Float, EComponentMask::G);
     }
     void CMaterialExpression_MakeFloat2::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.MakeFloat2(R, G); }
 
@@ -81,12 +73,9 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float3);
         Output->SetComponentMask(EComponentMask::RGB);
 
-        R = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("R", ENodePinDirection::Input));
-        R->SetInputType(EMaterialInputType::Float); R->SetComponentMask(EComponentMask::R);
-        G = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("G", ENodePinDirection::Input));
-        G->SetInputType(EMaterialInputType::Float); G->SetComponentMask(EComponentMask::G);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("B", ENodePinDirection::Input));
-        B->SetInputType(EMaterialInputType::Float); B->SetComponentMask(EComponentMask::B);
+        R = MakeIn(this, "R", EMaterialInputType::Float, EComponentMask::R);
+        G = MakeIn(this, "G", EMaterialInputType::Float, EComponentMask::G);
+        B = MakeIn(this, "B", EMaterialInputType::Float, EComponentMask::B);
     }
     void CMaterialExpression_MakeFloat3::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.MakeFloat3(R, G, B); }
 
@@ -96,112 +85,59 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float4);
         Output->SetComponentMask(EComponentMask::RGBA);
 
-        R = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("R", ENodePinDirection::Input));
-        R->SetInputType(EMaterialInputType::Float); R->SetComponentMask(EComponentMask::R);
-        G = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("G", ENodePinDirection::Input));
-        G->SetInputType(EMaterialInputType::Float); G->SetComponentMask(EComponentMask::G);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("B", ENodePinDirection::Input));
-        B->SetInputType(EMaterialInputType::Float); B->SetComponentMask(EComponentMask::B);
-        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
-        A->SetInputType(EMaterialInputType::Float); A->SetComponentMask(EComponentMask::A);
+        R = MakeIn(this, "R", EMaterialInputType::Float, EComponentMask::R);
+        G = MakeIn(this, "G", EMaterialInputType::Float, EComponentMask::G);
+        B = MakeIn(this, "B", EMaterialInputType::Float, EComponentMask::B);
+        A = MakeIn(this, "A", EMaterialInputType::Float, EComponentMask::A);
     }
     void CMaterialExpression_MakeFloat4::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.MakeFloat4(R, G, B, A); }
 
     void CMaterialExpression_BreakFloat2::BuildNode()
     {
-        InputPin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Vec2", ENodePinDirection::Input));
-        InputPin->SetPinName("Vec2"); InputPin->SetShouldDrawEditor(true); InputPin->SetIndex(0);
+        InputPin = MakeValueIn(this, "Vec2", 0);
 
-        R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-        R->SetShouldDrawEditor(true); R->SetHideDuringConnection(false); R->SetPinName("R");
-        R->SetPinColor(IM_COL32(255, 10, 10, 255)); R->SetComponentMask(EComponentMask::R);
-        R->InputType = EMaterialInputType::Float;
-
-        G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-        G->SetShouldDrawEditor(true); G->SetHideDuringConnection(false); G->SetPinName("G");
-        G->SetPinColor(IM_COL32(10, 255, 10, 255)); G->SetComponentMask(EComponentMask::G);
-        G->InputType = EMaterialInputType::Float;
+        R = MakeChannelOut(this, "R", EComponentMask::R);
+        G = MakeChannelOut(this, "G", EComponentMask::G);
     }
     void CMaterialExpression_BreakFloat2::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.BreakFloat2(InputPin); }
 
     void CMaterialExpression_BreakFloat3::BuildNode()
     {
-        InputPin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Vec3", ENodePinDirection::Input));
-        InputPin->SetPinName("Vec3"); InputPin->SetShouldDrawEditor(true); InputPin->SetIndex(0);
+        InputPin = MakeValueIn(this, "Vec3", 0);
 
-        R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-        R->SetShouldDrawEditor(true); R->SetHideDuringConnection(false); R->SetPinName("R");
-        R->SetPinColor(IM_COL32(255, 10, 10, 255)); R->SetComponentMask(EComponentMask::R);
-        R->InputType = EMaterialInputType::Float;
-
-        G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-        G->SetShouldDrawEditor(true); G->SetHideDuringConnection(false); G->SetPinName("G");
-        G->SetPinColor(IM_COL32(10, 255, 10, 255)); G->SetComponentMask(EComponentMask::G);
-        G->InputType = EMaterialInputType::Float;
-
-        B = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-        B->SetShouldDrawEditor(true); B->SetHideDuringConnection(false); B->SetPinName("B");
-        B->SetPinColor(IM_COL32(10, 10, 255, 255)); B->SetComponentMask(EComponentMask::B);
-        B->InputType = EMaterialInputType::Float;
+        R = MakeChannelOut(this, "R", EComponentMask::R);
+        G = MakeChannelOut(this, "G", EComponentMask::G);
+        B = MakeChannelOut(this, "B", EComponentMask::B);
     }
     void CMaterialExpression_BreakFloat3::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.BreakFloat3(InputPin); }
 
     void CMaterialExpression_BreakFloat4::BuildNode()
     {
-        InputPin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Vec4", ENodePinDirection::Input));
-        InputPin->SetPinName("Vec4"); InputPin->SetShouldDrawEditor(true); InputPin->SetIndex(0);
+        InputPin = MakeValueIn(this, "Vec4", 0);
 
-        R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-        R->SetShouldDrawEditor(true); R->SetHideDuringConnection(false); R->SetPinName("R");
-        R->SetPinColor(IM_COL32(255, 10, 10, 255)); R->SetComponentMask(EComponentMask::R);
-        R->InputType = EMaterialInputType::Float;
-
-        G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-        G->SetShouldDrawEditor(true); G->SetHideDuringConnection(false); G->SetPinName("G");
-        G->SetPinColor(IM_COL32(10, 255, 10, 255)); G->SetComponentMask(EComponentMask::G);
-        G->InputType = EMaterialInputType::Float;
-
-        B = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-        B->SetShouldDrawEditor(true); B->SetHideDuringConnection(false); B->SetPinName("B");
-        B->SetPinColor(IM_COL32(10, 10, 255, 255)); B->SetComponentMask(EComponentMask::B);
-        B->InputType = EMaterialInputType::Float;
-
-        A = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("A", ENodePinDirection::Output));
-        A->SetShouldDrawEditor(true); A->SetHideDuringConnection(false); A->SetPinName("A");
-        A->SetComponentMask(EComponentMask::A); A->InputType = EMaterialInputType::Float;
+        R = MakeChannelOut(this, "R", EComponentMask::R);
+        G = MakeChannelOut(this, "G", EComponentMask::G);
+        B = MakeChannelOut(this, "B", EComponentMask::B);
+        A = MakeChannelOut(this, "A", EComponentMask::A);
     }
     void CMaterialExpression_BreakFloat4::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.BreakFloat4(InputPin); }
 
-    static void BuildSingleInput(CMaterialExpression_Math* Self)
-    {
-        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        Self->A->SetPinName("X"); Self->A->SetShouldDrawEditor(true); Self->A->SetIndex(0);
-    }
-
-    static void BuildBinaryInputs(CMaterialExpression_Math* Self)
-    {
-        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        Self->A->SetPinName("X"); Self->A->SetShouldDrawEditor(true); Self->A->SetIndex(0);
-        Self->B = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
-        Self->B->SetPinName("Y"); Self->B->SetShouldDrawEditor(true); Self->B->SetIndex(1);
-    }
-
-    void CMaterialExpression_Normalize::BuildNode() { Super::BuildNode(); BuildSingleInput(this); }
+    void CMaterialExpression_Normalize::BuildNode() { Super::BuildNode(); BuildUnaryPins(); }
     void CMaterialExpression_Normalize::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Normalize(A); }
 
-    void CMaterialExpression_Distance::BuildNode() { Super::BuildNode(); BuildBinaryInputs(this); }
+    void CMaterialExpression_Distance::BuildNode() { Super::BuildNode(); BuildBinaryPins(); }
     void CMaterialExpression_Distance::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Distance(A, B); }
 
-    void CMaterialExpression_Length::BuildNode() { Super::BuildNode(); BuildSingleInput(this); }
+    void CMaterialExpression_Length::BuildNode() { Super::BuildNode(); BuildUnaryPins(); }
     void CMaterialExpression_Length::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Length(A); }
 
-    void CMaterialExpression_Dot::BuildNode() { Super::BuildNode(); BuildBinaryInputs(this); }
+    void CMaterialExpression_Dot::BuildNode() { Super::BuildNode(); BuildBinaryPins(); }
     void CMaterialExpression_Dot::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Dot(A, B); }
 
     void CMaterialExpression_Cross::BuildNode()
     {
         Super::BuildNode(); 
-        BuildBinaryInputs(this);
+        BuildBinaryPins();
     }
     
     void CMaterialExpression_Cross::GenerateDefinition(FMaterialCompiler& Compiler)
@@ -212,8 +148,8 @@ namespace Lumina
     void CMaterialExpression_Reflect::BuildNode()
     {
         Super::BuildNode();
-        I = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("I", ENodePinDirection::Input));
-        N = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("N", ENodePinDirection::Input));
+        I = MakeIn(this, "I");
+        N = MakeIn(this, "N");
     }
     
     void CMaterialExpression_Reflect::GenerateDefinition(FMaterialCompiler& Compiler)
@@ -224,9 +160,9 @@ namespace Lumina
     void CMaterialExpression_Refract::BuildNode()
     {
         Super::BuildNode();
-        I = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("I", ENodePinDirection::Input));
-        N = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("N", ENodePinDirection::Input));
-        Eta = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Eta", ENodePinDirection::Input));
+        I = MakeIn(this, "I");
+        N = MakeIn(this, "N");
+        Eta = MakeIn(this, "Eta");
     }
     
     void CMaterialExpression_Refract::GenerateDefinition(FMaterialCompiler& Compiler)
@@ -237,10 +173,10 @@ namespace Lumina
     void CMaterialExpression_RotateAboutAxis::BuildNode()
     {
         Super::BuildNode();
-        Position = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Position", ENodePinDirection::Input));
-        Axis     = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Axis", ENodePinDirection::Input));
-        Angle    = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Angle", ENodePinDirection::Input));
-        Pivot    = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Pivot", ENodePinDirection::Input));
+        Position = MakeIn(this, "Position");
+        Axis = MakeIn(this, "Axis");
+        Angle = MakeIn(this, "Angle");
+        Pivot = MakeIn(this, "Pivot");
 
         Output->SetInputType(EMaterialInputType::Float3);
         Output->SetComponentMask(EComponentMask::RGB);

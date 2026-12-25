@@ -1225,9 +1225,9 @@ namespace Lumina
 
         bSavedSettingChanged |= ImGui::MenuItem("Draw Billboards", nullptr, &Settings.bDrawBillboards);
 
-        if (bSavedSettingChanged && World->GetPackage() != nullptr)
+        if (bSavedSettingChanged)
         {
-            World->GetPackage()->MarkDirty();
+            World->MarkPackageDirty();
         }
 
         DrawViewModeExtraItems();
@@ -1584,9 +1584,9 @@ namespace Lumina
         TransactionManager.CommitTransaction();
 
         // An external-entity world's commands mark only the entities they touched, so only an inline world dirties its package here.
-        if (World != nullptr && World->GetPackage() && !ExternalEntities::IsEnabled(World->GetEntityRegistry()))
+        if (World != nullptr && !ExternalEntities::IsEnabled(World->GetEntityRegistry()))
         {
-            World->GetPackage()->MarkDirty();
+            World->MarkPackageDirty();
         }
     }
 

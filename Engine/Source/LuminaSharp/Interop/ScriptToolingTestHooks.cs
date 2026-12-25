@@ -9,6 +9,37 @@ using Microsoft.CodeAnalysis.CSharp;
 
 namespace LuminaSharp;
 
+// Compiles one source file as a script unit of its own, for the hooks that check what a script turns into.
+internal static class ScriptProbe
+{
+    public static FScriptImage? Compile(string Name, string Source, MetadataReference[]? References = null)
+        => ScriptCompiler.Compile(Name, new[] { (Name + ".cs", Source) }, References);
+
+    // Returns what Check says about the compiled types before they are unloaded, or a negative number when Source did not compile or Check threw.
+    public static int Run(string Name, string Source, Func<Type[], int> Check, MetadataReference[]? References = null)
+    {
+        if (Compile(Name, Source, References) is not { } Image)
+        {
+            return -1;
+        }
+
+        var Context = new ScriptLoadContext(Name);
+        try
+        {
+            return Check(Context.LoadScriptAssembly(Name, Image).GetTypes());
+        }
+        catch (Exception Error)
+        {
+            Native.Log(ELogLevel.Error, $"{Name} threw {Error}");
+            return -2;
+        }
+        finally
+        {
+            Context.Unload();
+        }
+    }
+}
+
 internal static unsafe class ScriptToolingTestHooks
 {
     private const string Probe = """
@@ -34,37 +65,21 @@ internal static unsafe class ScriptToolingTestHooks
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
     public static int Test_EditorUnitSharesTheCompiler()
     {
-        (string, string)[] Sources = { ("ToolingProbe.cs", Probe) };
-        if (ScriptCompiler.Compile("ToolingPlainProbe", Sources) != null)
+        if (ScriptProbe.Compile("ToolingPlainProbe", Probe) != null)
         {
             return 1;
         }
 
-        if (ScriptCompiler.Compile("ToolingProbe", Sources, CompilerReferences()) is not { } Image)
+        return ScriptProbe.Run("ToolingProbe", Probe, Types =>
         {
-            return 2;
-        }
-
-        var Context = new ScriptLoadContext("ToolingProbe");
-        try
-        {
-            MethodInfo Count = Context.LoadScriptAssembly("ToolingProbe", Image).GetType("ToolingProbe")!.GetMethod("CountClasses")!;
+            MethodInfo Count = Types.First(Type => Type.Name == "ToolingProbe").GetMethod("CountClasses")!;
             if (Count.GetParameters()[0].ParameterType != typeof(CSharpCompilation))
             {
-                return 4;
+                return 2;
             }
             CSharpCompilation Given = CSharpCompilation.Create("Given", new[] { CSharpSyntaxTree.ParseText("class A {} class B {}") });
-            return (int)Count.Invoke(null, new object[] { Given })! == 2 ? 0 : 8;
-        }
-        catch (Exception Error)
-        {
-            Native.Log(ELogLevel.Error, "ToolingProbe threw " + Error);
-            return 16;
-        }
-        finally
-        {
-            Context.Unload();
-        }
+            return (int)Count.Invoke(null, new object[] { Given })! == 2 ? 0 : 4;
+        }, CompilerReferences());
     }
 
     // Failure bits for the compilation a tool is handed, which carries unsaved text and, for an editor unit alone, the compiler.
@@ -152,7 +167,7 @@ internal static unsafe class ScriptToolingTestHooks
         string Script = Path.Combine(Root, "GeneratedProbe.cs");
         try
         {
-            if (ScriptCompiler.Compile("AnalyzerProbe", new[] { ("AnalyzerProbe.cs", AnalyzerProbe) }, CompilerReferences()) is not { } Built)
+            if (ScriptProbe.Compile("AnalyzerProbe", AnalyzerProbe, CompilerReferences()) is not { } Built)
             {
                 return 1;
             }
@@ -238,27 +253,15 @@ internal static unsafe class ScriptToolingTestHooks
             }
             """;
 
-        if (ScriptCompiler.Compile("ValidatedProbe", new[] { ("ValidatedProbe.cs", Usable) }) is not { } Image)
+        int Failures = ScriptProbe.Run("ValidatedProbe", Usable, Types =>
         {
-            return 1;
-        }
-
-        int Failures = 0;
-        var Context = new ScriptLoadContext("ValidatedProbe");
-        try
-        {
-            Type[] Types = Context.LoadScriptAssembly("ValidatedProbe", Image).GetTypes();
             TypeDescription Described = new TypeLibrary(Types).Describe(Types.First(Type => Type.Name == "ValidatedProbe"));
             ScriptProperty Speed = Described.Properties.First(Property => Property.Name == "Speed");
-            Failures |= Speed.ExtraMeta?.Any(Meta => Meta.Key == "EditValidate" && Meta.Value == "CheckSpeed") == true ? 0 : 2;
-            Failures |= Described.Functions.Any(Function => Function.Name == "CheckSpeed") ? 0 : 4;
-        }
-        finally
-        {
-            Context.Unload();
-        }
-        Failures |= ScriptCompiler.Compile("MistypedProbe", new[] { ("MistypedProbe.cs", WrongArgument) }) == null ? 0 : 8;
-        Failures |= ScriptCompiler.Compile("UnnamedProbe", new[] { ("UnnamedProbe.cs", NoSuchMethod) }) == null ? 0 : 16;
+            bool bNamed = Speed.ExtraMeta?.Any(Meta => Meta.Key == "EditValidate" && Meta.Value == "CheckSpeed") == true;
+            return (bNamed ? 0 : 1) | (Described.Functions.Any(Function => Function.Name == "CheckSpeed") ? 0 : 2);
+        });
+        Failures |= ScriptProbe.Compile("MistypedProbe", WrongArgument) == null ? 0 : 4;
+        Failures |= ScriptProbe.Compile("UnnamedProbe", NoSuchMethod) == null ? 0 : 8;
         return Failures;
     }
 
@@ -312,29 +315,16 @@ internal static unsafe class ScriptToolingTestHooks
             }
             """;
 
-        if (ScriptCompiler.Compile("ExtensionProbe", new[] { ("ExtensionProbe.cs", Usable) }) is not { } Image)
+        int Failures = ScriptProbe.Run("ExtensionProbe", Usable, Types =>
         {
-            return 1;
-        }
-
-        int Failures = 0;
-        var Context = new ScriptLoadContext("ExtensionProbe");
-        try
-        {
-            Type[] Types = Context.LoadScriptAssembly("ExtensionProbe", Image).GetTypes();
             var Library = new TypeLibrary(Types);
             Type Find(string Name) => Types.First(Type => Type.Name == Name);
-            ScriptProperty Speed = Library.Describe(Find("CustomizedProbe")).Properties.First(Property => Property.Name == "Speed");
-            Failures |= Speed.ExtraMeta?.Any(Meta => Meta.Key == "Customization" && Meta.Value == NativeTypeName.Of(Find("ProbeCustomization"))) == true ? 0 : 2;
-            Failures |= Library.Describe(Find("ProbeCustomization")).Properties.Any(Property => Property.Name == "Value") ? 0 : 4;
-            Failures |= Library.Describe(Find("ProbeValidator")).Properties.Any(Property => Property.Name == "Asset") ? 0 : 8;
-        }
-        finally
-        {
-            Context.Unload();
-        }
-        Failures |= ScriptCompiler.Compile("MistypedProbe", new[] { ("MistypedProbe.cs", WrongValue) }) == null ? 0 : 16;
-        Failures |= ScriptCompiler.Compile("UnrelatedProbe", new[] { ("UnrelatedProbe.cs", NotACustomization) }) == null ? 0 : 32;
+            ScriptProperty? PropertyOf(string Name, string Property) => Library.Describe(Find(Name)).Properties.FirstOrDefault(Candidate => Candidate.Name == Property);
+            bool bNamed = PropertyOf("CustomizedProbe", "Speed")!.ExtraMeta?.Any(Meta => Meta.Key == "Customization" && Meta.Value == NativeTypeName.Of(Find("ProbeCustomization"))) == true;
+            return (bNamed ? 0 : 1) | (PropertyOf("ProbeCustomization", "Value") != null ? 0 : 2) | (PropertyOf("ProbeValidator", "Asset") != null ? 0 : 4);
+        });
+        Failures |= ScriptProbe.Compile("MistypedProbe", WrongValue) == null ? 0 : 8;
+        Failures |= ScriptProbe.Compile("UnrelatedProbe", NotACustomization) == null ? 0 : 16;
         return Failures;
     }
 }

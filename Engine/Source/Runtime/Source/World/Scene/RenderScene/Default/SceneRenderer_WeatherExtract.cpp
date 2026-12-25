@@ -70,15 +70,6 @@ namespace Lumina
         constexpr uint32 kMaxWeatherWaterBodies    = 16u;
         constexpr float  kOcclusionHalfDepth       = 150.0f;
 
-        uint32 ClampedCount(float Value, uint32 Max)
-        {
-            if (!(Value > 0.0f))
-            {
-                return 0u;
-            }
-            return Value >= (float)Max ? Max : (uint32)Value;
-        }
-
         // Matches InteractorSlot in Includes/WeatherInteraction.slang, which probes the table the same way.
         uint32 InteractorHash(uint32 X)
         {
@@ -88,11 +79,6 @@ namespace Lumina
             X *= 0x846CA68Bu;
             X ^= X >> 16u;
             return X;
-        }
-
-        FVector4 MatrixRow(const FMatrix4& Matrix, int32 Row)
-        {
-            return FVector4(Matrix[0][Row], Matrix[1][Row], Matrix[2][Row], Matrix[3][Row]);
         }
     }
 
@@ -133,20 +119,20 @@ namespace Lumina
         const uint32 MaxDrops = (uint32)Math::Clamp(CVarWeatherMaxDrops.GetValue(), 0, 1 << 22);
         if (Rain.Intensity > 0.001f)
         {
-            Weather.NumDrops    = ClampedCount(Rain.DropDensity * Rain.Intensity * Tile * Tile * Tile, MaxDrops);
-            Weather.NumSplashes = ClampedCount((float)CVarWeatherSplashesPerFrame.GetValue() * Rain.SplashDensity * Rain.Intensity,
+            Weather.NumDrops    = ToClampedCount(Rain.DropDensity * Rain.Intensity * Tile * Tile * Tile, MaxDrops);
+            Weather.NumSplashes = ToClampedCount((float)CVarWeatherSplashesPerFrame.GetValue() * Rain.SplashDensity * Rain.Intensity,
                                                kWeatherRainSplashCapacity / 4u);
         }
         if (Snow.Intensity > 0.001f)
         {
             const float SnowTile = Snow.Radius * 2.0f;
-            Weather.NumFlakes = ClampedCount(Snow.FlakeDensity * Snow.Intensity * SnowTile * SnowTile * SnowTile, MaxDrops);
+            Weather.NumFlakes = ToClampedCount(Snow.FlakeDensity * Snow.Intensity * SnowTile * SnowTile * SnowTile, MaxDrops);
         }
         Weather.bDrops = Weather.NumDrops > 0u;
 
         // Roofs go on dripping for a while after the rain stops, for as long as they stay wet.
         const float DripRate = Rain.EdgeDrips * Math::Max(Rain.Intensity, State->Wetness * 0.6f);
-        Weather.NumDripSpawns = ClampedCount((float)CVarWeatherDripSpawnsPerFrame.GetValue() * DripRate, 1024u);
+        Weather.NumDripSpawns = ToClampedCount((float)CVarWeatherDripSpawnsPerFrame.GetValue() * DripRate, 1024u);
 
         const bool bWetSurfaces = State->Wetness > 0.001f || State->PuddleLevel > 0.001f || State->SnowCover > 0.001f;
         if (!Weather.bDrops && Weather.NumFlakes == 0u && !bWetSurfaces)
@@ -419,8 +405,8 @@ namespace Lumina
             const FMatrix4 WorldToWater = Math::Inverse(WaterToWorld(Water, Origin.ToRender(Transform.Transform.GetMatrix())));
 
             FWeatherWaterBodyGPU& Body = Out.WaterBodies.EmplaceGetRef();
-            Body.WorldToWaterX = MatrixRow(WorldToWater, 0);
-            Body.WorldToWaterZ = MatrixRow(WorldToWater, 2);
+            Body.WorldToWaterX = Math::Row(WorldToWater, 0);
+            Body.WorldToWaterZ = Math::Row(WorldToWater, 2);
             Body.Params        = FVector4(Transform.Transform.GetLocation().y - Origin.Value.y,
                                           Water.bInteractive ? Water.InteractionRippleScale : 0.0f,
                                           Water.bInteractive ? Water.InteractionFoamScale : 0.0f,

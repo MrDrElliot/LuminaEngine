@@ -20,17 +20,6 @@ namespace Lumina::AssetOps
 {
     namespace
     {
-        bool IsAtOrUnder(FStringView VirtualPath, FStringView Root)
-        {
-            if (VirtualPath.Len() < Root.Len() || !EqualsIgnoreCase(VirtualPath.Mid(0, Root.Len()), Root))
-            {
-                return false;
-            }
-
-            // A prefix match is only real on a path boundary, or "/Game/ContentPacks" would pass.
-            return VirtualPath.Len() == Root.Len() || VirtualPath[Root.Len()] == '/';
-        }
-
         FPathOpResult MoveFolder(FStringView OldFolder, FStringView NewFolder)
         {
             struct FFolderEntry
@@ -253,7 +242,7 @@ namespace Lumina::AssetOps
         }
 
         // Moving a folder into itself would recurse forever, and the walk below cannot detect it after the fact.
-        if (VFS::IsDirectory(OldPath) && IsAtOrUnder(NewPath, OldPath))
+        if (VFS::IsDirectory(OldPath) && Paths::IsAtOrUnder(NewPath, OldPath))
         {
             return FPathOpResult::Fail("A folder cannot be moved inside itself.");
         }

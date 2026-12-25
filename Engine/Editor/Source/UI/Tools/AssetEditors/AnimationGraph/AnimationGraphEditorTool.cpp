@@ -150,35 +150,6 @@ namespace Lumina::AnimationGraphEditorToolInternal
         return FString();
     }
 
-    // Measured with the drawing font, so boxes stay clean at any zoom instead of clipping mid-glyph.
-    FString FitText(ImFont* Font, float FontSize, const char* Text, float MaxWidth)
-    {
-        if (Text == nullptr || Text[0] == '\0')
-        {
-            return FString();
-        }
-        if (Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Text).x <= MaxWidth)
-        {
-            return FString(Text);
-        }
-
-        const char* Ellipsis = "...";
-        const float Budget = MaxWidth - Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Ellipsis).x;
-        if (Budget <= 0.0f)
-        {
-            return FString(Ellipsis);
-        }
-
-        FString Result(Text);
-        while (!Result.IsEmpty() &&
-               Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, *Result).x > Budget)
-        {
-            Result.LeftChopInline(1);
-        }
-        Result += Ellipsis;
-        return Result;
-    }
-
     FString BuildDepText(const FAnimTaskDebugEntry& Entry)
     {
         if (Entry.DepA < 0 && Entry.DepB < 0)
@@ -253,7 +224,7 @@ namespace Lumina
         VisitedGraphs.Add(NodeGraph.Get());
         if (const uint32 Repaired = NodeGraph->UnaliasSubGraphs(VisitedGraphs))
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
             ImGuiX::Notifications::NotifyWarning("Gave {0} duplicated node(s) their own sub-graph. Save to keep the split.", Repaired);
         }
 
@@ -261,7 +232,7 @@ namespace Lumina
         {
             if (Asset.IsValid())
             {
-                Asset->GetPackage()->MarkDirty();
+                Asset->MarkPackageDirty();
             }
 
             // A clip swap or a transition condition changes the compiled graph as much as rewiring does.
@@ -695,10 +666,7 @@ namespace Lumina
 
     void FAnimationGraphEditorTool::EndShapeTransaction()
     {
-        if (CPackage* Package = Asset->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Asset->MarkPackageDirty();
     }
 
     void FAnimationGraphEditorTool::DrawToolMenu(const FUpdateContext&)
@@ -1094,7 +1062,7 @@ namespace Lumina
 
         if (bMarkPackageDirty)
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
 
         CompilationLog += "Animation graph compiled successfully.\n";
@@ -1592,9 +1560,9 @@ namespace Lumina
         Canvas->PlaceNodeAtScreen(Node, ScreenPos);
         Canvas->ValidateGraph();
 
-        if (Asset.IsValid() && Asset->GetPackage() != nullptr)
+        if (Asset.IsValid())
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
     }
 
@@ -1998,7 +1966,7 @@ namespace Lumina
                                 EditorColors::U32(EditorColors::WithAlpha(Category, Alpha)));
 
             const float TitleMaxW = BodyMaxW - DotOffset - OrderSize.x - 6.0f * Scale;
-            const FString Title = AnimationGraphEditorToolInternal::FitText(Font, FontSize, AnimationGraphEditorToolInternal::TaskTypeName(Entry.Type), TitleMaxW);
+            const FString Title = ImGuiX::FitText(Font, FontSize, AnimationGraphEditorToolInternal::TaskTypeName(Entry.Type), TitleMaxW);
             DL->AddText(Font, FontSize, ImVec2(TextX + DotOffset, TextY),
                         EditorColors::U32(EditorColors::WithAlpha(EditorColors::TextPrimary(), Alpha)), *Title);
 
@@ -2008,7 +1976,7 @@ namespace Lumina
 
             TextY += FontSize + LineGap;
 
-            const FString DetailText = AnimationGraphEditorToolInternal::FitText(Font, SmallFont, *AnimationGraphEditorToolInternal::BuildTaskDetail(Entry), BodyMaxW);
+            const FString DetailText = ImGuiX::FitText(Font, SmallFont, *AnimationGraphEditorToolInternal::BuildTaskDetail(Entry), BodyMaxW);
             DL->AddText(Font, SmallFont, ImVec2(TextX, TextY),
                         EditorColors::U32(EditorColors::WithAlpha(EditorColors::TextDim(), Alpha)), *DetailText);
 
@@ -2019,7 +1987,7 @@ namespace Lumina
             {
                 const FString Where = Format("buffer {}  ({})", (int32)Entry.BufferIndex,
                                              Entry.bStoleBuffer ? "in place" : "new");
-                const FString Chip = AnimationGraphEditorToolInternal::FitText(Font, SmallFont, *Where, BodyMaxW);
+                const FString Chip = ImGuiX::FitText(Font, SmallFont, *Where, BodyMaxW);
                 DL->AddText(Font, SmallFont, ImVec2(TextX, TextY),
                             EditorColors::U32(EditorColors::WithAlpha(
                                 Entry.bStoleBuffer ? EditorColors::AccentAlt() : EditorColors::TextMuted(), Alpha)),

@@ -577,6 +577,12 @@ namespace Lumina::Containers
     }
 
     template <typename TChar>
+    NODISCARD constexpr bool StartsWithIgnoreCase(TStringView<TChar> View, std::type_identity_t<TStringView<TChar>> Prefix) noexcept
+    {
+        return View.Len() >= Prefix.Len() && EqualsIgnoreCase(View.Mid(0, Prefix.Len()), Prefix);
+    }
+
+    template <typename TChar>
     NODISCARD constexpr bool EndsWithIgnoreCase(TStringView<TChar> View, std::type_identity_t<TStringView<TChar>> Suffix) noexcept
     {
         return View.Len() >= Suffix.Len() && EqualsIgnoreCase(View.Mid(View.Len() - Suffix.Len()), Suffix);

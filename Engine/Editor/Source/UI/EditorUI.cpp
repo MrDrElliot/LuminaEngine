@@ -118,6 +118,11 @@ namespace Lumina
         return false;
     }
 
+    FEditorUI* FEditorUI::Get()
+    {
+        return Global::GEditorEngine != nullptr ? static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI()) : nullptr;
+    }
+
     void FEditorUI::Initialize(const FUpdateContext& UpdateContext)
     {
         // Before any tool exists, so a reinstance during startup still finds this holder.

@@ -656,18 +656,6 @@ namespace Lumina::MCP
             return {};
         }
 
-        const char* SequencePlaybackActionName(ESequencePlaybackAction Action)
-        {
-            switch (Action)
-            {
-                case ESequencePlaybackAction::Pause:  return "Pause";
-                case ESequencePlaybackAction::Resume: return "Resume";
-                case ESequencePlaybackAction::Stop:   return "Stop";
-                case ESequencePlaybackAction::Seek:   return "Seek";
-                default:                              return "Restart";
-            }
-        }
-
         FString SequenceControlPlayback(const SSequencePlaybackParams& In, SSequenceStateResult& Out)
         {
             FString Error;

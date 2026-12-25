@@ -722,3 +722,11 @@ TEST(VFSTest, RemoveAllDeletesANonEmptyDirectory)
     EXPECT_TRUE(VFS::RemoveAll("/Game/Tree"));
     EXPECT_FALSE(VFS::Exists("/Game/Tree"));
 }
+
+TEST(Paths, IsAtOrUnderMatchesWholeFoldersWhateverTheirCase)
+{
+    EXPECT_TRUE(Paths::IsAtOrUnder("/Game/Content", "/Game/Content"));
+    EXPECT_TRUE(Paths::IsAtOrUnder("/game/content/Maps/Town", "/Game/Content/"));
+    EXPECT_FALSE(Paths::IsAtOrUnder("/Game/ContentPacks/Town", "/Game/Content"));
+    EXPECT_FALSE(Paths::IsAtOrUnder("/Game", "/Game/Content"));
+}

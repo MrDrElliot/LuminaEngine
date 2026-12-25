@@ -8,6 +8,7 @@
 #include "Tools/UI/ImGui/ImGuiDragDrop.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "Tools/UI/ImGui/ImGuiXNumeric.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 namespace Lumina
 {
@@ -15,11 +16,6 @@ namespace Lumina
     {
         constexpr int32 kThumbnailSamples = 48;
         constexpr float kStopHandleHalf   = 6.0f;
-
-        ImU32 ToColor(const FVector4& C)
-        {
-            return ImGui::ColorConvertFloat4ToU32(ImVec4(C.x, C.y, C.z, C.w));
-        }
 
         // Alpha must read as transparency, or a fade-to-zero looks identical to a fade-to-black.
         void DrawCheckerboard(ImDrawList* DrawList, const ImVec2& Min, const ImVec2& Max)
@@ -233,7 +229,7 @@ namespace Lumina
         {
             const float A0 = (float)i / (float)Columns;
             const float A1 = (float)(i + 1) / (float)Columns;
-            const ImU32 Col = ToColor(Value.Evaluate(TimeMin + (TimeMax - TimeMin) * A0));
+            const ImU32 Col = EditorColors::U32(Value.Evaluate(TimeMin + (TimeMax - TimeMin) * A0));
             DrawList->AddRectFilled(
                 ImVec2(Min.x + (Max.x - Min.x) * A0, Min.y),
                 ImVec2(Min.x + (Max.x - Min.x) * A1, Max.y), Col);
@@ -292,7 +288,7 @@ namespace Lumina
             }
             ImGui::PopID();
 
-            const ImU32 Fill = ToColor(Key.Color);
+            const ImU32 Fill = EditorColors::U32(Key.Color);
             const ImU32 Edge = (i == SelectedStop) ? IM_COL32(255, 220, 120, 255) : IM_COL32(30, 30, 34, 255);
             DrawList->AddTriangleFilled(
                 ImVec2(X, RampMax.y),

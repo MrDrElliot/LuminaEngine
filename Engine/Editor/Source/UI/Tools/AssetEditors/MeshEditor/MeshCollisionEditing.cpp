@@ -272,10 +272,7 @@ namespace Lumina
                 FObjectProxyArchiver Ar(Reader, true);
                 SMeshCollision::StaticStruct()->SerializeProperties(Ar, &Target->Collision);
 
-                if (CPackage* Package = Target->GetPackage())
-                {
-                    Package->MarkDirty();
-                }
+                Target->MarkPackageDirty();
             }
 
             TStrongObjectPtr<CStaticMesh> Mesh;
@@ -322,9 +319,9 @@ namespace Lumina
     void FMeshCollisionEditing::MarkChanged()
     {
         CStaticMesh* Target = Mesh.Get();
-        if (Target != nullptr && Target->GetPackage() != nullptr)
+        if (Target != nullptr)
         {
-            Target->GetPackage()->MarkDirty();
+            Target->MarkPackageDirty();
         }
     }
 

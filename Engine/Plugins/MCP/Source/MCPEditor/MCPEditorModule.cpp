@@ -71,7 +71,7 @@ namespace Lumina
         ShutdownStartedHandle = FCoreDelegates::OnEngineShutdownStarted.AddLambda([this]() { Server.Stop(); });
 
         // The editor tears its tools down before plugins unload, so the drawer never outlives this DLL.
-        if (FEditorUI* EditorUI = Global::GEditorEngine != nullptr ? static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI()) : nullptr)
+        if (FEditorUI* EditorUI = FEditorUI::Get())
         {
             EditorUI->CreateDrawerTool<FMCPHubEditorTool>(LE_ICON_ROBOT, "MCP", 0, EditorUI, &Server);
         }

@@ -31,19 +31,12 @@ namespace Lumina
 
         if (!bDynamicBlendSpace && !BlendSpace.IsValid())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Blend Space";
-            NodeError.Description = "Blend Space node has no asset assigned and no Blend Space input; it will evaluate to the bind pose.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Blend Space",
+                "Blend Space node has no asset assigned and no Blend Space input; it will evaluate to the bind pose.", this });
         }
         else if (!bDynamicBlendSpace && BlendSpace.IsValid() && BlendSpace->Samples.IsEmpty())
         {
-            EdNodeGraph::FError NodeWarning;
-            NodeWarning.Name        = "Empty Blend Space";
-            NodeWarning.Description = "Blend Space has no samples; it will evaluate to the bind pose.";
-            NodeWarning.Node        = this;
-            Compiler.AddWarning(NodeWarning);
+            Compiler.AddWarning({ "Empty Blend Space", "Blend Space has no samples; it will evaluate to the bind pose.", this });
         }
 
         const uint16 BlendSpaceIndex = bDynamicBlendSpace ? (uint16)BlendSpaceObjectReg

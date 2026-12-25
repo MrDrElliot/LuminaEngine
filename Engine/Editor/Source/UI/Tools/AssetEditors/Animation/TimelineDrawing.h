@@ -62,7 +62,6 @@ namespace Lumina::Timeline
     };
 
     FVector4 PaletteColor(int32 Index);
-    ImU32 ToU32(const FVector4& Color);
     ImU32 WithAlpha(const FVector4& Color, float Alpha);
 
     void DrawRuler(ImDrawList* DrawList, const FView& View, float RulerY0, float TrackAreaY0, float CanvasY1, float Duration, int32 FrameRate);

@@ -6,15 +6,6 @@ namespace Lumina
 {
     namespace
     {
-        void ReportWarpError(FAnimationGraphCompiler& Compiler, CEdGraphNode* Node, const char* Name, const FString& Description)
-        {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = Name;
-            NodeError.Description = Description;
-            NodeError.Node        = Node;
-            Compiler.AddError(NodeError);
-        }
-
         bool WarpDescendsFrom(const FSkeletonResource& Skeleton, int32 BoneIndex, int32 AncestorIndex)
         {
             for (int32 Cursor = BoneIndex; Cursor >= 0; Cursor = Skeleton.GetBone(Cursor).ParentIndex)
@@ -59,9 +50,9 @@ namespace Lumina
         const int32 PelvisIndex = Compiler.ResolveBoneIndex(PelvisBone);
         if (PelvisIndex == Constants::kIndexNone)
         {
-            ReportWarpError(Compiler, this, "Unknown Pelvis Bone",
-                        FString("Orientation Warping references '") + PelvisBone.ToString() +
-                        "', which is not a bone on the graph's skeleton.");
+            Compiler.AddError({ "Unknown Pelvis Bone",
+                FString("Orientation Warping references '") + PelvisBone.ToString() +
+                "', which is not a bone on the graph's skeleton.", this });
             return;
         }
 
@@ -76,18 +67,18 @@ namespace Lumina
             const int32 SpineIndex = Compiler.ResolveBoneIndex(Spine.Bone);
             if (SpineIndex == Constants::kIndexNone)
             {
-                ReportWarpError(Compiler, this, "Unknown Spine Bone",
-                            FString("Orientation Warping references '") + Spine.Bone.ToString() +
-                            "', which is not a bone on the graph's skeleton.");
+                Compiler.AddError({ "Unknown Spine Bone",
+                    FString("Orientation Warping references '") + Spine.Bone.ToString() +
+                    "', which is not a bone on the graph's skeleton.", this });
                 return;
             }
 
             // Counter-rotating a bone the pelvis does not carry would twist it away from the torso.
             if (Skeleton != nullptr && !WarpDescendsFrom(*Skeleton, SpineIndex, PelvisIndex))
             {
-                ReportWarpError(Compiler, this, "Spine Bone Outside Chain",
-                            FString("'") + Spine.Bone.ToString() + "' does not descend from '" +
-                            PelvisBone.ToString() + "', so the pelvis turn never reaches it.");
+                Compiler.AddError({ "Spine Bone Outside Chain",
+                    FString("'") + Spine.Bone.ToString() + "' does not descend from '" +
+                    PelvisBone.ToString() + "', so the pelvis turn never reaches it.", this });
                 return;
             }
 

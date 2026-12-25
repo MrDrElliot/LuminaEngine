@@ -42,11 +42,8 @@ namespace Lumina
             };
 
             FString Lower(Name);
-            for (FString::value_type& C : Lower)
-            {
-                C = C >= 'A' && C <= 'Z' ? static_cast<FString::value_type>(C - 'A' + 'a') : C;
-            }
-            return Algo::AnyOf(kKeywords, [&Lower](FStringView Keyword) { return Lower.Find(Keyword) != Constants::kIndexNone; });
+            Lower.ToLower();
+            return Algo::AnyOf(kKeywords, [&Lower](FStringView Keyword) { return Lower.Contains(Keyword); });
         }
 
         // Turns what is in the file's axes and units into the engine's. Below the top level, bones only take on the mirroring.

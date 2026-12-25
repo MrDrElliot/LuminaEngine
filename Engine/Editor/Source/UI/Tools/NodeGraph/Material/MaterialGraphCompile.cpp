@@ -38,10 +38,7 @@ namespace Lumina
                 if (Call->NeedsPinRebuild())
                 {
                     Call->RebuildPins();
-                    if (CPackage* Package = Graph->GetPackage())
-                    {
-                        Package->MarkDirty();
-                    }
+                    Graph->MarkPackageDirty();
                 }
 
                 CMaterialFunction* Function = Call->Function.Get();
@@ -141,11 +138,6 @@ namespace Lumina
             bool bFull       = false;
         };
 
-        bool IsIdentifierChar(char C, bool bFirst)
-        {
-            return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || C == '_' || (!bFirst && C >= '0' && C <= '9');
-        }
-
         // Conservative, since the whole pixel graph is scanned and not only the opacity chain feeding the masked lanes.
         FMaskedInterpolants ScanMaskedInterpolants(const FString& PixelGraph)
         {
@@ -160,7 +152,7 @@ namespace Lumina
                     ++Pos;
                 }
                 const int32 Begin = Pos;
-                while (Pos < Source.Len() && IsIdentifierChar(Source[Pos], Pos == Begin))
+                while (Pos < Source.Len() && (Pos == Begin ? StringUtils::IsIdentifierStart(Source[Pos]) : StringUtils::IsIdentifierChar(Source[Pos])))
                 {
                     ++Pos;
                 }
@@ -169,7 +161,7 @@ namespace Lumina
 
             while (i < Source.Len())
             {
-                if (!IsIdentifierChar(Source[i], true) || (i > 0 && IsIdentifierChar(Source[i - 1], false)))
+                if (!StringUtils::IsIdentifierStart(Source[i]) || (i > 0 && StringUtils::IsIdentifierChar(Source[i - 1])))
                 {
                     ++i;
                     continue;

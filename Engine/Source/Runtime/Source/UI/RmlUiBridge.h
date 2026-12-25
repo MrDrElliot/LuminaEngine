@@ -39,6 +39,20 @@ namespace Lumina::RmlUi
         FString Message;
     };
 
+    template<typename THandle>
+    void* AsPtr(THandle Handle)
+    {
+        return reinterpret_cast<void*>(Handle.Handle);
+    }
+
+    template<typename THandle>
+    THandle FromPtr(void* Ptr)
+    {
+        THandle Handle;
+        Handle.Handle = reinterpret_cast<uint64>(Ptr);
+        return Handle;
+    }
+
     // bWithRenderer skips FRmlUiRenderer (and the GPU device it needs), for a headless test that only needs a context to dispatch events into.
     RUNTIME_API bool            Initialize(bool bWithRenderer = true);
     RUNTIME_API void            Shutdown();

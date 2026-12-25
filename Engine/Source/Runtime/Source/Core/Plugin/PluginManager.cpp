@@ -186,23 +186,7 @@ namespace Lumina
             }
         #endif
 
-        if (!Module.SupportedPlatforms.IsEmpty())
-        {
-            bool bFound = false;
-            for (const FString& P : Module.SupportedPlatforms)
-            {
-                if (P == LUMINA_SYSTEM_NAME)
-                {
-                    bFound = true;
-                    break;
-                }
-            }
-            if (!bFound)
-            {
-                return false;
-            }
-        }
-        return true;
+        return SupportsPlatform(Module.SupportedPlatforms, LUMINA_SYSTEM_NAME);
     }
 
     bool FPluginManager::IsPluginApplicable(const FPluginDescriptor& Desc) const
@@ -213,23 +197,7 @@ namespace Lumina
                 return false;
             }
         #endif
-        if (!Desc.SupportedPlatforms.IsEmpty())
-        {
-            bool bFound = false;
-            for (const FString& P : Desc.SupportedPlatforms)
-            {
-                if (P == LUMINA_SYSTEM_NAME)
-                {
-                    bFound = true;
-                    break;
-                }
-            }
-            if (!bFound)
-            {
-                return false;
-            }
-        }
-        return true;
+        return SupportsPlatform(Desc.SupportedPlatforms, LUMINA_SYSTEM_NAME);
     }
 
     TVector<FPlugin*> FPluginManager::BuildLoadOrder()

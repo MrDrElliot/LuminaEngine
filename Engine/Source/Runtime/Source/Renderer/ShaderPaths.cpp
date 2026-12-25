@@ -140,34 +140,17 @@ namespace Lumina::Shaders
             return Variants;
         }
 
-        bool bNewVariant = true;
-        FString Define;
-        auto EndDefine = [&]
+        const FStringView Rest = FStringView(Source).Mid(Found + Directive.Len());
+        const int32 End = Rest.FindFirstOf("\r\n");
+        StringUtils::ForEachPart(End == Constants::kIndexNone ? Rest : Rest.Left(End), ' ', [&](FStringView Variant)
         {
-            if (Define.IsEmpty())
+            if (!Variant.IsEmpty())
             {
-                return;
+                TVector<FString>& Defines = Variants.EmplaceGetRef();
+                StringUtils::ForEachPart(Variant, '+', [&](FStringView Define) { Defines.Emplace(Define); return true; });
             }
-            if (bNewVariant)
-            {
-                Variants.EmplaceGetRef();
-            }
-            Variants.Last().Add(Move(Define));
-            Define = {};
-            bNewVariant = false;
-        };
-
-        for (int32 i = Found + Directive.Len(); i < Source.Len() && Source[i] != '\n' && Source[i] != '\r'; ++i)
-        {
-            if (Source[i] != ' ' && Source[i] != '+')
-            {
-                Define += Source[i];
-                continue;
-            }
-            EndDefine();
-            bNewVariant |= Source[i] == ' ';
-        }
-        EndDefine();
+            return true;
+        });
         return Variants;
     }
 

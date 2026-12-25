@@ -12,6 +12,7 @@
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "MaterialNode_StaticSwitch.h"
 #include "Containers/StringFormat.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -97,9 +98,7 @@ namespace Lumina
 
     void CMaterialFunctionOutput::BuildNode()
     {
-        Input = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Value", ENodePinDirection::Input));
-        Input->SetPinName("Value");
-        Input->SetComponentMask(FullMaskForType(ToMaterialInputType(OutputType)));
+        Input = MakeIn(this, "Value", EMaterialInputType::Float, FullMaskForType(ToMaterialInputType(OutputType)));
     }
 
     void CMaterialFunctionOutput::DrawNodeBody()
@@ -220,10 +219,7 @@ namespace Lumina
             for (const SMaterialFunctionInput& In : Fn->GetInputs())
             {
                 const EMaterialInputType T = ToMaterialInputType(In.Type);
-                FMaterialInput* Pin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>(*In.Name, ENodePinDirection::Input));
-                Pin->SetPinName(*In.Name);
-                Pin->SetInputType(T);
-                Pin->SetComponentMask(FullMaskForType(T));
+                FMaterialInput* Pin = MakeIn(this, *In.Name, T, FullMaskForType(T));
                 FunctionInputPins.Add(Pin);
                 CachedInputTypes.Add(In.Type);
             }
@@ -231,11 +227,7 @@ namespace Lumina
             for (const SMaterialFunctionOutput& Out : Fn->GetOutputs())
             {
                 const EMaterialInputType T = ToMaterialInputType(Out.Type);
-                FMaterialOutput* Pin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>(*Out.Name, ENodePinDirection::Output));
-                Pin->SetPinName(*Out.Name);
-                Pin->SetInputType(T);
-                Pin->SetComponentMask(FullMaskForType(T));
-                Pin->SetShouldDrawEditor(false);
+                FMaterialOutput* Pin = MakeOut(this, *Out.Name, T, FullMaskForType(T));
                 FunctionOutputPins.Add(Pin);
                 CachedOutputTypes.Add(Out.Type);
             }
@@ -277,10 +269,7 @@ namespace Lumina
             RebuildPins();
             if (CEdNodeGraph* Graph = GetOwningGraph())
             {
-                if (CPackage* Package = Graph->GetPackage())
-                {
-                    Package->MarkDirty();
-                }
+                Graph->MarkPackageDirty();
             }
         }
         Super::DrawNodeTitleBar();
@@ -296,11 +285,7 @@ namespace Lumina
     {
         auto EmitError = [&](const FString& Name, const FString& Description)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = Name;
-            NodeError.Description  = Description;
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ Name, Description, this });
         };
 
         // On any failure, give each output pin a zero local so the host shader still compiles.

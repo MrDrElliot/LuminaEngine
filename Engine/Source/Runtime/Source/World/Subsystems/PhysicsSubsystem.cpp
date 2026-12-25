@@ -38,14 +38,6 @@ namespace Lumina
             return Ignore;
         }
 
-        SRayResult QueryMissOf(const FVector3& Start, const FVector3& End)
-        {
-            SRayResult Miss;
-            Miss.Start = Start;
-            Miss.End = End;
-            return Miss;
-        }
-
         void Overlap(CWorld* World, const SQueryShape& Shape, const FVector3& Center, ECS::FEntity IgnoreEntity,
             ECollisionProfiles LayerMask, TVector<SOverlapResult>& Out)
         {
@@ -66,7 +58,7 @@ namespace Lumina
 
     SRayResult CPhysicsSubsystem::Raycast(FVector3 Start, FVector3 End, ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
-        SRayResult Result = QueryMissOf(Start, End);
+        SRayResult Result = SRayResult::Miss(Start, End);
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
         if (Scene != nullptr)
         {
@@ -155,7 +147,6 @@ namespace Lumina
     SRayResult CPhysicsSubsystem::RaycastDirection(FVector3 Start, FVector3 Direction, float Distance,
         ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         return Raycast(Start, Start + Math::Normalize(Direction) * Distance, IgnoreEntity, LayerMask);
     }
 
@@ -181,48 +172,42 @@ namespace Lumina
     {
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
         TOptional<SRayResult> Hit = Scene != nullptr ? Scene->CastRayAgainst(Entity, Start, End) : TOptional<SRayResult>();
-        return Hit.IsSet() ? Hit.GetValue() : QueryMissOf(Start, End);
+        return Hit.IsSet() ? Hit.GetValue() : SRayResult::Miss(Start, End);
     }
 
     void CPhysicsSubsystem::SphereCast(FVector3 Start, FVector3 End, float Radius,
         ECS::FEntity IgnoreEntity, TVector<SRayResult>& Out, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         ShapeCastAll(SQueryShape::Sphere(Radius), Start, End, IgnoreEntity, Out, LayerMask);
     }
 
     SRayResult CPhysicsSubsystem::SphereCastClosest(FVector3 Start, FVector3 End, float Radius,
         ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         return ShapeCast(SQueryShape::Sphere(Radius), Start, End, IgnoreEntity, LayerMask);
     }
 
     SRayResult CPhysicsSubsystem::BoxCast(FVector3 Start, FVector3 End, FVector3 HalfExtents, FQuat Rotation,
         ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         return ShapeCast(SQueryShape::Box(HalfExtents, Rotation), Start, End, IgnoreEntity, LayerMask);
     }
 
     void CPhysicsSubsystem::BoxCastAll(FVector3 Start, FVector3 End, FVector3 HalfExtents, FQuat Rotation,
         ECS::FEntity IgnoreEntity, TVector<SRayResult>& Out, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         ShapeCastAll(SQueryShape::Box(HalfExtents, Rotation), Start, End, IgnoreEntity, Out, LayerMask);
     }
 
     SRayResult CPhysicsSubsystem::CapsuleCast(FVector3 Start, FVector3 End, float Radius, float HalfHeight, FQuat Rotation,
         ECS::FEntity IgnoreEntity, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         return ShapeCast(SQueryShape::Capsule(Radius, HalfHeight, Rotation), Start, End, IgnoreEntity, LayerMask);
     }
 
     void CPhysicsSubsystem::CapsuleCastAll(FVector3 Start, FVector3 End, float Radius, float HalfHeight, FQuat Rotation,
         ECS::FEntity IgnoreEntity, TVector<SRayResult>& Out, ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         ShapeCastAll(SQueryShape::Capsule(Radius, HalfHeight, Rotation), Start, End, IgnoreEntity, Out, LayerMask);
     }
 
@@ -231,7 +216,7 @@ namespace Lumina
     {
         Physics::IPhysicsScene* Scene = SceneOf(GetWorld());
         TOptional<SRayResult> Hit = Scene != nullptr ? Scene->CastShapeClosest(Shape, Start, End, LayerMask, QueryIgnoreOf(IgnoreEntity)) : TOptional<SRayResult>();
-        return Hit.IsSet() ? Hit.GetValue() : QueryMissOf(Start, End);
+        return Hit.IsSet() ? Hit.GetValue() : SRayResult::Miss(Start, End);
     }
 
     void CPhysicsSubsystem::ShapeCastAll(SQueryShape Shape, FVector3 Start, FVector3 End,
@@ -293,7 +278,6 @@ namespace Lumina
     ECS::FEntity CPhysicsSubsystem::FindNearestEntity(FVector3 Center, float Radius, ECS::FEntity IgnoreEntity,
         ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         TVector<SOverlapResult> Candidates;
         OverlapSphere(Center, Radius, IgnoreEntity, Candidates, LayerMask);
 
@@ -435,7 +419,6 @@ namespace Lumina
     float CPhysicsSubsystem::GetGroundHeight(FVector3 Point, float SearchDistance, ECS::FEntity IgnoreEntity, float Fallback,
         ECollisionProfiles LayerMask)
     {
-        CWorld* World = GetWorld();
         const FVector3 Start(Point.x, Point.y + SearchDistance, Point.z);
         const FVector3 End(Point.x, Point.y - SearchDistance, Point.z);
         const SRayResult Hit = Raycast(Start, End, IgnoreEntity, LayerMask);
@@ -601,7 +584,6 @@ namespace Lumina
     Physics::SConstraintHandle CPhysicsSubsystem::CreateFixedConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Fixed;
         Desc.BodyA = BodyA;
@@ -613,7 +595,6 @@ namespace Lumina
     Physics::SConstraintHandle CPhysicsSubsystem::CreatePointConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Point;
         Desc.BodyA = BodyA;
@@ -627,7 +608,6 @@ namespace Lumina
         FVector3 PointA, FVector3 PointB, float MinDistance, float MaxDistance, float Frequency,
         float Damping, float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Distance;
         Desc.BodyA = BodyA;
@@ -647,7 +627,6 @@ namespace Lumina
         FVector3 Pivot, FVector3 Axis, float MinAngle, float MaxAngle, bool bLimited, float MaxFrictionTorque,
         float MotorTorqueLimit, float MotorFrequency, float MotorDamping, float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Hinge;
         Desc.BodyA = BodyA;
@@ -670,7 +649,6 @@ namespace Lumina
         float MaxFrictionForce, float MotorForceLimit, float MotorFrequency, float MotorDamping,
         float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Slider;
         Desc.BodyA = BodyA;
@@ -691,7 +669,6 @@ namespace Lumina
     Physics::SConstraintHandle CPhysicsSubsystem::CreateConeConstraint(ECS::FEntity BodyA, ECS::FEntity BodyB,
         FVector3 Pivot, FVector3 TwistAxis, float HalfConeAngle, float BreakForce)
     {
-        CWorld* World = GetWorld();
         Physics::SConstraintDesc Desc;
         Desc.Type = EPhysicsConstraintType::Cone;
         Desc.BodyA = BodyA;

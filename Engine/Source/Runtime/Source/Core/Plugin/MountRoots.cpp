@@ -2,21 +2,12 @@
 #include "MountRoots.h"
 #include "Plugin.h"
 #include "PluginManager.h"
+#include "Paths/Paths.h"
 
 namespace Lumina::MountRoots
 {
     namespace
     {
-        // A prefix match is only real on a path boundary, or "/Game/ContentPacks" would pass for "/Game/Content".
-        bool IsAtOrUnder(FStringView VirtualPath, FStringView Root)
-        {
-            if (VirtualPath.Len() < Root.Len() || !EqualsIgnoreCase(VirtualPath.Mid(0, Root.Len()), Root))
-            {
-                return false;
-            }
-            return VirtualPath.Len() == Root.Len() || VirtualPath[Root.Len()] == '/';
-        }
-
         const FPlugin* MountedPluginAt(FStringView Alias)
         {
             const FPlugin* Plugin = Alias.Len() > 1 ? FPluginManager::Get().FindPlugin(Alias.Mid(1)) : nullptr;
@@ -65,7 +56,7 @@ namespace Lumina::MountRoots
 
     FStringView RootOf(FStringView VirtualPath)
     {
-        if (IsAtOrUnder(VirtualPath, kEngineAlias))
+        if (Paths::IsAtOrUnder(VirtualPath, kEngineAlias))
         {
             return VirtualPath.Mid(0, kEngineAlias.Len());
         }
@@ -91,7 +82,7 @@ namespace Lumina::MountRoots
                 return false;
             }
         }
-        return IsAtOrUnder(VirtualPath.Mid(Root.Len() + 1), Folder);
+        return Paths::IsAtOrUnder(VirtualPath.Mid(Root.Len() + 1), Folder);
     }
 
     bool IsProtected(FStringView VirtualPath)

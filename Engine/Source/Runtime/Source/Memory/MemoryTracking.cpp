@@ -355,26 +355,6 @@ namespace Lumina::Memory
         }
     }
 
-    namespace
-    {
-        // Never reset with the ledger, since the owner's counts are absolute rather than relative to a baseline.
-        FCountedCategoryStats SumCountedCategories()
-        {
-            FCountedCategoryStats Sum;
-            const uint32 Count = gCategoryCount.load(Atomic::MemoryOrderAcquire);
-            for (uint32 i = 0; i < Count; ++i)
-            {
-                if (const FCountedCategoryReader Reader = gCategories[i].CountedReader.load(Atomic::MemoryOrderAcquire))
-                {
-                    const FCountedCategoryStats Stats = Reader();
-                    Sum.LiveBytes += Stats.LiveBytes;
-                    Sum.LiveCount += Stats.LiveCount;
-                }
-            }
-            return Sum;
-        }
-    }
-
     uint32 GetCategoryStats(FMemoryCategoryStats* Out, uint32 MaxOut)
     {
         {

@@ -161,24 +161,23 @@ namespace Lumina::DataTableCSV
             Out.AppendChar('"');
             return Out;
         }
+    }
 
-        // Matches the order ExportText writes and the grid displays.
-        void GatherColumns(CStruct* Struct, TVector<FProperty*>& Out)
+    void GatherColumns(CStruct* Struct, TVector<FProperty*>& Out)
+    {
+        if (Struct == nullptr)
         {
-            if (Struct == nullptr)
-            {
-                return;
-            }
+            return;
+        }
 
-            GatherColumns(Struct->GetSuperStruct(), Out);
+        GatherColumns(Struct->GetSuperStruct(), Out);
 
-            // Own properties only, since the flattened list repeats every super's that the recursion already added.
-            for (FProperty* Property : Struct->GetOwnProperties())
+        // Own properties only, since the flattened list repeats every super's that the recursion already added.
+        for (FProperty* Property : Struct->GetOwnProperties())
+        {
+            if (Reflection::IsTextConvertible(Property))
             {
-                if (Reflection::IsTextConvertible(Property))
-                {
-                    Out.Add(Property);
-                }
+                Out.Add(Property);
             }
         }
     }

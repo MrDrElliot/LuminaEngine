@@ -47,11 +47,6 @@ namespace Lumina
         // Markup keeps its own tool with a live preview, so the project routes it there and only the explorer opens it here.
         constexpr FStringView RoutedExtensions[] = { ".cs", ".slang", ".hlsl", ".json", ".md", ".txt", ".ini", ".xml", ".yaml", ".yml", ".lproject", ".cfg", ".py", ".bat", ".sh" };
 
-        bool EndsWithIgnoreCase(FStringView Text, FStringView Suffix)
-        {
-            return Text.Len() >= Suffix.Len() && CodeText::StartsWithIgnoreCase(Text.Mid(Text.Len() - Suffix.Len()), Suffix);
-        }
-
         bool HasAnyExtension(FStringView Path, TSpan<const FStringView> Extensions)
         {
             for (FStringView Extension : Extensions)

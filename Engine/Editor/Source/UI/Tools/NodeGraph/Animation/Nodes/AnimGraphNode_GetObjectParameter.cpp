@@ -19,11 +19,8 @@ namespace Lumina
 
         if (ParameterName.IsNone())
         {
-            EdNodeGraph::FError NodeWarning;
-            NodeWarning.Name        = "Unbound Object Parameter";
-            NodeWarning.Description = "Get Object Parameter has no field assigned, so it will always evaluate to nothing.";
-            NodeWarning.Node        = this;
-            Compiler.AddWarning(NodeWarning);
+            Compiler.AddWarning({ "Unbound Object Parameter",
+                "Get Object Parameter has no field assigned, so it will always evaluate to nothing.", this });
         }
 
         const int32 ParamIndex = Compiler.AddObjectParameter(ParameterName, ObjectType);

@@ -42,9 +42,9 @@ namespace Lumina
     // A module or stack lives in its emitter's package, and a shared emitter asset in its own rather than the system's.
     static void MarkEdited(const CObject* Object)
     {
-        if (CPackage* Package = Object != nullptr ? Object->GetPackage() : nullptr)
+        if (Object != nullptr)
         {
-            Package->MarkDirty();
+            Object->MarkPackageDirty();
         }
     }
 
@@ -133,9 +133,9 @@ namespace Lumina
             GetTransactionManager().CommitTransaction();
 
             CObject* Edited = SelectedObject != nullptr ? SelectedObject : Asset.Get();
-            if (Edited != nullptr && Edited->GetPackage() != nullptr)
+            if (Edited != nullptr)
             {
-                Edited->GetPackage()->MarkDirty();
+                Edited->MarkPackageDirty();
             }
 
             if (SelectedModule == nullptr && Cast<CEdGraphNode>(SelectedObject) == nullptr)

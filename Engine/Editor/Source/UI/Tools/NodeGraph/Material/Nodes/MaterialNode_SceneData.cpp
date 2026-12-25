@@ -4,6 +4,7 @@
 #include "UI/Tools/NodeGraph/Material/MaterialInput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -39,9 +40,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float4);
         Output->SetComponentMask(EComponentMask::RGBA);
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        UV = MakeIn(this, "UV");
     }
     void CMaterialExpression_SceneColor::GenerateDefinition(FMaterialCompiler& C)
     {
@@ -55,9 +54,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        UV = MakeIn(this, "UV");
     }
     void CMaterialExpression_SceneDepth::GenerateDefinition(FMaterialCompiler& C)
     {
@@ -71,9 +68,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        UV = MakeIn(this, "UV");
     }
     void CMaterialExpression_CustomDepth::GenerateDefinition(FMaterialCompiler& C)
     {
@@ -87,9 +82,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float);
         Output->SetComponentMask(EComponentMask::R);
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        UV = MakeIn(this, "UV");
     }
     void CMaterialExpression_CustomStencil::GenerateDefinition(FMaterialCompiler& C)
     {
@@ -103,9 +96,7 @@ namespace Lumina
         Output->SetInputType(EMaterialInputType::Float4);
         Output->SetComponentMask(EComponentMask::RGBA);
 
-        UV = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        UV = MakeIn(this, "UV");
     }
     void CMaterialExpression_SceneHDRColor::GenerateDefinition(FMaterialCompiler& C)
     {

@@ -42,7 +42,6 @@
 #include "Containers/Vector.h"
 #include <Containers/Function.h>
 #include <Containers/String.h>
-#include <Core/LuminaCommonTypes.h>
 #include <Core/Math/Hash/Hash.h>
 #include <Core/Object/Class.h>
 #include <Core/Object/Object.h>
@@ -190,12 +189,6 @@ namespace Lumina
                 return Label != nullptr ? FStringView(Label) : FStringView();
             }
 
-            // Interned rather than inline, since an FFixedString member pushed a block-allocated item past a whole block.
-            void SetTypeLabel(const FFixedString& InLabel)
-            {
-                TypeLabel = InLabel.IsEmpty() ? NAME_None : FName(*InLabel);
-            }
-
         private:
 
             static EIconKind ClassifyIcon(const VFS::FFileInfo& Info)
@@ -214,6 +207,7 @@ namespace Lumina
 
             bool                    bProtected = false;
             bool                    bMissingType = false;
+            // Interned rather than inline, since an FFixedString member pushed a block-allocated item past a whole block.
             FName                   TypeLabel;
             const VFS::FFileInfo*   FileInfo;
             FHoverTooltipCache*     TooltipCache;
@@ -569,11 +563,6 @@ namespace Lumina
             }
         }
 
-        bool IsCsIdentChar(char C)
-        {
-            return (C >= 'a' && C <= 'z') || (C >= 'A' && C <= 'Z') || (C >= '0' && C <= '9') || C == '_';
-        }
-
         // Strips C# access/storage modifiers off a field/property declaration, leaving "Type Name [= default]".
         FString CleanScriptDeclaration(const char* Begin, const char* End)
         {
@@ -631,7 +620,7 @@ namespace Lumina
                     int32 P = Pos + 10;
                     while (P < N && (Text[P] == ' ' || Text[P] == '\t')) { ++P; }
                     const int32 Start = P;
-                    while (P < N && (IsCsIdentChar(Text[P]) || Text[P] == '.')) { ++P; }
+                    while (P < N && (StringUtils::IsIdentifierChar(Text[P]) || Text[P] == '.')) { ++P; }
                     Info.Namespace = FStringView(Text.GetData() + Start, P - Start);
                 }
             }
@@ -644,7 +633,7 @@ namespace Lumina
                 {
                     const int32 C = Text.Find("class ", Search);
                     if (C == Constants::kIndexNone) { break; }
-                    if (C == 0 || !IsCsIdentChar(Text[C - 1])) { ClassPos = C; break; }
+                    if (C == 0 || !StringUtils::IsIdentifierChar(Text[C - 1])) { ClassPos = C; break; }
                     Search = C + 6;
                 }
                 if (ClassPos != Constants::kIndexNone)
@@ -652,7 +641,7 @@ namespace Lumina
                     int32 P = ClassPos + 6;
                     while (P < N && (Text[P] == ' ' || Text[P] == '\t')) { ++P; }
                     const int32 Start = P;
-                    while (P < N && IsCsIdentChar(Text[P])) { ++P; }
+                    while (P < N && StringUtils::IsIdentifierChar(Text[P])) { ++P; }
                     Info.ClassName = FStringView(Text.GetData() + Start, P - Start);
                     while (P < N && (Text[P] == ' ' || Text[P] == '\t')) { ++P; }
                     if (P < N && Text[P] == ':')
@@ -660,7 +649,7 @@ namespace Lumina
                         ++P;
                         while (P < N && (Text[P] == ' ' || Text[P] == '\t')) { ++P; }
                         const int32 BStart = P;
-                        while (P < N && (IsCsIdentChar(Text[P]) || Text[P] == '.')) { ++P; }
+                        while (P < N && (StringUtils::IsIdentifierChar(Text[P]) || Text[P] == '.')) { ++P; }
                         Info.BaseClass = FStringView(Text.GetData() + BStart, P - BStart);
                     }
                 }
@@ -699,14 +688,14 @@ namespace Lumina
                     const int32 O = Text.Find("override", P);
                     if (O == Constants::kIndexNone) { break; }
                     P = O + 8;
-                    if ((O > 0 && IsCsIdentChar(Text[O - 1])) || (P < N && IsCsIdentChar(Text[P]))) { continue; }
+                    if ((O > 0 && StringUtils::IsIdentifierChar(Text[O - 1])) || (P < N && StringUtils::IsIdentifierChar(Text[P]))) { continue; }
                     FString Method;
                     int32 Q = P;
                     while (Q < N && Text[Q] != '\n' && Text[Q] != '{' && Text[Q] != ';')
                     {
-                        while (Q < N && !IsCsIdentChar(Text[Q]) && Text[Q] != '\n' && Text[Q] != '{' && Text[Q] != ';') { ++Q; }
+                        while (Q < N && !StringUtils::IsIdentifierChar(Text[Q]) && Text[Q] != '\n' && Text[Q] != '{' && Text[Q] != ';') { ++Q; }
                         const int32 Start = Q;
-                        while (Q < N && IsCsIdentChar(Text[Q])) { ++Q; }
+                        while (Q < N && StringUtils::IsIdentifierChar(Text[Q])) { ++Q; }
                         if (Q > Start)
                         {
                             int32 R = Q;
@@ -2102,12 +2091,8 @@ namespace Lumina
 
         // A loose file shows its extension, minus the dot.
         const FString Ext = FileInfo.GetExt();
-        FFixedString Out;
-        for (int32 i = (!Ext.IsEmpty() && Ext[0] == '.') ? 1 : 0; i < Ext.Len(); ++i)
-        {
-            const char C = Ext[i];
-            Out.AppendChar((C >= 'a' && C <= 'z') ? (char)(C - ('a' - 'A')) : C);
-        }
+        FFixedString Out(FStringView(Ext).Mid(Ext.StartsWith(".") ? 1 : 0));
+        Out.ToUpper();
         return Out;
     }
 
@@ -3734,35 +3719,29 @@ namespace Lumina
 
         const char* HeaderIcon;
         ImVec4      HeaderTint;
-        const char* TypeLabel;
         if (bIsDirectory)
         {
             HeaderIcon = LE_ICON_FOLDER_OPEN;
             HeaderTint = EditorColors::AccentAlt();
-            TypeLabel  = "Folder";
         }
         else if (bIsAsset)
         {
             HeaderIcon = LE_ICON_FILE_DOCUMENT;
             HeaderTint = ContentBrowserEditorToolInternal::kMenuAccent;
-            TypeLabel  = "Asset";
         }
         else if (bIsCSharp)
         {
             HeaderIcon = LE_ICON_LANGUAGE_CSHARP;
             HeaderTint = ContentBrowserEditorToolInternal::kMenuAccentScript;
-            TypeLabel  = "C# Script";
         }
         else
         {
             HeaderIcon = LE_ICON_FILE;
             HeaderTint = ImVec4(0.78f, 0.78f, 0.82f, 1.0f);
-            TypeLabel  = "File";
         }
 
         FFixedString TitleBuf(ContentItem->GetName().GetData(), ContentItem->GetName().Len());
         FFixedString SubtitleBuf(ContentItem->GetVirtualPath().GetData(), ContentItem->GetVirtualPath().Len());
-        (void)TypeLabel;
 
         ImGuiX::PushMenuItemStyle();
 

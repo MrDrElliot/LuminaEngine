@@ -12,16 +12,6 @@ namespace Lumina::RmlBinding
             return Text.size() >= Prefix.size() && Text.substr(0, Prefix.size()) == Prefix;
         }
 
-        bool IsIdentStart(char Character)
-        {
-            return std::isalpha(static_cast<unsigned char>(Character)) || Character == '_';
-        }
-
-        bool IsIdentChar(char Character)
-        {
-            return std::isalnum(static_cast<unsigned char>(Character)) || Character == '_';
-        }
-
         FString ToFString(std::string_view Text)
         {
             return FString(Text.data(), IntCastChecked<int32>(Text.size()));
@@ -169,7 +159,7 @@ namespace Lumina::RmlBinding
                     continue;
                 }
                 // An attribute spells < as &lt;, which is markup rather than a member name.
-                if (Character == '&' && Index + 1 < Expression.size() && IsIdentStart(Expression[Index + 1]))
+                if (Character == '&' && Index + 1 < Expression.size() && StringUtils::IsIdentifierStart(Expression[Index + 1]))
                 {
                     const size_t Semicolon = Expression.find(';', Index);
                     if (Semicolon != std::string_view::npos && Semicolon - Index <= 8)
@@ -180,7 +170,7 @@ namespace Lumina::RmlBinding
                 }
                 if (std::isdigit(static_cast<unsigned char>(Character)))
                 {
-                    while (Index < Expression.size() && (IsIdentChar(Expression[Index]) || Expression[Index] == '.'))
+                    while (Index < Expression.size() && (StringUtils::IsIdentifierChar(Expression[Index]) || Expression[Index] == '.'))
                     {
                         ++Index;
                     }
@@ -192,7 +182,7 @@ namespace Lumina::RmlBinding
                     ++Index;
                     continue;
                 }
-                if (!IsIdentStart(Character))
+                if (!StringUtils::IsIdentifierStart(Character))
                 {
                     if (Character == '|' || Character == '&')
                     {
@@ -209,11 +199,11 @@ namespace Lumina::RmlBinding
                 size_t RootEnd = std::string_view::npos;
                 while (Index < Expression.size())
                 {
-                    if (IsIdentChar(Expression[Index]))
+                    if (StringUtils::IsIdentifierChar(Expression[Index]))
                     {
                         ++Index;
                     }
-                    else if (Expression[Index] == '.' && Index + 1 < Expression.size() && IsIdentStart(Expression[Index + 1]))
+                    else if (Expression[Index] == '.' && Index + 1 < Expression.size() && StringUtils::IsIdentifierStart(Expression[Index + 1]))
                     {
                         if (RootEnd == std::string_view::npos)
                         {
@@ -419,7 +409,7 @@ namespace Lumina::RmlBinding
             if (Text[Cursor] == '<' && Cursor + 1 < Text.size() && Text[Cursor + 1] == '/')
             {
                 size_t NameEnd = Cursor + 2;
-                while (NameEnd < Text.size() && Scanning::IsIdentChar(Text[NameEnd]))
+                while (NameEnd < Text.size() && StringUtils::IsIdentifierChar(Text[NameEnd]))
                 {
                     ++NameEnd;
                 }
@@ -436,10 +426,10 @@ namespace Lumina::RmlBinding
                 Cursor = Close == std::string_view::npos ? Text.size() : Close + 1;
                 continue;
             }
-            if (Text[Cursor] == '<' && Cursor + 1 < Text.size() && Scanning::IsIdentStart(Text[Cursor + 1]))
+            if (Text[Cursor] == '<' && Cursor + 1 < Text.size() && StringUtils::IsIdentifierStart(Text[Cursor + 1]))
             {
                 size_t NameEnd = Cursor + 1;
-                while (NameEnd < Text.size() && (Scanning::IsIdentChar(Text[NameEnd]) || Text[NameEnd] == '-'))
+                while (NameEnd < Text.size() && (StringUtils::IsIdentifierChar(Text[NameEnd]) || Text[NameEnd] == '-'))
                 {
                     ++NameEnd;
                 }
@@ -767,7 +757,7 @@ namespace Lumina::RmlBinding
             return;
         }
         size_t NameEnd = OpenLt + 1;
-        while (NameEnd < Text.size() && (Scanning::IsIdentChar(Text[NameEnd]) || Text[NameEnd] == '-'))
+        while (NameEnd < Text.size() && (StringUtils::IsIdentifierChar(Text[NameEnd]) || Text[NameEnd] == '-'))
         {
             ++NameEnd;
         }
@@ -795,7 +785,7 @@ namespace Lumina::RmlBinding
                 return FString();
             }
             size_t Start = Prefix.size() - 1;
-            while (Start > 0 && Scanning::IsIdentChar(Prefix[Start - 1]))
+            while (Start > 0 && StringUtils::IsIdentifierChar(Prefix[Start - 1]))
             {
                 --Start;
             }

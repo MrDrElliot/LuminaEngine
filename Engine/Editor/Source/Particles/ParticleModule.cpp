@@ -11,23 +11,6 @@ namespace Lumina
         return "m" + Format("{}", ModuleIndex) + "_" + Name;
     }
 
-    bool CParticleModule::IsIdentifier(const FString& Name)
-    {
-        if (Name.IsEmpty() || std::isdigit((unsigned char)Name[0]))
-        {
-            return false;
-        }
-
-        for (char Character : Name)
-        {
-            if (!std::isalnum((unsigned char)Character) && Character != '_')
-            {
-                return false;
-            }
-        }
-        return true;
-    }
-
     FString CParticleModule::Lit(float V)
     {
         return Format("{}", V);

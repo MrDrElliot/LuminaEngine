@@ -79,11 +79,7 @@ namespace Lumina
 
         if (!StateMachineGraph.IsValid())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Empty State Machine";
-            NodeError.Description = "State Machine has no states; double-click it to add some.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Empty State Machine", "State Machine has no states; double-click it to add some.", this });
 
             const uint16 BindPose = Compiler.EmitRefPose();
             Compiler.SetPinRegister(ResultPin, BindPose);
@@ -174,11 +170,7 @@ namespace Lumina
 
         if (StateMachine.StatePoseRegisters.IsEmpty())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Empty State Machine";
-            NodeError.Description = "State Machine has no State nodes; it will evaluate to the bind pose.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Empty State Machine", "State Machine has no State nodes; it will evaluate to the bind pose.", this });
         }
 
         // The entry state follows the Entry node's single outgoing wire.
@@ -207,11 +199,7 @@ namespace Lumina
             }
             else if (!StateMachine.StatePoseRegisters.IsEmpty())
             {
-                EdNodeGraph::FError NodeError;
-                NodeError.Name        = "No Entry State";
-                NodeError.Description = "State Machine's Entry node is not wired to a State; defaulting to the first state.";
-                NodeError.Node        = this;
-                Compiler.AddError(NodeError);
+                Compiler.AddError({ "No Entry State", "State Machine's Entry node is not wired to a State; defaulting to the first state.", this });
             }
             break;
         }
@@ -284,11 +272,8 @@ namespace Lumina
             {
                 if (Alias->SourceStates.IsEmpty())
                 {
-                    EdNodeGraph::FError NodeWarning;
-                    NodeWarning.Name        = "Empty State Alias";
-                    NodeWarning.Description = "State Alias names no states, so the transitions drawn out of it compile to nothing.";
-                    NodeWarning.Node        = Alias;
-                    Compiler.AddWarning(NodeWarning);
+                    Compiler.AddWarning({ "Empty State Alias",
+                        "State Alias names no states, so the transitions drawn out of it compile to nothing.", Alias });
                 }
 
                 for (const FName& StateName : Alias->SourceStates)
@@ -296,12 +281,9 @@ namespace Lumina
                     auto NameIt = StateNameToNodeID.Find(StateName);
                     if (NameIt == nullptr)
                     {
-                        EdNodeGraph::FError NodeWarning;
-                        NodeWarning.Name        = "Unknown Aliased State";
-                        NodeWarning.Description = FString("State Alias names ") + StateName.ToString() +
-                            ", which is not a state on this machine (renamed or removed?). That edge is skipped.";
-                        NodeWarning.Node        = Alias;
-                        Compiler.AddWarning(NodeWarning);
+                        Compiler.AddWarning({ "Unknown Aliased State",
+                            FString("State Alias names ") + StateName.ToString() +
+                                ", which is not a state on this machine (renamed or removed?). That edge is skipped.", Alias });
                         continue;
                     }
                     Sources.Add(*NameIt);
@@ -326,11 +308,8 @@ namespace Lumina
 
                     if (ConduitNodeIDs.Contains(Exit->ToStateNodeID))
                     {
-                        EdNodeGraph::FError CompileError;
-                        CompileError.Name        = "Chained Conduits";
-                        CompileError.Description = "A conduit wired into another conduit is not supported; wire it to a State.";
-                        CompileError.Node        = this;
-                        Compiler.AddError(CompileError);
+                        Compiler.AddError({ "Chained Conduits",
+                            "A conduit wired into another conduit is not supported; wire it to a State.", this });
                         continue;
                     }
                     Exits.Add(Exit);
@@ -338,11 +317,8 @@ namespace Lumina
 
                 if (Exits.IsEmpty())
                 {
-                    EdNodeGraph::FError NodeWarning;
-                    NodeWarning.Name        = "Conduit Routes Nowhere";
-                    NodeWarning.Description = "A conduit with no outgoing transition swallows the edges drawn into it.";
-                    NodeWarning.Node        = this;
-                    Compiler.AddWarning(NodeWarning);
+                    Compiler.AddWarning({ "Conduit Routes Nowhere",
+                        "A conduit with no outgoing transition swallows the edges drawn into it.", this });
                 }
             }
             else
@@ -356,12 +332,9 @@ namespace Lumina
                 {
                     if (Exit != nullptr && (!CanCombine(Transition) || !CanCombine(Exit)))
                     {
-                        EdNodeGraph::FError CompileError;
-                        CompileError.Name        = "Conduit Rule Cannot Be Combined";
-                        CompileError.Description = "An edge through a conduit ANDs the two rules, so neither side may be an "
-                            "any-of rule with more than one condition. Split it into separate transitions.";
-                        CompileError.Node        = this;
-                        Compiler.AddError(CompileError);
+                        Compiler.AddError({ "Conduit Rule Cannot Be Combined",
+                            "An edge through a conduit ANDs the two rules, so neither side may be an "
+                                "any-of rule with more than one condition. Split it into separate transitions.", this });
                         continue;
                     }
 

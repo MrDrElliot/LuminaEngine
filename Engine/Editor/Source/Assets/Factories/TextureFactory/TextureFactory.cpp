@@ -1465,11 +1465,7 @@ namespace Lumina
     {
         FString Stem(Path.GetData(), Path.Len());
 
-        // Lowercase first so .HDR/.hdr both match.
-        for (char& C : Stem)
-        {
-            if (C >= 'A' && C <= 'Z') C = (char)(C + ('a' - 'A'));
-        }
+        Stem.ToLower();
 
         // Route .hdr to Environment before suffix heuristics run.
         if (Stem.EndsWith(".hdr"))
@@ -2114,10 +2110,7 @@ namespace Lumina
             return false;
         }
 
-        if (CPackage* Package = Texture->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Texture->MarkPackageDirty();
 
         return true;
     }

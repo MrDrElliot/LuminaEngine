@@ -309,3 +309,12 @@ TEST(MathTests, QuatLookAt_AlongItsOwnUpStaysARotation)
         }
     }
 }
+
+TEST(MathTests, TransformPointMovesAndTransformVectorOnlyTurnsAndScales)
+{
+    using namespace Lumina;
+    const FMatrix4 M = Scale(Translate(FMatrix4(1.0f), FVector3(1.0f, 2.0f, 3.0f)), FVector3(2.0f));
+    EXPECT_EQ(TransformPoint(M, FVector3(1.0f, 0.0f, 0.0f)), FVector3(3.0f, 2.0f, 3.0f));
+    EXPECT_EQ(TransformVector(M, FVector3(1.0f, 0.0f, 0.0f)), FVector3(2.0f, 0.0f, 0.0f));
+    EXPECT_EQ(Row(M, 1), FVector4(0.0f, 2.0f, 0.0f, 2.0f));
+}

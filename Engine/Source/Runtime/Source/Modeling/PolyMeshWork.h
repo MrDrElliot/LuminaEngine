@@ -75,14 +75,6 @@ namespace Lumina::PolyWork
     // Packs and maps the work-space result elements to their final indices.
     FPolySelection Finish(const FMesh& Work, SPolyMesh& Out, TSpan<const int32> Faces, TSpan<const uint32> Vertices, TSpan<const uint64> Edges);
 
-    // Directed face edges with no opposite, each as a key from start vertex to end vertex.
-    struct FDirectedEdge
-    {
-        uint32 From;
-        uint32 To;
-        int32  Face;
-    };
-
     // Adjacency for a work mesh, rebuilt by each op that needs it.
     struct FAdjacency
     {
@@ -125,12 +117,6 @@ namespace Lumina::PolyWork
 
     // Drops vertices that only continue a straight edge.
     void RemoveCollinear(FMesh& Work, float Distance);
-
-    NODISCARD inline FVector3 Transform(const FMatrix4& M, const FVector3& P)
-    {
-        const FVector4 R = M * FVector4(P, 1.0f);
-        return FVector3(R.x, R.y, R.z);
-    }
 
     NODISCARD inline FVector3 SafeNormalize(const FVector3& V, const FVector3& Fallback = FVector3(0.0f, 1.0f, 0.0f))
     {

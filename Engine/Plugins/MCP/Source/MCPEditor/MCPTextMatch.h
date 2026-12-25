@@ -11,60 +11,16 @@ namespace Lumina::MCP
         return Needle.IsEmpty() || Haystack.Find(FStringView(Needle)) != Constants::kIndexNone;
     }
 
-    NODISCARD inline bool EqualsTextFold(FStringView A, FStringView B)
-    {
-        if (A.Len() != B.Len())
-        {
-            return false;
-        }
-
-        const auto Lower = [](char Character)
-        {
-            return (Character >= 'A' && Character <= 'Z') ? static_cast<char>(Character - 'A' + 'a') : Character;
-        };
-
-        for (int32 Index = 0; Index < A.Len(); ++Index)
-        {
-            if (Lower(A[Index]) != Lower(B[Index]))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
-
     NODISCARD inline bool ContainsTextFold(FStringView Haystack, const FString& Needle)
     {
-        if (Needle.IsEmpty())
-        {
-            return true;
-        }
-
-        if (Needle.Len() > Haystack.Len())
-        {
-            return false;
-        }
-
-        const auto Lower = [](char Character)
-        {
-            return (Character >= 'A' && Character <= 'Z') ? static_cast<char>(Character - 'A' + 'a') : Character;
-        };
-
         for (int32 Start = 0; Start + Needle.Len() <= Haystack.Len(); ++Start)
         {
-            bool bMatches = true;
-            for (int32 Index = 0; Index < Needle.Len() && bMatches; ++Index)
-            {
-                bMatches = Lower(Haystack[Start + Index]) == Lower(Needle[Index]);
-            }
-
-            if (bMatches)
+            if (EqualsIgnoreCase(Haystack.Mid(Start, Needle.Len()), FStringView(Needle)))
             {
                 return true;
             }
         }
 
-        return false;
+        return Needle.IsEmpty();
     }
 }

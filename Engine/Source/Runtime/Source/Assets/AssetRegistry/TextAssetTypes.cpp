@@ -5,28 +5,13 @@
 
 namespace Lumina::TextAsset
 {
-    namespace
-    {
-        // Case-insensitive compare of an extension token against a lowercase literal.
-        bool IEquals(FStringView A, FStringView B)
-        {
-            if (A.Len() != B.Len()) return false;
-            for (int32 i = 0; i < A.Len(); ++i)
-            {
-                char Ca = A[i]; if (Ca >= 'A' && Ca <= 'Z') Ca = char(Ca + ('a' - 'A'));
-                if (Ca != B[i]) return false;
-            }
-            return true;
-        }
-    }
-
     ETextAssetKind KindFromExtension(FStringView Ext)
     {
         // Accept with or without the leading dot.
         if (!Ext.IsEmpty() && Ext[0] == '.') Ext = Ext.Mid(1);
 
-        if (IEquals(Ext, "rml"))  return ETextAssetKind::RmlDocument;
-        if (IEquals(Ext, "rcss")) return ETextAssetKind::RmlStyleSheet;
+        if (EqualsIgnoreCase(Ext, FStringView("rml")))  return ETextAssetKind::RmlDocument;
+        if (EqualsIgnoreCase(Ext, FStringView("rcss"))) return ETextAssetKind::RmlStyleSheet;
         return ETextAssetKind::None;
     }
 
@@ -85,7 +70,7 @@ namespace Lumina::TextAsset
             FStringView Token = Meta.Mid(Start, i - Start);
             bHadTokens = true;
 
-            if (IEquals(Token, "any") || IEquals(Token, "*"))
+            if (EqualsIgnoreCase(Token, FStringView("any")) || EqualsIgnoreCase(Token, FStringView("*")))
             {
                 Out.Reset();
                 AddUnique(ETextAssetKind::RmlDocument);
@@ -97,8 +82,8 @@ namespace Lumina::TextAsset
             ETextAssetKind K = KindFromExtension(Token);
             if (K == ETextAssetKind::None)
             {
-                if (IEquals(Token, "document")) K = ETextAssetKind::RmlDocument;
-                else if (IEquals(Token, "stylesheet") || IEquals(Token, "css")) K = ETextAssetKind::RmlStyleSheet;
+                if (EqualsIgnoreCase(Token, FStringView("document"))) K = ETextAssetKind::RmlDocument;
+                else if (EqualsIgnoreCase(Token, FStringView("stylesheet")) || EqualsIgnoreCase(Token, FStringView("css"))) K = ETextAssetKind::RmlStyleSheet;
             }
             AddUnique(K);
         }

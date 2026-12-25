@@ -749,11 +749,8 @@ namespace Lumina
 
 		if (AValue.ComponentCount > 1 && BValue.ComponentCount > 1 && AValue.ComponentCount != BValue.ComponentCount)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = "Cannot perform " + Op + " between " + GetVectorType(AValue.Type) + " and " + GetVectorType(BValue.Type);
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				"Cannot perform " + Op + " between " + GetVectorType(AValue.Type) + " and " + GetVectorType(BValue.Type), A->GetOwningNode<CMaterialGraphNode>() });
 
 			GetActiveChunk().Append("// ERROR: Type mismatch\n");
 		}
@@ -825,11 +822,8 @@ namespace Lumina
 
 		if (AValue.ComponentCount > 1 && BValue.ComponentCount > 1 && AValue.ComponentCount != BValue.ComponentCount)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = "Cannot perform " + Func + " between " + GetVectorType(AValue.Type) + " and " + GetVectorType(BValue.Type);
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				"Cannot perform " + Func + " between " + GetVectorType(AValue.Type) + " and " + GetVectorType(BValue.Type), A->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch\n");
 		}
 
@@ -1113,11 +1107,8 @@ namespace Lumina
 
 		if (ValueString.ComponentCount != 2)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = "BreakFloat2 requires a Float2 input, got " + GetVectorType(ValueString.Type);
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				"BreakFloat2 requires a Float2 input, got " + GetVectorType(ValueString.Type), A->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in BreakFloat2\n");
 		}
 
@@ -1141,11 +1132,8 @@ namespace Lumina
 
 		if (ValueString.ComponentCount != 3)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = "BreakFloat3 requires a Float3 input, got " + GetVectorType(ValueString.Type);
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				"BreakFloat3 requires a Float3 input, got " + GetVectorType(ValueString.Type), A->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in BreakFloat3\n");
 		}
 
@@ -1170,11 +1158,8 @@ namespace Lumina
 
 		if (ValueString.ComponentCount != 4)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = "BreakFloat4 requires a Float4 input, got " + GetVectorType(ValueString.Type);
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				"BreakFloat4 requires a Float4 input, got " + GetVectorType(ValueString.Type), A->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in BreakFloat4\n");
 		}
 
@@ -1231,14 +1216,10 @@ namespace Lumina
 
 		if (ValueR.ComponentCount != 1 || ValueG.ComponentCount != 1)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = R->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = Format("MakeFloat2 requires two Float inputs, got {} and {}",
-				*GetVectorType(ValueR.Type),
-				*GetVectorType(ValueG.Type));
-
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				Format("MakeFloat2 requires two Float inputs, got {} and {}",
+					*GetVectorType(ValueR.Type),
+					*GetVectorType(ValueG.Type)), R->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in MakeFloat2\n");
 			return;
 		}
@@ -1261,15 +1242,11 @@ namespace Lumina
 
 		if (ValueR.ComponentCount != 1 || ValueG.ComponentCount != 1 || ValueB.ComponentCount != 1)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = R->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = Format("MakeFloat3 requires three Float inputs, got {}, {} and {}",
-				*GetVectorType(ValueR.Type),
-				*GetVectorType(ValueG.Type),
-				*GetVectorType(ValueB.Type));
-
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				Format("MakeFloat3 requires three Float inputs, got {}, {} and {}",
+					*GetVectorType(ValueR.Type),
+					*GetVectorType(ValueG.Type),
+					*GetVectorType(ValueB.Type)), R->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in MakeFloat3\n");
 			return;
 		}
@@ -1294,16 +1271,12 @@ namespace Lumina
 
 		if (ValueR.ComponentCount != 1 || ValueG.ComponentCount != 1 || ValueB.ComponentCount != 1 || ValueA.ComponentCount != 1)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = R->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = Format("MakeFloat4 requires four Float inputs, got {}, {}, {} and {}",
-				*GetVectorType(ValueR.Type),
-				*GetVectorType(ValueG.Type),
-				*GetVectorType(ValueB.Type),
-				*GetVectorType(ValueA.Type));
-
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				Format("MakeFloat4 requires four Float inputs, got {}, {}, {} and {}",
+					*GetVectorType(ValueR.Type),
+					*GetVectorType(ValueG.Type),
+					*GetVectorType(ValueB.Type),
+					*GetVectorType(ValueA.Type)), R->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("// ERROR: Type mismatch in MakeFloat4\n");
 		}
 
@@ -1326,11 +1299,7 @@ namespace Lumina
 		int32 TotalComponents = AValue.ComponentCount + BValue.ComponentCount;
 		if (TotalComponents > 4)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Append Too Wide";
-			Error.Description = "Append result would have more than 4 components.";
-			AddError(Error);
+			AddError({ "Append Too Wide", "Append result would have more than 4 components.", A->GetOwningNode<CMaterialGraphNode>() });
 			TotalComponents = 4;
 		}
 
@@ -1402,13 +1371,9 @@ namespace Lumina
 
 		if (!Missing.IsEmpty())
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Type Mismatch";
-			Error.Description = Format("ComponentMask selects channel(s) '{}' that its input does not have; the input is a {}.",
-				*Missing, *GetVectorType(Available));
-
-			AddError(Error);
+			AddError({ "Type Mismatch",
+				Format("ComponentMask selects channel(s) '{}' that its input does not have; the input is a {}.",
+					*Missing, *GetVectorType(Available)), A->GetOwningNode<CMaterialGraphNode>() });
 		}
 
 		if (ComponentCount == 0)
@@ -1516,12 +1481,9 @@ namespace Lumina
 		{
 			if (Collection != nullptr && Index == Constants::kIndexNone)
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Unknown Collection Parameter";
-				Error.Description = Format("Collection '{}' declares no scalar parameter named '{}'.",
-					Collection->GetName(), ParamID);
-				AddError(Error);
+				AddError({ "Unknown Collection Parameter",
+					Format("Collection '{}' declares no scalar parameter named '{}'.",
+						Collection->GetName(), ParamID), Node });
 			}
 			DefineConstantFloat(NodeID, 0.0f);
 			RegisterDeriv(NodeID, EDerivState::Zero);
@@ -1543,12 +1505,9 @@ namespace Lumina
 		{
 			if (Collection != nullptr && Index == Constants::kIndexNone)
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Unknown Collection Parameter";
-				Error.Description = Format("Collection '{}' declares no vector parameter named '{}'.",
-					Collection->GetName(), ParamID);
-				AddError(Error);
+				AddError({ "Unknown Collection Parameter",
+					Format("Collection '{}' declares no vector parameter named '{}'.",
+						Collection->GetName(), ParamID), Node });
 			}
 			float Zero[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
 			DefineConstantFloat4(NodeID, Zero);
@@ -1628,13 +1587,10 @@ namespace Lumina
 		{
 			if ((uint32)StaticSwitches.Num() >= kMaxStaticSwitches)
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Static Switch Budget";
-				Error.Description = Format("'{}' would be static switch number {}, and a permutation key is a "
-					"uint64 with one bit per switch. Fold two switches into one, or fix one of them at the "
-					"master by clearing its parameter name.", ParamID, (uint32)StaticSwitches.Num() + 1u);
-				AddError(Error);
+				AddError({ "Static Switch Budget",
+					Format("'{}' would be static switch number {}, and a permutation key is a "
+						"uint64 with one bit per switch. Fold two switches into one, or fix one of them at the "
+						"master by clearing its parameter name.", ParamID, (uint32)StaticSwitches.Num() + 1u), Node });
 				return bDefaultValue;
 			}
 
@@ -1647,12 +1603,9 @@ namespace Lumina
 		else if (Existing->bDefaultValue != bDefaultValue)
 		{
 			// One name is one key bit, so two nodes disagreeing would make that bit mean two things.
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Static Switch Conflict";
-			Error.Description = Format("Two static switches are named '{}' but default differently. They share "
-				"one bit in the permutation key, so they have to agree.", ParamID);
-			AddError(Error);
+			AddError({ "Static Switch Conflict",
+				Format("Two static switches are named '{}' but default differently. They share "
+					"one bit in the permutation key, so they have to agree.", ParamID), Node });
 		}
 
 		const auto Override = StaticSwitchOverrides.Find(ParamID);
@@ -1715,14 +1668,11 @@ namespace Lumina
 			return true;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Node        = Node;
-		Error.Name        = "Material Parameter Budget";
-		Error.Description = Format("'{}' needs a {} slot, but this material already uses all {} of them. "
-			"FMaterialUniforms holds a fixed-size array per kind, so an index past the end would read a "
-			"neighboring field at runtime; the slot is refused rather than clamped. Remove an unused {} "
-			"parameter to make room.", Subject, SlotKind, Capacity, SlotKind);
-		AddError(Error);
+		AddError({ "Material Parameter Budget",
+			Format("'{}' needs a {} slot, but this material already uses all {} of them. "
+				"FMaterialUniforms holds a fixed-size array per kind, so an index past the end would read a "
+				"neighboring field at runtime; the slot is refused rather than clamped. Remove an unused {} "
+				"parameter to make room.", Subject, SlotKind, Capacity, SlotKind), Node });
 		return false;
 	}
 
@@ -1734,16 +1684,13 @@ namespace Lumina
 			return;
 		}
 
-		EdNodeGraph::FError Warning;
-		Warning.Node        = Node;
-		Warning.Name        = "UV Gradient Fallback";
-		Warning.Description = "This sample's UV chain ('" + UVValue.Value + "') has no analytic derivative, so "
-		                      "the deferred pass samples it with UV0's gradient instead. Mips will be selected "
-		                      "too fine wherever the UV is scaled or distorted relative to UV0 -- a tiled UV is "
-		                      "the common case, and the cost is texture bandwidth, not a visible error. Feed the "
-		                      "sample from UV0 through nodes that carry derivatives, or accept the cost if the "
-		                      "UV is close to UV0 in scale.";
-		AddWarning(Warning);
+		AddWarning({ "UV Gradient Fallback",
+			"This sample's UV chain ('" + UVValue.Value + "') has no analytic derivative, so "
+				"the deferred pass samples it with UV0's gradient instead. Mips will be selected "
+				"too fine wherever the UV is scaled or distorted relative to UV0 -- a tiled UV is "
+				"the common case, and the cost is texture bandwidth, not a visible error. Feed the "
+				"sample from UV0 through nodes that carry derivatives, or accept the cost if the "
+				"UV is close to UV0 in scale.", Node });
 	}
 
 	void FMaterialCompiler::TextureSample(const FString& ID, CTexture* Texture, FMaterialInput* Input, CEdGraphNode* Node, FStringView SamplerName, EMaterialSampleColorSpace ColorSpace)
@@ -1763,11 +1710,8 @@ namespace Lumina
 			return true;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Node = Node;
-		Error.Name = "Missing Texture";
-		Error.Description = Texture == nullptr ? FString("Texture Sample has no texture assigned.") : FString("Texture Sample's texture has no GPU resource.");
-		AddError(Error);
+		AddError({ "Missing Texture",
+			Texture == nullptr ? FString("Texture Sample has no texture assigned.") : FString("Texture Sample's texture has no GPU resource."), Node });
 		// Downstream nodes bind by name, so leaving it undeclared turns one error into a cascade.
 		GetActiveChunk().Append("float4 " + ID + " = float4(0.0, 0.0, 0.0, 1.0);\n");
 		RegisterDeriv(ID, EDerivState::Zero);
@@ -1869,15 +1813,12 @@ namespace Lumina
 		const SAtlasSprite* Sprite = Atlas != nullptr ? Atlas->FindSprite(SpriteName) : nullptr;
 		if (Atlas != nullptr && Sprite == nullptr)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Node;
-			Error.Name = "Missing Sprite";
-			Error.Description = Atlas->Sprites.IsEmpty()
-				? Format("'{}' has no packed sprites. Open it and add textures to pack.", Atlas->GetName())
-				: SpriteName.IsNone()
-				? Format("Right-click the node to pick a sprite of '{}'.", Atlas->GetName())
-				: Format("'{}' has no sprite named '{}'. Right-click the node to pick one of its sprites.", Atlas->GetName(), SpriteName);
-			AddError(Error);
+			AddError({ "Missing Sprite",
+				Atlas->Sprites.IsEmpty()
+					? Format("'{}' has no packed sprites. Open it and add textures to pack.", Atlas->GetName())
+					: SpriteName.IsNone()
+					? Format("Right-click the node to pick a sprite of '{}'.", Atlas->GetName())
+					: Format("'{}' has no sprite named '{}'. Right-click the node to pick one of its sprites.", Atlas->GetName(), SpriteName), Node });
 			GetActiveChunk().Append("float4 " + ID + " = float4(0.0, 0.0, 0.0, 1.0);\n");
 			RegisterDeriv(ID, EDerivState::Zero);
 			return;
@@ -1986,12 +1927,9 @@ namespace Lumina
 		{
 			if (!HasErrorForNode(Node))
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Texture Sample Array";
-				Error.Description = "TextureSampleArray needs a Texture Array asset assigned, and that asset must "
-				                    "have at least one built layer.";
-				AddError(Error);
+				AddError({ "Texture Sample Array",
+					"TextureSampleArray needs a Texture Array asset assigned, and that asset must "
+						"have at least one built layer.", Node });
 			}
 			return;
 		}
@@ -2343,11 +2281,7 @@ namespace Lumina
 			return true;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Node = Node;
-		Error.Name = "Stage Error";
-		Error.Description = NodeKindName + " is only available in the pixel stage and cannot feed World Position Offset.";
-		AddError(Error);
+		AddError({ "Stage Error", NodeKindName + " is only available in the pixel stage and cannot feed World Position Offset.", Node });
 		return false;
 	}
 
@@ -2358,11 +2292,8 @@ namespace Lumina
 			return false;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Name        = NodeName;
-		Error.Description = FString(NodeName) + " is not available in UI materials -- the fullscreen brush pass has no surface geometry, camera, or scene depth. It reads as a neutral default.";
-		Error.Node        = Node;
-		AddError(Error);
+		AddError({ NodeName,
+			FString(NodeName) + " is not available in UI materials -- the fullscreen brush pass has no surface geometry, camera, or scene depth. It reads as a neutral default.", Node });
 		return true;
 	}
 
@@ -2373,12 +2304,9 @@ namespace Lumina
 			return false;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Name        = NodeName;
-		Error.Description = FString(NodeName) + " is only available in Particle materials, where the sprite "
-		                    "stage supplies it. It reads as a neutral default here.";
-		Error.Node        = Node;
-		AddError(Error);
+		AddError({ NodeName,
+			FString(NodeName) + " is only available in Particle materials, where the sprite "
+				"stage supplies it. It reads as a neutral default here.", Node });
 		return true;
 	}
 
@@ -2662,11 +2590,8 @@ namespace Lumina
 		// The vertex graph has no view ray or tangent frame, so the march would reference missing locals.
 		if (CurrentStage != EMaterialCompileStage::Pixel)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Parallax Occlusion Mapping";
-			Error.Description = "ParallaxOcclusionMapping is a pixel-stage node; it cannot be reached from World Position Offset.";
-			AddError(Error);
+			AddError({ "Parallax Occlusion Mapping",
+				"ParallaxOcclusionMapping is a pixel-stage node; it cannot be reached from World Position Offset.", Node });
 			return;
 		}
 
@@ -2674,11 +2599,8 @@ namespace Lumina
 		const EMaterialType Domain = GetMaterialType();
 		if (Domain == EMaterialType::UI || Domain == EMaterialType::PostProcess || Domain == EMaterialType::LightFunction)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Parallax Occlusion Mapping";
-			Error.Description = "ParallaxOcclusionMapping needs a surface to displace; it is not available in UI, PostProcess or LightFunction materials.";
-			AddError(Error);
+			AddError({ "Parallax Occlusion Mapping",
+				"ParallaxOcclusionMapping needs a surface to displace; it is not available in UI, PostProcess or LightFunction materials.", Node });
 			return;
 		}
 
@@ -2686,11 +2608,7 @@ namespace Lumina
 		{
 			if (!HasErrorForNode(Node))
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Parallax Occlusion Mapping";
-				Error.Description = "ParallaxOcclusionMapping needs a Height Map texture assigned.";
-				AddError(Error);
+				AddError({ "Parallax Occlusion Mapping", "ParallaxOcclusionMapping needs a Height Map texture assigned.", Node });
 			}
 			return;
 		}
@@ -2743,11 +2661,7 @@ namespace Lumina
 			{
 				return;
 			}
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Triplanar Sample";
-			Error.Description = Description;
-			AddError(Error);
+			AddError({ "Triplanar Sample", Description, Node });
 		};
 
 		const EMaterialType Domain = GetMaterialType();
@@ -2804,13 +2718,10 @@ namespace Lumina
 				PDdx = "WorldPosition_DDX";
 				PDdy = "WorldPosition_DDY";
 
-				EdNodeGraph::FError Warning;
-				Warning.Node        = Node;
-				Warning.Name        = "Triplanar Gradient Fallback";
-				Warning.Description = "TriplanarSample's Position ('" + PositionValue.Value + "') has no analytic "
-				                      "derivative, so mips are chosen from World Position's footprint instead. That is "
-				                      "correct for a world-scale position and too fine or too coarse otherwise.";
-				AddWarning(Warning);
+				AddWarning({ "Triplanar Gradient Fallback",
+					"TriplanarSample's Position ('" + PositionValue.Value + "') has no analytic "
+						"derivative, so mips are chosen from World Position's footprint instead. That is "
+						"correct for a world-scale position and too fine or too coarse otherwise.", Node });
 			}
 		}
 
@@ -2837,11 +2748,7 @@ namespace Lumina
 		{
 			auto Fail = [&](const char* Reason)
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = NodeName;
-				Error.Description = Reason;
-				Compiler.AddError(Error);
+				Compiler.AddError({ NodeName, Reason, Node });
 				return true;
 			};
 
@@ -2896,11 +2803,7 @@ namespace Lumina
 			const int32 Index = Texture != nullptr && Texture->GetResourceID() >= 0 ? BindTexture(Texture, Node) : Constants::kIndexNone;
 			if (Index == Constants::kIndexNone)
 			{
-				EdNodeGraph::FError Error;
-				Error.Node        = Node;
-				Error.Name        = "Missing Virtual Texture";
-				Error.Description = "Virtual Texture Sample has no runtime virtual texture assigned.";
-				AddError(Error);
+				AddError({ "Missing Virtual Texture", "Virtual Texture Sample has no runtime virtual texture assigned.", Node });
 			}
 			else
 			{
@@ -3094,12 +2997,9 @@ namespace Lumina
 		// Only World Position Offset consumes this, so a pixel pin would burn the octave sum per pixel.
 		if (CurrentStage != EMaterialCompileStage::Vertex)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Wind Animation";
-			Error.Description = "WindAnimation is a vertex-stage node; connect its Offset to World Position Offset. "
-			                    "It cannot be reached from the pixel outputs.";
-			AddError(Error);
+			AddError({ "Wind Animation",
+				"WindAnimation is a vertex-stage node; connect its Offset to World Position Offset. "
+					"It cannot be reached from the pixel outputs.", Node });
 			return;
 		}
 
@@ -3177,12 +3077,9 @@ namespace Lumina
 		}
 		if (CurrentStage == EMaterialCompileStage::Vertex)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Metallic Flakes";
-			Error.Description = "Metallic Flakes needs pixel derivatives, so it only works in the pixel stage. Connect its Normal "
-			                    "to Bottom Normal rather than to anything reaching World Position Offset.";
-			AddError(Error);
+			AddError({ "Metallic Flakes",
+				"Metallic Flakes needs pixel derivatives, so it only works in the pixel stage. Connect its Normal "
+					"to Bottom Normal rather than to anything reaching World Position Offset.", Node });
 			return;
 		}
 
@@ -3439,12 +3336,9 @@ namespace Lumina
 
 		if (bNeedsInstance && bHasScene && CurrentMaterialType != EMaterialType::PBR)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node        = Node;
-			Error.Name        = "Transform Position";
-			Error.Description = "Local space needs a mesh instance, so it is only available in Surface (PBR) "
-			                    "materials. The position passes through unchanged.";
-			AddError(Error);
+			AddError({ "Transform Position",
+				"Local space needs a mesh instance, so it is only available in Surface (PBR) "
+					"materials. The position passes through unchanged.", Node });
 			bHasScene = false;
 		}
 
@@ -3575,11 +3469,8 @@ namespace Lumina
 			return true;
 		}
 
-		EdNodeGraph::FError Error;
-		Error.Name        = NodeName;
-		Error.Description = FString(NodeName) + " is only valid in materials with MaterialType = PostProcess.";
-		Error.Node        = UV ? UV->GetOwningNode() : nullptr;
-		Errors.Add(Error);
+		Errors.Add({ NodeName,
+			FString(NodeName) + " is only valid in materials with MaterialType = PostProcess.", UV ? UV->GetOwningNode() : nullptr });
 		GetActiveChunk().Append(FString(Type) + " " + ID + " = " + Fallback + ";\n");
 		return false;
 	}
@@ -3685,11 +3576,8 @@ namespace Lumina
 		CMaterialExpression_Math* Node = A->GetOwningNode<CMaterialExpression_Math>();
 		if ((B == nullptr || !B->HasConnection()) && Node->ConstB == 0.0f)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Node;
-			Error.Name = "Divide By Zero";
-			Error.Description = "B is unconnected and its constant is 0, which the shader compiler rejects. Connect B or set it to a nonzero value.";
-			AddError(Error);
+			AddError({ "Divide By Zero",
+				"B is unconnected and its constant is 0, which the shader compiler rejects. Connect B or set it to a nonzero value.", Node });
 		}
 		Node->Output->InputType = EmitBinaryOp("/", A, B, Node->ConstA, Node->ConstB, true);
 	}
@@ -3906,11 +3794,7 @@ namespace Lumina
 
 		if (AValue.ComponentCount < 2)
 		{
-			EdNodeGraph::FError Error;
-			Error.Name = "Invalid Type";
-			Error.Description = "Normalize requires at least a float2 input";
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			AddError(Error);
+			AddError({ "Invalid Type", "Normalize requires at least a float2 input", A->GetOwningNode<CMaterialGraphNode>() });
 
 			AValue.Value = "float3(0.0, 0.0, 1.0)";
 			AValue.Type = EMaterialInputType::Float3;
@@ -3931,11 +3815,7 @@ namespace Lumina
 
 		if (AValue.ComponentCount != BValue.ComponentCount)
 		{
-			EdNodeGraph::FError Error;
-			Error.Name = "Type Mismatch";
-			Error.Description = "Distance requires vectors of the same dimension";
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			AddError(Error);
+			AddError({ "Type Mismatch", "Distance requires vectors of the same dimension", A->GetOwningNode<CMaterialGraphNode>() });
 		}
 
 		GetActiveChunk().Append("float " + OwningNode + " = distance(" + AValue.Value + ", " + BValue.Value + ");\n");
@@ -3958,11 +3838,7 @@ namespace Lumina
 
 		if (AValue.ComponentCount != BValue.ComponentCount)
 		{
-			EdNodeGraph::FError Error;
-			Error.Name = "Type Mismatch";
-			Error.Description = "Dot product requires vectors of the same dimension.";
-			Error.Node = A->GetOwningNode<CMaterialGraphNode>();
-			AddError(Error);
+			AddError({ "Type Mismatch", "Dot product requires vectors of the same dimension.", A->GetOwningNode<CMaterialGraphNode>() });
 		}
 
 		GetActiveChunk().Append("float " + OwningNode + " = dot(" + AValue.Value + ", " + BValue.Value + ");\n");
@@ -4499,11 +4375,7 @@ namespace Lumina
 	{
 		if (CurrentMaterialType != EMaterialType::Terrain)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Node;
-			Error.Name = "Invalid Material Type";
-			Error.Description = "TerrainLayerWeight is only usable in Terrain materials.";
-			AddError(Error);
+			AddError({ "Invalid Material Type", "TerrainLayerWeight is only usable in Terrain materials.", Node });
 			GetActiveChunk().Append("float " + ID + " = 0.0;\n");
 			return;
 		}
@@ -4518,11 +4390,7 @@ namespace Lumina
 	{
 		if (CurrentMaterialType != EMaterialType::Terrain)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Node;
-			Error.Name = "Invalid Material Type";
-			Error.Description = "TerrainLayerWeights is only usable in Terrain materials.";
-			AddError(Error);
+			AddError({ "Invalid Material Type", "TerrainLayerWeights is only usable in Terrain materials.", Node });
 			GetActiveChunk().Append("float4 " + ID + " = float4(1.0, 0.0, 0.0, 0.0);\n");
 			return;
 		}
@@ -4536,11 +4404,8 @@ namespace Lumina
 
 		if (CurrentMaterialType != EMaterialType::Terrain)
 		{
-			EdNodeGraph::FError Error;
-			Error.Node = Layers[0]->GetOwningNode<CMaterialGraphNode>();
-			Error.Name = "Invalid Material Type";
-			Error.Description = "TerrainLayerBlend is only usable in Terrain materials.";
-			AddError(Error);
+			AddError({ "Invalid Material Type",
+				"TerrainLayerBlend is only usable in Terrain materials.", Layers[0]->GetOwningNode<CMaterialGraphNode>() });
 			GetActiveChunk().Append("float3 " + OwningNode + " = float3(0.0);\n");
 			return;
 		}

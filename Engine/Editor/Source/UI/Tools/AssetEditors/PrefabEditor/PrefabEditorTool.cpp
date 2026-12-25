@@ -503,7 +503,7 @@ namespace Lumina
             ECS::Utils::DestroyEntityHierarchy(World->GetEntityRegistry(), Entity);
             bDestroyed = true;
             Outliner.List.MarkTreeDirty();
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
 
         if (bDestroyed)
@@ -611,7 +611,7 @@ namespace Lumina
             }
         }
         EndTransaction("Reset Transform");
-        Asset->GetPackage()->MarkDirty();
+        Asset->MarkPackageDirty();
     }
 
     void FPrefabEditorTool::FrameAllEntities()
@@ -724,7 +724,7 @@ namespace Lumina
 
             AdoptSpawnedSubtree(Spawned);
             EndTransaction("Drop Asset");
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
 
             if (bWasInstance)
             {
@@ -735,7 +735,7 @@ namespace Lumina
         {
             // Existing entity was modified in-place (e.g. material override applied to mesh slot).
             EndTransaction("Drop Asset");
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
             Details.bDirty = true;
         }
         else
@@ -825,7 +825,7 @@ namespace Lumina
         EditorCamera.SetGizmoHovered(Gizmo.OwnsMouse());
         if (Phase == EGizmoPhase::Dragged && GizmoDrag.HasMoved())
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
 
         // After the gizmo, which owns the mouse first whenever it is hovered or being dragged.

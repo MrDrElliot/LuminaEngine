@@ -135,7 +135,6 @@ namespace Lumina
         NODISCARD uint64 GetID() const { return GetToolName().GetStableHash(); }
 
         NODISCARD ImGuiID CalculateDockspaceID() const;
-        NODISCARD ImGuiID GetCurrentDockspaceID() const { return Docking.DockspaceID; }
         void RequestDock(ImGuiID DockID) { Docking.RequestedDockID = DockID; }
         NODISCARD FFixedString GetToolWindowName(const FString& Name) const { return GetToolWindowName(*Name, Docking.DockspaceID); }
         NODISCARD static FFixedString GetToolWindowName(char const* ToolWindowName, ImGuiID InDockspaceID);
@@ -236,7 +235,6 @@ namespace Lumina
         void EndViewportToolbarWindow();
 
         NODISCARD bool IsViewportFullscreen() const { return ViewportPanel.bFullscreen; }
-        void SetViewportFullscreen(bool bInFullscreen) { ViewportPanel.bFullscreen = bInFullscreen; }
         void ToggleViewportFullscreen() { ViewportPanel.bFullscreen = !ViewportPanel.bFullscreen; }
 
         // Where the cursor meets the world from rendered depth, read through foliage and Ignored; false outside the viewport.
@@ -273,7 +271,6 @@ namespace Lumina
         void DrawDrawerContent(bool bFocused);
 
         void RegisterAction(FEditorAction Action) { EditorActions.Add(Move(Action)); }
-        const TVector<FEditorAction>& GetRegisteredActions() const { return EditorActions; }
 
         // The active edit mode's keys, which win over the tool's own while the viewport is hovered.
         virtual const TVector<FEditorAction>* GetModeActions() const { return nullptr; }

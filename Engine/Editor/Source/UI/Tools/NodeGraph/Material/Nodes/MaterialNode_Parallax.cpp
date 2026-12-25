@@ -20,26 +20,9 @@ namespace Lumina
         ShadowSamples  = MakeIn(this, "Shadow Samples");
         ShadowSoftness = MakeIn(this, "Shadow Softness");
 
-        UVOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("UV", ENodePinDirection::Output));
-        UVOut->SetPinName("UV");
-        UVOut->SetShouldDrawEditor(true);
-        UVOut->SetHideDuringConnection(false);
-        UVOut->SetInputType(EMaterialInputType::Float2);
-        UVOut->SetComponentMask(EComponentMask::None);
-
-        ShadowOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("Shadow", ENodePinDirection::Output));
-        ShadowOut->SetPinName("Shadow");
-        ShadowOut->SetShouldDrawEditor(true);
-        ShadowOut->SetHideDuringConnection(false);
-        ShadowOut->SetInputType(EMaterialInputType::Float);
-        ShadowOut->SetComponentMask(EComponentMask::None);
-
-        HeightOut = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("Height", ENodePinDirection::Output));
-        HeightOut->SetPinName("Height");
-        HeightOut->SetShouldDrawEditor(true);
-        HeightOut->SetHideDuringConnection(false);
-        HeightOut->SetInputType(EMaterialInputType::Float);
-        HeightOut->SetComponentMask(EComponentMask::None);
+        UVOut = MakeOut(this, "UV", EMaterialInputType::Float2);
+        ShadowOut = MakeOut(this, "Shadow", EMaterialInputType::Float);
+        HeightOut = MakeOut(this, "Height", EMaterialInputType::Float);
     }
 
     void CMaterialExpression_ParallaxOcclusionMapping::SetNodeValue(void* Value)

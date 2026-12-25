@@ -320,6 +320,32 @@ namespace Lumina::ImGuiX
         WrappedTooltip_Internal(Help);
     }
 
+    FString FitText(ImFont* Font, float FontSize, FStringView Text, float MaxWidth)
+    {
+        const auto WidthOf = [&](FStringView Part) { return Font->CalcTextSizeA(FontSize, FLT_MAX, 0.0f, Part.begin(), Part.end()).x; };
+        if (Text.IsEmpty() || WidthOf(Text) <= MaxWidth)
+        {
+            return FString(Text);
+        }
+
+        constexpr FStringView Ellipsis = "...";
+        const float Budget = MaxWidth - WidthOf(Ellipsis);
+        while (!Text.IsEmpty() && WidthOf(Text) > Budget)
+        {
+            char Removed;
+            do
+            {
+                Removed = Text.Last();
+                Text.RemoveSuffix(1);
+            }
+            while (!Text.IsEmpty() && (Removed & 0xC0) == 0x80);
+        }
+
+        FString Fitted(Text);
+        Fitted += Ellipsis;
+        return Fitted;
+    }
+
     void TextColoredUnformatted(const ImVec4& Color, const FFixedString& String)
     {
     	ImGui::PushStyleColor(ImGuiCol_Text, Color);

@@ -28,7 +28,6 @@ namespace Lumina
             , bSingleInput(0)
             , bInputPin(0)
             , bDrawPinEditor(false)
-            , bHidePinDuringConnection(true)
             , bDisabled(false)
         {}
 
@@ -72,14 +71,10 @@ namespace Lumina
 
         // Untyped pins of one group on a node all take the type of whatever is wired to any of them.
         void SetWildcardGroup(FName Group) { WildcardGroup = Group; }
-        FName GetWildcardGroup() const { return WildcardGroup; }
 
         // Null for an untyped pin, or one whose node is in no graph yet.
         const FGraphPinType* FindSchemaType() const;
 
-        bool ShouldHideDuringConnection() const { return bHidePinDuringConnection; }
-        void SetHideDuringConnection(bool bHide) { bHidePinDuringConnection = bHide; }
-        
         virtual uint32 GetPinColor() const;
         virtual bool IsExecutionPin() const;
         virtual EGraphPinShape GetPinShape() const;
@@ -95,7 +90,6 @@ namespace Lumina
         void DisconnectFrom(FEdNodeGraphPin* OtherPin);
         void ClearConnections();
 
-        bool IsSingleInput() const { return bSingleInput; }
         bool HasConnection() const { return !Connections.IsEmpty(); }
         uint32 GetPinGUID() const { return PinID; }
         CEdGraphNode* GetOwningNode() const { return OwningNode; }
@@ -147,7 +141,6 @@ namespace Lumina
         uint8                           bSingleInput:1;
         uint8                           bInputPin:1;
         uint8                           bDrawPinEditor:1;
-        uint8                           bHidePinDuringConnection:1;
         uint8                           bDisabled:1;
 
     private:

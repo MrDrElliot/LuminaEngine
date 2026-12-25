@@ -212,13 +212,7 @@ namespace Lumina
 
     void FLuminaNetworkRuntime::OnEntityAttachmentChanged(CWorld* World, ECS::FEntity Entity)
     {
-        if (World == nullptr)
-        {
-            return;
-        }
-
-        const ENetMode Mode = World->GetNetMode();
-        if (Mode != ENetMode::ListenServer && Mode != ENetMode::DedicatedServer)
+        if (World == nullptr || !World->IsNetServer())
         {
             return;
         }
@@ -239,12 +233,6 @@ namespace Lumina
 
     namespace
     {
-        bool IsServerWorld(const CWorld* World)
-        {
-            const ENetMode Mode = World->GetNetMode();
-            return Mode == ENetMode::ListenServer || Mode == ENetMode::DedicatedServer;
-        }
-
         ECS::FRegistry& RegistryOf(const CWorld* World)
         {
             return const_cast<CWorld*>(World)->GetEntityRegistry();
@@ -282,8 +270,7 @@ namespace Lumina
 
         // A world that changes role, such as a client leaving for a menu, lets its connections close with it.
         FNetTravelCarry Carry;
-        const bool bStaysServer = NewMode == ENetMode::ListenServer || NewMode == ENetMode::DedicatedServer;
-        if (IsServerWorld(OldWorld) && bStaysServer)
+        if (OldWorld->IsNetServer() && IsServerMode(NewMode))
         {
             const FWorldContext* Context = Global::GWorldManager->FindContext(OldWorld);
             Carry.bServer = true;
@@ -316,7 +303,7 @@ namespace Lumina
     bool FLuminaNetworkRuntime::IsJoined(const CWorld* World) const
     {
         const FNetWorldState* State = StateOf(World);
-        return State != nullptr && !IsServerWorld(World) && State->bJoinDispatched && State->bClientConnected;
+        return State != nullptr && !World->IsNetServer() && State->bJoinDispatched && State->bClientConnected;
     }
 
     ECS::FEntity FLuminaNetworkRuntime::FindOwnedPawn(const CWorld* World, uint32 ConnectionId) const
@@ -348,7 +335,7 @@ namespace Lumina
     uint32 FLuminaNetworkRuntime::PredictSpawn(CWorld* World, ECS::FEntity StandIn, bool bKeepStandIn)
     {
         FNetWorldState* State = StateOf(World);
-        if (State == nullptr || IsServerWorld(World) || !RegistryOf(World).IsValid(StandIn))
+        if (State == nullptr || World->IsNetServer() || !RegistryOf(World).IsValid(StandIn))
         {
             return 0;
         }
@@ -359,7 +346,7 @@ namespace Lumina
     void FLuminaNetworkRuntime::ConfirmPredictedSpawn(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId, uint32 Key)
     {
         ECS::FRegistry& Registry = RegistryOf(World);
-        if (StateOf(World) == nullptr || !IsServerWorld(World) || Key == 0 || !Registry.IsValid(Entity))
+        if (StateOf(World) == nullptr || !World->IsNetServer() || Key == 0 || !Registry.IsValid(Entity))
         {
             return;
         }
@@ -379,7 +366,7 @@ namespace Lumina
     uint32 FLuminaNetworkRuntime::GetLocalConnectionId(const CWorld* World) const
     {
         const FNetWorldState* State = StateOf(World);
-        return (State != nullptr && !IsServerWorld(World)) ? State->LocalPeerId : 0u;
+        return (State != nullptr && !World->IsNetServer()) ? State->LocalPeerId : 0u;
     }
 
     void FLuminaNetworkRuntime::GetConnectionIds(const CWorld* World, TVector<uint32>& OutIds) const
@@ -398,7 +385,7 @@ namespace Lumina
         {
             return {};
         }
-        const FConnectionHandle Connection = ConnectionId == 0 && !IsServerWorld(World) ? State->ServerConnection : FConnectionHandle{ ConnectionId };
+        const FConnectionHandle Connection = ConnectionId == 0 && !World->IsNetServer() ? State->ServerConnection : FConnectionHandle{ ConnectionId };
         return State->Transport->GetRemoteAddress(Connection);
     }
 
@@ -409,7 +396,7 @@ namespace Lumina
         {
             return 0;
         }
-        const uint32 Wanted = ConnectionId == 0 && !IsServerWorld(World) ? State->ServerConnection.Value : ConnectionId;
+        const uint32 Wanted = ConnectionId == 0 && !World->IsNetServer() ? State->ServerConnection.Value : ConnectionId;
         State->Transport->GetConnectionStats(StatsScratch);
         for (const FConnectionStats& Stats : StatsScratch)
         {
@@ -432,7 +419,7 @@ namespace Lumina
     bool FLuminaNetworkRuntime::KickConnection(CWorld* World, uint32 ConnectionId, bool bBan)
     {
         FNetWorldState* State = StateOf(World);
-        if (State == nullptr || !IsServerWorld(World) || State->Transport == nullptr || !State->ClientViews.Contains(ConnectionId))
+        if (State == nullptr || !World->IsNetServer() || State->Transport == nullptr || !State->ClientViews.Contains(ConnectionId))
         {
             return false;
         }
@@ -477,7 +464,7 @@ namespace Lumina
     bool FLuminaNetworkRuntime::SetEntityOwner(CWorld* World, ECS::FEntity Entity, uint32 ConnectionId)
     {
         FNetWorldState* State = StateOf(World);
-        if (State == nullptr || !IsServerWorld(World))
+        if (State == nullptr || !World->IsNetServer())
         {
             return false;
         }
@@ -515,13 +502,13 @@ namespace Lumina
     bool FLuminaNetworkRuntime::StartSimulationSession(CWorld* World, const CStruct* InputStruct, uint64 Seed)
     {
         FNetWorldState* State = StateOf(World);
-        return State != nullptr && IsServerWorld(World) && NetSimulation::StartSession(World, *State, InputStruct, Seed);
+        return State != nullptr && World->IsNetServer() && NetSimulation::StartSession(World, *State, InputStruct, Seed);
     }
 
     bool FLuminaNetworkRuntime::SendNetMessage(CWorld* World, ENetMessageTarget Target, uint32 Connection, ECS::FComponentTypeID TypeID, const void* Message)
     {
         FNetWorldState* State = StateOf(World);
-        const bool bHost = State == nullptr || IsServerWorld(World);
+        const bool bHost = State == nullptr || World->IsNetServer();
         const bool bHere = bHost && (Target == ENetMessageTarget::Host || Target == ENetMessageTarget::Everyone
                                      || (Target == ENetMessageTarget::Client && Connection == 0));
         if (bHere)
@@ -587,7 +574,7 @@ namespace Lumina
 
     void FLuminaNetworkRuntime::TearOff(CWorld* World, ECS::FEntity Entity)
     {
-        if (World == nullptr || !IsServerWorld(World))
+        if (World == nullptr || !World->IsNetServer())
         {
             return;
         }
@@ -601,7 +588,7 @@ namespace Lumina
 
     void FLuminaNetworkRuntime::MarkEntityDirty(CWorld* World, ECS::FEntity Entity)
     {
-        if (World == nullptr || !IsServerWorld(World))
+        if (World == nullptr || !World->IsNetServer())
         {
             return;
         }
@@ -650,7 +637,7 @@ namespace Lumina
             Net::AppendScriptRpc(Batch, Net->NetGUID.Value, (uint32)ScriptIndex, RpcId, Target, Flags, State->LocalPeerId, Payload, PayloadSize);
         };
 
-        if (!IsServerWorld(World))
+        if (!World->IsNetServer())
         {
             if (!State->bClientConnected)
             {

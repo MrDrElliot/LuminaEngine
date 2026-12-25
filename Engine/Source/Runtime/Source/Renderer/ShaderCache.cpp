@@ -60,11 +60,6 @@ namespace Lumina::FShaderCache
             return Ar;
         }
 
-        void MixHash(uint64& Hash, uint64 Value)
-        {
-            Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
-        }
-
         FString JoinSortedDefines(const TVector<FString>& Defines)
         {
             TVector<FString> Sorted(Defines.begin(), Defines.end());
@@ -213,7 +208,7 @@ namespace Lumina::FShaderCache
                 return false;
             }
 
-            MixHash(Hash, Hash::GetHash64(Source));
+            Hash = Containers::CombineHash(Hash, Hash::GetHash64(Source));
 
             // An unresolved include is not fatal, since Slang may still find it and only the root matters.
             GatherIncludeHashes(Source, ParentDir(VirtualPath), SearchRoots, Visited, Hash);
@@ -224,16 +219,16 @@ namespace Lumina::FShaderCache
     uint64 GetCompilerSeed()
     {
         uint64 Seed = (uint64)kShaderCacheVersion;
-        MixHash(Seed, Hash::GetHash64(SLANG_TAG_VERSION));
+        Seed = Containers::CombineHash(Seed, Hash::GetHash64(SLANG_TAG_VERSION));
         return Seed;
     }
 
     uint64 MakeFileKey(FStringView ShaderVirtualPath, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView EntryPoint)
     {
         uint64 Key = GetCompilerSeed();
-        MixHash(Key, Hash::GetHash64(ShaderVirtualPath));
-        MixHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
-        MixHash(Key, Hash::GetHash64(EntryPoint));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(ShaderVirtualPath));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(EntryPoint));
 
         THashSet<FString> Visited;
         return GatherSourceHash(ShaderVirtualPath, SearchRoots, Visited, Key) ? Math::Max<uint64>(Key, 1) : 0;
@@ -249,9 +244,9 @@ namespace Lumina::FShaderCache
 
         const FString SourceText(Source);
         uint64 Key = GetCompilerSeed();
-        MixHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
-        MixHash(Key, Hash::GetHash64(SourceText));
-        MixHash(Key, Hash::GetHash64(EntryPoint));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(SourceText));
+        Key = Containers::CombineHash(Key, Hash::GetHash64(EntryPoint));
 
         THashSet<FString> Visited;
         GatherIncludeHashes(SourceText, ParentDir(TemplateVirtualPath), SearchRoots, Visited, Key);

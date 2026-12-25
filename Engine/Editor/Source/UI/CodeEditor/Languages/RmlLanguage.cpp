@@ -292,7 +292,7 @@ namespace Lumina
             {
                 return false;
             }
-            const bool bHsl = CodeText::StartsWithIgnoreCase(Name, "hsl");
+            const bool bHsl = StartsWithIgnoreCase(Name, "hsl");
             if (bHsl)
             {
                 const float Alpha = Count == 4 ? Math::Clamp(Values[3], 0.0f, 1.0f) : 1.0f;
@@ -545,7 +545,7 @@ namespace Lumina
             const FStringView Name = Line.Mid(Start, i - Start);
             Mark(Out, Start, i, ECodeToken::Attribute);
             SetFlag(State, InlineStyle, IEquals(Name, "style"));
-            SetFlag(State, BindingValue, CodeText::StartsWithIgnoreCase(Name, "data-") || (CodeText::StartsWithIgnoreCase(Name, "on") && Name.Len() > 2));
+            SetFlag(State, BindingValue, StartsWithIgnoreCase(Name, "data-") || (StartsWithIgnoreCase(Name, "on") && Name.Len() > 2));
         }
         return i;
     }
@@ -696,7 +696,7 @@ namespace Lumina
                 i += 2;
                 continue;
             }
-            if (!bStylesheet && C == '<' && Next == '/' && CodeText::StartsWithIgnoreCase(Line.Mid(i + 2), "style"))
+            if (!bStylesheet && C == '<' && Next == '/' && StartsWithIgnoreCase(Line.Mid(i + 2), "style"))
             {
                 SetMode(State, EMode::Text);
                 State &= ~(InValue | ContainerPending | ContainerMask | DepthMask);

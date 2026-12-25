@@ -99,36 +99,6 @@ namespace Lumina
             }
             return bWord ? 1 : 2;
         }
-
-        void EncodeUtf8(uint32 Codepoint, char* Out)
-        {
-            if (Codepoint < 0x80)
-            {
-                Out[0] = (char)Codepoint;
-                Out[1] = 0;
-            }
-            else if (Codepoint < 0x800)
-            {
-                Out[0] = (char)(0xC0 | (Codepoint >> 6));
-                Out[1] = (char)(0x80 | (Codepoint & 0x3F));
-                Out[2] = 0;
-            }
-            else if (Codepoint < 0x10000)
-            {
-                Out[0] = (char)(0xE0 | (Codepoint >> 12));
-                Out[1] = (char)(0x80 | ((Codepoint >> 6) & 0x3F));
-                Out[2] = (char)(0x80 | (Codepoint & 0x3F));
-                Out[3] = 0;
-            }
-            else
-            {
-                Out[0] = (char)(0xF0 | (Codepoint >> 18));
-                Out[1] = (char)(0x80 | ((Codepoint >> 12) & 0x3F));
-                Out[2] = (char)(0x80 | ((Codepoint >> 6) & 0x3F));
-                Out[3] = (char)(0x80 | (Codepoint & 0x3F));
-                Out[4] = 0;
-            }
-        }
     }
 
     using namespace CodeEditorInternal;
@@ -823,8 +793,8 @@ namespace Lumina
             return;
         }
 
-        char Encoded[5] = {};
-        EncodeUtf8(Codepoint, Encoded);
+        FString Encoded;
+        StringUtils::AppendUtf8(Encoded, Codepoint);
         const char Typed = Codepoint < 128 ? (char)Codepoint : 0;
         const bool bWhitespace = Typed == ' ' || Typed == '\t';
 

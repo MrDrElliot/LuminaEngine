@@ -13,11 +13,7 @@ namespace Lumina
     {
         if (SlotName.IsNone())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Slot Name";
-            NodeError.Description = "Slot node has no slot name; no montage can ever play through it.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Slot Name", "Slot node has no slot name; no montage can ever play through it.", this });
         }
 
         const uint16 SrcPoseReg = ResolvePoseInput(SourcePin, Compiler);

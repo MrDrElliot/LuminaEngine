@@ -3,6 +3,7 @@
 #include "Core/Object/Cast.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -37,10 +38,7 @@ namespace Lumina
         for (int32 Index = 0; Index < 8; ++Index)
         {
             const FString Name = Format("Layer{}", Index);
-            FMaterialInput* Layer = PinCast<FMaterialInput>(CreatePin<FMaterialInput>(Name, ENodePinDirection::Input));
-            Layer->SetPinName(Name);
-            Layer->SetInputType(EMaterialInputType::Float3);
-            Layer->SetComponentMask(EComponentMask::RGB);
+            FMaterialInput* Layer = MakeIn(this, Name, EMaterialInputType::Float3, EComponentMask::RGB);
             Layer->SetIndex(Index);
             Layers[Index] = Layer;
         }

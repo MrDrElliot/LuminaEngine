@@ -44,24 +44,6 @@ namespace Lumina
                 return false;
             }
         }
-
-        void GatherColumns(CStruct* Struct, TVector<FProperty*>& Out)
-        {
-            if (Struct == nullptr)
-            {
-                return;
-            }
-
-            GatherColumns(Struct->GetSuperStruct(), Out);
-
-            for (FProperty* Property : Struct->GetOwnProperties())
-            {
-                if (Reflection::IsTextConvertible(Property))
-                {
-                    Out.Add(Property);
-                }
-            }
-        }
     }
 
     FDataTableEditorTool::FDataTableEditorTool(IEditorToolContext* Context, CObject* InAsset)
@@ -129,7 +111,7 @@ namespace Lumina
     {
         if (CDataTable* Table = GetAsset<CDataTable>())
         {
-            Table->GetPackage()->MarkDirty();
+            Table->MarkPackageDirty();
         }
     }
 
@@ -145,7 +127,7 @@ namespace Lumina
         }
 
         BoundRowStruct = Table->GetRowStruct();
-        GatherColumns(BoundRowStruct, Columns);
+        DataTableCSV::GatherColumns(BoundRowStruct, Columns);
     }
 
     void FDataTableEditorTool::RefreshRowBindings()

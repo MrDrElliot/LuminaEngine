@@ -432,9 +432,9 @@ namespace Lumina
 
     void FSequencerEditMode::MarkSequenceDirty()
     {
-        if (Sequence.IsValid() && Sequence->GetPackage() != nullptr)
+        if (Sequence.IsValid())
         {
-            Sequence->GetPackage()->MarkDirty();
+            Sequence->MarkPackageDirty();
         }
     }
 

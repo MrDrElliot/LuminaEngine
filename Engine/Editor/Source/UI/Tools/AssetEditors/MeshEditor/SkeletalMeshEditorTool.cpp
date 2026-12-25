@@ -42,18 +42,6 @@
 
 namespace Lumina
 {
-    // Bounded by Meshlets.Num() so a malformed asset can't overrun during UI rendering.
-    static uint32 SumSkinnedTrianglesInRange(const TVector<FMeshlet>& Meshlets, uint32 Offset, uint32 Count)
-    {
-        uint32 Tris = 0;
-        const uint32 End = Math::Min(Offset + Count, (uint32)Meshlets.Num());
-        for (uint32 m = Offset; m < End; ++m)
-        {
-            Tris += Meshlets[m].TriangleCount;
-        }
-        return Tris;
-    }
-
     static FORCEINLINE uint32 JointAt(uint32 Packed, uint32 Slot) { return (Packed >> (Slot * 8u)) & 0xFFu; }
 
     // JointIndices address the owning meshlet's bone palette, so every reader has to come back through it.
@@ -590,7 +578,7 @@ namespace Lumina
                 for (const FGeometrySurface& Surface : Resource.GeometrySurfaces)
                 {
                     MaxSlots = Math::Max(MaxSlots, Surface.NumLODs);
-                    SourceTriangles += SumSkinnedTrianglesInRange(MD.Meshlets, Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(MD));
+                    SourceTriangles += MD.CountTriangles(Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(MD));
                 }
 
                 InfoTable::Row("Meshlet Vertices", Format("{}", MD.MeshletSkinnedVertices.Num()));
@@ -652,7 +640,7 @@ namespace Lumina
                     const uint32 MCnt = Surface.LODMeshletCount[lod];
                     LODAggMeshlets[lod]  += MCnt;
                     LODAggSurfaces[lod]  += (MCnt > 0) ? 1u : 0u;
-                    LODAggTriangles[lod] += SumSkinnedTrianglesInRange(MD.Meshlets, Surface.LODMeshletOffset[lod], MCnt);
+                    LODAggTriangles[lod] += MD.CountTriangles(Surface.LODMeshletOffset[lod], MCnt);
                 }
             }
 
@@ -734,7 +722,7 @@ namespace Lumina
                             ImGui::TableSetupColumn("##Value", ImGuiTableColumnFlags_WidthStretch);
 
                             const uint32 SourceMeshlets = Surface.FinestMeshletCount(MD);
-                            const uint32 SurfaceTris = SumSkinnedTrianglesInRange(MD.Meshlets, Surface.LODMeshletOffset[0], SourceMeshlets);
+                            const uint32 SurfaceTris = MD.CountTriangles(Surface.LODMeshletOffset[0], SourceMeshlets);
 
                             InfoTable::Row("Material Index:", Format("{}", Surface.MaterialIndex));
                             InfoTable::Row("Hierarchy Slots:", Format("{}", Surface.NumLODs));

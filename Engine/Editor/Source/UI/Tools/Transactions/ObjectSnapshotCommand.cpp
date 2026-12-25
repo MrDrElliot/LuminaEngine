@@ -99,10 +99,7 @@ namespace Lumina
         }
 
         Obj->PostPropertyChange(nullptr);
-        if (CPackage* Package = Obj->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Obj->MarkPackageDirty();
     }
 
     void FObjectSnapshotCommand::Undo() { Restore(Before); }

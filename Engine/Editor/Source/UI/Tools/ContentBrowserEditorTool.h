@@ -4,7 +4,6 @@
 #include "Assets/AssetRegistry/AssetData.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Containers/Queue.h"
-#include "Core/LuminaCommonTypes.h"
 #include "FileSystem/FileSystem.h"
 #include "Memory/SmartPtr.h"
 #include "Paths/Paths.h"

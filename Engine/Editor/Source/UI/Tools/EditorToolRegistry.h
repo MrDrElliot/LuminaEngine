@@ -114,14 +114,6 @@ namespace Lumina
         // The newest registration that accepts the file wins, and null means the document is text alone.
         TUniquePtr<ICodeDocumentView> CreateCodeDocumentView(FStringView VirtualPath) const;
 
-        // Exact class only, ignoring base classes.
-        bool HasAssetEditor(CClass* AssetClass) const;
-
-        bool HasFileEditor(FStringView Extension) const;
-
-        // For diagnosing which plugin claimed a type. None when nothing is registered.
-        FName GetAssetEditorOwner(CClass* AssetClass) const;
-
     private:
 
         // Must stay a copyable aggregate since the hash map instantiates the copy constructor regardless of use.

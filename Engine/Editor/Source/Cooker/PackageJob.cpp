@@ -57,12 +57,7 @@ namespace Lumina
 
     FString FPackageJob::GetProjectDirectory()
     {
-        FStringView Directory = Global::GEngine->GetProjectPath();
-        while (Directory.EndsWith("/"))
-        {
-            Directory = Directory.LeftChop(1);
-        }
-        return FString(Directory);
+        return FString(Paths::TrimTrailingSeparators(Global::GEngine->GetProjectPath()));
     }
 
     FString FPackageJob::GetDefaultOutputDirectory(bool bServer)

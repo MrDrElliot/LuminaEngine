@@ -24,10 +24,8 @@ namespace Lumina
 
         /** Vertical marker drawn across the canvas, for tools that have a playhead of their own. */
         void SetTimeMarker(float InTime) { TimeMarker = InTime; bShowTimeMarker = true; }
-        void ClearTimeMarker() { bShowTimeMarker = false; }
 
         void SetTimeRange(float InMinTime, float InMaxTime) { RangeMinTime = InMinTime; RangeMaxTime = InMaxTime; bHasTimeRange = InMaxTime > InMinTime; }
-        void ClearTimeRange() { bHasTimeRange = false; }
 
         void SetToolbarExtension(const TFunction<void()>& InDraw) { ToolbarExtension = InDraw; }
 

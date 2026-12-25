@@ -25,13 +25,10 @@ namespace Lumina
         const int32 BoneIndex = Compiler.ResolveBoneIndex(BoneName);
         if (BoneIndex == Constants::kIndexNone)
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Unknown Bone";
-            NodeError.Description = BoneName.IsNone()
-                ? FString("Bone Transform has no Bone Name set; pose will be passed through unchanged.")
-                : FString("Bone Transform references bone '") + BoneName.ToString() + "' which doesn't exist on the graph's skeleton.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Unknown Bone",
+                BoneName.IsNone()
+                    ? FString("Bone Transform has no Bone Name set; pose will be passed through unchanged.")
+                    : FString("Bone Transform references bone '") + BoneName.ToString() + "' which doesn't exist on the graph's skeleton.", this });
 
             const uint16 SrcReg = ResolvePoseInput(PoseInPin, Compiler);
             Compiler.SetPinRegister(PoseOutPin, SrcReg);

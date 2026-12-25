@@ -6,42 +6,12 @@
 #include "Containers/Algorithm.h"
 #include "PolyGeometry.h"
 #include "World/Entity/Components/DynamicMeshComponent.h"
+#include "Containers/DisjointSet.h"
 
 namespace Lumina
 {
     namespace
     {
-        struct FCornerSets
-        {
-            TVector<int32> Parent;
-
-            explicit FCornerSets(int32 Count)
-            {
-                Parent.SetNum(Count);
-                Algo::Iota(Parent, 0);
-            }
-
-            int32 Find(int32 Corner)
-            {
-                while (Parent[Corner] != Corner)
-                {
-                    Parent[Corner] = Parent[Parent[Corner]];
-                    Corner = Parent[Corner];
-                }
-                return Corner;
-            }
-
-            void Join(int32 A, int32 B)
-            {
-                A = Find(A);
-                B = Find(B);
-                if (A != B)
-                {
-                    Parent[Math::Max(A, B)] = Math::Min(A, B);
-                }
-            }
-        };
-
         int32 CornerAtVertex(const SPolyMesh& Mesh, int32 Face, uint32 Vertex)
         {
             const TSpan<const uint32> Loop = Mesh.FaceVertices(Face);
@@ -134,7 +104,7 @@ namespace Lumina
         Topology.Build(Mesh);
 
         const float SmoothCos = Math::Cos(Math::Radians(Math::Clamp(SmoothAngleDegrees, 0.0f, 180.0f)));
-        FCornerSets Sets(CornerCount);
+        FDisjointSet Sets(CornerCount);
         for (int32 Face = 0; Face < Mesh.NumFaces(); ++Face)
         {
             const TSpan<const uint32> Loop = Mesh.FaceVertices(Face);

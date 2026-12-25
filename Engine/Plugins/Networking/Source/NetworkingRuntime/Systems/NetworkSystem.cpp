@@ -35,11 +35,6 @@ namespace Lumina
 {
     namespace NetworkSystemInternal
     {
-        bool IsServerMode(ENetMode Mode)
-        {
-            return Mode == ENetMode::ListenServer || Mode == ENetMode::DedicatedServer;
-        }
-
         const char* NetModeToString(ENetMode Mode)
         {
             switch (Mode)

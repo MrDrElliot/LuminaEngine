@@ -3,80 +3,57 @@
 #include "Core/Object/Cast.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
 #include "UI/Tools/NodeGraph/Material/MaterialCompiler.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
-    static void BuildBinaryMathPins(CMaterialExpression_Math* Self)
-    {
-        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        Self->A->SetPinName("X");
-        Self->A->SetShouldDrawEditor(true);
-        Self->A->SetIndex(0);
-
-        Self->B = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
-        Self->B->SetPinName("Y");
-        Self->B->SetShouldDrawEditor(true);
-        Self->B->SetIndex(1);
-    }
-
-    static void BuildUnaryMathPin(CMaterialExpression_Math* Self)
-    {
-        Self->A = PinCast<FMaterialInput>(Self->CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        Self->A->SetPinName("X");
-        Self->A->SetShouldDrawEditor(true);
-        Self->A->SetIndex(0);
-    }
-
     // Binary
-    void CMaterialExpression_Addition::BuildNode()       { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Subtraction::BuildNode()    { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Multiplication::BuildNode() { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Division::BuildNode()       { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Power::BuildNode()          { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Mod::BuildNode()            { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Min::BuildNode()            { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Max::BuildNode()            { Super::BuildNode(); BuildBinaryMathPins(this); }
-    void CMaterialExpression_Step::BuildNode()           { Super::BuildNode(); BuildBinaryMathPins(this); }
+    void CMaterialExpression_Addition::BuildNode()       { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Subtraction::BuildNode()    { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Multiplication::BuildNode() { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Division::BuildNode()       { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Power::BuildNode()          { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Mod::BuildNode()            { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Min::BuildNode()            { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Max::BuildNode()            { Super::BuildNode(); BuildBinaryPins(); }
+    void CMaterialExpression_Step::BuildNode()           { Super::BuildNode(); BuildBinaryPins(); }
     void CMaterialExpression_Atan2::BuildNode()
     {
         Super::BuildNode();
-        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
-        A->SetPinName("Y"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        B->SetPinName("X"); B->SetShouldDrawEditor(true); B->SetIndex(1);
+        BuildBinaryPins("Y", "X");
     }
 
     // Unary
-    void CMaterialExpression_Sin::BuildNode()              { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Cosin::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Tan::BuildNode()              { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Asin::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Acos::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Atan::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Sinh::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Cosh::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Tanh::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Sqrt::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Rsqrt::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Log::BuildNode()              { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Log2::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Log10::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Exp::BuildNode()              { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Exp2::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Sign::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_OneMinus::BuildNode()         { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Reciprocal::BuildNode()       { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Round::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Truncate::BuildNode()         { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Negate::BuildNode()           { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Square::BuildNode()           { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_DegreesToRadians::BuildNode() { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_RadiansToDegrees::BuildNode() { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Floor::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Fract::BuildNode()            { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Ceil::BuildNode()             { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Abs::BuildNode()              { Super::BuildNode(); BuildUnaryMathPin(this); }
-    void CMaterialExpression_Saturate::BuildNode()         { Super::BuildNode(); BuildUnaryMathPin(this); }
+    void CMaterialExpression_Sin::BuildNode()              { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Cosin::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Tan::BuildNode()              { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Asin::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Acos::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Atan::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Sinh::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Cosh::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Tanh::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Sqrt::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Rsqrt::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Log::BuildNode()              { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Log2::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Log10::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Exp::BuildNode()              { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Exp2::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Sign::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_OneMinus::BuildNode()         { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Reciprocal::BuildNode()       { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Round::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Truncate::BuildNode()         { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Negate::BuildNode()           { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Square::BuildNode()           { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_DegreesToRadians::BuildNode() { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_RadiansToDegrees::BuildNode() { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Floor::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Fract::BuildNode()            { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Ceil::BuildNode()             { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Abs::BuildNode()              { Super::BuildNode(); BuildUnaryPins(); }
+    void CMaterialExpression_Saturate::BuildNode()         { Super::BuildNode(); BuildUnaryPins(); }
 
     // Compile - binary
     void CMaterialExpression_Addition::GenerateDefinition(FMaterialCompiler& C)        { C.Add(A, B); }
@@ -126,47 +103,38 @@ namespace Lumina
     void CMaterialExpression_Lerp::BuildNode()
     {
         Super::BuildNode();
-        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        A->SetPinName("X"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Y", ENodePinDirection::Input));
-        B->SetPinName("Y"); B->SetShouldDrawEditor(true); B->SetIndex(1);
-        C = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
-        C->SetPinName("A"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
+        A = MakeValueIn(this, "X", 0);
+        B = MakeValueIn(this, "Y", 1);
+        C = MakeValueIn(this, "A", kThirdPin);
     }
     void CMaterialExpression_Lerp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Lerp(A, B, C); }
 
     void CMaterialExpression_Clamp::BuildNode()
     {
         Super::BuildNode();
-        X = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        X->SetPinName("X");
-        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("A", ENodePinDirection::Input));
-        A->SetPinName("A"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("B", ENodePinDirection::Input));
-        B->SetPinName("B"); B->SetShouldDrawEditor(true); B->SetIndex(1);
+        X = MakeIn(this, "X");
+        A = MakeValueIn(this, "A", 0);
+        B = MakeValueIn(this, "B", 1);
     }
     void CMaterialExpression_Clamp::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Clamp(A, B, X); }
 
     void CMaterialExpression_SmoothStep::BuildNode()
     {
         Super::BuildNode();
-        A = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Edge0", ENodePinDirection::Input));
-        A->SetPinName("Edge0"); A->SetShouldDrawEditor(true); A->SetIndex(0);
-        B = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("Edge1", ENodePinDirection::Input));
-        B->SetPinName("Edge1"); B->SetShouldDrawEditor(true); B->SetIndex(1);
-        C = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        C->SetPinName("X"); C->SetShouldDrawEditor(true); C->SetIndex(kThirdPin);
+        A = MakeValueIn(this, "Edge0", 0);
+        B = MakeValueIn(this, "Edge1", 1);
+        C = MakeValueIn(this, "X", kThirdPin);
     }
     void CMaterialExpression_SmoothStep::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.SmoothStep(A, B, C); }
 
     void CMaterialExpression_Remap::BuildNode()
     {
         Super::BuildNode();
-        X      = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("X", ENodePinDirection::Input));
-        InMin  = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("InMin", ENodePinDirection::Input));
-        InMax  = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("InMax", ENodePinDirection::Input));
-        OutMin = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("OutMin", ENodePinDirection::Input));
-        OutMax = PinCast<FMaterialInput>(CreatePin<FMaterialInput>("OutMax", ENodePinDirection::Input));
+        X = MakeIn(this, "X");
+        InMin = MakeIn(this, "InMin");
+        InMax = MakeIn(this, "InMax");
+        OutMin = MakeIn(this, "OutMin");
+        OutMax = MakeIn(this, "OutMax");
     }
     void CMaterialExpression_Remap::GenerateDefinition(FMaterialCompiler& Compiler) { Compiler.Remap(X, InMin, InMax, OutMin, OutMax); }
 }

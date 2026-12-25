@@ -23,6 +23,7 @@
 #include "World/Entity/Components/SimpleAnimationComponent.h"
 #include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 
 namespace Lumina
@@ -201,9 +202,9 @@ namespace Lumina
             Animation->GetAnimationResource()->RebuildSyncTrack();
         }
 
-        if (Asset.IsValid() && Asset->GetPackage())
+        if (Asset.IsValid())
         {
-            Asset->GetPackage()->MarkDirty();
+            Asset->MarkPackageDirty();
         }
     }
 
@@ -1211,7 +1212,7 @@ namespace Lumina
                 ImGui::EndPopup();
             }
 
-            ListDrawList->AddRectFilled(ImVec2(RowPos.x + 2.0f, RowPos.y + 6.0f), ImVec2(RowPos.x + 6.0f, RowPos.y + RowHeight - 6.0f), Timeline::ToU32(Curve.Color), 2.0f);
+            ListDrawList->AddRectFilled(ImVec2(RowPos.x + 2.0f, RowPos.y + 6.0f), ImVec2(RowPos.x + 6.0f, RowPos.y + RowHeight - 6.0f), EditorColors::U32(Curve.Color), 2.0f);
 
             char ValueText[32];
             if (Curve.Curve.IsEmpty())

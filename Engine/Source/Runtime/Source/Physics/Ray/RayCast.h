@@ -119,10 +119,10 @@ namespace Lumina
 
         // Normalized distance along ray (0 = start, 1 = end).
         PROPERTY(Hidden)
-        float Fraction;
+        float Fraction = 0.0f;
 
         PROPERTY(Hidden)
-        float Distance;
+        float Distance = 0.0f;
 
         // Skeleton bone the hit body belongs to (ragdoll per-bone bodies); Constants::kIndexNone otherwise.
         PROPERTY(Hidden)
@@ -135,6 +135,14 @@ namespace Lumina
         // A miss keeps the requested Start and End but has no hit data.
         PROPERTY(Hidden)
         bool bHit = false;
+
+        static SRayResult Miss(const FVector3& Start, const FVector3& End)
+        {
+            SRayResult Result;
+            Result.Start = Start;
+            Result.End = End;
+            return Result;
+        }
     };
 
     // One body an overlap touched, so each foliage or forest instance is its own result under the owner Entity.

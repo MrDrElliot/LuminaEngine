@@ -5,6 +5,7 @@
 #include "Containers/HashTable.h"
 #include "PolyGeometry.h"
 #include "PolyMeshWork.h"
+#include "Containers/DisjointSet.h"
 
 namespace Lumina
 {
@@ -76,37 +77,6 @@ namespace Lumina
             }
             return Math::Acos(Math::Clamp(Math::Dot(A, B) / Lengths, -1.0f, 1.0f));
         }
-
-        struct FUnionFind
-        {
-            TVector<int32> Parent;
-
-            explicit FUnionFind(int32 Count)
-            {
-                Parent.SetNum(Count);
-                Algo::Iota(Parent, 0);
-            }
-
-            int32 Find(int32 X)
-            {
-                while (Parent[X] != X)
-                {
-                    Parent[X] = Parent[Parent[X]];
-                    X = Parent[X];
-                }
-                return X;
-            }
-
-            void Join(int32 A, int32 B)
-            {
-                A = Find(A);
-                B = Find(B);
-                if (A != B)
-                {
-                    Parent[Math::Max(A, B)] = Math::Min(A, B);
-                }
-            }
-        };
 
         struct FRegionSplit
         {
@@ -465,7 +435,7 @@ namespace Lumina
         {
             if (Vertex < (uint32)Mesh.NumVertices())
             {
-                Mesh.Positions[Vertex] = PolyWork::Transform(Transform, Original[Vertex]);
+                Mesh.Positions[Vertex] = Math::TransformPoint(Transform, Original[Vertex]);
             }
         }
 
@@ -494,7 +464,7 @@ namespace Lumina
             }
             const float T = 1.0f - Nearest / Falloff;
             const float Weight = T * T * (3.0f - 2.0f * T);
-            Mesh.Positions[Vertex] = Math::Lerp(Original[Vertex], PolyWork::Transform(Transform, Original[Vertex]), Weight);
+            Mesh.Positions[Vertex] = Math::Lerp(Original[Vertex], Math::TransformPoint(Transform, Original[Vertex]), Weight);
         }
     }
 
@@ -691,7 +661,7 @@ namespace Lumina
         PolyWork::MergeFragments(Work, Group);
         const FAdjacency Remaining(Work);
         const auto GroupOf = [&](int32 Face) { return Face < OldCount ? Group[Face] : -1 - Face; };
-        FUnionFind Owner(Work.Faces.Num());
+        FDisjointSet Owner(Work.Faces.Num());
         for (int32 Face = 0; Face < OldCount; ++Face)
         {
             if (!InSet[Face] || Work.Faces[Face].bDead)
@@ -1454,7 +1424,7 @@ namespace Lumina
         }
 
         Algo::Sort(Candidates, [&](uint32 L, uint32 R) { return Work.Positions[L].x < Work.Positions[R].x; });
-        FUnionFind Clusters(Work.Positions.Num());
+        FDisjointSet Clusters(Work.Positions.Num());
         for (int32 i = 0; i < Candidates.Num(); ++i)
         {
             const FVector3& P = Work.Positions[Candidates[i]];
@@ -1487,7 +1457,7 @@ namespace Lumina
     FPolySelection PolyOps::CollapseEdges(SPolyMesh& Mesh, TSpan<const uint64> Edges)
     {
         FMesh Work(Mesh);
-        FUnionFind Clusters(Work.Positions.Num());
+        FDisjointSet Clusters(Work.Positions.Num());
         for (uint64 Key : Edges)
         {
             const uint32 A = SPolyMesh::EdgeLow(Key);
@@ -1566,7 +1536,7 @@ namespace Lumina
     {
         FMesh Work(Mesh);
         const FAdjacency Adjacency(Work);
-        FUnionFind Owner(Work.Faces.Num());
+        FDisjointSet Owner(Work.Faces.Num());
         TVector<int32> Merged;
         for (uint64 Key : SortedEdges(Edges))
         {
@@ -2040,7 +2010,7 @@ namespace Lumina
         const bool bFlip = Math::Determinant(OtherToMesh) < 0.0f;
         for (const FVector3& P : Other.Positions)
         {
-            Mesh.AddVertex(PolyWork::Transform(OtherToMesh, P));
+            Mesh.AddVertex(Math::TransformPoint(OtherToMesh, P));
         }
 
         TVector<uint32> Verts;

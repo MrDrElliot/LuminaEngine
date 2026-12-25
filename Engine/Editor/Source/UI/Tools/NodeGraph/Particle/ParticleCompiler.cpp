@@ -127,7 +127,7 @@ namespace Lumina
     FString FParticleCompiler::ArrayInput(const FName& Name)
     {
         const FString ArrayName(*Name.ToString());
-        if (!CParticleModule::IsIdentifier(ArrayName))
+        if (!StringUtils::IsIdentifier(ArrayName))
         {
             AddError({ "Array", "Array '" + ArrayName + "' is not a valid identifier." });
             return "0u";
@@ -143,7 +143,7 @@ namespace Lumina
     FString FParticleCompiler::GridChannel(const FName& Name)
     {
         const FString ChannelName(*Name.ToString());
-        if (!CParticleModule::IsIdentifier(ChannelName))
+        if (!StringUtils::IsIdentifier(ChannelName))
         {
             AddError({ "Grid", "Grid channel '" + ChannelName + "' is not a valid identifier." });
             return "0u";

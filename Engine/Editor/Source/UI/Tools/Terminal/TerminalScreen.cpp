@@ -5,32 +5,6 @@
 
 namespace Lumina
 {
-    void TerminalAppendUtf8(FString& Out, char32_t Codepoint)
-    {
-        if (Codepoint < 0x80)
-        {
-            Out.AppendChar(static_cast<char>(Codepoint));
-        }
-        else if (Codepoint < 0x800)
-        {
-            Out.AppendChar(static_cast<char>(0xC0 | (Codepoint >> 6)));
-            Out.AppendChar(static_cast<char>(0x80 | (Codepoint & 0x3F)));
-        }
-        else if (Codepoint < 0x10000)
-        {
-            Out.AppendChar(static_cast<char>(0xE0 | (Codepoint >> 12)));
-            Out.AppendChar(static_cast<char>(0x80 | ((Codepoint >> 6) & 0x3F)));
-            Out.AppendChar(static_cast<char>(0x80 | (Codepoint & 0x3F)));
-        }
-        else
-        {
-            Out.AppendChar(static_cast<char>(0xF0 | (Codepoint >> 18)));
-            Out.AppendChar(static_cast<char>(0x80 | ((Codepoint >> 12) & 0x3F)));
-            Out.AppendChar(static_cast<char>(0x80 | ((Codepoint >> 6) & 0x3F)));
-            Out.AppendChar(static_cast<char>(0x80 | (Codepoint & 0x3F)));
-        }
-    }
-
     namespace
     {
         constexpr uint32 PackRGB(uint32 R, uint32 G, uint32 B)
@@ -1387,7 +1361,7 @@ namespace Lumina
             FString LineText;
             for (const FTerminalCell& Cell : Line.Cells)
             {
-                TerminalAppendUtf8(LineText, Cell.Codepoint);
+                StringUtils::AppendUtf8(LineText, Cell.Codepoint);
             }
 
             TrimTrailingSpaces(LineText);
@@ -1428,7 +1402,7 @@ namespace Lumina
             FString LineText;
             for (int32 Column = First; Column <= Last; ++Column)
             {
-                TerminalAppendUtf8(LineText, Line.Cells[Column].Codepoint);
+                StringUtils::AppendUtf8(LineText, Line.Cells[Column].Codepoint);
             }
 
             TrimTrailingSpaces(LineText);

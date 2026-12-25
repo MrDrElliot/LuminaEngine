@@ -21,18 +21,6 @@
 
 namespace Lumina
 {
-    // Bounded by Meshlets.Num() so a malformed asset can't overrun during UI rendering.
-    static uint32 SumTrianglesInRange(const TVector<FMeshlet>& Meshlets, uint32 Offset, uint32 Count)
-    {
-        uint32 Tris = 0;
-        const uint32 End = Math::Min(Offset + Count, (uint32)Meshlets.Num());
-        for (uint32 m = Offset; m < End; ++m)
-        {
-            Tris += Meshlets[m].TriangleCount;
-        }
-        return Tris;
-    }
-
     FStaticMeshEditorTool::FStaticMeshEditorTool(IEditorToolContext* Context, CObject* InAsset)
         : FAssetEditorTool(Context, *InAsset->GetName(), InAsset, NewObject<CWorld>().Get())
     {
@@ -136,7 +124,7 @@ namespace Lumina
         uint64 Triangles = 0;
         for (const FGeometrySurface& Surface : Resource.GeometrySurfaces)
         {
-            Triangles += SumTrianglesInRange(Resource.MeshletData.Meshlets, Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(Resource.MeshletData));
+            Triangles += Resource.MeshletData.CountTriangles(Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(Resource.MeshletData));
         }
 
         ImGui::BeginChild("##MeshSummary", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY | ImGuiChildFlags_AlwaysUseWindowPadding);
@@ -203,10 +191,10 @@ namespace Lumina
         float  SlotParent[MAX_MESH_LODS]    = {};
         for (const FGeometrySurface& Surface : Resource.GeometrySurfaces)
         {
-            SourceTriangles += SumTrianglesInRange(MD.Meshlets, Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(MD));
+            SourceTriangles += MD.CountTriangles(Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(MD));
             for (uint32 Slot = 0; Slot < Surface.NumLODs && Slot < MAX_MESH_LODS; ++Slot)
             {
-                SlotTriangles[Slot] += SumTrianglesInRange(MD.Meshlets, Surface.LODMeshletOffset[Slot], Surface.LODMeshletCount[Slot]);
+                SlotTriangles[Slot] += MD.CountTriangles(Surface.LODMeshletOffset[Slot], Surface.LODMeshletCount[Slot]);
                 SlotError[Slot]  = Math::Max(SlotError[Slot], Surface.LODError[Slot]);
                 SlotParent[Slot] = Math::Max(SlotParent[Slot], Surface.LODParentError[Slot]);
             }
@@ -277,7 +265,7 @@ namespace Lumina
             const FGeometrySurface& Surface = Resource.GeometrySurfaces[Index];
             CMaterialInterface* Material = Mesh.GetMaterialAtSlot((size_t)Surface.MaterialIndex);
             const FString MaterialName = IsValid(Material) ? Material->GetName().ToString() : FString("No material");
-            const uint32 Triangles = SumTrianglesInRange(Resource.MeshletData.Meshlets, Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(Resource.MeshletData));
+            const uint32 Triangles = Resource.MeshletData.CountTriangles(Surface.LODMeshletOffset[0], Surface.FinestMeshletCount(Resource.MeshletData));
             const FString TriangleText = FormatCount(Triangles) + " tris";
 
             ImGui::PushID(Index);
@@ -636,7 +624,7 @@ namespace Lumina
             {
                 // Voxelizes the baked meshlets, so it works with no source file, and a 48 cubed field is sub-second.
                 Mesh->BuildDistanceField();
-                Asset->GetPackage()->MarkDirty();
+                Asset->MarkPackageDirty();
                 PropertyTable.MarkDirty();
             }
             ImGuiX::TextTooltip("{}", "Rebuild from the settings in Mesh Properties > Distance Field. "
@@ -648,7 +636,7 @@ namespace Lumina
                 Mesh->DistanceFieldSettings.bEnabled = false;
                 Mesh->BuildDistanceField();
                 EndAssetTransaction();
-                Asset->GetPackage()->MarkDirty();
+                Asset->MarkPackageDirty();
                 PropertyTable.MarkDirty();
             }
 
@@ -668,15 +656,15 @@ namespace Lumina
                 // Rebuilt from the baked finest level, so it needs no source file.
                 if (Mesh->RebuildVirtualGeometry())
                 {
-                    Asset->GetPackage()->MarkDirty();
+                    Asset->MarkPackageDirty();
                     PropertyTable.MarkDirty();
                 }
             }
             ImGuiX::TextTooltip("{}", "Rebuild the meshlets and cluster hierarchy from the baked finest level.");
 
-            if (ImGui::MenuItem(LE_ICON_CUBE_OUTLINE " Bake Impostor") && Global::GEditorEngine != nullptr)
+            if (ImGui::MenuItem(LE_ICON_CUBE_OUTLINE " Bake Impostor"))
             {
-                static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI())->GetImpostorBaker().Enqueue(Mesh);
+                FEditorUI::Get()->GetImpostorBaker().Enqueue(Mesh);
             }
             ImGuiX::TextTooltip("{}", Mesh->HasImpostor() ? "Rebake the views far instances draw in place of their meshlets, from Mesh Properties > Impostor."
                                                           : "Bake the views far instances draw in place of their meshlets, from Mesh Properties > Impostor.");

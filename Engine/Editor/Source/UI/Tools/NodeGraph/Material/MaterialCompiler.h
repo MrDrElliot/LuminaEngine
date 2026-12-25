@@ -59,13 +59,6 @@ namespace Lumina
             TStrongObjectPtr<CTexture> Texture;
         };
 
-        struct FNodeOutputInfo
-        {
-            EMaterialInputType Type;
-            EComponentMask Mask;
-            FString NodeName;
-        };
-
         // Whether a value's derivative is known analytically, since deferred quads can straddle triangles and implicit ddx/ddy are garbage there.
         enum class EDerivState : uint8
         {

@@ -49,7 +49,6 @@ namespace Lumina::SessionOps
 
     // Points the scene, entity and undo calls below at another scene tab, such as a prefab editor; empty restores the world editor.
     EDITOR_API bool SetSceneTarget(FStringView TabName, FString& OutError);
-    NODISCARD EDITOR_API FString GetSceneTarget();
 
     // Null with a reason when no world editor is open.
     NODISCARD EDITOR_API ECS::FRegistry* GetSceneRegistry(FString& OutError);

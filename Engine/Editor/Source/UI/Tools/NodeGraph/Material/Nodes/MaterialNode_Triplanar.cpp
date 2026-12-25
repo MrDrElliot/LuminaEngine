@@ -11,12 +11,7 @@ namespace Lumina
     void CMaterialExpression_TriplanarSample::BuildNode()
     {
         // Same pin layout as TextureSample, so the masked outputs resolve against the one float4 it declares.
-        FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("RGBA", ENodePinDirection::Output));
-        ValuePin->SetShouldDrawEditor(true);
-        ValuePin->SetHideDuringConnection(false);
-        ValuePin->SetPinName("RGBA");
-        ValuePin->SetComponentMask(EComponentMask::RGBA);
-        ValuePin->SetInputType(EMaterialInputType::Texture);
+        MakeOut(this, "RGBA", EMaterialInputType::Texture, EComponentMask::RGBA);
 
         TextureHandle = MakeIn(this, "Texture", EMaterialInputType::TextureHandle);
         Position  = MakeIn(this, "Position", EMaterialInputType::Float3);
@@ -24,28 +19,10 @@ namespace Lumina
         Tiling    = MakeIn(this, "Tiling");
         Sharpness = MakeIn(this, "Sharpness");
 
-        FMaterialOutput* R = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-        R->SetPinColor(IM_COL32(255, 10, 10, 255));
-        R->SetHideDuringConnection(false);
-        R->SetPinName("R");
-        R->SetComponentMask(EComponentMask::R);
-
-        FMaterialOutput* G = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-        G->SetPinColor(IM_COL32(10, 255, 10, 255));
-        G->SetHideDuringConnection(false);
-        G->SetPinName("G");
-        G->SetComponentMask(EComponentMask::G);
-
-        FMaterialOutput* B = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-        B->SetPinColor(IM_COL32(10, 10, 255, 255));
-        B->SetHideDuringConnection(false);
-        B->SetPinName("B");
-        B->SetComponentMask(EComponentMask::B);
-
-        FMaterialOutput* A = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("A", ENodePinDirection::Output));
-        A->SetHideDuringConnection(false);
-        A->SetPinName("A");
-        A->SetComponentMask(EComponentMask::A);
+        MakeChannelOut(this, "R", EComponentMask::R);
+        MakeChannelOut(this, "G", EComponentMask::G);
+        MakeChannelOut(this, "B", EComponentMask::B);
+        MakeChannelOut(this, "A", EComponentMask::A);
     }
 
     void CMaterialExpression_TriplanarSample::GenerateDefinition(FMaterialCompiler& Compiler)

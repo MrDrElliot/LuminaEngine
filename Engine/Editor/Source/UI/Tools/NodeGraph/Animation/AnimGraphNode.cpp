@@ -72,10 +72,7 @@ namespace Lumina
 
     void CAnimGraphNode::MarkGraphDirty()
     {
-        if (CPackage* Package = GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        MarkPackageDirty();
 
         // Auto-compile gates on the content version, so an inline pin edit that skips it keeps the old baked constant.
         if (CEdNodeGraph* Graph = GetOwningGraph())

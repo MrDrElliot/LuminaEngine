@@ -68,6 +68,16 @@
 
 namespace Lumina
 {
+    // Saturates instead of casting, since an out-of-range float to integer cast is undefined.
+    inline uint32 ToClampedCount(float Value, uint32 Max)
+    {
+        if (!(Value > 0.0f))
+        {
+            return 0u;
+        }
+        return Value >= (float)Max ? Max : (uint32)Value;
+    }
+
     // Raw bytes, so only for trivially copyable inputs of an extract cache key.
     template <typename T>
     uint64 HashExtractValue(const T& Value, uint64 Seed)

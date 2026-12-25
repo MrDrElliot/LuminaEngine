@@ -103,12 +103,6 @@ namespace Lumina
 
     namespace
     {
-        FStringView LeafName(FStringView Path)
-        {
-            const int32 Slash = Path.FindLastOf("/\\");
-            return Slash == Constants::kIndexNone ? Path : Path.Mid(Slash + 1);
-        }
-
         bool BundleVfsFile(FPakWriter& Writer, FStringView VirtualPath, FPackageLog& Log)
         {
             if (IsDevelopmentOnlyGameFile(VirtualPath))
@@ -384,7 +378,7 @@ namespace Lumina
             {
                 const FString Dir = FString(*Paths::GetEngineInstallDirectory()) + "/Intermediates/CookVerify/";
                 Filesystem::MakeDirectoryTree(Dir);
-                const FString Stem = Dir + FString(LeafName(Path).GetData(), LeafName(Path).Len());
+                const FString Stem = Dir + FString(VFS::FileName(Path));
                 Filesystem::AtomicWriteFile(Stem + ".file", TSpan<const uint8>(Stripped.GetData(), Stripped.Num()));
                 Filesystem::AtomicWriteFile(Stem + ".saved", TSpan<const uint8>(Saved.GetData(), Saved.Num()));
             }
@@ -475,7 +469,7 @@ namespace Lumina
         {
             if (Filesystem::RemoveFile(Path))
             {
-                Log.Info(Format("  - removed {}, which this package no longer writes", LeafName(Path)));
+                Log.Info(Format("  - removed {}, which this package no longer writes", VFS::FileName(Path)));
             }
             else
             {
@@ -575,8 +569,7 @@ namespace Lumina
             }
             ~FPakWriteTask() { Done.Wait(); }
 
-            FPakWriteTask(const FPakWriteTask&) = delete;
-            FPakWriteTask& operator=(const FPakWriteTask&) = delete;
+            LE_NO_COPYMOVE(FPakWriteTask);
 
             bool IsDone() const { return Done.IsSignaled(); }
             bool Succeeded() const { return bWritten; }
@@ -614,7 +607,7 @@ namespace Lumina
                     continue;
                 }
 
-                const FStringView Leaf = LeafName(File);
+                const FStringView Leaf = VFS::FileName(File);
 
                 FString Vp = "/Extras/";
                 Vp.Append(Leaf.GetData(), Leaf.Len());
@@ -633,7 +626,7 @@ namespace Lumina
                     continue;
                 }
 
-                const FStringView RootName = LeafName(Dir);
+                const FStringView RootName = VFS::FileName(Dir);
                 const int32 RootLength = Dir.Len();
 
                 Filesystem::IterateDirectoryRecursive(Dir, [&](const Filesystem::FDirectoryEntry& Entry)
@@ -808,7 +801,7 @@ namespace Lumina
 
     FString GetCookRecordPath(FStringView ProjectDirectory, FStringView PakPath, FStringView Suffix)
     {
-        FString Path(*Paths::Combine(ProjectDirectory, "Saved/Cook", LeafName(PakPath)));
+        FString Path(*Paths::Combine(ProjectDirectory, "Saved/Cook", VFS::FileName(PakPath)));
         Path.Append(Suffix.GetData(), Suffix.Len());
         return Path;
     }
@@ -946,7 +939,7 @@ namespace Lumina
             });
 
         const FString DataDirectory(VFS::Parent(OutputPakPath));
-        const FString PakStem(VFS::RemoveExtension(LeafName(OutputPakPath)));
+        const FString PakStem(VFS::RemoveExtension(VFS::FileName(OutputPakPath)));
         const FString LooseDirectory = DataDirectory + "/" + Paths::LooseContentDirectory;
         Filesystem::RemoveTree(LooseDirectory);
 
@@ -1080,7 +1073,7 @@ namespace Lumina
         TVector<FString> Written;
         for (const FCookChunkResult& Chunk : Result.Chunks)
         {
-            Written.Emplace(LeafName(Chunk.PakPath));
+            Written.Emplace(VFS::FileName(Chunk.PakPath));
         }
         RemoveStalePaks(DataDirectory, PakStem, Written, Log);
 

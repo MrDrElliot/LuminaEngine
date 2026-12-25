@@ -68,7 +68,6 @@ namespace Lumina
 
         EDITOR_API int32 LeadingWhitespace(FStringView Text);
         EDITOR_API bool  IsBlank(FStringView Text);
-        EDITOR_API bool  StartsWithIgnoreCase(FStringView Text, FStringView Prefix);
         EDITOR_API int32 FindIgnoreCase(FStringView Haystack, FStringView Needle, int32 From);
     }
 

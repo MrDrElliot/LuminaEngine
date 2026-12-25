@@ -205,8 +205,7 @@ namespace Lumina
         }
 
         ECS::FRegistry& Registry = SelectedWorld->GetEntityRegistry();
-        const bool bIsServer = SelectedWorld->GetNetMode() == ENetMode::ListenServer
-                            || SelectedWorld->GetNetMode() == ENetMode::DedicatedServer;
+        const bool bIsServer = SelectedWorld->IsNetServer();
 
         const FNetReplicationStats& RepStats = State->Stats;
 

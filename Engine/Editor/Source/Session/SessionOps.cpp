@@ -30,21 +30,9 @@ namespace Lumina::SessionOps
 {
     namespace
     {
-        FEditorUI* FindUI()
-        {
-            return Global::GEditorEngine != nullptr
-                ? static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI())
-                : nullptr;
-        }
-
         bool IsUnderFolder(FStringView Path, FStringView Folder)
         {
-            if (Folder.IsEmpty())
-            {
-                return true;
-            }
-            const FStringView Trimmed = Folder.EndsWith("/") ? Folder.Left(Folder.Len() - 1) : Folder;
-            return Path.StartsWith(Trimmed) && (Path.Len() == Trimmed.Len() || Path[Trimmed.Len()] == '/');
+            return Folder.IsEmpty() || Paths::IsAtOrUnder(Path, Folder);
         }
 
         // Each package under Folder once, with engine content only where it can be written.
@@ -82,7 +70,7 @@ namespace Lumina::SessionOps
 
         FEditorUI* RequireUI(FString& OutError)
         {
-            FEditorUI* UI = FindUI();
+            FEditorUI* UI = FEditorUI::Get();
             if (UI == nullptr)
             {
                 OutError = "This needs the editor window, and the editor is running headless.";
@@ -167,12 +155,6 @@ namespace Lumina::SessionOps
         }
         Host->SetSceneTargetTab(FString(TabName.GetData(), TabName.Len()));
         return true;
-    }
-
-    FString GetSceneTarget()
-    {
-        FEditorToolHost* Host = FindHost();
-        return Host != nullptr ? Host->GetSceneTargetTab() : FString();
     }
 
     IEditorToolContext* GetToolContext()
@@ -813,7 +795,7 @@ namespace Lumina::SessionOps
 
     bool BrowseContentFolder(FStringView Folder, FStringView Search, FString& OutError)
     {
-        FEditorUI* UI = FindUI();
+        FEditorUI* UI = FEditorUI::Get();
         if (UI == nullptr || !UI->BrowseToFolder(Folder, Search))
         {
             OutError = "The content browser is not open.";
@@ -934,7 +916,7 @@ namespace Lumina::SessionOps
             (void)StopPlay(StopError);
         }
 
-        if (FEditorUI* UI = FindUI())
+        if (FEditorUI* UI = FEditorUI::Get())
         {
             UI->QuitWithoutPrompt();
         }

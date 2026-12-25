@@ -20,9 +20,7 @@ namespace Lumina
         MouseScrolled,
 
         WindowResize,
-        WindowClose,
         WindowFocus,
-        WindowLostFocus,
 
         FileDrop,
     };
@@ -246,22 +244,10 @@ namespace Lumina
         uint32 Width, Height;
     };
 
-    class FWindowCloseEvent : public FEvent
-    {
-    public:
-        EVENT_CLASS_TYPE(WindowClose)
-    };
-
     class FWindowFocusEvent : public FEvent
     {
     public:
         EVENT_CLASS_TYPE(WindowFocus)
-    };
-
-    class FWindowLostFocusEvent : public FEvent
-    {
-    public:
-        EVENT_CLASS_TYPE(WindowLostFocus)
     };
 
     class FFileDropEvent : public FEvent

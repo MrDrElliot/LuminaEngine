@@ -33,12 +33,9 @@ namespace Lumina
             }
             else
             {
-                EdNodeGraph::FError NodeWarning;
-                NodeWarning.Name        = "Unknown Bone";
-                NodeWarning.Description = FString("Layered Blend Per Bone references bone '") + BoneName.ToString() +
-                    "' which doesn't exist on the graph's skeleton; falling back to a whole-skeleton blend.";
-                NodeWarning.Node        = this;
-                Compiler.AddWarning(NodeWarning);
+                Compiler.AddWarning({ "Unknown Bone",
+                    FString("Layered Blend Per Bone references bone '") + BoneName.ToString() +
+                        "' which doesn't exist on the graph's skeleton; falling back to a whole-skeleton blend.", this });
             }
         }
         else
@@ -50,13 +47,10 @@ namespace Lumina
             }
             else
             {
-                EdNodeGraph::FError NodeWarning;
-                NodeWarning.Name        = "No Bone / Mask";
-                NodeWarning.Description = MaskName.IsNone()
-                    ? FString("Layered Blend Per Bone has no Bone or Mask set; falling back to a whole-skeleton blend.")
-                    : FString("Layered Blend Per Bone references mask '") + MaskName.ToString() + "' which isn't defined on the graph asset's Bone Masks list.";
-                NodeWarning.Node        = this;
-                Compiler.AddWarning(NodeWarning);
+                Compiler.AddWarning({ "No Bone / Mask",
+                    MaskName.IsNone()
+                        ? FString("Layered Blend Per Bone has no Bone or Mask set; falling back to a whole-skeleton blend.")
+                        : FString("Layered Blend Per Bone references mask '") + MaskName.ToString() + "' which isn't defined on the graph asset's Bone Masks list.", this });
             }
         }
 

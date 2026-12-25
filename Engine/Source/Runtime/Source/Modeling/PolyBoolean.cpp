@@ -308,7 +308,7 @@ namespace Lumina
                 const TSpan<const FVector2> UVs = Mesh.FaceUVs(Face);
                 for (int32 k = 0; k < Verts.Num(); ++k)
                 {
-                    const FVector3 P = Transform != nullptr ? PolyWork::Transform(*Transform, Mesh.Positions[Verts[k]]) : Mesh.Positions[Verts[k]];
+                    const FVector3 P = Transform != nullptr ? Math::TransformPoint(*Transform, Mesh.Positions[Verts[k]]) : Mesh.Positions[Verts[k]];
                     Polygon.Verts.Add({ ToD(P), UVs[k] });
                 }
                 if (bFlip)

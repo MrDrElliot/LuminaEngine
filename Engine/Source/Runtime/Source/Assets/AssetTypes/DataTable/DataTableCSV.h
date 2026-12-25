@@ -7,6 +7,8 @@
 namespace Lumina
 {
     class CDataTable;
+    class CStruct;
+    class FProperty;
 
     /** What an import did, so the caller can report it instead of silently dropping rows. */
     struct FDataTableCSVResult
@@ -41,5 +43,8 @@ namespace Lumina
         /** Round-trips ImportText. Columns are RowStruct's text-convertible properties in declared
          *  order; non-convertible properties are omitted since a CSV cell cannot represent them. */
         RUNTIME_API FString ExportText(const CDataTable* Table);
+
+        // Text-convertible properties, base first, the order ExportText writes and the grid displays.
+        RUNTIME_API void GatherColumns(CStruct* Struct, TVector<FProperty*>& Out);
     }
 }

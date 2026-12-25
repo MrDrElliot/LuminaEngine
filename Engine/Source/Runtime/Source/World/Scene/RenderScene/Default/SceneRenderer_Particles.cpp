@@ -22,16 +22,6 @@ namespace Lumina
     // Bytes of grid copied back to the CPU in one frame, past which the remaining emitters wait for a later frame.
     static constexpr uint64 ParticleGridReadbackBudget = 32ull << 20;
 
-    // Saturates instead of casting, since an out-of-range float to integer cast is undefined.
-    static uint32 ToClampedCount(float Value, uint32 Max)
-    {
-        if (!(Value > 0.0f))
-        {
-            return 0u;
-        }
-        return Value >= (float)Max ? Max : (uint32)Value;
-    }
-
     // Mirrors FParticleSimArgs in ParticleSimCommon.slang, everything by device address.
     struct FParticleSimArgs
     {

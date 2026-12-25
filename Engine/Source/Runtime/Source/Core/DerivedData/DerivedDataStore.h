@@ -32,8 +32,7 @@ namespace Lumina
         FDerivedDataStore() = default;
         explicit FDerivedDataStore(FString InDirectory) : Directory(Move(InDirectory)) {}
 
-        FDerivedDataStore(const FDerivedDataStore&) = delete;
-        FDerivedDataStore& operator=(const FDerivedDataStore&) = delete;
+        LE_NO_COPYMOVE(FDerivedDataStore);
 
         // Not safe beside a load or store on another thread, so the owner calls it before sharing the store.
         void SetDirectory(FString InDirectory) { Directory = Move(InDirectory); }
@@ -56,7 +55,8 @@ namespace Lumina
     private:
         static constexpr uint32 kWriteLocks = 16;
 
-        NODISCARD FString GetSharedDirectory();
+        // Empty without a shared directory.
+        NODISCARD FString GetSharedPath(uint64 Key);
         bool WriteEntry(const FString& Path, uint64 Key, const TVector<uint8>& File);
 
         FString       Directory;

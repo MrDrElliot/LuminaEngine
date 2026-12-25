@@ -873,7 +873,7 @@ namespace Lumina
             {
                 Node->SetRenameText(RenameText);
                 Node->NotifyValueEdited();
-                GetPackage()->MarkDirty();
+                MarkPackageDirty();
             }
             ImGui::CloseCurrentPopup();
         }

@@ -453,10 +453,7 @@ namespace Lumina
 
     void FSocketHierarchy::MarkEdited(CObject* Owner)
     {
-        if (CPackage* Package = Owner->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Owner->MarkPackageDirty();
         if (OnSocketsEdited)
         {
             OnSocketsEdited();

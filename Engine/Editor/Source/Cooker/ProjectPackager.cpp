@@ -21,13 +21,6 @@ namespace Lumina
 {
     namespace
     {
-        FString FileNameOf(FStringView Path)
-        {
-            const int32 Slash = Path.FindLastOf("/\\");
-            const size_t Start = Slash == Constants::kIndexNone ? 0 : Slash + 1;
-            return FString(Path.GetData() + Start, IntCastChecked<int32>(Path.Len() - Start));
-        }
-
         bool CopyFileTo(FStringView Src, FStringView Dst)
         {
             Filesystem::MakeParentDirectoryTree(Dst);
@@ -186,7 +179,7 @@ namespace Lumina
             {
                 if (Filesystem::RemoveFile(FStringView(*Path, Path.Len())))
                 {
-                    Log.Info(Format("  - removed stale {}", FileNameOf(Path)));
+                    Log.Info(Format("  - removed stale {}", VFS::FileName(Path)));
                 }
             }
         }
@@ -326,10 +319,10 @@ namespace Lumina
             FString Error;
             if (Windowing::LoadWindowIcon(IconRecordPath, Icon) && ExecutableIconStamp::Stamp(ExePath, Icon, Error))
             {
-                Log.Info(Format("Stamped the project icon into {}", FileNameOf(ExePath)));
+                Log.Info(Format("Stamped the project icon into {}", VFS::FileName(ExePath)));
                 return;
             }
-            Log.Warn(Format("{} keeps the Lumina icon, since {}", FileNameOf(ExePath), Error.IsEmpty() ? FString("the cooked icon is unreadable") : Error));
+            Log.Warn(Format("{} keeps the Lumina icon, since {}", VFS::FileName(ExePath), Error.IsEmpty() ? FString("the cooked icon is unreadable") : Error));
         }
 
         // The runtime, managed code and third-party DLLs are restaged into the data folder, so earlier copies would only shadow them.
@@ -491,7 +484,7 @@ namespace Lumina
                 TVector<FString> StagedReferences;
                 for (const FString& Reference : Unit.References)
                 {
-                    const FString FileName = FileNameOf(Reference);
+                    const FString FileName(VFS::FileName(Reference));
                     if (!CopyFileTo(Reference, Paths::Combine(ScriptsDst, FileName)))
                     {
                         Log.Error(Format("{}, which {} references, could not be copied", Reference, Unit.Name));
@@ -568,17 +561,12 @@ namespace Lumina
             }
 
             TVector<FStringView> Lines;
-            for (FStringView Rest = Text; !Rest.IsEmpty();)
-            {
-                const int32 End = Rest.Find('\n');
-                Lines.Add(End == Constants::kIndexNone ? Rest : Rest.Left(End));
-                Rest = End == Constants::kIndexNone ? FStringView() : Rest.Mid(End + 1);
-            }
+            StringUtils::ForEachPart(FStringView(Text).TrimEnd(), '\n', [&Lines](FStringView Line) { Lines.Add(Line.TrimEnd()); return true; });
             for (int32 i = 0; i < Lines.Num(); ++i)
             {
                 if (i >= Lines.Num() - kLastLines || FPackageLog::Classify(Lines[i]) == EPackageLineKind::Error)
                 {
-                    Log.Output(Lines[i].EndsWith("\r") ? Lines[i].LeftChop(1) : Lines[i]);
+                    Log.Output(Lines[i]);
                 }
             }
         }
@@ -670,14 +658,10 @@ namespace Lumina
 
     bool FProjectPackager::CheckStart(const FPackageBuildOptions& Options, FStringView ProjectName, FPackageLog& Log, const FThreadStop& Stop)
     {
-        #if defined(LE_PLATFORM_WINDOWS)
-        constexpr EPackagePlatform Host = EPackagePlatform::Windows64;
-        #else
-        constexpr EPackagePlatform Host = EPackagePlatform::Linux64;
-        #endif
-        if (Options.Platform != Host)
+        const FStringView Platform = FPackagePlatformRules::For(Options.Platform).Name;
+        if (Platform != LUMINA_PLATFORM_NAME)
         {
-            Log.Info(Format("Skipped the start check, since this computer cannot run a {} game.", FPackagePlatformRules::For(Options.Platform).Name));
+            Log.Info(Format("Skipped the start check, since this computer cannot run a {} game.", Platform));
             return true;
         }
 
@@ -817,16 +801,11 @@ namespace Lumina
         }
 
         const FStringView SystemName = FPackagePlatformRules::For(Options.Platform).SystemName;
-        const auto Supports = [SystemName](const TVector<FString>& Platforms)
-        {
-            return Platforms.IsEmpty() || Algo::AnyOf(Platforms, [SystemName](const FString& Platform) { return FStringView(Platform) == SystemName; });
-        };
-
         Options.Plugins.Reset();
         for (const FPlugin* Plugin : FPluginManager::Get().GetAllPlugins())
         {
             const FPluginDescriptor& Descriptor = Plugin->GetDescriptor();
-            if (!Plugin->IsEnabled() || Descriptor.bEditorOnly || !Supports(Descriptor.SupportedPlatforms))
+            if (!Plugin->IsEnabled() || Descriptor.bEditorOnly || !SupportsPlatform(Descriptor.SupportedPlatforms, SystemName))
             {
                 continue;
             }
@@ -839,7 +818,7 @@ namespace Lumina
             for (const FPluginModuleDescriptor& Module : Descriptor.Modules)
             {
                 const bool bGameModule = Module.Type == EPluginModuleType::Runtime || Module.Type == EPluginModuleType::Developer;
-                if (bGameModule && Supports(Module.SupportedPlatforms))
+                if (bGameModule && SupportsPlatform(Module.SupportedPlatforms, SystemName))
                 {
                     Packaged.Modules.Add(Module.Name);
                 }

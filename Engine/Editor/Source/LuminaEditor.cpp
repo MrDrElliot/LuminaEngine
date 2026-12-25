@@ -138,7 +138,7 @@ namespace Lumina
         {
             return HeadlessTools.Get();
         }
-        return static_cast<FEditorUI*>(GetDevelopmentToolsUI());
+        return FEditorUI::Get();
     }
 
     TVector<CPackage*> FEditorEngine::GatherDirtyPackages()

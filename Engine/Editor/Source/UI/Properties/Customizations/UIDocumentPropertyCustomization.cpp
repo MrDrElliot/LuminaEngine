@@ -75,7 +75,7 @@ namespace Lumina
             bWasChanged = true;
         };
 
-        FEditorUI* EditorUI = static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI());
+        FEditorUI* EditorUI = FEditorUI::Get();
 
         ImGui::PushItemWidth(ImGui::GetContentRegionAvail().x);
         ImGui::PushID(this);

@@ -66,6 +66,9 @@ namespace Lumina::Paths
     // Case and separator insensitive, and a trailing separator does not count.
     RUNTIME_API bool PathsEqual(FStringView A, FStringView B);
 
+    // Matches only on a path boundary, so "/Game/ContentPacks" is not under "/Game/Content".
+    RUNTIME_API bool IsAtOrUnder(FStringView VirtualPath, FStringView Root);
+
     RUNTIME_API FString Parent(FStringView Path, bool bRemoveTrailingSlash = true);
 
     // The per-user writable root, LOCALAPPDATA on Windows and the XDG config directory elsewhere.

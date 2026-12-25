@@ -13,12 +13,6 @@ namespace Lumina
 
 namespace Lumina::Platform
 {
-    struct FFileDialogResult
-    {
-        bool    bSuccess = false;
-        FString FilePath;
-    };
-    
     RUNTIME_API void* GetDLLHandle(const TCHAR* Filename);
     RUNTIME_API bool FreeDLLHandle(void* DLLHandle);
     RUNTIME_API void AddDLLDirectory(const FString& Directory);

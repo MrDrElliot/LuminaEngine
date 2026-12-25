@@ -24,11 +24,9 @@ namespace Lumina
         ImVec2 GetOrigin() const { return Origin; }
         ImRect GetScreenRect() const { return ImRect(ScreenMin, ImVec2(ScreenMin.x + ScreenSize.x, ScreenMin.y + ScreenSize.y)); }
         ImRect GetVisibleRect() const { return ImRect(Origin, ImVec2(Origin.x + ScreenSize.x / Zoom, Origin.y + ScreenSize.y / Zoom)); }
-        bool   IsInLocalSpace() const { return bInLocalSpace; }
 
         // ImGui's own mouse is in canvas units between Begin and End, so screen-space gestures read these.
         ImVec2 GetScreenMousePos() const { return bInLocalSpace ? SavedMousePos : ImGui::GetIO().MousePos; }
-        ImVec2 GetScreenMouseClickedPos(ImGuiMouseButton Button) const { return bInLocalSpace ? SavedMouseClickedPos[Button] : ImGui::GetIO().MouseClickedPos[Button]; }
 
         // Origin is the canvas point drawn at the top left of the screen rect.
         void SetView(ImVec2 InOrigin, float InZoom) { Origin = InOrigin; Zoom = InZoom; }

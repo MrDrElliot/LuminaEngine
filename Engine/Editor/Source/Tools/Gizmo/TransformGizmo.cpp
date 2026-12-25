@@ -5,6 +5,7 @@
 #include "Tools/ComponentVisualizers/ComponentVisualizerContext.h"
 #include "Tools/UI/ImGui/ImGuiKeyCapture.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
+#include "Tools/UI/ImGui/EditorColors.h"
 
 namespace Lumina
 {
@@ -64,11 +65,6 @@ namespace Lumina
         }();
 
         ImVec2 ToImVec2(FVector2 V) { return ImVec2(V.x, V.y); }
-
-        ImU32 ToU32(const FVector4& Color, float Alpha = 1.0f, float Shade = 1.0f)
-        {
-            return ImGui::ColorConvertFloat4ToU32(ImVec4(Color.x * Shade, Color.y * Shade, Color.z * Shade, Color.w * Alpha));
-        }
 
         // Pixels times depth, which stays linear in world space, so a whole shape is projected from a few vectors.
         FVector3 ToDepthPixels(const FVisualizerView& View, const FVector4& World)
@@ -416,8 +412,8 @@ namespace Lumina
         // A dark edge under every line keeps the colors readable over a bright scene.
         void DrawOutlinedLine(ImDrawList& DrawList, FVector2 Start, FVector2 End, const FVector4& Color, float Thickness)
         {
-            DrawList.AddLine(ToImVec2(Start), ToImVec2(End), ToU32(FVector4(0.0f, 0.0f, 0.0f, 0.35f), Color.w), Thickness + 2.0f);
-            DrawList.AddLine(ToImVec2(Start), ToImVec2(End), ToU32(Color), Thickness);
+            DrawList.AddLine(ToImVec2(Start), ToImVec2(End), EditorColors::U32(FVector4(0.0f, 0.0f, 0.0f, 0.35f), Color.w), Thickness + 2.0f);
+            DrawList.AddLine(ToImVec2(Start), ToImVec2(End), EditorColors::U32(Color), Thickness);
         }
 
         void DrawCone(ImDrawList& DrawList, const FVisualizerView& View, const FLayout& Layout, int32 Axis, const FVector4& Color)
@@ -450,12 +446,12 @@ namespace Lumina
             const bool bBaseShows = Math::Dot(Layout.Directions[Axis], Layout.ToCamera) < 0.0f;
             if (!bBaseShows)
             {
-                FillConvex(DrawList, Disc, kConePoints, ToU32(Color));
+                FillConvex(DrawList, Disc, kConePoints, EditorColors::U32(Color));
             }
-            FillConvex(DrawList, Sides, 3, ToU32(Color));
+            FillConvex(DrawList, Sides, 3, EditorColors::U32(Color));
             if (bBaseShows)
             {
-                FillConvex(DrawList, Disc, kConePoints, ToU32(Color, 1.0f, 0.6f));
+                FillConvex(DrawList, Disc, kConePoints, EditorColors::U32(Color, 1.0f, 0.6f));
             }
         }
 
@@ -489,7 +485,7 @@ namespace Lumina
                 {
                     Quad[Point++] = ImVec2(X[Corner], Y[Corner]);
                 }
-                FillConvex(DrawList, Quad, 4, ToU32(Color, 1.0f, kFaceShade[Axis]));
+                FillConvex(DrawList, Quad, 4, EditorColors::U32(Color, 1.0f, kFaceShade[Axis]));
             }
         }
 
@@ -522,10 +518,10 @@ namespace Lumina
             if (NumFront < kRingSegments)
             {
                 // Faint, so the ring still reads as a circle.
-                DrawArc(DrawList, All.Mid(Math::Max(NumFront - 1, 0)), ToU32(Color, 0.16f), Thickness * 0.6f);
+                DrawArc(DrawList, All.Mid(Math::Max(NumFront - 1, 0)), EditorColors::U32(Color, 0.16f), Thickness * 0.6f);
             }
-            DrawArc(DrawList, Front, ToU32(FVector4(0.0f, 0.0f, 0.0f, 0.35f), Color.w), Thickness + 2.0f);
-            DrawArc(DrawList, Front, ToU32(Color), Thickness);
+            DrawArc(DrawList, Front, EditorColors::U32(FVector4(0.0f, 0.0f, 0.0f, 0.35f), Color.w), Thickness + 2.0f);
+            DrawArc(DrawList, Front, EditorColors::U32(Color), Thickness);
         }
 
         // The rest of the line an axis drag runs along, stopping at its vanishing point.
@@ -545,7 +541,7 @@ namespace Lumina
             const float Backward = Vanishing < 0.0f ? Math::Max(-Across, Vanishing) : -Across;
             const FVector2 Unit = Rate / PixelsPerAxis;
             DrawList.AddLine(ToImVec2(Layout.Center + Unit * Backward), ToImVec2(Layout.Center + Unit * Forward),
-                ToU32(HandleColors::Axes[Axis], 0.45f), Layout.UIScale);
+                EditorColors::U32(HandleColors::Axes[Axis], 0.45f), Layout.UIScale);
         }
 
         void DrawReadout(ImDrawList& DrawList, const FLayout& Layout, const char* Text)
@@ -925,8 +921,8 @@ namespace Lumina
                 return ToImVec2(ToPixel(Layout.Pivot + Layout.Axes[U] * (Layout.Side[U] * AlongU) + Layout.Axes[V] * (Layout.Side[V] * AlongV)));
             };
             ImVec2 Quad[4] = { Corner(kPlaneStart, kPlaneStart), Corner(kPlaneEnd, kPlaneStart), Corner(kPlaneEnd, kPlaneEnd), Corner(kPlaneStart, kPlaneEnd) };
-            FillConvex(DrawList, Quad, 4, ToU32(Color, GetHandle() == PlaneHandle(Axis) ? 0.55f : 0.3f));
-            DrawList.AddPolyline(Quad, 4, ToU32(Color), Layout.UIScale, ImDrawFlags_Closed);
+            FillConvex(DrawList, Quad, 4, EditorColors::U32(Color, GetHandle() == PlaneHandle(Axis) ? 0.55f : 0.3f));
+            DrawList.AddPolyline(Quad, 4, EditorColors::U32(Color), Layout.UIScale, ImDrawFlags_Closed);
         }
 
         // Furthest first, so the axis nearest the camera is drawn over the others.
@@ -962,8 +958,8 @@ namespace Lumina
         else
         {
             const float Radius = kCenterRadius * Layout.Pixels;
-            DrawList.AddCircleFilled(ToImVec2(Layout.Center), Radius, ToU32(CenterColor, 0.3f));
-            DrawList.AddCircle(ToImVec2(Layout.Center), Radius, ToU32(CenterColor), 0, 1.5f * Layout.UIScale);
+            DrawList.AddCircleFilled(ToImVec2(Layout.Center), Radius, EditorColors::U32(CenterColor, 0.3f));
+            DrawList.AddCircle(ToImVec2(Layout.Center), Radius, EditorColors::U32(CenterColor), 0, 1.5f * Layout.UIScale);
         }
         DrawList.PopClipRect();
     }
@@ -994,7 +990,7 @@ namespace Lumina
 
             // Fanned by hand, since soft edges between the slices of a see-through fill would show as spokes.
             const int32 Slices = Math::Max(1, static_cast<int32>(Math::Ceil(Math::Abs(Sweep) / Math::TwoPi<float>() * kRingSegments)));
-            const ImU32 Fill = ToU32(HandleColors::Active, 0.22f);
+            const ImU32 Fill = EditorColors::U32(HandleColors::Active, 0.22f);
             const ImVec2 White = ImGui::GetFontTexUvWhitePixel();
             const uint32 First = DrawList._VtxCurrentIdx;
             DrawList.PrimReserve(Slices * 3, Slices + 2);
@@ -1011,8 +1007,8 @@ namespace Lumina
             }
 
             const float Thickness = 1.5f * Layout.UIScale;
-            DrawList.AddLine(ToImVec2(Layout.Center), ToImVec2(OnRing(0.0f, 1.0f)), ToU32(kCenterColor, 0.6f), Thickness);
-            DrawList.AddLine(ToImVec2(Layout.Center), ToImVec2(OnRing(Turned, 1.0f)), ToU32(HandleColors::Active), Thickness);
+            DrawList.AddLine(ToImVec2(Layout.Center), ToImVec2(OnRing(0.0f, 1.0f)), EditorColors::U32(kCenterColor, 0.6f), Thickness);
+            DrawList.AddLine(ToImVec2(Layout.Center), ToImVec2(OnRing(Turned, 1.0f)), EditorColors::U32(HandleColors::Active), Thickness);
 
             constexpr float kMinTickDegrees = 5.0f;
             if (Current.bSnap && Current.RotateStepDegrees >= kMinTickDegrees)
@@ -1021,7 +1017,7 @@ namespace Lumina
                 for (int32 Tick = 0; Tick < Ticks; ++Tick)
                 {
                     const float Radians = Step * static_cast<float>(Tick);
-                    DrawList.AddLine(ToImVec2(OnRing(Radians, 1.02f)), ToImVec2(OnRing(Radians, 1.09f)), ToU32(kCenterColor, 0.55f), Layout.UIScale);
+                    DrawList.AddLine(ToImVec2(OnRing(Radians, 1.02f)), ToImVec2(OnRing(Radians, 1.09f)), EditorColors::U32(kCenterColor, 0.55f), Layout.UIScale);
                 }
             }
 
@@ -1050,8 +1046,8 @@ namespace Lumina
         ImVec2 Start;
         if (bMoving && View.WorldToScreen(Delta.Start.GetLocation(), Start))
         {
-            DrawList.AddLine(Start, ToImVec2(Layout.Center), ToU32(kCenterColor, 0.5f), Layout.UIScale);
-            DrawList.AddCircle(Start, 4.0f * Layout.UIScale, ToU32(kCenterColor), 0, 1.5f * Layout.UIScale);
+            DrawList.AddLine(Start, ToImVec2(Layout.Center), EditorColors::U32(kCenterColor, 0.5f), Layout.UIScale);
+            DrawList.AddCircle(Start, 4.0f * Layout.UIScale, EditorColors::U32(kCenterColor), 0, 1.5f * Layout.UIScale);
         }
         DrawReadout(DrawList, Layout, Text);
     }

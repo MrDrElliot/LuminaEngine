@@ -127,7 +127,7 @@ namespace Lumina::AnimGraphOps
                     {
                         // An open editor on the parent sees the bump and refreshes its own debug view.
                         ParentGraph->NotifyContentChanged();
-                        (*Parent)->GetPackage()->MarkDirty();
+                        (*Parent)->MarkPackageDirty();
                     }
                     Changed.Add(*Parent);
                 }

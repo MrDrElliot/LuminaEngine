@@ -19,6 +19,8 @@ namespace Lumina
         DedicatedServer,
     };
 
+    constexpr bool IsServerMode(ENetMode Mode) { return Mode == ENetMode::ListenServer || Mode == ENetMode::DedicatedServer; }
+
     // Per-world role (type, net mode, PIE) owned by FWorldManager, so CWorld carries no editor or network concerns.
     struct FWorldContext
     {

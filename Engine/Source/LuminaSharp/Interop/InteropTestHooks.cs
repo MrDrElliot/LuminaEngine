@@ -1043,17 +1043,10 @@ internal static unsafe class InteropTestHooks
                 [Property] public int Value;
             }
             """;
-        FScriptImage? Image = ScriptCompiler.Compile("StrategyProbe", new[] { ("StrategyProbe.cs", Source) });
-        if (Image is not { } Compiled)
+        return ScriptProbe.Run("StrategyProbe", Source, Types =>
         {
-            return -1;
-        }
-
-        var Context = new ScriptLoadContext("StrategyProbe");
-        void* Memory = System.Runtime.InteropServices.NativeMemory.AllocZeroed(64);
-        try
-        {
-            Type[] Types = Context.LoadScriptAssembly("StrategyProbe", Compiled).GetTypes();
+            byte* Memory = stackalloc byte[64];
+            new Span<byte>(Memory, 64).Clear();
             var Library = new TypeLibrary(Types);
             int Failures = 0;
 
@@ -1074,17 +1067,7 @@ internal static unsafe class InteropTestHooks
             Failures |= TypeLibrary.ImplementedInterfaces(Double) == "IProbeStrategy" ? 0 : 32;
             Failures |= TypeLibrary.ImplementedInterfaces(Plain) == "" ? 0 : 64;
             return Failures;
-        }
-        catch (Exception Error)
-        {
-            Native.Log(ELogLevel.Error, "StrategyProbe threw " + Error);
-            return -2;
-        }
-        finally
-        {
-            System.Runtime.InteropServices.NativeMemory.Free(Memory);
-            Context.Unload();
-        }
+        });
     }
 
     [ManagedExport]
@@ -1111,16 +1094,8 @@ internal static unsafe class InteropTestHooks
                 [Property] public float Health;
             }
             """;
-        FScriptImage? Image = ScriptCompiler.Compile("StructFormProbe", new[] { ("StructFormProbe.cs", Source) });
-        if (Image is not { } Compiled)
+        return ScriptProbe.Run("StructFormProbe", Source, Types =>
         {
-            return -1;
-        }
-
-        var Context = new ScriptLoadContext("StructFormProbe");
-        try
-        {
-            Type[] Types = Context.LoadScriptAssembly("StructFormProbe", Compiled).GetTypes();
             var Registered = new TypeLibrary(Types).ScriptStructTypes.ToList();
             int Failures = Registered.Count == 3 ? 0 : 1 << 12;
             (string Name, string Base, bool bHandle)[] Forms =
@@ -1157,16 +1132,7 @@ internal static unsafe class InteropTestHooks
                 }
             }
             return Failures;
-        }
-        catch (Exception Error)
-        {
-            Native.Log(ELogLevel.Error, "StructFormProbe threw " + Error);
-            return -2;
-        }
-        finally
-        {
-            Context.Unload();
-        }
+        });
     }
 
     // Failure bits for Sync on a component (replicated), a component setting Change or Rate, a plain struct, Quantize without Sync and a Change handler of the wrong shape (all refused), and an CEntityScript (kept).
@@ -1239,65 +1205,18 @@ internal static unsafe class InteropTestHooks
             }
             """;
 
-        int Failures = 0;
-        FScriptImage? Image = ScriptCompiler.Compile("ComponentSyncProbe", new[] { ("ComponentSyncProbe.cs", Component) });
-        if (Image is not { } Compiled)
+        int Failures = ScriptProbe.Run("ComponentSyncProbe", Component, Types =>
         {
-            Failures |= 1;
-        }
-        else
-        {
-            var Context = new ScriptLoadContext("ComponentSyncProbe");
-            try
-            {
-                Type[] Types = Context.LoadScriptAssembly("ComponentSyncProbe", Compiled).GetTypes();
-                var Library = new TypeLibrary(Types);
-                Type Probe = Types.First(Candidate => Candidate.Name == "SyncProbeData");
-                System.Collections.Generic.IReadOnlyList<ScriptProperty> Properties = Library.Describe(Probe).Properties;
-                if (!Properties.First(Property => Property.Name == "Health").ExtraFlags.HasFlag(EPropertyFlags.Sync))
-                {
-                    Failures |= 2;
-                }
-                if (Properties.First(Property => Property.Name == "Local").ExtraFlags.HasFlag(EPropertyFlags.Sync))
-                {
-                    Failures |= 4;
-                }
-            }
-            catch (Exception Error)
-            {
-                Native.Log(ELogLevel.Error, "ComponentSyncProbe threw " + Error);
-                Failures |= 8;
-            }
-            finally
-            {
-                Context.Unload();
-            }
-        }
-
-        if (ScriptCompiler.Compile("SyncChangeProbe", new[] { ("SyncChangeProbe.cs", ComponentWithChange) }) != null)
-        {
-            Failures |= 16;
-        }
-        if (ScriptCompiler.Compile("SyncPlainProbe", new[] { ("SyncPlainProbe.cs", PlainStruct) }) != null)
-        {
-            Failures |= 32;
-        }
-        if (ScriptCompiler.Compile("SyncScriptProbe", new[] { ("SyncScriptProbe.cs", Script) }) == null)
-        {
-            Failures |= 64;
-        }
-        if (ScriptCompiler.Compile("SyncRateProbe", new[] { ("SyncRateProbe.cs", ComponentWithRate) }) != null)
-        {
-            Failures |= 128;
-        }
-        if (ScriptCompiler.Compile("SyncQuantizeProbe", new[] { ("SyncQuantizeProbe.cs", QuantizeWithoutSync) }) != null)
-        {
-            Failures |= 256;
-        }
-        if (ScriptCompiler.Compile("SyncHandlerProbe", new[] { ("SyncHandlerProbe.cs", WrongChangeHandler) }) != null)
-        {
-            Failures |= 512;
-        }
+            System.Collections.Generic.IReadOnlyList<ScriptProperty> Properties = new TypeLibrary(Types).Describe(Types.First(Candidate => Candidate.Name == "SyncProbeData")).Properties;
+            bool IsSynced(string Name) => Properties.First(Property => Property.Name == Name).ExtraFlags.HasFlag(EPropertyFlags.Sync);
+            return (IsSynced("Health") ? 0 : 1) | (IsSynced("Local") ? 2 : 0);
+        });
+        Failures |= ScriptProbe.Compile("SyncChangeProbe", ComponentWithChange) == null ? 0 : 4;
+        Failures |= ScriptProbe.Compile("SyncPlainProbe", PlainStruct) == null ? 0 : 8;
+        Failures |= ScriptProbe.Compile("SyncScriptProbe", Script) != null ? 0 : 16;
+        Failures |= ScriptProbe.Compile("SyncRateProbe", ComponentWithRate) == null ? 0 : 32;
+        Failures |= ScriptProbe.Compile("SyncQuantizeProbe", QuantizeWithoutSync) == null ? 0 : 64;
+        Failures |= ScriptProbe.Compile("SyncHandlerProbe", WrongChangeHandler) == null ? 0 : 128;
         return Failures;
     }
 

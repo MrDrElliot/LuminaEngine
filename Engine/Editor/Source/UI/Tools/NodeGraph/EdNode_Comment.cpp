@@ -74,9 +74,9 @@ namespace Lumina
             {
                 Color = Swatch.Color;
                 NotifyValueEdited();
-                if (CEdNodeGraph* Graph = GetOwningGraph(); Graph != nullptr && Graph->GetPackage() != nullptr)
+                if (CEdNodeGraph* Graph = GetOwningGraph(); Graph != nullptr)
                 {
-                    Graph->GetPackage()->MarkDirty();
+                    Graph->MarkPackageDirty();
                 }
                 ImGui::CloseCurrentPopup();
             }

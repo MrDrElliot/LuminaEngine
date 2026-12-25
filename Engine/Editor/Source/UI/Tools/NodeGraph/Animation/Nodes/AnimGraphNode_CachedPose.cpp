@@ -52,11 +52,8 @@ namespace Lumina
         uint16 CachedRegister = 0;
         if (!Compiler.TryGetCachedPose(CacheName, CachedRegister))
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Cached Pose";
-            NodeError.Description = "Use Cached Pose names a cache no Save Cached Pose node writes; it will read the reference pose.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Cached Pose",
+                "Use Cached Pose names a cache no Save Cached Pose node writes; it will read the reference pose.", this });
 
             Compiler.SetPinRegister(PosePin, Compiler.EmitRefPose());
             return;

@@ -6,13 +6,13 @@
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "UI/Tools/NodeGraph/EdNodeGraph.h"
 #include "UI/Tools/NodeGraph/Material/MaterialOutput.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
     void CMaterialExpression::BuildNode()
     {
-        Output = PinCast<FMaterialOutput>(CreatePin<FMaterialOutput>("", ENodePinDirection::Output));
-        Output->SetShouldDrawEditor(false);
+        Output = MakeOut(this, "", EMaterialInputType::Float);
     }
 
     FString CMaterialExpression::GetNodeTitleText() const
@@ -94,10 +94,7 @@ namespace Lumina
             // The parameter name is baked into the shader, so a rename needs a recompile like a value edit.
             NotifyValueEdited();
 
-            if (CPackage* Package = GetPackage())
-            {
-                Package->MarkDirty();
-            }
+            MarkPackageDirty();
         }
 
         bRenamingParameter = false;
@@ -106,5 +103,16 @@ namespace Lumina
     void CMaterialExpression_Math::BuildNode()
     {
         Super::BuildNode();
+    }
+
+    void CMaterialExpression_Math::BuildUnaryPins()
+    {
+        A = MakeValueIn(this, "X", 0);
+    }
+
+    void CMaterialExpression_Math::BuildBinaryPins(const char* NameA, const char* NameB)
+    {
+        A = MakeValueIn(this, NameA, 0);
+        B = MakeValueIn(this, NameB, 1);
     }
 }

@@ -73,9 +73,6 @@ namespace Lumina
 
     void CAsset::MarkExtensionsChanged()
     {
-        if (CPackage* Package = GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        MarkPackageDirty();
     }
 }

@@ -175,10 +175,7 @@ namespace Lumina
             return false;
         }
 
-        if (CPackage* Package = Stream->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Stream->MarkPackageDirty();
         return true;
     }
 }

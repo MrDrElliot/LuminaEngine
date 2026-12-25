@@ -48,7 +48,7 @@ namespace Lumina
         {
             ExternalEntities::MarkChanged(W, Entities);
         }
-        W->GetPackage()->MarkDirty();
+        W->MarkPackageDirty();
     }
 
     void FEntityStorageConvertCommand::Undo()

@@ -206,6 +206,14 @@ namespace Lumina
         FObjectHashTables::Get().AddObject(this);
     }
 
+    void CObjectBase::MarkPackageDirty() const
+    {
+        if (PackagePrivate != nullptr)
+        {
+            PackagePrivate->MarkDirty();
+        }
+    }
+
     // Rooting holds one strong reference for as long as the flag is set, which the flag's single winner takes and drops.
     void CObjectBase::AddToRoot()
     {

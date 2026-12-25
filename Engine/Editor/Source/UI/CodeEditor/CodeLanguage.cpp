@@ -88,11 +88,11 @@ namespace Lumina
             const FStringView Text = Document.GetLineView(Line);
             const TVector<ECodeToken>& Tokens = Document.GetTokens(Line);
             const FStringView Trimmed = Text.Mid((size_t)CodeText::LeadingWhitespace(Text));
-            if (CodeText::StartsWithIgnoreCase(Trimmed, "#region"))
+            if (StartsWithIgnoreCase(Trimmed, "#region"))
             {
                 Regions.Add(Line);
             }
-            else if (CodeText::StartsWithIgnoreCase(Trimmed, "#endregion") && !Regions.IsEmpty())
+            else if (StartsWithIgnoreCase(Trimmed, "#endregion") && !Regions.IsEmpty())
             {
                 Out.Emplace(Regions.Last(), Line);
                 Regions.Pop();

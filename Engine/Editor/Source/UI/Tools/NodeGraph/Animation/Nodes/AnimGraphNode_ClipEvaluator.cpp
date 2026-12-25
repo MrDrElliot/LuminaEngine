@@ -24,11 +24,8 @@ namespace Lumina
 
         if (!bDynamicClip && !Clip.IsValid())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Clip";
-            NodeError.Description = "Evaluate Animation Clip node has no clip assigned and no Animation input; it will evaluate to the bind pose.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Clip",
+                "Evaluate Animation Clip node has no clip assigned and no Animation input; it will evaluate to the bind pose.", this });
         }
 
         const uint16 ClipIndex = bDynamicClip ? (uint16)ClipObjectReg : Compiler.AddClip(Clip.Get());
@@ -45,11 +42,8 @@ namespace Lumina
         {
             if (bDynamicClip)
             {
-                EdNodeGraph::FError NodeWarning;
-                NodeWarning.Name        = "Normalized Time Needs A Static Clip";
-                NodeWarning.Description = "A wired Animation pin is only known at runtime, so its length cannot be baked. Time is read as seconds here; turn Normalized Time off, or assign the clip on the node.";
-                NodeWarning.Node        = this;
-                Compiler.AddWarning(NodeWarning);
+                Compiler.AddWarning({ "Normalized Time Needs A Static Clip",
+                    "A wired Animation pin is only known at runtime, so its length cannot be baked. Time is read as seconds here; turn Normalized Time off, or assign the clip on the node.", this });
             }
             else if (Clip.IsValid())
             {

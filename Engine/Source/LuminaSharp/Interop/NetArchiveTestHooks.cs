@@ -77,24 +77,13 @@ internal static unsafe class NetArchiveTestHooks
                 public int NetSerialize(FNetArchive Archive) => Ammo;
             }
             """;
-        FScriptImage? Image = ScriptCompiler.Compile("NetSerializeProbe", new[] { ("NetSerializeProbe.cs", Source) });
-        if (Image is not { } Compiled)
+        return ScriptProbe.Run("NetSerializeProbe", Source, Types =>
         {
-            return -1;
-        }
-
-        var Context = new ScriptLoadContext("NetSerializeProbe");
-        try
-        {
-            var Library = new TypeLibrary(Context.LoadScriptAssembly("NetSerializeProbe", Compiled).GetTypes());
+            var Library = new TypeLibrary(Types);
             int Failures = Library.FindNetSerializer("PackedProbe") != null ? 0 : 1;
             Failures |= Library.FindNetSerializer("PlainProbe") == null ? 0 : 2;
             Failures |= Library.FindNetSerializer("MisdeclaredProbe") == null ? 0 : 4;
             return Failures;
-        }
-        finally
-        {
-            Context.Unload();
-        }
+        });
     }
 }

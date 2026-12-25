@@ -15,8 +15,6 @@ namespace Lumina
 
         // A bindless index, so no component editor and no mask, since nothing may swizzle a scalar uint.
         Output->SetPinName("Handle");
-        Output->SetShouldDrawEditor(false);
-        Output->SetHideDuringConnection(false);
         Output->SetInputType(EMaterialInputType::TextureHandle);
         Output->SetComponentMask(EComponentMask::None);
         Output->SetPinColor(IM_COL32(235, 185, 70, 255));
@@ -29,13 +27,10 @@ namespace Lumina
         {
             Compiler.AddRaw("uint " + FullName + " = " + ZeroLiteral(EMaterialInputType::TextureHandle) + ";\n");
 
-            EdNodeGraph::FError NodeError;
-            NodeError.Node        = this;
-            NodeError.Name        = "Texture Handle";
-            NodeError.Description = "TextureHandle has no texture assigned, so there is no slot to resolve. Assign "
-                                "one in the node's details panel. Unlike a sample, a handle has no neutral "
-                                "fallback -- index 0 is simply whichever texture happens to occupy slot 0.";
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Texture Handle",
+                "TextureHandle has no texture assigned, so there is no slot to resolve. Assign "
+                    "one in the node's details panel. Unlike a sample, a handle has no neutral "
+                    "fallback -- index 0 is simply whichever texture happens to occupy slot 0.", this });
             return;
         }
 

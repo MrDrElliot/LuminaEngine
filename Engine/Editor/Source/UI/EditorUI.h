@@ -42,6 +42,9 @@ namespace Lumina
         ~FEditorUI() override = default;
         LE_NO_COPYMOVE(FEditorUI);
 
+        // Null when the editor runs without a window.
+        static FEditorUI* Get();
+
         // Begin IEventHandler
         bool OnEvent(FEvent& Event) override;
         //~ End IEventHandler

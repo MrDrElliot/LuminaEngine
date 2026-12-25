@@ -91,7 +91,7 @@ namespace Lumina
             {
                 if (const FAssetDataPtr Asset = FAssetRegistry::Get().GetAssetByPath(PathView))
                 {
-                    static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI())->OpenAssetEditor(Asset->AssetGUID);
+                    FEditorUI::Get()->OpenAssetEditor(Asset->AssetGUID);
                 }
             }
 

@@ -41,12 +41,6 @@ namespace Lumina
             return LE_ICON_SHAPE;
         }
 
-        FVector3 TransformVector(const FMatrix4& M, const FVector3& V)
-        {
-            const FVector4 R = M * FVector4(V, 0.0f);
-            return FVector3(R.x, R.y, R.z);
-        }
-
         // World box around a model, from its eight transformed local corners.
         bool WorldBounds(const SPolyMesh& Mesh, const FMatrix4& LocalToWorld, FVector3& OutMin, FVector3& OutMax)
         {
@@ -858,7 +852,7 @@ namespace Lumina
             }
         }
         const FVector3 Location = World->GetEntityTransform(Target.Entity).GetLocation();
-        World->SetEntityLocation(Target.Entity, Location + TransformVector(Target.LocalToWorld, Pivot));
+        World->SetEntityLocation(Target.Entity, Location + Math::TransformVector(Target.LocalToWorld, Pivot));
         if (const FTarget Moved = ResolveTarget(); Moved.IsValid())
         {
             Rebuild(Moved, false);

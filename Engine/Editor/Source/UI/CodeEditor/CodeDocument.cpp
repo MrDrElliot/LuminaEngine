@@ -88,11 +88,6 @@ namespace Lumina
             return LeadingWhitespace(Text) == Text.Len();
         }
 
-        bool StartsWithIgnoreCase(FStringView Text, FStringView Prefix)
-        {
-            return Text.Len() >= Prefix.Len() && EqualsIgnoreCase(Text.Mid(0, Prefix.Len()), Prefix);
-        }
-
         int32 FindIgnoreCase(FStringView Haystack, FStringView Needle, int32 From)
         {
             if (Needle.IsEmpty())

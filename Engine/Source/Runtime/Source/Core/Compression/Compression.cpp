@@ -17,8 +17,7 @@ namespace Lumina::Compression
                 ZSTD_freeCCtx(CCtx);
                 ZSTD_freeDCtx(DCtx);
             }
-            FZstdContexts(const FZstdContexts&) = delete;
-            FZstdContexts& operator=(const FZstdContexts&) = delete;
+            LE_NO_COPYMOVE(FZstdContexts);
 
             ZSTD_CCtx* Compress()
             {

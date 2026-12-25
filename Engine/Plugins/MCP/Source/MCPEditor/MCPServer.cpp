@@ -290,9 +290,9 @@ namespace Lumina::MCP
 
     void MarkAssetDirty(const CObject* Asset)
     {
-        if (CPackage* Package = Asset != nullptr ? Asset->GetPackage() : nullptr)
+        if (Asset != nullptr)
         {
-            Package->MarkDirty();
+            Asset->MarkPackageDirty();
         }
     }
 

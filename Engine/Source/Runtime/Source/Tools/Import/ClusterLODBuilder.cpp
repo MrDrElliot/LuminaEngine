@@ -6,6 +6,7 @@
 #include "Containers/HashTable.h"
 #include "Memory/MemoryTracking.h"
 #include "TaskSystem/TaskSystem.h"
+#include "Containers/DisjointSet.h"
 
 namespace Lumina::Import::ClusterLOD
 {
@@ -320,29 +321,7 @@ namespace Lumina::Import::ClusterLOD
             Algo::Sort(Unique);
             Unique.SetNum(static_cast<int32>(Algo::Unique(Unique) - Unique.GetData()));
 
-            TVector<uint32> Parent(Unique.Num());
-            for (int32 i = 0; i < Unique.Num(); ++i)
-            {
-                Parent[i] = (uint32)i;
-            }
-            auto Find = [&](uint32 i) -> uint32
-            {
-                while (Parent[i] != i)
-                {
-                    Parent[i] = Parent[Parent[i]];
-                    i = Parent[i];
-                }
-                return i;
-            };
-            auto Union = [&](uint32 a, uint32 b)
-            {
-                a = Find(a);
-                b = Find(b);
-                if (a != b)
-                {
-                    Parent[Math::Max(a, b)] = Math::Min(a, b);
-                }
-            };
+            FDisjointSet Sets(Unique.Num());
             auto LocalOf = [&](uint32 Vertex) -> uint32
             {
                 return (uint32)(Algo::LowerBound(Unique.begin(), Unique.end(), Vertex) - Unique.begin());
@@ -352,13 +331,13 @@ namespace Lumina::Import::ClusterLOD
             for (int32 i = 0; i < Unique.Num(); ++i)
             {
                 uint32& First = ByPosition.FindOrAdd(PositionKey(Positions[Unique[i]]), (uint32)i);
-                Union(First, (uint32)i);
+                Sets.Join(First, (uint32)i);
             }
             for (int32 t = 0; t + 2 < NewCount; t += 3)
             {
                 const uint32 A = LocalOf(Group.Simplified[t]);
-                Union(A, LocalOf(Group.Simplified[t + 1]));
-                Union(A, LocalOf(Group.Simplified[t + 2]));
+                Sets.Join(A, LocalOf(Group.Simplified[t + 1]));
+                Sets.Join(A, LocalOf(Group.Simplified[t + 2]));
             }
 
             TVector<FIsland> Islands(Unique.Num());
@@ -366,7 +345,7 @@ namespace Lumina::Import::ClusterLOD
             {
                 if ((Locks[Unique[i]] & meshopt_SimplifyVertex_Lock) != 0u)
                 {
-                    Islands[Find((uint32)i)].bLocked = true;
+                    Islands[Sets.Find((uint32)i)].bLocked = true;
                 }
             }
             for (int32 t = 0; t + 2 < NewCount; t += 3)
@@ -375,7 +354,7 @@ namespace Lumina::Import::ClusterLOD
                 const FVector3& B = Positions[Group.Simplified[t + 1]];
                 const FVector3& C = Positions[Group.Simplified[t + 2]];
                 const float Area  = TriangleArea(A, B, C);
-                FIsland& Island   = Islands[Find(LocalOf(Group.Simplified[t]))];
+                FIsland& Island   = Islands[Sets.Find(LocalOf(Group.Simplified[t]))];
                 Island.Area           += Area;
                 Island.WeightedCenter += (A + B + C) * (Area / 3.0f);
             }
@@ -402,7 +381,7 @@ namespace Lumina::Import::ClusterLOD
             float MaxDisplacement = 0.0f;
             for (int32 i = 0; i < Unique.Num(); ++i)
             {
-                const FIsland& Island = Islands[Find((uint32)i)];
+                const FIsland& Island = Islands[Sets.Find((uint32)i)];
                 if (Island.bLocked || !(Island.Area > 0.0f))
                 {
                     continue;

@@ -68,7 +68,6 @@
 #include "Entity/Systems/TransformPropagationSystem.h"
 #include "Entity/Components/VisibilityComponent.h"
 #include "Entity/Components/TagComponent.h"
-#include "Entity/Events/WorldEvents.h"
 #include "Physics/Physics.h"
 #include "Scene/RenderScene/RenderSceneFactory.h"
 #include "Core/Object/ScriptClass.h"
@@ -146,11 +145,6 @@ namespace Lumina
 
     namespace
     {
-        bool NetIsServerMode(ENetMode Mode)
-        {
-            return Mode == ENetMode::ListenServer || Mode == ENetMode::DedicatedServer;
-        }
-
         // A world's storage mode is fixed when its settings are made, so changing the project setting never moves its files.
         void EmplaceNewWorldSettings(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
@@ -1609,7 +1603,7 @@ namespace Lumina
 
     bool CWorld::IsNetServer() const
     {
-        return NetIsServerMode(GetNetMode());
+        return IsServerMode(GetNetMode());
     }
 
     int32 CWorld::GetConnectedClientCount() const

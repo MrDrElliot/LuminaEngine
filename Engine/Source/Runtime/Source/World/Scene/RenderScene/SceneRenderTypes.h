@@ -698,11 +698,6 @@ namespace Lumina
     static_assert(sizeof(FLightFunction) == 32, "FLightFunction layout must match shader");
     VERIFY_SSBO_ALIGNMENT(FLightFunction);
 
-    struct FSkyLight
-    {
-        FVector4 Color;
-    };
-
     // Shadow tuning forwarded to the lit shaders, the sun's and the local lights' filter, mirrored by FSunShadowParams in Common.slang.
     struct FSunShadowParams
     {
@@ -1533,11 +1528,6 @@ namespace Lumina
     };
     static_assert(sizeof(FParticleRenderParamsGPU) == 48, "FParticleRenderParamsGPU layout must match shader");
     
-    struct FGPUSceneSettings
-    {
-        EGPUSceneSettingFlags Flags;
-    };
-
     // Defined in TerrainRenderTypes.h, which includes this header.
     struct FTerrainRecord;
 

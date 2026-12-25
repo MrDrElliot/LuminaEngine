@@ -6,15 +6,6 @@ namespace Lumina
 {
     namespace
     {
-        void ReportPlacementError(FAnimationGraphCompiler& Compiler, CEdGraphNode* Node, const char* Name, const FString& Description)
-        {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = Name;
-            NodeError.Description = Description;
-            NodeError.Node        = Node;
-            Compiler.AddError(NodeError);
-        }
-
         struct FResolvedLeg
         {
             uint16 Thigh = 0;
@@ -47,16 +38,16 @@ namespace Lumina
         const int32 PelvisIndex = Compiler.ResolveBoneIndex(PelvisBone);
         if (PelvisIndex == Constants::kIndexNone)
         {
-            ReportPlacementError(Compiler, this, "Unknown Pelvis Bone",
-                        FString("Foot Placement references '") + PelvisBone.ToString() +
-                        "', which is not a bone on the graph's skeleton.");
+            Compiler.AddError({ "Unknown Pelvis Bone",
+                FString("Foot Placement references '") + PelvisBone.ToString() +
+                "', which is not a bone on the graph's skeleton.", this });
             return;
         }
 
         if (Legs.IsEmpty())
         {
-            ReportPlacementError(Compiler, this, "No Legs",
-                        "Foot Placement has no legs, so it would trace nothing. Add one leg per foot.");
+            Compiler.AddError({ "No Legs",
+                "Foot Placement has no legs, so it would trace nothing. Add one leg per foot.", this });
             return;
         }
 
@@ -76,9 +67,9 @@ namespace Lumina
                 const FName& Missing = ThighIndex == Constants::kIndexNone ? Leg.ThighBone
                                      : CalfIndex == Constants::kIndexNone  ? Leg.CalfBone
                                                                 : Leg.FootBone;
-                ReportPlacementError(Compiler, this, "Unknown Leg Bone",
-                            FString("Foot Placement references '") + Missing.ToString() +
-                            "', which is not a bone on the graph's skeleton.");
+                Compiler.AddError({ "Unknown Leg Bone",
+                    FString("Foot Placement references '") + Missing.ToString() +
+                    "', which is not a bone on the graph's skeleton.", this });
                 return;
             }
 
@@ -87,9 +78,9 @@ namespace Lumina
                 (Skeleton->GetBone(CalfIndex).ParentIndex != ThighIndex ||
                  Skeleton->GetBone(FootIndex).ParentIndex != CalfIndex))
             {
-                ReportPlacementError(Compiler, this, "Bad Leg Chain",
-                            FString("'") + Leg.ThighBone.ToString() + "' -> '" + Leg.CalfBone.ToString() +
-                            "' -> '" + Leg.FootBone.ToString() + "' is not a parent chain on the skeleton.");
+                Compiler.AddError({ "Bad Leg Chain",
+                    FString("'") + Leg.ThighBone.ToString() + "' -> '" + Leg.CalfBone.ToString() +
+                    "' -> '" + Leg.FootBone.ToString() + "' is not a parent chain on the skeleton.", this });
                 return;
             }
 

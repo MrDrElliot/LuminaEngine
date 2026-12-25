@@ -10,6 +10,7 @@
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 #include "Tools/UI/ImGui/ImGuiFonts.h"
 #include "UI/Tools/NodeGraph/EdNodeGraph.h"
+#include "MaterialNodePinHelpers.h"
 
 namespace Lumina
 {
@@ -82,39 +83,14 @@ namespace Lumina
 
     FMaterialInput* BuildTextureSamplePins(CMaterialExpression* Node)
     {
-        FMaterialOutput* ValuePin = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("RGBA", ENodePinDirection::Output));
-        ValuePin->SetShouldDrawEditor(true);
-        ValuePin->SetHideDuringConnection(false);
-        ValuePin->SetPinName("RGBA");
-        ValuePin->SetComponentMask(EComponentMask::RGBA);
-        ValuePin->SetInputType(EMaterialInputType::Texture);
+        MakeOut(Node, "RGBA", EMaterialInputType::Texture, EComponentMask::RGBA);
 
-        FMaterialInput* UV = PinCast<FMaterialInput>(Node->CreatePin<FMaterialInput>("UV", ENodePinDirection::Input));
-        UV->SetHideDuringConnection(false);
-        UV->SetPinName("UV");
+        FMaterialInput* UV = MakeIn(Node, "UV");
         
-        FMaterialOutput* R = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("R", ENodePinDirection::Output));
-        R->SetPinColor(IM_COL32(255, 10, 10, 255));
-        R->SetHideDuringConnection(false);
-        R->SetPinName("R");
-        R->SetComponentMask(EComponentMask::R);
-        
-        FMaterialOutput* G = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("G", ENodePinDirection::Output));
-        G->SetPinColor(IM_COL32(10, 255, 10, 255));
-        G->SetHideDuringConnection(false);
-        G->SetPinName("G");
-        G->SetComponentMask(EComponentMask::G);
-        
-        FMaterialOutput* B = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("B", ENodePinDirection::Output));
-        B->SetPinColor(IM_COL32(10, 10, 255, 255));
-        B->SetHideDuringConnection(false);
-        B->SetPinName("B");
-        B->SetComponentMask(EComponentMask::B);
-        
-        FMaterialOutput* A = PinCast<FMaterialOutput>(Node->CreatePin<FMaterialOutput>("A", ENodePinDirection::Output));
-        A->SetHideDuringConnection(false);
-        A->SetPinName("A");
-        A->SetComponentMask(EComponentMask::A);
+        MakeChannelOut(Node, "R", EComponentMask::R);
+        MakeChannelOut(Node, "G", EComponentMask::G);
+        MakeChannelOut(Node, "B", EComponentMask::B);
+        MakeChannelOut(Node, "A", EComponentMask::A);
 
         return UV;
     }
@@ -132,12 +108,9 @@ namespace Lumina
             // Downstream nodes bind by name, so leaving it undeclared turns one error into a cascade.
             Compiler.AddRaw("float4 " + FullName + " = float4(0.0, 0.0, 0.0, 1.0);\n");
 
-            EdNodeGraph::FError NodeError;
-            NodeError.Node        = this;
-            NodeError.Name        = "Texture Sample";
-            NodeError.Description = "TextureSample cannot sample a Texture Array. Use a TextureSampleArray node "
-                                "instead, which takes a Slice input to pick the layer.";
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Texture Sample",
+                "TextureSample cannot sample a Texture Array. Use a TextureSampleArray node "
+                    "instead, which takes a Slice input to pick the layer.", this });
             return;
         }
 

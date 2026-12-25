@@ -18,30 +18,18 @@ IMPLEMENT_MODULE(FNetworkingEditorModule, "NetworkingEditor");
 // ImGui is a StaticLib, so without this the DLL gets its own null context and faults.
 LUMINA_MODULE_IMGUI();
 
-namespace
-{
-    FEditorUI* GetEditorUI()
-    {
-        if (Global::GEditorEngine == nullptr)
-        {
-            return nullptr;
-        }
-        return static_cast<FEditorUI*>(Global::GEditorEngine->GetDevelopmentToolsUI());
-    }
-}
-
 void FNetworkingEditorModule::StartupModule()
 {
     FToolsMenuEntry Entry;
     Entry.Label    = LE_ICON_LAN " Network";
     Entry.IsActive = []() -> bool
     {
-        FEditorUI* UI = GetEditorUI();
+        FEditorUI* UI = FEditorUI::Get();
         return UI != nullptr && UI->IsToolActive<FNetworkEditorTool>();
     };
     Entry.OnToggle = []()
     {
-        if (FEditorUI* UI = GetEditorUI())
+        if (FEditorUI* UI = FEditorUI::Get())
         {
             UI->ToggleTool<FNetworkEditorTool>(UI);
         }

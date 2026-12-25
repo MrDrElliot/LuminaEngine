@@ -1148,9 +1148,9 @@ namespace Lumina
         {
             ExternalEntities::MarkChanged(Source, TSpan<const ECS::FEntity>(Copied.GetData(), Copied.Num()));
         }
-        else if (CPackage* Package = Source->GetPackage())
+        else
         {
-            Package->MarkDirty();
+            Source->MarkPackageDirty();
         }
     }
 }

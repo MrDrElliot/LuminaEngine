@@ -5,18 +5,6 @@
 namespace Lumina
 {
 
-    class FObjectArchive : public FArchive
-    {
-    public:
-
-        using FArchive::operator<<;
-
-        virtual FArchive& operator<<(CObject*& Value) override
-        {
-            return *this;
-        }
-    };
-    
     class LUMINA_VISIBLE_TYPE FObjectProxyArchiver : public FProxyArchive
     {
     public:

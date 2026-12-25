@@ -205,6 +205,18 @@ namespace Lumina
 
         FORCEINLINE bool IsEmpty() const { return Meshlets.IsEmpty(); }
 
+        // Counts a range that may run past the last meshlet.
+        uint32 CountTriangles(uint32 FirstMeshlet, uint32 Count) const
+        {
+            uint32 Triangles = 0;
+            const uint32 End = Math::Min(FirstMeshlet + Count, (uint32)Meshlets.Num());
+            for (uint32 Index = FirstMeshlet; Index < End; ++Index)
+            {
+                Triangles += Meshlets[Index].TriangleCount;
+            }
+            return Triangles;
+        }
+
         void Clear()
         {
             ForEachStream([](auto& Stream) { Stream.Reset(); });

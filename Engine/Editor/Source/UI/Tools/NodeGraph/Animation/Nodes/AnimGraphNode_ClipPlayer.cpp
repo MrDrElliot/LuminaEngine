@@ -29,11 +29,8 @@ namespace Lumina
 
         if (!bDynamicClip && !Clip.IsValid())
         {
-            EdNodeGraph::FError NodeError;
-            NodeError.Name        = "Missing Clip";
-            NodeError.Description = "Play Animation Clip node has no clip assigned and no Animation input; it will evaluate to the bind pose.";
-            NodeError.Node        = this;
-            Compiler.AddError(NodeError);
+            Compiler.AddError({ "Missing Clip",
+                "Play Animation Clip node has no clip assigned and no Animation input; it will evaluate to the bind pose.", this });
         }
 
         const uint16 ClipIndex = bDynamicClip ? (uint16)ClipObjectReg : Compiler.AddClip(Clip.Get());

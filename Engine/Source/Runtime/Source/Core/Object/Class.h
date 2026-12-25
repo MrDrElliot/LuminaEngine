@@ -255,6 +255,13 @@ namespace Lumina
             return IsChildOfByWalk(Base);
         }
 
+        // Where a value sits in an instance of this type, or -1 when it lives in a separate heap block.
+        int64 OffsetWithin(const void* Instance, const void* ValuePtr) const
+        {
+            const int64 Offset = static_cast<const uint8*>(ValuePtr) - static_cast<const uint8*>(Instance);
+            return Instance != nullptr && Offset >= 0 && Offset < (int64)GetSize() ? Offset : -1;
+        }
+
         // Rebuilds the flattened members from this type's own and each super's, so it is safe to run again after any change.
         RUNTIME_API void Link();
 

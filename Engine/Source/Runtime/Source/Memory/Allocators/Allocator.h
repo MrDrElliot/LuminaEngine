@@ -29,24 +29,6 @@ namespace Lumina
         virtual void Reset() = 0;
     };
 
-    class RUNTIME_API FDefaultAllocator : public IAllocator
-    {
-    public:
-        
-        
-        void* Allocate(size_t Size, size_t Alignment) override
-        {
-            return Memory::Malloc(Size, Alignment);
-        }
-        
-        void Free(void* Data) override
-        {
-            Memory::Free(Data);
-        }
-        
-        void Reset() override { }
-    };
-    
     class RUNTIME_API FLinearAllocator : public IAllocator
     {
     public:

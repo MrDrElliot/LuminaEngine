@@ -379,32 +379,6 @@ namespace Lumina
             return -1;
         }
 
-        void AppendUtf8(FString& Out, uint32 CodePoint)
-        {
-            if (CodePoint < 0x80)
-            {
-                Out.AppendChar(static_cast<char>(CodePoint));
-            }
-            else if (CodePoint < 0x800)
-            {
-                Out.AppendChar(static_cast<char>(0xC0 | (CodePoint >> 6)));
-                Out.AppendChar(static_cast<char>(0x80 | (CodePoint & 0x3F)));
-            }
-            else if (CodePoint < 0x10000)
-            {
-                Out.AppendChar(static_cast<char>(0xE0 | (CodePoint >> 12)));
-                Out.AppendChar(static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F)));
-                Out.AppendChar(static_cast<char>(0x80 | (CodePoint & 0x3F)));
-            }
-            else
-            {
-                Out.AppendChar(static_cast<char>(0xF0 | (CodePoint >> 18)));
-                Out.AppendChar(static_cast<char>(0x80 | ((CodePoint >> 12) & 0x3F)));
-                Out.AppendChar(static_cast<char>(0x80 | ((CodePoint >> 6) & 0x3F)));
-                Out.AppendChar(static_cast<char>(0x80 | (CodePoint & 0x3F)));
-            }
-        }
-
         FORCEINLINE int64 ClampToInt64(double Value)
         {
             if (std::isnan(Value)) return 0;
@@ -1598,7 +1572,7 @@ namespace Lumina
                 {
                     return Fail("unpaired surrogate");
                 }
-                JsonInternal::AppendUtf8(Scratch, CodePoint);
+                StringUtils::AppendUtf8(Scratch, CodePoint);
                 return true;
             }
             default:

@@ -781,10 +781,7 @@ namespace Lumina
         }
 
         Mesh->SetImpostor(Move(Job.Impostor));
-        if (CPackage* Package = Mesh->GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        Mesh->MarkPackageDirty();
         LOG_INFO("Baked a {}x{} impostor at {} texels a view for '{}'{}{} after {} frames, {:.0f}% of its texels covered. Save it to keep the bake.",
                  Job.Layout.Frames, Job.Layout.Frames, Job.Layout.FrameSize, Mesh->GetName().ToString(),
                  Job.Layout.bFullSphere ? ", full sphere" : "", Job.Impostor.HasEmissive() ? ", with emission" : "",

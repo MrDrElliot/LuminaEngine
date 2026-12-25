@@ -1409,10 +1409,7 @@ namespace Lumina
             }
         }
 
-        if (CPackage* Package = GetPackage())
-        {
-            Package->MarkDirty();
-        }
+        MarkPackageDirty();
     }
 
     namespace
