@@ -15,23 +15,19 @@ public static unsafe class NativeBindings
         Interop.LogException(Exception);
     }
 
-    // Script event thunks land here, so a throwing OnAttach or OnReady disables its script instead of ticking it half-built.
+    // Script event thunks land here, and the class the event belongs to decides what a throw means for the instance.
     public static void ScriptEventException(object? Target, string Event, Exception Exception)
     {
         string Owner = Target?.GetType().FullName ?? "<released script>";
         Interop.LogException(Exception, Owner + "." + Event);
 
-        if (Target is Lumina.CEntityScript Script && (Event == "OnAttach" || Event == "OnReady"))
+        try
         {
-            try
-            {
-                Script.MarkFaulted();
-                Native.Log(ELogLevel.Warn, $"{Owner} stopped ticking because its {Event} threw. It still receives OnDetach.");
-            }
-            catch (Exception Secondary)
-            {
-                Interop.LogException(Secondary);
-            }
+            (Target as NativeObject)?.OnScriptEventFaulted(Event, Exception);
+        }
+        catch (Exception Secondary)
+        {
+            Interop.LogException(Secondary);
         }
     }
 

@@ -66,7 +66,8 @@ internal sealed class ScriptLanguageService
     {
         public required CSharpCompilation Compilation;
         public required Dictionary<string, SyntaxTree> Trees;
-        public GeneratorDriver? Driver;
+        public required GeneratorDriver Driver;
+        public ScriptAnalyzers? Analyzers;
     }
 
     private static readonly SymbolDisplayFormat DetailFormat = new(
@@ -103,6 +104,10 @@ internal sealed class ScriptLanguageService
         lock (Lock)
         {
             Units = InUnits;
+            foreach (FWorkspace Workspace in Workspaces?.Values ?? Enumerable.Empty<FWorkspace>())
+            {
+                Workspace.Analyzers?.Dispose();
+            }
             Workspaces?.Clear();
             if (LastPath is { } OpenPath && LastText is { } OpenText)
             {
@@ -233,7 +238,7 @@ internal sealed class ScriptLanguageService
                 WriteSignature(Model, Tree, Position, Out);
                 break;
             case EScriptQuery.Diagnostics:
-                WriteDiagnostics(Model, Tree, Out);
+                WriteDiagnostics(Model, Tree, GetWorkspace(Normalize(FilePath)).Analyzers, Out);
                 break;
             case EScriptQuery.Definition:
                 WriteDefinition(Model, Tree, Position, Out);
@@ -253,10 +258,6 @@ internal sealed class ScriptLanguageService
 
     private Compilation WithGenerators(FWorkspace Workspace)
     {
-        if (Workspace.Driver == null)
-        {
-            return Workspace.Compilation;
-        }
         Workspace.Driver = Workspace.Driver.RunGeneratorsAndUpdateCompilation(Workspace.Compilation, out Compilation Generated, out _);
         return Generated;
     }
@@ -271,12 +272,7 @@ internal sealed class ScriptLanguageService
             : Workspace.Compilation.AddSyntaxTrees(Tree);
         Workspace.Trees[FullPath] = Tree;
 
-        if (!bRunGenerators || Workspace.Driver == null)
-        {
-            return (Workspace.Compilation, Tree);
-        }
-        Workspace.Driver = Workspace.Driver.RunGeneratorsAndUpdateCompilation(Workspace.Compilation, out Compilation Generated, out _);
-        return ((CSharpCompilation)Generated, Tree);
+        return (bRunGenerators ? (CSharpCompilation)WithGenerators(Workspace) : Workspace.Compilation, Tree);
     }
 
     private FWorkspace GetWorkspace(string FullPath)
@@ -298,12 +294,14 @@ internal sealed class ScriptLanguageService
 
         IEnumerable<SyntaxTree> AllTrees = Trees.Values.Concat(ScriptCompiler.SupportTrees(Key, Sources));
         CSharpCompilation Compilation = CSharpCompilation.Create(Key, AllTrees, ReferencesFor(Unit), ScriptCompiler.CompilationOptions(false));
-        ImmutableArray<ISourceGenerator> Generators = ScriptCompiler.SourceGenerators;
+        ScriptAnalyzers? Analyzers = ScriptAnalyzers.Load(Unit);
         var Created = new FWorkspace
         {
             Compilation = Compilation,
             Trees = Trees,
-            Driver = Generators.Length > 0 ? CSharpGeneratorDriver.Create(Generators) : null,
+            Driver = CSharpGeneratorDriver.Create(ScriptCompiler.SourceGenerators.AddRange(Analyzers?.Generators ?? ImmutableArray<ISourceGenerator>.Empty),
+                parseOptions: ScriptCompiler.ParseOptions),
+            Analyzers = Analyzers,
         };
         Workspaces[Key] = Created;
         return Created;
@@ -523,10 +521,10 @@ internal sealed class ScriptLanguageService
         AppendRecord(Out, Label.ToString(), Documentation, Active.ToString(), string.Join(";", Spans));
     }
 
-    private static void WriteDiagnostics(SemanticModel Model, SyntaxTree Tree, StringBuilder Out)
+    private static void WriteDiagnostics(SemanticModel Model, SyntaxTree Tree, ScriptAnalyzers? Analyzers, StringBuilder Out)
     {
         int Written = 0;
-        foreach (Diagnostic Diagnostic in Model.GetDiagnostics())
+        foreach (Diagnostic Diagnostic in Model.GetDiagnostics().Concat(Analyzers?.Diagnose(Model.Compilation, Model) ?? ImmutableArray<Diagnostic>.Empty))
         {
             if (Diagnostic.Severity == DiagnosticSeverity.Hidden || Diagnostic.Location.SourceTree != Tree || ScriptCompiler.IsAssignedByEngine(Diagnostic))
             {
@@ -736,7 +734,7 @@ internal sealed class ScriptLanguageService
     {
         var Sources = new HashSet<SyntaxTree>(Workspace.Trees.Values);
         int Written = 0;
-        foreach (Diagnostic Diagnostic in Compilation.GetDiagnostics())
+        foreach (Diagnostic Diagnostic in Compilation.GetDiagnostics().Concat(Workspace.Analyzers?.Diagnose(Compilation) ?? ImmutableArray<Diagnostic>.Empty))
         {
             if (Diagnostic.Severity is not (DiagnosticSeverity.Error or DiagnosticSeverity.Warning) || Diagnostic.Location.SourceTree is not { } Source
                 || !Sources.Contains(Source) || ScriptCompiler.IsAssignedByEngine(Diagnostic))

@@ -326,6 +326,11 @@ public static unsafe partial class Host
         }
     }
 
+    private static string[] ReadList(byte* Joined, int Length)
+    {
+        return Interop.GetString(Joined, Length).Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+    }
+
     // Copied out of native memory here, since the buffers are freed as soon as the export returns.
     private static List<ScriptAssemblyUnit> ReadUnits(FSourceAssembly* Units, int Count)
     {
@@ -334,11 +339,6 @@ public static unsafe partial class Host
         {
             ref FSourceAssembly Unit = ref Units[Index];
 
-            string DepsJoined = Interop.GetString(Unit.Deps, Unit.DepsLength);
-            string[] Deps = DepsJoined.Length == 0
-                ? Array.Empty<string>()
-                : DepsJoined.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
             var Sources = new List<(string, string)>(Unit.SourceCount < 0 ? 0 : Unit.SourceCount);
             for (int S = 0; S < Unit.SourceCount; S++)
             {
@@ -346,19 +346,15 @@ public static unsafe partial class Host
                 Sources.Add((Interop.GetString(Source.Path, Source.PathLength), Interop.GetString(Source.Text, Source.TextLength)));
             }
 
-            string ReferencesJoined = Interop.GetString(Unit.References, Unit.ReferencesLength);
-            string[] References = ReferencesJoined.Length == 0
-                ? Array.Empty<string>()
-                : ReferencesJoined.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
-
             string DllPath = Interop.GetString(Unit.DllPath, Unit.DllPathLength);
             List.Add(new ScriptAssemblyUnit
             {
                 Name = Interop.GetString(Unit.Name, Unit.NameLength),
-                Dependencies = Deps,
+                Dependencies = ReadList(Unit.Deps, Unit.DepsLength),
                 Sources = Sources,
                 DllPath = DllPath.Length == 0 ? null : DllPath,
-                References = References,
+                References = ReadList(Unit.References, Unit.ReferencesLength),
+                Analyzers = ReadList(Unit.Analyzers, Unit.AnalyzersLength),
             });
         }
         return List;

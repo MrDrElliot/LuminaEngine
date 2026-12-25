@@ -26,6 +26,7 @@ namespace Lumina::DotNet
         FString          AssemblyPath;    // <BinaryDir>/<Name>.dll, the emit target with sources and the load source without
         TVector<FString> Deps;            // sibling unit names this one references
         TVector<FString> References;      // absolute paths to third-party assemblies, packages and declared DLLs
+        TVector<FString> Analyzers;       // absolute paths to the generators and analyzers its compile runs, from packages and declared DLLs
         FScriptReferenceSet Declared;     // kept so the generated project can name the packages rather than their DLLs
         FString          ExcludedDir;     // a folder under DiskDir that another unit compiles, the editor half's
         bool             bEditorOnly = false; // built in the editor alone, never packaged, free to use the compiler the engine ships

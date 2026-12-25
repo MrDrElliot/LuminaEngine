@@ -6,6 +6,7 @@
 #include "Assets/AssetTypes/Textures/Texture.h"
 #include "Assets/Factories/TextureFactory/TextureFactory.h"
 #include "Containers/Algorithm.h"
+#include "Core/Delegates/CoreDelegates.h"
 #include "Core/Object/Cast.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/Package/Package.h"
@@ -174,6 +175,14 @@ namespace Lumina
         Algo::Sort(Rows, [](const FRow& A, const FRow& B) { return A.Object->GetName().ToString() < B.Object->GetName().ToString(); });
         PinDefaultColumns();
         RefreshSelection();
+
+        // A cell can hold a script's own customization, so it goes while that class is still alive and DrawGrid rebuilds it.
+        ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this] { DropCells(); });
+    }
+
+    FPropertyMatrixTool::~FPropertyMatrixTool()
+    {
+        FCoreDelegates::OnScriptsWillReload.Remove(ScriptsWillReloadHandle);
     }
 
     void FPropertyMatrixTool::OnInitialize()
@@ -387,6 +396,11 @@ namespace Lumina
             return;
         }
 
+        if (Algo::AnyOf(Rows, [this](const FRow& Row) { return Row.Cells.Num() != Columns.Num(); }))
+        {
+            RebuildCells();
+        }
+
         ImGui::PushStyleVar(ImGuiStyleVar_SelectableTextAlign, ImVec2(0.0f, 0.5f));
         ImGuiListClipper Clipper;
         Clipper.Begin(Visible.Num());
@@ -488,14 +502,22 @@ namespace Lumina
 
     void FPropertyMatrixTool::RebuildCells()
     {
+        DropCells();
         CObject* Defaults = CommonClass != nullptr ? CommonClass->GetDefaultObject() : nullptr;
         for (FRow& Row : Rows)
         {
-            Row.Cells.Reset();
             for (FProperty* Property : Columns)
             {
                 Row.Cells.Emplace(MakeShared<FPropertyHandle>(Row.Object.Get(), Defaults, Property), MakeInlinePropertyCustomization(Property));
             }
+        }
+    }
+
+    void FPropertyMatrixTool::DropCells()
+    {
+        for (FRow& Row : Rows)
+        {
+            Row.Cells.Reset();
         }
     }
 

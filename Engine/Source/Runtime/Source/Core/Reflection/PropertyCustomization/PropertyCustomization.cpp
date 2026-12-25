@@ -2,7 +2,9 @@
 #include "PropertyCustomization.h"
 
 #include "imgui.h"
+#include "PropertyCustomizationObject.h"
 #include "Core/Assertions/Assert.h"
+#include "Core/Object/Class.h"
 #include "Core/Reflection/PropertyValidation.h"
 #include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Reflection/Type/Properties/ArrayProperty.h"
@@ -99,6 +101,32 @@ namespace Lumina
         return Property->GetValuePtr<void>(DefaultContainerPtr, Index);
     }
 
+    void FPropertyHandle::ReadValue(void* Out) const
+    {
+        const void* Value = GetValuePtr();
+        if (Value != nullptr && OwnerArray == nullptr && OwnerMap == nullptr && Property->HasGetter())
+        {
+            Property->CallGetter(ContainerPtr, Out);
+        }
+        else if (Value != nullptr)
+        {
+            Property->CopyCompleteValue(Out, Value);
+        }
+    }
+
+    void FPropertyHandle::WriteValue(const void* In) const
+    {
+        void* Value = GetValuePtr();
+        if (Value != nullptr && OwnerArray == nullptr && OwnerMap == nullptr && Property->HasSetter())
+        {
+            Property->CallSetter(ContainerPtr, In);
+        }
+        else if (Value != nullptr)
+        {
+            Property->CopyCompleteValue(Value, In);
+        }
+    }
+
     bool FPropertyHandle::DiffersFromDefault() const
     {
         const void* Value = GetValuePtr();
@@ -150,10 +178,26 @@ namespace Lumina
         return RegisteredProperties.Contains(Name);
     }
 
-    TSharedPtr<IPropertyTypeCustomization> FPropertyCustomizationRegistry::GetPropertyCustomizationForType(const FName& Type)
+    #if USING(WITH_DEV_UI)
+    TSharedPtr<IPropertyTypeCustomization> FPropertyCustomizationRegistry::FindForProperty(const FProperty& Property) const
     {
-        auto It = RegisteredProperties.Find(Type);
+        if (TSharedPtr<IPropertyTypeCustomization> Named = ObjectCustomization::MakeNamedBy(Property))
+        {
+            return Named;
+        }
+
+        const CField* Type = ObjectCustomization::StructOrEnumOf(Property);
+        return Type != nullptr ? FindForType(*Type) : nullptr;
+    }
+
+    TSharedPtr<IPropertyTypeCustomization> FPropertyCustomizationRegistry::FindForType(const CField& Type) const
+    {
+        if (TSharedPtr<IPropertyTypeCustomization> Covering = ObjectCustomization::MakeForType(Type))
+        {
+            return Covering;
+        }
+        const auto It = RegisteredProperties.Find(Type.GetName());
         return It != nullptr ? (*It)() : nullptr;
     }
-    
+    #endif
 }

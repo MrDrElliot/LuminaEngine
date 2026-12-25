@@ -60,4 +60,6 @@ public unsafe struct FSourceAssembly
     public int DllPathLength;
     public byte* References;    // ';'-joined absolute paths to third-party assemblies ("" if none)
     public int ReferencesLength;
+    public byte* Analyzers;     // ';'-joined absolute paths to generator and analyzer assemblies ("" if none)
+    public int AnalyzersLength;
 }

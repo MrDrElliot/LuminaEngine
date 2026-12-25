@@ -22,6 +22,9 @@ internal sealed class ScriptAssemblyUnit
     // Absolute paths to third-party assemblies this unit references (restored packages and declared DLLs).
     public IReadOnlyList<string> References = Array.Empty<string>();
 
+    // Absolute paths to the generator and analyzer assemblies this unit compiles with.
+    public IReadOnlyList<string> Analyzers = Array.Empty<string>();
+
     // A prebuilt assembly to load as is when the unit has no sources.
     public string? DllPath;
 }
@@ -313,7 +316,8 @@ internal sealed class ScriptManager
             }
         }
 
-        return ScriptCompiler.Compile(Unit.Name, Unit.Sources, Refs);
+        using ScriptAnalyzers? Analyzers = ScriptAnalyzers.Load(Unit);
+        return ScriptCompiler.Compile(Unit.Name, Unit.Sources, Refs, Analyzers);
     }
 
     // Dependencies first, with a cycle broken at its back edge and logged so the generation still loads.
@@ -438,7 +442,7 @@ internal sealed class ScriptManager
             }
 
             // Stamps rather than contents, since a reference can be a large third-party assembly.
-            foreach (string Reference in Unit.References)
+            foreach (string Reference in Unit.References.Concat(Unit.Analyzers))
             {
                 Feed(Reference);
                 var Info = new FileInfo(Reference);
@@ -534,7 +538,7 @@ internal sealed class ScriptManager
         }
     }
 
-    private static IEnumerable<Type> SafeGetTypes(Assembly Assembly, string UnitName)
+    internal static IEnumerable<Type> SafeGetTypes(Assembly Assembly, string UnitName)
     {
         try
         {

@@ -15,6 +15,8 @@ LUM0103 | LuminaSharp | Error    | [Property] declared as a partial property; de
 LUM0104 | LuminaSharp | Error    | Stored property on an engine object is not an auto-property, so native storage would never back it.
 LUM0105 | LuminaSharp | Error    | Specifier does not apply to this kind of member, as it does not in C++.
 LUM0106 | LuminaSharp | Error    | Specifiers conflict, as they do in a C++ PROPERTY(...).
+LUM0107 | LuminaSharp | Error    | EditValidate names no instance method taking the property's type and returning a string.
+LUM0108 | LuminaSharp | Error    | Customization names no CPropertyCustomization class whose Value has the property's type.
 LUM0110 | LuminaSharp | Error    | Script struct must be partial so the engine can add its native handle.
 LUM0111 | LuminaSharp | Error    | Script struct must be declared at namespace scope.
 LUM0112 | LuminaSharp | Warning  | Class derives from an engine class without [Reflect], so the engine never registers it.

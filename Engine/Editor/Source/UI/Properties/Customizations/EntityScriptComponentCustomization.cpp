@@ -91,7 +91,15 @@ namespace Lumina
         View.ValueTable->SetShowSearchBar(false);
 
         // Routed out as this customization's op, so a script edit shares the panel's transaction handling.
-        View.ValueTable->SetStartEditCallback ([this](const FPropertyChangedEvent&) { NestedChangeOp = EPropertyChangeOp::Started; });
+        View.ValueTable->SetStartEditCallback ([this](const FPropertyChangedEvent&)
+        {
+            NestedChangeOp = EPropertyChangeOp::Started;
+            if (OpenEdit)
+            {
+                OpenEdit();
+                NestedChangeOp = EPropertyChangeOp::Updated;
+            }
+        });
         View.ValueTable->SetPostEditCallback  ([this](const FPropertyChangedEvent&)
         {
             if (NestedChangeOp == EPropertyChangeOp::None) { NestedChangeOp = EPropertyChangeOp::Updated; }

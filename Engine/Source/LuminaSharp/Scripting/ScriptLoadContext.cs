@@ -21,8 +21,12 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
     // Third-party assemblies the units reference, keyed by simple name, loaded on first bind.
     private readonly Dictionary<string, string> ReferencePaths = new(StringComparer.OrdinalIgnoreCase);
 
-    public ScriptLoadContext(string Name) : base(Name, isCollectible: true)
+    // Reads references into memory, leaving their files free to be rebuilt while this context holds them.
+    private readonly bool bReferencesFromMemory;
+
+    public ScriptLoadContext(string Name, bool bReferencesFromMemory = false) : base(Name, isCollectible: true)
     {
+        this.bReferencesFromMemory = bReferencesFromMemory;
     }
 
     /// Loads one unit's PE image into this context and registers it under UnitName so siblings resolve here; image is copied out of the caller's buffer.
@@ -81,7 +85,7 @@ internal sealed class ScriptLoadContext : AssemblyLoadContext
         }
         if (ReferencePaths.TryGetValue(Simple, out string? ReferencePath))
         {
-            return LoadFromAssemblyPath(ReferencePath);
+            return bReferencesFromMemory ? LoadFromStream(new MemoryStream(File.ReadAllBytes(ReferencePath))) : LoadFromAssemblyPath(ReferencePath);
         }
         return null;
     }

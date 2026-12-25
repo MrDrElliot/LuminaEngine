@@ -362,6 +362,12 @@ public sealed class PropertyAttribute : Attribute
 
     public string? Change { get; set; }
 
+    // A method taking the proposed value and returning why the editor must refuse it, or null when it may stand.
+    public string? EditValidate { get; set; }
+
+    // The CPropertyCustomization class that draws the property in the details panel, whose Value has the property's type.
+    public Type? Customization { get; set; }
+
     public bool HasClampMin => !float.IsNaN(ClampMin);
     public bool HasClampMax => !float.IsNaN(ClampMax);
 

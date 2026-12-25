@@ -37,6 +37,65 @@ namespace Lumina::ImGuiX
         GUIScale = Scale > 0.0f ? Scale : 1.0f;
     }
 
+    static void EndInnermostWindow(const ImGuiContext& Context)
+    {
+        if (Context.CurrentTable != nullptr && Context.CurrentTable->InnerWindow == Context.CurrentWindow)
+        {
+            ImGui::EndTable();
+        }
+        else if (Context.CurrentWindow->Flags & ImGuiWindowFlags_ChildWindow)
+        {
+            ImGui::EndChild();
+        }
+        else
+        {
+            ImGui::End();
+        }
+    }
+
+    void DrawGuarded(TFunctionRef<void()> Draw)
+    {
+        ImGuiContext& Context = *ImGui::GetCurrentContext();
+        const bool bAssertOnRecovery = Context.IO.ConfigErrorRecoveryEnableAssert;
+        Context.IO.ConfigErrorRecoveryEnableAssert = false;
+
+        ImGuiErrorRecoveryState Recovery;
+        ImGui::ErrorRecoveryStoreState(&Recovery);
+        const int HostTables = Context.TablesTempDataStacked;
+        const int HostTabBars = Context.CurrentTabBarStack.Size;
+        const int HostMultiSelects = Context.MultiSelectTempDataStacked;
+
+        Draw();
+
+        while (Context.CurrentWindowStack.Size > Recovery.SizeOfWindowStack)
+        {
+            EndInnermostWindow(Context);
+        }
+        while (Context.TablesTempDataStacked > HostTables && Context.CurrentTable != nullptr)
+        {
+            ImGui::EndTable();
+        }
+        while (Context.CurrentTabBarStack.Size > HostTabBars && Context.CurrentTabBar != nullptr)
+        {
+            ImGui::EndTabBar();
+        }
+        while (Context.MultiSelectTempDataStacked > HostMultiSelects && Context.CurrentMultiSelect != nullptr)
+        {
+            ImGui::EndMultiSelect();
+        }
+
+        // Hidden because the recovery would close what the caller itself still has open in this window.
+        ImGuiTable* const HostTable = std::exchange(Context.CurrentTable, nullptr);
+        ImGuiTabBar* const HostTabBar = std::exchange(Context.CurrentTabBar, nullptr);
+        ImGuiMultiSelectTempData* const HostMultiSelect = std::exchange(Context.CurrentMultiSelect, nullptr);
+        ImGui::ErrorRecoveryTryToRecoverState(&Recovery);
+        Context.CurrentTable = HostTable;
+        Context.CurrentTabBar = HostTabBar;
+        Context.CurrentMultiSelect = HostMultiSelect;
+
+        Context.IO.ConfigErrorRecoveryEnableAssert = bAssertOnRecovery;
+    }
+
     namespace Detail
     {
         static void DisplayStateCallback(const ImDrawList*, const ImDrawCmd*)

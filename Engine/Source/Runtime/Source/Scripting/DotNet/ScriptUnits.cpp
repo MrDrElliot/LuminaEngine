@@ -136,7 +136,7 @@ namespace Lumina::DotNet
             ? FString()
             : Unit.IntermediateDir + "/Packages";
 
-        if (!ResolveScriptReferences(Unit.Name, RestoreDir, Unit.Declared, Unit.References))
+        if (!ResolveScriptReferences(Unit.Name, RestoreDir, Unit.Declared, Unit.References, Unit.Analyzers))
         {
             LOG_ERROR("C#: unit '{}' will compile without its declared references.", Unit.Name);
         }
@@ -198,6 +198,7 @@ namespace Lumina::DotNet
         Editor.Deps.Add(Unit.Name);
         Editor.Deps.Append(EditorOnlyDeps);
         Editor.References      = Unit.References;
+        Editor.Analyzers       = Unit.Analyzers;
         Editor.Declared        = Unit.Declared;
         Editor.bEditorOnly     = true;
         AddToolingReferences(Editor);
@@ -444,7 +445,7 @@ namespace Lumina::DotNet
         Xml += "  </ItemGroup>\n";
 
         // Named as packages rather than as their restored DLLs, so the IDE restores them the usual way.
-        if (!Unit.Declared.Packages.IsEmpty() || !Unit.Declared.Assemblies.IsEmpty())
+        if (!Unit.Declared.IsEmpty())
         {
             Xml += "  <ItemGroup>\n";
             for (const FScriptPackageRef& Package : Unit.Declared.Packages)
@@ -458,6 +459,10 @@ namespace Lumina::DotNet
                 Xml += "    <Reference Include=\"" + Stem + "\">\n";
                 Xml += "      <HintPath>" + NativePath(Assembly) + "</HintPath>\n";
                 Xml += "    </Reference>\n";
+            }
+            for (const FString& Analyzer : Unit.Declared.Analyzers)
+            {
+                Xml += "    <Analyzer Include=\"" + NativePath(Analyzer) + "\" />\n";
             }
             Xml += "  </ItemGroup>\n";
         }

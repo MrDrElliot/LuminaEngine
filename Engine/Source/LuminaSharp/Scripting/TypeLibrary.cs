@@ -701,6 +701,8 @@ internal sealed class TypeLibrary
         AddIfSet(nameof(PropertyAttribute.Bundle), Meta?.Bundle);
         AddIfSet(nameof(PropertyAttribute.Group), Meta?.Group);
         AddIfSet(nameof(PropertyAttribute.Implements), Meta?.Implements?.FullName);
+        AddIfSet(nameof(PropertyAttribute.EditValidate), Meta?.EditValidate);
+        AddIfSet(nameof(PropertyAttribute.Customization), Meta?.Customization is { } Customization ? NativeTypeName.Of(Customization) : null);
         if (Meta != null && Meta.Component != EComponentBind.None)
         {
             Result.Add(new(nameof(PropertyAttribute.Component), Meta.Component.ToString()));
@@ -770,13 +772,13 @@ internal sealed class TypeDescription
     private const uint NetUnreliableFlag = 1u << 10;
     private const uint NetAnyCallerFlag = 1u << 11;
 
-    // A [Function], an [Rpc] method, or a method a Sync or Bind field names, each of which native calls through a reflected frame.
-    private static bool IsReflectedMethod(MethodInfo Method, HashSet<string> NamedBySync)
+    // A [Function], an [Rpc] method, or a method a [Property] names, each of which native calls through a reflected frame.
+    private static bool IsReflectedMethod(MethodInfo Method, HashSet<string> NamedByProperty)
     {
         return Method.GetCustomAttribute<FunctionAttribute>() != null
             || Method.GetCustomAttribute<Rpc.RpcAttribute>() != null
             || IsUIBound(Method)
-            || NamedBySync.Contains(Method.Name);
+            || NamedByProperty.Contains(Method.Name);
     }
 
     // A [Function(Bind)] method, or the getter of a get-only [Property(Bind)] property, which a UI document reads as a computed value.
@@ -796,25 +798,24 @@ internal sealed class TypeDescription
             && !TypeLibrary.IsNativeOwnedViewType(Property.PropertyType);
     }
 
-    private static HashSet<string> MethodsNamedBySync(Type Type)
+    private static HashSet<string> MethodsNamedByProperties(Type Type)
     {
         var Result = new HashSet<string>(StringComparer.Ordinal);
         const BindingFlags Flags = BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic;
         foreach (MemberInfo Member in Type.GetFields(Flags).Cast<MemberInfo>().Concat(Type.GetProperties(Flags)))
         {
-            PropertyAttribute? Property = Member.GetCustomAttribute<PropertyAttribute>();
-            if (Property == null || (!Property.Has(ESpecifier.Sync) && !Property.Has(ESpecifier.Bind)))
+            if (Member.GetCustomAttribute<PropertyAttribute>() is not { } Property)
             {
                 continue;
             }
-            if (Property.Has(ESpecifier.Sync) && Property.Validate != null)
+            bool bSync = Property.Has(ESpecifier.Sync);
+            string?[] Named =
             {
-                Result.Add(Property.Validate);
-            }
-            if (Property.Change != null)
-            {
-                Result.Add(Property.Change);
-            }
+                Property.EditValidate,
+                bSync ? Property.Validate : null,
+                bSync || Property.Has(ESpecifier.Bind) ? Property.Change : null,
+            };
+            Result.UnionWith(Named.OfType<string>());
         }
         return Result;
     }
@@ -872,12 +873,12 @@ internal sealed class TypeDescription
     private static IReadOnlyList<ScriptFunction> ComputeFunctions(Type Type, TypeLibrary Library)
     {
         List<ScriptFunction>? Found = null;
-        HashSet<string> NamedBySync = MethodsNamedBySync(Type);
-        HashSet<string>? Overloaded = OverloadedFunctionNames(Type, NamedBySync);
+        HashSet<string> NamedByProperty = MethodsNamedByProperties(Type);
+        HashSet<string>? Overloaded = OverloadedFunctionNames(Type, NamedByProperty);
 
         foreach (MethodInfo Method in Type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
         {
-            if (!IsReflectedMethod(Method, NamedBySync))
+            if (!IsReflectedMethod(Method, NamedByProperty))
             {
                 continue;
             }
@@ -951,13 +952,13 @@ internal sealed class TypeDescription
     }
 
     // Both sides key a reflected function by name, so an overload has nothing to tell it apart from its twin.
-    private static HashSet<string>? OverloadedFunctionNames(Type Type, HashSet<string> NamedBySync)
+    private static HashSet<string>? OverloadedFunctionNames(Type Type, HashSet<string> NamedByProperty)
     {
         Dictionary<string, int> Declared = new(StringComparer.Ordinal);
 
         foreach (MethodInfo Method in Type.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
         {
-            if (!IsReflectedMethod(Method, NamedBySync))
+            if (!IsReflectedMethod(Method, NamedByProperty))
             {
                 continue;
             }

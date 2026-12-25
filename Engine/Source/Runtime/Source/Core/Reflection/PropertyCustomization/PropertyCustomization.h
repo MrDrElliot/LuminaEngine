@@ -63,6 +63,10 @@ namespace Lumina
             }
         }
 
+        // The same for a value whose type only Property knows. Out and In are constructed values of that type.
+        void ReadValue(void* Out) const;
+        void WriteValue(const void* In) const;
+
         /** False if no default container plumbed (e.g. struct edited without a CDO). */
         bool DiffersFromDefault() const;
 
@@ -154,6 +158,8 @@ namespace Lumina
         // Value editors stop at a set width so they stay beside their label, and a wide one such as a curve takes the whole row instead.
         virtual bool FillsRow() const { return false; }
 
+        // Set by the panel. One whose own widgets write while it draws calls this before the first write, so undo keeps the old value.
+        TFunction<void()> OpenEdit;
     };
     
     class RUNTIME_API FPropertyCustomizationRegistry
@@ -167,11 +173,16 @@ namespace Lumina
 
         bool IsTypeRegistered(const FName& Name);
         
-        TSharedPtr<IPropertyTypeCustomization> GetPropertyCustomizationForType(const FName& Type);
-    
+        #if USING(WITH_DEV_UI)
+        // What draws Property in place of its default editor, or null. The class it names comes first, then one covering its type.
+        TSharedPtr<IPropertyTypeCustomization> FindForProperty(const FProperty& Property) const;
+
+        // The same for every value of a struct or enum, which is also how a whole struct or component is drawn.
+        TSharedPtr<IPropertyTypeCustomization> FindForType(const CField& Type) const;
+        #endif
 
     private:
-        
+
         THashMap<FName, PropertyCustomizationRegisterFn> RegisteredProperties;
     };
 }

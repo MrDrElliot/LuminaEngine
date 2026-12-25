@@ -127,3 +127,25 @@ TEST_F(FScriptToolingTest, AUnitsCompilationCarriesUnsavedTextAndOnlyAnEditorUni
     ASSERT_NE(Probe, nullptr);
     EXPECT_EQ(Probe(), 0);
 }
+
+// A game's own generator writes fields the engine must still store natively, and its analyzer can refuse a script.
+TEST_F(FScriptToolingTest, AUnitsOwnGeneratorsAndAnalyzersRunInTheCompileAndTheCodeEditor)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_UnitAnalyzers");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}
+
+TEST_F(FScriptToolingTest, ScriptsDeclareValidatorsAndCustomizationsAndAMistypedOneFailsTheCompile)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_CompileEditorExtensions");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}
+
+TEST_F(FScriptToolingTest, AScriptPropertyNamesItsValidatorAndAnUnusableOneFailsTheCompile)
+{
+    auto* Probe = (int32(*)())DotNet::ResolveManagedExport("Test_CompileEditValidate");
+    ASSERT_NE(Probe, nullptr);
+    EXPECT_EQ(Probe(), 0);
+}

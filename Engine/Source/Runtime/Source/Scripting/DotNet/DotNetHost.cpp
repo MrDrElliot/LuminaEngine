@@ -145,12 +145,14 @@ namespace Lumina::DotNet
             int32              DllPathLen;
             const char*        References;    // ';'-joined absolute paths to third-party assemblies
             int32              ReferencesLen;
+            const char*        Analyzers;     // ';'-joined absolute paths to generator and analyzer assemblies
+            int32              AnalyzersLen;
         };
 
         LE_REGISTER_LAYOUT_FIELDS("DotNet.ExporterTable", FExporterTable, Log, LogThreshold, ScriptScopesActive);
         LE_REGISTER_LAYOUT_FIELDS("DotNet.BootstrapArgs", FBootstrapArgs, AbiVersion, Exports, NativeModule);
         LE_REGISTER_LAYOUT_FIELDS("DotNet.SourceFile", FSourceFile, Path, PathLength, Text, TextLength);
-        LE_REGISTER_LAYOUT_FIELDS("DotNet.SourceAssembly", FSourceAssembly, Name, NameLength, Deps, DepsLength, Sources, SourceCount, DllPath, DllPathLength, References, ReferencesLength);
+        LE_REGISTER_LAYOUT_FIELDS("DotNet.SourceAssembly", FSourceAssembly, Name, NameLength, Deps, DepsLength, Sources, SourceCount, DllPath, DllPathLength, References, ReferencesLength, Analyzers, AnalyzersLength);
 
         typedef int32 (CORECLR_DELEGATE_CALLTYPE* BootstrapFn)(const FBootstrapArgs*);
         // Native resolves this one entry by name, then uses it to look up every other managed entry.
@@ -531,6 +533,7 @@ namespace Lumina::DotNet
         TVector<FGatheredSource> Sources;
         FString                  DllPath;  // emit target, or load source
         FString                  References; // ';'-joined third-party assembly paths
+        FString                  Analyzers;  // ';'-joined generator and analyzer paths
 
         bool operator==(const FSourceBucket&) const = default;
     };
@@ -561,6 +564,17 @@ namespace Lumina::DotNet
         Ready     = 2,
         Failed    = 3,
     };
+
+    FString JoinList(const TVector<FString>& Entries)
+    {
+        FString Joined;
+        for (const FString& Entry : Entries)
+        {
+            Joined += Joined.IsEmpty() ? "" : ";";
+            Joined += Entry;
+        }
+        return Joined;
+    }
 
     void GatherScriptLoad(const TVector<FScriptUnit>& UnitList, bool bEditorFollowups, FScriptLoadRequest& Out)
     {
@@ -597,23 +611,9 @@ namespace Lumina::DotNet
                 continue;
             }
 
-            for (int32 Index = 0; Index < Unit.Deps.Num(); ++Index)
-            {
-                if (Index != 0)
-                {
-                    Bucket.Deps += ";";
-                }
-                Bucket.Deps += Unit.Deps[Index];
-            }
-
-            for (int32 Index = 0; Index < Unit.References.Num(); ++Index)
-            {
-                if (Index != 0)
-                {
-                    Bucket.References += ";";
-                }
-                Bucket.References += Unit.References[Index];
-            }
+            Bucket.Deps       = JoinList(Unit.Deps);
+            Bucket.References = JoinList(Unit.References);
+            Bucket.Analyzers  = JoinList(Unit.Analyzers);
 
             Out.Buckets.Add(Move(Bucket));
         }
@@ -659,6 +659,8 @@ namespace Lumina::DotNet
             Unit.DllPathLen  = (int32)Bucket.DllPath.Len();
             Unit.References    = *Bucket.References;
             Unit.ReferencesLen = (int32)Bucket.References.Len();
+            Unit.Analyzers     = *Bucket.Analyzers;
+            Unit.AnalyzersLen  = (int32)Bucket.Analyzers.Len();
             Units.Add(Unit);
         }
 
@@ -1006,14 +1008,14 @@ namespace Lumina::DotNet
         LoadScriptUnitsCore(Units, /*bEditorFollowups*/false);
     }
 
-    void GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out)
+    bool GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out)
     {
         DEBUG_ASSERT(Threading::IsMainThread(),
             "Gathered scripts for packaging off the main thread. The reload swaps the scripts every live world runs, so gather before the packaging worker starts.");
         Out.Reset();
         if (!bInitialized)
         {
-            return;
+            return true;
         }
 
         // A build still running was compiled without the optimization forced below, so the reload must not take it.
@@ -1025,6 +1027,7 @@ namespace Lumina::DotNet
             GManaged.SetScriptCompileOptimization(1);
         }
         ReloadScripts();
+        const bool bCompiled = GetLastScriptReloadResult() == 0;
 
         bool bProjectHasScripts = false;
         for (const FScriptUnit& Unit : BuildScriptUnits())
@@ -1037,10 +1040,14 @@ namespace Lumina::DotNet
             bProjectHasScripts |= Unit.Name != kEngineScriptUnitName && HasAuthoredScripts(Unit);
 
             FPackagedScriptUnit Packaged;
-            Packaged.Name          = Unit.Name;
-            Packaged.DllSourcePath = Unit.AssemblyPath;
-            Packaged.Deps          = Unit.Deps;
-            Packaged.References    = Unit.References;
+            Packaged.Name       = Unit.Name;
+            Packaged.Deps       = Unit.Deps;
+            Packaged.References = Unit.References;
+            Filesystem::ReadFile(Packaged.Assembly, Unit.AssemblyPath);
+            if (const FString SymbolsPath = FString(VFS::RemoveExtension(Unit.AssemblyPath)) + ".pdb"; Filesystem::Exists(SymbolsPath))
+            {
+                Filesystem::ReadFile(Packaged.Symbols, SymbolsPath);
+            }
             Out.Add(Move(Packaged));
         }
         if (!bProjectHasScripts)
@@ -1054,6 +1061,7 @@ namespace Lumina::DotNet
             GManaged.SetScriptCompileOptimization(0);
             ReloadScripts();
         }
+        return bCompiled;
     }
 
     int32 GetScriptGeneration()

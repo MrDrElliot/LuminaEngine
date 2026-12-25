@@ -441,6 +441,20 @@ namespace Lumina::PropertyTableInternal
         return (Offset >= 0 && Offset < (int64)OuterType->GetSize()) ? Offset : -1;
     }
 
+    void OpenPropertyEdit(const FPropertyChangedEventCallbacks& Callbacks, const FPropertyChangedEvent& Event)
+    {
+        if (Callbacks.StartChangeCallback)
+        {
+            Callbacks.StartChangeCallback(Event);
+        }
+
+        FStructOps* Ops = Callbacks.Type != nullptr && Callbacks.Instance != nullptr ? Callbacks.Type->GetStructOps() : nullptr;
+        if (Ops != nullptr && Ops->HasPreEdit())
+        {
+            Ops->PreEdit(Callbacks.Instance, Event);
+        }
+    }
+
     // A lone Updated or Finished, from a widget with no drag, is a whole edit that opens and closes its own transaction.
     template<typename TApply>
     void DispatchPropertyChange(EPropertyChangeOp Op, bool& bSessionActive, const FPropertyChangedEventCallbacks& Callbacks, FProperty* Property, const void* ValuePtr, TApply&& Apply)
@@ -456,20 +470,15 @@ namespace Lumina::PropertyTableInternal
         const FPropertyChangedEvent Event{ Callbacks.Type, Property, Property != nullptr ? Property->Name : FName(),
             bCommit, ValueOffsetInOuter(ValuePtr, Callbacks.Instance, Callbacks.Type) };
 
-        if (bStart && Callbacks.StartChangeCallback)
+        if (bStart)
         {
-            Callbacks.StartChangeCallback(Event);
+            OpenPropertyEdit(Callbacks, Event);
         }
         bSessionActive = Op == EPropertyChangeOp::Started || (bSessionActive && Op != EPropertyChangeOp::Finished);
 
-        FStructOps* Ops = Callbacks.Type != nullptr && Callbacks.Instance != nullptr ? Callbacks.Type->GetStructOps() : nullptr;
-        if (bStart && Ops != nullptr && Ops->HasPreEdit())
-        {
-            Ops->PreEdit(Callbacks.Instance, Event);
-        }
-
         Apply();
 
+        FStructOps* Ops = Callbacks.Type != nullptr && Callbacks.Instance != nullptr ? Callbacks.Type->GetStructOps() : nullptr;
         if (bCommit && Ops != nullptr && Ops->HasPostEdit())
         {
             Ops->PostEdit(Callbacks.Instance, Event);
@@ -528,9 +537,21 @@ namespace Lumina::PropertyTableInternal
         }
     }
 
+    FPropertyCustomizationRegistry& GetCustomizationRegistry()
+    {
+        return *Global::GEngine->GetDevelopmentToolsUI()->GetPropertyCustomizationRegistry();
+    }
+
     TUniquePtr<FPropertyRow> CreatePropertyRow(const TSharedPtr<FPropertyHandle>& InPropHandle, FPropertyRow* InParentRow, const FPropertyChangedEventCallbacks& InCallbacks)
     {
-        switch (InPropHandle->Property->GetType())
+        // A container drawn as one value has no element rows, and a struct row draws its own customization.
+        const EPropertyTypeFlags Type = InPropHandle->Property->GetType();
+        if (Type != EPropertyTypeFlags::Struct && GetCustomizationRegistry().FindForProperty(*InPropHandle->Property) != nullptr)
+        {
+            return MakeUnique<FLeafPropertyRow>(InPropHandle, InParentRow, InCallbacks);
+        }
+
+        switch (Type)
         {
         case EPropertyTypeFlags::Vector:
             return MakeUnique<FArrayPropertyRow>(InPropHandle, InParentRow, InCallbacks);
@@ -934,42 +955,6 @@ namespace Lumina::PropertyTableInternal
         const bool bResult = CollapsingHeaderEllipsis(Label, Flags, bOutClipped, StableId);
         ImGui::PopStyleColor(3);
         return bResult;
-    }
-
-    // Shared by the leaf row and the map-entry editors, returning null for struct and array types.
-    TSharedPtr<IPropertyTypeCustomization> MakeLeafPropertyCustomization(FProperty* Prop)
-    {
-        switch (Prop->GetType())
-        {
-        case EPropertyTypeFlags::Int8:   return FNumericPropertyCustomization<int8,   ImGuiDataType_S8>::MakeInstance();
-        case EPropertyTypeFlags::Int16:  return FNumericPropertyCustomization<int16,  ImGuiDataType_S16>::MakeInstance();
-        case EPropertyTypeFlags::Int32:  return FNumericPropertyCustomization<int32,  ImGuiDataType_S32>::MakeInstance();
-        case EPropertyTypeFlags::Int64:  return FNumericPropertyCustomization<int64,  ImGuiDataType_S64>::MakeInstance();
-        case EPropertyTypeFlags::UInt8:  return FNumericPropertyCustomization<uint8,  ImGuiDataType_U8>::MakeInstance();
-        case EPropertyTypeFlags::UInt16: return FNumericPropertyCustomization<uint16, ImGuiDataType_U16>::MakeInstance();
-        case EPropertyTypeFlags::UInt32: return FNumericPropertyCustomization<uint32, ImGuiDataType_U32>::MakeInstance();
-        case EPropertyTypeFlags::Entity: return FEntityPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::UInt64: return FNumericPropertyCustomization<uint64, ImGuiDataType_U64>::MakeInstance();
-        case EPropertyTypeFlags::Float:  return FNumericPropertyCustomization<float,  ImGuiDataType_Float>::MakeInstance();
-        case EPropertyTypeFlags::Double: return FNumericPropertyCustomization<double, ImGuiDataType_Double>::MakeInstance();
-        case EPropertyTypeFlags::Bool:   return FBoolPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::Object: return FCObjectPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::SoftObject: return FSoftObjectPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::Class:  return FClassPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::SubStruct: return FSubStructPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::Name:   return FNamePropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::String: return FStringPropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::Enum:
-        {
-            // An enum can register its own drawing by name, the way a struct does.
-            FPropertyCustomizationRegistry* Registry = Global::GEngine->GetDevelopmentToolsUI()->GetPropertyCustomizationRegistry();
-            TSharedPtr<IPropertyTypeCustomization> Registered = Registry->GetPropertyCustomizationForType(static_cast<FEnumProperty*>(Prop)->GetEnum()->GetName());
-            return Registered ? Registered : FEnumPropertyCustomization::MakeInstance();
-        }
-        case EPropertyTypeFlags::Delegate: return FDelegatePropertyCustomization::MakeInstance();
-        case EPropertyTypeFlags::ComponentRef: return FComponentRefPropertyCustomization::MakeInstance();
-        default: return nullptr;
-        }
     }
 
     // Disabled rather than hidden when it cannot act, so every element row keeps the same columns.
@@ -1963,7 +1948,7 @@ namespace Lumina::PropertyTableInternal
     FLeafPropertyRow::FLeafPropertyRow(const TSharedPtr<FPropertyHandle>& InPropHandle, FPropertyRow* InParentRow, const FPropertyChangedEventCallbacks& InCallbacks)
         : FPropertyRow(InPropHandle, InParentRow, InCallbacks)
     {
-        Customization = MakeLeafPropertyCustomization(PropertyHandle->Property);
+        Customization = MakeInlinePropertyCustomization(PropertyHandle->Property);
     }
 
     void FLeafPropertyRow::Update()
@@ -2540,7 +2525,7 @@ namespace Lumina::PropertyTableInternal
         , EntryIndex(InIndex)
     {
         KeyHandle = MakeShared<FPropertyHandle>(Map, MapContainer, MapRow->GetPropertyHandle()->GetDefaultValuePtr(), KeyProperty, InIndex, true);
-        KeyCustomization = MakeLeafPropertyCustomization(KeyProperty);
+        KeyCustomization = MakeInlinePropertyCustomization(KeyProperty);
 
         // A value with member rows (a struct, array or map) has nothing to draw inline, so it nests below the key.
         TUniquePtr<FPropertyRow> Row = CreatePropertyRow(PropertyHandle, this, Callbacks);
@@ -2671,9 +2656,8 @@ namespace Lumina::PropertyTableInternal
         : FPropertyRow(InPropHandle, InParentRow, InCallbacks)
         , StructProperty(static_cast<FStructProperty*>(InPropHandle->Property))
     {
-        FPropertyCustomizationRegistry* Registry = Global::GEngine->GetDevelopmentToolsUI()->GetPropertyCustomizationRegistry();
-        Customization = Registry->GetPropertyCustomizationForType(StructProperty->GetStruct()->GetName());
-        
+        Customization = GetCustomizationRegistry().FindForProperty(*StructProperty);
+
         if (StructProperty->HasEditorFlag(EPropertyEditorFlags::DefaultCollapsed))
         {
             bExpanded = false;
@@ -3343,8 +3327,15 @@ namespace Lumina
             return;
         }
 
-        FPropertyCustomizationRegistry* Registry = Global::GEngine->GetDevelopmentToolsUI()->GetPropertyCustomizationRegistry();
-        Customization = Struct != nullptr ? Registry->GetPropertyCustomizationForType(Struct->GetName()) : nullptr;
+        Customization = Struct != nullptr ? PropertyTableInternal::GetCustomizationRegistry().FindForType(*Struct) : nullptr;
+        if (Customization != nullptr)
+        {
+            Customization->OpenEdit = [this]
+            {
+                PropertyTableInternal::OpenPropertyEdit(Callbacks, FPropertyChangedEvent{ Callbacks.Type, nullptr, FName(), false, -1 });
+                bCustomizationEditActive = true;
+            };
+        }
         if (Customization == nullptr)
         {
             RebuildTree();
@@ -3438,12 +3429,36 @@ namespace Lumina
 
     TSharedPtr<IPropertyTypeCustomization> MakeInlinePropertyCustomization(FProperty* Prop)
     {
-        if (Prop->GetType() == EPropertyTypeFlags::Struct)
+        if (TSharedPtr<IPropertyTypeCustomization> Custom = PropertyTableInternal::GetCustomizationRegistry().FindForProperty(*Prop))
         {
-            FPropertyCustomizationRegistry* Registry = Global::GEngine->GetDevelopmentToolsUI()->GetPropertyCustomizationRegistry();
-            return Registry->GetPropertyCustomizationForType(static_cast<FStructProperty*>(Prop)->GetStruct()->GetName());
+            return Custom;
         }
-        return PropertyTableInternal::MakeLeafPropertyCustomization(Prop);
+
+        switch (Prop->GetType())
+        {
+        case EPropertyTypeFlags::Int8:   return FNumericPropertyCustomization<int8,   ImGuiDataType_S8>::MakeInstance();
+        case EPropertyTypeFlags::Int16:  return FNumericPropertyCustomization<int16,  ImGuiDataType_S16>::MakeInstance();
+        case EPropertyTypeFlags::Int32:  return FNumericPropertyCustomization<int32,  ImGuiDataType_S32>::MakeInstance();
+        case EPropertyTypeFlags::Int64:  return FNumericPropertyCustomization<int64,  ImGuiDataType_S64>::MakeInstance();
+        case EPropertyTypeFlags::UInt8:  return FNumericPropertyCustomization<uint8,  ImGuiDataType_U8>::MakeInstance();
+        case EPropertyTypeFlags::UInt16: return FNumericPropertyCustomization<uint16, ImGuiDataType_U16>::MakeInstance();
+        case EPropertyTypeFlags::UInt32: return FNumericPropertyCustomization<uint32, ImGuiDataType_U32>::MakeInstance();
+        case EPropertyTypeFlags::Entity: return FEntityPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::UInt64: return FNumericPropertyCustomization<uint64, ImGuiDataType_U64>::MakeInstance();
+        case EPropertyTypeFlags::Float:  return FNumericPropertyCustomization<float,  ImGuiDataType_Float>::MakeInstance();
+        case EPropertyTypeFlags::Double: return FNumericPropertyCustomization<double, ImGuiDataType_Double>::MakeInstance();
+        case EPropertyTypeFlags::Bool:   return FBoolPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::Object: return FCObjectPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::SoftObject: return FSoftObjectPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::Class:  return FClassPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::SubStruct: return FSubStructPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::Name:   return FNamePropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::String: return FStringPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::Enum:   return FEnumPropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::Delegate: return FDelegatePropertyCustomization::MakeInstance();
+        case EPropertyTypeFlags::ComponentRef: return FComponentRefPropertyCustomization::MakeInstance();
+        default: return nullptr;
+        }
     }
 
     bool DrawInstancedStructEditor(const char* StrId, FInstancedStruct& Value, CStruct* BaseStruct, FPropertyTable& Table)

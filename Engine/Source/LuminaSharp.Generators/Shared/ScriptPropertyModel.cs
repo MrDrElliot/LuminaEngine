@@ -559,6 +559,7 @@ internal readonly struct FScriptPropertyClassification
 internal static class ScriptPropertyTypeNames
 {
     public const string NativeObject = "LuminaSharp.NativeObject";
+    public const string PropertyCustomization = "Lumina.CPropertyCustomization";
     public const string NativeStruct = "LuminaSharp.INativeStruct";
     public const string NativeStructRoot = "LuminaSharp.INativeStruct<TSelf>";
     public const string Extends = "LuminaSharp.IExtends<TBase>";

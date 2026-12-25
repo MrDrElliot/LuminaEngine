@@ -155,7 +155,7 @@ internal static class ScriptCompiler
 
     /// Compiles all sources into a PE plus its PDB, or null on error (diagnostics logged). ExtraReferences are the dependency units' emitted images.
     public static FScriptImage? Compile(string AssemblyName, IReadOnlyList<(string Path, string Text)> Sources,
-        IReadOnlyList<MetadataReference>? ExtraReferences = null)
+        IReadOnlyList<MetadataReference>? ExtraReferences = null, ScriptAnalyzers? Analyzers = null)
     {
         // Roslyn refuses to emit debug info for source text with no encoding, because it cannot checksum it (CS8055).
         SyntaxTree[] Trees = Sources
@@ -164,6 +164,7 @@ internal static class ScriptCompiler
             .ToArray();
 
         MetadataReference[] AllReferences = ReferencesWith(ExtraReferences, false);
+        bool bHadError = Analyzers != null && RunUnitAnalyzers(AssemblyName, Analyzers, AllReferences, ref Trees);
 
         // Each stored field becomes its native-backed property here, the only compilation ever loaded, the probe compilation just giving the rewriter a semantic model.
         var RewriteErrors = new List<string>();
@@ -182,48 +183,60 @@ internal static class ScriptCompiler
 
         var Compilation = CSharpCompilation.Create(AssemblyName, Trees, AllReferences, CompilationOptions(bOptimize));
 
-        Compilation Compiled = Compilation;
-        bool bHadError = false;
-        ImmutableArray<ISourceGenerator> Generators = SourceGenerators;
-        if (Generators.Length > 0)
-        {
-            GeneratorDriver Driver = CSharpGeneratorDriver.Create(Generators);
-            Driver = Driver.RunGeneratorsAndUpdateCompilation(Compilation, out Compilation Updated, out ImmutableArray<Diagnostic> GeneratorDiagnostics);
-            Compiled = Updated;
-            foreach (Diagnostic Diagnostic in GeneratorDiagnostics)
-            {
-                if (Diagnostic.Severity == DiagnosticSeverity.Error)
-                {
-                    bHadError = true;
-                    Native.Log(ELogLevel.Error, "C# generator: " + Diagnostic);
-                }
-            }
-        }
+        CSharpGeneratorDriver.Create(SourceGenerators)
+            .RunGeneratorsAndUpdateCompilation(Compilation, out Compilation Compiled, out ImmutableArray<Diagnostic> GeneratorDiagnostics);
+        bHadError |= Report("generator", GeneratorDiagnostics);
 
         using var PeStream = new MemoryStream();
         using var PdbStream = new MemoryStream();
         EmitResult Result = Compiled.Emit(PeStream, PdbStream,
             options: new EmitOptions(debugInformationFormat: DebugInformationFormat.PortablePdb));
-
-        foreach (Diagnostic Diagnostic in Result.Diagnostics)
-        {
-            if (Diagnostic.Severity == DiagnosticSeverity.Error)
-            {
-                bHadError = true;
-                Native.Log(ELogLevel.Error, "C# compile: " + Diagnostic);
-                ExplainShadowedGameNamespace(Diagnostic);
-            }
-            else if (Diagnostic.Severity == DiagnosticSeverity.Warning && !IsAssignedByEngine(Diagnostic))
-            {
-                Native.Log(ELogLevel.Warn, "C# compile: " + Diagnostic);
-            }
-        }
+        bHadError |= Report("compile", Result.Diagnostics);
 
         if (Result.Success && !bHadError)
         {
             return new FScriptImage(PeStream.ToArray(), PdbStream.ToArray());
         }
         return null;
+    }
+
+    // Runs a unit's own generators and analyzers over its scripts as written, since the rewrite after this turns their fields into properties.
+    private static bool RunUnitAnalyzers(string AssemblyName, ScriptAnalyzers Analyzers, MetadataReference[] AllReferences, ref SyntaxTree[] Trees)
+    {
+        var Written = CSharpCompilation.Create(AssemblyName, Trees, AllReferences, CompilationOptions(bOptimize));
+        CSharpGeneratorDriver.Create(Analyzers.Generators, parseOptions: ParseOptions)
+            .RunGeneratorsAndUpdateCompilation(Written, out Compilation Generated, out ImmutableArray<Diagnostic> GeneratorDiagnostics);
+        bool bHadError = Report("generator", GeneratorDiagnostics);
+
+        // What a generator wrote joins the scripts, so it can declare a [Property] like any of them.
+        Trees = Generated.SyntaxTrees.ToArray();
+
+        if (Analyzers.bHasAnalyzers)
+        {
+            CSharpGeneratorDriver.Create(SourceGenerators).RunGeneratorsAndUpdateCompilation(Generated, out Compilation Whole, out _);
+            bHadError |= Report("analyzer", Analyzers.Diagnose(Whole));
+        }
+        return bHadError;
+    }
+
+    // Logs a stage's errors and warnings, true when any is an error.
+    private static bool Report(string Stage, IEnumerable<Diagnostic> Diagnostics)
+    {
+        bool bHadError = false;
+        foreach (Diagnostic Diagnostic in Diagnostics)
+        {
+            if (Diagnostic.Severity == DiagnosticSeverity.Error)
+            {
+                bHadError = true;
+                Native.Log(ELogLevel.Error, $"C# {Stage}: {Diagnostic}");
+                ExplainShadowedGameNamespace(Diagnostic);
+            }
+            else if (Diagnostic.Severity == DiagnosticSeverity.Warning && !IsAssignedByEngine(Diagnostic))
+            {
+                Native.Log(ELogLevel.Warn, $"C# {Stage}: {Diagnostic}");
+            }
+        }
+        return bHadError;
     }
 
     // An [Element] field is filled when its UI document loads, so a never-assigned warning is wrong about it.
@@ -256,22 +269,13 @@ internal static class ScriptCompiler
 
     private static ImmutableArray<ISourceGenerator>? CachedGenerators;
 
-    // An explicit list, since ManagedExportGenerator is engine-only and would duplicate a type LuminaSharp exports.
-    private static readonly string[] ScriptGeneratorNames =
-    {
-        "NativeCallGenerator",      // [NativeCall] -> the native binding glue
-        // Emits nothing but reports a [Property] declared as a partial property, which would otherwise surface as a bare CS9248.
-        "ScriptPropertyGenerator",
-        "ScriptFunctionInvokerGenerator",   // [Function] -> the typed frame invoker
-        "ContainerIndexerWriteGenerator",   // rejects a write through a TVector indexer that reads a held copy
-        "ScriptStructGenerator",            // gives a [Reflect] script struct the handle it views native memory through
-        "ComponentStorageGenerator",        // rejects a component held or created as a C# value, since it only exists in storage
-    };
-
     internal static ImmutableArray<ISourceGenerator> SourceGenerators => CachedGenerators ??= LoadGenerators();
 
     internal static string GeneratorPath =>
         Path.Combine(Path.GetDirectoryName(typeof(Host).Assembly.Location) ?? string.Empty, "LuminaSharp.Generators.dll");
+
+    // Declared beside the generators, which this assembly loads rather than references.
+    private const string EngineOnlyAttributeName = "EngineOnlyAttribute";
 
     private static ImmutableArray<ISourceGenerator> LoadGenerators()
     {
@@ -287,43 +291,14 @@ internal static class ScriptCompiler
 
             // Load into LuminaSharp's OWN ALC (not Default) so the generator's Microsoft.CodeAnalysis binds to the same instance, else IIncrementalGenerator has a different type identity.
             AssemblyLoadContext Context = AssemblyLoadContext.GetLoadContext(typeof(Host).Assembly) ?? AssemblyLoadContext.Default;
-            Assembly GeneratorAssembly = Context.LoadFromAssemblyPath(GeneratorPath);
-            Type[] AllTypes;
-            try
-            {
-                AllTypes = GeneratorAssembly.GetTypes();
-            }
-            catch (ReflectionTypeLoadException Exception)
-            {
-                Native.Log(ELogLevel.Error, $"Generator GetTypes failed: {Exception.LoaderExceptions.FirstOrDefault()?.Message}");
-                AllTypes = Exception.Types.Where(T => T != null).ToArray()!;
-            }
-
-            var Found = new List<ISourceGenerator>();
-            var Missing = new List<string>(ScriptGeneratorNames);
-            foreach (Type Type in AllTypes)
-            {
-                if (Array.IndexOf(ScriptGeneratorNames, Type.Name) >= 0
-                    && typeof(IIncrementalGenerator).IsAssignableFrom(Type) && !Type.IsAbstract
-                    && Activator.CreateInstance(Type) is IIncrementalGenerator Generator)
-                {
-                    Found.Add(Generator.AsSourceGenerator());
-                    Missing.Remove(Type.Name);
-                }
-            }
-
-            // A generator that fails to load looks like a missing language feature, so it is named here.
-            if (Missing.Count > 0)
-            {
-                Native.Log(ELogLevel.Error,
-                    $"Script source generator(s) not loaded from '{GeneratorPath}': {string.Join(", ", Missing)}. "
-                    + "Scripts using the features they implement will fail to compile.");
-            }
-            return Found.ToImmutableArray();
+            Type[] Types = Context.LoadFromAssemblyPath(GeneratorPath).GetTypes();
+            Type? EngineOnly = Array.Find(Types, Type => Type.Name == EngineOnlyAttributeName);
+            return ScriptAnalyzers.GeneratorsIn(Types.Where(Type => EngineOnly == null || !Type.IsDefined(EngineOnly, false)));
         }
         catch (Exception Exception)
         {
-            Native.Log(ELogLevel.Error, $"Failed to load script source generators: {Exception.Message}");
+            string Reason = (Exception as ReflectionTypeLoadException)?.LoaderExceptions.FirstOrDefault()?.Message ?? Exception.Message;
+            Native.Log(ELogLevel.Error, $"Failed to load script source generators, so scripts using the features they implement will not compile: {Reason}");
             return ImmutableArray<ISourceGenerator>.Empty;
         }
     }

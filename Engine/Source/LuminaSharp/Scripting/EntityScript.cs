@@ -12,6 +12,16 @@ public partial class CEntityScript
     internal override void OnScriptInstanceCreated(ScriptableRuntime Runtime, System.Runtime.InteropServices.GCHandle Handle)
         => Runtime.EntityScripts.Adopt(this, Handle);
 
+    // A script whose setup threw is disabled instead of ticked half-built.
+    internal override void OnScriptEventFaulted(string Event, System.Exception Error)
+    {
+        if (Event is nameof(OnAttach) or nameof(OnReady))
+        {
+            MarkFaulted();
+            Native.Log(ELogLevel.Warn, $"{GetType().FullName} stopped ticking because its {Event} threw. It still receives OnDetach.");
+        }
+    }
+
     // The native object owns both values and sets them once at attach, so the first real read is kept.
     private FEntity CachedEntity = FEntity.Null;
     private CWorld? CachedWorld;

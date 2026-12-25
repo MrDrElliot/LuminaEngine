@@ -78,13 +78,14 @@ namespace Lumina::DotNet
     struct FPackagedScriptUnit
     {
         FString          Name;           // assembly / unit name
-        FString          DllSourcePath;  // the freshly emitted or authored prebuilt DLL on disk
+        TVector<uint8>   Assembly;       // read at once, since the next reload may write the DLL again
+        TVector<uint8>   Symbols;        // empty for an authored prebuilt that came without any
         TVector<FString> Deps;           // sibling units this one references (drives managed load order)
         TVector<FString> References;     // absolute third-party assemblies to stage beside the unit DLL
     };
 
-    // Recompiles optimized and returns the unit graph the packager stages, restoring a debuggable build after. Empty when the project and its plugins have no scripts beyond generated bindings. Editor only, main thread only.
-    RUNTIME_API void GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out);
+    // Recompiles optimized and returns the unit graph the packager stages, restoring a debuggable build after. Empty when the project and its plugins have no scripts beyond generated bindings, and false when the scripts do not compile. Editor only, main thread only.
+    RUNTIME_API bool GatherScriptUnitsForPackaging(TVector<FPackagedScriptUnit>& Out);
 
     // Disk paths of every .cs the script units compile, listed without reading them.
     RUNTIME_API void GatherScriptSourceFiles(TVector<FString>& OutPaths);

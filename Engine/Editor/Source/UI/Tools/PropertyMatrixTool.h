@@ -14,6 +14,7 @@ namespace Lumina
         LUMINA_EDITOR_TOOL(FPropertyMatrixTool)
 
         FPropertyMatrixTool(IEditorToolContext* Context, TVector<FGuid> InAssets);
+        ~FPropertyMatrixTool() override;
 
         const char* GetTitlebarIcon() const override { return LE_ICON_TABLE_EDIT; }
 
@@ -63,6 +64,7 @@ namespace Lumina
         void DrawColumnsMenu();
 
         void RebuildCells();
+        void DropCells();
         void RefreshSelection();
         void PinDefaultColumns();
         void TogglePinned(FProperty* Property);
@@ -91,5 +93,6 @@ namespace Lumina
         TOptional<FBulkEdit>        Edit;
         ImGuiTextFilter             NameFilter;
         FGuid                       LastClickedAsset;
+        FDelegateHandle             ScriptsWillReloadHandle;
     };
 }

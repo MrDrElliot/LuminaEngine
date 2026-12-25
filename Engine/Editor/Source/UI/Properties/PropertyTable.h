@@ -118,7 +118,7 @@ namespace Lumina
         bool                                                                bCustomizationEditActive = false;
     };
 
-    // The editor for a value that fits one cell, a leaf or a customized struct; null when it needs member rows.
+    // The editor for a value that fits one cell, a leaf or anything with a customization, or null when it needs member rows.
     TSharedPtr<IPropertyTypeCustomization> MakeInlinePropertyCustomization(FProperty* Prop);
 
     bool DrawInstancedStructEditor(const char* StrId, FInstancedStruct& Value, CStruct* BaseStruct, FPropertyTable& Table);

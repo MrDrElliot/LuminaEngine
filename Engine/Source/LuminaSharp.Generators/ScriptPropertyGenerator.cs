@@ -62,6 +62,22 @@ public sealed class ScriptPropertyGenerator : IIncrementalGenerator
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
 
+    private static readonly DiagnosticDescriptor UnusableValidator = new(
+        id: "LUM0107",
+        title: "EditValidate names no usable method",
+        messageFormat: "[Property] '{0}' names EditValidate method '{1}', but {2}",
+        category: "LuminaSharp",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
+    private static readonly DiagnosticDescriptor UnusableCustomization = new(
+        id: "LUM0108",
+        title: "Customization names no usable class",
+        messageFormat: "[Property] '{0}' names customization '{1}', but it must derive from CPropertyCustomization and declare a [Property] of type {2} named Value",
+        category: "LuminaSharp",
+        defaultSeverity: DiagnosticSeverity.Error,
+        isEnabledByDefault: true);
+
     // The same pairs the Reflector refuses on a C++ PROPERTY(...).
     private static readonly (string, string)[] ConflictingPairs =
     {
@@ -80,7 +96,9 @@ public sealed class ScriptPropertyGenerator : IIncrementalGenerator
                 ScriptPropertyTypeNames.PropertyAttribute,
                 static (_, _) => true,
                 static (Context, _) => ValidateSpecifiers(Context.TargetSymbol, Context.TargetNode, ScriptPropertyTypeNames.PropertyAttribute)
-                    ?? Validate(Context.TargetSymbol, Context.TargetNode));
+                    ?? Validate(Context.TargetSymbol, Context.TargetNode)
+                    ?? ValidateEditValidator(Context.TargetSymbol, Context.TargetNode)
+                    ?? ValidateCustomization(Context.TargetSymbol, Context.TargetNode));
         IncrementalValuesProvider<Diagnostic?> FunctionDiagnostics = context.SyntaxProvider
             .ForAttributeWithMetadataName(
                 ScriptPropertyTypeNames.FunctionAttribute,
@@ -162,6 +180,55 @@ public sealed class ScriptPropertyGenerator : IIncrementalGenerator
         }
 
         return null;
+    }
+
+    private static Diagnostic? ValidateEditValidator(ISymbol Symbol, SyntaxNode Node)
+    {
+        AttributeData? Attribute = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute);
+        if (Attribute == null || TypeOf(Symbol) is not { } ValueType || ScriptPropertyClassifier.NamedArgument(Attribute, "EditValidate") is not string Name)
+        {
+            return null;
+        }
+
+        string? Problem = null;
+        if (!ScriptPropertyClassifier.IsNativeObject(Symbol.ContainingType))
+        {
+            Problem = "native can only call a method on a class deriving from an engine class, which '" + Symbol.ContainingType.Name + "' does not";
+        }
+        else if (!TypeAndBases(Symbol.ContainingType).SelectMany(Type => Type.GetMembers(Name)).OfType<IMethodSymbol>().Any(Method =>
+                     !Method.IsStatic && Method.Parameters.Length == 1 && Method.ReturnType.SpecialType == SpecialType.System_String
+                     && SymbolEqualityComparer.Default.Equals(Method.Parameters[0].Type, ValueType)))
+        {
+            Problem = "it must be an instance method that takes one " + ValueType.ToDisplayString() + " and returns a string";
+        }
+        return Problem == null ? null : Diagnostic.Create(UnusableValidator, Node.GetLocation(), Symbol.Name, Name, Problem);
+    }
+
+    private static Diagnostic? ValidateCustomization(ISymbol Symbol, SyntaxNode Node)
+    {
+        AttributeData? Attribute = ScriptPropertyClassifier.FindAttribute(Symbol, ScriptPropertyTypeNames.PropertyAttribute);
+        if (Attribute == null || TypeOf(Symbol) is not { } ValueType
+            || ScriptPropertyClassifier.NamedArgument(Attribute, "Customization") is not ITypeSymbol Customization)
+        {
+            return null;
+        }
+
+        bool bUsable = Customization is INamedTypeSymbol Class
+            && TypeAndBases(Class).Any(Type => Type.ToDisplayString() == ScriptPropertyTypeNames.PropertyCustomization)
+            && TypeAndBases(Class).SelectMany(Type => Type.GetMembers("Value")).Any(Member =>
+                ScriptPropertyClassifier.FindAttribute(Member, ScriptPropertyTypeNames.PropertyAttribute) != null
+                && SymbolEqualityComparer.Default.Equals(TypeOf(Member), ValueType));
+        return bUsable ? null : Diagnostic.Create(UnusableCustomization, Node.GetLocation(), Symbol.Name, Customization.Name, ValueType.ToDisplayString());
+    }
+
+    private static ITypeSymbol? TypeOf(ISymbol Member) => (Member as IFieldSymbol)?.Type ?? (Member as IPropertySymbol)?.Type;
+
+    private static IEnumerable<INamedTypeSymbol> TypeAndBases(INamedTypeSymbol Type)
+    {
+        for (INamedTypeSymbol? Current = Type; Current != null; Current = Current.BaseType)
+        {
+            yield return Current;
+        }
     }
 
     // The rewriter backs a script's stored auto-property with native storage, so any other shape would edit a copy native never sees.

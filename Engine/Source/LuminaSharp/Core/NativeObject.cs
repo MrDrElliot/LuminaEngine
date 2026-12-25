@@ -45,6 +45,11 @@ public unsafe class NativeObject : IDisposable
     {
     }
 
+    // Runs after an overridden event threw, once the exception is in the log.
+    internal virtual void OnScriptEventFaulted(string Event, Exception Error)
+    {
+    }
+
     // Called before the wrapper is published to the instance cache, so no other thread can see it yet.
     internal void StartCountingReferences()
     {

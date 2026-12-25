@@ -63,6 +63,12 @@ namespace Lumina::DotNet
                 Text += Assembly;
                 Text += ";";
             }
+            for (const FString& Analyzer : Declared.Analyzers)
+            {
+                Text += "analyzer ";
+                Text += Analyzer;
+                Text += ";";
+            }
             return Text;
         }
 
@@ -79,7 +85,7 @@ namespace Lumina::DotNet
             return nullptr;
         }
 
-        void StoreCachedResolution(FStringView UnitName, const FString& Fingerprint, const TVector<FString>& Assemblies)
+        void StoreCachedResolution(FStringView UnitName, const FString& Fingerprint, const TVector<FString>& Assemblies, const TVector<FString>& Analyzers)
         {
             TVector<Scripting::FScriptReferenceResolution>& Entries = Scripting::FManagedTypeRegistry::Get().GetScriptReferenceResolutions();
             for (Scripting::FScriptReferenceResolution& Entry : Entries)
@@ -88,10 +94,11 @@ namespace Lumina::DotNet
                 {
                     Entry.Fingerprint = Fingerprint;
                     Entry.Assemblies  = Assemblies;
+                    Entry.Analyzers   = Analyzers;
                     return;
                 }
             }
-            Entries.Emplace(FString(UnitName), Fingerprint, Assemblies);
+            Entries.Emplace(FString(UnitName), Fingerprint, Assemblies, Analyzers);
         }
 
         FString BuildRestoreProject(const FScriptReferenceSet& Declared)
@@ -135,7 +142,13 @@ namespace Lumina::DotNet
             }
         }
 
-        bool ReadAssetPaths(FStringView AssetsPath, TVector<FString>& Out)
+        // Every compiler version's build is kept, since only the compiler knows which of them it can load.
+        bool IsPackageAnalyzer(FStringView File)
+        {
+            return File.StartsWith("analyzers/") && File.EndsWith(".dll") && !File.EndsWith(".resources.dll") && !File.Contains("/vb/");
+        }
+
+        bool ReadAssetPaths(FStringView AssetsPath, TVector<FString>& OutAssemblies, TVector<FString>& OutAnalyzers)
         {
             FString Text;
             if (!Filesystem::ReadFile(Text, AssetsPath))
@@ -181,9 +194,7 @@ namespace Lumina::DotNet
                     // The library's own folder name, which differs from the target key by case.
                     const FStringView Relative = Libraries[Entry.Key.View()]["path"].AsString(Entry.Key.View());
 
-                    TVector<FString> Assets;
-                    CollectLibraryAssets(Entry.Value, Assets);
-                    for (const FString& Asset : Assets)
+                    const auto AddExisting = [&](FStringView Asset, TVector<FString>& Out)
                     {
                         for (const FString& Folder : Folders)
                         {
@@ -193,6 +204,20 @@ namespace Lumina::DotNet
                                 Out.Add(Candidate);
                                 break;
                             }
+                        }
+                    };
+
+                    TVector<FString> Assets;
+                    CollectLibraryAssets(Entry.Value, Assets);
+                    for (const FString& Asset : Assets)
+                    {
+                        AddExisting(Asset, OutAssemblies);
+                    }
+                    for (const FJsonValue& File : Libraries[Entry.Key.View()]["files"].AsArray())
+                    {
+                        if (IsPackageAnalyzer(File.AsString()))
+                        {
+                            AddExisting(File.AsString(), OutAnalyzers);
                         }
                     }
                 }
@@ -261,46 +286,54 @@ namespace Lumina::DotNet
             Out.Packages.Add(Move(Package));
         }
 
-        for (const FJsonValue& Entry : Section["Assemblies"].AsArray())
+        const auto ReadPaths = [&](FStringView Key, TVector<FString>& OutPaths)
         {
-            if (!Entry.IsString())
+            for (const FJsonValue& Entry : Section[Key].AsArray())
             {
-                continue;
+                if (Entry.IsString())
+                {
+                    const FStringView View = Entry.AsString();
+                    OutPaths.Add(IsAbsolutePath(View) ? Slashed(View) : Slashed(Paths::Combine(RootDir, View)));
+                }
             }
-            const FStringView View = Entry.AsString();
-            Out.Assemblies.Add(IsAbsolutePath(View) ? Slashed(View) : Slashed(Paths::Combine(RootDir, View)));
-        }
+        };
+        ReadPaths("Assemblies", Out.Assemblies);
+        ReadPaths("Analyzers", Out.Analyzers);
 
         return !Out.IsEmpty();
     }
 
     bool ResolveScriptReferences(FStringView UnitName, FStringView RestoreDir,
-        const FScriptReferenceSet& Declared, TVector<FString>& OutAssemblyPaths)
+        const FScriptReferenceSet& Declared, TVector<FString>& OutAssemblyPaths, TVector<FString>& OutAnalyzerPaths)
     {
         const FString CacheKey = DeclarationFingerprint(Declared);
         if (const Scripting::FScriptReferenceResolution* Cached = FindCachedResolution(UnitName, CacheKey))
         {
-            for (const FString& Assembly : Cached->Assemblies)
-            {
-                OutAssemblyPaths.Add(Assembly);
-            }
+            OutAssemblyPaths.Append(Cached->Assemblies);
+            OutAnalyzerPaths.Append(Cached->Analyzers);
             return true;
         }
 
-        TVector<FString> Resolved;
-        bool bMissingAssembly = false;
-        for (const FString& Assembly : Declared.Assemblies)
+        TVector<FString> Assemblies;
+        TVector<FString> Analyzers;
+        bool bMissingFile = false;
+        const auto TakeExisting = [&](const TVector<FString>& Files, TVector<FString>& Out)
         {
-            if (Filesystem::Exists(Assembly))
+            for (const FString& Path : Files)
             {
-                Resolved.Add(Assembly);
+                if (Filesystem::Exists(Path))
+                {
+                    Out.Add(Path);
+                }
+                else
+                {
+                    LOG_ERROR("C#: unit '{}' references '{}', which does not exist.", UnitName, Path);
+                    bMissingFile = true;
+                }
             }
-            else
-            {
-                LOG_ERROR("C#: unit '{}' references '{}', which does not exist.", UnitName, Assembly);
-                bMissingAssembly = true;
-            }
-        }
+        };
+        TakeExisting(Declared.Assemblies, Assemblies);
+        TakeExisting(Declared.Analyzers, Analyzers);
 
         if (!Declared.Packages.IsEmpty())
         {
@@ -331,23 +364,23 @@ namespace Lumina::DotNet
                 WriteTextFile(StampPath, Stamp);
             }
 
-            const int32 Before = Resolved.Num();
-            if (!ReadAssetPaths(AssetsPath, Resolved))
+            const int32 AssembliesBefore = Assemblies.Num();
+            const int32 AnalyzersBefore  = Analyzers.Num();
+            if (!ReadAssetPaths(AssetsPath, Assemblies, Analyzers))
             {
                 LOG_ERROR("C#: unit '{}' restored but its package assets could not be read.", UnitName);
                 return false;
             }
-            LOG_DISPLAY("C#: unit '{}' resolved {} package assembly(ies).", UnitName, Resolved.Num() - Before);
+            LOG_DISPLAY("C#: unit '{}' resolved {} package assembly(ies) and {} analyzer(s).", UnitName,
+                Assemblies.Num() - AssembliesBefore, Analyzers.Num() - AnalyzersBefore);
         }
 
-        if (!bMissingAssembly)
+        if (!bMissingFile)
         {
-            StoreCachedResolution(UnitName, CacheKey, Resolved);
+            StoreCachedResolution(UnitName, CacheKey, Assemblies, Analyzers);
         }
-        for (const FString& Assembly : Resolved)
-        {
-            OutAssemblyPaths.Add(Assembly);
-        }
+        OutAssemblyPaths.Append(Assemblies);
+        OutAnalyzerPaths.Append(Analyzers);
         return true;
     }
 }

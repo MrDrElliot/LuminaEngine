@@ -78,6 +78,7 @@ namespace Lumina::Reflection
     X(FilePath,             Flag,   Editor,    "Draws a string property with a file browse button.") \
     X(RawJson,              Flag,   Editor,    "Marks a string property in an agent tool's parameters as carrying any JSON value, which the tool server encodes as text before the struct is read.") \
     X(Picker,               Value,  Editor,    "Draws a name or string property as the named picker, resolved from the editor picker registry. Built in kinds are Bone, Socket, Curve, Parameter, ObjectParameter and InputAction.") \
+    X(Customization,        Value,  Editor,    "Names the CPropertyCustomization class, C++ or C#, that draws the property in the details panel. Its Value property must have the property's type.") \
     X(AssetType,            Value,  Editor,    "Restricts an asset reference picker to the named asset class.") \
     X(RowType,              Value,  Editor,    "Restricts a data table row handle picker to the named row struct.")     X(Group,                Value,  Editor,    "Restricts an SAssetId picker to the named asset group.") \
     X(NoReorder,            Flag,   Editor,    "Removes the drag handles from an array property.") \

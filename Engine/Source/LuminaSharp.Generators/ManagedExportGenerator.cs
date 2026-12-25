@@ -11,6 +11,7 @@ namespace LuminaSharp.Generators;
 
 // Registers each engine [ManagedExport] by name so native resolves its function pointer at bootstrap without a mirrored struct.
 [Generator]
+[EngineOnly]
 public sealed class ManagedExportGenerator : IIncrementalGenerator
 {
     private const string AttributeMetadataName = "LuminaSharp.ManagedExportAttribute";

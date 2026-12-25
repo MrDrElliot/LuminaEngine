@@ -43,6 +43,9 @@ namespace Lumina::ImGuiX
     RUNTIME_API void PushMenuItemStyle();
     RUNTIME_API void PopMenuItemStyle();
 
+    // Runs drawing code the engine does not own, closing whatever it leaves open instead of asserting on it.
+    RUNTIME_API void DrawGuarded(TFunctionRef<void()> Draw);
+
     RUNTIME_API void TextTooltip_Internal(FStringView String);
     RUNTIME_API void TextColoredUnformatted(const ImVec4& Color, const FFixedString& String);
 

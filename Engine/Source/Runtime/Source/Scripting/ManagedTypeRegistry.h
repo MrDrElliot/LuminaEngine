@@ -62,6 +62,7 @@ namespace Lumina::Scripting
         FString          UnitName;
         FString          Fingerprint;
         TVector<FString> Assemblies;
+        TVector<FString> Analyzers;
     };
 
     // One stage of rebuilding the engine's view of the managed types after a script load, testable without a runtime.
