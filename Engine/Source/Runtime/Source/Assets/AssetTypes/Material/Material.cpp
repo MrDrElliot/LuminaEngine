@@ -1,7 +1,6 @@
 ﻿#include "RuntimePCH.h"
 #include "Material.h"
 #include "Core/Engine/Engine.h"
-#include "Core/ArtifactCache/ArtifactCache.h"
 #include "Renderer/SpirvStrip.h"
 #include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Material/MaterialParameterCollection.h"
@@ -38,81 +37,44 @@ namespace Lumina
         // Folded into every material artifact key, so bumping it orphans entries whose layout or codegen no longer matches.
         constexpr uint64 kMaterialArtifactVersion = 2;
 
-        // Stage count, then per stage its id, word count and words.
-        TVector<uint8> PackStageBlobs(const TVector<SMaterialStageBlob>& Blobs)
+        // Test hosts run without an engine, and they simply compile every time.
+        bool LoadStageBlobs(uint64 Key, TVector<SMaterialStageBlob>& OutBlobs)
         {
-            TVector<uint8> Bytes;
-            auto Append = [&Bytes](const void* Data, size_t Size)
-            {
-                const uint8* Begin = (const uint8*)Data;
-                Bytes.Append(Begin, IntCastChecked<int32>(Size));
-            };
-
-            const uint32 Count = (uint32)Blobs.Num();
-            Append(&Count, sizeof(Count));
-            for (const SMaterialStageBlob& Blob : Blobs)
-            {
-                const uint32 Words = (uint32)Blob.Spirv.Num();
-                Append(&Blob.Stage, sizeof(Blob.Stage));
-                Append(&Words, sizeof(Words));
-                Append(Blob.Spirv.GetData(), Words * sizeof(uint32));
-            }
-            return Bytes;
-        }
-
-        bool UnpackStageBlobs(const TVector<uint8>& Bytes, TVector<SMaterialStageBlob>& OutBlobs)
-        {
-            int32 Offset = 0;
-            auto Read = [&Bytes, &Offset](void* Out, size_t Size)
-            {
-                if (Size > static_cast<size_t>(Bytes.Num() - Offset))
-                {
-                    return false;
-                }
-                Memory::Memcpy(Out, Bytes.GetData() + Offset, Size);
-                Offset += static_cast<int32>(Size);
-                return true;
-            };
-
-            uint32 Count = 0;
-            if (!Read(&Count, sizeof(Count)) || Count > (uint32)EMaterialShaderStage::Count)
+            FDerivedShaders Shaders;
+            if (Global::GEngine == nullptr || !Global::GEngine->GetDerivedData().Load(Key, Shaders) || Shaders.Meta.Num() != Shaders.Modules.Num())
             {
                 return false;
             }
 
-            OutBlobs.Reset();
-            OutBlobs.Reserve(Count);
-            for (uint32 i = 0; i < Count; ++i)
+            for (int32 i = 0; i < Shaders.Meta.Num(); ++i)
             {
+                if (Shaders.Meta[i] >= (uint8)EMaterialShaderStage::Count)
+                {
+                    return false;
+                }
                 SMaterialStageBlob& Blob = OutBlobs.EmplaceGetRef();
-                uint32 Words = 0;
-                if (!Read(&Blob.Stage, sizeof(Blob.Stage)) || !Read(&Words, sizeof(Words)) || Blob.Stage >= (uint8)EMaterialShaderStage::Count)
-                {
-                    return false;
-                }
-                Blob.Spirv.SetNum(Words);
-                if (!Read(Blob.Spirv.GetData(), Words * sizeof(uint32)))
-                {
-                    return false;
-                }
+                Blob.Stage = Shaders.Meta[i];
+                Blob.Spirv = Move(Shaders.Modules[i]);
             }
-            return Offset == Bytes.Num();
+            return true;
         }
 
-        // Test hosts run without an engine, and they simply compile every time.
-        bool LoadStageBlobs(uint64 Key, TVector<SMaterialStageBlob>& OutBlobs)
+        void StoreStageBlobs(uint64 Key, TVector<SMaterialStageBlob> Blobs)
         {
-            TVector<uint8> Bytes;
-            return Global::GEngine != nullptr && Global::GEngine->GetArtifactCache().Load(Key, Bytes) && UnpackStageBlobs(Bytes, OutBlobs);
-        }
-
-        void StoreStageBytes(uint64 Key, const TVector<uint8>& Bytes)
-        {
-            if (Global::GEngine != nullptr)
+            if (Global::GEngine == nullptr)
             {
-                Global::GEngine->GetArtifactCache().Store(Key, Bytes);
+                return;
             }
+
+            FDerivedShaders Shaders;
+            for (SMaterialStageBlob& Blob : Blobs)
+            {
+                Shaders.Meta.Add(Blob.Stage);
+                Shaders.Modules.Add(Move(Blob.Spirv));
+            }
+            Global::GEngine->GetDerivedData().Store(Key, Shaders);
         }
+
         constexpr const char* kPixelInputsToken        = "$MATERIAL_INPUTS";
         constexpr const char* kVertexInputsToken       = "$MATERIAL_VERTEX_INPUTS";
 
@@ -318,7 +280,7 @@ namespace Lumina
                 const EMaterialShaderStage Stage = Entry.Stage;
                 Entries.Add({ Entry.EntryPoint != nullptr ? FString(Entry.EntryPoint) : FString(), Options.DebugName, [Material, Stage](const FShaderHeader& Header)
                 {
-                    Material->SetStageBinaries(Stage, TSpan<const uint32>(Header.Binaries.GetData(), Header.Binaries.Num()));
+                    Material->SetBuiltinStage(Stage, Header);
                 }, {} });
             }
             Compiler.CompileShaderRawEntries(Move(Source), Options, Move(Entries));
@@ -400,7 +362,7 @@ namespace Lumina
             return;
         }
 
-        // Bytecode is derived data, so an editor save leaves it to the artifact cache and the asset only changes when the material does.
+        // Bytecode is derived data, so an editor save leaves it to derived data and the asset only changes when the material does.
         if (!Ar.IsCooking())
         {
             FRecursiveScopeLock Lock(ShaderStageMutex);
@@ -471,7 +433,7 @@ namespace Lumina
         {
             // Bytecode already in memory came from a cook, an older asset or the compile that just ran, and is current when its stamp matches.
             bool bStale = GetPackage() != nullptr && (CompiledTemplateHash != GetShaderTemplateHash() || !bHasCompiledStage);
-            if (bStale && SourceHash != 0 && LoadShadersFromArtifactCache())
+            if (bStale && SourceHash != 0 && LoadShadersFromDerivedData())
             {
                 bStale = false;
             }
@@ -492,7 +454,7 @@ namespace Lumina
 #if USING(WITH_EDITOR)
                 QueueEditorRecompile(this);
 #else
-                LOG_ERROR("Material '{}' has no shaders for templates {:016x}. Open the project in the editor once so they compile into the artifact cache, or cook the content.",
+                LOG_ERROR("Material '{}' has no shaders for templates {:016x}. Open the project in the editor once so they compile into derived data, or cook the content.",
                           *GetPackage()->GetPackagePath(), GetShaderTemplateHash());
                 SetCompileFailed(true);
 #endif
@@ -522,7 +484,7 @@ namespace Lumina
             }
 
 #if USING(WITH_EDITOR)
-            // A legacy asset has no source hash to find its bytecode in the artifact cache again.
+            // A legacy asset has no source hash to find its bytecode in derived data again.
             if (SourceHash != 0)
             {
                 DropCommittedBinaries();
@@ -1135,7 +1097,7 @@ namespace Lumina
         return Hash::GetHash64(Parts, sizeof(Parts), 0x4D41544C41525446ull);
     }
 
-    bool CMaterial::LoadShadersFromArtifactCache()
+    bool CMaterial::LoadShadersFromDerivedData()
     {
         TVector<SMaterialStageBlob> Blobs;
         if (!LoadStageBlobs(MakeArtifactKey(GetDefaultStaticSwitchKey()), Blobs))
@@ -1149,7 +1111,7 @@ namespace Lumina
         return HasCompiledStage();
     }
 
-    bool CMaterial::LoadPermutationFromArtifactCache(uint64 Key)
+    bool CMaterial::LoadPermutationFromDerivedData(uint64 Key)
     {
         if (SourceHash == 0 || HasPermutation(Key))
         {
@@ -1171,29 +1133,29 @@ namespace Lumina
         return true;
     }
 
-    void CMaterial::StoreShadersInArtifactCache()
+    void CMaterial::StoreShadersInDerivedData()
     {
         if (SourceHash == 0)
         {
             return;
         }
 
-        TVector<uint8> Bytes;
+        TVector<SMaterialStageBlob> Blobs;
         {
             FRecursiveScopeLock Lock(ShaderStageMutex);
-            Bytes = PackStageBlobs(GatherStageBlobs(Stages, DefaultEntries));
+            Blobs = GatherStageBlobs(Stages, DefaultEntries);
         }
-        StoreStageBytes(MakeArtifactKey(GetDefaultStaticSwitchKey()), Bytes);
+        StoreStageBlobs(MakeArtifactKey(GetDefaultStaticSwitchKey()), Move(Blobs));
     }
 
-    void CMaterial::StorePermutationInArtifactCache(uint64 Key)
+    void CMaterial::StorePermutationInDerivedData(uint64 Key)
     {
         if (SourceHash == 0)
         {
             return;
         }
 
-        TVector<uint8> Bytes;
+        TVector<SMaterialStageBlob> Blobs;
         {
             FRecursiveScopeLock Lock(ShaderStageMutex);
             const SMaterialShaderPermutation* Permutation = FindPermutation(Key);
@@ -1201,9 +1163,9 @@ namespace Lumina
             {
                 return;
             }
-            Bytes = PackStageBlobs(GatherStageBlobs(Permutation->Stages, Permutation->Entries));
+            Blobs = GatherStageBlobs(Permutation->Stages, Permutation->Entries);
         }
-        StoreStageBytes(MakeArtifactKey(Key), Bytes);
+        StoreStageBlobs(MakeArtifactKey(Key), Move(Blobs));
     }
 
     void CMaterial::ApplyParameterDefaults()
@@ -1331,6 +1293,26 @@ namespace Lumina
     CMaterial* CMaterial::GetDefaultMaterial()
     {
         return GDefaultMaterial;
+    }
+
+    void CMaterial::SetBuiltinStage(EMaterialShaderStage Stage, const FShaderHeader& Header)
+    {
+        FRecursiveScopeLock Lock(ShaderStageMutex);
+        SetStageBinaries(Stage, TSpan<const uint32>(Header.Binaries.GetData(), Header.Binaries.Num()));
+        BuiltinShaderKeys.Add(Header.CacheKey);
+    }
+
+    TVector<uint64> CMaterial::GetBuiltinShaderKeys()
+    {
+        TVector<uint64> Keys;
+        for (const CMaterial* Material : { GDefaultMaterial, GErrorMaterial, GDefaultTerrainMaterial })
+        {
+            if (Material != nullptr)
+            {
+                Keys.Append(Material->BuiltinShaderKeys);
+            }
+        }
+        return Keys;
     }
 
     CMaterial* CMaterial::GetErrorMaterial()

@@ -40,6 +40,9 @@ namespace Lumina
     // Raw compiles are materials and particles, where full debug info more than doubles codegen time and quadruples the SPIR-V.
     static constexpr int kRawShaderDebugInfoLevel = SLANG_DEBUG_INFO_LEVEL_MINIMAL;
 
+    // Files for tools outside the engine, kept apart from the cache so pruning never meets them.
+    static constexpr const char* kShaderDumpDirectory = "/Intermediates/ShaderDump";
+
     static int GetShaderOptimizationLevel()
     {
         return SLANG_OPTIMIZATION_LEVEL_MAXIMAL;
@@ -85,7 +88,7 @@ namespace Lumina
                 return FString();
             }
 
-            VFS::CreateDir(FShaderCache::kCacheDirectory);
+            VFS::CreateDir(kShaderDumpDirectory);
 
             LOG_TRACE("Shader validation active: {}", *Candidate);
             return Candidate;
@@ -112,7 +115,7 @@ namespace Lumina
         char NameBuf[32];
         snprintf(NameBuf, sizeof(NameBuf), "/spirv-val-%u.spv", Serial.fetch_add(1, std::memory_order_relaxed));
 
-        const FString VirtualPath = FString(FShaderCache::kCacheDirectory) + NameBuf;
+        const FString VirtualPath = FString(kShaderDumpDirectory) + NameBuf;
 
         const TSpan<const uint8> Bytes(reinterpret_cast<const uint8*>(Spirv.GetData()), Spirv.Num() * sizeof(uint32));
         if (!VFS::WriteFile(VirtualPath, Bytes))
@@ -149,7 +152,7 @@ namespace Lumina
     static TConsoleVar<int32> CVarDumpShaders(
         "r.Shaders.Dump",
         0,
-        "Write every compiled shader's SPIR-V to the shader cache's Dump folder, named after the shader, for offline driver compilers.");
+        "Write every compiled shader's SPIR-V to Intermediates/ShaderDump, named after the shader, for offline driver compilers.");
 
     static void DumpSpirv(TSpan<const uint32> Spirv, FStringView DebugName)
     {
@@ -165,14 +168,13 @@ namespace Lumina
             c = bSafe ? c : '_';
         }
 
-        const FString Directory = FString(FShaderCache::kCacheDirectory) + "/Dump";
-        VFS::CreateDir(Directory);
+        VFS::CreateDir(kShaderDumpDirectory);
         const TSpan<const uint8> Bytes(reinterpret_cast<const uint8*>(Spirv.GetData()), Spirv.Num() * sizeof(uint32));
         // Hashed too, since generated shaders often share one debug name.
         const uint64 ContentHash = Hash::XXHash::GetHash64(Bytes.GetData(), Bytes.Num());
         char Suffix[24];
         snprintf(Suffix, sizeof(Suffix), "_%016llx.spv", (unsigned long long)ContentHash);
-        VFS::WriteFile(Directory + "/" + Name + Suffix, Bytes);
+        VFS::WriteFile(FString(kShaderDumpDirectory) + "/" + Name + Suffix, Bytes);
     }
 
     static void ValidateMaterialTemplates(IShaderCompiler& Compiler)
@@ -705,7 +707,7 @@ namespace Lumina
     {
         TVector<FString>               Paths;
         TVector<FShaderCompileOptions> Options;
-        TVector<uint64>                SourceHashes;
+        TVector<uint64>                CacheKeys;
         CompletedFunc                  Callback;
         FinishedFunc                   Finished;
         TAtomic<uint32>                Remaining;
@@ -783,7 +785,8 @@ namespace Lumina
 
         RHI::GetCrashTracker().RegisterShader(Shader.Binaries, Shader.DebugName);
 
-        FShaderCache::Save(Batch.Paths[i], Batch.Options[i].MacroDefinitions, Batch.Options[i].EntryPoint, Batch.SourceHashes[i], Shader);
+        Shader.CacheKey = Batch.CacheKeys[i];
+        FShaderCache::Save(Shader);
 
         Batch.Callback(Move(Shader));
     }
@@ -813,17 +816,17 @@ namespace Lumina
         // The cache pass serves hits inline and queues misses for the Slang task swarm.
         TVector<FString> Paths;
         TVector<FShaderCompileOptions> Options;
-        TVector<uint64> SourceHashes;
+        TVector<uint64> CacheKeys;
         Paths.Reserve(NumInputs);
         Options.Reserve(NumInputs);
-        SourceHashes.Reserve(NumInputs);
+        CacheKeys.Reserve(NumInputs);
 
         // Hoisted, since rebuilding per shader costs a plugin walk and an existence check per root.
         const TVector<FString> CacheSearchRoots = BuildShaderSearchRoots();
 
         struct FProbe
         {
-            uint64  SourceHash = 0;
+            uint64  CacheKey = 0;
             bool    bHit = false;
         };
 
@@ -833,11 +836,10 @@ namespace Lumina
         Jobs::ParallelForOrSerial(NumInputs, 2, [&](uint32 i)
         {
             FProbe& Probe = Probes[i];
-            Probe.SourceHash = FShaderCache::ComputeSourceSetHash(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CacheSearchRoots, CompileOptions[i].EntryPoint);
+            Probe.CacheKey = FShaderCache::MakeFileKey(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CacheSearchRoots, CompileOptions[i].EntryPoint);
 
             FShaderHeader Cached;
-            Probe.bHit = Probe.SourceHash != 0
-                && FShaderCache::TryLoad(ShaderPaths[i], CompileOptions[i].MacroDefinitions, CompileOptions[i].EntryPoint, Probe.SourceHash, Cached);
+            Probe.bHit = FShaderCache::Load(Probe.CacheKey, Cached);
             if (Probe.bHit)
             {
                 RHI::GetCrashTracker().RegisterShader(Cached.Binaries, Cached.DebugName);
@@ -856,7 +858,7 @@ namespace Lumina
 
             Paths.Emplace(ShaderPaths[i]);
             Options.Emplace(CompileOptions[i]);
-            SourceHashes.Add(Probes[i].SourceHash);
+            CacheKeys.Add(Probes[i].CacheKey);
         }
 
         if (NumHits > 0)
@@ -887,7 +889,7 @@ namespace Lumina
         TSharedPtr<FBatch> Batch = MakeShared<FBatch>();
         Batch->Paths        = Move(Paths);
         Batch->Options      = Move(Options);
-        Batch->SourceHashes = Move(SourceHashes);
+        Batch->CacheKeys    = Move(CacheKeys);
         Batch->Callback     = Move(OnCompleted);
         Batch->Finished     = Move(OnFinished);
         Batch->Remaining.store(NumShaders, std::memory_order_relaxed);
@@ -913,27 +915,7 @@ namespace Lumina
     void FSpirVShaderCompiler::Initialize()
     {
         // The project and its plugins mount later and are picked up by the second precompile call.
-        if (Shaders::PrecompileNewRoots() == 0)
-        {
-            uint32 Loaded = 0;
-            VFS::DirectoryIterator(FShaderCache::kCacheDirectory, [&](const VFS::FFileInfo& Info)
-            {
-                if (Info.GetExt() != ".lsc")
-                {
-                    return;
-                }
-                FShaderHeader Header;
-                if (!FShaderCache::TryLoadByCachePath(*Info.VirtualPath, 0, Header))
-                {
-                    LOG_WARN("Shader cache: failed to load {}", *Info.VirtualPath);
-                    return;
-                }
-                RHI::GetCrashTracker().RegisterShader(Header.Binaries, Header.DebugName);
-                FShaderLibrary::Commit(Header);
-                ++Loaded;
-            });
-            LOG_INFO("Shader cache: loaded {} packaged shaders (no source available).", Loaded);
-        }
+        Shaders::PrecompileNewRoots();
 
         #if USING(WITH_EDITOR)
         ValidateMaterialTemplates(*this);
@@ -1005,10 +987,10 @@ namespace Lumina
                 EntryOptions.EntryPoint = Entry.EntryPoint;
                 EntryOptions.DebugName  = Entry.DebugName.IsEmpty() ? FString("RawShader") : Entry.DebugName;
 
-                const uint64 CacheKey = FShaderCache::ComputeRawSourceHash(
+                const uint64 CacheKey = FShaderCache::MakeSourceKey(
                     Source, EntryOptions.MacroDefinitions, SearchRoots, EntryOptions.TemplateVirtualPath, EntryOptions.EntryPoint);
 
-                if (FShaderHeader Cached; FShaderCache::TryLoadRaw(CacheKey, Cached))
+                if (FShaderHeader Cached; FShaderCache::Load(CacheKey, Cached))
                 {
                     // A cached binary still has to reach the crash tracker, or it resolves as unknown.
                     RHI::GetCrashTracker().RegisterShader(Cached.Binaries, Cached.DebugName);
@@ -1065,7 +1047,8 @@ namespace Lumina
                     continue;
                 }
 
-                FShaderCache::SaveRaw(Miss.CacheKey, Shader);
+                Shader.CacheKey = Miss.CacheKey;
+                FShaderCache::Save(Shader);
                 RHI::GetCrashTracker().RegisterShader(Shader.Binaries, Shader.DebugName);
                 Miss.Entry->OnCompleted(Move(Shader));
             }

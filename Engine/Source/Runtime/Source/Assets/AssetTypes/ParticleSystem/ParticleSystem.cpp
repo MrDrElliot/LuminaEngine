@@ -2,7 +2,6 @@
 #include "Memory/MemoryTracking.h"
 #include "ParticleSystem.h"
 #include "Assets/AssetTypes/Material/Material.h"
-#include "Core/ArtifactCache/ArtifactCache.h"
 #include "Core/Engine/Engine.h"
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Object/Package/Package.h"
@@ -62,7 +61,7 @@ namespace Lumina
             return;
         }
 
-        // An editor asset keeps its binaries in the artifact cache, and a cook embeds them since a game has no compiler.
+        // An editor asset keeps its binaries in derived data, and a cook embeds them since a game has no compiler.
         TVector<uint32> EditorBinaries = Move(ComputeShaderBinaries);
         ComputeShaderBinaries.Reset();
         if (Ar.IsCooking())
@@ -98,7 +97,7 @@ namespace Lumina
         }
 
 #if USING(WITH_EDITOR)
-        // Binaries embedded in an editor asset predate the artifact cache or were built against other templates.
+        // Binaries embedded in an editor asset predate the derived data or were built against other templates.
         bool bCurrent = !ComputeShaderBinaries.IsEmpty() && CompiledTemplateHash == GetSimulationTemplateHash();
 #else
         // A cooked game ships the binaries it was built with and has no compiler to replace them.
@@ -108,7 +107,7 @@ namespace Lumina
         {
             bLoadedEmbeddedBinaries |= !ComputeShaderBinaries.IsEmpty();
             ComputeShaderBinaries.Reset();
-            bCurrent = LoadShaderFromArtifactCache();
+            bCurrent = LoadShaderFromDerivedData();
         }
 
         if (bCurrent)
@@ -120,7 +119,7 @@ namespace Lumina
         // A shader built for other templates reads arguments laid out differently, so the emitter waits for a recompile instead.
         ReleaseComputeShader();
 #if !USING(WITH_EDITOR)
-        LOG_ERROR("Particle emitter '{}' in '{}' has no simulation shader for the current templates. Open the project in the editor once so it compiles into the artifact cache, or cook the content.",
+        LOG_ERROR("Particle emitter '{}' in '{}' has no simulation shader for the current templates. Open the project in the editor once so it compiles, or cook the content.",
                   *EmitterName, GetPackage() != nullptr ? *GetPackage()->GetPackagePath() : "");
 #endif
     }
@@ -160,30 +159,30 @@ namespace Lumina
         return Hash::GetHash64(Parts, sizeof(Parts), 0x50415254534D4C41ull);
     }
 
-    bool CParticleEmitter::LoadShaderFromArtifactCache()
+    bool CParticleEmitter::LoadShaderFromDerivedData()
     {
         // Test hosts run without an engine, and a stack that never compiled has no key.
-        TVector<uint8> Bytes;
-        if (CompiledCodeHash == 0 || Global::GEngine == nullptr || !Global::GEngine->GetArtifactCache().Load(MakeArtifactKey(), Bytes) || Bytes.IsEmpty() || Bytes.Num() % sizeof(uint32) != 0)
+        FDerivedShaders Shaders;
+        if (CompiledCodeHash == 0 || Global::GEngine == nullptr || !Global::GEngine->GetDerivedData().Load(MakeArtifactKey(), Shaders) || Shaders.Modules.Num() != 1)
         {
             return false;
         }
 
-        ComputeShaderBinaries.SetNum(Bytes.Num() / sizeof(uint32));
-        Memory::Memcpy(ComputeShaderBinaries.GetData(), Bytes.GetData(), Bytes.Num());
+        ComputeShaderBinaries = Move(Shaders.Modules[0]);
         CompiledTemplateHash = GetSimulationTemplateHash();
         return true;
     }
 
-    void CParticleEmitter::StoreShaderInArtifactCache() const
+    void CParticleEmitter::StoreShaderInDerivedData() const
     {
         if (CompiledCodeHash == 0 || ComputeShaderBinaries.IsEmpty() || Global::GEngine == nullptr)
         {
             return;
         }
 
-        const TSpan<const uint8> Bytes(reinterpret_cast<const uint8*>(ComputeShaderBinaries.GetData()), ComputeShaderBinaries.Num() * sizeof(uint32));
-        Global::GEngine->GetArtifactCache().Store(MakeArtifactKey(), Bytes);
+        FDerivedShaders Shaders;
+        Shaders.Modules.Add(ComputeShaderBinaries);
+        Global::GEngine->GetDerivedData().Store(MakeArtifactKey(), Shaders);
     }
 
     void CParticleEmitter::CommitComputeShader()

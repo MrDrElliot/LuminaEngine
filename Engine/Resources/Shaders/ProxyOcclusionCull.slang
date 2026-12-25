@@ -1,3 +1,4 @@
+//@variants PROXY_CULL_ARGS
 #include "Includes/AppendBuffer.slang"
 #include "Includes/VisBufferSurface.slang"
 

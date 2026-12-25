@@ -386,7 +386,7 @@ namespace Lumina
         // A generated stack with no shader for the current templates, which only an editor recompile can supply.
         bool NeedsShaderCompile() const { return ShaderMode == EParticleShaderMode::Custom && !HasCustomComputeShader(); }
 
-        void StoreShaderInArtifactCache() const;
+        void StoreShaderInDerivedData() const;
 
         // The Particle-domain material to shade sprites with, or null when the texture path applies.
         CMaterialInterface* GetRenderMaterial() const;
@@ -417,7 +417,7 @@ namespace Lumina
         // GetSimulationTemplateHash when the binaries in memory were built, never saved so a shader edit cannot dirty the asset.
         uint64 CompiledTemplateHash = 0;
 
-        // Set when the asset still carried binaries from before the artifact cache, so the recompile asks for one save to drop them.
+        // Set when the asset still carried binaries from before derived data, so the recompile asks for one save to drop them.
         bool bLoadedEmbeddedBinaries = false;
 
         // One float4 per module input, uploaded as ModuleParams each frame, so editing an input needs no recompile.
@@ -756,7 +756,7 @@ namespace Lumina
     private:
 
         uint64 MakeArtifactKey() const;
-        bool LoadShaderFromArtifactCache();
+        bool LoadShaderFromDerivedData();
         void CommitComputeShader();
         void ReleaseComputeShader();
 

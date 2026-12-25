@@ -129,6 +129,71 @@ namespace Lumina::Shaders
         return {};
     }
 
+    TVector<TVector<FString>> GetVariants(FStringView ShaderVirtualPath)
+    {
+        TVector<TVector<FString>> Variants;
+        constexpr FStringView Directive = "//@variants ";
+        FString Source;
+        const int32 Found = VFS::ReadFile(Source, ShaderVirtualPath) ? Source.Find(Directive) : Constants::kIndexNone;
+        if (Found == Constants::kIndexNone)
+        {
+            return Variants;
+        }
+
+        bool bNewVariant = true;
+        FString Define;
+        auto EndDefine = [&]
+        {
+            if (Define.IsEmpty())
+            {
+                return;
+            }
+            if (bNewVariant)
+            {
+                Variants.EmplaceGetRef();
+            }
+            Variants.Last().Add(Move(Define));
+            Define = {};
+            bNewVariant = false;
+        };
+
+        for (int32 i = Found + Directive.Len(); i < Source.Len() && Source[i] != '\n' && Source[i] != '\r'; ++i)
+        {
+            if (Source[i] != ' ' && Source[i] != '+')
+            {
+                Define += Source[i];
+                continue;
+            }
+            EndDefine();
+            bNewVariant |= Source[i] == ' ';
+        }
+        EndDefine();
+        return Variants;
+    }
+
+    void GatherShaders(FStringView Root, TVector<FString>& OutPaths, TVector<FShaderCompileOptions>& OutOptions)
+    {
+        // Includes and tokenized templates sit in subfolders, since they are not standalone modules.
+        VFS::DirectoryIterator(Root, [&](const VFS::FFileInfo& Info)
+        {
+            if (Info.GetExt() != ".slang")
+            {
+                return;
+            }
+
+            const FString Path(*Info.VirtualPath);
+            TVector<TVector<FString>> Variants = GetVariants(Path);
+            Variants.EmplaceAt(0);
+            for (TVector<FString>& Defines : Variants)
+            {
+                OutPaths.Add(Path);
+                FShaderCompileOptions& Options = OutOptions.EmplaceGetRef();
+                Options.bGenerateReflectionData = false;
+                Options.MacroDefinitions = Move(Defines);
+            }
+        });
+    }
+
     uint32 PrecompileNewRoots()
     {
         if (Global::GShaderCompiler == nullptr)
@@ -140,6 +205,7 @@ namespace Lumina::Shaders
         GetSearchRoots(Roots);
 
         TVector<FString> ShaderPaths;
+        TVector<FShaderCompileOptions> Options;
         for (const FString& Root : Roots)
         {
             {
@@ -150,25 +216,12 @@ namespace Lumina::Shaders
                 }
             }
 
-            // Includes and tokenized templates are not standalone modules and must not compile alone.
-            VFS::DirectoryIterator(Root, [&ShaderPaths](const VFS::FFileInfo& Info)
-            {
-                if (Info.GetExt() == ".slang")
-                {
-                    ShaderPaths.Emplace(*Info.VirtualPath);
-                }
-            });
+            GatherShaders(Root, ShaderPaths, Options);
         }
 
         if (ShaderPaths.IsEmpty())
         {
             return 0;
-        }
-
-        TVector<FShaderCompileOptions> Options(ShaderPaths.Num());
-        for (FShaderCompileOptions& Option : Options)
-        {
-            Option.bGenerateReflectionData = false;
         }
 
         Global::GShaderCompiler->CompileShaderPaths(ShaderPaths, Options, [](const FShaderHeader& Header)

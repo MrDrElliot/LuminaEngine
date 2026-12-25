@@ -1,4 +1,5 @@
 ﻿#include "RuntimePCH.h"
+#include "Containers/Algorithm.h"
 #include "ShaderLibrary.h"
 #include "ShaderCompiler.h"
 #include "ShaderPaths.h"
@@ -261,6 +262,14 @@ namespace Lumina
                 Entry.Defines = TVector<FString>(Defines.begin(), Defines.end());
             }
         }
+
+#if USING(WITH_EDITOR)
+        const TVector<FString> Requested(Defines.begin(), Defines.end());
+        if (!Requested.IsEmpty() && !Algo::Contains(Shaders::GetVariants(*Path), Requested))
+        {
+            LOG_ERROR("Shader '{}' was requested with the define '{}', but its //@variants line does not list that, so a cook would leave it out.", Path, Requested[0]);
+        }
+#endif
 
         FShaderCompileOptions Options;
         Options.bGenerateReflectionData = true;

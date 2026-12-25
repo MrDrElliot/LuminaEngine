@@ -715,11 +715,11 @@ namespace Lumina
         // Stored before PostLoad drops the bytecode, so the next load anywhere sharing the cache skips the compile.
         if (Target.bPermutation)
         {
-            Material->StorePermutationInArtifactCache(Target.Key);
+            Material->StorePermutationInDerivedData(Target.Key);
         }
         else
         {
-            Material->StoreShadersInArtifactCache();
+            Material->StoreShadersInDerivedData();
         }
 
         Material->PostLoad();
@@ -849,7 +849,7 @@ namespace Lumina
         TVector<TUniquePtr<FPermutationCompile>> Compiles;
         for (uint64 Key : Keys)
         {
-            if (Material->LoadPermutationFromArtifactCache(Key))
+            if (Material->LoadPermutationFromDerivedData(Key))
             {
                 continue;
             }

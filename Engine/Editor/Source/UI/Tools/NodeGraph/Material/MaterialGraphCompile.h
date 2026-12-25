@@ -48,7 +48,7 @@ namespace Lumina
         TVector<EdNodeGraph::FError>    Warnings;
         FString                         PixelSource;
         FString                         VertexSource;
-        // What the material itself contributes to its shaders, which keys its artifact cache entries.
+        // What the material itself contributes to its shaders, which keys its derived data entries.
         uint64                          SourceHash = 0;
         FMaterialCompiler::FShaderStats Stats;
     };
@@ -75,6 +75,6 @@ namespace Lumina
     // Blocking recompile of a material saved against older shader templates, so a cook never ships stages the game cannot use.
     EDITOR_API bool RecompileMaterialIfStale(CMaterial* Material, FString& OutError);
 
-    // Blocking. Pulls each permutation from the artifact cache or compiles it, returning how many could not be built.
+    // Blocking. Pulls each permutation from derived data or compiles it, returning how many could not be built.
     EDITOR_API uint32 EnsureMaterialPermutations(CMaterial* Material, TSpan<const uint64> Keys);
 }

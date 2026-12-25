@@ -4,6 +4,7 @@
 #include "Core/Profiler/AssetLoadTracker.h"
 #include <utility>
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Core/Compression/Compression.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectArray.h"
 #include "Core/Object/ObjectHash.h"
@@ -21,7 +22,6 @@
 #include "TaskSystem/TaskSystem.h"
 #include "Thumbnail/PackageThumbnail.h"
 #include "miniz.h"
-#include "zstd.h"
 #include "Log/Log.h"
 #include "Core/Templates/IntegerCompare.h"
 
@@ -64,38 +64,6 @@ namespace Lumina
         // Editor saves on every edit and wants speed, cook can afford the search; levels past 9 gained nothing on a 30x-compressing corpus.
         constexpr int kZstdLevelSave = 3;
         constexpr int kZstdLevelCook = 9;
-
-        // Reused per thread: a context carries working memory a fresh one would allocate, which outweighs compressing a one-chunk package.
-        struct FZstdContexts
-        {
-            ~FZstdContexts()
-            {
-                if (CCtx != nullptr) { ZSTD_freeCCtx(CCtx); }
-                if (DCtx != nullptr) { ZSTD_freeDCtx(DCtx); }
-            }
-            FZstdContexts() = default;
-            FZstdContexts(const FZstdContexts&) = delete;
-            FZstdContexts& operator=(const FZstdContexts&) = delete;
-            FZstdContexts(FZstdContexts&&) = delete;
-            FZstdContexts& operator=(FZstdContexts&&) = delete;
-
-            ZSTD_CCtx* Compress()
-            {
-                if (CCtx == nullptr) { CCtx = ZSTD_createCCtx(); }
-                return CCtx;
-            }
-
-            ZSTD_DCtx* Decompress()
-            {
-                if (DCtx == nullptr) { DCtx = ZSTD_createDCtx(); }
-                return DCtx;
-            }
-
-            ZSTD_CCtx* CCtx = nullptr;
-            ZSTD_DCtx* DCtx = nullptr;
-        };
-
-        thread_local FZstdContexts GZstdContexts;
 
         // Putting the location at the END keeps the header wire-compatible with no two-pass save.
         constexpr uint32 kBulkTrailerMagic   = 0x4B4C424C; // 'LBLK'
@@ -149,23 +117,7 @@ namespace Lumina
         {
             if (Codec == EPackageCodec::Zstd)
             {
-                Out.SetNum(IntCastChecked<int32>(ZSTD_compressBound(Len)));
-
-                ZSTD_CCtx* Context = GZstdContexts.Compress();
-                ZSTD_CCtx_reset(Context, ZSTD_reset_session_and_parameters);
-                ZSTD_CCtx_setParameter(Context, ZSTD_c_compressionLevel, Level);
-                // The content checksum turns a corrupt chunk into a decompress error instead of bytes the loader and GPU driver trust.
-                ZSTD_CCtx_setParameter(Context, ZSTD_c_checksumFlag, 1);
-                const size_t Written = ZSTD_compress2(Context, Out.GetData(), Out.Num(), Src, Len);
-                if (ZSTD_isError(Written))
-                {
-                    LOG_ERROR("zstd could not compress a {}-byte chunk: {}", Len, ZSTD_getErrorName(Written));
-                    Out.Reset();
-                    return false;
-                }
-
-                Out.SetNum(IntCastChecked<int32>(Written));
-                return true;
+                return Compression::CompressZstd(TSpan64<const uint8>(Src, Len), Level, Out);
             }
 
             // only reachable through SetForcedPackageCodec, which is what lets the two be compared
@@ -187,13 +139,7 @@ namespace Lumina
         {
             if (Codec == EPackageCodec::Zstd)
             {
-                const size_t Read = ZSTD_decompressDCtx(GZstdContexts.Decompress(), Dst, DstLen, Src, SrcLen);
-                if (ZSTD_isError(Read))
-                {
-                    LOG_ERROR("zstd could not decompress a chunk: {}", ZSTD_getErrorName(Read));
-                    return false;
-                }
-                return Read == DstLen;
+                return Compression::DecompressZstd(TSpan64<const uint8>(Src, SrcLen), TSpan64<uint8>(Dst, DstLen));
             }
 
             mz_ulong OutLen = (mz_ulong)DstLen;

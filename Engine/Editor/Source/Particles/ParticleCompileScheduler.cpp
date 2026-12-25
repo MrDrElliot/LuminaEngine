@@ -45,7 +45,7 @@ namespace Lumina
 
         if (InFlight.IsEmpty() && AssetsNeedingSave > 0)
         {
-            ImGuiX::Notifications::NotifyInfo("{0} particle asset(s) recompiled into the artifact cache. Save them once to drop the bytecode from their assets.", AssetsNeedingSave);
+            ImGuiX::Notifications::NotifyInfo("{0} particle asset(s) recompiled into derived data. Save them once to drop the bytecode from their assets.", AssetsNeedingSave);
             AssetsNeedingSave = 0;
         }
     }
@@ -142,7 +142,7 @@ namespace Lumina
                 continue;
             }
 
-            // A template edit alone only refreshed the artifact cache, so the asset stays clean for source control.
+            // A template edit alone only refreshed derived data, so the asset stays clean for source control.
             CPackage* Package = Emitter != nullptr ? Emitter->GetPackage() : nullptr;
             if (Package != nullptr && (Emitter->bLoadedEmbeddedBinaries || Emitter->CompiledCodeHash != Job.CodeHashesBefore[i]))
             {

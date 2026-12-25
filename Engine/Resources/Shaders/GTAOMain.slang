@@ -1,3 +1,4 @@
+//@variants CORTAO_SAMPLE_COUNT=8 CORTAO_SAMPLE_COUNT=12 CORTAO_SAMPLE_COUNT=16 CORTAO_SAMPLE_COUNT=32
 #pragma once
 #include "Includes/SceneGlobals.slang"
 #include "Includes/GlobalRHI.slang"

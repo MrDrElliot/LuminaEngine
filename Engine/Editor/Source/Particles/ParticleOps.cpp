@@ -431,7 +431,7 @@ namespace Lumina::ParticleOps
         // Route the renderer to the generated module-stack shader.
         Emitter->ShaderMode = EParticleShaderMode::Custom;
         SyncLifetimeRange(System, Emitter, Stack);
-        Emitter->StoreShaderInArtifactCache();
+        Emitter->StoreShaderInDerivedData();
         Emitter->PostLoad();
         Out.bSucceeded = true;
         return true;

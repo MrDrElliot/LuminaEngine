@@ -243,7 +243,7 @@ namespace Lumina
             Hash::HashCombine(Hash, FStringView(Array.GetData(), Array.Len()));
         }
         Hash::HashCombine(Hash, bNeighborGrid);
-        // The attribute block is spliced into the source too, so it keys the artifact cache alongside the stacks.
+        // The attribute block is spliced into the source too, so it keys derived data alongside the stacks.
         for (const FAttributeDecl& Attribute : Attributes)
         {
             Hash::HashCombine(Hash, FStringView(Attribute.Name.GetData(), Attribute.Name.Len()));

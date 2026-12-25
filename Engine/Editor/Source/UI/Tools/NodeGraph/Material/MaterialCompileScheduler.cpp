@@ -68,7 +68,7 @@ namespace Lumina
 
         if (InFlight.IsEmpty() && Deferred.IsEmpty() && MaterialsNeedingSave > 0)
         {
-            ImGuiX::Notifications::NotifyInfo("{0} material(s) recompiled into the artifact cache. Save them once to drop the bytecode from their assets.", MaterialsNeedingSave);
+            ImGuiX::Notifications::NotifyInfo("{0} material(s) recompiled into derived data. Save them once to drop the bytecode from their assets.", MaterialsNeedingSave);
             MaterialsNeedingSave = 0;
         }
     }
@@ -292,7 +292,7 @@ namespace Lumina
             return;
         }
 
-        // A template edit alone only refreshed the artifact cache, so the asset stays clean for source control.
+        // A template edit alone only refreshed derived data, so the asset stays clean for source control.
         CPackage* Package = Material->GetPackage();
         if (Package == nullptr || (Material->SourceHash == Job.SourceHashBefore && Job.bOffsetKnownBefore))
         {

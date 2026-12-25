@@ -17,7 +17,7 @@ namespace Lumina
         FMaterialCompileQueue();
         ~FMaterialCompileQueue();
 
-        // A material with no bytecode for the current templates, or a legacy one that has never filled the artifact cache.
+        // A material with no bytecode for the current templates, or a legacy one that has never filled derived data.
         void QueueRecompile(CMaterial* Material);
 
         // By GUID, since a material depending on a changed function or atlas need not be loaded.

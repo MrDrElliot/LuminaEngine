@@ -6,31 +6,27 @@
 
 namespace Lumina
 {
+    // Compiled shaders kept in the engine's derived data, or in the pak of a packaged game.
     namespace FShaderCache
     {
-        constexpr auto kShaderCacheVersion      = 3;
-        constexpr FStringView kCacheDirectory   = "/Intermediates/ShaderCache";
+        constexpr auto kShaderCacheVersion = 3;
+
         // The cache version with the compiler's release folded in, so a Slang upgrade misses every entry it did not build.
         uint64 GetCompilerSeed();
 
-        uint64 ComputeSourceSetHash(FStringView ShaderVirtualPath, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView EntryPoint);
+        // A key covers the text of the shader and everything it includes. Zero means the result must not be cached.
+        RUNTIME_API uint64 MakeFileKey(FStringView ShaderVirtualPath, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView EntryPoint);
 
-        FString CachePathFor(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint);
+        // A generated source has no file of its own, so TemplateVirtualPath says where its relative includes start.
+        uint64 MakeSourceKey(FStringView Source, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView TemplateVirtualPath, FStringView EntryPoint);
 
-        bool TryLoad(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint, uint64 SourceHash, FShaderHeader& OutHeader);
+        bool Load(uint64 Key, FShaderHeader& OutHeader);
+        void Save(const FShaderHeader& Header);
 
-        bool TryLoadByCachePath(FStringView CacheVirtualPath, uint64 SourceHash, FShaderHeader& OutHeader);
+        // Where a packaged game finds the shader it would otherwise compile.
+        RUNTIME_API FString GetCookedPath(uint64 Key);
 
-        bool Save(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint, uint64 SourceHash, const FShaderHeader& Header);
-
-        // A generated source has no file to key on, so the key is its text plus what it includes.
-        uint64 ComputeRawSourceHash(FStringView Source, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView TemplateVirtualPath, FStringView EntryPoint);
-
-        bool TryLoadRaw(uint64 KeyHash, FShaderHeader& OutHeader);
-
-        bool SaveRaw(uint64 KeyHash, const FShaderHeader& Header);
-
-        // Rewrites one cache file for a cook with its binaries' debug info stripped; false leaves it to ship as it was.
-        RUNTIME_API bool StripCacheFileForCook(const TVector<uint8>& Source, TVector<uint8>& Out);
+        // The bytes a cook ships for a cached shader, without the debug info the editor compiles in.
+        RUNTIME_API bool EncodeForCook(uint64 Key, TVector<uint8>& OutBytes);
     }
 }

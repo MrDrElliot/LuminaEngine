@@ -24,7 +24,7 @@ namespace
     };
 }
 
-// An editor save leaves the bytecode to the artifact cache, while the emitter in memory keeps simulating with it.
+// An editor save leaves the bytecode to derived data, while the emitter in memory keeps simulating with it.
 TEST_F(ParticleArtifact, EditorSaveLeavesBinariesOutOfTheAsset)
 {
     const char* Path = "/PkgParticleArtifact/Saved.lasset";

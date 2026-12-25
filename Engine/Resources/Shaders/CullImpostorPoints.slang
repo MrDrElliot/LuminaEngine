@@ -1,3 +1,4 @@
+//@variants IMPOSTOR_SHADOW_CULL
 #include "Includes/AppendBuffer.slang"
 #include "Includes/Culling.slang"
 #include "Includes/Impostor.slang"

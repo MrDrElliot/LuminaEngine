@@ -1,3 +1,4 @@
+//@variants SSGI_BLUR SSGI_TEMPORAL
 #include "Includes/SceneGlobals.slang"
 #include "Includes/GlobalRHI.slang"
 #include "Includes/XeGTAO.slang"

@@ -1,3 +1,4 @@
+//@variants MESHLET_VERTEX_PATH
 #include "Includes/MeshletGeometry.slang"
 
 [shader("fragment")]

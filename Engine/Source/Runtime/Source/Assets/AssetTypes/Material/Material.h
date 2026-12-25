@@ -19,6 +19,7 @@
 namespace Lumina
 {
     class CTexture;
+    struct FShaderHeader;
     class CMaterialInstance;
     class CMaterialParameterCollection;
 }
@@ -258,11 +259,16 @@ namespace Lumina
         bool HasWorldPositionOffset() const { return !bWorldPositionOffsetKnown || bWorldPositionOffset; }
 
         // Publishes the default set, or one permutation, under this material's source and the current templates.
-        void StoreShadersInArtifactCache();
-        void StorePermutationInArtifactCache(uint64 Key);
+        void StoreShadersInDerivedData();
+        void StorePermutationInDerivedData(uint64 Key);
 
-        // Fills permutation Key from the artifact cache, false when it was never compiled against these templates.
-        bool LoadPermutationFromArtifactCache(uint64 Key);
+        // Fills permutation Key from derived data, false when it was never compiled against these templates.
+        bool LoadPermutationFromDerivedData(uint64 Key);
+
+        void SetBuiltinStage(EMaterialShaderStage Stage, const FShaderHeader& Header);
+
+        // The cached shaders behind the built-in materials, which a cook ships because no asset carries them.
+        static TVector<uint64> GetBuiltinShaderKeys();
 
         // Strong refs for the texture slots that have been demanded, written by the graph compile and the async loads.
         TVector<TStrongObjectPtr<CTexture>> ResolvedTextures;
@@ -287,8 +293,11 @@ namespace Lumina
         bool HasCompiledStage() const;
         void CommitSerializedShaders();
 
+        // Filled only for a built-in material, under ShaderStageMutex.
+        TVector<uint64> BuiltinShaderKeys;
+
         uint64 MakeArtifactKey(uint64 PermutationKey) const;
-        bool LoadShadersFromArtifactCache();
+        bool LoadShadersFromDerivedData();
         void ApplyParameterDefaults();
         void BindTextureSlots();
         void StampRenderFlags();

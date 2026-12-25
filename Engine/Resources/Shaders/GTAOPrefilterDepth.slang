@@ -1,3 +1,4 @@
+//@variants CORTAO
 #pragma once
 #include "Includes/SceneGlobals.slang"
 #include "Includes/GlobalRHI.slang"

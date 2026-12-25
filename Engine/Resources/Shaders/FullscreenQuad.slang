@@ -1,3 +1,4 @@
+//@variants FULLSCREEN_AT_FAR_PLANE
 #pragma once
 
 struct VSOutput

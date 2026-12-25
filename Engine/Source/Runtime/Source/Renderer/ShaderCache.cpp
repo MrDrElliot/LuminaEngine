@@ -2,18 +2,18 @@
 #include "ShaderCache.h"
 #include "SpirvStrip.h"
 #include "RenderResource.h"
+#include "Core/Engine/Engine.h"
 #include "Core/Math/Hash/Hash.h"
 #include "Core/Serialization/MemoryArchiver.h"
 #include "FileSystem/FileSystem.h"
 #include "Memory/MemoryTracking.h"
+#include "Paths/Paths.h"
 #include "slang-tag-version.h"
 
 namespace Lumina::FShaderCache
 {
     namespace
     {
-        constexpr uint32 CACHE_MAGIC = 0x3143534C; // 'LSC1'
-
         FArchive& SerializeBinding(FArchive& Ar, FShaderBinding& B)
         {
             Ar << B.Name;
@@ -51,14 +51,18 @@ namespace Lumina::FShaderCache
             return Ar;
         }
 
-        FArchive& SerializeHeader(FArchive& Ar, FShaderHeader& H)
+        FArchive& SerializeDescription(FArchive& Ar, FShaderHeader& H)
         {
             Ar << H.DebugName;
             Ar << H.Defines;
-            Ar << H.Binaries;
             Ar << H.Hash;
             SerializeReflection(Ar, H.Reflection);
             return Ar;
+        }
+
+        void MixHash(uint64& Hash, uint64 Value)
+        {
+            Hash ^= Value + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
         }
 
         FString JoinSortedDefines(const TVector<FString>& Defines)
@@ -209,8 +213,7 @@ namespace Lumina::FShaderCache
                 return false;
             }
 
-            const uint64 FileHash = Hash::GetHash64(Source);
-            Hash ^= FileHash + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
+            MixHash(Hash, Hash::GetHash64(Source));
 
             // An unresolved include is not fatal, since Slang may still find it and only the root matters.
             GatherIncludeHashes(Source, ParentDir(VirtualPath), SearchRoots, Visited, Hash);
@@ -221,32 +224,22 @@ namespace Lumina::FShaderCache
     uint64 GetCompilerSeed()
     {
         uint64 Seed = (uint64)kShaderCacheVersion;
-        Seed ^= Hash::GetHash64(SLANG_TAG_VERSION) + 0x9e3779b97f4a7c15ULL + (Seed << 6) + (Seed >> 2);
+        MixHash(Seed, Hash::GetHash64(SLANG_TAG_VERSION));
         return Seed;
     }
 
-    uint64 ComputeSourceSetHash(FStringView ShaderVirtualPath, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView EntryPoint)
+    uint64 MakeFileKey(FStringView ShaderVirtualPath, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView EntryPoint)
     {
-        uint64 Hash = GetCompilerSeed();
-        const FString DefineBlob = JoinSortedDefines(Defines);
-        Hash ^= Hash::GetHash64(DefineBlob) + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
-        Hash ^= Hash::GetHash64(EntryPoint) + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
+        uint64 Key = GetCompilerSeed();
+        MixHash(Key, Hash::GetHash64(ShaderVirtualPath));
+        MixHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
+        MixHash(Key, Hash::GetHash64(EntryPoint));
 
         THashSet<FString> Visited;
-        if (!GatherSourceHash(ShaderVirtualPath, SearchRoots, Visited, Hash))
-        {
-            return 0;
-        }
-
-        // 0 is reserved as "skip source-hash check", never return it.
-        if (Hash == 0)
-        {
-            Hash = 1;
-        }
-        return Hash;
+        return GatherSourceHash(ShaderVirtualPath, SearchRoots, Visited, Key) ? Math::Max<uint64>(Key, 1) : 0;
     }
 
-    uint64 ComputeRawSourceHash(FStringView Source, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView TemplateVirtualPath, FStringView EntryPoint)
+    uint64 MakeSourceKey(FStringView Source, const TVector<FString>& Defines, const TVector<FString>& SearchRoots, FStringView TemplateVirtualPath, FStringView EntryPoint)
     {
         // Without the template a relative include cannot resolve, so an edited header would not invalidate.
         if (TemplateVirtualPath.IsEmpty())
@@ -254,184 +247,84 @@ namespace Lumina::FShaderCache
             return 0;
         }
 
-        uint64 Hash = GetCompilerSeed();
-        const FString DefineBlob = JoinSortedDefines(Defines);
-        Hash ^= Hash::GetHash64(DefineBlob) + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
-
-        const FString SourceText(Source.GetData(), Source.Len());
-        Hash ^= Hash::GetHash64(SourceText) + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
-        Hash ^= Hash::GetHash64(EntryPoint) + 0x9e3779b97f4a7c15ULL + (Hash << 6) + (Hash >> 2);
+        const FString SourceText(Source);
+        uint64 Key = GetCompilerSeed();
+        MixHash(Key, Hash::GetHash64(JoinSortedDefines(Defines)));
+        MixHash(Key, Hash::GetHash64(SourceText));
+        MixHash(Key, Hash::GetHash64(EntryPoint));
 
         THashSet<FString> Visited;
-        GatherIncludeHashes(SourceText, ParentDir(TemplateVirtualPath), SearchRoots, Visited, Hash);
-
-        // 0 is reserved for do-not-cache, never return it.
-        return Hash == 0 ? 1 : Hash;
+        GatherIncludeHashes(SourceText, ParentDir(TemplateVirtualPath), SearchRoots, Visited, Key);
+        return Math::Max<uint64>(Key, 1);
     }
 
-    static FString CachePathForKey(uint64 KeyHash)
+    FString GetCookedPath(uint64 Key)
     {
-        char HexBuf[32];
-        snprintf(HexBuf, sizeof(HexBuf), "%016llx", (unsigned long long)KeyHash);
-
-        FString Out = kCacheDirectory;
-        Out += "/raw_";
-        Out += HexBuf;
-        Out += ".lsc";
-        return Out;
+        return Format("/Engine/ShaderCache/{:016x}.lsc", Key);
     }
 
-    bool TryLoadRaw(uint64 KeyHash, FShaderHeader& OutHeader)
-    {
-        if (KeyHash == 0)
-        {
-            return false;
-        }
-        return TryLoadByCachePath(CachePathForKey(KeyHash), KeyHash, OutHeader);
-    }
-
-    bool SaveRaw(uint64 KeyHash, const FShaderHeader& Header)
+    bool Load(uint64 Key, FShaderHeader& OutHeader)
     {
         LUMINA_MEMORY_SCOPE("Shaders");
-        if (KeyHash == 0)
+        if (Key == 0)
         {
             return false;
         }
 
-        VFS::CreateDir(kCacheDirectory);
+        OutHeader.CacheKey = Key;
+        if (Paths::IsPackagedGame())
+        {
+            TVector<uint8> Bytes;
+            const FString Path = GetCookedPath(Key);
+            if (!VFS::Exists(Path) || !VFS::ReadFile(Bytes, Path))
+            {
+                return false;
+            }
+            FMemoryReader Reader(Bytes);
+            SerializeDescription(Reader, OutHeader);
+            Reader << OutHeader.Binaries;
+            return !Reader.HasError();
+        }
 
-        TVector<uint8> Bytes;
-        FMemoryWriter Writer(Bytes);
-
-        uint32 Magic = CACHE_MAGIC;
-        uint32 Version = kShaderCacheVersion;
-        uint64 StoredHash = KeyHash;
-        Writer << Magic;
-        Writer << Version;
-        Writer << StoredHash;
-
-        SerializeHeader(Writer, const_cast<FShaderHeader&>(Header));
-
-        return VFS::AtomicWriteFile(CachePathForKey(KeyHash), TSpan<const uint8>(Bytes.GetData(), Bytes.Num()));
-    }
-
-    FString CachePathFor(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint)
-    {
-        FString Key(ShaderVirtualPath.GetData(), ShaderVirtualPath.Len());
-        Key += '|';
-        Key.Append(EntryPoint.GetData(), EntryPoint.Len());
-        Key += '|';
-        Key += JoinSortedDefines(Defines);
-        const uint64 KeyHash = Hash::GetHash64(Key);
-
-        char HexBuf[32];
-        snprintf(HexBuf, sizeof(HexBuf), "%016llx", (unsigned long long)KeyHash);
-
-        FString Out = kCacheDirectory;
-        Out += '/';
-        Out += HexBuf;
-        Out += ".lsc";
-        return Out;
-    }
-
-    bool StripCacheFileForCook(const TVector<uint8>& Source, TVector<uint8>& Out)
-    {
-        FMemoryReader Reader(Source);
-
-        uint32 Magic = 0;
-        uint32 Version = 0;
-        uint64 StoredHash = 0;
-        Reader << Magic;
-        Reader << Version;
-        Reader << StoredHash;
-        if (Reader.HasError() || Magic != CACHE_MAGIC || Version != kShaderCacheVersion)
+        // A test host runs without an engine, and it simply compiles every time.
+        FDerivedShaders Stored;
+        if (Global::GEngine == nullptr || !Global::GEngine->GetDerivedData().Load(Key, Stored) || Stored.Modules.Num() != 1)
         {
             return false;
         }
+        FMemoryReader Reader(Stored.Meta);
+        SerializeDescription(Reader, OutHeader);
+        OutHeader.Binaries = Move(Stored.Modules[0]);
+        return !Reader.HasError();
+    }
 
+    void Save(const FShaderHeader& Header)
+    {
+        LUMINA_MEMORY_SCOPE("Shaders");
+        if (Header.CacheKey == 0 || Global::GEngine == nullptr)
+        {
+            return;
+        }
+
+        FDerivedShaders Shaders;
+        FMemoryWriter Writer(Shaders.Meta);
+        SerializeDescription(Writer, const_cast<FShaderHeader&>(Header));
+        Shaders.Modules.Add(Header.Binaries);
+        Global::GEngine->GetDerivedData().Store(Header.CacheKey, Shaders);
+    }
+
+    bool EncodeForCook(uint64 Key, TVector<uint8>& OutBytes)
+    {
         FShaderHeader Header;
-        SerializeHeader(Reader, Header);
-        if (Reader.HasError())
+        if (!Load(Key, Header))
         {
             return false;
         }
 
         Spirv::StripDebugInfo(Header.Binaries);
-
-        Out.Reset();
-        FMemoryWriter Writer(Out);
-        Writer << Magic;
-        Writer << Version;
-        Writer << StoredHash;
-        SerializeHeader(Writer, Header);
+        FMemoryWriter Writer(OutBytes);
+        SerializeDescription(Writer, Header);
+        Writer << Header.Binaries;
         return !Writer.HasError();
-    }
-
-    bool TryLoadByCachePath(FStringView CacheVirtualPath, uint64 SourceHash, FShaderHeader& OutHeader)
-    {
-        LUMINA_MEMORY_SCOPE("Shaders");
-        TVector<uint8> Bytes;
-        if (!VFS::ReadFile(Bytes, CacheVirtualPath))
-        {
-            return false;
-        }
-        if (static_cast<size_t>(Bytes.Num()) < sizeof(uint32) * 2 + sizeof(uint64))
-        {
-            return false;
-        }
-
-        FMemoryReader Reader(Bytes);
-
-        uint32 Magic = 0;
-        uint32 Version = 0;
-        uint64 StoredHash = 0;
-        Reader << Magic;
-        Reader << Version;
-        Reader << StoredHash;
-
-        if (Magic != CACHE_MAGIC || Version != kShaderCacheVersion)
-        {
-            return false;
-        }
-        if (SourceHash != 0 && SourceHash != StoredHash)
-        {
-            return false;
-        }
-
-        SerializeHeader(Reader, OutHeader);
-        return !Reader.HasError();
-    }
-
-    bool TryLoad(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint, uint64 SourceHash, FShaderHeader& OutHeader)
-    {
-        const FString CachePath = CachePathFor(ShaderVirtualPath, Defines, EntryPoint);
-        return TryLoadByCachePath(CachePath, SourceHash, OutHeader);
-    }
-
-    bool Save(FStringView ShaderVirtualPath, const TVector<FString>& Defines, FStringView EntryPoint, uint64 SourceHash, const FShaderHeader& Header)
-    {
-        LUMINA_MEMORY_SCOPE("Shaders");
-        if (SourceHash == 0)
-        {
-            return false;
-        }
-
-        // Make sure the cache directory exists; native FS WriteFile won't mkdir.
-        VFS::CreateDir(kCacheDirectory);
-
-        TVector<uint8> Bytes;
-        FMemoryWriter Writer(Bytes);
-
-        uint32 Magic = CACHE_MAGIC;
-        uint32 Version = kShaderCacheVersion;
-        uint64 StoredHash = SourceHash;
-        Writer << Magic;
-        Writer << Version;
-        Writer << StoredHash;
-
-        SerializeHeader(Writer, const_cast<FShaderHeader&>(Header));
-
-        const FString CachePath = CachePathFor(ShaderVirtualPath, Defines, EntryPoint);
-        return VFS::AtomicWriteFile(CachePath, TSpan<const uint8>(Bytes.GetData(), Bytes.Num()));
     }
 }

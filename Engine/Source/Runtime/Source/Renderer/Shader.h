@@ -29,5 +29,6 @@ namespace Lumina
         TVector<uint32>     Binaries;
         uint64              Hash;
         FShaderReflection   Reflection;
+        uint64              CacheKey = 0;   // zero when the shader was not cached
     };
 }

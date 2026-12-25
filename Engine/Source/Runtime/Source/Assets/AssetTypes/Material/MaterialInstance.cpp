@@ -714,7 +714,7 @@ namespace Lumina
 
         // A permutation compiled on any machine sharing the cache is reused before the editor is asked to build one.
         const uint64 Key = GetStaticSwitchKey();
-        if (Root->LoadPermutationFromArtifactCache(Key))
+        if (Root->LoadPermutationFromDerivedData(Key))
         {
             return;
         }
