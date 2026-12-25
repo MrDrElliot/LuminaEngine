@@ -63,6 +63,9 @@ namespace Lumina
         void DrawCell(FRow& Row, int32 Column);
         void DrawColumnsMenu();
 
+        // The closest class every row shares, null when there are no rows.
+        CClass* FindCommonClass() const;
+        void BindColumns();
         void RebuildCells();
         void DropCells();
         void RefreshSelection();

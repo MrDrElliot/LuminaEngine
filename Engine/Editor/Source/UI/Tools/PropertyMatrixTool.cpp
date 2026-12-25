@@ -27,13 +27,13 @@ namespace Lumina
     namespace
     {
         // Settings such as a texture's compression only reach its pixels through a cook.
-        void RecookAfterEdit(TSpan<CObject* const> Objects, FProperty* Property)
+        bool NeedsRecook(const FProperty* Property)
         {
-            if (Property == nullptr || !Property->HasEditorFlag(EPropertyEditorFlags::RequiresRecook))
-            {
-                return;
-            }
+            return Property != nullptr && Property->HasEditorFlag(EPropertyEditorFlags::RequiresRecook);
+        }
 
+        void RecookTextures(TSpan<CObject* const> Objects)
+        {
             int32 Recooked = 0;
             int32 Failed = 0;
             for (CObject* Object : Objects)
@@ -61,19 +61,6 @@ namespace Lumina
             FObjectProxyArchiver Ar(Writer, false);
             Property->Serialize(Ar, Property->GetValuePtr<void>(Object));
         }
-
-        CClass* FindCommonClass(const TVector<CObject*>& Objects)
-        {
-            CClass* Common = Objects.IsEmpty() ? nullptr : Objects[0]->GetClass();
-            for (CObject* Object : Objects)
-            {
-                while (Common != nullptr && !Object->GetClass()->IsChildOf(Common))
-                {
-                    Common = Common->GetSuperClass();
-                }
-            }
-            return Common;
-        }
     }
 
     // Every target's snapshot as one step, recooking after a restore so the pixels follow the restored settings.
@@ -91,7 +78,8 @@ namespace Lumina
             }
         }
 
-        void SetProperty(FProperty* InProperty) { Property = InProperty; }
+        // Only the answer is kept, since a script reload can free the property while this waits to be undone.
+        void SetProperty(const FProperty* Property) { bRecooks = NeedsRecook(Property); }
 
         void Undo() override
         {
@@ -99,7 +87,7 @@ namespace Lumina
             {
                 Snapshot->Undo();
             }
-            RecookAfterEdit(Targets, Property);
+            RecookIfNeeded();
         }
 
         void Redo() override
@@ -108,7 +96,7 @@ namespace Lumina
             {
                 Snapshot->Redo();
             }
-            RecookAfterEdit(Targets, Property);
+            RecookIfNeeded();
         }
 
         void Finalize() override
@@ -140,44 +128,45 @@ namespace Lumina
 
     private:
 
+        void RecookIfNeeded() const
+        {
+            if (bRecooks)
+            {
+                RecookTextures(Targets);
+            }
+        }
+
         FName                                       Name;
         TVector<CObject*>                           Targets;
         TVector<TUniquePtr<FObjectSnapshotCommand>> Snapshots;
-        FProperty*                                  Property = nullptr;
+        bool                                        bRecooks = false;
     };
 
     FPropertyMatrixTool::FPropertyMatrixTool(IEditorToolContext* Context, TVector<FGuid> InAssets)
         : FEditorTool(Context, "Property Matrix", nullptr)
     {
-        TVector<CObject*> Objects;
         for (const FGuid& Asset : InAssets)
         {
             if (CObject* Object = CPackage::LoadAssetGraph(Asset))
             {
-                Objects.Add(Object);
                 Rows.Emplace(Object);
             }
         }
 
-        CommonClass = FindCommonClass(Objects);
+        Algo::Sort(Rows, [](const FRow& A, const FRow& B) { return A.Object->GetName().ToString() < B.Object->GetName().ToString(); });
+        BindColumns();
+        RefreshSelection();
         if (CommonClass != nullptr)
         {
-            for (FProperty* Property : CommonClass->GetProperties())
-            {
-                if (Property->IsVisible() && MakeInlinePropertyCustomization(Property) != nullptr)
-                {
-                    ColumnCandidates.Add(Property);
-                }
-            }
             ToolName = FName(*Format("Property Matrix ({0} {1})", Rows.Num(), *CommonClass->MakeDisplayName()));
         }
 
-        Algo::Sort(Rows, [](const FRow& A, const FRow& B) { return A.Object->GetName().ToString() < B.Object->GetName().ToString(); });
-        PinDefaultColumns();
-        RefreshSelection();
-
-        // A cell can hold a script's own customization, so it goes while that class is still alive and DrawGrid rebuilds it.
-        ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this] { DropCells(); });
+        // A cell can hold a script's own customization and an open edit its property, so both end while that class is still alive.
+        ScriptsWillReloadHandle = FCoreDelegates::OnScriptsWillReload.AddLambda([this]
+        {
+            FinishEdit();
+            DropCells();
+        });
     }
 
     FPropertyMatrixTool::~FPropertyMatrixTool()
@@ -267,7 +256,14 @@ namespace Lumina
             Row.Object = Func(Row.Object.Get());
         }
         DropDeletedRows();
-        RebuildCells();
+        if (FindCommonClass() != CommonClass)
+        {
+            BindColumns();
+        }
+        else
+        {
+            RebuildCells();
+        }
         RefreshSelection();
     }
 
@@ -500,6 +496,55 @@ namespace Lumina
         Details.DrawTree();
     }
 
+    CClass* FPropertyMatrixTool::FindCommonClass() const
+    {
+        CClass* Common = Rows.IsEmpty() ? nullptr : Rows[0].Object->GetClass();
+        for (const FRow& Row : Rows)
+        {
+            while (Common != nullptr && !Row.Object->GetClass()->IsChildOf(Common))
+            {
+                Common = Common->GetSuperClass();
+            }
+        }
+        return Common;
+    }
+
+    void FPropertyMatrixTool::BindColumns()
+    {
+        // A reload replaces a script class whose shape changed, so the columns it still has are found again by name.
+        const TVector<FProperty*> Previous = Move(Columns);
+        Columns.Reset();
+        ColumnCandidates.Reset();
+        Details.SetObject(nullptr, nullptr);
+
+        CommonClass = FindCommonClass();
+        if (CommonClass != nullptr)
+        {
+            for (FProperty* Property : CommonClass->GetProperties())
+            {
+                if (Property->IsVisible() && MakeInlinePropertyCustomization(Property) != nullptr)
+                {
+                    ColumnCandidates.Add(Property);
+                }
+            }
+        }
+
+        for (const FProperty* Pinned : Previous)
+        {
+            const int32 Index = Algo::IndexOf(ColumnCandidates, Pinned->Name, [](const FProperty* Candidate) { return Candidate->Name; });
+            if (Index != Constants::kIndexNone)
+            {
+                Columns.Add(ColumnCandidates[Index]);
+            }
+        }
+
+        if (Columns.IsEmpty())
+        {
+            PinDefaultColumns();
+        }
+        RebuildCells();
+    }
+
     void FPropertyMatrixTool::RebuildCells()
     {
         DropCells();
@@ -552,7 +597,6 @@ namespace Lumina
         {
             Columns.Add(ColumnCandidates[Index]);
         }
-        RebuildCells();
     }
 
     void FPropertyMatrixTool::TogglePinned(FProperty* Property)
@@ -691,7 +735,10 @@ namespace Lumina
             Target->MarkPackageDirty();
         }
 
-        RecookAfterEdit(Targets, Property);
+        if (NeedsRecook(Property))
+        {
+            RecookTextures(Targets);
+        }
 
         // A container another row received has new elements, and the details rows were built over the old ones.
         Details.MarkDirty();
