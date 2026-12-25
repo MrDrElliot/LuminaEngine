@@ -8,6 +8,11 @@ Anything that lives here can be disabled per-project via the `.lproject`
 
 - `SHealthComponent` (`Components/HealthComponent.h`), health + max health
   + optional regen. Reflected script API: `ApplyDamage(float)`, `GiveHealth(float)`.
+- `SInteractionFocusComponent` and `SInteractionTargetComponent`
+  (`Components/InteractionComponents.h`), what a player could use right now.
+  Put the focus on the player with an input action, and a target on anything
+  usable. The focus names the target and its prompt for your HUD, and the
+  target's `OnInteract` fires when it is used.
 
 ## How to disable for a project
 
