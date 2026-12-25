@@ -205,16 +205,7 @@ namespace Lumina
         }
 
         // Alpha accumulates coverage, which is what pulls the HDR gain under translucent UI back toward 1.
-        RHI::FBlendDesc Blend;
-        Blend.bBlendEnable   = !bOpaque;
-        Blend.ColorOp        = RHI::EBlend::Add;
-        Blend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-        Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-        Blend.AlphaOp        = RHI::EBlend::Add;
-        Blend.SrcAlphaFactor = RHI::EFactor::One;
-        Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-
-        const RHI::FColorTarget ColorTarget { .Format = TargetFormat, .Blend = Blend };
+        const RHI::FColorTarget ColorTarget { .Format = TargetFormat, .Blend = bOpaque ? RHI::FBlendDesc{} : RHI::Blends::Alpha };
         RHI::FRasterDesc RasterDesc;
         RasterDesc.Topology     = RHI::ETopology::TriangleList;
         RasterDesc.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
@@ -227,17 +218,9 @@ namespace Lumina
     void FVulkanImGuiRender::RecordDrawData_NewRHI(RHI::FCmdListH CL, ImDrawData* DrawData, RHI::FTextureH Target, const FUIntVector2& Extent)
     {
         // Always begin/end the pass so the swapchain image is cleared even with no draws; an overlay keeps the game image under it.
-        RHI::FRenderAttachment Color;
-        Color.Texture  = Target;
-        Color.LoadOp   = bOverlay ? RHI::ELoadOp::Load : RHI::ELoadOp::Clear;
-        Color.StoreOp  = RHI::EStoreOp::Store;
-        Color.Color[0] = Color.Color[1] = Color.Color[2] = 0.0f;
-        Color.Color[3] = 1.0f;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Extent;
-
+        Pass.Color[0]   = { .Texture = Target, .LoadOp = bOverlay ? RHI::ELoadOp::Load : RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+        Pass.RenderArea = Extent;
         RHI::CmdBeginRenderPass(CL, Pass);
 
         RecordDrawLists(CL, DrawData, RHI::GetTextureDesc(Target).Format, (float)Extent.x, (float)Extent.y);
@@ -295,10 +278,6 @@ namespace Lumina
         FImGuiDraw State = {};
         State.Exposure = 1.0f;
 
-        RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-        RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CCW);
-        RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)FBW, 0, (int)FBH });
         RHI::CmdSetPipeline(CL, BlendedPipeline);
         RHI::FPipelineH BoundPipeline = BlendedPipeline;
 
@@ -455,16 +434,9 @@ namespace Lumina
         RHI::FCmdListH CL = RHI::OpenCommandList();
         Data->Target.BarrierToRender(CL);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture  = Img;
-        Color.LoadOp   = RHI::ELoadOp::Clear;
-        Color.StoreOp  = RHI::EStoreOp::Store;
-        Color.Color[0] = Color.Color[1] = Color.Color[2] = 0.0f;
-        Color.Color[3] = 1.0f;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = ImgExtent;
+        Pass.Color[0]   = { .Texture = Img, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+        Pass.RenderArea = ImgExtent;
         RHI::CmdBeginRenderPass(CL, Pass);
 
         // The actual image can be smaller than requested when the surface clamped.

@@ -290,10 +290,8 @@ namespace Lumina
         // A pooled buffer may still be read by an earlier frame's draw, so its clear waits for those reads.
         if (!bParticlePoolReuseBarrierIssued)
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::IndirectArguments,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::IndirectArguments,
+                            EStageFlags::Transfer);
             bParticlePoolReuseBarrierIssued = true;
         }
 
@@ -801,19 +799,13 @@ namespace Lumina
         if (Sim.bAnyGridTargetWritten)
         {
             // Materials in every stage sample a grid's render target, from the next frame on.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::MeshShader | RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AnyShader);
         }
 
         if (Sim.bAnySimulated)
         {
             // Simulated particles feed the sort pass, then the render pass VS.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::VertexShader,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndexRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::VertexShader);
         }
     }
 
@@ -1118,17 +1110,12 @@ namespace Lumina
 
         auto ClearsToCompute = [&]()
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
         };
 
         auto ComputeToNext = [&]()
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::Transfer);
         };
 
         // A run of steps on one pipeline becomes as few dispatches as the group limit allows.
@@ -1173,9 +1160,7 @@ namespace Lumina
         if (!ParticleBatchedSteps.IsEmpty())
         {
             // Last frame's sorts read these counters, and the clear rewrites them.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
             RHI::CmdMemset(CL, { ParticleCounterArena.Gpu, (uint64)ParticleCounterSlotsUsed * ParticleCounterBytes }, 0u);
 
             bool bAnyBarrierAfter = false;
@@ -1339,16 +1324,11 @@ namespace Lumina
             Offset += GridBytes;
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemcpyBatch(CL, TSpan<const RHI::FBufferCopy>(Copies.GetData(), Copies.Num()));
 
         // The next frame's stages write these grids, and the CPU reads the copy once this slot comes round.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::Host,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute | EStageFlags::Host);
     }
 
     void FDefaultSceneRenderer::CopyParticleCollisions(RHI::FCmdListH CL)
@@ -1380,16 +1360,11 @@ namespace Lumina
                 RHI::FGPURange{ Events + ParticleCollisionListOffset, ParticleCollisionListBytes }));
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemcpyBatch(CL, TSpan<const RHI::FBufferCopy>(Copies.GetData(), Copies.Num()));
 
         // Next frame clears these counts, and the CPU reads the copy once this slot comes round.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute | RHI::EStageFlags::Host,
-            RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Transfer | EStageFlags::Compute | EStageFlags::Host);
     }
 
     // ParticleSortCompact packs a slot index into the low bits of every sort key.
@@ -1453,9 +1428,7 @@ namespace Lumina
             Args.K     = K;
             Args.J     = J;
             RHI::CmdDispatch(CL, MakeArgs(Args), Groups, 1u, 1u);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::ComputeToCompute(CL);
         };
 
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(GlobalSortShader));
@@ -1571,72 +1544,34 @@ namespace Lumina
         if (bAnySorted)
         {
             // The compacted draw reads the sorted indices in its VS and its count as indirect arguments.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::VertexShader | RHI::EStageFlags::IndirectArguments,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead | RHI::EAccessFlags::IndexRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::VertexShader | EStageFlags::IndirectArguments);
         }
     }
 
-    static RHI::FBlendDesc MakeParticleBlendFactors(EParticleBlendMode Mode)
+    static constexpr RHI::FBlendDesc ParticleMultiply
     {
-        RHI::FBlendDesc Blend;
-        Blend.bBlendEnable = true;
-        Blend.ColorOp      = RHI::EBlend::Add;
-        Blend.AlphaOp      = RHI::EBlend::Add;
+        .bBlendEnable   = true,
+        .SrcColorFactor = RHI::EFactor::DstColor,
+        .DstColorFactor = RHI::EFactor::Zero,
+    };
 
-        switch (Mode)
-        {
-        case EParticleBlendMode::Additive:
-            Blend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-            Blend.DstColorFactor = RHI::EFactor::One;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::One;
-            break;
-
-        case EParticleBlendMode::PreMultiplied:
-            Blend.SrcColorFactor = RHI::EFactor::One;
-            Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-            break;
-
-        case EParticleBlendMode::Multiply:
-            Blend.SrcColorFactor = RHI::EFactor::DstColor;
-            Blend.DstColorFactor = RHI::EFactor::Zero;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::Zero;
-            break;
-
-        case EParticleBlendMode::Alpha:
-        default:
-            Blend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-            Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-            break;
-        }
-        return Blend;
-    }
-
-    // A Particle material carries its own blend, and the pixel stage premultiplies alpha and additive so only multiply needs a blend state.
+    // The built-in pixel stage premultiplies alpha and additive, so only multiply needs a blend state of its own.
     static RHI::FBlendDesc MakeParticleBlend(EParticleBlendMode Mode)
     {
-        return MakeParticleBlendFactors(Mode == EParticleBlendMode::Multiply ? EParticleBlendMode::Multiply : EParticleBlendMode::PreMultiplied);
+        return Mode == EParticleBlendMode::Multiply ? ParticleMultiply : RHI::Blends::Premultiplied;
     }
 
     static RHI::FBlendDesc MakeParticleMaterialBlend(EBlendMode Mode)
     {
         switch (Mode)
         {
-        case EBlendMode::Additive:       return MakeParticleBlendFactors(EParticleBlendMode::Additive);
-        case EBlendMode::Modulate:       return MakeParticleBlendFactors(EParticleBlendMode::Multiply);
-        case EBlendMode::AlphaComposite: return MakeParticleBlendFactors(EParticleBlendMode::PreMultiplied);
-        case EBlendMode::Translucent:    return MakeParticleBlendFactors(EParticleBlendMode::Alpha);
+        case EBlendMode::Additive:       return RHI::Blends::AlphaAdditive;
+        case EBlendMode::Modulate:       return ParticleMultiply;
+        case EBlendMode::AlphaComposite: return RHI::Blends::Premultiplied;
+        case EBlendMode::Translucent:    return RHI::Blends::Alpha;
 
         // Opaque and Masked write coverage rather than blending it; the pixel stage clips instead.
-        default:
-            return RHI::FBlendDesc{};
+        default:                         return {};
         }
     }
 
@@ -1712,29 +1647,19 @@ namespace Lumina
         const FSceneImage& HDR   = GetNamedImage(ENamedImage::HDR);
         const FSceneImage& Depth = GetNamedImage(ENamedImage::DepthAttachment);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture  = HDR.Texture;
-        Color.LoadOp   = TakeHDRLoadOp(/*bAfterParticles*/ false);
-        Color.StoreOp  = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments         = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture  = Depth.Texture;
         // Meshes and terrain both lay depth down before this, so only a frame with neither may clear it.
         const bool bClearsDepth = DrawCommands.IsEmpty() && Frame.Extracts.TerrainExtracts.IsEmpty();
-        Pass.DepthAttachment.LoadOp   = bClearsDepth ? RHI::ELoadOp::Clear : RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 0.0f;
-        Pass.RenderArea               = HDR.GetExtent();
+
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = HDR.Texture, .LoadOp = TakeHDRLoadOp(/*bAfterParticles*/ false) };
+        Pass.Depth    = { .Texture = Depth.Texture, .LoadOp = bClearsDepth ? RHI::ELoadOp::Clear : RHI::ELoadOp::Load };
 
         // Only the first pass may clear; a reopened pass continues from what the previous one stored.
         auto OpenParticlePass = [&]()
         {
             RHI::CmdBeginRenderPass(CL, Pass);
-            SetViewportScissor(CL, HDR.GetExtent());
-            RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-            Color.LoadOp                = RHI::ELoadOp::Load;
-            Pass.DepthAttachment.LoadOp = RHI::ELoadOp::Load;
+            Pass.Color[0].LoadOp = RHI::ELoadOp::Load;
+            Pass.Depth.LoadOp    = RHI::ELoadOp::Load;
         };
 
         // Soft particles sample the depth attachment, so a pass that also writes it would be a feedback loop.
@@ -1844,11 +1769,7 @@ namespace Lumina
             }
 
             // The sorts wrote the compacted counts, and last frame's draws may still be reading the arena this rewrites.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-                RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::IndirectArguments, EStageFlags::Compute);
 
             const FParticleDrawArgsPass GatherArgs
             {
@@ -1858,9 +1779,7 @@ namespace Lumina
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(DrawArgsShader));
             RHI::CmdDispatch(CL, MakeArgs(GatherArgs), RenderUtils::GetGroupCount(NumDraws, 64u), 1u, 1u);
 
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::IndirectArguments, RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::IndirectArguments);
         }
 
         OpenParticlePass();
@@ -1893,7 +1812,7 @@ namespace Lumina
             {
                 RHI::FDepthStencilDesc DepthDesc;
                 DepthDesc.DepthMode = Draw.bWriteDepth
-                    ? (RHI::EDepthFlags::Read | RHI::EDepthFlags::Write)
+                    ? (RHI::EDepthFlags::ReadWrite)
                     : RHI::EDepthFlags::Read;
                 DepthDesc.DepthTest = RHI::EOp::GreaterEqual;
                 RHI::CmdSetDepthStencil(CL, DepthDesc);
@@ -2008,6 +1927,7 @@ namespace Lumina
         const RHI::FRect Full{ 0, (int32)VSM_VIRTUAL_SIZE, 0, (int32)VSM_VIRTUAL_SIZE };
         RHI::CmdSetViewport(CL, Full);
         RHI::CmdSetScissor(CL, Full);
+        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
         RHI::FPipelineH BoundPipeline;
         for (uint32 Level = 0; Level < NumLevels; ++Level)

@@ -1,11 +1,11 @@
 #pragma once
 
+#include "MipChain.h"
 #include "QuadInstance.h"
 #include "Game/Game.h"
 #include "Containers/Vector.h"
 #include "Renderer/RHI.h"
 #include "Renderer/RHITexture.h"
-#include "Renderer/RHIUtils.h"
 
 namespace Breakout
 {
@@ -52,7 +52,7 @@ namespace Breakout
         RHI::FPipelineH CompositePipeline;
 
         RHI::FManagedTexture SceneTarget;
-        RHI::Utils::FMipChain BloomChain;
+        FMipChain BloomChain;
         FUIntVector2 TargetExtent { 0, 0 };
 
         TVector<FQuadInstance> AlphaQuads;

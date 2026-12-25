@@ -71,12 +71,14 @@ public struct FBlendDesc
         ColorWriteMask = 0xF,
     };
 
-    public static FBlendDesc AlphaBlend => new()
+    public static FBlendDesc Alpha => Over(EFactor.SrcAlpha, EFactor.OneMinusSrcAlpha);
+    public static FBlendDesc Premultiplied => Over(EFactor.One, EFactor.OneMinusSrcAlpha);
+    public static FBlendDesc Additive => Over(EFactor.One, EFactor.One);
+    public static FBlendDesc AlphaAdditive => Over(EFactor.SrcAlpha, EFactor.One);
+
+    private static FBlendDesc Over(EFactor Source, EFactor Destination) => Opaque with
     {
-        BlendEnable = 1,
-        ColorOp = EBlend.Add, SrcColorFactor = EFactor.SrcAlpha, DstColorFactor = EFactor.OneMinusSrcAlpha,
-        AlphaOp = EBlend.Add, SrcAlphaFactor = EFactor.One, DstAlphaFactor = EFactor.OneMinusSrcAlpha,
-        ColorWriteMask = 0xF,
+        BlendEnable = 1, SrcColorFactor = Source, DstColorFactor = Destination, DstAlphaFactor = Destination,
     };
 }
 

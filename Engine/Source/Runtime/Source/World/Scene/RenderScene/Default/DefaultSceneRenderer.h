@@ -1700,11 +1700,19 @@ namespace Lumina
             TriCull_SmallPrim = 1 << 1,   // single-sample, non-wireframe pipelines only
         };
 
-        RHI::FPipelineH      GetOrCreatePipeline(const FGraphicsPipelineKey& Key);
+        // A miss builds before returning, or with bInBackground returns null until a worker has built it.
+        RHI::FPipelineH      GetOrCreatePipeline(const FGraphicsPipelineKey& Key, bool bInBackground = false);
+        RHI::FPipelineH      GetOrCreateComputePipeline(FShaderH CS, TSpan<const RHI::FSpecializationConstant> Constants = {}, bool bInBackground = false);
+
+        // For pipelines a frame can draw without while they compile.
+        RHI::FPipelineH      FindPipeline(const FGraphicsPipelineKey& Key) { return GetOrCreatePipeline(Key, !FrameSettings.bWaitForPipelines); }
+        RHI::FPipelineH      FindComputePipeline(FShaderH CS, TSpan<const RHI::FSpecializationConstant> Constants = {})
+        {
+            return GetOrCreateComputePipeline(CS, Constants, !FrameSettings.bWaitForPipelines);
+        }
+
         void BeginHDROverlayPass(RHI::FCmdListH CL, RHI::ELoadOp HDRLoadOp, bool bWithPicker, const RHI::FBlendDesc& HDRBlend, FGraphicsPipelineKey& Key);
 
-        // Starts a background build on a miss and returns null until it lands, for pipelines a frame can draw without.
-        RHI::FPipelineH      FindPipeline(const FGraphicsPipelineKey& Key);
         static uint64        HashGraphicsKey(const FGraphicsPipelineKey& Key);
         static uint64        PackRasterState(const FGraphicsPipelineKey& Key);
 
@@ -1807,11 +1815,6 @@ namespace Lumina
                                 [](const FGraphicsPipelineKey&, const FMeshDrawCommand&) {});
         }
 
-        RHI::FPipelineH      GetOrCreateComputePipeline(FShaderH CS,
-                                 TSpan<const RHI::FSpecializationConstant> Constants = {});
-        RHI::FPipelineH      FindComputePipeline(FShaderH CS,
-                                 TSpan<const RHI::FSpecializationConstant> Constants = {});
-
         // Build and publish together, or the next view draws against the previous view's bindings.
         void SetSceneRoot(RHI::FCmdListH CL, FSceneView& View, uint64 SceneDataAddr)
         {
@@ -1850,8 +1853,9 @@ namespace Lumina
             RHI::CmdDispatchIndirect(CL, MakeArgs(PassData), Arguments);
         }
 
-        // Sets the full-extent viewport + scissor for the current render area.
-        static void SetViewportScissor(RHI::FCmdListH CL, const FUIntVector2& Extent);
+        // One pass that runs a pixel shader over the whole target and leaves it readable.
+        void DrawFullscreen(RHI::FCmdListH CL, FShaderH PixelShader, RHI::GPUPtr Args, const FSceneImage& Target,
+                            RHI::ELoadOp LoadOp = RHI::ELoadOp::Undefined, const RHI::FBlendDesc& Blend = {});
 
         static void WriteBuffer(RHI::FCmdListH CL, RHI::GPUPtr Dst, const void* Data, uint64 Size);
 

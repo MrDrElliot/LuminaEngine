@@ -555,13 +555,9 @@ namespace Lumina
             First = End;
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer);
         RHI::CmdMemcpyBatch(CL, TSpan<const RHI::FBufferCopy>(Copies.GetData(), Copies.Num()));
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::AllCommands);
         return true;
     }
 }

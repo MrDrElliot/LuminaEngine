@@ -163,19 +163,6 @@ namespace Lumina
         constexpr uint32 kDripVertices       = 36u;
         // Frames a drip site may still be dripping after the last one was found.
         constexpr uint32 kDripDrawFrames     = 600u;
-
-        RHI::FBlendDesc PremultipliedBlend()
-        {
-            RHI::FBlendDesc Blend;
-            Blend.bBlendEnable   = true;
-            Blend.ColorOp        = RHI::EBlend::Add;
-            Blend.AlphaOp        = RHI::EBlend::Add;
-            Blend.SrcColorFactor = RHI::EFactor::One;
-            Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-            return Blend;
-        }
     }
 
     void FDefaultSceneRenderer::PublishWeatherGlobals(FSceneGlobalData& Globals)
@@ -310,21 +297,10 @@ namespace Lumina
         const FUIntVector2 Extent = RainOcclusionImage.GetExtent();
 
         RHI::FRenderPassDesc Pass;
-        Pass.DepthAttachment.Texture  = RainOcclusionImage.Texture;
-        Pass.DepthAttachment.LoadOp   = RHI::ELoadOp::Clear;
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 1.0f;
-        Pass.RenderArea               = Extent;
-
+        Pass.Depth = { .Texture = RainOcclusionImage.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
 
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode            = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest            = RHI::EOp::Less;
-        DepthDesc.DepthBias            = 1.0f;
-        DepthDesc.DepthBiasSlopeFactor = 1.5f;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Less, .DepthBias = 1.0f, .DepthBiasSlopeFactor = 1.5f });
 
         for (uint32 OpaqueIdx : Frame.Geometry.OpaqueDrawList)
         {
@@ -418,9 +394,7 @@ namespace Lumina
             }
         }
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::MeshShader,
-                        RHI::EAccessFlags::ShaderRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AnyShader);
     }
 
     uint32 FDefaultSceneRenderer::CopySceneColorForRain(RHI::FCmdListH CL, RHI::ELoadOp HDRLoadOp)
@@ -436,8 +410,7 @@ namespace Lumina
         Barriers::SceneToTransfer(CL);
         RHI::CmdCopyTexture(CL, HDR.Texture, RHI::FTextureSlice{}, SceneColor.Texture, RHI::FTextureSlice{});
         Barriers::TransferToShaders(CL);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead,
-                        RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::RasterColorOut);
         return (uint32)SceneColor.GetResourceID();
     }
 
@@ -512,9 +485,7 @@ namespace Lumina
             PC.Width  = HDR.GetSizeX();
             PC.Height = HDR.GetSizeY();
             DispatchCompute(CL, HazeShader, PC, RenderUtils::GetGroupCount(PC.Width, 8u), RenderUtils::GetGroupCount(PC.Height, 8u));
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader,
-                            RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::ShaderRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::RasterColorOut | EStageFlags::PixelShader);
         }
 
         const uint32 SceneColorIndex = NumDrops > 0u || bDrips ? CopySceneColorForRain(CL, HDRLoadOp) : Constants::kIndexNoneU32;
@@ -591,31 +562,15 @@ namespace Lumina
                 SnowPC.SoftFadeDistance = 0.1f;
             }
 
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                            RHI::EStageFlags::VertexShader | RHI::EStageFlags::IndirectArguments,
-                            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::VertexShader | EStageFlags::IndirectArguments);
         }
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = HDR.Texture;
-        Color.LoadOp  = HDRLoadOp;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture = Depth.Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
-        Pass.RenderArea              = HDR.GetExtent();
-
+        Pass.Color[0] = { .Texture = HDR.Texture, .LoadOp = HDRLoadOp };
+        Pass.Depth    = { .Texture = Depth.Texture, .LoadOp = RHI::ELoadOp::Load };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read;
-        DepthDesc.DepthTest = RHI::EOp::GreaterEqual;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::Read, .DepthTest = RHI::EOp::GreaterEqual });
 
         const auto DrawWith = [&](FShaderH Vertex) -> bool
         {
@@ -623,7 +578,7 @@ namespace Lumina
             Key.VS          = Vertex;
             Key.PS          = PixelShader;
             Key.DepthFormat = EFormat::D32;
-            Key.ColorTargets.Emplace(HDR.Desc.Format, PremultipliedBlend());
+            Key.ColorTargets.Emplace(HDR.Desc.Format, RHI::Blends::Premultiplied);
             const RHI::FPipelineH Pipeline = GetOrCreatePipeline(Key);
             if (!Pipeline)
             {

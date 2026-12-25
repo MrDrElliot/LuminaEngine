@@ -107,12 +107,10 @@ namespace Lumina
         Texel.Extent = FUIntVector3(1, 1, 1);
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer,
+                        RHI::EStageFlags::Transfer);
         RHI::CmdCopyTextureToMemory(CL, HDR.Texture, Texel, Slot.Readback, 1);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
 
         Slot.Semaphore = RHI::GetQueueTimeline(RHI::EQueueType::Graphics);
         Slot.Value     = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1});

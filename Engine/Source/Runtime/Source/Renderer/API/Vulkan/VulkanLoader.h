@@ -83,7 +83,6 @@
     X(CmdSetDepthCompareOp) \
     X(CmdSetDepthTestEnable) \
     X(CmdSetDepthWriteEnable) \
-    X(CmdSetFrontFace) \
     X(CmdSetLineWidth) \
     X(CmdSetScissorWithCount) \
     X(CmdSetStencilCompareMask) \

@@ -18,17 +18,8 @@ namespace Lumina::RHITests
         const RHI::FTextureH Target = Ctx.CreateTexture(Desc, "RHITests.SelfTestTarget");
         RHI_REQUIRE(RHI::IsValid(Target));
 
-        const RHI::FRenderAttachment Color
-        {
-            .Texture = Target,
-            .LoadOp  = RHI::ELoadOp::Clear,
-            .StoreOp = RHI::EStoreOp::Store,
-        };
-        const RHI::FRenderPassDesc Pass
-        {
-            .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-            .RenderArea       = FUIntVector2(16, 16),
-        };
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = Target, .LoadOp = RHI::ELoadOp::Clear };
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
         RHI::CmdBeginRenderPass(CL, Pass);
@@ -50,17 +41,8 @@ namespace Lumina::RHITests
         const RHI::FTextureH Target = Ctx.CreateTexture(Desc, "RHITests.MemzeroTarget");
         RHI_REQUIRE(RHI::IsValid(Target));
 
-        const RHI::FRenderAttachment Color
-        {
-            .Texture = Target,
-            .LoadOp  = RHI::ELoadOp::Clear,
-            .StoreOp = RHI::EStoreOp::Store,
-        };
-        const RHI::FRenderPassDesc Pass
-        {
-            .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-            .RenderArea       = FUIntVector2(16, 16),
-        };
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = Target, .LoadOp = RHI::ELoadOp::Clear };
 
         const RHI::FGPUAllocation Buffer = Ctx.Malloc(256, RHI::EMemoryType::GPUOnly, "RHITests.MemzeroInsideRenderPass");
         RHI_REQUIRE(Buffer.Gpu != 0);

@@ -202,7 +202,6 @@ namespace Lumina::RHI
         // Vulkan rejects a zero-width viewport and a negative scissor offset, so no real set matches these.
         VkViewport        Viewport         = {};
         VkRect2D          Scissor          = { { -1, -1 }, {} };
-        VkFrontFace       FrontFace        = VK_FRONT_FACE_MAX_ENUM;
         VkCullModeFlags   CullMode         = VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
         float             LineWidth        = 0.0f;
         FDepthStencilDesc DepthStencil;

@@ -75,19 +75,8 @@ namespace Lumina
             {
                 const FSceneImage& ClearRT = GetNamedImage(ENamedImage::HDR);
 
-                RHI::FRenderAttachment ClearColorAttachment;
-                ClearColorAttachment.Texture        = ClearRT.Texture;
-                ClearColorAttachment.LoadOp         = RHI::ELoadOp::Clear;
-                ClearColorAttachment.StoreOp        = RHI::EStoreOp::Store;
-                ClearColorAttachment.Color[0]       = ClearRGB.x;
-                ClearColorAttachment.Color[1]       = ClearRGB.y;
-                ClearColorAttachment.Color[2]       = ClearRGB.z;
-                ClearColorAttachment.Color[3]       = 1.0f;
-
                 RHI::FRenderPassDesc ClearPass;
-                ClearPass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&ClearColorAttachment, 1);
-                ClearPass.RenderArea       = GetNamedImage(ENamedImage::HDR).GetExtent();
-
+                ClearPass.Color[0] = { .Texture = ClearRT.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { ClearRGB.x, ClearRGB.y, ClearRGB.z, 1.0f } };
                 RHI::CmdBeginRenderPass(CL, ClearPass);
                 RHI::CmdEndRenderPass(CL);
                 Barriers::RasterToRead(CL);
@@ -113,15 +102,9 @@ namespace Lumina
             RHI::FTextureSlice DstSlice = SrcSlice;
             DstSlice.Layer = (uint32)Face;
 
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::RasterColorOut | EStageFlags::PixelShader, EStageFlags::Transfer);
             RHI::CmdCopyTexture(CL, FaceColor.Texture, SrcSlice, CaptureCube.Texture, DstSlice);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
         }
 
         {
@@ -132,10 +115,7 @@ namespace Lumina
                 RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ComputeShader));
                 DispatchPrefilterMips(CL, CaptureCube, ProbeArray, (uint32)Bake.BakingProbe * 6u);
 
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                    RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-                    RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
             }
         }
 
@@ -254,10 +234,7 @@ namespace Lumina
         }
 
         // The cube capture, the aerial volume and the sky pass all read these.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
     }
 
     void FDefaultSceneRenderer::SkyCubeCapturePass(RHI::FCmdListH CL)
@@ -276,17 +253,11 @@ namespace Lumina
 
             SCENE_GPU_SCOPE(CL, "Sky Cube Capture");
             const float Black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::PixelShader | EStageFlags::Compute, EStageFlags::Transfer);
             RHI::CmdClearTexture(CL, GetNamedImage(ENamedImage::SkyCube).Texture, Black);
             RHI::CmdClearTexture(CL, GetNamedImage(ENamedImage::SkyIrradiance).Texture, Black);
             RHI::CmdClearTexture(CL, GetNamedImage(ENamedImage::SkyPrefilter).Texture, Black);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::TransferToShaders(CL);
             return;
         }
         bSkyTargetsBlack = false;
@@ -339,10 +310,7 @@ namespace Lumina
             const uint32 FaceSize = SkyCube.GetSizeX();
             const uint32 GroupsXY = RenderUtils::GetGroupCount(FaceSize, EquirectTile);
             RHI::CmdDispatch(CL, MakeArgs(PC), GroupsXY, GroupsXY, 6u);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
             return;
         }
 
@@ -376,10 +344,7 @@ namespace Lumina
         RHI::CmdDispatch(CL, MakeArgs(PC), GroupsXY, GroupsXY, 6u);
 
         // Convolution + environment pass read the cube next.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
     }
 
     void FDefaultSceneRenderer::IrradianceConvolutionPass(RHI::FCmdListH CL)
@@ -423,10 +388,7 @@ namespace Lumina
         const uint32 GroupsXY = RenderUtils::GetGroupCount(FaceSize, IrradianceTile);
         RHI::CmdDispatch(CL, MakeArgs(PC), GroupsXY, GroupsXY, 6u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     void FDefaultSceneRenderer::DispatchPrefilterMips(RHI::FCmdListH CL, const FSceneImage& Source, const FSceneImage& Target, uint32 DstLayerOffset)
@@ -485,10 +447,7 @@ namespace Lumina
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ComputeShader));
         DispatchPrefilterMips(CL, SkyCube, PrefilterCube, 0u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     void FDefaultSceneRenderer::EnvironmentPass(RHI::FCmdListH CL)
@@ -496,17 +455,8 @@ namespace Lumina
         // A capture over a color or transparent background starts from black, which its resolve reads as empty.
         if (!FrameFlags.bHasEnvironment || !CaptureHas(FFrameData::ECaptureFeature::Sky))
         {
-            const FSceneImage& ColorRT = GetNamedImage(ENamedImage::HDR);
-
-            RHI::FRenderAttachment Color;
-            Color.Texture        = ColorRT.Texture;
-            Color.LoadOp         = RHI::ELoadOp::Clear;
-            Color.StoreOp        = RHI::EStoreOp::Store;
-
             RHI::FRenderPassDesc Pass;
-            Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-            Pass.RenderArea       = GetNamedImage(ENamedImage::HDR).GetExtent();
-
+            Pass.Color[0] = { .Texture = GetNamedImage(ENamedImage::HDR).Texture, .LoadOp = RHI::ELoadOp::Clear };
             RHI::CmdBeginRenderPass(CL, Pass);
             RHI::CmdEndRenderPass(CL);
             Barriers::RasterToRead(CL);
@@ -532,27 +482,14 @@ namespace Lumina
         const uint32 EquirectIdx = EnvMapID >= 0 ? (uint32)EnvMapID : (uint32)GetNamedImage(ENamedImage::BRDFLut).GetResourceID();
         const uint32 EquirectW   = EnvMapID >= 0 ? RenderFrame->Volumetrics.EnvironmentMapWidth : 256u;
 
-        RHI::FRenderAttachment Color;
-        Color.Texture        = ColorRT.Texture;
-        Color.LoadOp         = RHI::ELoadOp::Clear;
-        Color.StoreOp        = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture = DepthRT.Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
-        Pass.RenderArea              = Extent;
-
+        Pass.Color[0]   = { .Texture = ColorRT.Texture, .LoadOp = RHI::ELoadOp::Clear };
+        Pass.Depth      = { .Texture = DepthRT.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.RenderArea = Extent;
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
 
         // Only pixels still at the cleared far plane show sky; every other one is shaded over by the passes after this.
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read;
-        DepthDesc.DepthTest = RHI::EOp::Equal;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::Read, .DepthTest = RHI::EOp::Equal });
 
         // Mirrors the bit-cast the extract does into Misc.x; specializing on it strips the other modes.
         const uint32 SkyModeBits = std::bit_cast<uint32>(RenderFrame->Volumetrics.EnvironmentParams.Misc.x);

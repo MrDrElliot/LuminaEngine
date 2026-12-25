@@ -257,9 +257,7 @@ namespace Lumina
             RenderUtils::GetGroupCount(Args.ScreenSize[0], 8u),
             RenderUtils::GetGroupCount(Args.ScreenSize[1], 8u), 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
         return true;
     }
 
@@ -299,9 +297,7 @@ namespace Lumina
             RenderUtils::GetGroupCount(Args.ScreenSize[0], kSunContactTraceGroup),
             RenderUtils::GetGroupCount(Args.ScreenSize[1], kSunContactTraceGroup), 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
 
         // The trace filled red whether or not the far trace ran, so the resolve always reads the mask back.
         Args.FarMaskIndex = (uint32)Mask.GetResourceID();
@@ -309,9 +305,7 @@ namespace Lumina
             RenderUtils::GetGroupCount(Args.ScreenSize[0], kSunContactTile),
             RenderUtils::GetGroupCount(Args.ScreenSize[1], kSunContactTile), 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
     }
 
     void FDefaultSceneRenderer::UpdateWorldDistanceField(FFrameData& Frame)
@@ -616,9 +610,7 @@ namespace Lumina
 
         RHI::CmdMemset(CL, RHI::FGPURange{ Grid.CellCounts.Gpu, (uint64)NumCellSlots * sizeof(uint32) });
         RHI::CmdMemset(CL, RHI::FGPURange{ Grid.Counters.Gpu, 4u * sizeof(uint32) });
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
 
         // Spans sized to what was reserved, which MakeGridArgs reads back once the grid is ready.
         Grid.bReady = true;
@@ -675,14 +667,12 @@ namespace Lumina
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(BinCS));
         RHI::CmdDispatch(CL, MakeArgs(BinArgs), BinGroups, 1u, 1u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::Transfer);
         if (DemandReadback.Gpu != 0)
         {
             RHI::CmdMemcpy(CL, { DemandReadback.Gpu, sizeof(uint32) }, { Grid.CellCounts.Gpu + NumCells * sizeof(uint32), sizeof(uint32) });
             RHI::CmdMemcpy(CL, { DemandReadback.Gpu + sizeof(uint32), 2u * sizeof(uint32) }, { Grid.Counters.Gpu, 2u * sizeof(uint32) });
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Host);
         }
         Grid.bReady = true;
         return true;

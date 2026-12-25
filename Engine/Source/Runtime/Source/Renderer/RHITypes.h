@@ -164,36 +164,14 @@ namespace Lumina::RHI
         Host              = BIT(8),
         AllCommands       = BIT(9),
         MeshShader        = BIT(10),
+
+        Raster            = RasterColorOut | FragmentTests,
+        AnyShader         = Compute | PixelShader | VertexShader | MeshShader,
     };
 
     ENUM_CLASS_FLAGS(EStageFlags);
 
-    // Paired with EStageFlags on a barrier, with Any matching every access.
-    enum class EAccessFlags : uint16
-    {
-        None              = 0,
-        TransferRead      = BIT(0),
-        TransferWrite     = BIT(1),
-        ShaderRead        = BIT(2),
-        ShaderWrite       = BIT(3),
-        ColorRead         = BIT(4),
-        ColorWrite        = BIT(5),
-        DepthStencilRead  = BIT(6),
-        DepthStencilWrite = BIT(7),
-        IndirectRead      = BIT(8),
-        IndexRead         = BIT(9),
-        HostRead          = BIT(10),
-        Any               = BIT(11),
-    };
-
-    ENUM_CLASS_FLAGS(EAccessFlags);
-
-    enum class EFrontFace : uint8
-    {
-        CCW,
-        CW,
-    };
-
+    // Clockwise triangles face the camera, everywhere.
     enum class ECullMode : uint8
     {
         Front,
@@ -220,6 +198,7 @@ namespace Lumina::RHI
         None,
         Read = BIT(1),
         Write = BIT(2),
+        ReadWrite = Read | Write,
     };
 
     ENUM_CLASS_FLAGS(EDepthFlags);
@@ -432,6 +411,40 @@ namespace Lumina::RHI
         uint8   ColorWriteMask  = 0xF;
     };
 
+    // Named by how the shader's color relates to its alpha.
+    namespace Blends
+    {
+        inline constexpr FBlendDesc Alpha
+        {
+            .bBlendEnable   = true,
+            .SrcColorFactor = EFactor::SrcAlpha,
+            .DstColorFactor = EFactor::OneMinusSrcAlpha,
+            .DstAlphaFactor = EFactor::OneMinusSrcAlpha,
+        };
+
+        inline constexpr FBlendDesc Premultiplied
+        {
+            .bBlendEnable   = true,
+            .DstColorFactor = EFactor::OneMinusSrcAlpha,
+            .DstAlphaFactor = EFactor::OneMinusSrcAlpha,
+        };
+
+        inline constexpr FBlendDesc Additive
+        {
+            .bBlendEnable   = true,
+            .DstColorFactor = EFactor::One,
+            .DstAlphaFactor = EFactor::One,
+        };
+
+        inline constexpr FBlendDesc AlphaAdditive
+        {
+            .bBlendEnable   = true,
+            .SrcColorFactor = EFactor::SrcAlpha,
+            .DstColorFactor = EFactor::One,
+            .DstAlphaFactor = EFactor::One,
+        };
+    }
+
     struct FSamplerDesc
     {
         EFilter         MinFilter       = EFilter::Linear;
@@ -502,15 +515,19 @@ namespace Lumina::RHI
         THandle<FTexture>   ResolveTexture; // MSAA resolve target, optional.
         ELoadOp             LoadOp  = ELoadOp::Undefined;
         EStoreOp            StoreOp = EStoreOp::Store;
-        float               Color[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
+        float               Clear[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
     };
+
+    constexpr uint32 kMaxColorAttachments = 8;
 
     struct FRenderPassDesc
     {
-        TSpan<const FRenderAttachment>  ColorAttachments;
-        FRenderAttachment               DepthAttachment;
-        FRenderAttachment               StencilAttachment;
-        FUIntVector2                    RenderArea;
+        // Used up to the first one without a texture.
+        FRenderAttachment   Color[kMaxColorAttachments];
+        FRenderAttachment   Depth;
+        FRenderAttachment   Stencil;
+        // Zero covers the whole of the first attachment.
+        FUIntVector2        RenderArea = { 0u, 0u };
     };
 
     template<typename T>

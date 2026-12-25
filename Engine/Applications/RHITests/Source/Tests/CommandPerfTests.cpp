@@ -82,15 +82,9 @@ namespace Lumina::RHITests
         auto BindCompute = [&](RHI::FCmdListH CL) { RHI::CmdSetPipeline(CL, Compute); };
         auto BeginPass   = [&](RHI::FCmdListH CL)
         {
-            const RHI::FRenderAttachment Color{ .Texture = Target, .LoadOp = RHI::ELoadOp::Clear };
-            RHI::CmdBeginRenderPass(CL, RHI::FRenderPassDesc
-            {
-                .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-                .RenderArea       = FUIntVector2(64, 64),
-            });
-            RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-            RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-            RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
+            RHI::FRenderPassDesc Pass;
+            Pass.Color[0] = { .Texture = Target, .LoadOp = RHI::ELoadOp::Clear };
+            RHI::CmdBeginRenderPass(CL, Pass);
             RHI::CmdSetPipeline(CL, Graphics);
         };
         auto EndPass = [](RHI::FCmdListH CL) { RHI::CmdEndRenderPass(CL); };

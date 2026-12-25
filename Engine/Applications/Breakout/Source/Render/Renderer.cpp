@@ -98,26 +98,15 @@ namespace Breakout
             };
         }
 
-        RHI::FBlendDesc PremultipliedBlend()
+        void DrawFullscreen(RHI::FCmdListH CL, RHI::FPipelineH Pipeline, RHI::GPUPtr Args, RHI::FTextureH Target,
+                            RHI::ELoadOp LoadOp = RHI::ELoadOp::Undefined)
         {
-            RHI::FBlendDesc Blend;
-            Blend.bBlendEnable   = true;
-            Blend.SrcColorFactor = RHI::EFactor::One;
-            Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-            return Blend;
-        }
-
-        RHI::FBlendDesc AdditiveBlend()
-        {
-            RHI::FBlendDesc Blend;
-            Blend.bBlendEnable   = true;
-            Blend.SrcColorFactor = RHI::EFactor::One;
-            Blend.DstColorFactor = RHI::EFactor::One;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::One;
-            return Blend;
+            RHI::FRenderPassDesc Pass;
+            Pass.Color[0] = { .Texture = Target, .LoadOp = LoadOp };
+            RHI::CmdBeginRenderPass(CL, Pass);
+            RHI::CmdSetPipeline(CL, Pipeline);
+            RHI::CmdDraw(CL, Args, 3);
+            RHI::CmdEndRenderPass(CL);
         }
 
         RHI::FPipelineH MakePipeline(const TVector<uint32>& Vertex, const char* VertexEntry,
@@ -289,10 +278,10 @@ namespace Breakout
         Global::GShaderCompiler->Flush();
 
         BackgroundPipeline   = MakePipeline(FullscreenVS, "FullscreenVS", BackgroundPS, "BackgroundPS", kSceneFormat, {});
-        QuadAlphaPipeline    = MakePipeline(QuadVS, "QuadVS", QuadPS, "QuadPS", kSceneFormat, PremultipliedBlend());
-        QuadAdditivePipeline = MakePipeline(QuadVS, "QuadVS", QuadAdditivePS, "QuadAdditivePS", kSceneFormat, AdditiveBlend());
+        QuadAlphaPipeline    = MakePipeline(QuadVS, "QuadVS", QuadPS, "QuadPS", kSceneFormat, RHI::Blends::Premultiplied);
+        QuadAdditivePipeline = MakePipeline(QuadVS, "QuadVS", QuadAdditivePS, "QuadAdditivePS", kSceneFormat, RHI::Blends::Additive);
         DownsamplePipeline   = MakePipeline(FullscreenVS, "FullscreenVS", DownsamplePS, "DownsamplePS", kSceneFormat, {});
-        UpsamplePipeline     = MakePipeline(FullscreenVS, "FullscreenVS", UpsamplePS, "UpsamplePS", kSceneFormat, AdditiveBlend());
+        UpsamplePipeline     = MakePipeline(FullscreenVS, "FullscreenVS", UpsamplePS, "UpsamplePS", kSceneFormat, RHI::Blends::Additive);
         CompositePipeline    = MakePipeline(FullscreenVS, "FullscreenVS", CompositePS, "CompositePS", SwapchainFormat, {});
 
         const bool bReady = RHI::IsValid(BackgroundPipeline) && RHI::IsValid(QuadAlphaPipeline)
@@ -1138,7 +1127,10 @@ namespace Breakout
     void FRenderer::DrawScene(RHI::FCmdListH CL, const FUIntVector2& Extent, float RealTime, const FGameState& State)
     {
         RHI::CmdBeginMarker(CL, "Breakout.Scene");
-        RHI::Utils::BeginScreenPass(CL, { .Target = SceneTarget.Texture, .Extent = Extent, });
+
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = SceneTarget.Texture };
+        RHI::CmdBeginRenderPass(CL, Pass);
 
         const FBackgroundArgs Background
         {
@@ -1154,7 +1146,8 @@ namespace Breakout
             .Fever       = State.FeverTimer > 0.0f ? Math::Min(1.0f, State.FeverTimer * 2.0f) : 0.0f,
         };
 
-        RHI::Utils::DrawFullscreen(CL, BackgroundPipeline, RHI::CopyTransient(Background));
+        RHI::CmdSetPipeline(CL, BackgroundPipeline);
+        RHI::CmdDraw(CL, RHI::CopyTransient(Background), 3);
 
         const RHI::FRect FieldRect
         {
@@ -1215,10 +1208,7 @@ namespace Breakout
                 .Intensity       = 1.0f,
             };
 
-            RHI::Utils::BeginScreenPass(CL, { .Target = BloomChain.Texture(Level),
-                .Extent = BloomChain.Extent(Level) });
-            RHI::Utils::DrawFullscreen(CL, DownsamplePipeline, RHI::CopyTransient(Args));
-            RHI::Utils::EndScreenPass(CL);
+            DrawFullscreen(CL, DownsamplePipeline, RHI::CopyTransient(Args), BloomChain.Texture(Level));
             RHI::Barriers::RasterToRead(CL);
         }
 
@@ -1234,11 +1224,7 @@ namespace Breakout
                 .Intensity       = 0.60f,
             };
 
-            RHI::Utils::BeginScreenPass(CL, { .Target = BloomChain.Texture(Level - 1),
-                .Extent = BloomChain.Extent(Level - 1),
-                .LoadOp = RHI::ELoadOp::Load });
-            RHI::Utils::DrawFullscreen(CL, UpsamplePipeline, RHI::CopyTransient(Args));
-            RHI::Utils::EndScreenPass(CL);
+            DrawFullscreen(CL, UpsamplePipeline, RHI::CopyTransient(Args), BloomChain.Texture(Level - 1), RHI::ELoadOp::Load);
             RHI::Barriers::RasterToRead(CL);
         }
 
@@ -1271,9 +1257,7 @@ namespace Breakout
         };
 
         RHI::CmdBeginMarker(CL, "Breakout.Composite");
-        RHI::Utils::BeginScreenPass(CL, { .Target = SwapImage, .Extent = Extent });
-        RHI::Utils::DrawFullscreen(CL, CompositePipeline, RHI::CopyTransient(Args));
-        RHI::Utils::EndScreenPass(CL);
+        DrawFullscreen(CL, CompositePipeline, RHI::CopyTransient(Args), SwapImage);
         RHI::CmdEndMarker(CL);
     }
 }

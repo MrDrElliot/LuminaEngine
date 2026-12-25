@@ -59,9 +59,7 @@ namespace Lumina
         const bool bWrites = !Upload.ImpostorPointRuns.IsEmpty() || !Upload.ImpostorTypeRuns.IsEmpty() || !Upload.ImpostorBlockRuns.IsEmpty();
         if (bWrites)
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer);
         }
 
         // Kept across a grow, since only what changed is sent.
@@ -174,9 +172,8 @@ namespace Lumina
         const FUIntVector2 Grid = FoldedPointGroups(Points);
         DispatchCompute(CL, CullShader, PC, Grid.x, Grid.y);
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::VertexShader | RHI::EStageFlags::Transfer,
-                        RHI::EAccessFlags::IndirectRead | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        EStageFlags::IndirectArguments | EStageFlags::VertexShader | EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { Readback.Gpu, sizeof(uint32) }, { ImpostorShadowArgs.Gpu + offsetof(RHI::FDrawIndirectArguments, InstanceCount), sizeof(uint32) });
         bImpostorShadowsListed = true;
     }

@@ -189,77 +189,26 @@ namespace Lumina::RHI
         return Clamped;
     }
 
-    // Drops access bits whose only stages the queue clamp removed, since Vulkan rejects that pairing.
-    static EAccessFlags ClampAccessToStages(EAccessFlags Access, EStageFlags Stages)
-    {
-        if (EnumHasAnyFlags(Access, EAccessFlags::Any) || EnumHasAnyFlags(Stages, EStageFlags::AllCommands))
-        {
-            return Access;
-        }
-
-        constexpr EStageFlags ShaderStages = EStageFlags::Compute | EStageFlags::PixelShader |
-                                             EStageFlags::VertexShader | EStageFlags::MeshShader;
-        constexpr EStageFlags DepthStages  = EStageFlags::FragmentTests | EStageFlags::PixelShader;
-
-        auto Keep = [&](EAccessFlags Bit, EStageFlags Needed)
-        {
-            if (EnumHasAnyFlags(Access, Bit) && !EnumHasAnyFlags(Stages, Needed))
-            {
-                Access &= ~Bit;
-            }
-        };
-
-        Keep(EAccessFlags::TransferRead,      EStageFlags::Transfer);
-        Keep(EAccessFlags::TransferWrite,     EStageFlags::Transfer);
-        Keep(EAccessFlags::ShaderRead,        ShaderStages);
-        Keep(EAccessFlags::ShaderWrite,       ShaderStages);
-        Keep(EAccessFlags::ColorRead,         EStageFlags::RasterColorOut);
-        Keep(EAccessFlags::ColorWrite,        EStageFlags::RasterColorOut);
-        Keep(EAccessFlags::DepthStencilRead,  DepthStages);
-        Keep(EAccessFlags::DepthStencilWrite, DepthStages);
-        Keep(EAccessFlags::IndirectRead,      EStageFlags::IndirectArguments);
-        Keep(EAccessFlags::IndexRead,         EStageFlags::VertexShader);
-        Keep(EAccessFlags::HostRead,          EStageFlags::Host);
-
-        // Everything the caller asked for was clamped away, so widen rather than drop the dependency.
-        return Access == EAccessFlags::None ? EAccessFlags::Any : Access;
-    }
-
-    void CmdBarrier(FCmdListH CL, EStageFlags Before, EAccessFlags BeforeAccess,
-                    EStageFlags After, EAccessFlags AfterAccess)
+    void CmdBarrier(FCmdListH CL, EStageFlags Before, EStageFlags After)
     {
         FCommandList& List = ListOf(CL);
-        const EQueueType Queue = List.Queue;
+        Before = ClampStagesToQueue(Before, List.Queue);
+        After  = ClampStagesToQueue(After, List.Queue);
 
-        const EStageFlags SrcStages = ClampStagesToQueue(Before, Queue);
-        const EStageFlags DstStages = ClampStagesToQueue(After, Queue);
-
-        const VkPipelineStageFlags2 SrcStage = ToVkPipelineState(SrcStages);
-        const VkPipelineStageFlags2 DstStage = ToVkPipelineState(DstStages);
-
-        VkMemoryBarrier2 BarrierInfo
+        const VkMemoryBarrier2 Barrier
         {
-            .sType          = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
-            .pNext          = nullptr,
-            .srcStageMask   = SrcStage,
-            .srcAccessMask  = ToVkAccess(ClampAccessToStages(BeforeAccess, SrcStages)),
-            .dstStageMask   = DstStage,
-            .dstAccessMask  = ToVkAccess(ClampAccessToStages(AfterAccess, DstStages))
+            .sType         = VK_STRUCTURE_TYPE_MEMORY_BARRIER_2,
+            .srcStageMask  = ToVkPipelineState(Before),
+            .srcAccessMask = WritesOf(Before),
+            .dstStageMask  = ToVkPipelineState(After),
+            .dstAccessMask = ReadsOf(After) | WritesOf(After),
         };
-
-        VkDependencyInfo DepInfo
+        const VkDependencyInfo DepInfo
         {
-            .sType                      = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
-            .pNext                      = nullptr,
-            .dependencyFlags            = 0,
-            .memoryBarrierCount         = 1,
-            .pMemoryBarriers            = &BarrierInfo,
-            .bufferMemoryBarrierCount   = 0,
-            .pBufferMemoryBarriers      = nullptr,
-            .imageMemoryBarrierCount    = 0,
-            .pImageMemoryBarriers       = nullptr
+            .sType              = VK_STRUCTURE_TYPE_DEPENDENCY_INFO,
+            .memoryBarrierCount = 1,
+            .pMemoryBarriers    = &Barrier,
         };
-
         List.Vk.CmdPipelineBarrier2(List.CommandBuffer, &DepInfo);
     }
 
@@ -315,93 +264,81 @@ namespace Lumina::RHI
         return ListOf(CL).Queue;
     }
 
+    static VkRenderingAttachmentInfo AttachmentInfo(FDeviceImpl& Device, const FRenderAttachment& Attachment, VkResolveModeFlagBits ResolveMode)
+    {
+        VkRenderingAttachmentInfo Info
+        {
+            .sType       = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
+            .imageView   = Device.Textures[Attachment.Texture].DefaultImageView,
+            .imageLayout = VK_IMAGE_LAYOUT_GENERAL,
+            .loadOp      = ToVkLoadOp(Attachment.LoadOp),
+            .storeOp     = ToVkStoreOp(Attachment.StoreOp),
+        };
+        if (IsValid(Attachment.ResolveTexture))
+        {
+            Info.resolveMode        = ResolveMode;
+            Info.resolveImageView   = Device.Textures[Attachment.ResolveTexture].DefaultImageView;
+            Info.resolveImageLayout = VK_IMAGE_LAYOUT_GENERAL;
+        }
+        return Info;
+    }
+
     void CmdBeginRenderPass(FCmdListH CL, const FRenderPassDesc& Desc)
     {
         LUMINA_PROFILE_SCOPE();
         FCommandList& List = ListOf(CL);
-        FMemMark Mark;
-        const uint32 ColorCount = static_cast<uint32>(Desc.ColorAttachments.Num());
-        auto* ColorInfos = Mark.AllocArray<VkRenderingAttachmentInfo>(ColorCount);
 
-        for (uint32 i = 0; i < ColorCount; ++i)
+        VkRenderingAttachmentInfo ColorInfos[kMaxColorAttachments];
+        uint32 ColorCount = 0;
+        for (; ColorCount < kMaxColorAttachments && IsValid(Desc.Color[ColorCount].Texture); ++ColorCount)
         {
-            const FRenderAttachment& Attachment = Desc.ColorAttachments[i];
-            const bool bResolve = IsValid(Attachment.ResolveTexture);
-
-            ColorInfos[i].sType                 = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-            ColorInfos[i].pNext                 = nullptr;
-            ColorInfos[i].imageView             = List.Device.Textures[Attachment.Texture].DefaultImageView;
-            ColorInfos[i].imageLayout           = VK_IMAGE_LAYOUT_GENERAL;
-            ColorInfos[i].resolveMode           = bResolve ? VK_RESOLVE_MODE_AVERAGE_BIT : VK_RESOLVE_MODE_NONE;
-            ColorInfos[i].resolveImageView      = bResolve ? List.Device.Textures[Attachment.ResolveTexture].DefaultImageView : VK_NULL_HANDLE;
-            ColorInfos[i].resolveImageLayout    = bResolve ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED;
-            ColorInfos[i].loadOp                = ToVkLoadOp(Attachment.LoadOp);
-            ColorInfos[i].storeOp               = ToVkStoreOp(Attachment.StoreOp);
-            ColorInfos[i].clearValue.color      = { { Attachment.Color[0], Attachment.Color[1], Attachment.Color[2], Attachment.Color[3] } };
+            const FRenderAttachment& Color = Desc.Color[ColorCount];
+            ColorInfos[ColorCount] = AttachmentInfo(List.Device, Color, VK_RESOLVE_MODE_AVERAGE_BIT);
+            ColorInfos[ColorCount].clearValue.color = { { Color.Clear[0], Color.Clear[1], Color.Clear[2], Color.Clear[3] } };
         }
 
-        const bool bHasDepth = IsValid(Desc.DepthAttachment.Texture);
+        const bool bHasDepth   = IsValid(Desc.Depth.Texture);
+        const bool bHasStencil = IsValid(Desc.Stencil.Texture);
         VkRenderingAttachmentInfo DepthInfo{};
+        VkRenderingAttachmentInfo StencilInfo{};
         if (bHasDepth)
         {
-            const bool bResolve = IsValid(Desc.DepthAttachment.ResolveTexture);
-
-            DepthInfo.sType                         = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-            DepthInfo.pNext                         = nullptr;
-            DepthInfo.imageView                     = List.Device.Textures[Desc.DepthAttachment.Texture].DefaultImageView;
-            DepthInfo.imageLayout                   = VK_IMAGE_LAYOUT_GENERAL;
-            DepthInfo.resolveMode                   = bResolve ? VK_RESOLVE_MODE_SAMPLE_ZERO_BIT : VK_RESOLVE_MODE_NONE;
-            DepthInfo.resolveImageView              = bResolve ? List.Device.Textures[Desc.DepthAttachment.ResolveTexture].DefaultImageView : VK_NULL_HANDLE;
-            DepthInfo.resolveImageLayout            = bResolve ? VK_IMAGE_LAYOUT_GENERAL : VK_IMAGE_LAYOUT_UNDEFINED;
-            DepthInfo.loadOp                        = ToVkLoadOp(Desc.DepthAttachment.LoadOp);
-            DepthInfo.storeOp                       = ToVkStoreOp(Desc.DepthAttachment.StoreOp);
-            DepthInfo.clearValue.depthStencil.depth = Desc.DepthAttachment.Color[0];
+            DepthInfo = AttachmentInfo(List.Device, Desc.Depth, VK_RESOLVE_MODE_SAMPLE_ZERO_BIT);
+            DepthInfo.clearValue.depthStencil.depth = Desc.Depth.Clear[0];
         }
-
-        const bool bHasStencil = IsValid(Desc.StencilAttachment.Texture);
-        VkRenderingAttachmentInfo StencilInfo{};
         if (bHasStencil)
         {
-            StencilInfo.sType                           = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO;
-            StencilInfo.pNext                           = nullptr;
-            StencilInfo.imageView                       = List.Device.Textures[Desc.StencilAttachment.Texture].DefaultImageView;
-            StencilInfo.imageLayout                     = VK_IMAGE_LAYOUT_GENERAL;
-            StencilInfo.resolveMode                     = VK_RESOLVE_MODE_NONE;
-            StencilInfo.loadOp                          = ToVkLoadOp(Desc.StencilAttachment.LoadOp);
-            StencilInfo.storeOp                         = ToVkStoreOp(Desc.StencilAttachment.StoreOp);
-            StencilInfo.clearValue.depthStencil.stencil = static_cast<uint32>(Desc.StencilAttachment.Color[0]);
+            DEBUG_ASSERT(!IsValid(Desc.Stencil.ResolveTexture), "Stencil attachments cannot be resolved.");
+            StencilInfo = AttachmentInfo(List.Device, Desc.Stencil, VK_RESOLVE_MODE_NONE);
+            StencilInfo.clearValue.depthStencil.stencil = static_cast<uint32>(Desc.Stencil.Clear[0]);
         }
 
-        VkRenderingInfo RenderingInfo
+        VkExtent2D Area{ Desc.RenderArea.x, Desc.RenderArea.y };
+        if (Area.width == 0u)
         {
-            .sType                  = VK_STRUCTURE_TYPE_RENDERING_INFO,
-            .pNext                  = nullptr,
-            .flags                  = 0,
-            .renderArea             = { { 0, 0 }, { Desc.RenderArea.x, Desc.RenderArea.y } },
-            .layerCount             = 1,
-            .viewMask               = 0,
-            .colorAttachmentCount   = ColorCount,
-            .pColorAttachments      = ColorInfos,
-            .pDepthAttachment       = bHasDepth ? &DepthInfo : nullptr,
-            .pStencilAttachment     = bHasStencil ? &StencilInfo : nullptr,
-        };
+            const FRenderAttachment& First = ColorCount != 0u ? Desc.Color[0] : bHasDepth ? Desc.Depth : Desc.Stencil;
+            DEBUG_ASSERT(IsValid(First.Texture), "A pass without attachments needs a render area.");
+            const FUIntVector3& Size = List.Device.Textures[First.Texture].Desc.Dimension;
+            Area = { Size.x, Size.y };
+        }
 
-        List.Vk.CmdBeginRendering(List.CommandBuffer, &RenderingInfo);
-
-        VkViewport Viewport
+        const VkRenderingInfo RenderingInfo
         {
-            .x          = 0.0f,
-            .y          = 0.0f,
-            .width      = static_cast<float>(Desc.RenderArea.x),
-            .height     = static_cast<float>(Desc.RenderArea.y),
-            .minDepth   = 0.0f,
-            .maxDepth   = 1.0f,
+            .sType                = VK_STRUCTURE_TYPE_RENDERING_INFO,
+            .renderArea           = { { 0, 0 }, Area },
+            .layerCount           = 1,
+            .colorAttachmentCount = ColorCount,
+            .pColorAttachments    = ColorInfos,
+            .pDepthAttachment     = bHasDepth ? &DepthInfo : nullptr,
+            .pStencilAttachment   = bHasStencil ? &StencilInfo : nullptr,
         };
+        List.Vk.CmdBeginRendering(List, &RenderingInfo);
 
-        VkRect2D Scissor { { 0, 0 }, { Desc.RenderArea.x, Desc.RenderArea.y } };
-
-        SetViewport(List, Viewport);
-        SetScissor(List, Scissor);
+        SetViewport(List, { 0.0f, 0.0f, static_cast<float>(Area.width), static_cast<float>(Area.height), 0.0f, 1.0f });
+        SetScissor(List, { { 0, 0 }, Area });
+        CmdSetDepthStencil(CL, FDepthStencilDesc{});
+        CmdSetCullMode(CL, ECullMode::None);
+        CmdSetLineWidth(CL, 1.0f);
     }
 
     void CmdEndRenderPass(FCmdListH CL)
@@ -468,17 +405,6 @@ namespace Lumina::RHI
             SetStencilFace(List, VK_STENCIL_FACE_BACK_BIT, State.StencilBack);
             List.Vk.CmdSetStencilWriteMask(List, VK_STENCIL_FACE_FRONT_AND_BACK, State.StencilWriteMask);
             List.Vk.CmdSetStencilCompareMask(List, VK_STENCIL_FACE_FRONT_AND_BACK, State.StencilReadMask);
-        }
-    }
-
-    void CmdSetFrontFace(FCmdListH CL, EFrontFace Front)
-    {
-        FCommandList& List = ListOf(CL);
-        const VkFrontFace Wanted = ToVkFrontFace(Front);
-        if (List.Bound.FrontFace != Wanted)
-        {
-            List.Bound.FrontFace = Wanted;
-            List.Vk.CmdSetFrontFace(List, Wanted);
         }
     }
 

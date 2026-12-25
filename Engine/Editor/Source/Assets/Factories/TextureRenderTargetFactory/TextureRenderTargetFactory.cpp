@@ -42,15 +42,9 @@ namespace Lumina
             RHI::FlushUploads();
 
             RHI::FCmdListH CL = RHI::OpenCommandList();
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer, RHI::EStageFlags::Transfer);
             RHI::CmdCopyTextureToMemory(CL, Resource.NewTexture.Texture, RHI::FTextureSlice{}, Readback, SourceWidth);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Host,
-                RHI::EAccessFlags::HostRead);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
 
             const uint64 CaptureValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1});
             RHI::WaitSemaphore(RHI::GetQueueTimeline(RHI::EQueueType::Graphics), CaptureValue);

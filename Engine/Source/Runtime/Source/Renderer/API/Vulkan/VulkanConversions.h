@@ -116,27 +116,30 @@ namespace Lumina
 
 namespace Lumina::RHI
 {
-    constexpr VkAccessFlags2 ToVkAccess(EAccessFlags Flags)
+    constexpr VkAccessFlags2 WritesOf(EStageFlags Stages)
     {
-        constexpr VkAccessFlags2 Wildcard = VK_ACCESS_2_MEMORY_READ_BIT | VK_ACCESS_2_MEMORY_WRITE_BIT;
-        if (EnumHasAnyFlags(Flags, EAccessFlags::Any))
-        {
-            return Wildcard;
-        }
-
         VkAccessFlags2 Out = 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::TransferRead)      ? VK_ACCESS_2_TRANSFER_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::TransferWrite)     ? VK_ACCESS_2_TRANSFER_WRITE_BIT : 0;
-        // Generic bits, since Intel's driver (101.9034) ignores device-address writes in a barrier naming only the storage subset.
-        Out |=EnumHasAnyFlags(Flags, EAccessFlags::ShaderRead)        ? VK_ACCESS_2_SHADER_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::ShaderWrite)       ? VK_ACCESS_2_SHADER_WRITE_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::ColorRead)         ? VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::ColorWrite)        ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::DepthStencilRead)  ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::DepthStencilWrite) ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::IndirectRead)      ? VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::IndexRead)         ? VK_ACCESS_2_INDEX_READ_BIT : 0;
-        Out |= EnumHasAnyFlags(Flags, EAccessFlags::HostRead)          ? VK_ACCESS_2_HOST_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::Transfer)       ? VK_ACCESS_2_TRANSFER_WRITE_BIT : 0;
+        // The generic bit, since Intel's driver (101.9034) ignores device-address writes in a barrier naming only the storage subset.
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::AnyShader)      ? VK_ACCESS_2_SHADER_WRITE_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::RasterColorOut) ? VK_ACCESS_2_COLOR_ATTACHMENT_WRITE_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::FragmentTests)  ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_WRITE_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::Host)           ? VK_ACCESS_2_HOST_WRITE_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::AllCommands)    ? VK_ACCESS_2_MEMORY_WRITE_BIT : 0;
+        return Out;
+    }
+
+    constexpr VkAccessFlags2 ReadsOf(EStageFlags Stages)
+    {
+        VkAccessFlags2 Out = 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::Transfer)          ? VK_ACCESS_2_TRANSFER_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::AnyShader)         ? VK_ACCESS_2_SHADER_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::VertexShader)      ? VK_ACCESS_2_INDEX_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::IndirectArguments) ? VK_ACCESS_2_INDIRECT_COMMAND_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::RasterColorOut)    ? VK_ACCESS_2_COLOR_ATTACHMENT_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::FragmentTests)     ? VK_ACCESS_2_DEPTH_STENCIL_ATTACHMENT_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::Host)              ? VK_ACCESS_2_HOST_READ_BIT : 0;
+        Out |= EnumHasAnyFlags(Stages, EStageFlags::AllCommands)       ? VK_ACCESS_2_MEMORY_READ_BIT : 0;
         return Out;
     }
 
@@ -201,16 +204,6 @@ namespace Lumina::RHI
         }
 
         return VK_CULL_MODE_FLAG_BITS_MAX_ENUM;
-    }
-
-    constexpr VkFrontFace ToVkFrontFace(EFrontFace FrontFace)
-    {
-        switch (FrontFace)
-        {
-            case EFrontFace::CCW: return VK_FRONT_FACE_COUNTER_CLOCKWISE;
-            case EFrontFace::CW: return VK_FRONT_FACE_CLOCKWISE;
-        }
-        return VK_FRONT_FACE_MAX_ENUM;
     }
 
     constexpr VkStencilOp ToVkStencilOp(EStencilOp Op)

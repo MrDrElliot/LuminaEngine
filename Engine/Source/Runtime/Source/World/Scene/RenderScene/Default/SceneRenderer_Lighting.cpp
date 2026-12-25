@@ -281,9 +281,7 @@ namespace Lumina
             RHI::CopyTransientArray(BinnedDeferredSlotByMaterial.GetData(), BinnedDeferredSlotByMaterial.Num());
 
         // Every view shares this ring slot, so a capture view must not clear it under the previous view's reads.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments, RHI::EAccessFlags::None,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::None);
+        RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::IndirectArguments, EStageFlags::Transfer);
 
         // Only the counters are cleared, and they lead the block; the args pass rewrites the dispatch triples.
         RHI::CmdMemset(CL, { Base + Layout.OverflowCountOffset, Layout.CountsOffset + sizeof(uint32) * Layout.NumSlots * 2u }, 0u);
@@ -329,10 +327,7 @@ namespace Lumina
             RenderUtils::GetGroupCount(Layout.ScreenW, (uint32)MATERIAL_CLASSIFY_TILE),
             RenderUtils::GetGroupCount(Layout.ScreenH, (uint32)MATERIAL_CLASSIFY_TILE), 1u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
 
         const RHI::TGPUSpan<uint32> OffsetsSpan = RHI::TGPUSpan<uint32>::FromAddress(Base + Layout.OffsetsOffset, Layout.NumSlots * 2u);
         const RHI::TGPUSpan<uint32> CursorsSpan = RHI::TGPUSpan<uint32>::FromAddress(Base + Layout.CursorsOffset, Layout.NumSlots * 2u);
@@ -361,10 +356,7 @@ namespace Lumina
         // One group scans every slot, each thread taking a contiguous run sized to the slots binned this frame.
         DispatchCompute(CL, ArgsCS, ArgsPC, 1u, 1u, 1u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
 
         struct FMaterialScatterPC
         {
@@ -395,10 +387,7 @@ namespace Lumina
         DispatchComputeIndirect(CL, ScatterCS, ScatterPC, GetMaterialClassify().Skip(Layout.ScatterArgsOffset));
 
         // The pair list and stored slots feed the material dispatches; the argument triples feed the indirect fetch.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
     }
 
     // Compute, not a rasterized quad, since a pixel shader runs the graph 4x on a 1-pixel tri.
@@ -535,10 +524,7 @@ namespace Lumina
             }
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
     }
 
     void FDefaultSceneRenderer::DeferredLightingPass(RHI::FCmdListH CL)
@@ -621,8 +607,7 @@ namespace Lumina
                          RenderUtils::GetGroupCount(Layout.ScreenH, (uint32)MATERIAL_CLASSIFY_TILE), 1u);
 
         // The lit HDR target is drawn into by the forward passes, sampled, and read by the post chain.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::RasterColorOut | EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     // Weighted blended OIT (McGuire and Bavoil 2013), one pass into a weighted sum and a revealage product.
@@ -642,46 +627,17 @@ namespace Lumina
         const FSceneImage& Revealage = GetNamedImage(ENamedImage::Revealage);
         const FUIntVector2 Extent    = GetNamedImage(ENamedImage::HDR).GetExtent();
 
-        RHI::FRenderAttachment Colors[3];
-        uint32 NumColors = 2;
-        Colors[0].Texture  = Accum.Texture;
-        Colors[0].LoadOp   = RHI::ELoadOp::Clear;
-        Colors[0].StoreOp  = RHI::EStoreOp::Store;
-        Colors[0].Color[0] = Colors[0].Color[1] = Colors[0].Color[2] = Colors[0].Color[3] = 0.0f;
         // Fully revealed until a layer covers it.
-        Colors[1].Texture  = Revealage.Texture;
-        Colors[1].LoadOp   = RHI::ELoadOp::Clear;
-        Colors[1].StoreOp  = RHI::EStoreOp::Store;
-        Colors[1].Color[0] = Colors[1].Color[1] = Colors[1].Color[2] = Colors[1].Color[3] = 1.0f;
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = Accum.Texture, .LoadOp = RHI::ELoadOp::Clear };
+        Pass.Color[1] = { .Texture = Revealage.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 1.0f, 1.0f, 1.0f, 1.0f } };
+        Pass.Depth    = { .Texture = GetNamedImage(ENamedImage::DepthAttachment).Texture, .LoadOp = RHI::ELoadOp::Load };
         #if USING(WITH_EDITOR)
         const FSceneImage& Picker = GetNamedImage(ENamedImage::Picker);
-        Colors[2].Texture  = Picker.Texture;
-        Colors[2].LoadOp   = RHI::ELoadOp::Load;
-        Colors[2].StoreOp  = RHI::EStoreOp::Store;
-        NumColors = 3;
+        Pass.Color[2] = { .Texture = Picker.Texture, .LoadOp = RHI::ELoadOp::Load };
         #endif
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(Colors, NumColors);
-        Pass.DepthAttachment.Texture = GetNamedImage(ENamedImage::DepthAttachment).Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
-        Pass.RenderArea              = Extent;
-
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
-
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read;
-        DepthDesc.DepthTest = RHI::EOp::GreaterEqual;
-        RHI::CmdSetDepthStencil(CL, (DepthDesc));
-
-        RHI::FBlendDesc AccumBlend;
-        AccumBlend.bBlendEnable   = true;
-        AccumBlend.SrcColorFactor = RHI::EFactor::One;
-        AccumBlend.DstColorFactor = RHI::EFactor::One;
-        AccumBlend.SrcAlphaFactor = RHI::EFactor::One;
-        AccumBlend.DstAlphaFactor = RHI::EFactor::One;
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::Read, .DepthTest = RHI::EOp::GreaterEqual });
 
         RHI::FBlendDesc RevealageBlend;
         RevealageBlend.bBlendEnable   = true;
@@ -707,7 +663,7 @@ namespace Lumina
                 Key.PS          = Batch.PixelShader;
                 Key.DepthFormat = EFormat::D32;
                 Key.TriCullMode = (uint8)(Batch.bTwoSided ? 0u : (uint32)TriCull_Backface);
-                Key.ColorTargets.Emplace(Accum.Desc.Format, AccumBlend);
+                Key.ColorTargets.Emplace(Accum.Desc.Format, RHI::Blends::Additive);
                 Key.ColorTargets.Emplace(Revealage.Desc.Format, RevealageBlend);
                 #if USING(WITH_EDITOR)
                 Key.ColorTargets.Add({ Picker.Desc.Format, {} });
@@ -732,9 +688,8 @@ namespace Lumina
 
         SCENE_GPU_SCOPE(CL, "OIT Resolve");
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
         static const FShaderH PixelShader = FShaderLibrary::Get("OITResolve.slang");
-        if (!VertexShader || !PixelShader)
+        if (!PixelShader)
         {
             return;
         }
@@ -743,20 +698,6 @@ namespace Lumina
         const FSceneImage& Accum     = GetNamedImage(ENamedImage::Accum);
         const FSceneImage& Revealage = GetNamedImage(ENamedImage::Revealage);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = HDR.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = HDR.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
         // The resolve emits the layers' color already scaled by their coverage and the revealage in alpha.
         RHI::FBlendDesc CompositeBlend;
         CompositeBlend.bBlendEnable   = true;
@@ -764,12 +705,6 @@ namespace Lumina
         CompositeBlend.DstColorFactor = RHI::EFactor::SrcAlpha;
         CompositeBlend.SrcAlphaFactor = RHI::EFactor::Zero;
         CompositeBlend.DstAlphaFactor = RHI::EFactor::One;
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Emplace(HDR.Desc.Format, CompositeBlend);
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         struct FOITResolvePushConstants
         {
@@ -784,9 +719,7 @@ namespace Lumina
         PC.AccumIndex     = (uint32)Accum.GetResourceID();
         PC.RevealageIndex = (uint32)Revealage.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), HDR, RHI::ELoadOp::Load, CompositeBlend);
     }
 
     void FDefaultSceneRenderer::UnorderedTranslucentPass(RHI::FCmdListH CL)
@@ -804,36 +737,14 @@ namespace Lumina
         const FSceneImage& HDR = GetNamedImage(ENamedImage::HDR);
         const FUIntVector2 Extent = HDR.GetExtent();
 
-        RHI::FRenderAttachment Colors[2];
-        uint32 NumColors = 1;
-        Colors[0].Texture = HDR.Texture;
-        Colors[0].LoadOp  = RHI::ELoadOp::Load;
-        Colors[0].StoreOp = RHI::EStoreOp::Store;
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = HDR.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.Depth    = { .Texture = GetNamedImage(ENamedImage::DepthAttachment).Texture, .LoadOp = RHI::ELoadOp::Load };
         #if USING(WITH_EDITOR)
         const FSceneImage& Picker = GetNamedImage(ENamedImage::Picker);
-        Colors[1].Texture = Picker.Texture;
-        Colors[1].LoadOp  = RHI::ELoadOp::Load;
-        Colors[1].StoreOp = RHI::EStoreOp::Store;
-        NumColors = 2;
+        Pass.Color[1] = { .Texture = Picker.Texture, .LoadOp = RHI::ELoadOp::Load };
         #endif
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(Colors, NumColors);
-        Pass.DepthAttachment.Texture = GetNamedImage(ENamedImage::DepthAttachment).Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
-        Pass.RenderArea              = HDR.GetExtent();
-
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        RHI::FBlendDesc AdditiveBlend;
-        AdditiveBlend.bBlendEnable   = true;
-        AdditiveBlend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-        AdditiveBlend.DstColorFactor = RHI::EFactor::One;
-        AdditiveBlend.SrcAlphaFactor = RHI::EFactor::One;
-        AdditiveBlend.DstAlphaFactor = RHI::EFactor::One;
 
         // Src is the shader's lerp toward white, so this is scene color times the faded material color.
         RHI::FBlendDesc ModulateBlend;
@@ -861,7 +772,7 @@ namespace Lumina
                 Key.MS          = Batch.MeshShaderBase;
                 Key.PS          = Batch.PixelShader;
                 Key.DepthFormat = EFormat::D32;
-                Key.ColorTargets.Emplace(HDR.Desc.Format, Batch.bModulate ? ModulateBlend : AdditiveBlend);
+                Key.ColorTargets.Emplace(HDR.Desc.Format, Batch.bModulate ? ModulateBlend : RHI::Blends::AlphaAdditive);
                 #if USING(WITH_EDITOR)
                 Key.ColorTargets.Add({ Picker.Desc.Format, {} });
                 #endif
@@ -875,25 +786,13 @@ namespace Lumina
                     RHI::CmdEndRenderPass(CL);
                     Barriers::RasterToRead(CL);
                     RHI::CmdBeginRenderPass(CL, Pass);
-                    SetViewportScissor(CL, HDR.GetExtent());
-                    RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
                 }
                 bPreviousWroteDepth = Batch.bWriteDepth;
 
                 // Per batch, since a depth-writing blend is a material choice and the pass mixes both.
-                RHI::FDepthStencilDesc DepthDesc;
-                DepthDesc.DepthMode = Batch.bWriteDepth
-                                    ? (RHI::EDepthFlags::Read | RHI::EDepthFlags::Write)
-                                    : RHI::EDepthFlags::Read;
-                DepthDesc.DepthTest = RHI::EOp::GreaterEqual;
-                RHI::CmdSetDepthStencil(CL, (DepthDesc));
+                RHI::CmdSetDepthStencil(CL, { .DepthMode = Batch.bWriteDepth ? RHI::EDepthFlags::ReadWrite : RHI::EDepthFlags::Read,
+                                              .DepthTest = RHI::EOp::GreaterEqual });
             });
-
-        // Depth write is dynamic state, so a writing batch would otherwise hand it to the next pass.
-        RHI::FDepthStencilDesc RestoreDepth;
-        RestoreDepth.DepthMode = RHI::EDepthFlags::Read;
-        RestoreDepth.DepthTest = RHI::EOp::GreaterEqual;
-        RHI::CmdSetDepthStencil(CL, (RestoreDepth));
 
         RHI::CmdEndRenderPass(CL);
         Barriers::RasterToRead(CL);
@@ -928,43 +827,20 @@ namespace Lumina
         RHI::CmdCopyTexture(CL, HDR.Texture, RHI::FTextureSlice{}, SceneColor.Texture, RHI::FTextureSlice{});
         RHI::CmdCopyTexture(CL, SceneDepth.Texture, RHI::FTextureSlice{}, SceneDepthCopy.Texture, RHI::FTextureSlice{});
         Barriers::TransferToShaders(CL);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead,
-            RHI::EStageFlags::FragmentTests, RHI::EAccessFlags::DepthStencilRead | RHI::EAccessFlags::DepthStencilWrite);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = HDR.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::FragmentTests);
 
         // Tested and written against the real depth, so the water hides itself and what lies beneath it from every later pass.
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments          = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture   = SceneDepth.Texture;
-        Pass.DepthAttachment.LoadOp    = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp   = RHI::EStoreOp::Store;
-        Pass.RenderArea                = HDR.GetExtent();
-
+        Pass.Color[0] = { .Texture = HDR.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.Depth    = { .Texture = SceneDepth.Texture, .LoadOp = RHI::ELoadOp::Load };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::FDepthStencilDesc WaterDepthTest;
-        WaterDepthTest.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        WaterDepthTest.DepthTest = RHI::EOp::Greater;
-        RHI::CmdSetDepthStencil(CL, WaterDepthTest);
-        // Double-sided so the surface is visible from below (camera submerged) too.
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Greater });
 
-        // Standard alpha over, where the PS composites scene and water and alpha softens the shore.
-        RHI::FBlendDesc WaterBlend;
-        WaterBlend.bBlendEnable   = true;
-        WaterBlend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-        WaterBlend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-        WaterBlend.SrcAlphaFactor = RHI::EFactor::One;
-        WaterBlend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-
+        // Alpha softens the shore, since the pixel stage already composites scene and water.
         FGraphicsPipelineKey Key;
         Key.VS = VS;
         Key.PS = PS;
-        Key.ColorTargets.Emplace(HDR.Desc.Format, WaterBlend);
+        Key.ColorTargets.Emplace(HDR.Desc.Format, RHI::Blends::Alpha);
         Key.DepthFormat = EFormat::D32;
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
@@ -1017,9 +893,8 @@ namespace Lumina
 
         SCENE_GPU_SCOPE(CL, "Underwater");
 
-        static const FShaderH VS = FShaderLibrary::Get("FullscreenQuad.slang");
         static const FShaderH PS = FShaderLibrary::Get("WaterUnderwater.slang");
-        if (!VS || !PS)
+        if (!PS)
         {
             return;
         }
@@ -1031,26 +906,6 @@ namespace Lumina
         Barriers::SceneToTransfer(CL);
         RHI::CmdCopyTexture(CL, HDR.Texture, RHI::FTextureSlice{}, SceneColor.Texture, RHI::FTextureSlice{});
         Barriers::TransferToShaders(CL);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = HDR.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = HDR.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VS;
-        Key.PS = PS;
-        Key.ColorTargets.Add({ HDR.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         struct FUnderwaterPushConstants
         {
@@ -1067,8 +922,6 @@ namespace Lumina
         PC.SceneColorIndex = (uint32)SceneColor.GetResourceID();
         PC.SceneDepthIndex = (uint32)SceneDepth.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PS, MakeArgs(PC), HDR, RHI::ELoadOp::Load);
     }
 }

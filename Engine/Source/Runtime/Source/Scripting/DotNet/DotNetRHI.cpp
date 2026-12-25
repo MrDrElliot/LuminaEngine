@@ -355,17 +355,16 @@ LUMINA_DOTNET_EXPORT(void, RHI_CmdBeginRenderPass)(RHI::FCmdListH CL,
     const RHI::FRenderAttachment* ColorAttachments, int32 NumColor,
     RHI::FRenderAttachment Depth, RHI::FRenderAttachment Stencil, FUIntVector2 RenderArea)
 {
-    RHI::FRenderPassDesc Desc;
-    Desc.ColorAttachments = TSpan<const RHI::FRenderAttachment>(ColorAttachments, (size_t)(NumColor > 0 ? NumColor : 0));
-    Desc.DepthAttachment   = Depth;
-    Desc.StencilAttachment = Stencil;
-    Desc.RenderArea        = RenderArea;
+    RHI::FRenderPassDesc Desc{ .Depth = Depth, .Stencil = Stencil, .RenderArea = RenderArea };
+    for (int32 i = 0; i < Math::Min(NumColor, (int32)RHI::kMaxColorAttachments); ++i)
+    {
+        Desc.Color[i] = ColorAttachments[i];
+    }
     RHI::CmdBeginRenderPass(CL, Desc);
 }
 
 LUMINA_DOTNET_EXPORT(void, RHI_CmdEndRenderPass)(RHI::FCmdListH CL)                              { RHI::CmdEndRenderPass(CL); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetDepthStencil)(RHI::FCmdListH CL, RHI::FDepthStencilDesc D) { RHI::CmdSetDepthStencil(CL, D); }
-LUMINA_DOTNET_EXPORT(void, RHI_CmdSetFrontFace)(RHI::FCmdListH CL, int32 Front)                  { RHI::CmdSetFrontFace(CL, (RHI::EFrontFace)Front); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetCullMode)(RHI::FCmdListH CL, int32 Mode)                    { RHI::CmdSetCullMode(CL, (RHI::ECullMode)Mode); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetLineWidth)(RHI::FCmdListH CL, float Width)                  { RHI::CmdSetLineWidth(CL, Width); }
 LUMINA_DOTNET_EXPORT(void, RHI_CmdSetPipeline)(RHI::FCmdListH CL, RHI::FPipelineH Pipeline)      { RHI::CmdSetPipeline(CL, Pipeline); }
@@ -523,7 +522,6 @@ LUMINA_DOTNET_SIGNATURES(
     LUMINA_DOTNET_SIG(RHI_CmdBeginRenderPass),
     LUMINA_DOTNET_SIG(RHI_CmdEndRenderPass),
     LUMINA_DOTNET_SIG(RHI_CmdSetDepthStencil),
-    LUMINA_DOTNET_SIG(RHI_CmdSetFrontFace),
     LUMINA_DOTNET_SIG(RHI_CmdSetCullMode),
     LUMINA_DOTNET_SIG(RHI_CmdSetLineWidth),
     LUMINA_DOTNET_SIG(RHI_CmdSetPipeline),

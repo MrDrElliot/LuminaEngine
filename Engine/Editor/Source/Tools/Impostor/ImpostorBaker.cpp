@@ -575,11 +575,7 @@ namespace Lumina
 
         const uint32   RenderSize = Job.Layout.GetRenderSize();
         RHI::FCmdListH CL = RHI::OpenCommandList();
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::FragmentTests | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::DepthStencilWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Raster | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
         for (uint32 Index = 0; Index < kReadCount; ++Index)
         {
             const FSceneImage& Image = Renderer->GetPrimaryNamedImage(kReadImages[Index]);
@@ -592,7 +588,7 @@ namespace Lumina
             RHI::SetDebugName(Job.Readbacks[Index].Gpu, "Readback.Impostor");
             RHI::CmdCopyTextureToMemory(CL, Image.Texture, RHI::FTextureSlice{}, Job.Readbacks[Index], RenderSize);
         }
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         Job.CopyValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{ &CL, 1 });
 
         const SCameraComponent& Camera = Scene->GetWorld()->GetComponent<SCameraComponent>(Scene->GetCameraEntity());

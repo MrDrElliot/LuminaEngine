@@ -80,42 +80,25 @@ namespace Lumina
         // With no mesh draws the VisBuffer was never written, but the outline and the later picker writers still read this image.
         if (!HasVisBufferGeometry())
         {
-            RHI::FRenderAttachment Cleared[2];
-            Cleared[0].Texture = PickerImg.Texture;
-            Cleared[0].LoadOp  = RHI::ELoadOp::Clear;
-            Cleared[0].StoreOp = RHI::EStoreOp::Store;
-            Cleared[1]         = Cleared[0];
-            Cleared[1].Texture = FoliageImg.Texture;
-
             RHI::FRenderPassDesc ClearPass;
-            ClearPass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(Cleared, 2);
-            ClearPass.RenderArea       = Extent;
+            ClearPass.Color[0] = { .Texture = PickerImg.Texture, .LoadOp = RHI::ELoadOp::Clear };
+            ClearPass.Color[1] = { .Texture = FoliageImg.Texture, .LoadOp = RHI::ELoadOp::Clear };
             RHI::CmdBeginRenderPass(CL, ClearPass);
             RHI::CmdEndRenderPass(CL);
             Barriers::RasterToRead(CL);
             return;
         }
 
-        RHI::FRenderAttachment Color[2];
-        Color[0].Texture     = PickerImg.Texture;
-        Color[0].LoadOp      = RHI::ELoadOp::Undefined;   // every pixel is written, background included
-        Color[0].StoreOp     = RHI::EStoreOp::Store;
-        Color[1]             = Color[0];
-        Color[1].Texture     = FoliageImg.Texture;
-
+        // Every pixel is written, background included, so neither target loads.
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(Color, 2);
-        Pass.RenderArea       = Extent;
-
+        Pass.Color[0] = { .Texture = PickerImg.Texture };
+        Pass.Color[1] = { .Texture = FoliageImg.Texture };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
         if (!bOutline && !bSnapshot && Extent.x > 0 && Extent.y > 0)
         {
             const FPickerRegion Region = PickerCursorRegion(Cursor, Extent.x, Extent.y, PickerRegionExtent);
             RHI::CmdSetScissor(CL, RHI::FRect{ (int)Region.X, (int)(Region.X + Region.Width), (int)Region.Y, (int)(Region.Y + Region.Height) });
         }
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
         FGraphicsPipelineKey Key;
         Key.VS = VertexShader;
@@ -156,9 +139,8 @@ namespace Lumina
             return;
         }
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH PixelShader  = FShaderLibrary::Get("EditorGrid.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH PixelShader = FShaderLibrary::Get("EditorGrid.slang");
+        if (!PixelShader)
         {
             return;
         }
@@ -194,36 +176,7 @@ namespace Lumina
 
         const FSceneImage& Output = CurrentView->Output;
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        RHI::FBlendDesc PremultipliedBlend;
-        PremultipliedBlend.bBlendEnable   = true;
-        PremultipliedBlend.SrcColorFactor = RHI::EFactor::One;
-        PremultipliedBlend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-        PremultipliedBlend.SrcAlphaFactor = RHI::EFactor::One;
-        PremultipliedBlend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Emplace(Output.Desc.Format, PremultipliedBlend);
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
-
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output, RHI::ELoadOp::Load, RHI::Blends::Premultiplied);
     }
 #endif
 
@@ -316,42 +269,22 @@ namespace Lumina
             TilePC.TileReach       = RenderUtils::GetGroupCount((uint32)Math::Ceil(OutlineThickness), OutlineTileSize);
 
             // The previous frame's draw read the list and its arguments, and this frame rewrites both.
-            RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::IndirectRead,
-                            RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer | EStageFlags::Compute);
             RHI::CmdMemset(CL, DrawArgs);
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
             DispatchCompute(CL, TileShader, TilePC, TilesX, TilesY, 1u);
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
         }
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
+        Pass.Color[0] = { .Texture = Output.Texture, .LoadOp = RHI::ELoadOp::Load };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        RHI::FBlendDesc AlphaBlend;
-        AlphaBlend.bBlendEnable   = true;
-        AlphaBlend.SrcColorFactor = RHI::EFactor::SrcAlpha;
-        AlphaBlend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-        AlphaBlend.SrcAlphaFactor = RHI::EFactor::One;
-        AlphaBlend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
 
         // Tile quads cover only what the selection can reach, and every pixel they cover runs the full-screen test unchanged.
         FGraphicsPipelineKey Key;
         Key.VS = bTiled ? QuadShader : VertexShader;
         Key.PS = PixelShader;
-        Key.ColorTargets.Emplace(Output.Desc.Format, AlphaBlend);
+        Key.ColorTargets.Emplace(Output.Desc.Format, RHI::Blends::Alpha);
         RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         // Mirrors FSelectionOutlineArgs field for field, IN ORDER; OutlineColor leads for alignment.
@@ -651,11 +584,7 @@ namespace Lumina
         SrcSlice.Extent = FUIntVector3(Width, Height, 1);
 
         // Picker and depth writes -> transfer read, then host read of the packed region.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::FragmentTests,
-            RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::DepthStencilWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Raster | EStageFlags::PixelShader, EStageFlags::Transfer);
 
         const FSceneImage& PickerImage = GetNamedImage(ENamedImage::Picker);
         RHI::CmdCopyTextureToMemory(CL, PickerImage.Texture, SrcSlice, Slot.Readback, Width);
@@ -669,10 +598,7 @@ namespace Lumina
             RHI::CmdCopyTextureToMemory(CL, DepthImage.Texture, SrcSlice, Slot.DepthReadback, Width);
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Host,
-            RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Host);
 
         const FCameraData& Camera  = GetCurrentViewGlobals().CameraData;
         Slot.InverseView           = RenderFrame->Origin.InverseViewToWorld(Camera.InverseView);

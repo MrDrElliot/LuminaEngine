@@ -292,10 +292,7 @@ namespace Lumina
                 RenderUtils::GetGroupCount(P.Width, 16u),
                 RenderUtils::GetGroupCount(P.Height, 8u), 1);
 
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
         }
         return true;
     }
@@ -341,10 +338,7 @@ namespace Lumina
             RenderUtils::GetGroupCount(PC.FullSize[0], 8u),
             RenderUtils::GetGroupCount(PC.FullSize[1], 8u), 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
         return true;
     }
 
@@ -550,8 +544,7 @@ namespace Lumina
         RHI::Barriers::SceneToTransfer(CL);
         RHI::CmdBlitTexture(CL, GetNamedImage(ENamedImage::HDR).Texture, RHI::FTextureSlice{}, History.Texture, RHI::FTextureSlice{});
         // The next HDR writers wait out the read, and the next frame's trace the write.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::RasterColorOut);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::PixelShader | EStageFlags::Compute | EStageFlags::RasterColorOut);
 
         CurrentView->ScreenSpaceGIHistoryViewProjection = CurrentView->PendingViewProjection;
         CurrentView->bScreenSpaceGIHistoryValid         = true;
@@ -637,9 +630,7 @@ namespace Lumina
         P.Intensity      = Math::Clamp(RS->SSRIntensity, 0.0f, 1.0f);
 
         // Lighting and the forward passes before this wrote HDR, which the trace samples as scene color.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::RasterColorOut, EStageFlags::Compute);
 
         SSRDownsample(CL, P, DownsampleCS);
         SSRBuildChain(CL, P, PyramidCS, Pyramid);
@@ -817,9 +808,6 @@ namespace Lumina
         DispatchCompute(CL, ResolveCS, PC, RenderUtils::GetGroupCount(P.ScreenW, 8u), RenderUtils::GetGroupCount(P.ScreenH, 8u), 1u);
 
         // The next HDR writer may be the composite or a translucent raster pass that blends without a barrier of its own.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute | EStageFlags::RasterColorOut);
     }
 }

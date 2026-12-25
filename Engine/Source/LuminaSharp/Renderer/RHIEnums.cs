@@ -21,10 +21,13 @@ public enum EStageFlags : ushort
     VertexShader      = 1 << 7,
     Host              = 1 << 8,
     AllCommands       = 1 << 9,
+    MeshShader        = 1 << 10,
+
+    Raster            = RasterColorOut | FragmentTests,
+    AnyShader         = Compute | PixelShader | VertexShader | MeshShader,
 }
 
-public enum EFrontFace : byte { CCW, CW }
-
+// Clockwise triangles face the camera, everywhere.
 public enum ECullMode : byte { Front, Back, None }
 
 public enum ELoadOp : byte { Undefined, Load, Clear }
@@ -32,7 +35,7 @@ public enum ELoadOp : byte { Undefined, Load, Clear }
 public enum EStoreOp : byte { Undefined, Store, Discard }
 
 [Flags]
-public enum EDepthFlags : byte { None = 0, Read = 1 << 1, Write = 1 << 2 }
+public enum EDepthFlags : byte { None = 0, Read = 1 << 1, Write = 1 << 2, ReadWrite = Read | Write }
 
 public enum EOp : byte { Never, Less, Equal, LessEqual, Greater, NotEqual, GreaterEqual, Always }
 

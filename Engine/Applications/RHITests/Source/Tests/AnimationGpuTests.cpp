@@ -655,7 +655,7 @@ namespace Lumina::RHITests
                     RHI::CmdBeginDebugLabel(CL, Label.c_str());
                     for (uint32 r = 0; r < kRepeats; ++r)
                     {
-                        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite);
+                        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Compute);
                         RHI::CmdDispatch(CL, ArgsPtr, GroupsX, GroupsY, 1);
                     }
                     RHI::CmdEndDebugLabel(CL);
@@ -677,12 +677,12 @@ namespace Lumina::RHITests
                     const RHI::FCmdListH CL = Ctx.OpenCL();
                     RHI::CmdSetPipeline(CL, Pipeline);
                     RHI::CmdDispatch(CL, RHI::CopyTransient(Args), GroupsX, GroupsY, 1);
-                    RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                    RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
                     for (uint32 k = 0; k < 2; ++k)
                     {
                         RHI::CmdMemcpy(CL, { Readback.Gpu + RowBytes * k, RowBytes }, { OutBuffer.Gpu + RowBytes * Checked[k], RowBytes });
                     }
-                    RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+                    RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
                     Ctx.SubmitAndWait(CL);
                 }
 

@@ -6,7 +6,7 @@ namespace Lumina
     namespace TerrainPassInternal
     {
         // Where terrain vertices are built and their heights, normals and visible list read, the mesh stage or the vertex fallback.
-        constexpr RHI::EStageFlags kTerrainGeometryStages = RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader;
+        constexpr EStageFlags kTerrainGeometryStages = EStageFlags::MeshShader | EStageFlags::VertexShader;
 
         FSceneImage CreateTerrainImage(uint32 Size, uint16 ArraySize, EFormat Format, bool bUav, bool bArrayView = false,
             const char* DebugName = "Terrain.Image")
@@ -94,10 +94,8 @@ namespace Lumina
         {
             if (!bUploadBarrierIssued)
             {
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Compute | TerrainPassInternal::kTerrainGeometryStages | RHI::EStageFlags::PixelShader | RHI::EStageFlags::IndirectArguments,
-                    RHI::EAccessFlags::None,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::None);
+                RHI::CmdBarrier(CL, EStageFlags::Compute | TerrainPassInternal::kTerrainGeometryStages | EStageFlags::PixelShader | EStageFlags::IndirectArguments,
+                                EStageFlags::Transfer);
                 bUploadBarrierIssued = true;
             }
             bAnyUpload = true;
@@ -245,10 +243,8 @@ namespace Lumina
 
         if (bAnyUpload)
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute | TerrainPassInternal::kTerrainGeometryStages | RHI::EStageFlags::PixelShader,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndexRead);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer,
+                            EStageFlags::Compute | TerrainPassInternal::kTerrainGeometryStages | EStageFlags::PixelShader);
         }
     }
 
@@ -360,9 +356,8 @@ namespace Lumina
         const uint32 RootNode = 0u;
 
         // A capture view resets these while the primary view's terrain draws may still be fetching them.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::IndirectArguments | TerrainPassInternal::kTerrainGeometryStages | RHI::EStageFlags::Compute, RHI::EAccessFlags::None,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::None);
+        RHI::CmdBarrier(CL, EStageFlags::IndirectArguments | TerrainPassInternal::kTerrainGeometryStages | EStageFlags::Compute,
+                        EStageFlags::Transfer);
         for (const FCullTarget& Target : Targets)
         {
             FTerrainGPUState& State = *Target.State;
@@ -375,11 +370,8 @@ namespace Lumina
         for (int32 Depth = 0; Depth <= MaxTreeDepth; ++Depth)
         {
             // The first depth waits on the resets above, every later one on the depth that appended its nodes and group count.
-            RHI::CmdBarrier(CL,
-                Depth == 0 ? RHI::EStageFlags::Transfer : RHI::EStageFlags::Compute,
-                Depth == 0 ? RHI::EAccessFlags::TransferWrite : RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, Depth == 0 ? EStageFlags::Transfer : EStageFlags::Compute,
+                            EStageFlags::Compute | EStageFlags::IndirectArguments);
 
             for (const FCullTarget& Target : Targets)
             {
@@ -400,10 +392,8 @@ namespace Lumina
             }
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            TerrainPassInternal::kTerrainGeometryStages | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead | RHI::EAccessFlags::IndexRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        TerrainPassInternal::kTerrainGeometryStages | EStageFlags::IndirectArguments | EStageFlags::Compute);
     }
 
     bool FDefaultSceneRenderer::IsTerrainInView(const FFrameData::FTerrainExtract& Terrain) const
@@ -659,9 +649,7 @@ namespace Lumina
                 if (!bAnyDispatched)
                 {
                     // The last frame's culls, raster and shading still read these slots, and the upload's barrier only runs on a frame that sends something.
-                    RHI::CmdBarrier(CL,
-                        RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-                        RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                    RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Compute);
                     RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ScatterShader));
                 }
 
@@ -725,10 +713,7 @@ namespace Lumina
 
         if (bAnyDispatched)
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::ComputeToCompute(CL);
         }
 
         RetireGrassBlades(CL, bAnyDispatched && (IsSMAAT2xEnabledFor(*CurrentView) || IsTemporalUpscalerFor(*CurrentView)));
@@ -779,10 +764,7 @@ namespace Lumina
         {
             return;
         }
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemcpyBatch(CL, TSpan<const RHI::FBufferCopy>(Copies.GetData(), Copies.Num()));
         Barriers::TransferToCompute(CL);
     }

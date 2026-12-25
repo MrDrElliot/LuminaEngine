@@ -334,5 +334,6 @@ namespace Lumina
     #endif
     
     namespace Barriers = RHI::Barriers;
+    using RHI::EStageFlags;
 
 }

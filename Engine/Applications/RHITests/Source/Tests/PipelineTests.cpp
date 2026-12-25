@@ -65,7 +65,8 @@ namespace Lumina::RHITests
 
         // Clears a target to black, records the draws into it and returns its RGBA bytes, or nothing on a failure.
         template<typename TRecordFn>
-        TVector<uint8> RenderPixels(FTestContext& Ctx, const char* Name, TRecordFn&& Record, RHI::FTextureH DepthStencil = {})
+        TVector<uint8> RenderPixels(FTestContext& Ctx, const char* Name, TRecordFn&& Record, RHI::FTextureH DepthStencil = {},
+                                    void (*BeforePass)(RHI::FCmdListH) = nullptr)
         {
             const RHI::FTextureH Target = Ctx.CreateTexture(ColorTargetDesc(kTargetSize), Name);
             const uint64 Bytes = (uint64)kTargetSize * kTargetSize * 4;
@@ -77,29 +78,16 @@ namespace Lumina::RHITests
             }
 
             const RHI::FCmdListH CL = Ctx.OpenCL();
-
-            const RHI::FRenderAttachment Color
+            if (BeforePass != nullptr)
             {
-                .Texture = Target,
-                .LoadOp  = RHI::ELoadOp::Clear,
-                .StoreOp = RHI::EStoreOp::Store,
-                .Color   = { 0.0f, 0.0f, 0.0f, 1.0f },
-            };
-            const RHI::FRenderAttachment Depth{ .Texture = DepthStencil, .LoadOp = RHI::ELoadOp::Clear };
-            const RHI::FRenderPassDesc Pass
-            {
-                .ColorAttachments  = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-                .DepthAttachment   = Depth,
-                .StencilAttachment = Depth,
-                .RenderArea        = FUIntVector2(kTargetSize, kTargetSize),
-            };
+                BeforePass(CL);
+            }
 
+            RHI::FRenderPassDesc Pass;
+            Pass.Color[0] = { .Texture = Target, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+            Pass.Depth    = { .Texture = DepthStencil, .LoadOp = RHI::ELoadOp::Clear };
+            Pass.Stencil  = Pass.Depth;
             RHI::CmdBeginRenderPass(CL, Pass);
-            RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-            RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-            RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
-            RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)kTargetSize, 0, (int)kTargetSize });
-            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)kTargetSize, 0, (int)kTargetSize });
 
             Record(CL);
 
@@ -109,9 +97,7 @@ namespace Lumina::RHITests
             RHI::FTextureSlice Slice;
             Slice.Extent = FUIntVector3(kTargetSize, kTargetSize, 1);
             RHI::CmdCopyTextureToMemory(CL, Target, Slice, Readback, kTargetSize);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
 
             Ctx.SubmitAndWait(CL);
 
@@ -134,6 +120,17 @@ namespace Lumina::RHITests
         }
         constexpr uint32 kBlack = 0;
         constexpr uint32 kGreen = 2;
+
+        // One pixel in view, with every test failing.
+        void SetHostileState(RHI::FCmdListH CL, RHI::ECullMode CullMode)
+        {
+            const RHI::FStencil NeverPass{ .Test = RHI::EOp::Never };
+            RHI::CmdSetViewport(CL, RHI::FRect{ 0, 1, 0, 1 });
+            RHI::CmdSetScissor(CL, RHI::FRect{ 0, 1, 0, 1 });
+            RHI::CmdSetCullMode(CL, CullMode);
+            RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Never,
+                                          .StencilFront = NeverPass, .StencilBack = NeverPass });
+        }
 
         template<typename TRecordFn>
         void RenderAndCheckPixel(FTestContext& Ctx, const char* Name, TRecordFn&& Record)
@@ -186,15 +183,9 @@ namespace Lumina::RHITests
         const RHI::FCmdListH CL = Ctx.OpenCL();
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDispatch(CL, Args, Count / 64, 1, 1);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { Readback.Gpu, Bytes }, { Output.Gpu, Bytes });
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Host,
-            RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         Ctx.SubmitAndWait(CL);
 
         const auto* Words = Readback.CpuAs<const uint32>();
@@ -237,23 +228,14 @@ namespace Lumina::RHITests
 
         const RHI::FCmdListH CL = Ctx.OpenCL();
         RHI::CmdWriteMemory(CL, { IndirectArgs.Gpu, sizeof(Dispatch) }, &Dispatch);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::IndirectArguments,
-            RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::IndirectArguments);
 
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDispatchIndirect(CL, Args, IndirectArgs);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
 
         RHI::CmdMemcpy(CL, { Readback.Gpu, Groups * sizeof(uint32) }, { Output.Gpu, Groups * sizeof(uint32) });
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Host,
-            RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         Ctx.SubmitAndWait(CL);
 
         const auto* Words = Readback.CpuAs<const uint32>();
@@ -309,18 +291,12 @@ namespace Lumina::RHITests
         const RHI::FCmdListH CL = Ctx.OpenCL();
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDispatch(CL, Args, 1, 1, 1);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
 
         RHI::FTextureSlice Slice;
         Slice.Extent = FUIntVector3(Size, Size, 1);
         RHI::CmdCopyTextureToMemory(CL, Managed.Texture, Slice, Readback, Size);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Host,
-            RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         Ctx.SubmitAndWait(CL);
 
         const auto* Pixels = Readback.CpuAs<const uint8>();
@@ -372,15 +348,9 @@ namespace Lumina::RHITests
             const RHI::FCmdListH CL = Ctx.OpenCL();
             RHI::CmdSetPipeline(CL, Pipeline);
             RHI::CmdDispatch(CL, Args, 1, 1, 1);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Transfer);
             RHI::CmdMemcpy(CL, { Readback.Gpu, sizeof(uint32) }, { Output.Gpu, sizeof(uint32) });
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Host,
-                RHI::EAccessFlags::HostRead);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
             Ctx.SubmitAndWait(CL);
 
             const auto* Word = Readback.CpuAs<const uint32>();
@@ -497,6 +467,34 @@ namespace Lumina::RHITests
         RHI_CHECK_EQ(ColorAt(Pixels, kTargetSize - 1, 0), kGreen);
     }
 
+    // Whatever an earlier pass left behind, a new one sees its whole area with nothing tested or culled.
+    RHI_TEST(Pipelines, PassStartsInDefaultState)
+    {
+        RHI::FTextureDesc DepthDesc = MakeSampledDesc(kTargetSize, EFormat::D32S8, RHI::EImageUsageFlags::DepthAttachment);
+        const RHI::FTextureH DepthStencil = Ctx.CreateTexture(DepthDesc, "RHITests.DefaultStateDepth");
+        const RHI::FPipelineH Pipeline = CreateFullscreenPipeline(Ctx, RHI::FRasterDesc{ .DepthFormat = EFormat::D32S8, .StencilFormat = EFormat::D32S8 });
+        RHI_REQUIRE(RHI::IsValid(DepthStencil) && RHI::IsValid(Pipeline));
+
+        const auto Draw = [&](RHI::FCmdListH CL)
+        {
+            RHI::CmdSetPipeline(CL, Pipeline);
+            RHI::CmdDraw(CL, ColorArgs(0.0f, 1.0f, 0.0f), 3);
+        };
+
+        // Both directions, since only one of them would drop this triangle.
+        const auto CheckAfter = [&](void (*BeforePass)(RHI::FCmdListH))
+        {
+            constexpr uint32 Last = kTargetSize - 1;
+            const TVector<uint8> Pixels = RenderPixels(Ctx, "RHITests.DefaultStateColor", Draw, DepthStencil, BeforePass);
+            RHI_CHECK_EQ(ColorAt(Pixels, 0, 0), kGreen);
+            RHI_CHECK_EQ(ColorAt(Pixels, Last, 0), kGreen);
+            RHI_CHECK_EQ(ColorAt(Pixels, 0, Last), kGreen);
+            RHI_CHECK_EQ(ColorAt(Pixels, Last, Last), kGreen);
+        };
+        CheckAfter([](RHI::FCmdListH CL) { SetHostileState(CL, RHI::ECullMode::Front); });
+        CheckAfter([](RHI::FCmdListH CL) { SetHostileState(CL, RHI::ECullMode::Back); });
+    }
+
     // Set before a pipeline, changed after one, and still there once an SDK has recorded its own bindings.
     RHI_TEST(Pipelines, SharedRootsLastForTheList)
     {
@@ -536,7 +534,7 @@ namespace Lumina::RHITests
         RHI_CHECK(RHI::Native::GetNativeCommandBuffer(CL) != nullptr);
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDispatch(CL, Output.Gpu + 2 * RHI::kRootDataAlign, 1, 1, 1);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Host);
         Ctx.SubmitAndWait(CL);
 
         const uint32* Sums = Output.CpuAs<const uint32>();
@@ -565,7 +563,7 @@ namespace Lumina::RHITests
         RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
         RHI::CmdSetPipeline(CL, RHI::FPipelineH{});
         RHI::CmdDispatch(CL, Output.Gpu, 1, 1, 1);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EStageFlags::Host);
         Ctx.SubmitAndWait(CL);
 
         RHI_CHECK_EQ(*Output.CpuAs<const uint32>(), 1u);
@@ -656,10 +654,7 @@ namespace Lumina::RHITests
         // A transfer write is illegal inside a render pass, so this has to complete before one opens.
         const RHI::FCmdListH Stage = Ctx.OpenCL();
         RHI::CmdWriteMemory(Stage, { IndirectArgs.Gpu, sizeof(DrawArgs) }, &DrawArgs);
-        RHI::CmdBarrier(Stage,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::IndirectArguments,
-            RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(Stage, RHI::EStageFlags::Transfer, RHI::EStageFlags::IndirectArguments);
         Ctx.SubmitAndWait(Stage);
 
         RenderAndCheckPixel(Ctx, "RHITests.MeshIndirectTarget", [&](RHI::FCmdListH CL)

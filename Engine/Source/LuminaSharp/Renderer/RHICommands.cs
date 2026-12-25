@@ -54,17 +54,13 @@ public static unsafe partial class RHI
     {
         public static void ComputeToAll(FCmdListH CL) => CmdBarrier(CL,
             EStageFlags.Compute,
-            EStageFlags.Compute | EStageFlags.VertexShader | EStageFlags.PixelShader |
-            EStageFlags.IndirectArguments | EStageFlags.FragmentTests | EStageFlags.Transfer);
+            EStageFlags.AnyShader | EStageFlags.IndirectArguments | EStageFlags.FragmentTests | EStageFlags.Transfer);
 
         public static void RasterToRead(FCmdListH CL) => CmdBarrier(CL,
-            EStageFlags.RasterColorOut | EStageFlags.FragmentTests,
-            EStageFlags.PixelShader | EStageFlags.VertexShader | EStageFlags.Compute |
-            EStageFlags.RasterColorOut | EStageFlags.FragmentTests);
+            EStageFlags.Raster | EStageFlags.MeshShader | EStageFlags.PixelShader | EStageFlags.VertexShader,
+            EStageFlags.Raster | EStageFlags.AnyShader | EStageFlags.IndirectArguments | EStageFlags.Transfer);
 
-        public static void RasterToRaster(FCmdListH CL) => CmdBarrier(CL,
-            EStageFlags.RasterColorOut | EStageFlags.FragmentTests,
-            EStageFlags.RasterColorOut | EStageFlags.FragmentTests);
+        public static void RasterToRaster(FCmdListH CL) => CmdBarrier(CL, EStageFlags.Raster, EStageFlags.Raster);
 
         public static void TransferToAll(FCmdListH CL) => CmdBarrier(CL, EStageFlags.Transfer, EStageFlags.AllCommands);
 
@@ -77,7 +73,8 @@ public static unsafe partial class RHI
     public static partial void CmdBeginRenderPass(FCmdListH CL, ReadOnlySpan<FRenderAttachment> ColorAttachments,
         FRenderAttachment Depth, FRenderAttachment Stencil, FUIntVector2 RenderArea);
 
-    public static void CmdBeginRenderPass(FCmdListH CL, ReadOnlySpan<FRenderAttachment> ColorAttachments, FUIntVector2 RenderArea)
+    // A zero area covers the whole of the first attachment.
+    public static void CmdBeginRenderPass(FCmdListH CL, ReadOnlySpan<FRenderAttachment> ColorAttachments, FUIntVector2 RenderArea = default)
         => CmdBeginRenderPass(CL, ColorAttachments, default, default, RenderArea);
 
     [NativeCall("LuminaSharp_RHI_CmdEndRenderPass", SuppressGCTransition = true)]
@@ -87,9 +84,6 @@ public static unsafe partial class RHI
 
     [NativeCall("LuminaSharp_RHI_CmdSetDepthStencil", SuppressGCTransition = true)]
     public static partial void CmdSetDepthStencil(FCmdListH CL, FDepthStencilDesc State);
-
-    [NativeCall("LuminaSharp_RHI_CmdSetFrontFace", SuppressGCTransition = true)]
-    public static partial void CmdSetFrontFace(FCmdListH CL, EFrontFace Front);
 
     [NativeCall("LuminaSharp_RHI_CmdSetCullMode", SuppressGCTransition = true)]
     public static partial void CmdSetCullMode(FCmdListH CL, ECullMode Mode);

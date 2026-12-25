@@ -345,18 +345,6 @@ namespace Lumina
             true,
             "Run the GTAO trace on the async compute queue, overlapping the shadow raster.");
 
-        // Clockwise front faces because the projection bakes the Y-flip, and the caller sets the scene root since it is per-list too.
-        RHI::FCmdListH OpenSceneCommandList(RHI::EQueueType Queue)
-        {
-            LUMINA_PROFILE_SCOPE();
-            const RHI::FCmdListH CL = RHI::OpenCommandList(Queue);
-            if (Queue == RHI::EQueueType::Graphics)
-            {
-                RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
-            }
-            return CL;
-        }
-
         bool IsAsyncComputeEnabled()
         {
             return CVarAsyncCompute.GetValue() && RHI::GetDeviceCaps().bAsyncCompute;
@@ -449,7 +437,7 @@ namespace Lumina
     {
         LUMINA_PROFILE_SCOPE();
         FFrameSegments Segments;
-        Segments.CL                = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        Segments.CL                = RHI::OpenCommandList(RHI::EQueueType::Graphics);
         // Compute carries only the GTAO trace, and without it the queue handoff costs more than the overlap it buys.
         Segments.bAsyncCompute     = IsAsyncComputeEnabled() && IsGTAOEnabled();
         Segments.bCullOnCompute    = Segments.bAsyncCompute && ShouldCullOnCompute(Frame);
@@ -461,7 +449,7 @@ namespace Lumina
         if (Segments.bCullOnCompute)
         {
             LUMINA_PROFILE_SECTION("Async Compute Handoff");
-            Segments.CullCL = OpenSceneCommandList(RHI::EQueueType::Compute);
+            Segments.CullCL = RHI::OpenCommandList(RHI::EQueueType::Compute);
             RHI::CmdBeginMarker(Segments.CullCL, "RenderView Frame Cull");
         }
 
@@ -594,7 +582,7 @@ namespace Lumina
         RHI::CmdEndMarker(Segments.CL);
         Segments.GeometryCL = Segments.CL;
 
-        Segments.ComputeCL = OpenSceneCommandList(RHI::EQueueType::Compute);
+        Segments.ComputeCL = RHI::OpenCommandList(RHI::EQueueType::Compute);
         RHI::CmdSetSharedRoots(Segments.ComputeCL, SceneBindings);
         RHI::CmdBeginMarker(Segments.ComputeCL, "RenderView Async Compute");
         for (RHI::FTextureH Texture : Segments.ToCompute)
@@ -627,7 +615,7 @@ namespace Lumina
         }
         RHI::CmdEndMarker(Segments.ComputeCL);
 
-        Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        Segments.CL = RHI::OpenCommandList(RHI::EQueueType::Graphics);
         RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         RHI::CmdBeginMarker(Segments.CL, "RenderView Overlap");
     }
@@ -688,10 +676,7 @@ namespace Lumina
         GroundFogMarchPass(CL);
 
         // Here rather than at the end, since nothing later reads the past and the next frame's cull may rewrite the present after this.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::Transfer, EStageFlags::Transfer | EStageFlags::Compute);
         SnapshotMotionState(CL);
     }
 
@@ -727,7 +712,7 @@ namespace Lumina
             Segments.AsyncComputeWait = { RHI::GetQueueTimeline(RHI::EQueueType::Compute), ComputeValue };
 
             RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1});
-            Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+            Segments.CL = RHI::OpenCommandList(RHI::EQueueType::Graphics);
             RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         }
 
@@ -837,7 +822,7 @@ namespace Lumina
         FrameCullGateValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&Segments.CL, 1},
                                          TSpan<const RHI::FSemaphoreInfo>{&Segments.AsyncComputeWait, 1});
         Segments.bShadingWaitSubmitted = true;
-        Segments.CL = OpenSceneCommandList(RHI::EQueueType::Graphics);
+        Segments.CL = RHI::OpenCommandList(RHI::EQueueType::Graphics);
         RHI::CmdSetSharedRoots(Segments.CL, SceneBindings);
         RHI::CmdBeginMarker(Segments.CL, "RenderView Post");
     }
@@ -2233,10 +2218,7 @@ namespace Lumina
         constexpr uint32 BRDFLutTile = 8u;
         const uint32 Groups = RenderUtils::GetGroupCount(BRDFLutSize, BRDFLutTile);
         RHI::CmdDispatch(CL, ArgsPtr, Groups, Groups, 1);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
 
         const uint64 BakeValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1});
         RHI::WaitSemaphore(RHI::GetQueueTimeline(RHI::EQueueType::Graphics), BakeValue);
@@ -2318,15 +2300,9 @@ namespace Lumina
 
         RHI::FCmdListH CL = RHI::OpenCommandList();
         const float Black[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::PixelShader | EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdClearTexture(CL, NamedImages[(int)ENamedImage::ProbePrefiltered].Texture, Black);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::TransferToShaders(CL);
         const uint64 ClearValue = RHI::Submit(RHI::EQueueType::Graphics, TSpan<const RHI::FCmdListH>{&CL, 1});
         RHI::WaitSemaphore(RHI::GetQueueTimeline(RHI::EQueueType::Graphics), ClearValue);
 
@@ -2437,21 +2413,15 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, "Streaming Feedback");
 
         // Every material lane that reports into the mask has run by now, so it is complete.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::PixelShader | EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { StreamingFeedbackReadback[Slot].Gpu, StreamingFeedbackBuffer.Size }, StreamingFeedbackBuffer);
 
         // Zero AFTER the copy, so the next window holds only what it sampled, not a growing union.
-        RHI::Barriers::TransferToTransfer(CL);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Transfer);
         RHI::CmdMemset(CL, StreamingFeedbackBuffer);
 
         // Host too, since the CPU reads the readback copy once this slot's timeline value lands.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::Host,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::PixelShader | EStageFlags::Compute | EStageFlags::Host);
 
         StreamingFeedbackStamp[Slot] = ++StreamingFeedbackFrame;
     }
@@ -2731,6 +2701,24 @@ namespace Lumina
         }
 
         constexpr uint32 kPrewarmTriesPerFrame = 32;
+
+        // A build someone already started is waited on or left alone, so its shader code is not copied twice.
+        template<typename TMakeBuild>
+        RHI::FPipelineH ResolvePipeline(uint64 CacheKey, const FShaderH (&Shaders)[3], bool bInBackground, TMakeBuild&& MakeBuild)
+        {
+            FScenePipelineCache& Cache = ScenePipelines();
+            if (const RHI::FPipelineH Found = Cache.Find(CacheKey))
+            {
+                return Found;
+            }
+
+            const bool bPending = Cache.IsPending(CacheKey);
+            if (bInBackground)
+            {
+                return bPending ? RHI::FPipelineH{} : Cache.Request(CacheKey, Shaders, MakeBuild());
+            }
+            return Cache.BuildNow(CacheKey, Shaders, bPending ? FPipelineBuild{} : MakeBuild());
+        }
     }
 
     uint64 FDefaultSceneRenderer::PackRasterState(const FGraphicsPipelineKey& Key)
@@ -2946,87 +2934,41 @@ namespace Lumina
         return IsValid(DefaultMaterial) ? DefaultMaterial->GetStage(ActiveMeshletStage(Stage)) : FShaderH{};
     }
 
-    RHI::FPipelineH FDefaultSceneRenderer::GetOrCreatePipeline(const FGraphicsPipelineKey& Key)
+    RHI::FPipelineH FDefaultSceneRenderer::GetOrCreatePipeline(const FGraphicsPipelineKey& Key, bool bInBackground)
     {
-        FScenePipelineCache& Cache = ScenePipelines();
-        const uint64 CacheKey = HashGraphicsKey(Key);
-        if (RHI::FPipelineH Found = Cache.Find(CacheKey))
+        return ResolvePipeline(HashGraphicsKey(Key), { Key.VS, Key.PS, Key.MS }, bInBackground, [&Key]
         {
-            return Found;
-        }
-
-        const FShaderH Shaders[3] = { Key.VS, Key.PS, Key.MS };
-        RecordPrewarm(Key);
-        return Cache.BuildNow(CacheKey, Shaders, Cache.IsPending(CacheKey) ? FPipelineBuild{} : MakeGraphicsBuild(Key));
+            RecordPrewarm(Key);
+            return MakeGraphicsBuild(Key);
+        });
     }
 
-    RHI::FPipelineH FDefaultSceneRenderer::FindPipeline(const FGraphicsPipelineKey& Key)
+    RHI::FPipelineH FDefaultSceneRenderer::GetOrCreateComputePipeline(FShaderH CS, TSpan<const RHI::FSpecializationConstant> Constants, bool bInBackground)
     {
-        if (FrameSettings.bWaitForPipelines)
+        return ResolvePipeline(HashComputeKey(CS, Constants), { CS, FShaderH{}, FShaderH{} }, bInBackground, [&]
         {
-            return GetOrCreatePipeline(Key);
-        }
-
-        FScenePipelineCache& Cache = ScenePipelines();
-        const uint64 CacheKey = HashGraphicsKey(Key);
-        if (RHI::FPipelineH Found = Cache.Find(CacheKey))
-        {
-            return Found;
-        }
-        if (Cache.IsPending(CacheKey))
-        {
-            return {};
-        }
-
-        const FShaderH Shaders[3] = { Key.VS, Key.PS, Key.MS };
-        RecordPrewarm(Key);
-        return Cache.Request(CacheKey, Shaders, MakeGraphicsBuild(Key));
+            RecordPrewarm(CS, Constants);
+            return MakeComputeBuild(CS, Constants);
+        });
     }
 
-    RHI::FPipelineH FDefaultSceneRenderer::GetOrCreateComputePipeline(FShaderH CS,
-        TSpan<const RHI::FSpecializationConstant> Constants)
+    void FDefaultSceneRenderer::DrawFullscreen(RHI::FCmdListH CL, FShaderH PixelShader, RHI::GPUPtr Args, const FSceneImage& Target,
+                                               RHI::ELoadOp LoadOp, const RHI::FBlendDesc& Blend)
     {
-        FScenePipelineCache& Cache = ScenePipelines();
-        const uint64 CacheKey = HashComputeKey(CS, Constants);
-        if (RHI::FPipelineH Found = Cache.Find(CacheKey))
-        {
-            return Found;
-        }
+        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
 
-        const FShaderH Shaders[3] = { CS, FShaderH{}, FShaderH{} };
-        RecordPrewarm(CS, Constants);
-        return Cache.BuildNow(CacheKey, Shaders, Cache.IsPending(CacheKey) ? FPipelineBuild{} : MakeComputeBuild(CS, Constants));
-    }
+        FGraphicsPipelineKey Key;
+        Key.VS = VertexShader;
+        Key.PS = PixelShader;
+        Key.ColorTargets.Emplace(Target.Desc.Format, Blend);
 
-    RHI::FPipelineH FDefaultSceneRenderer::FindComputePipeline(FShaderH CS,
-        TSpan<const RHI::FSpecializationConstant> Constants)
-    {
-        if (FrameSettings.bWaitForPipelines)
-        {
-            return GetOrCreateComputePipeline(CS, Constants);
-        }
-
-        FScenePipelineCache& Cache = ScenePipelines();
-        const uint64 CacheKey = HashComputeKey(CS, Constants);
-        if (RHI::FPipelineH Found = Cache.Find(CacheKey))
-        {
-            return Found;
-        }
-        if (Cache.IsPending(CacheKey))
-        {
-            return {};
-        }
-
-        const FShaderH Shaders[3] = { CS, FShaderH{}, FShaderH{} };
-        RecordPrewarm(CS, Constants);
-        return Cache.Request(CacheKey, Shaders, MakeComputeBuild(CS, Constants));
-    }
-
-    void FDefaultSceneRenderer::SetViewportScissor(RHI::FCmdListH CL, const FUIntVector2& Extent)
-    {
-        const RHI::FRect Rect{ 0, (int)Extent.x, 0, (int)Extent.y };
-        RHI::CmdSetViewport(CL, Rect);
-        RHI::CmdSetScissor(CL, Rect);
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = Target.Texture, .LoadOp = LoadOp };
+        RHI::CmdBeginRenderPass(CL, Pass);
+        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
+        RHI::CmdDraw(CL, Args, 3);
+        RHI::CmdEndRenderPass(CL);
+        Barriers::RasterToRead(CL);
     }
 
     void FDefaultSceneRenderer::WriteBuffer(RHI::FCmdListH CL, RHI::GPUPtr Dst, const void* Data, uint64 Size)
@@ -3203,9 +3145,7 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
 
         // The previous frame read these entries in every stage.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer);
 
         const auto Zero = [&Ranges, SlotCount](RHI::FCmdListH List, const FSceneBuffer& Buffer, SIZE_T Stride)
         {
@@ -3224,9 +3164,7 @@ namespace Lumina
         Zero(CL, RetainedProxyBuffer,     sizeof(FInstanceProxy));
 
         // The deactivations and copies that follow may land on a single slot carved from a range this frame.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Transfer | EStageFlags::Compute);
     }
 
     void FDefaultSceneRenderer::DeactivateRetainedSlots(RHI::FCmdListH CL, const TVector<uint32>& Slots)
@@ -3260,16 +3198,12 @@ namespace Lumina
         PC.ClearMask     = ~((uint32)EInstanceFlags::Active << 16);
 
         // The previous frame read these entries in every stage.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Compute);
 
         DispatchCompute(CL, DeactivateCS, PC, RenderUtils::GetGroupCount(Count, 64u), 1u, 1u);
 
         // The writes that follow land on the same entries, by copy or by scatter.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
     }
 
     void FDefaultSceneRenderer::StageWrite(RHI::GPUPtr Dst, const void* Data, uint64 Size, bool bFillBeforeSubmit)
@@ -3455,22 +3389,16 @@ namespace Lumina
             if (bFilled)
             {
                 // Transfer is a destination too, since the preserve copy and the frame's uploads write this range next.
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::IndirectArguments,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead | RHI::EAccessFlags::IndexRead);
+                RHI::CmdBarrier(CL, EStageFlags::Transfer,
+                                EStageFlags::Transfer | EStageFlags::AnyShader | EStageFlags::IndirectArguments);
             }
 
             // Carried across on the GPU, so growing a large retained buffer costs a copy instead of a full re-upload.
             if (Kept != 0)
             {
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer);
                 RHI::CmdMemcpy(CL, { Buffer.Gpu, Kept }, { Previous.Gpu, Kept });
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite);
+                RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::AllCommands);
             }
 
             if (Previous.Gpu != 0)

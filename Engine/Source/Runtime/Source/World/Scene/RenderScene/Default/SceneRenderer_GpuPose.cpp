@@ -232,9 +232,6 @@ namespace Lumina
         DispatchCompute(CL, Shader, Args, GroupsX, GroupsY, 1u);
 
         // The skinned meshlet bounds, the skinning pass and the materials all read these bones next.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::AllCommands,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
     }
 }

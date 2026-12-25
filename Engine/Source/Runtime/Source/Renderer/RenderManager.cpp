@@ -920,9 +920,7 @@ namespace Lumina
                     const float Black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
                     RHI::CmdClearTexture(CL, WindowImage, Black);
                 }
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+                RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::RasterColorOut);
             }
             #endif
 
@@ -1005,9 +1003,7 @@ namespace Lumina
         RHI::SetDebugName(Readback.Gpu, "Readback.WindowCapture");
 
         // Recorded after every UI pass and ahead of the present transition the submit appends.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer, RHI::EStageFlags::Transfer);
 
         // Readers expect the BGRA8 bytes an SDR swapchain holds, so the half-float HDR composite is converted first.
         RHI::FTextureH Readable = WindowImage;
@@ -1026,15 +1022,11 @@ namespace Lumina
                 });
             }
             RHI::CmdBlitTexture(CL, WindowImage, RHI::FTextureSlice{}, HDRCaptureScratch.Texture, RHI::FTextureSlice{}, RHI::EFilter::Nearest);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Transfer);
             Readable = HDRCaptureScratch.Texture;
         }
         RHI::CmdCopyTextureToMemory(CL, Readable, RHI::FTextureSlice{}, Readback, Extent.x);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
 
         InFlightWindowCapture = { RequestedWindowCapture, Move(Readback), Extent, FrameIndex };
         RequestedWindowCapture = 0;
@@ -1163,23 +1155,13 @@ namespace Lumina
             }
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = SwapImage;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer, RHI::EStageFlags::PixelShader);
 
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = SwapchainTarget.GetExtent();
-
+        Pass.Color[0]   = { .Texture = SwapImage };
+        Pass.RenderArea = SwapchainTarget.GetExtent();
         RHI::CmdBeginMarker(CL, "HDR Encode");
         RHI::CmdBeginRenderPass(CL, Pass);
-        RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
         RHI::CmdSetPipeline(CL, HDREncodePipeline);
 
         const FHDROutputArgs Args

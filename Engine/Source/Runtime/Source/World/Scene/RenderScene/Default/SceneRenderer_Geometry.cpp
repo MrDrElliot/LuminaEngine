@@ -50,11 +50,8 @@ namespace Lumina
             if (Op.Mode == FTexturePaintOp::EMode::Clear)
             {
                 // Transfer in the source too, so two clears of one target in a frame stay ordered.
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer,
-                    RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::Transfer,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                RHI::CmdBarrier(CL, EStageFlags::RasterColorOut | EStageFlags::PixelShader | EStageFlags::Compute | EStageFlags::Transfer,
+                                EStageFlags::Transfer);
                 const float Clear[4] = { Op.Color.r, Op.Color.g, Op.Color.b, Op.Color.a };
                 RHI::CmdClearTexture(CL, Op.Target, Clear);
                 continue;
@@ -88,10 +85,7 @@ namespace Lumina
             }
 
             // Order against any prior clear/paint of the same target.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer | EStageFlags::Compute, EStageFlags::Compute);
 
             FPaintPC PC = {};
             PC.TargetIndex   = Op.TargetUAV;
@@ -114,9 +108,7 @@ namespace Lumina
         }
 
         // Painted texels are sampled by materials in every shader stage.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer | RHI::EStageFlags::Compute, RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::PixelShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::MeshShader | RHI::EStageFlags::Compute,
-                        RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndexRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer | EStageFlags::Compute, EStageFlags::AnyShader);
     }
 
     const char* FDefaultSceneRenderer::FindMissingMeshletDrawBuffer() const
@@ -259,10 +251,8 @@ namespace Lumina
             OcclusionCullFarProxies(CL, Phase);
         }
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        EStageFlags::MeshShader | EStageFlags::VertexShader | EStageFlags::IndirectArguments | EStageFlags::PixelShader);
 
         const FSceneImage& VisRT   = GetNamedImage(ENamedImage::VisBuffer);
         const FSceneImage& DepthRT = GetNamedImage(ENamedImage::DepthAttachment);
@@ -270,26 +260,12 @@ namespace Lumina
 
         const RHI::ELoadOp GeomLoadOp = bClear ? RHI::ELoadOp::Clear : RHI::ELoadOp::Load;
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = VisRT.Texture;
-        Color.LoadOp  = GeomLoadOp;            // clears to 0 = empty (geometry stores VisID + 1)
-        Color.StoreOp = RHI::EStoreOp::Store;
-
+        // Clears to empty, since geometry stores its id plus one, and to the reversed-Z far plane.
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments               = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture        = DepthRT.Texture;
-        Pass.DepthAttachment.LoadOp         = GeomLoadOp;
-        Pass.DepthAttachment.StoreOp        = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0]       = 0.0f;   // reverse-Z clear
-        Pass.RenderArea                     = Extent;
-
+        Pass.Color[0] = { .Texture = VisRT.Texture, .LoadOp = GeomLoadOp };
+        Pass.Depth    = { .Texture = DepthRT.Texture, .LoadOp = GeomLoadOp };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
-
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest = RHI::EOp::Greater;
-        RHI::CmdSetDepthStencil(CL, (DepthDesc));
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Greater });
 
         if (bDrawTerrain)
         {
@@ -327,8 +303,7 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, bLate ? "VisBuffer Compute Raster Late" : "VisBuffer Compute Raster Early");
 
         // The cull's list and draw entries, and the hardware phase's depth the resolve tests against.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
 
         struct FRasterPC
         {
@@ -350,43 +325,27 @@ namespace Lumina
             DispatchCompute(CL, RasterShader, RasterPC, VISBUFFER_COMPUTE_RASTER_GROUPS, 1u, 1u);
         }
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer,
-                        RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Transfer);
 
         // The late cull appends after what the early raster drew, so the late raster starts where this one ended.
         if (!bLate)
         {
             RHI::CmdMemcpy(CL, { CameraRasterCursors.Gpu + sizeof(uint32), sizeof(uint32) }, { CameraRasterCursors.Gpu, sizeof(uint32) });
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
         }
 
         const FSceneImage& VisRT   = GetNamedImage(ENamedImage::VisBuffer);
         const FSceneImage& DepthRT = GetNamedImage(ENamedImage::DepthAttachment);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = VisRT.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments         = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture  = DepthRT.Texture;
-        Pass.DepthAttachment.LoadOp   = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.RenderArea               = CameraRasterSize;
-
+        Pass.Color[0]   = { .Texture = VisRT.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.Depth      = { .Texture = DepthRT.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.RenderArea = CameraRasterSize;
         SCENE_GPU_SCOPE(CL, "Resolve");
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, CameraRasterSize);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
         // The hardware draws' own test, so a compute pixel lands only where it is nearer than what they wrote.
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest = RHI::EOp::Greater;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Greater });
 
         FGraphicsPipelineKey Key;
         Key.VS          = FullscreenVS;
@@ -516,9 +475,8 @@ namespace Lumina
             return;
         }
 
-        static const FShaderH FullscreenVS = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH ResolvePS    = FShaderLibrary::Get("CustomStencilResolve.slang");
-        if (!FullscreenVS || !ResolvePS)
+        static const FShaderH ResolvePS = FShaderLibrary::Get("CustomStencilResolve.slang");
+        if (!ResolvePS)
         {
             return;
         }
@@ -533,34 +491,17 @@ namespace Lumina
         const bool bHasDraws = !Frame.Geometry.DrawCommands.IsEmpty() && FindMissingMeshletDrawBuffer() == nullptr
                             && GetVisBufferPixelShader() != nullptr;
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        EStageFlags::MeshShader | EStageFlags::VertexShader | EStageFlags::IndirectArguments | EStageFlags::PixelShader);
 
         const FUIntVector2 Extent = DepthRT.GetExtent();
 
         {
-            RHI::FRenderAttachment Color;
-            Color.Texture = VisRT.Texture;
-            Color.LoadOp  = RHI::ELoadOp::Clear;
-            Color.StoreOp = RHI::EStoreOp::Store;
-
             RHI::FRenderPassDesc Pass;
-            Pass.ColorAttachments         = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-            Pass.DepthAttachment.Texture  = DepthRT.Texture;
-            Pass.DepthAttachment.LoadOp   = RHI::ELoadOp::Clear;
-            Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-            Pass.DepthAttachment.Color[0] = 0.0f;
-            Pass.RenderArea               = Extent;
-
+            Pass.Color[0] = { .Texture = VisRT.Texture, .LoadOp = RHI::ELoadOp::Clear };
+            Pass.Depth    = { .Texture = DepthRT.Texture, .LoadOp = RHI::ELoadOp::Clear };
             RHI::CmdBeginRenderPass(CL, Pass);
-            SetViewportScissor(CL, Extent);
-
-            RHI::FDepthStencilDesc DepthDesc;
-            DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-            DepthDesc.DepthTest = RHI::EOp::Greater;
-            RHI::CmdSetDepthStencil(CL, DepthDesc);
+            RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Greater });
 
             if (bHasDraws)
             {
@@ -571,26 +512,7 @@ namespace Lumina
             Barriers::RasterToRead(CL);
         }
 
-        RHI::FRenderAttachment Stencil;
-        Stencil.Texture = StencilRT.Texture;
-        Stencil.LoadOp  = RHI::ELoadOp::Undefined;   // every pixel is written, background included
-        Stencil.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Stencil, 1);
-        Pass.RenderArea       = Extent;
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = FullscreenVS;
-        Key.PS = ResolvePS;
-        Key.ColorTargets.Add({ StencilRT.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
-
+        // Every pixel is written, background included.
         struct FCustomStencilResolvePC
         {
             uint32 VisBufferIndex;
@@ -600,9 +522,7 @@ namespace Lumina
         PC.VisBufferIndex = (uint32)VisRT.GetResourceID();
         PC.DrawListCount  = DrawListCapacity;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, ResolvePS, MakeArgs(PC), StencilRT);
 
         CurrentCameraEarlyView = CameraView;
         SetSceneRoot(CL, *CurrentView, SceneBindings.SceneData);
@@ -772,20 +692,10 @@ namespace Lumina
         const TVector<FLightShadow>& PointShadows = PackedShadows[(uint32)ELightType::Point];
 
         RHI::FRenderPassDesc Pass;
-        Pass.DepthAttachment.Texture  = ShadowAtlas.GetImage().Texture;
-        Pass.DepthAttachment.LoadOp   = TakeLocalAtlasLoadOp();
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 1.0f;
-        Pass.RenderArea               = FUIntVector2(GShadowAtlasResolution, GShadowAtlasResolution);
-
+        Pass.Depth = { .Texture = ShadowAtlas.GetImage().Texture, .LoadOp = TakeLocalAtlasLoadOp(), .Clear = { 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
 
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode            = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest            = RHI::EOp::Less;
-        DepthDesc.DepthBias            = 1.0f;
-        DepthDesc.DepthBiasSlopeFactor = 1.5f;
-        RHI::CmdSetDepthStencil(CL, (DepthDesc));
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Less, .DepthBias = 1.0f, .DepthBiasSlopeFactor = 1.5f });
 
         FShadowViewRun& Run = ShadowViewRunScratch;
         Run.Reset();
@@ -908,21 +818,11 @@ namespace Lumina
         }
 
         RHI::FRenderPassDesc Pass;
-        Pass.DepthAttachment.Texture  = ShadowAtlas.GetImage().Texture;
-        Pass.DepthAttachment.LoadOp   = TakeLocalAtlasLoadOp();
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 1.0f;
-        Pass.RenderArea               = FUIntVector2(GShadowAtlasResolution, GShadowAtlasResolution);
-
+        Pass.Depth = { .Texture = ShadowAtlas.GetImage().Texture, .LoadOp = TakeLocalAtlasLoadOp(), .Clear = { 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
 
         // See PointShadowPass for why these bias values are low.
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode            = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest            = RHI::EOp::Less;
-        DepthDesc.DepthBias            = 1.0f;
-        DepthDesc.DepthBiasSlopeFactor = 1.5f;
-        RHI::CmdSetDepthStencil(CL, (DepthDesc));
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Less, .DepthBias = 1.0f, .DepthBiasSlopeFactor = 1.5f });
 
         const TVector<FLightShadow>& SpotShadows = PackedShadows[(uint32)ELightType::Spot];
 
@@ -1009,28 +909,15 @@ namespace Lumina
         const FSceneImage& DBufferC = GetNamedImage(ENamedImage::DBufferC);
         const FSceneImage& DBufferD = GetNamedImage(ENamedImage::DBufferD);
 
-        // Cleared to transmittance = 1 (alpha) / zero color, so the base pass reads a no-op where no decal lands.
-        RHI::FRenderAttachment Colors[4];
-        const RHI::FTextureH Targets[4] = { DBufferA.Texture, DBufferB.Texture, DBufferC.Texture, DBufferD.Texture };
-        for (int i = 0; i < 4; ++i)
-        {
-            Colors[i].Texture  = Targets[i];
-            Colors[i].LoadOp   = RHI::ELoadOp::Clear;
-            Colors[i].StoreOp  = RHI::EStoreOp::Store;
-            Colors[i].Color[0] = Colors[i].Color[1] = Colors[i].Color[2] = 0.0f;
-            Colors[i].Color[3] = 1.0f;
-        }
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(Colors, 4);
-        Pass.RenderArea       = DBufferA.GetExtent();
-
         SCENE_GPU_SCOPE(CL, "Decals");
 
+        // Cleared to transmittance = 1 (alpha) / zero color, so the base pass reads a no-op where no decal lands.
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = DBufferA.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+        Pass.Color[1] = { .Texture = DBufferB.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+        Pass.Color[2] = { .Texture = DBufferC.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
+        Pass.Color[3] = { .Texture = DBufferD.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.0f, 0.0f, 0.0f, 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, DBufferA.GetExtent());
-
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
         RHI::CmdSetCullMode(CL, RHI::ECullMode::Front);
 
         // Transmittance compositing where RGB is SrcAlpha over and alpha accumulates (1 - coverage).

@@ -92,30 +92,12 @@ namespace
         return RHI::CreateGraphicsPipeline(ShaderSource(Vertex, "VSMain"), ShaderSource(Pixel, "PSMain"), Raster);
     }
 
-    // Everything the pipeline leaves dynamic has to be set between the pass and the draw.
-    void RecordTriangle(RHI::FCmdListH CL, RHI::FTextureH Target, const FUIntVector2& Extent,
-                        RHI::FPipelineH Pipeline)
+    void RecordTriangle(RHI::FCmdListH CL, RHI::FTextureH Target, RHI::FPipelineH Pipeline)
     {
-        const RHI::FRenderAttachment Color
-        {
-            .Texture = Target,
-            .LoadOp  = RHI::ELoadOp::Clear,
-            .StoreOp = RHI::EStoreOp::Store,
-            .Color   = { 0.05f, 0.06f, 0.09f, 1.0f },
-        };
-        const RHI::FRenderPassDesc Pass
-        {
-            .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1),
-            .RenderArea       = Extent,
-        };
-        const RHI::FRect Viewport { 0, (int)Extent.x, 0, (int)Extent.y };
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = Target, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 0.05f, 0.06f, 0.09f, 1.0f } };
 
         RHI::CmdBeginRenderPass(CL, Pass);
-        RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-        RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CCW);
-        RHI::CmdSetViewport(CL, Viewport);
-        RHI::CmdSetScissor(CL, Viewport);
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDraw(CL, 0, 3);
         RHI::CmdEndRenderPass(CL);
@@ -141,7 +123,7 @@ namespace
             const RHI::FCmdListH CL = RHI::OpenCommandList();
             Target.BarrierToRender(CL);
 
-            RecordTriangle(CL, SwapImage, Target.GetExtent(), Pipeline);
+            RecordTriangle(CL, SwapImage, Pipeline);
 
             Target.Present(CL);
         }

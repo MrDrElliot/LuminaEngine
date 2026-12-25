@@ -102,9 +102,7 @@ namespace Lumina
 
         void ComputeToCompute(RHI::FCmdListH CL)
         {
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                            RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-                            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
         }
     }
 
@@ -423,9 +421,7 @@ namespace Lumina
         Fill.Pool      = (uint32)Res.Pool.GetMipUAVIndex(0);
         Fill.CountSlot = kStaticCount;
         DispatchComputeIndirect(CL, FillShader, Fill, RHI::FGPURange{ Res.FillArgs.Gpu, sizeof(FUIntVector4) });
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer,
-                        RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader | EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { Readback.Gpu, sizeof(uint32) * kCounterSlots }, { Res.Counters.Gpu, sizeof(uint32) * kCounterSlots });
     }
 
@@ -466,8 +462,7 @@ namespace Lumina
             PC.Cursors         = GetVirtualShadowComputeCursors();
             PC.bStatic        = bStatic ? 1u : 0u;
             DispatchCompute(CL, ComputeRasterShader, PC, VSM_COMPUTE_RASTER_GROUPS, 1u, 1u);
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
         };
 
         const RHI::FRect   Full{ 0, (int32)VSM_VIRTUAL_SIZE, 0, (int32)VSM_VIRTUAL_SIZE };
@@ -491,7 +486,6 @@ namespace Lumina
             Pass.RenderArea = Extent;
             SCENE_GPU_SCOPE(CL, Split == 0u ? "Static Layer" : "Dynamic Layer");
             RHI::CmdBeginRenderPass(CL, Pass);
-            RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
 
             if (!DrawShadowViewsTogether(CL, ViewRun, PixelShader, EFormat::UNKNOWN))
             {
@@ -521,8 +515,7 @@ namespace Lumina
 
             if (Split == 0u)
             {
-                RHI::CmdBarrier(CL, RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite,
-                                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::PixelShader, EStageFlags::Compute);
                 if (bComputeRaster)
                 {
                     ComputeRaster(/*bStatic*/ true);
@@ -536,15 +529,13 @@ namespace Lumina
                 Fill.CountSlot = kRequestedCount;
                 Fill.bCopy     = 1u;
                 DispatchComputeIndirect(CL, FillShader, Fill, RHI::FGPURange{ Res.FillArgs.Gpu + sizeof(FUIntVector4), sizeof(FUIntVector4) });
-                RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                                RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader);
             }
             else
             {
                 if (bComputeRaster)
                 {
-                    RHI::CmdBarrier(CL, RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite,
-                                    RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                    RHI::CmdBarrier(CL, EStageFlags::PixelShader, EStageFlags::Compute);
                     ComputeRaster(/*bStatic*/ false);
                 }
 
@@ -553,9 +544,7 @@ namespace Lumina
                 {
                     const uint64 CountOffset = kComputeRasterCount * sizeof(uint32);
                     // Transfer too, since the page pass copied the whole block over these same words earlier in the frame.
-                    RHI::CmdBarrier(CL,
-                                    RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-                                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                    RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::Transfer, EStageFlags::Transfer);
                     RHI::CmdMemcpy(CL, { Res.StatsReadback[CurrentFrameSlot].Gpu + CountOffset, 2u * sizeof(uint32) },
                                    { Res.Counters.Gpu + CountOffset, 2u * sizeof(uint32) });
                 }

@@ -153,24 +153,12 @@ int main(int ArgC, char** ArgV)
         }
 
         const FVector3 Color = HueToColor(State.Hue);
-        const FUIntVector2 Extent = Target.GetExtent();
 
         const RHI::FCmdListH CL = RHI::OpenCommandList();
         Target.BarrierToRender(CL);
 
-        const RHI::FRenderAttachment Attachment
-        {
-            .Texture = SwapImage,
-            .LoadOp  = RHI::ELoadOp::Clear,
-            .StoreOp = RHI::EStoreOp::Store,
-            .Color   = { Color.x * 0.25f, Color.y * 0.25f, Color.z * 0.25f, 1.0f },
-        };
-        const RHI::FRenderPassDesc Pass
-        {
-            .ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Attachment, 1),
-            .RenderArea       = Extent,
-        };
-
+        RHI::FRenderPassDesc Pass;
+        Pass.Color[0] = { .Texture = SwapImage, .LoadOp = RHI::ELoadOp::Clear, .Clear = { Color.x * 0.25f, Color.y * 0.25f, Color.z * 0.25f, 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
         RHI::CmdEndRenderPass(CL);
 

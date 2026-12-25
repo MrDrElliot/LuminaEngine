@@ -280,14 +280,11 @@ namespace Lumina
         const RHI::FPipelineH WritePipeline = GetOrCreateComputePipeline(WriteShader);
         auto ComputeToCompute = [&CL]()
         {
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ShaderRead,
-                            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::ComputeToCompute(CL);
         };
 
         // Last frame's materials sampled these, so writes wait for every stage that read them.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::PixelShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::MeshShader | RHI::EStageFlags::Compute,
-                        RHI::EAccessFlags::ShaderRead,
-                        RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AnyShader, EStageFlags::Compute);
 
         for (const FFrameData::FVirtualTextureExtract& Out : Frame.Extracts.VirtualTextures)
         {
@@ -368,9 +365,7 @@ namespace Lumina
             }
         }
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::PixelShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::MeshShader | RHI::EStageFlags::Compute,
-                        RHI::EAccessFlags::ShaderRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AnyShader);
     }
 
     void FDefaultSceneRenderer::PublishVirtualTextureGlobals(FSceneGlobalData& Globals)

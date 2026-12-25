@@ -368,19 +368,10 @@ namespace Lumina
         const FUIntVector2 Extent = State.Obstacles.GetExtent();
 
         RHI::FRenderPassDesc Pass;
-        Pass.DepthAttachment.Texture  = State.Obstacles.Texture;
-        Pass.DepthAttachment.LoadOp   = RHI::ELoadOp::Clear;
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 1.0f;
-        Pass.RenderArea               = Extent;
-
+        Pass.Depth = { .Texture = State.Obstacles.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
 
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest = RHI::EOp::Less;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Less });
 
         // Both faces, since from below the surface facing away from the camera is often the lowest one.
         for (uint32 OpaqueIdx : Frame.Geometry.OpaqueDrawList)
@@ -475,8 +466,7 @@ namespace Lumina
             Input = Output;
         }
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                        RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
     }
 
     void FDefaultSceneRenderer::GroundFogMarchPass(RHI::FCmdListH CL)

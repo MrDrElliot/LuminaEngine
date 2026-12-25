@@ -374,10 +374,7 @@ namespace Lumina
         const uint32 Groups = RenderUtils::GetGroupCount(Shadow.GetSizeX(), 8);
         RHI::CmdDispatch(CL, MakeArgs(PC), Groups, Groups, 1u);
         // Particles light in the vertex stage, surfaces and water in the pixel stage, fog in compute.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::Compute);
         return true;
     }
 
@@ -508,10 +505,7 @@ namespace Lumina
                          RenderUtils::GetGroupCount(FroxelGridSize.y, 8),
                          1u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     void FDefaultSceneRenderer::FogShaftPass(RHI::FCmdListH CL)
@@ -707,10 +701,7 @@ namespace Lumina
                          RenderUtils::GetGroupCount(Height, AtmosphereTileSize), 1);
 
         // Translucent, particle and overlay passes load and blend HDR next, with no raster barrier in between when nothing is translucent.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute | RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute | EStageFlags::RasterColorOut);
     }
 
     namespace
@@ -1120,10 +1111,7 @@ namespace Lumina
         RHI::CmdDispatch(CL, MakeArgs(LutPC), RenderUtils::GetGroupCount(kAerialLUTSize, kAerialScanColumns), kAerialLUTSize, 1);
 
         // The composite dispatch and the lighting both read it.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
 
         AtmosphereTerms.AerialInScatterIndex     = (uint32)InScatter.GetResourceID();
         AtmosphereTerms.AerialTransmittanceIndex = (uint32)Transmittance.GetResourceID();

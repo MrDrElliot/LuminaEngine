@@ -244,10 +244,7 @@ namespace Lumina
 
         BlurMipChain(CL, Bloom, GetBlurChainMipCount(Bloom), Math::Clamp(ActivePostProcess->BloomScatter, 0.0f, 1.0f), /*bBlend*/ false);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader);
     }
 
     uint32 FDefaultSceneRenderer::GetBlurChainMipCount(const FSceneImage& Chain)
@@ -270,10 +267,7 @@ namespace Lumina
         const uint32 Mip0H = Chain.GetSizeY();
         const auto OrderAgainstLastMip = [CL]()
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::ComputeToCompute(CL);
         };
 
         // Down chain does a 13-tap filtered reduction per mip.
@@ -396,9 +390,7 @@ namespace Lumina
         const uint32 HDRHght  = HDR.GetSizeY();
 
         // Per pass, since the frame-scratch clear runs once and a capture view would bin on top of the primary's counts.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::None,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::None);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemset(CL, Histogram);
         RHI::Barriers::TransferToCompute(CL);
 
@@ -415,10 +407,7 @@ namespace Lumina
                          RenderUtils::GetGroupCount(HDRWidth, HistogramTileSize),
                          RenderUtils::GetGroupCount(HDRHght,  HistogramTileSize), 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
 
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(AvgCS));
 
@@ -438,10 +427,7 @@ namespace Lumina
 
         RHI::CmdDispatch(CL, MakeArgs(AvgPC), 1, 1, 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     void FDefaultSceneRenderer::ToneMappingPass(RHI::FCmdListH CL)
@@ -453,9 +439,8 @@ namespace Lumina
         const SPostProcessSettings* ActivePostProcess = GetActivePostProcess(Frame);
         const auto& SceneGlobalData            = Frame.SceneGlobalData;
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
         static const FShaderH PixelShader = FShaderLibrary::Get("ColorGrading.slang");
-        if (!VertexShader || !PixelShader)
+        if (!PixelShader)
         {
             return;
         }
@@ -467,26 +452,6 @@ namespace Lumina
         const FSceneImage& HDRTex     = GetPostInputImage();
         const FSceneImage& BloomTex   = CurrentView->BloomChainImage;
         const FSceneImage& AdaptedTex = GetNamedImage(ENamedImage::AdaptedLuminance);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         FColorGradingConstants Constants = BuildColorGradingConstants(ActivePostProcess, SceneGlobalData.Time);
         Constants.Letterbox.y = (float)Output.GetExtent().x / (float)Math::Max(Output.GetExtent().y, 1u);
@@ -510,9 +475,7 @@ namespace Lumina
         PC.BloomIndex      = (uint32)BloomTex.GetResourceID();
         PC.AdaptedLumIndex = (uint32)AdaptedTex.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
     }
 
     void FDefaultSceneRenderer::DepthOfFieldPass(RHI::FCmdListH CL)
@@ -524,9 +487,8 @@ namespace Lumina
             return;
         }
 
-        static const FShaderH VS = FShaderLibrary::Get("FullscreenQuad.slang");
         static const FShaderH PS = FShaderLibrary::Get("DepthOfField.slang");
-        if (!VS || !PS)
+        if (!PS)
         {
             return;
         }
@@ -545,26 +507,6 @@ namespace Lumina
         Barriers::SceneToTransfer(CL);
         RHI::CmdCopyTexture(CL, HDR.Texture, RHI::FTextureSlice{}, SceneColor.Texture, RHI::FTextureSlice{});
         Barriers::TransferToShaders(CL);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = HDR.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = HDR.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, HDR.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VS;
-        Key.PS = PS;
-        Key.ColorTargets.Add({ HDR.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         struct FDepthOfFieldPushConstants
         {
@@ -635,9 +577,7 @@ namespace Lumina
             PC.BokehScale = Math::Sqrt(Math::Pi<float>() / Area);
         }
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PS, MakeArgs(PC), HDR, RHI::ELoadOp::Load);
     }
 
     namespace
@@ -701,19 +641,9 @@ namespace Lumina
                 continue;
             }
 
-            RHI::FRenderAttachment Color;
-            Color.Texture = Dest->Texture;
-            Color.LoadOp  = RHI::ELoadOp::Undefined;
-            Color.StoreOp = RHI::EStoreOp::Store;
-
             RHI::FRenderPassDesc Pass;
-            Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-            Pass.RenderArea       = Dest->GetExtent();
-
+            Pass.Color[0] = { .Texture = Dest->Texture };
             RHI::CmdBeginRenderPass(CL, Pass);
-            SetViewportScissor(CL, Dest->GetExtent());
-            RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-            RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
             RHI::CmdSetPipeline(CL, Pipeline);
 
             FPostProcessMaterialPushConstants PC = {};
@@ -736,30 +666,18 @@ namespace Lumina
         {
             if (Source->Texture.Handle != LDR.Texture.Handle)
             {
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-                    RHI::EStageFlags::Transfer,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                RHI::CmdBarrier(CL, EStageFlags::RasterColorOut | EStageFlags::PixelShader, EStageFlags::Transfer);
                 RHI::CmdCopyTexture(CL, Source->Texture, RHI::FTextureSlice{}, LDR.Texture, RHI::FTextureSlice{});
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::PixelShader,
-                    RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::PixelShader);
             }
         }
         else
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::RasterColorOut | EStageFlags::PixelShader, EStageFlags::Transfer);
             RHI::CmdCopyTexture(CL, Source->Texture, RHI::FTextureSlice{}, CurrentView->Output.Texture, RHI::FTextureSlice{});
 
             // The outline, widgets and UI then load and blend Output as a color attachment.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::PixelShader | EStageFlags::RasterColorOut);
         }
     }
 
@@ -846,28 +764,13 @@ namespace Lumina
         const FSceneImage& InputColor = GetNamedImage(ENamedImage::LDR);
         const FSceneImage& EdgeMask   = GetNamedImage(ENamedImage::SMAAEdgeMask);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Clear;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments         = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture  = EdgeMask.Texture;
-        Pass.DepthAttachment.LoadOp   = RHI::ELoadOp::Clear;
-        Pass.DepthAttachment.StoreOp  = RHI::EStoreOp::Store;
-        Pass.DepthAttachment.Color[0] = 0.0f;
-        Pass.RenderArea               = Output.GetExtent();
-
+        Pass.Color[0] = { .Texture = Output.Texture, .LoadOp = RHI::ELoadOp::Clear };
+        Pass.Depth    = { .Texture = EdgeMask.Texture, .LoadOp = RHI::ELoadOp::Clear };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
 
         // The edge shader discards edgeless pixels, so only edges stamp the fullscreen triangle's depth of 1.
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest = RHI::EOp::Always;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::Always });
 
         FGraphicsPipelineKey Key;
         Key.VS          = VertexShader;
@@ -902,27 +805,13 @@ namespace Lumina
         const FSceneImage& SearchTex = GetNamedImage(ENamedImage::SMAASearch);
         const FSceneImage& EdgeMask  = GetNamedImage(ENamedImage::SMAAEdgeMask);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Clear;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture = EdgeMask.Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Discard;
-        Pass.RenderArea              = Output.GetExtent();
-
+        Pass.Color[0] = { .Texture = Output.Texture, .LoadOp = RHI::ELoadOp::Clear };
+        Pass.Depth    = { .Texture = EdgeMask.Texture, .LoadOp = RHI::ELoadOp::Load, .StoreOp = RHI::EStoreOp::Discard };
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
 
         // Edgeless pixels keep the cleared zero weights, which is what the shader would have written for them.
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read;
-        DepthDesc.DepthTest = RHI::EOp::Equal;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::Read, .DepthTest = RHI::EOp::Equal });
 
         FGraphicsPipelineKey Key;
         Key.VS          = VertexShader;
@@ -946,9 +835,8 @@ namespace Lumina
     {
         LUMINA_PROFILE_SECTION_COLORED("SMAA Neighborhood Blend", tracy::Color::Red2);
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
         static const FShaderH PixelShader = FShaderLibrary::Get("SMAANeighborhoodBlend.slang");
-        if (!VertexShader || !PixelShader)
+        if (!PixelShader)
         {
             return;
         }
@@ -959,33 +847,11 @@ namespace Lumina
         const FSceneImage& InputColor = GetNamedImage(ENamedImage::LDR);
         const FSceneImage& BlendTex   = GetNamedImage(ENamedImage::SMAABlend);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
-
         FSMAAPushConstants PC = BuildSMAAPushConstants(Output, GetSMAAQuality());
         PC.TexIndex0 = (uint32)InputColor.GetResourceID();
         PC.TexIndex1 = (uint32)BlendTex.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
     }
 
 #if !defined(LE_SHIPPING)
@@ -1003,9 +869,8 @@ namespace Lumina
             return;
         }
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH PixelShader  = FShaderLibrary::Get("VelocityDebugPixel.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH PixelShader = FShaderLibrary::Get("VelocityDebugPixel.slang");
+        if (!PixelShader)
         {
             return;
         }
@@ -1014,26 +879,6 @@ namespace Lumina
 
         const FSceneImage& Output = GetNamedImage(ENamedImage::HDR);
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
-
         struct FData
         {
             uint32 VelocityIndex;
@@ -1041,9 +886,7 @@ namespace Lumina
 
         PC.VelocityIndex = (uint32)Velocity.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
     }
 #endif
 
@@ -1317,11 +1160,9 @@ namespace Lumina
         Inputs.bReset             = !CurrentView->bTemporalHistoryValid || IsCameraCutFrame(CameraCutFramesLeft);
 
         // The SDK records its own barriers and bindings, so everything before and after it is fenced completely.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EStageFlags::AllCommands);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::AllCommands);
         Upscaler->Evaluate(CL, Inputs);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EStageFlags::AllCommands);
-
-        RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::AllCommands);
 
         CurrentView->bTemporalHistoryValid = true;
     }
@@ -1330,35 +1171,14 @@ namespace Lumina
     {
         LUMINA_PROFILE_SECTION_COLORED("Spatial Upscale", tracy::Color::Orange2);
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH PixelShader  = FShaderLibrary::Get("SpatialUpscale.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH PixelShader = FShaderLibrary::Get("SpatialUpscale.slang");
+        if (!PixelShader)
         {
             return;
         }
 
         const FSceneImage& Source = GetNamedImage(ENamedImage::HDR);
         const FSceneImage& Output = GetNamedImage(ENamedImage::UpscaledHDR);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         struct FData
         {
@@ -1375,9 +1195,7 @@ namespace Lumina
         PC.SourceHeight = Source.GetSizeY();
         PC.Sharpness    = Settings != nullptr ? Math::Clamp(Settings->SpatialUpscaleSharpness, 0.0f, 1.0f) : 0.0f;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
     }
 
     bool FDefaultSceneRenderer::IsSMAAT2xEnabled() const
@@ -1418,9 +1236,8 @@ namespace Lumina
     {
         LUMINA_PROFILE_SECTION_COLORED("Velocity", tracy::Color::Orange2);
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH PixelShader  = FShaderLibrary::Get("Velocity.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH PixelShader = FShaderLibrary::Get("Velocity.slang");
+        if (!PixelShader)
         {
             return;
         }
@@ -1431,26 +1248,6 @@ namespace Lumina
         {
             return;
         }
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         // Composed here once rather than three matrices deep on every pixel, in the same column-vector order the shader multiplies.
         const FCameraData& Camera = GetCurrentViewGlobals().CameraData;
@@ -1467,18 +1264,15 @@ namespace Lumina
         PC.ClipToPrevClip = PC.ViewToPrevClip * Camera.InverseProjection;
         PC.DepthIndex     = (uint32)Depth.GetResourceID();
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
     }
 
     void FDefaultSceneRenderer::TemporalResolvePass(RHI::FCmdListH CL)
     {
         LUMINA_PROFILE_SECTION_COLORED("Temporal Resolve", tracy::Color::Orange3);
 
-        static const FShaderH VertexShader = FShaderLibrary::Get("FullscreenQuad.slang");
-        static const FShaderH PixelShader  = FShaderLibrary::Get("TemporalResolve.slang");
-        if (!VertexShader || !PixelShader)
+        static const FShaderH PixelShader = FShaderLibrary::Get("TemporalResolve.slang");
+        if (!PixelShader)
         {
             return;
         }
@@ -1492,26 +1286,6 @@ namespace Lumina
         const FSceneImage& Current  = GetNamedImage(GetTemporalCurrentImage());
         const FSceneImage& History  = GetNamedImage(GetTemporalHistoryImage());
         const FSceneImage& Velocity = GetNamedImage(ENamedImage::Velocity);
-
-        RHI::FRenderAttachment Color;
-        Color.Texture = Output.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Undefined;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
-        RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Output.GetExtent();
-
-        RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Output.GetExtent());
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-
-        FGraphicsPipelineKey Key;
-        Key.VS = VertexShader;
-        Key.PS = PixelShader;
-        Key.ColorTargets.Add({ Output.Desc.Format, {} });
-        RHI::CmdSetPipeline(CL, GetOrCreatePipeline(Key));
 
         struct FData
         {
@@ -1542,9 +1316,7 @@ namespace Lumina
         PC.bNeighborhoodClamp = (Settings == nullptr || Settings->bSMAAT2xNeighborhoodClamp) ? 1u : 0u;
         PC._Pad0              = 0u;
 
-        RHI::CmdDraw(CL, MakeArgs(PC), 3);
-        RHI::CmdEndRenderPass(CL);
-        Barriers::RasterToRead(CL);
+        DrawFullscreen(CL, PixelShader, MakeArgs(PC), Output);
 
         CurrentView->bTemporalHistoryValid = true;
     }

@@ -48,37 +48,20 @@ namespace Lumina
         const bool bUseDepth = Depth != ESceneDepth::None && SceneDepth.IsValid();
         DEBUG_ASSERT(!bUseDepth || SceneDepth.Extent == Target.Extent, "Scene depth only attaches to a target of the same size.");
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = Target.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Target.Extent;
+        Pass.Color[0]   = { .Texture = Target.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.RenderArea = Target.Extent;
         if (bUseDepth)
         {
-            Pass.DepthAttachment.Texture = SceneDepth.Texture;
-            Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-            Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
+            Pass.Depth = { .Texture = SceneDepth.Texture, .LoadOp = RHI::ELoadOp::Load };
         }
 
         RHI::CmdBeginRenderPass(CmdList, Pass);
-
-        const RHI::FRect Rect{ 0, (int)Target.Extent.x, 0, (int)Target.Extent.y };
-        RHI::CmdSetViewport(CmdList, Rect);
-        RHI::CmdSetScissor(CmdList, Rect);
-        RHI::CmdSetCullMode(CmdList, RHI::ECullMode::None);
-
-        RHI::FDepthStencilDesc DepthDesc;
         if (bUseDepth)
         {
-            DepthDesc.DepthMode = Depth == ESceneDepth::TestAndWrite
-                ? RHI::EDepthFlags::Read | RHI::EDepthFlags::Write
-                : RHI::EDepthFlags::Read;
-            DepthDesc.DepthTest = View.bReverseZ ? RHI::EOp::GreaterEqual : RHI::EOp::LessEqual;
+            RHI::CmdSetDepthStencil(CmdList, { .DepthMode = Depth == ESceneDepth::TestAndWrite ? RHI::EDepthFlags::ReadWrite : RHI::EDepthFlags::Read,
+                                               .DepthTest = View.bReverseZ ? RHI::EOp::GreaterEqual : RHI::EOp::LessEqual });
         }
-        RHI::CmdSetDepthStencil(CmdList, DepthDesc);
 
         PassColorFormats.Reset();
         PassColorFormats.Add(Target.Format);
@@ -140,9 +123,7 @@ namespace Lumina
 
         RHI::CmdSetPipeline(CmdList, Pipeline);
         RHI::CmdDispatch(CmdList, DispatchArgs, GroupsX, GroupsY, GroupsZ);
-        RHI::CmdBarrier(CmdList,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::Any);
+        RHI::CmdBarrier(CmdList, RHI::EStageFlags::Compute, RHI::EStageFlags::AllCommands);
     }
 
     void FRenderContext::AdoptEnginePass(TSpan<const EFormat> ColorFormats, EFormat DepthFormat, FShaderH DefaultPixelShader)

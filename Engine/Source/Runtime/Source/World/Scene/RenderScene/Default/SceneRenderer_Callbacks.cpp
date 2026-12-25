@@ -38,8 +38,7 @@ namespace Lumina
         // Callbacks may touch any resource from any stage, so nothing narrower is correct at either edge.
         void FullBarrier(RHI::FCmdListH CL)
         {
-            RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EAccessFlags::Any,
-                                RHI::EStageFlags::AllCommands, RHI::EAccessFlags::Any);
+            RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::AllCommands);
         }
     }
 
@@ -140,7 +139,6 @@ namespace Lumina
 
     void FDefaultSceneRenderer::RestoreAfterRenderCallbacks(RHI::FCmdListH CL)
     {
-        RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
         if (SceneBindings.Root != 0)
         {
             RHI::CmdSetSharedRoots(CL, SceneBindings);
@@ -202,26 +200,13 @@ namespace Lumina
         const FSceneImage& DepthRT = GetNamedImage(ENamedImage::DepthAttachment);
         const FUIntVector2 Extent  = GetNamedImage(ENamedImage::HDR).GetExtent();
 
-        RHI::FRenderAttachment Color;
-        Color.Texture = VisRT.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Load;
-        Color.StoreOp = RHI::EStoreOp::Store;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments        = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.DepthAttachment.Texture = DepthRT.Texture;
-        Pass.DepthAttachment.LoadOp  = RHI::ELoadOp::Load;
-        Pass.DepthAttachment.StoreOp = RHI::EStoreOp::Store;
-        Pass.RenderArea              = Extent;
-
+        Pass.Color[0]   = { .Texture = VisRT.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.Depth      = { .Texture = DepthRT.Texture, .LoadOp = RHI::ELoadOp::Load };
+        Pass.RenderArea = Extent;
         RHI::CmdBeginRenderPass(CL, Pass);
-        SetViewportScissor(CL, Extent);
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
-        RHI::FDepthStencilDesc DepthDesc;
-        DepthDesc.DepthMode = RHI::EDepthFlags::Read | RHI::EDepthFlags::Write;
-        DepthDesc.DepthTest = RHI::EOp::GreaterEqual;
-        RHI::CmdSetDepthStencil(CL, DepthDesc);
+        RHI::CmdSetDepthStencil(CL, { .DepthMode = RHI::EDepthFlags::ReadWrite, .DepthTest = RHI::EOp::GreaterEqual });
 
         FRenderContext Context = MakeRenderContext(CL, ERenderStage::Depth);
         const EFormat VisFormat = VisRT.Desc.Format;

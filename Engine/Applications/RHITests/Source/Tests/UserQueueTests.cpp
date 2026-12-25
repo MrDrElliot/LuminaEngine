@@ -81,7 +81,7 @@ namespace Lumina::RHITests
 
         const RHI::FCmdListH CL = RHI::OpenCommandList(RHI::EQueueType::Compute);
         RHI::CmdMemset(CL, { Readback.Gpu, 256 }, 0xC0FFEEu);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::Host);
         const uint64 Value = RHI::Submit(Queue, TSpan{ &CL, 1 });
 
         RHI::WaitSemaphore(RHI::GetQueueTimeline(Queue), Value);

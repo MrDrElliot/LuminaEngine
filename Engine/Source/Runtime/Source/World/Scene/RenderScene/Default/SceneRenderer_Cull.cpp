@@ -342,17 +342,13 @@ namespace Lumina
         Args.RetainedCullEntries = { RetainedCullEntryBuffer, Upload.SlotCount };
 
         // Last frame read these in every stage, and the copies just recorded wrote them.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Compute);
 
         const FUIntVector2 Groups = RenderUtils::FoldGroupCount(RenderUtils::GetGroupCount(Upload.StreamCount, kTransformStreamGroupSize));
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(StreamCS));
         RHI::CmdDispatch(CL, MakeArgs(Args), Groups.x, Groups.y, 1u);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
     }
 
     void FDefaultSceneRenderer::JoinInstanceBlockBounds()
@@ -806,10 +802,7 @@ namespace Lumina
         DispatchCompute(CL, BoundsShader, PC, GroupsX, GroupsY, 1u);
 
         // Read by the cull, which is the next thing to run.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
     }
 
     void FDefaultSceneRenderer::CompileDrawCommands_Render(RHI::FCmdListH CL)
@@ -1348,8 +1341,7 @@ namespace Lumina
             const FUIntVector2 Groups = RenderUtils::FoldGroupCount(RenderUtils::GetGroupCount(NumSkinned, 64u));
             DispatchCompute(CL, WorkShader, WPC, Groups.x, Groups.y, 1u);
 
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            Barriers::ComputeToCompute(CL);
         }
 
         //~ Stamp each work index with its entry, one thread per entry so the stores spread over the whole GPU.
@@ -1375,8 +1367,7 @@ namespace Lumina
             const FUIntVector2 Groups = RenderUtils::FoldGroupCount(RenderUtils::GetGroupCount(NumSkinned, 64u));
             DispatchCompute(CL, EntryShader, EPC, Groups.x, Groups.y, 1u);
 
-            RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
         }
 
         struct FSkinningPushConstants
@@ -1405,10 +1396,7 @@ namespace Lumina
         }
 
         // Pre-skinned vertices feed every draw VS.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndexRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::MeshShader | EStageFlags::VertexShader | EStageFlags::Compute);
     }
 
     bool FDefaultSceneRenderer::BuildDepthPyramid(RHI::FCmdListH CL, const FSceneImage& Source, const FSceneImage& Pyramid, bool bReduceMax,
@@ -1429,9 +1417,7 @@ namespace Lumina
         constexpr uint32 SpdMaxMips = 12;
         const uint32 NumMips = Math::Min(MipCount, SpdMaxMips);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::FragmentTests, RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::DepthStencilWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Raster, EStageFlags::Compute);
 
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ComputeShader));
 
@@ -1488,10 +1474,7 @@ namespace Lumina
 
         RHI::CmdDispatch(CL, MakeArgs(PC), DispatchX, DispatchY, 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::PixelShader,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::PixelShader);
         return true;
     }
 
@@ -1598,10 +1581,7 @@ namespace Lumina
         if (!TotalsZeroed[Slot] && GetTotals())
         {
             RHI::CmdMemset(CL, GetTotals(), 0u);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
             TotalsZeroed[Slot] = true;
         }
 
@@ -1669,9 +1649,7 @@ namespace Lumina
                                     || !Upload.DeactivatedSlots.IsEmpty() || !Upload.ZeroedSlotRanges.IsEmpty();
         if (bUploadsThisFrame)
         {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Transfer);
         }
 
         const SIZE_T CullBytes      = Math::Max<SIZE_T>(sizeof(FInstanceCullEntry), (SIZE_T)RetainedSlots * sizeof(FInstanceCullEntry));
@@ -1795,18 +1773,14 @@ namespace Lumina
                 const RHI::FGPURange Slots = RHI::CopyTransientArray(Upload.DirtySlots.GetData(), NumDirty);
 
                 // The previous frame read these buffers in every stage, and the scatter overwrites them.
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead,
-                    RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Compute);
 
                 WriteBufferScatter(CL, RetainedCullEntryBuffer.Gpu, RetainedCullEntryBuffer.Size, SrcCullEntries,
                                    sizeof(FInstanceCullEntry), Slots, Upload.DirtySlots, /*bFillBeforeSubmit*/ true);
                 WriteBufferScatter(CL, RetainedTransformBuffer.Gpu, RetainedTransformBuffer.Size, SrcTransforms,
                                    sizeof(FTransform3x4), Slots, Upload.DirtySlots, /*bFillBeforeSubmit*/ true);
 
-                RHI::CmdBarrier(CL,
-                    RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                    RHI::EStageFlags::AllCommands, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+                RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
             }
             else
             {
@@ -1999,9 +1973,8 @@ namespace Lumina
 
         DispatchCompute(CL, DrawPrefixShader, PC, 1u, 1u, 1u);
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader |
-            RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        EStageFlags::Compute | EStageFlags::MeshShader | EStageFlags::VertexShader | EStageFlags::IndirectArguments | EStageFlags::Transfer);
     }
 
     void FDefaultSceneRenderer::DispatchMeshletBlockBuild(RHI::FCmdListH CL, bool bLatePass, bool bShadowPhase)
@@ -2055,10 +2028,7 @@ namespace Lumina
         RHI::CmdDispatchIndirect(CL, MakeArgs(BPC), GetBlockDispatchArgs());
 
         // The block list has exactly one reader, and it is compute now in MeshletCullPass below.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        Barriers::ComputeToCompute(CL);
     }
 
     void FDefaultSceneRenderer::MeshletCullPass(RHI::FCmdListH CL, EMeshletSlice Slice, bool bShadowPhase)
@@ -2143,8 +2113,7 @@ namespace Lumina
 
         APC.bPost = 0u;
         DispatchCompute(CL, ArgsShader, APC, 1u, 1u, 1u);
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
 
         struct FMeshletCullPC
         {
@@ -2200,18 +2169,14 @@ namespace Lumina
         }
 
         DispatchComputeIndirect(CL, CullShader, CPC, GetMeshletCullDispatchArgs());
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::IndirectArguments,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute,
+                        EStageFlags::Compute | EStageFlags::MeshShader | EStageFlags::VertexShader | EStageFlags::IndirectArguments);
 
         // Turn what it appended into the slice every draw indexes, and the counts they draw from.
         APC.bPost = 1u;
         DispatchCompute(CL, ArgsShader, APC, PostGroups, 1u, 1u);
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader |
-            RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::PixelShader, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+        Barriers::ComputeToGeometry(CL);
     }
 
     void FDefaultSceneRenderer::DrawMeshletBatch(RHI::FCmdListH CL, const FMeshDrawCommand& Batch,
@@ -2294,8 +2259,7 @@ namespace Lumina
             return;
         }
         // Transfer too, ordering this copy after the one this slot took kFramesInFlight frames ago.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::Transfer, EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { MeshletBoundReadback[Slot].Gpu, sizeof(uint32) * kTotalsSlots }, { GetTotals().Gpu, sizeof(uint32) * kTotalsSlots });
         const RHI::FGPURange Demand = { MeshletBoundReadback[Slot].Gpu + sizeof(uint32) * kCameraRasterDemandSlot, sizeof(uint32) };
         if (bCameraComputeRasterCounting)
@@ -2306,7 +2270,7 @@ namespace Lumina
         {
             RHI::CmdMemset(CL, Demand, 0u);
         }
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite, RHI::EStageFlags::Host, RHI::EAccessFlags::HostRead);
+        RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Host);
     }
 
 #if !defined(LE_SHIPPING)
@@ -2364,15 +2328,13 @@ namespace Lumina
         PC.OutStats            = RHI::TGPUSpan<uint32>::FromAddress(Stats.Address, kRenderStatsWords);
 
         RHI::CmdMemset(CL, Stats, 0u);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute | RHI::EStageFlags::Transfer, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute | EStageFlags::Transfer, EStageFlags::Compute);
 
         // One group per camera bucket, then the workers that stride over the instance and proxy lists.
         const FUIntVector2 Grid = RenderUtils::FoldGroupCount(PC.NumDraws + PC.NumWorkerGroups);
         DispatchCompute(CL, StatsShader, PC, Grid.x, Grid.y, 1u);
 
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite, RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferRead);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Transfer);
         RHI::CmdMemcpy(CL, { MeshletBoundReadback[Slot].Gpu + sizeof(uint32) * kReadbackSlots, Stats.Size }, Stats);
     }
 #endif

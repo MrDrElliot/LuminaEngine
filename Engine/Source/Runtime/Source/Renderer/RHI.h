@@ -152,8 +152,8 @@ namespace Lumina::RHI
     RUNTIME_API void        CmdClearTexture(FCmdListH CL, FTextureH Texture, const float Value[4]);
     RUNTIME_API void        CmdClearTextureUInt(FCmdListH CL, FTextureH Texture, const uint32 Value[4]);
 
-    RUNTIME_API void        CmdBarrier(FCmdListH CL, EStageFlags Before, EAccessFlags BeforeAccess,
-                                       EStageFlags After, EAccessFlags AfterAccess);
+    // Everything the stages before may have written is visible to everything the stages after may touch.
+    RUNTIME_API void        CmdBarrier(FCmdListH CL, EStageFlags Before, EStageFlags After);
 
     // A pair recorded on the giving and receiving queues, which a family reading another family's image writes needs.
     RUNTIME_API void        CmdReleaseTexture(FCmdListH CL, FTextureH Texture, EQueueType ToQueue);
@@ -161,16 +161,11 @@ namespace Lumina::RHI
 
     RUNTIME_API EQueueType  GetCommandListQueue(FCmdListH CL);
 
-    inline void CmdBarrier(FCmdListH CL, EStageFlags Before, EStageFlags After)
-    {
-        CmdBarrier(CL, Before, EAccessFlags::Any, After, EAccessFlags::Any);
-    }
-
+    // Every pass starts with its whole area in view, no depth or stencil test, no culling and one-pixel lines.
     RUNTIME_API void        CmdBeginRenderPass(FCmdListH CL, const FRenderPassDesc& Desc);
     RUNTIME_API void        CmdEndRenderPass(FCmdListH CL);
 
     RUNTIME_API void        CmdSetDepthStencil(FCmdListH CL, const FDepthStencilDesc& State);
-    RUNTIME_API void        CmdSetFrontFace(FCmdListH CL, EFrontFace Front);
     RUNTIME_API void        CmdSetCullMode(FCmdListH CL, ECullMode Mode);
     RUNTIME_API void        CmdSetLineWidth(FCmdListH CL, float Width);
 

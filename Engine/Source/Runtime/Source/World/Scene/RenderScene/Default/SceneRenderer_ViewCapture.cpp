@@ -403,8 +403,7 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, "Capture Resolve");
 
         // Waits for the capture's own passes and for last frame's readers of the target alike.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::AllCommands, RHI::EAccessFlags::Any,
-                        RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::AllCommands, EStageFlags::Compute);
 
         const FSceneView& View = *CurrentView;
         FViewCaptureResolveArgs Args = {};
@@ -419,7 +418,7 @@ namespace Lumina
         RHI::CmdDispatch(CL, MakeArgs(Args), RenderUtils::GetGroupCount(View.Size.x, 8u), RenderUtils::GetGroupCount(View.Size.y, 8u), 1u);
 
         // The next capture reuses this view, and the UI samples the target later in the frame.
-        RHI::CmdBarrier(CL, RHI::EStageFlags::Compute, RHI::EAccessFlags::Any, RHI::EStageFlags::AllCommands, RHI::EAccessFlags::Any);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::AllCommands);
         return true;
     }
 }

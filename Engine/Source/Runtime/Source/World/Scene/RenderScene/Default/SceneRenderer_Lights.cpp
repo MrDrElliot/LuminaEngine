@@ -23,13 +23,6 @@ namespace Lumina
         {
             RHI::TGPUSpan<FSceneLightSet::FUpload> Uploads;
         };
-
-        void ComputeToCompute(RHI::FCmdListH CL)
-        {
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
-        }
     }
 
     void FDefaultSceneRenderer::UploadRetainedLights(RHI::FCmdListH CL)
@@ -47,9 +40,7 @@ namespace Lumina
             RHI::CmdMemset(CL, RetainedLightBuffer, 0u);
             RHI::CmdMemset(CL, RetainedLightBoundsBuffer, 0u);
             RHI::CmdMemset(CL, RetainedLightLayerBuffer, 0u);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
         }
 
         const uint32 NumUploads = (uint32)Lighting.RetainedUploads.Num();
@@ -69,7 +60,7 @@ namespace Lumina
         Args.Uploads = RHI::TGPUSpan<FSceneLightSet::FUpload>(RHI::CopyTransientArray(Lighting.RetainedUploads.GetData(), NumUploads));
         RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ComputeShader));
         RHI::CmdDispatch(CL, MakeArgs(Args), RenderUtils::GetGroupCount(NumUploads, LIGHT_CULL_GROUP_SIZE), 1, 1);
-        LightsInternal::ComputeToCompute(CL);
+        Barriers::ComputeToCompute(CL);
     }
 
     // Cull, bin, clear, scatter and grid build, all sized on the GPU, so no pass waits on the CPU to learn how many lights a view sees.
@@ -110,28 +101,20 @@ namespace Lumina
             {
                 Sun = Lighting.Lights[0];
             }
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::Compute, EStageFlags::Transfer);
             WriteBuffer(CL, View.ViewLightBuffer.Gpu, &Sun, sizeof(FLight));
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::Compute);
             return;
         }
 
         // A probe bake culls each face into the same grid the face before it just shaded from.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::Compute, EStageFlags::Compute);
 
         if (View.bLightGridFresh)
         {
             View.bLightGridFresh = false;
             RHI::CmdMemset(CL, View.LightGridBuffer, 0u);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+            RHI::CmdBarrier(CL, EStageFlags::Transfer, EStageFlags::Compute);
         }
         View.bLightGridSunOnly = bSunOnly;
 
@@ -140,29 +123,26 @@ namespace Lumina
             SCENE_GPU_SCOPE(CL, "Light Cull");
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(CullShader));
             RHI::CmdDispatch(CL, MakeArgs(), RenderUtils::GetGroupCount(Capacity, LIGHT_CULL_GROUP_SIZE), 1, 1);
-            LightsInternal::ComputeToCompute(CL);
+            Barriers::ComputeToCompute(CL);
         }
         {
             SCENE_GPU_SCOPE(CL, "Light Bin Scan");
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ScanShader));
             RHI::CmdDispatch(CL, MakeArgs(), 1, 1, 1);
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Compute | RHI::EStageFlags::IndirectArguments,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead);
+            RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::Compute | EStageFlags::IndirectArguments);
         }
         {
             SCENE_GPU_SCOPE(CL, "Light Mask Clear");
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ClearShader));
             RHI::CmdDispatchIndirect(CL, MakeArgs(), View.LightGridBuffer.Sub(LIGHT_GRID_CLEAR_ARGS * sizeof(uint32), sizeof(uint32) * 3u));
-            LightsInternal::ComputeToCompute(CL);
+            Barriers::ComputeToCompute(CL);
         }
         const RHI::FGPURange PerLightArgs = View.LightGridBuffer.Sub(LIGHT_GRID_SCATTER_ARGS * sizeof(uint32), sizeof(uint32) * 3u);
         {
             SCENE_GPU_SCOPE(CL, "Light Scatter");
             RHI::CmdSetPipeline(CL, GetOrCreateComputePipeline(ScatterShader));
             RHI::CmdDispatchIndirect(CL, MakeArgs(), PerLightArgs);
-            LightsInternal::ComputeToCompute(CL);
+            Barriers::ComputeToCompute(CL);
         }
         {
             SCENE_GPU_SCOPE(CL, "Light Grid Build");
@@ -171,10 +151,7 @@ namespace Lumina
         }
 
         // The sorted list and its grid feed the lit pixel shaders, and particles light in the vertex stage.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Compute, RHI::EAccessFlags::ShaderWrite,
-            RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::Compute,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite);
+        RHI::CmdBarrier(CL, EStageFlags::Compute, EStageFlags::VertexShader | EStageFlags::PixelShader | EStageFlags::Compute);
     }
 
     namespace
@@ -204,19 +181,9 @@ namespace Lumina
         SCENE_GPU_SCOPE(CL, "Light Functions");
 
         // Cleared to white, so a tile whose pipeline is still compiling leaves its light unmasked.
-        RHI::FRenderAttachment Color;
-        Color.Texture = LightFunctionAtlas.Texture;
-        Color.LoadOp  = RHI::ELoadOp::Clear;
-        Color.StoreOp = RHI::EStoreOp::Store;
-        Color.Color[0] = Color.Color[1] = Color.Color[2] = Color.Color[3] = 1.0f;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = LightFunctionAtlas.GetExtent();
-
+        Pass.Color[0] = { .Texture = LightFunctionAtlas.Texture, .LoadOp = RHI::ELoadOp::Clear, .Clear = { 1.0f, 1.0f, 1.0f, 1.0f } };
         RHI::CmdBeginRenderPass(CL, Pass);
-        RHI::CmdSetDepthStencil(CL, (RHI::FDepthStencilDesc{}));
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
 
         for (const FFrameData::FLighting::FLightFunctionDraw& Draw : Draws)
         {

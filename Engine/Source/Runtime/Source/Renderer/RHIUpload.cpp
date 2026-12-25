@@ -656,12 +656,8 @@ namespace Lumina::RHI
                 // In-place updates overwrite what the previous frame may still be reading on this queue.
                 if (!T.bAny)
                 {
-                    RHI::CmdBarrier(T.CL,
-                        RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader |
-                        RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::FragmentTests | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Transfer,
-                        RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::DepthStencilWrite | RHI::EAccessFlags::TransferWrite,
-                        RHI::EStageFlags::Transfer,
-                        RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                    RHI::CmdBarrier(T.CL, RHI::EStageFlags::AnyShader | RHI::EStageFlags::Raster | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Transfer,
+                                    RHI::EStageFlags::Transfer);
                 }
                 T.bAny = true;
 
@@ -676,7 +672,7 @@ namespace Lumina::RHI
                  || (bWritesTexture && T.AlreadyWritten(Op.TextureDest))
                  || (bWritesBuffer && T.OverlapsWritten(Op.BufferDest, Op.Size)))
                 {
-                    Barriers::TransferToTransfer(T.CL);
+                    CmdBarrier(T.CL, EStageFlags::Transfer, EStageFlags::Transfer);
                     T.WrittenTextures.Reset();
                     T.WrittenBuffers.Reset();
                 }
@@ -737,12 +733,8 @@ namespace Lumina::RHI
                 {
                     continue;
                 }
-                RHI::CmdBarrier(Targets[i].CL,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::Compute | RHI::EStageFlags::MeshShader | RHI::EStageFlags::VertexShader | RHI::EStageFlags::PixelShader | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Transfer |
-                    RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::FragmentTests,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndirectRead | RHI::EAccessFlags::IndexRead |
-                    RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::DepthStencilRead | RHI::EAccessFlags::DepthStencilWrite);
+                RHI::CmdBarrier(Targets[i].CL, RHI::EStageFlags::Transfer,
+                                RHI::EStageFlags::AnyShader | RHI::EStageFlags::IndirectArguments | RHI::EStageFlags::Transfer | RHI::EStageFlags::Raster);
                 Result |= (1u << i);
             }
             

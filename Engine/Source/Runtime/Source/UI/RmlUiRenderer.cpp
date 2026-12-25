@@ -25,7 +25,6 @@
 #include "Renderer/RenderManager.h"
 #include "Renderer/MaterialManager.h"
 
-
 namespace Lumina
 {
     // RmlUi's own decorators cap out at 16; anything past that is dropped rather than overrunning.
@@ -115,7 +114,6 @@ namespace Lumina
         static_assert(sizeof(FUiColorStop) == 32, "FUiColorStop must match RmlUiCommon.slang::FUiColorStop.");
         static_assert(sizeof(FUiClipMask) == 64, "FUiClipMask must match RmlUiCommon.slang::FUiClipMask.");
 
-
         // 1x1 white fallback for untextured geometry.
         DefaultWhite = RHI::Textures::Create(RHI::FManagedTextureDesc{ .Width = 1, .Height = 1, .Format = EFormat::RGBA8_UNORM,
                                                                   .DebugName = "RmlUi.DefaultWhite" });
@@ -190,16 +188,7 @@ namespace Lumina
         }
 
         // Premultiplied alpha, since RmlUi pre-multiplies vertex colors.
-        RHI::FBlendDesc Blend;
-        Blend.bBlendEnable   = true;
-        Blend.ColorOp        = RHI::EBlend::Add;
-        Blend.SrcColorFactor = RHI::EFactor::One;
-        Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-        Blend.AlphaOp        = RHI::EBlend::Add;
-        Blend.SrcAlphaFactor = RHI::EFactor::One;
-        Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-
-        const RHI::FColorTarget ColorTarget { .Format = Format, .Blend = Blend };
+        const RHI::FColorTarget ColorTarget { .Format = Format, .Blend = RHI::Blends::Premultiplied };
         RHI::FRasterDesc RasterDesc;
         RasterDesc.Topology     = RHI::ETopology::TriangleList;
         RasterDesc.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
@@ -222,18 +211,7 @@ namespace Lumina
         }
 
         // A filter pass fully writes its destination; only the composite step blends.
-        RHI::FBlendDesc Blend;
-        if (bBlend)
-        {
-            Blend.bBlendEnable   = true;
-            Blend.ColorOp        = RHI::EBlend::Add;
-            Blend.SrcColorFactor = RHI::EFactor::One;
-            Blend.DstColorFactor = RHI::EFactor::OneMinusSrcAlpha;
-            Blend.AlphaOp        = RHI::EBlend::Add;
-            Blend.SrcAlphaFactor = RHI::EFactor::One;
-            Blend.DstAlphaFactor = RHI::EFactor::OneMinusSrcAlpha;
-        }
-        const RHI::FColorTarget ColorTarget { .Format = Format, .Blend = Blend };
+        const RHI::FColorTarget ColorTarget { .Format = Format, .Blend = bBlend ? RHI::Blends::Premultiplied : RHI::FBlendDesc{} };
         RHI::FRasterDesc RasterDesc;
         RasterDesc.Topology     = RHI::ETopology::TriangleList;
         RasterDesc.ColorTargets = TSpan<const RHI::FColorTarget>(&ColorTarget, 1);
@@ -873,7 +851,6 @@ namespace Lumina
                 DD.ShaderScale  = 1.0f;
                 DD.ClipMaskRange = Draw.ClipMaskRange;
 
-
                 if (Draw.Shader != 0)
                 {
                     auto ShaderIt = Shaders.Find(Draw.Shader);
@@ -957,16 +934,10 @@ namespace Lumina
             Memory::Memcpy(VBStage.Cpu, BatchVertices.GetData(), VBytes);
             Memory::Memcpy(IBStage.Cpu, BatchIndices.GetData(),  IBytes);
 
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::VertexShader, RHI::EAccessFlags::ShaderWrite,
-                RHI::EStageFlags::Transfer,
-                RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::VertexShader, RHI::EStageFlags::Transfer);
             RHI::CmdMemcpy(CL, { Batch.VertexBuffer.Gpu, VBytes }, { VBStage.Gpu, VBytes });
             RHI::CmdMemcpy(CL, { Batch.IndexBuffer.Gpu, IBytes }, { IBStage.Gpu, IBytes });
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                RHI::EStageFlags::VertexShader,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::IndexRead);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::VertexShader);
 
             Batch.Draws      = Move(BatchDrawData);
             Batch.Stops      = Move(BatchStops);
@@ -1043,18 +1014,9 @@ namespace Lumina
     {
         if (bClearTarget && RHI::IsValid(CurrentTarget))
         {
-            RHI::FRenderAttachment ClearOnly;
-            ClearOnly.Texture  = CurrentTarget;
-            ClearOnly.LoadOp   = RHI::ELoadOp::Clear;
-            ClearOnly.StoreOp  = RHI::EStoreOp::Store;
-            ClearOnly.Color[0] = CurrentClearColor.x;
-            ClearOnly.Color[1] = CurrentClearColor.y;
-            ClearOnly.Color[2] = CurrentClearColor.z;
-            ClearOnly.Color[3] = CurrentClearColor.w;
-
             RHI::FRenderPassDesc ClearPass;
-            ClearPass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&ClearOnly, 1);
-            ClearPass.RenderArea       = CurrentSize;
+            ClearPass.Color[0]   = { .Texture = CurrentTarget, .LoadOp = RHI::ELoadOp::Clear, .Clear = { CurrentClearColor.x, CurrentClearColor.y, CurrentClearColor.z, CurrentClearColor.w } };
+            ClearPass.RenderArea = CurrentSize;
             RHI::CmdBeginRenderPass(CL, ClearPass);
             RHI::CmdEndRenderPass(CL);
         }
@@ -1114,16 +1076,9 @@ namespace Lumina
         RHI::FTextureSlice Slice;
         Slice.Extent = FUIntVector3(CurrentSize.x, CurrentSize.y, 1);
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-            RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::Transfer);
         RHI::CmdBlitTexture(CL, CurrentTarget, Slice, LayerTexture(DestLayer), Slice, RHI::EFilter::Nearest);
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer | RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite | RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite |
-            RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::Transfer, RHI::EStageFlags::PixelShader | RHI::EStageFlags::Transfer | RHI::EStageFlags::RasterColorOut);
     }
 
     void FRmlUiRenderer::CopyLayerToTexture(RHI::FCmdListH CL, uint32 SourceLayer, RHI::FTextureH Dest,
@@ -1144,10 +1099,7 @@ namespace Lumina
         Args.SamplerIndex = GRmlUiSamplerIndex;
         Args.SourceRect   = SourceRect;
 
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
         OpenPassSized(CL, Dest, true, DestSize);
         RHI::CmdSetPipeline(CL, Pipeline);
         RHI::CmdDraw(CL, RHI::CopyTransient(Args), 3);
@@ -1306,10 +1258,7 @@ namespace Lumina
             const bool bClear = bBase && bTargetClearPending;
             const bool bSavedScissor = bPassScissorSet;
             bPassScissorSet = false;
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
             OpenPass(CL, LayerTexture(Active), bClear);
             bPassScissorSet = bSavedScissor;
             if (bClear)
@@ -1458,48 +1407,26 @@ namespace Lumina
 
     void FRmlUiRenderer::OpenPassSized(RHI::FCmdListH CL, RHI::FTextureH Target, bool bClear, const FUIntVector2& Extent)
     {
-        RHI::FRenderAttachment Color;
-        Color.Texture  = Target;
-        Color.LoadOp   = bClear ? RHI::ELoadOp::Clear : RHI::ELoadOp::Load;
-        Color.StoreOp  = RHI::EStoreOp::Store;
-        Color.Color[0] = bClear ? CurrentClearColor.x : 0.0f;
-        Color.Color[1] = bClear ? CurrentClearColor.y : 0.0f;
-        Color.Color[2] = bClear ? CurrentClearColor.z : 0.0f;
-        Color.Color[3] = bClear ? CurrentClearColor.w : 0.0f;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = Extent;
-
+        Pass.Color[0]   = { .Texture = Target, .LoadOp = bClear ? RHI::ELoadOp::Clear : RHI::ELoadOp::Load,
+                            .Clear = { CurrentClearColor.x, CurrentClearColor.y, CurrentClearColor.z, CurrentClearColor.w } };
+        Pass.RenderArea = Extent;
         RHI::CmdBeginRenderPass(CL, Pass);
-        RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-        RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-        RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
-        RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)Extent.x, 0, (int)Extent.y });
-        RHI::CmdSetScissor(CL, bPassScissorSet ? PassScissor : RHI::FRect{ 0, (int)Extent.x, 0, (int)Extent.y });
+        if (bPassScissorSet)
+        {
+            RHI::CmdSetScissor(CL, PassScissor);
+        }
     }
 
     void FRmlUiRenderer::ClearLayer(RHI::FCmdListH CL, uint32 LayerIndex)
     {
-        RHI::FRenderAttachment Color;
-        Color.Texture  = LayerTexture(LayerIndex);
-        Color.LoadOp   = RHI::ELoadOp::Clear;
-        Color.StoreOp  = RHI::EStoreOp::Store;
-        Color.Color[0] = 0.0f;
-        Color.Color[1] = 0.0f;
-        Color.Color[2] = 0.0f;
-        Color.Color[3] = 0.0f;
-
         RHI::FRenderPassDesc Pass;
-        Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-        Pass.RenderArea       = CurrentSize;
+        Pass.Color[0]   = { .Texture = LayerTexture(LayerIndex), .LoadOp = RHI::ELoadOp::Clear };
+        Pass.RenderArea = CurrentSize;
 
         // A pooled layer comes back while the composite that last sampled it may still be reading.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer,
-            RHI::EAccessFlags::ColorWrite | RHI::EAccessFlags::TransferWrite,
-            RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut | RHI::EStageFlags::Transfer,
+                        RHI::EStageFlags::RasterColorOut);
         RHI::CmdBeginRenderPass(CL, Pass);
         RHI::CmdEndRenderPass(CL);
     }
@@ -1528,10 +1455,7 @@ namespace Lumina
         }
 
         // The source was just written as a color attachment, so make those writes visible to sampling.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
 
         OpenPass(CL, LayerTexture(DestLayer), !bBlend);
         RHI::CmdSetPipeline(CL, Pipeline);
@@ -2468,15 +2392,9 @@ namespace Lumina
             {
                 // Clear to transparent so the document breaks instead of showing the old asset.
                 const float Transparent[4] = { 0.0f, 0.0f, 0.0f, 0.0f };
-                RHI::CmdBarrier(CmdList,
-                    RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorWrite,
-                    RHI::EStageFlags::Transfer,
-                    RHI::EAccessFlags::TransferRead | RHI::EAccessFlags::TransferWrite);
+                RHI::CmdBarrier(CmdList, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::Transfer);
                 RHI::CmdClearTexture(CmdList, Tex.Managed.Texture, Transparent);
-                RHI::CmdBarrier(CmdList,
-                    RHI::EStageFlags::Transfer, RHI::EAccessFlags::TransferWrite,
-                    RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-                    RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+                RHI::CmdBarrier(CmdList, RHI::EStageFlags::Transfer, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
                 Tex.bBrushStale   = true;
                 Tex.bBrushCleared = true;
             }
@@ -2517,10 +2435,7 @@ namespace Lumina
         bool bAnyWrites = false;
 
         // Brushes are shared, so a previous context's pass may still be sampling or writing one this loop redraws.
-        RHI::CmdBarrier(CL,
-            RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-            RHI::EStageFlags::RasterColorOut,
-            RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+        RHI::CmdBarrier(CL, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::RasterColorOut);
 
         // A brush RT is created undefined, so give it transparent black once before anything samples it.
         auto ClearBrushOnce = [&](FTexture& Tex)
@@ -2529,15 +2444,9 @@ namespace Lumina
             {
                 return;
             }
-            RHI::FRenderAttachment Color;
-            Color.Texture  = Tex.Managed.Texture;
-            Color.LoadOp   = RHI::ELoadOp::Clear;
-            Color.StoreOp  = RHI::EStoreOp::Store;
-            Color.Color[0] = 0.0f; Color.Color[1] = 0.0f; Color.Color[2] = 0.0f; Color.Color[3] = 0.0f;
-
             RHI::FRenderPassDesc Pass;
-            Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-            Pass.RenderArea       = Tex.BrushSize;
+            Pass.Color[0]   = { .Texture = Tex.Managed.Texture, .LoadOp = RHI::ELoadOp::Clear };
+            Pass.RenderArea = Tex.BrushSize;
             RHI::CmdBeginRenderPass(CL, Pass);
             RHI::CmdEndRenderPass(CL);
             Tex.bBrushCleared = true;
@@ -2593,24 +2502,11 @@ namespace Lumina
             Args.MaterialIndex = (uint32)Material->GetMaterialIndex();
             const RHI::GPUPtr ArgsPtr = RHI::CopyTransient(Args);
 
-            RHI::FRenderAttachment Color;
-            Color.Texture  = Tex.Managed.Texture;
-            Color.LoadOp   = RHI::ELoadOp::Clear;
-            Color.StoreOp  = RHI::EStoreOp::Store;
-            Color.Color[0] = 0.0f; Color.Color[1] = 0.0f; Color.Color[2] = 0.0f; Color.Color[3] = 0.0f;
-
             RHI::FRenderPassDesc Pass;
-            Pass.ColorAttachments = TSpan<const RHI::FRenderAttachment>(&Color, 1);
-            Pass.RenderArea       = Tex.BrushSize;
-
+            Pass.Color[0]   = { .Texture = Tex.Managed.Texture, .LoadOp = RHI::ELoadOp::Clear };
+            Pass.RenderArea = Tex.BrushSize;
             RHI::CmdBeginRenderPass(CL, Pass);
-            RHI::CmdSetDepthStencil(CL, RHI::FDepthStencilDesc{});
-            RHI::CmdSetCullMode(CL, RHI::ECullMode::None);
-            RHI::CmdSetFrontFace(CL, RHI::EFrontFace::CW);
             RHI::CmdSetPipeline(CL, Pipeline);
-            RHI::CmdSetViewport(CL, RHI::FRect{ 0, (int)Tex.BrushSize.x, 0, (int)Tex.BrushSize.y });
-            RHI::CmdSetScissor(CL, RHI::FRect{ 0, (int)Tex.BrushSize.x, 0, (int)Tex.BrushSize.y });
-
             RHI::CmdDraw(CL, ArgsPtr, 3);
 
             RHI::CmdEndRenderPass(CL);
@@ -2622,10 +2518,7 @@ namespace Lumina
         if (bAnyWrites)
         {
             // Brush RT writes visible to the UI pass sampling them.
-            RHI::CmdBarrier(CL,
-                RHI::EStageFlags::RasterColorOut, RHI::EAccessFlags::ColorWrite,
-                RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut,
-                RHI::EAccessFlags::ShaderRead | RHI::EAccessFlags::ShaderWrite | RHI::EAccessFlags::ColorRead | RHI::EAccessFlags::ColorWrite);
+            RHI::CmdBarrier(CL, RHI::EStageFlags::RasterColorOut, RHI::EStageFlags::PixelShader | RHI::EStageFlags::RasterColorOut);
         }
     }
 }
