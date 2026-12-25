@@ -146,11 +146,13 @@ namespace Lumina
             const FString& Op = In.Operation;
             if (Op == "Extrude")
             {
-                bDone = Modeling::ExtrudeFaces(World, Entity, Faces, In.Amount, In.bFlag, Out.Faces);
+                Out.Faces = Modeling::ExtrudeFaces(World, Entity, Faces, In.Amount, In.bFlag);
+                bDone = !Out.Faces.IsEmpty();
             }
             else if (Op == "Inset")
             {
-                bDone = Modeling::InsetFaces(World, Entity, Faces, In.Amount, 0.0f, In.bFlag, Out.Faces);
+                Out.Faces = Modeling::InsetFaces(World, Entity, Faces, In.Amount, 0.0f, In.bFlag);
+                bDone = !Out.Faces.IsEmpty();
             }
             else if (Op == "Bevel")
             {

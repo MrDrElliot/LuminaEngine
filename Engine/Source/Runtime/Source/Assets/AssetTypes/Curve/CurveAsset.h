@@ -90,26 +90,36 @@ namespace Lumina
     {
         GENERATED_BODY()
 
+        FUNCTION()
         float Evaluate(float InTime) const;
 
         /** Inserts a key at its sorted position and returns the index it landed on. */
+        FUNCTION()
         int32 AddKey(float InTime, float InValue);
 
         /** Overwrites the key already sitting at InTime, inserting only when there isn't one. Re-keying a
          *  frame has to replace: a second key at an identical time forms a zero-width segment, and
          *  EvaluateInRange collapses those to the trailing value, so the curve steps instead of ramping. */
+        FUNCTION()
         int32 UpdateOrAddKey(float InTime, float InValue, float Tolerance = 1e-4f);
 
+        FUNCTION()
         void RemoveKey(int32 Index);
+
+        FUNCTION()
         void SortKeys();
 
         /** Refreshes the tangents of every auto (Cubic) key. CubicUser keys are left alone. */
+        FUNCTION()
         void ComputeAutoTangents();
 
         int32 NumKeys() const { return Keys.Num(); }
         bool IsEmpty() const { return Keys.IsEmpty(); }
 
+        FUNCTION()
         void GetTimeRange(float& OutMin, float& OutMax) const;
+
+        FUNCTION()
         void GetValueRange(float& OutMin, float& OutMax) const;
 
         /** Evaluate assuming InTime sits inside the keyed range. Public so the editor can sample
@@ -155,6 +165,7 @@ namespace Lumina
 
         CCurveAsset();
 
+        FUNCTION()
         float Evaluate(float InTime) const { return Curve.Evaluate(InTime); }
 
         PROPERTY(Editable, Category = "Curve")
@@ -187,10 +198,12 @@ namespace Lumina
          *  reference is unset or destroyed, so this never returns a dangling or null curve. */
         const SKeyedCurve& Resolve() const;
 
+        FUNCTION()
         float Evaluate(float InTime) const { return Resolve().Evaluate(InTime); }
 
         /** True when asset mode is selected AND the reference resolves; the editor uses this to show the
          *  asset's shape read-only instead of the inline editor. */
+        FUNCTION()
         bool IsUsingAsset() const;
     };
 }

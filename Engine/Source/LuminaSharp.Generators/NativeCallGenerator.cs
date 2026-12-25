@@ -38,7 +38,7 @@ public sealed class NativeCallGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor ByRefParameter = new(
         id: "LUM0303",
         title: "[NativeCall] parameter passed by reference",
-        messageFormat: "[NativeCall] '{0}' takes '{1}' by ref, in or out, which the binding cannot marshal. Pass it by value, or as a pointer or Span.",
+        messageFormat: "[NativeCall] '{0}' takes '{1}' by reference in a way the binding cannot marshal. Use ref or out with a type of plain data, or pass it by value.",
         category: "LuminaSharp",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true);
@@ -102,6 +102,10 @@ namespace LuminaSharp
             Diagnostic.Create(rule, method.Locations.FirstOrDefault(), method.Name, subject));
     }
 
+    // Plain data the callee writes through a pointer, which leaves out a handle that only views native memory.
+    private static bool CrossesByReference(IParameterSymbol p)
+        => p.RefKind is RefKind.Ref or RefKind.Out && p.Type.IsUnmanagedType && StructHandleOf(p.Type) == null;
+
     private enum Kind { Pass, String, SoftPath, Bool, Enum, Entity, Array }
 
     private static Model? BuildModel(GeneratorAttributeSyntaxContext ctx, CancellationToken ct)
@@ -116,7 +120,7 @@ namespace LuminaSharp
         {
             return Refuse(Overloaded, method, type.Name);
         }
-        IParameterSymbol? byRef = method.Parameters.FirstOrDefault(p => p.RefKind != RefKind.None);
+        IParameterSymbol? byRef = method.Parameters.FirstOrDefault(p => p.RefKind != RefKind.None && !CrossesByReference(p));
         if (byRef != null)
         {
             return Refuse(ByRefParameter, method, byRef.Name);
@@ -173,7 +177,7 @@ namespace LuminaSharp
         var nativeTypes = new List<string>();
         var callArgs = new List<string>();
         var stringParams = new List<(int Index, string Name)>();
-        var spanParams = new List<(int Index, string Name, string Elem)>();
+        var pinnedParams = new List<(int Index, string Source, string Elem)>();
         var sigParams = new List<string>();
 
         // Instance methods pass the containing type's Handle first, or for a value struct the pinned address of this.
@@ -204,7 +208,16 @@ namespace LuminaSharp
             IParameterSymbol p = method.Parameters[i];
             string name = p.Name;
             string typeFq = p.Type.ToDisplayString(fq);
-            sigParams.Add($"{p.Type.ToDisplayString(sigFq)} {name}");
+            string refKeyword = p.RefKind switch { RefKind.Out => "out ", RefKind.Ref => "ref ", _ => string.Empty };
+            sigParams.Add($"{refKeyword}{p.Type.ToDisplayString(sigFq)} {name}");
+
+            if (refKeyword.Length > 0)
+            {
+                nativeTypes.Add($"{typeFq}*");
+                callArgs.Add($"__sp{i}");
+                pinnedParams.Add((i, "&" + name, typeFq));
+                continue;
+            }
 
             // A span crosses as its pinned element pointer followed by its length.
             if (TryGetSpanElement(p.Type, fq, out string spanElem))
@@ -213,7 +226,7 @@ namespace LuminaSharp
                 nativeTypes.Add("int");
                 callArgs.Add($"__sp{i}");
                 callArgs.Add($"{name}.Length");
-                spanParams.Add((i, name, spanElem));
+                pinnedParams.Add((i, name, spanElem));
                 continue;
             }
 
@@ -424,40 +437,19 @@ namespace LuminaSharp
             if (arrayReturn && arrayElemIsCObject)
             {
                 string prefix = callArgs.Count > 0 ? coreArgs + ", " : string.Empty;
-                string wrap = "global::LuminaSharp.Wrapper<" + arrayElemFq + ">." + (handsOverReturn ? "ForHandedReference" : "ForObject");
-                // An element whose managed instance could not be rebuilt is dropped rather than left null.
+                string wrap = "return global::LuminaSharp.NativeObjectMarshal.FromHandles<" + arrayElemFq + ">(";
+                string wrapEnd = ", " + (handsOverReturn ? "true" : "false") + ");";
                 return pad + "int __cap = 1024 / global::System.IntPtr.Size;\n"
                      + pad + "global::System.IntPtr* __sb = stackalloc global::System.IntPtr[__cap];\n"
                      + pad + "int __len = " + field + "(" + prefix + "__sb, __cap);\n"
-                     + pad + "if (__len <= 0) { return global::System.Array.Empty<" + arrayElemFq + ">(); }\n"
-                     + pad + "global::System.IntPtr[] __raw;\n"
+                     + pad + "if (__len <= __cap) { " + wrap + "new global::System.ReadOnlySpan<global::System.IntPtr>(__sb, global::System.Math.Max(__len, 0))" + wrapEnd + " }\n"
+                     + pad + "global::System.IntPtr[] __raw = new global::System.IntPtr[__len];\n"
                      + pad + "int __w;\n"
-                     + pad + "if (__len <= __cap)\n"
-                     + pad + "{\n"
-                     + pad + "    __raw = new global::System.IntPtr[__len];\n"
-                     + pad + "    new global::System.ReadOnlySpan<global::System.IntPtr>(__sb, __len).CopyTo(__raw);\n"
-                     + pad + "    __w = __len;\n"
+                     + pad + "fixed (global::System.IntPtr* __bp = __raw)\n" + pad + "{\n"
+                     + pad + "    __w = global::LuminaSharp.NativeBindings.TakeCallOverflow(__sb, __bp, __len * global::System.IntPtr.Size);\n"
+                     + pad + "    __w = __w < 0 ? " + field + "(" + prefix + "__bp, __len) : __w / global::System.IntPtr.Size;\n"
                      + pad + "}\n"
-                     + pad + "else\n"
-                     + pad + "{\n"
-                     + pad + "    __raw = new global::System.IntPtr[__len];\n"
-                     + pad + "    fixed (global::System.IntPtr* __bp = __raw)\n"
-                     + pad + "    {\n"
-                     + pad + "        __w = global::LuminaSharp.NativeBindings.TakeCallOverflow(__sb, __bp, __len * global::System.IntPtr.Size);\n"
-                     + pad + "        __w = __w < 0 ? " + field + "(" + prefix + "__bp, __len) : __w / global::System.IntPtr.Size;\n"
-                     + pad + "    }\n"
-                     + pad + "    if (__w > __len) { __w = __len; }\n"
-                     + pad + "    if (__w < 0) { __w = 0; }\n"
-                     + pad + "}\n"
-                     + pad + "" + arrayElemFq + "[] __buf = new " + arrayElemFq + "[__w];\n"
-                     + pad + "int __n = 0;\n"
-                     + pad + "for (int __i = 0; __i < __w; ++__i)\n"
-                     + pad + "{\n"
-                     + pad + "    " + arrayElemFq + "? __e = " + wrap + "(__raw[__i]);\n"
-                     + pad + "    if (__e is not null) { __buf[__n++] = __e; }\n"
-                     + pad + "}\n"
-                     + pad + "if (__n < __w) { global::System.Array.Resize(ref __buf, __n); }\n"
-                     + pad + "return __buf;\n";
+                     + pad + wrap + "global::System.MemoryExtensions.AsSpan(__raw, 0, global::System.Math.Clamp(__w, 0, __len))" + wrapEnd + "\n";
             }
             if (arrayReturn)
             {
@@ -507,7 +499,7 @@ namespace LuminaSharp
         }
 
         bool hasStrings = stringParams.Count > 0;
-        bool hasPins = spanParams.Count > 0 || selfPin != null;
+        bool hasPins = pinnedParams.Count > 0 || selfPin != null;
 
         // The throw for a binding refused at bind time lives in a helper, since an inline throw blocks inlining.
         string unboundGuard = "if (!" + bound + ") { global::LuminaSharp.NativeBindings.ThrowUnbound(\"" + entry + "\"); }\n";
@@ -531,15 +523,21 @@ namespace LuminaSharp
             indent += 4;
         }
 
-        // The self pointer and span arguments become stacked fixed pins around the call.
+        // A callee may return early without writing one, which must not hand back whatever the stack held.
+        foreach (IParameterSymbol p in method.Parameters.Where(p => p.RefKind == RefKind.Out))
+        {
+            sb.Append(Pad(indent)).Append(p.Name).Append(" = default;\n");
+        }
+
+        // The self pointer, span and by-reference arguments become stacked fixed pins around the call.
         if (selfPin != null)
         {
             sb.Append(Pad(indent)).Append(selfPin).Append('\n');
         }
-        foreach ((int idx, string name, string elem) in spanParams)
+        foreach ((int idx, string source, string elem) in pinnedParams)
         {
             sb.Append(Pad(indent)).Append("fixed (").Append(elem).Append("* __sp").Append(idx)
-              .Append(" = ").Append(name).Append(")\n");
+              .Append(" = ").Append(source).Append(")\n");
         }
         if (hasPins)
         {

@@ -137,6 +137,16 @@ public readonly unsafe struct TVector<T> : IList<T>
         OpsPtr->Add((void*)Vector, Unsafe.AsPointer(ref item));
     }
 
+    // Appends a default element and hands it back to be filled where it lives.
+    public ref T EmplaceGetRef()
+    {
+        if (IsValid)
+        {
+            OpsPtr->Add((void*)Vector, null);
+        }
+        return ref this[Count - 1];
+    }
+
     public void Clear()
     {
         if (IsValid)

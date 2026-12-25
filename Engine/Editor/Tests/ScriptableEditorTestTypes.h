@@ -194,4 +194,33 @@ namespace Lumina
 
         void Validate() override { AddError("The aimless validator ran."); }
     };
+
+    // A script class before and after a reload changed its shape, for a tool that has one open.
+    REFLECT(NoCSharp)
+    class CReshapedTestBefore : public CObject
+    {
+        GENERATED_BODY()
+
+    public:
+
+        PROPERTY(Editable)
+        float Removed = 1.0f;
+
+        PROPERTY(Editable)
+        float Kept = 2.0f;
+    };
+
+    REFLECT(NoCSharp)
+    class CReshapedTestAfter : public CObject
+    {
+        GENERATED_BODY()
+
+    public:
+
+        PROPERTY(Editable)
+        float Added = 3.0f;
+
+        PROPERTY(Editable)
+        float Kept = 2.0f;
+    };
 }

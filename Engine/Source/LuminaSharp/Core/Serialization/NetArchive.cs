@@ -66,7 +66,7 @@ public readonly unsafe ref struct FNetArchive
     public FEntity Serialize(FEntity Value)
     {
         uint Id = Value.Id;
-        Native.NetArchiveEntity(Handle, &Id);
+        Native.NetArchiveEntity(Handle, ref Id);
         return new FEntity(Id);
     }
 

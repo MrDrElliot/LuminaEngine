@@ -20,9 +20,7 @@ public static unsafe partial class ImGui
     {
         get
         {
-            float width;
-            float height;
-            ImGui_GetDisplaySize(&width, &height);
+            ImGui_GetDisplaySize(out float width, out float height);
             return new FVector2(width, height);
         }
     }
@@ -71,10 +69,7 @@ public static unsafe partial class ImGui
     // ImGui's own tour of every widget, the quickest reference for what a layout can do.
     public static void ShowDemoWindow(ref bool open)
     {
-        fixed (bool* openPtr = &open)
-        {
-            ImGui_ShowDemoWindow((byte*)openPtr);
-        }
+        ImGui_ShowDemoWindow(ref open);
     }
 
     //~ Layout
@@ -109,9 +104,7 @@ public static unsafe partial class ImGui
 
     public static FVector2 GetContentRegionAvail()
     {
-        float width;
-        float height;
-        ImGui_GetContentRegionAvail(&width, &height);
+        ImGui_GetContentRegionAvail(out float width, out float height);
         return new FVector2(width, height);
     }
 
@@ -137,10 +130,7 @@ public static unsafe partial class ImGui
 
     public static bool Checkbox(string label, ref bool value)
     {
-        fixed (bool* valuePtr = &value)
-        {
-            return ImGui_Checkbox(label, (byte*)valuePtr);
-        }
+        return ImGui_Checkbox(label, ref value);
     }
 
     public static bool RadioButton(string label, bool active) => ImGui_RadioButton(label, active);
@@ -152,82 +142,52 @@ public static unsafe partial class ImGui
 
     public static bool SliderFloat(string label, ref float value, float min, float max, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (float* valuePtr = &value)
-        {
-            return ImGui_SliderFloatN(label, valuePtr, 1, min, max, format, (int)flags);
-        }
+        return ImGui_SliderFloatN(label, ref value, 1, min, max, format, (int)flags);
     }
 
     public static bool SliderFloat2(string label, ref FVector2 value, float min, float max, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (FVector2* valuePtr = &value)
-        {
-            return ImGui_SliderFloatN(label, (float*)valuePtr, 2, min, max, format, (int)flags);
-        }
+        return ImGui_SliderFloatN(label, ref value.X, 2, min, max, format, (int)flags);
     }
 
     public static bool SliderFloat3(string label, ref FVector3 value, float min, float max, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (FVector3* valuePtr = &value)
-        {
-            return ImGui_SliderFloatN(label, (float*)valuePtr, 3, min, max, format, (int)flags);
-        }
+        return ImGui_SliderFloatN(label, ref value.X, 3, min, max, format, (int)flags);
     }
 
     public static bool SliderInt(string label, ref int value, int min, int max, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (int* valuePtr = &value)
-        {
-            return ImGui_SliderInt(label, valuePtr, min, max, format, (int)flags);
-        }
+        return ImGui_SliderInt(label, ref value, min, max, format, (int)flags);
     }
 
     public static bool DragFloat(string label, ref float value, float speed = 1.0f, float min = 0.0f, float max = 0.0f, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (float* valuePtr = &value)
-        {
-            return ImGui_DragFloatN(label, valuePtr, 1, speed, min, max, format, (int)flags);
-        }
+        return ImGui_DragFloatN(label, ref value, 1, speed, min, max, format, (int)flags);
     }
 
     public static bool DragFloat2(string label, ref FVector2 value, float speed = 1.0f, float min = 0.0f, float max = 0.0f, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (FVector2* valuePtr = &value)
-        {
-            return ImGui_DragFloatN(label, (float*)valuePtr, 2, speed, min, max, format, (int)flags);
-        }
+        return ImGui_DragFloatN(label, ref value.X, 2, speed, min, max, format, (int)flags);
     }
 
     public static bool DragFloat3(string label, ref FVector3 value, float speed = 1.0f, float min = 0.0f, float max = 0.0f, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (FVector3* valuePtr = &value)
-        {
-            return ImGui_DragFloatN(label, (float*)valuePtr, 3, speed, min, max, format, (int)flags);
-        }
+        return ImGui_DragFloatN(label, ref value.X, 3, speed, min, max, format, (int)flags);
     }
 
     public static bool DragInt(string label, ref int value, float speed = 1.0f, int min = 0, int max = 0, string format = "", ImGuiSliderFlags flags = ImGuiSliderFlags.None)
     {
-        fixed (int* valuePtr = &value)
-        {
-            return ImGui_DragInt(label, valuePtr, speed, min, max, format, (int)flags);
-        }
+        return ImGui_DragInt(label, ref value, speed, min, max, format, (int)flags);
     }
 
     public static bool InputFloat(string label, ref float value, float step = 0.0f, float stepFast = 0.0f, string format = "", ImGuiInputTextFlags flags = ImGuiInputTextFlags.None)
     {
-        fixed (float* valuePtr = &value)
-        {
-            return ImGui_InputFloat(label, valuePtr, step, stepFast, format, (int)flags);
-        }
+        return ImGui_InputFloat(label, ref value, step, stepFast, format, (int)flags);
     }
 
     public static bool InputInt(string label, ref int value, int step = 1, int stepFast = 100, ImGuiInputTextFlags flags = ImGuiInputTextFlags.None)
     {
-        fixed (int* valuePtr = &value)
-        {
-            return ImGui_InputInt(label, valuePtr, step, stepFast, (int)flags);
-        }
+        return ImGui_InputInt(label, ref value, step, stepFast, (int)flags);
     }
 
     // Edits value in place, holding up to maxLength characters.
@@ -259,18 +219,12 @@ public static unsafe partial class ImGui
 
     public static bool ColorEdit3(string label, ref FVector3 color, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None)
     {
-        fixed (FVector3* colorPtr = &color)
-        {
-            return ImGui_ColorEdit(label, (float*)colorPtr, false, (int)flags);
-        }
+        return ImGui_ColorEdit(label, ref color.X, false, (int)flags);
     }
 
     public static bool ColorEdit4(string label, ref FVector4 color, ImGuiColorEditFlags flags = ImGuiColorEditFlags.None)
     {
-        fixed (FVector4* colorPtr = &color)
-        {
-            return ImGui_ColorEdit(label, (float*)colorPtr, true, (int)flags);
-        }
+        return ImGui_ColorEdit(label, ref color.X, true, (int)flags);
     }
 
     public static bool Combo(string label, ref int current, ReadOnlySpan<string> items, int maxVisibleItems = -1)
@@ -289,10 +243,7 @@ public static unsafe partial class ImGui
             separated[offset++] = 0;
         }
 
-        fixed (int* currentPtr = &current)
-        {
-            return ImGui_Combo(label, currentPtr, separated, maxVisibleItems);
-        }
+        return ImGui_Combo(label, ref current, separated, maxVisibleItems);
     }
 
     public static bool Selectable(string label, bool selected = false, ImGuiSelectableFlags flags = ImGuiSelectableFlags.None, FVector2 size = default)
@@ -436,7 +387,7 @@ public static unsafe partial class ImGui
     [NativeCall] private static partial void ImGui_SetNextWindowSize(float width, float height, int cond);
     [NativeCall] private static partial void ImGui_SetNextWindowCollapsed(bool collapsed, int cond);
     [NativeCall] private static partial void ImGui_SetNextWindowBgAlpha(float alpha);
-    [NativeCall] private static partial void ImGui_ShowDemoWindow(byte* open);
+    [NativeCall] private static partial void ImGui_ShowDemoWindow(ref bool open);
     [NativeCall] private static partial void ImGui_Separator();
     [NativeCall] private static partial void ImGui_SeparatorText(string text);
     [NativeCall] private static partial void ImGui_SameLine(float offsetFromStart, float spacing);
@@ -451,8 +402,8 @@ public static unsafe partial class ImGui
     [NativeCall] private static partial void ImGui_PushItemWidth(float width);
     [NativeCall] private static partial void ImGui_PopItemWidth();
     [NativeCall] private static partial void ImGui_AlignTextToFramePadding();
-    [NativeCall] private static partial void ImGui_GetContentRegionAvail(float* width, float* height);
-    [NativeCall] private static partial void ImGui_GetDisplaySize(float* width, float* height);
+    [NativeCall] private static partial void ImGui_GetContentRegionAvail(out float width, out float height);
+    [NativeCall] private static partial void ImGui_GetDisplaySize(out float width, out float height);
     [NativeCall] private static partial void ImGui_Text(string text);
     [NativeCall] private static partial void ImGui_TextColored(float r, float g, float b, float a, string text);
     [NativeCall] private static partial void ImGui_TextDisabled(string text);
@@ -461,18 +412,18 @@ public static unsafe partial class ImGui
     [NativeCall] private static partial void ImGui_BulletText(string text);
     [NativeCall] private static partial bool ImGui_Button(string label, float width, float height);
     [NativeCall] private static partial bool ImGui_SmallButton(string label);
-    [NativeCall] private static partial bool ImGui_Checkbox(string label, byte* value);
+    [NativeCall] private static partial bool ImGui_Checkbox(string label, ref bool value);
     [NativeCall] private static partial bool ImGui_RadioButton(string label, bool active);
     [NativeCall] private static partial void ImGui_ProgressBar(float fraction, float width, float height, string overlay);
-    [NativeCall] private static partial bool ImGui_SliderFloatN(string label, float* values, int components, float min, float max, string format, int flags);
-    [NativeCall] private static partial bool ImGui_SliderInt(string label, int* value, int min, int max, string format, int flags);
-    [NativeCall] private static partial bool ImGui_DragFloatN(string label, float* values, int components, float speed, float min, float max, string format, int flags);
-    [NativeCall] private static partial bool ImGui_DragInt(string label, int* value, float speed, int min, int max, string format, int flags);
-    [NativeCall] private static partial bool ImGui_InputFloat(string label, float* value, float step, float stepFast, string format, int flags);
-    [NativeCall] private static partial bool ImGui_InputInt(string label, int* value, int step, int stepFast, int flags);
+    [NativeCall] private static partial bool ImGui_SliderFloatN(string label, ref float values, int components, float min, float max, string format, int flags);
+    [NativeCall] private static partial bool ImGui_SliderInt(string label, ref int value, int min, int max, string format, int flags);
+    [NativeCall] private static partial bool ImGui_DragFloatN(string label, ref float values, int components, float speed, float min, float max, string format, int flags);
+    [NativeCall] private static partial bool ImGui_DragInt(string label, ref int value, float speed, int min, int max, string format, int flags);
+    [NativeCall] private static partial bool ImGui_InputFloat(string label, ref float value, float step, float stepFast, string format, int flags);
+    [NativeCall] private static partial bool ImGui_InputInt(string label, ref int value, int step, int stepFast, int flags);
     [NativeCall] private static partial bool ImGui_InputText(string label, byte* buffer, int bufferSize, int flags);
-    [NativeCall] private static partial bool ImGui_ColorEdit(string label, float* color, bool withAlpha, int flags);
-    [NativeCall] private static partial bool ImGui_Combo(string label, int* current, ReadOnlySpan<byte> items, int maxVisibleItems);
+    [NativeCall] private static partial bool ImGui_ColorEdit(string label, ref float color, bool withAlpha, int flags);
+    [NativeCall] private static partial bool ImGui_Combo(string label, ref int current, ReadOnlySpan<byte> items, int maxVisibleItems);
     [NativeCall] private static partial bool ImGui_Selectable(string label, bool selected, int flags, float width, float height);
     [NativeCall] private static partial bool ImGui_TreeNodeEx(string label, int flags);
     [NativeCall] private static partial void ImGui_TreePop();

@@ -350,8 +350,11 @@ public static unsafe class ElementMarshal
                 break;
 
             case EElementKind.SlotView:
-                Debug.LogError($"A {typeof(T).Name} names the slot it views, so there is no value to assign "
-                    + "back over it.");
+                if (BoundAddress(Value) != 0)
+                {
+                    Debug.LogError($"A {typeof(T).Name} names the slot it views, so there is no value to assign "
+                        + "back over it.");
+                }
                 break;
 
             case EElementKind.Optional:
@@ -392,6 +395,9 @@ public static unsafe class ElementMarshal
                 NativeRef View = Unsafe.As<T, NativeRef>(ref Value);
                 return View.IsNull ? 0 : View.Address;
             }
+            // Every slot view leads with the address it names.
+            case EElementKind.SlotView:
+                return Unsafe.As<T, nint>(ref Value);
             default:
                 return 0;
         }

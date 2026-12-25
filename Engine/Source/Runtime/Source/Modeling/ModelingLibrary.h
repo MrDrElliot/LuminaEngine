@@ -61,11 +61,12 @@ namespace Lumina
         FUNCTION()
         RUNTIME_API void FindFacesFacing(CWorld* World, ECS::FEntity Entity, FVector3 Direction, float MaxAngleDegrees, TVector<int32>& OutFaces);
 
+        // Both return the moved faces, and nothing when the entity has no model or no face matched.
         FUNCTION()
-        RUNTIME_API bool ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual, TVector<int32>& OutFaces);
+        RUNTIME_API TVector<int32> ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual = false);
 
         FUNCTION()
-        RUNTIME_API bool InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth, bool bIndividual, TVector<int32>& OutFaces);
+        RUNTIME_API TVector<int32> InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth = 0.0f, bool bIndividual = false);
 
         FUNCTION()
         RUNTIME_API bool BevelEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& EdgeVertices, float Width, int32 Segments = 1, float Profile = 0.5f);

@@ -46,8 +46,8 @@ TEST(ComponentRef, AttachAddsAndBindsBeforeOnAttach)
 
     EXPECT_TRUE(Script->bTransformAtAttach);
     EXPECT_TRUE(Registry.HasAll<STransformComponent>(Entity));
-    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
-    EXPECT_EQ(Script->Transform.GetEntity(), Entity);
+    EXPECT_EQ(Script->Placement.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
+    EXPECT_EQ(Script->Placement.GetEntity(), Entity);
 }
 
 // Component = Get only finds, so an entity without the component keeps it missing and the reference unbound.
@@ -99,7 +99,7 @@ TEST(ComponentRef, FindsTheComponentAgainAfterThePoolChanges)
 
     CComponentRefScriptTest* Script = AttachRefScript(Registry, Entity);
     ASSERT_NE(Script, nullptr);
-    Script->Transform->Transform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
+    Script->Placement->Transform.SetLocation(FVector3(1.0f, 2.0f, 3.0f));
 
     Registry.Remove<STransformComponent>(Other);
     for (int32 Index = 0; Index < 4096; ++Index)
@@ -107,8 +107,8 @@ TEST(ComponentRef, FindsTheComponentAgainAfterThePoolChanges)
         Registry.Emplace<STransformComponent>(Registry.Create());
     }
 
-    EXPECT_EQ(Script->Transform.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
-    EXPECT_EQ(Script->Transform->Transform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
+    EXPECT_EQ(Script->Placement.Get(), Registry.TryGet<ECS::Read<STransformComponent>>(Entity));
+    EXPECT_EQ(Script->Placement->Transform.GetLocation(), FVector3(1.0f, 2.0f, 3.0f));
 }
 
 // Removing the component leaves the reference resolving to nothing instead of the slot it used to occupy.
@@ -120,18 +120,18 @@ TEST(ComponentRef, ResolvesToNothingOnceTheComponentIsRemoved)
 
     CComponentRefScriptTest* Script = AttachRefScript(Registry, Entity);
     ASSERT_NE(Script, nullptr);
-    ASSERT_NE(Script->Transform.Get(), nullptr);
+    ASSERT_NE(Script->Placement.Get(), nullptr);
 
     Registry.Remove<STransformComponent>(Entity);
-    EXPECT_EQ(Script->Transform.Get(), nullptr);
-    EXPECT_FALSE(static_cast<bool>(Script->Transform));
+    EXPECT_EQ(Script->Placement.Get(), nullptr);
+    EXPECT_FALSE(static_cast<bool>(Script->Placement));
 }
 
 // A reference is found again at every attach, so it is never written into a level, an asset or an override.
 TEST(ComponentRef, PropertyIsItsOwnKindAndNeverSerialized)
 {
     NewRefTestWorld();
-    const FProperty* Property = CComponentRefScriptTest::StaticClass()->GetProperty(FName("Transform"));
+    const FProperty* Property = CComponentRefScriptTest::StaticClass()->GetProperty(FName("Placement"));
     ASSERT_NE(Property, nullptr);
     EXPECT_EQ(Property->GetType(), EPropertyTypeFlags::ComponentRef);
     EXPECT_FALSE(Property->ShouldSerialize());

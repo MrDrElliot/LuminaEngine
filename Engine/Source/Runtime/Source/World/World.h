@@ -794,10 +794,10 @@ namespace Lumina
         //~ Reflected state, public so the hot reload reinstancer and tools reach it.
 
         // One instance of every enabled system class, which the per-stage slots point into.
-        PROPERTY(Hidden, NoSerialize)
+        PROPERTY(Hidden, NoSerialize, ScriptHidden)
         TVector<TStrongObjectPtr<CEntitySystem>> Systems;
 
-        PROPERTY(Hidden, NoSerialize)
+        PROPERTY(Hidden, NoSerialize, ScriptHidden)
         TVector<TStrongObjectPtr<CWorldSubsystem>> Subsystems;
 
     private:

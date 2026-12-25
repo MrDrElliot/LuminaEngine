@@ -477,11 +477,11 @@ namespace Lumina
         FInstancedStruct ParameterStruct;
 
         // Indexed by the clip index of SampleAnim opcodes.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, ScriptReadOnly)
         TVector<TStrongObjectPtr<CAnimation>> Clips;
 
         // Indexed by the blend-space index of SampleBlendSpace opcodes.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, ScriptReadOnly)
         TVector<TStrongObjectPtr<CBlendSpace>> BlendSpaces;
 
         TVector<FAnimGraphParameter> Parameters;
@@ -491,7 +491,7 @@ namespace Lumina
         TVector<SAnimGraphObjectParameter> ObjectParameters;
 
         // Assets referenced by LoadObjectConst, so a static pin still flows through an object register.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, ScriptReadOnly)
         TVector<TStrongObjectPtr<CObject>> ObjectConstants;
 
         // Transient offsets into the blackboard struct, parallel to Parameters and ObjectParameters.

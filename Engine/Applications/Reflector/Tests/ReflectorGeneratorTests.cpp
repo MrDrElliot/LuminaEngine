@@ -316,6 +316,88 @@ struct SFixtureSettings
         EXPECT_FALSE(Result.Says("Property 'Unknown' on")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, AMemberCSharpCannotCarryIsReportedUnlessItIsScriptHidden)
+    {
+        WriteFixture(R"cpp(#pragma once
+
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+REFLECT()
+struct SFixtureDropped
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float Carried = 0.0f;
+
+    FUNCTION()
+    void Fill(float* Value) {}
+
+    FUNCTION(ScriptHidden)
+    void FillQuietly(float* Value) {}
+
+    FUNCTION()
+    float Read(float Value) { return Value; }
+};
+
+REFLECT(NoCSharp)
+struct SFixtureNative
+{
+    GENERATED_BODY()
+
+    FUNCTION()
+    void FillNative(float* Value) {}
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_EQ(Result.ExitCode, 0) << Result.Output;
+        EXPECT_TRUE(Result.Says("warning LRT1018: 'SFixtureDropped::Fill' is missing from C#")) << Result.Output;
+        EXPECT_FALSE(Result.Says("FillQuietly")) << Result.Output;
+        EXPECT_FALSE(Result.Says("FillNative")) << Result.Output;
+        EXPECT_FALSE(Result.Says("::Read'")) << Result.Output;
+        EXPECT_FALSE(Result.Says("::Carried'")) << Result.Output;
+    }
+
+    TEST_F(ReflectorGenerator, PlainDataPassedByReferenceBecomesAnOutOrRefParameter)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+REFLECT()
+enum class EFixtureUnit : int
+{
+    Meters,
+};
+
+REFLECT()
+struct SFixtureRange
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float Low = 0.0f;
+
+    FUNCTION()
+    void GetRange(float& OutLow, bool& bInclusive, EFixtureUnit& OutUnit) const {}
+
+    FUNCTION()
+    bool Merge(SFixtureRange& Other, float Tolerance = 1e-4f) { return true; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+        EXPECT_FALSE(Result.Says("LRT1018")) << Result.Output;
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        EXPECT_NE(Bindings.find("GetRange(out float OutLow, ref bool bInclusive, out global::EFixtureUnit OutUnit);"), std::string::npos) << Bindings;
+        EXPECT_NE(Bindings.find("Merge(ref global::SFixtureRange Other, float Tolerance = 1e-4f);"), std::string::npos) << Bindings;
+    }
+
     TEST_F(ReflectorGenerator, ALoadedGeneratorClaimsItsSpecifierAndRunsOverTheModel)
     {
         const FRun Result = Run(FixtureLibrary(), "Report");

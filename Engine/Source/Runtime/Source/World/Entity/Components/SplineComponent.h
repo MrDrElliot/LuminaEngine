@@ -103,6 +103,7 @@ namespace Lumina
 
 
         /** Number of curve segments; one fewer than the point count, plus the closing segment when looped. */
+        FUNCTION()
         int32 GetNumSegments() const;
 
         /** Upper bound of key space. Equals GetNumSegments(). */
@@ -112,21 +113,27 @@ namespace Lumina
          * Recompute ArriveTangent / LeaveTangent for every point whose TangentMode is not User.
          * Call after any edit to Points, bClosedLoop, or a point's TangentMode.
          */
+        FUNCTION()
         void UpdateTangents();
 
         /** Position on the curve at the given key (clamped to key space, or wrapped when looped). */
+        FUNCTION()
         FVector3 EvaluatePosition(float Key) const;
 
         /** Unnormalized derivative at the given key. */
+        FUNCTION()
         FVector3 EvaluateTangent(float Key) const;
 
         /** Interpolated per-point scale at the given key. */
+        FUNCTION()
         FVector3 EvaluateScale(float Key) const;
 
         /** Interpolated roll, in degrees, at the given key. */
+        FUNCTION()
         float EvaluateRoll(float Key) const;
 
         /** Up vector at the given key: DefaultUpVector orthogonalized against the tangent, then rolled. */
+        FUNCTION()
         FVector3 EvaluateUpVector(float Key) const;
 
         #if USING(WITH_EDITOR)

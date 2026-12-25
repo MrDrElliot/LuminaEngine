@@ -191,11 +191,13 @@ namespace Lumina
         bool IsInstanceHidden(uint32 Index) const { return Index < (uint32)HiddenInstances.Num() && HiddenInstances[Index] != 0; }
 
         // Stales the render cache so the next frame rebakes, after any edit to Instances or Types.
+        FUNCTION()
         void MarkInstancesChanged() { ++InstancesVersion; }
 
         // A details panel or tool edit rebakes like a paint stroke. With no entity to name, it stales the types so the resolve sweep re-marks the render scene.
         void PostEditChange(const FPropertyChangedEvent& Event);
 
+        FUNCTION()
         void AddInstance(const SFoliageInstance& Instance)
         {
             Instances.Add(Instance);
@@ -203,6 +205,7 @@ namespace Lumina
         }
 
         // Erases the type's plants within Radius of WorldCenter on the ground plane and returns how many went.
+        FUNCTION()
         int32 RemoveInRadius(const FVector3& WorldCenter, float Radius, int32 TypeFilter);
 
         // Rebuilds BakedInstances from Instances and Types when stale, a no-op when current. Game thread.

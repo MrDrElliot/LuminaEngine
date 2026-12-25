@@ -119,7 +119,7 @@ public static unsafe partial class Native
     // A component type's ops token, resolved once per type and handed to every component call after.
     [NativeCall] public static partial IntPtr FindComponentOps(string TypeName);
     [NativeCall] public static partial int ComponentTypeId(IntPtr Ops);
-    [NativeCall] public static partial int FindLayoutValue(string Key, int* OutValue);
+    [NativeCall] public static partial bool FindLayoutValue(string Key, out int Value);
     [NativeCall] public static partial void* ParallelScriptPassFlag(ulong World);
     [NativeCall(SuppressGCTransition = true)] public static partial void* FindPoolLookup(ulong World, IntPtr Ops);
     [NativeCall] public static partial IntPtr FindDisablingComponentOps();
@@ -130,20 +130,7 @@ public static unsafe partial class Native
     [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponentRead(ulong World, uint Entity, IntPtr Ops, uint** OutEpoch);
     [NativeCall(SuppressGCTransition = true)] public static partial IntPtr GetComponentTracked(ulong World, uint Entity, IntPtr Ops, uint** OutEpoch);
 
-    [NativeCall(EntryPoint = "LuminaSharp_TrackComponentPointer")]
-    private static partial int TrackComponentPointerRaw(IntPtr Payload, IntPtr Ops, ulong* OutWorld, uint* OutEntity, uint** OutEpoch);
-
-    public static bool TrackComponentPointer(IntPtr Payload, IntPtr Ops, out ulong World, out uint Entity, out uint* Epoch)
-    {
-        ulong OutWorld = 0;
-        uint OutEntity = 0;
-        uint* OutEpoch = null;
-        bool bFound = TrackComponentPointerRaw(Payload, Ops, &OutWorld, &OutEntity, &OutEpoch) != 0;
-        World = OutWorld;
-        Entity = OutEntity;
-        Epoch = OutEpoch;
-        return bFound;
-    }
+    [NativeCall] public static partial bool TrackComponentPointer(IntPtr Payload, IntPtr Ops, out ulong World, out uint Entity, out uint* Epoch);
 
     // These fire construct and destroy signals, which can re-enter managed code, so they keep the GC transition.
     [NativeCall] public static partial IntPtr EmplaceComponent(ulong World, uint Entity, IntPtr Ops);
@@ -173,7 +160,7 @@ public static unsafe partial class Native
     [NativeCall(SuppressGCTransition = true)] public static partial void NetArchiveSetError(IntPtr Archive);
     [NativeCall] public static partial void NetArchiveBits(IntPtr Archive, ulong* Value, uint NumBits);
     [NativeCall] public static partial void NetArchiveBytes(IntPtr Archive, byte* Data, long Size);
-    [NativeCall] public static partial void NetArchiveEntity(IntPtr Archive, uint* Entity);
+    [NativeCall] public static partial void NetArchiveEntity(IntPtr Archive, ref uint Entity);
 
     // The strong reference a canonical wrapper owns.
     [NativeCall] public static partial IntPtr PinObject(IntPtr Object);

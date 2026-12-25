@@ -31,6 +31,7 @@ internal static unsafe class ReadOnlyAccessTestHooks
         {
             public TQuery<Read<STransformComponent>> Movers = new();
             public TQuery<Read<ProbeHealth>> Healths = new();
+            public TQuery<Read<SStaticMeshComponent>> Meshes = new();
             public TRes<SWeatherState> Weather = new();
             public TRes<ProbeScore> Score = new();
             public TResMut<SWeatherState> WeatherMut = new();
@@ -41,6 +42,7 @@ internal static unsafe class ReadOnlyAccessTestHooks
                 float Sum = 0.0f;
                 Movers.ForEach((FEntity E, Read<STransformComponent> T) => Sum += T.Value.Transform.Location.X + T.Value.Location.Y);
                 Healths.ForEach((FEntity E, Read<ProbeHealth> H) => Sum += H.Value.Health);
+                Meshes.ForEach((FEntity E, Read<SStaticMeshComponent> M) => Sum += M.Value.MaterialOverrides.Count + (M.Value.MaterialOverrides[0] != null ? 1 : 0));
                 STransformComponent.ReadOnly Viewed = Moved.Value;
                 Sum += Viewed.Transform.Location.Z + Weather.Value.Wetness + Score.Value.Points;
                 Moved.Value.Transform.Location.X = Sum;
@@ -55,6 +57,8 @@ internal static unsafe class ReadOnlyAccessTestHooks
     {
         "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.Transform.Location.X = 1.0f);",
         "Movers.ForEach((FEntity E, Read<STransformComponent> T) => T.Value.Location = default);",
+        "Meshes.ForEach((FEntity E, Read<SStaticMeshComponent> M) => M.Value.MaterialOverrides.Add(null));",
+        "Meshes.ForEach((FEntity E, Read<SStaticMeshComponent> M) => M.Value.MaterialOverrides.Clear());",
         "Weather.Value.Wetness = 1.0f;",
         "Score.Value.Points = 1;",
         "ref ProbeScore Held = ref Score.Value;",

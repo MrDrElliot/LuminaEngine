@@ -69,7 +69,11 @@ namespace Lumina
         bool RebuildVirtualGeometry();
 
         uint32 GetNumMaterials() const { return (uint32)Materials.Num(); }
+
+        FUNCTION()
         CMaterialInterface* GetMaterialAtSlot(int32 Slot) const;
+
+        FUNCTION()
         void SetMaterialAtSlot(int32 Slot, CMaterialInterface* NewMaterial);
 
         FORCEINLINE FMeshResource& GetMeshResource() const { return *MeshResources.get(); }

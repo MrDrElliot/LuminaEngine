@@ -172,7 +172,7 @@ namespace Lumina
         SEntityScriptComponent& operator=(const SEntityScriptComponent& Other);
 
         // Reflected so references can be walked and repointed, NoSerialize since the component serializes itself.
-        PROPERTY(Hidden, NoSerialize)
+        PROPERTY(Hidden, NoSerialize, ScriptHidden)
         TVector<TStrongObjectPtr<CEntityScript>> Scripts;
 
         // Unresolved at load, written back with what its bytes refer to, retried on the next script reload.

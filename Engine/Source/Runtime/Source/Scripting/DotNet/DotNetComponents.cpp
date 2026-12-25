@@ -132,7 +132,7 @@ LUMINA_DOTNET_EXPORT(const void*, ParallelScriptPassFlag)(uint64 World)
 }
 
 // A reflected function hands back a bare component pointer, so this finds its owner for the view to track.
-LUMINA_DOTNET_EXPORT(int, TrackComponentPointer)(const void* Payload, const void* Ops, uint64* OutWorld, uint32* OutEntity, const uint32** OutEpoch)
+LUMINA_DOTNET_EXPORT(uint8, TrackComponentPointer)(const void* Payload, const void* Ops, uint64* OutWorld, uint32* OutEntity, const uint32** OutEpoch)
 {
     *OutWorld = 0;
     *OutEntity = 0;
@@ -143,7 +143,7 @@ LUMINA_DOTNET_EXPORT(int, TrackComponentPointer)(const void* Payload, const void
         return 0;
     }
 
-    int Found = 0;
+    uint8 Found = 0;
     Lumina::Global::GWorldManager->ForEachWorld([&](Lumina::CWorld& World)
     {
         if (Found != 0)

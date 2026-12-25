@@ -72,12 +72,18 @@ namespace Lumina
         void ApplyHostUnload(ECS::FEntity Instance);
 
         // True on a client, whose levels stream only as the host's do.
+        FUNCTION()
         bool IsHostDriven() const;
 
+        FUNCTION()
         void GetLoadedLevels(TVector<ECS::FEntity>& Out) const;
 
         // What the instance brought in, in level order, so an entry's position is its SStreamedEntityComponent::LevelIndex.
         TSpan<const ECS::FEntity> GetLevelEntities(ECS::FEntity Instance) const;
+
+        /** Everything the instance brought in, empty until it has loaded. */
+        FUNCTION()
+        void GetLevelEntities(ECS::FEntity Instance, TVector<ECS::FEntity>& Out) const;
 
         // Takes nodes a prefab refresh spawned under a streamed placement into that placement's level.
         void AdoptPrefabNodes(ECS::FEntity PrefabRoot, TSpan<const ECS::FEntity> Nodes);

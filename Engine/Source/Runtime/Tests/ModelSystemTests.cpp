@@ -6,6 +6,7 @@
 #include "Containers/Algorithm.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
+#include "Modeling/ModelingLibrary.h"
 #include "World/World.h"
 #include "World/Entity/Components/ModelComponent.h"
 #include "World/Entity/Components/DynamicMeshComponent.h"
@@ -90,6 +91,21 @@ namespace
             return FModelSystemTestAccess::ColliderScratch(*System);
         }
     };
+}
+
+TEST(Modeling, ExtrudeAndInsetReturnTheFacesTheyMoved)
+{
+    FModelTestWorld Test;
+    const ECS::FEntity Shape = Test.SpawnShape();
+    const int32 FaceCount = Modeling::GetFaceCount(Test.World, Shape);
+    ASSERT_GT(FaceCount, 0);
+
+    EXPECT_EQ(Modeling::ExtrudeFaces(Test.World, Shape, { 0 }, 1.0f).Num(), 1);
+    EXPECT_GT(Modeling::GetFaceCount(Test.World, Shape), FaceCount) << "the walls of the extrusion are new faces";
+    EXPECT_EQ(Modeling::InsetFaces(Test.World, Shape, { 0 }, 0.1f).Num(), 1);
+
+    EXPECT_TRUE(Modeling::ExtrudeFaces(Test.World, Shape, { 100000 }, 1.0f).IsEmpty());
+    EXPECT_TRUE(Modeling::InsetFaces(Test.World, Test.Registry().Create(), { 0 }, 0.1f).IsEmpty());
 }
 
 TEST(ModelSystem, UnbuiltShapeIsQueued)

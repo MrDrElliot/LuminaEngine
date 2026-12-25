@@ -290,6 +290,7 @@ namespace Lumina
         /** Samples the base pose an additive clip is authored against, at the clip time Time maps to. */
         void SampleAdditiveBasePose(float Time, FSkeletonResource* InSkeleton, FPose& OutBase, int32 MaxBones = -1) const;
 
+        FUNCTION()
         bool IsAdditive() const { return AdditiveAnimType != EAdditiveAnimType::None; }
 
         // True when any bone's scale track animates or holds a non-unit scale, which the GPU crowd tier cannot play.
@@ -325,6 +326,7 @@ namespace Lumina
         int32 FindCurveIndex(const FName& CurveName) const;
 
         /** Curve value at Time, or Default when the clip has no curve of that name. */
+        FUNCTION()
         float EvaluateCurve(const FName& CurveName, float Time, float Default = 0.0f) const;
 
         PROPERTY(Editable, Category = "Skeleton")

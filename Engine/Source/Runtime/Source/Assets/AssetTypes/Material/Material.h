@@ -217,7 +217,7 @@ namespace Lumina
         TVector<TSoftObjectPtr<CTexture>> Textures;
 
         // Collections the graph reads, in slot order. Hard refs, since a material sampling one is useless without it.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, ScriptReadOnly)
         TVector<TStrongObjectPtr<CMaterialParameterCollection>> ParameterCollections;
 
         // Named compile-time branches, ordered by name with their key bits assigned.

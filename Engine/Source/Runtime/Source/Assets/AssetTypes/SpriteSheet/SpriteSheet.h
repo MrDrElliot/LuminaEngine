@@ -53,11 +53,14 @@ namespace Lumina
 
     public:
 
+        FUNCTION()
         NODISCARD const SSpriteAnimation* FindAnimation(const FName& InName) const;
 
         /** The first animation, so a component with no name set still plays something sensible. */
+        FUNCTION()
         NODISCARD const SSpriteAnimation* GetDefaultAnimation() const;
 
+        FUNCTION()
         NODISCARD int32 GetFrameCount() const { return Math::Max(HFrames, 1) * Math::Max(VFrames, 1); }
 
         PROPERTY(Editable, Category = "Sheet")

@@ -37,16 +37,23 @@ namespace Lumina
         /** Color at InTime. Interpolates linearly in RGBA between the bracketing stops and clamps to the
          *  end stops outside the keyed range. An empty gradient evaluates to opaque white, which is the
          *  identity for the multiply most consumers do with it. */
+        FUNCTION()
         FVector4 Evaluate(float InTime) const;
 
         /** Inserts a stop at its sorted position and returns the index it landed on. */
+        FUNCTION()
         int32 AddKey(float InTime, const FVector4& InColor);
+
+        FUNCTION()
         void RemoveKey(int32 Index);
+
+        FUNCTION()
         void SortKeys();
 
         int32 NumKeys() const { return Keys.Num(); }
         bool IsEmpty() const { return Keys.IsEmpty(); }
 
+        FUNCTION()
         void GetTimeRange(float& OutMin, float& OutMax) const;
 
         PROPERTY(Editable, Category = "Gradient")

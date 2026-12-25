@@ -62,6 +62,7 @@ namespace Lumina
         bool RequestTexturesResolved() override;
 
         // Reparents with a cycle and depth guard and rebuilds this subtree, false when rejected.
+        FUNCTION()
         bool SetParentMaterial(CMaterialInterface* NewParent);
 
         // Idempotent, and needed beyond PostLoad because an instance built at runtime never registers there.
@@ -76,12 +77,14 @@ namespace Lumina
         const SMaterialParameterOverride* FindOverride(const FName& Name) const;
 
         // Whether an override exists for Name and is enabled.
+        FUNCTION()
         bool IsOverrideEnabled(const FName& Name) const;
 
         // Enabling seeds the override from the parent's current value, and disabling keeps it for later.
         void SetOverrideEnabled(const FName& Name, bool bEnabled);
 
         // Drops the override along with its stored value.
+        FUNCTION()
         void RemoveOverride(const FName& Name);
 
         // Whether an enabled texture override supplies slot Index. A slot the parent binds with no parameter can only be inherited.
@@ -91,14 +94,17 @@ namespace Lumina
         NODISCARD uint32 GetOverriddenTextureMask() const;
 
         // Flips a named switch onto another permutation, false when the root declares no such switch.
+        FUNCTION()
         bool SetStaticSwitchValue(const FName& Name, bool bValue);
 
         // This level's override, else the nearest ancestor's, else the root's authored default.
+        FUNCTION()
         NODISCARD bool GetStaticSwitchValue(const FName& Name) const;
 
         NODISCARD bool HasStaticSwitchOverride(const FName& Name) const;
 
         // Drops the override so this level inherits the switch again.
+        FUNCTION()
         void RemoveStaticSwitchOverride(const FName& Name);
 
         // Switch values overridden anywhere up this chain, written root first so a nearer level wins.

@@ -18,6 +18,25 @@ public static class NativeObjectMarshal
         return Wrapper<T>.ForHandedReference(Object);
     }
 
+    // An element whose managed instance could not be rebuilt is dropped rather than left null.
+    public static T[] FromHandles<T>(ReadOnlySpan<IntPtr> Objects, bool HandsOver) where T : NativeObject
+    {
+        T[] Wrapped = new T[Objects.Length];
+        int Count = 0;
+        foreach (IntPtr Object in Objects)
+        {
+            if ((HandsOver ? Wrapper<T>.ForHandedReference(Object) : FromHandle<T>(Object)) is T Element)
+            {
+                Wrapped[Count++] = Element;
+            }
+        }
+        if (Count < Wrapped.Length)
+        {
+            Array.Resize(ref Wrapped, Count);
+        }
+        return Wrapped;
+    }
+
     // The same for a type only known at runtime, its generic instantiation cached.
     private static readonly global::System.Collections.Generic.Dictionary<Type, Func<IntPtr, NativeObject?>> FromHandleByType = new();
 

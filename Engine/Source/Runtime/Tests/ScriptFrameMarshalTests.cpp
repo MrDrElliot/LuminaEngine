@@ -27,7 +27,12 @@
 #include "Scripting/ScriptStruct.h"
 #include "Scripting/ScriptableObject.h"
 #include "Scripting/ScriptableTest.h"
+#include "Assets/AssetTypes/Curve/CurveAsset.h"
+#include "Assets/AssetTypes/Curve/Gradient.h"
+#include "HierarchicalTags/HierarchicalTag.h"
 #include "Scripting/InteropTestLibrary.h"
+#include "World/Entity/Components/CameraComponent.h"
+#include "World/Entity/Components/SplineComponent.h"
 #include "Scripting/DotNet/ExportSignature.h"
 #include "Core/Delegates/ScriptDelegate.h"
 #include "Core/Object/InstancedStruct.h"
@@ -1073,6 +1078,87 @@ TEST_F(FFrameMarshalTest, AStrongOutContainerHandsEachReferenceToItsWrapper)
     }
 }
 
+TEST_F(FFrameMarshalTest, ListsOfObjectsEntitiesAndInstancedStructsEditInPlace)
+{
+    using FListElementsFn = int (*)(void*);
+    auto* ListElements = (FListElementsFn)DotNet::ResolveManagedExport("Test_ListElements");
+    ASSERT_NE(ListElements, nullptr);
+
+    // The engine registers every type at startup, which this fixture leaves out.
+    ASSERT_NE(SInteropTestRow::StaticStruct(), nullptr);
+    ASSERT_NE(SInteropTestDerivedRow::StaticStruct(), nullptr);
+
+    SInteropListStruct Lists;
+    Lists.FixedNames = { FString("First"), FString("Second") };
+    Lists.FixedStructs.EmplaceGetRef().Value = 1.0f;
+    Lists.FixedStructs.EmplaceGetRef().Value = 2.0f;
+
+    const int32 Failures = ListElements(&Lists);
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+
+    ASSERT_EQ(Lists.Objects.Num(), 1);
+    EXPECT_EQ(Lists.Objects[0].Get(), CInteropTestObject::StaticClass()->GetDefaultObject<CInteropTestObject>());
+    ASSERT_EQ(Lists.Entities.Num(), 4);
+    EXPECT_EQ((uint32)Lists.Entities[0], 3u);
+
+    ASSERT_EQ(Lists.Rows.Num(), 3);
+    EXPECT_EQ(Lists.Rows[0]->BaseValue, 7);
+    EXPECT_EQ(Lists.Rows[1]->BaseValue, 5) << "adding a row copies it, so editing the first leaves the second alone";
+    EXPECT_FALSE(Lists.Rows[2].IsValid());
+}
+
+// Three fit the caller's stack buffer and three hundred overflow it.
+TEST_F(FFrameMarshalTest, ListsCrossAsArgumentsAndAsReturnValues)
+{
+    using FListCallsFn = int (*)(int);
+    auto* ListCalls = (FListCallsFn)DotNet::ResolveManagedExport("Test_ListArgumentsAndReturns");
+    ASSERT_NE(ListCalls, nullptr);
+
+    for (const int Count : { 0, 3, 300 })
+    {
+        const int32 Failures = ListCalls(Count);
+        EXPECT_EQ(Failures, 0) << Count << " elements, failure bits 0x" << std::hex << Failures;
+    }
+}
+
+TEST_F(FFrameMarshalTest, PlainValuesCrossByReferenceBothWays)
+{
+    using FByReferenceFn = int (*)();
+    auto* ByReference = (FByReferenceFn)DotNet::ResolveManagedExport("Test_ValuesCrossByReference");
+    ASSERT_NE(ByReference, nullptr);
+
+    const int32 Failures = ByReference();
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+}
+
+TEST_F(FFrameMarshalTest, CurvesGradientsSplinesCamerasAndTagsAnswerScripts)
+{
+    using FGameplayValuesFn = int (*)(void*, void*, void*, void*, uint32);
+    auto* GameplayValues = (FGameplayValuesFn)DotNet::ResolveManagedExport("Test_GameplayValuesAnswerScripts");
+    ASSERT_NE(GameplayValues, nullptr);
+
+    SKeyedCurve Curve;
+    SGradient Gradient;
+    Gradient.Keys.Empty();
+    SHierarchicalTagContainer Tags;
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ScriptValueWorld"), FGuid::New(), OF_Transient));
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Entity = Registry.Create();
+    Registry.Emplace<SSplineComponent>(Entity);
+    Registry.Emplace<SCameraComponent>(Entity);
+
+    const int32 Failures = GameplayValues(&Curve, &Gradient, &Tags, World.Get(), (uint32)Entity);
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+
+    EXPECT_EQ(Curve.Keys.Num(), 2);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<SSplineComponent>>(Entity).EvaluatePosition(1.0f).x, 10.0f);
+    EXPECT_TRUE(Registry.Get<ECS::Read<SCameraComponent>>(Entity).IsOrthographic());
+    ASSERT_EQ(Tags.Tags.Num(), 2);
+    EXPECT_EQ(Tags.Tags[1].TagName, FName("InteropTest.Cold"));
+}
+
 // A class handle is a CClass pointer at offset zero, so a TSubclassOf argument crosses without a name.
 TEST_F(FFrameMarshalTest, AClassHandleArgumentNamesTheSameClassNatively)
 {
@@ -1408,8 +1494,8 @@ TEST_F(FFrameMarshalTest, AnOpaqueStructParameterIsReadThroughAViewOverItsSlot)
     ASSERT_NE(Invoke, nullptr);
 
     Scripting::FScriptExportSchema Params;
-    Params.Fields.Add(NativeStructField("Bone", "SAnimGraphBoneMaskBone"));
-    Params.Fields.Add(ParamField("Weight", EPropertyTypeFlags::Float, EPropertyFlags::OutParam));
+    Params.Fields.Add(NativeStructField("View", "SInteropOpaqueStruct"));
+    Params.Fields.Add(ParamField("Value", EPropertyTypeFlags::Float, EPropertyFlags::OutParam));
 
     FFunction* Function = MintFrame("FrameMarshal_StructView", Params, "MarshalStructView");
     ASSERT_NE(Function, nullptr);
@@ -1418,7 +1504,7 @@ TEST_F(FFrameMarshalTest, AnOpaqueStructParameterIsReadThroughAViewOverItsSlot)
     ASSERT_NE(Target, nullptr);
 
     FFunctionFrame Frame(*Function);
-    Frame.At<SAnimGraphBoneMaskBone>(0).Weight = 0.75f;
+    Frame.At<SInteropOpaqueStruct>(0).Value = 0.75f;
     Invoke(Target, Function, Frame.GetMemory());
 
     EXPECT_FLOAT_EQ(Frame.At<float>(1), 0.75f) << "the struct view never reached the managed method";
@@ -1433,7 +1519,7 @@ TEST_F(FFrameMarshalTest, ResetClearsEveryCacheKeyedByAUserType)
     ASSERT_NE(Probe, nullptr);
 
     Scripting::FScriptExportSchema Params;
-    Params.Fields.Add(NativeStructField("Bone", "SAnimGraphBoneMaskBone"));
+    Params.Fields.Add(NativeStructField("View", "SInteropOpaqueStruct"));
     Params.Fields.Add(VectorField("Values", EPropertyTypeFlags::Float));
 
     FFunction* Function = MintFrame("FrameMarshal_CacheProbe", Params, "MarshalStructView");
@@ -1859,6 +1945,29 @@ TEST_F(FFrameMarshalTest, ScriptReadsLeaveTheChangeTickAlone)
     EXPECT_FLOAT_EQ(Run(Kept, 2), 3.0f);
     EXPECT_TRUE(Pool->HasChangedSince(Entity, Since)) << "a write through the kept reference still stamps after the pool's pointers expired";
     Release(Kept);
+}
+
+// A C# subclass or caller reaches the components a native script already bound, rather than looking them up again.
+TEST_F(FFrameMarshalTest, ANativeScriptsComponentReferencesReadInPlace)
+{
+    using FReferencesFn = int32(*)(void*, uint32*);
+    auto* References = (FReferencesFn)DotNet::ResolveManagedExport("Test_NativeComponentReferences");
+    ASSERT_NE(References, nullptr);
+
+    SEntityScriptComponent::StaticStruct();
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ComponentReferenceWorld"), FGuid::New(), OF_Transient));
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    Registry.Ctx().Emplace<CWorld*>(World.Get());
+
+    const ECS::FEntity Entity = Registry.Create();
+    CEntityScript* Script = EntityScripts::Attach(Registry, Entity, CComponentRefScriptTest::StaticClass());
+    ASSERT_NE(Script, nullptr);
+
+    uint32 Reached = 0;
+    EXPECT_EQ(References(Script, &Reached), 1) << "the transform is added and bound, and a missing name stays unbound";
+    EXPECT_EQ(Reached, (uint32)Entity);
+    EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Entity).GetLocation().y, 5.0f);
 }
 
 // Rows removed mid-loop are skipped, rows added mid-loop are not visited, and later rows still read live memory after the pool grows.

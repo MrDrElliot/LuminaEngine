@@ -6,6 +6,7 @@
 #include "Containers/HashTable.h"
 #include "Core/Templates/Optional.h"
 #include "Core/Object/Class.h"
+#include "Core/Object/InstancedStruct.h"
 #include "Core/Object/ObjectHandleTyped.h"
 #include "Core/Object/SubclassOf.h"
 #include "Core/Object/ObjectMacros.h"
@@ -56,7 +57,7 @@ namespace Lumina
         float Scale = 1.0f;
     };
 
-    // Holds an FName so it cannot blit, which is what makes it bind as an opaque wrapper.
+    // Holds maps so it cannot blit, which is what makes it bind as an opaque wrapper.
     REFLECT()
     struct SInteropOpaqueStruct
     {
@@ -120,6 +121,36 @@ namespace Lumina
         GENERATED_BODY()
     };
 
+    // One list of each element a script reads through a handle, a wrapper or an id rather than as plain bytes.
+    REFLECT()
+    struct RUNTIME_API SInteropListStruct
+    {
+        GENERATED_BODY()
+
+        PROPERTY(Hidden)
+        TVector<TStrongObjectPtr<CInteropTestObject>> Objects;
+
+        PROPERTY(Hidden)
+        TVector<ECS::FEntity> Entities;
+
+        PROPERTY(Hidden)
+        TVector<TInstancedStruct<SInteropTestRow>> Rows;
+
+        PROPERTY(Hidden, ScriptReadOnly)
+        TVector<FString> FixedNames;
+
+        PROPERTY(Hidden, ScriptReadOnly)
+        TVector<SInteropOpaqueStruct> FixedStructs;
+    };
+
+    // One byte wide, so a write through the wrong width would reach its neighbor.
+    REFLECT()
+    enum class EInteropTestSize : uint8
+    {
+        Small,
+        Large,
+    };
+
     // Gives the interop tests reflected functions whose shapes the Reflector had to bind, nothing more.
     namespace InteropTest
     {
@@ -146,6 +177,23 @@ namespace Lumina
         // A new object only the return holds, so a test can pin that the reference reaches the wrapper.
         FUNCTION()
         RUNTIME_API TStrongObjectPtr<CInteropTestObject> MakeOwnedObject();
+
+        // The same containers handed back as the return value rather than through an out argument.
+        FUNCTION()
+        RUNTIME_API TVector<ECS::FEntity> ReturnEntities(int32 Count);
+
+        FUNCTION()
+        RUNTIME_API TVector<TStrongObjectPtr<CInteropTestObject>> ReturnOwnedObjects(int32 Count);
+
+        // Order dependent, so a list that arrives reversed or short does not add up to the same number.
+        FUNCTION()
+        RUNTIME_API uint32 HashEntities(const TVector<ECS::FEntity>& Entities);
+
+        FUNCTION()
+        RUNTIME_API FString JoinNames(const TVector<FName>& Names);
+
+        FUNCTION()
+        RUNTIME_API FVector3 SumVectors(const TVector<FVector3>& Vectors);
 
         // Reads a class handle back, so a test can pin that a TSubclassOf argument arrives intact.
         FUNCTION()
@@ -194,5 +242,9 @@ namespace Lumina
         // An opaque struct argument, which crosses as the address its managed wrapper views.
         FUNCTION()
         RUNTIME_API float ReadOpaqueValue(const SInteropOpaqueStruct& Opaque);
+
+        // One by-reference argument of each plain kind, where Count goes in as well as out.
+        FUNCTION()
+        RUNTIME_API bool FillPlainValues(const FString& Text, int32& Count, bool& bOutLong, FName& OutName, FVector3& OutPoint, ECS::FEntity& OutEntity, EInteropTestSize& OutSize);
     }
 }

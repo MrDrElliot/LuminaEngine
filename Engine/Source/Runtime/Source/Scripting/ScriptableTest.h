@@ -133,10 +133,10 @@ namespace Lumina
         GENERATED_BODY()
     public:
 
-        void OnAttach() override { bTransformAtAttach = Transform.Get() != nullptr; }
+        void OnAttach() override { bTransformAtAttach = Placement.Get() != nullptr; }
 
         PROPERTY(Hidden, Component)
-        TComponentRef<STransformComponent> Transform;
+        TComponentRef<STransformComponent> Placement;
 
         PROPERTY(Hidden, Component = Get)
         TComponentRef<SNameComponent> Name;

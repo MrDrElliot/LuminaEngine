@@ -777,7 +777,7 @@ namespace Lumina
         void PostLoad() override;
 
         // Draw order, and never empty after PostLoad.
-        PROPERTY(Hidden)
+        PROPERTY(Hidden, ScriptReadOnly)
         TVector<TStrongObjectPtr<CParticleEmitter>> Emitters;
 
         // Gives the new emitter a unique display name.

@@ -296,9 +296,14 @@ namespace Lumina::Reflection::Visitor
 			{
 				const CXType Referenced = clang_getPointeeType(clang_getCanonicalType(FieldType));
 
-				if (clang_getCanonicalType(Referenced).kind == CXType_Record)
+				const CXTypeKind ReferencedKind = clang_getCanonicalType(Referenced).kind;
+				if (ReferencedKind == CXType_Record)
 				{
 					PropFlags = EPropertyTypeFlags::Struct;
+				}
+				else if (ReferencedKind == CXType_Enum)
+				{
+					PropFlags = EPropertyTypeFlags::Enum;
 				}
 				else
 				{
@@ -742,7 +747,9 @@ namespace Lumina::Reflection::Visitor
 			auto DelegateProperty = CreateProperty<FReflectedDelegateProperty>(FieldInfo);
 			for (size_t ArgIndex = 0; ArgIndex < ArgFields.size(); ++ArgIndex)
 			{
-				DelegateProperty->ArgTypeNames.push_back(ArgFields[ArgIndex].TypeName);
+				// A strong pointer's class is only in its spelling, where every other argument is named by its type.
+				DelegateProperty->ArgTypeNames.push_back(ArgFields[ArgIndex].Flags == EPropertyTypeFlags::Object
+					? ClangUtils::GetSafeTypeAsString(ArgFields[ArgIndex].Type) : ArgFields[ArgIndex].TypeName);
 
 				// Built only to prove the argument is reflectable, since the delegate's trait describes it.
 				FReflectedProperty* ArgProperty;

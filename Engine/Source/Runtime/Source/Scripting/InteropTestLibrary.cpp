@@ -58,6 +58,51 @@ namespace Lumina
         return TStrongObjectPtr<CInteropTestObject>(NewObject<CInteropTestObject>());
     }
 
+    TVector<ECS::FEntity> InteropTest::ReturnEntities(int32 Count)
+    {
+        TVector<ECS::FEntity> Out;
+        MakeEntityRange(Count, Out);
+        return Out;
+    }
+
+    TVector<TStrongObjectPtr<CInteropTestObject>> InteropTest::ReturnOwnedObjects(int32 Count)
+    {
+        TVector<TStrongObjectPtr<CInteropTestObject>> Out;
+        MakeOwnedObjectRange(Count, Out);
+        return Out;
+    }
+
+    uint32 InteropTest::HashEntities(const TVector<ECS::FEntity>& Entities)
+    {
+        uint32 Hash = 17;
+        for (const ECS::FEntity Entity : Entities)
+        {
+            Hash = Hash * 31 + (uint32)Entity;
+        }
+        return Hash;
+    }
+
+    FString InteropTest::JoinNames(const TVector<FName>& Names)
+    {
+        FString Text;
+        for (const FName& Name : Names)
+        {
+            Text += Name.ToString();
+            Text += ";";
+        }
+        return Text;
+    }
+
+    FVector3 InteropTest::SumVectors(const TVector<FVector3>& Vectors)
+    {
+        FVector3 Sum(0.0f);
+        for (const FVector3& Vector : Vectors)
+        {
+            Sum += Vector;
+        }
+        return Sum;
+    }
+
     FName InteropTest::ReadClassName(TSubclassOf<CInteropTestObject> Class)
     {
         return Class.IsValid() ? Class.Get()->GetName() : FName();
@@ -105,6 +150,17 @@ namespace Lumina
     uint64 InteropTest::ReadHandle(SUIElement Handle)
     {
         return Handle.Handle;
+    }
+
+    bool InteropTest::FillPlainValues(const FString& Text, int32& Count, bool& bOutLong, FName& OutName, FVector3& OutPoint, ECS::FEntity& OutEntity, EInteropTestSize& OutSize)
+    {
+        Count += Text.Len();
+        bOutLong = Count > 8;
+        OutName = FName(Text);
+        OutPoint = FVector3(1.0f, 2.0f, (float)Count);
+        OutEntity = static_cast<ECS::FEntity>(Count);
+        OutSize = bOutLong ? EInteropTestSize::Large : EInteropTestSize::Small;
+        return !Text.IsEmpty();
     }
 
     FString InteropTest::MakeName(int32 Length)

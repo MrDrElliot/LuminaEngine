@@ -28,6 +28,7 @@ namespace Lumina::Reflection
         SyncOptionInvalid       = 1015, // a Sync option sits where it never runs, or names a FUNCTION of the wrong shape, as C# [Property(Sync)] refuses.
         FreeFunctionInvalid     = 1016, // a namespace FUNCTION sits outside a named two-level namespace, repeats a name, or carries a member-only specifier.
         CustomizationInvalid    = 1017, // a PROPERTY(Customization = ...) names a C++ class that is no CPropertyCustomization or whose Value has another type.
+        ScriptBindingDropped    = 1018, // a PROPERTY or FUNCTION on a type C# sees is left out of its binding, because a type in it has no C# form.
 
         MissingGeneratedHeader = 2000,  // header has REFLECT/GENERATED_BODY/PROPERTY/FUNCTION but doesn't #include its <stem>.generated.h
         GeneratedHeaderNotLast = 2001,  // <stem>.generated.h is included but other includes follow it.

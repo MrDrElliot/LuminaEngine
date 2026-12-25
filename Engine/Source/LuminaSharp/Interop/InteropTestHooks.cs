@@ -41,9 +41,9 @@ internal sealed class FrameMarshalTarget : NativeObject
 
     // An opaque struct wrapper, read through a view over its frame slot.
     [Function]
-    public void MarshalStructView(Lumina.SAnimGraphBoneMaskBone Bone, out float Weight)
+    public void MarshalStructView(Lumina.SInteropOpaqueStruct View, out float Value)
     {
-        Weight = Bone.Ref.IsNull ? -1.0f : Bone.Weight;
+        Value = View.Ref.IsNull ? -1.0f : View.Value;
     }
 
     // An async body that yields once, so the token is observably running before the tick completes it.
@@ -453,6 +453,134 @@ internal static unsafe class InteropTestHooks
         return Alive;
     }
 
+    // Bits are, in order, a failed object, entity, row or read-only check, and the native side checks what was left behind.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ListElements(IntPtr Lists)
+    {
+        var Struct = new Lumina.SInteropListStruct(Lists);
+        int Failures = 0;
+
+        Lumina.CInteropTestObject Shared = InteropTest.MakeObjectRange(1)[0];
+        TVector<Lumina.CInteropTestObject?> Objects = Struct.Objects;
+        Objects.Add(Shared);
+        Objects.Add(null);
+        Objects.Set(1, Shared);
+        Failures |= Objects.Count == 2 && ReferenceEquals(Objects[0], Shared) && Objects.IndexOf(Shared) == 0 ? 0 : 1;
+        Objects.RemoveAt(0);
+
+        TVector<FEntity> Entities = Struct.Entities;
+        foreach (FEntity Entity in InteropTest.ReturnEntities(4))
+        {
+            Entities.Add(Entity);
+        }
+        Entities[0] = Entities[3];
+        Entities.EmplaceGetRef() = Entities[1];
+        Entities.RemoveAt(4);
+        Failures |= Entities.Count == 4 && Entities.Contains(Entities[2]) ? 0 : 1 << 1;
+
+        Lumina.SInteropTestDerivedRow Row = Struct.Rows.EmplaceGetRef().InitializeAs<Lumina.SInteropTestDerivedRow>();
+        Row.BaseValue = 5;
+        Row.DerivedValue = 6;
+        Struct.Rows.Add(Struct.Rows[0]);
+        Struct.Rows[0].Get().BaseValue = 7;
+        Struct.Rows.Add(default);
+        Failures |= Struct.Rows.Count == 3 && Struct.Rows[1].Get<Lumina.SInteropTestDerivedRow>().BaseValue == 5 && !Struct.Rows[2].IsValid ? 0 : 1 << 2;
+
+        Lumina.SInteropListStruct.ReadOnly View = Struct;
+        float Weight = 0.0f;
+        foreach (Lumina.SInteropOpaqueStruct.ReadOnly Fixed in View.FixedStructs)
+        {
+            Weight += Fixed.Value;
+        }
+        bool Read = Struct.FixedNames.Count == 2 && Struct.FixedNames[1] == "Second" && View.FixedNames.Contains("First");
+        Read &= Weight == 3.0f && Struct.FixedStructs[0].Value == 1.0f && View.Entities.Length == 4;
+        Read &= View.Objects.Count == 1 && ReferenceEquals(View.Objects[0], Shared);
+        Failures |= Read ? 0 : 1 << 3;
+        return Failures;
+    }
+
+    // Bits are a wrong entity, name or vector argument, or a returned object list that lost an element.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ListArgumentsAndReturns(int Count)
+    {
+        FEntity[] Entities = InteropTest.ReturnEntities(Count);
+        uint Expected = 17;
+        for (uint Index = 0; Index < Count; ++Index)
+        {
+            Expected = Expected * 31 + Index;
+        }
+        int Failures = Entities.Length == Count && InteropTest.HashEntities(Entities) == Expected ? 0 : 1;
+        Failures |= InteropTest.JoinNames(new FName[] { "One", "Two" }) == "One;Two;" ? 0 : 1 << 1;
+        Failures |= InteropTest.SumVectors(new[] { new FVector3(1, 2, 3), new FVector3(4, 5, 6) }) == new FVector3(5, 7, 9) ? 0 : 1 << 2;
+
+        Lumina.CInteropTestObject[] Objects = InteropTest.ReturnOwnedObjects(Count);
+        Failures |= Objects.Length == Count && Objects.All(Element => Element.IsValid) ? 0 : 1 << 3;
+        foreach (Lumina.CInteropTestObject Element in Objects)
+        {
+            Element.Dispose();
+        }
+        return Failures;
+    }
+
+    // Bits are a value that crossed by reference wrongly, for a text that fits the scratch buffer and one that does not.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_ValuesCrossByReference()
+    {
+        int Failures = 0;
+        foreach (string Text in new[] { "Short", new string('x', 600) })
+        {
+            int Count = 3;
+            bool Filled = InteropTest.FillPlainValues(Text, ref Count, out bool Long, out FName Name, out FVector3 Point, out FEntity Entity, out EInteropTestSize Size);
+            Failures |= Filled && Count == Text.Length + 3 ? 0 : 1;
+            Failures |= Long == (Count > 8) && Size == (Long ? EInteropTestSize.Large : EInteropTestSize.Small) ? 0 : 1 << 1;
+            Failures |= Name == Text && Point == new FVector3(1, 2, Count) && Entity.Id == (uint)Count ? 0 : 1 << 2;
+        }
+        return Failures;
+    }
+
+    // Bits are a curve, gradient, spline, camera or tag that answers C# differently from what was put in.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_GameplayValuesAnswerScripts(IntPtr CurveData, IntPtr GradientData, IntPtr TagData, IntPtr WorldHandle, uint EntityId)
+    {
+        var Curve = new Lumina.SKeyedCurve(CurveData);
+        Curve.AddKey(2, 4);
+        int First = Curve.AddKey(0, 0);
+        Curve.UpdateOrAddKey(2, 6);
+        Curve.GetTimeRange(out float Start, out float End);
+        int Failures = First == 0 && Curve.Evaluate(1) == 3 && Start == 0 && End == 2 ? 0 : 1;
+
+        var Gradient = new Lumina.SGradient(GradientData);
+        Gradient.AddKey(1, new FVector4(1, 1, 1, 1));
+        Gradient.AddKey(0, new FVector4(0, 0, 0, 1));
+        Failures |= Gradient.Evaluate(0.5f) == new FVector4(0.5f, 0.5f, 0.5f, 1) ? 0 : 1 << 1;
+
+        var World = new Lumina.CWorld(WorldHandle);
+        ref var Spline = ref World.GetComponent<SSplineComponent>(new FEntity(EntityId));
+        Spline.Points.Clear();
+        Spline.Points.Add(new SSplinePoint { TangentMode = ESplineTangentMode.Linear });
+        Spline.Points.Add(new SSplinePoint { Location = new FVector3(10, 0, 0), TangentMode = ESplineTangentMode.Linear });
+        Spline.UpdateTangents();
+        Failures |= Spline.NumSegments == 1 && Spline.EvaluatePosition(0.5f) == new FVector3(5, 0, 0) ? 0 : 1 << 2;
+
+        ref var Camera = ref World.GetComponent<SCameraComponent>(new FEntity(EntityId));
+        Camera.SetOrthographic(20);
+        Failures |= Camera.IsOrthographic() && Camera.OrthoWidth == 20 ? 0 : 1 << 3;
+
+        var Fire = new SHierarchicalTag { TagName = "InteropTest.Damage.Fire" };
+        var Tags = new Lumina.SHierarchicalTagContainer(TagData);
+        Tags.AddTag(Fire);
+        Tags.Tags.Add(new SHierarchicalTag { TagName = "InteropTest.Cold" });
+        bool Tagged = Fire.Parent.TagName == "InteropTest.Damage" && Fire.MatchesTag(Fire.Parent) && !Fire.Parent.MatchesTag(Fire);
+        Tagged &= Tags.HasTag(Fire.Parent) && !Tags.HasTagExact(Fire.Parent) && Tags.HasTagExact(Fire);
+        Tagged &= Tags.Tags.Count == 2 && Tags.Tags[0].TagName == Fire.TagName;
+        Failures |= Tagged ? 0 : 1 << 4;
+        return Failures;
+    }
+
     // A class handle resolved from the C# type has to name the same class on the native side.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
@@ -670,7 +798,7 @@ internal static unsafe class InteropTestHooks
     {
         FrameMarshal.Reset();
 
-        FrameMarshal.TryBind(StructProperty, typeof(Lumina.SAnimGraphBoneMaskBone), "CacheProbe", out _);
+        FrameMarshal.TryBind(StructProperty, typeof(Lumina.SInteropOpaqueStruct), "CacheProbe", out _);
         FrameMarshal.TryBind(VectorProperty, typeof(Lumina.TVector<float>), "CacheProbe", out _);
 
         *OutBefore = FrameMarshal.CachedTypeCount;
@@ -694,7 +822,10 @@ internal static unsafe class InteropTestHooks
             (typeof(Lumina.TVector<float>), EElementKind.Vector),
             (typeof(Lumina.THashMap<int, float>), EElementKind.Map),
             (typeof(Lumina.FSoftObjectPath), EElementKind.SoftRef),
-            (typeof(Lumina.SAnimGraphBoneMaskBone), EElementKind.StructView),
+            (typeof(Lumina.SInteropOpaqueStruct), EElementKind.StructView),
+
+            // A name is two indices, so a struct holding one is still its own bytes.
+            (typeof(Lumina.SAnimGraphBoneMaskBone), EElementKind.Blittable),
             (typeof(Lumina.CWorld), EElementKind.ObjectWrapper),
             (typeof(Lumina.TStrongObjectPtr<Lumina.CWorld>), EElementKind.ObjectRef),
 
@@ -1504,6 +1635,17 @@ internal static unsafe class InteropTestHooks
                 Kept.Ref.Get().Transform.Location.Y += 1.0f;
                 return Kept.Ref.Read().Transform.Location.Y;
         }
+    }
+
+    // Reads a native script's own component references, writing through the bound one and answering how many are bound.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_NativeComponentReferences(IntPtr Script, uint* OutEntity)
+    {
+        var Target = new Lumina.CComponentRefScriptTest(Script);
+        *OutEntity = Target.Placement.Entity.Id;
+        Target.Placement.Get().Transform.Location.Y = 5.0f;
+        return (Target.Placement.IsValid ? 1 : 0) + (Target.Name.IsValid ? 1 : 0);
     }
 
     [ManagedExport]

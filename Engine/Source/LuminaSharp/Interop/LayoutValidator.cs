@@ -54,7 +54,7 @@ internal static unsafe partial class LayoutValidator
             }
 
             int ManagedSize = (int)SizeOf.MakeGenericMethod(Type).Invoke(null, null)!;
-            if (!TryFindNative(Attribute.NativeType, out int NativeBytes))
+            if (!Native.FindLayoutValue(Attribute.NativeType, out int NativeBytes))
             {
                 Failures.Append($"\n  - {Type.FullName}: native type '{Attribute.NativeType}' is not registered (LE_REGISTER_LAYOUT missing).");
             }
@@ -129,18 +129,10 @@ internal static unsafe partial class LayoutValidator
         return true;
     }
 
-    private static bool TryFindNative(string Key, out int Value)
-    {
-        int Found = 0;
-        bool bFound = Native.FindLayoutValue(Key, &Found) != 0;
-        Value = Found;
-        return bFound;
-    }
-
     // A mirror native registered field by field also has to hold the same fields at the same offsets.
     private static bool FieldsMatch(Type Type, string Key, StringBuilder Failures)
     {
-        if (!TryFindNative(Key + "#", out int NativeCount))
+        if (!Native.FindLayoutValue(Key + "#", out int NativeCount))
         {
             return true;
         }
@@ -154,7 +146,7 @@ internal static unsafe partial class LayoutValidator
         foreach (FieldInfo Field in Fields)
         {
             int ManagedOffset = (int)Marshal.OffsetOf(Type, Field.Name);
-            if (!TryFindNative($"{Key}.{Field.Name}", out int NativeOffset))
+            if (!Native.FindLayoutValue($"{Key}.{Field.Name}", out int NativeOffset))
             {
                 Failures.Append($"\n  - {Type.FullName}.{Field.Name}: native '{Key}' has no field of that name.");
                 bMatch = false;
@@ -178,7 +170,7 @@ internal static unsafe partial class LayoutValidator
             }
 
             int Managed = unchecked((int)Convert.ToInt64(Field.GetRawConstantValue()));
-            if (!TryFindNative(Constant.Key, out int NativeValue))
+            if (!Native.FindLayoutValue(Constant.Key, out int NativeValue))
             {
                 Failures.Append($"\n  - {Type.FullName}.{Field.Name}: native constant '{Constant.Key}' is not registered (LE_REGISTER_CONSTANT missing).");
             }

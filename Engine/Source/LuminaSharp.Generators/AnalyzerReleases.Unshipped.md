@@ -26,7 +26,7 @@ LUM0130 | LuminaSharp | Error    | [Function] name declared more than once; nati
 LUM0201 | LuminaSharp | Error    | Write through the indexer of a TVector whose element is marshalled.
 LUM0301 | LuminaSharp | Error    | Instance [NativeCall] on a type with no Handle that is not a mutable unmanaged struct.
 LUM0302 | LuminaSharp | Error    | [NativeCall] name declared more than once in a type; its binding is named after the method.
-LUM0303 | LuminaSharp | Error    | [NativeCall] parameter passed by ref, in or out.
+LUM0303 | LuminaSharp | Error    | [NativeCall] parameter passed by reference that is not plain data.
 LUM0304 | LuminaSharp | Error    | Two different methods share one [ManagedExport] name.
 LUM0305 | LuminaSharp | Error    | [ManagedExport] method is not static with a Stdcall [UnmanagedCallersOnly].
 LUM0306 | LuminaSharp | Error    | [NativeCall] in a non-partial or generic type chain, or on a generic method.

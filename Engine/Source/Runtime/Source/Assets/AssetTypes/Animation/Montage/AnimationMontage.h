@@ -192,22 +192,27 @@ namespace Lumina
         TVector<FName> NotifyTracks;
 
         // Longest slot track's end time.
+        FUNCTION()
         float GetDuration() const;
 
         int32 FindSlotIndex(const FName& SlotName) const;
 
+        FUNCTION()
         int32 FindSectionIndex(const FName& SectionName) const;
 
         // Section covering MontageTime; Constants::kIndexNone when the montage has no sections.
+        FUNCTION()
         int32 FindSectionAtTime(float MontageTime) const;
 
         // The next section's start, or the montage end.
+        FUNCTION()
         float GetSectionEndTime(int32 SectionIndex) const;
 
         // Fills OutSample for the named slot; false when the slot has no segment at that time.
         bool EvaluateSlot(const FName& SlotName, float MontageTime, float PrevMontageTime, FAnimMontageSlotSample& OutSample) const;
 
         // Every slot name this montage carries a track for.
+        FUNCTION()
         void GetSlotNames(TVector<FName>& OutNames) const;
 
         // Blend-out start for a section, honoring BlendOutTriggerTime.

@@ -529,9 +529,16 @@ namespace Lumina
         PROPERTY(Editable, ClampMin = 0.0f, ClampMax = 4.0f, Category = "Sequence")
         float LetterboxAspect = 0.0f;
 
+        FUNCTION()
         int32 GetFrameCount() const;
+
+        FUNCTION()
         float FrameToTime(int32 Frame) const;
+
+        FUNCTION()
         int32 TimeToFrame(float Time) const;
+
+        FUNCTION()
         float SnapToFrame(float Time) const;
 
         /** Runs every enabled track. The player and the editor's scrub both go through here, so what is

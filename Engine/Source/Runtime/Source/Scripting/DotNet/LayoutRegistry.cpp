@@ -44,7 +44,7 @@ namespace Lumina::DotNet
     }
 }
 
-LUMINA_DOTNET_EXPORT(int, FindLayoutValue)(const char* Key, int Len, int* OutValue)
+LUMINA_DOTNET_EXPORT(uint8, FindLayoutValue)(const char* Key, int Len, int* OutValue)
 {
     return Lumina::DotNet::FindLayoutValue(Key, Len, *OutValue) ? 1 : 0;
 }

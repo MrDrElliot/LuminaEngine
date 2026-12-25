@@ -186,20 +186,24 @@ namespace Lumina
         OutFaces = PolyOps::SelectByNormal(Model->Mesh, Direction, MaxAngleDegrees).Faces;
     }
 
-    bool Modeling::ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual, TVector<int32>& OutFaces)
+    TVector<int32> Modeling::ExtrudeFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Distance, bool bIndividual)
     {
-        return Edit(World, Entity, [&](SPolyMesh& Mesh)
+        TVector<int32> Moved;
+        Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
-            OutFaces = PolyOps::ExtrudeFaces(Mesh, FacesOrAll(Mesh, Faces), Distance, bIndividual).Faces;
+            Moved = PolyOps::ExtrudeFaces(Mesh, FacesOrAll(Mesh, Faces), Distance, bIndividual).Faces;
         });
+        return Moved;
     }
 
-    bool Modeling::InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth, bool bIndividual, TVector<int32>& OutFaces)
+    TVector<int32> Modeling::InsetFaces(CWorld* World, ECS::FEntity Entity, const TVector<int32>& Faces, float Thickness, float Depth, bool bIndividual)
     {
-        return Edit(World, Entity, [&](SPolyMesh& Mesh)
+        TVector<int32> Moved;
+        Edit(World, Entity, [&](SPolyMesh& Mesh)
         {
-            OutFaces = PolyOps::InsetFaces(Mesh, FacesOrAll(Mesh, Faces), Thickness, Depth, bIndividual).Faces;
+            Moved = PolyOps::InsetFaces(Mesh, FacesOrAll(Mesh, Faces), Thickness, Depth, bIndividual).Faces;
         });
+        return Moved;
     }
 
     bool Modeling::BevelEdges(CWorld* World, ECS::FEntity Entity, const TVector<int32>& EdgeVertices, float Width, int32 Segments, float Profile)

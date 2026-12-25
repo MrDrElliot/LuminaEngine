@@ -1,6 +1,7 @@
 ﻿#include "CSharpBindingGenerator.h"
 
 #include <algorithm>
+#include <cctype>
 #include <memory>
 #include <set>
 #include <unordered_map>
@@ -8,6 +9,7 @@
 
 #include "GeneratedFiles.h"
 #include "Reflector/Public/CodeWriter.h"
+#include "Reflector/Diagnostics/LRTDiagnostics.h"
 #include "Reflector/ReflectionSpecifiers.h"
 #include "Reflector/Utils/FileIO.h"
 #include "Reflector/CodeGeneration/ReflectionNames.h"
@@ -131,6 +133,7 @@ namespace Lumina::Reflection
                 { "Int32",  "int",    4, 4 }, { "UInt32", "uint",   4, 4 }, { "Float",  "float", 4, 4 },
                 { "Int64",  "long",   8, 8 }, { "UInt64", "ulong",  8, 8 }, { "Double", "double",8, 8 },
                 { "Entity", "global::LuminaSharp.FEntity", 4, 4 },
+                { "FName",  "global::Lumina.FName", 8, 4 },
             };
             for (const FEntry& E : Table)
             {
@@ -233,7 +236,12 @@ namespace Lumina::Reflection
                 return false; // hidden non-PROPERTY state, so the reflected layout is incomplete and cannot blit by value
             }
             // An empty reflected struct computes a zero-size mirror, which can never match a C++ sizeof.
-            return ComputeBlittableLayout(Struct, Db, OutSize, OutAlign, 0) && OutSize > 0;
+            if (!ComputeBlittableLayout(Struct, Db, OutSize, OutAlign, 0) || OutSize == 0)
+            {
+                return false;
+            }
+            // An over-aligned field such as a transform pads the native struct where the C# one packs.
+            return Struct.NativeSize() <= 0 || Struct.NativeSize() == OutSize;
         }
 
         std::string StripQualifiers(const std::string& T);
@@ -472,6 +480,27 @@ namespace Lumina::Reflection
             return false;
         }
 
+        std::string FirstTemplateArgument(const std::string& Raw);
+
+        // An element or parameter names its type as the source spelled it, so the owner's namespace and then the engine's are tried.
+        FTypeView FindSpelledType(const FReflectionModel& Db, const std::string& Name, const std::string& Ns)
+        {
+            FTypeView Found = Db.FindType(Name);
+            if (!Found && !Ns.empty())
+            {
+                Found = Db.FindType(Ns + "::" + Name);
+            }
+            return Found ? Found : Db.FindType("Lumina::" + Name);
+        }
+
+        // Untyped when the slot names no base struct a handle can view, which still reads and writes by runtime name.
+        std::string InstancedStructCSharp(const FReflectionModel& Db, const FTypeView& Base)
+        {
+            return Base && Base.Kind() == ETypeKind::Struct && IsOpaqueWrapperType(Db, Base.QualifiedName())
+                ? "global::Lumina.TInstancedStruct<" + GlobalCSharp(Base.QualifiedName()) + ">"
+                : "global::Lumina.FInstancedStruct";
+        }
+
         // Unknown element spellings return false, so the whole array is skipped rather than bound wrong.
         bool ClassifyElement(const std::string& RawElem, const std::string& Ns, const FReflectionModel& Db, FBinding& B)
         {
@@ -494,44 +523,40 @@ namespace Lumina::Reflection
             if (Bare == "bool") { B.Kind = EBind::Bool; B.CSharp = "bool"; return true; }
             if (Bare == "FString") { B.Kind = EBind::Str; B.CSharp = "string"; return true; }
             if (Bare == "FName") { BindName(B); return true; }
+            if (IsEntitySpelling(RawElem)) { B.Kind = EBind::Number; B.CSharp = "global::LuminaSharp.FEntity"; B.Cpp = "uint32"; return true; }
+
+            const std::string Argument = FirstTemplateArgument(Bare);
+            const FTypeView Target = Argument.empty() ? FTypeView{} : FindSpelledType(Db, Argument, Ns);
+            const bool bTyped = Target && !IsExcludedFromCSharp(Target);
+            const std::string Template = Bare.substr(0, Bare.find('<'));
 
             // Every element here is one FSoftObjectPath natively, whatever the declared spelling.
-            if (Bare == "FSoftObjectPath" || Bare.find("TSoftObjectPtr<") == 0)
+            if (Template == "FSoftObjectPath" || Template == "TSoftObjectPtr")
             {
-                std::string Target;
-                if (Bare.find("TSoftObjectPtr<") == 0)
-                {
-                    const size_t Open = Bare.find('<');
-                    const size_t Close = Bare.rfind('>');
-                    if (Open != std::string::npos && Close != std::string::npos && Close > Open + 1)
-                    {
-                        Target = Bare.substr(Open + 1, Close - Open - 1);
-                    }
-                }
-                // Unqualified in the element spelling, so the owner namespace is tried the way types are above.
-                if (!Target.empty() && !IsExposed(Db, Target) && Target.find("::") == std::string::npos && !Ns.empty())
-                {
-                    Target = Ns + "::" + Target;
-                }
-
                 B.Kind = EBind::SoftObject;
-                B.CSharp = (!Target.empty() && IsExposed(Db, Target))
-                    ? "global::Lumina.TSoftObjectPtr<" + GlobalCSharp(Target) + ">"
-                    : "global::Lumina.FSoftObjectPath";
+                B.CSharp = bTyped ? "global::Lumina.TSoftObjectPtr<" + GlobalCSharp(Target.QualifiedName()) + ">" : "global::Lumina.FSoftObjectPath";
+                return true;
+            }
+            if (Template == "TStrongObjectPtr" && !Argument.empty())
+            {
+                B.Kind = EBind::Object;
+                B.bCObject = true;
+                B.CSharp = (bTyped ? GlobalCSharp(Target.QualifiedName()) : std::string("global::LuminaSharp.NativeObject")) + "?";
+                return true;
+            }
+            if (Template == "FInstancedStruct" || Template == "TInstancedStruct")
+            {
+                B.Kind = EBind::InstancedStruct;
+                B.CSharp = InstancedStructCSharp(Db, Target);
                 return true;
             }
 
-            std::string Q = RawElem;
-            FTypeView T = Db.FindType(Q);
-            if (!T && Q.find("::") == std::string::npos && !Ns.empty())
-            {
-                Q = Ns + "::" + RawElem;
-                T = Db.FindType(Q);
-            }
+            const FTypeView T = FindSpelledType(Db, RawElem, Ns);
             if (!T)
             {
                 return false;
             }
+            const std::string Q = T.QualifiedName();
             if (T.Kind() == ETypeKind::Enum)
             {
                 if (IsExcludedFromCSharp(T))
@@ -563,7 +588,7 @@ namespace Lumina::Reflection
                     return true;
                 }
             }
-            return false; // classes (object elements) and anything else are skipped
+            return false;
         }
 
         // Returns false for kinds with no binding, such as custom accessors, soft objects and optionals.
@@ -603,12 +628,7 @@ namespace Lumina::Reflection
                 {
                     const std::string& ArgType = Db.String(ArgTypeId);
                     auto Arg = std::make_unique<FBinding>();
-                    // An entity is a plain id in both languages, so it reads straight out of the argument pack.
-                    if (ArgType == "ECS::FEntity" || ArgType == "Lumina::ECS::FEntity")
-                    {
-                        Arg->CSharp = "global::LuminaSharp.FEntity";
-                    }
-                    else if (!ClassifyElement(ArgType, OwnerNs, Db, *Arg))
+                    if (!ClassifyElement(ArgType, OwnerNs, Db, *Arg))
                     {
                         return false;
                     }
@@ -761,15 +781,19 @@ namespace Lumina::Reflection
                     : "global::Lumina.TSubStructOf<global::LuminaSharp.NativeStruct>";
                 return true;
             }
+            // Laid out as the C# TComponentRef is, and bound natively before OnAttach, so C# reads it where it lives.
+            if (Kind == "ComponentRef" && IsOpaqueWrapperType(Db, Prop.TypeName()) && IsComponentType(Db, Prop.TypeName()))
+            {
+                B.Kind = EBind::Number;
+                B.CSharp = "global::LuminaSharp.TComponentRef<" + GlobalCSharp(Prop.TypeName()) + ">";
+                B.bReadOnly = true;
+                return true;
+            }
             if (Kind == "InstancedStruct")
             {
-                // Untyped when the slot names no base struct, which still reads and writes by runtime name.
-                const bool bTyped = !Prop.TypeName().empty() && IsExposed(Db, Prop.TypeName());
                 B.Kind = EBind::InstancedStruct;
                 B.TargetCpp = Prop.TypeName();
-                B.CSharp = bTyped
-                    ? "global::Lumina.TInstancedStruct<" + GlobalCSharp(Prop.TypeName()) + ">"
-                    : "global::Lumina.FInstancedStruct";
+                B.CSharp = InstancedStructCSharp(Db, Db.FindType(Prop.TypeName()));
                 return true;
             }
             if (Kind == "SoftObject")
@@ -812,66 +836,40 @@ namespace Lumina::Reflection
             Writer.EndBlock();
         }
 
-        // A blittable element reads in place at the offset, everything else falls back to per-index thunks.
+        // The element a list view is spelled with, which for a string is the handle rather than a decoded copy.
+        std::string ListElementCSharp(const FBinding& Elem)
+        {
+            return Elem.Kind == EBind::Str ? std::string("global::Lumina.FString") : Elem.CSharp;
+        }
+
+        // A read-only plain element is a span over the native storage, and every other list goes through the ops table.
         void EmitCSharpArray(FCodeWriter& Writer, const FPropertyView& Prop, const FBinding& B,
             const std::string& Friendly, const std::string& Module, const std::string& TypeName, const std::string& WriteHook)
         {
             const std::string& Member = Prop.Name();
             const std::string PropName = SafeIdentifier(Member);
-            const std::string Hook = IsReadOnlyProp(Prop) ? std::string() : WriteHook;
+            const std::string OffName = "__off_" + Member;
+            const std::string Element = ListElementCSharp(*B.Elem);
+            const bool bReadOnly = IsReadOnlyProp(Prop);
 
-            if (IsBlittableElementKind(B.Elem->Kind))
+            EmitOffsetField(Writer, OffName, Prop, TypeName);
+            if (bReadOnly && IsBlittableElementKind(B.Elem->Kind))
             {
-                const std::string OffName = "__off_" + Member;
-                if (IsReadOnlyProp(Prop))
-                {
-                    // Read-only, so a zero-copy ReadOnlySpan<T> over the native storage.
-                    Writer.Linef("public global::System.ReadOnlySpan<%s> %s =>", B.Elem->CSharp.c_str(), PropName.c_str());
-                    Writer.Linef("    global::LuminaSharp.NativeMarshal.ReadVector<%s>(Self, %s);", B.Elem->CSharp.c_str(), OffName.c_str());
-                }
-                else
-                {
-                    // Reads decode the vector header in place, while Add and Remove call the ops function pointers.
-                    const std::string OpsFn = "__vecopsfn_" + Member;
-                    const std::string OpsField = "__ops_" + Member;
-                    const std::string OpsThunk = "LuminaSharp_VecOps_" + Friendly + "_" + Member;
-                    EmitContainerView(Writer,
-                        "public global::Lumina.TVector<" + B.Elem->CSharp + "> " + PropName,
-                        "new global::Lumina.TVector<" + B.Elem->CSharp + ">(global::LuminaSharp.NativeBindings.FieldAt(Self, " + OffName + "), " + OpsField + ")",
-                        Hook);
-                    Writer.Linef("private static readonly delegate* unmanaged[Cdecl]<nint> %s =", OpsFn.c_str());
-                    Writer.Linef("    (delegate* unmanaged[Cdecl]<nint>)global::LuminaSharp.NativeBindings.Resolve(\"%s\", \"%s\");",
-                        Module.c_str(), OpsThunk.c_str());
-                    Writer.Linef("private static readonly nint %s = %s();", OpsField.c_str(), OpsFn.c_str());
-                }
-                EmitOffsetField(Writer, OffName, Prop, TypeName);
+                Writer.Linef("public global::System.ReadOnlySpan<%s> %s =>", Element.c_str(), PropName.c_str());
+                Writer.Linef("    global::LuminaSharp.NativeMarshal.ReadVector<%s>(Self, %s);", Element.c_str(), OffName.c_str());
                 return;
             }
 
-            // TVector carries every element kind, and only ElementMarshal differs between them.
-            if (B.Elem->Kind == EBind::StructOpaque || B.Elem->Kind == EBind::Str || B.Elem->Kind == EBind::SoftObject)
-            {
-                const std::string Element = B.Elem->Kind == EBind::Str
-                    ? std::string("global::Lumina.FString")
-                    : B.Elem->CSharp;
-                const std::string View = "global::Lumina.TVector<" + Element + ">";
-
-                const std::string OffName2 = "__off_" + Member;
-                const std::string OpsFn2 = "__vecopsfn_" + Member;
-                const std::string OpsField2 = "__ops_" + Member;
-                const std::string OpsThunk2 = "LuminaSharp_VecOps_" + Friendly + "_" + Member;
-
-                EmitContainerView(Writer, "public " + View + " " + PropName,
-                    "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(Self, " + OffName2 + "), " + OpsField2 + ")",
-                    Hook);
-                EmitOffsetField(Writer, OffName2, Prop, TypeName);
-                Writer.Linef("private static readonly delegate* unmanaged[Cdecl]<nint> %s =", OpsFn2.c_str());
-                Writer.Linef("    (delegate* unmanaged[Cdecl]<nint>)global::LuminaSharp.NativeBindings.Resolve(\"%s\", \"%s\");",
-                    Module.c_str(), OpsThunk2.c_str());
-                Writer.Linef("private static readonly nint %s = %s();", OpsField2.c_str(), OpsFn2.c_str());
-                return;
-            }
-
+            const std::string OpsFn = "__vecopsfn_" + Member;
+            const std::string OpsField = "__ops_" + Member;
+            const std::string View = std::string("global::Lumina.") + (bReadOnly ? "TReadOnlyVector<" : "TVector<") + Element + ">";
+            EmitContainerView(Writer, "public " + View + " " + PropName,
+                "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(Self, " + OffName + "), " + OpsField + ")",
+                bReadOnly ? std::string() : WriteHook);
+            Writer.Linef("private static readonly delegate* unmanaged[Cdecl]<nint> %s =", OpsFn.c_str());
+            Writer.Linef("    (delegate* unmanaged[Cdecl]<nint>)global::LuminaSharp.NativeBindings.Resolve(\"%s\", \"LuminaSharp_VecOps_%s_%s\");",
+                Module.c_str(), Friendly.c_str(), Member.c_str());
+            Writer.Linef("private static readonly nint %s = %s();", OpsField.c_str(), OpsFn.c_str());
         }
 
         // The container type comes from decltype, since an unqualified TVector<T> would not resolve here.
@@ -1189,18 +1187,9 @@ namespace Lumina::Reflection
         void EmitNativeThunk(FCodeWriter& Writer, const FPropertyView& Prop, const FBinding& B,
             const std::string& Friendly, const char* Qualified, const char* Api)
         {
-            if (B.Kind != EBind::Array)
+            // A read-only blittable array needs no export, since C# reads the header directly as a ReadOnlySpan.
+            if (B.Kind == EBind::Array && !(IsBlittableElementKind(B.Elem->Kind) && IsReadOnlyProp(Prop)))
             {
-                return;
-            }
-            if (!IsBlittableElementKind(B.Elem->Kind))
-            {
-                // EmitCSharpArray views these kinds as a TVector, whose static initializer calls the ops export.
-                EmitVectorOpsExport(Writer, Prop, Friendly, Qualified, Api);
-            }
-            else if (!IsReadOnlyProp(Prop))
-            {
-                // A read-only blittable array needs no export, since C# reads the header directly as a ReadOnlySpan.
                 EmitVectorOpsExport(Writer, Prop, Friendly, Qualified, Api);
             }
         }
@@ -1267,13 +1256,15 @@ namespace Lumina::Reflection
             bool          bReadOnlySpan = false;
             // A const TVector<T>& arg, rebuilt from the span on the native side rather than passed as a pair.
             bool          bVectorArg = false;
-            // A mutable TVector<T>& the callee fills, surfaced as the C# return over the two-pass buffer ABI.
+            // A mutable TVector<T>& the callee fills or a TVector<T> it returns, surfaced as the C# return over the two-pass buffer ABI.
             bool          bVectorOut = false;
             std::string VectorElemCpp;
             // Set only for an object element, where the caller buffer is a raw pointer array.
             std::string VectorElemBufferCpp;
             // TStrongObjectPtr<T> by value, which marshals as the handle but has to be re-wrapped at the call.
             bool          bObjectPtrValue = false;
+            // The C# "out " or "ref " of a mutable reference to plain data, empty for every other argument.
+            std::string RefKeyword;
             // The C++ parameter's own name, so the C# signature reads like the declaration it came from.
             std::string Name;
             // The C++ default rewritten as a C# constant, empty when the expression has no C# equivalent.
@@ -1283,6 +1274,24 @@ namespace Lumina::Reflection
         std::string ArgName(const FArg& Arg, size_t Index)
         {
             return Arg.Name.empty() ? ArgIndexName('a', Index) : SafeIdentifier(Arg.Name);
+        }
+
+        std::string ParameterCSharp(const FArg& Arg, const std::string& Name)
+        {
+            return Arg.RefKeyword + Arg.CSharp + " " + Name;
+        }
+
+        // The native spelling of a plain value, which is what a by-reference argument points at.
+        std::string PlainValueCpp(const FArg& Arg)
+        {
+            switch (Arg.Kind)
+            {
+            case EBind::Number:      return Arg.bEntity ? "Lumina::ECS::FEntity" : Arg.Cpp;
+            case EBind::Bool:        return "bool";
+            case EBind::Enum:
+            case EBind::StructValue: return Arg.TargetCpp;
+            default:                 return std::string();
+            }
         }
 
         bool IsNumericLiteral(const std::string& Text)
@@ -1297,6 +1306,7 @@ namespace Lumina::Reflection
             {
                 const char C = Text[Index];
                 if (C >= '0' && C <= '9') { bDigit = true; continue; }
+                if (C == '-' && bDigit && (Text[Index - 1] == 'e' || Text[Index - 1] == 'E')) { continue; }
                 if (C == '.' || C == 'f' || C == 'F' || C == 'x' || C == 'X'
                     || C == 'u' || C == 'U' || C == 'l' || C == 'L'
                     || (C >= 'a' && C <= 'e') || (C >= 'A' && C <= 'E')) { continue; }
@@ -1450,6 +1460,12 @@ namespace Lumina::Reflection
                 OutCpp = Elem;
                 return true;
             }
+            if (Elem == "FName" || Elem == "Lumina::FName")
+            {
+                OutCSharp = "global::Lumina.FName";
+                OutCpp = "Lumina::FName";
+                return true;
+            }
             // A reflected container of objects holds TStrongObjectPtr, since LRT1001 refuses a raw pointer there.
             if (Elem.rfind("TStrongObjectPtr<", 0) == 0 || Elem.rfind("Lumina::TStrongObjectPtr<", 0) == 0)
             {
@@ -1466,20 +1482,19 @@ namespace Lumina::Reflection
                 return true;
             }
 
-            FTypeView S = Db.FindType(Elem);
+            const FTypeView S = FindSpelledType(Db, Elem, {});
             if (!S)
             {
-                const std::string Qualified = "Lumina::" + Elem;
-                S = Db.FindType(Qualified);
-                if (!S)
-                {
-                    return false;
-                }
+                return false;
             }
 
+            // The C# enum is declared over the native width, so a buffer of them matches byte for byte.
             int Size = 0;
             int Align = 0;
-            if (!S.HasMetadata("CSharpValueMirror") && !IsBlittableValueStruct(S, Db, Size, Align))
+            const bool bPlain = S.Kind() == ETypeKind::Enum
+                ? !IsExcludedFromCSharp(S)
+                : S.Kind() == ETypeKind::Struct && (S.HasMetadata("CSharpValueMirror") || IsBlittableValueStruct(S, Db, Size, Align));
+            if (!bPlain)
             {
                 return false;
             }
@@ -1525,10 +1540,10 @@ namespace Lumina::Reflection
                 }
                 return false; // any other pointer in/out -> ambiguous marshaling
             }
-            // Checked ahead of the refusal below, which is about a by-value arg, not an out container.
-            if (bIsArg && F.TypeFlags() == EPropertyTypeFlags::Vector && F.TypeName() == "Lumina::TVector"
-                && F.RawTypeName().find('&') != std::string::npos
-                && F.RawTypeName().find("const") == std::string::npos)
+            // Checked ahead of the refusal below, which is about a by-value arg, not an out container or a returned one.
+            const bool bReference = F.RawTypeName().find('&') != std::string::npos;
+            const bool bConst = F.RawTypeName().rfind("const", 0) == 0;
+            if (F.TypeFlags() == EPropertyTypeFlags::Vector && F.TypeName() == "Lumina::TVector" && (!bIsArg || (bReference && !bConst)))
             {
                 const std::string Elem = FirstTemplateArgument(F.RawTypeName());
                 std::string ElemCS;
@@ -1544,12 +1559,6 @@ namespace Lumina::Reflection
                 B.VectorElemBufferCpp = ElemBufferCpp;
                 B.CSharp = ElemCS;
                 return true;
-            }
-
-            if (bIsArg && F.RawTypeName().find('&') != std::string::npos
-                && F.RawTypeName().find("const") == std::string::npos)
-            {
-                return false; // mutable-reference arg can't take a by-value
             }
 
             const std::string Bare = StripQualifiers(F.RawTypeName());
@@ -1669,20 +1678,20 @@ namespace Lumina::Reflection
                 case EPropertyTypeFlags::Vector:
                 {
                     // Read-only by-reference only, so the span never outlives the call and nothing is written back.
-                    const std::string Elem = FirstTemplateArgument(F.RawTypeName());
                     std::string ElemCS;
+                    std::string ElemCpp;
+                    std::string ElemBufferCpp;
                     // TInlineVector shares the flag but not the constructor the thunk rebuilds through.
-                    if (F.TypeName() != "Lumina::TVector"
-                        || !bIsArg || F.RawTypeName().find('&') == std::string::npos
-                        || F.RawTypeName().find("const") == std::string::npos
-                        || !NumericCSharp(Elem, ElemCS))
+                    if (F.TypeName() != "Lumina::TVector" || !bIsArg || !bReference
+                        || !VectorElementCSharp(Db, FirstTemplateArgument(F.RawTypeName()), ElemCS, ElemCpp, ElemBufferCpp)
+                        || !ElemBufferCpp.empty())
                     {
                         return false;
                     }
                     B.Kind = EBind::Span;
                     B.bReadOnlySpan = true;
                     B.bVectorArg = true;
-                    B.SpanElemCpp = Elem;
+                    B.SpanElemCpp = ElemCpp;
                     B.CSharp = "global::System.ReadOnlySpan<" + ElemCS + ">";
                     return true;
                 }
@@ -1711,7 +1720,31 @@ namespace Lumina::Reflection
             bool                bVoid = true;
             FArg                Ret;
             std::vector<FArg> Args;
+            // Why C# gets no binding, empty when the declaration asked for none or was already reported.
+            std::string         Refusal;
+
+            // The container that comes back as the C# array, null when nothing does.
+            const FArg* VectorOut() const
+            {
+                if (Ret.bVectorOut)
+                {
+                    return &Ret;
+                }
+                const auto Found = std::find_if(Args.begin(), Args.end(), [](const FArg& Arg) { return Arg.bVectorOut; });
+                return Found != Args.end() ? &*Found : nullptr;
+            }
         };
+
+        bool IsMutableReference(const FArgumentView& Field)
+        {
+            const std::string Raw = Field.RawTypeName();
+            return Raw.find('&') != std::string::npos && Raw.find('*') == std::string::npos && Raw.rfind("const", 0) != 0;
+        }
+
+        std::string UnsupportedType(const FArgumentView& Field)
+        {
+            return "C# has no form for its type '" + Field.RawTypeName() + "'";
+        }
 
         // A T* immediately followed by an int32 count is one C# Span over the same pair, caller owned.
         bool TryClassifySpanPair(const TViewRange<FArgumentView>& Arguments, size_t Index,
@@ -1751,7 +1784,7 @@ namespace Lumina::Reflection
         // Binds when no arg was dropped (LRT1005) and every arg and the return is a kind C# can carry.
         bool ClassifySignature(const FFunctionView& Fn, const FReflectionModel& Db, FFnBinding& Out)
         {
-            if (Fn.HasOmittedArgs())
+            if (Fn.HasOmittedArgs() || FunctionHasMetadata(Fn, "ScriptHidden"))
             {
                 return false;
             }
@@ -1759,6 +1792,7 @@ namespace Lumina::Reflection
             {
                 if (!ClassifyField(Fn.Return(), Db, false, Out.Ret))
                 {
+                    Out.Refusal = "its return value cannot cross, " + UnsupportedType(Fn.Return());
                     return false;
                 }
                 Out.bVoid = false;
@@ -1776,13 +1810,31 @@ namespace Lumina::Reflection
                 const FArgumentView Arg = Fn.Arguments()[i];
                 if (!ClassifyField(Arg, Db, true, A))
                 {
+                    Out.Refusal = "its parameter '" + Arg.Name() + "' cannot cross, " + UnsupportedType(Arg);
                     return false;
                 }
                 A.Name = Arg.Name();
+                if (!A.bVectorOut && IsMutableReference(Arg))
+                {
+                    if (PlainValueCpp(A).empty())
+                    {
+                        Out.Refusal = "its parameter '" + Arg.Name() + "' cannot cross, C# passes only plain data by reference and it is a '" + Arg.RawTypeName() + "'";
+                        return false;
+                    }
+                    A.RefKeyword = A.Name.rfind("Out", 0) == 0 || A.Name.rfind("bOut", 0) == 0 ? "out " : "ref ";
+                }
                 A.DefaultCSharp = DefaultToCSharp(A, Arg.DefaultValue());
                 Out.Args.push_back(A);
             }
             ResolveDefaults(Out.Args);
+
+            // The thunk returns the container's element count, leaving room for one and no other return.
+            const auto OutContainers = std::count_if(Out.Args.begin(), Out.Args.end(), [](const FArg& Arg) { return Arg.bVectorOut; });
+            if (OutContainers > 1 || (OutContainers == 1 && !Out.bVoid))
+            {
+                Out.Refusal = "a C# method returns one value and it fills a container as well as returning or filling another";
+                return false;
+            }
             return true;
         }
 
@@ -1797,42 +1849,31 @@ namespace Lumina::Reflection
                     ++NameCount;
                 }
             }
-            if (NameCount != 1 || !ClassifySignature(Fn, Db, Out))
+            const bool bCarried = ClassifySignature(Fn, Db, Out);
+            if (NameCount != 1 && !FunctionHasMetadata(Fn, "ScriptHidden"))
             {
-                return false;
+                Out.Refusal = "it is declared more than once and a binding is named after its function";
             }
-
-            // The thunk returns the out container's element count, leaving room for one and no real return.
-            int OutContainers = 0;
-            for (const FArg& A : Out.Args)
-            {
-                OutContainers += A.bVectorOut ? 1 : 0;
-            }
-            if (OutContainers > 1 || (OutContainers == 1 && !Out.bVoid))
-            {
-                return false;
-            }
-            return true;
+            return NameCount == 1 && bCarried;
         }
         
         // An out container leaves the signature and comes back as the return, an array of its elements.
         std::string CSharpSignature(const FFnBinding& FB, std::string& OutParams, std::string& OutCallArgs)
         {
-            std::string VectorOutCS;
             for (size_t i = 0; i < FB.Args.size(); ++i)
             {
                 if (FB.Args[i].bVectorOut)
                 {
-                    VectorOutCS = FB.Args[i].CSharp;
                     continue;
                 }
                 const std::string Name = ArgName(FB.Args[i], i);
                 if (!OutParams.empty()) { OutParams += ", "; OutCallArgs += ", "; }
-                OutParams += FB.Args[i].CSharp + " " + Name;
-                OutCallArgs += Name;
+                OutParams += ParameterCSharp(FB.Args[i], Name);
+                OutCallArgs += FB.Args[i].RefKeyword + Name;
                 if (!FB.Args[i].DefaultCSharp.empty()) { OutParams += " = " + FB.Args[i].DefaultCSharp; }
             }
-            return !VectorOutCS.empty() ? (VectorOutCS + "[]") : FB.bVoid ? std::string("void") : FB.Ret.CSharp;
+            const FArg* VectorOut = FB.VectorOut();
+            return VectorOut != nullptr ? (VectorOut->CSharp + "[]") : FB.bVoid ? std::string("void") : FB.Ret.CSharp;
         }
 
         // Which getters a type's C# binding turns into properties, and which setters those properties take over.
@@ -1912,7 +1953,7 @@ namespace Lumina::Reflection
                 {
                     FFnBinding Set;
                     if (Setter.Name() == SetterName && !Setter.IsStatic() && ClassifyFunction(Setter, Type, Db, Set) && Set.bVoid
-                        && Set.Args.size() == 1 && StripNullable(Set.Args[0].CSharp) == StripNullable(Get.Ret.CSharp))
+                        && Set.Args.size() == 1 && Set.Args[0].RefKeyword.empty() && StripNullable(Set.Args[0].CSharp) == StripNullable(Get.Ret.CSharp))
                     {
                         Plan.PairedSetters.insert(SetterName);
                     }
@@ -1977,14 +2018,14 @@ namespace Lumina::Reflection
                 CallbackCount += bCallback ? 1 : 0;
                 if (!Params.empty()) { Params += ", "; CallArgs += ", "; }
                 if (!AwaitArgs.empty()) { AwaitArgs += ", "; }
-                Params += (bCallback ? Delegate : A.CSharp) + " " + Name;
-                CallArgs += bCallback ? ("global::LuminaSharp.ScriptCallback.Of(" + Name + ")") : Name;
-                AwaitArgs += bCallback ? "__Done" : Name;
+                Params += bCallback ? Delegate + " " + Name : ParameterCSharp(A, Name);
+                CallArgs += bCallback ? ("global::LuminaSharp.ScriptCallback.Of(" + Name + ")") : A.RefKeyword + Name;
+                AwaitArgs += bCallback ? "__Done" : A.RefKeyword + Name;
                 if (!A.DefaultCSharp.empty()) { Params += " = " + A.DefaultCSharp; }
                 if (!bCallback)
                 {
                     if (!AwaitParams.empty()) { AwaitParams += ", "; }
-                    AwaitParams += A.CSharp + " " + Name + (A.DefaultCSharp.empty() ? "" : " = " + A.DefaultCSharp);
+                    AwaitParams += ParameterCSharp(A, Name) + (A.DefaultCSharp.empty() ? "" : " = " + A.DefaultCSharp);
                 }
             }
             if (CallbackCount == 0)
@@ -2020,11 +2061,9 @@ namespace Lumina::Reflection
 
             EmitDocSummary(Writer, Fn.Metadata());
             // A TStrongObjectPtr return crosses holding its reference, which the wrapper has to take over.
-            bool bHandsOverReturn = !FB.bVoid && FB.Ret.Kind == EBind::Object && FB.Ret.bObjectPtrValue;
-            for (const FArg& Arg : FB.Args)
-            {
-                bHandsOverReturn |= Arg.bVectorOut && !Arg.VectorElemBufferCpp.empty();
-            }
+            const FArg* VectorOut = FB.VectorOut();
+            const bool bHandsOverReturn = VectorOut != nullptr ? !VectorOut->VectorElemBufferCpp.empty()
+                : (!FB.bVoid && FB.Ret.Kind == EBind::Object && FB.Ret.bObjectPtrValue);
             Writer.Linef("[global::LuminaSharp.NativeCall(Module = \"%s\", EntryPoint = \"%s\"%s%s)]", Module.c_str(), CallThunk.c_str(),
                 bSuppressGCTransition ? ", SuppressGCTransition = true" : "", bHandsOverReturn ? ", HandsOverReturn = true" : "");
             // A getter that takes nothing reads as a property, so World.Physics stands for World.GetPhysics().
@@ -2075,8 +2114,6 @@ namespace Lumina::Reflection
 
             std::string Params;
             std::string CallArgs;
-            std::string VectorOutElem;
-            std::string VectorOutBuffer;
             for (size_t i = 0; i < FB.Args.size(); ++i)
             {
                 const FArg& A = FB.Args[i];
@@ -2089,8 +2126,6 @@ namespace Lumina::Reflection
                 // The callee fills a local the thunk owns, then copies it into the caller's buffer.
                 if (A.bVectorOut)
                 {
-                    VectorOutElem = A.VectorElemCpp;
-                    VectorOutBuffer = A.VectorElemBufferCpp;
                     CallArgs += "__vec";
                     continue;
                 }
@@ -2100,7 +2135,11 @@ namespace Lumina::Reflection
                     Params += ", ";
                 }
 
-                if (A.bEntity)
+                if (!A.RefKeyword.empty())
+                {
+                    Params += PlainValueCpp(A) + "* " + An; CallArgs += "*" + An;
+                }
+                else if (A.bEntity)
                 {
                     Params += "uint32 " + An; CallArgs += "static_cast<Lumina::ECS::FEntity>(" + An + ")";
                 }
@@ -2185,13 +2224,13 @@ namespace Lumina::Reflection
                 }
             }
 
-            if (!VectorOutElem.empty())
+            if (const FArg* VectorOut = FB.VectorOut())
             {
-                const bool bObjectElem = !VectorOutBuffer.empty();
+                const bool bObjectElem = !VectorOut->VectorElemBufferCpp.empty();
                 RetCpp = "int";
-                const std::string BufferElem = bObjectElem ? VectorOutBuffer : VectorOutElem;
+                const std::string BufferElem = bObjectElem ? VectorOut->VectorElemBufferCpp : VectorOut->VectorElemCpp;
                 // Each object crosses holding its reference, in the caller's buffer when they all fit and in the stash otherwise.
-                Body = "Lumina::TVector<" + VectorOutElem + "> __vec; " + CallExpr + "; "
+                Body = "Lumina::TVector<" + VectorOut->VectorElemCpp + "> __vec" + (VectorOut == &FB.Ret ? " = " : "; ") + CallExpr + "; "
                      + "const int __n = __vec.Num(); "
                      + (bObjectElem
                          ? "if (Buffer && __n <= Capacity) { for (int __i = 0; __i < __n; ++__i) { Buffer[__i] = __vec[__i].Detach(); } } "
@@ -2203,7 +2242,7 @@ namespace Lumina::Reflection
                            "if (Buffer && __n > Capacity) { Lumina::Scripting::StashCallOverflow(Buffer, __vec.GetData(), (size_t)__n * sizeof(" + BufferElem + ")); } ")
                      + "return __n;";
                 Params += (Params.empty() ? std::string() : std::string(", "))
-                     + (bObjectElem ? VectorOutBuffer : VectorOutElem) + "* Buffer, int Capacity";
+                     + BufferElem + "* Buffer, int Capacity";
             }
             else if (bStringReturn)
             {
@@ -2282,6 +2321,7 @@ namespace Lumina::Reflection
         // Strings are still deferred, since their return needs the two-pass protocol the dispatcher lacks.
         bool ScriptEventArgSupported(const FArg& A)
         {
+            if (!A.RefKeyword.empty()) { return false; }
             if (A.bEntity) { return true; }
             switch (A.Kind)
             {
@@ -2827,6 +2867,12 @@ namespace Lumina::Reflection
                         const char* E = B.Elem->CSharp.c_str();
                         Writer.Linef("public global::System.ReadOnlySpan<%s> %s => global::LuminaSharp.NativeMarshal.ReadVector<%s>(Self, __off_%s);", E, N, E, Prop.Name().c_str());
                     }
+                    // An instanced struct view can replace what it holds, so there is no read-only form of it to hand out.
+                    else if (B.Elem->Kind != EBind::InstancedStruct)
+                    {
+                        const std::string Element = ListElementCSharp(*B.Elem) + (B.Elem->Kind == EBind::StructOpaque ? ".ReadOnly" : "");
+                        Writer.Linef("public global::Lumina.TReadOnlyVector<%s> %s => new(%s, __ops_%s);", Element.c_str(), N, F, Prop.Name().c_str());
+                    }
                     break;
                 default:
                     break;
@@ -2841,6 +2887,10 @@ namespace Lumina::Reflection
             std::vector<FTypeView> Chain = { Struct };
             Chain.insert(Chain.end(), Ancestors.begin(), Ancestors.end());
 
+            if (!bComponent)
+            {
+                Writer.Line("[global::LuminaSharp.NativeSlotView]");
+            }
             Writer.Line("public readonly struct ReadOnly");
             Writer.BeginBlock();
             Writer.Line("private readonly global::LuminaSharp.NativeRef __Ref;");
@@ -3354,6 +3404,82 @@ namespace Lumina::Reflection
             Writer.Line("#endif");
         }
 
+        // A NoCSharp type keeps itself out of C# on purpose, and so does whatever is spelled with it.
+        bool NamesHiddenType(const FReflectionModel& Db, const std::string& Spelling, const std::string& Ns)
+        {
+            const auto IsNameChar = [](char Char) { return std::isalnum(static_cast<unsigned char>(Char)) || Char == '_' || Char == ':'; };
+            for (size_t First = 0; First < Spelling.size(); ++First)
+            {
+                size_t Last = First;
+                while (Last < Spelling.size() && IsNameChar(Spelling[Last]))
+                {
+                    ++Last;
+                }
+                const FTypeView Named = Last > First ? FindSpelledType(Db, Spelling.substr(First, Last - First), Ns) : FTypeView{};
+                if (Named && Named.HasMetadata("NoCSharp"))
+                {
+                    return true;
+                }
+                First = Last;
+            }
+            return false;
+        }
+
+        void WarnUnbound(const FReflectionModel& Db, const FSourceLocation& Location, const std::string& Member, const std::string& Refusal)
+        {
+            FDiagnostics::Get().Warningf({ Db.String(Location.File), Location.Line }, EDiagId::ScriptBindingDropped,
+                "'%s' is missing from C#, since %s. Mark it ScriptHidden if scripts have no use for it.", Member.c_str(), Refusal.c_str());
+        }
+
+        void WarnUnboundFunction(const FFunctionView& Fn, const std::string& Owner, const FFnBinding& FB, const FReflectionModel& Db)
+        {
+            if (!FB.Refusal.empty() && !NamesHiddenType(Db, FB.Refusal, Fn.Namespace()))
+            {
+                WarnUnbound(Db, Fn.Location(), Owner + "::" + Fn.Name(), FB.Refusal);
+            }
+        }
+
+        // A member C# cannot carry is left out of the binding, which nobody notices from the C# side unless the build says so.
+        void WarnAboutUnboundMembers(const FHeaderView& Header)
+        {
+            const FReflectionModel& Db = Header.GetModel();
+            for (const FTypeView Type : Header.Types())
+            {
+                if (Type.Kind() == ETypeKind::Enum || IsExcludedFromCSharp(Type))
+                {
+                    continue;
+                }
+                for (const FPropertyView Prop : Type.Properties())
+                {
+                    FBinding B;
+                    if (!Prop.IsInner() && !IsScriptHidden(Prop) && !EnumHasAnyFlags(Prop.Flags(), EPropertyFlags::Private | EPropertyFlags::Protected)
+                        && !Classify(Prop, Type.Namespace(), Db, B) && !NamesHiddenType(Db, Prop.RawTypeName(), Type.Namespace()))
+                    {
+                        const bool bAccessors = !Prop.Getter().empty() || !Prop.Setter().empty();
+                        WarnUnbound(Db, Prop.Location(), Type.DisplayName() + "::" + Prop.Name(), bAccessors
+                            ? std::string("it goes through a custom getter or setter") : "C# has no form for its type '" + Prop.RawTypeName() + "'");
+                    }
+                }
+                for (const FFunctionView Fn : Type.Functions())
+                {
+                    FFnBinding FB;
+                    // A subclass still overrides an event the typed dispatcher cannot carry, through the frame marshaller.
+                    if (!IsScriptEvent(Fn, Type) && !ClassifyFunction(Fn, Type, Db, FB))
+                    {
+                        WarnUnboundFunction(Fn, Type.DisplayName(), FB, Db);
+                    }
+                }
+            }
+            for (const FFunctionView Fn : Header.FreeFunctions())
+            {
+                FFnBinding FB;
+                if (!ClassifySignature(Fn, Db, FB))
+                {
+                    WarnUnboundFunction(Fn, Fn.Namespace(), FB, Db);
+                }
+            }
+        }
+
         std::string LayoutStampContents(const FModuleView& Module)
         {
             return "//*************************************************************************\n"
@@ -3413,6 +3539,10 @@ namespace Lumina::Reflection
             if (Header.IsDirty() || bStaleBindings || !std::filesystem::exists(GeneratedFiles::CSharpPath(Header, bRouteTypes).c_str()))
             {
                 Jobs.push_back({ Header, bRouteTypes });
+            }
+            if (Header.IsDirty())
+            {
+                WarnAboutUnboundMembers(Header);
             }
         }
 

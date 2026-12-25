@@ -143,10 +143,10 @@ TEST(AgentToolSchema, AnObjectReferenceBecomesAGuidString)
 // A refusal has to name the offending property, or nobody can tell which field broke registration.
 TEST(AgentToolSchema, ARefusalNamesTheOffendingProperty)
 {
-    const FSchemaResult Result = SchemaOfProperty(CComponentRefScriptTest::StaticClass(), "Transform");
+    const FSchemaResult Result = SchemaOfProperty(CComponentRefScriptTest::StaticClass(), "Placement");
 
     ASSERT_FALSE(Result.IsValid());
-    EXPECT_NE(Result.Error.Find("Transform"), Constants::kIndexNone);
+    EXPECT_NE(Result.Error.Find("Placement"), Constants::kIndexNone);
 }
 
 // One bad field has to sink the whole struct, or a tool would advertise a shape missing a parameter.

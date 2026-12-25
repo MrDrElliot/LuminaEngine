@@ -83,6 +83,7 @@ public readonly unsafe struct FInstancedStruct
 }
 
 // The stored value always derives from TBase.
+[global::LuminaSharp.NativeSlotView]
 public readonly unsafe struct TInstancedStruct<TBase> where TBase : struct, INativeStruct<TBase>
 {
     private readonly FInstancedStruct Inner;

@@ -22,10 +22,13 @@ namespace Lumina
         uint32 GetId() const;
 
         // This tag is Other or a descendant of it ("Ability.Fire.Fireball" matches "Ability.Fire").
+        FUNCTION()
         bool MatchesTag(const SHierarchicalTag& Other) const;
 
+        FUNCTION()
         bool MatchesTagExact(const SHierarchicalTag& Other) const;
 
+        FUNCTION()
         SHierarchicalTag GetParent() const;
 
         bool operator==(const SHierarchicalTag& Other) const { return TagName == Other.TagName; }
@@ -40,15 +43,23 @@ namespace Lumina
         PROPERTY(Editable)
         TVector<SHierarchicalTag> Tags;
 
+        FUNCTION()
         void AddTag(const SHierarchicalTag& Tag);
+
+        FUNCTION()
         void RemoveTag(const SHierarchicalTag& Tag);
 
         // Hierarchical: a "Damage.Fire" entry satisfies HasTag("Damage").
+        FUNCTION()
         bool HasTag(const SHierarchicalTag& Tag) const;
 
+        FUNCTION()
         bool HasTagExact(const SHierarchicalTag& Tag) const;
 
+        FUNCTION()
         bool HasAny(const SHierarchicalTagContainer& Other) const;
+
+        FUNCTION()
         bool HasAll(const SHierarchicalTagContainer& Other) const;
 
         int32 Num() const { return Tags.Num(); }
