@@ -48,7 +48,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
         Out.Color     = Color;
         Out.Coord     = Quad * 0.5 + 0.5;
         Out.Alpha     = Opacity * 0.55 * (1.0 - T) * (1.0 - T);
-        Out.ViewDepth = Out.Position.w;
+        Out.ViewDepth = ClipToViewDepth(Out.Position);
         Out.Kind      = kRainKindRing;
         return Out;
     }
@@ -75,7 +75,7 @@ FRainVertexOutput VertexMain(uint VertexIndex : SV_VulkanVertexID, uint Instance
         Out.Color     = Color;
         Out.Coord     = float2(Corner.x * 0.5 + 0.5, Corner.y);
         Out.Alpha     = Opacity * CrownOpacity * 0.5 * pow(1.0 - T, 1.5);
-        Out.ViewDepth = Out.Position.w;
+        Out.ViewDepth = ClipToViewDepth(Out.Position);
         Out.Kind      = kRainKindCrown;
         return Out;
     }

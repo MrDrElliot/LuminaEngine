@@ -732,8 +732,16 @@ float LinearizeSceneDepth(float RawDepth)
 {
     float ZNear = GetNearPlane();
     float ZFar  = GetFarPlane();
+    // Parallel rays store depth evenly from the near plane to the far one.
+    if (IsCameraOrthographic())
+    {
+        return ZNear + (1.0 - RawDepth) * (ZFar - ZNear);
+    }
     return ZNear * ZFar / max(ZNear + RawDepth * (ZFar - ZNear), 1e-6);
 }
+
+// Clip w is the view depth only in perspective, and stays one under an orthographic camera.
+float ClipToViewDepth(float4 Clip) { return IsCameraOrthographic() ? LinearizeSceneDepth(Clip.z) : Clip.w; }
 uint2    GetScreenSize()            { return Scene().ScreenSize.xy; }
 // What the view is shown at, which is larger than GetScreenSize while an upscaler restores the difference.
 uint2    GetDisplaySize()           { return Scene().ScreenSize.zw; }

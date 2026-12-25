@@ -106,7 +106,7 @@ FRainVertexOutput ExpandQuad(float3 Center, float3 AxisX, float3 AxisY, float2 C
     Out.Color     = Color;
     Out.Coord     = Quad * 0.5 + 0.5;
     Out.Alpha     = Alpha;
-    Out.ViewDepth = Out.Position.w;
+    Out.ViewDepth = ClipToViewDepth(Out.Position);
     Out.Kind      = Kind;
     return Out;
 }
@@ -153,7 +153,7 @@ FRainVertexOutput ExpandStreak(float3 Head, float3 Tail, float WidthWorld, float
     Out.Color     = Color;
     Out.Coord     = Corner;
     Out.Alpha     = Alpha * (WidthPx / DrawPx);
-    Out.ViewDepth = Clip.w;
+    Out.ViewDepth = ClipToViewDepth(Clip);
     Out.Lens.xy   = Across * DrawPx;
     Out.Kind      = kRainKindStreak;
     return Out;

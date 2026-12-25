@@ -102,7 +102,7 @@ namespace Lumina
         // Bakes the resolved view into the view volume without writing authored FOV, so matrix consumers match the render.
         void SetResolvedView(const FVector3& Position, const FVector3& ViewDirection, const FVector3& UpDirection, float InFOV)
         {
-            ViewVolume.SetFOV(InFOV);
+            ApplyLens(InFOV);
             ViewVolume.SetView(Position, ViewDirection, UpDirection);
         }
 
@@ -118,18 +118,23 @@ namespace Lumina
             ViewVolume.SetAspectRatio(NewAspect);
         }
 
-        /** Width is the world-space span across the viewport. */
+        /** Width is the world-space span across the viewport. Lower FarPlane with it, as the default range leaves too little depth precision. */
+        FUNCTION()
         void SetOrthographic(float Width)
         {
             ViewVolume.SetOrthographic(Width, ViewVolume.GetAspectRatio());
         }
 
+        FUNCTION()
         void SetPerspectiveProjection()
         {
             ViewVolume.SetPerspective(FOV, ViewVolume.GetAspectRatio());
         }
 
+        FUNCTION()
         bool IsOrthographic() const { return ViewVolume.IsOrthographic(); }
+
+        FUNCTION()
         float GetOrthoWidth() const { return ViewVolume.GetOrthoWidth(); }
 
         void SetPosition(const FVector3& NewPosition)
@@ -139,9 +144,17 @@ namespace Lumina
 
         FUNCTION()
         float GetFOV() const { return ViewVolume.GetFOV(); }
+
+        FUNCTION()
         float GetAspectRatio() const { return ViewVolume.GetAspectRatio(); }
+
+        FUNCTION()
         const FMatrix4& GetViewMatrix() const { return ViewVolume.GetViewMatrix(); }
+
+        FUNCTION()
         const FMatrix4& GetProjectionMatrix() const { return ViewVolume.GetProjectionMatrix(); }
+
+        FUNCTION()
         const FMatrix4& GetViewProjectionMatrix() const { return ViewVolume.GetViewProjectionMatrix(); }
         const FViewVolume& GetViewVolume() const { return ViewVolume; }
         
@@ -185,7 +198,7 @@ namespace Lumina
 
         void ApplyCameraProperties()
         {
-            ViewVolume.SetFOV(FOV).SetNear(NearPlane).SetFar(FarPlane);
+            ApplyLens(FOV);
         }
 
         #if USING(WITH_EDITOR)
@@ -209,6 +222,13 @@ namespace Lumina
         TVector<TStrongObjectPtr<CMaterialInterface>> PostProcessMaterials;
 
     private:
+
+        // A script can set any planes, so a pair that would invert the projection is pulled apart here.
+        void ApplyLens(float InFOV)
+        {
+            const float Near = Math::Max(NearPlane, 0.001f);
+            ViewVolume.SetFOV(InFOV).SetNear(Near).SetFar(Math::Max(FarPlane, Near + 0.01f));
+        }
 
         FViewVolume ViewVolume;
     };

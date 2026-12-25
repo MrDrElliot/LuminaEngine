@@ -289,7 +289,7 @@ float4 FragmentMain(PSInput Input) : SV_Target0
         const uint  StepCount = uint(max(W.SSRSpecOpacity.y, 8.0));
         const float MaxDist   = W.SSRSpecOpacity.x;
 
-        // Projection is linear in homogeneous space, so the clip position is a straight line in the distance and w is the ray's view depth.
+        // Projection is linear in homogeneous space, so the clip position is a straight line in the distance.
         const float4 Clip0   = mul(GetCameraProjection(), float4(WorldToView(Input.WorldPos), 1.0));
         const float4 ClipDir = mul(GetCameraProjection(), float4(DirV, 0.0));
 
@@ -307,7 +307,7 @@ float4 FragmentMain(PSInput Input) : SV_Target0
                 break;
             }
             const float SampleRaw = SampleSceneDepthRaw(Suv);
-            const float Behind    = Clip.w - LinearizeSceneDepth(SampleRaw);
+            const float Behind    = WaterViewDist + DirV.z * Far - LinearizeSceneDepth(SampleRaw);
             if (SampleRaw > 0.0 && Behind > 0.0 && Behind < (Far - Near) * 3.0)
             {
                 // Halved between the last clear step and this one, which lands the hit on the surface the stride stepped past.
@@ -319,7 +319,7 @@ float4 FragmentMain(PSInput Input) : SV_Target0
                     const float  Mid  = 0.5 * (Lo + Hi);
                     const float4 MidC = Clip0 + ClipDir * Mid;
                     const float  Raw  = SampleSceneDepthRaw((MidC.xy / MidC.w) * 0.5 + 0.5);
-                    const bool   bIn  = Raw > 0.0 && MidC.w > LinearizeSceneDepth(Raw);
+                    const bool   bIn  = Raw > 0.0 && WaterViewDist + DirV.z * Mid > LinearizeSceneDepth(Raw);
                     Lo = bIn ? Lo : Mid;
                     Hi = bIn ? Mid : Hi;
                 }

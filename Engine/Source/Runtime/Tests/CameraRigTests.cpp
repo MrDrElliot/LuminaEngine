@@ -6,6 +6,7 @@
 #include "World/Entity/Components/CameraFollowComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Systems/CameraRigSystem.h"
+#include "World/Entity/Systems/CameraSystem.h"
 #include "World/Entity/TransformUtils.h"
 #include "WorldTestAccess.h"
 
@@ -92,4 +93,33 @@ TEST(CameraRig, RisingOverTheTargetNeverSwingsTheFollowCamera)
             Last = Look;
         }
     }
+}
+
+TEST(CameraView, ClipPlanesSetByAGameReachTheRenderedView)
+{
+    RegisterPendingTypes();
+    ECS::FRegistry Registry;
+    SCameraGlobalState& State = Registry.Ctx().Emplace<SCameraGlobalState>();
+    FResolvedSceneView& Resolved = Registry.Ctx().Emplace<FResolvedSceneView>();
+    Resolved.bHasView = true;
+
+    State.ActiveCameraEntity = Registry.Create();
+    Registry.Emplace<STransformComponent>(State.ActiveCameraEntity);
+    Registry.Emplace<SCameraComponent>(State.ActiveCameraEntity);
+
+    const auto RenderWith = [&](float Near, float Far) -> const FViewVolume&
+    {
+        SCameraComponent& Camera = Registry.Get<SCameraComponent>(State.ActiveCameraEntity);
+        Camera.NearPlane = Near;
+        Camera.FarPlane = Far;
+        CCameraSystem::ResolveActiveCameraView(Registry);
+        return Resolved.ViewVolume;
+    };
+
+    EXPECT_EQ(RenderWith(0.5f, 200.0f).GetNear(), 0.5f);
+    EXPECT_EQ(RenderWith(0.5f, 200.0f).GetFar(), 200.0f);
+
+    const FViewVolume& Inverted = RenderWith(0.0f, -5.0f);
+    EXPECT_GT(Inverted.GetNear(), 0.0f);
+    EXPECT_GT(Inverted.GetFar(), Inverted.GetNear());
 }
