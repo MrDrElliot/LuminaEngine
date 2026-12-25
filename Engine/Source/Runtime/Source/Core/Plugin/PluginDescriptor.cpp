@@ -1,5 +1,6 @@
 ﻿#include "RuntimePCH.h"
 #include "PluginDescriptor.h"
+#include "Containers/Algorithm.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
 #include "Platform/Filesystem/FileHelper.h"
@@ -18,6 +19,11 @@ namespace Lumina
             case EPluginModuleType::Reflection: return "Reflection";
             default:                            return "Unknown";
         }
+    }
+
+    bool SupportsPlatform(const TVector<FString>& SupportedPlatforms, FStringView SystemName)
+    {
+        return SupportedPlatforms.IsEmpty() || Algo::AnyOf(SupportedPlatforms, [SystemName](const FString& Platform) { return SystemName == Platform; });
     }
 
     bool TryParsePluginModuleType(FStringView Str, EPluginModuleType& OutType)

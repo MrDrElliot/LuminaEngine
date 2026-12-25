@@ -34,6 +34,7 @@
 
 using namespace Lumina::Reflection;
 using Lumina::EPropertyTypeFlags;
+using Lumina::EReflectedLink;
 using Lumina::FFieldInfo;
 using Lumina::FReflectedProperty;
 
@@ -108,12 +109,12 @@ namespace
         return nullptr;
     }
 
-    // Whether Struct is or derives from CEntityScript, or nullopt once its chain leaves what this run parsed.
-    std::optional<bool> IsEntityScript(const FReflectionDatabase& Db, const FReflectedStruct& Struct)
+    // Whether Struct is or derives from Base, or nullopt once its chain leaves what this run parsed.
+    std::optional<bool> DerivesFrom(const FReflectionDatabase& Db, const FReflectedStruct& Struct, std::string_view Base)
     {
         for (const FReflectedStruct* Current = &Struct; ; )
         {
-            if (Current->DisplayName == "CEntityScript")
+            if (Current->DisplayName == Base)
             {
                 return true;
             }
@@ -185,6 +186,23 @@ namespace
         return !bNamed || BareTypeName(Argument.TypeName) == BareTypeName(Property.TypeName);
     }
 
+    bool ChecksValueOf(const Lumina::FReflectedFunction* Function, const FReflectedProperty& Property, EPropertyTypeFlags Returned)
+    {
+        return Function != nullptr && Function->bReflectNatively && Function->Arguments.size() == 1 && TakesValueOf(Function->Arguments[0], Property)
+            && Function->Return.has_value() && Function->Return->Flags == Returned;
+    }
+
+    // Two containers always pass, since what they hold is only compared when the editor binds them.
+    bool HoldsSameType(const FReflectedProperty& A, const FReflectedProperty& B)
+    {
+        if (A.GetTypeName() == nullptr || B.GetTypeName() == nullptr)
+        {
+            return A.GetTypeName() == B.GetTypeName();
+        }
+        return std::string_view(A.GetTypeName()) == B.GetTypeName()
+            && (A.GetLink() == EReflectedLink::None || BareTypeName(A.TypeName) == BareTypeName(B.TypeName));
+    }
+
     // The same rules C# [Property(Sync)] holds a script's fields to, so a mistake fails the build in either language.
     void CheckSyncOptions(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const FReflectedProperty& Property, const FDiagLocation& Loc)
     {
@@ -223,7 +241,7 @@ namespace
             return;
         }
 
-        if (IsEntityScript(Db, Struct) == false)
+        if (DerivesFrom(Db, Struct, "CEntityScript") == false)
         {
             Fail("is Sync on a class that is not an CEntityScript, and only an entity script or a component has an entity to replicate through.");
             return;
@@ -237,13 +255,11 @@ namespace
 
         if (Validate != nullptr)
         {
-            const Lumina::FReflectedFunction* Function = FindReflectedFunction(Db, Struct, *Validate);
             if (!bFromOwner)
             {
                 Fail("names Validate without Sync = FromOwner, and only an owner's write is validated.");
             }
-            else if (Function == nullptr || !Function->bReflectNatively || Function->Arguments.size() != 1 || !TakesValueOf(Function->Arguments[0], Property)
-                || !Function->Return.has_value() || Function->Return->Flags != EPropertyTypeFlags::Bool)
+            else if (!ChecksValueOf(FindReflectedFunction(Db, Struct, *Validate), Property, EPropertyTypeFlags::Bool))
             {
                 Fail("names Validate function '" + *Validate + "', which must be a FUNCTION taking one value of the field's type and returning bool.");
             }
@@ -261,7 +277,7 @@ namespace
         }
     }
 
-    bool HasReflectedProperty(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const std::string& Name)
+    const FReflectedProperty* FindReflectedProperty(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const std::string& Name)
     {
         for (const FReflectedStruct* Current = &Struct; Current != nullptr; Current = ReflectedParent(Db, *Current))
         {
@@ -269,11 +285,57 @@ namespace
             {
                 if (!Property->bInner && Property->Name == Name)
                 {
-                    return true;
+                    return Property.get();
                 }
             }
         }
-        return false;
+        return nullptr;
+    }
+
+    const FReflectedStruct* FindStructNamed(const FReflectionDatabase& Db, const std::string& Name)
+    {
+        for (const auto& [_, Types] : Db.ReflectedTypes)
+        {
+            for (const auto& Type : Types)
+            {
+                if (Type->DisplayName == Name)
+                {
+                    return dynamic_cast<const FReflectedStruct*>(Type.get());
+                }
+            }
+        }
+        return nullptr;
+    }
+
+    // The same rules C# holds EditValidate and Customization to, so a mistake fails the build in either language.
+    void CheckEditorHooks(const FReflectionDatabase& Db, const FReflectedStruct& Struct, const FReflectedProperty& Property, const FDiagLocation& Loc)
+    {
+        const std::string* Validate = FindMetadata(Property.Metadata, "EditValidate");
+        if (Validate != nullptr && !ChecksValueOf(FindReflectedFunction(Db, Struct, *Validate), Property, EPropertyTypeFlags::String))
+        {
+            FDiagnostics::Get().Errorf(Loc, EDiagId::ValidateFunctionInvalid,
+                "Property '%s' on '%s' has EditValidate \"%s\", which must name a FUNCTION on '%s' taking one value of the "
+                "property's type and returning an FString.",
+                Property.Name.c_str(), Struct.DisplayName.c_str(), Validate->c_str(), Struct.DisplayName.c_str());
+        }
+
+        // A name this run did not parse may be a C# class, which only the editor can resolve.
+        const std::string* Customization = FindMetadata(Property.Metadata, "Customization");
+        const FReflectedStruct* Class = Customization != nullptr ? FindStructNamed(Db, *Customization) : nullptr;
+        const std::optional<bool> bDraws = Class != nullptr ? DerivesFrom(Db, *Class, "CPropertyCustomization") : std::nullopt;
+        if (!bDraws.has_value())
+        {
+            return;
+        }
+
+        const FReflectedProperty* Value = FindReflectedProperty(Db, *Class, "Value");
+        if (!*bDraws || Value == nullptr || !HoldsSameType(*Value, Property))
+        {
+            FDiagnostics::Get().Errorf(Loc, EDiagId::CustomizationInvalid,
+                "Property '%s' on '%s' names customization '%s', which must derive from CPropertyCustomization and declare a "
+                "PROPERTY named Value of the same type.",
+                Property.Name.c_str(), Struct.DisplayName.c_str(), Customization->c_str());
+        }
     }
 }
 
@@ -627,7 +689,7 @@ int main(int argc, char* argv[])
                     {
                         for (const std::string& Name : EditConditionNames(Condition->Value))
                         {
-                            if (Name.empty() || !HasReflectedProperty(Parser.ParsingContext.ReflectionDatabase, *Struct, Name))
+                            if (Name.empty() || FindReflectedProperty(Parser.ParsingContext.ReflectionDatabase, *Struct, Name) == nullptr)
                             {
                                 FDiagLocation Loc;
                                 Loc.File = Header->HeaderPath;
@@ -641,28 +703,12 @@ int main(int argc, char* argv[])
                         }
                     }
 
-                    if (const auto Validate = std::find_if(Property->Metadata.begin(), Property->Metadata.end(),
-                            [](const FMetadataPair& Pair) { return Pair.Key == "EditValidate"; });
-                        Validate != Property->Metadata.end())
-                    {
-                        const Lumina::FReflectedFunction* Function = FindReflectedFunction(Parser.ParsingContext.ReflectionDatabase, *Struct, Validate->Value);
-                        if (Function == nullptr || Function->Arguments.size() != 1 || !Function->Return.has_value() || !Function->bReflectNatively)
-                        {
-                            FDiagLocation Loc;
-                            Loc.File = Header->HeaderPath;
-                            Loc.Line = Type->LineNumber;
-                            FDiagnostics::Get().Errorf(Loc, EDiagId::ValidateFunctionInvalid,
-                                "Property '%s' on '%s' has EditValidate \"%s\", which must name a FUNCTION on '%s' taking one value of the "
-                                "property's type and returning an FString.",
-                                Property->Name.c_str(), Type->DisplayName.c_str(), Validate->Value.c_str(), Type->DisplayName.c_str());
-                        }
-                    }
-
                     {
                         FDiagLocation Loc;
                         Loc.File = Header->HeaderPath;
                         Loc.Line = Property->LineNumber != 0 ? Property->LineNumber : Type->LineNumber;
                         CheckSyncOptions(Parser.ParsingContext.ReflectionDatabase, *Struct, *Property, Loc);
+                        CheckEditorHooks(Parser.ParsingContext.ReflectionDatabase, *Struct, *Property, Loc);
                     }
 
                     if (!Property->RequiresReflectedType())

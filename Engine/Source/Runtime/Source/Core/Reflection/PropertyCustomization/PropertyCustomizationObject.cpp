@@ -142,6 +142,12 @@ namespace Lumina
         };
     }
 
+    FProperty* ObjectCustomization::FindValueFor(const CClass& Class, const FProperty& Property)
+    {
+        FProperty* Value = FindValueProperty(Class);
+        return Value != nullptr && Value->HasSameValueType(&Property) && ReferenceLimit(*Value) == ReferenceLimit(Property) ? Value : nullptr;
+    }
+
     const CField* ObjectCustomization::StructOrEnumOf(const FProperty& Property)
     {
         switch (Property.GetType())
@@ -168,8 +174,8 @@ namespace Lumina
             return nullptr;
         }
 
-        FProperty* Value = FindValueProperty(*Class);
-        if (Value == nullptr || !Value->HasSameValueType(&Property) || ReferenceLimit(*Value) != ReferenceLimit(Property))
+        FProperty* Value = FindValueFor(*Class, Property);
+        if (Value == nullptr)
         {
             LOG_WARN("Property '{}' names customization '{}', which has no Value property of the same type.", Property.GetPropertyName(), *Name);
             return nullptr;

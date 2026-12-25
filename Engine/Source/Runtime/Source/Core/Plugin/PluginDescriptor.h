@@ -28,6 +28,9 @@ namespace Lumina
     // False for a name that is not a module type; the descriptor loader reports it, as the build tool does.
     RUNTIME_API bool TryParsePluginModuleType(FStringView Str, EPluginModuleType& OutType);
 
+    // SystemName is the operating system alone, such as "Windows". An empty list supports every one.
+    RUNTIME_API bool SupportsPlatform(const TVector<FString>& SupportedPlatforms, FStringView SystemName);
+
     struct FPluginModuleDescriptor
     {
         FString             Name;

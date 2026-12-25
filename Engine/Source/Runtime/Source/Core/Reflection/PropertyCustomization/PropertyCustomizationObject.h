@@ -64,7 +64,10 @@ namespace Lumina
     // Finds the CPropertyCustomization class for a value and wraps it as the details panel's own kind of customization.
     namespace ObjectCustomization
     {
-        // The class Property names with Customization. Null when it names none, or one whose Value is another type, which is logged.
+        // What Class edits a value in, or null when it declares no Value of the type Property holds.
+        RUNTIME_API FProperty* FindValueFor(const CClass& Class, const FProperty& Property);
+
+        // The class Property names with Customization. Null when it names none, or one that cannot draw it, which is logged.
         TSharedPtr<IPropertyTypeCustomization> MakeNamedBy(const FProperty& Property);
 
         // The struct or enum a property holds, or null for any other kind.

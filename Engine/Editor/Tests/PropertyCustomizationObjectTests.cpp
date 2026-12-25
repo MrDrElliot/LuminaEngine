@@ -105,11 +105,11 @@ TEST(PropertyCustomizationObject, AReadOnlyValueKeepsWhatItHas)
 TEST(PropertyCustomizationObject, AClassForAnotherTypeIsNeverHandedTheValue)
 {
     FCustomizationFixture Fixture;
-    EXPECT_EQ(Fixture.Registry.FindForProperty(*Fixture.Property("Mistyped")), nullptr);
     EXPECT_EQ(Fixture.Registry.FindForProperty(*Fixture.Property("Misspelled")), nullptr);
     EXPECT_EQ(Fixture.Registry.FindForProperty(*Fixture.Property("Plain")), nullptr);
     EXPECT_NE(Fixture.Registry.FindForProperty(*Fixture.Property("Sequence")), nullptr);
-    EXPECT_EQ(Fixture.Registry.FindForProperty(*Fixture.Property("AnyObject")), nullptr) << "a slot for any object could hold something that is no sequence";
+    EXPECT_EQ(ObjectCustomization::FindValueFor(*CRaiseToTenTestCustomization::StaticClass(), *Fixture.Property("Samples")), nullptr);
+    EXPECT_EQ(ObjectCustomization::FindValueFor(*CSequenceTestCustomization::StaticClass(), *Fixture.Property("AnyObject")), nullptr) << "a slot for any object could hold something that is no sequence";
 }
 
 TEST(PropertyCustomizationObject, AListIsDrawnAsOneValue)

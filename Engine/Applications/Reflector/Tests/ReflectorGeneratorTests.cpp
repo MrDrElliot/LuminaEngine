@@ -234,6 +234,88 @@ public:
         EXPECT_FALSE(Result.Says("Property 'Plain' on")) << Result.Output;
     }
 
+    TEST_F(ReflectorGenerator, EditorHooksFollowTheRulesCSharpHoldsThemTo)
+    {
+        WriteFixture(R"cpp(#pragma once
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+namespace Lumina { class FString {}; }
+
+REFLECT()
+class CPropertyCustomization
+{
+    GENERATED_BODY()
+};
+
+REFLECT()
+class CFixtureDrawer : public CPropertyCustomization
+{
+    GENERATED_BODY()
+
+public:
+
+    PROPERTY()
+    float Value = 0.0f;
+};
+
+REFLECT()
+class CFixtureUnrelated
+{
+    GENERATED_BODY()
+
+public:
+
+    PROPERTY()
+    float Value = 0.0f;
+};
+
+REFLECT()
+struct SFixtureSettings
+{
+    GENERATED_BODY()
+
+    PROPERTY(Customization = "CFixtureDrawer", EditValidate = "CheckFloat")
+    float Good = 0.0f;
+
+    PROPERTY(Customization = "CWrittenInCSharp")
+    float Unknown = 0.0f;
+
+    PROPERTY(Customization = "CFixtureDrawer")
+    int WrongDrawer = 0;
+
+    PROPERTY(Customization = "CFixtureUnrelated")
+    float NoDrawer = 0.0f;
+
+    PROPERTY(EditValidate = "CheckFloat")
+    int WrongArgument = 0;
+
+    PROPERTY(EditValidate = "SaysYes")
+    float WrongAnswer = 0.0f;
+
+    PROPERTY(EditValidate = "Missing")
+    float NoCheck = 0.0f;
+
+    FUNCTION()
+    Lumina::FString CheckFloat(float Candidate) { return {}; }
+
+    FUNCTION()
+    bool SaysYes(float Candidate) { return true; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+
+        EXPECT_NE(Result.ExitCode, 0);
+        EXPECT_TRUE(Result.Says("error LRT1017: Property 'WrongDrawer' on 'SFixtureSettings' names customization 'CFixtureDrawer'")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1017: Property 'NoDrawer' on 'SFixtureSettings' names customization 'CFixtureUnrelated'")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1014: Property 'WrongArgument' on")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1014: Property 'WrongAnswer' on")) << Result.Output;
+        EXPECT_TRUE(Result.Says("error LRT1014: Property 'NoCheck' on")) << Result.Output;
+        EXPECT_FALSE(Result.Says("Property 'Good' on")) << Result.Output;
+        EXPECT_FALSE(Result.Says("Property 'Unknown' on")) << Result.Output;
+    }
+
     TEST_F(ReflectorGenerator, ALoadedGeneratorClaimsItsSpecifierAndRunsOverTheModel)
     {
         const FRun Result = Run(FixtureLibrary(), "Report");

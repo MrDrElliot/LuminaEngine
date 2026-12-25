@@ -32,9 +32,6 @@ namespace Lumina
         PROPERTY(Editable, Customization = "CRaiseToTenTestCustomization")
         float Speed = 3.0f;
 
-        PROPERTY(Editable, Customization = "CRaiseToTenTestCustomization")
-        int32 Mistyped = 3;
-
         PROPERTY(Editable, Customization = "CNoSuchTestCustomization")
         float Misspelled = 3.0f;
 
@@ -44,7 +41,7 @@ namespace Lumina
         PROPERTY(Editable, Customization = "CSequenceTestCustomization")
         TStrongObjectPtr<CSequence> Sequence;
 
-        PROPERTY(Editable, Customization = "CSequenceTestCustomization")
+        PROPERTY(Editable)
         TStrongObjectPtr<CObject> AnyObject;
 
         PROPERTY(Editable, Customization = "CFaultyTestCustomization")
