@@ -12,6 +12,7 @@
 #include "Tools/Image/ImageWrite.h"
 #include "VideoEncoder.h"
 #include "World/Scene/RenderScene/RenderScene.h"
+#include "World/World.h"
 
 namespace Lumina::MovieCapture
 {
@@ -48,6 +49,17 @@ namespace Lumina::MovieCapture
         {
             static FState Instance;
             return Instance;
+        }
+
+        // Null once a named world has closed, rather than going on with whichever one is on screen.
+        IRenderScene* FindRecordedScene()
+        {
+            const TWeakObjectPtr<CWorld>& Named = State().Settings.World;
+            if (const CWorld* World = Named.Get())
+            {
+                return World->GetRenderer();
+            }
+            return Named.IsStale() ? nullptr : Screenshot::FindActiveRenderScene();
         }
 
         FString ReadVariable(const char* Name)
@@ -234,16 +246,10 @@ namespace Lumina::MovieCapture
         return State().Status;
     }
 
-    float GetRecordingAspect()
-    {
-        const FState& S = State();
-        return S.Status.bActive ? (float)S.Settings.Width / (float)S.Settings.Height : 0.0f;
-    }
-
     bool GetRecordingSize(IRenderScene* Scene, uint32& OutWidth, uint32& OutHeight)
     {
         const FState& S = State();
-        if (!S.Status.bActive || Scene == nullptr || Scene != Screenshot::FindActiveRenderScene())
+        if (!S.Status.bActive || Scene == nullptr || Scene != FindRecordedScene())
         {
             return false;
         }
@@ -280,7 +286,7 @@ namespace Lumina::MovieCapture
 
         if (!S.bStartedCallback)
         {
-            IRenderScene* Scene = Screenshot::FindActiveRenderScene();
+            IRenderScene* Scene = FindRecordedScene();
             if (Scene == nullptr)
             {
                 Finish("No world is rendering.");
@@ -291,7 +297,7 @@ namespace Lumina::MovieCapture
             {
                 if (++S.SizeWaitFrames >= MaximumSizeWaitFrames)
                 {
-                    Finish(Lumina::Format("The scene did not reach {}x{} for recording.", S.Settings.Width, S.Settings.Height));
+                    Finish(Lumina::Format("The scene did not reach {}x{} for recording. A tab only takes a new size while it is in front.", S.Settings.Width, S.Settings.Height));
                 }
                 return;
             }
@@ -304,7 +310,7 @@ namespace Lumina::MovieCapture
             return;
         }
 
-        IRenderScene* Scene = Screenshot::FindActiveRenderScene();
+        IRenderScene* Scene = FindRecordedScene();
         FString Error;
         uint32 SourceWidth = 0;
         uint32 SourceHeight = 0;

@@ -588,7 +588,7 @@ namespace Lumina
         PROPERTY()
         FString Tab;
 
-        // Render the active world at exactly this size, such as 3840 by 2160, instead of the viewport's; 0 keeps the viewport's.
+        // Render at exactly this size, such as 3840 by 2160, instead of the viewport's; 0 keeps the viewport's. A Tab named with it has to be in front.
         PROPERTY()
         int32 Width = 0;
 

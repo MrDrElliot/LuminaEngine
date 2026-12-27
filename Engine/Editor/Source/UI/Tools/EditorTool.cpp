@@ -763,18 +763,20 @@ namespace Lumina
         EditorCamera.UpdateViewGizmo(ViewGizmo, ImVec2(ViewportOrigin.x + ViewportSize.x - Margin, ViewportOrigin.y + Margin), View);
     }
 
-    void FEditorTool::GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize)
+    void FEditorTool::GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize) const
     {
         const ImVec2 ContentRegion = ImGui::GetContentRegionAvail();
         OutMin = ImGui::GetCursorScreenPos();
         OutSize = ImVec2(Math::Max(ContentRegion.x, 64.0f), Math::Max(ContentRegion.y, 64.0f));
 
-        const float MovieAspect = MovieCapture::GetRecordingAspect();
-        if (MovieAspect <= 0.0f)
+        uint32 MovieWidth = 0;
+        uint32 MovieHeight = 0;
+        if (World == nullptr || !MovieCapture::GetRecordingSize(World->GetRenderer(), MovieWidth, MovieHeight))
         {
             return;
         }
 
+        const float MovieAspect = (float)MovieWidth / (float)MovieHeight;
         const ImVec2 Fitted = (OutSize.x / OutSize.y > MovieAspect)
                             ? ImVec2(std::floor(OutSize.y * MovieAspect), OutSize.y)
                             : ImVec2(OutSize.x, std::floor(OutSize.x / MovieAspect));

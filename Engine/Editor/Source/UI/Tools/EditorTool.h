@@ -220,7 +220,7 @@ namespace Lumina
         virtual void DrawViewportToolbar(const FUpdateContext& UpdateContext);
 
         // The panel area the world draws into, narrowed to the movie's aspect while one records so the edges are not cropped.
-        static void GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize);
+        void GetViewportImageRect(ImVec2& OutMin, ImVec2& OutSize) const;
 
         // Drawn before the overlay, so ShouldSuppressViewportClickInput sees this frame's hover.
         void DrawViewGizmo(const ImVec2& ViewportOrigin, const ImVec2& ViewportSize);

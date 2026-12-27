@@ -985,9 +985,9 @@ namespace Lumina::MCP
         {
             return "Width and Height have to be 16 or more, or both 0 for the viewport's own size.";
         }
-        if (!In.Tab.IsEmpty() || (!In.Source.IsEmpty() && In.Source != "FinalLDR"))
+        if (!In.Source.IsEmpty() && In.Source != "FinalLDR")
         {
-            return "Width and Height capture the active world as FinalLDR, so leave Tab and Source empty.";
+            return "Width and Height capture FinalLDR, so leave Source empty.";
         }
 
         const FString OutputPath = In.OutputPath.IsEmpty() ? Screenshot::GenerateDefaultPath(Screenshot::ECaptureSource::FinalLDR) : In.OutputPath;
@@ -1003,8 +1003,18 @@ namespace Lumina::MCP
 
         FString Error;
         bool bStarted = false;
-        if (Agent::FGameThreadGate::Run([&] { bStarted = MovieCapture::Start(Move(Settings), Error); }, GateTimeout)
-            != Agent::EGameThreadResult::Ran)
+        const auto StartOnTab = [&]
+        {
+            CWorld* World = In.Tab.IsEmpty() ? nullptr : SessionOps::GetTabWorld(FStringView(In.Tab), Error);
+            if (!In.Tab.IsEmpty() && (World == nullptr || World->GetRenderer() == nullptr))
+            {
+                Error = Error.IsEmpty() ? Format("'{}' is not rendering right now. Bring it to the front with editor.tabs Focus and try again.", In.Tab) : Error;
+                return;
+            }
+            Settings.World = World;
+            bStarted = MovieCapture::Start(Move(Settings), Error);
+        };
+        if (Agent::FGameThreadGate::Run(StartOnTab, GateTimeout) != Agent::EGameThreadResult::Ran)
         {
             return "The game thread did not pick up the capture.";
         }

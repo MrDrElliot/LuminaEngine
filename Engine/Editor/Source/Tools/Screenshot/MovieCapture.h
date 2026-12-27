@@ -1,10 +1,12 @@
 #pragma once
 #include "Containers/Function.h"
 #include "Containers/String.h"
+#include "Core/Object/ObjectHandleTyped.h"
 #include "Platform/GenericPlatform.h"
 
 namespace Lumina
 {
+    class CWorld;
     class IRenderScene;
 }
 
@@ -13,6 +15,9 @@ namespace Lumina::MovieCapture
 {
     struct FSettings
     {
+        // Whose view to record, such as an asset editor's preview. Unset records the world on screen, following play as it starts and stops.
+        TWeakObjectPtr<CWorld> World;
+
         // MP4 to write; empty writes only the PNG sequence.
         FString OutputPath;
 
@@ -67,9 +72,7 @@ namespace Lumina::MovieCapture
 
     EDITOR_API FStatus GetStatus();
 
-    // Width over height of the movie being recorded, or zero when none is, so a viewport can letterbox to the frame that is kept.
-    EDITOR_API float GetRecordingAspect();
-
+    // The size of the movie Scene is being recorded into, false when it is not, so its viewport can letterbox to the frame that is kept.
     EDITOR_API bool GetRecordingSize(IRenderScene* Scene, uint32& OutWidth, uint32& OutHeight);
 
     // Called once per editor frame; records the frame the world last rendered.
