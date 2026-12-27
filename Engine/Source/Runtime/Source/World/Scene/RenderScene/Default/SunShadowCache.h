@@ -10,7 +10,7 @@ namespace Lumina
     class FScenePrimitiveSet;
 
     // Which retained slots the sun's static shadow pages hold, and the spheres where a held caster changed so the pages under them draw again.
-    class FSunShadowCache
+    class RUNTIME_API FSunShadowCache
     {
     public:
         // What one frame changed in the retained slots, as the retained upload saw it.
@@ -21,6 +21,8 @@ namespace Lumina
             TSpan<const uint32> Deactivated;
             // Blocks of kInstanceCullBlockSize slots holding a mover that skipped the CPU copies.
             TSpan<const uint32> StreamedBlocks;
+            // The unskinned casters among those movers.
+            TSpan<const uint32> StreamedCasters;
             bool                bFull = false;
         };
 

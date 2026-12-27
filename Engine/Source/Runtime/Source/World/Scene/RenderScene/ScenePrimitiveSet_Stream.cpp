@@ -152,6 +152,10 @@ namespace Lumina
         Stamp->MoveFrame = StreamFrame;
         Bucket.Streamed.Add(Entity);
         ScenePrimitiveSetStreamInternal::AddStreamedBlocks(Bucket.StreamedBlocks, Stamp->StreamSlot, Stamp->StreamSpan);
+        for (uint32 Slot = 0; Stamp->bStreamCaster && Slot < Stamp->StreamSpan; ++Slot)
+        {
+            Bucket.StreamedCasters.Add(Stamp->StreamSlot + Slot);
+        }
         return true;
     }
 
@@ -162,6 +166,7 @@ namespace Lumina
         Record.StreamSlot       = kNoStreamSlot;
         Record.StreamSpan       = 1;
         Record.bStreamDFCaster  = false;
+        Record.bStreamCaster    = false;
 
         uint32 Index = Constants::kIndexNoneU32;
         for (const uint32 Link : Record.Links)
@@ -194,10 +199,12 @@ namespace Lumina
             return;
         }
         bool bDFCaster = false;
+        bool bCaster   = false;
         for (uint32 Slot = First; Slot < First + Span; ++Slot)
         {
             const EInstanceFlags Flags = (EInstanceFlags)((RetainedCullEntries[Slot].DrawIDAndFlags >> 16u) & 0xFFFFu);
             bDFCaster |= EnumHasAnyFlags(Flags, EInstanceFlags::HasDistanceField);
+            bCaster   |= EnumHasAnyFlags(Flags, EInstanceFlags::CastShadow);
         }
 
         Record.StreamSlot      = First;
@@ -205,6 +212,7 @@ namespace Lumina
         Record.StreamCenter    = Prim.LocalCenter;
         Record.StreamRadius    = Prim.LocalRadius * Math::Max(Prim.BoundsScale, 1.0f);
         Record.bStreamDFCaster = bStreamDistanceFieldSpheres && bDFCaster;
+        Record.bStreamCaster   = bCaster && Record.Links[(uint32)EPrimitiveSource::SkeletalMesh] == Constants::kIndexNoneU32;
     }
 
     FScenePrimitiveSet::FEntityRecord* FScenePrimitiveSet::FindStreamRecord(ECS::FEntity Entity)
@@ -296,6 +304,7 @@ namespace Lumina
         {
             Bucket.Streamed.Reset();
             Bucket.StreamedBlocks.Reset();
+            Bucket.StreamedCasters.Reset();
             Bucket.Continuing = 0;
         }
 
@@ -335,6 +344,7 @@ namespace Lumina
         {
             StreamedThisFrame.Take(Bucket.Streamed);
             StreamedBlocks.Append(Bucket.StreamedBlocks);
+            StreamedCasters.Append(Bucket.StreamedCasters);
             Continuing += Bucket.Continuing;
         }
 
@@ -393,6 +403,7 @@ namespace Lumina
         StreamedLastFrame.Clear();
         StreamedThisFrame.Clear();
         StreamedBlocks.Reset();
+        StreamedCasters.Reset();
         StreamCount = 0;
     }
 }

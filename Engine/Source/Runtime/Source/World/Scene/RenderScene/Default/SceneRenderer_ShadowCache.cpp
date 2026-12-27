@@ -8,14 +8,14 @@ namespace Lumina
         LUMINA_PROFILE_SCOPE();
 
         const FFrameData::FGeometry::FRetainedUpload& Upload = Frame.Geometry.RetainedUpload;
-        const TVector<uint32>& StreamedBlocks = ScenePrimitives.GetStreamedBlocks();
+        const TVector<uint32>& StreamedCasters = ScenePrimitives.GetStreamedCasters();
 
         FSunShadowCache::FSlotChanges Changes;
-        Changes.Dirty          = TSpan<const uint32>(Upload.DirtySlots.GetData(), Upload.DirtySlots.Num());
-        Changes.DirtyStatic    = TSpan<const uint32>(Upload.DirtyStaticSlots.GetData(), Upload.DirtyStaticSlots.Num());
-        Changes.Deactivated    = TSpan<const uint32>(Upload.DeactivatedSlots.GetData(), Upload.DeactivatedSlots.Num());
-        Changes.StreamedBlocks = TSpan<const uint32>(StreamedBlocks.GetData(), StreamedBlocks.Num());
-        Changes.bFull          = Upload.bFull || Upload.bFullStatic;
+        Changes.Dirty           = TSpan<const uint32>(Upload.DirtySlots.GetData(), Upload.DirtySlots.Num());
+        Changes.DirtyStatic     = TSpan<const uint32>(Upload.DirtyStaticSlots.GetData(), Upload.DirtyStaticSlots.Num());
+        Changes.Deactivated     = TSpan<const uint32>(Upload.DeactivatedSlots.GetData(), Upload.DeactivatedSlots.Num());
+        Changes.StreamedCasters = TSpan<const uint32>(StreamedCasters.GetData(), StreamedCasters.Num());
+        Changes.bFull           = Upload.bFull || Upload.bFullStatic;
 
         auto& Virtual = Frame.Lighting.VirtualShadow;
         SunShadowCache.Update(Changes, ScenePrimitives, Virtual.bActive, Frame.ViewVolume.GetViewPosition());

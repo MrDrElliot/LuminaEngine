@@ -1141,6 +1141,7 @@ namespace Lumina
 
         SyncStats = FSyncStats{};
         StreamedBlocks.Reset();
+        StreamedCasters.Reset();
         StreamCount = 0;
         OpenStreamFrame();
 

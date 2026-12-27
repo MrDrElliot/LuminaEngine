@@ -261,47 +261,12 @@ namespace Lumina
             {
                 return Slot < SlotCount && (HeldSpheres[Slot].w >= 0.0f || IsCacheable(Entries[Slot]) || IsSwayCandidate(Entries[Slot], Statics[Slot]));
             };
-            for (const TSpan<const uint32>& List : { Changes.Dirty, Changes.DirtyStatic, Changes.Deactivated })
+            for (const TSpan<const uint32>& List : { Changes.Dirty, Changes.DirtyStatic, Changes.Deactivated, Changes.StreamedCasters })
             {
                 Jobs::ParallelFilter(List, ChangedScratch, ChangedMask, Matters);
                 for (const uint32 Slot : ChangedScratch)
                 {
                     Change(Slot);
-                }
-            }
-
-            // Every slot with a change frame is in Settling, so its blocks and the held bits find the only streamed blocks with work.
-            ChangedScratch.Reset();
-            for (const uint32 Slot : Settling)
-            {
-                if (Slot < SlotCount && ChangedFrame[Slot] != 0u)
-                {
-                    ChangedScratch.Add(Slot / kInstanceCullBlockSize);
-                }
-            }
-            Algo::Sort(ChangedScratch);
-            ChangedScratch.SetNum((int32)(Algo::Unique(ChangedScratch) - ChangedScratch.begin()));
-
-            // A streamed mover's CPU sphere trails the GPU, so every held or settling slot in its block counts as moved.
-            for (const uint32 Block : Changes.StreamedBlocks)
-            {
-                const uint32 First = Block * kInstanceCullBlockSize;
-                const uint32 End   = Math::Min(First + kInstanceCullBlockSize, SlotCount);
-                bool bHeld = false;
-                for (uint32 Word = First / 32u; Word < RenderUtils::GetGroupCount(End, 32u) && !bHeld; ++Word)
-                {
-                    bHeld = SlotBits[Word] != 0u;
-                }
-                if (!bHeld && !Algo::BinarySearch(ChangedScratch.begin(), ChangedScratch.end(), Block))
-                {
-                    continue;
-                }
-                for (uint32 Slot = First; Slot < End; ++Slot)
-                {
-                    if (HeldSpheres[Slot].w >= 0.0f || ChangedFrame[Slot] != 0u)
-                    {
-                        Change(Slot);
-                    }
                 }
             }
 

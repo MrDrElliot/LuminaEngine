@@ -248,6 +248,9 @@ namespace Lumina
         // Blocks of slots holding an instance streamed this frame, sorted, whose CPU spheres trail the GPU.
         const TVector<uint32>& GetStreamedBlocks() const { return StreamedBlocks; }
 
+        // The slots themselves of the unskinned casters among them, so a still neighbor in their block is not taken for a mover.
+        const TVector<uint32>& GetStreamedCasters() const { return StreamedCasters; }
+
         // While the world distance field is in use, a streamed caster also keeps its CPU sphere current, which costs a write per move.
         void SetStreamDistanceFieldSpheres(bool bEnabled);
 
@@ -628,6 +631,8 @@ namespace Lumina
             FVector3    StreamCenter = FVector3(0.0f);
             // The slot feeds the world distance field, which reads a mover's sphere from its CPU entry, so the stream keeps that one current.
             bool        bStreamDFCaster = false;
+            // An unskinned shadow caster, the only kind of mover the sun's shadow cache may be holding.
+            bool        bStreamCaster = false;
             // How many contiguous slots from StreamSlot the primitive's surfaces fill, all sharing one transform.
             uint8       StreamSpan = 1;
         };
@@ -892,6 +897,7 @@ namespace Lumina
             TVector<uint32>       StaticSlots;
             TVector<ECS::FEntity> Streamed;
             TVector<uint32>       StreamedBlocks;
+            TVector<uint32>       StreamedCasters;
             TVector<ECS::FEntity> Stopped;
             // Streamed last frame too, which lets the catch-up skip its scan when none stopped.
             uint32                Continuing = 0;
@@ -979,6 +985,7 @@ namespace Lumina
         FStreamedLists              StreamedLastFrame;
         TVector<ECS::FEntity>       StoppedScratch;
         TVector<uint32>             StreamedBlocks;
+        TVector<uint32>             StreamedCasters;
         // One bit per cull block, which orders and dedupes StreamedBlocks in a single pass.
         TVector<uint64>             StreamedBlockBits;
         // Drops every streamed list and record count, for a reset or a rescan that rebuilt the CPU copies.
