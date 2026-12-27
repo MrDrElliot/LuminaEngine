@@ -388,6 +388,10 @@ namespace Lumina
     {
         TVector<FVector3> Positions;
         TVector<uint32>   Indices;
+
+        // The entry of Surfaces each triangle is made of, both empty when the mesh does not tell its triangles apart.
+        TVector<uint8>    TriangleSurfaces;
+        TVector<FName>    Surfaces;
     };
 
     // Collision from triangles handed over through Commit, cooked off the game thread. Needs no SDynamicMeshComponent.
@@ -417,6 +421,9 @@ namespace Lumina
 
         // Any thread, one at a time per component. Moves the triangles in; the next cook takes them and frees them.
         void Commit(TVector<FVector3>&& Positions, TVector<uint32>&& Indices);
+
+        // The same, naming what each triangle is made of, which a ray that hits it reports as its Surface.
+        void Commit(TVector<FVector3>&& Positions, TVector<uint32>&& Indices, TVector<uint8>&& TriangleSurfaces, TVector<FName>&& Surfaces);
 
         // Game thread, for the physics scene or a world without one. Null when nothing was committed since the last take.
         TSharedPtr<FDynamicMeshCollisionInput> TakeNewTriangles();

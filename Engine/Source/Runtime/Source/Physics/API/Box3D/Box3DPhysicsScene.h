@@ -91,6 +91,8 @@ namespace Lumina::Physics
         TOwnedGeometry<b3HullData> Hull;
         // Turned a quarter about Y with its first sample on the patch's maximum Z edge, which the body placement undoes.
         TOwnedGeometry<b3HeightFieldData> HeightField;
+        // What the mesh's triangles are made of, indexed by the material each one was cooked with.
+        TVector<FName> Surfaces;
     };
 
     // Box3D keeps pointing at a mesh or height field while the shape lives, so the body holds what was built for it, or a ref on what it shares.
@@ -110,6 +112,8 @@ namespace Lumina::Physics
         // Cloned by Box3D on shape creation like BoxHull, so they are freed at commit.
         TVector<TOwnedGeometry<b3HullData>> OwnedHulls;
         FBodyGeometry           Geometry;
+        // One to a surface of a mesh whose triangles differ, cloned by Box3D as well.
+        TVector<b3SurfaceMaterial> TriangleMaterials;
 
         FVector3                LastBodyPosition = FVector3(0.0f);
         FQuat                   LastBodyRotation = FQuat::Identity();

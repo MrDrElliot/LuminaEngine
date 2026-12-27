@@ -5,6 +5,7 @@
 #include "Physics/Physics.h"
 #include "Assets/AssetTypes/PhysicsMaterial/PhysicsMaterial.h"
 #include "Physics/PhysicsScene.h"
+#include "Platform/Time/PlatformTime.h"
 #include "World/World.h"
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/CharacterComponent.h"
@@ -255,4 +256,68 @@ TEST(PhysicsSubsystem, ARayHitNamesTheSurfaceItLandedOn)
     W.Step();
     ASSERT_TRUE(SurfaceAt(9.7f).bHit);
     EXPECT_EQ(SurfaceAt(9.7f).Surface, FName("Wood_12"));
+}
+
+TEST(PhysicsSubsystem, ARayHitNamesTheTriangleItLandedOn)
+{
+    FPhysicsHierarchyWorld W;
+    const ECS::FEntity Ground = W.Spawn(FVector3(0.0f));
+    constexpr int32 kPatches = 6;
+    TVector<FVector3> Positions;
+    TVector<uint32> Indices;
+    TVector<uint8> Kinds;
+    for (int32 Patch = 0; Patch < kPatches; ++Patch)
+    {
+        const float X = static_cast<float>(Patch) * 2.0f;
+        const uint32 First = static_cast<uint32>(Positions.Num());
+        for (const FVector3& Corner : { FVector3(X, 0.0f, -1.0f), FVector3(X, 0.0f, 1.0f), FVector3(X + 2.0f, 0.0f, 1.0f), FVector3(X + 2.0f, 0.0f, -1.0f) })
+        {
+            Positions.Add(Corner);
+        }
+        for (uint32 Index : { 0u, 1u, 2u, 0u, 2u, 3u })
+        {
+            Indices.Add(First + Index);
+        }
+        Kinds.Add(static_cast<uint8>(Patch % 3));
+        Kinds.Add(static_cast<uint8>(Patch % 3));
+    }
+    const FName Names[] = { FName("Wood"), FName("Metal"), FName() };
+    SDynamicMeshColliderComponent& Collider = W.Registry().Emplace<SDynamicMeshColliderComponent>(Ground);
+    Collider.Commit(Move(Positions), Move(Indices), Move(Kinds), { Names[0], Names[1], Names[2] });
+    PlatformTime::FStopwatch Watch;
+    while (!W.Registry().Get<SDynamicMeshColliderComponent>(Ground).Shape && Watch.ElapsedMilliseconds() < 10000.0)
+    {
+        W.Step();
+    }
+    W.Step(2);
+
+    for (int32 Patch = 0; Patch < kPatches; ++Patch)
+    {
+        const float X = static_cast<float>(Patch) * 2.0f + 1.0f;
+        const FVector3 From(X, 5.0f, 0.2f);
+        const FVector3 To(X, -5.0f, 0.2f);
+        SRayCastSettings Line;
+        Line.Start = From;
+        Line.End = To;
+        const TOptional<SRayResult> Closest = W.Scene().CastRay(Line);
+        ASSERT_TRUE(Closest.IsSet());
+        EXPECT_EQ(Closest->Surface, Names[Patch % 3]) << "patch " << Patch;
+        Line.AddIgnoredEntity(ECS::NullEntity);
+        const TOptional<SRayResult> Filtered = W.Scene().CastRay(Line);
+        ASSERT_TRUE(Filtered.IsSet());
+        EXPECT_EQ(Filtered->Surface, Names[Patch % 3]) << "a ray that ignores someone, patch " << Patch;
+        const TOptional<SRayResult> Against = W.Scene().CastRayAgainst(Ground, From, To);
+        ASSERT_TRUE(Against.IsSet());
+        EXPECT_EQ(Against->Surface, Names[Patch % 3]) << "a ray at one body, patch " << Patch;
+    }
+
+    const ECS::FEntity Plain = W.Spawn(FVector3(0.0f, 0.0f, 20.0f));
+    W.AddBox(Plain, EBodyType::Static);
+    W.Step(2);
+    SRayCastSettings Down;
+    Down.Start = FVector3(0.0f, 5.0f, 20.0f);
+    Down.End = FVector3(0.0f, -5.0f, 20.0f);
+    const TOptional<SRayResult> Later = W.Scene().CastRay(Down);
+    ASSERT_TRUE(Later.IsSet());
+    EXPECT_TRUE(Later->Surface.IsNone()) << "a body built after a mesh does not take on its surfaces";
 }

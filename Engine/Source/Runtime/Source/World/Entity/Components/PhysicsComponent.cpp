@@ -7,9 +7,16 @@ namespace Lumina
 {
     void SDynamicMeshColliderComponent::Commit(TVector<FVector3>&& Positions, TVector<uint32>&& Indices)
     {
+        Commit(Move(Positions), Move(Indices), {}, {});
+    }
+
+    void SDynamicMeshColliderComponent::Commit(TVector<FVector3>&& Positions, TVector<uint32>&& Indices, TVector<uint8>&& TriangleSurfaces, TVector<FName>&& Surfaces)
+    {
         TSharedPtr<FDynamicMeshCollisionInput> Input = MakeShared<FDynamicMeshCollisionInput>();
-        Input->Positions = Move(Positions);
-        Input->Indices   = Move(Indices);
+        Input->Positions        = Move(Positions);
+        Input->Indices          = Move(Indices);
+        Input->TriangleSurfaces = Move(TriangleSurfaces);
+        Input->Surfaces         = Move(Surfaces);
         AtomicStore(&PendingTriangles, Move(Input));
         (void)std::atomic_ref<uint32>(GeometryVersion).fetch_add(1u, std::memory_order_release);
     }

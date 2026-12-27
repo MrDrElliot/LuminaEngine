@@ -83,6 +83,7 @@ namespace Lumina::Physics
 
         Out.Shapes.Reset();
         Out.OwnedHulls.Reset();
+        Out.TriangleMaterials.Reset();
         Out.Geometry = {};
 
         const SRigidBodyComponent* RigidBody = Registry.TryGet<SRigidBodyComponent>(Entity);
@@ -411,6 +412,15 @@ namespace Lumina::Physics
             Out.ShapeDef.baseMaterial.tangentVelocity = Box3DUtils::ToB3Vec3(Conveyor->SurfaceVelocity);
         }
 
+        if (Out.Geometry.Shape)
+        {
+            for (const FName& Surface : static_cast<const FBox3DCollisionShape&>(*Out.Geometry.Shape).Surfaces)
+            {
+                Out.TriangleMaterials.Add(Out.ShapeDef.baseMaterial);
+                Out.TriangleMaterials.Last().userMaterialId = WithSurface(Out.ShapeDef.baseMaterial.userMaterialId, Surface);
+            }
+        }
+
         ReadAuthoredMass(*RigidBody, Scale, Out);
         Out.LastBodyPosition = Position;
         Out.LastBodyRotation = Rotation;
@@ -455,6 +465,8 @@ namespace Lumina::Physics
 
         // Mass is derived once after every shape lands rather than re-integrated on each attach.
         Build.ShapeDef.updateBodyMass = false;
+        Build.ShapeDef.materials      = Build.TriangleMaterials.GetData();
+        Build.ShapeDef.materialCount  = Build.TriangleMaterials.Num();
 
         for (const FPendingShape& Shape : Build.Shapes)
         {
@@ -628,6 +640,11 @@ namespace Lumina::Physics
             Def.triangleCount = Indices.Num() / 3;
             Def.weldVertices  = true;
             Def.identifyEdges = true;
+            if (Input->TriangleSurfaces.Num() == Def.triangleCount && Algo::AllOf(Input->TriangleSurfaces, [&Input](uint8 Surface) { return Surface < Input->Surfaces.Num(); }))
+            {
+                Def.materialIndices = Input->TriangleSurfaces.GetData();
+                Shape->Surfaces     = Move(Input->Surfaces);
+            }
             Shape->Mesh.Reset(b3CreateMesh(&Def, nullptr, 0));
         }
 

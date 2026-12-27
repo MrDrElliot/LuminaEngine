@@ -31,6 +31,7 @@ namespace Lumina::Physics
 
             // The nearest hit so far, filled into Closest once the traversal ends rather than at every closer hit.
             b3ShapeId               ClosestShape{};
+            uint64                  ClosestMaterial = 0;
             b3Pos                   ClosestPoint{};
             b3Vec3                  ClosestNormal{};
             float                   ClosestFraction = 0.0f;
@@ -65,7 +66,7 @@ namespace Lumina::Physics
 
         void FillRayResult(SRayResult& Result, FBox3DPhysicsScene& Scene, b3ShapeId ShapeId,
                            const FVector3& Start, const FVector3& End, float Length,
-                           const b3Vec3& Point, const b3Vec3& Normal, float Fraction)
+                           const b3Vec3& Point, const b3Vec3& Normal, float Fraction, uint64 MaterialId)
         {
             const b3BodyId BodyId = b3Shape_GetBody(ShapeId);
             void* UserData = b3Body_IsValid(BodyId) ? b3Body_GetUserData(BodyId) : nullptr;
@@ -82,12 +83,12 @@ namespace Lumina::Physics
             Result.Distance = Fraction * Length;
             Result.BoneIndex = Scene.ResolveHitBoneIndex(Entity, BodyId);
             Result.InstanceIndex = Box3DUtils::UnpackInstanceIndex(b3Shape_GetUserData(ShapeId));
-            Result.Surface = UnpackSurface(b3Shape_GetSurfaceMaterial(ShapeId).userMaterialId);
+            Result.Surface = UnpackSurface(MaterialId);
             Result.bHit = true;
         }
 
         float ClosestCastCallback(b3ShapeId ShapeId, b3Pos Point, b3Vec3 Normal, float Fraction,
-                                  uint64_t, int, int, void* Context)
+                                  uint64_t MaterialId, int, int, void* Context)
         {
             FQueryContext& Query = *static_cast<FQueryContext*>(Context);
             if (!IsBlockingHit(Query, ShapeId))
@@ -96,6 +97,7 @@ namespace Lumina::Physics
             }
 
             Query.ClosestShape    = ShapeId;
+            Query.ClosestMaterial = MaterialId;
             Query.ClosestPoint    = Point;
             Query.ClosestNormal   = Normal;
             Query.ClosestFraction = Fraction;
@@ -110,13 +112,13 @@ namespace Lumina::Physics
             if (Query.bFound)
             {
                 FillRayResult(*Query.Closest, *Query.Scene, Query.ClosestShape, Query.Start, Query.End, Query.Length,
-                              Query.ClosestPoint, Query.ClosestNormal, Query.ClosestFraction);
+                              Query.ClosestPoint, Query.ClosestNormal, Query.ClosestFraction, Query.ClosestMaterial);
             }
             return Query.bFound;
         }
 
         float AllHitsCastCallback(b3ShapeId ShapeId, b3Pos Point, b3Vec3 Normal, float Fraction,
-                                  uint64_t, int, int, void* Context)
+                                  uint64_t MaterialId, int, int, void* Context)
         {
             FQueryContext& Query = *static_cast<FQueryContext*>(Context);
             if (!IsBlockingHit(Query, ShapeId))
@@ -125,7 +127,7 @@ namespace Lumina::Physics
             }
 
             SRayResult& Result = Query.Hits->EmplaceGetRef();
-            FillRayResult(Result, *Query.Scene, ShapeId, Query.Start, Query.End, Query.Length, Point, Normal, Fraction);
+            FillRayResult(Result, *Query.Scene, ShapeId, Query.Start, Query.End, Query.Length, Point, Normal, Fraction, MaterialId);
 
             return 1.0f;
         }
@@ -268,7 +270,7 @@ namespace Lumina::Physics
             // A sensor in front can hide a solid behind it, so that case falls through to the filtering traversal.
             if (!b3Shape_IsSensor(Hit.shapeId))
             {
-                FillRayResult(Result, *this, Hit.shapeId, Settings.Start, Settings.End, Length, Hit.point, Hit.normal, Hit.fraction);
+                FillRayResult(Result, *this, Hit.shapeId, Settings.Start, Settings.End, Length, Hit.point, Hit.normal, Hit.fraction, Hit.userMaterialId);
                 return Result;
             }
         }
@@ -376,7 +378,8 @@ namespace Lumina::Physics
             if (Hit.hit && (!Nearest.IsSet() || Hit.fraction < Nearest->Fraction))
             {
                 Nearest.Emplace();
-                FillRayResult(*Nearest, *this, Shape, Start, End, Length, Hit.point, Hit.normal, Hit.fraction);
+                FillRayResult(*Nearest, *this, Shape, Start, End, Length, Hit.point, Hit.normal, Hit.fraction,
+                              b3Shape_GetMeshSurfaceMaterial(Shape, Math::Max(Hit.materialIndex, 0)).userMaterialId);
             }
         }
         return Nearest;

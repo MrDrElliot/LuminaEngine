@@ -110,23 +110,25 @@ namespace Lumina::Physics
     inline constexpr uint32 MaterialIdNameNumberMask    = (1u << 23) - 1;
     inline constexpr uint32 MaterialIdNameShift         = 32;
 
-    FORCEINLINE uint64 PackMaterialId(const CPhysicsMaterial& Material)
+    // The id with the surface it names replaced, and how it mixes with others kept.
+    FORCEINLINE uint64 WithSurface(uint64 MaterialId, FName Surface)
     {
         // A suffix too large to fit is dropped, which leaves the plain surface name.
-        const uint32 Number = Material.Surface.HasNumber() ? Material.Surface.GetNumber() + 1 : 0;
-        return MaterialIdPresentBit
-            | ((uint64)Material.FrictionCombine << MaterialIdFrictionShift)
-            | ((uint64)Material.RestitutionCombine << MaterialIdRestitutionShift)
+        const uint32 Number = Surface.HasNumber() ? Surface.GetNumber() + 1 : 0;
+        return (MaterialId & ((1ull << MaterialIdNameNumberShift) - 1))
             | ((uint64)(Number <= MaterialIdNameNumberMask ? Number : 0) << MaterialIdNameNumberShift)
-            | ((uint64)Material.Surface.GetID() << MaterialIdNameShift);
+            | ((uint64)Surface.GetID() << MaterialIdNameShift);
+    }
+
+    FORCEINLINE uint64 PackMaterialId(const CPhysicsMaterial& Material)
+    {
+        return WithSurface(MaterialIdPresentBit
+            | ((uint64)Material.FrictionCombine << MaterialIdFrictionShift)
+            | ((uint64)Material.RestitutionCombine << MaterialIdRestitutionShift), Material.Surface);
     }
 
     FORCEINLINE FName UnpackSurface(uint64 MaterialId)
     {
-        if ((MaterialId & MaterialIdPresentBit) == 0)
-        {
-            return FName();
-        }
         const uint32 Index  = (uint32)(MaterialId >> MaterialIdNameShift);
         const uint32 Number = (uint32)(MaterialId >> MaterialIdNameNumberShift) & MaterialIdNameNumberMask;
         return Number != 0 ? FName::FromIndexAndNumber(Index, Number - 1) : FName(Index);
