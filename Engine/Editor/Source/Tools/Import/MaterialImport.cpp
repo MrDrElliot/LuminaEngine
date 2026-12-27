@@ -24,6 +24,8 @@
 #include "UI/Tools/NodeGraph/Material/Nodes/MaterialOutputNode.h"
 #include "FileSystem/FileSystem.h"
 #include "Log/Log.h"
+#include "Mesh/MaterialSlots.h"
+#include "Tools/Import/ImportedMaterial.h"
 #include "Tools/Import/ImportPaths.h"
 #include "Containers/StringFormat.h"
 
@@ -547,31 +549,47 @@ namespace Lumina
             return LoadObject<T>(OnDisk);
         }
 
-        // Numbered siblings are what EnsureUniquePath hands out, so a match can sit past the first few.
+        // A match can sit past the first few.
         constexpr uint32 kMaxReuseCandidates = 32;
 
-        struct FInstanceParam
+        // The first of the numbered siblings EnsureUniquePath hands out that Accept takes.
+        template<typename T, std::predicate<const T&> TAccept>
+        T* FindNumberedAsset(const FFixedString& BasePath, TAccept&& Accept)
         {
-            FName                   Name;
-            EMaterialParameterType  Type    = EMaterialParameterType::Scalar;
-            float                   Scalar  = 0.0f;
-            FVector4                Vector  = FVector4(0.0f);
-            CTexture*               Texture = nullptr;
-        };
+            for (uint32 Number = 0; Number < kMaxReuseCandidates; ++Number)
+            {
+                FFixedString Candidate = BasePath;
+                if (Number > 0)
+                {
+                    Candidate.Append("_").Append(*Format("{}", Number));
+                }
+                T* Existing = FindExistingAsset<T>(Candidate);
+                if (Existing != nullptr && Accept(*Existing))
+                {
+                    return Existing;
+                }
+            }
+            return nullptr;
+        }
 
         // Every override an instance of Src carries, so a new instance and an earlier one compare on the same terms.
-        TVector<FInstanceParam> BuildInstanceParams(const FMeshImportMaterial& Src, TSpan<CTexture* const> ImageAssets, uint32 FeatureSignature)
+        TVector<Import::Materials::FImportedParameter> BuildInstanceParams(const FMeshImportMaterial& Src, TSpan<CTexture* const> ImageAssets, uint32 FeatureSignature)
         {
-            TVector<FInstanceParam> Params;
+            TVector<Import::Materials::FImportedParameter> Params;
+            auto Add = [&](EMaterialParameterType Type, const FName& Name) -> SMaterialParameterOverride&
+            {
+                Import::Materials::FImportedParameter& Added = Params.EmplaceGetRef();
+                Added.Type = Type;
+                Added.Value.ParameterName = Name;
+                return Added.Value;
+            };
             auto Scalar = [&](const FName& Name, float Value)
             {
-                Params.Emplace(Name, EMaterialParameterType::Scalar, Value);
+                Add(EMaterialParameterType::Scalar, Name).Scalar = Value;
             };
             auto Vector = [&](const FName& Name, const FVector4& Value)
             {
-                FInstanceParam Param{ Name, EMaterialParameterType::Vector };
-                Param.Vector = Value;
-                Params.Add(Param);
+                Add(EMaterialParameterType::Vector, Name).Vector = Value;
             };
 
             Vector("BaseColorFactor", Src.BaseColorFactor);
@@ -595,9 +613,7 @@ namespace Lumina
                     LOG_WARN("[MaterialImport] '{}' texture '{}' (image {}) did not resolve; using neutral default.", Src.Name, Name, ImageIndex);
                     return;
                 }
-                FInstanceParam Param{ Name, EMaterialParameterType::Texture };
-                Param.Texture = Resolved;
-                Params.Add(Param);
+                Add(EMaterialParameterType::Texture, Name).Texture = Resolved;
             };
 
             Texture("BaseColorTexture", Src.BaseColorImage);
@@ -657,69 +673,63 @@ namespace Lumina
             return Params;
         }
 
-        void ApplyInstanceParams(CMaterialInstance* Instance, const TVector<FInstanceParam>& Params)
+        // The render state a master compiles in, which its instances cannot change.
+        struct FMasterState
         {
-            for (const FInstanceParam& Param : Params)
+            EBlendMode            Blend            = EBlendMode::Opaque;
+            EMaterialShadingModel Shading          = EMaterialShadingModel::Lit;
+            bool                  bTwoSided        = false;
+            float                 Cutoff           = 0.0f;
+            uint32                UVSignature      = 0;
+            uint32                SamplerSignature = 0;
+            uint32                FeatureSignature = 0;
+            // Spells out everything above, so it alone tells one master from another.
+            FFixedString          Name             = "M_Imported";
+
+            FMasterState(const FMeshImportMaterial& Src, bool bHasVertexColors)
+                : Blend(ToBlendMode(Src.AlphaMode))
+                , Shading(Src.bUnlit ? EMaterialShadingModel::Unlit : (Src.ClearcoatFactor > 0.0f) ? EMaterialShadingModel::Clearcoat : EMaterialShadingModel::Lit)
+                , bTwoSided(Src.bTwoSided)
+                , Cutoff(Blend == EBlendMode::Masked ? Src.AlphaCutoff : 0.0f)
+                , UVSignature(BuildUVSignature(Src))
+                , SamplerSignature(BuildSamplerSignature(Src))
+                , FeatureSignature(BuildFeatureSignature(Src, bHasVertexColors))
             {
-                switch (Param.Type)
+                if (Blend == EBlendMode::Masked)           { Name.Append("_Masked"); }
+                else if (Blend == EBlendMode::Translucent) { Name.Append("_Translucent"); }
+                else if (Blend == EBlendMode::Additive)    { Name.Append("_Additive"); }
+                if (Blend == EBlendMode::Masked && Math::Abs(Cutoff - 0.5f) > 0.001f)
                 {
-                case EMaterialParameterType::Scalar:  Instance->SetScalarValue(Param.Name, Param.Scalar);   break;
-                case EMaterialParameterType::Vector:  Instance->SetVectorValue(Param.Name, Param.Vector);   break;
-                case EMaterialParameterType::Texture: Instance->SetTextureValue(Param.Name, Param.Texture); break;
+                    Name.Append("_C");
+                    Name.Append(Format("{}", (int32)Math::Round(Cutoff * 1000.0f)));
+                }
+                if (Shading == EMaterialShadingModel::Unlit)     { Name.Append("_Unlit"); }
+                if (Shading == EMaterialShadingModel::Clearcoat) { Name.Append("_Clearcoat"); }
+                if (bTwoSided)                               { Name.Append("_TwoSided"); }
+                if (UVSignature != 0)
+                {
+                    Name.Append("_UV");
+                    Name.Append(Format("{}", UVSignature));
+                }
+                if (SamplerSignature != 0)
+                {
+                    Name.Append("_S");
+                    Name.Append(Format("{}", SamplerSignature));
+                }
+                if (FeatureSignature != 0)
+                {
+                    Name.Append("_F");
+                    Name.Append(Format("{}", FeatureSignature));
                 }
             }
-        }
 
-        // Exact on purpose, since two sources that merely share a name ("lambert1", "Material") must not merge.
-        bool InstanceMatches(const CMaterialInstance& Candidate, const CMaterial* Master, const TVector<FInstanceParam>& Params)
-        {
-            if (Candidate.Material.Get() != Master)
+            // Someone may have changed the asset's own settings since it was made.
+            NODISCARD bool Matches(const CMaterial& Master) const
             {
-                return false;
+                return Master.MaterialType == EMaterialType::PBR && Master.BlendMode == Blend && Master.ShadingModel == Shading && Master.bTwoSided == bTwoSided
+                    && (Blend != EBlendMode::Masked || Math::Abs(Master.OpacityMaskClipValue - Cutoff) < 0.001f);
             }
-
-            int32 EnabledOverrides = 0;
-            for (const SMaterialParameterOverride& Override : Candidate.Overrides)
-            {
-                EnabledOverrides += Override.bEnabled ? 1 : 0;
-            }
-            if (EnabledOverrides != Params.Num())
-            {
-                return false;
-            }
-
-            for (const FInstanceParam& Param : Params)
-            {
-                const SMaterialParameterOverride* Override = Candidate.FindOverride(Param.Name);
-                if (Override == nullptr || !Override->bEnabled)
-                {
-                    return false;
-                }
-                switch (Param.Type)
-                {
-                case EMaterialParameterType::Scalar:
-                    if (Math::Abs(Override->Scalar - Param.Scalar) > 1e-5f)
-                    {
-                        return false;
-                    }
-                    break;
-                case EMaterialParameterType::Vector:
-                    if (Math::Abs(Override->Vector.x - Param.Vector.x) > 1e-5f || Math::Abs(Override->Vector.y - Param.Vector.y) > 1e-5f
-                        || Math::Abs(Override->Vector.z - Param.Vector.z) > 1e-5f || Math::Abs(Override->Vector.w - Param.Vector.w) > 1e-5f)
-                    {
-                        return false;
-                    }
-                    break;
-                case EMaterialParameterType::Texture:
-                    if (Override->Texture.Get() != Param.Texture)
-                    {
-                        return false;
-                    }
-                    break;
-                }
-            }
-            return true;
-        }
+        };
     }
 
     namespace Import::Materials
@@ -731,6 +741,7 @@ namespace Lumina
             TSpan<CTexture* const>              ImageAssets,
             const FFixedString&                 MaterialsDir,
             const FFixedString&                 BaseName,
+            const FCurrentMaterials&            Current,
             TVector<TStrongObjectPtr<CObject>>&       OutCreated,
             bool                                bSourceHasVertexColors)
         {
@@ -773,82 +784,19 @@ namespace Lumina
             };
 
             // One master per distinct render state (instances can only diverge in parameters, not blend/two-sided).
-            struct FMasterGroup
+            THashMap<FFixedString, CMaterial*> Masters;
+
+            auto GetMaster = [&](const FMeshImportMaterial& Src, const FMasterState& State) -> CMaterial*
             {
-                EBlendMode              Blend;
-                EMaterialShadingModel   Shading;
-                bool                    bTwoSided;
-                float                   Cutoff;
-                uint32                  UVSignature;
-                uint32                  SamplerSignature;
-                uint32                  FeatureSignature;
-                CMaterial*              Master;
-            };
-            TVector<FMasterGroup> Groups;
-
-            auto GetMaster = [&](const FMeshImportMaterial& Src) -> CMaterial*
-            {
-                const EBlendMode            Blend    = ToBlendMode(Src.AlphaMode);
-                const EMaterialShadingModel Shading  = Src.bUnlit               ? EMaterialShadingModel::Unlit
-                                                     : (Src.ClearcoatFactor > 0.0f) ? EMaterialShadingModel::Clearcoat
-                                                                                    : EMaterialShadingModel::Lit;
-                const bool                  bTwoSided = Src.bTwoSided;
-                const float                 Cutoff   = (Blend == EBlendMode::Masked) ? Src.AlphaCutoff : 0.0f;
-                const uint32                UVSignature      = BuildUVSignature(Src);
-                const uint32                SamplerSignature = BuildSamplerSignature(Src);
-                const uint32                FeatureSignature = BuildFeatureSignature(Src, bSourceHasVertexColors);
-
-                for (const FMasterGroup& Group : Groups)
+                if (CMaterial* const* Known = Masters.Find(State.Name))
                 {
-                    if (Group.Blend == Blend && Group.Shading == Shading && Group.bTwoSided == bTwoSided
-                        && Group.UVSignature == UVSignature
-                        && Group.SamplerSignature == SamplerSignature
-                        && Group.FeatureSignature == FeatureSignature
-                        && Math::Abs(Group.Cutoff - Cutoff) < 0.001f)
-                    {
-                        return Group.Master;
-                    }
+                    return *Known;
                 }
 
-                // The name spells out everything the graph is built from, so it alone identifies a reusable master.
-                FFixedString Variant;
-                if (Blend == EBlendMode::Masked)           { Variant.Append("_Masked"); }
-                else if (Blend == EBlendMode::Translucent) { Variant.Append("_Translucent"); }
-                else if (Blend == EBlendMode::Additive)    { Variant.Append("_Additive"); }
-                if (Blend == EBlendMode::Masked && Math::Abs(Cutoff - 0.5f) > 0.001f)
+                const FFixedString MasterPath = MaterialsDir + State.Name;
+                if (CMaterial* Existing = FindNumberedAsset<CMaterial>(MasterPath, [&](const CMaterial& Candidate) { return State.Matches(Candidate); }))
                 {
-                    Variant.Append("_C");
-                    Variant.Append(Format("{}", (int32)Math::Round(Cutoff * 1000.0f)));
-                }
-                if (Shading == EMaterialShadingModel::Unlit)     { Variant.Append("_Unlit"); }
-                if (Shading == EMaterialShadingModel::Clearcoat) { Variant.Append("_Clearcoat"); }
-                if (bTwoSided)                               { Variant.Append("_TwoSided"); }
-                if (UVSignature != 0)
-                {
-                    Variant.Append("_UV");
-                    Variant.Append(Format("{}", UVSignature));
-                }
-                if (SamplerSignature != 0)
-                {
-                    Variant.Append("_S");
-                    Variant.Append(Format("{}", SamplerSignature));
-                }
-                if (FeatureSignature != 0)
-                {
-                    Variant.Append("_F");
-                    Variant.Append(Format("{}", FeatureSignature));
-                }
-
-                FFixedString MasterPath = MaterialsDir;
-                MasterPath.Append("M_Imported");
-                MasterPath.Append(*Variant);
-
-                CMaterial* Existing = FindExistingAsset<CMaterial>(MasterPath);
-                if (Existing != nullptr && Existing->MaterialType == EMaterialType::PBR && Existing->BlendMode == Blend
-                    && Existing->ShadingModel == Shading && Existing->bTwoSided == bTwoSided
-                    && (Blend != EBlendMode::Masked || Math::Abs(Existing->OpacityMaskClipValue - Cutoff) < 0.001f))
-                {
-                    Groups.Emplace(Blend, Shading, bTwoSided, Cutoff, UVSignature, SamplerSignature, FeatureSignature, Existing);
+                    Masters.Add(State.Name, Existing);
                     return Existing;
                 }
 
@@ -859,7 +807,7 @@ namespace Lumina
                 }
 
                 // glTF BLEND legitimately means blend, so cutout foliage silently pays for forward shading.
-                if (Blend == EBlendMode::Translucent)
+                if (State.Blend == EBlendMode::Translucent)
                 {
                     LOG_WARN("[Import] '{}' imported as translucent (source alpha mode is BLEND). Translucency "
                              "is forward shaded through OIT and cannot be occlusion-culled. If "
@@ -869,18 +817,18 @@ namespace Lumina
                 }
 
                 Master->MaterialType  = EMaterialType::PBR;
-                Master->BlendMode     = Blend;
-                Master->ShadingModel  = Shading;
-                Master->bTwoSided     = bTwoSided;
-                if (Blend == EBlendMode::Masked)
+                Master->BlendMode     = State.Blend;
+                Master->ShadingModel  = State.Shading;
+                Master->bTwoSided     = State.bTwoSided;
+                if (State.Blend == EBlendMode::Masked)
                 {
-                    Master->OpacityMaskClipValue = Cutoff;
+                    Master->OpacityMaskClipValue = State.Cutoff;
                 }
 
                 ResolveDefaults();
                 CMaterialNodeGraph* Graph = MaterialGraphBuilder::CreateHeadlessGraph(Master.Get());
-                BuildPBRGraph(Graph, White.Get(), FlatNormal.Get(), Blend != EBlendMode::Opaque,
-                              UVSignature, Src.Samplers, FeatureSignature);
+                BuildPBRGraph(Graph, White.Get(), FlatNormal.Get(), State.Blend != EBlendMode::Opaque,
+                              State.UVSignature, Src.Samplers, State.FeatureSignature);
 
                 const FMaterialGraphCompileResult CompileResult = CompileMaterialGraph(Master.Get(), Graph);
                 if (!CompileResult.bSuccess)
@@ -904,48 +852,98 @@ namespace Lumina
                 // Master before graph, so reverse-order teardown releases the back-ref before the master is freed.
                 OutCreated.Add(Master);
                 OutCreated.Add(Graph);
-                Groups.Emplace(Blend, Shading, bTwoSided, Cutoff, UVSignature, SamplerSignature,
-                               FeatureSignature, Master.Get());
+                Masters.Add(State.Name, Master.Get());
                 return Master.Get();
             };
 
             Instances.SetNum(SourceMaterials.Num(), nullptr);
             uint32 Reused = 0;
 
+            TVector<FImportedMaterial> Imported(SourceMaterials.Num());
             for (int32 i = 0; i < SourceMaterials.Num(); ++i)
             {
-                const FMeshImportMaterial& Src = SourceMaterials[i];
-
-                CMaterial* Master = GetMaster(Src);
-                if (Master == nullptr)
+                if (Current.IsNeeded(i))
                 {
-                    LOG_ERROR("[MaterialImport] source material '{}' produced no master; meshes using it "
-                              "import with an empty material slot.", Src.Name);
+                    const FMeshImportMaterial& Src = SourceMaterials[i];
+                    const FMasterState State(Src, bSourceHasVertexColors);
+                    Imported[i] = FImportedMaterial(Src.Name.View(), State.Name.View(), BuildInstanceParams(Src, ImageAssets, State.FeatureSignature));
+                }
+            }
+
+            for (int32 i = 0; i < SourceMaterials.Num(); ++i)
+            {
+                if (!Current.IsNeeded(i))
+                {
                     continue;
                 }
 
-                const uint32 FeatureSignature = BuildFeatureSignature(Src, bSourceHasVertexColors);
-                const TVector<FInstanceParam> Params = BuildInstanceParams(Src, ImageAssets, FeatureSignature);
+                const FMeshImportMaterial& Src = SourceMaterials[i];
+                FImportedMaterial& Wanted = Imported[i];
+                CMaterialInstance* Mine = Current.GetInstance(i);
+                const SMaterialImportRecord* Last = Mine != nullptr && Mine->SourceRecord.IsSet() ? &Mine->SourceRecord : nullptr;
+                if (Last != nullptr && Last->SourceMaterial != Wanted.Record.SourceMaterial)
+                {
+                    Mine = nullptr;
+                    Last = nullptr;
+                }
+
+                if (Last != nullptr && Last->HasSameSource(Wanted.Record))
+                {
+                    ++Reused;
+                    Instances[i] = Mine;
+                    continue;
+                }
+
+                // From before imports kept a record, so with the file unchanged any difference was made by hand.
+                if (Last == nullptr && Mine != nullptr && Current.bSourceUnchanged)
+                {
+                    Wanted.UpdateLive(*Mine);
+                    Instances[i] = Mine;
+                    continue;
+                }
+
+                if (Last == nullptr || Last->Master != Wanted.Record.Master)
+                {
+                    Wanted.Master = GetMaster(Src, FMasterState(Src, bSourceHasVertexColors));
+                    if (!Wanted.Master.IsValid())
+                    {
+                        LOG_ERROR("[MaterialImport] source material '{}' produced no master; meshes using it "
+                                  "keep the material they have, or none.", Src.Name);
+                        continue;
+                    }
+                }
+
+                // Two materials of one name can have shared an instance while they were alike.
+                const auto IsWantedOtherwise = [&]
+                {
+                    for (int32 Other = 0; Other < SourceMaterials.Num(); ++Other)
+                    {
+                        if (Current.GetInstance(Other) == Mine && !Imported[Other].Record.HasSameSource(Wanted.Record))
+                        {
+                            return true;
+                        }
+                    }
+                    return false;
+                };
+                if (Last != nullptr && !IsWantedOtherwise() && !IsUsedByOtherSource(*Mine, Current.SourcePath))
+                {
+                    Wanted.UpdateLive(*Mine);
+                    Instances[i] = Mine;
+                    continue;
+                }
 
                 // The folder already scopes the instance, so the name only needs cleaning.
                 FFixedString BasePath = MaterialsDir;
                 BasePath.Append(*Import::MakeAssetName("MI_", *Src.Name, "Material"));
 
                 // An identical instance from an earlier import, or from earlier in this one, is shared rather than copied.
-                CMaterialInstance* Instance = nullptr;
-                for (uint32 N = 0; N < kMaxReuseCandidates && Instance == nullptr; ++N)
+                const CMaterialInterface* Parent = Wanted.Master.IsValid() ? Wanted.Master.Get() : Mine->Material.Get();
+                CMaterialInstance* Instance = FindNumberedAsset<CMaterialInstance>(BasePath, [&](const CMaterialInstance& Candidate)
                 {
-                    FFixedString Candidate = BasePath;
-                    if (N > 0)
-                    {
-                        Candidate.Append("_").Append(*Format("{}", N));
-                    }
-                    CMaterialInstance* Existing = FindExistingAsset<CMaterialInstance>(Candidate);
-                    if (Existing != nullptr && InstanceMatches(*Existing, Master, Params))
-                    {
-                        Instance = Existing;
-                    }
-                }
+                    // So is one another mesh of this file moved to, whatever has been set on it by hand.
+                    return Wanted.Matches(Candidate, Parent)
+                        || (Last != nullptr && Candidate.SourceRecord.HasSameSource(Wanted.Record) && !IsUsedByOtherSource(Candidate, Current.SourcePath));
+                });
                 if (Instance != nullptr)
                 {
                     ++Reused;
@@ -963,8 +961,12 @@ namespace Lumina
                     continue;
                 }
 
-                Instance->Material = Master;
-                ApplyInstanceParams(Instance, Params);
+                // Other meshes keep the shared one as it was, and what was set on it by hand comes along.
+                if (Last != nullptr)
+                {
+                    CopyInstance(*Mine, *Instance);
+                }
+                Wanted.ApplyTo(*Instance);
                 Instance->PostLoad();
 
                 OutCreated.Add(Instance);

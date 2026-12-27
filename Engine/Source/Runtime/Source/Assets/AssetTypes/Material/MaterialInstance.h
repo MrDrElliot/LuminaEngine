@@ -3,6 +3,7 @@
 #include "Renderer/ShaderHandle.h"
 #include "Core/Object/ObjectMacros.h"
 #include "Core/Object/ObjectHandleTyped.h"
+#include "MaterialImportRecord.h"
 #include "MaterialInterface.h"
 #include "MaterialParameterOverride.h"
 #include "Containers/HashTable.h"
@@ -126,6 +127,10 @@ namespace Lumina
         // Switches this level diverges on, inherited down the chain like a parameter override.
         PROPERTY(Hidden)
         TVector<SMaterialStaticSwitchOverride> StaticSwitchOverrides;
+
+        // Unset on an instance no import made.
+        PROPERTY(Hidden, EditorOnly)
+        SMaterialImportRecord SourceRecord;
 
     private:
 

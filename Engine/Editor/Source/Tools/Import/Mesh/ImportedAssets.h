@@ -6,6 +6,7 @@
 namespace Lumina
 {
     class CAnimation;
+    class CAsset;
     class CImporter;
     class CMesh;
     class CObject;
@@ -41,6 +42,9 @@ namespace Lumina::Import::Mesh
     void ReplaceAnimationInPlace(CAnimation* Existing, TUniquePtr<FAnimationResource>&& NewClip, CSkeleton* NewSkeleton);
 
     void CreateAnimationAt(const FFixedString& Path, TUniquePtr<FAnimationResource>&& Clip, CSkeleton* Skeleton);
+
+    // Open editors hold pointers into data that was just replaced, so they hear about it last.
+    void SaveReplacedAsset(CAsset* Asset);
 
     void SaveImportedObjects(const TVector<TStrongObjectPtr<CObject>>& Objects, bool bCreated, FImportResult& OutResult,
                              FScopedSlowTask* Progress = nullptr, float Budget = 0.0f);

@@ -17,6 +17,11 @@ namespace Lumina
     class FEdNodeGraphPin;
     class CTexture;
 
+    namespace Import::Mesh
+    {
+        struct FCurrentMaterials;
+    }
+
     // Procedural material-graph authoring so import code can build a CMaterialNodeGraph headlessly. Call FinalizeGraph once after a batch of wires.
     namespace MaterialGraphBuilder
     {
@@ -42,12 +47,14 @@ namespace Lumina
 
     namespace Import::Materials
     {
-        // Returns one instance per source material, with one master per distinct render state. bSourceHasVertexColors is per import since a material is shared across meshes.
+        // Returns one instance per source material, null where Current needs none, with one master per distinct render state.
+        // An instance Current names is updated in place. bSourceHasVertexColors is per import since a material is shared across meshes.
         EDITOR_API TVector<CMaterialInstance*> GenerateMaterials(
             TSpan<const Import::Mesh::FMeshImportMaterial>  SourceMaterials,
             TSpan<CTexture* const>                          ImageAssets,
             const FFixedString&                             MaterialsDir,
             const FFixedString&                             BaseName,
+            const Import::Mesh::FCurrentMaterials&          Current,
             TVector<TStrongObjectPtr<CObject>>&                   OutCreated,
             bool                                            bSourceHasVertexColors);
     }

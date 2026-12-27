@@ -15,6 +15,11 @@ namespace Lumina
     class CMaterialInterface;
     class CPrefab;
 
+    namespace Import::Mesh
+    {
+        struct FCurrentMaterials;
+    }
+
     /** How a source file's light intensities are interpreted when they become light components. */
     REFLECT()
     enum class ELightImportUnits : uint8
@@ -238,14 +243,14 @@ namespace Lumina
 
         // The material each source material lands as, an override where one matches and the generated instance otherwise.
         TVector<CMaterialInterface*> GenerateSourceMaterials(const TVector<CTexture*>& Textures, const FFixedString& MaterialsDir,
-                                                             const FFixedString& BaseName, TVector<TStrongObjectPtr<CObject>>& OutCreated) const;
+                                                             const FFixedString& BaseName, const Import::Mesh::FCurrentMaterials& Current,
+                                                             TVector<TStrongObjectPtr<CObject>>& OutCreated) const;
 
         // Swaps the parsed clips into the animations beside the mesh, and creates the ones the source gained when animations are imported.
         void RefreshImportedClips(const FFixedString& MeshPackagePath, CSkeleton* Skeleton, const FImportRequest& Request);
 
-        // Regenerates the materials beside the mesh and points every slot still holding an imported material at its new one.
-        void RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const TVector<int16>& SlotToSource,
-                                      TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials);
+        // Brings the materials beside the mesh up to date with the source, and gives each slot still holding an imported one what it has now.
+        void RefreshImportedMaterials(const CMesh& Mesh, const TVector<int16>& SlotToSource, TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials);
 
         /**
          * Builds the scene prefab from SourceData.SceneNodes and the meshes just created. ResourceToMesh is

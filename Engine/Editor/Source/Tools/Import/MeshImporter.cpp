@@ -435,7 +435,24 @@ namespace Lumina
         TVector<CMaterialInterface*> Materials;
         if (!OverrideMaterial.IsValid() || !bImportMeshes)
         {
-            Materials = GenerateSourceMaterials(Textures, MaterialsDir, Build.BaseName, Build.Result.CreatedObjects);
+            FCurrentMaterials Current;
+            if (Algo::AnyOf(Build.Existing, [](const TStrongObjectPtr<CMesh>& Mesh) { return Mesh.IsValid(); }))
+            {
+                Current.Entries.SetNum(SourceData.Materials.Num());
+                for (int32 i = 0; i < Build.Existing.Num(); ++i)
+                {
+                    if (const CMesh* Existing = Build.Existing[i].Get())
+                    {
+                        const FSlotMaterials Slots = RemapMaterialSlots(Existing->GetMeshResource(), Existing->Materials, *SourceData.Resources[i]);
+                        Current.AddMesh(*Existing, Slots, Build.SlotToSource[i], MaterialsDir, Provenance.SourceHash);
+                    }
+                    else
+                    {
+                        Current.AddNewMesh(Build.SlotToSource[i]);
+                    }
+                }
+            }
+            Materials = GenerateSourceMaterials(Textures, MaterialsDir, Build.BaseName, Current, Build.Result.CreatedObjects);
         }
 
         int32 SlotCount    = 0;
@@ -486,12 +503,13 @@ namespace Lumina
     }
 
     TVector<CMaterialInterface*> CMeshImporter::GenerateSourceMaterials(const TVector<CTexture*>& Textures, const FFixedString& MaterialsDir,
-                                                                        const FFixedString& BaseName, TVector<TStrongObjectPtr<CObject>>& OutCreated) const
+                                                                        const FFixedString& BaseName, const FCurrentMaterials& Current,
+                                                                        TVector<TStrongObjectPtr<CObject>>& OutCreated) const
     {
         TVector<CMaterialInstance*> Generated;
         if (bImportMaterials && !SourceData.Materials.IsEmpty())
         {
-            Generated = Import::Materials::GenerateMaterials(SourceData.Materials, Textures, MaterialsDir, BaseName, OutCreated, SourceData.bHasVertexColors);
+            Generated = Import::Materials::GenerateMaterials(SourceData.Materials, Textures, MaterialsDir, BaseName, Current, OutCreated, SourceData.bHasVertexColors);
         }
 
         TVector<CMaterialInterface*> Resolved(SourceData.Materials.Num(), nullptr);

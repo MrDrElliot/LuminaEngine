@@ -6,12 +6,16 @@
 #include "ScopedTempMountTestUtil.h"
 
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Material/Material.h"
+#include "Assets/AssetTypes/Material/MaterialInstance.h"
 #include "Assets/AssetTypes/Mesh/Animation/Animation.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/Factories/Factory.h"
 #include "Core/Object/ObjectCore.h"
+#include "Core/Object/Package/Package.h"
+#include "Core/Serialization/MemoryArchiver.h"
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Renderer/SkeletonResource.h"
@@ -108,6 +112,260 @@ namespace LuminaImportPipelineTests
         FJsonValue Value;
         EXPECT_TRUE(FJsonValue::Parse(Text, Value));
         return Value;
+    }
+
+    // Both props in one material called Wood, whose definition the caller completes.
+    FString WoodenProps(FStringView Definition)
+    {
+        FString Source(kTwoPropsGLTF);
+        Source.ReplaceInline(R"("indices":2})", R"("indices":2,"material":0})");
+        Source.ReplaceInline(R"("scene":0,)", Format(R"("scene":0,"materials":[{{"name":"Wood",{}}}],)", Definition));
+        return Source;
+    }
+
+    constexpr const char* kRedWood  = R"("pbrMetallicRoughness":{"baseColorFactor":[1,0,0,1],"metallicFactor":0,"roughnessFactor":0.75})";
+    constexpr const char* kBlueWood = R"("pbrMetallicRoughness":{"baseColorFactor":[0,0,1,1],"metallicFactor":1,"roughnessFactor":0.25})";
+
+    // Brings the masters its material asks for, since nothing in a test run can compile one.
+    struct FWoodFixture : FImportFixture
+    {
+        FWoodFixture()
+        {
+            WriteSource(*WoodenProps(kRedWood));
+            AddMaster("/Game/Materials/M_Imported", false);
+            AddMaster("/Game/Materials/M_Imported_TwoSided", true);
+        }
+
+        void AddMaster(const char* Path, bool bTwoSided)
+        {
+            const TStrongObjectPtr<CMaterial> Master = CFactory::CreateNewOf<CMaterial>(Path);
+            ASSERT_TRUE(Master.IsValid());
+            Created.Add(Master);
+            Master->bTwoSided = bTwoSided;
+            AddParameter(*Master, "BaseColorFactor", EMaterialParameterType::Vector, 0);
+            AddParameter(*Master, "MetallicFactor", EMaterialParameterType::Scalar, 0);
+            AddParameter(*Master, "RoughnessFactor", EMaterialParameterType::Scalar, 1);
+            // Loading only looks at the parameters of a material that says it was compiled once.
+            Master->SourceHash = 1;
+            Master->PostLoad();
+            ASSERT_TRUE(CPackage::SavePackage(Master->GetPackage(), Master->GetPackage()->GetPackagePath()));
+            FAssetRegistry::Get().AssetCreated(Master.Get());
+        }
+
+        static void AddParameter(CMaterial& Master, const FName& Name, EMaterialParameterType Type, uint16 Index)
+        {
+            SMaterialParameter& Parameter = Master.Parameters.EmplaceGetRef();
+            Parameter.ParameterName = Name;
+            Parameter.Type = Type;
+            Parameter.Index = Index;
+        }
+    };
+
+    CMaterialInstance* MaterialOf(const CMesh* Mesh)
+    {
+        return Mesh->GetNumMaterials() > 0 ? Cast<CMaterialInstance>(Mesh->GetMaterialAtSlot(0)) : nullptr;
+    }
+
+    void Reimport(CMesh* Mesh, FStringView Source = {})
+    {
+        FImportRequest Request;
+        FString Error;
+        CImporter* Reimporter = ImportPipeline::CreateReimporter(Mesh, Source, Request, Error);
+        ASSERT_NE(Reimporter, nullptr) << *Error;
+        ASSERT_TRUE(Reimporter->ParseSource(Request, Error, nullptr)) << *Error;
+        EXPECT_TRUE(Reimporter->Reimport(Mesh, Request, nullptr));
+        CImporter::DestroyImporter(Reimporter);
+        MainThread::ProcessQueue();
+    }
+
+    FVector4 ColorOf(const CMaterialInstance* Material)
+    {
+        const SMaterialParameterOverride* Color = Material->FindOverride("BaseColorFactor");
+        return Color != nullptr ? Color->Vector : FVector4(0.0f);
+    }
+
+    float ScalarOf(const CMaterialInstance* Material, const FName& Name)
+    {
+        const SMaterialParameterOverride* Value = Material->FindOverride(Name);
+        return Value != nullptr ? Value->Scalar : -1.0f;
+    }
+
+    bool HasAsset(FStringView Path)
+    {
+        return FAssetRegistry::Get().GetAssetByPath(Path) != nullptr;
+    }
+
+    const FVector4 kRed(1.0f, 0.0f, 0.0f, 1.0f);
+    const FVector4 kBlue(0.0f, 0.0f, 1.0f, 1.0f);
+
+    TEST(ImportPipeline, AReimportChangesAMaterialInPlaceAndKeepsWhatWasSetByHand)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Meshes[0]);
+        ASSERT_NE(Wood, nullptr);
+        ASSERT_EQ(MaterialOf(Meshes[1]), Wood);
+        Wood->SetScalarValue("RoughnessFactor", 0.5f);
+        Wood->SetOverrideEnabled("MetallicFactor", false);
+
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Reimport(Meshes[0]);
+
+        EXPECT_EQ(MaterialOf(Meshes[0]), Wood);
+        EXPECT_EQ(ColorOf(Wood), kBlue);
+        EXPECT_FLOAT_EQ(ScalarOf(Wood, "RoughnessFactor"), 0.5f);
+        EXPECT_FALSE(Wood->IsOverrideEnabled("MetallicFactor"));
+        EXPECT_TRUE(HasAsset("/Game/Materials/MI_Wood"));
+        EXPECT_FALSE(HasAsset("/Game/Materials/MI_Wood_1"));
+        EXPECT_FALSE(Wood->GetPackage()->IsDirty()) << "what a reimport changed is saved with it";
+
+        // Still by hand after a reimport went past it.
+        Fixture.WriteSource(*WoodenProps(kRedWood));
+        Reimport(Meshes[1]);
+        EXPECT_EQ(MaterialOf(Meshes[1]), Wood);
+        EXPECT_EQ(ColorOf(Wood), kRed);
+        EXPECT_FLOAT_EQ(ScalarOf(Wood, "RoughnessFactor"), 0.5f);
+    }
+
+    TEST(ImportPipeline, ImportingOverAMeshChangesItsMaterialInPlaceToo)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Meshes[0]);
+        ASSERT_NE(Wood, nullptr);
+        Wood->SetScalarValue("RoughnessFactor", 0.5f);
+
+        Fixture.bReplaceExisting = true;
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Fixture.Import({});
+        MainThread::ProcessQueue();
+
+        EXPECT_EQ(MaterialOf(Meshes[0]), Wood);
+        EXPECT_EQ(MaterialOf(Meshes[1]), Wood);
+        EXPECT_EQ(ColorOf(Wood), kBlue);
+        EXPECT_FLOAT_EQ(ScalarOf(Wood, "RoughnessFactor"), 0.5f);
+        EXPECT_FALSE(HasAsset("/Game/Materials/MI_Wood_1"));
+    }
+
+    TEST(ImportPipeline, AMaterialMovesToTheMasterItsSourceNowAsksFor)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Meshes[0]);
+        ASSERT_NE(Wood, nullptr);
+        ASSERT_FALSE(Wood->GetMaterial()->bTwoSided);
+
+        Fixture.WriteSource(*WoodenProps(Format(R"("doubleSided":true,{})", kRedWood)));
+        Reimport(Meshes[0]);
+
+        EXPECT_EQ(MaterialOf(Meshes[0]), Wood);
+        EXPECT_TRUE(Wood->GetMaterial()->bTwoSided);
+        EXPECT_EQ(ColorOf(Wood), kRed);
+    }
+
+    TEST(ImportPipeline, AMaterialTwoFilesShareSplitsWhenOnlyOneOfThemChanges)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Props = Fixture.Import({});
+        ASSERT_EQ(Props.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Props[0]);
+        ASSERT_NE(Wood, nullptr);
+
+        const FString PropsPath = Fixture.SourcePath;
+        Fixture.SourcePath = PropsPath + ".barn.gltf";
+        Fixture.Destination = "/Game/Barn";
+        Fixture.WriteSource(*WoodenProps(kRedWood));
+        const TVector<CMesh*> Barn = Fixture.Import({});
+        ASSERT_EQ(Barn.Num(), 2);
+        ASSERT_EQ(MaterialOf(Barn[0]), Wood) << "two files that agree share the one instance";
+        Wood->SetScalarValue("RoughnessFactor", 0.5f);
+
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Reimport(Barn[0]);
+        CMaterialInstance* BarnWood = MaterialOf(Barn[0]);
+        ASSERT_NE(BarnWood, nullptr);
+        Fixture.Created.Add(BarnWood);
+        EXPECT_NE(BarnWood, Wood);
+        EXPECT_EQ(ColorOf(Wood), kRed) << "the other file never changed";
+        EXPECT_EQ(ColorOf(BarnWood), kBlue);
+        EXPECT_FLOAT_EQ(ScalarOf(BarnWood, "RoughnessFactor"), 0.5f) << "what was set by hand goes along";
+
+        Reimport(Barn[1]);
+        EXPECT_EQ(MaterialOf(Barn[1]), BarnWood);
+
+        Fixture.WriteSource(*WoodenProps(R"("pbrMetallicRoughness":{"baseColorFactor":[0,1,0,1]})"));
+        Reimport(Barn[0]);
+        EXPECT_EQ(MaterialOf(Barn[0]), BarnWood);
+        EXPECT_EQ(ColorOf(BarnWood), FVector4(0.0f, 1.0f, 0.0f, 1.0f));
+        EXPECT_FALSE(HasAsset("/Game/Materials/MI_Wood_2"));
+
+        Filesystem::RemoveFile(Fixture.Source());
+        Fixture.SourcePath = PropsPath;
+    }
+
+    TEST(ImportPipeline, AMaterialFromBeforeRecordsKeepsItsEditsWhileTheFileIsUnchanged)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Meshes[0]);
+        ASSERT_NE(Wood, nullptr);
+        Wood->SourceRecord = {};
+        Wood->SetScalarValue("RoughnessFactor", 0.5f);
+
+        Reimport(Meshes[0]);
+        EXPECT_EQ(MaterialOf(Meshes[0]), Wood);
+        EXPECT_FLOAT_EQ(ScalarOf(Wood, "RoughnessFactor"), 0.5f);
+
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Reimport(Meshes[0]);
+        EXPECT_EQ(MaterialOf(Meshes[0]), Wood);
+        EXPECT_EQ(ColorOf(Wood), kBlue);
+        EXPECT_FLOAT_EQ(ScalarOf(Wood, "RoughnessFactor"), 0.5f);
+    }
+
+    TEST(ImportPipeline, ASlotAssignedByHandLeavesNoMaterialBehind)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        const TStrongObjectPtr<CMaterialInstance> Own = CFactory::CreateNewOf<CMaterialInstance>("/Game/MI_Own");
+        ASSERT_TRUE(Own.IsValid());
+        Fixture.Created.Add(Own);
+        Meshes[0]->SetMaterialAtSlot(0, Own.Get());
+
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Reimport(Meshes[0]);
+        EXPECT_EQ(MaterialOf(Meshes[0]), Own.Get());
+        EXPECT_FALSE(HasAsset("/Game/Materials/MI_Wood_1"));
+        EXPECT_EQ(ColorOf(MaterialOf(Meshes[1])), kRed);
+    }
+
+    TEST(ImportPipeline, AMaterialSavesItsRecordBesideTheOneEveryAssetKeeps)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        CMaterialInstance* Wood = MaterialOf(Meshes[0]);
+        ASSERT_NE(Wood, nullptr);
+        ASSERT_TRUE(Wood->SourceRecord.IsSet());
+        SImportRecord Asset;
+        Asset.SourceHash = 7;
+        Wood->SetImportRecord(Asset);
+
+        TVector<uint8> Bytes;
+        FMemoryWriter Writer(Bytes);
+        Wood->Serialize(Writer);
+        const TStrongObjectPtr<CMaterialInstance> Read = NewObject<CMaterialInstance>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+        FMemoryReader Reader(Bytes);
+        Read->Serialize(Reader);
+
+        EXPECT_EQ(Read->GetImportRecord().SourceHash, 7u);
+        EXPECT_TRUE(Read->SourceRecord.HasSameSource(Wood->SourceRecord));
+        EXPECT_EQ(Read->SourceRecord.Parameters.Num(), 3);
     }
 
     TEST(ImportPipeline, NewImportersStartFromDefaultsWhateverAnEarlierOneChose)

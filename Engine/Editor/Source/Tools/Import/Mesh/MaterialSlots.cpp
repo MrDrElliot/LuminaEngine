@@ -1,13 +1,25 @@
 #include "EditorPCH.h"
 #include "MaterialSlots.h"
 
-#include "Assets/AssetTypes/Material/MaterialInterface.h"
+#include "Assets/AssetTypes/Material/MaterialInstance.h"
+#include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "Containers/Algorithm.h"
+#include "Core/Object/Cast.h"
 #include "Core/Object/Package/Package.h"
 #include "Renderer/MeshData.h"
 
 namespace Lumina::Import::Mesh
 {
+    namespace
+    {
+        // An empty slot has nothing assigned by hand to keep.
+        bool FollowsSource(const CMaterialInterface* Material, const FFixedString& MaterialsDir)
+        {
+            const CPackage* Package = Material != nullptr ? Material->GetPackage() : nullptr;
+            return Material == nullptr || (Package != nullptr && Package->GetPackagePath().StartsWith(MaterialsDir.View()));
+        }
+    }
+
     int32 CountMaterialSlots(const FMeshResource& Resource)
     {
         int32 SlotCount = 0;
@@ -103,16 +115,35 @@ namespace Lumina::Import::Mesh
         return Materials;
     }
 
+    void FCurrentMaterials::AddMesh(const CMesh& Mesh, const FSlotMaterials& Slots, const TVector<int16>& SlotToSource, const FFixedString& MaterialsDir, uint64 SourceHash)
+    {
+        AddSlots(Slots, SlotToSource, MaterialsDir);
+        SourcePath = Mesh.SourcePath;
+        bSourceUnchanged &= SourceHash != 0 && Mesh.GetImportRecord().SourceHash == SourceHash;
+    }
+
+    void FCurrentMaterials::AddSlots(const FSlotMaterials& Slots, const TVector<int16>& SlotToSource, const FFixedString& MaterialsDir)
+    {
+        for (int32 Slot = 0; Slot < SlotToSource.Num(); ++Slot)
+        {
+            CMaterialInterface* Material = Slots.IsValidIndex(Slot) ? Slots[Slot].Get() : nullptr;
+            if (Entries.IsValidIndex(SlotToSource[Slot]) && FollowsSource(Material, MaterialsDir))
+            {
+                FEntry& Entry = Entries[SlotToSource[Slot]];
+                Entry.bNeeded = true;
+                if (Entry.Instance == nullptr)
+                {
+                    Entry.Instance = Cast<CMaterialInstance>(Material);
+                }
+            }
+        }
+    }
+
     void AdoptGeneratedMaterials(FSlotMaterials& Materials, const FSlotMaterials& Generated, const FFixedString& MaterialsDir)
     {
         for (int32 Slot = 0; Slot < Materials.Num() && Slot < Generated.Num(); ++Slot)
         {
-            if (!Generated[Slot].IsValid())
-            {
-                continue;
-            }
-            const CPackage* Package = Materials[Slot].IsValid() ? Materials[Slot]->GetPackage() : nullptr;
-            if (!Materials[Slot].IsValid() || (Package != nullptr && Package->GetPackagePath().StartsWith(MaterialsDir.View())))
+            if (Generated[Slot].IsValid() && FollowsSource(Materials[Slot].Get(), MaterialsDir))
             {
                 Materials[Slot] = Generated[Slot];
             }

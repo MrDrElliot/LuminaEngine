@@ -132,7 +132,7 @@ namespace Lumina
         CPackage* Package = Mesh->GetPackage();
         if (Package != nullptr)
         {
-            RefreshImportedMaterials(PackageFolder(Package->GetPackagePath()), Mesh->GetName().ToString(), SlotToSource, Materials);
+            RefreshImportedMaterials(*Mesh, SlotToSource, Materials);
         }
         Mesh->Materials = Move(Materials);
 
@@ -148,9 +148,9 @@ namespace Lumina
         return true;
     }
 
-    void CMeshImporter::RefreshImportedMaterials(const FFixedString& MeshFolder, const FString& MeshName, const TVector<int16>& SlotToSource,
-                                                 TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials)
+    void CMeshImporter::RefreshImportedMaterials(const CMesh& Mesh, const TVector<int16>& SlotToSource, TVector<TStrongObjectPtr<CMaterialInterface>>& InOutMaterials)
     {
+        const FFixedString MeshFolder = PackageFolder(Mesh.GetPackage()->GetPackagePath());
         const FFixedString MaterialsDir = MeshFolder + "Materials/";
 
         FImportResult Result;
@@ -161,7 +161,11 @@ namespace Lumina
             Result.CreatedObjects = Images.Created;
         }
 
-        const TVector<CMaterialInterface*> Materials = GenerateSourceMaterials(Images.Textures, MaterialsDir, FFixedString(*MeshName), Result.CreatedObjects);
+        FCurrentMaterials Current;
+        Current.Entries.SetNum(SourceData.Materials.Num());
+        Current.AddMesh(Mesh, InOutMaterials, SlotToSource, MaterialsDir, Provenance.SourceHash);
+
+        const TVector<CMaterialInterface*> Materials = GenerateSourceMaterials(Images.Textures, MaterialsDir, FFixedString(*Mesh.GetName()), Current, Result.CreatedObjects);
         AdoptGeneratedMaterials(InOutMaterials, SourceSlotMaterials(SlotToSource, Materials), MaterialsDir);
 
         SaveImportedObjects(Result.CreatedObjects, true, Result);

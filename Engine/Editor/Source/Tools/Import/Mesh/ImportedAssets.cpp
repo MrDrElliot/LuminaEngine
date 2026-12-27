@@ -20,24 +20,6 @@
 
 namespace Lumina::Import::Mesh
 {
-    namespace
-    {
-        // Open editors hold pointers into data that was just replaced, so they hear about it last.
-        void SaveReplacedAsset(CAsset* Asset)
-        {
-            CPackage* Package = Asset->GetPackage();
-            if (Package == nullptr || !CPackage::SavePackage(Package, Package->GetPackagePath()))
-            {
-                LOG_ERROR("[Import] Updated '{}' in memory but could not save it.", Asset->GetName());
-            }
-            else
-            {
-                FAssetRegistry::Get().AssetSaved(Asset);
-            }
-            AssetEvents::BroadcastAssetDataChanged(Asset);
-        }
-    }
-
     FFixedString PackageFolder(const FFixedString& PackagePath)
     {
         const int32 LastSlash = PackagePath.FindLastOf('/');
@@ -173,6 +155,20 @@ namespace Lumina::Import::Mesh
             Animation->Skeleton = Skeleton;
             SaveReplacedAsset(Animation.Get());
         });
+    }
+
+    void SaveReplacedAsset(CAsset* Asset)
+    {
+        CPackage* Package = Asset->GetPackage();
+        if (Package == nullptr || !CPackage::SavePackage(Package, Package->GetPackagePath()))
+        {
+            LOG_ERROR("[Import] Updated '{}' in memory but could not save it.", Asset->GetName());
+        }
+        else
+        {
+            FAssetRegistry::Get().AssetSaved(Asset);
+        }
+        AssetEvents::BroadcastAssetDataChanged(Asset);
     }
 
     // A recooked texture already has a package and registry entry, so only a created one is released when its save fails.
