@@ -1,6 +1,7 @@
 #include "MCPMaterialTools.h"
 #include "MCPToolTestUtil.h"
 
+#include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Material/Material.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
@@ -65,6 +66,26 @@ TEST_F(MCPMaterialToolsTest, NodeAddsAndRemoves)
 
     ExpectRefused("material.node", FStringView(Format(R"({{"Material":"{}","NodeType":"CNoSuchNode"}})", Guid)),
         "No material node type is named 'CNoSuchNode'");
+}
+
+TEST_F(MCPMaterialToolsTest, CreateCanStartAnExistingMaterialOver)
+{
+    AddNode("CMaterialExpression_ConstantFloat");
+    AddNode("CMaterialExpression_ConstantFloat");
+    ASSERT_EQ(Graph()->Nodes.Num(), 3);
+    FAssetRegistry::Get().AssetCreated(Material);
+    const int64 Output = MaterialOps::FindOutputNode(Graph())->GetNodeID();
+
+    const FString Package = FString(*Material->GetPackage()->GetPackagePath());
+    const FString Leaf    = Package.Mid(FStringView("/MCPMaterialToolsTests/").Len());
+    const FJsonValue Result = ExpectSucceeded("material.create",
+        FStringView(Format(R"({{"Folder":"/MCPMaterialToolsTests","Name":"{}","bReplaceExisting":true}})", Leaf)));
+
+    EXPECT_TRUE(Result["structuredContent"]["bReplaced"].AsBool());
+    EXPECT_EQ(Result["structuredContent"]["Guid"].AsString(), Guid);
+    EXPECT_EQ(Result["structuredContent"]["OutputNode"].AsInt64(), Output);
+    EXPECT_EQ(Graph()->Nodes.Num(), 1);
+    FAssetRegistry::Get().AssetDeleted(Material->GetGUID());
 }
 
 TEST_F(MCPMaterialToolsTest, LinkConnectsAndDisconnects)

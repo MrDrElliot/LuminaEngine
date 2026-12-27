@@ -93,6 +93,10 @@ namespace Lumina
 
         PROPERTY()
         FString Name;
+
+        // Start a material that is already there over with an empty graph. It stays the same asset, so its instances and whatever uses it keep working, and settings made on it stay.
+        PROPERTY()
+        bool bReplaceExisting = false;
     };
 
     REFLECT()
@@ -109,6 +113,10 @@ namespace Lumina
         // Id of the output node the graph is seeded with.
         PROPERTY()
         int64 OutputNode = 0;
+
+        // Whether a material that was already there was emptied rather than a new one made.
+        PROPERTY()
+        bool bReplaced = false;
     };
 
     REFLECT()

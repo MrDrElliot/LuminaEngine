@@ -83,6 +83,35 @@ namespace Lumina::MCP
 
             return {};
         }
+
+        // Empties the graph down to its output node, in place, so everything that refers to the material still does.
+        FString StartOver(const FMaterialTarget& Target, SCreateMaterialResult& Out)
+        {
+            TVector<CEdGraphNode*> Doomed;
+            for (const TStrongObjectPtr<CEdGraphNode>& Node : Target.Graph->Nodes)
+            {
+                if (Node.IsValid() && Node->IsDeletable())
+                {
+                    Doomed.Add(Node.Get());
+                }
+            }
+
+            FString Error;
+            if (!Doomed.IsEmpty() && !Target.Graph->RemoveNodes(Doomed, &Error))
+            {
+                return Error;
+            }
+            MarkAssetDirty(Target.Asset);
+
+            Out.Path      = FString(*Target.Asset->GetPackage()->GetPackagePath());
+            Out.Guid      = FString(*Target.Asset->GetGUID().ToString());
+            Out.bReplaced = true;
+            if (CEdGraphNode* Output = MaterialOps::FindOutputNode(Target.Graph))
+            {
+                Out.OutputNode = Output->GetNodeID();
+            }
+            return {};
+        }
     }
 }
 
@@ -160,6 +189,14 @@ namespace Lumina
         using namespace MCP::MCPMaterialToolsInternal;
         FFixedString Path;
         FString Error;
+        if (In.bReplaceExisting)
+        {
+            FMaterialTarget Existing;
+            if (ResolveMaterial(Lumina::Format("{}/{}", In.Folder, In.Name), Existing, Error) && Existing.Material != nullptr)
+            {
+                return StartOver(Existing, Out);
+            }
+        }
         if (!MakeNewAssetPath(In.Folder, In.Name, Path, Error))
         {
             return Error;
