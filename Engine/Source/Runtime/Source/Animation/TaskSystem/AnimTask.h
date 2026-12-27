@@ -200,6 +200,9 @@ namespace Lumina
         bool bLockRoot = false;
         int32 RootBoneIndex = Constants::kIndexNone;
 
+        // The last task of the animation itself, which is where the root is pinned. Anything after it was laid on top and may move the root.
+        int16 AnimatedTask = FAnimTask::NoTask;
+
         // Bones past the cut stay at bind-pose locals, and FK still runs the full hierarchy so attachments stay valid.
         int32 ActiveBoneCount = 0;
 
@@ -208,6 +211,8 @@ namespace Lumina
         const int32* AssetToPose = nullptr;
 
         bool HasWork() const { return OutputTask != FAnimTask::NoTask; }
+
+        int16 GetAnimatedTask() const { return AnimatedTask != FAnimTask::NoTask ? AnimatedTask : OutputTask; }
 
         int16 Add(const FAnimTask& Task)
         {
@@ -222,6 +227,7 @@ namespace Lumina
             Skeleton        = nullptr;
             bLockRoot       = false;
             RootBoneIndex   = Constants::kIndexNone;
+            AnimatedTask    = FAnimTask::NoTask;
             ActiveBoneCount = 0;
             PoseToAsset     = nullptr;
             AssetToPose     = nullptr;

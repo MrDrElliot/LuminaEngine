@@ -730,6 +730,8 @@ namespace Lumina
         }
         int16 ExecOrderCounter = 0;
 
+        const int32 PinnedTask = List.bLockRoot && List.RootBoneIndex != Constants::kIndexNone ? List.GetAnimatedTask() : FAnimTask::NoTask;
+
         for (int32 i = 0; i <= List.OutputTask; ++i)
         {
             if (!Needed[i])
@@ -1098,6 +1100,21 @@ namespace Lumina
                 Pool.Release(BufB);
             }
 
+            if (i == PinnedTask)
+            {
+                // Pinning rewrites the root, which would edit the history this result was written into.
+                if (Retained[i])
+                {
+                    const int16 Pinned = Pool.Acquire();
+                    Pool.Get(Pinned) = Pool.Get(Dst);
+                    Pool.Release(Dst);
+                    Dst = Pinned;
+                    ResultBuf[i] = Pinned;
+                    Retained[i]  = 0;
+                }
+                RootMotion::PinRootToBindPose(Pool.Get(Dst), Skeleton, PoseBone(List.RootBoneIndex));
+            }
+
             // Stamped after the retire, so LiveBuffers reads as steady-state rather than a transient peak.
             if (OutSnapshot != nullptr)
             {
@@ -1110,21 +1127,7 @@ namespace Lumina
             }
         }
 
-        int16 FinalBuf = ResultBuf[List.OutputTask];
-
-        if (List.bLockRoot && List.RootBoneIndex != Constants::kIndexNone)
-        {
-            // Pinning rewrites the root, which would edit the history the output was written into.
-            if (Retained[List.OutputTask])
-            {
-                const int16 Pinned = Pool.Acquire();
-                Pool.Get(Pinned) = Pool.Get(FinalBuf);
-                Pool.Release(FinalBuf);
-                FinalBuf = Pinned;
-            }
-            RootMotion::PinRootToBindPose(Pool.Get(FinalBuf), Skeleton, PoseBone(List.RootBoneIndex));
-        }
-
+        const int16 FinalBuf = ResultBuf[List.OutputTask];
         WriteSkinningMatrices(Pool.Get(FinalBuf), ActiveBones);
         Pool.Release(FinalBuf);
         List.Reset();

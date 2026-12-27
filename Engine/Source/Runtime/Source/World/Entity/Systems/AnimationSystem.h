@@ -77,6 +77,8 @@ namespace Lumina
 
         void Configure() override;
 
+        bool HasWork(const SSystemContext& Context) override;
+
         void OnUpdate(const SSystemContext& Context) override;
 
         // A reload while no world ran left nobody to relink, so a starting world relinks before its first update.

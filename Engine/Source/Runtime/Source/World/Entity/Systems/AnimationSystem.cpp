@@ -325,6 +325,7 @@ namespace Lumina
                 || A.Skeleton != B.Skeleton
                 || A.bLockRoot != B.bLockRoot
                 || A.RootBoneIndex != B.RootBoneIndex
+                || A.AnimatedTask != B.AnimatedTask
                 || A.ActiveBoneCount != B.ActiveBoneCount
                 || A.Tasks.Num() != B.Tasks.Num())
             {
@@ -363,6 +364,12 @@ namespace Lumina
             return Mesh.VisibilityBasedAnimTick == EAnimUpdateMode::TickWhenRendered &&
                    (Now - Math::Max(Mesh.LastRenderedTime, Mesh.FollowerRenderedTime)) > kAnimVisibilityGrace &&
                    CVarAnimBudget.GetValue();
+        }
+
+        // True as well for one pass after the last override goes, which is what takes it off the pose.
+        bool LaysOverrides(const SSkeletalMeshComponent& Mesh)
+        {
+            return !Mesh.BoneOverrides.IsEmpty() || (Mesh.bLastRecipeValid && Mesh.LastRecipe.AnimatedTask != FAnimTask::NoTask);
         }
 
         // Frozen time deliberately does NOT accumulate, so an off-screen pose resumes where it left off.
@@ -500,7 +507,9 @@ namespace Lumina
                 return;
             }
 
-            if (!Anim.bPlaying && !Anim.bDirty && !Anim.IsFading())
+            // A clip at rest is recorded again only to lay the overrides over it.
+            const bool bAtRest = !Anim.bPlaying && !Anim.bDirty && !Anim.IsFading();
+            if (bAtRest && !LaysOverrides(Mesh))
             {
                 Anim.bAdvancedThisFrame = false;
                 return;
@@ -698,6 +707,12 @@ namespace Lumina
                     // Skipped on seek and stop frames so scrubbing does not teleport the entity.
                     Anim.PendingRootMotion = RootMotion::ExtractRootDelta(
                         Asset, Skeleton, RootIdx, Anim.PreviousTime, Anim.CurrentTime, Anim.bLooping, Duration, WholeLoops);
+                    Tasks.bLockRoot     = true;
+                    Tasks.RootBoneIndex = RootIdx;
+                }
+                else if (bAtRest && Mesh.bLastRecipeValid && Mesh.LastRecipe.bLockRoot)
+                {
+                    // Keeps the root where the clip's last frame left it, or resting would throw the mesh off its entity.
                     Tasks.bLockRoot     = true;
                     Tasks.RootBoneIndex = RootIdx;
                 }
@@ -1004,6 +1019,18 @@ namespace Lumina
             }
         };
 
+        // The rest pose, for a mesh nothing animates whose bones are moved by hand.
+        void RecordRestPose(SSkeletalMeshComponent& Mesh)
+        {
+            if (FSkeletonResource* Skeleton = ResolveSkeleton(Mesh))
+            {
+                Mesh.AnimTasks.Reset();
+                Mesh.AnimTasks.Skeleton = Skeleton;
+                ApplyBoneLOD(Mesh, Skeleton, Mesh.AnimTasks);
+                Mesh.AnimTasks.OutputTask = Mesh.AnimTasks.Add(FAnimTask());
+            }
+        }
+
         // Each mesh carries at most one recipe, so this runs once per mesh whichever pass produced the recipe.
         void ExecuteMeshRecipe(SSkeletalMeshComponent& Mesh, const FSpringLayer& Springs)
         {
@@ -1032,7 +1059,8 @@ namespace Lumina
                 Task.R     = Override.Transform.GetRotation();
                 Task.S     = Override.Transform.GetScale();
                 Task.Alpha = Override.Alpha;
-                Mesh.AnimTasks.OutputTask = Mesh.AnimTasks.Add(Task);
+                Mesh.AnimTasks.AnimatedTask = Mesh.AnimTasks.GetAnimatedTask();
+                Mesh.AnimTasks.OutputTask   = Mesh.AnimTasks.Add(Task);
             }
 
             // The same recipe rebuilds the same pose unless something else wrote it, so skipping keeps the serial and the gather still.
@@ -1220,6 +1248,26 @@ namespace Lumina
         return *Entry;
     }
 
+    bool CAnimationSystem::HasWork(const SSystemContext& Context)
+    {
+        using namespace AnimationSystemInternal;
+
+        if (Super::HasWork(Context))
+        {
+            return true;
+        }
+
+        // Only a world without a single animator gets here, where overrides alone may still pose a mesh.
+        for (ECS::FEntity Entity : Meshes.View())
+        {
+            if (LaysOverrides(*Meshes.TryGetUntracked<SSkeletalMeshComponent>(Entity)))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void CAnimationSystem::OnUpdate(const SSystemContext& Context)
     {
         using namespace AnimationSystemInternal;
@@ -1230,7 +1278,7 @@ namespace Lumina
         const bool bHasGraph    = !GraphView.IsEmpty();
         const bool bHasFollower = !Followers.IsEmpty();
 
-        if (!bHasSimple && !bHasGraph)
+        if (Meshes.IsEmpty())
         {
             return;
         }
@@ -1357,10 +1405,21 @@ namespace Lumina
             }, 16);
         }
 
+        // Whether a clip, a graph or a leader decides this mesh's pose, even on a frame that leaves it alone.
+        const auto IsAnimated = [&](ECS::FEntity Entity)
+        {
+            const SSimpleAnimationComponent* Simple = SimpleAnimators.TryGetUntracked<SSimpleAnimationComponent>(Entity);
+            return (Simple != nullptr && Simple->Animation.IsValid()) || GraphView.Contains(Entity) || Followers.Contains(Entity);
+        };
+
         // Each mesh has at most one recipe, so no entity is touched twice by the execute pass.
         Meshes.ParallelForEach([&](ECS::FEntity Entity, ECS::TMut<SSkeletalMeshComponent> MeshMut)
         {
             SSkeletalMeshComponent& Mesh = MeshMut.BypassChangeDetection();
+            if (!Mesh.AnimTasks.HasWork() && LaysOverrides(Mesh) && !IsAnimated(Entity) && !IsPoseHeldOffscreen(Mesh, Now))
+            {
+                RecordRestPose(Mesh);
+            }
             if (Mesh.AnimTasks.HasWork())
             {
                 ExecuteMeshRecipe(Mesh, SpringLayerFor(Entity));

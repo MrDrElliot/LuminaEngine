@@ -61,7 +61,7 @@ namespace Lumina
         FUNCTION()
         SAABB GetAABB() const;
 
-        // Adds or updates the override on Bone, applied after the animation every frame until cleared.
+        // Adds or updates the override on Bone, laid over the animation or the rest pose every frame until cleared.
         FUNCTION()
         void SetBoneOverride(const FName& Bone, const FTransform& Transform, bool bComponentSpace = false, bool bAdditive = true, float Alpha = 1.0f);
 
@@ -72,7 +72,7 @@ namespace Lumina
         FUNCTION()
         FTransform GetBoneTransform(const FName& Bone) const;
 
-        PROPERTY(Editable, Category = "Animation", ToolTip = "Transforms laid over bones after the animation. Needs an animation or animation graph component on the entity.")
+        PROPERTY(Editable, Category = "Animation", ToolTip = "Transforms laid over bones after the animation, or over the rest pose when nothing animates the mesh.")
         TVector<SBoneOverride> BoneOverrides;
 
         /** How the animation pose updates relative to visibility (see EAnimUpdateMode). */
