@@ -27,6 +27,9 @@ namespace Lumina
         RUNTIME_API void RefreshHeader(FMeshResource& Resource);
     }
 
+    // An editable copy of a mesh's finest level, as vertex and index streams with no meshlets yet, or null when it kept no geometry.
+    RUNTIME_API TUniquePtr<FMeshResource> CopyFinestLevel(const FMeshResource& Source);
+
     REFLECT()
     class RUNTIME_API CMesh : public CAsset
     {

@@ -573,6 +573,12 @@ namespace Lumina
         }
     }
 
+    TUniquePtr<FMeshResource> CopyFinestLevel(const FMeshResource& Source)
+    {
+        TUniquePtr<FMeshResource> Copy = MakeUnique<FMeshResource>();
+        return RestoreSourceStreamsFromMeshlets(Source, *Copy) ? Move(Copy) : nullptr;
+    }
+
     void MeshBuffers::CreateForResource(FMeshResource& Resource)
     {
         LUMINA_MEMORY_SCOPE("Meshes");
