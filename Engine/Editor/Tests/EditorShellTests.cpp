@@ -244,6 +244,55 @@ TEST(EditorModalManager, TheNextDialogWaitsForTheOneOnScreen)
     EXPECT_TRUE(Modals.HasModal());
 }
 
+// Picking a level in the Open Asset popup asks about unsaved edits from inside that popup, and the question used to vanish.
+TEST(EditorModalManager, AClosingDialogIsFollowedByTheOneItAskedFor)
+{
+    FImGuiTestHarness Harness;
+    FEditorModalManager Modals;
+    int32 NumSecondDrawn = 0;
+    Modals.CreateDialogue("First", ImVec2(200.0f, 100.0f), [&]
+    {
+        Modals.CreateDialogue("Second", ImVec2(200.0f, 100.0f), [&] { return ++NumSecondDrawn >= 2; });
+        return true;
+    });
+
+    for (int32 i = 0; i < 6; ++i)
+    {
+        ImGui::NewFrame();
+        Modals.DrawDialogue();
+        ImGui::EndFrame();
+    }
+    EXPECT_EQ(NumSecondDrawn, 2);
+    EXPECT_FALSE(Modals.HasModal());
+}
+
+TEST(EditorModalManager, ADialogThatStaysUpKeepsTheScreen)
+{
+    FImGuiTestHarness Harness;
+    FEditorModalManager Modals;
+    int32 NumFirstDrawn = 0;
+    int32 NumSecondDrawn = 0;
+    Modals.CreateDialogue("First", ImVec2(200.0f, 100.0f), [&]
+    {
+        const bool bAsks = ++NumFirstDrawn == 1;
+        if (bAsks)
+        {
+            Modals.CreateDialogue("Second", ImVec2(200.0f, 100.0f), [&] { ++NumSecondDrawn; return false; });
+        }
+        return !bAsks;
+    });
+
+    for (int32 i = 0; i < 6; ++i)
+    {
+        ImGui::NewFrame();
+        Modals.DrawDialogue();
+        ImGui::EndFrame();
+    }
+    EXPECT_EQ(NumFirstDrawn, 2);
+    EXPECT_EQ(NumSecondDrawn, 0);
+    EXPECT_FALSE(Modals.HasModal());
+}
+
 TEST(SimulationGrab, HoldsTheGrabbedPointAtTheCursorsDepthUntilLetGo)
 {
     FGrabWorld Rig;

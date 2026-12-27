@@ -47,12 +47,13 @@ namespace Lumina
 
     void FEditorModalManager::CreateDialogue(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction, bool bBlocking, bool bCloseable)
     {
-        if (Active.IsSet())
+        if (Active.IsSet() && !bDrawingActive)
         {
             return;
         }
 
-        Active.Emplace(FModal
+        TOptional<FModal>& Slot = Active.IsSet() ? Next : Active;
+        Slot.Emplace(FModal
         {
             .Title = Title, .Size = Size, .OpenPos = ImGui::GetMousePos(), .Draw = Move(DrawFunction), .bBlocking = bBlocking, .bCloseable = bCloseable,
         });
@@ -61,7 +62,18 @@ namespace Lumina
     void FEditorModalManager::Dismiss()
     {
         PendingAction = nullptr;
+        Next.Reset();
         Active.Reset();
+    }
+
+    void FEditorModalManager::CloseActive()
+    {
+        Active.Reset();
+        if (Next.IsSet())
+        {
+            Active.Emplace(Move(*Next));
+            Next.Reset();
+        }
     }
 
     void FEditorModalManager::DrawDialogue()
@@ -92,7 +104,14 @@ namespace Lumina
     bool FEditorModalManager::DrawContents()
     {
         const bool bEscape = WantsEscapeClose(Active->bCloseable);
-        return Active->Draw() || !Active->bOpen || bEscape;
+        bDrawingActive = true;
+        const bool bDone = Active->Draw() || !Active->bOpen || bEscape;
+        bDrawingActive = false;
+        if (!bDone)
+        {
+            Next.Reset();
+        }
+        return bDone;
     }
 
     void FEditorModalManager::DrawBlocking()
@@ -111,7 +130,7 @@ namespace Lumina
             if (bDone)
             {
                 ImGui::CloseCurrentPopup();
-                Active.Reset();
+                CloseActive();
             }
             ImGui::EndPopup();
         }
@@ -131,7 +150,7 @@ namespace Lumina
         Active->bFocused = bVisible && ImGui::IsWindowFocused(ImGuiFocusedFlags_RootAndChildWindows);
         if (bVisible && DrawContents())
         {
-            Active.Reset();
+            CloseActive();
         }
         ImGui::End();
     }

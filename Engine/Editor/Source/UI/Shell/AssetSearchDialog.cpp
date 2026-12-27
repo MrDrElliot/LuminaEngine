@@ -214,7 +214,7 @@ namespace Lumina
 
             ImGuiX::Text("{} asset(s)", (uint32)Matches.Num());
             ImGui::SameLine();
-            ImGui::TextColored(EditorColors::TextMuted(), "  Enter to open, Esc to cancel");
+            ImGui::TextColored(EditorColors::TextMuted(), "  Enter or double-click to open, Esc to cancel");
 
             if (bChosen)
             {

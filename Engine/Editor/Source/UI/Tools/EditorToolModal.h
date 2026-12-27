@@ -12,7 +12,7 @@ namespace Lumina
     {
     public:
 
-        // DrawFunction returns true to close it. Does nothing while another dialog is open.
+        // DrawFunction returns true to close it. While another dialog is open only that one can ask for the next, by closing as it does.
         void CreateDialogue(const FString& Title, ImVec2 Size, TMoveOnlyFunction<bool()> DrawFunction, bool bBlocking = true, bool bCloseable = true);
 
         // Runs Action on the first frame with no dialog open, which is how one dialog leads to the next.
@@ -48,7 +48,12 @@ namespace Lumina
         // Draws the dialog in the window just begun, and returns true when it is done.
         NODISCARD bool DrawContents();
 
+        // Closes the dialog and shows the one it asked for, if any.
+        void CloseActive();
+
         TOptional<FModal>           Active;
+        TOptional<FModal>           Next;
         TMoveOnlyFunction<void()>   PendingAction;
+        bool                        bDrawingActive = false;
     };
 }
