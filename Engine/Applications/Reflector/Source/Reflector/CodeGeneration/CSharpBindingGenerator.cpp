@@ -2884,7 +2884,7 @@ namespace Lumina::Reflection
         bool EmitReadOnlyMember(FCodeWriter& Writer, const FPropertyView& Prop, const FBinding& B)
         {
             const std::string Name = SafeIdentifier(Prop.Name());
-            const std::string Field = "global::LuminaSharp.NativeBindings.FieldAt(Self, __off_" + Prop.Name() + ")";
+            const std::string Field = "global::LuminaSharp.NativeBindings.FieldAt(__Self, __off_" + Prop.Name() + ")";
             const std::string Token = "__prop_" + Prop.Name();
             const char* N = Name.c_str();
             const char* F = Field.c_str();
@@ -2897,7 +2897,7 @@ namespace Lumina::Reflection
                 case EBind::Enum:
                 {
                     const char* T = B.Kind == EBind::Bool ? "bool" : CS;
-                    Writer.Linef("public ref readonly %s %s => ref At<%s>(__off_%s);", T, N, T, Prop.Name().c_str());
+                    Writer.Linef("public ref readonly %s %s => ref __At<%s>(__off_%s);", T, N, T, Prop.Name().c_str());
                     return true;
                 }
                 case EBind::Str:
@@ -2917,10 +2917,10 @@ namespace Lumina::Reflection
                     Writer.Linef("public %s %s => global::LuminaSharp.SoftObjectReferenceMarshal.Read<%s>(global::LuminaSharp.Native.SoftPathGet(%s));", CS, N, CS, F);
                     break;
                 case EBind::ClassRef:
-                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.Native.PropGetClass(Self, %s));", CS, N, CS, Token.c_str());
+                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.Native.PropGetClass(__Self, %s));", CS, N, CS, Token.c_str());
                     break;
                 case EBind::SubStructRef:
-                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.Native.PropGetSubStruct(Self, %s));", CS, N, CS, Token.c_str());
+                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.Native.PropGetSubStruct(__Self, %s));", CS, N, CS, Token.c_str());
                     break;
                 case EBind::StructOpaque:
                     Writer.Linef("public %s.ReadOnly %s => new(__Ref.Field(__off_%s));", CS, N, Prop.Name().c_str());
@@ -2928,7 +2928,7 @@ namespace Lumina::Reflection
                 case EBind::Optional:
                     if (B.Elem == nullptr || IsBlittableElementKind(B.Elem->Kind))
                     {
-                        Writer.Linef("public %s? %s { get { void* __v = (void*)global::LuminaSharp.Native.PropOptionalGetValue(Self, %s); return __v == null ? default(%s?) : global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<%s>(__v); } }",
+                        Writer.Linef("public %s? %s { get { void* __v = (void*)global::LuminaSharp.Native.PropOptionalGetValue(__Self, %s); return __v == null ? default(%s?) : global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<%s>(__v); } }",
                             CS, N, Token.c_str(), CS, CS);
                     }
                     break;
@@ -2936,7 +2936,7 @@ namespace Lumina::Reflection
                     if (IsBlittableElementKind(B.Elem->Kind))
                     {
                         const char* E = B.Elem->CSharp.c_str();
-                        Writer.Linef("public global::System.ReadOnlySpan<%s> %s => global::LuminaSharp.NativeMarshal.ReadVector<%s>(Self, __off_%s);", E, N, E, Prop.Name().c_str());
+                        Writer.Linef("public global::System.ReadOnlySpan<%s> %s => global::LuminaSharp.NativeMarshal.ReadVector<%s>(__Self, __off_%s);", E, N, E, Prop.Name().c_str());
                     }
                     // An instanced struct view can replace what it holds, so there is no read-only form of it to hand out.
                     else if (B.Elem->Kind != EBind::InstancedStruct)
@@ -2967,7 +2967,7 @@ namespace Lumina::Reflection
             Writer.Line("private readonly global::LuminaSharp.NativeRef __Ref;");
             Writer.Line("public ReadOnly(global::LuminaSharp.NativeRef Ref) { __Ref = Ref; }");
             Writer.Line("public ReadOnly(System.IntPtr Address) { __Ref = new global::LuminaSharp.NativeRef(Address); }");
-            Writer.Line("private System.IntPtr Self => __Ref.Address;");
+            Writer.Line("private System.IntPtr __Self => __Ref.Address;");
             Writer.Linef("public static implicit operator ReadOnly(%s%s Value) => new(Value.%s);", bComponent ? "in " : "", Name, bComponent ? "SelfRef" : "__Ref");
 
             bool bFieldRefs = false;
@@ -2989,7 +2989,7 @@ namespace Lumina::Reflection
             }
             if (bFieldRefs)
             {
-                Writer.Line("private ref readonly T At<T>(int Offset) => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<T>((void*)global::LuminaSharp.NativeBindings.FieldAt(Self, Offset));");
+                Writer.Line("private ref readonly T __At<T>(int Offset) => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<T>((void*)global::LuminaSharp.NativeBindings.FieldAt(__Self, Offset));");
             }
 
             bool bForwards = false;
@@ -3015,11 +3015,11 @@ namespace Lumina::Reflection
                     const std::string Property = ScriptPropertyName(Fn, FB, Params, &Plan);
                     if (!Property.empty())
                     {
-                        Writer.Linef("public %s %s => Owner.%s;", Ret.c_str(), Property.c_str(), Property.c_str());
+                        Writer.Linef("public %s %s => __Owner.%s;", Ret.c_str(), Property.c_str(), Property.c_str());
                     }
                     else
                     {
-                        Writer.Linef("%s %s %s(%s) => Owner.%s(%s);", FunctionHasMetadata(Fn, "ScriptInternal") ? "internal" : "public",
+                        Writer.Linef("%s %s %s(%s) => __Owner.%s(%s);", FunctionHasMetadata(Fn, "ScriptInternal") ? "internal" : "public",
                             Ret.c_str(), Fn.Name().c_str(), Params.c_str(), Fn.Name().c_str(), Args.c_str());
                     }
                     bForwards = true;
@@ -3027,11 +3027,11 @@ namespace Lumina::Reflection
             }
             if (bForwards && bComponent)
             {
-                Writer.Linef("private ref readonly %s Owner => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)Self);", Name, Name);
+                Writer.Linef("private ref readonly %s __Owner => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)__Self);", Name, Name);
             }
             else if (bForwards)
             {
-                Writer.Linef("private %s Owner => new(__Ref);", Name);
+                Writer.Linef("private %s __Owner => new(__Ref);", Name);
             }
             Writer.EndBlock();
         }

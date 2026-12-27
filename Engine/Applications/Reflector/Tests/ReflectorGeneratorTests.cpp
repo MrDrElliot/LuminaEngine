@@ -361,6 +361,43 @@ struct SFixtureNative
         EXPECT_FALSE(Result.Says("::Carried'")) << Result.Output;
     }
 
+    // A property may take any name, so the helpers of the read-only view keep to names none would.
+    TEST_F(ReflectorGenerator, AReadOnlyViewKeepsItsHelpersOutOfTheWayOfItsProperties)
+    {
+        WriteFixture(R"cpp(#pragma once
+
+#include "ReflectionMacros.h"
+#include "fixturetypes.generated.h"
+
+REFLECT(Component)
+struct SFixturePlace
+{
+    GENERATED_BODY()
+
+    PROPERTY()
+    float At = 0.0f;
+
+    PROPERTY()
+    int Owner = 0;
+
+    FUNCTION()
+    float Read() const { return At; }
+};
+)cpp");
+
+        const FRun Result = Run({}, {});
+        ASSERT_EQ(Result.ExitCode, 0) << Result.Output;
+
+        const std::string Bindings = ReadFile(Workspace / "Intermediates" / "CSharpBindings" / "Fixture" / "FixtureTypes.generated.cs");
+        const size_t View = Bindings.find("public readonly struct ReadOnly");
+        ASSERT_NE(View, std::string::npos) << Bindings;
+        const std::string ReadOnly = Bindings.substr(View);
+        EXPECT_NE(ReadOnly.find("float At => ref __At<float>("), std::string::npos) << ReadOnly;
+        EXPECT_NE(ReadOnly.find("int Owner => ref __At<int>("), std::string::npos) << ReadOnly;
+        EXPECT_NE(ReadOnly.find("SFixturePlace __Owner =>"), std::string::npos) << ReadOnly;
+        EXPECT_EQ(ReadOnly.find(" At<"), std::string::npos) << ReadOnly;
+    }
+
     TEST_F(ReflectorGenerator, PlainDataPassedByReferenceBecomesAnOutOrRefParameter)
     {
         WriteFixture(R"cpp(#pragma once
