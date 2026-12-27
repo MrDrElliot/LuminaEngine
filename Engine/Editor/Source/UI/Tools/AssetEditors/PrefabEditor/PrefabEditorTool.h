@@ -57,6 +57,8 @@ namespace Lumina
         // The root cannot be deleted or duplicated, and the internal SPrefabComponent stays out of the details.
         bool CanDeleteEntity(ECS::FEntity Entity) const override;
         bool CanDuplicateEntity(ECS::FEntity Entity) const override { return CanDeleteEntity(Entity); }
+        FString GetPrefabPlacementRefusal(const CPrefab& Prefab) const override;
+        FString GetPrefabDetachRefusal(ECS::FEntity InstanceRoot) const override;
         bool IsComponentHiddenInDetails(const CStruct* Type) const override;
 
         // Only prefab-owned entities show, which hides the preview lights, floor and camera.
@@ -71,9 +73,6 @@ namespace Lumina
 
         // Names the parent above the Scene Graph when this prefab is a variant.
         void DrawVariantBanner();
-
-        // Tags one entity as this prefab's own and strips the instance tracking a dropped prefab brings.
-        void AdoptIntoPrefab(ECS::FEntity Entity);
 
         void ProcessDestroyRequests();
         void ResetSelectionTransform();
@@ -102,9 +101,9 @@ namespace Lumina
         // Several prefab entities can go down in one batch, so the package is marked dirty once for all of them.
         bool                                bPendingDirtyOnDestroy = false;
 
-        // The resolve count the preview world was built from, where a mismatch means a parent edit landed.
+        // The change count the preview world was built from, where a mismatch means a parent edit landed.
         uint32                              LastOutsideChangeCount = 0;
-        bool                                bParentChangeDeferred = false;
+        bool                                bSourceChangeDeferred = false;
 
         // The prefab's own ParentPrefab slot above the Scene Graph, built on first use.
         TUniquePtr<FPropertyTable>          VariantPropertyTable;

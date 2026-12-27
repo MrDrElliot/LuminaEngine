@@ -65,12 +65,12 @@ namespace Lumina
         // Gives an entity made outside SpawnEntityTransacted the same setup, such as prefab membership.
         void AdoptCreatedEntity(ECS::FEntity Entity) { OnEntityCreatedInScene(Entity); }
 
-        // Makes a spawned subtree belong to this scene as a content drop would; the prefab editor copies it in unlinked.
+        // Makes a spawned subtree belong to this scene as a content drop would, which in the prefab editor makes it part of the prefab.
         virtual void AdoptSpawnedSubtree(ECS::FEntity Root) {}
 
         // A copy of Source and its children as Duplicate makes it, such as with fresh prefab stable IDs.
         virtual ECS::FEntity DuplicateEntityForScene(ECS::FEntity Source);
-        virtual bool CanDuplicateEntity(ECS::FEntity Entity) const { return true; }
+        virtual bool CanDuplicateEntity(ECS::FEntity Entity) const;
         // The copies' roots, which end up selected, or empty when nothing could be copied.
         TVector<ECS::FEntity> DuplicateAndSelect(TSpan<const ECS::FEntity> Entities, FName Label = "Duplicate");
 
@@ -83,6 +83,11 @@ namespace Lumina
 
         // Commits the open drag as it stands, whichever view it is in, for when that view can no longer finish it.
         virtual void EndGizmoDrag();
+
+        // Why Prefab cannot be placed in this scene, or empty when it can. A prefab open for editing cannot hold itself.
+        NODISCARD virtual FString GetPrefabPlacementRefusal(const CPrefab& Prefab) const;
+        // Why a placed copy cannot be unlinked here, or empty when it can.
+        NODISCARD virtual FString GetPrefabDetachRefusal(ECS::FEntity InstanceRoot) const;
 
         // Each works on a placed prefab copy as one undo step, and is false with a reason when it could not.
         bool ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
@@ -279,7 +284,7 @@ namespace Lumina
         virtual bool IsComponentHiddenInDetails(const CStruct* Type) const;
         virtual void OnEntityCreatedInScene(ECS::FEntity Entity) {}
         virtual FTransform GetNewEntitySpawnTransform() const;
-        virtual bool CanDeleteEntity(ECS::FEntity Entity) const { return true; }
+        virtual bool CanDeleteEntity(ECS::FEntity Entity) const;
         virtual void PersistGizmoSettings() {}
         virtual void PersistCameraPreviewScale() {}
         virtual bool AllowCameraPreview() const { return true; }

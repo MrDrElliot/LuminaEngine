@@ -394,6 +394,12 @@ namespace Lumina::SessionOps
         return true;
     }
 
+    FString FindPrefabPlacementRefusal(const CPrefab& Prefab)
+    {
+        const FSceneEditorTool* Tool = FindSceneTarget();
+        return Tool != nullptr ? Tool->GetPrefabPlacementRefusal(Prefab) : FString();
+    }
+
     void AdoptSpawnedSubtree(ECS::FEntity Root)
     {
         if (FSceneEditorTool* Tool = FindSceneTarget())

@@ -177,7 +177,7 @@ TEST(PrefabVariants, AnOverriddenEntityHandleSurvivesResolve)
     CPrefab* Variant = MakePrefab();
     ASSERT_NE(Variant, nullptr);
     Variant->ParentPrefab = Parent;
-    Variant->ResolveVariant();
+    Variant->Resolve();
     ASSERT_FALSE(Variant->IsUnresolvedVariant());
 
     // The variant points its link at a node it inherits rather than one it adds.
@@ -189,7 +189,7 @@ TEST(PrefabVariants, AnOverriddenEntityHandleSurvivesResolve)
     Variant->Registry.Get<SPrefabLinkTestComponent>(MyLink).Value = 7;
 
     Variant->CaptureVariantDelta();
-    Variant->ResolveVariant();
+    Variant->Resolve();
     ASSERT_FALSE(Variant->IsUnresolvedVariant());
 
     const ECS::FEntity ResolvedLink = FindByStableID(Variant->Registry, "link");
@@ -213,7 +213,7 @@ TEST(PrefabVariants, ResolvingTwiceKeepsTheDeltaAddressable)
 
     CPrefab* Variant = MakePrefab();
     Variant->ParentPrefab = Parent;
-    Variant->ResolveVariant();
+    Variant->Resolve();
 
     const ECS::FEntity MyLink = FindByStableID(Variant->Registry, "link");
     ASSERT_NE(MyLink, ECS::NullEntity);
@@ -222,7 +222,7 @@ TEST(PrefabVariants, ResolvingTwiceKeepsTheDeltaAddressable)
 
     for (int32 Pass = 0; Pass < 3; ++Pass)
     {
-        Variant->ResolveVariant();
+        Variant->Resolve();
         const ECS::FEntity Link = FindByStableID(Variant->Registry, "link");
         const ECS::FEntity Root = FindByStableID(Variant->Registry, "root");
         ASSERT_NE(Link, ECS::NullEntity);

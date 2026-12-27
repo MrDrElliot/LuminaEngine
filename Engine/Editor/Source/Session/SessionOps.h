@@ -111,6 +111,9 @@ namespace Lumina::SessionOps
     // The add-component picker's apply in the scene target, for every target that lacks the component.
     EDITOR_API bool AddComponent(const TVector<ECS::FEntity>& Targets, CStruct* ComponentType, FString& OutError);
 
+    // Why Prefab cannot be placed in the target scene, or empty when it can.
+    NODISCARD EDITOR_API FString FindPrefabPlacementRefusal(const CPrefab& Prefab);
+
     // Makes a spawned subtree belong to the target scene as a content drop would; call inside RunCreationTransacted.
     EDITOR_API void AdoptSpawnedSubtree(ECS::FEntity Root);
 

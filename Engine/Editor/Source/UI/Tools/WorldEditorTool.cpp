@@ -115,17 +115,6 @@ namespace Lumina
         constexpr const char* SceneGraphName = "Scene Graph";
         constexpr const char* SystemsName = "Systems";
     
-        // A prefab child is edited in its prefab and a streamed entity in its level, so neither is changed here.
-        bool IsLockedEntity(const ECS::FRegistry& Registry, ECS::FEntity Entity)
-        {
-            if (Entity == ECS::NullEntity || !Registry.IsValid(Entity))
-            {
-                return false;
-            }
-            const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
-            return (Instance != nullptr && !Instance->bIsRoot) || Registry.HasAll<SStreamedEntityComponent>(Entity);
-        }
-    
         ECS::FEntity ResolveSelectionRootForViewportPick(ECS::FRegistry& Registry, ECS::FEntity Entity)
         {
             if (Entity == ECS::NullEntity || !Registry.IsValid(Entity))
@@ -383,7 +372,7 @@ namespace Lumina
     void FWorldEditorTool::DrawOutlinerEntityMenu(ECS::FEntity Entity)
     {
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const bool bLocked = WorldEditorToolInternal::IsLockedEntity(Registry, Entity);
+        const bool bLocked = EditorEntityUtils::IsLockedEntity(Registry, Entity);
         const TVector<ECS::FEntity> Targets = GetComponentEditTargets(Entity);
 
         ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8, 8));
@@ -1002,16 +991,6 @@ namespace Lumina
         return EditorModes[Idx].get();
     }
 
-    bool FWorldEditorTool::CanDuplicateEntity(ECS::FEntity Entity) const
-    {
-        return !WorldEditorToolInternal::IsLockedEntity(World->GetEntityRegistry(), Entity);
-    }
-
-    bool FWorldEditorTool::CanDeleteEntity(ECS::FEntity Entity) const
-    {
-        return !WorldEditorToolInternal::IsLockedEntity(World->GetEntityRegistry(), Entity);
-    }
-
     TVector<FString> FWorldEditorTool::GetModeNames(int32& OutActive) const
     {
         TVector<FString> Names;
@@ -1183,7 +1162,7 @@ namespace Lumina
             if (World->GetEntityRegistry().IsValid(LastSelected))
             {
                 ECS::FRegistry& Registry = World->GetEntityRegistry();
-                const bool bLastSelectedLocked = WorldEditorToolInternal::IsLockedEntity(Registry, LastSelected);
+                const bool bLastSelectedLocked = EditorEntityUtils::IsLockedEntity(Registry, LastSelected);
                 const int32 NumSelected = SelectedEntities.Num();
                 const bool bMultiSelected = NumSelected > 1;
 
@@ -2268,7 +2247,7 @@ namespace Lumina
         TVector<ECS::FEntity> Filtered;
         for (ECS::FEntity Entity : SelectedEntities)
         {
-            if (Registry.IsValid(Entity) && !WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+            if (Registry.IsValid(Entity) && !EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 Filtered.Add(Entity);
             }
@@ -2368,7 +2347,7 @@ namespace Lumina
         else if (CPrefab* Parent = WorldEditorToolInternal::FindVariantParent(WorkingRegistry, Roots))
         {
             Prefab->ParentPrefab = Parent;
-            Prefab->ResolveVariant();
+            Prefab->Resolve();
         }
 
         Prefab->CaptureFromWorld(World.Get(), CaptureRoot, /*bAdoptSourceAsInstance*/ true);
@@ -2452,7 +2431,7 @@ namespace Lumina
         }
 
         ECS::FRegistry& Registry = World->GetEntityRegistry();
-        if (!Registry.IsValid(Entity) || WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+        if (!Registry.IsValid(Entity) || EditorEntityUtils::IsLockedEntity(Registry, Entity))
         {
             ImGuiX::Notifications::NotifyWarning("Cannot create a prefab from this entity.");
             return;
@@ -4230,7 +4209,7 @@ namespace Lumina
         ECS::FRegistry& Registry = World->GetEntityRegistry();
         for (ECS::FEntity Entity : SelectedEntities)
         {
-            if (!Registry.IsValid(Entity) || WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+            if (!Registry.IsValid(Entity) || EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 continue;
             }
@@ -4333,7 +4312,7 @@ namespace Lumina
         for (ECS::FEntity Entity : GetSelectedEntities())
         {
             if (Registry.IsValid(Entity) && Registry.HasAll<STransformComponent>(Entity)
-                && !WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+                && !EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 Targets.Add(Entity);
             }
@@ -4398,7 +4377,7 @@ namespace Lumina
         for (ECS::FEntity Entity : GetSelectedEntities())
         {
             if (Registry.IsValid(Entity) && Registry.HasAll<STransformComponent>(Entity)
-                && !WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+                && !EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 Targets.Add(Entity);
             }
@@ -4463,7 +4442,7 @@ namespace Lumina
         Targets.Reserve(SelectedEntities.Num());
         for (ECS::FEntity Entity : SelectedEntities)
         {
-            if (Registry.IsValid(Entity) && !WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+            if (Registry.IsValid(Entity) && !EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 Targets.Add(Entity);
             }
@@ -4624,7 +4603,7 @@ namespace Lumina
         Targets.Reserve(SelectedEntities.Num());
         for (ECS::FEntity Entity : SelectedEntities)
         {
-            if (Registry.IsValid(Entity) && !WorldEditorToolInternal::IsLockedEntity(Registry, Entity))
+            if (Registry.IsValid(Entity) && !EditorEntityUtils::IsLockedEntity(Registry, Entity))
             {
                 Targets.Add(Entity);
             }

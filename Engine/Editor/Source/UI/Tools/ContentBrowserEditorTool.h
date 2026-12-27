@@ -134,7 +134,7 @@ namespace Lumina
         bool DestroyAssetAtPath(FStringView AssetPath);
 
         // Names the prefab variants that would be orphaned, empty when the set is safe to delete.
-        FFixedString FindBlockingPrefabVariants(const TVector<FFixedString>& Paths) const;
+        FFixedString FindBlockingPrefabs(const TVector<FFixedString>& Paths) const;
 
         // Retargets everything pointing at this asset onto another one, leaving the asset itself in place.
         void OpenReplaceReferencesModal(const FTileItem* Item);

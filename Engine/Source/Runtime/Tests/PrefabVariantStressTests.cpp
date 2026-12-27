@@ -267,7 +267,7 @@ namespace
     {
         CPrefab* Variant = NewPrefab();
         Variant->ParentPrefab = Parent;
-        Variant->ResolveVariant();
+        Variant->Resolve();
         return Variant;
     }
 
@@ -276,7 +276,7 @@ namespace
     {
         const auto Edited = Snapshot(Variant->Registry);
         Variant->CaptureVariantDelta();
-        Variant->ResolveVariant();
+        Variant->Resolve();
         ASSERT_FALSE(Variant->IsUnresolvedVariant()) << Context;
         const std::string Problem = Diff(Edited, Snapshot(Variant->Registry));
         EXPECT_TRUE(Problem.empty()) << Context << ": " << Problem;
@@ -343,7 +343,7 @@ TEST(PrefabVariantStress, ParentEditsFlowThroughUnlessOverridden)
     P.Get<SPointLightComponent>(Find(P, "hand")).Intensity = 11.0f;
     AddNode(P, "tail", FVector3(0.0f, 0.0f, -2.0f), Find(P, "root"));
 
-    Variant->ResolveVariant();
+    Variant->Resolve();
     auto Got = Snapshot(Variant->Registry);
     EXPECT_TRUE(Near(Got[FName("arm")].Location, FVector3(9.0f))) << "an overridden leaf stays pinned";
     EXPECT_TRUE(Near(Got[FName("leg")].Location, FVector3(0.0f, -7.0f, 0.0f))) << "an untouched leaf follows the parent";
@@ -366,7 +366,7 @@ TEST(PrefabVariantStress, ParentDeletingAnOverriddenNodeResolves)
 
     ECS::FRegistry& P = Parent->Registry;
     ECS::Utils::DestroyEntityHierarchy(P, Find(P, "arm"));
-    Variant->ResolveVariant();
+    Variant->Resolve();
     ASSERT_FALSE(Variant->IsUnresolvedVariant());
     auto Got = Snapshot(Variant->Registry);
     EXPECT_TRUE(Got.Contains(FName("root")));
@@ -380,14 +380,14 @@ TEST(PrefabVariantStress, CyclesAreRefusedWithoutHanging)
     CPrefab* A = MakeParent();
     CPrefab* B = MakeVariantOf(A);
     A->ParentPrefab = B;
-    B->ResolveVariant();
+    B->Resolve();
     EXPECT_TRUE(B->IsUnresolvedVariant());
-    A->ResolveVariant();
+    A->Resolve();
     EXPECT_TRUE(A->IsUnresolvedVariant());
 
     CPrefab* Self = NewPrefab();
     Self->ParentPrefab = Self;
-    Self->ResolveVariant();
+    Self->Resolve();
     EXPECT_TRUE(Self->IsUnresolvedVariant());
     A->ParentPrefab = nullptr;
     Self->ParentPrefab = nullptr;
@@ -397,8 +397,8 @@ TEST(PrefabVariantStress, CyclesAreRefusedWithoutHanging)
     CPrefab* Loop2 = MakeVariantOf(Loop1);
     Loop1->ParentPrefab = Loop2;
     CPrefab* Below = MakeVariantOf(Loop1);
-    EXPECT_FALSE(Loop1->IsDescendantOf(Below)) << "a cycle above the candidate ends the walk";
-    EXPECT_TRUE(Below->IsDescendantOf(Loop2));
+    EXPECT_FALSE(Loop1->DependsOn(Below)) << "a cycle above the candidate ends the walk";
+    EXPECT_TRUE(Below->DependsOn(Loop2));
     EXPECT_TRUE(Below->IsUnresolvedVariant());
     Loop1->ParentPrefab = nullptr;
 }
@@ -431,7 +431,7 @@ TEST(PrefabVariantStress, DeltaSurvivesSerialization)
     Loaded->VariantRemovedComponents = Variant->VariantRemovedComponents;
     Loaded->VariantStructuralNodes = Variant->VariantStructuralNodes;
     Loaded->VariantRemovedEntities = Variant->VariantRemovedEntities;
-    Loaded->ResolveVariant();
+    Loaded->Resolve();
     ASSERT_FALSE(Loaded->IsUnresolvedVariant());
     EXPECT_EQ(Diff(Edited, Snapshot(Loaded->Registry)), "");
 }
@@ -446,7 +446,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
     ECS::FRegistry& R = Variant->Registry;
     R.Get<STransformComponent>(Find(R, "hand")).SetLocation(FVector3(0.0f, 3.0f, 0.0f));
     Variant->CaptureVariantDelta();
-    Variant->ResolveVariant();
+    Variant->Resolve();
 
     const ECS::FEntity Root = Variant->Instantiate(World, FTransform());
     ASSERT_NE(Root, ECS::NullEntity);
@@ -475,7 +475,7 @@ TEST(PrefabVariantStress, InstancesMatchTheVariantThroughRefresh)
     AddNode(R, "added", FVector3(0.0f, 0.0f, 4.0f), Find(R, "arm"));
     R.Get<STransformComponent>(Find(R, "leg")).SetLocation(FVector3(5.0f, 0.0f, 0.0f));
     Variant->CaptureVariantDelta();
-    Variant->ResolveVariant();
+    Variant->Resolve();
     Variant->RefreshInstance(World, Root);
     Variant->ClearPreCommitState();
 
@@ -500,9 +500,9 @@ TEST(PrefabVariantStress, ParentEditReachesVariantInstances)
     ECS::FRegistry& P = Parent->Registry;
     P.Get<STransformComponent>(Find(P, "leg")).SetLocation(FVector3(0.0f, -6.0f, 0.0f));
     P.Get<SPointLightComponent>(Find(P, "hand")).Intensity = 8.0f;
-    // What PropagateToVariants does for each variant, aimed at this test's world rather than the loaded ones.
+    // What PropagateEdit does for each prefab built from the edited one, aimed at this test's world rather than the loaded ones.
     Variant->CapturePreCommitState();
-    Variant->ResolveVariant();
+    Variant->Resolve();
     Variant->RefreshInstance(World, Root);
     Variant->ClearPreCommitState();
 
@@ -678,9 +678,9 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
                 BaseEdits.Step(Base->Registry);
                 bOk = Check(Base->Registry, "base after op " + std::to_string(BaseEdits.LastOp));
             }
-            Mid->ResolveVariant();
+            Mid->Resolve();
             bOk = bOk && Check(Mid->Registry, "mid after resolving onto a base edit");
-            Leaf->ResolveVariant();
+            Leaf->Resolve();
             bOk = bOk && Check(Leaf->Registry, "leaf after resolving onto a base edit");
             if (!bOk)
             {
@@ -698,7 +698,7 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
             }
             const auto MidEdited = Snapshot(Mid->Registry);
             Mid->CaptureVariantDelta();
-            Mid->ResolveVariant();
+            Mid->Resolve();
             std::string Problem = Diff(MidEdited, Snapshot(Mid->Registry));
             if (!Problem.empty())
             {
@@ -707,7 +707,7 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
                 break;
             }
 
-            Leaf->ResolveVariant();
+            Leaf->Resolve();
             bOk = Check(Leaf->Registry, "leaf after resolving onto a mid edit");
             for (int32 I = 0; I < 3 && bOk; ++I)
             {
@@ -720,7 +720,7 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
             }
             const auto LeafEdited = Snapshot(Leaf->Registry);
             Leaf->CaptureVariantDelta();
-            Leaf->ResolveVariant();
+            Leaf->Resolve();
             Problem = Diff(LeafEdited, Snapshot(Leaf->Registry));
             if (!Problem.empty())
             {
@@ -732,7 +732,7 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
             // An empty prefab is refused on purpose, since it reads the same as one that failed to load.
             if (WorldRegistry.IsValid(InstanceRoot) && Leaf->Registry.NumEntities() > 0)
             {
-                Leaf->ResolveVariant();
+                Leaf->Resolve();
                 Leaf->RefreshInstance(World, InstanceRoot);
                 Leaf->ClearPreCommitState();
                 EndFrame(World);
@@ -746,8 +746,8 @@ TEST(PrefabVariantStress, RandomEditsRoundTripThroughAChain)
             }
 
             // Resolving again with nothing new must be a fixed point at both levels.
-            Mid->ResolveVariant();
-            Leaf->ResolveVariant();
+            Mid->Resolve();
+            Leaf->Resolve();
             Problem = Diff(LeafEdited, Snapshot(Leaf->Registry));
             if (!Problem.empty())
             {

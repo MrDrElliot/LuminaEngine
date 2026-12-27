@@ -95,34 +95,44 @@ namespace Lumina
         DrawAddCollisionMenuItem(Entity);
         DrawEntityStateMenuItems(Entity);
 
-        if (!bIsRoot && Registry.GetHierarchy().GetParent(Entity) != ECS::NullEntity)
+        DrawPrefabInstanceMenuItems(Entity);
+
+        // Everything but the root lives under it, so that is where an entity leaving its parent goes.
+        const ECS::FEntity Root = FindPrefabRoot();
+        const ECS::FEntity Parent = Registry.GetHierarchy().GetParent(Entity);
+        if (Parent != ECS::NullEntity && Parent != Root && GetReparentRefusal(Entity, Root).IsEmpty() && ImGui::MenuItem("Unparent"))
         {
-            if (ImGui::MenuItem("Unparent"))
-            {
-                BeginRelationshipTransaction({ Entity });
-                ECS::Utils::ReparentEntity(Registry, Entity, ECS::NullEntity);
-                EndTransaction("Unparent");
-                Outliner.List.MarkTreeDirty();
-            }
+            BeginRelationshipTransaction({ Entity });
+            ECS::Utils::ReparentEntity(Registry, Entity, Root);
+            EndTransaction("Unparent");
+            Outliner.List.MarkTreeDirty();
         }
 
-        if (Registry.GetHierarchy().GetChildCount(Entity) != 0)
+        TVector<ECS::FEntity> Movable;
+        Registry.GetHierarchy().ForEachChild(Entity, [&](ECS::FEntity Child)
         {
-            if (ImGui::MenuItem("Detach Children"))
+            if (!bIsRoot && GetReparentRefusal(Child, Root).IsEmpty())
             {
-                BeginRelationshipTransaction({ Entity });
-                ECS::Utils::DetachImmediateChildren(Registry, Entity);
-                EndTransaction("Detach Children");
-                Outliner.List.MarkTreeDirty();
+                Movable.Add(Child);
             }
+        });
+        if (!Movable.IsEmpty() && ImGui::MenuItem("Detach Children"))
+        {
+            BeginRelationshipTransaction(Movable);
+            for (ECS::FEntity Child : Movable)
+            {
+                ECS::Utils::ReparentEntity(Registry, Child, Root);
+            }
+            EndTransaction("Detach Children");
+            Outliner.List.MarkTreeDirty();
         }
 
-        if (!bIsRoot && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate", "Ctrl+D"))
+        if (CanDuplicateEntity(Entity) && ImGui::MenuItem(LE_ICON_CONTENT_DUPLICATE " Duplicate", "Ctrl+D"))
         {
             DuplicateAndSelect(Targets);
         }
 
-        if (!bIsRoot && ImGui::MenuItem(LE_ICON_DELETE " Delete", "Del"))
+        if (CanDeleteEntity(Entity) && ImGui::MenuItem(LE_ICON_DELETE " Delete", "Del"))
         {
             RequestDeleteEntities(Targets);
         }
@@ -340,6 +350,9 @@ namespace Lumina
 
         ECS::FRegistry& WorldRegistry = World->GetEntityRegistry();
 
+        // A copy of a nested prefab placed since the last save gets the ids a reload would give it.
+        Prefab->SettleNestedCopies(WorldRegistry);
+
         // The preview world also holds preview-only lights, floor and camera that must not be captured.
         TVector<ECS::FEntity> PrefabEntities;
         WorldRegistry.View<SPrefabComponent>().ForEach([&](ECS::FEntity E, const SPrefabComponent&)
@@ -354,12 +367,7 @@ namespace Lumina
         Prefab->MarkRegistryChanged();
         Prefab->Registry = ECS::FRegistry{};
         THashMap<ECS::FEntity, ECS::FEntity> SrcToDst;
-        // Instance tracking belongs to a placed copy; captured into the asset it would spawn as an instance.
-        ECS::Utils::CopyEntities(WorldRegistry, Prefab->Registry, SrcToDst, &PrefabEntities,
-            +[](uint32 ID)
-            {
-                return EditorEntityUtils::IsEditorOnlyComponent(ID) || CPrefab::IsInstanceTrackingComponent(ID);
-            });
+        ECS::Utils::CopyEntities(WorldRegistry, Prefab->Registry, SrcToDst, &PrefabEntities, +[](uint32 ID) { return EditorEntityUtils::IsEditorOnlyComponent(ID); });
 
         // A variant persists only its divergence, so the registry is reduced to a delta before writing.
         Prefab->CaptureVariantDelta();
@@ -403,16 +411,16 @@ namespace Lumina
             const uint32 ChangeCount = Prefab->GetOutsideChangeCount();
             if (ChangeCount != LastOutsideChangeCount && IsUnsavedDocument())
             {
-                if (!bParentChangeDeferred)
+                if (!bSourceChangeDeferred)
                 {
-                    bParentChangeDeferred = true;
-                    ImGuiX::Notifications::NotifyInfo("The parent of '{0}' changed. Its edits are kept, and the view refreshes after you save.", *Prefab->GetName());
+                    bSourceChangeDeferred = true;
+                    ImGuiX::Notifications::NotifyInfo("A prefab '{0}' is built from changed. Your edits are kept, and the view refreshes after you save.", *Prefab->GetName());
                 }
             }
             else if (ChangeCount != LastOutsideChangeCount)
             {
                 LastOutsideChangeCount = ChangeCount;
-                bParentChangeDeferred = false;
+                bSourceChangeDeferred = false;
                 LoadPrefabIntoPreviewWorld();
                 Outliner.List.MarkTreeDirty();
                 ClearTransactionHistory();
@@ -681,51 +689,64 @@ namespace Lumina
             ECS::Utils::ReparentEntity(Registry, Root, PrefabRoot);
         }
 
-        AdoptIntoPrefab(Root);
-        Registry.GetHierarchy().ForEachDescendant(Root, [this](ECS::FEntity Descendant)
+        // Only what carries SPrefabComponent is saved. A dropped prefab keeps its link too, which makes it a nested copy.
+        auto Adopt = [&](ECS::FEntity Entity)
         {
-            AdoptIntoPrefab(Descendant);
-        });
+            if (!Registry.HasAll<SPrefabComponent>(Entity))
+            {
+                Registry.Emplace<SPrefabComponent>(Entity).StableID = ECS::Utils::NewStableID();
+            }
+        };
+        Adopt(Root);
+        Registry.GetHierarchy().ForEachDescendant(Root, Adopt);
         Outliner.List.MarkTreeDirty();
     }
 
-    void FPrefabEditorTool::AdoptIntoPrefab(ECS::FEntity Entity)
+    FString FPrefabEditorTool::GetPrefabPlacementRefusal(const CPrefab& Prefab) const
     {
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-        if (!Registry.IsValid(Entity))
+        const CPrefab* Edited = GetPrefab();
+        if (Edited == nullptr || !Prefab.DependsOn(Edited))
         {
-            return;
+            return FString();
         }
+        return &Prefab == Edited ? FString("A prefab cannot be placed inside itself.")
+            : Format("'{}' is built from '{}', so it cannot be placed inside it.", Prefab.GetName(), Edited->GetName());
+    }
 
-        if (!Registry.HasAny<SPrefabComponent>(Entity))
+    FString FPrefabEditorTool::GetPrefabDetachRefusal(ECS::FEntity InstanceRoot) const
+    {
+        const CPrefab* Edited = GetPrefab();
+        CPrefab* Parent = Edited != nullptr ? Edited->ParentPrefab.Get() : nullptr;
+        const SPrefabComponent* Node = GetSceneRegistry().TryGet<SPrefabComponent>(InstanceRoot);
+        if (Parent == nullptr || Node == nullptr || Parent->FindEntityByStableID(Node->StableID) == ECS::NullEntity)
         {
-            Registry.Emplace<SPrefabComponent>(Entity).StableID = ECS::Utils::NewStableID();
+            return FString();
         }
-
-        // Authored data, not a placed copy. Captured as-is these would spawn an instance of another prefab.
-        Registry.Remove<SPrefabInstanceComponent>(Entity);
-        Registry.Remove<SPrefabOverrideComponent>(Entity);
+        return Format("This copy comes from the parent '{}'. Detach it there.", Parent->GetName());
     }
 
     void FPrefabEditorTool::HandlePrefabContentDrop(FStringView VirtualPath, ECS::FEntity DropTarget, bool bAttachToTarget, const FTransform* SpawnTransform)
     {
+        const FAssetDataPtr Dropped = FAssetRegistry::Get().GetAssetByPath(VirtualPath);
+        const CClass* DroppedClass = Dropped != nullptr ? FindObject<CClass>(Dropped->AssetClass) : nullptr;
+        if (DroppedClass != nullptr && DroppedClass->IsChildOf(CPrefab::StaticClass()))
+        {
+            const TStrongObjectPtr<CPrefab> Nested = LoadObject<CPrefab>(Dropped->AssetGUID);
+            if (const FString Refusal = Nested ? GetPrefabPlacementRefusal(*Nested) : FString(); !Refusal.IsEmpty())
+            {
+                ImGuiX::Notifications::NotifyError("{0}", *Refusal);
+                return;
+            }
+        }
+
         // A drop on empty space spawns a root, which AdoptSpawnedSubtree below files under the prefab root.
         BeginTransaction();
         ECS::FEntity Spawned = HandleContentBrowserAssetDrop(VirtualPath, DropTarget, bAttachToTarget, SpawnTransform);
         if (Spawned != ECS::NullEntity && Spawned != DropTarget)
         {
-            // A dropped prefab arrives as a whole subtree, and only what carries SPrefabComponent is saved.
-            ECS::FRegistry& Registry = World->GetEntityRegistry();
-            const bool bWasInstance = Registry.HasAny<SPrefabInstanceComponent>(Spawned);
-
             AdoptSpawnedSubtree(Spawned);
             EndTransaction("Drop Asset");
             Asset->MarkPackageDirty();
-
-            if (bWasInstance)
-            {
-                ImGuiX::Notifications::NotifyInfo("Copied the prefab's entities in. A prefab cannot nest, so they are no longer linked to it.");
-            }
         }
         else if (Spawned == DropTarget && Spawned != ECS::NullEntity)
         {
@@ -795,7 +816,7 @@ namespace Lumina
     bool FPrefabEditorTool::CanDeleteEntity(ECS::FEntity Entity) const
     {
         // The prefab root is structural and cannot be deleted.
-        return Entity != FindPrefabRoot();
+        return Entity != FindPrefabRoot() && Super::CanDeleteEntity(Entity);
     }
 
     void FPrefabEditorTool::DrawViewportOverlayElements(const FUpdateContext& UpdateContext, ImTextureRef ViewportTexture, ImVec2 ViewportSize)
@@ -828,7 +849,7 @@ namespace Lumina
         DrawComponentVisualizerOverlay(ViewportOrigin, ViewportSize, *CameraComponent,
             !ShouldSuppressViewportClickInput() && !CameraPreview.bMouseOver && !Gizmo.OwnsMouse());
 
-        // Selects the clicked entity itself, children included, with no instance-root resolution.
+        // Selects the clicked entity itself, except inside a nested prefab, which is picked whole as a level does.
         if (ViewportPanel.bHovered)
         {
             IRenderScene* Renderer = World->GetRenderer();
@@ -858,6 +879,10 @@ namespace Lumina
                     if (Hit == ECS::NullEntity || !Registry.IsValid(Hit) || !Registry.HasAny<SPrefabComponent>(Hit))
                     {
                         Hit = ECS::NullEntity;
+                    }
+                    else if (const ECS::FEntity Nested = CPrefab::FindInstanceRoot(Registry, Hit); Nested != ECS::NullEntity)
+                    {
+                        Hit = Nested;
                     }
 
                     if (ImGui::GetIO().KeyCtrl)
@@ -906,11 +931,11 @@ namespace Lumina
             "Add Component on a selected entity to attach. Drag an asset directly onto the entity row "
             "in the outliner for shortcut adds (e.g. drop a static mesh to add a SStaticMeshComponent).");
         DrawHelpTextRow("Dropping Prefabs",
-            "Dropping another prefab into the outliner copies its entities in. Prefabs do not nest, so "
-            "the copies are no longer linked to the source prefab.");
+            "Dropping another prefab in nests a linked copy of it, which follows later edits to that prefab. "
+            "What you change on the copy is kept, and its right-click menu lists, applies or reverts those changes.");
         DrawHelpTextRow("Save",
             "Ctrl+S commits all entities, components and overrides to the prefab, then refreshes its "
-            "placed copies in loaded worlds and its variants.");
+            "placed copies in loaded worlds, its variants and the prefabs it is nested in.");
     }
 
     void FPrefabEditorTool::DrawToolMenu(const FUpdateContext& UpdateContext)

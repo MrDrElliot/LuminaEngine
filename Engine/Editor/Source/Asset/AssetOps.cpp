@@ -328,7 +328,7 @@ namespace Lumina::AssetOps
         return false;
     }
 
-    FString FindDependentPrefabVariants(FStringView AssetPath)
+    FString FindDependentPrefabs(FStringView AssetPath)
     {
         const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByPath(AssetPath);
         CClass* AssetClass = Data != nullptr ? FindObject<CClass>(Data->AssetClass) : nullptr;
@@ -343,7 +343,7 @@ namespace Lumina::AssetOps
             return FString();
         }
 
-        // FindDirectVariants walks loaded objects, so a variant nobody opened has to be brought in first.
+        // FindDirectDependents walks loaded objects, so a prefab nobody opened has to be brought in first.
         for (const FAssetDataPtr& Referencer : FAssetRegistry::Get().GetReferencersOf(Data->AssetGUID))
         {
             CClass* ReferencerClass = Referencer != nullptr ? FindObject<CClass>(Referencer->AssetClass) : nullptr;
@@ -353,16 +353,16 @@ namespace Lumina::AssetOps
             }
         }
 
-        FString Variants;
-        for (CPrefab* Variant : Prefab->FindDirectVariants())
+        FString Dependents;
+        for (const CPrefab* Dependent : Prefab->FindDirectDependents())
         {
-            if (!Variants.IsEmpty())
+            if (!Dependents.IsEmpty())
             {
-                Variants += ", ";
+                Dependents += ", ";
             }
-            Variants += *Variant->GetName();
+            Dependents += *Dependent->GetName();
         }
-        return Variants;
+        return Dependents;
     }
 
     FString FindPrefabEditRefusal(CPrefab& Prefab)
@@ -442,10 +442,10 @@ namespace Lumina::AssetOps
             return Result;
         }
 
-        // Refused rather than cascaded, since a variant is defined by its parent and resolves to nothing without it.
-        if (const FString Variants = FindDependentPrefabVariants(AssetPath); !Variants.IsEmpty())
+        // Refused rather than cascaded, since a variant resolves to nothing without its parent and a nested copy loses its link.
+        if (const FString Dependents = FindDependentPrefabs(AssetPath); !Dependents.IsEmpty())
         {
-            Result.Error = Lumina::Format("{} is the parent of {}. Delete or reparent those first.", AssetPath, Variants);
+            Result.Error = Lumina::Format("{} is the parent of, or placed inside, {}. Change or delete those first.", AssetPath, Dependents);
             return Result;
         }
 

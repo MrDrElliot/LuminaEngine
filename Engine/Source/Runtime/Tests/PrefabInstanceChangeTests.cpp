@@ -10,6 +10,7 @@
 #include "Core/Serialization/ObjectArchiver.h"
 #include "GUID/GUID.h"
 #include "World/ECS/Registry.h"
+#include "World/Entity/Components/LightComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
 #include "World/Entity/Components/VisibilityComponent.h"
@@ -289,10 +290,10 @@ TEST_F(PrefabInstanceChangeTest, ACopySavedAsAVariantKeepsFollowingTheParent)
 
     TStrongObjectPtr<CPrefab> Variant = NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
     Variant->ParentPrefab = Prefab;
-    Variant->ResolveVariant();
+    Variant->Resolve();
     Variant->CaptureFromWorld(World.Get(), First, true);
     Variant->CaptureVariantDelta();
-    Variant->ResolveVariant();
+    Variant->Resolve();
 
     EXPECT_TRUE(Changes(First).IsEmpty()) << "its change is the variant's now";
     EXPECT_EQ(Registry().Get<SPrefabInstanceComponent>(First).SourcePrefab.Get(), Variant.Get());
@@ -301,7 +302,7 @@ TEST_F(PrefabInstanceChangeTest, ACopySavedAsAVariantKeepsFollowingTheParent)
     Authored.Value = 20;
     Prefab->Registry.Get<STransformComponent>(Prefab->FindEntityByStableID("Hinge")).SetLocation(FVector3(0.9f, 0.0f, 0.0f));
     Prefab->MarkRegistryChanged();
-    Variant->ResolveVariant();
+    Variant->Resolve();
     CPrefab::RefreshAllInstancesInWorld(World.Get());
 
     EXPECT_EQ(Registry().Get<SPrefabLinkTestComponent>(Part(First, "Lid")).Value, 7) << "the variant's own value holds";
@@ -327,6 +328,34 @@ TEST_F(PrefabInstanceChangeTest, RebuildingFindsEditsNobodyRecorded)
 
     Prefab->RefreshInstance(World.Get(), First);
     EXPECT_EQ(Registry().Get<SPrefabLinkTestComponent>(Lid).Value, 7) << "and a refresh now keeps them";
+}
+
+TEST_F(PrefabInstanceChangeTest, WhatWasAttachedToADroppedPartKeepsItsShape)
+{
+    const ECS::FEntity Sign = World->ConstructEntity(FName("Sign"));
+    const ECS::FEntity Nail = World->ConstructEntity(FName("Nail"));
+    ECS::Utils::ReparentEntity(Registry(), Sign, Part(First, "Hinge"));
+    ECS::Utils::ReparentEntity(Registry(), Nail, Sign);
+
+    Prefab->Registry.Destroy(Prefab->FindEntityByStableID("Hinge"));
+    Prefab->RefreshInstance(World.Get(), First);
+    EXPECT_EQ(Registry().GetHierarchy().GetParent(Sign), First);
+    EXPECT_EQ(Registry().GetHierarchy().GetParent(Nail), Sign);
+}
+
+TEST_F(PrefabInstanceChangeTest, ALightThePrefabGainsKeepsItsPlace)
+{
+    const TStrongObjectPtr<CPrefab> Lamp = NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    const ECS::FEntity Post = Lamp->Registry.Create();
+    Lamp->Registry.Emplace<SPointLightComponent>(Post);
+    Lamp->Registry.Emplace<SPrefabComponent>(Post).StableID = FName("Post");
+    const ECS::FEntity Placed = Lamp->Instantiate(World.Get(), FTransform());
+
+    const ECS::FEntity Bulb = AddPart(*Lamp, "Bulb", Post, FVector3(0.0f, 3.0f, 0.0f));
+    Lamp->Registry.Emplace<SPointLightComponent>(Bulb);
+    Lamp->RefreshInstance(World.Get(), Placed);
+    ASSERT_NE(Part(Placed, "Bulb"), ECS::NullEntity);
+    EXPECT_EQ(LocalOf(Registry(), Part(Placed, "Bulb")), FVector3(0.0f, 3.0f, 0.0f));
 }
 
 TEST_F(PrefabInstanceChangeTest, AnUndoSnapshotBringsTheOlderPrefabBack)

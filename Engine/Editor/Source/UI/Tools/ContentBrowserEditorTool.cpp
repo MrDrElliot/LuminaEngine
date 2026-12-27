@@ -2272,25 +2272,25 @@ namespace Lumina
         RequestDeletion(Move(Paths), 0);
     }
 
-    FFixedString FContentBrowserEditorTool::FindBlockingPrefabVariants(const TVector<FFixedString>& Paths) const
+    FFixedString FContentBrowserEditorTool::FindBlockingPrefabs(const TVector<FFixedString>& Paths) const
     {
-        FFixedString DependentVariants;
+        FFixedString Dependents;
 
         for (const FFixedString& Path : Paths)
         {
-            const FString Variants = AssetOps::FindDependentPrefabVariants(FStringView(*Path, Path.Len()));
-            if (Variants.IsEmpty())
+            const FString Found = AssetOps::FindDependentPrefabs(FStringView(*Path, Path.Len()));
+            if (Found.IsEmpty())
             {
                 continue;
             }
-            if (!DependentVariants.IsEmpty())
+            if (!Dependents.IsEmpty())
             {
-                DependentVariants += ", ";
+                Dependents += ", ";
             }
-            DependentVariants += *Variants;
+            Dependents += *Found;
         }
 
-        return DependentVariants;
+        return Dependents;
     }
 
     void FContentBrowserEditorTool::OpenReplaceReferencesModal(const FTileItem* Item)
@@ -2322,12 +2322,12 @@ namespace Lumina
             return;
         }
 
-        // Refused rather than cascaded, since a variant is defined BY its parent.
-        const FFixedString DependentVariants = FindBlockingPrefabVariants(Paths);
-        if (!DependentVariants.IsEmpty())
+        // Refused rather than cascaded, since a variant is defined by its parent and a nested copy by its prefab.
+        const FFixedString Dependents = FindBlockingPrefabs(Paths);
+        if (!Dependents.IsEmpty())
         {
-            ImGuiX::Notifications::NotifyError("A selected prefab is the parent of {0}. Delete or reparent those first.",
-                DependentVariants);
+            ImGuiX::Notifications::NotifyError("A selected prefab is the parent of, or placed inside, {0}. Change or delete those first.",
+                Dependents);
             return;
         }
 
@@ -3691,7 +3691,7 @@ namespace Lumina
         }
 
         Variant->ParentPrefab = Parent;
-        Variant->ResolveVariant();
+        Variant->Resolve();
 
         if (!CPackage::SavePackage(Variant->GetPackage(), FStringView(*NewPath, NewPath.Len())))
         {

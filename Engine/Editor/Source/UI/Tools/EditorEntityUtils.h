@@ -29,6 +29,9 @@ namespace Lumina::EditorEntityUtils
      *  so duplicates don't carry the source's selection / clipboard / dirty flags. */
     EDITOR_API bool DefaultDuplicateFilter(const ECS::FComponentTypeInfo& Type);
 
+    // A child of a placed prefab is edited in that prefab and a streamed entity in its level, so neither is moved, copied or deleted here.
+    EDITOR_API bool IsLockedEntity(const ECS::FRegistry& Registry, ECS::FEntity Entity);
+
     // Drops each entity with an ancestor also in Entities, since duplicating or saving that ancestor already carries it.
     TVector<ECS::FEntity> GatherHierarchyRoots(const ECS::FHierarchy& Hierarchy, TSpan<const ECS::FEntity> Entities);
 

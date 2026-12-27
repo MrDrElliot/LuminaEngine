@@ -6,6 +6,7 @@
 #include "Containers/StringFormat.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Templates/LuminaTemplate.h"
+#include "EditorEntityUtils.h"
 #include "EditorToolContext.h"
 #include "Tools/UI/ImGui/ImGuiX.h"
 #include "World/ECS/Registry.h"
@@ -22,6 +23,26 @@ namespace Lumina
             const SPrefabInstanceComponent* Instance = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
             return Instance != nullptr && Instance->bIsRoot ? Instance->SourcePrefab.Get() : nullptr;
         }
+    }
+
+    bool FSceneEditorTool::CanDuplicateEntity(ECS::FEntity Entity) const
+    {
+        return !EditorEntityUtils::IsLockedEntity(GetSceneRegistry(), Entity);
+    }
+
+    bool FSceneEditorTool::CanDeleteEntity(ECS::FEntity Entity) const
+    {
+        return !EditorEntityUtils::IsLockedEntity(GetSceneRegistry(), Entity);
+    }
+
+    FString FSceneEditorTool::GetPrefabPlacementRefusal(const CPrefab& Prefab) const
+    {
+        return FString();
+    }
+
+    FString FSceneEditorTool::GetPrefabDetachRefusal(ECS::FEntity InstanceRoot) const
+    {
+        return FString();
     }
 
     TStrongObjectPtr<CPrefab> FSceneEditorTool::GetEditablePrefabSource(ECS::FEntity InstanceRoot, FString& OutError) const
@@ -46,6 +67,12 @@ namespace Lumina
         ResyncSelectionFromRegistry();
         Details.bDirty = true;
         Outliner.List.MarkTreeDirty();
+
+        // A level is marked by its undo step, but the world a prefab is edited in has no package of its own.
+        if (GetScenePackage() != World->GetPackage())
+        {
+            MarkSceneDirty();
+        }
     }
 
     bool FSceneEditorTool::ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError)
@@ -67,6 +94,11 @@ namespace Lumina
     bool FSceneEditorTool::DetachPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError)
     {
         if (!GetEditablePrefabSource(InstanceRoot, OutError))
+        {
+            return false;
+        }
+        OutError = GetPrefabDetachRefusal(InstanceRoot);
+        if (!OutError.IsEmpty())
         {
             return false;
         }
@@ -228,10 +260,12 @@ namespace Lumina
         }
         ImGuiX::TextTooltip("{}", "Take the prefab's data again now. What this copy changed and where it stands are kept.");
 
-        if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab", nullptr, false, bEditable) && !DetachPrefabInstance(InstanceRoot, Error))
+        const FString Refusal = GetPrefabDetachRefusal(InstanceRoot);
+        if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab", nullptr, false, bEditable && Refusal.IsEmpty()) && !DetachPrefabInstance(InstanceRoot, Error))
         {
             ImGuiX::Notifications::NotifyError("{0}", *Error);
         }
-        ImGuiX::TextTooltip("{}", "Unlink this copy from its prefab. The entities become plain and stop following it.");
+        ImGuiX::TextTooltip("{}", !Refusal.IsEmpty() ? Refusal
+            : FString("Unlink this copy from its prefab. The entities become plain and stop following it, and prefabs nested in it stay linked."));
     }
 }

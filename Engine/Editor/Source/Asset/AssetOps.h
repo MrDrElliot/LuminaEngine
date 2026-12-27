@@ -50,8 +50,8 @@ namespace Lumina::AssetOps
     // A single path segment every platform accepts, with no separator that would turn a rename into a move into a folder.
     NODISCARD EDITOR_API bool IsValidLeafName(FStringView Name, FString* OutReason = nullptr);
 
-    // The prefab variants whose parent is the prefab at AssetPath, comma separated, or empty when it has none.
-    NODISCARD EDITOR_API FString FindDependentPrefabVariants(FStringView AssetPath);
+    // The prefabs that are variants of the prefab at AssetPath or nest it, comma separated, or empty when nothing does.
+    NODISCARD EDITOR_API FString FindDependentPrefabs(FStringView AssetPath);
 
     // Why Prefab cannot be written from outside its own editor right now, or empty when it can.
     NODISCARD EDITOR_API FString FindPrefabEditRefusal(CPrefab& Prefab);

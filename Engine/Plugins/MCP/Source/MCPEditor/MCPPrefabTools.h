@@ -93,6 +93,14 @@ namespace Lumina
         PROPERTY()
         FString ParentStableID;
 
+        // GUID of the prefab this node was placed from as part of a nested copy, or empty when it is this prefab's own.
+        PROPERTY()
+        FString NestedPrefab;
+
+        // True for the root of a nested copy.
+        PROPERTY()
+        bool bNestedRoot = false;
+
         PROPERTY()
         TVector<FString> Components;
 

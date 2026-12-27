@@ -1,6 +1,7 @@
 ﻿#include "EditorEntityUtils.h"
 #include "World/ECS/Registry.h"
 
+#include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Components/EditorEntityTags.h"
 #include "Containers/String.h"
 #include "Core/Object/ObjectCore.h"
@@ -10,6 +11,7 @@
 #include "World/Entity/EntityUtils.h"
 #include "World/Entity/Components/DirtyComponent.h"
 #include "World/Entity/Components/EditorComponent.h"
+#include "World/Entity/Components/LevelInstanceComponent.h"
 #include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/SkeletalMeshComponent.h"
@@ -48,6 +50,16 @@ namespace Lumina::EditorEntityUtils
               || Hash == ECS::GetComponentTypeID<FHiddenInEditorTag>()
               || Hash == ECS::GetComponentTypeID<FCopiedTag>()
               || Hash == ECS::GetComponentTypeID<FLastSelectedTag>());
+    }
+
+    bool IsLockedEntity(const ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        if (Entity == ECS::NullEntity || !Registry.IsValid(Entity))
+        {
+            return false;
+        }
+        const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+        return (Instance != nullptr && !Instance->bIsRoot) || Registry.HasAll<SStreamedEntityComponent>(Entity);
     }
 
     TVector<ECS::FEntity> GatherHierarchyRoots(const ECS::FHierarchy& Hierarchy, TSpan<const ECS::FEntity> Entities)

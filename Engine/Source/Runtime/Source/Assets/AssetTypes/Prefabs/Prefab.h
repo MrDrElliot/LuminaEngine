@@ -136,9 +136,11 @@ namespace Lumina
         // Called with true before and false after RefreshInstancesInLoadedWorlds rewrites a world, so an editor can record it.
         static void SetLoadedWorldRefreshHook(TFunction<void(CWorld*, bool)> Hook);
 
-        // Per-instance tracking, which belongs to a placed copy and must never be captured into an asset.
+        // The link of a placed copy to its prefab and the record of what it changed. In a prefab's own registry it belongs to a nested copy.
         NODISCARD static bool IsInstanceTrackingComponent(uint32 ID);
 
+        // Gives the nodes of every nested copy in Scope the ids a reload would, and unlinks a copy this prefab cannot nest. Scope holds this prefab's nodes.
+        void SettleNestedCopies(ECS::FRegistry& Scope) const;
 
         // A variant owns no authored registry, so Registry is resolved from ParentPrefab plus the delta below.
 
@@ -151,23 +153,23 @@ namespace Lumina
         // Still true when the parent asset went missing, so a save cannot write an empty Registry over the delta.
         NODISCARD bool HoldsVariantPayload() const { return IsVariant() || bVariantPayloadOnDisk; }
 
-        // True if Candidate is this prefab or anywhere up its parent chain. Guards cycles.
-        NODISCARD bool IsDescendantOf(const CPrefab* Candidate) const;
+        // True if this prefab is Candidate or is built from it, as a variant or by nesting it at any depth. Guards cycles.
+        NODISCARD bool DependsOn(const CPrefab* Candidate) const;
 
-        // Rebuilds Registry from the parent chain, leaving it empty and logging on a cycle or missing parent.
-        void ResolveVariant();
+        // Brings Registry up to date with the parent and every nested prefab, after doing the same for those.
+        void Resolve();
 
         // Called on save to store the diff against the resolved parent, while a root prefab keeps Registry verbatim.
         void CaptureVariantDelta();
 
-        // Brings every placed copy in the loaded worlds up to this prefab, then every variant of it, and drops the pre-commit state.
+        // Brings every placed copy in the loaded worlds up to this prefab, then every prefab built from it, and drops the pre-commit state.
         void PropagateEdit();
 
         // Serialize for an undo, where reading replaces all the prefab holds and passes the older data on.
         void SerializeSnapshot(FArchive& Ar);
 
-        // Loaded prefabs whose ParentPrefab is this one.
-        NODISCARD TVector<CPrefab*> FindDirectVariants() const;
+        // Loaded prefabs that are variants of this one or nest it.
+        NODISCARD TVector<CPrefab*> FindDirectDependents() const;
 
         // Bumped every time Registry changes from outside its own editor, so an open one knows its preview is stale.
         NODISCARD uint32 GetOutsideChangeCount() const { return OutsideChangeCount; }
@@ -204,7 +206,19 @@ namespace Lumina
 
     private:
 
-        void ResolveVariantGuarded(TVector<const CPrefab*>& VisitStack);
+        // The parent and the prefabs nested in this one, each once.
+        TVector<CPrefab*> GatherSources() const;
+
+        // Every loaded prefab built from this one, each after everything it is built from itself.
+        TVector<CPrefab*> FindAllDependents() const;
+
+        void ResolveOnce(THashSet<const CPrefab*>& Visited, bool bForce);
+        void ResolveFromSources();
+        void RefreshNestedCopies();
+
+        // World is null when the copy is nested in another prefab's registry.
+        void RefreshCopy(ECS::FRegistry& TargetRegistry, CWorld* World, ECS::FEntity InstanceRoot);
+
         void ApplyVariantDelta();
         void ClearVariantDelta();
 
@@ -220,6 +234,9 @@ namespace Lumina
 
         // Transient, since it describes this session's parent chain rather than anything on disk.
         bool                          bVariantResolveFailed    = false;
+
+        // Registry has caught up with its sources since it was loaded.
+        bool                          bResolved                = false;
 
         // What the file said its payload was, which outlives a ParentPrefab that failed to resolve.
         bool                          bVariantPayloadOnDisk    = false;

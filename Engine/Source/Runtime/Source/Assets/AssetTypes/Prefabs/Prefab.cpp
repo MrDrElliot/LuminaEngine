@@ -39,6 +39,8 @@ namespace Lumina
             if (ID == ECS::GetComponentTypeID<SPrefabInstanceComponent>()) return true;
             // The ledger lives on the instance root and is absent from the prefab, so it must survive every refresh.
             if (ID == ECS::GetComponentTypeID<SPrefabOverrideComponent>()) return true;
+            // On a nested copy this is the outer prefab's id for the node, which the nested prefab knows nothing of.
+            if (ID == ECS::GetComponentTypeID<SPrefabComponent>())         return true;
             if (ID == ECS::GetComponentTypeID<SRigidBodyComponent>())      return true;
             if (ID == ECS::GetComponentTypeID<FNeedsPhysicsBodyUpdate>())  return true;
             return false;
@@ -49,7 +51,7 @@ namespace Lumina
 
         TFunction<void(CWorld*, bool)> GLoadedWorldRefreshHook;
 
-        // Nested instance tracking must not leak into the new prefab, which gets fresh tags instead.
+        // A placed copy is tagged with the prefab it came from, never with the ones nested in that prefab.
         bool ShouldSkipInstanceComponent(uint32 ID)
         {
             return CPrefab::IsInstanceTrackingComponent(ID);
@@ -211,6 +213,15 @@ namespace Lumina
                     {
                         continue;
                     }
+                    // A prefab's own registry runs nothing, so a script joining it is only data.
+                    if (Registry.Ctx().Find<CWorld*>() == nullptr)
+                    {
+                        if (const TStrongObjectPtr<CEntityScript> Clone = EntityScripts::Clone(PrefabScript))
+                        {
+                            Registry.GetOrEmplace<SEntityScriptComponent>(Entity).Scripts.Add(Clone);
+                        }
+                        continue;
+                    }
                     InstanceScript = EntityScripts::Attach(Registry, Entity, Class);
                     if (InstanceScript == nullptr)
                     {
@@ -327,6 +338,64 @@ namespace Lumina
                 Func(Current);
                 PushChildren(Current);
             }
+        }
+
+        // The outer prefab's id for one node of a copy nested in it. The same on every load, so placed copies of the outer prefab keep matching it.
+        FName NestedNodeID(const FName& CopyID, const FName& NodeID)
+        {
+            return ECS::Utils::NewStableID(Format("{}/{}", *CopyID, *NodeID).View());
+        }
+
+        template<typename TFunc>
+        void ForEachNestedCopy(const ECS::FRegistry& Registry, TFunc&& Func)
+        {
+            Registry.FindView<ECS::Read<SPrefabInstanceComponent>>().ForEach([&](ECS::FEntity Entity, const SPrefabInstanceComponent& Instance)
+            {
+                if (Instance.bIsRoot)
+                {
+                    Func(Entity, Instance);
+                }
+            });
+        }
+
+        // How each node of a prefab is linked to one nested in it, by the prefab's own id for the node.
+        THashMap<FName, SPrefabInstanceComponent> GatherNestedLinks(CPrefab& Prefab)
+        {
+            THashMap<FName, SPrefabInstanceComponent> Links;
+            Prefab.Registry.View<SPrefabComponent, SPrefabInstanceComponent>().ForEach([&](ECS::FEntity, const SPrefabComponent& Node, const SPrefabInstanceComponent& Link)
+            {
+                Links[Node.StableID] = Link;
+            });
+            return Links;
+        }
+
+        // Hands the nodes of one copy on to the prefabs nested in its source, returning the root of each nested copy that now stands alone.
+        TVector<ECS::FEntity> LinkToNestedPrefabs(ECS::FRegistry& Registry, const THashMap<ECS::FEntity, FName>& Nodes, const THashMap<FName, SPrefabInstanceComponent>& Links)
+        {
+            TVector<ECS::FEntity> Roots;
+            for (const auto& [Entity, NodeID] : Nodes)
+            {
+                Registry.Remove<SPrefabOverrideComponent>(Entity);
+                Registry.Remove<SPrefabInstanceComponent>(Entity);
+                if (const SPrefabInstanceComponent* Link = Links.Find(NodeID))
+                {
+                    Registry.Emplace<SPrefabInstanceComponent>(Entity, *Link);
+                    if (Link->bIsRoot)
+                    {
+                        Roots.Add(Entity);
+                    }
+                }
+            }
+
+            // The copy may have lost a nested root whose children it kept, and those link to nothing now.
+            for (const auto& [Entity, NodeID] : Nodes)
+            {
+                if (Registry.HasAll<SPrefabInstanceComponent>(Entity) && CPrefab::FindInstanceRoot(Registry, Entity) == ECS::NullEntity)
+                {
+                    Registry.Remove<SPrefabInstanceComponent>(Entity);
+                }
+            }
+            return Roots;
         }
 
         // Captures before nested placements were told apart saved repeated ids, and a derived id is the same on every load.
@@ -470,17 +539,18 @@ namespace Lumina
         CObject::PostLoad();
 
         // A dependency's DATA is not loaded at serialize time, and by PostLoad the whole set is in.
-        if (IsVariant())
-        {
-            ResolveVariant();
-        }
-        else if (bVariantPayloadOnDisk)
+        if (!IsVariant() && bVariantPayloadOnDisk)
         {
             // Registry holds nothing to resolve onto, and unflagged that reads as a prefab shipping no entities.
             LOG_ERROR("Prefab '{}' is a variant whose parent could not be loaded; leaving it unresolved.",
                 *GetName());
             bVariantResolveFailed = true;
+            return;
         }
+
+        bResolved = false;
+        THashSet<const CPrefab*> Visited;
+        ResolveOnce(Visited, /*bForce*/ false);
     }
 
     ECS::FEntity CPrefab::Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform, ECS::FEntity Parent)
@@ -527,7 +597,7 @@ namespace Lumina
         ECS::FEntity WorldRoot = ECS::NullEntity;
 
         {
-            ECS::Utils::CopyEntities(Registry, WorldRegistry, Map);
+            ECS::Utils::CopyEntities(Registry, WorldRegistry, Map, nullptr, &ShouldSkipInstanceComponent);
 
             WorldRoot = Map[PrefabRoot];
 
@@ -609,12 +679,14 @@ namespace Lumina
 
     void CPrefab::RefreshInstance(CWorld* World, ECS::FEntity InstanceRoot)
     {
-
-        if (World == nullptr)
+        if (World != nullptr)
         {
-            return;
+            RefreshCopy(World->GetEntityRegistry(), World, InstanceRoot);
         }
+    }
 
+    void CPrefab::RefreshCopy(ECS::FRegistry& WorldRegistry, CWorld* World, ECS::FEntity InstanceRoot)
+    {
         // An empty Registry here would read as the prefab having deleted every entity it ships.
         if (bVariantResolveFailed)
         {
@@ -631,7 +703,6 @@ namespace Lumina
             return;
         }
 
-        ECS::FRegistry& WorldRegistry = World->GetEntityRegistry();
         if (!WorldRegistry.IsValid(InstanceRoot))
         {
             return;
@@ -706,7 +777,7 @@ namespace Lumina
                 ToDestroy.Add(WorldE);
             }
         }
-        // Survivors detach to the root first, and the hierarchy-mirror pass re-nests them per the prefab.
+        // A survivor whose own parent dies lifts to the root with all it holds, and the hierarchy-mirror pass re-nests it per the prefab.
         THashSet<ECS::FEntity> DeadSet;
         DeadSet.Reserve(ToDestroy.Num());
         for (ECS::FEntity E : ToDestroy)
@@ -722,7 +793,7 @@ namespace Lumina
             TVector<ECS::FEntity> Survivors;
             ECS::Utils::ForEachOwnedDescendant(WorldRegistry, Dead, [&](ECS::FEntity Desc)
             {
-                if (!DeadSet.Contains(Desc))
+                if (!DeadSet.Contains(Desc) && WorldRegistry.GetHierarchy().GetParent(Desc) == Dead)
                 {
                     Survivors.Add(Desc);
                 }
@@ -785,6 +856,8 @@ namespace Lumina
         };
 
         // Spawn instance entities for new prefab entries.
+        const SPrefabComponent* OuterNode = WorldRegistry.TryGet<SPrefabComponent>(InstanceRoot);
+        const FName NestedCopyID = OuterNode != nullptr ? OuterNode->StableID : FName();
         THashSet<ECS::FEntity> Spawned;
         for (auto& [StableID, PrefabE] : PrefabByStableID)
         {
@@ -800,7 +873,14 @@ namespace Lumina
             const ECS::FEntity NewE = WorldRegistry.CreateInFreshSlot();
             InstanceByStableID[StableID] = NewE;
             Spawned.Add(NewE);
-            World->AssignNewEntityGuid(NewE);
+            if (World != nullptr)
+            {
+                World->AssignNewEntityGuid(NewE);
+            }
+            if (!NestedCopyID.IsNone())
+            {
+                WorldRegistry.Emplace<SPrefabComponent>(NewE).StableID = NestedNodeID(NestedCopyID, StableID);
+            }
 
             SPrefabInstanceComponent& Inst = WorldRegistry.Emplace<SPrefabInstanceComponent>(NewE);
             Inst.SourcePrefab = this;
@@ -904,7 +984,7 @@ namespace Lumina
                 const Lumina::ECS::FComponentTypeID ID = PrefabStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& PrefabStorage = *PrefabStoragePtr;
                 if (ECS::Utils::IsEntityLocalComponent(ID)) continue;
-                if (ID == ECS::GetComponentTypeID<SPrefabComponent>()) continue;
+                if (ID == ECS::GetComponentTypeID<SPrefabComponent>() || IsInstanceTrackingComponent(ID)) continue;
                 if (!PrefabStorage.Contains(PrefabE)) continue;
 
                 CStruct* CompStruct = FindComponentStructByTypeId(ID);
@@ -925,7 +1005,8 @@ namespace Lumina
                 if (ID == TransformID)
                 {
                     auto* WorldXform = WorldRegistry.FindStorage(ID);
-                    if (WorldXform == nullptr || !WorldXform->Contains(WorldE))
+                    // A component requiring a transform may have given a new node a default one already.
+                    if (WorldXform == nullptr || !WorldXform->Contains(WorldE) || Spawned.Contains(WorldE))
                     {
                         Ops->EmplaceCopy(WorldRegistry, WorldE, SrcCompPtr);
                     }
@@ -1125,7 +1206,7 @@ namespace Lumina
         WorldRegistry.Get<SPrefabInstanceComponent>(InstanceRoot).AppliedRevision = Revision;
 
         // A node the prefab gained belongs to the streamed level its placement came in with, to unload and save with it.
-        if (!Spawned.IsEmpty() && WorldRegistry.HasAll<SStreamedEntityComponent>(InstanceRoot))
+        if (World != nullptr && !Spawned.IsEmpty() && WorldRegistry.HasAll<SStreamedEntityComponent>(InstanceRoot))
         {
             if (CLevelStreamingSubsystem* Streaming = World->GetLevelStreaming())
             {
@@ -1190,7 +1271,7 @@ namespace Lumina
             return;
         }
 
-        // A world with no instance does no work, and the prefab editor's preview holds tags, not instances.
+        // A world with no copy of it does no work, and an open prefab nesting this one counts as a world holding a copy.
         for (const TUniquePtr<FWorldContext>& Context : Global::GWorldManager->GetContexts())
         {
             CWorld* World = Context ? Context->World.Get() : nullptr;
@@ -1316,25 +1397,23 @@ namespace Lumina
         // Matched on the source, so another prefab's instance parented under this one stays linked to its own.
         CPrefab* const Source = RootInstance->SourcePrefab.Get();
 
-        TVector<ECS::FEntity> ToStrip;
-        ToStrip.Reserve(16);
-        ToStrip.Add(InstanceRoot);
+        THashMap<ECS::FEntity, FName> Nodes;
+        Nodes[InstanceRoot] = RootInstance->StableID;
         ForEachOwnInstanceNode(WorldRegistry, InstanceRoot, [&](ECS::FEntity Desc)
         {
             const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(Desc);
             if (Inst != nullptr && Inst->SourcePrefab.Get() == Source)
             {
-                ToStrip.Add(Desc);
+                Nodes[Desc] = Inst->StableID;
             }
         });
 
-        for (ECS::FEntity E : ToStrip)
+        // Only the outermost link goes, so a prefab nested in it becomes a placed copy of its own.
+        const auto Links = Source != nullptr ? GatherNestedLinks(*Source) : THashMap<FName, SPrefabInstanceComponent>();
+        for (ECS::FEntity Root : LinkToNestedPrefabs(WorldRegistry, Nodes, Links))
         {
-            WorldRegistry.Remove<SPrefabInstanceComponent>(E);
+            RebuildInstanceOverrides(WorldRegistry, Root);
         }
-
-        // The override ledger (root-only) is meaningless once detached.
-        WorldRegistry.Remove<SPrefabOverrideComponent>(InstanceRoot);
         return true;
     }
 
@@ -1375,33 +1454,50 @@ namespace Lumina
             }
         });
 
-        // CopyEntities remaps hierarchy and handle fields, and skips nested instance tracking.
-        MarkRegistryChanged();
-        ++OutsideChangeCount;
-        Registry = ECS::FRegistry{};
-        THashMap<ECS::FEntity, ECS::FEntity> Map;
-        ECS::Utils::CopyEntities(WorldRegistry, Registry, Map, &EntitiesToCapture, &ShouldSkipInstanceComponent);
-
-        const ECS::FEntity CapturedRoot = Map[RootEntity];
-
-        // Only this prefab's own placed nodes keep their ids, or a new variant's parent's, since a nested placement's ids repeat once per copy.
-        THashMap<ECS::FEntity, FName> PlacedIDs;
         const SPrefabInstanceComponent* RootInst = WorldRegistry.TryGet<SPrefabInstanceComponent>(RootEntity);
-        const CPrefab* PlacedFrom = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
-        if (PlacedFrom != nullptr && (PlacedFrom == this || PlacedFrom == ParentPrefab.Get()))
+        const TStrongObjectPtr<CPrefab> PlacedFrom = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab : nullptr;
+
+        // Its nodes all name the prefab they were placed from, which alone knows what those are linked to in turn.
+        THashMap<ECS::FEntity, FName> PlacedIDs;
+        THashMap<FName, SPrefabInstanceComponent> NestedLinks;
+        if (PlacedFrom)
         {
-            PlacedIDs.TryAdd(RootEntity, RootInst->StableID);
+            NestedLinks = GatherNestedLinks(*PlacedFrom);
+            PlacedIDs[RootEntity] = RootInst->StableID;
             ForEachOwnInstanceNode(WorldRegistry, RootEntity, [&](ECS::FEntity E)
             {
-                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(E); Inst != nullptr && Inst->SourcePrefab.Get() == PlacedFrom)
+                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(E); Inst != nullptr && Inst->SourcePrefab == PlacedFrom)
                 {
-                    PlacedIDs.TryAdd(E, Inst->StableID);
+                    PlacedIDs[E] = Inst->StableID;
                 }
             });
         }
 
+        MarkRegistryChanged();
+        ++OutsideChangeCount;
+        Registry = ECS::FRegistry{};
+        THashMap<ECS::FEntity, ECS::FEntity> Map;
+        ECS::Utils::CopyEntities(WorldRegistry, Registry, Map, &EntitiesToCapture);
+        const ECS::FEntity CapturedRoot = Map[RootEntity];
+
+        THashMap<ECS::FEntity, FName> CapturedNodes;
+        for (const auto& [SrcE, NodeID] : PlacedIDs)
+        {
+            if (auto It = Map.Find(SrcE); It != nullptr)
+            {
+                CapturedNodes[*It] = NodeID;
+            }
+        }
+        const TVector<ECS::FEntity> RelinkedCopies = LinkToNestedPrefabs(Registry, CapturedNodes, NestedLinks);
+
+        // Only this prefab's own placed nodes keep their ids, or a new variant's parent's.
+        if (PlacedFrom.Get() != this && PlacedFrom != ParentPrefab)
+        {
+            PlacedIDs.Reset();
+        }
+
         // A placed copy is named and put where its level wants it, neither of which is the prefab's.
-        if (PlacedFrom == this && !PreviousRootName.IsNone())
+        if (PlacedFrom.Get() == this && !PreviousRootName.IsNone())
         {
             Registry.GetOrEmplace<SNameComponent>(CapturedRoot).Name = PreviousRootName;
         }
@@ -1435,11 +1531,21 @@ namespace Lumina
                 UsedIDs.Add(StableID);
             }
             Registry.EmplaceOrReplace<SPrefabComponent>(*It).StableID = StableID;
+        }
 
-            // An untagged source node would read as missing to the next refresh, which spawns a duplicate beside it.
-            if (bAdoptSourceAsInstance)
+        SettleNestedCopies(Registry);
+        for (ECS::FEntity Copy : RelinkedCopies)
+        {
+            RebuildInstanceOverrides(Registry, Copy);
+        }
+
+        // An untagged source node would read as missing to the next refresh, which spawns a duplicate beside it.
+        if (bAdoptSourceAsInstance)
+        {
+            for (const auto& [SrcE, CapturedE] : Map)
             {
-                TagInstanceNode(WorldRegistry, SrcE, *this, StableID, SrcE == RootEntity, WorldRegistry.TryGet<ECS::Read<STransformComponent>>(SrcE));
+                TagInstanceNode(WorldRegistry, SrcE, *this, Registry.Get<SPrefabComponent>(CapturedE).StableID, SrcE == RootEntity,
+                    WorldRegistry.TryGet<ECS::Read<STransformComponent>>(SrcE));
 
                 // The source now is the prefab, so leaves it had overridden are no longer divergent, nested placements included.
                 WorldRegistry.Remove<SPrefabOverrideComponent>(SrcE);
@@ -1481,11 +1587,12 @@ namespace Lumina
             return FindComponentStructByTypeId(Storage.GetTypeInfo().TypeID);
         }
 
-        // The delta records it separately by StableID, so it is never diffed as component data.
+        // The delta records ids by node and a nested copy's link comes from whoever nested it, so neither is diffed as component data.
         // A derived component follows the components it is computed from, so a delta never strips or carries it on its own.
         bool IsStructuralStorage(uint32 ID)
         {
-            return ID == ECS::GetComponentTypeID<SPrefabComponent>() || ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived;
+            return ID == ECS::GetComponentTypeID<SPrefabComponent>() || CPrefab::IsInstanceTrackingComponent(ID)
+                || ECS::FComponentTypeRegistry::Get().GetInfo((ECS::FComponentTypeID)ID).bDerived;
         }
 
         void RemapAllHandles(ECS::FRegistry& Registry, const THashMap<ECS::FEntity, ECS::FEntity>& Map)
@@ -1538,47 +1645,136 @@ namespace Lumina
         }
     }
 
-    // Walks two steps for every one of a trailing cursor, so a cycle above this prefab that does not reach Candidate ends the walk.
-    bool CPrefab::IsDescendantOf(const CPrefab* Candidate) const
+    TVector<CPrefab*> CPrefab::GatherSources() const
     {
-        const CPrefab* Slow = this;
-        for (const CPrefab* Fast = this; Fast != nullptr;)
+        TVector<CPrefab*> Sources;
+        auto Add = [&](CPrefab* Source)
         {
-            if (Fast == Candidate)
+            if (Source != nullptr && !Algo::Contains(Sources, Source))
+            {
+                Sources.Add(Source);
+            }
+        };
+        Add(ParentPrefab.Get());
+
+        // Before it resolves, what a variant nests is only in its delta.
+        for (const ECS::FRegistry* Held : { &Registry, &VariantDelta })
+        {
+            ForEachNestedCopy(*Held, [&](ECS::FEntity, const SPrefabInstanceComponent& Copy) { Add(Copy.SourcePrefab.Get()); });
+        }
+        return Sources;
+    }
+
+    bool CPrefab::DependsOn(const CPrefab* Candidate) const
+    {
+        THashSet<const CPrefab*> Seen;
+        TVector<const CPrefab*> Pending;
+        Seen.Add(this);
+        Pending.Add(this);
+        while (!Pending.IsEmpty())
+        {
+            const CPrefab* Current = Pending.Last();
+            Pending.Pop();
+            if (Current == Candidate)
             {
                 return true;
             }
-            Fast = Fast->ParentPrefab.Get();
-            if (Fast == nullptr)
+            for (const CPrefab* Source : Current->GatherSources())
             {
-                return false;
-            }
-            if (Fast == Candidate)
-            {
-                return true;
-            }
-            Fast = Fast->ParentPrefab.Get();
-            Slow = Slow->ParentPrefab.Get();
-            if (Fast == Slow)
-            {
-                return false;
+                if (Seen.TryAdd(Source))
+                {
+                    Pending.Add(Source);
+                }
             }
         }
         return false;
     }
 
-    TVector<CPrefab*> CPrefab::FindDirectVariants() const
+    TVector<CPrefab*> CPrefab::FindDirectDependents() const
     {
         TVector<CPrefab*> Out;
         for (TObjectIterator<CPrefab> It; It; ++It)
         {
             CPrefab* Candidate = *It;
-            if (Candidate != this && Candidate->ParentPrefab.Get() == this)
+            if (Candidate != this && Algo::Contains(Candidate->GatherSources(), this))
             {
                 Out.Add(Candidate);
             }
         }
         return Out;
+    }
+
+    TVector<CPrefab*> CPrefab::FindAllDependents() const
+    {
+        // A walk leaves each prefab after everything built from it, so the order it finishes in is read backwards.
+        TVector<CPrefab*> Finished;
+        THashSet<const CPrefab*> Seen;
+        Seen.Add(this);
+        auto Visit = [&](this auto const& Self, const CPrefab* Prefab) -> void
+        {
+            for (CPrefab* Dependent : Prefab->FindDirectDependents())
+            {
+                if (Seen.TryAdd(Dependent))
+                {
+                    Self(Dependent);
+                    Finished.Add(Dependent);
+                }
+            }
+        };
+        Visit(this);
+        Algo::Reverse(Finished);
+        return Finished;
+    }
+
+    void CPrefab::SettleNestedCopies(ECS::FRegistry& Scope) const
+    {
+        TVector<ECS::FEntity> Tagged;
+        TVector<ECS::FEntity> Roots;
+        Scope.View<SPrefabInstanceComponent>().ForEach([&](ECS::FEntity Entity, const SPrefabInstanceComponent& Instance)
+        {
+            Tagged.Add(Entity);
+            if (Instance.bIsRoot)
+            {
+                Roots.Add(Entity);
+            }
+        });
+
+        THashSet<ECS::FEntity> Linked;
+        for (ECS::FEntity Root : Roots)
+        {
+            const SPrefabInstanceComponent& Copy = Scope.Get<SPrefabInstanceComponent>(Root);
+            const CPrefab* Source = Copy.SourcePrefab.Get();
+            const SPrefabComponent* Outer = Scope.TryGet<SPrefabComponent>(Root);
+
+            // The prefab's own root cannot be a copy of another, which is what a variant is for.
+            if (Source == nullptr || Outer == nullptr || Scope.GetHierarchy().GetParent(Root) == ECS::NullEntity || Source->DependsOn(this))
+            {
+                continue;
+            }
+
+            const FName CopyID = Outer->StableID;
+            THashSet<FName> Taken;
+            Taken.Add(Copy.StableID);
+            Linked.Add(Root);
+            ForEachOwnInstanceNode(Scope, Root, [&](ECS::FEntity Entity)
+            {
+                const SPrefabInstanceComponent* Node = Scope.TryGet<SPrefabInstanceComponent>(Entity);
+                if (Node != nullptr && Node->SourcePrefab.Get() == Source && Taken.TryAdd(Node->StableID))
+                {
+                    Scope.GetOrEmplace<SPrefabComponent>(Entity).StableID = NestedNodeID(CopyID, Node->StableID);
+                    Linked.Add(Entity);
+                }
+            });
+        }
+
+        for (ECS::FEntity Entity : Tagged)
+        {
+            if (!Linked.Contains(Entity))
+            {
+                Scope.Remove<SPrefabInstanceComponent>(Entity);
+                Scope.Remove<SPrefabOverrideComponent>(Entity);
+            }
+        }
     }
 
     void CPrefab::ClearVariantDelta()
@@ -1591,65 +1787,123 @@ namespace Lumina
         VariantRemovedEntities.Reset();
     }
 
-    void CPrefab::ResolveVariant()
+    void CPrefab::Resolve()
     {
-        TVector<const CPrefab*> VisitStack;
-        ResolveVariantGuarded(VisitStack);
+        THashSet<const CPrefab*> Visited;
+        ResolveOnce(Visited, /*bForce*/ true);
     }
 
-    void CPrefab::ResolveVariantGuarded(TVector<const CPrefab*>& VisitStack)
+    void CPrefab::ResolveOnce(THashSet<const CPrefab*>& Visited, bool bForce)
     {
-        if (!IsVariant())
+        if ((bResolved && !bForce) || !Visited.TryAdd(this))
         {
             return;
         }
-
-        if (Algo::Contains(VisitStack, this))
+        for (CPrefab* Source : GatherSources())
         {
-            LOG_ERROR("Prefab '{}' is in a variant cycle; leaving it unresolved.", *GetName());
-            bVariantResolveFailed = true;
+            Source->ResolveOnce(Visited, bForce);
+        }
+        ResolveFromSources();
+    }
+
+    void CPrefab::ResolveFromSources()
+    {
+        bResolved = true;
+        if (CPrefab* Parent = ParentPrefab.Get())
+        {
+            if (Parent->DependsOn(this))
+            {
+                LOG_ERROR("Prefab '{}' would parent onto its own descendant; leaving it unresolved.", *GetName());
+                bVariantResolveFailed = true;
+                return;
+            }
+
+            // Resolving onto a parent that is itself empty would read as the variant having deleted everything.
+            if (Parent->IsUnresolvedVariant())
+            {
+                LOG_ERROR("Prefab '{}' cannot resolve because its parent '{}' did not; leaving it unresolved.",
+                    *GetName(), *Parent->GetName());
+                bVariantResolveFailed = true;
+                return;
+            }
+
+            bVariantResolveFailed = false;
+
+            MarkRegistryChanged();
+            ++OutsideChangeCount;
+
+            Registry = ECS::FRegistry{};
+            THashMap<ECS::FEntity, ECS::FEntity> Map;
+            ECS::Utils::CopyEntities(Parent->Registry, Registry, Map);
+
+            ApplyVariantDelta();
+        }
+        RefreshNestedCopies();
+    }
+
+    void CPrefab::RefreshNestedCopies()
+    {
+        TVector<ECS::FEntity> Copies;
+        int32 Missing = 0;
+        ForEachNestedCopy(Registry, [&](ECS::FEntity Entity, const SPrefabInstanceComponent& Copy)
+        {
+            Copies.Add(Entity);
+            Missing += Copy.SourcePrefab.Get() == nullptr || Copy.SourcePrefab->DependsOn(this) ? 1 : 0;
+        });
+        if (Copies.IsEmpty())
+        {
             return;
         }
-
-        CPrefab* Parent = ParentPrefab.Get();
-        if (Parent == this || Parent->IsDescendantOf(this))
+        if (Missing > 0)
         {
-            LOG_ERROR("Prefab '{}' would parent onto its own descendant; leaving it unresolved.", *GetName());
-            bVariantResolveFailed = true;
-            return;
+            LOG_WARN("Prefab '{}' nests {} copies of a prefab that is missing or built from it, so their entities are its own now.", *GetName(), Missing);
+            SettleNestedCopies(Registry);
         }
-
-        VisitStack.Add(this);
-        Parent->ResolveVariantGuarded(VisitStack);
-        VisitStack.Pop();
-
-        // Resolving onto a parent that is itself empty would read as the variant having deleted everything.
-        if (Parent->IsUnresolvedVariant())
-        {
-            LOG_ERROR("Prefab '{}' cannot resolve because its parent '{}' did not; leaving it unresolved.",
-                *GetName(), *Parent->GetName());
-            bVariantResolveFailed = true;
-            return;
-        }
-
-        bVariantResolveFailed = false;
 
         MarkRegistryChanged();
-        ++OutsideChangeCount;
+        for (ECS::FEntity Copy : Copies)
+        {
+            const SPrefabInstanceComponent* Link = Registry.TryGet<SPrefabInstanceComponent>(Copy);
+            const TStrongObjectPtr<CPrefab> Source = Link != nullptr ? Link->SourcePrefab : nullptr;
+            if (!Source)
+            {
+                continue;
+            }
 
-        Registry = ECS::FRegistry{};
-        THashMap<ECS::FEntity, ECS::FEntity> Map;
-        ECS::Utils::CopyEntities(Parent->Registry, Registry, Map);
-
-        ApplyVariantDelta();
+            // An inherited copy came through the parent up to date, and what this variant changed on it is known only to the delta.
+            const FName NodeID = StableIDOf(Registry, Copy);
+            const bool bInherited = IsVariant() && !Algo::AnyOf(VariantStructuralNodes, [&](const SPrefabVariantNode& Node) { return Node.bAdded && Node.StableID == NodeID; });
+            if (bInherited)
+            {
+                RebuildInstanceOverrides(Registry, Copy);
+            }
+            else
+            {
+                Source->RefreshCopy(Registry, nullptr, Copy);
+            }
+        }
     }
 
     void CPrefab::ApplyVariantDelta()
     {
+        ECS::FEntity Root = ECS::NullEntity;
+        Registry.View<SPrefabComponent>().ForEach([&](ECS::FEntity Entity, const SPrefabComponent&)
+        {
+            const bool bTopLevel = Registry.GetHierarchy().GetParent(Entity) == ECS::NullEntity && Registry.HasAll<STransformComponent>(Entity);
+            Root = Root == ECS::NullEntity && bTopLevel ? Entity : Root;
+        });
 
         THashMap<FName, ECS::FEntity> Resolved = IndexByStableID(Registry);
 
-        // Surviving children are rescued to the root first, exactly as an instance refresh does.
+        // What the parent holds beneath a removed node goes with it, except a node this variant keeps somewhere else.
+        THashSet<FName> KeptNodes;
+        for (const SPrefabVariantNode& Node : VariantStructuralNodes)
+        {
+            if (!Node.bAdded)
+            {
+                KeptNodes.Add(Node.StableID);
+            }
+        }
         for (const FName& DeadID : VariantRemovedEntities)
         {
             auto It = Resolved.Find(DeadID);
@@ -1659,17 +1913,10 @@ namespace Lumina
             }
 
             const ECS::FEntity Dead = *It;
-            auto IsDoomed = [&](ECS::FEntity E)
-            {
-                const FName ID = StableIDOf(Registry, E);
-                return E == Dead || (!ID.IsNone() && Algo::Contains(VariantRemovedEntities, ID));
-            };
-
-            // Only a survivor whose own parent dies is lifted, so a survivor's children stay with it.
             TVector<ECS::FEntity> Survivors;
             Registry.GetHierarchy().ForEachDescendant(Dead, [&](ECS::FEntity Desc)
             {
-                if (!IsDoomed(Desc) && IsDoomed(Registry.GetHierarchy().GetParent(Desc)))
+                if (KeptNodes.Contains(StableIDOf(Registry, Desc)))
                 {
                     Survivors.Add(Desc);
                 }
@@ -1677,7 +1924,7 @@ namespace Lumina
             // A prefab registry is never propagated, so its world matrices are stale and only locals can be trusted.
             for (ECS::FEntity S : Survivors)
             {
-                if (Registry.IsValid(S) && Registry.HasAll<STransformComponent>(S))
+                if (Registry.HasAll<STransformComponent>(S))
                 {
                     ECS::Utils::ReparentEntity(Registry, S, ECS::NullEntity, false);
                 }
@@ -1761,7 +2008,8 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = DeltaStoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& DeltaStorage = *DeltaStoragePtr;
-                if (IsStructuralStorage(ID) || ECS::Utils::IsEntityLocalComponent(ID)) continue;
+                const bool bOwnNestedLink = IsInstanceTrackingComponent(ID) && AddedNodes.Contains(Comp.StableID);
+                if (!bOwnNestedLink && (IsStructuralStorage(ID) || ECS::Utils::IsEntityLocalComponent(ID))) continue;
                 if (!DeltaStorage.Contains(DeltaE)) continue;
 
                 CStruct* CompStruct = StructOfStorage(DeltaStorage);
@@ -1856,12 +2104,13 @@ namespace Lumina
             ECS::FEntity NewParent = ECS::NullEntity;
             if (!Node.ParentStableID.IsNone())
             {
+                // A node whose own place is gone goes under the root, where placing the prefab would put it as well.
                 auto ParentIt = Resolved.Find(Node.ParentStableID);
-                if (ParentIt == nullptr || !Registry.IsValid(*ParentIt))
+                NewParent = ParentIt != nullptr && Registry.IsValid(*ParentIt) ? *ParentIt : Root;
+                if (!Registry.IsValid(NewParent) || NewParent == *ChildIt)
                 {
                     continue;
                 }
-                NewParent = (*ParentIt);
             }
             Moves.Add({ (*ChildIt), NewParent });
         }
@@ -1896,7 +2145,7 @@ namespace Lumina
         }
 
         CPrefab* Parent = ParentPrefab.Get();
-        Parent->ResolveVariant();
+        Parent->Resolve();
 
         // Diffing an unresolved side would persist a delta that deletes or re-adds the whole prefab.
         if (bVariantResolveFailed || Parent->IsUnresolvedVariant())
@@ -2062,7 +2311,7 @@ namespace Lumina
             {
                 const Lumina::ECS::FComponentTypeID ID = StoragePtr->GetTypeInfo().TypeID;
                 Lumina::ECS::FSparseSet& Storage = *StoragePtr;
-                if (IsStructuralStorage(ID) || !Storage.Contains(DeltaE)) continue;
+                if ((IsStructuralStorage(ID) && !IsInstanceTrackingComponent(ID)) || !Storage.Contains(DeltaE)) continue;
 
                 CStruct* CompStruct = StructOfStorage(Storage);
                 const bool bKeep = CompStruct != nullptr
@@ -2089,33 +2338,19 @@ namespace Lumina
     {
         RefreshInstancesInLoadedWorlds();
 
-        // Each level is gathered before it resolves, since resolving loads nothing but the list must be stable.
-        TVector<CPrefab*> Frontier = FindDirectVariants();
-        THashSet<CPrefab*> Seen;
-
-        while (!Frontier.IsEmpty())
+        const TVector<CPrefab*> Dependents = FindAllDependents();
+        for (CPrefab* Dependent : Dependents)
         {
-            TVector<CPrefab*> Next;
-            for (CPrefab* Variant : Frontier)
-            {
-                if (!Seen.TryAdd(Variant))
-                {
-                    continue;
-                }
-
-                Variant->CapturePreCommitState();
-                Variant->ResolveVariant();
-                Variant->RefreshInstancesInLoadedWorlds();
-                Variant->ClearPreCommitState();
-
-                for (CPrefab* Child : Variant->FindDirectVariants())
-                {
-                    Next.Add(Child);
-                }
-            }
-            Frontier = Move(Next);
+            Dependent->CapturePreCommitState();
+            Dependent->ResolveFromSources();
+            Dependent->RefreshInstancesInLoadedWorlds();
         }
 
+        // Held until every prefab is done, since each refresh asks its source which scripts it used to have.
+        for (CPrefab* Dependent : Dependents)
+        {
+            Dependent->ClearPreCommitState();
+        }
         ClearPreCommitState();
     }
 
@@ -2133,10 +2368,7 @@ namespace Lumina
         if (Ar.IsReading())
         {
             ++OutsideChangeCount;
-            if (IsVariant())
-            {
-                ResolveVariant();
-            }
+            Resolve();
             PropagateEdit();
         }
     }
@@ -2675,8 +2907,9 @@ namespace Lumina
             Registry.GetHierarchy().ForEachChild(Entity, [&](ECS::FEntity Child)
             {
                 const SPrefabInstanceComponent* ChildInst = Registry.TryGet<SPrefabInstanceComponent>(Child);
-                const bool bLinkedElsewhere = ChildInst != nullptr && ChildInst->bIsRoot;
-                if (!IsOwnNode(Child) && !bLinkedElsewhere && !ECS::Utils::IsMarkedTransient(Registry, Child) && StreamedLevelOf(Registry, Child) == RootLevel)
+                const CPrefab* Linked = ChildInst != nullptr && ChildInst->bIsRoot ? ChildInst->SourcePrefab.Get() : nullptr;
+                const bool bCannotNest = Linked != nullptr && Linked->DependsOn(Source);
+                if (!IsOwnNode(Child) && !bCannotNest && !ECS::Utils::IsMarkedTransient(Registry, Child) && StreamedLevelOf(Registry, Child) == RootLevel)
                 {
                     Changes.Emplace(EPrefabInstanceChange::EntityAdded, Child);
                 }
@@ -2801,22 +3034,28 @@ namespace Lumina
         THashMap<ECS::FEntity, ECS::FEntity> Copied;
         if (!AddedEntities.IsEmpty())
         {
-            ECS::Utils::CopyEntities(*WorldRegistry, Registry, Copied, &AddedEntities, &ShouldSkipInstanceComponent, &ToPrefab);
+            ECS::Utils::CopyEntities(*WorldRegistry, Registry, Copied, &AddedEntities, nullptr, &ToPrefab);
             for (const auto& [WorldE, PrefabE] : Copied)
             {
-                const FName NodeID = ECS::Utils::NewStableID();
-                Registry.Emplace<SPrefabComponent>(PrefabE).StableID = NodeID;
+                Registry.GetOrEmplace<SPrefabComponent>(PrefabE).StableID = ECS::Utils::NewStableID();
                 if (auto ParentIt = ToPrefab.Find(WorldRegistry->GetHierarchy().GetParent(WorldE)); ParentIt != nullptr)
                 {
                     ECS::Utils::ReparentEntity(Registry, PrefabE, *ParentIt, false);
                 }
-                TagInstanceNode(*WorldRegistry, WorldE, *this, NodeID, false, Registry.TryGet<ECS::Read<STransformComponent>>(PrefabE));
             }
+
+            // A linked copy added to this one stays linked inside the prefab, and here becomes part of this copy.
+            SettleNestedCopies(Registry);
             for (const auto& [WorldE, PrefabE] : Copied)
             {
                 ToPrefab[WorldE] = PrefabE;
+                WorldRegistry->Remove<SPrefabOverrideComponent>(WorldE);
+                TagInstanceNode(*WorldRegistry, WorldE, *this, StableIDOf(Registry, PrefabE), false, Registry.TryGet<ECS::Read<STransformComponent>>(PrefabE));
             }
         }
+
+        // A change landing inside a nested copy is one that copy now makes to its own prefab.
+        THashSet<ECS::FEntity> ChangedCopies;
 
         for (const FPrefabInstanceChange& Change : Changes)
         {
@@ -2826,6 +3065,10 @@ namespace Lumina
                 continue;
             }
             ForgetInstanceChange(*WorldRegistry, InstanceRoot, *this, Change);
+            if (const ECS::FEntity Copy = FindInstanceRoot(Registry, PrefabE); Copy != ECS::NullEntity)
+            {
+                ChangedCopies.Add(Copy);
+            }
 
             CStruct* Type = FindObject<CStruct>(Change.ComponentType);
             const FComponentOps* Ops = Type != nullptr ? Type->GetComponentOps() : nullptr;
@@ -2879,6 +3122,10 @@ namespace Lumina
         }
 
         MarkRegistryChanged();
+        for (ECS::FEntity Copy : ChangedCopies)
+        {
+            RebuildInstanceOverrides(Registry, Copy);
+        }
         ++OutsideChangeCount;
         MarkPackageDirty();
     }
@@ -2892,10 +3139,11 @@ namespace Lumina
             return;
         }
 
+        Registry.Remove<SPrefabOverrideComponent>(InstanceRoot);
         const THashMap<ECS::FEntity, ECS::FEntity> PrefabToInstance = MapPrefabOntoInstance(*Source, Registry, InstanceRoot);
         auto IsCompared = [](uint32 ID)
         {
-            return !ECS::Utils::IsEntityLocalComponent(ID) && !IsRuntimeOnlyComponent(ID) && ID != ECS::GetComponentTypeID<SPrefabComponent>()
+            return !ECS::Utils::IsEntityLocalComponent(ID) && !IsRuntimeOnlyComponent(ID)
                 && ID != ECS::GetComponentTypeID<STagComponent>() && ID != ECS::GetComponentTypeID<STransformComponent>();
         };
         auto GatherTypes = [&](ECS::FRegistry& From, ECS::FEntity Entity, TVector<CStruct*>& Out)

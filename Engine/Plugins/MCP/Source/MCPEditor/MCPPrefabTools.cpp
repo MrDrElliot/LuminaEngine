@@ -151,7 +151,7 @@ namespace Lumina::MCP
             }
 
             Variant->ParentPrefab = Parent;
-            Variant->ResolveVariant();
+            Variant->Resolve();
 
             if (!CPackage::SavePackage(Variant->GetPackage(), FStringView(*Path, Path.Len())))
             {
@@ -263,6 +263,11 @@ namespace Lumina
             SPrefabNodeInfo& Node = Out.Nodes.EmplaceGetRef();
             Node.StableID = StableIDOf(Entity);
             Node.ParentStableID = StableIDOf(Registry.GetHierarchy().GetParent(Entity));
+            if (const SPrefabInstanceComponent* Link = Registry.TryGet<SPrefabInstanceComponent>(Entity); Link != nullptr && Link->SourcePrefab != nullptr)
+            {
+                Node.NestedPrefab = FString(*Link->SourcePrefab->GetGUID().ToString());
+                Node.bNestedRoot = Link->bIsRoot;
+            }
             if (const SNameComponent* Named = Registry.TryGet<SNameComponent>(Entity))
             {
                 Node.Name = FString(*Named->Name.ToString());
@@ -327,6 +332,11 @@ namespace Lumina
         if (!Agent::ResolveAsset<CPrefab>(FStringView(In.Asset), Prefab, Error))
         {
             return Error;
+        }
+
+        if (const FString Refusal = SessionOps::FindPrefabPlacementRefusal(*Prefab); !Refusal.IsEmpty())
+        {
+            return Refusal;
         }
 
         CWorld* World = SessionOps::GetSceneWorld(SceneError);
@@ -412,11 +422,7 @@ namespace Lumina
         const bool bPushingInstanceBack = Instance != nullptr && Instance->bIsRoot && Instance->SourcePrefab.Get() == Prefab;
 
         // A plain source becomes the prefab's first instance, so a later capture from it still matches the others.
-        bool bPlainSource = Instance == nullptr;
-        ECS::Utils::ForEachOwnedDescendant(Registry, Root, [&](ECS::FEntity E)
-        {
-            bPlainSource = bPlainSource && !Registry.HasAll<SPrefabInstanceComponent>(E);
-        });
+        const bool bPlainSource = Instance == nullptr;
         if (const FString Refusal = AssetOps::FindPrefabEditRefusal(*Prefab); !Refusal.IsEmpty())
         {
             return Refusal;

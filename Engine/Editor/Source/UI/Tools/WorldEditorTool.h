@@ -440,8 +440,6 @@ namespace Lumina
         void ExitActiveMode();
         void EnterActiveMode();
 
-        bool CanDuplicateEntity(ECS::FEntity Entity) const override;
-        bool CanDeleteEntity(ECS::FEntity Entity) const override;
         bool AllowCameraPreview() const override { return !IsGameView(); }
         void PersistCameraPreviewScale() override;
 
