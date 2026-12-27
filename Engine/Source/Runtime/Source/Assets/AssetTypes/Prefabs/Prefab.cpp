@@ -553,7 +553,7 @@ namespace Lumina
         ResolveOnce(Visited, /*bForce*/ false);
     }
 
-    ECS::FEntity CPrefab::Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform, ECS::FEntity Parent)
+    ECS::FEntity CPrefab::Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform, ECS::FEntity Parent, TFunctionRef<void(ECS::FEntity Root)> SetUp)
     {
         if (TargetWorld == nullptr)
         {
@@ -650,9 +650,13 @@ namespace Lumina
         {
             Spawned.Add(DestE);
         }
+        if (SetUp)
+        {
+            SetUp(WorldRoot);
+        }
         EntityScripts::AdoptSpawned(WorldRegistry, Spawned);
 
-        return WorldRoot;
+        return WorldRegistry.IsValid(WorldRoot) ? WorldRoot : ECS::NullEntity;
     }
 
     void CPrefab::CapturePreCommitState()

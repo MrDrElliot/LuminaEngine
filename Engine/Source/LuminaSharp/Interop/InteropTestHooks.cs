@@ -1578,6 +1578,22 @@ internal static unsafe class InteropTestHooks
         return Target.Spawner.SpawnPrefab(Loaded, new FVector3(3.0f, 4.0f, 5.0f), null, new FEntity(Parent)).Id;
     }
 
+    // Spawns a loaded prefab with a setup step that moves the root, and returns the root the step was given.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static uint Test_SpawnPrefabWithSetUp(IntPtr World, IntPtr Prefab)
+    {
+        var Target = new Lumina.CWorld(World);
+        var Loaded = Wrapper<Lumina.CPrefab>.ForObject(Prefab)!;
+        FEntity Given = FEntity.Null;
+        FEntity Root = Target.Spawner.SpawnPrefab(Loaded, FTransform.Identity, (FEntity Spawned) =>
+        {
+            Given = Spawned;
+            Target.SetEntityLocation(Spawned, new FVector3(3.0f, 4.0f, 5.0f));
+        });
+        return Root == Given ? Root.Id : FEntity.Null.Id;
+    }
+
     // Reads the row named Row through SInteropTestRow, by name and through a handle, and -1 when either refuses.
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

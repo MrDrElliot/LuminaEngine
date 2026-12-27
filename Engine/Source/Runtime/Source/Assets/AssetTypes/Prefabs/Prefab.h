@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/FunctionRef.h"
 #include "World/ECS/Registry.h"
 #include "Containers/Function.h"
 #include "Containers/Name.h"
@@ -63,8 +64,9 @@ namespace Lumina
         // Refreshes only the placed copies behind their prefab, which an undo past a prefab update leaves.
         static void RefreshStaleInstances(CWorld* World);
 
-        // Returns root entity of new instance (ECS::NullEntity on failure). OffsetTransform applied to root.
-        ECS::FEntity Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform = FTransform(), ECS::FEntity Parent = ECS::NullEntity);
+        // Returns root entity of new instance (ECS::NullEntity on failure). OffsetTransform applied to root, and SetUp runs before its scripts start.
+        ECS::FEntity Instantiate(CWorld* TargetWorld, const FTransform& OffsetTransform = FTransform(), ECS::FEntity Parent = ECS::NullEntity,
+            TFunctionRef<void(ECS::FEntity Root)> SetUp = nullptr);
 
         // Adds and removes entities matched by StableID to fit the prefab, keeping the root's placed world transform.
         void RefreshInstance(CWorld* World, ECS::FEntity InstanceRoot);

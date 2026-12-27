@@ -42,6 +42,14 @@ namespace Lumina
         FUNCTION()
         ECS::FEntity SpawnLoadedPrefabAt(CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent);
 
+        // SetUp gets the placed root before any script on the instance runs OnAttach or OnReady, so they start with what it sets.
+        FUNCTION(CallbackArg = FEntity)
+        ECS::FEntity SpawnPrefabWith(const TSoftObjectPtr<CPrefab>& Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent, SScriptCallback SetUp);
+
+        // The same for a prefab the caller already holds.
+        FUNCTION(CallbackArg = FEntity)
+        ECS::FEntity SpawnLoadedPrefabWith(CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent, SScriptCallback SetUp);
+
         /** Loads the prefab off the game thread, then spawns and reports it once, back on the game thread. */
         FUNCTION(CallbackArg = FEntity, Awaitable)
         void SpawnPrefabAsync(const TSoftObjectPtr<CPrefab>& Prefab, SScriptCallback OnSpawned);

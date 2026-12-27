@@ -2107,6 +2107,24 @@ TEST_F(FFrameMarshalTest, ScriptSpawnsALoadedPrefab)
     EXPECT_FLOAT_EQ(Registry.Get<ECS::Read<STransformComponent>>(Root).GetLocation().y, 4.0f);
 }
 
+TEST_F(FFrameMarshalTest, ScriptSetsUpAPrefabBeforeItStarts)
+{
+    using FSpawnFn = uint32(*)(void*, void*);
+    auto* Spawn = (FSpawnFn)DotNet::ResolveManagedExport("Test_SpawnPrefabWithSetUp");
+    ASSERT_NE(Spawn, nullptr);
+
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World(NewObject<CWorld>(nullptr, FName("ScriptPrefabSetUpWorld"), FGuid::New(), OF_Transient));
+    TStrongObjectPtr<CPrefab> Prefab(NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    const ECS::FEntity PrefabRoot = Prefab->Registry.Create();
+    Prefab->Registry.Emplace<SPrefabComponent>(PrefabRoot).StableID = FName("root");
+    Prefab->Registry.Emplace<STransformComponent>(PrefabRoot);
+
+    const ECS::FEntity Root(Spawn(World.Get(), Prefab.Get()));
+    ASSERT_TRUE(World->GetEntityRegistry().IsValid(Root));
+    EXPECT_FLOAT_EQ(World->GetEntityRegistry().Get<ECS::Read<STransformComponent>>(Root).GetLocation().y, 4.0f);
+}
+
 // The generic lookup hands a C++ subsystem back as its own type, not as the base wrapper the binding returns.
 TEST_F(FFrameMarshalTest, ScriptFindsANativeSubsystemTyped)
 {

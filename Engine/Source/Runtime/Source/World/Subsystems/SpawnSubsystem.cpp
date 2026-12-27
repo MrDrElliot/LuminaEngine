@@ -12,6 +12,21 @@
 
 namespace Lumina
 {
+    namespace
+    {
+        ECS::FEntity SpawnWithSetUp(CWorld* World, CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent, const FScriptCallbackOwner& SetUp)
+        {
+            if (World == nullptr || Prefab == nullptr)
+            {
+                return ECS::NullEntity;
+            }
+            return Prefab->Instantiate(World, SpawnTransform, Parent, [&](ECS::FEntity Root)
+            {
+                SetUp.Invoke((uint64)(uint32)Root);
+            });
+        }
+    }
+
     ECS::FEntity CSpawnSubsystem::SpawnPrefab(const TSoftObjectPtr<CPrefab>& Prefab)
     {
         return SpawnPrefabAt(Prefab, FTransform(), ECS::NullEntity);
@@ -20,6 +35,13 @@ namespace Lumina
     ECS::FEntity CSpawnSubsystem::SpawnPrefabAt(const TSoftObjectPtr<CPrefab>& Prefab,
         const FTransform& SpawnTransform, ECS::FEntity Parent)
     {
+        return SpawnPrefabWith(Prefab, SpawnTransform, Parent, SScriptCallback());
+    }
+
+    ECS::FEntity CSpawnSubsystem::SpawnPrefabWith(const TSoftObjectPtr<CPrefab>& Prefab,
+        const FTransform& SpawnTransform, ECS::FEntity Parent, SScriptCallback SetUp)
+    {
+        const FScriptCallbackOwner Owned(SetUp);
         if (GetWorld() == nullptr)
         {
             return ECS::NullEntity;
@@ -41,7 +63,7 @@ namespace Lumina
             return ECS::NullEntity;
         }
 
-        return SpawnLoadedPrefabAt(PrefabObject, SpawnTransform, Parent);
+        return SpawnWithSetUp(GetWorld(), PrefabObject, SpawnTransform, Parent, Owned);
     }
 
     ECS::FEntity CSpawnSubsystem::SpawnLoadedPrefab(CPrefab* Prefab)
@@ -51,12 +73,12 @@ namespace Lumina
 
     ECS::FEntity CSpawnSubsystem::SpawnLoadedPrefabAt(CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent)
     {
-        CWorld* World = GetWorld();
-        if (World == nullptr || Prefab == nullptr)
-        {
-            return ECS::NullEntity;
-        }
-        return Prefab->Instantiate(World, SpawnTransform, Parent);
+        return SpawnLoadedPrefabWith(Prefab, SpawnTransform, Parent, SScriptCallback());
+    }
+
+    ECS::FEntity CSpawnSubsystem::SpawnLoadedPrefabWith(CPrefab* Prefab, const FTransform& SpawnTransform, ECS::FEntity Parent, SScriptCallback SetUp)
+    {
+        return SpawnWithSetUp(GetWorld(), Prefab, SpawnTransform, Parent, FScriptCallbackOwner(SetUp));
     }
 
     void CSpawnSubsystem::SpawnPrefabAsync(const TSoftObjectPtr<CPrefab>& Prefab, SScriptCallback OnSpawned)

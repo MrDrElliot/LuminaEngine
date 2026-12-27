@@ -4,11 +4,14 @@
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
+#include "Core/Reflection/Type/LuminaTypes.h"
 #include "Scripting/EntityScript.h"
 #include "Scripting/ScriptableTest.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/EntityUtils.h"
 #include "World/Subsystems/TimerSubsystem.h"
 #include "World/World.h"
+#include "ScriptTestUtil.h"
 #include "WorldTestAccess.h"
 
 using namespace Lumina;
@@ -131,6 +134,41 @@ TEST(PrefabSpawnLifecycle, AnInstanceSpawnedFromOnUpdateIsReadyBeforeTheSpawnRet
     EXPECT_EQ(State.ReadyWhenReturned, 1) << "the caller of a spawn can use the instance's scripts straight away";
 }
 
+TEST(PrefabSpawnLifecycle, SetUpRunsOnThePlacedInstanceBeforeItsScriptsStart)
+{
+    FSpawnWorld Fixture(EWorldType::Game);
+    const ECS::FEntity Parent = Fixture.Registry->Create();
+    Fixture.Registry->Emplace<STransformComponent>(Parent);
+
+    int32 Calls = 0;
+    const FTransform Place(FVector3(1.0f, 2.0f, 3.0f));
+    const ECS::FEntity Root = Fixture.Prefab->Instantiate(Fixture.World.Get(), Place, Parent, [&](ECS::FEntity Spawned)
+    {
+        ++Calls;
+        ASSERT_NE(Fixture.ScriptOn(Spawned), nullptr);
+        ASSERT_NE(Fixture.ChildScriptOf(Spawned), nullptr);
+        EXPECT_EQ(Fixture.ScriptOn(Spawned)->AttachCount, 0);
+        EXPECT_EQ(Fixture.ChildScriptOf(Spawned)->ReadyCount, 0);
+        EXPECT_EQ(Fixture.Registry->GetHierarchy().GetParent(Spawned), Parent);
+        EXPECT_FLOAT_EQ(Fixture.Registry->Get<ECS::Read<STransformComponent>>(Spawned).GetLocation().y, 2.0f);
+    });
+
+    EXPECT_EQ(Calls, 1);
+    EXPECT_EQ(Fixture.ScriptOn(Root)->AttachCount, 1);
+    EXPECT_EQ(Fixture.ScriptOn(Root)->ReadyCount, 1);
+}
+
+TEST(PrefabSpawnLifecycle, AnInstanceItsSetUpDestroysComesBackAsNothing)
+{
+    FSpawnWorld Fixture(EWorldType::Game);
+    const ECS::FEntity Root = Fixture.Prefab->Instantiate(Fixture.World.Get(), FTransform(), ECS::NullEntity, [&](ECS::FEntity Spawned)
+    {
+        ECS::Utils::DestroyEntityHierarchy(*Fixture.Registry, Spawned);
+    });
+    EXPECT_EQ(Root, ECS::NullEntity);
+    Fixture.Frame();
+}
+
 TEST(PrefabSpawnLifecycle, AnInstanceInAnEditorWorldRunsNoScriptCallbacks)
 {
     FSpawnWorld Fixture(EWorldType::Editor);
@@ -141,4 +179,57 @@ TEST(PrefabSpawnLifecycle, AnInstanceInAnEditorWorldRunsNoScriptCallbacks)
     EXPECT_EQ(RootScript->GetOwningEntity(), ECS::NullEntity);
     EXPECT_EQ(RootScript->AttachCount, 0);
     EXPECT_EQ(RootScript->ReadyCount, 0);
+}
+
+class FPrefabSpawnScriptTest : public ScriptTest::FScriptSourceTest {};
+
+TEST_F(FPrefabSpawnScriptTest, AValueSetWhileSpawningIsThereWhenTheScriptIsReady)
+{
+    constexpr const char* kSource = R"(
+        using Lumina;
+        using LuminaSharp;
+
+        [Reflect]
+        public partial class SetUpProbe : CEntityScript
+        {
+            [Property] public float Speed = 1.0f;
+            [Property] public float SpeedAtReady;
+
+            public override void OnReady() { SpeedAtReady = Speed; }
+        }
+
+        [Reflect]
+        public partial class SpawnerProbe : CEntityScript
+        {
+            [Property] public CPrefab? Prefab;
+
+            [Function] public void Spawn() => World.Spawner.SpawnPrefab<SetUpProbe>(Prefab!, FTransform.Identity, Probe => Probe.Speed = 9.0f);
+        }
+    )";
+    ASSERT_TRUE(LoadScripts(kSource)) << "the test script compiles";
+
+    FSpawnWorld Fixture(EWorldType::Game);
+    CClass* ProbeClass = FindObject<CClass>(FName("SetUpProbe"));
+    CClass* SpawnerClass = FindObject<CClass>(FName("SpawnerProbe"));
+    ASSERT_NE(ProbeClass, nullptr);
+    ASSERT_NE(SpawnerClass, nullptr);
+
+    const TStrongObjectPtr<CPrefab> Prefab(NewObject<CPrefab>(nullptr, NAME_None, FGuid::New(), OF_Transient));
+    const ECS::FEntity Node = Prefab->Registry.Create();
+    Prefab->Registry.Emplace<SPrefabComponent>(Node).StableID = FName("root");
+    Prefab->Registry.Emplace<STransformComponent>(Node);
+    Prefab->Registry.Emplace<SEntityScriptComponent>(Node).Scripts.Add(static_cast<CEntityScript*>(NewObjectUnowned(ProbeClass, nullptr, NAME_None, FGuid::New(), OF_Transient)));
+
+    CEntityScript* Spawner = EntityScripts::Attach(*Fixture.Registry, Fixture.Registry->Create(), SpawnerClass);
+    ASSERT_NE(Spawner, nullptr);
+    *SpawnerClass->GetProperty(FName("Prefab"))->GetValuePtr<TStrongObjectPtr<CPrefab>>(Spawner) = Prefab;
+    FFunctionFrame(*SpawnerClass->FindFunction(FName("Spawn"))).Invoke(Spawner);
+
+    CEntityScript* Spawned = nullptr;
+    Fixture.Registry->View<SPrefabInstanceComponent>().ForEach([&](ECS::FEntity Entity, const SPrefabInstanceComponent&)
+    {
+        Spawned = EntityScripts::Find(*Fixture.Registry, Entity, ProbeClass);
+    });
+    ASSERT_NE(Spawned, nullptr);
+    EXPECT_FLOAT_EQ(*ProbeClass->GetProperty(FName("SpeedAtReady"))->GetValuePtr<float>(Spawned), 9.0f);
 }
