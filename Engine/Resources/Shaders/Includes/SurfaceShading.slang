@@ -343,6 +343,42 @@ float3 ShadowLevelDebugColor(float3 FragmentPos, float3 ShadedBase)
     return any(InPage < 1.5) ? Color * 0.5 : Color;
 }
 
+static const uint kShadowCauseColors[VSM_CAUSE_COUNT] = { VSM_CAUSE_COLORS };
+static const float kMaxRedrawFadeStep = 1.0 / 30.0;
+
+// Gray where the page under a surface has kept what it holds, and the cause's color where it just drew again.
+float3 ShadowRedrawDebugColor(float3 FragmentPos, float3 ShadedBase)
+{
+    const float3 Kept = float3(0.35, 0.35, 0.35) * (0.25 + 0.75 * saturate(Luminance(ShadedBase)));
+    const int Wanted  = VirtualShadowLevelForDistance(length(FragmentPos - GetCameraPosition()));
+    if (FindSunShadowDataIndex() == INDEX_NONE || Wanted > (int)LightData().SunShadow.LastLevel)
+    {
+        return Kept * 0.4;
+    }
+
+    const uint Level = ClampVirtualShadowLevel(Wanted);
+    const FVirtualShadowLevel Lv = VirtualShadowLevel(Level);
+    float2 Texel;
+    float  Depth;
+    uint2  Origin;
+    if (!ProjectToVirtualShadow(Lv, FragmentPos, Texel, Depth) || !FindVirtualShadowPage(Level, Lv, int2(Texel) >> int(VSM_PAGE_SHIFT), Origin))
+    {
+        return Kept * 0.4;
+    }
+
+    const int2 Global = Lv.PageOrigin + (int2(Texel) >> int(VSM_PAGE_SHIFT));
+    const uint State  = GetSceneRoot().VirtualShadowPages.Get(VirtualShadowPageIndex(Level, Global)).State;
+    const uint Cause  = min((State & VSM_STATE_CAUSE_MASK) >> VSM_STATE_CAUSE_SHIFT, VSM_CAUSE_COUNT - 1u);
+    // Shifted up, so the subtraction wraps where the stored frame does.
+    const uint Age    = ((LightData().SunShadow.Frame << VSM_STATE_FRAME_SHIFT) - (State & ~((1u << VSM_STATE_FRAME_SHIFT) - 1u))) >> VSM_STATE_FRAME_SHIFT;
+    const float3 Tint = pow(UnpackColor(kShadowCauseColors[Cause]).rgb, 2.2);
+    // A slow frame would otherwise fade every page at once.
+    const float Heat  = saturate(1.0 - float(Age) * min(GetDeltaTime(), kMaxRedrawFadeStep));
+    const float3 Color = lerp(Kept, Tint * (0.4 + 0.6 * saturate(Luminance(ShadedBase))), Heat);
+    const float2 InPage = fmod(Texel, float(VSM_PAGE_SIZE));
+    return any(InPage < 1.5) ? Color * 0.5 : Color;
+}
+
 #endif // !SHADING_COMPUTE
 
 // The roughness-dependent half of the specular lobe, rebuilt per light so each can raise the floor.
@@ -1249,6 +1285,9 @@ float3 ApplyDebugView(uint DebugMode, float3 Color, FGBufferData G, FDebugSurfac
     }
     case DEBUG_MODE_SHADOW_LEVELS:
         Color = ShadowLevelDebugColor(WorldPosition, Color);
+        break;
+    case DEBUG_MODE_SHADOW_REDRAWS:
+        Color = ShadowRedrawDebugColor(WorldPosition, Color);
         break;
     case DEBUG_MODE_SUN_FAR_SHADOW:
     {

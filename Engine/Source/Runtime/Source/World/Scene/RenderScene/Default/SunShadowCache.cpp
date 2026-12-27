@@ -98,7 +98,7 @@ namespace Lumina
                 bAnyDropped = true;
                 continue;
             }
-            Release(Slot);
+            Release(Slot, VSM_CAUSE_SWAY);
             MarkChanged(Slot);
         }
         if (bAnyDropped)
@@ -107,20 +107,32 @@ namespace Lumina
         }
     }
 
-    void FSunShadowCache::Hold(uint32 Slot, const FVector4& Sphere)
+    void FSunShadowCache::Hold(uint32 Slot, const FScenePrimitiveSet& Primitives)
     {
         HeldCount += HeldSpheres[Slot].w < 0.0f ? 1u : 0u;
-        HeldSpheres[Slot] = Sphere;
+        HeldSpheres[Slot] = Primitives.GetRetainedCullEntries()[Slot].SphereBounds;
+        HeldEntities[Slot] = Primitives.GetRetainedStatic()[Slot].EntityID;
         SlotBits[Slot >> 5u] |= 1u << (Slot & 31u);
     }
 
-    void FSunShadowCache::Release(uint32 Slot)
+    uint32 FSunShadowCache::GetChangeCause(uint32 Slot, const FScenePrimitiveSet& Primitives, bool bStreamed) const
+    {
+        const FInstanceCullEntry& Entry = Primitives.GetRetainedCullEntries()[Slot];
+        const EInstanceFlags Flags = (EInstanceFlags)((Entry.DrawIDAndFlags >> 16u) & 0xFFFFu);
+        if (!EnumHasAnyFlags(Flags, EInstanceFlags::Active) || Primitives.GetRetainedStatic()[Slot].EntityID != HeldEntities[Slot])
+        {
+            return VSM_CAUSE_REMOVED;
+        }
+        return bStreamed || Entry.SphereBounds != HeldSpheres[Slot] ? VSM_CAUSE_MOVED : VSM_CAUSE_CHANGED;
+    }
+
+    void FSunShadowCache::Release(uint32 Slot, uint32 Cause)
     {
         if (HeldSpheres[Slot].w < 0.0f)
         {
             return;
         }
-        Touched.Add(HeldSpheres[Slot]);
+        Touched.Add({ .Sphere = HeldSpheres[Slot], .Cause = Cause, .EntityID = HeldEntities[Slot] });
         HeldSpheres[Slot].w = -1.0f;
         --HeldCount;
         SlotBits[Slot >> 5u] &= ~(1u << (Slot & 31u));
@@ -145,6 +157,7 @@ namespace Lumina
 
         SlotBits.Init(0u, (int32)RenderUtils::GetGroupCount(SlotCount, 32u));
         HeldSpheres.Init(FVector4(0.0f, 0.0f, 0.0f, -1.0f), (int32)SlotCount);
+        HeldEntities.Init(0u, (int32)SlotCount);
         HeldCount = 0u;
         ChangedFrame.Init(0u, (int32)SlotCount);
         bSwayCandidate.Init(0u, (int32)SlotCount);
@@ -156,7 +169,7 @@ namespace Lumina
             AddSwayCandidate(Slot, Primitives);
             if (IsStill(Entries[Slot], Statics[Slot], kSwayHoldScale))
             {
-                Hold(Slot, Entries[Slot].SphereBounds);
+                Hold(Slot, Primitives);
             }
         }
         bTouchedAll = true;
@@ -166,7 +179,7 @@ namespace Lumina
     {
         for (uint32 Slot = SlotCount; Slot < (uint32)HeldSpheres.Num(); ++Slot)
         {
-            Release(Slot);
+            Release(Slot, VSM_CAUSE_REMOVED);
         }
         const auto Fit = [](auto& Array, uint32 Count, const auto& Fill)
         {
@@ -178,6 +191,7 @@ namespace Lumina
             }
         };
         Fit(HeldSpheres, SlotCount, FVector4(0.0f, 0.0f, 0.0f, -1.0f));
+        Fit(HeldEntities, SlotCount, 0u);
         Fit(ChangedFrame, SlotCount, 0u);
         Fit(bSwayCandidate, SlotCount, (uint8)0u);
         Fit(SlotBits, RenderUtils::GetGroupCount(SlotCount, 32u), 0u);
@@ -208,8 +222,8 @@ namespace Lumina
             AddSwayCandidate(Slot, Primitives);
             if (IsStill(Entries[Slot], Statics[Slot], kSwayHoldScale))
             {
-                Hold(Slot, Entries[Slot].SphereBounds);
-                Touched.Add(Entries[Slot].SphereBounds);
+                Hold(Slot, Primitives);
+                Touched.Add({ .Sphere = HeldSpheres[Slot], .Cause = VSM_CAUSE_SETTLED, .EntityID = HeldEntities[Slot] });
             }
         }
         Settling.SetNum(Kept);
@@ -243,13 +257,13 @@ namespace Lumina
 
             const FInstanceCullEntry* Entries = Primitives.GetRetainedCullEntries();
             const FInstanceStatic*    Statics = Primitives.GetRetainedStatic();
-            const auto Change = [this, SlotCount, Entries, Statics](uint32 Slot)
+            const auto Change = [this, SlotCount, Entries, Statics, &Primitives](uint32 Slot, bool bStreamed)
             {
                 if (Slot >= SlotCount)
                 {
                     return;
                 }
-                Release(Slot);
+                Release(Slot, GetChangeCause(Slot, Primitives, bStreamed));
                 // A slot that can never be held, such as a skinned mover, would only sit in the settle list, and a flag change comes back dirty.
                 if (IsCacheable(Entries[Slot]) || IsSwayCandidate(Entries[Slot], Statics[Slot]))
                 {
@@ -261,14 +275,18 @@ namespace Lumina
             {
                 return Slot < SlotCount && (HeldSpheres[Slot].w >= 0.0f || IsCacheable(Entries[Slot]) || IsSwayCandidate(Entries[Slot], Statics[Slot]));
             };
-            for (const TSpan<const uint32>& List : { Changes.Dirty, Changes.DirtyStatic, Changes.Deactivated, Changes.StreamedCasters })
+            const auto ChangeEach = [this, &Matters, &Change](const TSpan<const uint32>& List, bool bStreamed)
             {
                 Jobs::ParallelFilter(List, ChangedScratch, ChangedMask, Matters);
                 for (const uint32 Slot : ChangedScratch)
                 {
-                    Change(Slot);
+                    Change(Slot, bStreamed);
                 }
-            }
+            };
+            ChangeEach(Changes.Dirty, false);
+            ChangeEach(Changes.DirtyStatic, false);
+            ChangeEach(Changes.Deactivated, false);
+            ChangeEach(Changes.StreamedCasters, true);
 
             UpdateSwayCandidates(Primitives);
             SettleChanged(Primitives);
@@ -279,6 +297,7 @@ namespace Lumina
     {
         SlotBits.Reset();
         HeldSpheres.Reset();
+        HeldEntities.Reset();
         HeldCount = 0u;
         ChangedFrame.Reset();
         Settling.Reset();

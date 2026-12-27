@@ -399,6 +399,11 @@ namespace Lumina
             {
                 View.Settings.Mode = ESceneViewMode::Lit;
             }
+            // The colors mean little without the overlay's key and names.
+            if (View.Settings.Mode == ESceneViewMode::ShadowRedraws)
+            {
+                View.Settings.Overlays |= ESceneOverlay::ShadowRedraws;
+            }
             ShownOverlays |= View.Settings.Overlays;
         }
 
@@ -1031,10 +1036,9 @@ namespace Lumina
         Memory::Memzero(&Frame.Lighting.LightData, sizeof(Frame.Lighting.LightData));
         Frame.Lighting.ShadowDataCount.store(0, std::memory_order_release);
         Frame.Lighting.VirtualShadow.bActive        = false;
-        Frame.Lighting.VirtualShadow.bInvalidateAll = false;
         Frame.Lighting.VirtualShadow.ViewBase       = Constants::kIndexNoneU32;
         Frame.Lighting.VirtualShadow.NumLevelViews  = 0u;
-        Frame.Lighting.VirtualShadow.InvalidSpheres.Reset();
+        Frame.Lighting.VirtualShadow.Touches.Reset();
         ShadowAtlas.FreeTiles();
         Frame.Lighting.ShadowRequests.Reset();
         Frame.Lighting.AtlasTiles.Reset();

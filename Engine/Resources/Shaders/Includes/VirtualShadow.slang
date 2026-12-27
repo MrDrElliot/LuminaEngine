@@ -18,6 +18,11 @@ uint VirtualShadowPageTag(int2 GlobalPage)
     return (uint(Wrap.x) & 0xFFFFu) | (uint(Wrap.y) << 16u);
 }
 
+uint PackVirtualShadowPageState(uint Fresh, uint Cause, uint Frame)
+{
+    return (Fresh << VSM_STATE_FRESH_SHIFT) | (Cause << VSM_STATE_CAUSE_SHIFT) | (Frame << VSM_STATE_FRAME_SHIFT);
+}
+
 // The continuous level for a distance, whose ceiling is the level whose texel matches the pixel's footprint.
 float VirtualShadowLevelPosition(float Distance)
 {

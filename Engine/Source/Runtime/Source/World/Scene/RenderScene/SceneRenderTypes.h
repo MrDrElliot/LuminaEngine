@@ -1539,7 +1539,8 @@ namespace Lumina
         FIntVector2 PageOrigin = FIntVector2(0);
         float       TexelWorld = 0.0f;
         float       DepthRange = 0.0f;
-        uint32      bInvalidate = 0;
+        // The VSM_CAUSE_* that redraws the whole level this frame, zero when nothing does.
+        uint32      InvalidCause = 0;
         uint32      bActive = 0;
         uint32      _Pad0 = 0;
         uint32      _Pad1 = 0;
@@ -1555,6 +1556,18 @@ namespace Lumina
         uint32 State;
     };
     static_assert(sizeof(FVirtualShadowPageGPU) == 16, "FVirtualShadowPageGPU must match FVirtualShadowPage in VirtualShadow.slang");
+
+    // Where a caster's shadow went stale and why, mirrored by FVirtualShadowTouch in VirtualShadowTypes.slang.
+    struct FVirtualShadowTouch
+    {
+        FVector4 Sphere = FVector4(0.0f);
+        uint32   Cause = VSM_CAUSE_NONE;
+        // The entity to blame, for the redraw report. All ones when no single entity is.
+        uint32   EntityID = ~0u;
+        uint32   _Pad0 = 0;
+        uint32   _Pad1 = 0;
+    };
+    static_assert(sizeof(FVirtualShadowTouch) == 32, "FVirtualShadowTouch must match VirtualShadowTypes.slang");
 
     struct FSceneRoot
     {

@@ -463,7 +463,7 @@ TEST(ViewportPanes, EachViewsSettingsAreSavedWithItsLayout)
 TEST(ViewModeMenu, EveryModeAndOverlayIsOffered)
 {
     constexpr int32 kUnusedMode = 19;
-    for (int32 Mode = 0; Mode <= (int32)ESceneViewMode::WorldDistanceField; ++Mode)
+    for (int32 Mode = 0; Mode <= (int32)ESceneViewMode::ShadowRedraws; ++Mode)
     {
         if (Mode != kUnusedMode)
         {

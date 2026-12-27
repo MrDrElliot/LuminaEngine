@@ -16,7 +16,8 @@ namespace Lumina
         constexpr uint32 kModeInitialize = 7u;
         constexpr uint32 kModeCount      = 8u;
 
-        constexpr uint32 kCounterSlots   = 9u;
+        constexpr uint32 kCausePages     = 9u;
+        constexpr uint32 kCounterSlots   = kCausePages + VSM_CAUSE_COUNT;
         constexpr uint32 kFreeCount      = 0u;
         constexpr uint32 kStaticCount    = 2u;
         constexpr uint32 kRequestedCount = 3u;
@@ -43,12 +44,12 @@ namespace Lumina
             RHI::TGPUSpan<uint32>                 Counters;
             RHI::TGPUSpan<uint32>                 StaticList;
             RHI::TGPUSpan<uint32>                 RequestedList;
-            RHI::TGPUSpan<FVector4>               Spheres;
+            RHI::TGPUSpan<FVirtualShadowTouch>    Touches;
             RHI::TGPUSpan<FUIntVector4>           FillArgs;
             uint32                                Mode = 0u;
             uint32                                Frame = 0u;
             uint32                                PoolPages = 0u;
-            uint32                                _Pad0 = 0u;
+            uint32                                NewCause = VSM_CAUSE_NEW;
         };
         static_assert(sizeof(FPagePassPC) == 160, "FPagePassPC must match VirtualShadowPages.slang.");
 
@@ -334,6 +335,9 @@ namespace Lumina
             LUMINA_PROFILE_VALUE("Shadows/VirtualPagesDrawn",     (int64)Counters[kStaticCount]);
             LUMINA_PROFILE_VALUE("Shadows/VirtualPagesResident",  (int64)(PoolPages - Math::Min(Counters[kFreeCount], PoolPages)));
             LUMINA_PROFILE_VALUE("Shadows/VirtualPageFailures",   (int64)Counters[kAllocFailures]);
+            #if !defined(LE_SHIPPING)
+            ShadowRedraws.AddPages(TSpan<const uint32>(Counters + kCausePages, VSM_CAUSE_COUNT));
+            #endif
             if (Res.SettleFrames > 0u)
             {
                 --Res.SettleFrames;
@@ -359,6 +363,7 @@ namespace Lumina
         PC.FillArgs      = { Res.FillArgs, 2u };
         PC.Frame         = Virtual.Frame;
         PC.PoolPages     = PoolPages;
+        PC.NewCause      = Res.bNeedsTable ? VSM_CAUSE_RESIZED : VSM_CAUSE_NEW;
 
         const auto Run = [&](uint32 Mode, uint32 Items)
         {
@@ -378,12 +383,12 @@ namespace Lumina
             Run(kModeReset, 1u);
         }
 
-        if (!Virtual.InvalidSpheres.IsEmpty())
+        if (!Virtual.Touches.IsEmpty())
         {
             SCENE_GPU_SCOPE(CL, "Invalidate Pages");
-            PC.Spheres = RHI::CopyTransientArray(Virtual.InvalidSpheres.GetData(), Virtual.InvalidSpheres.Num(),
-                [&](FVector4& Sphere) { Sphere -= FVector4(RenderFrame->Origin.Value, 0.0f); });
-            Run(kModeInvalidate, (uint32)Virtual.InvalidSpheres.Num() * VSM_MAX_LEVELS);
+            PC.Touches = RHI::CopyTransientArray(Virtual.Touches.GetData(), Virtual.Touches.Num(),
+                [&](FVirtualShadowTouch& Touch) { Touch.Sphere -= FVector4(RenderFrame->Origin.Value, 0.0f); });
+            Run(kModeInvalidate, (uint32)Virtual.Touches.Num() * VSM_MAX_LEVELS);
         }
 
         {

@@ -211,10 +211,29 @@
 #define VSM_PAGE_ALLOCATED              0x10000u
 #define VSM_PAGE_REQUESTED              0x20000u
 #define VSM_PAGE_RENDER_STATIC          0x40000u
-// A page's persistent state, an invalid flag and the frames left before a fresh page counts as complete.
-#define VSM_STATE_STATIC_INVALID        1u
-#define VSM_STATE_FRESH_SHIFT           1u
-#define VSM_STATE_FRESH_MASK            6u
+// Why a static page draws again. The ones from VSM_CAUSE_FIRST_CASTER on come from one caster and clear only the pages under it.
+#define VSM_CAUSE_NONE                  0u
+#define VSM_CAUSE_NEW                   1u
+#define VSM_CAUSE_SUN_TURNED            2u
+#define VSM_CAUSE_RESIZED               3u
+#define VSM_CAUSE_REBUILT               4u
+#define VSM_CAUSE_MOVED                 5u
+#define VSM_CAUSE_CHANGED               6u
+#define VSM_CAUSE_REMOVED               7u
+#define VSM_CAUSE_SETTLED               8u
+#define VSM_CAUSE_SWAY                  9u
+#define VSM_CAUSE_IMPOSTOR              10u
+#define VSM_CAUSE_COUNT                 11u
+#define VSM_CAUSE_FIRST_CASTER          VSM_CAUSE_MOVED
+// Each cause's color in the shadow redraw view and its labels, in the order above and as UnpackColor reads them.
+#define VSM_CAUSE_COLORS                0xFF808080u, 0xFFFF7B3Du, 0xFF4AE1FFu, 0xFFFF6BB0u, 0xFFFFFFFFu, 0xFF303BFFu, 0xFF1F8AFFu, 0xFFD84FFFu, 0xFF6BE62Eu, 0xFFD9D92Fu, 0xFF4A8AB9u
+// A page's persistent state, a bit per caster cause waiting to redraw it, the frames left before a fresh page counts as complete, and the cause and frame of its last redraw.
+#define VSM_STATE_PENDING_MASK          0x3Fu
+#define VSM_STATE_FRESH_SHIFT           6u
+#define VSM_STATE_FRESH_MASK            0xC0u
+#define VSM_STATE_CAUSE_SHIFT           8u
+#define VSM_STATE_CAUSE_MASK            0xF00u
+#define VSM_STATE_FRAME_SHIFT           12u
 #define VSM_FRESH_FRAMES                2u
 // Meshlets the compute raster list holds per frame for each layer, past which casters fall back to the hardware rasterizer.
 #define VSM_COMPUTE_RASTER_CAPACITY     (1u << 20)

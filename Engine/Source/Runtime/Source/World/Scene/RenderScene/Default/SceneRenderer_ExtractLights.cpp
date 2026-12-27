@@ -684,7 +684,8 @@ namespace Lumina
             GPU.TexelWorld     = Box.TexelWorld;
             GPU.DepthRange     = Box.DepthRange;
             GPU.bActive        = Level >= FirstLevel && Level <= LastLevel ? 1u : 0u;
-            GPU.bInvalidate    = (bLightMoved || bPoolMoved || Placement.DepthKeys[Level] != Box.DepthKey) ? 1u : 0u;
+            GPU.InvalidCause   = bLightMoved ? VSM_CAUSE_SUN_TURNED
+                               : bPoolMoved || Placement.DepthKeys[Level] != Box.DepthKey ? VSM_CAUSE_RESIZED : VSM_CAUSE_NONE;
             Placement.DepthKeys[Level] = Box.DepthKey;
 
             if (ShadowData != nullptr)

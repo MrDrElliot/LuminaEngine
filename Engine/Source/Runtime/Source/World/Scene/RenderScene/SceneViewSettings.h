@@ -46,6 +46,7 @@ namespace Lumina
         BentNormal          = 34,
         DistanceFieldAO     = 35,
         WorldDistanceField  = 36,
+        ShadowRedraws       = 37,
     };
 
     // Debug drawing laid over a view, where every bit is a channel its producers draw into.
@@ -70,11 +71,13 @@ namespace Lumina
         Interest        = BIT(8),
         // The deterministic simulation's ticks, rollbacks and checksums, with its entities marked.
         Simulation      = BIT(9),
+        // The objects that made the sun's shadow pages draw again, and how many pages each cause cost.
+        ShadowRedraws   = BIT(10),
     };
 
     ENUM_CLASS_FLAGS(ESceneOverlay);
 
-    inline constexpr int32 kNumSceneOverlays = 10;
+    inline constexpr int32 kNumSceneOverlays = 11;
 
     constexpr int32 SceneOverlayIndex(ESceneOverlay Overlay) { return std::countr_zero((uint16)Overlay); }
 

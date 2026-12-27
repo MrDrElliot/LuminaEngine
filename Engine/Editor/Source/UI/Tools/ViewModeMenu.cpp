@@ -54,6 +54,8 @@ namespace Lumina::ViewModeMenu
             { "Lighting",       "Sun Far Shadow",       ESceneViewMode::SunFarShadow },
             // Redraws every cached page while open, so each caster shows how it rasterizes rather than only the ones that moved.
             { "Lighting",       "Shadow Raster",        ESceneViewMode::ShadowRaster },
+            // Turns its overlay on with it, which names the objects and says what each color means.
+            { "Lighting",       "Shadow Page Redraws",  ESceneViewMode::ShadowRedraws },
             { "Lighting",       "GTAO",                 ESceneViewMode::GTAO },
             { "Lighting",       "Bent Normal",          ESceneViewMode::BentNormal },
             { "Lighting",       "Distance Field AO",    ESceneViewMode::DistanceFieldAO },
@@ -75,6 +77,7 @@ namespace Lumina::ViewModeMenu
             { ESceneOverlay::Collision,       "Collision",               "Physics shapes and contacts." },
             { ESceneOverlay::Navigation,      "Navigation",              "The navmesh, its links and the paths over it.", "P" },
             { ESceneOverlay::Skeletons,       "Skeletons",               "The bones of every skeletal mesh." },
+            { ESceneOverlay::ShadowRedraws,   "Shadow Page Redraws",     "The objects that made the sun's cached shadow pages draw again, and how many pages each cause cost." },
             { ESceneOverlay::LagCompensation, "Lag Compensation Hitboxes", "The host's recorded hitboxes, now and at the far edge of the rewind window.", nullptr, true },
             { ESceneOverlay::Proxies,         "Proxy Interpolation",     "Each remote entity's newest received pose against where it is drawn.", nullptr, true },
             { ESceneOverlay::NetStats,        "Network Stats",           "Connection, traffic and clock figures.", nullptr, true },

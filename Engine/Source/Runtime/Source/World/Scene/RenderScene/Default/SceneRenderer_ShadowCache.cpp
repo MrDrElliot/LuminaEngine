@@ -31,32 +31,40 @@ namespace Lumina
         }
 
         // The pages under what changed draw again, and a rebuilt cache redraws every page.
+        ImpostorTouchScratch.Reset();
+        ScenePrimitives.GetImpostorPoints().TakeTouches(ImpostorTouchScratch);
         if (Virtual.bActive)
         {
-            bool bAll = false;
-            SunShadowCache.TakeTouches(Virtual.InvalidSpheres, bAll);
+            uint32 AllCause = VSM_CAUSE_NONE;
+            SunShadowCache.TakeTouches(Virtual.Touches, AllCause);
             // Impostor points are not retained slots, so their streamed tiles clear their own pages.
-            ScenePrimitives.GetImpostorPoints().TakeTouches(Virtual.InvalidSpheres);
-            // The Shadow Raster view shows how every caster rasterizes, so it redraws each cached page rather than only what moved.
-            bAll = bAll || AnyViewIn(ESceneViewMode::ShadowRaster);
-            Virtual.bInvalidateAll = bAll;
-            LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidSpheres", (int64)Virtual.InvalidSpheres.Num());
-            LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidAll", bAll ? 1 : 0);
-            LUMINA_PROFILE_VALUE("Shadows/CacheHeldSlots", (int64)SunShadowCache.GetHeldCount());
-            if (bAll)
+            for (const FVector4& Sphere : ImpostorTouchScratch)
             {
-                Virtual.InvalidSpheres.Reset();
+                Virtual.Touches.Add({ .Sphere = Sphere, .Cause = VSM_CAUSE_IMPOSTOR });
+            }
+            // The Shadow Raster view shows how every caster rasterizes, so it redraws each cached page rather than only what moved.
+            if (AnyViewIn(ESceneViewMode::ShadowRaster))
+            {
+                AllCause = VSM_CAUSE_REBUILT;
+            }
+            LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidSpheres", (int64)Virtual.Touches.Num());
+            LUMINA_PROFILE_VALUE("Shadows/VirtualInvalidAll", AllCause != VSM_CAUSE_NONE ? 1 : 0);
+            LUMINA_PROFILE_VALUE("Shadows/CacheHeldSlots", (int64)SunShadowCache.GetHeldCount());
+            if (AllCause != VSM_CAUSE_NONE)
+            {
+                Virtual.Touches.Reset();
                 for (FVirtualShadowLevelGPU& Level : Virtual.Levels)
                 {
-                    Level.bInvalidate = 1u;
+                    Level.InvalidCause = AllCause;
                 }
             }
         }
-        else
+
+        #if !defined(LE_SHIPPING)
+        if (EnumHasAnyFlags(ShownOverlays, ESceneOverlay::ShadowRedraws))
         {
-            // Without virtual pages there is nothing to clear, and the spheres would only pile up.
-            ImpostorTouchScratch.Reset();
-            ScenePrimitives.GetImpostorPoints().TakeTouches(ImpostorTouchScratch);
+            ShadowRedraws.Draw(*World, TSpan<const FVirtualShadowTouch>(Virtual.Touches.GetData(), Virtual.Touches.Num()), SunShadowCache, Virtual.bActive);
         }
+        #endif
     }
 }

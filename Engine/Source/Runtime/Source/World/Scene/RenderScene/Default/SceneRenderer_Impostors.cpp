@@ -141,7 +141,7 @@ namespace Lumina
             if (*Demand > ImpostorShadowCapacity && ImpostorShadowCapacity != 0u)
             {
                 ImpostorShadowDemand = *Demand + *Demand / 4u;
-                SunShadowCache.RequestInvalidateAll();
+                SunShadowCache.RequestInvalidateAll(VSM_CAUSE_IMPOSTOR);
             }
         }
 

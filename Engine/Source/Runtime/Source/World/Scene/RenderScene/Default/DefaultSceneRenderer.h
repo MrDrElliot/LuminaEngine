@@ -29,6 +29,7 @@
 #include "World/Scene/RenderScene/SceneLightSet.h"
 #include "World/Scene/RenderScene/Default/GpuPoseEvaluation.h"
 #include "World/Scene/RenderScene/Default/SceneRecordSources.h"
+#include "World/Scene/RenderScene/Default/ShadowRedrawReport.h"
 #include "World/Scene/RenderScene/Default/SunShadowCache.h"
 #include "World/Scene/RenderScene/Default/WorldDistanceField.h"
 #include "World/Scene/RenderScene/TerrainPages.h"
@@ -597,7 +598,6 @@ namespace Lumina
                 struct FVirtualShadow
                 {
                     bool                         bActive = false;
-                    bool                         bInvalidateAll = false;
                     uint32                       FirstLevel = 0u;
                     uint32                       LastLevel = 0u;
                     uint32                       PoolPages = 0u;
@@ -609,7 +609,7 @@ namespace Lumina
                     float                        LODTexels = 1.0f;
                     FVirtualShadowLevelGPU       Levels[VSM_MAX_LEVELS];
                     // Where still casters changed, so the pages under them draw again.
-                    TVector<FVector4>            InvalidSpheres;
+                    TVector<FVirtualShadowTouch> Touches;
                 } VirtualShadow;
             } Lighting;
 
@@ -2509,6 +2509,9 @@ namespace Lumina
         float                                               ShadowMinTexels = 0.0f;
 
         FSunShadowCache                                     SunShadowCache;
+        #if !defined(LE_SHIPPING)
+        FShadowRedrawReport                                 ShadowRedraws;
+        #endif
 
         // Kept by the extract, which decides each frame's bricks.
         FWorldDistanceField                                 WorldDistanceField;

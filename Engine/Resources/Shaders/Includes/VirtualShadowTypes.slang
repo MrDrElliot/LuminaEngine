@@ -8,7 +8,8 @@ struct FVirtualShadowLevel
     int2     PageOrigin;
     float    TexelWorld;
     float    DepthRange;
-    uint     bInvalidate;
+    // The VSM_CAUSE_* that redraws the whole level this frame, zero when nothing does.
+    uint     InvalidCause;
     uint     bActive;
     uint     _Pad0;
     uint     _Pad1;
@@ -22,4 +23,14 @@ struct FVirtualShadowPage
     uint Tag;
     uint LastRequested;
     uint State;
+};
+
+// Where a caster's shadow went stale and why, mirrored by FVirtualShadowTouch in SceneRenderTypes.h.
+struct FVirtualShadowTouch
+{
+    float4 Sphere;
+    uint   Cause;
+    uint   EntityID;
+    uint   _Pad0;
+    uint   _Pad1;
 };

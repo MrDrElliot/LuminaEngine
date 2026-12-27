@@ -34,20 +34,23 @@ namespace Lumina
         // Camera is where the GPU measures each instance's sway-off distance from, so a swaying caster far past it holds still.
         void Update(const FSlotChanges& Changes, const FScenePrimitiveSet& Primitives, bool bHasSunShadow, const FVector3& Camera);
 
-        // The spheres whose static shadow went stale since the last call, or everything when the whole cache was rebuilt.
-        void TakeTouches(TVector<FVector4>& OutSpheres, bool& bOutAll)
+        // Where static shadow went stale since the last call, and the cause of redrawing every page or VSM_CAUSE_NONE.
+        void TakeTouches(TVector<FVirtualShadowTouch>& OutTouches, uint32& OutAllCause)
         {
-            OutSpheres = Move(Touched);
+            OutTouches = Move(Touched);
             Touched.Reset();
-            bOutAll = bTouchedAll || bInvalidateRequested.exchange(false, std::memory_order_relaxed);
+            const uint32 Requested = RequestedCause.exchange(VSM_CAUSE_NONE, std::memory_order_relaxed);
+            OutAllCause = bTouchedAll ? VSM_CAUSE_REBUILT : Requested;
             bTouchedAll = false;
         }
 
-        // From the render thread, when static pages were drawn while a caster's pipeline was still compiling.
-        void RequestInvalidateAll() { bInvalidateRequested.store(true, std::memory_order_relaxed); }
+        // From the render thread, when static pages were drawn without every caster they should hold.
+        void RequestInvalidateAll(uint32 Cause) { RequestedCause.store(Cause, std::memory_order_relaxed); }
 
         bool IsActive() const { return bActive; }
         uint32 GetHeldCount() const { return HeldCount; }
+        // Slots that moved lately and draw every frame until they come to rest.
+        uint32 GetSettlingCount() const { return (uint32)Settling.Num(); }
 
         // One bit per retained slot the cache holds, the split every shadow level's static and dynamic views cull against.
         const TVector<uint32>& GetSlotBits() const { return SlotBits; }
@@ -67,14 +70,18 @@ namespace Lumina
 
         void HoldAll(const FScenePrimitiveSet& Primitives);
         void Resize(uint32 SlotCount);
-        void Hold(uint32 Slot, const FVector4& Sphere);
-        void Release(uint32 Slot);
+        void Hold(uint32 Slot, const FScenePrimitiveSet& Primitives);
+        void Release(uint32 Slot, uint32 Cause);
+        // Why a held slot that changed no longer matches its pages. A streamed mover's CPU copies are stale, so they say nothing.
+        uint32 GetChangeCause(uint32 Slot, const FScenePrimitiveSet& Primitives, bool bStreamed) const;
         void MarkChanged(uint32 Slot);
         void SettleChanged(const FScenePrimitiveSet& Primitives);
 
         TVector<uint32>   SlotBits;
         // The sphere each held slot was drawn at, so a slot that moves clears the pages holding its old shadow.
         TVector<FVector4> HeldSpheres;
+        // The entity each held slot belonged to, since a freed slot can change hands before its pages clear.
+        TVector<uint32>   HeldEntities;
         // The frame a slot last changed, 0 while it is held or ineligible.
         TVector<uint32>   ChangedFrame;
         TVector<uint32>   Settling;
@@ -90,13 +97,13 @@ namespace Lumina
         // The sway distance the held set was built with, so a new one rebuilds it.
         float             HeldSwayDistance = 0.0f;
 
-        TVector<FVector4>   Touched;
-        bool                bTouchedAll = false;
-        std::atomic<bool>   bInvalidateRequested{ false };
+        TVector<FVirtualShadowTouch> Touched;
+        bool                         bTouchedAll = false;
+        std::atomic<uint32>          RequestedCause{ VSM_CAUSE_NONE };
 
-        uint32              Frame = 0;
-        uint32              HeldCount = 0;
-        bool                bEnabled = false;
-        bool                bActive = false;
+        uint32                       Frame = 0;
+        uint32                       HeldCount = 0;
+        bool                         bEnabled = false;
+        bool                         bActive = false;
     };
 }

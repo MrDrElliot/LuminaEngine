@@ -1248,6 +1248,8 @@ struct FCullData
 #define DEBUG_MODE_DISTANCE_FIELD_AO    35u
 // The world distance field ray marched from the camera, each hit tinted by the level that answered.
 #define DEBUG_MODE_WORLD_DISTANCE_FIELD 36u
+// Sun shadow pages by what made each one draw again, fading over the second after it did.
+#define DEBUG_MODE_SHADOW_REDRAWS       37u
 
 // Global scale on every material's POM settings. Matches FParallaxSettings in SceneRenderTypes.h.
 struct FParallaxSettings

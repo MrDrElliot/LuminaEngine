@@ -24,6 +24,8 @@ static const uint kFreeAtReset      = 6u;
 // Meshlets the shadow cull handed to the compute raster this frame, the static layer's then the dynamic layer's.
 static const uint kComputeRasterCount = 7u;
 static const uint kComputeRasterDynamicCount = 8u;
+// Pages drawn again this frame for each VSM_CAUSE_*.
+static const uint kCausePages       = 9u;
 // Frames a page may go unrequested once the pool is short, so a fast turn reclaims what it left behind at once.
 static const uint kPressuredEvictFrames = 1u;
 
@@ -36,13 +38,14 @@ struct FPushConstants
     GPUSpan<uint>                Counters;
     GPUSpan<uint>                StaticList;
     GPUSpan<uint>                RequestedList;
-    GPUSpan<float4>              Spheres;
+    GPUSpan<FVirtualShadowTouch> Touches;
     // Two indirect dispatches of one group per page, the static clear and then the dynamic copy.
     GPUSpan<uint4>               FillArgs;
     uint                         Mode;
     uint                         Frame;
     uint                         PoolPages;
-    uint                         _Pad0;
+    // The cause of a page with nothing drawn in it yet, which a table that just started over blames on the pool.
+    uint                         NewCause;
 };
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
@@ -62,9 +65,9 @@ void FreePhysical(uint Physical)
 
 void Invalidate(uint Thread)
 {
-    const uint Sphere = Thread / VSM_MAX_LEVELS;
-    const uint Level  = Thread % VSM_MAX_LEVELS;
-    if (Sphere >= Pass().Spheres.Count)
+    const uint Touch = Thread / VSM_MAX_LEVELS;
+    const uint Level = Thread % VSM_MAX_LEVELS;
+    if (Touch >= Pass().Touches.Count)
     {
         return;
     }
@@ -74,7 +77,8 @@ void Invalidate(uint Thread)
         return;
     }
 
-    const float4 S   = Pass().Spheres.Get(Sphere);
+    const FVirtualShadowTouch T = Pass().Touches.Get(Touch);
+    const float4 S   = T.Sphere;
     const float3 Ndc = mul(Lv.ViewProjection, float4(S.xyz, 1.0)).xyz;
     const float2 R   = S.w * float2(length(Lv.ViewProjection[0].xyz), length(Lv.ViewProjection[1].xyz));
     const float2 MinTexel = ((Ndc.xy - R) * 0.5 + 0.5) * float(VSM_VIRTUAL_SIZE);
@@ -92,7 +96,7 @@ void Invalidate(uint Thread)
         for (int x = Lo.x; x <= Hi.x; ++x)
         {
             const uint Index = VirtualShadowPageIndex(Level, Lv.PageOrigin + int2(x, y));
-            InterlockedOr(Pass().Pages.At(Index).State, VSM_STATE_STATIC_INVALID);
+            InterlockedOr(Pass().Pages.At(Index).State, 1u << (T.Cause - VSM_CAUSE_FIRST_CASTER));
         }
     }
 }
@@ -108,7 +112,7 @@ void Release(uint Index)
     {
         const bool bRequested = Lv.bActive != 0u && Page.LastRequested == Pass().Frame;
         const uint Tag        = VirtualShadowPageTag(GlobalPageOfSlot(Lv, Index % VSM_PAGES_PER_LEVEL));
-        const bool bStale     = Page.Tag != Tag || Lv.bInvalidate != 0u;
+        const bool bStale     = Page.Tag != Tag || Lv.InvalidCause != VSM_CAUSE_NONE;
         const bool bPressured = Pass().Counters.Get(kNeeded) > Pass().Counters.Get(kFreeAtReset);
         const uint EvictFrames = bPressured ? kPressuredEvictFrames : VSM_EVICT_FRAMES;
         const bool bAged      = Pass().Frame - Page.LastRequested > EvictFrames;
@@ -116,7 +120,7 @@ void Release(uint Index)
         {
             // Asked for again in its new place, so it keeps its physical page and draws afresh.
             Page.Tag   = Tag;
-            Page.State = VSM_FRESH_FRAMES << VSM_STATE_FRESH_SHIFT;
+            Page.State = PackVirtualShadowPageState(VSM_FRESH_FRAMES, Lv.InvalidCause != VSM_CAUSE_NONE ? Lv.InvalidCause : Pass().NewCause, Pass().Frame);
         }
         else if (bStale || (!bRequested && bAged))
         {
@@ -160,17 +164,20 @@ void Allocate(uint Index)
         }
         Page.Entry = Pass().FreeStack.Get(Free - 1u - Taken) | VSM_PAGE_ALLOCATED;
         Page.Tag   = VirtualShadowPageTag(GlobalPageOfSlot(Lv, Index % VSM_PAGES_PER_LEVEL));
-        Page.State = VSM_FRESH_FRAMES << VSM_STATE_FRESH_SHIFT;
+        Page.State = PackVirtualShadowPageState(VSM_FRESH_FRAMES, Pass().NewCause, Pass().Frame);
     }
 
     Page.Entry |= VSM_PAGE_REQUESTED;
 
     // A fresh page draws twice, since the first frame's casters were culled against last frame's pages and may miss some.
-    const uint Fresh = (Page.State & VSM_STATE_FRESH_MASK) >> VSM_STATE_FRESH_SHIFT;
-    if (Fresh > 0u || (Page.State & VSM_STATE_STATIC_INVALID) != 0u)
+    const uint Fresh   = (Page.State & VSM_STATE_FRESH_MASK) >> VSM_STATE_FRESH_SHIFT;
+    const uint Pending = Page.State & VSM_STATE_PENDING_MASK;
+    if (Fresh > 0u || Pending != 0u)
     {
+        const uint Cause = Fresh > 0u ? (Page.State & VSM_STATE_CAUSE_MASK) >> VSM_STATE_CAUSE_SHIFT : VSM_CAUSE_FIRST_CASTER + firstbitlow(Pending);
         Page.Entry |= VSM_PAGE_RENDER_STATIC;
-        Page.State  = (Fresh > 0u ? (Fresh - 1u) << VSM_STATE_FRESH_SHIFT : 0u);
+        Page.State  = PackVirtualShadowPageState(Fresh > 0u ? Fresh - 1u : 0u, Cause, Pass().Frame);
+        InterlockedAdd(Pass().Counters.At(kCausePages + Cause)[0], 1u);
         uint Slot;
         InterlockedAdd(Pass().Counters.At(kStaticCount)[0], 1u, Slot);
         Pass().StaticList.Set(Slot, Index);
@@ -327,6 +334,10 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
             Pass().Counters.Set(kFreeAtReset, Pass().Counters.Get(kFreeCount));
             Pass().Counters.Set(kComputeRasterCount, 0u);
             Pass().Counters.Set(kComputeRasterDynamicCount, 0u);
+            for (uint Cause = 0u; Cause < VSM_CAUSE_COUNT; ++Cause)
+            {
+                Pass().Counters.Set(kCausePages + Cause, 0u);
+            }
         }
     }
     else if (Mode == kModeInvalidate)
