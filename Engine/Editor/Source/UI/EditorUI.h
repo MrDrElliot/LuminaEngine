@@ -56,6 +56,7 @@ namespace Lumina
         void Deinitialize(const FUpdateContext& UpdateContext) override;
 
         void OnStartFrame(const FUpdateContext& UpdateContext) override;
+        void OnMinimizedFrame(const FUpdateContext& UpdateContext) override;
         void OnEndFrame(const FUpdateContext& UpdateContext) override;
 
         /**

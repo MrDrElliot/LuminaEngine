@@ -29,6 +29,9 @@ namespace Lumina
         // Keeps the dirty count fresh, and holds a requested exit back until everything unsaved is answered for.
         void Tick(float DeltaSeconds);
 
+        // The part of Tick that decides about exiting, which has to run even while nothing is drawn. True on the frame it starts holding an exit back.
+        bool TickExit();
+
         // Counted twice a second, since it walks every package.
         NODISCARD int32 GetNumDirtyPackages() const { return NumDirtyPackages; }
 
@@ -66,7 +69,7 @@ namespace Lumina
             TVector<FString> Items;
         };
 
-        void HoldExit();
+        bool HoldExit();
         void AskBeforeExit();
         NODISCARD bool HasUnsavedWork() const;
         NODISCARD TVector<FExitRow> GatherExitRows() const;
@@ -85,5 +88,6 @@ namespace Lumina
         int32                   FramesToQuit = 0;
         bool                    bQuitWithoutAsking = false;
         bool                    bAskedAboutExit = false;
+        bool                    bExitHeld = false;
     };
 }

@@ -760,6 +760,10 @@ namespace Lumina
                 OnUpdateStage(UpdateContext);
             }
         }
+        else if (IDevelopmentToolUI* DevTools = GetActiveDevelopmentTools())
+        {
+            DevTools->OnMinimizedFrame(UpdateContext);
+        }
         
         FGameplayProfiler::Get().EndFrame();
 #if USING(WITH_EDITOR)

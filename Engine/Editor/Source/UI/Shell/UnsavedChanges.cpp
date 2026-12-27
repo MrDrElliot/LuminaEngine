@@ -90,11 +90,18 @@ namespace Lumina
             NumDirtyPackages = FEditorEngine::GatherDirtyPackages().Num();
         }
 
+        TickExit();
+    }
+
+    bool FUnsavedChanges::TickExit()
+    {
         if (FramesToQuit > 0 && --FramesToQuit == 0)
         {
             FApplication::RequestExit();
         }
-        HoldExit();
+        const bool bWasHeld = bExitHeld;
+        bExitHeld = HoldExit();
+        return bExitHeld && !bWasHeld;
     }
 
     void FUnsavedChanges::QuitWithoutAsking()
@@ -109,11 +116,11 @@ namespace Lumina
             || Algo::AnyOf(Host.GetTools(), [](FEditorTool* Tool) { return Tool->HasUnsavedFileChanges(); });
     }
 
-    void FUnsavedChanges::HoldExit()
+    bool FUnsavedChanges::HoldExit()
     {
         if (!Global::GEngine->IsCloseRequested() || bQuitWithoutAsking || (!bAskedAboutExit && !HasUnsavedWork()))
         {
-            return;
+            return false;
         }
 
         // Only one dialog shows at a time, so this waits for any other one to be answered.
@@ -122,10 +129,12 @@ namespace Lumina
             bAskedAboutExit = true;
             AskBeforeExit();
         }
-        if (Modals.HasModal())
+        if (!Modals.HasModal())
         {
-            Global::GEngine->SetEngineReadyToClose(false);
+            return false;
         }
+        Global::GEngine->SetEngineReadyToClose(false);
+        return true;
     }
 
     TVector<FUnsavedChanges::FExitRow> FUnsavedChanges::GatherExitRows() const

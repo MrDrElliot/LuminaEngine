@@ -16,6 +16,7 @@
 #include "Core/Plugin/PluginManager.h"
 #include "Core/Profiler/Profile.h"
 #include "Core/Reflection/PropertyCustomization/PropertyCustomization.h"
+#include "Core/Windows/Window.h"
 #include "Events/Event.h"
 #include "Events/KeyCodes.h"
 #include "Input/InputViewport.h"
@@ -343,6 +344,15 @@ namespace Lumina
         Drop(ConsoleLogTool);
         Drop(LastActiveTool);
         Drop(LastActiveWorldTool);
+    }
+
+    void FEditorUI::OnMinimizedFrame(const FUpdateContext& UpdateContext)
+    {
+        // Closed from the taskbar with work unsaved, so the window comes back up to ask about it.
+        if (UnsavedChanges.TickExit())
+        {
+            Windowing::GetPrimaryWindowHandle()->Restore();
+        }
     }
 
     void FEditorUI::OnStartFrame(const FUpdateContext& UpdateContext)

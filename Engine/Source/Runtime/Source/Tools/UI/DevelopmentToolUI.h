@@ -35,6 +35,9 @@ namespace Lumina
         virtual void OnUpdate(const FUpdateContext& UpdateContext)      { }
         virtual void OnEndFrame(const FUpdateContext& UpdateContext)    { }
 
+        // Called instead of the rest while the main window is minimized, when nothing may be drawn.
+        virtual void OnMinimizedFrame(const FUpdateContext& UpdateContext) { }
+
         FPropertyCustomizationRegistry* GetPropertyCustomizationRegistry() const { return PropertyCustomizationRegistry; }
         
     protected:
