@@ -12,12 +12,11 @@ struct FPushConstants
 
 FPushConstants* Pass() { return GetPassArgs<FPushConstants>(); }
 
-static const uint  kHazeSamples        = 4u;
+static const uint  kHazeSamples        = 8u;
 static const float kHazePerMeter       = 0.004;
 static const float kHazeMaxOpacity     = 0.65;
 static const float kSkyHazeMaxOpacity  = 0.35;
 static const float kHazeSkyDistance    = 1500.0;
-static const float kHazeTraceDistance  = 60.0;
 static const float kHazeLightGain      = 1.5;
 // Distant glowing rain is mostly dark gaps between drops, so the veil carries only a share of their emission.
 static const float kHazeEmissiveShare  = 0.2;
@@ -81,6 +80,30 @@ float CurtainShell(FWeatherData W, float3 Camera, float3 Dir, float SceneDist, u
     return Profile * Streak * RainExposure(W, P);
 }
 
+// Meters along a view ray until it leaves the rain map, which is orthographic and so crossed at a constant rate.
+float RainMapReach(FWeatherData W, float3 Origin, float3 Dir)
+{
+    const float2 Start = mul(W.RainViewProjection, float4(Origin, 1.0)).xy;
+    const float2 Rate  = mul(W.RainViewProjection, float4(Dir, 0.0)).xy;
+    const float2 Side  = select(Rate > 0.0, float2(1.0), float2(-1.0));
+    const float2 Exit  = (1.0 - Start * Side) / max(abs(Rate), 1e-6);
+    return max(min(Exit.x, Exit.y), 0.0);
+}
+
+// Meters of a view ray that lie in falling rain. Past the map nothing is known to cover it, so all of that counts as open.
+float RainyMeters(FWeatherData W, float3 Origin, float3 Dir, float Length, float Jitter)
+{
+    const float Known = min(Length, RainMapReach(W, Origin, Dir));
+    const float Step  = Known / float(kHazeSamples);
+    float Open = 0.0;
+    [unroll]
+    for (uint i = 0u; i < kHazeSamples; ++i)
+    {
+        Open += RainExposure(W, Origin + Dir * ((float(i) + Jitter) * Step));
+    }
+    return Open * Step + (Length - Known);
+}
+
 // Sunlight the rain scatters toward the eye along Dir, its forward lobe glowing around the sun.
 float3 RainSunScatter(FWeatherData W, float3 Dir)
 {
@@ -130,16 +153,8 @@ void ComputeMain(uint3 DTid : SV_DispatchThreadID)
     // Lit like the drops, so a storm's veil and its curtains glow toward the sun and take the water's color, with a little of their own glow.
     const float3 Light = (GetVolumetricAmbientRadiance() * kHazeLightGain + RainSunScatter(W, Dir)) * W.RainTint.rgb * W.RainLook.y + W.RainEmissive.rgb * kHazeEmissiveShare;
 
-    const float Traced = min(Path, kHazeTraceDistance);
-    float Open = 0.0;
-    [unroll]
-    for (uint i = 0u; i < kHazeSamples; ++i)
-    {
-        Open += RainExposure(W, Camera + Dir * (Begin + Traced * (float(i) + 0.5) / float(kHazeSamples)));
-    }
-    Open /= float(kHazeSamples);
-
-    const float Amount = min(1.0 - exp(-Path * Open * Density * kHazePerMeter), bSky ? kSkyHazeMaxOpacity : kHazeMaxOpacity);
+    const float Rainy  = Density > 0.0 ? RainyMeters(W, Camera + Dir * Begin, Dir, Path, InterleavedGradientNoise(float2(Pixel))) : 0.0;
+    const float Amount = min(1.0 - exp(-Rainy * Density * kHazePerMeter), bSky ? kSkyHazeMaxOpacity : kHazeMaxOpacity);
 
     float Curtain = 0.0;
     const float CurtainDensity = W.RainOptics.z * W.RainDrops.x;
