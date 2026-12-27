@@ -30,6 +30,9 @@ namespace Lumina
 
         // Texels past the filter's reach a pixel's request covers, for the normal offset the lighting adds.
         constexpr float  kMarkMarginTexels = 4.0f;
+        // Pixels between the rays that ask for the fog's pages, and the texels around each sample that close the gaps between them.
+        constexpr uint32 kFogRayStride     = 16u;
+        constexpr float  kFogMarginTexels  = 12.0f;
 
         struct FPagePassPC
         {
@@ -59,9 +62,9 @@ namespace Lumina
             uint32                               ScreenH = 0u;
             uint32                               Frame = 0u;
             float                                MarginTexels = 0.0f;
+            uint32                               Stride = 1u;
+            float                                FogReach = 0.0f;
             uint32                               _Pad0 = 0u;
-            uint32                               _Pad1 = 0u;
-            uint32                               _Pad2 = 0u;
         };
         static_assert(sizeof(FMarkPC) == 128, "FMarkPC must match VirtualShadowMark.slang.");
 
@@ -98,6 +101,24 @@ namespace Lumina
         {
             const uint32 Groups = Math::Max(RenderUtils::GetGroupCount(Items, VSM_PAGE_GROUP_SIZE), 1u);
             return FUIntVector2(Math::Min(Groups, (uint32)MAX_DISPATCH_AXIS), RenderUtils::GetGroupCount(Groups, (uint32)MAX_DISPATCH_AXIS));
+        }
+
+        // How far along a view ray the fog reads the sun's shadow map, zero when it never does.
+        float SunShadowedFogReach(const FDefaultSceneRenderer::FFrameData& Frame, const FMatrix4& Projection)
+        {
+            const auto& Volumetrics = Frame.Volumetrics;
+            float Reach = 0.0f;
+            if (Volumetrics.bHasFog)
+            {
+                Reach = (Volumetrics.bVolumetricFog ? Volumetrics.FogParams.VolumetricParams.z : 0.0f)
+                      + (Volumetrics.FarShaftSteps > 0u ? Volumetrics.FarShaftDistance : 0.0f);
+            }
+            for (const FGPUGroundFogLayer& Layer : Frame.GroundFog.Layers)
+            {
+                Reach = Math::Max(Reach, Layer.Edge.z);
+            }
+            // The froxels end at a view depth, which a ray through the corner of the screen reaches last.
+            return Reach * Math::Length(FVector3(1.0f / Projection[0][0], 1.0f / Projection[1][1], 1.0f));
         }
 
         void ComputeToCompute(RHI::FCmdListH CL)
@@ -367,11 +388,11 @@ namespace Lumina
 
         {
             SCENE_GPU_SCOPE(CL, "Mark Requested Pages");
-            const auto Mark = [&](const FSceneImage& Depth, const FMatrix4& ScreenToWorld, const FVector4& CameraPosition)
+            const auto Mark = [&](const FSceneImage& Depth, const FMatrix4& ScreenToWorld, const FSceneGlobalData& Globals)
             {
                 FMarkPC Args;
                 Args.ScreenToWorld  = ScreenToWorld;
-                Args.CameraPosition = CameraPosition;
+                Args.CameraPosition = Globals.CameraData.Location;
                 Args.Pages          = PC.Pages;
                 Args.Depth          = (uint32)Depth.GetResourceID();
                 Args.ScreenW        = Depth.GetSizeX();
@@ -380,10 +401,19 @@ namespace Lumina
                 Args.MarginTexels   = kMarkMarginTexels;
                 DispatchCompute(CL, MarkShader, Args, RenderUtils::GetGroupCount(Args.ScreenW, VSM_MARK_GROUP_SIZE),
                                 RenderUtils::GetGroupCount(Args.ScreenH, VSM_MARK_GROUP_SIZE));
+
+                Args.FogReach = IsOrthographicView(Globals) ? 0.0f : SunShadowedFogReach(Frame, Globals.CameraData.Projection);
+                if (Args.FogReach > 0.0f)
+                {
+                    Args.Stride       = kFogRayStride;
+                    Args.MarginTexels = kFogMarginTexels;
+                    DispatchCompute(CL, MarkShader, Args, RenderUtils::GetGroupCount(Args.ScreenW, Args.Stride * VSM_MARK_GROUP_SIZE),
+                                    RenderUtils::GetGroupCount(Args.ScreenH, Args.Stride * VSM_MARK_GROUP_SIZE));
+                }
             };
 
             const FCameraData& Camera = Frame.SceneGlobalData.CameraData;
-            Mark(GetNamedImage(ENamedImage::DepthAttachment), Camera.InverseView * Camera.InverseProjection, Camera.Location);
+            Mark(GetNamedImage(ENamedImage::DepthAttachment), Camera.InverseView * Camera.InverseProjection, Frame.SceneGlobalData);
 
             // An interactive view beside the main one samples the same pages, so its last frame's depth asks for them too.
             for (const FFrameData::FCaptureViewData& Capture : Frame.Views.CaptureViews)
@@ -392,7 +422,7 @@ namespace Lumina
                 if (View.bInteractive && View.bEnabled && Capture.bHasLastDepth)
                 {
                     const FCameraData& Last = Capture.SceneGlobalData.CameraData;
-                    Mark(View.Images[(int)ENamedImage::DepthAttachment], Math::Inverse(Last.PrevViewProjection), Last.Location);
+                    Mark(View.Images[(int)ENamedImage::DepthAttachment], Math::Inverse(Last.PrevViewProjection), Capture.SceneGlobalData);
                 }
             }
             ComputeToCompute(CL);
