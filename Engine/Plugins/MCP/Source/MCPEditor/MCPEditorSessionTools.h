@@ -338,7 +338,7 @@ namespace Lumina
         PROPERTY()
         FString Level;
 
-        // Drop the shown world's unsaved edits when another world replaces it, which is otherwise refused.
+        // Drop the shown world's unsaved edits when another world replaces it, which is otherwise refused. Opening the shown world again reloads it from its file.
         PROPERTY()
         bool bDiscardUnsaved = false;
     };

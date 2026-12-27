@@ -9,6 +9,7 @@
 #include "Paths/Paths.h"
 #include "Core/Application/Application.h"
 #include "Core/Engine/Engine.h"
+#include "Core/Object/ObjectArray.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectIterator.h"
 #include "Core/CoreEditorDelegates.h"
@@ -939,15 +940,24 @@ namespace Lumina::SessionOps
         const FAssetDataPtr Data = FAssetRegistry::Get().GetAssetByGUID(AssetGUID);
         FWorldEditorTool* WorldEditor = Host->FindTool<FWorldEditorTool>();
         const CWorld* Shown = WorldEditor != nullptr ? WorldEditor->GetWorld() : nullptr;
-        if (Data != nullptr && Data->AssetClass == CWorld::StaticClass()->GetName() && Shown != nullptr
-            && Shown->GetGUID() != AssetGUID && WorldEditor->IsUnsavedDocument())
+        if (Data != nullptr && Data->AssetClass == CWorld::StaticClass()->GetName() && Shown != nullptr && WorldEditor->IsUnsavedDocument())
         {
-            if (!bDiscardUnsaved)
+            const bool bSameWorld = Shown->GetGUID() == AssetGUID;
+            if (!bDiscardUnsaved && !bSameWorld)
             {
                 OutError = Lumina::Format("'{}' has unsaved changes. Save it first, or pass bDiscardUnsaved to drop them.", Shown->GetName().ToString());
                 return false;
             }
-            WorldEditor->DiscardUnsavedEdits();
+            if (bDiscardUnsaved && bSameWorld)
+            {
+                // Let go of entirely, or opening it would find the edited world still in memory and just show that again.
+                WorldEditor->OpenWorld(NewObject<CWorld>(nullptr, "Transient World", FGuid::New(), OF_Transient).Get());
+                Object::Internal::FlushPendingDestroys();
+            }
+            else if (bDiscardUnsaved)
+            {
+                WorldEditor->DiscardUnsavedEdits();
+            }
         }
 
         Host->OpenAssetEditor(AssetGUID);
