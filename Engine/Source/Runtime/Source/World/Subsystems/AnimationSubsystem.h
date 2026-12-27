@@ -3,6 +3,7 @@
 #include "Containers/Name.h"
 #include "Containers/Vector.h"
 #include "Core/Object/ObjectMacros.h"
+#include "Physics/Ray/RayCast.h"
 #include "World/ECS/Entity.h"
 #include "Core/Math/Quat/Quat.h"
 #include "Core/Math/Transform.h"
@@ -151,9 +152,20 @@ namespace Lumina
         FUNCTION()
         FName GetParentBone(ECS::FEntity Entity, const FName& BoneName);
 
-        /** Bone origin nearest WorldLocation, which approximates the hit bone on a single-body mesh. */
+        /** Bone whose joint is nearest WorldLocation. RaycastBones tells which one a shot struck. */
         FUNCTION()
         FName FindClosestBone(ECS::FEntity Entity, FVector3 WorldLocation);
+
+        /** Where a line first meets the posed skin of Entity's skeletal mesh and the bone it struck, for hits finer than its capsule. Radius widens the line, for a swing. */
+        FUNCTION()
+        SRayResult RaycastBones(ECS::FEntity Entity, FVector3 Start, FVector3 End, float Radius = 0.0f);
+
+        /** The same against every skeletal mesh but Ignored. Walls do not stop it, so end the line where a physics ray does. */
+        FUNCTION()
+        SRayResult RaycastNearestBones(FVector3 Start, FVector3 End, float Radius = 0.0f, ECS::FEntity Ignored = ECS::NullEntity);
+
+        // The same against only the entities Accept lets through.
+        TOptional<SRayResult> RaycastBonesWhere(const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept);
 
         /** Drives Follower's skeletal mesh from Leader's pose instead of its own animation. A null Leader follows the nearest parent with a skeletal mesh. */
         FUNCTION()

@@ -1,9 +1,12 @@
 #pragma once
 
 #include "World/ECS/Hierarchy.h"
+#include "Containers/FunctionRef.h"
 #include "Containers/Name.h"
+#include "Containers/Optional.h"
 #include "Containers/Vector.h"
 #include "Core/Math/Math.h"
+#include "Physics/Ray/RayCast.h"
 #include "Platform/GenericPlatform.h"
 
 namespace Lumina
@@ -92,8 +95,17 @@ namespace Lumina::SkeletalUtils
     // World-space socket-or-bone transform on Entity (folds in the entity's world matrix).
     RUNTIME_API bool GetSocketWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FName& SocketOrBone, FMatrix4& OutTransform);
 
-    // Approximates the hit bone for single-body meshes, since per-bone hits only come from ragdoll bodies.
+    // Every bone's transform in the mesh's space, as GetBoneComponentTransform gives one.
+    RUNTIME_API bool GetPoseComponentTransforms(const SSkeletalMeshComponent& Mesh, TVector<FMatrix4>& Out);
+
+    // The bone whose joint is nearest, which for a point on the skin can be a neighbor of the one that carries it.
     RUNTIME_API int32 FindClosestBone(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& WorldPoint);
+
+    // Where a line first meets the posed skin of Entity's skeletal mesh and the bone it struck, going by a convex shape around what each bone carries.
+    RUNTIME_API TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius = 0.0f);
+
+    // The nearest of every skeletal mesh Accept lets through. Nothing else stops the line, so cast it against the world first and end it there.
+    RUNTIME_API TOptional<SRayResult> RaycastNearestBones(ECS::FRegistry& Registry, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept);
 
     // OutBones is written straight through, so the render gather aims this at its own arena slice and stages nothing.
     RUNTIME_API void PackRenderBones(const FMatrix4* BoneTransforms, uint32 NumBones, FPackedBoneTransform* OutBones);

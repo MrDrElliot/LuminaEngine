@@ -161,6 +161,33 @@ namespace Lumina
         return Published->Layout.get();
     }
 
+    const FBoneHitShapes* CSkeletalMesh::GetBoneHitShapes() const
+    {
+        const FMeshResource* Resource = TryGetMeshResource();
+        const FSkeletonResource* Bones = Skeleton.IsValid() ? Skeleton->GetSkeletonResource() : nullptr;
+        if (Resource == nullptr || Bones == nullptr)
+        {
+            return nullptr;
+        }
+
+        const FBoneHitShapes::FKey Key{ Skeleton.Get(), Skeleton->GetSocketGeneration(), GetGeometryVersion() };
+        const FBoneHitShapes* Active = ActiveBoneHitShapes.load(std::memory_order_acquire);
+        if (Active != nullptr && Active->GetKey() == Key)
+        {
+            return Active;
+        }
+
+        FScopeLock Lock(BoneLODMutex);
+        const TUniquePtr<FBoneHitShapes>* Known = BoneHitShapes.FindByPredicate([&](const TUniquePtr<FBoneHitShapes>& Shapes) { return Shapes->GetKey() == Key; });
+        if (Known == nullptr)
+        {
+            BoneHitShapes.Add(MakeUnique<FBoneHitShapes>(*Resource, *Bones, Key));
+            Known = &BoneHitShapes.Last();
+        }
+        ActiveBoneHitShapes.store(Known->get(), std::memory_order_release);
+        return Known->get();
+    }
+
     void CSkeletalMesh::SetJointIndicesSkeleton(CSkeleton* Source)
     {
         JointIndicesSkeleton = Source;

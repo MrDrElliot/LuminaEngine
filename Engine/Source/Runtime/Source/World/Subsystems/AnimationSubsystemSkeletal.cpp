@@ -174,6 +174,25 @@ namespace Lumina
         return GetBoneName(Entity, BoneIndex);
     }
 
+    SRayResult CAnimationSubsystem::RaycastBones(ECS::FEntity Entity, FVector3 Start, FVector3 End, float Radius)
+    {
+        ECS::FRegistry* Registry = RegistryOf(GetWorld());
+        const TOptional<SRayResult> Hit = Registry != nullptr ? SkeletalUtils::RaycastBones(*Registry, Entity, Start, End, Radius) : NullOpt;
+        return Hit ? *Hit : SRayResult::Miss(Start, End);
+    }
+
+    SRayResult CAnimationSubsystem::RaycastNearestBones(FVector3 Start, FVector3 End, float Radius, ECS::FEntity Ignored)
+    {
+        const TOptional<SRayResult> Hit = RaycastBonesWhere(Start, End, Radius, [Ignored](ECS::FEntity Entity) { return Entity != Ignored; });
+        return Hit ? *Hit : SRayResult::Miss(Start, End);
+    }
+
+    TOptional<SRayResult> CAnimationSubsystem::RaycastBonesWhere(const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept)
+    {
+        ECS::FRegistry* Registry = RegistryOf(GetWorld());
+        return Registry != nullptr ? SkeletalUtils::RaycastNearestBones(*Registry, Start, End, Radius, Accept) : NullOpt;
+    }
+
     void CAnimationSubsystem::SetLeaderPose(ECS::FEntity Follower, ECS::FEntity Leader)
     {
         ECS::FRegistry* Registry = RegistryOf(GetWorld());

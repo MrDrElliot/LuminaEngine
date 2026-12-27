@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Animation/BoneHitShapes.h"
 #include "Animation/BoneLOD.h"
 #include "Assets/AssetTypes/Mesh/Mesh.h"
 #include "Assets/AssetTypes/Mesh/MeshSocket.h"
@@ -33,6 +34,9 @@ namespace Lumina
 
         // The order this mesh's poses evaluate in against Skeleton, which bone LOD cuts; null without skin data. Safe from any thread.
         const BoneLOD::FBoneLODLayout* GetBoneLODLayout(const FSkeletonResource* Skeleton) const;
+
+        // What a line tested against this mesh's posed bones is held to, built on first use; null without skin data. Safe from any thread.
+        const FBoneHitShapes* GetBoneHitShapes() const;
 
         // This mesh's socket by that name, else the skeleton's, so a mesh socket overrides a skeleton one of the same name.
         const SMeshSocket* FindSocket(const FName& SocketName) const;
@@ -77,6 +81,8 @@ namespace Lumina
         // Never freed before the mesh, because animation threads hold pointers into them without a lock.
         mutable TVector<TUniquePtr<FBoneLODLayoutEntry>> BoneLODLayouts;
         mutable std::atomic<const FBoneLODLayoutEntry*>  ActiveBoneLODLayout{ nullptr };
+        mutable TVector<TUniquePtr<FBoneHitShapes>>      BoneHitShapes;
+        mutable std::atomic<const FBoneHitShapes*>       ActiveBoneHitShapes{ nullptr };
         mutable FMutex                                   BoneLODMutex;
 
         std::atomic<uint32> OwnSocketGeneration{ 1 };

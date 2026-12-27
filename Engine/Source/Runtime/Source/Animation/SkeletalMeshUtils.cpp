@@ -235,19 +235,18 @@ namespace Lumina::SkeletalUtils
             return Constants::kIndexNone;
         }
 
+        TVector<FMatrix4> Globals;
+        GetPoseComponentTransforms(*Mesh, Globals);
+
         // Compared in component space, one inverse instead of a matrix multiply per bone.
         const FMatrix4 WorldToComponent = Math::Inverse(ECS::Utils::ComputeWorldTransform(Registry, Entity).GetMatrix());
         const FVector3 LocalPoint = FVector3(WorldToComponent * FVector4(WorldPoint, 1.0f));
 
-        const bool bLivePose = Mesh->BoneTransforms.Num() == Skeleton->GetNumBones();
-
         int32 Closest = Constants::kIndexNone;
         float BestDistSq = FLT_MAX;
-        for (int32 i = 0; i < Skeleton->GetNumBones(); ++i)
+        for (int32 i = 0; i < Globals.Num(); ++i)
         {
-            const FMatrix4 BindGlobal = AnimPose::GetBindGlobalMatrix(Skeleton, i);
-            const FMatrix4 Global = bLivePose ? Mesh->BoneTransforms[i] * BindGlobal : BindGlobal;
-            const float DistSq = Math::LengthSquared(FVector3(Global[3]) - LocalPoint);
+            const float DistSq = Math::LengthSquared(FVector3(Globals[i][3]) - LocalPoint);
             if (DistSq < BestDistSq)
             {
                 BestDistSq = DistSq;
@@ -255,6 +254,98 @@ namespace Lumina::SkeletalUtils
             }
         }
         return Closest;
+    }
+
+    namespace
+    {
+        // Keeps Best unless the line meets Entity sooner.
+        bool RaycastPosedMesh(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, TVector<FMatrix4>& Globals, FBoneRayHit& Best)
+        {
+            const SSkeletalMeshComponent* Mesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
+            const FBoneHitShapes* Shapes = Mesh != nullptr && Mesh->SkeletalMesh.IsValid() ? Mesh->SkeletalMesh->GetBoneHitShapes() : nullptr;
+            FMatrix4 Root;
+            if (Shapes == nullptr || !Registry.HasAll<SGlobalTransformComponent>(Entity) || !GetBoneComponentTransform(*Mesh, 0, Root))
+            {
+                return false;
+            }
+
+            // Told apart by the root joint alone, since posing every bone of every body would cost far more than the lines that hit.
+            const FMatrix4 World = ECS::Utils::ComputeWorldTransform(Registry, Entity).GetMatrix();
+            const float Scale = Math::Max(Math::Length(FVector3(World[0])), Math::Max(Math::Length(FVector3(World[1])), Math::Length(FVector3(World[2]))));
+            const FVector3 Center = FVector3(World * Root[3]);
+            const FVector3 Along  = End - Start;
+            const float Share = Math::Clamp(Math::Dot(Center - Start, Along) / Math::Max(Math::Dot(Along, Along), 1e-8f), 0.0f, 1.0f);
+            if (Math::Distance(Center, Start + Along * Share) > Shapes->GetReach() * Scale + Radius)
+            {
+                return false;
+            }
+            return GetPoseComponentTransforms(*Mesh, Globals) && Shapes->Raycast(Globals, World, Start, End, Radius, Best);
+        }
+
+        SRayResult ToRayResult(ECS::FEntity Entity, const FBoneRayHit& Hit, const FVector3& Start, const FVector3& End, float Radius)
+        {
+            SRayResult Result = SRayResult::Miss(Start, End);
+            Result.Entity    = Entity.Value;
+            Result.bHit      = true;
+            Result.BoneIndex = Hit.Bone;
+            Result.Normal    = Hit.Normal;
+            Result.Fraction  = Hit.Fraction;
+            Result.Distance  = Math::Distance(Start, End) * Hit.Fraction;
+            // A wide line touches the skin this far to the side of its middle.
+            Result.Location  = Start + (End - Start) * Hit.Fraction - Hit.Normal * Radius;
+            return Result;
+        }
+    }
+
+    bool GetPoseComponentTransforms(const SSkeletalMeshComponent& Mesh, TVector<FMatrix4>& Out)
+    {
+        const FSkeletonResource* Skeleton = GetSkeleton(Mesh);
+        if (Skeleton == nullptr)
+        {
+            Out.Reset();
+            return false;
+        }
+
+        if (Mesh.bGpuPose && Mesh.GpuSkeleton == Skeleton)
+        {
+            Anim::EvaluateWeightedPoseGlobals(*Mesh.GpuSkeleton, Mesh.GpuSamples, Mesh.GpuRootLockBone, Out);
+            return true;
+        }
+
+        const bool bLivePose = Mesh.BoneTransforms.Num() == Skeleton->GetNumBones();
+        Out.SetNum(Skeleton->GetNumBones());
+        for (int32 Bone = 0; Bone < Out.Num(); ++Bone)
+        {
+            const FMatrix4 BindGlobal = AnimPose::GetBindGlobalMatrix(Skeleton, Bone);
+            Out[Bone] = bLivePose ? Mesh.BoneTransforms[Bone] * BindGlobal : BindGlobal;
+        }
+        return true;
+    }
+
+    TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius)
+    {
+        TVector<FMatrix4> Globals;
+        FBoneRayHit Hit;
+        if (!Registry.IsValid(Entity) || !RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit))
+        {
+            return NullOpt;
+        }
+        return ToRayResult(Entity, Hit, Start, End, Radius);
+    }
+
+    TOptional<SRayResult> RaycastNearestBones(ECS::FRegistry& Registry, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept)
+    {
+        TVector<FMatrix4> Globals;
+        FBoneRayHit Hit;
+        ECS::FEntity Struck = ECS::NullEntity;
+        for (const ECS::FEntity Entity : Registry.View<ECS::Read<SSkeletalMeshComponent>>())
+        {
+            if (Accept(Entity) && RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit))
+            {
+                Struck = Entity;
+            }
+        }
+        return Struck != ECS::NullEntity ? TOptional<SRayResult>(ToRayResult(Struck, Hit, Start, End, Radius)) : NullOpt;
     }
 
     void PackRenderBones(const FMatrix4* Src, uint32 NumBones, FBoneTransform* Out)

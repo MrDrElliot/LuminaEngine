@@ -23,6 +23,38 @@ namespace Lumina
             };
             return Quantize(A) | (Quantize(B) << 16);
         }
+
+        // Summed as AnimEvaluatePose.slang sums them, each sample sign-aligned to the first and a locked root held at bind.
+        FMatrix4 WeightedLocal(FSkeletonResource& Skeleton, const TVector<FAnimWeightedSample>& Samples, int32 RootLockBone, int32 Bone)
+        {
+            FVector3 BindT, BindS;
+            FQuat BindR;
+            AnimPose::GetBindLocalTRS(&Skeleton, Bone, BindT, BindR, BindS);
+
+            FQuat    Rotation    = Samples.IsEmpty() ? BindR : FQuat(0.0f, 0.0f, 0.0f, 0.0f);
+            FVector3 Translation = Samples.IsEmpty() ? BindT : FVector3(0.0f);
+            FQuat    Reference   = BindR;
+            for (int32 s = 0; s < Samples.Num(); ++s)
+            {
+                const FAnimWeightedSample& Sample = Samples[s];
+                FVector3 T = BindT, S = BindS;
+                FQuat R = BindR;
+                const bool bPinned = Bone == RootLockBone;
+                if (Sample.Clip != nullptr && (!bPinned || RootMotion::IsBodyRoot(BindT)))
+                {
+                    Sample.Clip->SampleBoneLocal(Sample.Time, &Skeleton, Bone, T, R, S);
+                    if (bPinned)
+                    {
+                        RootMotion::PinBodyRoot(BindT, BindR, T, R);
+                    }
+                }
+                Reference = s == 0 ? R : Reference;
+                R = Math::Dot(Reference, R) < 0.0f ? -R : R;
+                Rotation    = Rotation + R * Sample.Weight;
+                Translation = Translation + T * Sample.Weight;
+            }
+            return AnimPose::ComposeTRS(Translation, Math::Normalize(Rotation), FVector3(1.0f));
+        }
     }
 
     namespace Anim
@@ -73,40 +105,23 @@ namespace Lumina
                 Chain[Depth++] = b;
             }
 
-            // Summed as AnimEvaluatePose.slang sums them, each sample sign-aligned to the first and a locked root held at bind.
             FMatrix4 Global(1.0f);
             for (int32 i = Depth - 1; i >= 0; --i)
             {
-                const int32 b = Chain[i];
-                FVector3 BindT, BindS;
-                FQuat BindR;
-                AnimPose::GetBindLocalTRS(&Skeleton, b, BindT, BindR, BindS);
-
-                FQuat    Rotation    = Samples.IsEmpty() ? BindR : FQuat(0.0f, 0.0f, 0.0f, 0.0f);
-                FVector3 Translation = Samples.IsEmpty() ? BindT : FVector3(0.0f);
-                FQuat    Reference   = BindR;
-                for (int32 s = 0; s < Samples.Num(); ++s)
-                {
-                    const FAnimWeightedSample& Sample = Samples[s];
-                    FVector3 T = BindT, S = BindS;
-                    FQuat R = BindR;
-                    const bool bPinned = b == RootLockBone;
-                    if (Sample.Clip != nullptr && (!bPinned || RootMotion::IsBodyRoot(BindT)))
-                    {
-                        Sample.Clip->SampleBoneLocal(Sample.Time, &Skeleton, b, T, R, S);
-                        if (bPinned)
-                        {
-                            RootMotion::PinBodyRoot(BindT, BindR, T, R);
-                        }
-                    }
-                    Reference = s == 0 ? R : Reference;
-                    R = Math::Dot(Reference, R) < 0.0f ? -R : R;
-                    Rotation    = Rotation + R * Sample.Weight;
-                    Translation = Translation + T * Sample.Weight;
-                }
-                Global = Global * AnimPose::ComposeTRS(Translation, Math::Normalize(Rotation), FVector3(1.0f));
+                Global = Global * WeightedLocal(Skeleton, Samples, RootLockBone, Chain[i]);
             }
             return Global;
+        }
+
+        void EvaluateWeightedPoseGlobals(FSkeletonResource& Skeleton, const TVector<FAnimWeightedSample>& Samples, int32 RootLockBone, TVector<FMatrix4>& Out)
+        {
+            Out.SetNum(Skeleton.GetNumBones());
+            for (int32 Bone = 0; Bone < Out.Num(); ++Bone)
+            {
+                const int32 Parent = Skeleton.Bones[Bone].ParentIndex;
+                const FMatrix4 Local = WeightedLocal(Skeleton, Samples, RootLockBone, Bone);
+                Out[Bone] = Parent >= 0 ? Out[Parent] * Local : Local;
+            }
         }
     }
 }

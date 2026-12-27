@@ -32,5 +32,8 @@ namespace Lumina
 
         // One bone's component-space matrix from the samples the GPU pose pass sums, walking only its ancestors, for CPU readers of a GPU pose.
         RUNTIME_API FMatrix4 EvaluateWeightedBoneGlobal(FSkeletonResource& Skeleton, const TVector<FAnimWeightedSample>& Samples, int32 RootLockBone, int32 Bone);
+
+        // Every bone's, each sampled once.
+        RUNTIME_API void EvaluateWeightedPoseGlobals(FSkeletonResource& Skeleton, const TVector<FAnimWeightedSample>& Samples, int32 RootLockBone, TVector<FMatrix4>& Out);
     }
 }

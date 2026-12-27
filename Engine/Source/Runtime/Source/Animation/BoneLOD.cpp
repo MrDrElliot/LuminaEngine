@@ -1,8 +1,8 @@
 #include "RuntimePCH.h"
 #include "Animation/BindPose.h"
+#include "Animation/SkinnedVertices.h"
 #include "BoneLOD.h"
 #include "Renderer/MeshData.h"
-#include "Renderer/MeshQuantization.h"
 #include "Renderer/SkeletonResource.h"
 #include <cfloat>
 
@@ -13,7 +13,7 @@ namespace Lumina::BoneLOD
         // A frozen bone is assumed to have swung this far, which moves a point at distance d by the chord 2d sin(a/2).
         constexpr float kAssumedSwingRadians = 1.0f;
 
-        constexpr int32 kInfluencesPerVertex = 4;
+        using SkinnedVertices::kInfluences;
 
         float SwingChord()
         {
@@ -56,9 +56,9 @@ namespace Lumina::BoneLOD
                 SubtreeWeight.Init(0.0f, NumBones);
             }
 
-            void Add(const FVector3& Position, const int32 (&Joint)[kInfluencesPerVertex], const uint8 (&Weight)[kInfluencesPerVertex])
+            void Add(const FVector3& Position, const int32 (&Joint)[kInfluences], const uint8 (&Weight)[kInfluences])
             {
-                for (int32 Influence = 0; Influence < kInfluencesPerVertex; ++Influence)
+                for (int32 Influence = 0; Influence < kInfluences; ++Influence)
                 {
                     const float Share = (float)Weight[Influence] / 255.0f;
                     if (Share <= 0.0f || Joint[Influence] < 0 || Joint[Influence] >= NumBones)
@@ -96,60 +96,6 @@ namespace Lumina::BoneLOD
             int32                    NumBones;
             float                    Chord;
         };
-
-        void AccumulateSourceVertices(const FMeshResource& Mesh, FVertexErrorAccumulator& Accumulator)
-        {
-            const size_t NumVertices = Math::Min(Mesh.Positions.Num(), Math::Min(Mesh.JointIndices.Num(), Mesh.JointWeights.Num()));
-            for (int32 Vertex = 0, Limit = IntCastChecked<int32>(NumVertices); Vertex < Limit; ++Vertex)
-            {
-                int32 Joints[kInfluencesPerVertex];
-                uint8 Weights[kInfluencesPerVertex];
-                for (int32 Influence = 0; Influence < kInfluencesPerVertex; ++Influence)
-                {
-                    Joints[Influence]  = (int32)Mesh.JointIndices[Vertex][Influence];
-                    Weights[Influence] = Mesh.JointWeights[Vertex][Influence];
-                }
-                Accumulator.Add(Mesh.Positions[Vertex], Joints, Weights);
-            }
-        }
-
-        // The finest LOD covers every vertex, and coarser ones only re-index the same skin data.
-        void AccumulateMeshletVertices(const FMeshletData& Data, FVertexErrorAccumulator& Accumulator)
-        {
-            const int32 NumMeshlets = Math::Min(Data.Meshlets.Num(), Data.MeshletBonePalettes.Num());
-            for (int32 MeshletIndex = 0; MeshletIndex < NumMeshlets; ++MeshletIndex)
-            {
-                const FMeshlet& Meshlet = Data.Meshlets[MeshletIndex];
-                if (Meshlet.LODIndex != 0u)
-                {
-                    continue;
-                }
-
-                const FMeshletBonePalette& Palette = Data.MeshletBonePalettes[MeshletIndex];
-                for (uint32 i = 0; i < Meshlet.VertexCount; ++i)
-                {
-                    const uint32 VertexIndex = Meshlet.VertexOffset + i;
-                    if (VertexIndex >= static_cast<uint32>(Data.MeshletSkinnedVertices.Num()))
-                    {
-                        break;
-                    }
-                    const FMeshletSkinnedVertex& Vertex = Data.MeshletSkinnedVertices[VertexIndex];
-
-                    int32 Joints[kInfluencesPerVertex];
-                    uint8 Weights[kInfluencesPerVertex];
-                    for (int32 Influence = 0; Influence < kInfluencesPerVertex; ++Influence)
-                    {
-                        const uint32 Slot = (Vertex.JointIndices >> (Influence * 8)) & 0xFFu;
-                        const uint32 PaletteEntry = Palette.Offset + Slot;
-                        Joints[Influence]  = (Slot < Palette.Count && PaletteEntry < static_cast<uint32>(Data.MeshletBoneIndices.Num()))
-                            ? (int32)Data.MeshletBoneIndices[PaletteEntry]
-                            : Constants::kIndexNone;
-                        Weights[Influence] = (uint8)((Vertex.JointWeights >> (Influence * 8)) & 0xFFu);
-                    }
-                    Accumulator.Add(DecodeMeshPosition(Data.PositionGrid, Vertex.Position), Joints, Weights);
-                }
-            }
-        }
     }
 
     TVector<float> ComputeBoneErrors(const FMeshResource& Mesh, const FSkeletonResource& Skeleton)
@@ -162,14 +108,7 @@ namespace Lumina::BoneLOD
         }
 
         FVertexErrorAccumulator Accumulator(Skeleton, Errors);
-        if (!Mesh.JointIndices.IsEmpty())
-        {
-            AccumulateSourceVertices(Mesh, Accumulator);
-        }
-        else
-        {
-            AccumulateMeshletVertices(Mesh.MeshletData, Accumulator);
-        }
+        SkinnedVertices::ForEach(Mesh, [&](const SkinnedVertices::FVertex& Vertex) { Accumulator.Add(Vertex.Position, Vertex.Joints, Vertex.Weights); });
 
         // Unweighted bones still carry attachments, so a frozen bone also moves its child joints, and an unweighted leaf moves as far as it reaches.
         const TVector<FVector3>& Joints = Accumulator.GetJoints();
