@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Vector.h"
 #include "World/ECS/Entity.h"
 #include "Core/Object/ObjectMacros.h"
 #include "PrefabOverrideTestTypes.generated.h"
@@ -37,5 +38,11 @@ namespace Lumina
 
         PROPERTY(Editable)
         int32 Value = 0;
+
+        PROPERTY(Editable)
+        TVector<int32> Numbers;
+
+        PROPERTY(Editable)
+        TVector<SPrefabLeafTestDerived> Items;
     };
 }

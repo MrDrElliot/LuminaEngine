@@ -19,10 +19,16 @@ namespace Lumina::PrefabOverride
     // A leaf path stored before a property was renamed, spelled with the current names through each property's Aliases.
     RUNTIME_API FName CanonicalPath(const FName& ComponentType, const FName& Path);
 
+    // Whether Path goes through an item of a list that Value's list is too short to have.
+    RUNTIME_API bool NamesMissingItem(CStruct* Struct, const void* Value, const FName& Path);
+
+    // The list whose length Path records, or no name when it records something else.
+    RUNTIME_API FName ListOfItemCount(const FName& Path);
+
     /** Recursively diff a reflected component instance against its prefab baseline, emitting the
      *  delimiter-joined path ("Top" or "Nested.Field") of every serializable leaf that differs.
-     *  Nested structs with reflected fields recurse; dynamic containers and opaque structs (math
-     *  types, StructOps-only) are atomic leaves. */
+     *  Nested structs with reflected fields recurse and so do lists, as "List[2]", "List[2].Field" and
+     *  "List.$Num" for the length. Other containers and opaque structs (math types, StructOps-only) are atomic leaves. */
     RUNTIME_API void CollectOverriddenLeaves(CStruct* Struct, const void* Instance, const void* Prefab, TVector<FName>& OutPaths);
 
     /** Copy prefab -> instance for every serializable leaf whose path is NOT in OverriddenPaths,

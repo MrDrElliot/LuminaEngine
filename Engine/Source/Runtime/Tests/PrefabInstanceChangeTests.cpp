@@ -247,6 +247,49 @@ TEST_F(PrefabInstanceChangeTest, ApplyWritesEveryKindIntoThePrefabAndTheOtherCop
     EXPECT_EQ(LocalOf(Registry(), Second), FVector3(-5.0f, 0.0f, 0.0f));
 }
 
+TEST_F(PrefabInstanceChangeTest, AListIsChangedAppliedAndRevertedOneItemAtATime)
+{
+    auto NumbersOf = [&](ECS::FEntity Root) -> TVector<int32>& { return Registry().Get<SPrefabLinkTestComponent>(Part(Root, "Lid")).Numbers; };
+    TVector<int32>& Authored = Prefab->Registry.Get<SPrefabLinkTestComponent>(Prefab->FindEntityByStableID("Lid")).Numbers;
+    Authored = { 1, 2 };
+    CPrefab::RefreshAllInstancesInWorld(World.Get());
+
+    NumbersOf(First) = { 10, 2, 30, 40 };
+    CPrefab::RecaptureComponentOverrides(Registry(), Part(First, "Lid"), SPrefabLinkTestComponent::StaticStruct());
+    EXPECT_EQ(Described(First), (TVector<FString>{ "Lid: Prefab Link Test, Numbers / Item Count", "Lid: Prefab Link Test, Numbers [0]" }));
+
+    Prefab->RevertInstanceChanges(World.Get(), First, { Changes(First)[1] });
+    EXPECT_EQ(NumbersOf(First), (TVector<int32>{ 1, 2, 30, 40 }));
+
+    Prefab->ApplyInstanceChanges(World.Get(), First, { Changes(First)[0] });
+    CPrefab::RefreshAllInstancesInWorld(World.Get());
+    EXPECT_EQ(Authored, (TVector<int32>{ 1, 2, 30, 40 }));
+    EXPECT_EQ(NumbersOf(Second), Authored);
+    EXPECT_TRUE(Changes(First).IsEmpty());
+
+    // With nothing left recorded for them, the items it once added follow the prefab like the rest.
+    Authored = { 7, 8, 9, 10, 11 };
+    CPrefab::RefreshAllInstancesInWorld(World.Get());
+    EXPECT_EQ(NumbersOf(First), Authored);
+}
+
+TEST_F(PrefabInstanceChangeTest, AChangedItemIsForgottenOnceThePrefabDropsIt)
+{
+    TVector<int32>& Authored = Prefab->Registry.Get<SPrefabLinkTestComponent>(Prefab->FindEntityByStableID("Lid")).Numbers;
+    Authored = { 1, 2, 3 };
+    CPrefab::RefreshAllInstancesInWorld(World.Get());
+    const ECS::FEntity Lid = Part(First, "Lid");
+    Registry().Get<SPrefabLinkTestComponent>(Lid).Numbers[2] = 30;
+    CPrefab::RecaptureComponentOverrides(Registry(), Lid, SPrefabLinkTestComponent::StaticStruct());
+
+    for (const TVector<int32>& Next : { TVector<int32>{ 1 }, TVector<int32>{ 4, 5, 6 }, TVector<int32>{ 7, 8, 9 } })
+    {
+        Authored = Next;
+        CPrefab::RefreshAllInstancesInWorld(World.Get());
+        EXPECT_EQ(Registry().Get<SPrefabLinkTestComponent>(Lid).Numbers, Next);
+    }
+}
+
 TEST_F(PrefabInstanceChangeTest, ApplyLeavesTheOtherCopysOwnChangeAlone)
 {
     SetValue(First, 7);

@@ -104,6 +104,190 @@ TEST(PrefabOverrideDiff, AnInheritedLeafInheritsAndOverridesCorrectly)
     EXPECT_EQ(Dest.Own, 0);
 }
 
+namespace
+{
+    using FLinkComponent = SPrefabLinkTestComponent;
+
+    THashSet<FName> OverridesOf(const FLinkComponent& Instance, const FLinkComponent& Prefab)
+    {
+        TVector<FName> Paths;
+        PrefabOverride::CollectOverriddenLeaves(FLinkComponent::StaticStruct(), &Instance, &Prefab, Paths);
+        THashSet<FName> Set;
+        Set.Append(Paths);
+        EXPECT_EQ(Set.Num(), Paths.Num()) << "no path is reported twice";
+        return Set;
+    }
+
+    void Inherit(FLinkComponent& Instance, const FLinkComponent& Prefab, const THashSet<FName>& Overridden)
+    {
+        PrefabOverride::ApplyInheritedLeaves(FLinkComponent::StaticStruct(), &Instance, &Prefab, Overridden);
+    }
+
+    FLinkComponent WithNumbers(TVector<int32> Numbers)
+    {
+        FLinkComponent Component;
+        Component.Numbers = Move(Numbers);
+        return Component;
+    }
+}
+
+TEST(PrefabListOverrides, OneChangedItemLeavesTheRestFollowingThePrefab)
+{
+    RegisterPendingTypes();
+    FLinkComponent Prefab = WithNumbers({ 1, 2, 3 });
+    FLinkComponent Instance = WithNumbers({ 1, 20, 3 });
+    const THashSet<FName> Overridden = OverridesOf(Instance, Prefab);
+    EXPECT_EQ(Overridden.Num(), 1);
+    EXPECT_TRUE(Overridden.Contains(FName("Numbers[1]")));
+
+    Prefab.Numbers = { 5, 6, 7, 8 };
+    Inherit(Instance, Prefab, Overridden);
+    EXPECT_EQ(Instance.Numbers, (TVector<int32>{ 5, 20, 7, 8 }));
+}
+
+TEST(PrefabListOverrides, AnAddedItemStaysWhileTheOthersFollow)
+{
+    RegisterPendingTypes();
+    FLinkComponent Prefab = WithNumbers({ 1, 2 });
+    FLinkComponent Instance = WithNumbers({ 1, 2, 30 });
+    const THashSet<FName> Overridden = OverridesOf(Instance, Prefab);
+    EXPECT_TRUE(Overridden.Contains(FName("Numbers.$Num")));
+
+    Prefab.Numbers = { 5, 6, 7, 8 };
+    Inherit(Instance, Prefab, Overridden);
+    EXPECT_EQ(Instance.Numbers, (TVector<int32>{ 5, 6, 30 }));
+}
+
+TEST(PrefabListOverrides, ARemovedItemStaysRemoved)
+{
+    RegisterPendingTypes();
+    FLinkComponent Prefab = WithNumbers({ 1, 2, 3 });
+    FLinkComponent Instance = WithNumbers({ 1, 2 });
+    const THashSet<FName> Overridden = OverridesOf(Instance, Prefab);
+
+    Prefab.Numbers = { 5, 6, 7 };
+    Inherit(Instance, Prefab, Overridden);
+    EXPECT_EQ(Instance.Numbers, (TVector<int32>{ 5, 6 }));
+}
+
+TEST(PrefabListOverrides, OneFieldOfAnItemIsItsOwnOverride)
+{
+    RegisterPendingTypes();
+    FLinkComponent Prefab;
+    Prefab.Items.SetNum(2);
+    FLinkComponent Instance = Prefab;
+    Instance.Items[1].Own = 9;
+    const THashSet<FName> Overridden = OverridesOf(Instance, Prefab);
+    EXPECT_EQ(Overridden.Num(), 1);
+    EXPECT_TRUE(Overridden.Contains(FName("Items[1].Own")));
+
+    Prefab.Items[1].Inherited = 4;
+    Prefab.Items[1].Own = 5;
+    Inherit(Instance, Prefab, Overridden);
+    EXPECT_EQ(Instance.Items[1].Inherited, 4);
+    EXPECT_EQ(Instance.Items[1].Own, 9);
+}
+
+TEST(PrefabListOverrides, AListRecordedWholeKeepsEveryItem)
+{
+    RegisterPendingTypes();
+    const FLinkComponent Prefab = WithNumbers({ 5, 6, 7 });
+    FLinkComponent Instance = WithNumbers({ 1, 2 });
+    THashSet<FName> Overridden;
+    Overridden.Emplace("Numbers");
+    Inherit(Instance, Prefab, Overridden);
+    EXPECT_EQ(Instance.Numbers, (TVector<int32>{ 1, 2 }));
+
+    FLinkComponent Resolved = Prefab;
+    PrefabOverride::ApplyOverriddenLeaves(FLinkComponent::StaticStruct(), &Resolved, &Instance, Overridden);
+    EXPECT_EQ(Resolved.Numbers, Instance.Numbers);
+}
+
+TEST(PrefabListOverrides, AListRewrittenThroughoutIsOneChange)
+{
+    RegisterPendingTypes();
+    FLinkComponent Prefab;
+    FLinkComponent Instance;
+    for (int32 Index = 0; Index < 500; ++Index)
+    {
+        Prefab.Numbers.Add(Index);
+        Instance.Numbers.Add(Index + 1);
+    }
+    const THashSet<FName> Overridden = OverridesOf(Instance, Prefab);
+    EXPECT_EQ(Overridden.Num(), 1);
+    EXPECT_TRUE(Overridden.Contains(FName("Numbers")));
+}
+
+TEST(PrefabListOverrides, APathKnowsItsCanonicalSpellingAndItsMissingItems)
+{
+    RegisterPendingTypes();
+    CStruct* Layout = FLinkComponent::StaticStruct();
+    for (const char* Path : { "Numbers", "Numbers[2]", "Numbers.$Num", "Items[1].Own", "Items[10]" })
+    {
+        EXPECT_EQ(PrefabOverride::CanonicalPath(Layout->GetName(), FName(Path)), FName(Path));
+    }
+    EXPECT_EQ(PrefabOverride::ListOfItemCount(FName("Numbers.$Num")), FName("Numbers"));
+    EXPECT_TRUE(PrefabOverride::ListOfItemCount(FName("Numbers[2]")).IsNone());
+
+    FLinkComponent Component = WithNumbers({ 1, 2 });
+    Component.Items.SetNum(1);
+    EXPECT_FALSE(PrefabOverride::NamesMissingItem(Layout, &Component, FName("Numbers[1]")));
+    EXPECT_TRUE(PrefabOverride::NamesMissingItem(Layout, &Component, FName("Numbers[2]")));
+    EXPECT_FALSE(PrefabOverride::NamesMissingItem(Layout, &Component, FName("Items[0].Own")));
+    EXPECT_TRUE(PrefabOverride::NamesMissingItem(Layout, &Component, FName("Items[1].Own")));
+    EXPECT_FALSE(PrefabOverride::NamesMissingItem(Layout, &Component, FName("Numbers.$Num")));
+}
+
+// A placed copy keeps its own value and takes the prefab's, a variant is built the other way around, and both must agree.
+TEST(PrefabListOverrides, ACopyAndAVariantReadTheSameAfterAnyEdit)
+{
+    RegisterPendingTypes();
+    uint32 State = 77;
+    auto Roll = [&State](int32 Range)
+    {
+        State = State * 1664525u + 1013904223u;
+        return (int32)((State >> 16) % (uint32)Range);
+    };
+    auto Edit = [&](FLinkComponent& Component)
+    {
+        for (int32 Count = Roll(4); Count > 0; --Count)
+        {
+            const int32 Numbers = Component.Numbers.Num();
+            const int32 Items = Component.Items.Num();
+            switch (Roll(6))
+            {
+            case 0: Component.Numbers.Add(Roll(100)); break;
+            case 1: if (Numbers > 0) { Component.Numbers.RemoveAt(Roll(Numbers)); } break;
+            case 2: if (Numbers > 0) { Component.Numbers[Roll(Numbers)] = Roll(100); } break;
+            case 3: Component.Items.SetNum(Roll(5)); break;
+            case 4: if (Items > 0) { Component.Items[Roll(Items)].Own = Roll(100); } break;
+            case 5: if (Items > 0) { Component.Items[Roll(Items)].Inherited = Roll(100); } break;
+            }
+        }
+    };
+
+    CStruct* Layout = FLinkComponent::StaticStruct();
+    FLinkComponent Prefab;
+    for (int32 Round = 0; Round < 2000; ++Round)
+    {
+        Edit(Prefab);
+        FLinkComponent Copy = Prefab;
+        Edit(Copy);
+        const THashSet<FName> Overridden = OverridesOf(Copy, Prefab);
+
+        FLinkComponent Rebuilt = Prefab;
+        PrefabOverride::ApplyOverriddenLeaves(Layout, &Rebuilt, &Copy, Overridden);
+        ASSERT_TRUE(OverridesOf(Rebuilt, Copy).IsEmpty()) << "round " << Round << ", the overrides alone rebuild the copy";
+
+        FLinkComponent Edited = Prefab;
+        Edit(Edited);
+        FLinkComponent Variant = Edited;
+        PrefabOverride::ApplyOverriddenLeaves(Layout, &Variant, &Copy, Overridden);
+        Inherit(Copy, Edited, Overridden);
+        ASSERT_TRUE(OverridesOf(Variant, Copy).IsEmpty()) << "round " << Round;
+    }
+}
+
 // The color lives in a packed word, and a diff that saw only the type would drop every recolor.
 TEST(PrefabOverrideDiff, ACustomPrimitiveColorChangeIsAnOverride)
 {

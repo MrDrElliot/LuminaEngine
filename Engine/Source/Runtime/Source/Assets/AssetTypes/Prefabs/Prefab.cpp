@@ -91,6 +91,28 @@ namespace Lumina
             return FString(*Class->GetName().ToString()) + ".";
         }
 
+        CClass* ScriptClassOfPath(const FName& Path)
+        {
+            const FStringView Full(*Path);
+            return FindObject<CClass>(FName(Full.Left(Full.Find("."))));
+        }
+
+        // Whether a recorded path goes through a list item that Component does not have.
+        bool NamesMissingItem(CStruct* Type, const void* Component, const FName& Path)
+        {
+            if (!FStringView(*Path).Contains("[") || Component == nullptr)
+            {
+                return false;
+            }
+            if (Type != SEntityScriptComponent::StaticStruct())
+            {
+                return PrefabOverride::NamesMissingItem(Type, Component, Path);
+            }
+            CClass* Class = ScriptClassOfPath(Path);
+            const CEntityScript* Script = Class != nullptr ? FindScriptOfClass(*static_cast<const SEntityScriptComponent*>(Component), Class) : nullptr;
+            return Script != nullptr && PrefabOverride::NamesMissingItem(Class, Script, FName(FStringView(*Path).Mid(ScriptPathPrefix(Class).Len())));
+        }
+
         // Which scripts an instance carries is an override too, marked per class beside its field paths.
         constexpr const char* ScriptRemovedMarker = "$Removed";
         constexpr const char* ScriptAddedMarker   = "$Added";
@@ -1145,6 +1167,17 @@ namespace Lumina
             {
                 Inst.AppliedTransform = HashLocalTransform(Authored->Transform);
             }
+        }
+
+        // An item the list no longer has is nothing to keep, and its record would pin whatever later takes that place.
+        if (SPrefabOverrideComponent* Ledger = WorldRegistry.TryGet<SPrefabOverrideComponent>(InstanceRoot))
+        {
+            Ledger->PropertyOverrides.RemoveAll([&](const SPrefabPropertyOverride& Record)
+            {
+                const auto NodeIt = InstanceByStableID.Find(Record.EntityStableID);
+                CStruct* Type = FStringView(*Record.PropertyPath).Contains("[") ? FindObject<CStruct>(Record.ComponentType) : nullptr;
+                return NodeIt != nullptr && Type != nullptr && NamesMissingItem(Type, FindReflectedComponentPtr(WorldRegistry, *NodeIt, Type), Record.PropertyPath);
+            });
         }
 
         // Mirror the prefab's parent chain onto the instance; never reparent the placed root.
@@ -2753,12 +2786,6 @@ namespace Lumina
             return Path.EndsWith(Marker);
         }
 
-        CClass* ScriptClassOfPath(const FName& Path)
-        {
-            const FStringView Full(*Path);
-            return FindObject<CClass>(FName(Full.Left(Full.Find("."))));
-        }
-
         // SomeProperty.bInner as Some Property / Inner, and a component without its suffix.
         FString SpacedName(FStringView Path)
         {
@@ -2774,8 +2801,11 @@ namespace Lumina
                 const int32 Dot = Path.Find('.');
                 const FStringView Segment = Dot == Constants::kIndexNone ? Path : Path.Left(Dot);
                 Path = Dot == Constants::kIndexNone ? FStringView() : Path.Mid(Dot + 1);
+                const int32 Item = Segment.Find('[');
+                const FStringView Field = Item == Constants::kIndexNone ? Segment : Segment.Left(Item);
                 Out += Out.IsEmpty() ? "" : " / ";
-                Out += FProperty::MakeDisplayNameFromName(EPropertyTypeFlags::Bool, FName(Segment));
+                Out += Field.StartsWith('$') ? FString("Item Count") : FProperty::MakeDisplayNameFromName(EPropertyTypeFlags::Bool, FName(Field));
+                Out += Item == Constants::kIndexNone ? FString() : " " + FString(Segment.Mid(Item));
             }
             return Out;
         }
@@ -2803,11 +2833,20 @@ namespace Lumina
             switch (Change.Kind)
             {
             case EPrefabInstanceChange::Property:
+            {
+                // The items a longer list gained belong to the change of its length.
+                CStruct* Type = FindObject<CStruct>(Change.ComponentType);
+                const FName List = PrefabOverride::ListOfItemCount(Change.PropertyPath);
+                const FString Items = FString(*List) + "[";
+                const void* Authored = !List.IsNone() ? FindReflectedComponentPtr(Source.Registry, Source.FindEntityByStableID(Change.NodeID), Type) : nullptr;
                 Ledger->PropertyOverrides.RemoveAll([&](const SPrefabPropertyOverride& Record)
                 {
-                    return IsThisComponent(Record) && PrefabOverride::CanonicalPath(Record.ComponentType, Record.PropertyPath) == Change.PropertyPath;
+                    const FName Path = IsThisComponent(Record) ? PrefabOverride::CanonicalPath(Record.ComponentType, Record.PropertyPath) : FName();
+                    return IsThisComponent(Record) && (Path == Change.PropertyPath
+                        || (Authored != nullptr && FStringView(*Path).StartsWith(FStringView(Items)) && NamesMissingItem(Type, Authored, Path)));
                 });
                 break;
+            }
 
             case EPrefabInstanceChange::EntityMoved:
                 Ledger->PropertyOverrides.RemoveAll(IsThisComponent);
@@ -2903,8 +2942,11 @@ namespace Lumina
                     {
                         continue;
                     }
-                    Changes.Emplace(EPrefabInstanceChange::Property, Entity, NodeID, Override.ComponentType,
-                        PrefabOverride::CanonicalPath(Override.ComponentType, Override.PropertyPath));
+                    const FName Path = PrefabOverride::CanonicalPath(Override.ComponentType, Override.PropertyPath);
+                    if (!NamesMissingItem(Type, FindReflectedComponentPtr(Source->Registry, PrefabE, Type), Path))
+                    {
+                        Changes.Emplace(EPrefabInstanceChange::Property, Entity, NodeID, Override.ComponentType, Path);
+                    }
                 }
             }
 
