@@ -4,7 +4,11 @@
 #include "Assets/AssetTypes/Mesh/SkeletalMesh/SkeletalMesh.h"
 #include "Assets/AssetTypes/Mesh/Skeleton/Skeleton.h"
 #include "Assets/AssetTypes/Mesh/StaticMesh/StaticMesh.h"
+#include "Core/Object/Cast.h"
 #include "Core/Object/ObjectCore.h"
+#include "Core/Object/Package/Package.h"
+#include "FileSystem/FileSystem.h"
+#include "FileSystem/MemoryFileSystem.h"
 #include "Renderer/MeshData.h"
 #include "Renderer/SkeletonResource.h"
 #include "World/ECS/Registry.h"
@@ -142,4 +146,38 @@ TEST(MeshGeometryUpload, RestagingReplacesTheUnpublishedResource)
     EXPECT_EQ(Mesh->TryGetMeshResource(), Live);
     EXPECT_TRUE(Mesh->PublishPendingMeshResource());
     EXPECT_EQ(Mesh->TryGetMeshResource(), Staged);
+}
+
+// An import saves as soon as it finishes, which is before the renderer has let the new geometry take over.
+TEST(MeshGeometryUpload, SavingAStagedResourceWritesItsOwnBox)
+{
+    RegisterPendingTypes();
+    VFS::Mount<VFS::FMemoryFileSystem>("/MeshStaged");
+    constexpr const char* Path = "/MeshStaged/Grown.lasset";
+
+    const auto MakeBox = [](float Size)
+    {
+        TUniquePtr<FMeshResource> Resource = MakeUnique<FMeshResource>();
+        Resource->Positions = { FVector3(0.0f), FVector3(Size), FVector3(Size, 0.0f, 0.0f) };
+        return Resource;
+    };
+
+    CPackage* Package = CPackage::CreatePackage(Path);
+    CStaticMesh* Mesh = NewObjectUnowned<CStaticMesh>(Package, FName("Grown"));
+    Mesh->SetMeshResource(MakeBox(1.0f));
+    Mesh->StageMeshResource(MakeBox(4.0f));
+    ASSERT_FLOAT_EQ(Mesh->GetAABB().Max.x, 1.0f);
+    ASSERT_TRUE(CPackage::SavePackage(Package, Path));
+    EXPECT_FLOAT_EQ(Mesh->GetAABB().Max.x, 1.0f) << "what draws until the publish is still the old geometry";
+
+    Mesh->DestroyIfUnreferenced();
+    Package->ExportTable.Reset();
+    Package->ImportTable.Reset();
+    Package->RemoveFromRoot();
+
+    CPackage* Reloaded = CPackage::LoadPackage(Path);
+    ASSERT_NE(Reloaded, nullptr);
+    const CStaticMesh* Loaded = Cast<CStaticMesh>(Reloaded->LoadObjectByName(FName("Grown")));
+    ASSERT_NE(Loaded, nullptr);
+    EXPECT_FLOAT_EQ(Loaded->GetAABB().Max.x, 4.0f);
 }

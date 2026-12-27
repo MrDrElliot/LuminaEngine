@@ -785,16 +785,24 @@ namespace Lumina
 
     void CMesh::Serialize(FArchive& Ar)
     {
-        Super::Serialize(Ar);
+        // A save that lands before the staged resource publishes still writes the newest geometry, and the box that goes with it.
+        FMeshResource* Staged = Ar.IsWriting() ? PendingMeshResources.get() : nullptr;
+        if (Staged != nullptr)
+        {
+            const TGuardValue<SAABB> StagedBounds(BoundingBox, Staged->LocalBounds.IsValid() ? Staged->LocalBounds : ComputeMeshLocalBounds(*Staged));
+            Super::Serialize(Ar);
+        }
+        else
+        {
+            Super::Serialize(Ar);
+        }
 
         LUMINA_MEMORY_SCOPE("Meshes");
         if (!MeshResources)
         {
             MeshResources = MakeUnique<FMeshResource>();
         }
-
-        // A save that lands before the staged resource publishes still writes the newest geometry.
-        Ar << (Ar.IsWriting() && PendingMeshResources ? *PendingMeshResources : *MeshResources);
+        Ar << (Staged != nullptr ? *Staged : *MeshResources);
     }
 
     void CMesh::PostLoad()
