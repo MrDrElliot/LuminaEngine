@@ -351,13 +351,16 @@ namespace Lumina
 
             // Unseeded, since a seed from the index could repeat an id a reordered earlier load handed out.
             ECS::Utils::AssignMissingEntityGuids(Source);
+
+            // Only a package is read back through a load that refreshes its prefabs, so a duplicate for play takes everything.
+            const ECS::Utils::FOmitComponent Omit = Ar.SupportsBulkData() ? CPrefab::FindComponentsRestoredOnLoad(Source) : ECS::Utils::FOmitComponent();
             if (ExternalEntities::IsEnabled(Source))
             {
-                ExternalEntities::Write(Ar, GetPackage(), Source, ExternalEntityChanges);
+                ExternalEntities::Write(Ar, GetPackage(), Source, ExternalEntityChanges, Omit);
             }
             else
             {
-                ECS::Utils::SerializeRegistry(Ar, Source);
+                ECS::Utils::SerializeRegistry(Ar, Source, nullptr, Omit);
             }
         }
     }

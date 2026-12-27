@@ -1,6 +1,7 @@
 #include "RuntimePCH.h"
 #include "ExternalEntities.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
+#include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Serialization/ProxyArchive.h"
@@ -22,6 +23,8 @@ namespace Lumina
         TVector<FName> Guids;
 
         ECS::Utils::FParentLinks Links;
+
+        const ECS::Utils::FOmitComponent* Omit = nullptr;
 
         bool bRead = false;
     };
@@ -141,7 +144,7 @@ namespace Lumina
             return Export;
         }
 
-        bool SavePackage(FStringView WorldPath, const FName& Guid, ECS::FRegistry& Registry, ECS::FEntity Entity)
+        bool SavePackage(FStringView WorldPath, const FName& Guid, ECS::FRegistry& Registry, ECS::FEntity Entity, const ECS::Utils::FOmitComponent& Omit)
         {
             const FFixedString Path = PackagePath(WorldPath, Guid);
             UnloadResident(Path);
@@ -149,6 +152,7 @@ namespace Lumina
 
             FExternalEntityFile File;
             File.Self = Entity;
+            File.Omit = &Omit;
             const TStrongObjectPtr<CExternalEntity> Export = NewExport(Package, Guid, Registry, File);
 
             const bool bSaved = CPackage::SavePackage(Package, Path);
@@ -165,7 +169,7 @@ namespace Lumina
         }
 
         // Writes the file of every entity a save owes one, keeping only the guids whose write failed dirty, and returns every entity's guid.
-        TVector<FName> SaveEntityPackages(FStringView WorldPath, ECS::FRegistry& Registry, FExternalEntityChanges& Changes)
+        TVector<FName> SaveEntityPackages(FStringView WorldPath, ECS::FRegistry& Registry, FExternalEntityChanges& Changes, const ECS::Utils::FOmitComponent& Omit)
         {
             FScopedAssetRegistryBatch RegistryBatch;
             TVector<FName> Guids;
@@ -179,7 +183,7 @@ namespace Lumina
                 }
                 Guids.Add(Guid);
                 const bool bOwed = !Changes.bSavingChanges || Changes.Dirty.Contains(Guid) || !VFS::Exists(PackagePath(WorldPath, Guid));
-                if (bOwed && !SavePackage(WorldPath, Guid, Registry, Entity))
+                if (bOwed && !SavePackage(WorldPath, Guid, Registry, Entity, Omit))
                 {
                     Failed.Add(Guid);
                 }
@@ -363,7 +367,7 @@ namespace Lumina
         }
 
         FEntityFileArchive EntityAr(Ar, *Registry, *File);
-        const bool bEntityRead = ECS::Utils::SerializeEntity(EntityAr, *Registry, File->Self, &File->Links);
+        const bool bEntityRead = ECS::Utils::SerializeEntity(EntityAr, *Registry, File->Self, &File->Links, File->Omit != nullptr ? *File->Omit : ECS::Utils::FOmitComponent());
         Ar << File->Guids;
         File->bRead = bEntityRead && !Ar.HasError();
     }
@@ -389,7 +393,7 @@ namespace Lumina
             return Settings != nullptr && Settings->bExternalEntities;
         }
 
-        void Write(FArchive& Ar, CPackage* WorldPackage, ECS::FRegistry& Registry, FExternalEntityChanges& Changes)
+        void Write(FArchive& Ar, CPackage* WorldPackage, ECS::FRegistry& Registry, FExternalEntityChanges& Changes, const ECS::Utils::FOmitComponent& Omit)
         {
             // Only a package save has somewhere beside the world to put files, so a duplicate or a cook keeps every entity inline.
             bool bSplit = Ar.SupportsBulkData() && !Ar.IsCooking();
@@ -401,7 +405,7 @@ namespace Lumina
                 WorldLevel = CollectWorldLevel(Registry);
                 WorldLevelGuids = EncodeWorldLevelReferences(Registry, WorldLevel, Decode);
             }
-            ECS::Utils::SerializeRegistry(Ar, Registry, bSplit ? &IsWorldLevel : nullptr);
+            ECS::Utils::SerializeRegistry(Ar, Registry, bSplit ? &IsWorldLevel : nullptr, Omit);
             for (ECS::FEntity Entity : WorldLevel)
             {
                 ECS::Utils::RemapEntityReferences(Registry, Entity, Decode, /*bClearUnmapped*/ false);
@@ -413,7 +417,7 @@ namespace Lumina
             }
 
             const FFixedString WorldPath = WorldPackage->GetPackagePath();
-            TVector<FName> Manifest = SaveEntityPackages(WorldPath, Registry, Changes);
+            TVector<FName> Manifest = SaveEntityPackages(WorldPath, Registry, Changes, Omit);
 
             // An unreadable file stays listed and untouched for the next load to retry, while one that is gone drops out.
             Registry.View<FUnreadExternalEntities>().ForEach([&](ECS::FEntity, const FUnreadExternalEntities& Unread)
@@ -546,7 +550,7 @@ namespace Lumina
             }
             else
             {
-                SaveEntityPackages(WorldPath, Registry, Changes);
+                SaveEntityPackages(WorldPath, Registry, Changes, CPrefab::FindComponentsRestoredOnLoad(Registry));
             }
             Changes.bSavingChanges = false;
 

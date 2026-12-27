@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Containers/Function.h"
 #include "Core/Object/Object.h"
 #include "World/ECS/Registry.h"
 #include "ExternalEntities.generated.h"
@@ -44,7 +45,8 @@ namespace Lumina
         NODISCARD RUNTIME_API FFixedString OwningWorldPath(FStringView Path);
 
         // Writes Registry, and when Ar is a package save keeps only world-level entities inline and gives each other entity its own package beside the world's.
-        RUNTIME_API void Write(FArchive& Ar, CPackage* WorldPackage, ECS::FRegistry& Registry, FExternalEntityChanges& Changes);
+        RUNTIME_API void Write(FArchive& Ar, CPackage* WorldPackage, ECS::FRegistry& Registry, FExternalEntityChanges& Changes,
+            const TFunction<bool(ECS::FEntity, uint32)>& Omit = {});
 
         // Whether the world whose entities Registry holds keeps them in their own packages.
         NODISCARD RUNTIME_API bool IsEnabled(ECS::FRegistry& Registry);

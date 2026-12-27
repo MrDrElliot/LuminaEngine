@@ -1682,6 +1682,90 @@ namespace Lumina
         }
     }
 
+    TFunction<bool(ECS::FEntity, uint32)> CPrefab::FindComponentsRestoredOnLoad(ECS::FRegistry& Registry)
+    {
+        struct FPlacedNode
+        {
+            const ECS::FRegistry* Prefab = nullptr;
+            ECS::FEntity          PrefabEntity;
+            bool                  bIsRoot = false;
+
+            // What this copy changed or added on the node, which only the level knows.
+            TVector<FName>        Own;
+        };
+
+        THashMap<const CPrefab*, THashMap<FName, ECS::FEntity>> NodesOf;
+        THashMap<ECS::FEntity, FPlacedNode> Placed;
+        ForEachNestedCopy(Registry, [&](ECS::FEntity Root, const SPrefabInstanceComponent& RootInstance)
+        {
+            // A refresh leaves the copies of a prefab that failed to resolve as they are, so those keep everything.
+            const CPrefab* Source = RootInstance.SourcePrefab.Get();
+            if (Source == nullptr || Source->bVariantResolveFailed || Source->Registry.NumEntities() == 0)
+            {
+                return;
+            }
+
+            THashMap<FName, ECS::FEntity>& Nodes = NodesOf[Source];
+            if (Nodes.IsEmpty())
+            {
+                Source->Registry.FindView<ECS::Read<SPrefabComponent>>().ForEach([&](ECS::FEntity Node, const SPrefabComponent& Identity)
+                {
+                    Nodes[Identity.StableID] = Node;
+                });
+            }
+
+            const SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(Root);
+            auto Add = [&](ECS::FEntity Entity)
+            {
+                const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+                const ECS::FEntity* Node = Instance != nullptr && Instance->SourcePrefab.Get() == Source ? Nodes.Find(Instance->StableID) : nullptr;
+                if (Node == nullptr)
+                {
+                    return;
+                }
+                FPlacedNode& Copy = Placed[Entity];
+                Copy.Prefab = &Source->Registry;
+                Copy.PrefabEntity = *Node;
+                Copy.bIsRoot = Entity == Root;
+                auto Keep = [&](const auto& Records)
+                {
+                    for (const auto& Record : Records)
+                    {
+                        if (Record.EntityStableID == Instance->StableID)
+                        {
+                            Copy.Own.Add(Record.ComponentType);
+                        }
+                    }
+                };
+                if (Ledger != nullptr)
+                {
+                    Keep(Ledger->PropertyOverrides);
+                    Keep(Ledger->AddedComponents);
+                }
+            };
+            Add(Root);
+            ForEachOwnInstanceNode(Registry, Root, Add);
+        });
+        if (Placed.IsEmpty())
+        {
+            return {};
+        }
+
+        return [Placed = Move(Placed)](ECS::FEntity Entity, uint32 TypeID)
+        {
+            const FPlacedNode* Node = Placed.Find(Entity);
+            if (Node == nullptr || ECS::Utils::IsEntityLocalComponent(TypeID) || IsRuntimeOnlyComponent(TypeID)
+                || TypeID == ECS::GetComponentTypeID<STransformComponent>() || TypeID == ECS::GetComponentTypeID<STagComponent>()
+                || (Node->bIsRoot && TypeID == ECS::GetComponentTypeID<SNameComponent>()))
+            {
+                return false;
+            }
+            const ECS::FSparseSet* Authored = Node->Prefab->FindStorage(TypeID);
+            const CStruct* Type = Authored != nullptr && Authored->Contains(Node->PrefabEntity) ? StructOfStorage(*Authored) : nullptr;
+            return Type != nullptr && !Algo::Contains(Node->Own, Type->GetName());
+        };
+    }
+
     TVector<CPrefab*> CPrefab::GatherSources() const
     {
         TVector<CPrefab*> Sources;

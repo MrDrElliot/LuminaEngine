@@ -281,7 +281,7 @@ namespace Lumina::ECS::Utils
     };
 
     // A null cache builds one for this entity alone, which is pointless for a bulk save.
-    static bool SerializeEntityWrite(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, const FComponentTypeCache* Cache);
+    static bool SerializeEntityWrite(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, const FComponentTypeCache* Cache, const FOmitComponent& Omit);
 
     LUM_DISABLE_DEPRECATION_WARNINGS
     // Goes with REGISTRY_PARENT_LINKS's predecessor format, so it is deleted together with FRelationshipComponent.
@@ -358,11 +358,11 @@ namespace Lumina::ECS::Utils
         Links.Reset();
     }
 
-    bool SerializeEntity(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, FParentLinks* Links)
+    bool SerializeEntity(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, FParentLinks* Links, const FOmitComponent& Omit)
     {
         if (Ar.IsWriting())
         {
-            return SerializeEntityWrite(Ar, Registry, Entity, nullptr);
+            return SerializeEntityWrite(Ar, Registry, Entity, nullptr, Omit);
         }
         else if (Ar.IsReading())
         {
@@ -481,7 +481,7 @@ namespace Lumina::ECS::Utils
         return !Ar.HasError();
     }
 
-    static bool SerializeEntityWrite(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, const FComponentTypeCache* Cache)
+    static bool SerializeEntityWrite(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, const FComponentTypeCache* Cache, const FOmitComponent& Omit)
     {
         Ar.SerializeEntityId(Entity.Value);
 
@@ -508,7 +508,7 @@ namespace Lumina::ECS::Utils
 
         for (const FComponentTypeCache::FEntry& Entry : Cache->Entries)
         {
-            if (!Entry.Set->Contains(Entity))
+            if (!Entry.Set->Contains(Entity) || (Omit && Omit(Entity, Entry.Set->GetTypeInfo().TypeID)))
             {
                 continue;
             }
@@ -547,7 +547,7 @@ namespace Lumina::ECS::Utils
         return !Ar.HasError();
     }
 
-    bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry, bool (*ShouldWrite)(const ECS::FRegistry&, ECS::FEntity))
+    bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry, bool (*ShouldWrite)(const ECS::FRegistry&, ECS::FEntity), const FOmitComponent& Omit)
     {
         LUMINA_PROFILE_SCOPE();
         if (Ar.IsWriting())
@@ -576,7 +576,7 @@ namespace Lumina::ECS::Utils
                 int64 EntitySaveSize = 0;
                 Ar << EntitySaveSize;
 
-                bool bSuccess = SerializeEntityWrite(Ar, Registry, Entity, &TypeCache);
+                bool bSuccess = SerializeEntityWrite(Ar, Registry, Entity, &TypeCache, Omit);
                 if (!bSuccess)
                 {
                     // Rewind to before this entity's data and continue with next entity

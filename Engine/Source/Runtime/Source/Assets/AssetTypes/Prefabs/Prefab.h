@@ -77,6 +77,9 @@ namespace Lumina
         // Run on the pending registry before it goes live, so a deleted prefab's placed copies never spawn.
         static void CullOrphanedInstances(ECS::FRegistry& Registry);
 
+        // Names each component of Registry's placed copies, by type id, that loading them takes from the prefab again. Holds only until Registry or a prefab changes.
+        NODISCARD static TFunction<bool(ECS::FEntity, uint32)> FindComponentsRestoredOnLoad(ECS::FRegistry& Registry);
+
         // Call after this prefab's data changes, so every open level shows the edit at once.
         void RefreshInstancesInLoadedWorlds();
 

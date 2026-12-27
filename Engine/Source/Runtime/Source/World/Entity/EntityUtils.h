@@ -38,10 +38,14 @@ namespace Lumina::ECS::Utils
 		RUNTIME_API void Apply(ECS::FRegistry& Registry);
 	};
 
+	// Whether a write leaves out one entity's component, by type id.
+	using FOmitComponent = TFunction<bool(ECS::FEntity, uint32)>;
+
 	// Without Links, a loaded parent link is attached at once, so its parent has to exist already.
-	RUNTIME_API bool SerializeEntity(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, FParentLinks* Links = nullptr);
+	RUNTIME_API bool SerializeEntity(FArchive& Ar, ECS::FRegistry& Registry, ECS::FEntity& Entity, FParentLinks* Links = nullptr, const FOmitComponent& Omit = {});
 	// A write skips every entity ShouldWrite refuses.
-	RUNTIME_API bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry, bool (*ShouldWrite)(const ECS::FRegistry&, ECS::FEntity) = nullptr);
+	RUNTIME_API bool SerializeRegistry(FArchive& Ar, ECS::FRegistry& Registry, bool (*ShouldWrite)(const ECS::FRegistry&, ECS::FEntity) = nullptr,
+		const FOmitComponent& Omit = {});
 
 	RUNTIME_API void DestroyEntityHierarchy(ECS::FRegistry& Registry, ECS::FEntity Entity);
 
