@@ -7,8 +7,10 @@
 #include "PrefabComponents.h"
 #include "PrefabOverride.h"
 
+#include "Core/Math/Hash/Hash.h"
 #include "Core/Object/Class.h"
 #include "Core/Object/ObjectIterator.h"
+#include "Core/Reflection/Type/LuminaTypes.h"
 #include "Core/Object/Package/Package.h"
 #include "Scripting/EntityScript.h"
 #include "World/Entity/Components/DirtyComponent.h"
@@ -266,21 +268,47 @@ namespace Lumina
             return nullptr;
         }
 
+        // The level instance that streamed Entity in, or null for one the world holds itself.
+        ECS::FEntity StreamedLevelOf(ECS::FRegistry& Registry, ECS::FEntity Entity)
+        {
+            const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Entity);
+            return Streamed != nullptr ? Streamed->Instance : ECS::NullEntity;
+        }
+
+        // Never zero, which a copy placed before transforms were hashed carries.
+        uint32 HashLocalTransform(const FTransform& Transform)
+        {
+            const FVector3 L = Transform.GetLocation();
+            const FQuat    R = Transform.GetRotation();
+            const FVector3 S = Transform.GetScale();
+            const float Values[] = { L.x, L.y, L.z, R.x, R.y, R.z, R.w, S.x, S.y, S.z };
+            return Math::Max(static_cast<uint32>(Hash::XXHash::GetHash64(Values, sizeof(Values))), 1u);
+        }
+
+        // Links one placed entity to its prefab node, a child remembering where the prefab had put it.
+        void TagInstanceNode(ECS::FRegistry& Target, ECS::FEntity Entity, CPrefab& Source, const FName& NodeID, bool bIsRoot, const STransformComponent* Authored)
+        {
+            SPrefabInstanceComponent& Instance = Target.GetOrEmplace<SPrefabInstanceComponent>(Entity);
+            Instance.SourcePrefab = &Source;
+            Instance.StableID = NodeID;
+            Instance.bIsRoot = bIsRoot;
+            Instance.AppliedRevision = Source.GetRevision();
+            Instance.AppliedTransform = !bIsRoot && Authored != nullptr ? HashLocalTransform(Authored->Transform) : 0;
+        }
+
         // A nested instance root begins a placement of its own, so neither it nor anything below it is this instance's node.
         template<typename TFunc>
         void ForEachOwnInstanceNode(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot, TFunc&& Func)
         {
             const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
-            const SStreamedEntityComponent* RootStreamed = Registry.TryGet<SStreamedEntityComponent>(InstanceRoot);
-            const ECS::FEntity RootLevel = RootStreamed != nullptr ? RootStreamed->Instance : ECS::NullEntity;
+            const ECS::FEntity RootLevel = StreamedLevelOf(Registry, InstanceRoot);
             TVector<ECS::FEntity> Pending;
             auto PushChildren = [&](ECS::FEntity Parent)
             {
                 for (ECS::FEntity Child = Hierarchy.GetLastChild(Parent); !Child.IsNull(); Child = Hierarchy.GetPrevSibling(Child))
                 {
                     // A level instance node's streamed contents are that level's, never nodes of this placement.
-                    const SStreamedEntityComponent* Streamed = Registry.TryGet<SStreamedEntityComponent>(Child);
-                    if (Streamed != nullptr && Streamed->Instance != RootLevel)
+                    if (const ECS::FEntity Level = StreamedLevelOf(Registry, Child); Level != ECS::NullEntity && Level != RootLevel)
                     {
                         continue;
                     }
@@ -516,12 +544,7 @@ namespace Lumina
                 }
 
                 WorldRegistry.Remove<SPrefabComponent>(DestE);
-
-                SPrefabInstanceComponent& Instance = WorldRegistry.EmplaceOrReplace<SPrefabInstanceComponent>(DestE);
-                Instance.SourcePrefab = this;
-                Instance.StableID = StableID;
-                Instance.bIsRoot = (DestE == WorldRoot);
-                Instance.AppliedRevision = Revision;
+                TagInstanceNode(WorldRegistry, DestE, *this, StableID, DestE == WorldRoot, Registry.TryGet<ECS::Read<STransformComponent>>(SrcE));
                 TargetWorld->AssignNewEntityGuid(DestE);
             }
 
@@ -565,11 +588,6 @@ namespace Lumina
     void CPrefab::CapturePreCommitState()
     {
         ClearPreCommitState();
-        Registry.View<SPrefabComponent, ECS::Read<STransformComponent>>().ForEach(
-            [&](ECS::FEntity, const SPrefabComponent& Node, const STransformComponent& Transform)
-        {
-            PreCommitTransforms[Node.StableID] = Transform.Transform;
-        });
         Registry.View<SPrefabComponent, SEntityScriptComponent>().ForEach(
             [&](ECS::FEntity, const SPrefabComponent& Node, const SEntityScriptComponent& Scripts)
         {
@@ -586,7 +604,6 @@ namespace Lumina
 
     void CPrefab::ClearPreCommitState()
     {
-        PreCommitTransforms.Reset();
         PreCommitScripts.Reset();
     }
 
@@ -668,8 +685,8 @@ namespace Lumina
             {
                 continue;
             }
-            auto Previous = PreCommitTransforms.Find(StableID);
-            const bool bUntouched = Previous != nullptr && Placed->Transform == (*Previous);
+            const uint32 Applied = WorldRegistry.Get<SPrefabInstanceComponent>(WorldE).AppliedTransform;
+            const bool bUntouched = Applied != 0 && Applied == HashLocalTransform(Placed->Transform);
             if (bUntouched || Placed->Transform == Authored->Transform)
             {
                 Followers.Add(WorldE);
@@ -912,15 +929,13 @@ namespace Lumina
                     {
                         Ops->EmplaceCopy(WorldRegistry, WorldE, SrcCompPtr);
                     }
-                    else if (WorldE != InstanceRoot)
+                    else if (Followers.Contains(WorldE))
                     {
-                        // Gizmo moves record no override, so only a child still at the old prefab value follows the edit.
-                        auto Previous = PreCommitTransforms.Find(NodeID);
+                        // Gizmo moves record no override, so only a child still where the prefab last put it follows the edit.
                         const FTransform& Authored = static_cast<const STransformComponent*>(SrcCompPtr)->Transform;
-                        STransformComponent& Placed = WorldRegistry.Get<STransformComponent>(WorldE);
-                        if (Previous != nullptr && (*Previous) != Authored && Placed.Transform == (*Previous))
+                        if (WorldRegistry.Get<ECS::Read<STransformComponent>>(WorldE).Transform != Authored)
                         {
-                            Placed.SetTransform(Authored);
+                            WorldRegistry.Get<STransformComponent>(WorldE).SetTransform(Authored);
                         }
                     }
                     continue;
@@ -1035,11 +1050,16 @@ namespace Lumina
         for (auto& [StableID, WorldE] : InstanceByStableID)
         {
             if (!WorldRegistry.IsValid(WorldE)) continue;
-            const bool bIsRoot = (WorldE == InstanceRoot);
             SPrefabInstanceComponent& Inst = WorldRegistry.GetOrEmplace<SPrefabInstanceComponent>(WorldE);
             Inst.SourcePrefab = this;
             Inst.StableID = StableID;
-            Inst.bIsRoot = bIsRoot;
+            Inst.bIsRoot = (WorldE == InstanceRoot);
+
+            const STransformComponent* Authored = Registry.TryGet<ECS::Read<STransformComponent>>(PrefabByStableID[StableID]);
+            if (Authored != nullptr && (Spawned.Contains(WorldE) || Followers.Contains(WorldE)))
+            {
+                Inst.AppliedTransform = HashLocalTransform(Authored->Transform);
+            }
         }
 
         // Mirror the prefab's parent chain onto the instance; never reparent the placed root.
@@ -1344,33 +1364,50 @@ namespace Lumina
 
         // Placed instances key their root by this, so an untagged source must not mint a new one for it.
         FName PreviousRootID;
+        FName PreviousRootName;
         Registry.View<SPrefabComponent>().ForEach([&](ECS::FEntity PrefabE, const SPrefabComponent& PrefabComp)
         {
             if (Registry.GetHierarchy().GetParent(PrefabE) == ECS::NullEntity && PreviousRootID.IsNone())
             {
                 PreviousRootID = PrefabComp.StableID;
+                const SNameComponent* Name = Registry.TryGet<SNameComponent>(PrefabE);
+                PreviousRootName = Name != nullptr ? Name->Name : FName();
             }
         });
 
         // CopyEntities remaps hierarchy and handle fields, and skips nested instance tracking.
         MarkRegistryChanged();
+        ++OutsideChangeCount;
         Registry = ECS::FRegistry{};
         THashMap<ECS::FEntity, ECS::FEntity> Map;
         ECS::Utils::CopyEntities(WorldRegistry, Registry, Map, &EntitiesToCapture, &ShouldSkipInstanceComponent);
 
-        // Only this prefab's own placed nodes keep their ids, since a nested placement's ids repeat once per copy.
+        const ECS::FEntity CapturedRoot = Map[RootEntity];
+
+        // Only this prefab's own placed nodes keep their ids, or a new variant's parent's, since a nested placement's ids repeat once per copy.
         THashMap<ECS::FEntity, FName> PlacedIDs;
-        if (const SPrefabInstanceComponent* RootInst = WorldRegistry.TryGet<SPrefabInstanceComponent>(RootEntity);
-            RootInst != nullptr && RootInst->bIsRoot && RootInst->SourcePrefab.Get() == this)
+        const SPrefabInstanceComponent* RootInst = WorldRegistry.TryGet<SPrefabInstanceComponent>(RootEntity);
+        const CPrefab* PlacedFrom = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
+        if (PlacedFrom != nullptr && (PlacedFrom == this || PlacedFrom == ParentPrefab.Get()))
         {
             PlacedIDs.TryAdd(RootEntity, RootInst->StableID);
             ForEachOwnInstanceNode(WorldRegistry, RootEntity, [&](ECS::FEntity E)
             {
-                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(E); Inst != nullptr && Inst->SourcePrefab.Get() == this)
+                if (const SPrefabInstanceComponent* Inst = WorldRegistry.TryGet<SPrefabInstanceComponent>(E); Inst != nullptr && Inst->SourcePrefab.Get() == PlacedFrom)
                 {
                     PlacedIDs.TryAdd(E, Inst->StableID);
                 }
             });
+        }
+
+        // A placed copy is named and put where its level wants it, neither of which is the prefab's.
+        if (PlacedFrom == this && !PreviousRootName.IsNone())
+        {
+            Registry.GetOrEmplace<SNameComponent>(CapturedRoot).Name = PreviousRootName;
+        }
+        if (STransformComponent* RootTransform = Registry.TryGet<STransformComponent>(CapturedRoot))
+        {
+            RootTransform->SetTransform(FTransform());
         }
 
         // Reuses an existing instance tag when present, so RefreshInstance can match placed counterparts.
@@ -1402,10 +1439,7 @@ namespace Lumina
             // An untagged source node would read as missing to the next refresh, which spawns a duplicate beside it.
             if (bAdoptSourceAsInstance)
             {
-                SPrefabInstanceComponent& Instance = WorldRegistry.GetOrEmplace<SPrefabInstanceComponent>(SrcE);
-                Instance.SourcePrefab = this;
-                Instance.StableID     = StableID;
-                Instance.bIsRoot      = (SrcE == RootEntity);
+                TagInstanceNode(WorldRegistry, SrcE, *this, StableID, SrcE == RootEntity, WorldRegistry.TryGet<ECS::Read<STransformComponent>>(SrcE));
 
                 // The source now is the prefab, so leaves it had overridden are no longer divergent, nested placements included.
                 WorldRegistry.Remove<SPrefabOverrideComponent>(SrcE);
@@ -1601,7 +1635,7 @@ namespace Lumina
         bVariantResolveFailed = false;
 
         MarkRegistryChanged();
-        ++VariantResolveCount;
+        ++OutsideChangeCount;
 
         Registry = ECS::FRegistry{};
         THashMap<ECS::FEntity, ECS::FEntity> Map;
@@ -2051,8 +2085,10 @@ namespace Lumina
         });
     }
 
-    void CPrefab::PropagateToVariants()
+    void CPrefab::PropagateEdit()
     {
+        RefreshInstancesInLoadedWorlds();
+
         // Each level is gathered before it resolves, since resolving loads nothing but the list must be stable.
         TVector<CPrefab*> Frontier = FindDirectVariants();
         THashSet<CPrefab*> Seen;
@@ -2067,7 +2103,6 @@ namespace Lumina
                     continue;
                 }
 
-                // The refresh moves an instance child only while it still sits at the old value, so the old values are kept.
                 Variant->CapturePreCommitState();
                 Variant->ResolveVariant();
                 Variant->RefreshInstancesInLoadedWorlds();
@@ -2079,6 +2114,30 @@ namespace Lumina
                 }
             }
             Frontier = Move(Next);
+        }
+
+        ClearPreCommitState();
+    }
+
+    void CPrefab::SerializeSnapshot(FArchive& Ar)
+    {
+        if (Ar.IsReading())
+        {
+            CapturePreCommitState();
+            Registry.Clear();
+            VariantDelta.Clear();
+        }
+
+        Serialize(Ar);
+
+        if (Ar.IsReading())
+        {
+            ++OutsideChangeCount;
+            if (IsVariant())
+            {
+                ResolveVariant();
+            }
+            PropagateEdit();
         }
     }
 
@@ -2449,5 +2508,443 @@ namespace Lumina
                 Removed.Add(NodeID);
             }
         });
+    }
+
+    namespace
+    {
+        bool IsScriptMarker(FStringView Path, FStringView Marker)
+        {
+            return Path.EndsWith(Marker);
+        }
+
+        CClass* ScriptClassOfPath(const FName& Path)
+        {
+            const FStringView Full(*Path);
+            return FindObject<CClass>(FName(Full.Left(Full.Find("."))));
+        }
+
+        // SomeProperty.bInner as Some Property / Inner, and a component without its suffix.
+        FString SpacedName(FStringView Path)
+        {
+            constexpr FStringView Suffix("Component");
+            if (Path.Len() > Suffix.Len() && Path.EndsWith(Suffix))
+            {
+                Path = Path.Left(Path.Len() - Suffix.Len());
+            }
+
+            FString Out;
+            while (!Path.IsEmpty())
+            {
+                const int32 Dot = Path.Find('.');
+                const FStringView Segment = Dot == Constants::kIndexNone ? Path : Path.Left(Dot);
+                Path = Dot == Constants::kIndexNone ? FStringView() : Path.Mid(Dot + 1);
+                Out += Out.IsEmpty() ? "" : " / ";
+                Out += FProperty::MakeDisplayNameFromName(EPropertyTypeFlags::Bool, FName(Segment));
+            }
+            return Out;
+        }
+
+        // A placed root's name and placement are the level's, so no difference in them is the prefab's business.
+        bool IsPerInstanceOnRoot(const CStruct* Type)
+        {
+            return Type == SNameComponent::StaticStruct() || Type == STransformComponent::StaticStruct();
+        }
+
+        // Drops the record of a change, once it is either undone or part of the prefab.
+        void ForgetInstanceChange(ECS::FRegistry& Registry, ECS::FEntity Root, CPrefab& Source, const FPrefabInstanceChange& Change)
+        {
+            SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(Root);
+            if (Ledger == nullptr)
+            {
+                return;
+            }
+
+            auto IsThisComponent = [&](const auto& Record)
+            {
+                return Record.EntityStableID == Change.NodeID && Record.ComponentType == Change.ComponentType;
+            };
+
+            switch (Change.Kind)
+            {
+            case EPrefabInstanceChange::Property:
+                Ledger->PropertyOverrides.RemoveAll([&](const SPrefabPropertyOverride& Record)
+                {
+                    return IsThisComponent(Record) && PrefabOverride::CanonicalPath(Record.ComponentType, Record.PropertyPath) == Change.PropertyPath;
+                });
+                break;
+
+            case EPrefabInstanceChange::EntityMoved:
+                Ledger->PropertyOverrides.RemoveAll(IsThisComponent);
+                break;
+
+            case EPrefabInstanceChange::ComponentAdded:
+                Ledger->AddedComponents.RemoveAll(IsThisComponent);
+                break;
+
+            case EPrefabInstanceChange::ComponentRemoved:
+                Ledger->RemovedComponents.RemoveAll(IsThisComponent);
+                break;
+
+            case EPrefabInstanceChange::EntityRemoved:
+                Ledger->RemovedEntities.RemoveAll([&](const FName& NodeID)
+                {
+                    const ECS::FEntity Node = Source.FindEntityByStableID(NodeID);
+                    const ECS::FEntity Removed = Source.FindEntityByStableID(Change.NodeID);
+                    return NodeID == Change.NodeID || (Node != ECS::NullEntity && Source.Registry.GetHierarchy().IsDescendantOf(Node, Removed));
+                });
+                break;
+
+            case EPrefabInstanceChange::EntityAdded:
+                break;
+            }
+        }
+    }
+
+    TVector<FPrefabInstanceChange> CPrefab::CollectInstanceChanges(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot)
+    {
+        TVector<FPrefabInstanceChange> Changes;
+        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        CPrefab* Source = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
+        if (Source == nullptr)
+        {
+            return Changes;
+        }
+
+        const ECS::FEntity RootLevel = StreamedLevelOf(Registry, InstanceRoot);
+        const SPrefabOverrideComponent* Ledger = Registry.TryGet<SPrefabOverrideComponent>(InstanceRoot);
+        auto IsOwnNode = [&](ECS::FEntity Entity)
+        {
+            const SPrefabInstanceComponent* Inst = Registry.TryGet<SPrefabInstanceComponent>(Entity);
+            return Inst != nullptr && Inst->SourcePrefab.Get() == Source && (Entity == InstanceRoot || !Inst->bIsRoot);
+        };
+
+        auto CollectNode = [&](ECS::FEntity Entity)
+        {
+            if (!IsOwnNode(Entity))
+            {
+                return;
+            }
+
+            const FName NodeID = Registry.Get<SPrefabInstanceComponent>(Entity).StableID;
+            const ECS::FEntity PrefabE = Source->FindEntityByStableID(NodeID);
+            if (PrefabE == ECS::NullEntity)
+            {
+                return;
+            }
+
+            auto IsRootOnly = [&](const CStruct* Type) { return Entity == InstanceRoot && IsPerInstanceOnRoot(Type); };
+
+            const STransformComponent* Placed = Registry.TryGet<ECS::Read<STransformComponent>>(Entity);
+            const STransformComponent* Authored = Source->Registry.TryGet<ECS::Read<STransformComponent>>(PrefabE);
+            if (Entity != InstanceRoot && Placed != nullptr && Authored != nullptr && Placed->Transform != Authored->Transform)
+            {
+                Changes.Emplace(EPrefabInstanceChange::EntityMoved, Entity, NodeID, STransformComponent::StaticStruct()->GetName());
+            }
+
+            if (Ledger != nullptr)
+            {
+                for (const SPrefabComponentRef& Added : Ledger->AddedComponents)
+                {
+                    CStruct* Type = Added.EntityStableID == NodeID ? FindObject<CStruct>(Added.ComponentType) : nullptr;
+                    if (Type != nullptr && FindReflectedComponentPtr(Registry, Entity, Type) != nullptr)
+                    {
+                        Changes.Emplace(EPrefabInstanceChange::ComponentAdded, Entity, NodeID, Added.ComponentType);
+                    }
+                }
+                for (const SPrefabComponentRef& Removed : Ledger->RemovedComponents)
+                {
+                    CStruct* Type = Removed.EntityStableID == NodeID ? FindObject<CStruct>(Removed.ComponentType) : nullptr;
+                    if (Type != nullptr && FindReflectedComponentPtr(Source->Registry, PrefabE, Type) != nullptr)
+                    {
+                        Changes.Emplace(EPrefabInstanceChange::ComponentRemoved, Entity, NodeID, Removed.ComponentType);
+                    }
+                }
+                for (const SPrefabPropertyOverride& Override : Ledger->PropertyOverrides)
+                {
+                    CStruct* Type = Override.EntityStableID == NodeID ? FindObject<CStruct>(Override.ComponentType) : nullptr;
+                    if (Type == nullptr || Type == STransformComponent::StaticStruct() || IsRootOnly(Type)
+                        || FindReflectedComponentPtr(Registry, Entity, Type) == nullptr || FindReflectedComponentPtr(Source->Registry, PrefabE, Type) == nullptr)
+                    {
+                        continue;
+                    }
+                    Changes.Emplace(EPrefabInstanceChange::Property, Entity, NodeID, Override.ComponentType,
+                        PrefabOverride::CanonicalPath(Override.ComponentType, Override.PropertyPath));
+                }
+            }
+
+            Registry.GetHierarchy().ForEachChild(Entity, [&](ECS::FEntity Child)
+            {
+                const SPrefabInstanceComponent* ChildInst = Registry.TryGet<SPrefabInstanceComponent>(Child);
+                const bool bLinkedElsewhere = ChildInst != nullptr && ChildInst->bIsRoot;
+                if (!IsOwnNode(Child) && !bLinkedElsewhere && !ECS::Utils::IsMarkedTransient(Registry, Child) && StreamedLevelOf(Registry, Child) == RootLevel)
+                {
+                    Changes.Emplace(EPrefabInstanceChange::EntityAdded, Child);
+                }
+            });
+        };
+
+        CollectNode(InstanceRoot);
+        ForEachOwnInstanceNode(Registry, InstanceRoot, CollectNode);
+
+        // Only the topmost of a removed subtree, since the rest went down with it.
+        for (const FName& NodeID : Ledger != nullptr ? Ledger->RemovedEntities : TVector<FName>())
+        {
+            const ECS::FEntity PrefabE = Source->FindEntityByStableID(NodeID);
+            const ECS::FEntity PrefabParent = PrefabE != ECS::NullEntity ? Source->Registry.GetHierarchy().GetParent(PrefabE) : ECS::NullEntity;
+            if (PrefabE != ECS::NullEntity && !Algo::Contains(Ledger->RemovedEntities, StableIDOf(Source->Registry, PrefabParent)))
+            {
+                Changes.Emplace(EPrefabInstanceChange::EntityRemoved, ECS::NullEntity, NodeID);
+            }
+        }
+        return Changes;
+    }
+
+    FString CPrefab::DescribeInstanceChange(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot, const FPrefabInstanceChange& Change)
+    {
+        CPrefab* Source = Registry.Get<SPrefabInstanceComponent>(InstanceRoot).SourcePrefab.Get();
+        const bool bInPrefab = Change.Kind == EPrefabInstanceChange::EntityRemoved && Source != nullptr;
+        ECS::FRegistry& Owner = bInPrefab ? Source->Registry : Registry;
+        const ECS::FEntity Entity = bInPrefab ? Source->FindEntityByStableID(Change.NodeID) : Change.Entity;
+        const SNameComponent* Named = Owner.IsValid(Entity) ? Owner.TryGet<SNameComponent>(Entity) : nullptr;
+        const FString Name = Named != nullptr ? FString(*Named->Name) : FString("Entity");
+
+        const FStringView Path(*Change.PropertyPath);
+        const CStruct* Component = FindObject<CStruct>(Change.ComponentType);
+        const CClass* Script = Component == SEntityScriptComponent::StaticStruct() ? ScriptClassOfPath(Change.PropertyPath) : nullptr;
+        const CStruct* Shown = Script != nullptr ? Script : Component;
+        const FString Type = SpacedName(Shown != nullptr ? FStringView(*Shown->MakeDisplayName()) : FStringView(*Change.ComponentType));
+
+        switch (Change.Kind)
+        {
+        case EPrefabInstanceChange::EntityMoved:      return Format("{} moved", Name);
+        case EPrefabInstanceChange::EntityAdded:      return Format("{} added", Name);
+        case EPrefabInstanceChange::EntityRemoved:    return Format("{} removed", Name);
+        case EPrefabInstanceChange::ComponentAdded:   return Format("{}: {} added", Name, Type);
+        case EPrefabInstanceChange::ComponentRemoved: return Format("{}: {} removed", Name, Type);
+        case EPrefabInstanceChange::Property:         break;
+        }
+
+        if (Script != nullptr && IsScriptMarker(Path, ScriptAddedMarker))   return Format("{}: {} added", Name, Type);
+        if (Script != nullptr && IsScriptMarker(Path, ScriptRemovedMarker)) return Format("{}: {} removed", Name, Type);
+        if (Change.PropertyPath == PrefabOverride::WholeValuePath())        return Format("{}: {}", Name, Type);
+        return Format("{}: {}, {}", Name, Type, SpacedName(Script != nullptr ? Path.Mid(Path.Find('.') + 1) : Path));
+    }
+
+    void CPrefab::RevertInstanceChanges(CWorld* World, ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes)
+    {
+        ECS::FRegistry* WorldRegistry = World != nullptr ? &World->GetEntityRegistry() : nullptr;
+        const SPrefabInstanceComponent* RootInst = WorldRegistry != nullptr && WorldRegistry->IsValid(InstanceRoot)
+            ? WorldRegistry->TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        const TStrongObjectPtr<CPrefab> Source = RootInst != nullptr ? RootInst->SourcePrefab : nullptr;
+        if (!Source || Source->IsUnresolvedVariant())
+        {
+            return;
+        }
+
+        for (const FPrefabInstanceChange& Change : Changes)
+        {
+            ForgetInstanceChange(*WorldRegistry, InstanceRoot, *Source, Change);
+            if (!WorldRegistry->IsValid(Change.Entity))
+            {
+                continue;
+            }
+
+            if (Change.Kind == EPrefabInstanceChange::EntityMoved)
+            {
+                const STransformComponent* Authored = Source->Registry.TryGet<ECS::Read<STransformComponent>>(Source->FindEntityByStableID(Change.NodeID));
+                if (Authored != nullptr)
+                {
+                    WorldRegistry->Get<STransformComponent>(Change.Entity).SetTransform(Authored->Transform);
+                }
+            }
+            else if (Change.Kind == EPrefabInstanceChange::Property && IsScriptMarker(FStringView(*Change.PropertyPath), ScriptAddedMarker))
+            {
+                // A refresh keeps any script it cannot tell the prefab once shipped, so an added one goes here.
+                const SEntityScriptComponent* Scripts = WorldRegistry->TryGet<SEntityScriptComponent>(Change.Entity);
+                CEntityScript* Added = Scripts != nullptr ? FindScriptOfClass(*Scripts, ScriptClassOfPath(Change.PropertyPath)) : nullptr;
+                EntityScripts::Remove(*WorldRegistry, Change.Entity, Added);
+            }
+        }
+
+        Source->RefreshInstance(World, InstanceRoot);
+    }
+
+    void CPrefab::ApplyInstanceChanges(CWorld* World, ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes)
+    {
+        ECS::FRegistry* WorldRegistry = World != nullptr ? &World->GetEntityRegistry() : nullptr;
+        const SPrefabInstanceComponent* RootInst = WorldRegistry != nullptr && WorldRegistry->IsValid(InstanceRoot)
+            ? WorldRegistry->TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        if (RootInst == nullptr || !RootInst->bIsRoot || RootInst->SourcePrefab.Get() != this || bVariantResolveFailed)
+        {
+            return;
+        }
+
+        THashMap<ECS::FEntity, ECS::FEntity> ToPrefab = InvertEntityMap(MapPrefabOntoInstance(*this, *WorldRegistry, InstanceRoot));
+
+        // Added entities come first and all together, so a handle to one of them has a counterpart to name.
+        TVector<ECS::FEntity> AddedEntities;
+        for (const FPrefabInstanceChange& Change : Changes)
+        {
+            if (Change.Kind == EPrefabInstanceChange::EntityAdded && WorldRegistry->IsValid(Change.Entity))
+            {
+                AddedEntities.Add(Change.Entity);
+                ECS::Utils::ForEachOwnedDescendant(*WorldRegistry, Change.Entity, [&](ECS::FEntity Descendant)
+                {
+                    if (!ECS::Utils::IsMarkedTransient(*WorldRegistry, Descendant))
+                    {
+                        AddedEntities.Add(Descendant);
+                    }
+                });
+            }
+        }
+
+        THashMap<ECS::FEntity, ECS::FEntity> Copied;
+        if (!AddedEntities.IsEmpty())
+        {
+            ECS::Utils::CopyEntities(*WorldRegistry, Registry, Copied, &AddedEntities, &ShouldSkipInstanceComponent, &ToPrefab);
+            for (const auto& [WorldE, PrefabE] : Copied)
+            {
+                const FName NodeID = ECS::Utils::NewStableID();
+                Registry.Emplace<SPrefabComponent>(PrefabE).StableID = NodeID;
+                if (auto ParentIt = ToPrefab.Find(WorldRegistry->GetHierarchy().GetParent(WorldE)); ParentIt != nullptr)
+                {
+                    ECS::Utils::ReparentEntity(Registry, PrefabE, *ParentIt, false);
+                }
+                TagInstanceNode(*WorldRegistry, WorldE, *this, NodeID, false, Registry.TryGet<ECS::Read<STransformComponent>>(PrefabE));
+            }
+            for (const auto& [WorldE, PrefabE] : Copied)
+            {
+                ToPrefab[WorldE] = PrefabE;
+            }
+        }
+
+        for (const FPrefabInstanceChange& Change : Changes)
+        {
+            const ECS::FEntity PrefabE = FindEntityByStableID(Change.NodeID);
+            if (PrefabE == ECS::NullEntity)
+            {
+                continue;
+            }
+            ForgetInstanceChange(*WorldRegistry, InstanceRoot, *this, Change);
+
+            CStruct* Type = FindObject<CStruct>(Change.ComponentType);
+            const FComponentOps* Ops = Type != nullptr ? Type->GetComponentOps() : nullptr;
+            const void* Changed = FindReflectedComponentPtr(*WorldRegistry, Change.Entity, Type);
+
+            switch (Change.Kind)
+            {
+            case EPrefabInstanceChange::EntityMoved:
+                Registry.Get<STransformComponent>(PrefabE).SetTransform(static_cast<const STransformComponent*>(Changed)->Transform);
+                break;
+
+            case EPrefabInstanceChange::ComponentAdded:
+                if (Changed != nullptr)
+                {
+                    const FRemappedPrefabValue Value(Type, Changed, ToPrefab);
+                    Ops->EmplaceCopy(Registry, PrefabE, Value.Get());
+                }
+                break;
+
+            case EPrefabInstanceChange::ComponentRemoved:
+                if (ECS::FSparseSet* Storage = Ops != nullptr ? Registry.FindStorage(static_cast<uint32>(Ops->TypeId)) : nullptr; Storage != nullptr && Storage->Contains(PrefabE))
+                {
+                    Storage->RemoveEntity(PrefabE);
+                }
+                break;
+
+            case EPrefabInstanceChange::Property:
+                if (void* Authored = FindReflectedComponentPtr(Registry, PrefabE, Type); Authored != nullptr && Changed != nullptr)
+                {
+                    const FRemappedPrefabValue Value(Type, Changed, ToPrefab);
+                    THashSet<FName> Paths;
+                    Paths.Add(Change.PropertyPath);
+                    if (Type == SEntityScriptComponent::StaticStruct())
+                    {
+                        ApplyOverriddenScriptLeaves(*static_cast<SEntityScriptComponent*>(Authored), *static_cast<const SEntityScriptComponent*>(Value.Get()), Paths);
+                    }
+                    else
+                    {
+                        PrefabOverride::ApplyOverriddenLeaves(Type, Authored, Value.Get(), Paths);
+                    }
+                }
+                break;
+
+            case EPrefabInstanceChange::EntityRemoved:
+                ECS::Utils::DestroyEntityHierarchy(Registry, PrefabE);
+                break;
+
+            case EPrefabInstanceChange::EntityAdded:
+                break;
+            }
+        }
+
+        MarkRegistryChanged();
+        ++OutsideChangeCount;
+        MarkPackageDirty();
+    }
+
+    void CPrefab::RebuildInstanceOverrides(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot)
+    {
+        const SPrefabInstanceComponent* RootInst = Registry.IsValid(InstanceRoot) ? Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot) : nullptr;
+        CPrefab* Source = RootInst != nullptr && RootInst->bIsRoot ? RootInst->SourcePrefab.Get() : nullptr;
+        if (Source == nullptr)
+        {
+            return;
+        }
+
+        const THashMap<ECS::FEntity, ECS::FEntity> PrefabToInstance = MapPrefabOntoInstance(*Source, Registry, InstanceRoot);
+        auto IsCompared = [](uint32 ID)
+        {
+            return !ECS::Utils::IsEntityLocalComponent(ID) && !IsRuntimeOnlyComponent(ID) && ID != ECS::GetComponentTypeID<SPrefabComponent>()
+                && ID != ECS::GetComponentTypeID<STagComponent>() && ID != ECS::GetComponentTypeID<STransformComponent>();
+        };
+        auto GatherTypes = [&](ECS::FRegistry& From, ECS::FEntity Entity, TVector<CStruct*>& Out)
+        {
+            for (ECS::FSparseSet* Storage : From.GetActiveStorages())
+            {
+                CStruct* Type = IsCompared(Storage->GetTypeInfo().TypeID) && Storage->Contains(Entity) ? StructOfStorage(*Storage) : nullptr;
+                if (Type != nullptr)
+                {
+                    Out.Add(Type);
+                }
+            }
+        };
+
+        for (const auto& [PrefabE, Entity] : PrefabToInstance)
+        {
+            // Gathered first, since the first change recorded adds the ledger's own storage.
+            TVector<CStruct*> Placed;
+            TVector<CStruct*> Authored;
+            GatherTypes(Registry, Entity, Placed);
+            GatherTypes(Source->Registry, PrefabE, Authored);
+            for (CStruct* Type : Placed)
+            {
+                if (Entity == InstanceRoot && IsPerInstanceOnRoot(Type))
+                {
+                    continue;
+                }
+                Algo::Contains(Authored, Type) ? RecaptureComponentOverrides(Registry, Entity, Type) : NoteComponentAdded(Registry, Entity, Type);
+            }
+            for (CStruct* Type : Authored)
+            {
+                if (!Algo::Contains(Placed, Type))
+                {
+                    NoteComponentRemoved(Registry, Entity, Type);
+                }
+            }
+        }
+
+        TVector<FName> RemovedNodes;
+        Source->Registry.View<SPrefabComponent>().ForEach([&](ECS::FEntity PrefabE, const SPrefabComponent& Node)
+        {
+            if (!PrefabToInstance.Contains(PrefabE))
+            {
+                RemovedNodes.Add(Node.StableID);
+            }
+        });
+        if (!RemovedNodes.IsEmpty())
+        {
+            Registry.GetOrEmplace<SPrefabOverrideComponent>(InstanceRoot).RemovedEntities = Move(RemovedNodes);
+        }
     }
 }

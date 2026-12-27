@@ -120,8 +120,9 @@ namespace Lumina
         TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError);
         TStrongObjectPtr<CPrefab> CreatePrefabFromRoots(const TVector<ECS::FEntity>& Roots, const FVector3& Pivot, FStringView Folder, FStringView Name, FFixedString& OutError);
         TVector<ECS::FEntity> GatherPrefabSelectionRoots() const;
-        void ResyncPrefabInstance(ECS::FEntity InstanceRoot);
-        void DetachPrefabInstance(ECS::FEntity InstanceRoot);
+
+        // Puts the entities under a new one at Pivot without moving them; call inside a transaction.
+        ECS::FEntity GroupEntities(const TVector<ECS::FEntity>& Entities, FName Name, const FVector3& Pivot);
 
         // Load, unload and open for a level instance, shared by the outliner and viewport menus.
         void DrawLevelInstanceMenuItems(ECS::FEntity Entity);

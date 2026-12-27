@@ -10,8 +10,11 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
 #include "FileSystem/FileSystem.h"
+#include "LuminaEditor.h"
 #include "Paths/Paths.h"
+#include "UI/Tools/EditorTool.h"
 #include "UI/Tools/EditorToolContext.h"
+#include "UI/Tools/EditorToolHost.h"
 #include "World/ExternalEntities/ExternalEntities.h"
 #include "World/World.h"
 #include "World/WorldManager.h"
@@ -360,6 +363,61 @@ namespace Lumina::AssetOps
             Variants += *Variant->GetName();
         }
         return Variants;
+    }
+
+    FString FindPrefabEditRefusal(CPrefab& Prefab)
+    {
+        const CPackage* Package = Prefab.GetPackage();
+        if (Package == nullptr)
+        {
+            return Lumina::Format("'{}' has no file to save to.", Prefab.GetName());
+        }
+        if (Prefab.IsUnresolvedVariant())
+        {
+            return Lumina::Format("'{}' is a variant whose parent could not be loaded.", Prefab.GetName());
+        }
+
+        const FFixedString Path = Package->GetPackagePath();
+        if (const TVector<FString> ReadOnly = FindReadOnlyFiles(Path); !ReadOnly.IsEmpty())
+        {
+            return DescribeReadOnly(ReadOnly, "changed");
+        }
+
+        // Its editor saves the copy it opened with, which would undo anything written underneath it.
+        const FEditorToolHost* Host = Global::GEditorEngine != nullptr ? Global::GEditorEngine->GetToolHost() : nullptr;
+        FEditorTool* Editor = Host != nullptr ? Host->FindAssetEditor(&Prefab) : nullptr;
+        if (Editor != nullptr && Editor->IsUnsavedDocument())
+        {
+            return Lumina::Format("'{}' is open with unsaved changes. Save or close it first.", Prefab.GetName());
+        }
+        return FString();
+    }
+
+    bool EditPrefab(CPrefab& Prefab, const TFunction<void()>& Edit, FString& OutError)
+    {
+        Prefab.CapturePreCommitState();
+        Edit();
+
+        // A variant saves only its delta, so without this the edit would be thrown away on save.
+        if (Prefab.IsVariant())
+        {
+            Prefab.CaptureVariantDelta();
+        }
+
+        const FFixedString Path = Prefab.GetPackage()->GetPackagePath();
+        const bool bSaved = CPackage::SavePackage(Prefab.GetPackage(), Path);
+        if (bSaved)
+        {
+            FAssetRegistry::Get().AssetSaved(&Prefab);
+            FCoreEditorDelegates::OnAssetSaved.Broadcast(&Prefab);
+        }
+        else
+        {
+            OutError = Lumina::Format("Could not save {}. The change is kept until you close the editor.", Path);
+        }
+
+        Prefab.PropagateEdit();
+        return bSaved;
     }
 
     FDeleteAssetResult DeleteAsset(FStringView AssetPath, IEditorToolContext* Context)

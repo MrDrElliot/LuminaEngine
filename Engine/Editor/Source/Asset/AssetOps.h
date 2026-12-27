@@ -1,11 +1,13 @@
 #pragma once
 
+#include "Containers/Function.h"
 #include "Containers/String.h"
 #include "Containers/StringView.h"
 #include "Containers/Vector.h"
 
 namespace Lumina
 {
+    class CPrefab;
     class IEditorToolContext;
 }
 
@@ -50,6 +52,12 @@ namespace Lumina::AssetOps
 
     // The prefab variants whose parent is the prefab at AssetPath, comma separated, or empty when it has none.
     NODISCARD EDITOR_API FString FindDependentPrefabVariants(FStringView AssetPath);
+
+    // Why Prefab cannot be written from outside its own editor right now, or empty when it can.
+    NODISCARD EDITOR_API FString FindPrefabEditRefusal(CPrefab& Prefab);
+
+    // Runs Edit over Prefab's data, saves it and brings its placed copies and variants along. The edit stays in memory when the save fails.
+    EDITOR_API bool EditPrefab(CPrefab& Prefab, const TFunction<void()>& Edit, FString& OutError);
 
     // Rename and move are one operation, since both only change the full path, and a world's entity files follow it.
     NODISCARD EDITOR_API FPathOpResult MovePath(FStringView OldPath, FStringView NewPath);

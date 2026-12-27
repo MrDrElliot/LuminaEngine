@@ -14,6 +14,30 @@ namespace Lumina
     class CWorld;
     class CStruct;
 
+    enum class EPrefabInstanceChange : uint8
+    {
+        Property,
+        ComponentAdded,
+        ComponentRemoved,
+        EntityMoved,
+        EntityAdded,
+        EntityRemoved,
+    };
+
+    // One way a placed copy differs from its prefab.
+    struct FPrefabInstanceChange
+    {
+        EPrefabInstanceChange Kind = EPrefabInstanceChange::Property;
+
+        // Null for a removed entity, which only the prefab still has.
+        ECS::FEntity          Entity = ECS::NullEntity;
+
+        // The prefab node changed, and none for an entity the copy added.
+        FName                 NodeID;
+        FName                 ComponentType;
+        FName                 PropertyPath;
+    };
+
     REFLECT()
     class RUNTIME_API CPrefab : public CAsset
     {
@@ -59,6 +83,19 @@ namespace Lumina
 
         // Strips SPrefabInstanceComponent from the subtree, and fails when InstanceRoot is not an instance root of a prefab.
         static bool DetachInstance(CWorld* World, ECS::FEntity InstanceRoot);
+
+        // What the placed copy at InstanceRoot changed, a parent's before its children's. The root's own name and placement never count.
+        NODISCARD static TVector<FPrefabInstanceChange> CollectInstanceChanges(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot);
+        NODISCARD static FString DescribeInstanceChange(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot, const FPrefabInstanceChange& Change);
+
+        // Puts the prefab's data back for each change. An entity the copy added is left alone, since the prefab has nothing to put there.
+        static void RevertInstanceChanges(CWorld* World, ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes);
+
+        // Writes each change into this prefab, which the placed copy then no longer counts as its own.
+        void ApplyInstanceChanges(CWorld* World, ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes);
+
+        // Records every difference found by comparing the whole copy with its prefab, for one edited without its edits being noted.
+        static void RebuildInstanceOverrides(ECS::FRegistry& Registry, ECS::FEntity InstanceRoot);
 
         // Replaces this prefab with a deep copy of RootEntity and descendants, tagging each source entity so a pushed-back instance stays one instance.
         void CaptureFromWorld(CWorld* SourceWorld, ECS::FEntity RootEntity, bool bAdoptSourceAsInstance = false);
@@ -123,24 +160,24 @@ namespace Lumina
         // Called on save to store the diff against the resolved parent, while a root prefab keeps Registry verbatim.
         void CaptureVariantDelta();
 
-        // Re-resolves loaded descendant variants deepest last and refreshes their instances, after this prefab's data changes.
-        void PropagateToVariants();
+        // Brings every placed copy in the loaded worlds up to this prefab, then every variant of it, and drops the pre-commit state.
+        void PropagateEdit();
+
+        // Serialize for an undo, where reading replaces all the prefab holds and passes the older data on.
+        void SerializeSnapshot(FArchive& Ar);
 
         // Loaded prefabs whose ParentPrefab is this one.
         NODISCARD TVector<CPrefab*> FindDirectVariants() const;
 
-        // Bumped every time ResolveVariant rebuilds Registry, so an open editor knows its preview is stale.
-        NODISCARD uint32 GetVariantResolveCount() const { return VariantResolveCount; }
+        // Bumped every time Registry changes from outside its own editor, so an open one knows its preview is stale.
+        NODISCARD uint32 GetOutsideChangeCount() const { return OutsideChangeCount; }
 
         // A variant serializes only its delta, so an unresolved Registry is empty rather than authoritative.
         NODISCARD bool IsUnresolvedVariant() const { return bVariantResolveFailed; }
 
         ECS::FRegistry Registry;
 
-        // Child transforms from before the editor's last commit; a refresh moves only instance children still at these values.
-        THashMap<FName, FTransform> PreCommitTransforms;
-
-        // Script classes each node had before that commit; a refresh drops only scripts the prefab itself dropped.
+        // Script classes each node had before the editor's last commit; a refresh drops only scripts the prefab itself dropped.
         THashMap<FName, TVector<const CClass*>> PreCommitScripts;
 
         void CapturePreCommitState();
@@ -178,7 +215,7 @@ namespace Lumina
         THashMap<FName, ECS::FEntity> StableIDLookup;
         uint32                        StableIDLookupGeneration = 0;
         bool                          bStableIDLookupBuilt     = false;
-        uint32                        VariantResolveCount      = 0;
+        uint32                        OutsideChangeCount       = 0;
         uint32                        Revision                 = 0;
 
         // Transient, since it describes this session's parent chain rather than anything on disk.

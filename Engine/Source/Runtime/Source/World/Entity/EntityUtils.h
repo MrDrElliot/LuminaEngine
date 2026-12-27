@@ -54,9 +54,10 @@ namespace Lumina::ECS::Utils
 	// The subtree below Root without what a level instance in it streamed in, which that instance brings back on its own.
 	RUNTIME_API void ForEachOwnedDescendant(const ECS::FRegistry& Registry, ECS::FEntity Root, TFunctionRef<void(ECS::FEntity)> Func);
 
-	// Deep copy that remaps relationships and entity handles, clearing any that escape the copied set.
+	// Deep copy that remaps relationships and entity handles, clearing any that escape the copied set and AlreadyInDest.
 	RUNTIME_API void CopyEntities(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
-		const TVector<ECS::FEntity>* SourceEntities = nullptr, bool (*ExtraSkipStorage)(uint32) = nullptr);
+		const TVector<ECS::FEntity>* SourceEntities = nullptr, bool (*ExtraSkipStorage)(uint32) = nullptr,
+		const THashMap<ECS::FEntity, ECS::FEntity>* AlreadyInDest = nullptr);
 
 	// A new id for a prefab node or an authored entity, the same every time for the same Seed.
 	NODISCARD RUNTIME_API FName NewStableID(FStringView Seed = {});

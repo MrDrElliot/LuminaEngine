@@ -3,6 +3,7 @@
 #include "Agent/AgentAssetResolve.h"
 #include "Agent/AgentEntityToken.h"
 #include "Agent/AgentToolRegistry.h"
+#include "Asset/AssetOps.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
 #include "Assets/AssetTypes/Prefabs/Prefab.h"
 #include "Assets/AssetTypes/Prefabs/PrefabComponents.h"
@@ -55,9 +56,33 @@ namespace Lumina::MCP
             {
                 return Lumina::Format("{} is not the root of a placed prefab instance.", In.Entity);
             }
-            Out.bDone = In.Action == EPrefabInstanceAction::Detach
-                ? SessionOps::DetachPrefabInstance(Root, Error)
-                : SessionOps::ResyncPrefabInstance(Root, Error);
+
+            TVector<FPrefabInstanceChange> Chosen;
+            for (const FPrefabInstanceChange& Change : CPrefab::CollectInstanceChanges(*Registry, Root))
+            {
+                if (In.Changes.IsEmpty() || Algo::Contains(In.Changes, CPrefab::DescribeInstanceChange(*Registry, Root, Change)))
+                {
+                    Chosen.Add(Change);
+                }
+            }
+            if (Chosen.Num() < In.Changes.Num())
+            {
+                return "Not every one of those changes was found. Use List to see them.";
+            }
+
+            switch (In.Action)
+            {
+            case EPrefabInstanceAction::List:   Out.bDone = true; break;
+            case EPrefabInstanceAction::Resync: Out.bDone = SessionOps::ResyncPrefabInstance(Root, Error); break;
+            case EPrefabInstanceAction::Detach: Out.bDone = SessionOps::DetachPrefabInstance(Root, Error); break;
+            case EPrefabInstanceAction::Apply:  Out.bDone = SessionOps::ApplyPrefabChanges(Root, Chosen, Error); break;
+            case EPrefabInstanceAction::Revert: Out.bDone = SessionOps::RevertPrefabChanges(Root, Chosen, Error); break;
+            }
+
+            for (const FPrefabInstanceChange& Change : CPrefab::CollectInstanceChanges(*Registry, Root))
+            {
+                Out.Changes.Add(CPrefab::DescribeInstanceChange(*Registry, Root, Change));
+            }
             return Out.bDone ? FString() : Error;
         }
 
@@ -383,17 +408,6 @@ namespace Lumina
 
         CWorld* World = SessionOps::GetSceneWorld(SceneError);
 
-        // The prefab's own root name, so capturing a placed instance does not rename the asset's root after it.
-        FName PreviousRootName;
-        Prefab->Registry.ForEachEntity([&](ECS::FEntity E)
-        {
-            const SNameComponent* Name = Prefab->Registry.TryGet<SNameComponent>(E);
-            if (Prefab->Registry.GetHierarchy().GetParent(E) == ECS::NullEntity && Name != nullptr)
-            {
-                PreviousRootName = Name->Name;
-            }
-        });
-
         const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Root);
         const bool bPushingInstanceBack = Instance != nullptr && Instance->bIsRoot && Instance->SourcePrefab.Get() == Prefab;
 
@@ -403,59 +417,17 @@ namespace Lumina
         {
             bPlainSource = bPlainSource && !Registry.HasAll<SPrefabInstanceComponent>(E);
         });
-        Prefab->CaptureFromWorld(World, Root, bPushingInstanceBack || bPlainSource);
-
-        if (bPushingInstanceBack && !PreviousRootName.IsNone())
+        if (const FString Refusal = AssetOps::FindPrefabEditRefusal(*Prefab); !Refusal.IsEmpty())
         {
-            Prefab->Registry.ForEachEntity([&](ECS::FEntity E)
-            {
-                if (Prefab->Registry.GetHierarchy().GetParent(E) == ECS::NullEntity)
-                {
-                    if (SNameComponent* Name = Prefab->Registry.TryGet<SNameComponent>(E))
-                    {
-                        Name->Name = PreviousRootName;
-                    }
-                }
-            });
+            return Refusal;
+        }
+        if (!AssetOps::EditPrefab(*Prefab, [&] { Prefab->CaptureFromWorld(World, Root, bPushingInstanceBack || bPlainSource); }, Error))
+        {
+            return Error;
         }
 
-        // Anchor the captured root at origin so the prefab opens centered in its editor.
-        Prefab->Registry.ForEachEntity([&](ECS::FEntity E)
-        {
-            Out.EntityCount++;
-            if (Prefab->Registry.GetHierarchy().GetParent(E) != ECS::NullEntity)
-            {
-                return;
-            }
-            if (STransformComponent* Tx = Prefab->Registry.TryGet<STransformComponent>(E))
-            {
-                Tx->SetTransform(FTransform());
-            }
-        });
-
-        // A variant saves only its delta, so without this the capture would be thrown away on save.
-        if (Prefab->IsVariant())
-        {
-            Prefab->CaptureVariantDelta();
-        }
-
-        CPackage* Package = Prefab->GetPackage();
-        if (Package == nullptr)
-        {
-            return "That prefab has no package to save.";
-        }
-
-        const FFixedString Path = Package->GetPackagePath();
-        if (!CPackage::SavePackage(Package, Path))
-        {
-            return Lumina::Format("Could not save {}.", Path);
-        }
-
-        FAssetRegistry::Get().AssetSaved(Prefab);
-        Prefab->RefreshInstancesInLoadedWorlds();
-        Prefab->PropagateToVariants();
-
-        Out.Path = FString(*Path);
+        Prefab->Registry.ForEachEntity([&](ECS::FEntity) { ++Out.EntityCount; });
+        Out.Path = FString(*Prefab->GetPackage()->GetPackagePath());
         return {};
     }
 }

@@ -22,6 +22,7 @@ namespace Lumina
     class FProperty;
     class CWorld;
     class IEditorToolContext;
+    struct FPrefabInstanceChange;
 }
 
 /**
@@ -116,9 +117,11 @@ namespace Lumina::SessionOps
     // Duplicates as the target editor's own Duplicate does; call inside RunCreationTransacted.
     NODISCARD EDITOR_API ECS::FEntity DuplicateEntity(ECS::FEntity Source);
 
-    // The world editor's prefab menu actions, each its own undo step as the menus make them.
+    // The prefab menu's actions on a placed copy in the target scene, each its own undo step as the menu makes them.
     EDITOR_API bool ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
     EDITOR_API bool DetachPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
+    EDITOR_API bool ApplyPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError);
+    EDITOR_API bool RevertPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError);
     EDITOR_API TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError);
     // One component's undo step, recorded as a prefab override on a placed instance the way the inspector's edits are.
     EDITOR_API bool RunComponentTransacted(FName Label, ECS::FEntity Entity, CStruct* ComponentType,

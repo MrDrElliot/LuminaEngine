@@ -103,7 +103,7 @@ namespace Lumina
         bool                                bPendingDirtyOnDestroy = false;
 
         // The resolve count the preview world was built from, where a mismatch means a parent edit landed.
-        uint32                              LastVariantResolveCount = 0;
+        uint32                              LastOutsideChangeCount = 0;
         bool                                bParentChangeDeferred = false;
 
         // The prefab's own ParentPrefab slot above the Scene Graph, built on first use.

@@ -15,6 +15,15 @@ namespace Lumina
     {
         Resync,
         Detach,
+
+        // Only report what the copy changed.
+        List,
+
+        // Write the changes into the prefab and save it, so every other copy follows.
+        Apply,
+
+        // Put the prefab's data back.
+        Revert,
     };
 
     REFLECT()
@@ -235,6 +244,10 @@ namespace Lumina
         // Root of a placed instance.
         PROPERTY()
         FString Entity;
+
+        // For Apply and Revert, only these changes, worded as List reports them. Empty means every one.
+        PROPERTY()
+        TVector<FString> Changes;
     };
 
     REFLECT()
@@ -244,6 +257,10 @@ namespace Lumina
 
         PROPERTY()
         bool bDone = false;
+
+        // What the copy still changes from its prefab afterwards.
+        PROPERTY()
+        TVector<FString> Changes;
     };
 
     // Prefab assets, their contents, placed instances and captures.
@@ -254,11 +271,11 @@ namespace Lumina
 
     public:
 
-        // Resync a placed instance from its prefab, or Detach it from the prefab, as the outliner's menu does.
+        // Work on a placed instance as the outliner's menu does. List what it changed, Apply that to the prefab, Revert it, Resync from the prefab or Detach.
         FUNCTION()
         static FString Instance(const SPrefabInstanceParams& Params, SPrefabInstanceResult& Result);
 
-        // Save world entities as a new prefab (this selects them). With VariantOf set, instead create a variant saved beside that prefab.
+        // Save world entities as a new prefab, which they become a placed instance of. With VariantOf set, instead create a variant saved beside that prefab.
         FUNCTION()
         static FString Create(const SCreatePrefabParams& Params, SCreatePrefabResult& Result);
 

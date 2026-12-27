@@ -1014,7 +1014,7 @@ namespace Lumina::ECS::Utils
     }
 
     void CopyEntities(ECS::FRegistry& Source, ECS::FRegistry& Dest, THashMap<ECS::FEntity, ECS::FEntity>& OutMap,
-        const TVector<ECS::FEntity>* SourceEntities, bool(*ExtraSkipStorage)(uint32))
+        const TVector<ECS::FEntity>* SourceEntities, bool(*ExtraSkipStorage)(uint32), const THashMap<ECS::FEntity, ECS::FEntity>* AlreadyInDest)
     {
         if (SourceEntities != nullptr)
         {
@@ -1102,9 +1102,18 @@ namespace Lumina::ECS::Utils
         Links.Apply(Dest);
 
         // References escaping the copied set are cleared, so a stale id cannot alias an unrelated entity.
+        THashMap<ECS::FEntity, ECS::FEntity> Known;
+        if (AlreadyInDest != nullptr)
+        {
+            Known = *AlreadyInDest;
+            for (const auto& [SrcE, DestE] : OutMap)
+            {
+                Known[SrcE] = DestE;
+            }
+        }
         for (auto& [SrcE, DestE] : OutMap)
         {
-            RemapEntityReferences(Dest, DestE, OutMap, /*bClearUnmapped*/ true);
+            RemapEntityReferences(Dest, DestE, AlreadyInDest != nullptr ? Known : OutMap, /*bClearUnmapped*/ true);
         }
     }
 }

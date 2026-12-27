@@ -21,10 +21,12 @@ namespace Lumina
     class CComponentVisualizer;
     class CObject;
     class CPackage;
+    class CPrefab;
     class CStaticMesh;
     class CStruct;
     class CWorld;
     class IRenderScene;
+    struct FPrefabInstanceChange;
     struct FPropertyChangedEvent;
     struct SSceneFolderComponent;
     struct SStaticMeshComponent;
@@ -81,6 +83,13 @@ namespace Lumina
 
         // Commits the open drag as it stands, whichever view it is in, for when that view can no longer finish it.
         virtual void EndGizmoDrag();
+
+        // Each works on a placed prefab copy as one undo step, and is false with a reason when it could not.
+        bool ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
+        bool DetachPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError);
+        bool RevertPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError);
+        // Saves the prefab too, and an undo leaves the older prefab unsaved.
+        bool ApplyPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError);
 
         void SelectEntities(const TVector<ECS::FEntity>& Entities);
         void RevealEntityInOutliner(ECS::FEntity Entity);
@@ -470,6 +479,14 @@ namespace Lumina
         void OnPostPropertyChangeEvent(const FPropertyChangedEvent& Event);
         void BeginPropertyEditTransaction(CStruct* ComponentType);
         void RecordPrefabOverrideSnapshot(const TVector<ECS::FEntity>& Entities);
+
+        // What can be done with the placed prefab copy Entity belongs to, shared by every entity menu. Nothing for a plain entity.
+        void DrawPrefabInstanceMenuItems(ECS::FEntity Entity);
+        void DrawPrefabChangesMenu(ECS::FEntity InstanceRoot, bool bEditable);
+        void ApplyPrefabChangesFromMenu(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes);
+        NODISCARD TStrongObjectPtr<CPrefab> GetEditablePrefabSource(ECS::FEntity InstanceRoot, FString& OutError) const;
+        void OnPrefabInstanceRewritten();
+
         void PushRenameEntityModal(ECS::FEntity Entity);
         void RenameEntityTransacted(ECS::FEntity Entity, FStringView NewName);
         void PushAddTagModal(ECS::FEntity Entity);

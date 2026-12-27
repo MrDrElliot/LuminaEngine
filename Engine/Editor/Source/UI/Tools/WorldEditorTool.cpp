@@ -557,22 +557,7 @@ namespace Lumina
         }
         ImGuiX::TextTooltip("{}", "Save this entity (and its descendants) as a reusable prefab asset.");
 
-        if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(Entity);
-            Instance != nullptr && Instance->bIsRoot)
-        {
-            if (ImGui::MenuItem(LE_ICON_SYNC " Resync from Prefab", nullptr, false, Instance->SourcePrefab != nullptr))
-            {
-                ResyncPrefabInstance(Entity);
-            }
-            ImGuiX::TextTooltip("{}", "Re-apply the source prefab to this instance now. Per-instance overrides and the placed transform are kept.");
-
-            if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab"))
-            {
-                DetachPrefabInstance(Entity);
-            }
-            ImGuiX::TextTooltip("{}", "Unlink this instance from its source prefab; the entities become plain and stop syncing.");
-        }
-
+        DrawPrefabInstanceMenuItems(Entity);
         DrawLevelInstanceMenuItems(Entity);
 
         if (!bLocked)
@@ -1366,24 +1351,7 @@ namespace Lumina
                 }
                 ImGuiX::TextTooltip("{}", "Save the selection as a reusable prefab asset. Children of selected entities are included automatically.");
 
-                if (const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(LastSelected);
-                    Instance != nullptr && Instance->bIsRoot)
-                {
-                    if (ImGui::MenuItem(LE_ICON_SYNC " Resync from Prefab", nullptr, false, Instance->SourcePrefab != nullptr))
-                    {
-                        ResyncPrefabInstance(LastSelected);
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGuiX::TextTooltip("{}", "Re-apply the source prefab to this instance now. Per-instance overrides and the placed transform are kept.");
-
-                    if (ImGui::MenuItem(LE_ICON_LINK_VARIANT_OFF " Detach from Prefab"))
-                    {
-                        DetachPrefabInstance(LastSelected);
-                        ImGui::CloseCurrentPopup();
-                    }
-                    ImGuiX::TextTooltip("{}", "Unlink this instance from its source prefab; the entities become plain and stop syncing.");
-                }
-
+                DrawPrefabInstanceMenuItems(LastSelected);
                 DrawLevelInstanceMenuItems(LastSelected);
 
                 ImGui::Spacing();
@@ -2233,7 +2201,18 @@ namespace Lumina
             FVector3 Pivot;
             FFixedString DefaultName;
             uint32 TotalEntityCount;
+
+            // What becomes of the selected entities, for the dialog to say.
+            FString Outcome;
         };
+
+        // The prefab a placed copy came from, which a prefab made of that copy becomes a variant of. Null for anything else.
+        CPrefab* FindVariantParent(ECS::FRegistry& Registry, const TVector<ECS::FEntity>& Roots)
+        {
+            const SPrefabInstanceComponent* Instance = Roots.Num() == 1 ? Registry.TryGet<SPrefabInstanceComponent>(Roots[0]) : nullptr;
+            CPrefab* Source = Instance != nullptr && Instance->bIsRoot ? Instance->SourcePrefab.Get() : nullptr;
+            return Source != nullptr && !Source->IsUnresolvedVariant() ? Source : nullptr;
+        }
 
         FCreatePrefabRequest BuildCreatePrefabRequest(ECS::FRegistry& Registry, TVector<ECS::FEntity> InitialRoots)
         {
@@ -2263,6 +2242,19 @@ namespace Lumina
                 {
                     Out.DefaultName = *NameComp->Name;
                 }
+            }
+
+            if (const CPrefab* Parent = FindVariantParent(Registry, Out.Roots))
+            {
+                Out.Outcome = Format("This is a copy of '{}', so the new prefab is a variant that keeps following it.", Parent->GetName());
+            }
+            else if (Out.Roots.Num() > 1)
+            {
+                Out.Outcome = "The selected entities are grouped under a new entity, which becomes the prefab's first placed copy.";
+            }
+            else
+            {
+                Out.Outcome = "The entity becomes the prefab's first placed copy.";
             }
             return Out;
         }
@@ -2312,6 +2304,9 @@ namespace Lumina
             ImGui::TextColored(EditorColors::TextDim(),
                 "Capturing %u entities total (%d top-level + descendants).",
                 Req.TotalEntityCount, Req.Roots.Num());
+            ImGui::PushTextWrapPos();
+            ImGui::TextColored(EditorColors::TextDim(), "%s", *Req.Outcome);
+            ImGui::PopTextWrapPos();
 
             ImGui::Spacing();
             ImGui::Separator();
@@ -2363,66 +2358,23 @@ namespace Lumina
         }
         Prefab->SetFlag(OF_Public);
 
-        // A scratch parent at the pivot, reparented world-preserving, then captured and restored.
-        ECS::FEntity CaptureRoot = ECS::NullEntity;
-        ECS::FEntity ScratchRoot = ECS::NullEntity;
-        TVector<ECS::FEntity> OriginalParents;
-
-        if (Roots.Num() == 1)
+        // Linking tags, groups and may reparent, so this needs the whole-registry snapshot.
+        BeginTransaction();
+        ECS::FEntity CaptureRoot = Roots[0];
+        if (Roots.Num() > 1)
         {
-            CaptureRoot = Roots[0];
+            CaptureRoot = GroupEntities(Roots, FName(FileName), Pivot);
         }
-        else
+        else if (CPrefab* Parent = WorldEditorToolInternal::FindVariantParent(WorkingRegistry, Roots))
         {
-            FTransform PivotTransform;
-            PivotTransform.SetLocation(Pivot);
-            ScratchRoot = World->ConstructEntity(FName(FileName), PivotTransform);
-            if (ScratchRoot == ECS::NullEntity)
-            {
-                OutError = "Failed to create scratch parent.";
-                CFactory::DiscardNew(Prefab.Get());
-                return nullptr;
-            }
-
-            OriginalParents.Reserve(Roots.Num());
-            for (ECS::FEntity Entity : Roots)
-            {
-                OriginalParents.Add(WorkingRegistry.GetHierarchy().GetParent(Entity));
-                ECS::Utils::ReparentEntity(WorkingRegistry, Entity, ScratchRoot);
-            }
-            CaptureRoot = ScratchRoot;
+            Prefab->ParentPrefab = Parent;
+            Prefab->ResolveVariant();
         }
 
-        Prefab->CaptureFromWorld(World.Get(), CaptureRoot);
-
-        // Anchor the captured root at origin so the prefab opens centered in its editor.
-        Prefab->Registry.ForEachEntity([&](ECS::FEntity E)
+        Prefab->CaptureFromWorld(World.Get(), CaptureRoot, /*bAdoptSourceAsInstance*/ true);
+        if (Prefab->IsVariant())
         {
-            if (Prefab->Registry.GetHierarchy().GetParent(E) != ECS::NullEntity)
-            {
-                return;
-            }
-            if (STransformComponent* Tx = Prefab->Registry.TryGet<STransformComponent>(E))
-            {
-                Tx->SetTransform(FTransform());
-            }
-        });
-
-        // Detaches top-level entities back to their original parents and drops the scratch.
-        if (ScratchRoot != ECS::NullEntity)
-        {
-            for (int32 i = 0; i < Roots.Num(); ++i)
-            {
-                if (OriginalParents[i] == ECS::NullEntity)
-                {
-                    ECS::Utils::ReparentEntity(WorkingRegistry, Roots[i], ECS::NullEntity);
-                }
-                else
-                {
-                    ECS::Utils::ReparentEntity(WorkingRegistry, Roots[i], OriginalParents[i]);
-                }
-            }
-            World->DestroyEntity(ScratchRoot);
+            Prefab->CaptureVariantDelta();
         }
 
         FObjectExport& Export = NewPackage->ExportTable.EmplaceGetRef();
@@ -2436,11 +2388,42 @@ namespace Lumina
         if (!CPackage::SavePackage(NewPackage, Path))
         {
             OutError = "Failed to save prefab to disk.";
+            GetTransactionManager().CancelTransaction();
             CFactory::DiscardNew(Prefab.Get());
             return nullptr;
         }
+        EndTransaction("Create Prefab");
         FAssetRegistry::Get().AssetCreated(Prefab.Get());
+
+        OnPrefabInstanceRewritten();
+        SetSingleSelectedEntity(CaptureRoot);
         return Prefab;
+    }
+
+    ECS::FEntity FWorldEditorTool::GroupEntities(const TVector<ECS::FEntity>& Entities, FName Name, const FVector3& Pivot)
+    {
+        ECS::FRegistry& Registry = World->GetEntityRegistry();
+        const ECS::FHierarchy& Hierarchy = Registry.GetHierarchy();
+
+        // Under the parent they share, so grouping does not pull them out of whatever holds them.
+        ECS::FEntity Parent = Hierarchy.GetParent(Entities[0]);
+        for (ECS::FEntity Entity : Entities)
+        {
+            Parent = Hierarchy.GetParent(Entity) == Parent ? Parent : ECS::NullEntity;
+        }
+
+        FTransform PivotTransform;
+        PivotTransform.SetLocation(Pivot);
+        const ECS::FEntity Group = World->ConstructEntity(Name, PivotTransform);
+        if (Parent != ECS::NullEntity)
+        {
+            ECS::Utils::ReparentEntity(Registry, Group, Parent);
+        }
+        for (ECS::FEntity Entity : Entities)
+        {
+            ECS::Utils::ReparentEntity(Registry, Entity, Group);
+        }
+        return Group;
     }
 
     TStrongObjectPtr<CPrefab> FWorldEditorTool::CreatePrefabFromSelection(FStringView Folder, FStringView Name, FFixedString& OutError)
@@ -2483,43 +2466,6 @@ namespace Lumina
         SelectedEntities = SavedSelection;
     }
 
-    void FWorldEditorTool::ResyncPrefabInstance(ECS::FEntity InstanceRoot)
-    {
-        if (World == nullptr || World->IsSimulating())
-        {
-            ImGuiX::Notifications::NotifyWarning("Cannot resync a prefab while simulating.");
-            return;
-        }
-
-        ECS::FRegistry& Registry = World->GetEntityRegistry();
-        const SPrefabInstanceComponent* Instance = Registry.TryGet<SPrefabInstanceComponent>(InstanceRoot);
-        if (Instance == nullptr || !Instance->bIsRoot)
-        {
-            return;
-        }
-
-        // RefreshInstance rewrites this entity's components, so the pointer above dangles once it runs.
-        CPrefab* Source = Instance->SourcePrefab.Get();
-        if (Source == nullptr)
-        {
-            ImGuiX::Notifications::NotifyWarning("This instance has no source prefab to resync from.");
-            return;
-        }
-        const FName PrefabName = Source->GetName();
-
-        // The refresh adds, destroys and reparents, so this needs the whole-registry snapshot.
-        BeginTransaction();
-        Source->RefreshInstance(World.Get(), InstanceRoot);
-        EndTransaction("Resync Prefab");
-
-        // A pruned node may have been selected, and every details-panel component pointer is stale.
-        ResyncSelectionFromRegistry();
-        Details.bDirty = true;
-        Outliner.List.MarkTreeDirty();
-
-        ImGuiX::Notifications::NotifySuccess("Resynced to prefab: \"{0}\"", *PrefabName);
-    }
-
     void FWorldEditorTool::DrawLevelInstanceMenuItems(ECS::FEntity Entity)
     {
         const SLevelInstanceComponent* Instance = World->GetEntityRegistry().TryGet<SLevelInstanceComponent>(Entity);
@@ -2548,20 +2494,6 @@ namespace Lumina
             ToolContext->OpenAssetEditor(LevelGuid);
         }
         ImGuiX::TextTooltip("{}", "Opens the level on its own to edit it.");
-    }
-
-    void FWorldEditorTool::DetachPrefabInstance(ECS::FEntity InstanceRoot)
-    {
-        BeginTransaction();
-        if (CPrefab::DetachInstance(World.Get(), InstanceRoot))
-        {
-            EndTransaction("Detach from Prefab");
-            Outliner.List.MarkTreeDirty();
-        }
-        else
-        {
-            AbortTransaction();
-        }
     }
 
     bool FWorldEditorTool::IsAssetEditorTool() const

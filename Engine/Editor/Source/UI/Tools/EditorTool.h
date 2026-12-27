@@ -197,8 +197,8 @@ namespace Lumina
         void DiscardUndoHistory() { ClearTransactionHistory(); }
 
         // Brackets an outside rewrite of this tool's world, such as a prefab pushing onto its instances, as one undo step.
-        void BeginOutsideChange() { BeginTransaction(); }
-        void EndOutsideChange(FName Label) { EndTransaction(Label); }
+        void BeginOutsideChange() { if (!bJoinsOutsideChanges) { BeginTransaction(); } }
+        void EndOutsideChange(FName Label) { if (!bJoinsOutsideChanges) { EndTransaction(Label); } }
 
         NODISCARD FEditorCamera& GetCamera() { return EditorCamera; }
 
@@ -332,6 +332,9 @@ namespace Lumina
         void TickEditorActions();
 
         FTransactionManager                 TransactionManager;
+
+        // Set while a step of this tool's own causes the outside change, which then belongs to that step.
+        bool                                bJoinsOutsideChanges = false;
         IEditorToolContext*                 ToolContext = nullptr;
         FName                               ToolName;
         TVector<TUniquePtr<FToolWindow>>    ToolWindows;

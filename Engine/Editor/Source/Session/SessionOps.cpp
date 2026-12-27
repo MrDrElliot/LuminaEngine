@@ -410,22 +410,26 @@ namespace Lumina::SessionOps
 
     bool ResyncPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError)
     {
-        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
-        if (Tool != nullptr)
-        {
-            Tool->ResyncPrefabInstance(InstanceRoot);
-        }
-        return Tool != nullptr;
+        FSceneEditorTool* Tool = RequireSceneTarget(OutError);
+        return Tool != nullptr && Tool->ResyncPrefabInstance(InstanceRoot, OutError);
     }
 
     bool DetachPrefabInstance(ECS::FEntity InstanceRoot, FString& OutError)
     {
-        FWorldEditorTool* Tool = RequireSceneEditor(OutError);
-        if (Tool != nullptr)
-        {
-            Tool->DetachPrefabInstance(InstanceRoot);
-        }
-        return Tool != nullptr;
+        FSceneEditorTool* Tool = RequireSceneTarget(OutError);
+        return Tool != nullptr && Tool->DetachPrefabInstance(InstanceRoot, OutError);
+    }
+
+    bool ApplyPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError)
+    {
+        FSceneEditorTool* Tool = RequireSceneTarget(OutError);
+        return Tool != nullptr && Tool->ApplyPrefabChanges(InstanceRoot, Changes, OutError);
+    }
+
+    bool RevertPrefabChanges(ECS::FEntity InstanceRoot, const TVector<FPrefabInstanceChange>& Changes, FString& OutError)
+    {
+        FSceneEditorTool* Tool = RequireSceneTarget(OutError);
+        return Tool != nullptr && Tool->RevertPrefabChanges(InstanceRoot, Changes, OutError);
     }
 
     TStrongObjectPtr<CPrefab> CreatePrefabFromSelection(FStringView Folder, FStringView Name, FString& OutError)

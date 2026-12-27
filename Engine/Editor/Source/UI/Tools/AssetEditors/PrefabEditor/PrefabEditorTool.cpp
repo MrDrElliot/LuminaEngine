@@ -197,7 +197,7 @@ namespace Lumina
     {
         if (const CPrefab* Prefab = GetPrefab())
         {
-            LastVariantResolveCount = Prefab->GetVariantResolveCount();
+            LastOutsideChangeCount = Prefab->GetOutsideChangeCount();
         }
 
         LoadPrefabIntoPreviewWorld();
@@ -390,11 +390,7 @@ namespace Lumina
             return;
         }
 
-        Prefab->RefreshInstancesInLoadedWorlds();
-
-        Prefab->PropagateToVariants();
-
-        Prefab->ClearPreCommitState();
+        Prefab->PropagateEdit();
     }
 
     void FPrefabEditorTool::Update(const FUpdateContext& UpdateContext)
@@ -404,8 +400,8 @@ namespace Lumina
         // The preview world is a copy taken at load, so without this the editor shows pre-edit data.
         if (CPrefab* Prefab = GetPrefab())
         {
-            const uint32 ResolveCount = Prefab->GetVariantResolveCount();
-            if (ResolveCount != LastVariantResolveCount && IsUnsavedDocument())
+            const uint32 ChangeCount = Prefab->GetOutsideChangeCount();
+            if (ChangeCount != LastOutsideChangeCount && IsUnsavedDocument())
             {
                 if (!bParentChangeDeferred)
                 {
@@ -413,9 +409,9 @@ namespace Lumina
                     ImGuiX::Notifications::NotifyInfo("The parent of '{0}' changed. Its edits are kept, and the view refreshes after you save.", *Prefab->GetName());
                 }
             }
-            else if (ResolveCount != LastVariantResolveCount)
+            else if (ChangeCount != LastOutsideChangeCount)
             {
-                LastVariantResolveCount = ResolveCount;
+                LastOutsideChangeCount = ChangeCount;
                 bParentChangeDeferred = false;
                 LoadPrefabIntoPreviewWorld();
                 Outliner.List.MarkTreeDirty();

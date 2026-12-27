@@ -38,6 +38,10 @@ namespace Lumina
         // The source's revision this copy last took, so an undo that restores older data is caught and refreshed.
         PROPERTY(Hidden)
         uint32 AppliedRevision = 0;
+
+        // Hash of the prefab's transform this child last took, so one still sitting there follows a later prefab edit. Zero on a root.
+        PROPERTY(Hidden)
+        uint32 AppliedTransform = 0;
     };
 
     /** One overridden leaf on an instance: a single property addressed by a delimiter-joined path
