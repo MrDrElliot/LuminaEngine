@@ -4,6 +4,7 @@
 
 #include "AudioGlobals.h"
 #include "AudioSettings.h"
+#include "Core/CommandLine/CommandLine.h"
 #include "Core/Object/ObjectCore.h"
 #include "Log/Log.h"
 #include "Core/Windows/Window.h"
@@ -31,6 +32,12 @@ namespace Lumina
 	{
 		LUMINA_MEMORY_SCOPE("Audio");
 		Audio::Internal::SetContext(new FLuminaAudioContext{});
+
+		// Silences a run without touching the saved volume, which is what an automated one wants.
+		if (Global::GCommandLine != nullptr && Global::GCommandLine->Has("mute"))
+		{
+			Audio::Context().SetBusMuted(EAudioBus::Master, true);
+		}
 	}
 
 	void Audio::Shutdown()
