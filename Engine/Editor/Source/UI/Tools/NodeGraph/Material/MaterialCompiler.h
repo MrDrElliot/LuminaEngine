@@ -70,9 +70,9 @@ namespace Lumina
         struct FInputValue
         {
             FString             Value;
-            EMaterialInputType  Type;
-            EComponentMask      Mask;
-            int32               ComponentCount;
+            EMaterialInputType  Type{};
+            EComponentMask      Mask{};
+            int32               ComponentCount = 0;
             // A literal default has no producing node, so its derivative is Zero rather than Unknown.
             EDerivState         Deriv = EDerivState::Zero;
             FString             DDX;
