@@ -180,15 +180,14 @@ namespace LuminaSharp
         var pinnedParams = new List<(int Index, string Source, string Elem)>();
         var sigParams = new List<string>();
 
-        // Instance methods pass the containing type's Handle first, or for a value struct the pinned address of this.
+        // Instance methods pass the containing type's handle first, or for a value struct the pinned address of this.
         string? selfPin = null;
         if (!method.IsStatic)
         {
-            string? handleTypeFq = FindHandleType(type, fq);
-            if (handleTypeFq != null)
+            if (FindHandle(type) is var (handleName, handleType))
             {
-                nativeTypes.Add(handleTypeFq);
-                callArgs.Add("Handle");
+                nativeTypes.Add(handleType.ToDisplayString(fq));
+                callArgs.Add(handleName);
             }
             else if (type.TypeKind == TypeKind.Struct && !type.IsReadOnly && type.IsUnmanagedType)
             {
@@ -241,7 +240,7 @@ namespace LuminaSharp
             if (ScriptPropertyClassifier.IsNativeObject(p.Type))
             {
                 nativeTypes.Add("global::System.IntPtr");
-                callArgs.Add($"({name} is null ? global::System.IntPtr.Zero : {name}.Handle)");
+                callArgs.Add($"({name} is null ? global::System.IntPtr.Zero : {name}.{ReflectedHandle})");
                 continue;
             }
 
@@ -628,22 +627,23 @@ namespace LuminaSharp
         }
     }
 
-    // Null when no type in the base chain has a Handle field or property, which LUM0301 refuses.
-    private static string? FindHandleType(INamedTypeSymbol type, SymbolDisplayFormat fq)
+    // What a reflected wrapper calls its handle, since a property of its own may be called Handle.
+    private const string ReflectedHandle = "__Self";
+
+    // Null when no type in the base chain has a handle field or property, which LUM0301 refuses.
+    private static (string Name, ITypeSymbol Type)? FindHandle(INamedTypeSymbol type)
     {
-        for (INamedTypeSymbol? current = type; current != null; current = current.BaseType)
+        foreach (string name in new[] { ReflectedHandle, "Handle" })
         {
-            foreach (ISymbol member in current.GetMembers("Handle"))
+            for (INamedTypeSymbol? current = type; current != null; current = current.BaseType)
             {
-                ITypeSymbol? handleType = member switch
+                foreach (ISymbol member in current.GetMembers(name))
                 {
-                    IFieldSymbol field => field.Type,
-                    IPropertySymbol property => property.Type,
-                    _ => null,
-                };
-                if (handleType != null)
-                {
-                    return handleType.ToDisplayString(fq);
+                    switch (member)
+                    {
+                        case IFieldSymbol field:       return (name, field.Type);
+                        case IPropertySymbol property: return (name, property.Type);
+                    }
                 }
             }
         }

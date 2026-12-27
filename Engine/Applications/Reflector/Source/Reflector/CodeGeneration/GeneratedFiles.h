@@ -29,9 +29,14 @@ namespace Lumina::Reflection::GeneratedFiles
         return ModuleDir(Header.Module()) + "/" + Header.FileName() + ".generated.cpp";
     }
 
+    inline std::string DefaultCSharpRoot(const FReflectionModel& Model)
+    {
+        return Model.WorkspacePath() + "/Intermediates/CSharpBindings";
+    }
+
     inline std::string DefaultCSharpDir(const FModuleView& Module)
     {
-        return Module.GetModel().WorkspacePath() + "/Intermediates/CSharpBindings/" + Module.Name();
+        return DefaultCSharpRoot(Module.GetModel()) + "/" + Module.Name();
     }
 
     // A unit compiling its own assembly routes its reflected-type bindings into it.
@@ -48,15 +53,15 @@ namespace Lumina::Reflection::GeneratedFiles
         return Dir + "/" + Header.FileName() + ".generated.cs";
     }
 
-    inline std::string LayoutStampFileName(const FModuleView& Module)
+    inline std::string LayoutStampFileName(const std::string& ModuleName)
     {
-        return Module.Name() + ".Layout.generated.cs";
+        return ModuleName + ".Layout.generated.cs";
     }
 
     // Next to the module's type bindings, so the stamp compiles into whichever assembly holds them.
     inline std::string LayoutStampPath(const FModuleView& Module)
     {
-        return (RoutesTypeBindings(Module) ? Module.CSharpBindingsDir() : DefaultCSharpDir(Module)) + "/" + LayoutStampFileName(Module);
+        return (RoutesTypeBindings(Module) ? Module.CSharpBindingsDir() : DefaultCSharpDir(Module)) + "/" + LayoutStampFileName(Module.Name());
     }
 
     inline std::string HexLiteral(uint64_t Value)

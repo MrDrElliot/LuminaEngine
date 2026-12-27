@@ -856,7 +856,7 @@ namespace Lumina::Reflection
             if (bReadOnly && IsBlittableElementKind(B.Elem->Kind))
             {
                 Writer.Linef("public global::System.ReadOnlySpan<%s> %s =>", Element.c_str(), PropName.c_str());
-                Writer.Linef("    global::LuminaSharp.NativeMarshal.ReadVector<%s>(Self, %s);", Element.c_str(), OffName.c_str());
+                Writer.Linef("    global::LuminaSharp.NativeMarshal.ReadVector<%s>(__Self, %s);", Element.c_str(), OffName.c_str());
                 return;
             }
 
@@ -864,7 +864,7 @@ namespace Lumina::Reflection
             const std::string OpsField = "__ops_" + Member;
             const std::string View = std::string("global::Lumina.") + (bReadOnly ? "TReadOnlyVector<" : "TVector<") + Element + ">";
             EmitContainerView(Writer, "public " + View + " " + PropName,
-                "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(Self, " + OffName + "), " + OpsField + ")",
+                "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(__Self, " + OffName + "), " + OpsField + ")",
                 bReadOnly ? std::string() : WriteHook);
             Writer.Linef("private static readonly delegate* unmanaged[Cdecl]<nint> %s =", OpsFn.c_str());
             Writer.Linef("    (delegate* unmanaged[Cdecl]<nint>)global::LuminaSharp.NativeBindings.Resolve(\"%s\", \"LuminaSharp_VecOps_%s_%s\");",
@@ -942,7 +942,7 @@ namespace Lumina::Reflection
                     // A ref aliases the native field, since a by-value get would hand back a copy and drop per-field edits.
                     if (WriteHook.empty() || bRO)
                     {
-                        Writer.Linef("public ref %s%s %s => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));",
+                        Writer.Linef("public ref %s%s %s => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));",
                             bRO ? "readonly " : "", CS, PropName.c_str(), CS, OffName.c_str());
                         EmitOffsetField(Writer, OffName, Prop, TypeName);
                         break;
@@ -954,7 +954,7 @@ namespace Lumina::Reflection
                     Writer.Line("get");
                     Writer.BeginBlock();
                     Writer.Linef("%s();", WriteHook.c_str());
-                    Writer.Linef("return ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));", CS, OffName.c_str());
+                    Writer.Linef("return ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));", CS, OffName.c_str());
                     Writer.EndBlock();
                     Writer.EndBlock();
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -968,7 +968,7 @@ namespace Lumina::Reflection
                     const char* T = (B.Kind == EBind::Bool) ? "bool" : CS;
                     if (WriteHook.empty() || bRO)
                     {
-                        Writer.Linef("public ref %s%s %s => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));",
+                        Writer.Linef("public ref %s%s %s => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));",
                             bRO ? "readonly " : "", T, PropName.c_str(), T, OffName.c_str());
                         EmitOffsetField(Writer, OffName, Prop, TypeName);
                         break;
@@ -980,7 +980,7 @@ namespace Lumina::Reflection
                     Writer.Line("get");
                     Writer.BeginBlock();
                     Writer.Linef("%s();", WriteHook.c_str());
-                    Writer.Linef("return ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));", T, OffName.c_str());
+                    Writer.Linef("return ref global::System.Runtime.CompilerServices.Unsafe.AsRef<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));", T, OffName.c_str());
                     Writer.EndBlock();
                     Writer.EndBlock();
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -991,10 +991,10 @@ namespace Lumina::Reflection
                     Writer.Linef("public string %s", PropName.c_str());
                     Writer.BeginBlock();
                     // The FString read decodes in place, while the set still assigns through the native allocator.
-                    Writer.Linef("get => global::LuminaSharp.NativeMarshal.ReadString(global::LuminaSharp.NativeBindings.FieldAt(Self, %s));", OffName.c_str());
+                    Writer.Linef("get => global::LuminaSharp.NativeMarshal.ReadString(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s));", OffName.c_str());
                     if (!bRO)
                     {
-                        EmitSetter(Format("global::LuminaSharp.Native.StringAssign(global::LuminaSharp.NativeBindings.FieldAt(Self, %s), value)", OffName.c_str()));
+                        EmitSetter(Format("global::LuminaSharp.Native.StringAssign(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s), value)", OffName.c_str()));
                     }
                     Writer.EndBlock();
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -1006,7 +1006,7 @@ namespace Lumina::Reflection
                     Writer.BeginBlock();
                     Writer.Line("get");
                     Writer.BeginBlock();
-                    Writer.Linef("System.IntPtr __h = global::LuminaSharp.Native.GetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(Self, %s));", OffName.c_str());
+                    Writer.Linef("System.IntPtr __h = global::LuminaSharp.Native.GetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s));", OffName.c_str());
                     if (B.bCObject)
                     {
                         // Reading the same object property twice returns the SAME managed instance, so identity holds.
@@ -1020,8 +1020,8 @@ namespace Lumina::Reflection
                     if (!bRO)
                     {
                         EmitSetter(B.bCObject
-                            ? Format("global::LuminaSharp.Native.SetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(Self, %s), global::LuminaSharp.NativeObjectMarshal.ToHandle(value))", OffName.c_str())
-                            : Format("global::LuminaSharp.Native.SetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(Self, %s), global::LuminaSharp.NativeStructs.AddressOf(value))", OffName.c_str()));
+                            ? Format("global::LuminaSharp.Native.SetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s), global::LuminaSharp.NativeObjectMarshal.ToHandle(value))", OffName.c_str())
+                            : Format("global::LuminaSharp.Native.SetObjectPtr(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s), global::LuminaSharp.NativeStructs.AddressOf(value))", OffName.c_str()));
                     }
                     Writer.EndBlock();
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -1033,7 +1033,7 @@ namespace Lumina::Reflection
                     if (B.Elem != nullptr && !IsBlittableElementKind(B.Elem->Kind))
                     {
                         Writer.Linef("public global::Lumina.TOptional<%s> %s =>", CS, PropName.c_str());
-                        Writer.Linef("    new global::Lumina.TOptional<%s>(global::LuminaSharp.NativeBindings.FieldAt(Self, %s), %s);", CS,
+                        Writer.Linef("    new global::Lumina.TOptional<%s>(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s), %s);", CS,
                             OffName.c_str(), PropFieldName.c_str());
                         EmitOffsetField(Writer, OffName, Prop, TypeName);
                         EmitTokenField(Writer, PropFieldName, TypeName, Member);
@@ -1044,7 +1044,7 @@ namespace Lumina::Reflection
                     Writer.BeginBlock();
                     Writer.Line("get");
                     Writer.BeginBlock();
-                    Writer.Linef("void* __v = (void*)global::LuminaSharp.Native.PropOptionalGetValue(Self, %s);", PropFieldName.c_str());
+                    Writer.Linef("void* __v = (void*)global::LuminaSharp.Native.PropOptionalGetValue(__Self, %s);", PropFieldName.c_str());
                     Writer.Linef("return __v == null ? default(%s?) : global::System.Runtime.CompilerServices.Unsafe.ReadUnaligned<%s>(__v);", CS, CS);
                     Writer.EndBlock();
                     if (!bRO)
@@ -1054,11 +1054,11 @@ namespace Lumina::Reflection
                         Writer.Line("if (value.HasValue)");
                         Writer.BeginBlock();
                         Writer.Linef("%s __t = value.Value;", CS);
-                        Writer.Linef("global::LuminaSharp.Native.PropOptionalSetValue(Self, %s, (System.IntPtr)(&__t));", PropFieldName.c_str());
+                        Writer.Linef("global::LuminaSharp.Native.PropOptionalSetValue(__Self, %s, (System.IntPtr)(&__t));", PropFieldName.c_str());
                         Writer.EndBlock();
                         Writer.Line("else");
                         Writer.BeginBlock();
-                        Writer.Linef("global::LuminaSharp.Native.PropOptionalReset(Self, %s);", PropFieldName.c_str());
+                        Writer.Linef("global::LuminaSharp.Native.PropOptionalReset(__Self, %s);", PropFieldName.c_str());
                         Writer.EndBlock();
                         if (!WriteHook.empty())
                         {
@@ -1075,11 +1075,11 @@ namespace Lumina::Reflection
                     // One FSoftObjectPath natively whatever the spelling, so the path is the whole value.
                     Writer.Linef("public %s %s", CS, PropName.c_str());
                     Writer.BeginBlock();
-                    Writer.Linef("get => global::LuminaSharp.SoftObjectReferenceMarshal.Read<%s>(global::LuminaSharp.Native.SoftPathGet(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));",
+                    Writer.Linef("get => global::LuminaSharp.SoftObjectReferenceMarshal.Read<%s>(global::LuminaSharp.Native.SoftPathGet(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));",
                         CS, OffName.c_str());
                     if (!bRO)
                     {
-                        EmitSetter(Format("global::LuminaSharp.Native.SoftPathSet(global::LuminaSharp.NativeBindings.FieldAt(Self, %s), global::LuminaSharp.SoftObjectReferenceMarshal.Write(value))", OffName.c_str()));
+                        EmitSetter(Format("global::LuminaSharp.Native.SoftPathSet(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s), global::LuminaSharp.SoftObjectReferenceMarshal.Write(value))", OffName.c_str()));
                     }
                     Writer.EndBlock();
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -1089,10 +1089,10 @@ namespace Lumina::Reflection
                 {
                     Writer.Linef("public %s %s", CS, PropName.c_str());
                     Writer.BeginBlock();
-                    Writer.Linef("get => new %s(global::LuminaSharp.Native.PropGetClass(Self, %s));", CS, PropFieldName.c_str());
+                    Writer.Linef("get => new %s(global::LuminaSharp.Native.PropGetClass(__Self, %s));", CS, PropFieldName.c_str());
                     if (!bRO)
                     {
-                        EmitSetter(Format("global::LuminaSharp.Native.PropSetClass(Self, %s, value.ClassPtr)", PropFieldName.c_str()));
+                        EmitSetter(Format("global::LuminaSharp.Native.PropSetClass(__Self, %s, value.ClassPtr)", PropFieldName.c_str()));
                     }
                     Writer.EndBlock();
                     EmitTokenField(Writer, PropFieldName, TypeName, Member);
@@ -1102,10 +1102,10 @@ namespace Lumina::Reflection
                 {
                     Writer.Linef("public %s %s", CS, PropName.c_str());
                     Writer.BeginBlock();
-                    Writer.Linef("get => new %s(global::LuminaSharp.Native.PropGetSubStruct(Self, %s));", CS, PropFieldName.c_str());
+                    Writer.Linef("get => new %s(global::LuminaSharp.Native.PropGetSubStruct(__Self, %s));", CS, PropFieldName.c_str());
                     if (!bRO)
                     {
-                        EmitSetter(Format("global::LuminaSharp.Native.PropSetSubStruct(Self, %s, value.StructPtr)", PropFieldName.c_str()));
+                        EmitSetter(Format("global::LuminaSharp.Native.PropSetSubStruct(__Self, %s, value.StructPtr)", PropFieldName.c_str()));
                     }
                     Writer.EndBlock();
                     EmitTokenField(Writer, PropFieldName, TypeName, Member);
@@ -1114,7 +1114,7 @@ namespace Lumina::Reflection
                 case EBind::InstancedStruct:
                 {
                     // A view over the slot, so the stored type and value are reached through it rather than copied.
-                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.NativeBindings.FieldAt(Self, %s));", CS, PropName.c_str(), CS, OffName.c_str());
+                    Writer.Linef("public %s %s => new %s(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s));", CS, PropName.c_str(), CS, OffName.c_str());
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
                     break;
                 }
@@ -1123,14 +1123,14 @@ namespace Lumina::Reflection
                     // A handle on the embedded struct, tracked through the owner, so edits through it land in place.
                     if (!bClassOwner)
                     {
-                        Writer.Linef("public %s %s => new %s(SelfRef.Field(%s));", CS, PropName.c_str(), CS, OffName.c_str());
+                        Writer.Linef("public %s %s => new %s(__SelfRef.Field(%s));", CS, PropName.c_str(), CS, OffName.c_str());
                         EmitOffsetField(Writer, OffName, Prop, TypeName);
                         break;
                     }
 
                     // A ref to a cached handle, since a setter called on a handle returned by value is a compile error.
                     const std::string Cache = "__view_" + Member;
-                    Writer.Linef("public ref readonly %s %s { get { %s = new %s(SelfRef.Field(%s)); return ref %s; } }",
+                    Writer.Linef("public ref readonly %s %s { get { %s = new %s(__SelfRef.Field(%s)); return ref %s; } }",
                         CS, PropName.c_str(), Cache.c_str(), CS, OffName.c_str(), Cache.c_str());
                     Writer.Linef("private %s %s;", CS, Cache.c_str());
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -1145,7 +1145,7 @@ namespace Lumina::Reflection
                     const std::string MapOps = "__mapops_" + Member;
                     const std::string View = "global::Lumina.THashMap<" + B.Elem->CSharp + ", " + B.Value->CSharp + ">";
                     EmitContainerView(Writer, "public " + View + " " + PropName,
-                        "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(Self, " + OffName + "), " + MapOps + ")",
+                        "new " + View + "(global::LuminaSharp.NativeBindings.FieldAt(__Self, " + OffName + "), " + MapOps + ")",
                         bRO ? std::string() : WriteHook);
                     EmitTokenField(Writer, PropFieldName, TypeName, Member);
                     EmitOffsetField(Writer, OffName, Prop, TypeName);
@@ -1161,7 +1161,7 @@ namespace Lumina::Reflection
                     {
                         Writer.Linef("public event global::System.Action %s { add => %s.Bind(value); remove => %s.Remove(value); }",
                             PropName.c_str(), ViewName.c_str(), ViewName.c_str());
-                        Writer.Linef("private global::LuminaSharp.ScriptDelegate %s => new global::LuminaSharp.ScriptDelegate((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)));",
+                        Writer.Linef("private global::LuminaSharp.ScriptDelegate %s => new global::LuminaSharp.ScriptDelegate((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)));",
                             ViewName.c_str(), OffName.c_str());
                     }
                     else
@@ -1169,7 +1169,7 @@ namespace Lumina::Reflection
                         // The property token is what the argument slots are resolved from, once per signature.
                         Writer.Linef("public event global::System.Action<%s> %s { add => %s.Bind(value); remove => %s.Remove(value); }",
                             CS, PropName.c_str(), ViewName.c_str(), ViewName.c_str());
-                        Writer.Linef("private global::LuminaSharp.ScriptDelegate<%s> %s => new global::LuminaSharp.ScriptDelegate<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(Self, %s)), %s);",
+                        Writer.Linef("private global::LuminaSharp.ScriptDelegate<%s> %s => new global::LuminaSharp.ScriptDelegate<%s>((void*)(global::LuminaSharp.NativeBindings.FieldAt(__Self, %s)), %s);",
                             CS, ViewName.c_str(), CS, OffName.c_str(), PropFieldName.c_str());
                         EmitTokenField(Writer, PropFieldName, TypeName, Member);
                     }
@@ -2968,7 +2968,7 @@ namespace Lumina::Reflection
             Writer.Line("public ReadOnly(global::LuminaSharp.NativeRef Ref) { __Ref = Ref; }");
             Writer.Line("public ReadOnly(System.IntPtr Address) { __Ref = new global::LuminaSharp.NativeRef(Address); }");
             Writer.Line("private System.IntPtr __Self => __Ref.Address;");
-            Writer.Linef("public static implicit operator ReadOnly(%s%s Value) => new(Value.%s);", bComponent ? "in " : "", Name, bComponent ? "SelfRef" : "__Ref");
+            Writer.Linef("public static implicit operator ReadOnly(%s%s Value) => new(Value.%s);", bComponent ? "in " : "", Name, bComponent ? "__SelfRef" : "__Ref");
 
             bool bFieldRefs = false;
             std::set<std::string> EmittedProperties;
@@ -3036,6 +3036,32 @@ namespace Lumina::Reflection
             Writer.EndBlock();
         }
 
+        // Every name the members of a struct and its ancestors take in C#, where a getter also reads as a property.
+        std::set<std::string> CSharpMemberNames(const FTypeView& Struct, const std::vector<FTypeView>& Ancestors, const FReflectionModel& Db)
+        {
+            std::vector<FTypeView> Chain = { Struct };
+            Chain.insert(Chain.end(), Ancestors.begin(), Ancestors.end());
+
+            std::set<std::string> Names;
+            for (const FTypeView& Type : Chain)
+            {
+                AddMemberNames(Type, Names);
+                const FPropertyPlan Plan = PlanProperties(Type, Db);
+                for (const FFunctionView Fn : Type.Functions())
+                {
+                    FFnBinding FB;
+                    if (ClassifySignature(Fn, Db, FB))
+                    {
+                        std::string Params;
+                        std::string Args;
+                        CSharpSignature(FB, Params, Args);
+                        Names.insert(ScriptPropertyName(Fn, FB, Params, &Plan));
+                    }
+                }
+            }
+            return Names;
+        }
+
         void EmitHandleStruct(FCodeWriter& Writer, const FTypeView& Struct, const FReflectionModel& Database)
         {
             const std::vector<FTypeView> Ancestors = ReflectedAncestors(Struct, Database);
@@ -3046,50 +3072,50 @@ namespace Lumina::Reflection
                 bComponent |= Ancestor.HasMetadata("Component");
             }
 
+            // A member the type declares keeps its name, so the helper called the same steps aside.
+            const std::set<std::string> Declared = CSharpMemberNames(Struct, Ancestors, Database);
+            const auto IsFree = [&](const char* Helper) { return !Declared.contains(Helper); };
+
             const char* Name = Struct.DisplayName().c_str();
             EmitDocSummary(Writer, Struct.Metadata());
             Writer.Linef("[global::LuminaSharp.NativeType(\"%s\")]", Name);
             // An event or resource view also carries the marker the world's event queues or resource fields go through.
             const char* Marker = Struct.HasMetadata("Event") ? ", global::LuminaSharp.IEvent" : (Struct.IsResource() ? ", global::LuminaSharp.IResource" : "");
-            Writer.Linef("public readonly unsafe partial struct %s : global::LuminaSharp.%s<%s>%s", Name,
-                bComponent ? "IComponent" : "INativeStruct", Name, Marker);
+            const std::string Interface = std::string("global::LuminaSharp.") + (bComponent ? "IComponent<" : "INativeStruct<") + Name + ">";
+            Writer.Linef("public readonly unsafe partial struct %s : %s%s", Name, Interface.c_str(), Marker);
             Writer.BeginBlock();
             if (bComponent)
             {
                 // C# only reaches a component in place through a ref, so its own address is the storage every member reads.
-                Writer.Linef("public static string NativeName => \"%s\";", Name);
-                Writer.Line("private System.IntPtr Self => (System.IntPtr)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in this));");
-                Writer.Line("internal System.IntPtr Handle => Self;");
-                Writer.Line("private global::LuminaSharp.NativeRef SelfRef => new global::LuminaSharp.NativeRef(Self);");
+                Writer.Line("internal System.IntPtr __Self => (System.IntPtr)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in this));");
+                Writer.Line("private global::LuminaSharp.NativeRef __SelfRef => new global::LuminaSharp.NativeRef(__Self);");
             }
             else
             {
                 Writer.Line("private readonly global::LuminaSharp.NativeRef __Ref;");
                 Writer.Linef("public %s(global::LuminaSharp.NativeRef Ref) { __Ref = Ref; }", Name);
                 Writer.Linef("public %s(System.IntPtr Address) { __Ref = new global::LuminaSharp.NativeRef(Address); }", Name);
-                Writer.Line("public global::LuminaSharp.NativeRef Ref => __Ref;");
+                Writer.Linef("%s => __Ref;", IsFree("Ref") ? "public global::LuminaSharp.NativeRef Ref" : "global::LuminaSharp.NativeRef global::LuminaSharp.INativeStruct.Ref");
+                if (IsFree("IsValid"))
+                {
+                    Writer.Line("public bool IsValid => __Ref.IsValid;");
+                }
+                Writer.Line("internal System.IntPtr __Self => __Ref.Address;");
+                Writer.Line("private global::LuminaSharp.NativeRef __SelfRef => __Ref;");
+            }
+            if (IsFree("NativeName"))
+            {
                 Writer.Linef("public static string NativeName => \"%s\";", Name);
-                Writer.Line("public bool IsValid => __Ref.IsValid;");
-                Writer.Line("internal System.IntPtr Handle => __Ref.Address;");
-                Writer.Line("private System.IntPtr Self => __Ref.Address;");
-                Writer.Line("private global::LuminaSharp.NativeRef SelfRef => __Ref;");
+            }
+            else
+            {
+                Writer.Linef("static string %s.NativeName => \"%s\";", Interface.c_str(), Name);
             }
             // Copies the value through the struct's own ops, so a heap member is duplicated rather than aliased.
-            auto DeclaresCopyFrom = [](const FTypeView& Owner)
+            if (IsFree("CopyFrom"))
             {
-                auto Named = [](const auto& Member) { return Member.Name() == "CopyFrom"; };
-                return std::any_of(Owner.Properties().begin(), Owner.Properties().end(), Named)
-                    || std::any_of(Owner.Functions().begin(), Owner.Functions().end(), Named);
-            };
-            bool bDeclaresCopyFrom = DeclaresCopyFrom(Struct);
-            for (const FTypeView& Ancestor : Ancestors)
-            {
-                bDeclaresCopyFrom |= DeclaresCopyFrom(Ancestor);
-            }
-            if (!bDeclaresCopyFrom)
-            {
-                Writer.Linef("public void CopyFrom(%s%s Source) => global::LuminaSharp.Native.StructAssign(Handle, Source.Handle, NativeName);",
-                    bComponent ? "in " : "", Name);
+                Writer.Linef("public void CopyFrom(%s%s Source) => global::LuminaSharp.Native.StructAssign(__Self, Source.__Self, \"%s\");",
+                    bComponent ? "in " : "", Name, Name);
             }
             for (const FTypeView& Ancestor : Ancestors)
             {
@@ -3104,7 +3130,7 @@ namespace Lumina::Reflection
                 if (bComponent)
                 {
                     // A conversion would take the component by value, so the base is a view of the same storage instead.
-                    Writer.Linef("public %s As%s => new %s(SelfRef);", AncestorCSharp.c_str(), Ancestor.DisplayName().c_str(), AncestorCSharp.c_str());
+                    Writer.Linef("public %s As%s => new %s(__SelfRef);", AncestorCSharp.c_str(), Ancestor.DisplayName().c_str(), AncestorCSharp.c_str());
                     continue;
                 }
                 Writer.Linef("public static implicit operator %s(%s Value) => new %s(Value.__Ref);",
@@ -3551,10 +3577,37 @@ namespace Lumina::Reflection
             }
         }
 
+        // Raise the number whenever bindings written before a change no longer compile against LuminaSharp.
+        constexpr const char* kBindingFormat = "// Binding format 1\n";
+
+        // A module this run leaves out, such as a plugin that is off, keeps its bindings in LuminaSharp until they are too old to compile there.
+        void SweepOldFormats(const FReflectionModel& Model, FGeneratedOutputs& Outputs)
+        {
+            std::unordered_set<std::string> Present;
+            for (const FModuleView Module : Model.Modules())
+            {
+                Present.insert(Module.Name());
+            }
+            std::error_code Ec;
+            for (const auto& Entry : std::filesystem::directory_iterator(GeneratedFiles::DefaultCSharpRoot(Model), Ec))
+            {
+                const std::string Name = Entry.path().filename().string();
+                if (Present.contains(Name) || !Entry.is_directory(Ec))
+                {
+                    continue;
+                }
+                std::string Stamp;
+                if (!ReadWholeFile((Entry.path() / GeneratedFiles::LayoutStampFileName(Name)).string(), Stamp) || Stamp.find(kBindingFormat) == std::string::npos)
+                {
+                    GeneratedFiles::SweepOrphans(Outputs, Entry.path().string(), {}, { ".generated.cs" });
+                }
+            }
+        }
+
         std::string LayoutStampContents(const FModuleView& Module)
         {
-            return "//*************************************************************************\n"
-                   "// Generated by Lumina Reflection Tool - DO NOT EDIT.\n"
+            return std::string("//*************************************************************************\n"
+                   "// Generated by Lumina Reflection Tool - DO NOT EDIT.\n") + kBindingFormat +
                    "//*************************************************************************\n"
                    "[assembly: global::LuminaSharp.NativeModuleLayout(\"" + Module.Name() + "\", " + GeneratedFiles::HexLiteral(GeneratedFiles::ModuleLayoutHash(Module)) + "UL)]\n";
         }
@@ -3585,7 +3638,7 @@ namespace Lumina::Reflection
             Context.Outputs->Open(StampPath).Append(Stamp);
             if (!bRouteTypes)
             {
-                Expected.insert(GeneratedFiles::LayoutStampFileName(Module));
+                Expected.insert(GeneratedFiles::LayoutStampFileName(Module.Name()));
             }
         }
 
@@ -3657,11 +3710,13 @@ namespace Lumina::Reflection
             {
                 if (bRouteTypes && (!Header.Types().empty() || !Header.FreeFunctions().empty()))
                 {
-                    Routed[Module.CSharpBindingsDir()].insert(GeneratedFiles::LayoutStampFileName(Module));
+                    Routed[Module.CSharpBindingsDir()].insert(GeneratedFiles::LayoutStampFileName(Module.Name()));
                     Routed[Module.CSharpBindingsDir()].insert(Header.FileName() + ".generated.cs");
                 }
             }
         }
+
+        SweepOldFormats(*Context.Model, Outputs);
 
         std::unordered_set<std::string> Swept;
         for (const FModuleView Module : Context.Model->Modules())

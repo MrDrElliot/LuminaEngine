@@ -95,7 +95,7 @@ public readonly unsafe partial struct SExclusiveContext
             {
                 throw new InvalidOperationException("The world is only in reach of an exclusive system or a deferred callback, not of a parallel system.");
             }
-            return NativeObjectMarshal.FromHandle<CWorld>(*(IntPtr*)Self)!;
+            return NativeObjectMarshal.FromHandle<CWorld>(*(IntPtr*)__Self)!;
         }
     }
 

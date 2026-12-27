@@ -70,7 +70,7 @@ internal static class ScriptPropertyRewriter
         private readonly INamedTypeSymbol? EntityScriptSymbol;
 
         // How an accessor reaches its owner's memory, the base wrapper's handle for a class and its own for a script struct.
-        private string SelfHandle = "base.Handle";
+        private string SelfHandle = "base.__Self";
         private bool bStructOwner;
         private bool bComponentOwner;
 
@@ -147,7 +147,7 @@ internal static class ScriptPropertyRewriter
             string PreviousHandle = SelfHandle;
             bool bPreviousStruct = bStructOwner;
             bool bPreviousComponent = bComponentOwner;
-            SelfHandle = "Handle";
+            SelfHandle = "__Self";
             bStructOwner = true;
             bComponentOwner = IsComponent(Symbol);
             try
@@ -693,7 +693,7 @@ internal static class ScriptPropertyRewriter
             }
             else
             {
-                Body.Append("    get => HasNativeStorage ? ").Append(Get).Append(" : ").Append(Unbound).AppendLine(";");
+                Body.Append("    get => __HasNativeStorage ? ").Append(Get).Append(" : ").Append(Unbound).AppendLine(";");
             }
             bool bSync = HasSpecifier(Member.Symbol, ScriptMemberRules.Sync);
             if (bSync && Classification.IsView)
@@ -715,7 +715,7 @@ internal static class ScriptPropertyRewriter
             }
             else if (bWritable && Set != null)
             {
-                Body.Append("    ").Append(Member.SetKeyword).Append(" { if (HasNativeStorage) { ").Append(Set).AppendLine("; } }");
+                Body.Append("    ").Append(Member.SetKeyword).Append(" { if (__HasNativeStorage) { ").Append(Set).AppendLine("; } }");
             }
             Body.AppendLine("}");
 
@@ -801,7 +801,7 @@ internal static class ScriptPropertyRewriter
             }
             Builder.Append(Accessibility(Member.Declaration.Modifiers)).Append(" ref readonly ").Append(Type).Append(' ').AppendLine(Name);
             Builder.AppendLine("{");
-            Builder.Append("    get { __view_").Append(Name).Append(" = HasNativeStorage ? global::LuminaSharp.NativeStructs.FromAddress<").Append(Type)
+            Builder.Append("    get { __view_").Append(Name).Append(" = __HasNativeStorage ? global::LuminaSharp.NativeStructs.FromAddress<").Append(Type)
                 .Append(">((nint)").Append(SelfHandle).Append(" + ").Append(Offset).Append(") : default; return ref __view_").Append(Name).AppendLine("; }");
             Builder.AppendLine("}");
 
@@ -857,7 +857,7 @@ internal static class ScriptPropertyRewriter
             }
 
             string Step = Quantize.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "d";
-            Body.Append("    ").Append(Member.SetKeyword).Append(" { if (HasNativeStorage) { ");
+            Body.Append("    ").Append(Member.SetKeyword).Append(" { if (__HasNativeStorage) { ");
             if (Quantize > 0.0)
             {
                 Body.Append("value = (").Append(Type).Append(")(global::System.Math.Round((double)value / ").Append(Step).Append(") * ").Append(Step).Append("); ");

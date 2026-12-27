@@ -1300,6 +1300,76 @@ internal static unsafe class InteropTestHooks
         });
     }
 
+    // Failure bits for a handle, a component and a script class whose properties are named like the helpers beside them.
+    [ManagedExport]
+    [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]
+    public static int Test_CompileScriptStructsNamedLikeHelpers()
+    {
+        const string Source = """
+            using Lumina;
+            using LuminaSharp;
+            [Reflect]
+            public partial struct ClashProbeData : INativeStruct<ClashProbeData>
+            {
+                [Property] public int Handle = 1;
+                [Property] public int Self = 2;
+                [Property] public int Ref = 3;
+                [Property] public int IsValid = 4;
+                [Property] public int NativeName = 5;
+                [Property] public int CopyFrom = 6;
+                [Property] public int HasNativeStorage = 7;
+                public ClashProbeData() { }
+            }
+            [Reflect]
+            public partial struct ClashProbeComponent : IComponent<ClashProbeComponent>
+            {
+                [Property] public int Handle;
+                [Property] public int NativeName;
+                [Property] public int Owner;
+            }
+            public class ClashProbeScript : CEntityScript
+            {
+                [Property] public int Handle;
+                [Property] public int Self;
+                [Property] public int HasNativeStorage;
+            }
+            public static class ClashProbeUse
+            {
+                public static int Sum(nint Address)
+                {
+                    ClashProbeData Data = new(Address);
+                    Data.Handle = 10;
+                    Data.IsValid = 20;
+                    Data.NativeName = 30;
+                    return Data.Handle + Data.IsValid + Data.NativeName;
+                }
+                public static int ReadOwner(in ClashProbeComponent Component) => ((ClashProbeComponent.ReadOnly)Component).Owner;
+            }
+            """;
+        return ScriptProbe.Run("ClashProbe", Source, Types =>
+        {
+            Type Data = Types.First(Candidate => Candidate.Name == "ClashProbeData");
+            Type Component = Types.First(Candidate => Candidate.Name == "ClashProbeComponent");
+            int Failures = NativeNameOf(Data) == "ClashProbeData" ? 0 : 1;
+            Failures |= NativeNameOf(Component) == "ClashProbeComponent" ? 0 : 2;
+
+            byte* Memory = stackalloc byte[64];
+            var View = (INativeStruct)Activator.CreateInstance(Data, (nint)Memory)!;
+            Failures |= View.Ref.Address == (nint)Memory ? 0 : 4;
+            return Failures;
+        });
+    }
+
+    private static string? NativeNameOf(Type Struct)
+    {
+        return (string?)typeof(InteropTestHooks).GetMethod(Struct.IsAssignableTo(typeof(INativeStruct)) ? nameof(StructName) : nameof(ComponentName),
+            BindingFlags.NonPublic | BindingFlags.Static)!.MakeGenericMethod(Struct).Invoke(null, null);
+    }
+
+    private static string StructName<T>() where T : struct, INativeStruct<T> => T.NativeName;
+
+    private static string ComponentName<T>() where T : struct, IComponent<T> => T.NativeName;
+
     // Failure bits for Sync on a component (replicated), a component setting Change or Rate, a plain struct, Quantize without Sync and a Change handler of the wrong shape (all refused), and an CEntityScript (kept).
     [ManagedExport]
     [UnmanagedCallersOnly(CallConvs = new[] { typeof(CallConvStdcall) })]

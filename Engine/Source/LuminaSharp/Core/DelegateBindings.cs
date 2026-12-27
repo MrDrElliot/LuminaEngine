@@ -47,7 +47,7 @@ internal static unsafe class DelegateBindings
         }
 
         // A script's own method is tied to it, so the binding ends when the script detaches without an OnDetach unbind.
-        IntPtr Owner = Invoker.BoundHandler.Target is Lumina.CEntityScript Script ? Script.Self : IntPtr.Zero;
+        IntPtr Owner = Invoker.BoundHandler.Target is Lumina.CEntityScript Script ? Script.__Self : IntPtr.Zero;
         ulong Id = Native.DelegateBind((IntPtr)Address, ScriptCallback.Bind(Invoker).Token, Owner);
         return Id == 0 ? default : new DelegateBinding((IntPtr)Address, Id);
     }

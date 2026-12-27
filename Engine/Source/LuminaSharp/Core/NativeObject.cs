@@ -118,7 +118,7 @@ public unsafe class NativeObject : IDisposable
     }
 
     // False during the schema pass, whose unbound instances must read defaults instead of a null handle.
-    protected internal bool HasNativeStorage => ObjectIndex >= 0 || RawHandle != IntPtr.Zero;
+    protected internal bool __HasNativeStorage => ObjectIndex >= 0 || RawHandle != IntPtr.Zero;
 
     // Not a constructor because the wrapper is created lazily, after a loaded object already holds its authored values.
     protected virtual void __ApplyScriptDefaults()
@@ -128,10 +128,10 @@ public unsafe class NativeObject : IDisposable
     // The virtual stays plain protected so any script assembly can override it; the engine calls through here.
     internal void ApplyScriptDefaults() => __ApplyScriptDefaults();
 
-    // The names generated accessors read through, shared with struct handles so one emitter serves both.
-    protected internal IntPtr Self => Handle;
+    // What generated code reads through, shared with struct handles, under names no reflected property would take.
+    protected internal IntPtr __Self => Handle;
 
-    protected internal NativeRef SelfRef => new(Handle);
+    protected internal NativeRef __SelfRef => new(Handle);
 
     protected internal IntPtr Handle
     {

@@ -856,6 +856,15 @@ TEST_F(FFrameMarshalTest, EachScriptStructFormRegistersOnceWithOneHandle)
     EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
 }
 
+TEST_F(FFrameMarshalTest, APropertyMayTakeTheNameOfAHelperBesideIt)
+{
+    auto* Compile = (int32(*)())DotNet::ResolveManagedExport("Test_CompileScriptStructsNamedLikeHelpers");
+    ASSERT_NE(Compile, nullptr);
+
+    const int32 Failures = Compile();
+    EXPECT_EQ(Failures, 0) << "failure bits 0x" << std::hex << Failures;
+}
+
 TEST_F(FFrameMarshalTest, SyncReplicatesAComponentFieldAndRefusesScriptOnlyOptions)
 {
     auto* Compile = (int32(*)())DotNet::ResolveManagedExport("Test_CompileComponentSync");

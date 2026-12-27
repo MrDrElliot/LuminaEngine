@@ -94,7 +94,7 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         }
         if (ScriptPropertyClassifier.IsComponent(Symbol))
         {
-            EmitComponent(Source, Symbol, Symbol.GetMembers("CopyFrom").IsEmpty);
+            EmitComponent(Source, Symbol);
             return new Model(Name, Where, null, Hint, Source.ToString(), ReadAccess(Symbol));
         }
         Source.Append("partial struct ").Append(Name).Append(" : global::LuminaSharp.INativeStruct<").Append(Name).AppendLine(">");
@@ -102,32 +102,49 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         Source.AppendLine("    private readonly global::LuminaSharp.NativeRef __Ref;");
         Source.Append("    public ").Append(Name).AppendLine("(global::LuminaSharp.NativeRef Ref) { __Ref = Ref; }");
         Source.Append("    public ").Append(Name).AppendLine("(nint Address) : this(new global::LuminaSharp.NativeRef(Address)) { }");
-        Source.AppendLine("    public readonly global::LuminaSharp.NativeRef Ref => __Ref;");
-        Source.Append("    public static string NativeName => \"").Append(Name).AppendLine("\";");
-        Source.AppendLine("    public readonly bool IsValid => __Ref.IsValid;");
-        Source.AppendLine("    private readonly nint Handle => __Ref.Address;");
-        Source.AppendLine("    private readonly bool HasNativeStorage => !__Ref.IsNull;");
-        if (Symbol.GetMembers("CopyFrom").IsEmpty)
+        Source.AppendLine(IsFree(Symbol, "Ref")
+            ? "    public readonly global::LuminaSharp.NativeRef Ref => __Ref;"
+            : "    readonly global::LuminaSharp.NativeRef global::LuminaSharp.INativeStruct.Ref => __Ref;");
+        EmitNativeName(Source, Symbol, "INativeStruct");
+        if (IsFree(Symbol, "IsValid"))
         {
-            Source.Append("    public readonly void CopyFrom(").Append(Name).AppendLine(" Source) => global::LuminaSharp.Native.StructAssign(Handle, Source.Handle, NativeName);");
+            Source.AppendLine("    public readonly bool IsValid => __Ref.IsValid;");
         }
+        Source.AppendLine("    private readonly nint __Self => __Ref.Address;");
+        Source.AppendLine("    private readonly bool __HasNativeStorage => !__Ref.IsNull;");
+        EmitCopyFrom(Source, Symbol, string.Empty);
         Source.AppendLine("}");
         return new Model(Name, Where, null, Hint, Source.ToString());
     }
 
+    // A member the author declared keeps its name, so the helper called the same steps aside.
+    private static bool IsFree(INamedTypeSymbol Symbol, string Helper) => Symbol.GetMembers(Helper).IsEmpty;
+
+    private static void EmitNativeName(StringBuilder Source, INamedTypeSymbol Symbol, string Interface)
+    {
+        string Member = IsFree(Symbol, "NativeName") ? "public static string NativeName" : $"static string global::LuminaSharp.{Interface}<{Symbol.Name}>.NativeName";
+        Source.Append("    ").Append(Member).Append(" => \"").Append(Symbol.Name).AppendLine("\";");
+    }
+
+    private static void EmitCopyFrom(StringBuilder Source, INamedTypeSymbol Symbol, string Modifier)
+    {
+        if (IsFree(Symbol, "CopyFrom"))
+        {
+            Source.Append("    public readonly void CopyFrom(").Append(Modifier).Append(Symbol.Name)
+                .Append(" Source) => global::LuminaSharp.Native.StructAssign(__Self, Source.__Self, \"").Append(Symbol.Name).AppendLine("\");");
+        }
+    }
+
     // A component is only ever reached in place, so its own address is the storage, and the private constructor only satisfies field initializers.
-    private static void EmitComponent(StringBuilder Source, INamedTypeSymbol Symbol, bool bEmitCopyFrom)
+    private static void EmitComponent(StringBuilder Source, INamedTypeSymbol Symbol)
     {
         string Name = Symbol.Name;
         Source.Append("unsafe partial struct ").AppendLine(Name);
         Source.AppendLine("{");
         Source.Append("    private ").Append(Name).AppendLine("(global::LuminaSharp.NativeRef __Unused) { }");
-        Source.Append("    public static string NativeName => \"").Append(Name).AppendLine("\";");
-        Source.AppendLine("    private readonly nint Handle => (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in this));");
-        if (bEmitCopyFrom)
-        {
-            Source.Append("    public readonly void CopyFrom(in ").Append(Name).AppendLine(" Source) => global::LuminaSharp.Native.StructAssign(Handle, Source.Handle, NativeName);");
-        }
+        EmitNativeName(Source, Symbol, "IComponent");
+        Source.AppendLine("    private readonly nint __Self => (nint)global::System.Runtime.CompilerServices.Unsafe.AsPointer(ref global::System.Runtime.CompilerServices.Unsafe.AsRef(in this));");
+        EmitCopyFrom(Source, Symbol, "in ");
         EmitReadOnlyView(Source, Symbol);
         Source.AppendLine("}");
     }
@@ -141,8 +158,8 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
         Source.AppendLine("        private readonly nint __Address;");
         Source.AppendLine("        public ReadOnly(global::LuminaSharp.NativeRef Ref) { __Address = Ref.Address; }");
         Source.AppendLine("        public ReadOnly(nint Address) { __Address = Address; }");
-        Source.Append("        private ref ").Append(Name).Append(" Owner => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<").Append(Name).AppendLine(">((void*)__Address);");
-        Source.Append("        public static implicit operator ReadOnly(in ").Append(Name).AppendLine(" Value) => new(Value.Handle);");
+        Source.Append("        private ref ").Append(Name).Append(" __Owner => ref global::System.Runtime.CompilerServices.Unsafe.AsRef<").Append(Name).AppendLine(">((void*)__Address);");
+        Source.Append("        public static implicit operator ReadOnly(in ").Append(Name).AppendLine(" Value) => new(Value.__Self);");
         // A stored member is a field in the authored source and a property once the script compiler has rewritten it.
         foreach (ISymbol Stored in Symbol.GetMembers())
         {
@@ -161,13 +178,13 @@ public sealed class ScriptStructGenerator : IIncrementalGenerator
             switch (ScriptPropertyClassifier.ClassifyMember(Stored, FieldType).Access)
             {
                 case EScriptAccess.Blittable or EScriptAccess.Enum:
-                    Source.Append("        public ref readonly ").Append(Type).Append(' ').Append(Member).Append(" => ref Owner.").Append(Member).AppendLine(";");
+                    Source.Append("        public ref readonly ").Append(Type).Append(' ').Append(Member).Append(" => ref __Owner.").Append(Member).AppendLine(";");
                     break;
                 case EScriptAccess.MarshalledStruct or EScriptAccess.String or EScriptAccess.AssetPath or EScriptAccess.Object or EScriptAccess.ObjectPtr:
-                    Source.Append("        public ").Append(Type).Append(' ').Append(Member).Append(" => Owner.").Append(Member).AppendLine(";");
+                    Source.Append("        public ").Append(Type).Append(' ').Append(Member).Append(" => __Owner.").Append(Member).AppendLine(";");
                     break;
                 case EScriptAccess.NativeStruct when !FieldType.GetTypeMembers("ReadOnly").IsEmpty:
-                    Source.Append("        public ").Append(Type).Append(".ReadOnly ").Append(Member).Append(" => Owner.").Append(Member).AppendLine(";");
+                    Source.Append("        public ").Append(Type).Append(".ReadOnly ").Append(Member).Append(" => __Owner.").Append(Member).AppendLine(";");
                     break;
             }
         }
