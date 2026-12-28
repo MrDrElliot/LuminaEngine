@@ -320,6 +320,7 @@ static const uint MatFlag_Additive    = BIT(2);
 static const uint MatFlag_Unlit       = BIT(3);
 // Inverted, so a material saved before the flag existed still reads as receiving decals.
 static const uint MatFlag_NoDecals    = BIT(6);
+static const uint MatFlag_NoWeather   = BIT(9);
 // The graph drives an extended lobe, so its pixels may carry GBufferE and GBufferF.
 static const uint MatFlag_Extended    = BIT(7);
 // A two-sided surface keeps its mesh normal when seen from behind.

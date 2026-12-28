@@ -60,6 +60,7 @@ namespace Lumina
 
         FWeatherParams Target = Preset != nullptr ? Preset->Resolve() : FWeatherParams();
         Target.Rain.Intensity *= Weather->Intensity;
+        Target.Snow.Intensity *= Weather->Intensity;
         Target.Wind.Speed     *= Math::Max(Weather->WindScale, 0.0f);
         if (!Weather->bControlEnvironment)
         {

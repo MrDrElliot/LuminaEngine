@@ -204,6 +204,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR")
         bool bReceivesDecals = true;
 
+        // Whether the weather wets this surface and covers it in snow, which a material that draws its own turns off.
+        PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR")
+        bool bReceivesWeather = true;
+
         // Depth write for Additive and Modulate. The OIT lane accumulates instead and ignores it.
         PROPERTY(Editable, Category = "Material|Surface", EditCondition = "MaterialType == PBR || MaterialType == Particle")
         bool bWriteDepth = false;

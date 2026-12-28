@@ -818,7 +818,10 @@ FGBufferData BuildGBufferData(FBaseVertexOutput Input, FMaterialPixelInputs Mate
         ApplyDBuffer(G.BaseColor, G.WorldNormal, G.Roughness, G.Metallic, G.AmbientOcclusion, G.Emissive, DBufferUV);
     }
 
-    ApplyWeatherSurface(G, mul(GetInverseCameraView(), float4(Input.FragPos.xyz, 1.0)).xyz, normalize(Input.NormalWS.xyz), Input.EntityID);
+    if ((MatFlags & MatFlag_NoWeather) == 0u)
+    {
+        ApplyWeatherSurface(G, mul(GetInverseCameraView(), float4(Input.FragPos.xyz, 1.0)).xyz, normalize(Input.NormalWS.xyz), Input.EntityID);
+    }
 #endif
 
 #ifndef SHADING_COMPUTE

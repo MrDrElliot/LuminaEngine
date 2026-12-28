@@ -29,6 +29,9 @@ namespace Lumina
 
         // A two-sided surface keeps the normal its mesh carries when seen from behind, for crowns shaded by painted normals.
         AuthoredNormals = 1 << 8,
+
+        // Stored inverted like NoDecals, for surfaces that show their own rain or snow.
+        NoWeather   = 1 << 9,
     };
 
     ENUM_CLASS_FLAGS(EMaterialGPUFlags);

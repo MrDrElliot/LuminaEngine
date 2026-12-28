@@ -1231,6 +1231,7 @@ namespace Lumina
         Flags |= BlendMode == EBlendMode::Translucent ? EMaterialGPUFlags::Translucent : EMaterialGPUFlags::None;
         Flags |= BlendMode == EBlendMode::Additive    ? EMaterialGPUFlags::Additive    : EMaterialGPUFlags::None;
         Flags |= bReceivesDecals                      ? EMaterialGPUFlags::None        : EMaterialGPUFlags::NoDecals;
+        Flags |= bReceivesWeather                     ? EMaterialGPUFlags::None        : EMaterialGPUFlags::NoWeather;
         Flags |= bExtendedSurface                     ? EMaterialGPUFlags::Extended    : EMaterialGPUFlags::None;
         Flags |= bKeepAuthoredNormals                 ? EMaterialGPUFlags::AuthoredNormals : EMaterialGPUFlags::None;
 

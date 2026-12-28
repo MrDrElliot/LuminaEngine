@@ -18,7 +18,7 @@ namespace Lumina
         PROPERTY(Editable, Category = "Weather", ToolTip = "The weather to play. Swapping it blends to the new one over the transition time.")
         TStrongObjectPtr<CWeatherPreset> Preset;
 
-        PROPERTY(Editable, Category = "Weather", ClampMin = 0.0f, ClampMax = 2.0f, ToolTip = "Scales the preset's rain, for driving a storm up and down from gameplay.")
+        PROPERTY(Editable, Category = "Weather", ClampMin = 0.0f, ClampMax = 2.0f, ToolTip = "Scales the preset's rain and snowfall, for driving a storm up and down from gameplay.")
         float Intensity = 1.0f;
 
         PROPERTY(Editable, Category = "Weather", ClampMin = 0.0f, ClampMax = 600.0f, ToolTip = "Seconds to blend from one preset to the next.")
