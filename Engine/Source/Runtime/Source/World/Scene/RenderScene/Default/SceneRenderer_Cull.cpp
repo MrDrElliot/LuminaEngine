@@ -1480,16 +1480,9 @@ namespace Lumina
 
     void FDefaultSceneRenderer::DepthPyramidPass(RHI::FCmdListH CL)
     {
-        // Next frame's occlusion cull trusts the pyramid only if this frame rebuilt it; a frozen cull skips this pass and keeps the last one.
-        if (!HasVisBufferGeometry())
-        {
-            bDepthPyramidValid.store(false, std::memory_order_release);
-            return;
-        }
-
         LUMINA_PROFILE_SECTION_COLORED("Depth Pyramid Pass (SPD)", tracy::Color::Orange);
 
-        // Reverse-Z scene depth, so MIN reduction keeps the farthest occluder in each footprint.
+        // Reverse-Z scene depth, so MIN reduction keeps the farthest occluder, and an empty view builds it too since the fog always reads it.
         const bool bBuilt = BuildDepthPyramid(CL,
             GetNamedImage(ENamedImage::DepthAttachment),
             GetNamedImage(ENamedImage::DepthPyramid),
