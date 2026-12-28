@@ -7,7 +7,7 @@
 namespace Lumina
 {
     REFLECT()
-    class CMaterialExpression_CustomPrimitiveData : public CMaterialExpression
+    class EDITOR_API CMaterialExpression_CustomPrimitiveData : public CMaterialExpression
     {
         GENERATED_BODY()
         
