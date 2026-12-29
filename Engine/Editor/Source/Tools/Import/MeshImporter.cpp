@@ -3,6 +3,7 @@
 #include "Mesh/ImportedAssets.h"
 #include "Mesh/SkeletonBinding.h"
 #include "Mesh/SourceImages.h"
+#include "Mesh/SourceMaterials.h"
 
 #include "Animation/AnimCompression.h"
 #include "Assets/AssetRegistry/AssetRegistry.h"
@@ -138,6 +139,23 @@ namespace Lumina
         return Options;
     }
 
+    void CMeshImporter::SettleSourceMaterials()
+    {
+        if (!bImportMaterials)
+        {
+            return;
+        }
+        if (Transparency == EImportTransparency::FromTexture)
+        {
+            SettleTransparency(SourceData, CutoutThreshold);
+        }
+        for (FMeshImportMaterial& Material : SourceData.Materials)
+        {
+            SetTextureFilter(Material, TextureFilter);
+            Material.bReceivesWeather = bReceivesWeather;
+        }
+    }
+
     bool CMeshImporter::ParseSource(const FImportRequest& Request, FString& OutError, FScopedSlowTask* Progress)
     {
         // User transforms and heavy passes are deferred to BuildAssets; only the skeleton's bone set re-parses.
@@ -167,6 +185,7 @@ namespace Lumina
         constexpr float kTextureBudget  = 0.13f;
         constexpr float kSaveBudget     = 0.10f;
 
+        SettleSourceMaterials();
         RunPostParseMesh(Request, SourceData);
         if (bMergeMeshes)
         {
@@ -364,6 +383,7 @@ namespace Lumina
             Mesh->SetFlag(OF_NeedsPostLoad);
             Mesh->SourcePath            = FString(*Build.Request.SourcePath);
             Mesh->DistanceFieldSettings = DistanceField;
+            Resource->Name              = Mesh->GetName();
             Mesh->MeshResources         = Move(Resource);
 
             // Bake the exact box now, while the raw float positions are still around to measure.

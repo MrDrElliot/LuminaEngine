@@ -94,6 +94,7 @@ namespace Lumina
                 return false;
             }
         }
+        SettleSourceMaterials();
         RunPostParseMesh(Request, SourceData);
 
         if (bMergeMeshes && !MergeMeshes(SourceData, Error))

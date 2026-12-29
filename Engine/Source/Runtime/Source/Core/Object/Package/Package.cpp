@@ -1509,6 +1509,17 @@ namespace Lumina
         }
     }
 
+    namespace
+    {
+        // Writing the same bytes again would only touch the file, which version control and backups then look into for nothing.
+        bool IsAlreadyWritten(FStringView Path, TSpan<const uint8> Start, int64 Length)
+        {
+            TVector<uint8> Written;
+            return VFS::Exists(Path) && VFS::Size(Path) == Length && VFS::ReadFileRange(Written, Path, 0, Start.Num())
+                && Written.Num() == Start.Num() && Memory::Memcmp(Written.GetData(), Start.GetData(), (size_t)Start.Num()) == 0;
+        }
+    }
+
     CPackage::FLayoutSnapshot CPackage::SnapshotLayout() const
     {
         return FLayoutSnapshot{ ImportTable, ExportTable };
@@ -1590,10 +1601,12 @@ namespace Lumina
             FBulkRegion SourceRegion;
             const FFixedString SourcePath = Package->GetBulkSource(&SourceRegion);
 
+            const int64 SplicedSize = DiskBinary.Num() + (int64)SourceRegion.Size + TrailerBytes.Num();
             const bool bSpliced = !Package->bBulkDataUnresolved
-                && VFS::AtomicWriteFileSpliced(Path, DiskBinary, SourcePath,
-                                               (uint64)SourceRegion.FileOffset,
-                                               (uint64)SourceRegion.Size, TrailerBytes);
+                && ((SourcePath == Path && IsAlreadyWritten(Path, DiskBinary, SplicedSize))
+                    || VFS::AtomicWriteFileSpliced(Path, DiskBinary, SourcePath,
+                                                   (uint64)SourceRegion.FileOffset,
+                                                   (uint64)SourceRegion.Size, TrailerBytes));
 
             if (bSpliced)
             {
@@ -1645,7 +1658,7 @@ namespace Lumina
             return false;
         }
 
-        if (!VFS::AtomicWriteFile(Path, DiskBinary))
+        if (!IsAlreadyWritten(Path, DiskBinary, DiskBinary.Num()) && !VFS::AtomicWriteFile(Path, DiskBinary))
         {
             // The atomic write failed, so disk is unchanged and the package stays dirty for retry.
             Package->RestoreLayout(Move(Previous));

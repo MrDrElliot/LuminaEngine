@@ -119,6 +119,7 @@ namespace Lumina::Import::Mesh
         float               AlphaCutoff       = 0.5f;
         bool                bTwoSided         = false;
         bool                bUnlit            = false;
+        bool                bReceivesWeather  = true;
 
         int32               BaseColorImage         = Constants::kIndexNone;
         int32               MetallicRoughnessImage = Constants::kIndexNone;   // glTF packing: G = roughness, B = metallic.

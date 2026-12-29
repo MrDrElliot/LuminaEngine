@@ -40,6 +40,24 @@ namespace Lumina
         ConvexHull,
     };
 
+    // Which materials a source file marks as blended really become see-through.
+    REFLECT()
+    enum class EImportTransparency : uint8
+    {
+        AsAuthored,
+
+        // Exporters mark any material whose texture has an alpha channel, so solid and cut-out textures are told apart from glass by their pixels.
+        FromTexture,
+    };
+
+    REFLECT()
+    enum class EImportTextureFilter : uint8
+    {
+        AsAuthored,
+        Smooth,
+        Sharp,
+    };
+
     REFLECT()
     struct EDITOR_API SImportMaterialOverride
     {
@@ -103,6 +121,18 @@ namespace Lumina
         // Each source material matching a pattern gets this material in place of a generated one.
         PROPERTY(Editable, Category = "Import", TitleProperty = "SourceMaterial")
         TVector<SImportMaterialOverride> MaterialOverrides;
+
+        PROPERTY(Editable, Category = "Materials", ToolTip = "From Texture makes a blended material solid or cut out where its texture's alpha says so, and keeps real glass see-through.")
+        EImportTransparency Transparency = EImportTransparency::AsAuthored;
+
+        PROPERTY(Editable, Category = "Materials", ClampMin = "0.0", ClampMax = "1.0", ToolTip = "The alpha below which a material that From Texture cut out has a hole.")
+        float CutoutThreshold = 0.5f;
+
+        PROPERTY(Editable, Category = "Materials", ToolTip = "Whether textures are blended between their pixels or show them as hard squares, whatever the source asks for.")
+        EImportTextureFilter TextureFilter = EImportTextureFilter::AsAuthored;
+
+        PROPERTY(Editable, Category = "Materials", ToolTip = "Whether rain and snow settle on the generated materials. Turn it off for things held in the hands or kept indoors.")
+        bool bReceivesWeather = true;
 
         /** Uniform scale applied to all imported geometry, skeletons and animation translations. */
         PROPERTY(Editable, Category = "Transform", ClampMin = "0.001", ClampMax = "1000.0")
@@ -224,6 +254,9 @@ namespace Lumina
 
         // What ParseSource read, until BuildAssets moves it on.
         const Import::Mesh::FMeshImportData& GetSourceData() const { return SourceData; }
+
+        // Lays the material settings over the parsed materials, ahead of the processors so those have the last word.
+        void SettleSourceMaterials();
 
         bool CanReimport(const CStruct* AssetClass) const override;
         FString GetReimportSourcePath(const CObject* Asset) const override;

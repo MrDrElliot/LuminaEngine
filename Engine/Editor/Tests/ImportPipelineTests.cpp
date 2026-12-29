@@ -16,6 +16,7 @@
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/Package/Package.h"
 #include "Core/Serialization/MemoryArchiver.h"
+#include "Core/Threading/Thread.h"
 #include "GUID/GUID.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include "Renderer/SkeletonResource.h"
@@ -367,6 +368,120 @@ namespace LuminaImportPipelineTests
         EXPECT_EQ(Read->GetImportRecord().SourceHash, 7u);
         EXPECT_TRUE(Read->SourceRecord.HasSameSource(Wood->SourceRecord));
         EXPECT_EQ(Read->SourceRecord.Parameters.Num(), 3);
+    }
+
+    // Two by one pixels, the first solid and the second with the alpha the name says.
+    constexpr const char* kSolidPixels = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM8kWL0n4GBgQEADzUCX4ADcKsAAAAASUVORK5CYII=";
+    constexpr const char* kHolePixels  = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM8kWL0n4GBgREADzYCYDf14VQAAAAASUVORK5CYII=";
+    constexpr const char* kGlassPixels = "iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGM8kWL0n4GBoREAD7YC4PTFQGgAAAAASUVORK5CYII=";
+
+    // A blended wood whose texture is held inside the file and asks for hard pixels.
+    FString TexturedWood(const char* Pixels, FStringView Factor = "1")
+    {
+        const FString Look = Format(R"("alphaMode":"BLEND","pbrMetallicRoughness":{{"baseColorFactor":[1,1,1,{}],"baseColorTexture":{{"index":0}}}})", Factor);
+        FString Source = WoodenProps(Look);
+        Source.ReplaceInline(R"("scene":0,)", Format(R"("scene":0,"textures":[{{"source":0,"sampler":0}}],"samplers":[{{"magFilter":9728,"wrapS":33071}}],"images":[{{"uri":"data:image/png;base64,{}"}}],)", Pixels));
+        return Source;
+    }
+
+    // What the settings make of the parsed material, since a test run cannot compile a master to look at.
+    Import::Mesh::FMeshImportMaterial SettleWood(const FString& Source, FStringView Settings)
+    {
+        FImportFixture Fixture;
+        Fixture.WriteSource(*Source);
+        FString Error;
+        CImporter* Importer = ImportPipeline::CreateImporter(CGLTFImporter::StaticClass(), Fixture.Request(), { nullptr, ParseJson(Settings) }, Error);
+        Import::Mesh::FMeshImportMaterial Wood;
+        if (Importer == nullptr || !Importer->ParseSource(Fixture.Request(), Error, nullptr))
+        {
+            ADD_FAILURE() << *Error;
+            return Wood;
+        }
+        CMeshImporter* Meshes = Cast<CMeshImporter>(Importer);
+        Meshes->SettleSourceMaterials();
+        if (Meshes->GetSourceData().Materials.Num() == 1)
+        {
+            Wood = Meshes->GetSourceData().Materials[0];
+        }
+        CImporter::DestroyImporter(Importer);
+        return Wood;
+    }
+
+    TEST(ImportPipeline, ABlendedMaterialTakesTheModeItsTextureCallsFor)
+    {
+        using Import::Mesh::EImportAlphaMode;
+        constexpr FStringView kFromTexture = R"({"Transparency":"FromTexture","CutoutThreshold":0.2})";
+
+        EXPECT_EQ(SettleWood(TexturedWood(kSolidPixels), "{}").AlphaMode, EImportAlphaMode::Blend) << "as authored unless asked";
+        EXPECT_EQ(SettleWood(TexturedWood(kSolidPixels), kFromTexture).AlphaMode, EImportAlphaMode::Opaque);
+        EXPECT_EQ(SettleWood(TexturedWood(kGlassPixels), kFromTexture).AlphaMode, EImportAlphaMode::Blend);
+        EXPECT_EQ(SettleWood(TexturedWood(kSolidPixels, "0.5"), kFromTexture).AlphaMode, EImportAlphaMode::Blend) << "faded as a whole";
+
+        const Import::Mesh::FMeshImportMaterial Cut = SettleWood(TexturedWood(kHolePixels), kFromTexture);
+        EXPECT_EQ(Cut.AlphaMode, EImportAlphaMode::Mask);
+        EXPECT_FLOAT_EQ(Cut.AlphaCutoff, 0.2f);
+    }
+
+    TEST(ImportPipeline, TheTextureFilterKeepsHowTheTextureRepeats)
+    {
+        using Import::Mesh::EImportSampler;
+        const FString Source = TexturedWood(kSolidPixels);
+        EXPECT_EQ(SettleWood(Source, "{}").Samplers[0], EImportSampler::PointClamp);
+        EXPECT_EQ(SettleWood(Source, R"({"TextureFilter":"Smooth"})").Samplers[0], EImportSampler::LinearClamp);
+        EXPECT_EQ(SettleWood(WoodenProps(kRedWood), R"({"TextureFilter":"Sharp"})").Samplers[0], EImportSampler::PointWrap);
+    }
+
+    TEST(ImportPipeline, MaterialsKeptOutOfTheWeatherGetTheirOwnMaster)
+    {
+        FWoodFixture Fixture;
+        const TStrongObjectPtr<CMaterial> Dry = CFactory::CreateNewOf<CMaterial>("/Game/Materials/M_Imported_NoWeather");
+        Fixture.Created.Add(Dry);
+        Dry->bReceivesWeather = false;
+        ASSERT_TRUE(CPackage::SavePackage(Dry->GetPackage(), Dry->GetPackage()->GetPackagePath()));
+        FAssetRegistry::Get().AssetCreated(Dry.Get());
+
+        const TVector<CMesh*> Meshes = Fixture.Import({ nullptr, ParseJson(R"({"bReceivesWeather":false})") });
+        ASSERT_EQ(Meshes.Num(), 2);
+        ASSERT_NE(MaterialOf(Meshes[0]), nullptr);
+        EXPECT_EQ(MaterialOf(Meshes[0])->GetMaterial(), Dry.Get());
+    }
+
+    TEST(ImportPipeline, AReimportThatChangesNothingLeavesTheFilesAlone)
+    {
+        FWoodFixture Fixture;
+        const TVector<CMesh*> Meshes = Fixture.Import({});
+        ASSERT_EQ(Meshes.Num(), 2);
+        const FString MeshFile = Format("{}", VFS::ResolvePath(Meshes[0]->GetPackage()->GetPackagePath()));
+        const FString WoodFile = Format("{}/Materials/MI_Wood.lasset", Fixture.Mount.Dir);
+        const auto Saved = [&]
+        {
+            TVector<int64> Times;
+            for (const FString& File : { MeshFile, WoodFile })
+            {
+                Times.Add(Filesystem::LastWriteTime(File));
+                EXPECT_NE(Times.Last(), 0) << *File;
+            }
+            return Times;
+        };
+        const auto Save = [&]
+        {
+            // File times are coarse enough that a write right after another could look like none.
+            Threading::Sleep(30);
+            CPackage* Package = Meshes[0]->GetPackage();
+            ASSERT_TRUE(CPackage::SavePackage(Package, Package->GetPackagePath()));
+        };
+        Save();
+        const TVector<int64> Before = Saved();
+
+        Reimport(Meshes[0]);
+        Save();
+        EXPECT_EQ(Saved(), Before);
+
+        Fixture.WriteSource(*WoodenProps(kBlueWood));
+        Reimport(Meshes[0]);
+        Save();
+        EXPECT_NE(Saved()[0], Before[0]);
+        EXPECT_NE(Saved()[1], Before[1]);
     }
 
     TEST(ImportPipeline, NewImportersStartFromDefaultsWhateverAnEarlierOneChose)

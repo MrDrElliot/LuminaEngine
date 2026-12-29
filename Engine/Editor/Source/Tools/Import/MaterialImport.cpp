@@ -679,6 +679,7 @@ namespace Lumina
             EBlendMode            Blend            = EBlendMode::Opaque;
             EMaterialShadingModel Shading          = EMaterialShadingModel::Lit;
             bool                  bTwoSided        = false;
+            bool                  bReceivesWeather = true;
             float                 Cutoff           = 0.0f;
             uint32                UVSignature      = 0;
             uint32                SamplerSignature = 0;
@@ -690,6 +691,7 @@ namespace Lumina
                 : Blend(ToBlendMode(Src.AlphaMode))
                 , Shading(Src.bUnlit ? EMaterialShadingModel::Unlit : (Src.ClearcoatFactor > 0.0f) ? EMaterialShadingModel::Clearcoat : EMaterialShadingModel::Lit)
                 , bTwoSided(Src.bTwoSided)
+                , bReceivesWeather(Src.bReceivesWeather)
                 , Cutoff(Blend == EBlendMode::Masked ? Src.AlphaCutoff : 0.0f)
                 , UVSignature(BuildUVSignature(Src))
                 , SamplerSignature(BuildSamplerSignature(Src))
@@ -706,6 +708,7 @@ namespace Lumina
                 if (Shading == EMaterialShadingModel::Unlit)     { Name.Append("_Unlit"); }
                 if (Shading == EMaterialShadingModel::Clearcoat) { Name.Append("_Clearcoat"); }
                 if (bTwoSided)                               { Name.Append("_TwoSided"); }
+                if (!bReceivesWeather)                       { Name.Append("_NoWeather"); }
                 if (UVSignature != 0)
                 {
                     Name.Append("_UV");
@@ -727,6 +730,7 @@ namespace Lumina
             NODISCARD bool Matches(const CMaterial& Master) const
             {
                 return Master.MaterialType == EMaterialType::PBR && Master.BlendMode == Blend && Master.ShadingModel == Shading && Master.bTwoSided == bTwoSided
+                    && Master.bReceivesWeather == bReceivesWeather
                     && (Blend != EBlendMode::Masked || Math::Abs(Master.OpacityMaskClipValue - Cutoff) < 0.001f);
             }
         };
@@ -820,6 +824,7 @@ namespace Lumina
                 Master->BlendMode     = State.Blend;
                 Master->ShadingModel  = State.Shading;
                 Master->bTwoSided     = State.bTwoSided;
+                Master->bReceivesWeather = State.bReceivesWeather;
                 if (State.Blend == EBlendMode::Masked)
                 {
                     Master->OpacityMaskClipValue = State.Cutoff;

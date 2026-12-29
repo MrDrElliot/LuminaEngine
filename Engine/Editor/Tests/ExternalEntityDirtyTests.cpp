@@ -309,7 +309,7 @@ TEST_F(ExternalEntityDirty, DeletingRemovesTheFileAndUndoingFirstKeepsIt)
 
     const FStamps BeforeUndoneSave = Stamps();
     ASSERT_TRUE(SaveAfter(BeforeUndoneSave));
-    EXPECT_EQ(Touched(BeforeUndoneSave, Stamps()), TVector<FString>{ EntityPath(DoomedGuid) }) << "the restored entity keeps its file";
+    EXPECT_EQ(Touched(BeforeUndoneSave, Stamps()), TVector<FString>{}) << "the restored entity's file already holds it";
 
     ASSERT_TRUE(Tool->Redo());
     EXPECT_TRUE(World->GetExternalEntityChanges().Deleted.Contains(DoomedGuid));
@@ -504,7 +504,7 @@ TEST_F(ExternalEntityDirty, RenamingThroughTheWorldEditorKeepsTheWorldPackageCle
     EXPECT_EQ(Tool->GetUnsavedItemLabels(), TVector<FString>{ "Before" });
 
     ASSERT_TRUE(SaveAfter(Before));
-    EXPECT_EQ(Touched(Before, Stamps()), TVector<FString>{ EntityPath(GuidOf(Renamed)) });
+    EXPECT_EQ(Touched(Before, Stamps()), TVector<FString>{}) << "undone, the name is the one already on disk";
     EXPECT_FALSE(Tool->IsUnsavedDocument());
 }
 
