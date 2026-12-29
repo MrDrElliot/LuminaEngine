@@ -6,6 +6,7 @@
 #include "World/Entity/Components/DirtyComponent.h"
 #include "World/Entity/Components/LifetimeComponent.h"
 #include "World/Entity/Components/NameComponent.h"
+#include "World/Entity/TransformUtils.h"
 
 namespace Lumina
 {
@@ -77,6 +78,16 @@ namespace Lumina
     FSimulation* SSystemContext::GetSimulation() const
     {
         return World != nullptr ? World->GetSimulation() : nullptr;
+    }
+
+    void SSystemContext::SetEntityTransform(ECS::FEntity Entity, const FTransform& Transform) const
+    {
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            CommandBus->Enqueue([Entity, Transform](ECS::FRegistry& InRegistry) { ECS::Utils::PlaceEntity(InRegistry, Entity, Transform); });
+            return;
+        }
+        ECS::Utils::PlaceEntity(*Registry, Entity, Transform);
     }
 
     void SSystemContext::SetEntityLifetime(ECS::FEntity Entity, float Lifetime) const

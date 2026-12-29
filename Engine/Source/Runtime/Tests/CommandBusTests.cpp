@@ -11,8 +11,12 @@
 #include "World/ECS/Registry.h"
 #include "Core/Object/ObjectCore.h"
 #include "World/World.h"
+#include "World/Entity/Components/LifetimeComponent.h"
+#include "World/Entity/Components/NameComponent.h"
 #include "World/Entity/Components/SocketAttachmentComponent.h"
+#include "World/Entity/Components/StaticMeshComponent.h"
 #include "World/Entity/Components/TransformComponent.h"
+#include "World/Entity/Systems/SystemContext.h"
 #include "World/Subsystems/AnimationSubsystem.h"
 
 using namespace Lumina;
@@ -29,6 +33,11 @@ namespace
     void CountCreated(void* Payload, ECS::FRegistry&, ECS::FEntity)
     {
         ++*static_cast<int32*>(Payload);
+    }
+
+    void NoteValueAtConstruct(int32& Seen, ECS::FRegistry& Registry, ECS::FEntity Entity)
+    {
+        Seen = Registry.Get<FBusValue>(Entity).Value;
     }
 
     void RecordEntity(void* Payload, ECS::FRegistry&, ECS::FEntity Entity)
@@ -384,4 +393,104 @@ TEST(CommandBus, AttachDetachAndReparentFromAParallelSystemWaitForTheFlush)
     World->FlushCommands();
     EXPECT_FALSE(Registry.HasAll<SSocketAttachmentComponent>(Child));
     EXPECT_EQ(World->GetParent(Child), ECS::NullEntity);
+}
+
+TEST(CommandBus, AStagedComponentIsFilledInBeforeTheFlushLandsIt)
+{
+    ECS::FRegistry Registry;
+    ECS::FCommandBus Bus(Registry);
+    int32 SeenAtConstruct = 0;
+    Registry.GetSignals<FBusValue>().OnConstruct.Connect<&NoteValueAtConstruct>(&SeenAtConstruct);
+
+    const ECS::FEntity Entity = Registry.Create();
+    FBusValue& First = Bus.Emplace<FBusValue>(Entity);
+    // Enough commands to open more blocks, which must not move what is already staged.
+    TVector<FBusValue*> Staged;
+    TVector<ECS::FEntity> Others;
+    for (int32 Index = 0; Index < 5000; ++Index)
+    {
+        Others.Add(Bus.Create());
+        Staged.Add(&Bus.Emplace<FBusValue>(Others.Last()));
+    }
+    First.Value = 9;
+    for (int32 Index = 0; Index < Staged.Num(); ++Index)
+    {
+        Staged[Index]->Value = Index;
+    }
+
+    Bus.Flush();
+    EXPECT_EQ(Registry.Get<FBusValue>(Entity).Value, 9);
+    EXPECT_EQ(Registry.Get<FBusValue>(Others[4321]).Value, 4321);
+    EXPECT_EQ(SeenAtConstruct, 4999) << "the construct signal sees the value filled in";
+}
+
+// The same calls an exclusive system makes on the world, which a parallel system may now make too.
+TEST(CommandBus, WorldEditsFromAParallelSystemWaitForTheFlush)
+{
+    RegisterPendingTypes();
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    ECS::FRegistry& Registry = World->GetEntityRegistry();
+    const ECS::FEntity Bare = World->ConstructEntity("Bare");
+    const ECS::FEntity Holder = World->ConstructEntity("Holder");
+    World->EmplaceComponent<SSocketAttachmentComponent>(Holder).SocketName = FName("Old");
+    World->EmplaceComponent<SLifetimeComponent>(Holder);
+
+    ECS::FEntity Made;
+    {
+        const ECS::FCommandBus::FDeferScope Scope(true);
+        Made = World->ConstructEntity("Made", FTransform(FVector3(1.0f, 2.0f, 3.0f)));
+        World->EmplaceComponent<SSocketAttachmentComponent>(Made).SocketName = FName("Hand");
+        World->EmplaceComponent<SStaticMeshComponent>(Made).bCastShadow = false;
+        World->SetEntityTransform(Made, FTransform(FVector3(4.0f, 5.0f, 6.0f)));
+        World->SetEntityLifetime(Made, 3.0f);
+        World->SetEntityVisibility(Made, EVisibility::Hidden);
+        World->SetParent(Bare, Made);
+
+        World->GetOrEmplaceComponent<SSocketAttachmentComponent>(Holder).SocketName = FName("New");
+        EXPECT_EQ(Registry.Get<SSocketAttachmentComponent>(Holder).SocketName, FName("New")) << "a component already there is written in place";
+        World->RemoveComponent<SLifetimeComponent>(Holder);
+        World->GetOrEmplaceComponent<SLifetimeComponent>(Bare).Lifetime = 2.0f;
+        World->PatchComponent<STransformComponent>(Holder, [](STransformComponent& Transform) { Transform.SetLocation(FVector3(7.0f, 0.0f, 0.0f)); });
+    }
+    EXPECT_FALSE(Registry.IsValid(Made));
+    EXPECT_TRUE(Registry.HasAll<SLifetimeComponent>(Holder));
+    EXPECT_FALSE(Registry.HasAll<SLifetimeComponent>(Bare));
+    EXPECT_EQ(World->GetEntityLocation(Holder).x, 0.0f);
+
+    World->FlushCommands();
+    ASSERT_TRUE(Registry.IsValid(Made));
+    EXPECT_EQ(Registry.Get<SNameComponent>(Made).Name, FName("Made"));
+    EXPECT_EQ(Registry.Get<SSocketAttachmentComponent>(Made).SocketName, FName("Hand"));
+    EXPECT_FALSE(Registry.Get<SStaticMeshComponent>(Made).bCastShadow);
+    EXPECT_EQ(World->GetEntityLocation(Made), FVector3(4.0f, 5.0f, 6.0f));
+    EXPECT_EQ(Registry.Get<SLifetimeComponent>(Made).Lifetime, 3.0f);
+    EXPECT_FALSE(World->IsEntityVisible(Made));
+    EXPECT_EQ(World->GetParent(Bare), Made);
+    EXPECT_FALSE(Registry.HasAll<SLifetimeComponent>(Holder));
+    EXPECT_EQ(Registry.Get<SLifetimeComponent>(Bare).Lifetime, 2.0f);
+    EXPECT_EQ(World->GetEntityLocation(Holder).x, 7.0f);
+}
+
+TEST(CommandBus, AContextMovesAnEntityAtTheFlushAndAtOnceWhenAlone)
+{
+    RegisterPendingTypes();
+    CWorld* World = NewObjectUnowned<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    const SSystemContext Context(World);
+    const ECS::FEntity Mover = World->ConstructEntity("Mover");
+    const FVector3 There(1.0f, 2.0f, 3.0f);
+    ECS::FEntity Fresh;
+    {
+        const ECS::FCommandBus::FDeferScope Scope(true);
+        Fresh = Context.Create("Fresh");
+        Context.SetEntityTransform(Fresh, FTransform(There));
+        Context.SetEntityTransform(Mover, FTransform(There));
+    }
+    EXPECT_EQ(World->GetEntityLocation(Mover), FVector3(0.0f));
+
+    World->FlushCommands();
+    EXPECT_EQ(World->GetEntityLocation(Mover), There);
+    EXPECT_EQ(World->GetEntityLocation(Fresh), There);
+
+    Context.SetEntityTransform(Mover, FTransform(There * 2.0f));
+    EXPECT_EQ(World->GetEntityLocation(Mover), There * 2.0f);
 }

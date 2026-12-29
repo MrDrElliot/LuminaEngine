@@ -848,17 +848,16 @@ namespace Lumina
     ECS::FEntity CWorld::ConstructEntity(FName Name, const FTransform& Transform)
     {
         LUMINA_PROFILE_SCOPE();
-        DEBUG_ASSERT(Threading::IsMainThread(), "You may only construct entities on the main thread.");
-        
-        ECS::FEntity NewEntity = GetEntityRegistry().Create();
-        
+        EntityScripts::CheckParallelStructureChange("ConstructEntity");
+
+        const ECS::FEntity NewEntity = ECS::FCommandBus::ShouldDefer() ? CommandBus.Create() : EntityRegistry.Create();
         if (Name == NAME_None)
         {
-            Name = FName("Entity", (NewEntity).Value);
+            Name = FName("Entity", NewEntity.Value);
         }
-     
-        EntityRegistry.Emplace<SNameComponent>(NewEntity, Name);
-        EntityRegistry.Emplace<STransformComponent>(NewEntity, Transform);
+
+        EmplaceComponent<SNameComponent>(NewEntity, Name);
+        EmplaceComponent<STransformComponent>(NewEntity, Transform);
         AssignNewEntityGuid(NewEntity);
 
         return NewEntity;
@@ -868,7 +867,7 @@ namespace Lumina
     {
         if (WorldType == EWorldType::Editor || WorldType == EWorldType::None)
         {
-            EntityRegistry.EmplaceOrReplace<SEntityGuidComponent>(Entity).Guid = ECS::Utils::NewStableID();
+            EmplaceOrReplaceComponent<SEntityGuidComponent>(Entity).Guid = ECS::Utils::NewStableID();
         }
     }
 
@@ -1175,10 +1174,17 @@ namespace Lumina
 
     void CWorld::SetEntityLifetime(ECS::FEntity Entity, float Seconds)
     {
-        if (Seconds > 0.0f && IsValidEntity(Entity))
+        if (Seconds <= 0.0f)
         {
-            GetOrEmplaceComponent<SLifetimeComponent>(Entity).Lifetime = Seconds;
+            return;
         }
+        EditStructure([Entity, Seconds](ECS::FRegistry& Registry)
+        {
+            if (Registry.IsValid(Entity))
+            {
+                Registry.GetOrEmplace<SLifetimeComponent>(Entity).Lifetime = Seconds;
+            }
+        });
     }
 
     void CWorld::DuplicateEntity(ECS::FEntity& To, ECS::FEntity From, const TFunctionRef<bool(const ECS::FComponentTypeInfo&)>& Callback)
@@ -2572,28 +2578,22 @@ namespace Lumina
     void CWorld::SetEntityTransform(ECS::FEntity Entity, const FTransform& NewTransform)
     {
         EntityScripts::CheckParallelAccess(Entity, "SetEntityTransform");
-        if (!EntityRegistry.IsValid(Entity))
-        {
-            return;
-        }
-
         if (EntityRegistry.HasAll<STransformComponent>(Entity))
         {
             ECS::Utils::SetEntityWorldTransform(EntityRegistry, Entity, NewTransform);
             return;
         }
-        EntityScripts::CheckParallelStructureChange("SetEntityTransform");
-        EntityRegistry.Emplace<STransformComponent>(Entity, ECS::Utils::WorldToLocal(EntityRegistry, Entity, NewTransform));
+        if (EntityRegistry.IsValid(Entity))
+        {
+            EntityScripts::CheckParallelStructureChange("SetEntityTransform");
+        }
+        // Looks again at the flush, since a parallel system may be placing an entity it has only just constructed.
+        EditStructure([Entity, NewTransform](ECS::FRegistry& Registry) { ECS::Utils::PlaceEntity(Registry, Entity, NewTransform); });
     }
 
     void CWorld::SetEntityVisibility(ECS::FEntity Entity, EVisibility Visibility)
     {
         EntityScripts::CheckParallelAccess(Entity, "SetEntityVisibility");
-        if (!EntityRegistry.IsValid(Entity))
-        {
-            return;
-        }
-
         if (const SVisibilityComponent* Current = EntityRegistry.TryGet<ECS::Read<SVisibilityComponent>>(Entity))
         {
             if (Current->Visibility != Visibility)
@@ -2602,8 +2602,17 @@ namespace Lumina
             }
             return;
         }
-        EntityScripts::CheckParallelStructureChange("SetEntityVisibility");
-        EntityRegistry.Emplace<SVisibilityComponent>(Entity).Visibility = Visibility;
+        if (EntityRegistry.IsValid(Entity))
+        {
+            EntityScripts::CheckParallelStructureChange("SetEntityVisibility");
+        }
+        EditStructure([Entity, Visibility](ECS::FRegistry& Registry)
+        {
+            if (Registry.IsValid(Entity))
+            {
+                Registry.GetOrEmplace<SVisibilityComponent>(Entity).Visibility = Visibility;
+            }
+        });
     }
 
     bool CWorld::IsEntityVisible(ECS::FEntity Entity)

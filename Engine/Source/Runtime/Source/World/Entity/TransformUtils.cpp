@@ -529,6 +529,18 @@ namespace Lumina::ECS::Utils
         SetEntityLocalTransformIfChanged(Registry, Entity, WorldToLocal(Registry, Entity, WorldTransform));
     }
 
+    void PlaceEntity(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform)
+    {
+        if (Registry.HasAll<STransformComponent>(Entity))
+        {
+            SetEntityWorldTransform(Registry, Entity, WorldTransform);
+        }
+        else if (Registry.IsValid(Entity))
+        {
+            Registry.Emplace<STransformComponent>(Entity, WorldToLocal(Registry, Entity, WorldTransform));
+        }
+    }
+
     bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform)
     {
         ValidateSystemAccess(static_cast<uint32>(ECS::GetComponentTypeID<STransformComponent>()), true, "Write<STransformComponent>");

@@ -86,16 +86,15 @@ namespace Lumina
             Registry->Destroy(Entity);
         }
 
-        // Adds the component, or replaces the one the entity has.
+        // Adds the component, or replaces the one the entity has, returning the value to fill in, which a parallel system's flush then lands.
         template<ECS::CComponent T, typename... TArgs>
-        void Emplace(ECS::FEntity Entity, TArgs&&... Args) const
+        decltype(auto) Emplace(ECS::FEntity Entity, TArgs&&... Args) const
         {
             if (ECS::FCommandBus::ShouldDefer())
             {
-                CommandBus->Emplace<T>(Entity, Forward<TArgs>(Args)...);
-                return;
+                return CommandBus->Emplace<T>(Entity, Forward<TArgs>(Args)...);
             }
-            Registry->EmplaceOrReplace<T>(Entity, Forward<TArgs>(Args)...);
+            return Registry->EmplaceOrReplace<T>(Entity, Forward<TArgs>(Args)...);
         }
 
         // Edits the component in place once it exists, so a spawn can be filled in after its Emplace either way.
@@ -123,6 +122,10 @@ namespace Lumina
             }
             Registry->Remove<T>(Entity);
         }
+
+        // Places an entity in the world. A parallel system declares no transform write for it, so one that only moves what it spawned runs beside every reader.
+        FUNCTION()
+        RUNTIME_API void SetEntityTransform(ECS::FEntity Entity, const FTransform& Transform) const;
 
         FUNCTION()
         RUNTIME_API void SetEntityLifetime(ECS::FEntity Entity, float Lifetime) const;

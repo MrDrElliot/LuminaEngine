@@ -10,25 +10,43 @@ namespace Lumina
     template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
     decltype(auto) CWorld::EmplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            return CommandBus.Emplace<T>(Entity, Forward<TArgs>(Args)...);
+        }
         return EntityRegistry.Emplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
     template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
     decltype(auto) CWorld::EmplaceOrReplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            return CommandBus.Emplace<T>(Entity, Forward<TArgs>(Args)...);
+        }
         return EntityRegistry.EmplaceOrReplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
     template<ECS::CDataComponent T, typename... TArgs>
     T& CWorld::GetOrEmplaceComponent(ECS::FEntity Entity, TArgs&&... Args)
     {
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            T* Existing = TryGetComponent<T>(Entity);
+            return Existing != nullptr ? *Existing : CommandBus.Emplace<T>(Entity, Forward<TArgs>(Args)...);
+        }
         return EntityRegistry.GetOrEmplace<T>(Entity, Forward<TArgs>(Args)...);
     }
 
     template<ECS::CDataComponent T, std::invocable<T&> TFunc>
-    T& CWorld::PatchComponent(ECS::FEntity Entity, TFunc&& Func)
+    void CWorld::PatchComponent(ECS::FEntity Entity, TFunc&& Func)
     {
-        return EntityRegistry.Patch<T>(Entity, Forward<TFunc>(Func));
+        if (ECS::FCommandBus::ShouldDefer())
+        {
+            CommandBus.Patch<T>(Entity, Forward<TFunc>(Func));
+            return;
+        }
+        EntityRegistry.Patch<T>(Entity, Forward<TFunc>(Func));
     }
 
     template<typename T>
@@ -67,13 +85,13 @@ namespace Lumina
     template<ECS::CComponent... T> requires (sizeof...(T) > 0)
     void CWorld::RemoveComponent(ECS::FEntity Entity)
     {
-        EntityRegistry.Remove<T...>(Entity);
+        EditStructure([Entity](ECS::FRegistry& Registry) { Registry.Remove<T...>(Entity); });
     }
 
     template<ECS::CComponent T>
     void CWorld::ClearComponents()
     {
-        EntityRegistry.ClearComponent<T>();
+        EditStructure([](ECS::FRegistry& Registry) { Registry.ClearComponent<T>(); });
     }
 
     template<ECS::CComponent T>

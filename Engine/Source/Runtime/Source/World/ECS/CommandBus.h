@@ -24,19 +24,13 @@ namespace Lumina::ECS
 
         void Destroy(FEntity Entity);
 
-        // Adds the component, or replaces it when the entity already has one.
+        // Adds the component, or replaces it when the entity already has one, returning the staged value to fill in before the flush.
         template<CComponent T, typename... TArgs>
-        void Emplace(FEntity Entity, TArgs&&... Args)
+        decltype(auto) Emplace(FEntity Entity, TArgs&&... Args)
         {
             if constexpr (CDataComponent<T>)
             {
-                Enqueue([Entity, Value = T(Forward<TArgs>(Args)...)](FRegistry& InRegistry) mutable
-                {
-                    if (InRegistry.IsValid(Entity))
-                    {
-                        InRegistry.EmplaceOrReplace<T>(Entity, Move(Value));
-                    }
-                });
+                return Enqueue(TStagedEmplace<T>(Entity, Forward<TArgs>(Args)...)).GetValue();
             }
             else
             {
@@ -78,7 +72,7 @@ namespace Lumina::ECS
         // Func takes FRegistry& or nothing, and runs on the flushing thread in record order, then in this thread's record sequence.
         template<typename TFunc>
             requires std::invocable<std::decay_t<TFunc>&, FRegistry&> || std::invocable<std::decay_t<TFunc>&>
-        void Enqueue(TFunc&& Func)
+        std::decay_t<TFunc>& Enqueue(TFunc&& Func)
         {
             using TCallable = std::decay_t<TFunc>;
             static_assert(alignof(TCallable) <= CommandAlignment, "A deferred command cannot be over-aligned.");
@@ -86,7 +80,7 @@ namespace Lumina::ECS
             // A thread outside the scheduler records at any moment, so the flush must never detach a half written command.
             FScopeLock Guard(LocalSlotLock());
             void* Payload = AllocateCommand(&ApplyCallable<TCallable>, sizeof(TCallable));
-            new (Payload) TCallable(Forward<TFunc>(Func));
+            return *new (Payload) TCallable(Forward<TFunc>(Func));
         }
 
         // Main thread only. Commands recorded while applying run in the same flush, and other threads may keep recording.
@@ -127,6 +121,45 @@ namespace Lumina::ECS
     private:
 
         static constexpr size_t CommandAlignment = 16;
+
+        template<CDataComponent T>
+        struct TStagedEmplace
+        {
+            // A mesh component is aligned past what a command block offers, so it gets an allocation of its own.
+            static constexpr bool bBoxed = alignof(T) > CommandAlignment;
+
+            FEntity Entity;
+            std::conditional_t<bBoxed, TUniquePtr<T>, T> Staged;
+
+            template<typename... TArgs>
+            explicit TStagedEmplace(FEntity InEntity, TArgs&&... Args) requires bBoxed
+                : Entity(InEntity), Staged(MakeUnique<T>(Forward<TArgs>(Args)...)) {}
+
+            template<typename... TArgs>
+            explicit TStagedEmplace(FEntity InEntity, TArgs&&... Args) requires (!bBoxed)
+                : Entity(InEntity), Staged(Forward<TArgs>(Args)...) {}
+
+            T& GetValue()
+            {
+                if constexpr (bBoxed)
+                {
+                    return *Staged;
+                }
+                else
+                {
+                    return Staged;
+                }
+            }
+
+            void operator()(FRegistry& InRegistry)
+            {
+                if (InRegistry.IsValid(Entity))
+                {
+                    InRegistry.EmplaceOrReplace<T>(Entity, Move(GetValue()));
+                }
+            }
+        };
+
         static constexpr size_t BlockSize = 64 * 1024;
 
         // A null registry destroys the payload without running it.

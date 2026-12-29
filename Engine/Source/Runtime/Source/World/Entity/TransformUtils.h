@@ -50,6 +50,9 @@ namespace Lumina::ECS::Utils
 	// The single world to local conversion, since only propagation writes the global transform.
 	RUNTIME_API void SetEntityWorldTransform(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform);
 
+	// The same, giving the entity a transform when it has none and doing nothing for one that is gone.
+	RUNTIME_API void PlaceEntity(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& WorldTransform);
+
 	// Bevy's set_if_neq for a transform. Writes, and so stamps, only when the value differs, and reports whether it did.
 	RUNTIME_API bool SetEntityLocalTransformIfChanged(ECS::FRegistry& Registry, ECS::FEntity Entity, const FTransform& LocalTransform);
 

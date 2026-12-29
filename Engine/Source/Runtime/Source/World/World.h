@@ -299,7 +299,7 @@ namespace Lumina
 
         //~ Entities.
 
-        // A named entity with a transform. The name need not be unique.
+        // A named entity with a transform. The name need not be unique. From a parallel system the entity becomes valid at the flush.
         FUNCTION()
         ECS::FEntity ConstructEntity(FName Name, const FTransform& Transform = FTransform());
 
@@ -479,7 +479,7 @@ namespace Lumina
         FUNCTION()
         bool RemoveEntityScript(ECS::FEntity Entity, CEntityScript* Script);
 
-        //~ Components.
+        //~ Components. A parallel system's changes land at its segment's flush, and the reference an emplace returns is good until then.
 
         template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
         decltype(auto) EmplaceComponent(ECS::FEntity Entity, TArgs&&... Args);
@@ -487,11 +487,12 @@ namespace Lumina
         template<ECS::CComponent T, typename... TArgs> requires (ECS::CDataComponent<T> || sizeof...(TArgs) == 0)
         decltype(auto) EmplaceOrReplaceComponent(ECS::FEntity Entity, TArgs&&... Args);
 
+        // From a parallel system a second call before the flush stages a fresh value over the first.
         template<ECS::CDataComponent T, typename... TArgs>
         T& GetOrEmplaceComponent(ECS::FEntity Entity, TArgs&&... Args);
 
         template<ECS::CDataComponent T, std::invocable<T&> TFunc>
-        T& PatchComponent(ECS::FEntity Entity, TFunc&& Func);
+        void PatchComponent(ECS::FEntity Entity, TFunc&& Func);
 
         template<typename T> requires ECS::CDataComponent<ECS::TBareComponent<T>>
         NODISCARD auto& GetComponent(this auto& Self, ECS::FEntity Entity);
