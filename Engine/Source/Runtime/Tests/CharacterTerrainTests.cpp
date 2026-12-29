@@ -672,3 +672,122 @@ TEST(CharacterTerrain, AWadingCharacterIsStillBlockedByHeavyBodies)
     std::printf("[wade heavy] character at x %.2f, crate at x %.2f\n", CharacterX, CrateX);
     EXPECT_LT(CharacterX, CrateX - 0.5f) << "the character walked through a body heavier than its wade mass";
 }
+
+namespace
+{
+    constexpr float kReuse = 0.25f;
+
+    ECS::FEntity SpawnReusingCharacter(FTerrainWorld& W, const FVector3& Location)
+    {
+        const ECS::FEntity Character = W.SpawnCharacter(Location);
+        W.Registry().Patch<SCharacterPhysicsComponent>(Character, [](SCharacterPhysicsComponent& Physics) { Physics.GroundReuseDistance = kReuse; });
+        for (int32 i = 0; i < 60; ++i) { W.Frame(kDt); }
+        return Character;
+    }
+
+    ECS::FEntity SpawnBox(FTerrainWorld& W, const FVector3& Location, const FVector3& HalfExtent)
+    {
+        ECS::FRegistry& R = W.Registry();
+        const ECS::FEntity Box = R.Create();
+        R.Emplace<STransformComponent>(Box).SetLocation(Location);
+        R.Emplace<SBoxColliderComponent>(Box).HalfExtent = HalfExtent;
+        return Box;
+    }
+
+    FVector3 WalkFor(FTerrainWorld& W, ECS::FEntity Character, const FVector3& Direction, int32 Frames)
+    {
+        for (int32 i = 0; i < Frames; ++i)
+        {
+            W.Registry().Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(Direction);
+            W.Frame(kDt);
+        }
+        return W.Location(Character);
+    }
+
+    float RestHeight(FTerrainWorld& W, ECS::FEntity Character)
+    {
+        const SCharacterPhysicsComponent& Physics = W.Registry().Get<SCharacterPhysicsComponent>(Character);
+        return Physics.HalfHeight + Physics.Radius;
+    }
+}
+
+TEST(CharacterGroundReuse, WalksFlatGroundAndHillsLikeAnExactCharacter)
+{
+    for (const bool bHills : { false, true })
+    {
+        FTerrainWorld W;
+        W.SpawnTerrain(129, 256.0f, 16.0f, FVector3(0.0f), bHills ? &Hills : &Flat);
+        const ECS::FEntity Character = SpawnReusingCharacter(W, FVector3(-40.0f, W.RenderedHeight(-40.0f, 3.0f) + 2.0f, 3.0f));
+        const FWalkResult R = Walk(W, Character, Math::Normalize(FVector3(1.0f, 0.0f, 0.35f)), 600);
+        Report(bHills ? "reuse hills" : "reuse flat", R);
+        EXPECT_GT(R.Traveled, 5.0f * 10.0f * 0.85f);
+        EXPECT_LT(R.WorstGap, 0.15f);
+        EXPECT_GT(R.GroundedFraction, 0.95f);
+    }
+}
+
+TEST(CharacterGroundReuse, StopsAtAWallAndClimbsACurb)
+{
+    FTerrainWorld W;
+    W.SpawnTerrain(65, 128.0f, 16.0f, FVector3(0.0f), &Flat);
+    SpawnBox(W, FVector3(6.0f, 1.75f, 0.0f), FVector3(3.0f, 0.5f, 4.0f));
+    SpawnBox(W, FVector3(12.0f, 4.0f, 0.0f), FVector3(0.1f, 3.0f, 4.0f));
+    const ECS::FEntity Character = SpawnReusingCharacter(W, FVector3(0.0f, 4.0f, 0.0f));
+    const float Rest = RestHeight(W, Character);
+    const float Radius = W.Registry().Get<SCharacterPhysicsComponent>(Character).Radius;
+
+    EXPECT_NEAR(WalkFor(W, Character, FVector3(1.0f, 0.0f, 0.0f), 72).y, 2.25f + Rest, 0.1f) << "it did not climb the curb";
+    const FVector3 AtWall = WalkFor(W, Character, FVector3(1.0f, 0.0f, 0.0f), 200);
+    EXPECT_NEAR(AtWall.x, 11.9f - Radius, 0.08f) << "it did not stop at the wall";
+    EXPECT_NEAR(AtWall.y, 2.0f + Rest, 0.1f);
+}
+
+TEST(CharacterGroundReuse, FallsOffALedgeAndThroughAFloorThatWasTakenAway)
+{
+    FTerrainWorld W;
+    const ECS::FEntity Floor = SpawnBox(W, FVector3(0.0f), FVector3(5.0f, 0.5f, 5.0f));
+    const ECS::FEntity Walker = SpawnReusingCharacter(W, FVector3(2.0f, 2.0f, 2.0f));
+    const ECS::FEntity Stander = SpawnReusingCharacter(W, FVector3(-3.0f, 2.0f, -3.0f));
+    EXPECT_LT(WalkFor(W, Walker, FVector3(1.0f, 0.0f, 0.0f), 150).y, -1.0f) << "it walked on past the ledge";
+    EXPECT_NEAR(W.Location(Stander).y, 0.5f + RestHeight(W, Stander), 0.1f);
+
+    W.Registry().Destroy(Floor);
+    EXPECT_LT(WalkFor(W, Stander, FVector3(0.0f, 0.0f, 1.0f), 90).y, -1.0f) << "it stood on a floor that is gone";
+}
+
+TEST(CharacterGroundReuse, ATeleportUpwardLandsOnTheFloorItWasPutAbove)
+{
+    FTerrainWorld W;
+    W.SpawnTerrain(65, 128.0f, 16.0f, FVector3(0.0f), &Flat);
+    SpawnBox(W, FVector3(0.0f, 6.0f, 0.0f), FVector3(4.0f, 0.25f, 4.0f));
+    const ECS::FEntity Character = SpawnReusingCharacter(W, FVector3(0.0f, 3.5f, 0.0f));
+    const float Rest = RestHeight(W, Character);
+    ASSERT_NEAR(W.Location(Character).y, 2.0f + Rest, 0.1f);
+
+    SCharacterMovementComponent& Movement = W.Registry().Get<SCharacterMovementComponent>(Character);
+    Movement.PendingTeleportLocation = FVector3(0.0f, 6.4f + Rest, 0.0f);
+    Movement.bPendingTeleport = true;
+    EXPECT_NEAR(WalkFor(W, Character, FVector3(0.2f, 0.0f, 0.0f), 60).y, 6.25f + Rest, 0.1f);
+}
+
+TEST(CharacterGroundReuse, StillStopsForAnotherCharacterAndIsFoundByQueries)
+{
+    FTerrainWorld W;
+    W.SpawnTerrain(65, 128.0f, 16.0f, FVector3(0.0f), &Flat);
+    const ECS::FEntity Standing = SpawnReusingCharacter(W, FVector3(4.0f, 4.0f, 0.0f));
+    const ECS::FEntity Walking = SpawnReusingCharacter(W, FVector3(0.0f, 4.0f, 0.0f));
+    WalkFor(W, Walking, FVector3(1.0f, 0.0f, 0.0f), 40);
+
+    const FVector3 A = W.Location(Standing);
+    const FVector3 B = W.Location(Walking);
+    const float Radius = W.Registry().Get<SCharacterPhysicsComponent>(Standing).Radius;
+    EXPECT_GT(Math::Length(FVector3(A.x - B.x, 0.0f, A.z - B.z)), 2.0f * Radius - 0.08f) << "the two overlap";
+
+    SRayCastSettings Ray;
+    Ray.Start = A + FVector3(0.0f, 0.0f, 3.0f);
+    Ray.End = A;
+    Ray.LayerMask = W.Registry().Get<SCharacterPhysicsComponent>(Standing).CollisionProfile.Layer;
+    const TOptional<SRayResult> Hit = W.Scene().CastRay(Ray);
+    ASSERT_TRUE(Hit.IsSet());
+    EXPECT_EQ(Hit->Entity, Standing.Value) << "a query for the character's layer no longer finds it";
+}

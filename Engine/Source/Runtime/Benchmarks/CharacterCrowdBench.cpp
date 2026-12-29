@@ -474,6 +474,8 @@ namespace
             const int32 IdlePercent = IdleEnv != nullptr ? std::atoi(IdleEnv) : -1;
             // LUMINA_CROWD_CHILDREN hangs that many entities under each character, and LUMINA_CROWD_GROUPED=1 puts every character under one folder.
             const int32 ChildrenPerCharacter = EnvInt("LUMINA_CROWD_CHILDREN", 0);
+            // LUMINA_CROWD_REUSE is how many centimeters each character walks before looking at the ground again.
+            const float GroundReuse = 0.01f * (float)EnvInt("LUMINA_CROWD_REUSE", 0);
             ECS::FEntity Group = ECS::NullEntity;
             if (EnvInt("LUMINA_CROWD_GROUPED", 0) != 0)
             {
@@ -503,6 +505,7 @@ namespace
                 SCharacterPhysicsComponent& Physics = R.Emplace<SCharacterPhysicsComponent>(Entity);
                 Physics.Radius = kRadius;
                 Physics.HalfHeight = kHalfHeight;
+                Physics.GroundReuseDistance = GroundReuse;
                 SCharacterMovementComponent& Movement = R.Emplace<SCharacterMovementComponent>(Entity);
                 Movement.MoveSpeed = kWalkSpeed;
                 Movement.SprintSpeed = kSprintSpeed;

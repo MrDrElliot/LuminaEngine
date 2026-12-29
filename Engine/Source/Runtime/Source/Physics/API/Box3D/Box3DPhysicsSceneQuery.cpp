@@ -60,7 +60,7 @@ namespace Lumina::Physics
         {
             b3QueryFilter Filter = b3DefaultQueryFilter();
             Filter.categoryBits = (uint64)LayerMask;
-            Filter.maskBits = (uint64)LayerMask;
+            Filter.maskBits = Box3DUtils::WithCharacters((uint64)LayerMask);
             return Filter;
         }
 

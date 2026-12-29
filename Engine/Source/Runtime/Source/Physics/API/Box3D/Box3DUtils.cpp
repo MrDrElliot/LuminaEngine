@@ -13,13 +13,13 @@ namespace Lumina::Box3DUtils
         return !CVarStrictCollisionFilter.GetValue();
     }
 
-    b3Filter MakeShapeFilter(const SCollisionProfile& Profile, int32 GroupIndex)
+    b3Filter MakeShapeFilter(const SCollisionProfile& Profile, int32 GroupIndex, bool bCharacterProxy)
     {
         b3Filter Filter = b3DefaultFilter();
-        Filter.categoryBits = (uint64)Profile.Layer;
+        Filter.categoryBits = (uint64)Profile.Layer << (bCharacterProxy ? CharacterCategoryShift : 0u);
 
         // A widened mask lets a pair that only one side accepts still reach the callback that decides it.
-        Filter.maskBits = UsesPermissiveCollisionFilter() ? B3_DEFAULT_MASK_BITS : (uint64)Profile.Mask;
+        Filter.maskBits = UsesPermissiveCollisionFilter() ? B3_DEFAULT_MASK_BITS : WithCharacters((uint64)Profile.Mask);
         Filter.groupIndex = GroupIndex;
         return Filter;
     }
@@ -42,13 +42,17 @@ namespace Lumina::Box3DUtils
         return ((uint64)reinterpret_cast<uintptr_t>(UserData) & CharacterProxyBit) != 0;
     }
 
-    b3QueryFilter MakeQueryFilter(const SCollisionProfile& Profile)
+    b3QueryFilter MakeQueryFilter(const SCollisionProfile& Profile, bool bMeetsCharacters)
     {
         b3QueryFilter Filter = b3DefaultQueryFilter();
         Filter.categoryBits = (uint64)Profile.Layer;
 
         // A narrow mask would hide every pair that only the other side accepts, which contacts still take.
-        Filter.maskBits = UsesPermissiveCollisionFilter() ? B3_DEFAULT_MASK_BITS : (uint64)Profile.Mask;
+        Filter.maskBits = UsesPermissiveCollisionFilter() ? B3_DEFAULT_MASK_BITS : WithCharacters((uint64)Profile.Mask);
+        if (!bMeetsCharacters)
+        {
+            Filter.maskBits &= ~CharacterCategoryBits;
+        }
         return Filter;
     }
 

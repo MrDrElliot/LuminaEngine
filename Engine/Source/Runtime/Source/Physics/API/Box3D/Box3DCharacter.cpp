@@ -64,6 +64,17 @@ namespace Lumina::Physics
         // The latch is a few dozen nanoseconds per character, so it only fans out for a crowd.
         constexpr uint32 kCharacterLatchParallelThreshold = 2048;
 
+        // Ground counts as even when every surface near the capsule touches it within this of one plane.
+        constexpr float kEvenGroundTolerance = 0.04f;
+
+        // How far a character may sit off the ground it remembers and still be standing on it.
+        constexpr float kOpenGroundSlack = 0.12f;
+
+        // Remembered ground is looked at again after this many steps whatever the distance, so a door that opened or a floor that went is noticed.
+        constexpr uint64 kOpenGroundSteps = 30;
+        // How long a character among walls waits before looking for open ground again.
+        constexpr uint64 kOpenGroundRetrySteps = 10;
+
         // How long a passing rigid body keeps the characters it came near exact, so a bouncing crate does not toggle their proxies.
         constexpr uint64 kNearBodyHoldSteps = 30;
 
@@ -210,10 +221,13 @@ namespace Lumina::Physics
             Character.bLODRelevanceSource    = Physics.bLODRelevanceSource;
             Character.Profile                = Physics.CollisionProfile;
             Character.Filter                 = Box3DUtils::MakeQueryFilter(Physics.CollisionProfile);
+            Character.WorldFilter            = Box3DUtils::MakeQueryFilter(Physics.CollisionProfile, false);
+            Character.GroundReuseDistance    = Physics.GroundReuseDistance;
+            Character.bOpenGround            = false;
 
             if (b3Shape_IsValid(Character.ProxyShape))
             {
-                b3Shape_SetFilter(Character.ProxyShape, Box3DUtils::MakeShapeFilter(Physics.CollisionProfile), true);
+                b3Shape_SetFilter(Character.ProxyShape, Box3DUtils::MakeShapeFilter(Physics.CollisionProfile, 0, true), true);
                 b3Shape_SetUserData(Character.ProxyShape, Box3DUtils::PackProfileUserData(Physics.CollisionProfile, true));
             }
 
@@ -327,8 +341,92 @@ namespace Lumina::Physics
             Character.GroundVelocity = FVector3(0.0f);
         }
 
+        // How deep the capsule sits in the remembered ground, below zero while it is clear of it.
+        float DepthInOpenGround(const FPhysicsCharacterHandle& Character, const b3Capsule& Mover, b3Pos At)
+        {
+            const b3Vec3 Foot = b3Add(At, Mover.center1.y < Mover.center2.y ? Mover.center1 : Mover.center2);
+            return Mover.radius - b3Dot(b3Sub(Foot, Box3DUtils::ToB3Vec3(Character.OpenGroundPoint)), Box3DUtils::ToB3Vec3(Character.OpenGroundNormal));
+        }
+
+        bool IsOverOpenGround(const FPhysicsCharacterHandle& Character, b3Pos At)
+        {
+            const float DX = At.x - Character.OpenGroundCenter.x;
+            const float DZ = At.z - Character.OpenGroundCenter.z;
+            return Character.bOpenGround && DX * DX + DZ * DZ <= Character.GroundReuseDistance * Character.GroundReuseDistance;
+        }
+
+        bool IsStandingOnOpenGround(const FPhysicsCharacterHandle& Character, b3Pos At)
+        {
+            return IsOverOpenGround(Character, At) && Math::Abs(DepthInOpenGround(Character, Character.MakeMoverCapsule(), At)) <= kOpenGroundSlack;
+        }
+
+        // Anything moving nearby or a stale look sends the character back to asking the world.
+        bool MayReuseGround(const FPhysicsCharacterHandle& Character, uint64 Step)
+        {
+            return Character.bOpenGround && Step - Character.OpenGroundStep <= kOpenGroundSteps
+                && (Character.NearBodyStep == 0 || Step - Character.NearBodyStep > kNearBodyHoldSteps) && b3Shape_IsValid(Character.OpenGroundShape);
+        }
+
+        bool IsStaticShape(b3ShapeId Shape)
+        {
+            return b3Body_GetType(b3Shape_GetBody(Shape)) == b3_staticBody;
+        }
+
+        void RememberGround(FPhysicsCharacterHandle& Character, b3Pos At, b3ShapeId Shape, b3Pos Point, b3Vec3 Normal, uint64 Step)
+        {
+            Character.bOpenGround      = true;
+            Character.OpenGroundCenter = Box3DUtils::FromB3Vec3(At);
+            Character.OpenGroundPoint  = Box3DUtils::FromB3Vec3(Point);
+            Character.OpenGroundNormal = Box3DUtils::FromB3Vec3(Normal);
+            Character.OpenGroundShape  = Shape;
+            Character.OpenGroundStep   = Step;
+        }
+
+        struct FOpenGroundLook
+        {
+            const FMoverPlanes* Query = nullptr;
+            b3Vec3              Point{};
+            b3Vec3              Normal{};
+            bool                bOpen = true;
+        };
+
+        // Judged by where a surface touches rather than how it faces, since the edge of a flat triangle reports a tilted normal.
+        bool OnlyEvenGround(b3ShapeId ShapeId, const b3PlaneResult* Results, int32 PlaneCount, void* Context)
+        {
+            FOpenGroundLook& Look = *static_cast<FOpenGroundLook*>(Context);
+            if (!MoverAcceptsShape(*Look.Query, ShapeId))
+            {
+                return true;
+            }
+            Look.bOpen = PlaneCount < kMaxMoverPlanes && IsStaticShape(ShapeId);
+            for (int32 i = 0; i < PlaneCount && Look.bOpen; ++i)
+            {
+                Look.bOpen = Math::Abs(b3Dot(b3Sub(Results[i].point, Look.Point), Look.Normal)) <= kEvenGroundTolerance;
+            }
+            return Look.bOpen;
+        }
+
+        // Remembers the ground at Point when nothing but it lies within reach of the character's next few steps.
+        void LookForOpenGround(FPhysicsCharacterHandle& Character, const FMoverPlanes& Query, b3Pos At, b3ShapeId Shape, b3Pos Point, b3Vec3 Normal, uint64 Step)
+        {
+            FOpenGroundLook Look{ &Query, b3SubPos(Point, At), Normal, IsStaticShape(Shape) };
+            if (Look.bOpen)
+            {
+                b3Capsule Wide = Character.MakeMoverCapsule();
+                Wide.radius += Character.GroundReuseDistance;
+                b3World_CollideMover(Character.WorldId, At, &Wide, Character.WorldFilter, &OnlyEvenGround, &Look);
+            }
+            if (Look.bOpen)
+            {
+                RememberGround(Character, At, Shape, Point, Normal, Step);
+                return;
+            }
+            Character.bOpenGround    = false;
+            Character.OpenGroundStep = Step + kOpenGroundRetrySteps;
+        }
+
         // For a character something else places, the ground is found the way the step's drop probe finds it.
-        bool ProbeGround(FPhysicsCharacterHandle& Character, ECS::FEntity Entity, float Reach)
+        bool ProbeGround(FPhysicsCharacterHandle& Character, ECS::FEntity Entity, float Reach, const b3QueryFilter& Filter, uint64 Step)
         {
             FMoverPlanes Gathered;
             InitMoverQuery(Gathered, Character, Entity);
@@ -336,10 +434,10 @@ namespace Lumina::Physics
             const b3Capsule Mover = Character.MakeMoverCapsule();
             const b3Pos Position = Box3DUtils::ToB3Vec3(Character.Position);
             const b3Vec3 Drop{ 0.0f, -Reach, 0.0f };
-            const float DropFraction = b3World_CastMover(Character.WorldId, Position, &Mover, Drop, Character.Filter, &MoverCastFilter, &Gathered);
+            const float DropFraction = b3World_CastMover(Character.WorldId, Position, &Mover, Drop, Filter, &MoverCastFilter, &Gathered);
 
             Gathered.Origin = b3Add(Position, b3MulSV(DropFraction, Drop));
-            b3World_CollideMover(Character.WorldId, Gathered.Origin, &Mover, Character.Filter, &GatherPlanes, &Gathered);
+            b3World_CollideMover(Character.WorldId, Gathered.Origin, &Mover, Filter, &GatherPlanes, &Gathered);
             Gathered.WorldCount = Gathered.Count;
 
             const int32 Plane = FindWalkablePlane(Gathered, Character.CosMaxSlope);
@@ -348,6 +446,11 @@ namespace Lumina::Physics
                 return false;
             }
             StandOn(Character, Gathered.Shapes[Plane], Gathered.Points[Plane], Gathered.Planes[Plane].plane.normal);
+            // Walls do not matter to a character something else places, only that the ground stays put.
+            if (Character.GroundReuseDistance > 0.0f && IsStaticShape(Gathered.Shapes[Plane]))
+            {
+                RememberGround(Character, Position, Gathered.Shapes[Plane], Gathered.Points[Plane], Gathered.Planes[Plane].plane.normal, Step);
+            }
             return true;
         }
 
@@ -468,6 +571,7 @@ namespace Lumina::Physics
         Handle->Position = Pose.GetLocation();
         Handle->Rotation = Pose.GetRotation();
         ApplyCharacterSettings(*Handle, *Component, Registry.TryGet<SCharacterMovementComponent>(Entity));
+        bCharactersReuseGround |= Component->GroundReuseDistance > 0.0f;
 
         Handle->SpawnPosition = Handle->Position;
 
@@ -496,7 +600,7 @@ namespace Lumina::Physics
         const b3Capsule LocalCapsule = Handle->MakeBodyCapsule();
 
         b3ShapeDef ShapeDef = b3DefaultShapeDef();
-        ShapeDef.filter = Box3DUtils::MakeShapeFilter(Component->CollisionProfile);
+        ShapeDef.filter = Box3DUtils::MakeShapeFilter(Component->CollisionProfile, 0, true);
         ShapeDef.userData = Box3DUtils::PackProfileUserData(Component->CollisionProfile, true);
         ShapeDef.enableCustomFiltering = Box3DUtils::UsesPermissiveCollisionFilter();
         ShapeDef.enableContactEvents = true;
@@ -534,6 +638,7 @@ namespace Lumina::Physics
             if (Physics != nullptr && Physics->Character)
             {
                 ApplyCharacterSettings(*Physics->Character, *Physics, Registry.TryGet<SCharacterMovementComponent>(Entity));
+                bCharactersReuseGround |= Physics->GroundReuseDistance > 0.0f;
                 Physics->Character->bResting = false;
             }
         }
@@ -875,7 +980,7 @@ namespace Lumina::Physics
         BuildCharacterContacts();
 
         // Anything awake that could reach a character before the next step keeps that character exact, its proxy on first.
-        if (CharacterLODRangeSq > 0.0f && !CharacterContacts.IsEmpty())
+        if (!AwakeBodyReach.IsEmpty() && !CharacterContacts.IsEmpty())
         {
             for (const FVector4& Reach : AwakeBodyReach)
             {
@@ -1353,7 +1458,11 @@ namespace Lumina::Physics
 
         // The ground is local geometry, so it is found here rather than sent, and the host clears the jump count as it lands.
         const float Reach = bWasGrounded ? Character.StickToFloorDistance : kFollowLandingReach;
-        Character.bGrounded = Movement.JumpCount == 0 && ProbeGround(Character, Entity, Reach);
+        const b3Pos Position = Box3DUtils::ToB3Vec3(Character.Position);
+        const bool bKnownGround = bWasGrounded && MayReuseGround(Character, CharacterStepCounter) && IsStandingOnOpenGround(Character, Position);
+        // Another character's head is only looked for where the world has no floor.
+        Character.bGrounded = Movement.JumpCount == 0 && (bKnownGround || ProbeGround(Character, Entity, Reach, Character.WorldFilter, CharacterStepCounter)
+            || (Character.bCollideWithCharacters && ProbeGround(Character, Entity, Reach, Character.Filter, CharacterStepCounter)));
         if (!Character.bGrounded)
         {
             LeaveGround(Character);
@@ -1626,13 +1735,32 @@ namespace Lumina::Physics
         // In a crowd step the contact pass meets other characters, so the mover sees only the world.
         Gathered.bCollideWithCharacters = Work.bProxyCharacterContacts && Character.bCollideWithCharacters;
 
+        const b3QueryFilter& Filter = Gathered.bCollideWithCharacters ? Character.Filter : Character.WorldFilter;
+        const bool bMayReuseGround = Character.GroundReuseDistance > 0.0f && !Work.bProxyCharacterContacts;
+        const b3Vec3 Wanted = b3MulSV(FixedDt, Box3DUtils::ToB3Vec3(Character.Velocity));
+        const bool bOnOpenGround = bMayReuseGround && bWasGrounded && !bJumpedThisStep && MayReuseGround(Character, CharacterStepCounter)
+            && IsStandingOnOpenGround(Character, Position) && IsOverOpenGround(Character, b3Add(Position, Wanted));
+
         FCharacterPlanes Neighbors;
 
         auto GatherAt = [&](b3Pos At)
         {
             Gathered.Count = 0;
             Gathered.Origin = At;
-            b3World_CollideMover(WorldId, At, &Mover, Character.Filter, &GatherPlanes, &Gathered);
+            if (bOnOpenGround)
+            {
+                const float Depth = DepthInOpenGround(Character, Mover, At);
+                const b3Vec3 Normal = Box3DUtils::ToB3Vec3(Character.OpenGroundNormal);
+                const b3Vec3 Foot = b3Add(At, Mover.center1.y < Mover.center2.y ? Mover.center1 : Mover.center2);
+                Gathered.Planes[0] = b3CollisionPlane{ b3Plane{ Normal, Depth }, FLT_MAX, 0.0f, true };
+                Gathered.Points[0] = b3Add(Foot, b3MulSV(Depth - Mover.radius, Normal));
+                Gathered.Shapes[0] = Character.OpenGroundShape;
+                Gathered.Count = 1;
+            }
+            else
+            {
+                b3World_CollideMover(WorldId, At, &Mover, Filter, &GatherPlanes, &Gathered);
+            }
             Gathered.WorldCount = Gathered.Count;
 
             // Fixed where the step began, so gathering again never moves a neighbor's bound.
@@ -1669,13 +1797,13 @@ namespace Lumina::Physics
             const b3Vec3 Inset  = b3MulSV(kLedgeProbeInset / ForwardLength, Forward);
             const b3Pos  Origin = b3Add(Gathered.Points[Edge], b3Vec3{ Inset.x, Character.StepHeight, Inset.z });
             LedgeFloor.bHit = false;
-            b3World_CastRay(WorldId, Origin, b3Vec3{ 0.0f, -2.0f * Character.StepHeight, 0.0f }, Character.Filter, &ClosestFloorHit, &LedgeFloor);
+            b3World_CastRay(WorldId, Origin, b3Vec3{ 0.0f, -2.0f * Character.StepHeight, 0.0f }, Filter, &ClosestFloorHit, &LedgeFloor);
             LedgeFloor.bHit = LedgeFloor.bHit && LedgeFloor.Normal.y >= Character.CosMaxSlope;
             return LedgeFloor.bHit;
         };
 
         // Box3D's mover order is cast, gather at the new pose, then solve; solving first walks the character downhill on slopes.
-        b3Vec3 Desired = b3MulSV(FixedDt, Box3DUtils::ToB3Vec3(Character.Velocity));
+        b3Vec3 Desired = Wanted;
 
         // On a walkable floor solve only the vertical, since projection would shave the horizontal delta by the slope cosine and bend the heading.
         if (bWasGrounded && !bJumpedThisStep && Character.GroundNormal.y >= Character.CosMaxSlope
@@ -1690,7 +1818,7 @@ namespace Lumina::Physics
             Gathered.Capacity = kMaxMoverPlanes - Neighbors.Count;
         }
 
-        const float TravelFraction = b3World_CastMover(WorldId, Position, &Mover, Desired, Character.Filter, &MoverCastFilter, &Gathered);
+        const float TravelFraction = bOnOpenGround ? 1.0f : b3World_CastMover(WorldId, Position, &Mover, Desired, Filter, &MoverCastFilter, &Gathered);
 
         Position = b3Add(Position, b3MulSV(TravelFraction, Desired));
 
@@ -1750,12 +1878,12 @@ namespace Lumina::Physics
             && (TravelFraction < 1.0f || IsHeldBack(Gathered, Forward, Character.CosMaxSlope)))
         {
             const b3Vec3 StepUp{ 0.0f, Character.StepHeight, 0.0f };
-            const float UpFraction = b3World_CastMover(WorldId, StartPosition, &Mover, StepUp, Character.Filter, &MoverCastFilter, &Gathered);
+            const float UpFraction = b3World_CastMover(WorldId, StartPosition, &Mover, StepUp, Filter, &MoverCastFilter, &Gathered);
 
             if (UpFraction > 0.5f)
             {
                 const b3Pos Raised = b3Add(StartPosition, b3MulSV(UpFraction, StepUp));
-                const float ForwardFraction = b3World_CastMover(WorldId, Raised, &Mover, Forward, Character.Filter, &MoverCastFilter, &Gathered);
+                const float ForwardFraction = b3World_CastMover(WorldId, Raised, &Mover, Forward, Filter, &MoverCastFilter, &Gathered);
 
                 // The gain a step must show scales with the pace, or a slow walker part way up a riser's edge neither steps nor stands.
                 const float StepGain = Math::Min(kMoveTolerance, kStepGainFraction * WantedHorizontal);
@@ -1763,7 +1891,7 @@ namespace Lumina::Physics
                 {
                     const b3Pos Stepped = b3Add(Raised, b3MulSV(ForwardFraction, Forward));
                     const b3Vec3 StepDown{ 0.0f, -Character.StepHeight, 0.0f };
-                    const float DownFraction = b3World_CastMover(WorldId, Stepped, &Mover, StepDown, Character.Filter, &MoverCastFilter, &Gathered);
+                    const float DownFraction = b3World_CastMover(WorldId, Stepped, &Mover, StepDown, Filter, &MoverCastFilter, &Gathered);
 
                     // A step only counts when it lands on something walkable, or a steep face is climbed a step at a time.
                     const b3Pos Landed = b3Add(Stepped, b3MulSV(DownFraction, StepDown));
@@ -1794,7 +1922,7 @@ namespace Lumina::Physics
         if (GroundPlane == Constants::kIndexNone && !LedgeFloor.bHit && bWasGrounded && !bJumpedThisStep && Character.Velocity.y <= 0.0f)
         {
             const b3Vec3 Drop{ 0.0f, -Character.StickToFloorDistance, 0.0f };
-            const float DropFraction = b3World_CastMover(WorldId, Position, &Mover, Drop, Character.Filter, &MoverCastFilter, &Gathered);
+            const float DropFraction = b3World_CastMover(WorldId, Position, &Mover, Drop, Filter, &MoverCastFilter, &Gathered);
 
             if (DropFraction < 1.0f)
             {
@@ -1936,12 +2064,19 @@ namespace Lumina::Physics
             }
             if (b3LengthSquared(Correction) > 0.0f)
             {
-                const float Fraction = b3World_CastMover(WorldId, Position, &Mover, Correction, Character.Filter, &MoverCastFilter, &Gathered);
+                const float Fraction = bOnOpenGround && IsOverOpenGround(Character, b3Add(Position, Correction))
+                    ? 1.0f
+                    : b3World_CastMover(WorldId, Position, &Mover, Correction, Filter, &MoverCastFilter, &Gathered);
                 Position = b3Add(Position, b3MulSV(Fraction, Correction));
             }
         }
 
         Character.Position = Box3DUtils::FromB3Vec3(Position);
+
+        if (bMayReuseGround && !bOnOpenGround && GroundPlane != Constants::kIndexNone && bNowGrounded && CharacterStepCounter >= Character.OpenGroundStep)
+        {
+            LookForOpenGround(Character, Gathered, Position, GroundShape, Gathered.Points[GroundPlane], Gathered.Planes[GroundPlane].plane.normal, CharacterStepCounter);
+        }
 
         // Only a plane that pushes clips, so the solve moves by the velocity and every surface it runs into pushes at once.
         b3SolvePlanes(b3MulSV(FixedDt, Box3DUtils::ToB3Vec3(Character.Velocity)), Gathered.Planes, Gathered.Count);

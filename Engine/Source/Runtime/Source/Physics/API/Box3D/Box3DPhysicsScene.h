@@ -736,6 +736,8 @@ namespace Lumina::Physics
         TVector<FVector3>                       CharacterRelevanceSources;
         float                                   CharacterLODRangeSq = 0.0f;
         uint32                                  CharacterLODInterval = 1;
+        // Set once any character asks to, since only then is it worth knowing what moves near them.
+        bool                                    bCharactersReuseGround = false;
         // Bodies the last drain saw moving as center and reach, which keep characters near them exact.
         TVector<FVector4>                       AwakeBodyReach;
 

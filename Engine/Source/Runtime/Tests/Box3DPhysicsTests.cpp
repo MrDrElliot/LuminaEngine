@@ -152,7 +152,7 @@ TEST(Box3DPhysics, CollisionProfilePacksIntoNativeFilter)
     }
     else
     {
-        EXPECT_EQ(Filter.maskBits, (uint64)(ECollisionProfiles::Static | ECollisionProfiles::Dynamic));
+        EXPECT_EQ(Filter.maskBits, Box3DUtils::WithCharacters((uint64)(ECollisionProfiles::Static | ECollisionProfiles::Dynamic)));
     }
 }
 

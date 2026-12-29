@@ -15,7 +15,13 @@ namespace Lumina::Box3DUtils
         return b3CreateHull(Points, Count, MaxBuildableHullVertices);
     }
 
-    RUNTIME_API b3Filter MakeShapeFilter(const SCollisionProfile& Profile, int32 GroupIndex = 0);
+    // Character proxies sit in a second half of the category bits, so a query for the world alone passes the whole crowd by in the tree.
+    inline constexpr uint32 CharacterCategoryShift = 16;
+    inline constexpr uint64 CharacterCategoryBits = 0xFFFFull << CharacterCategoryShift;
+
+    FORCEINLINE constexpr uint64 WithCharacters(uint64 LayerBits) { return LayerBits | (LayerBits << CharacterCategoryShift); }
+
+    RUNTIME_API b3Filter MakeShapeFilter(const SCollisionProfile& Profile, int32 GroupIndex = 0, bool bCharacterProxy = false);
 
     // Shape user data carries the authored profile, since the broad-phase mask is widened for the callback.
     RUNTIME_API void* PackProfileUserData(const SCollisionProfile& Profile, bool bCharacterProxy = false);
@@ -37,7 +43,7 @@ namespace Lumina::Box3DUtils
 
     // True when the engine's historical rule applies, where either side accepting is enough.
     RUNTIME_API bool UsesPermissiveCollisionFilter();
-    RUNTIME_API b3QueryFilter MakeQueryFilter(const SCollisionProfile& Profile);
+    RUNTIME_API b3QueryFilter MakeQueryFilter(const SCollisionProfile& Profile, bool bMeetsCharacters = true);
 
     FORCEINLINE SCollisionProfile UnpackProfileUserData(void* UserData)
     {

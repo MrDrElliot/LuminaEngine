@@ -348,7 +348,7 @@ namespace Lumina::Physics
         }
 
         const float KillHeight = World->GetDefaultWorldSettings().WorldKillHeight;
-        const bool bTrackReach = CharacterLODRangeSq > 0.0f;
+        const bool bTrackReach = CharacterLODRangeSq > 0.0f || bCharactersReuseGround;
         AwakeBodyReach.Reset();
 
         // Handle bookkeeping and slot assignment stay serial, and the pose writes below fan out once every slot is known.

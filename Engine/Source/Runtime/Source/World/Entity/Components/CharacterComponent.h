@@ -98,6 +98,10 @@ namespace Lumina
         PROPERTY(Editable, Category = "Physics", Units = "m")
         float StickToFloorDistance = 0.5f;
 
+        // How far the character walks over open, even, unmoving ground before looking at the world again, which makes a crowd far cheaper, and 0 looks every step.
+        PROPERTY(Editable, Category = "Physics", Units = "m", ClampMin = 0.0f, ClampMax = 1.0f)
+        float GroundReuseDistance = 0.0f;
+
         /** Depenetration passes per step. Higher pushes out of deeper overlap but costs a world query each. */
         PROPERTY(Editable, Category = "Physics")
         uint32 MaxCollisionIterations = 8;

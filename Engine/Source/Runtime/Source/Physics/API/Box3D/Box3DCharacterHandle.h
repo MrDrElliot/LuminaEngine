@@ -19,6 +19,8 @@ namespace Lumina
         uint32      ProxyBodyHandle = 0;
 
         b3QueryFilter Filter{};
+        // The same without other characters, which the crowd step meets on its own.
+        b3QueryFilter WorldFilter{};
 
         // Queries decide the pair in a callback, so the authored profile has to travel with the mover.
         SCollisionProfile Profile{};
@@ -33,6 +35,16 @@ namespace Lumina
         bool        bGrounded = false;
 
         float       StickToFloorDistance = 0.5f;
+
+        // Ground last found open, still and even for GroundReuseDistance around where it was found, on which steps need no world query.
+        float       GroundReuseDistance = 0.0f;
+        bool        bOpenGround = false;
+        FVector3    OpenGroundCenter = FVector3(0.0f);
+        FVector3    OpenGroundPoint = FVector3(0.0f);
+        FVector3    OpenGroundNormal = FVector3(0.0f, 1.0f, 0.0f);
+        b3ShapeId   OpenGroundShape{};
+        // The step it was found on, or the one a failed look may be tried again after.
+        uint64      OpenGroundStep = 0;
 
         // Where the spawner put the entity, kept so the character can be re-seated once the world exists.
         FVector3    SpawnPosition = FVector3(0.0f);
