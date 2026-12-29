@@ -1811,6 +1811,9 @@ namespace Lumina::Physics
         // Rest is only safe against things that cannot move on their own; character proxies count as inert because the mover never pushes one.
         bool bRestableContacts = true;
 
+        // How fast each surface leaves along the push, so a body that gives way is followed at its own speed.
+        float GivesWay[kMaxMoverPlanes] = {};
+
         // Push whatever the mover leaned on, so crates and props still respond to being walked into.
         for (int32 i = 0; i < Gathered.WorldCount; ++i)
         {
@@ -1853,6 +1856,7 @@ namespace Lumina::Physics
             Impulse = Math::Min(Impulse, Character.MaxStrength * FixedDt);
 
             CharacterPushScratch[ThreadSlot].Pushes.Emplace(HitBody, b3MulSV(Impulse, Normal), Point);
+            GivesWay[i] = Math::Max(b3Dot(VelocityB, Normal) + Impulse * (NormalK - InvMassCharacter), 0.0f);
         }
 
         // Stepping up, settling and pushing out of the floor move the capsule outside the solves, so the neighbor bounds hold once more here.
@@ -1893,20 +1897,21 @@ namespace Lumina::Physics
 
         Character.Position = Box3DUtils::FromB3Vec3(Position);
 
-        // b3ClipVector ignores planes with a zero push, and every gather rebuilds the set with zero pushes.
-        b3SolvePlanes(b3Vec3_zero, Gathered.Planes, Gathered.Count);
-
-        // Only a wall may take speed away, or clipping against a walkable floor slows a character on a ramp below its authored speed.
-        for (int32 i = 0; i < Gathered.Count; ++i)
-        {
-            if (Gathered.Planes[i].plane.normal.y >= Character.CosMaxSlope)
-            {
-                Gathered.Planes[i].clipVelocity = false;
-            }
-        }
+        // Only a plane that pushes clips, so the solve moves by the velocity and every surface it runs into pushes at once.
+        b3SolvePlanes(b3MulSV(FixedDt, Box3DUtils::ToB3Vec3(Character.Velocity)), Gathered.Planes, Gathered.Count);
 
         // Without this, velocity accumulates every frame the mover is pressed against a surface.
-        Character.Velocity = Box3DUtils::FromB3Vec3(b3ClipVector(Box3DUtils::ToB3Vec3(Character.Velocity), Gathered.Planes, Gathered.Count));
+        b3Vec3 Kept = Box3DUtils::ToB3Vec3(Character.Velocity);
+        for (int32 i = 0; i < Gathered.Count; ++i)
+        {
+            // Only a wall may take speed away, or clipping against a walkable floor slows a character on a ramp below its authored speed.
+            const b3CollisionPlane& Wall = Gathered.Planes[i];
+            if (Wall.push > 0.0f && Wall.plane.normal.y < Character.CosMaxSlope)
+            {
+                Kept = b3MulAdd(Kept, Math::Max(-b3Dot(Kept, Wall.plane.normal) - GivesWay[i], 0.0f), Wall.plane.normal);
+            }
+        }
+        Character.Velocity = Box3DUtils::FromB3Vec3(Kept);
         Movement.Velocity = Character.Velocity;
 
         const bool bSettled = Character.bGrounded

@@ -2,6 +2,7 @@
 
 #include <cmath>
 #include <cstdio>
+#include <initializer_list>
 
 #include "Core/Object/ObjectCore.h"
 #include "Core/Object/ObjectHandleTyped.h"
@@ -394,6 +395,125 @@ TEST(CharacterTerrain, StepsFromABoxFloorOntoAStaticBox)
     const FVector3 OnSlab = W.Location(Character);
     std::printf("[box slab] at x %.2f y %.2f\n", OnSlab.x, OnSlab.y);
     EXPECT_GT(OnSlab.x, 7.0f) << "the character could not step from box ground onto the slab";
+}
+
+namespace
+{
+    void SpawnWall(ECS::FRegistry& R, float FacingDegrees, float Distance)
+    {
+        const FQuat Turn = Math::AngleAxis(Math::Radians(FacingDegrees), FVector3(0.0f, 1.0f, 0.0f));
+        const ECS::FEntity Wall = R.Create();
+        STransformComponent& Transform = R.Emplace<STransformComponent>(Wall);
+        Transform.SetLocation(Turn * FVector3(0.0f, 2.0f, Distance + 0.5f));
+        Transform.SetRotation(Turn);
+        R.Emplace<SBoxColliderComponent>(Wall).HalfExtent = FVector3(8.0f, 2.0f, 0.5f);
+    }
+
+    struct FPressed
+    {
+        float WorstChange = 0.0f;
+        float MeanSpeed = 0.0f;
+    };
+
+    // Walks along +Z into walls that each face back at the given turn from it, then watches the velocity a step at a time.
+    FPressed PressAgainst(std::initializer_list<float> Walls, int32 Settle)
+    {
+        FTerrainWorld W;
+        ECS::FRegistry& R = W.Registry();
+        const ECS::FEntity Floor = R.Create();
+        R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
+        R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
+        for (const float Facing : Walls)
+        {
+            SpawnWall(R, Facing, 1.0f);
+        }
+
+        const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 1.0f, 0.0f));
+        auto Step = [&]
+        {
+            R.Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(FVector3(0.0f, 0.0f, 1.0f));
+            W.Frame(kDt);
+            return Math::Flat(R.Get<SCharacterMovementComponent>(Character).Velocity);
+        };
+        for (int32 i = 0; i < 30; ++i) { W.Frame(kDt); }
+        FVector3 Last(0.0f);
+        for (int32 i = 0; i < Settle; ++i) { Last = Step(); }
+
+        constexpr int32 kWatched = 60;
+        FPressed Out;
+        for (int32 i = 0; i < kWatched; ++i)
+        {
+            const FVector3 Now = Step();
+            Out.WorstChange = Math::Max(Out.WorstChange, Math::Length(Now - Last));
+            Out.MeanSpeed += Math::Length(Now) / float(kWatched);
+            Last = Now;
+        }
+        return Out;
+    }
+}
+
+TEST(CharacterTerrain, AWedgedCharacterReportsASteadyVelocity)
+{
+    const std::initializer_list<float> Corners[] = { { 0.0f }, { -45.0f, 45.0f }, { -30.0f, 60.0f }, { -20.0f, 55.0f }, { -60.0f, 60.0f }, { -25.0f, 25.0f } };
+    for (const std::initializer_list<float>& Walls : Corners)
+    {
+        const FPressed Pressed = PressAgainst(Walls, 90);
+        std::printf("[wedged] first wall at %.0f, worst change %.3f m/s, mean speed %.3f m/s\n", *Walls.begin(), Pressed.WorstChange, Pressed.MeanSpeed);
+        EXPECT_LT(Pressed.WorstChange, 0.3f) << "velocity flickered against walls starting at " << *Walls.begin();
+        EXPECT_LT(Pressed.MeanSpeed, 0.5f) << "a character going nowhere reported speed against walls starting at " << *Walls.begin();
+    }
+}
+
+TEST(CharacterTerrain, ACharacterStillSlidesAlongASingleWall)
+{
+    const FPressed Sliding = PressAgainst({ 45.0f }, 45);
+    std::printf("[slide] worst change %.3f m/s, mean speed %.3f m/s\n", Sliding.WorstChange, Sliding.MeanSpeed);
+    EXPECT_GT(Sliding.MeanSpeed, SCharacterMovementComponent().MoveSpeed * 0.6f) << "the wall took the speed along it as well";
+    EXPECT_LT(Sliding.WorstChange, 0.3f);
+}
+
+TEST(CharacterTerrain, PushesALightCrateAtASteadyPaceButNotAHeavyOne)
+{
+    for (const float Mass : { 10.0f, 600.0f })
+    {
+        FTerrainWorld W;
+        ECS::FRegistry& R = W.Registry();
+        const ECS::FEntity Floor = R.Create();
+        R.Emplace<STransformComponent>(Floor).SetLocation(FVector3(0.0f, -0.5f, 0.0f));
+        R.Emplace<SBoxColliderComponent>(Floor).HalfExtent = FVector3(64.0f, 0.5f, 64.0f);
+
+        const ECS::FEntity Crate = R.Create();
+        R.Emplace<STransformComponent>(Crate).SetLocation(FVector3(2.0f, 0.5f, 0.0f));
+        R.Emplace<SBoxColliderComponent>(Crate).HalfExtent = FVector3(0.5f, 0.5f, 0.5f);
+        SRigidBodyComponent& Body = R.Get<SRigidBodyComponent>(Crate);
+        Body.BodyType = EBodyType::Dynamic;
+        Body.bOverrideMass = true;
+        Body.Mass = Mass;
+
+        const ECS::FEntity Character = W.SpawnCharacter(FVector3(0.0f, 1.0f, 0.0f));
+        for (int32 i = 0; i < 30; ++i) { W.Frame(kDt); }
+        float WorstChange = 0.0f;
+        FVector3 Last(0.0f);
+        for (int32 i = 0; i < 180; ++i)
+        {
+            R.Get<SCharacterControllerComponent>(Character).AddWorldMovementInput(FVector3(1.0f, 0.0f, 0.0f));
+            W.Frame(kDt);
+            const FVector3 Now = Math::Flat(R.Get<SCharacterMovementComponent>(Character).Velocity);
+            WorstChange = i > 60 ? Math::Max(WorstChange, Math::Length(Now - Last)) : 0.0f;
+            Last = Now;
+        }
+        const float Moved = W.Location(Crate).x - 2.0f;
+        std::printf("[push] mass %.0f moved %.2f m, worst change %.3f m/s\n", Mass, Moved, WorstChange);
+        EXPECT_LT(WorstChange, 0.5f) << "velocity flickered while pushing " << Mass << " kg";
+        if (Mass < 100.0f)
+        {
+            EXPECT_GT(Moved, 6.0f) << "a light crate held the character back";
+        }
+        else
+        {
+            EXPECT_LT(Moved, 0.1f) << "a heavy crate gave way";
+        }
+    }
 }
 
 TEST(CharacterTerrain, AParentedCharacterStartsAtItsWorldPose)
