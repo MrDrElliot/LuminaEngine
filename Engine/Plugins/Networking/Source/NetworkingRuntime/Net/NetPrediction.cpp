@@ -30,6 +30,10 @@ namespace Lumina::NetPrediction
         constexpr float PositionTolerance = 0.02f;
         constexpr float VelocityTolerance = 0.1f;
 
+        // A crowd shoves the two copies slightly differently every step, and snapping to each difference shakes the view.
+        constexpr float EasedCorrection = 0.5f;
+        constexpr float EasedShare      = 0.35f;
+
         enum ECommandBits : uint8
         {
             Cmd_Jump        = 1 << 0,
@@ -561,3 +565,12 @@ namespace Lumina::NetPrediction
         Prediction->Pending.RemoveAt(0, Index + 1);
     }
 }
+            Physics::FCharacterNetState Shown;
+            const bool bShown = Scene.GetCharacterNetState(Entity, Shown);
+            Physics::FCharacterNetState Now;
+            if (bShown && Scene.GetCharacterNetState(Entity, Now) && Math::Length(Now.Position - Shown.Position) < EasedCorrection)
+            {
+                Now.Position = Math::Lerp(Shown.Position, Now.Position, EasedShare);
+                Scene.SetCharacterNetState(Entity, Now);
+            }
+

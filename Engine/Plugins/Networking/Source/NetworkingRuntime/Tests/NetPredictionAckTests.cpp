@@ -96,6 +96,24 @@ TEST(NetPredictionAck, ADisagreeingAckRewindsToTheHostAndReplaysLaterMoves)
     EXPECT_EQ(Prediction.Corrections, 1u);
 }
 
+// The moves keep the host's answer, so what was held back is still found and closed by a later ack.
+TEST(NetPredictionAck, ASmallDisagreementIsEasedInRatherThanSnappedTo)
+{
+    FAckFixture Fixture;
+    const FVector3 Before = Fixture.Scene.States[Fixture.Entity].Position;
+    Physics::FCharacterNetState Host = Fixture.Prediction().Pending[AckedSeq - 1].After;
+    constexpr float Aside = 0.06f;
+    Host.Position.z += Aside;
+
+    Fixture.Ack(AckedSeq, Host);
+
+    const FVector3 Now = Fixture.Scene.States[Fixture.Entity].Position;
+    EXPECT_NEAR(Now.x, Before.x, Epsilon);
+    EXPECT_GT(Now.z, Aside * 0.1f);
+    EXPECT_LT(Now.z, Aside * 0.6f);
+    EXPECT_NEAR(Fixture.Prediction().Pending.Last().After.Position.z, Aside, Epsilon);
+}
+
 TEST(NetPredictionAck, AnAgreeingAckOnlyTrimsConfirmedMoves)
 {
     FAckFixture Fixture;
