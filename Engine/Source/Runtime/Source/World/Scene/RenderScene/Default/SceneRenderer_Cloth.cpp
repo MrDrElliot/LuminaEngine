@@ -23,8 +23,8 @@ namespace Lumina
         constexpr float kSwitchSeconds = 0.3f;
 
         // Faster than this the entity was put somewhere else rather than moved.
-        constexpr float kTeleportDistance = 3.0f;
-        constexpr float kTeleportSpeed    = 150.0f;
+        constexpr float kTeleportDistance   = 3.0f;
+        constexpr float kClothTeleportSpeed = 150.0f;
 
         // The fastest move and turn, in meters and radians per second, that cloth is left behind by.
         constexpr float kFastestMove = 20.0f;
@@ -283,7 +283,7 @@ namespace Lumina
         const FVector3 Position(Transform[3]);
         const FVector3 Moved = FVector3(State->Transform[3]) - Position;
         const bool bCarried  = bRestart || Missed != 1u || DeltaTime <= 0.0f
-                            || Math::Length(Moved) > Math::Max(kTeleportDistance, kTeleportSpeed * DeltaTime);
+                            || Math::Length(Moved) > Math::Max(kTeleportDistance, kClothTeleportSpeed * DeltaTime);
 
         FMatrix4 LocalToSim = Transform;
         LocalToSim[3] = FVector4(0.0f, 0.0f, 0.0f, 1.0f);
