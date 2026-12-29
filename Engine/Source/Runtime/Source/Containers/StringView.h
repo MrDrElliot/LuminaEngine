@@ -571,7 +571,7 @@ namespace Lumina::Containers
     }
 
     template <typename TChar>
-    NODISCARD constexpr bool EqualsIgnoreCase(TStringView<TChar> A, TStringView<TChar> B) noexcept
+    NODISCARD constexpr bool EqualsIgnoreCase(TStringView<TChar> A, std::type_identity_t<TStringView<TChar>> B) noexcept
     {
         return A.Len() == B.Len() && CompareIgnoreCase(A, B) == 0;
     }
@@ -586,6 +586,20 @@ namespace Lumina::Containers
     NODISCARD constexpr bool EndsWithIgnoreCase(TStringView<TChar> View, std::type_identity_t<TStringView<TChar>> Suffix) noexcept
     {
         return View.Len() >= Suffix.Len() && EqualsIgnoreCase(View.Mid(View.Len() - Suffix.Len()), Suffix);
+    }
+
+    // Empty text is found in anything.
+    template <typename TChar>
+    NODISCARD constexpr bool ContainsIgnoreCase(TStringView<TChar> View, std::type_identity_t<TStringView<TChar>> Needle) noexcept
+    {
+        for (int32 Start = 0; Start + Needle.Len() <= View.Len(); ++Start)
+        {
+            if (EqualsIgnoreCase(View.Mid(Start, Needle.Len()), Needle))
+            {
+                return true;
+            }
+        }
+        return false;
     }
 
     // Case-insensitive, where * spans any run of characters and ? any single one.
@@ -664,6 +678,32 @@ namespace Lumina::Containers
     {
         return HashBytes(View.GetData(), static_cast<size_t>(View.Len()) * sizeof(TChar));
     }
+
+    // Pairs with FEqualIgnoreCase to key a table by names that people type.
+    struct FHashIgnoreCase
+    {
+        using is_transparent = void;
+
+        NODISCARD static uint64 operator()(TStringView<char> View) noexcept
+        {
+            uint64 Hash = static_cast<uint64>(View.Len());
+            for (const char Character : View)
+            {
+                Hash = HashScalar(Hash ^ static_cast<uint8>(FoldAscii(Character)));
+            }
+            return Hash;
+        }
+    };
+
+    struct FEqualIgnoreCase
+    {
+        using is_transparent = void;
+
+        NODISCARD static bool operator()(TStringView<char> Left, TStringView<char> Right) noexcept
+        {
+            return EqualsIgnoreCase(Left, Right);
+        }
+    };
 }
 
 namespace Lumina

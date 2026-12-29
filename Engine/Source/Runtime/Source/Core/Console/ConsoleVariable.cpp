@@ -6,7 +6,6 @@
 #include "Containers/StringFormat.h"
 #include "Platform/Filesystem/PlatformFilesystem.h"
 #include <cstdlib>
-#include <cctype>
 #include "Log/Log.h"
 #include "Containers/Algorithm.h"
 
@@ -15,41 +14,20 @@ namespace Lumina
 {
     namespace
     {
-        bool ContainsIgnoringCase(FStringView Text, FStringView Word)
-        {
-            if (Word.IsEmpty())
-            {
-                return true;
-            }
-            for (int32 Start = 0; Start + Word.Len() <= Text.Len(); ++Start)
-            {
-                int32 Matched = 0;
-                while (Matched < Word.Len() && std::tolower((unsigned char)Text[Start + Matched]) == std::tolower((unsigned char)Word[Matched]))
-                {
-                    ++Matched;
-                }
-                if (Matched == Word.Len())
-                {
-                    return true;
-                }
-            }
-            return false;
-        }
-
         void HelpCommand(const FConsoleArgs& Args)
         {
             const FStringView Filter = Args.Get(0);
             TVector<FString> Lines;
             for (const auto& [Name, Command] : FConsoleRegistry::Get().GetAllCommands())
             {
-                if (ContainsIgnoringCase(Name, Filter))
+                if (ContainsIgnoreCase(Name, Filter))
                 {
                     Lines.Add(Lumina::Format("  {}  {}", Name, Command.Hint));
                 }
             }
             for (const auto& [Name, Variable] : FConsoleRegistry::Get().GetAll())
             {
-                if (ContainsIgnoringCase(Name, Filter))
+                if (ContainsIgnoreCase(Name, Filter))
                 {
                     Lines.Add(Lumina::Format("  {} = {}  {}", Name, ConsoleHelpers::FormatValue(Variable->Value), Variable->Hint));
                 }
@@ -123,6 +101,16 @@ namespace Lumina
         if (Registered != nullptr && *Registered == &Var)
         {
             ConsoleVariables.Remove(Var.Name);
+        }
+    }
+
+    void FConsoleArgs::Print(FStringView Line) const
+    {
+        LOG_DISPLAY("{}", Line);
+        if (Output != nullptr)
+        {
+            *Output += Output->IsEmpty() ? "" : "\n";
+            *Output += Line;
         }
     }
 
@@ -287,9 +275,12 @@ namespace Lumina
 
         Result.Name = FString(Name);
 
-        if (FindCommand(Name) != nullptr)
+        if (const FConsoleCommand* Command = FindCommand(Name))
         {
-            ExecuteCommand(Name, FConsoleArgs::Parse(Value, World));
+            Result.Name = FString(Command->Name);
+            FConsoleArgs Args = FConsoleArgs::Parse(Value, World);
+            Args.Output = &Result.Output;
+            ExecuteCommand(Name, Args);
             Result.Kind = EConsoleLineResult::RanCommand;
             return Result;
         }
@@ -297,19 +288,22 @@ namespace Lumina
         FConsoleVariable* ConsoleVar = Find(Name);
         if (ConsoleVar == nullptr)
         {
+            Result.Output = Format("Unknown console command or variable: '{}'", Name);
             if (bEchoToLog)
             {
-                LOG_WARN("Unknown console command or variable: '{}'", Name);
+                LOG_WARN("{}", Result.Output);
             }
             Result.Kind = EConsoleLineResult::Unknown;
             return Result;
         }
+        Result.Name = FString(ConsoleVar->Name);
 
         if (!Value.IsEmpty() && !SetValueFromString(Name, Value))
         {
+            Result.Output = Format("Failed to set '{}' to '{}'", Result.Name, Value);
             if (bEchoToLog)
             {
-                LOG_WARN("Failed to set '{}' to '{}'", Name, Value);
+                LOG_WARN("{}", Result.Output);
             }
             Result.Kind = EConsoleLineResult::RejectedValue;
             Result.Value = FString(Value);
@@ -322,9 +316,10 @@ namespace Lumina
         {
             SaveToConfig();
         }
+        Result.Output = Format("{} = {}", Result.Name, Result.Value);
         if (bEchoToLog)
         {
-            LOG_INFO("{} = {}", Name, Result.Value);
+            LOG_INFO("{}", Result.Output);
         }
         return Result;
     }

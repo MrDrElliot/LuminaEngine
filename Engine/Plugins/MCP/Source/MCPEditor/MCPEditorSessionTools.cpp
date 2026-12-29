@@ -799,7 +799,7 @@ namespace Lumina::MCP
             switch (Result.Kind)
             {
             case EConsoleLineResult::RanCommand:
-                Out.Output = "executed";
+                Out.Output = Result.Output.IsEmpty() ? FString("executed") : Result.Output;
                 return {};
             case EConsoleLineResult::RejectedValue:
                 return Lumina::Format("'{}' did not accept '{}'.", Name, Value);

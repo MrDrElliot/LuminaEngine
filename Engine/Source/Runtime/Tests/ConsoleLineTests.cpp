@@ -73,6 +73,19 @@ TEST(ConsoleLine, UnregisteredCommandIsGone)
     EXPECT_EQ(Registry.ExecuteLine("Test.TakesArgs", false).Kind, EConsoleLineResult::Unknown);
 }
 
+TEST(ConsoleLine, HandsBackWhatACommandPrinted)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    Registry.RegisterCommand(FConsoleCommand("Test.Answers", "", [](const FConsoleArgs& Args)
+    {
+        Args.Print(Format("You said {}.", Args.Get(0)));
+        Args.Print("Nothing {else}.");
+    }));
+    EXPECT_EQ(Registry.ExecuteLine("Test.Answers twice", false).Output, FString("You said twice.\nNothing {else}."));
+    Registry.UnregisterCommand("Test.Answers");
+    EXPECT_EQ(Registry.ExecuteLine("Test.Answers", false).Output, FString("Unknown console command or variable: 'Test.Answers'"));
+}
+
 TEST(ConsoleConfig, SavedValueIsRestoredOnLoad)
 {
     FConsoleRegistry& Registry = FConsoleRegistry::Get();
@@ -186,4 +199,17 @@ TEST(ConsoleConfig, StringValueIsSavedAndRestored)
 
     Registry.SetAs<FString>("Test.Console.SavedLabel", FString("default"));
     Filesystem::RemoveFile(Path);
+}
+
+TEST(ConsoleLine, NamesAreFoundInAnyCase)
+{
+    FConsoleRegistry& Registry = FConsoleRegistry::Get();
+    const FConsoleLineResult Command = Registry.ExecuteLine("mesh.GEOMETRYstats", false);
+    EXPECT_EQ(Command.Kind, EConsoleLineResult::RanCommand);
+    EXPECT_EQ(Command.Name, FString("Mesh.GeometryStats"));
+
+    const FConsoleLineResult Variable = Registry.ExecuteLine("DEBUGDRAW.maxdistance", false);
+    EXPECT_EQ(Variable.Kind, EConsoleLineResult::ReadVariable);
+    EXPECT_EQ(Variable.Name, FString("DebugDraw.MaxDistance"));
+    EXPECT_EQ(Registry.Find("debugdraw.maxdistance"), Registry.Find("DebugDraw.MaxDistance"));
 }

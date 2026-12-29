@@ -249,6 +249,17 @@ namespace LuminaStringViewTests
         EXPECT_LT(Lumina::CompareNatural(FView("a99999999999999999999998"), FView("a99999999999999999999999")), 0);
     }
 
+    TEST(StringViewIgnoreCase, ContainsFindsTextAnywhere)
+    {
+        using Lumina::ContainsIgnoreCase;
+        EXPECT_TRUE(ContainsIgnoreCase(FView("DebugDraw.MaxDistance"), FView("maxd")));
+        EXPECT_TRUE(ContainsIgnoreCase(FView("abc"), FView("C")));
+        EXPECT_TRUE(ContainsIgnoreCase(FView("abc"), FView("")));
+        EXPECT_FALSE(ContainsIgnoreCase(FView("abc"), FView("abcd")));
+        EXPECT_FALSE(ContainsIgnoreCase(FView("abc"), FView("ac")));
+        EXPECT_EQ(Lumina::Containers::FHashIgnoreCase{}(FView("Net.Sim")), Lumina::Containers::FHashIgnoreCase{}(FView("net.sim")));
+    }
+
     TEST(StringUtils, AppendUtf8WritesOneToFourBytes)
     {
         FStr Out;

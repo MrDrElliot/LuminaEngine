@@ -60,11 +60,11 @@ namespace Lumina
         requires(std::is_same_v<T, bool>)
         TOptional<T> ParseValue(FStringView Str)
         {
-            if (Str == "true" || Str == "1" || Str == "True" || Str == "TRUE")
+            if (Str == "1" || EqualsIgnoreCase(Str, FStringView("true")))
             {
                 return true;
             }
-            if (Str == "false" || Str == "0" || Str == "False" || Str == "FALSE")
+            if (Str == "0" || EqualsIgnoreCase(Str, FStringView("false")))
             {
                 return false;
             }
@@ -97,6 +97,11 @@ namespace Lumina
         FStringView          Text;
         TVector<FStringView> Words;
         CWorld*              World = nullptr;
+        // Where what the command says is gathered for whoever ran the line, null when nobody listens.
+        FString*             Output = nullptr;
+
+        // Says something to whoever ran the line, which goes to the log and into FConsoleLineResult::Output.
+        void Print(FStringView Line) const;
 
         // Splits on spaces, keeping a double-quoted run as one word without its quotes.
         static FConsoleArgs Parse(FStringView Text, CWorld* World);
@@ -149,6 +154,8 @@ namespace Lumina
         FString            Name;
         // The variable's value once the line ran, or the text a rejected set tried to assign.
         FString            Value;
+        // What a console would show for the line, everything a command printed included.
+        FString            Output;
     };
 
     // A console line trimmed of surrounding whitespace and split at its first space.
@@ -163,8 +170,9 @@ namespace Lumina
     {
     public:
 
-        using FConsoleContainer = TInlineHashMap<FStringView, FConsoleVariable*, 100>;
-        using FCommandContainer = TInlineHashMap<FStringView, FConsoleCommand, 100>;
+        // Names are found whatever case they are typed in.
+        using FConsoleContainer = TInlineHashMap<FStringView, FConsoleVariable*, 100, Containers::FHashIgnoreCase, Containers::FEqualIgnoreCase>;
+        using FCommandContainer = TInlineHashMap<FStringView, FConsoleCommand, 100, Containers::FHashIgnoreCase, Containers::FEqualIgnoreCase>;
 
         static FConsoleRegistry& Get() noexcept;
 

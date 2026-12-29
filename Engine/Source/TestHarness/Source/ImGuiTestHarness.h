@@ -51,6 +51,12 @@ namespace Lumina
         static void EndFrame()
         {
             ImGui::End();
+            Render();
+        }
+
+        // Closes a frame begun with ImGui::NewFrame, which has no host window to end.
+        static void Render()
+        {
             ImGui::Render();
             for (ImTextureData* Texture : ImGui::GetPlatformIO().Textures)
             {

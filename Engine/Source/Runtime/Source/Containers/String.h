@@ -27,6 +27,7 @@ namespace Lumina
     using Containers::CompareNatural;
     using Containers::EqualsIgnoreCase;
     using Containers::StartsWithIgnoreCase;
+    using Containers::ContainsIgnoreCase;
     using Containers::EndsWithIgnoreCase;
     using Containers::MatchesWildcard;
 

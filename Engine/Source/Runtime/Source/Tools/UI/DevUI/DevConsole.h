@@ -28,6 +28,9 @@ namespace Lumina
         bool IsOpen() const { return bOpen; }
         void SetOpen(bool bInOpen);
 
+        // The line being typed.
+        FStringView GetInput() const { return InputBuffer; }
+
         // Draws along the top of the rectangle the world's viewport fills, while open.
         void Draw(const FVector2& Min, const FVector2& Size, CWorld* World, bool* bKeepScriptWindowsVisible = nullptr);
 
@@ -61,13 +64,17 @@ namespace Lumina
         void Submit(CWorld* World);
         static int InputCallback(ImGuiInputTextCallbackData* Data);
         int HandleInputCallback(ImGuiInputTextCallbackData* Data);
-        // Console variable and command names starting with Prefix, ignoring case, sorted.
-        void GatherMatches(FStringView Prefix, TVector<FString>& Out) const;
+        // Console variable and command names containing Text, ignoring case, with those starting with it first.
+        void GatherMatches(FStringView Text, TVector<FString>& Out) const;
+        // What the matches are for, which is the text typed before Tab filled in one of them.
+        FStringView GetStem(FStringView Word) const { return !Completed.IsEmpty() && Word == Completed ? FStringView(Stem) : Word; }
 
         static constexpr int32 kInputCapacity = 256;
         char                 InputBuffer[kInputCapacity] = {};
         TVector<FString>     History;
         TVector<FPendingLine> Pending;
+        FString              Stem;
+        FString              Completed;
         FDelegateHandle      PumpHandle;
         FCaptureLayer        Capture;
         FToggleLayer         Toggle;

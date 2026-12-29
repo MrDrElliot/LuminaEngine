@@ -14,7 +14,6 @@
 #include "Log/LogMessage.h"
 #include "Tools/UI/ImGui/ImGuiDesignIcons.h"
 
-#include <cctype>
 #include <imgui.h>
 #include <imgui_internal.h>
 
@@ -31,6 +30,7 @@ namespace Lumina
         constexpr float kConsoleBackgroundAlpha = 0.45f;
         constexpr ImVec4 kConsoleInputColor(0.0f, 0.0f, 0.0f, 0.35f);
         constexpr ImU32 kConsoleEdgeColor = IM_COL32(214, 150, 60, 255);
+        constexpr ImVec4 kConsoleChosenColor(0.84f, 0.59f, 0.24f, 1.0f);
 
         bool IsInputEvent(FEvent& Event)
         {
@@ -289,7 +289,7 @@ namespace Lumina
         }
 
         TVector<FString> Matches;
-        GatherMatches(Word, Matches);
+        GatherMatches(GetStem(Word), Matches);
         if (Matches.IsEmpty())
         {
             return;
@@ -301,18 +301,21 @@ namespace Lumina
         if (ImGui::BeginTooltip())
         {
             FConsoleRegistry& Registry = FConsoleRegistry::Get();
-            for (int32 Index = 0; Index < Matches.Num() && Index < kMaxSuggestions; ++Index)
+            const int32 Chosen = Matches.IndexOfByKey(Word);
+            const int32 First = Math::Max(Chosen - kMaxSuggestions + 1, 0);
+            for (int32 Index = First; Index < Matches.Num() && Index < First + kMaxSuggestions; ++Index)
             {
                 const FString& Name = Matches[Index];
+                const ImVec4 NameColor = Index == Chosen ? kConsoleChosenColor : ImGui::GetStyleColorVec4(ImGuiCol_Text);
                 if (Registry.FindCommand(Name) != nullptr)
                 {
-                    ImGui::Text("%s", *Name);
+                    ImGui::TextColored(NameColor, "%s", *Name);
                     ImGui::SameLine();
                     ImGui::TextDisabled("command");
                     continue;
                 }
                 const TOptional<FString> Value = Registry.GetValueAsString(Name);
-                ImGui::Text("%s", *Name);
+                ImGui::TextColored(NameColor, "%s", *Name);
                 ImGui::SameLine();
                 ImGui::TextDisabled("= %s", Value.IsSet() ? *(*Value) : "?");
             }
@@ -382,27 +385,16 @@ namespace Lumina
                 return 0;
             }
 
+            Stem = FString(GetStem(Typed));
             TVector<FString> Matches;
-            GatherMatches(Typed, Matches);
+            GatherMatches(Stem, Matches);
             if (Matches.IsEmpty())
             {
                 return 0;
             }
 
-            // Extends to the longest prefix every match shares, and a single match gets a space ready for its value.
-            int32 Common = Matches[0].Len();
-            for (const FString& Match : Matches)
-            {
-                int32 Shared = 0;
-                while (Shared < Common && Shared < Match.Len()
-                    && std::tolower((unsigned char)Match[Shared]) == std::tolower((unsigned char)Matches[0][Shared]))
-                {
-                    ++Shared;
-                }
-                Common = Shared;
-            }
-
-            FString Completed = Matches[0].Mid(0, Common);
+            // Each press steps to the next match, and a lone one gets a space ready for its value.
+            Completed = Matches[(Matches.IndexOfByKey(Typed) + 1) % Matches.Num()];
             if (Matches.Num() == 1)
             {
                 Completed += " ";
@@ -413,25 +405,29 @@ namespace Lumina
         return 0;
     }
 
-    void FDevConsole::GatherMatches(FStringView Prefix, TVector<FString>& Out) const
+    void FDevConsole::GatherMatches(FStringView Text, TVector<FString>& Out) const
     {
         Out.Reset();
         FConsoleRegistry& Registry = FConsoleRegistry::Get();
         for (const auto& [Name, Variable] : Registry.GetAll())
         {
-            if (StartsWithIgnoreCase(Name, Prefix))
+            if (ContainsIgnoreCase(Name, Text))
             {
                 Out.Emplace(Name.GetData(), Name.Len());
             }
         }
         for (const auto& [Name, Command] : Registry.GetAllCommands())
         {
-            if (StartsWithIgnoreCase(Name, Prefix))
+            if (ContainsIgnoreCase(Name, Text))
             {
                 Out.Emplace(Name.GetData(), Name.Len());
             }
         }
-        Algo::Sort(Out);
+        Algo::Sort(Out, [Text](const FString& Left, const FString& Right)
+        {
+            const bool bLeftStarts = StartsWithIgnoreCase(Left.View(), Text);
+            return bLeftStarts != StartsWithIgnoreCase(Right.View(), Text) ? bLeftStarts : Left < Right;
+        });
     }
 }
 
