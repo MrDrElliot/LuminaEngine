@@ -395,6 +395,11 @@ namespace Lumina
             HoveredViewport = nullptr;
         }
 
+        void* const Window = Viewport->GetNativeWindowHandle();
+        const bool bWindowFocused = Windowing::IsNativeWindowFocused(Window);
+        const bool bWindowGainedFocus = bWindowFocused && Window != FocusedWindow;
+        FocusedWindow = bWindowFocused ? Window : FocusedWindow;
+
         if (!bGameInputFocused)
         {
             if (bEditorFocused)
@@ -404,9 +409,9 @@ namespace Lumina
             return;
         }
 
-        // Editor focus lies under a captured cursor, while exactly one OS window is focused, so separate preview windows hand over cleanly.
+        // Editor focus lies under a captured cursor, so a preview window takes over as it gains OS focus, never from one given focus since.
         const bool bActiveWindowFocused = ActiveViewport != nullptr && Windowing::IsNativeWindowFocused(ActiveViewport->GetNativeWindowHandle());
-        if (!bActiveWindowFocused && Windowing::IsNativeWindowFocused(Viewport->GetNativeWindowHandle()))
+        if (!bActiveWindowFocused && bWindowGainedFocus)
         {
             SetActiveViewport(Viewport);
         }

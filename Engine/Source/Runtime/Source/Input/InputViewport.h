@@ -95,7 +95,7 @@ namespace Lumina
         RUNTIME_API void SetActiveViewport(FInputViewport* Viewport);
         RUNTIME_API void SetHoveredViewport(FInputViewport* Viewport);
 
-        // Called once a frame per drawn viewport. Ownership follows the focused OS window under game focus, else the editor's focus.
+        // Called once a frame per drawn viewport. Ownership goes to a window as it gains OS focus under game focus, else follows the editor's focus.
         RUNTIME_API void UpdateViewportFocus(FInputViewport* Viewport, bool bHovered, bool bEditorFocused);
 
         // Makes Viewport the owner with game focus, as a click into a playing viewport or an injected key does.
@@ -159,6 +159,8 @@ namespace Lumina
         FInputViewport* HoveredViewport = nullptr;
         // Took a mouse press and keeps the mouse until every button is up, so a drag that leaves the panel still releases.
         FInputViewport* MousePressViewport = nullptr;
+        // The last window of a viewport to hold OS focus.
+        void*           FocusedWindow = nullptr;
         bool            bGameInputFocused = true;
         bool            bDevOverlayCapturing = false;
         const CWorld*   LateLookWorld = nullptr;
