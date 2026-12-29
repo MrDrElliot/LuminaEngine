@@ -77,45 +77,14 @@ namespace Lumina
                 return;
             }
 
-            ViewTime = History.ClampViewTime(ViewTime);
-            int32 OlderAge = History.Count - 1;
-            for (int32 Age = 0; Age < History.Count; ++Age)
+            const FLagCompensationMoment Moment = History.MomentAt(ViewTime);
+            const float Inflate = Moment.Newer != nullptr ? Moment.Newer->MaxMoveFromPrevious : 0.0f;
+            for (const FLagCompensationSample& Then : Moment.Older->Samples)
             {
-                if (History.FrameAt(Age).Time <= ViewTime)
+                if (Near(Then, Inflate))
                 {
-                    OlderAge = Age;
-                    break;
+                    Visit(Moment.Blend(Then));
                 }
-            }
-
-            const FLagCompensationFrame& Older = History.FrameAt(OlderAge);
-            const bool bBlend = OlderAge > 0 && Older.Time < ViewTime;
-            const FLagCompensationFrame* Newer = bBlend ? &History.FrameAt(OlderAge - 1) : nullptr;
-            const float Inflate = Newer != nullptr ? Newer->MaxMoveFromPrevious : 0.0f;
-            const float Alpha = Newer != nullptr ? (float)((ViewTime - Older.Time) / Math::Max(Newer->Time - Older.Time, 1e-9)) : 0.0f;
-
-            for (const FLagCompensationSample& Then : Older.Samples)
-            {
-                if (!Near(Then, Inflate))
-                {
-                    continue;
-                }
-
-                // A hitbox in only one of the two frames was spawned or removed between them, so it is taken as it was.
-                const FLagCompensationSample* Next = Newer != nullptr ? Newer->Find(Then.Entity) : nullptr;
-                if (Next == nullptr)
-                {
-                    Visit(Then);
-                    continue;
-                }
-
-                FLagCompensationSample Blended;
-                Blended.Entity      = Then.Entity;
-                Blended.A           = Then.A + (Next->A - Then.A) * Alpha;
-                Blended.B           = Then.B + (Next->B - Then.B) * Alpha;
-                Blended.Radius      = Then.Radius + (Next->Radius - Then.Radius) * Alpha;
-                Blended.BoundRadius = Math::Max(Then.BoundRadius, Next->BoundRadius);
-                Visit(Blended);
             }
         }
 
@@ -245,8 +214,61 @@ namespace Lumina
         return Frames[(Newest - Age + Frames.Num()) % Frames.Num()];
     }
 
+    FLagCompensationMoment FLagCompensationHistory::MomentAt(double ViewTime) const
+    {
+        FLagCompensationMoment Moment;
+        if (Count == 0)
+        {
+            return Moment;
+        }
+
+        ViewTime = ClampViewTime(ViewTime);
+        int32 OlderAge = Count - 1;
+        for (int32 Age = 0; Age < Count; ++Age)
+        {
+            if (FrameAt(Age).Time <= ViewTime)
+            {
+                OlderAge = Age;
+                break;
+            }
+        }
+        Moment.Older = &FrameAt(OlderAge);
+        if (OlderAge > 0 && Moment.Older->Time < ViewTime)
+        {
+            Moment.Newer = &FrameAt(OlderAge - 1);
+            Moment.Alpha = (float)((ViewTime - Moment.Older->Time) / Math::Max(Moment.Newer->Time - Moment.Older->Time, 1e-9));
+        }
+        return Moment;
+    }
+
+    TOptional<FLagCompensationSample> FLagCompensationMoment::Find(ECS::FEntity Entity) const
+    {
+        const FLagCompensationSample* Then = Older != nullptr ? Older->Find(Entity) : nullptr;
+        return Then != nullptr ? TOptional<FLagCompensationSample>(Blend(*Then)) : NullOpt;
+    }
+
+    FLagCompensationSample FLagCompensationMoment::Blend(const FLagCompensationSample& Then) const
+    {
+        // A hitbox in only one of the two frames was spawned or removed between them, so it is taken as it was.
+        const FLagCompensationSample* Next = Newer != nullptr ? Newer->Find(Then.Entity) : nullptr;
+        if (Next == nullptr)
+        {
+            return Then;
+        }
+
+        FLagCompensationSample Blended;
+        Blended.Entity      = Then.Entity;
+        Blended.A           = Math::Mix(Then.A, Next->A, Alpha);
+        Blended.B           = Math::Mix(Then.B, Next->B, Alpha);
+        Blended.Radius      = Math::Mix(Then.Radius, Next->Radius, Alpha);
+        Blended.Position    = Math::Mix(Then.Position, Next->Position, Alpha);
+        Blended.Rotation    = Math::Slerp(Then.Rotation, Next->Rotation, Alpha);
+        Blended.BoundRadius = Math::Max(Then.BoundRadius, Next->BoundRadius);
+        return Blended;
+    }
+
     SLagCompensatedHit LagCompensation::Raycast(const FLagCompensationHistory& History, double ViewTime, const FVector3& Origin,
-        const FVector3& Direction, float MaxDistance, float Thickness, ECS::FEntity Ignore)
+        const FVector3& Direction, float MaxDistance, float Thickness, TFunctionRef<bool(ECS::FEntity)> Accept)
     {
         using namespace LagCompensationInternal;
 
@@ -263,7 +285,7 @@ namespace Lumina
         // A sphere around each capsule rejects nearly every hitbox for a handful of multiplies, before any blend or exact test.
         const auto NearRay = [&](const FLagCompensationSample& Hitbox, float Inflate)
         {
-            if (Hitbox.Entity == Ignore)
+            if (!Accept(Hitbox.Entity))
             {
                 return false;
             }

@@ -1,10 +1,12 @@
 #include <gtest/gtest.h>
 
+#include "ArmedTestBody.h"
 #include "Components/LagCompensationComponent.h"
 #include "Core/Object/ObjectCore.h"
 #include "Net/LagCompensation.h"
 #include "Platform/Time/PlatformTime.h"
 #include "Systems/LagCompensationSystem.h"
+#include "World/Entity/Components/SkeletalMeshComponent.h"
 #include "World/World.h"
 #include "WorldTestAccess.h"
 
@@ -38,10 +40,12 @@ namespace
         return History;
     }
 
+    bool Everyone(ECS::FEntity) { return true; }
+
     // A shot fired along -Z at chest height, crossing X.
     SLagCompensatedHit ShootAt(const FLagCompensationHistory& History, double ViewTime, float X, float Thickness = 0.0f)
     {
-        return LagCompensation::Raycast(History, ViewTime, FVector3(X, 1.0f, 10.0f), FVector3(0.0f, 0.0f, -1.0f), 50.0f, Thickness, ECS::NullEntity);
+        return LagCompensation::Raycast(History, ViewTime, FVector3(X, 1.0f, 10.0f), FVector3(0.0f, 0.0f, -1.0f), 50.0f, Thickness, Everyone);
     }
 }
 
@@ -80,7 +84,7 @@ TEST(LagCompensation, TheShooterIsIgnoredAndTheNearestHitWins)
     Frame.Samples[1].A.z = Frame.Samples[1].B.z = -5.0f;
 
     const SLagCompensatedHit Hit = LagCompensation::Raycast(History, kTick, FVector3(0.0f, 1.0f, 0.0f), FVector3(0.0f, 0.0f, -1.0f), 50.0f, 0.0f,
-        ECS::FEntity(1, 0));
+        [](ECS::FEntity Entity) { return Entity != ECS::FEntity(1, 0); });
     ASSERT_TRUE(Hit.bHit);
     EXPECT_EQ(Hit.Entity, ECS::FEntity(2, 0));
 }
@@ -153,12 +157,73 @@ TEST(LagCompensation, TheSystemRecordsHitboxesOnAHost)
     }
 }
 
+// A posed body that has walked on and turned since is struck where the shooter saw it, through a mesh it wears as well as its own.
+TEST(LagCompensation, APosedBodyIsStruckWhereItStoodAtTheViewTime)
+{
+    using namespace LuminaTestBodies;
+    RegisterPendingTypes();
+    TStrongObjectPtr<CWorld> World = NewObject<CWorld>(nullptr, NAME_None, FGuid::New(), OF_Transient);
+    TStrongObjectPtr<CWorld> Owner = World;
+    FWorldContext Context;
+    Context.NetMode = ENetMode::ListenServer;
+    FWorldTestAccess::SetOwningContext(*World, &Context);
+    FWorldTestAccess::KeepOnlySystems(*World, { FName("CLagCompensationSystem") });
+
+    const TStrongObjectPtr<CSkeletalMesh> Shape = MakeArmedBody();
+    const ECS::FEntity Walker = World->ConstructEntity(FName("Walker"), FTransform(FVector3(0.0f)));
+    const ECS::FEntity Worn = World->ConstructEntity(FName("Worn"), FTransform(FVector3(0.0f)));
+    World->SetParent(Worn, Walker);
+    World->EmplaceComponent<SLagCompensationComponent>(Walker);
+    World->EmplaceComponent<SSkeletalMeshComponent>(Worn).SkeletalMesh = Shape;
+
+    // Two meters along x and a quarter turn, so the arm that pointed along x no longer does.
+    constexpr int32 kSteps = 13;
+    for (int32 Step = 0; Step < kSteps; ++Step)
+    {
+        const float Share = (float)Step / (kSteps - 1);
+        FTransform Pose(FVector3(2.0f * Share, 0.0f, 0.0f));
+        Pose.SetRotation(FQuat(FVector3(0.0f, Math::Radians(90.0f) * Share, 0.0f)));
+        World->SetEntityTransform(Walker, Pose);
+        FWorldTestAccess::TickStage(*World, EUpdateStage::FrameEnd, kTick);
+    }
+
+    const FLagCompensationHistory* History = World->GetEntityRegistry().Ctx().Find<FLagCompensationHistory>();
+    ASSERT_NE(History, nullptr);
+    ASSERT_EQ(History->Count, kSteps);
+    const double Before = History->GetOldestTime();
+    const double Now = History->GetNewestTime();
+    const auto Shoot = [&](double ViewTime, float X, float Y, int32 OnlyBone = Constants::kIndexNone)
+    {
+        return LagCompensation::RaycastBonesWhere(World.Get(), ViewTime, FVector3(X, Y, 5.0f), FVector3(X, Y, -5.0f), 0.0f, Everyone, OnlyBone);
+    };
+
+    const TOptional<SRayResult> Arm = Shoot(Before, 0.9f, 1.4f);
+    ASSERT_TRUE(Arm.IsSet()) << "the arm reached there when the shot was taken";
+    EXPECT_EQ(Arm->BoneIndex, kArm);
+    EXPECT_NEAR(Arm->Distance, 4.94f, 0.02f) << "along the shooter's own line";
+    EXPECT_NEAR(Arm->Location.x, 2.06f, 0.02f) << "on the arm as it stands now, turned to point along -z";
+    EXPECT_NEAR(Arm->Location.z, -0.9f, 0.02f);
+    EXPECT_FALSE(Shoot(Before, 0.9f, 1.4f, kBody).IsSet());
+    EXPECT_FALSE(Shoot(Now, 0.9f, 1.4f).IsSet()) << "the body has left that spot by now";
+    EXPECT_FALSE(Shoot(Before, 2.0f, 0.5f).IsSet()) << "and had not come here yet";
+    EXPECT_TRUE(Shoot(Now, 2.0f, 0.5f).IsSet());
+
+    const FVector3 From(0.0f, 0.5f, 5.0f);
+    const FVector3 To(0.0f, 0.5f, -5.0f);
+    EXPECT_TRUE(LagCompensation::RaycastBones(World.Get(), Before, From, To, 0.0f, ECS::NullEntity).bHit);
+    EXPECT_FALSE(LagCompensation::RaycastBones(World.Get(), Before, From, To, 0.0f, Walker).bHit) << "ignoring a body ignores what it wears";
+
+    EntitySystems::DestroyAll(SSystemContext(), World->Systems);
+    FWorldTestAccess::SetOwningContext(*World, nullptr);
+}
+
 // A crowded server, so the cost of a rewound shot is known at scale.
 TEST(LagCompensation, RaycastCostWithThousandsOfHitboxes)
 {
     constexpr int32 kHitboxes = 4000;
     FLagCompensationHistory History;
     TVector<FLagCompensationSample> Samples;
+    uint64 Recording = 0;
     for (int32 Tick = 0; Tick < 24; ++Tick)
     {
         Samples.Reset();
@@ -168,8 +233,11 @@ TEST(LagCompensation, RaycastCostWithThousandsOfHitboxes)
             Sample.A.z = Sample.B.z = (float)(Index / 64) * 3.0f;
             Samples.Add(Sample);
         }
+        const uint64 Began = PlatformTime::Cycles();
         History.Record(Tick * kTick, Samples);
+        Recording += PlatformTime::Cycles() - Began;
     }
+    printf("  recording %d hitboxes: %.1f us per frame\n", kHitboxes, PlatformTime::ToMilliseconds(Recording) * 1000.0 / 24);
 
     constexpr int32 kShots = 2000;
     int32 Hits = 0;
@@ -177,7 +245,7 @@ TEST(LagCompensation, RaycastCostWithThousandsOfHitboxes)
     for (int32 Shot = 0; Shot < kShots; ++Shot)
     {
         const float X = (float)(Shot % 64) * 3.0f + 2.0f;
-        Hits += LagCompensation::Raycast(History, 20.5 * kTick, FVector3(X, 1.0f, -5.0f), FVector3(0.0f, 0.0f, 1.0f), 300.0f, 0.0f, ECS::NullEntity).bHit ? 1 : 0;
+        Hits += LagCompensation::Raycast(History, 20.5 * kTick, FVector3(X, 1.0f, -5.0f), FVector3(0.0f, 0.0f, 1.0f), 300.0f, 0.0f, Everyone).bHit ? 1 : 0;
     }
     const double Microseconds = PlatformTime::ToMilliseconds(PlatformTime::Cycles() - Start) * 1000.0 / kShots;
     printf("  lag compensated raycast against %d hitboxes: %.1f us per shot\n", kHitboxes, Microseconds);

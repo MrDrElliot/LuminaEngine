@@ -259,7 +259,7 @@ namespace Lumina::SkeletalUtils
     namespace
     {
         // Keeps Best unless the line meets Entity sooner.
-        bool RaycastPosedMesh(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, TVector<FMatrix4>& Globals, FBoneRayHit& Best)
+        bool RaycastPosedMesh(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, TVector<FMatrix4>& Globals, FBoneRayHit& Best, int32 OnlyBone = Constants::kIndexNone)
         {
             const SSkeletalMeshComponent* Mesh = Registry.TryGet<ECS::Read<SSkeletalMeshComponent>>(Entity);
             const FBoneHitShapes* Shapes = Mesh != nullptr && Mesh->SkeletalMesh.IsValid() ? Mesh->SkeletalMesh->GetBoneHitShapes() : nullptr;
@@ -279,7 +279,7 @@ namespace Lumina::SkeletalUtils
             {
                 return false;
             }
-            return GetPoseComponentTransforms(*Mesh, Globals) && Shapes->Raycast(Globals, World, Start, End, Radius, Best);
+            return GetPoseComponentTransforms(*Mesh, Globals) && Shapes->Raycast(Globals, World, Start, End, Radius, Best, OnlyBone);
         }
 
         SRayResult ToRayResult(ECS::FEntity Entity, const FBoneRayHit& Hit, const FVector3& Start, const FVector3& End, float Radius)
@@ -322,11 +322,11 @@ namespace Lumina::SkeletalUtils
         return true;
     }
 
-    TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius)
+    TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius, int32 OnlyBone)
     {
         TVector<FMatrix4> Globals;
         FBoneRayHit Hit;
-        if (!Registry.IsValid(Entity) || !RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit))
+        if (!Registry.IsValid(Entity) || !RaycastPosedMesh(Registry, Entity, Start, End, Radius, Globals, Hit, OnlyBone))
         {
             return NullOpt;
         }

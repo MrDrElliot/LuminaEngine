@@ -102,7 +102,7 @@ namespace Lumina::SkeletalUtils
     RUNTIME_API int32 FindClosestBone(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& WorldPoint);
 
     // Where a line first meets the posed skin of Entity's skeletal mesh and the bone it struck, going by a convex shape around what each bone carries.
-    RUNTIME_API TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius = 0.0f);
+    RUNTIME_API TOptional<SRayResult> RaycastBones(ECS::FRegistry& Registry, ECS::FEntity Entity, const FVector3& Start, const FVector3& End, float Radius = 0.0f, int32 OnlyBone = Constants::kIndexNone);
 
     // The nearest of every skeletal mesh Accept lets through. Nothing else stops the line, so cast it against the world first and end it there.
     RUNTIME_API TOptional<SRayResult> RaycastNearestBones(ECS::FRegistry& Registry, const FVector3& Start, const FVector3& End, float Radius, TFunctionRef<bool(ECS::FEntity)> Accept);

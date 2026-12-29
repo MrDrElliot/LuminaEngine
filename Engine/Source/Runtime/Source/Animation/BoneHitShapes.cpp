@@ -110,7 +110,7 @@ namespace Lumina
         }
     }
 
-    bool FBoneHitShapes::Raycast(const TVector<FMatrix4>& Globals, const FMatrix4& World, const FVector3& Start, const FVector3& End, float Radius, FBoneRayHit& Out) const
+    bool FBoneHitShapes::Raycast(const TVector<FMatrix4>& Globals, const FMatrix4& World, const FVector3& Start, const FVector3& End, float Radius, FBoneRayHit& Out, int32 OnlyBone) const
     {
         const float Width = Math::Max(Radius, kSkinThickness);
         const float WorldVolume = VolumeOf(World);
@@ -118,7 +118,7 @@ namespace Lumina
         bool bHit = false;
         for (const FShape& Shape : Shapes)
         {
-            if (Shape.Bone >= Globals.Num())
+            if (Shape.Bone >= Globals.Num() || (OnlyBone != Constants::kIndexNone && Shape.Bone != OnlyBone))
             {
                 continue;
             }

@@ -44,7 +44,7 @@ namespace Lumina
         FBoneHitShapes(const FMeshResource& Mesh, const FSkeletonResource& Skeleton, const FKey& InKey);
 
         // Globals holds each bone's matrix in the mesh's space. Only a hit nearer than what Out holds replaces it, and a bone scaled away to nothing is never one.
-        bool Raycast(const TVector<FMatrix4>& Globals, const FMatrix4& World, const FVector3& Start, const FVector3& End, float Radius, FBoneRayHit& Out) const;
+        bool Raycast(const TVector<FMatrix4>& Globals, const FMatrix4& World, const FVector3& Start, const FVector3& End, float Radius, FBoneRayHit& Out, int32 OnlyBone = Constants::kIndexNone) const;
 
         // How far any skin can get from the root bone's joint, with room for clips that move bones off their bind offsets.
         NODISCARD float GetReach() const { return Reach; }
